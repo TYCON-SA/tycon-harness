@@ -6621,6 +6621,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-nightly-workflow.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/new-quality-findings.test.js",
       "requiere": []

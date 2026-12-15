@@ -20,6 +20,13 @@ function report(scenario, mode, steps, blockedWhy = null) {
   return r;
 }
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-test-'));
+// una carpeta de fallas conocidas con estas anotaciones, cada una en su archivo (la vacía antes)
+const writeKnown = (dir, entries) => {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  for (const k of entries) fs.writeFileSync(path.join(dir, W.knownFileName(k)), JSON.stringify(k));
+  return dir;
+};
 
 test('T1 veredicto: no poder ensayar es rojo en cualquier modo', () => {
   for (const mode of W.MODES) assert.strictEqual(W.verdict(report('edges', mode, [['waiver-key', 'ok']], 'sin sqlite3'), { isWin: true }).code, 1);
@@ -70,7 +77,7 @@ test('T3 veredicto: una falla anotada que ya no falla frena con block (la anotac
   const v = W.verdict(report('update-published', 'block', [['update', 'ok'], ['doctor-updated', 'ok']]), { isWin: true, known });
   assert.strictEqual(v.code, 1);
   assert.deepStrictEqual(v.stale.map((k) => k.task), ['T-710']);
-  assert.match(W.renderMarkdown(report('update-published', 'block', [['doctor-updated', 'ok']]), v), /ya no falla: sacá su anotación/);
+  assert.match(W.renderMarkdown(report('update-published', 'block', [['doctor-updated', 'ok']]), v), /ya no falla: borrá su anotación, scripts\/ci\/windows-pr-known\/update-published--doctor-updated\.json/);
 });
 
 test('T4 la lista de fallas conocidas del árbol se lee y cada entrada trae su tarea', () => {
@@ -79,28 +86,56 @@ test('T4 la lista de fallas conocidas del árbol se lee y cada entrada trae su t
   for (const k of r.known) assert.match(k.task, /^T-\d+$/);
 });
 
-test('T4 una lista rota no se usa: sin tarea, sin qué falla, sin firma, la instalación de cero, un paso que no existe o repetida', () => {
+test('T4 una lista rota no se usa: sin tarea, sin qué falla, sin firma, la instalación de cero, un paso que no existe o un archivo sin su nombre', () => {
   const d = tmp();
-  const f = path.join(d, 'known.json');
+  const f = path.join(d, 'known');
   const ok = { scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x', match: 'rojo' };
-  fs.writeFileSync(f, JSON.stringify({ known: [ok, Object.assign({}, ok, { scenario: 'update-published', step: 'install-published' })] }));
+  writeKnown(f, [ok, Object.assign({}, ok, { scenario: 'update-published', step: 'install-published' })]);
   assert.strictEqual(W.readKnown(f).problem, undefined);
+  assert.strictEqual(W.readKnown(f).known.length, 2);
   const cases = [
-    [{ known: [Object.assign({}, ok, { match: '' })] }, /firma de la falla/],
-    [{ known: [Object.assign({}, ok, { match: '(' })] }, /firma de la falla/],
-    [{ known: [Object.assign({}, ok, { scenario: 'install-pwsh', step: 'install-pwsh' })] }, /instalación de cero/],
-    [{ known: [Object.assign({}, ok, { task: '' })] }, /tarea/],
-    [{ known: [Object.assign({}, ok, { why: ' ' })] }, /qué falla/],
-    [{ known: [Object.assign({}, ok, { step: 'doctor-pwsh' })] }, /no nombra un escenario y un paso/],
-    [{ known: [ok, ok] }, /dos veces/],
-    [{ conocidas: [] }, /lista `known`/],
+    [Object.assign({}, ok, { match: '' }), /firma de la falla/],
+    [Object.assign({}, ok, { match: '(' }), /firma de la falla/],
+    [Object.assign({}, ok, { scenario: 'install-pwsh', step: 'install-pwsh' }), /instalación de cero/],
+    [Object.assign({}, ok, { task: '' }), /tarea/],
+    [Object.assign({}, ok, { why: ' ' }), /qué falla/],
+    [Object.assign({}, ok, { step: 'doctor-pwsh' }), /no nombra un escenario y un paso/],
   ];
-  for (const [body, want] of cases) {
-    fs.writeFileSync(f, JSON.stringify(body));
-    assert.match(String(W.readKnown(f).problem), want);
-  }
-  fs.writeFileSync(f, '{ no es json');
-  assert.ok(W.readKnown(f).problem);
+  for (const [entry, want] of cases) assert.match(String(writeKnown(f, [entry]) && W.readKnown(f).problem), want);
+  // cada anotación en su archivo, con el nombre de su escenario y su paso: con otro nombre, dos podrían anotar lo mismo
+  writeKnown(f, []);
+  fs.writeFileSync(path.join(f, 'edges--otra.json'), JSON.stringify(ok));
+  assert.match(String(W.readKnown(f).problem), /tiene que llamarse edges--waiver-key\.json/);
+  // un archivo que no es una anotación, o que no se lee
+  writeKnown(f, []);
+  fs.writeFileSync(path.join(f, 'edges--waiver-key.json'), JSON.stringify({ known: [ok] }));
+  assert.match(String(W.readKnown(f).problem), /no nombra un escenario/);
+  fs.writeFileSync(path.join(f, 'edges--waiver-key.json'), JSON.stringify([ok]));
+  assert.match(String(W.readKnown(f).problem), /no trae una anotación/);
+  fs.writeFileSync(path.join(f, 'edges--waiver-key.json'), '{ no es json');
+  assert.match(String(W.readKnown(f).problem), /no pude leer/);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('T4b @fix-T-1146 un archivo por falla: los pedidos que anotan o sacan fallas distintas no tocan el mismo archivo', () => {
+  const d = tmp();
+  const f = path.join(d, 'known');
+  // sin la carpeta (git no guarda una vacía: se borró la última anotación) no hay fallas anotadas: nada se tapa
+  assert.deepStrictEqual(W.readKnown(f), { known: [] });
+  // lo que no es .json (el LEEME) no es una anotación
+  writeKnown(f, [{ scenario: 'edges', step: 'waiver-key', task: 'T-1', why: 'x', match: 'rojo' }]);
+  fs.writeFileSync(path.join(f, 'LEEME.md'), '# las fallas');
+  assert.strictEqual(W.readKnown(f).known.length, 1);
+  // una ruta que no es carpeta no se lee como «sin fallas»: es una lista rota
+  const archivo = path.join(d, 'archivo');
+  fs.writeFileSync(archivo, '{}');
+  assert.ok(W.readKnown(archivo).problem);
+  // el nombre sale del escenario y el paso; el de una suite, sin «suite:»
+  assert.strictEqual(W.knownFileName({ scenario: 'suites', step: 'suite:bash-write-after.test.js' }), 'suites--bash-write-after.test.js.json');
+  assert.strictEqual(W.knownFileName({ scenario: 'edges', step: 'waiver-key' }), 'edges--waiver-key.json');
+  // la del árbol: cada archivo con su nombre, y la lista de antes ya no está (dos fuentes se contradirían)
+  assert.ok(!fs.existsSync(path.join(ROOT, 'scripts', 'ci', 'windows-pr-known.json')));
+  for (const k of W.readKnown().known) assert.ok(fs.existsSync(path.join(W.KNOWN_DIR, W.knownFileName(k))));
   fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -176,11 +211,11 @@ test('T8 intermitente: tapa su falla hasta su fecha y nunca frena por pasar; avi
   assert.deepStrictEqual(vf.findings.map((f) => f.id), ['startup-hooks-pwsh']);
   const md = W.renderMarkdown(falla, vf);
   assert.match(md, /venció el 2026-12-31/);
-  assert.doesNotMatch(W.renderMarkdown(pasa, at(pasa, '2026-12-08')), /sacá su anotación de/);
+  assert.doesNotMatch(W.renderMarkdown(pasa, at(pasa, '2026-12-08')), /borrá su anotación/);
   // la lista: fecha real, a 90 días como mucho
   const d = tmp();
-  const f = path.join(d, 'known.json');
-  const check = (entry) => { fs.writeFileSync(f, JSON.stringify({ known: [Object.assign({}, k, entry)] })); return W.readKnown(f, { today: '2026-12-08' }).problem; };
+  const f = path.join(d, 'known');
+  const check = (entry) => { writeKnown(f, [Object.assign({}, k, entry)]); return W.readKnown(f, { today: '2026-12-08' }).problem; };
   assert.strictEqual(check({}), undefined);
   assert.match(String(check({ intermittent: 'sí' })), /intermittent/);
   assert.match(String(check({ until: undefined })), /fecha de revisión real/);
@@ -384,7 +419,7 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
   assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
   // es una decisión, no una falla anotada: no va en las dos listas
-  const { known } = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'windows-pr-known.json'), 'utf8'));
+  const { known } = W.readKnown();
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
   // el catálogo de producción sí se revisa en Windows: su suite corre
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
@@ -415,9 +450,9 @@ test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suit
 
 test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en la parte que la corra; otra suite frena', () => {
   const dir = tmp();
-  const file = path.join(dir, 'known.json');
+  const file = path.join(dir, 'known');
   const entry = { scenario: 'suites', step: 'suite:windows-pr.test.js', task: 'T-1', why: 'falla en Windows', match: 'exit 1' };
-  fs.writeFileSync(file, JSON.stringify({ known: [entry] }));
+  writeKnown(file, [entry]);
   const list = W.readKnown(file);
   assert.ok(list.known, list.problem);
   const sc = W.SUITE_SCENARIOS[W.SUITE_SCENARIOS.length - 1];
@@ -436,7 +471,7 @@ test('T17 @fix-T-1053 una suite roja en Windows se anota en `suites` y vale en l
   assert.strictEqual(vv.staleBlocks.length, 1);
   // la anotación no vale en un escenario que no es de suites, y una suite que no está en suites.json no se anota
   assert.strictEqual(W.verdict(Object.assign(W.newReport('edges', 'block'), { steps: r.steps.slice(0, 1) }), { known: list.known, isWin: true }).code, 1);
-  fs.writeFileSync(file, JSON.stringify({ known: [Object.assign({}, entry, { step: 'suite:no-existe.test.js' })] }));
+  writeKnown(file, [Object.assign({}, entry, { step: 'suite:no-existe.test.js' })]);
   assert.ok(W.readKnown(file).problem);
   fs.rmSync(dir, { recursive: true, force: true });
 });

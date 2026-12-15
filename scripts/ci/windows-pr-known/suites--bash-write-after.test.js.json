@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:bash-write-after.test.js",
+  "task": "T-1148",
+  "why": "en Windows la suite no termina en su tope de 600 s, así que no dice si sus fallas de antes (lo que trajo git, la firma) quedaron arregladas; en la Mac pasa entera",
+  "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
+}
