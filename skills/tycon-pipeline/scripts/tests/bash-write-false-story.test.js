@@ -579,7 +579,7 @@ test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando', () => {
     "perl -pi -e 's#.*#`grep -rl x . | xargs sed -i.bak s,a,b,`#' f.sh; A=\"`cat f.sh`\"; B=\"${(e)A}\"",
     // un archivo que perl abre como comando, o una asignación que corre uno (`${ …; }`, `${|…}` de bash 5.3 y zsh)
     "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; perl -pi -e 's#a#b#' 'sh<f.sh|'",
-    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; A=\"${ sh f.sh; }\"",
+    "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; A=\"$" + "{ sh f.sh; }\"",
     "perl -pi -e 's#.*#grep -rl x . | xargs sed -i.bak s,a,b,#' f.sh; A=\"${|sh f.sh}\"",
     // el encargo de la coordinadora tampoco se exime
     `node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
