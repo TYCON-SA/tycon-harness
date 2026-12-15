@@ -21,6 +21,20 @@ const PRUEBA_DE_SHELL = /\.test\.sh$/i;
 // lo que puede acompañar a la prueba en el mismo comando: leer su salida, nada que cambie archivos
 const LEEN_LA_SALIDA = new Set(['echo', 'printf', 'tail', 'head', 'cat', 'wc', 'grep', 'true', ':']);
 
+// el destino que empieza con una variable de la consola (`> "$CLAUDE_JOB_DIR/tmp/x.log"`, T-1156): con su valor, si está
+// puesta y es una ruta absoluta sin blancos ni comodines. El comando no la puede cambiar antes (una asignación ya no es
+// «sólo correr la prueba») y la consola la hereda del mismo lugar que este freno. Sin valor, o con otra forma (llaves,
+// un recorte, comillas a medias), queda como estaba y no se exime. Las que mueve la consola misma (`$PWD`, `$OLDPWD`,
+// `$_`) tampoco: su valor en el freno puede no ser el de la consola. Una prueba que no es la de main sigue sin eximirse:
+// esto sólo deja escribir su salida en otra carpeta
+function destinoConVariable(destino) {
+  const m = /^("?)\$([A-Za-z_]\w*)(\/[^\s'"$*?~[\]\\]*)?\1$/.exec(destino);
+  if (!m || ['PWD', 'OLDPWD', '_'].includes(m[2])) return destino;
+  const valor = process.env[m[2]];
+  if (!valor || /[\s'"$*?~[\]\\]/.test(valor) || !path.isAbsolute(valor)) return destino;
+  return valor + (m[3] || '');
+}
+
 /**
  * Las pruebas de shell que corre un comando que sólo corre pruebas y lee su salida
  * (`bash scripts/tests/x.test.sh > /tmp/x.txt 2>&1; echo "rc=$?"; tail -3 /tmp/x.txt`): sus rutas reales. null si el
@@ -35,6 +49,9 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
   const partes = tuberiasDelRenglon(s).flat().map((t) => t.trim()).filter(Boolean);
   const pruebas = [];
   const destinos = [];
+  // las variables de los destinos
+  const variables = new Set();
+  let printfConOpcion = false;
   for (const tramo of partes) {
     let resto = tramo;
     // el destino es la palabra entera hasta un blanco o un separador; con comillas (`'/'ruta`, `"/a"b`) el shell la
@@ -42,12 +59,16 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
     for (const m of tramo.matchAll(/(\d*)(&?>[>|]?)(&?)[ \t]*([^\s;&|<>]+)?/g)) {
       resto = resto.replace(m[0], ' ');
       if (m[3] && /^\d+$/.test(m[4] || '')) continue;
-      const destino = String(m[4] || '');
+      const destino = destinoConVariable(String(m[4] || ''));
       if (!destino || m[3] || /['"$*?~[\]]/.test(destino) || !path.isAbsolute(destino)) return null;
+      const v = /^"?\$([A-Za-z_]\w*)/.exec(String(m[4] || ''));
+      if (v) variables.add(v[1]);
       destinos.push(destino);
     }
     const w = palabras(resto).filter((x) => x !== '');
     if (!w.length) return null;
+    // `printf -v VAR …` cambia una variable en la consola: el destino ya no es el valor que lee el freno
+    if (w[0] === 'printf' && w.slice(1).some((x) => x.startsWith('-'))) printfConOpcion = true;
     if (LEEN_LA_SALIDA.has(w[0])) continue;
     // el tramo que corre la prueba, sin comillas: `registro.test.sh""2` corre otro archivo que el que se compara
     if (/['"]/.test(resto)) return null;
@@ -59,6 +80,10 @@ function pruebasQueSoloCorre(cmd, cwd, sesion = cwd) {
     try { if (fs.realpathSync.native(path.resolve(sesion || cwd, w[1])) !== real) return null; } catch (_) { return null; }
     pruebas.push(real);
   }
+  // con un destino en una variable, nada en el comando la puede cambiar: de lo que puede acompañar a la prueba, sólo
+  // `printf -v VAR …` asigna (las llaves de `${V:=x}` ya no pasan). Si no, el valor de la consola puede no ser el que
+  // leyó el freno. Leerla (`tail $V/x.log`) no la cambia
+  if (variables.size && printfConOpcion) return null;
   // un `>` dentro de la copia de una prueba puede cambiarla, o cambiar lo que ella lee, antes de que corra. Se compara
   // por archivo (dispositivo e inodo), no por la ruta escrita: un enlace o otro nombre del mismo disco
   // (`/System/Volumes/Data/…` en Mac) llegan al mismo lugar. Un destino que es un enlace, o un archivo con más de un
@@ -404,4 +429,18 @@ function renglonesQueLanzan(guiones) {
   return [...new Set(guiones.filter((g) => !g.grande).flatMap((g) => comandosAnidados(g.texto).flatMap((sub) => tramos(sub))).filter((t) => LANZA_GUION.test(t)))];
 }
 
-module.exports = { PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, sinIntegracionesDelLaboratorio, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };
+/**
+ * El renglón del aviso para un guion que no se lee entero y nombra una constancia (T-1156). Si es una prueba de shell
+ * que el comando sólo corre y que no es la de main, lo dice y da el camino: test-changed.js la corre en una casa vacía.
+ * El freno no la deja pasar: una prueba cambiada puede escribir una constancia de verdad, y el freno no la lee entera.
+ */
+function motivoDelGuionGrande(archivo, cmd, cwd, sesion) {
+  const corridas = pruebasQueSoloCorre(cmd, cwd, sesion);
+  let real = null;
+  try { real = fs.realpathSync.native(archivo); } catch (_) { /* queda el aviso de siempre */ }
+  if (!corridas || !real || !corridas.has(real)) return `${archivo} (un guion que no se lee entero y nombra una constancia)`;
+  return `${archivo} (una prueba que no es la de main, no se lee entera y nombra una constancia: corréla con `
+    + "`node <arnés instalado>/scripts/tools/test-changed.js`, que la corre en una casa vacía)";
+}
+
+module.exports = { motivoDelGuionGrande, PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, sinIntegracionesDelLaboratorio, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };
