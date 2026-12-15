@@ -448,6 +448,36 @@ test('Aislada_RegistroSinMarcaDeCierre_NoEsVerde @story-8.314 @ac-2: si la marca
   assert.ok(negadasDelEncierro('m', 0, { leer: () => ({ error: 'salió 1' }) }).error);
 });
 
+// T-1186: con la máquina cargada la marca de cierre llegó a pasar los 30 s y el humo verde quedaba «sin medir»
+// 🔴 Falla con: una sola marca y una sola espera, la segunda marca nunca se lee y da error
+test('Aislada_MarcaDeCierreTarde_ReintentaConOtraMarca @T-1186', () => {
+  const { negadasConReintento } = require(ISO);
+  const marca = 'tycon-aislada-3-ghi';
+  const cierre = `Sandbox: node(10) deny(1) file-write-create /base/cierre/x\n${marca}-cierre`;
+  let reloj = 0;
+  let marcas = 0;
+  const base = { espera: 1000, reintento: 3000, pausa: 100, ahora: () => reloj, dormir: (ms) => { reloj += ms; }, marcar: () => { marcas += 1; } };
+  // la marca aparece recién después de la primera espera: se deja otra y se lee
+  const tarde = negadasConReintento(marca, 0, { ...base, leer: () => ({ eventos: reloj > 1500 ? [cierre] : [] }) });
+  assert.deepStrictEqual(tarde, []);
+  assert.strictEqual(marcas, 2, 'dejó la segunda marca');
+  // llega a tiempo: una sola marca
+  reloj = 0; marcas = 0;
+  assert.deepStrictEqual(negadasConReintento(marca, 0, { ...base, leer: () => ({ eventos: [cierre] }) }), []);
+  assert.strictEqual(marcas, 1);
+  // nunca llega: sigue sin dar verde, y dice cuánto esperó
+  reloj = 0;
+  const nunca = negadasConReintento(marca, 0, { ...base, leer: () => ({ eventos: [] }) });
+  assert.match(nunca.error, /ni en 4 s, con dos marcas/);
+  // un registro ilegible no se reintenta: es otro «no sé»
+  assert.match(negadasConReintento(marca, 0, { ...base, leer: () => ({ error: 'salió 1' }) }).error, /salió 1/);
+});
+
+test('Aislada_SinMedir_DiceComoSalioLaPrueba @T-1186', () => {
+  const texto = fs.readFileSync(ISO, 'utf8');
+  assert.match(texto, /El comando en sí salió \$\{salio\}\$\{salio === 0 \? ' \(la prueba pasó\)/);
+});
+
 test('T4 Aislada_RepoDentroDeLoVigilado_SeEscribe @story-8.314 @ac-2', { skip: !POSIX }, (t) => {
   const c = cuenta(t);
   const r = repo(path.join(c.casa, '.claude', 'worktrees', 'r'), {
