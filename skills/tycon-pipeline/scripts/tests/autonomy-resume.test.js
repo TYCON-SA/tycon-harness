@@ -1206,8 +1206,10 @@ const conMedida = (extra = {}) => ({ iter: 1, lastMeasure: MEDIDA_ROJA, sameMeas
 function conversacion(c, fondo, nombre = 'conv.jsonl') {
   const regs = [{ type: 'user', timestamp: new Date(Date.now() - 600000).toISOString(), message: { role: 'user', content: 'seguí con la historia' } }];
   for (const f of fondo) {
-    regs.push({ type: 'assistant', timestamp: f.at, message: { role: 'assistant', content: [{ type: 'tool_use', id: f.id, name: 'Bash', input: { command: 'bash test-gate.sh', run_in_background: true, description: 'portón de fondo' } }] } });
-    regs.push({ type: 'user', timestamp: f.at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: f.id, content: `Command running in background with ID: b-${f.id}. Output is being written to: /tmp/x` }] } });
+    const agente = f.agente === true;
+    const input = agente ? { description: 'revisor de fondo', prompt: 'revisá', run_in_background: true } : { command: 'bash test-gate.sh', run_in_background: true, description: 'portón de fondo' };
+    regs.push({ type: 'assistant', timestamp: f.at, message: { role: 'assistant', content: [{ type: 'tool_use', id: f.id, name: agente ? 'Agent' : 'Bash', input }] } });
+    regs.push({ type: 'user', timestamp: f.at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: f.id, content: agente ? `Async agent launched (id a-${f.id})` : `Command running in background with ID: b-${f.id}. Output is being written to: /tmp/x` }] } });
     if (f.termino) regs.push({ type: 'user', timestamp: f.at, message: { role: 'user', content: `<task-notification>\n<task-id>b-${f.id}</task-id>\n<tool-use-id>${f.id}</tool-use-id>\n<status>completed</status>\n</task-notification>` } });
   }
   const p = path.join(c.raiz, nombre);
@@ -1283,6 +1285,49 @@ test('T449e TareaDeFondoDeMasDeUnaHora_NoCuenta @T-449', (t) => {
   escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
   const x = cierreCon(c, conversacion(c, [{ id: 'toolu_colgada', at: haceSeg(3700) }]));
   assert.ok(x.detenida, `una tarea de más de una hora no frena el tope: ${x.r.stdout}`);
+});
+
+// ── T-1185: la sesión espera sus propias tareas de fondo ───────────────────────────────────────────────────────────
+// Una historia de un cliente (14/12): con humos de staging de ~5 min y E2E de fondo, la autonomía se detenía a los 3 cierres con la misma
+// medición: la misma tarea viva se perdonaba una vez, un agente de fondo no contaba y el tope era 3 por medición.
+// 🔴 mutación: perdonar la misma tarea una sola vez, o mirar sólo Bash, vuelve a dar «AUTONOMÍA DETENIDA».
+test('T1185a LaMismaTareaDeFondoViva_CadaCierrePasa @T-1185', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida());
+  const conv = conversacion(c, [{ id: 'toolu_humo', at: haceSeg(120) }]);
+  for (let i = 1; i <= 3; i++) {
+    const x = cierreCon(c, conv);
+    assert.ok(!x.detenida, `cierre ${i} con el humo vivo: ${x.r.stdout}`);
+    assert.notStrictEqual((x.out || {}).decision, 'block', `cierre ${i}: ${x.r.stdout}`);
+  }
+  assert.strictEqual(leerMarcador(c).autonomous, true);
+  // una tarea que no termina nunca (un servidor) no tapa el rojo: pasados 3 cierres con ella, cuentan y escalan
+  let x;
+  for (let i = 0; i < 3; i++) x = cierreCon(c, conv);
+  assert.ok(x.detenida, `la misma tarea viva no deja pasar más de 3 cierres: ${x.r.stdout}`);
+});
+
+test('T1185b AgenteDeFondoVivo_Cuenta; TerminadoNo @T-1185', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
+  const x = cierreCon(c, conversacion(c, [{ id: 'toolu_revisor', at: haceSeg(60), agente: true }]));
+  assert.ok(!x.detenida, `un agente de fondo vivo es trabajo en marcha: ${x.r.stdout}`);
+  const d = casaNueva(t);
+  escribirMarcador(d, conMedida({ sameMeasureStreak: 2 }));
+  const y = cierreCon(d, conversacion(d, [{ id: 'toolu_revisor', at: haceSeg(60), agente: true, termino: true }]));
+  assert.ok(y.detenida, `un agente que ya avisó que terminó no cuenta: ${y.r.stdout}`);
+});
+
+test('T1185c LaTareaViva_TieneTope_PorMedicion @T-1185', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida({ forgivenSameMeasure: 12, sameMeasureStreak: 2 }));
+  const x = cierreCon(c, conversacion(c, [{ id: 'toolu_humo', at: haceSeg(60) }]));
+  assert.ok(x.detenida, `pasado el tope por medición, escala igual: ${x.r.stdout}`);
+});
+
+test('T1185d PistaDeLaMatriz_DiceQueLaMarcaEsParaUnaPersona @T-1185', () => {
+  const texto = fs.readFileSync(HOOK, 'utf8');
+  assert.match(texto, /Esa marca es ' \+\s*'para esperar a una persona: si esperás tus propias tareas de fondo/);
 });
 
 // ── T-876: sólo falta la suite completa, que espera turno ──────────────────────────────────────────────────────────
