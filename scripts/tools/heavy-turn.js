@@ -418,13 +418,35 @@ function queueAhead(home, sid, now) {
 const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) => `${oneLine(w.session)} (desde las ${hhmm(w.at)})`).join(', ')}`;
 
 /**
+ * ¿Rige el modo suspendido del perfil del equipo (scripts/lib/suspension.js) en el repo desde donde se corre? `{ hasta }`
+ * o null. Lo anota como freno salteado. Sólo con la casa real: una casa de prueba no lee la suspensión del perfil
+ * instalado, que haría que las pruebas del turno dependan de la fecha. Nunca tira.
+ */
+function suspendedHere({ home, env, arnes, now, note = true } = {}) {
+  try {
+    if (path.resolve(home || '') !== path.resolve(require('os').homedir())) return null;
+    const S = require(path.join(__dirname, '..', 'lib', 'suspension.js'));
+    const r = S.rigeAqui({ env, home, arnes, ahora: new Date(now || Date.now()) });
+    if (r && note) S.anotarSalteado({ freno: 'turno-pesado', home });
+    return r;
+  } catch (_) { return null; }
+}
+
+/**
  * Toma un lugar del turno para `pid`. `{ ok, taken, message, note }`: ok false = no hay lugar (dos corriendo, una y la
  * memoria debajo del piso o sin medir, o un pase en vuelo), y el mensaje dice por qué y quién corre; `note` es lo que hay
  * que decir aunque se haya tomado (también va a la salida de errores). `readMemory` mide la memoria libre (`freeMemory`).
  */
-function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true } = {}) {
+function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true, suspended = suspendedHere } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, taken: false, message: null };
+  // el modo suspendido del perfil en el repo desde donde se corre (T-1295): las pruebas no piden turno. Un pase sí:
+  // la suspensión no lo corre, y el que se pide a mano sigue con su reserva
+  const susp = PARA_UN_PASE.test(String(what || '')) ? null : suspended({ home, env, arnes, now });
+  if (susp) {
+    process.stderr.write(`heavy-turn: modo suspendido hasta el ${susp.hasta} en este repo: corre sin turno (approvals.suspended_until del perfil del equipo)\n`);
+    return { ok: true, taken: false, message: null, suspended: susp.hasta };
+  }
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   // La fila del «arrancá» vale sólo con una coordinadora designada y viva, que es quien lo da: con el turno prendido a
   // mano (TYCON_SUITE_TURN=1) y nadie designado, un portón anotado quedaría frenado sin nadie que lo destrabe.
@@ -1445,9 +1467,12 @@ function orphanHogs({ platform = process.platform, run, uid = typeof process.get
  * `BESIDE_PASS_MAX_SUITES` o menos, no hay otro portón al lado y la memoria libre llega al piso. `pass` es el pase al
  * lado y `reserve` la reserva al lado, para la relectura.
  */
-function besidePass({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, suites, now = Date.now(), readMemory = freeMemory } = {}) {
+function besidePass({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, suites, now = Date.now(), readMemory = freeMemory, suspended = suspendedHere } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, pass: null, reserve: null };
+  // con el modo suspendido en este repo (T-1295), el portón corre al lado de lo que haya, como sin turno
+  const susp = suspended({ home, env, arnes, now, note: false });
+  if (susp) return { ok: true, pass: null, reserve: null, suspended: susp.hasta };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const view = turnView({ home, env, now, sid });
   const { pass, passNote } = view;

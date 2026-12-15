@@ -211,6 +211,11 @@ Mientras la fecha no pasó (cuenta el día entero), en esos repos:
 - la coordinadora designada firma por delegación cualquier firma, de cualquier nivel, también lo de `approvals.owner_only`.
   Siguen las otras llaves: la máquina en `approvals.delegated_machines`, la designación confirmada, y pedida para otra sesión;
 - el pase adversarial no corre (`guides/automatic-reviews.md`, «Matriz 2»).
+- en la máquina no frenan el turno pesado para correr pruebas ni el paso «Preparar el pull request» antes de empujar, con
+  su matriz de cierre y el banco que ella pide. Lo que queda es la CI del pedido y el click del dueño para mezclar. Cada
+  freno que deja pasar lo dice en una línea y lo anota; `node scripts/lib/suspension.js report` arma el informe para
+  decidir al vencer: los rojos de la CI que un freno salteado habría atajado y los minutos entre el último commit y el
+  empuje, por sesión.
 
 Siguen siendo del dueño aun suspendido: la emergencia y las variables retiradas del freno de seguridad y del de
 producción, mergear salteando la CI, el pedido de alguien de afuera, cambiar origin o la configuración global de git, y
