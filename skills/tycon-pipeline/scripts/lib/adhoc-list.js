@@ -438,7 +438,7 @@ function esPruebaODocumentacion(abs) {
 function decideElCarril(abs) {
   const raiz = raizDe(abs);
   const rel = raiz ? norm(path.relative(raiz, abs)) : norm(abs);
-  return RE_DECIDE_EL_CARRIL.test(rel) || require('./risk-paths.js').esControlGrave(rel);
+  return RE_DECIDE_EL_CARRIL.test(rel) || require('./risk-paths.js').esControlGraveODeSeguridad(rel);
 }
 
 /** ¿El archivo es del repo del arnés? Sólo dentro de un repo de git (no por el nombre de una carpeta suelta). */
