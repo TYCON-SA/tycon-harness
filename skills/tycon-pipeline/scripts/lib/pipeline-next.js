@@ -36,6 +36,8 @@ const NOTA_CIERRE_5B = 'si el pase corrió, marker.js mark-adversarial-result <N
 // `dodRuntimeChecked` SIEMPRE —la story exenta la deja con «exenta: …»—, así que `next` no puede dar la prueba en vivo por
 // salteado y mandar al 8: chocaría contra ese freno después de obedecer a `next`. El motivo mecánico del salteo sigue a la vista en `skip_mechanical`.
 const NOTA_CIERRE_7C = 'marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"<ruta de la evidencia>"}\'';
+const STILL_7C_SIN_RUNTIME = 'la historia no declara pruebas en vivo (sin tests_done_*, sin E2E, sin tests/e2e/), pero el paso no se saltea: '
+  + 'falta la matriz por criterio en verde (marker.js run-check acmatrix, steps/step-10-live-check.md), que «Preparar el pull request» exige siempre';
 const NOTA_7C_EXENTA = 'La story está exenta de la verificación en vivo (dod_runtime_exempt: true): no hay nada que correr, pero el cierre '
   + 'de «Preparar el pull request» pide su constancia. Dejala con: marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"exenta: <la razón del frontmatter>"}\'.';
 
@@ -203,15 +205,18 @@ function computeNext() {
     }
     let done = STEPS_TABLE.isDone(marker, s.id);
     let skip = null;
+    let still = null;
     if (s.id === 'reviewers' && reloop) done = false;
     if (s.id === 'prepare-commit' && ultimoViejo) done = false;
     if (s.id === 'live-check' && !done && story) {
       // el único salteo que deja constancia: sin ella «Preparar el pull request» no cierra (ver NOTA_CIERRE_7C)
       if (storyIsExemptCheck(story)) skip = 'dod_runtime_exempt: true en frontmatter';
-      else if (!storyRequiresRuntimeEvidenceCheck(story)) skip = 'story NO declara runtime tests (sin tests_done_*, sin E2E, sin tests/e2e/)';
+      // sin pruebas en vivo declaradas el paso no se saltea: «Preparar el pull request» exige igual la matriz por criterio
+      // en verde (T-1194). Se dice como lo que falta del paso, no como un salteo
+      else if (!storyRequiresRuntimeEvidenceCheck(story)) still = STILL_7C_SIN_RUNTIME;
     }
     const round = s.id === 'reviewers' && reloop ? reloop.round : undefined;
-    const entry = { step: s.id, number: s.number, name: STEPS_TABLE.stepName(s.id, round), file: path.join(STEPS_DIR, s.file), done, ...(skip ? { skip_mechanical: skip } : {}),
+    const entry = { step: s.id, number: s.number, name: STEPS_TABLE.stepName(s.id, round), file: path.join(STEPS_DIR, s.file), done, ...(skip ? { skip_mechanical: skip } : {}), ...(still ? { still_required: still } : {}),
       ...(round ? { to_review: reloop.archivos } : {}), ...(round && reloop.chica ? { small_round: true } : {}),
       ...(s.id === 'prepare-commit' && ultimoViejo ? { again: 'los revisores cerraron después: lo preparado ya no es lo revisado' } : {}) };
     stepState.push(entry);
@@ -319,7 +324,7 @@ function computeNext() {
     note: exempt7c
       ? `${partes}${antesDelPase}Sigue ${etiqueta}. ${NOTA_7C_EXENTA}`
       : nextStep
-      ? `${partes}${antesDelPase}Sigue ${etiqueta}.${faltaRevisar} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
+      ? `${partes}${antesDelPase}Sigue ${etiqueta}.${faltaRevisar}${nextStep.still_required ? ` Ojo: ${nextStep.still_required}.` : ''} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
       : `${antesDelPase}No quedan pasos pendientes — cerrá con marker.js clear (o ${STEPS_TABLE.CLOSE_STEP.file} si vas a cerrar la story en ADO: «${STEPS_TABLE.CLOSE_STEP.name}»).`,
   };
 }
