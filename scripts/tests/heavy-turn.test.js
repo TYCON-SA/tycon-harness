@@ -1051,7 +1051,13 @@ test('Turno_DesdeElEmpuje_RespetaLaFilaSinAnotarse @T-1044', (t) => {
   const ana = asSid(m, 's-ana', { enqueue: false });
   assert.deepStrictEqual([ana.ok, ana.taken], [false, false]);
   assert.match(ana.message, /esperá el «arrancá»/i);
-  // Bea, que no esperaba, lo toma libre como siempre
+  // Bea, que no esperaba, tampoco se adelanta a Ana (T-1176): respeta la fila sin anotarse
+  const bea = asSid(m, 's-bea', { enqueue: false });
+  assert.deepStrictEqual([bea.ok, bea.taken], [false, false]);
+  assert.match(bea.message, /En la fila espera Ana/);
+  assert.ok(!fs.existsSync(waitFile(m, 's-bea')));
+  // sin nadie en la fila, lo toma libre como siempre
+  sinFila(m, 's-ana');
   assert.strictEqual(asSid(m, 's-bea', { enqueue: false }).taken, true);
   HT.release({ home: m.home, pid: process.pid });
 });
@@ -1104,10 +1110,13 @@ test('Turno_ConCoordinadora_EsperaElArranca (T10) @story-8.274 @ac-12 @ac-14', (
   assert.strictEqual(segunda.ok, false);
   assert.match(segunda.message, /esperá el «arrancá»/i);
   assert.ok(!fs.existsSync(HT.slotFiles(m.home)[1]));
-  // una espera de más de tres horas no cuenta: se borra
+  // una espera de más de tres horas no cuenta: se borra (sin Ana en la fila, que la frenaría por estar antes, T-1176)
+  const anaWait = fs.readFileSync(waitFile(m, 's-ana'));
+  sinFila(m, 's-ana');
   fs.writeFileSync(waitFile(m, 's-bea'), JSON.stringify({ sid: 's-bea', what: 'x', at: Date.now() - 3 * 3600000 - 1000 }));
   assert.strictEqual(said(() => secondAs(m, process.pid, memory(90), { CLAUDE_CODE_SESSION_ID: 's-bea' })).r.taken, true);
   HT.release({ home: m.home, pid: process.pid });
+  fs.writeFileSync(waitFile(m, 's-ana'), anaWait);
   fs.rmSync(HT.slotFiles(m.home)[0]);
   // la suite rápida del arranque no es un portón: su 77 no la anota, su espera no la frena y no gasta el «arrancá»
   slotOf(m, 0, other);
@@ -1150,14 +1159,16 @@ test('Turno_ReservaDeLaCoordinadora_FrenaAlPorton (T11) @story-8.274 @ac-13 @ac-
   assert.match(gate.message, /reservado .*revisores 9\.9/);
   // también frena el segundo lugar
   assert.strictEqual(said(() => secondAs(m, process.pid, memory(90))).r.ok, false);
-  // a los 90 minutos vence
+  // a los 90 minutos vence (Uma quedó anotada por su 77: fuera de la fila, para que no vaya antes, T-1176)
+  sinFila(m, 's-uma');
   assert.strictEqual(asSid(m, 's-bea', { now: Date.now() + 91 * 60000 }).taken, true);
   HT.release({ home: m.home, pid: process.pid });
   // con la sesión que reservó cerrada, a los 10 minutos
   fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-muerta', session: 'Vieja', what: 'pase 9.8', at: Date.now() - 5 * 60000 }));
   assert.strictEqual(asSid(m, 's-dani').ok, false);
   fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: 's-muerta', session: 'Vieja', what: 'pase 9.8', at: Date.now() - 11 * 60000 }));
-  // (Dani quedó anotada por su 77: la que prueba el vencimiento es otra, sin anotar)
+  // (Dani quedó anotada por su 77: la que prueba el vencimiento es otra, sin anotar, con la fila vacía, T-1176)
+  sinFila(m, 's-dani');
   assert.strictEqual(asSid(m, 's-eva').taken, true);
   HT.release({ home: m.home, pid: process.pid });
   // release --reserve la suelta; sólo la coordinadora reserva

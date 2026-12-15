@@ -21,6 +21,9 @@ const WINDOW_MS = 12 * 3600000;
 const LINE = /^\[(\d{4}-\d\d-\d\dT[\d:.]+Z)\] \[bg\] bg (retire|claimed-spare) ([0-9a-f]{8})\b(.*)$/;
 const RETIRE_TAIL = /^: ([\w-]+), idle ((?:\d+[dhms])+)(?: \[([^\]]+)\])?$/;
 const REASONS = { 'low memory': 'falta de memoria' };
+// sin motivo entre corchetes: el retiro de siempre de Claude Code. `idle-prompt` es el de la sesión quieta esperando un
+// mensaje; sin falta de memoria, la cierra a las 8 h, aunque haya anotado que espera su turno (T-1254)
+const BARE_REASONS = { 'idle-prompt': 'llevar horas quieta' };
 const UNIT_MIN = { d: 1440, h: 60, m: 1, s: 1 / 60 };
 
 // «2h», «27m», «1h5m»: los minutos enteros
@@ -108,7 +111,7 @@ function retiredSessions({ home, now = Date.now(), claudeDir } = {}) {
     if (kind === 'claimed-spare') { last.set(short, null); continue; }
     const r = RETIRE_TAIL.exec(rest);
     if (!r) return { measured: false, why: `no entiendo un retiro del registro de fondo de Claude Code: ${piece(line)}`, bytesRead: read.bytes, retired: [] };
-    const reason = !r[3] ? r[1] : REASONS[r[3]] || `un motivo que no conozco: ${piece(r[3])}`;
+    const reason = !r[3] ? BARE_REASONS[r[1]] || r[1] : REASONS[r[3]] || `un motivo que no conozco: ${piece(r[3])}`;
     last.set(short, { short, at, reason, idleMin: idleMinutes(r[2]) });
   }
   const retired = [];

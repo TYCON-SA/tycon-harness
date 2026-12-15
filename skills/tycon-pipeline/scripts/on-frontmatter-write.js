@@ -57,10 +57,12 @@ function readEvent() {
   }
 }
 
+// Los campos de primer nivel del encabezado, con fines de renglón de Unix o de Windows: un `\r` que quede al final del
+// renglón deja al campo sin leer.
 function parseFrontmatter(content) {
-  const m = content.match(/^---\n([\s\S]*?)\n---/);
+  const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return {};
-  const lines = m[1].split('\n');
+  const lines = m[1].split(/\r?\n/);
   const out = {};
   for (const line of lines) {
     const mm = line.match(/^([a-zA-Z_][a-zA-Z0-9_-]*):\s*(.+)$/);
@@ -429,6 +431,10 @@ function destinoDelParche(event, filePath) {
 }
 
 function contenidoPorParche(event, filePath, oldContent) {
+  // el parche llega con `\n`: sobre un archivo con renglones de Windows se aplica en `\n` y el resultado vuelve a `\r\n`
+  if (oldContent.includes('\r\n')) {
+    return contenidoPorParche(event, filePath, oldContent.replace(/\r\n/g, '\n')).replace(/\n/g, '\r\n');
+  }
   const ti = event.tool_input || {};
   const parche = String(ti.command || ti.patch || ti.input || '').replace(/\r\n/g, '\n');
   const cwd = (event.cwd && String(event.cwd)) || process.cwd();

@@ -2849,6 +2849,62 @@ test('F159 T4 Open_Reuse_SeNiegaSinCarpetaOConOtraSesion: --reuse sin repo, sin 
   assert.deepStrictEqual(f.rest, ['el encargo']);
 });
 
+test('Open_TaskFile_OpensWithTheFileText @T-1171: el encargo de --task-file llega entero al lanzador, sin pasar por la consola', () => {
+  const t = toy();
+  const taskFile = path.join(t.root, 'encargo.txt');
+  // la marca de orden de bytes y los \r\n de un editor de Windows no llegan; los renglones del encargo, sí
+  fs.writeFileSync(taskFile, `${String.fromCharCode(0xFEFF)}Arreglá el freno de sed -i.\r\nDetalle en la ficha.\r\n\r\n`);
+  // lo que arma la línea de comandos para `open`, con el lanzador de prueba
+  const args = C.openArgs(C.flags(['--name', 'n1', '--cwd', t.root, '--task-file', taskFile]), { ...t.opts, ...caller(t), launcher: launcher(t) });
+  assert.strictEqual(args.error, undefined, args.error);
+  assert.strictEqual(args.opts.task, 'Arreglá el freno de sed -i.\nDetalle en la ficha.');
+  const r = C.open(args.opts);
+  assert.strictEqual(r.ok, true, r.message);
+  const argv = launched(t).argv;
+  assert.strictEqual(argv[argv.indexOf('--') + 1], 'Arreglá el freno de sed -i.\nDetalle en la ficha.');
+  // sin --task-file, el encargo es lo que va después de `--`, como siempre
+  assert.strictEqual(C.openArgs(C.flags(['--name', 'n1', '--', 'el', 'encargo'])).opts.task, 'el encargo');
+  // UTF-16 con su marca, en los dos órdenes: lo que escribe PowerShell 5.1 con `>` o Out-File
+  const little = path.join(t.root, 'encargo-le.txt');
+  fs.writeFileSync(little, Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from('Encargo en UTF-16.\r\n', 'utf16le')]));
+  assert.deepStrictEqual(C.taskOf(C.flags(['--task-file', little])), { task: 'Encargo en UTF-16.' });
+  const big = path.join(t.root, 'encargo-be.txt');
+  fs.writeFileSync(big, Buffer.concat([Buffer.from([0xFE, 0xFF]), Buffer.from('Encargo al revés.', 'utf16le').swap16()]));
+  assert.deepStrictEqual(C.taskOf(C.flags(['--task-file', big])), { task: 'Encargo al revés.' });
+});
+
+test('Open_TaskFile_MissingEmptyOrWithInlineTask_ClearError @T-1171: archivo que no está, vacío o junto con `--`: error que lo nombra, sin encargo', () => {
+  const t = toy();
+  const missing = path.join(t.root, 'no-esta.txt');
+  const r1 = C.taskOf(C.flags(['--name', 'n1', '--task-file', missing]));
+  assert.strictEqual(r1.task, undefined);
+  assert.match(r1.error, /no pude leer el encargo de .*no-esta\.txt \(ENOENT\)/);
+  const empty = path.join(t.root, 'vacio.txt');
+  fs.writeFileSync(empty, ' \r\n\n');
+  const r2 = C.taskOf(C.flags(['--name', 'n1', '--task-file', empty]));
+  assert.strictEqual(r2.task, undefined);
+  assert.match(r2.error, /vacio\.txt está vacío: falta el encargo/);
+  const r3 = C.taskOf(C.flags(['--name', 'n1', '--task-file', empty, '--', 'otro encargo']));
+  assert.strictEqual(r3.task, undefined);
+  assert.match(r3.error, /--task-file y un encargo después de «--» no van juntos/);
+  // UTF-16 sin marca: lleva ceros y no es texto que se pueda pasar al lanzador
+  const binary = path.join(t.root, 'sin-marca.txt');
+  fs.writeFileSync(binary, Buffer.from('Encargo', 'utf16le'));
+  const r4 = C.taskOf(C.flags(['--task-file', binary]));
+  assert.strictEqual(r4.task, undefined);
+  assert.match(r4.error, /sin-marca\.txt no es texto/);
+  // UTF-16 cortado a la mitad de un carácter, en los dos órdenes: el mismo error, no una excepción
+  for (const mark of [[0xFF, 0xFE], [0xFE, 0xFF]]) {
+    const cut = path.join(t.root, `cortado-${mark[0]}.txt`);
+    fs.writeFileSync(cut, Buffer.from([...mark, 0x00, 0x45, 0x00]));
+    assert.match(C.taskOf(C.flags(['--task-file', cut])).error, /cortado-\d+\.txt no es texto/);
+  }
+  // la línea de comandos sale con 2 y lo dice, sin abrir nada
+  const cli = spawnSync(process.execPath, [COORD, 'open', '--name', 'n1', '--cwd', t.root, '--task-file', missing], { encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: t.home, USERPROFILE: t.home } });
+  assert.strictEqual(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr, /no pude leer el encargo/);
+});
+
 test('F159 T5 Open_CarpetaSinAprobar_TraeLoQueDijoClaudeCode: con --cwd, el mensaje de siempre más la primera línea cruda de Claude Code, recortada', () => {
   const t = toy();
   const r = open(t, { name: 'n1', task: 'algo', launcher: launcher(t, 'untrusted') });
@@ -3976,6 +4032,23 @@ test('T46 CapNotice_QueueWithOneRunning @story-8.291 @ac-12: con gente en la fil
   // (c) dos
   slot(t, 1, { sid: 's-bea', session: 'Bea', what: '129 suites de repo' });
   assert.match(C.capNotice(opts(62)), /^Coordinación: corren Uma \(.*\) y Bea \(.*\); cuando termine una, sigue Ana\.$/m);
+});
+
+// 🔴 mutación: ofrecer el segundo turno a la que espera un pase (el aviso mandaba reservárselo y `reserve` lo negaba).
+test('T46B CapNotice_PassWaitingBesideRun @T-1176: con una corriendo y la memoria sobre el piso, el pase que espera no entra al lado', () => {
+  const t = coordinated();
+  const opts = (pct) => ({ ...t.opts, sessionId: 'coord-1', readMemory: reader(pct) });
+  session(t, 's-ana', 'Ana', { status: 'idle', statusUpdatedAt: mins(30) });
+  const waits = path.join(t.state, 'coordination', 'suite-waits');
+  fs.mkdirSync(waits, { recursive: true });
+  fs.writeFileSync(path.join(waits, 's-ana.json'), JSON.stringify({ sid: 's-ana', what: 'pase adversarial (Workflow)', at: mins(10) }));
+  slot(t, 0, { sid: 's-uma', session: 'Uma', what: '229 suites de repo' });
+  const n = C.capNotice(opts(62));
+  assert.match(n, /^Coordinación: corre Uma \(.*\); la segunda no entra \(un pase no va al lado de una ejecución grande\): cuando termine, sigue Ana\.$/m);
+  assert.doesNotMatch(n, /reserve --for|hay lugar para una segunda/);
+  // la regla es la de heavy-turn.js: lo que espera una ejecución grande sí entra
+  fs.writeFileSync(path.join(waits, 's-ana.json'), JSON.stringify({ sid: 's-ana', what: 'test-changed: 40 suite(s)', at: mins(10) }));
+  assert.match(C.capNotice(opts(62)), /hay lugar para una segunda \(memoria libre 62 %, piso 40 %\): dale el «arrancá» a Ana: heavy-turn\.js grant --to [\w-]+\./);
 });
 
 // 🔴 mutación: dar el segundo lugar con el otro ilegible, frenar por el lector caído, o medir sin coordinadora.

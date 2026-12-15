@@ -197,6 +197,31 @@ La firma de una exención (`escape:dod_runtime_exempt`, `escape:advisors_exempt`
 la historia, en `.tycon/exemptions.jsonl`, y se commitea con ella: el portón del commit y el de CI frenan una exención
 que se agrega sin su renglón, se haya escrito por donde se haya escrito. Ese archivo no se escribe a mano.
 
+### El modo suspendido
+
+El dueño puede suspender por unos días los controles que más esperan, en los repos que elige. Va en el perfil del equipo,
+y sólo ahí:
+
+```json
+"approvals": { "suspended_until": { "until": "AAAA-MM-DD", "repos": ["tycon-harness"] } }
+```
+
+Mientras la fecha no pasó (cuenta el día entero), en esos repos:
+
+- la coordinadora designada firma por delegación cualquier firma, de cualquier nivel, también lo de `approvals.owner_only`.
+  Siguen las otras llaves: la máquina en `approvals.delegated_machines`, la designación confirmada, y pedida para otra sesión;
+- el pase adversarial no corre (`guides/automatic-reviews.md`, «Matriz 2»).
+
+Siguen siendo del dueño aun suspendido: la emergencia y las variables retiradas del freno de seguridad y del de
+producción, mergear salteando la CI, el pedido de alguien de afuera, cambiar origin o la configuración global de git, y
+nombrar, confirmar o retirar a la coordinadora. Tampoco cambia lo que la CI pide con el cuadro del dueño (el cambio de
+control y las exenciones). El freno de producción y el de borrados y empujes forzados no cambian.
+
+El repo se reconoce por el nombre de su origin, no por su carpeta. En los demás repos todo sigue igual. La fecha vale a 7
+días o menos de hoy: más lejos, el perfil no pasa la validación (`scripts/ci/check-profile-levels.js`) y no suspende
+nada. Al pasar la fecha todo vuelve solo; la opción escrita no hace nada y se puede borrar cuando se quiera. La regla vive
+en `scripts/lib/suspension.js`.
+
 ## Quién firma cada nivel
 
 El nivel que rige es el mayor entre la tabla de arriba y lo que suba el perfil (`approvals.levels`). Quién lo firma
@@ -972,7 +997,9 @@ dicen de qué parte es cada archivo (`story-format.md` §1.1, «La parte que val
 
 - Si cambiaste código, no guarda sin una ejecución de pruebas en verde sobre lo que guardás. La corrés vos con
   `marker.js adhoc test -- <el comando de las pruebas>`, que anota el resultado y la huella de lo probado. Si cambiás
-  código después, esa ejecución se vence y hay que repetirla. Si sólo tocaste guías o datos, no la pide.
+  código después, esa ejecución se vence y hay que repetirla. Si sólo tocaste guías o datos, no la pide. En el repo del
+  arnés el comando es `node scripts/tools/test-changed.js --lane`, las pruebas de lo tocado: la ejecución amplia la hace la
+  CI del pedido.
 - Si pasaste el tope de archivos con tu click, el código no se guarda en la rama principal del repo (la que el remoto
   tiene por defecto; si no se puede leer, `main` y `master`): creá vos una rama con `git switch -c <nombre>` y guardá
   ahí, con las pruebas en verde. Dentro del tope, esta regla no mira la rama.

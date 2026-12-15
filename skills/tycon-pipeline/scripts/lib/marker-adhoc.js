@@ -882,9 +882,23 @@ function cmdAdhoc(sub, payloadJson) {
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero
     // queda en la terminal, antes de la firma, y en adhoc.log
     const datosDelCarril = payload.datos || (actual && actual.datos) || null;
-    const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     // lo lee quien firma: sin saltos de línea ni escapes que armen renglones falsos
     const { enUnRenglon } = require('./adhoc-screen.js');
+    // una lista que toca una pantalla y va sin maqueta se dice antes de la firma (T-1218): el freno de guardar la pide recién
+    // al commit, y anotarla después es firmar de nuevo. La conservada de la misma copia cuenta; el arreglo de un rojo de
+    // CI no tiene maqueta. En el resumen va corto, antes del motivo que se corta a los 200; el motivo entero, en la terminal
+    let pantallasSinMaqueta = [];
+    const conservaMaqueta = actual && actual.mockup && !require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
+    if (!maqueta && !conservaMaqueta && payload.ciRojo === undefined) {
+      try { pantallasSinMaqueta = require('./adhoc-screen.js').pantallasDeLaLista(allowedFiles); } catch (e) {
+        console.error(`⚠ marker.js adhoc set: no pude ver si la lista toca una pantalla (${String(e && e.message || e).split('\n')[0]}): si la toca, al guardar se pide la maqueta aprobada y una captura.`);
+      }
+    }
+    if (pantallasSinMaqueta.length) {
+      const nombradas = pantallasSinMaqueta.map((f) => enUnRenglon(LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)));
+      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido. Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
+    }
+    const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${pantallasSinMaqueta.length ? ', pantalla sin maqueta' : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);
     const firmas = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
     // la misma regla que mira el freno: pasar el tope es otra firma
@@ -1086,6 +1100,9 @@ function cmdAdhoc(sub, payloadJson) {
     process.stdout.write(JSON.stringify(obj, null, 2) + '\n');
     // el aviso de las pruebas, al abrir y no recién al guardar; por la salida de errores: el JSON queda igual (@story-8.319)
     console.error(`Si este camino corto cambia código, guardar pide una corrida en verde: ${require('./open-runs.js').markerEstable(os.homedir())} adhoc test -- <el comando de las pruebas>. Si cambiás código después, se vence.`);
+    // en el repo del arnés el comando es uno, las pruebas de lo tocado (save-brake.js `textoFaltanLasPruebas`). Se mira si
+    // el comando está en la carpeta, no el criterio del arnés: leerlo avisa cuando el arnés no está instalado
+    if (fs.existsSync(path.join(carpetaDeLaLista, 'scripts', 'tools', 'test-changed.js'))) console.error('En el repo del arnés, el comando es node scripts/tools/test-changed.js --lane: las pruebas de lo tocado; el resto de las pruebas lo corre la CI del pedido.');
     if (ciRojo) console.error(`Arreglo del rojo de CI del pedido #${ciRojo.pedido}: sin plan ni revisores. Antes de guardar corre el control «${ciRojo.control}»; después de empujar, ${require('./open-runs.js').markerEstable(os.homedir())} adhoc ci-wait espera la compilación y cierra el arreglo con el verde.`);
     process.exit(0);
   }

@@ -25,7 +25,7 @@ const { resolveSessionId } = require('./session-id.js');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta, sinComillasPegadas } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
-const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
+const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
 const GA = require('./bash-gate-git-archive.js');
@@ -37,7 +37,8 @@ const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, citarParaElShell, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
-const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
+const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
+const EW = require('./bash-gate-editor-words.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
 
 // las cinco de abajo sólo las usa este módulo: viven acá para que bash-gate-expansions.js quede debajo del tope de tamaño
@@ -289,7 +290,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
           if (deCopia) { out.push(deCopia); continue; }
           if (pruebaRevisada(g.archivo)) { if (!g.grande) siguientes.push(g.texto); continue; }
-          if (AR.grandeQueNombraConstancia(g)) out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
+          if (AR.grandeQueNombraConstancia(g)) out.push(SH_TEST.motivoDelGuionGrande(g.archivo, cmd, cwd, sesion));
           if (g.grande) continue;
           // sin los merges que una prueba hace en su laboratorio de mktemp
           const texto = SH_TEST.sinIntegracionesDelLaboratorio(g.archivo, g.texto, cmd);
@@ -695,57 +696,6 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
 // mientras se lee el comando con la carpeta escrita (abajo): esa lectura no abre otra
 let leyendoConLaCarpeta = false;
 
-// Un `for … in` del shell. Lo único que se deja de mirar es el programa que se le pasa a un intérprete que no es un
-// shell (`python -c '…'`, `node -e "…"`, `ruby`/`perl`/`php`, o el heredoc de `python3 - <<'PY'`): su `for p in (…):`
-// no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
-//   · el nombre del intérprete está en posición de comando (no dentro de un texto: `echo "usar node -e"; for …`);
-//   · el programa es un texto cerrado; entre comillas dobles, sin `$(…)` ni comillas invertidas, que el shell sí corre;
-//   · el heredoc es exactamente `<intérprete> [- [argumentos]] <<MARCA`, y se cierra con un renglón que es la marca (con
-//     la marca sin comillas, sin `$(…)` ni comillas invertidas adentro). Los argumentos van sólo detrás de `-`, que dice
-//     que el programa es el heredoc (con `-e`, `-c` o un guion nombrado, el heredoc es la entrada de otro programa, que
-//     puede pasársela a un shell). Cada uno es una palabra hecha de texto, comillas y variables (`"$S/x.sh"`): sin
-//     `$(…)`, comillas invertidas ni redirecciones, que correrían o cambiarían algo antes del programa;
-//   · el intérprete arranca un comando (al principio, o después de `|`, `;`, `&&` o un salto de renglón): no es el
-//     argumento de otro programa (`eval node -e …`);
-//   · el heredoc es el único del renglón que lo abre, y ese renglón no sigue al anterior con `\`;
-//   · fuera de las comillas no hay un comentario (`# …`), ni un `$'…'`, ni un heredoc cuya marca no sea una palabra
-//     simple (`<<\MARCA`, `<<D-C`, `<<'D OC'`), ni un renglón que sigue al anterior con `\`: la lectura de las comillas
-//     no conoce esas formas.
-const INTERPRETE_NO_SHELL = String.raw`(?:[^\s;&|()'"]*\/)?(?:python[\d.]*|node|nodejs|ruby|perl|php)`;
-const CUERPO_POR_OPCION = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:\s+-[A-Za-z]+)*\s+-[ceE]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')`, 'g');
-// (una variable se lee de una sola manera: `$A0` no es `$A` y `0`, si no la expresión tarda de más con muchas)
-const VARIABLE_SIMPLE = String.raw`\$(?:[A-Za-z_]\w*(?!\w)|\{[A-Za-z_]\w*\})`;
-const ARGUMENTO_SIMPLE = String.raw`(?:'[^'\n]*'|"(?:[^"\\$\`\n]|${VARIABLE_SIMPLE})*"|[^\s;&|()<>'"\`$\\#]|${VARIABLE_SIMPLE})+`;
-const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-(?:[ \t]+${ARGUMENTO_SIMPLE})*)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
-const CORRE_EL_SHELL = /\$\(|`/;
-function forDelShell(cmd) {
-  const s = String(cmd || '');
-  if (!FOR_IN.test(s)) return false;
-  const es = posicionesDeComando(s);
-  let fuera = '';
-  for (let i = 0; i < s.length; i++) fuera += es[i] ? s[i] : ' ';
-  if (/(?:^|[\s;&|()])#/.test(fuera) || /\$'|\\\r?\n/.test(s)) return true;
-  for (const m of s.matchAll(/(?<!<)<<(?!<)-?[ \t]*(\S*)/g)) if (!/^(['"]?)[A-Za-z_]\w*\1(?:$|[;&|)])/.test(m[1])) return true;
-  const enComando = (i) => es[i] === true;
-  const t = s
-    .replace(CUERPO_POR_OPCION, (todo, antes, interprete, cuerpo, en) => {
-      const ini = en + antes.length;
-      if (!enComando(ini) || !enComando(ini + interprete.length - 1)) return todo;
-      if (cuerpo[0] === '"' && CORRE_EL_SHELL.test(cuerpo)) return todo;
-      return `${antes}${interprete}''`;
-    })
-    .replace(CUERPO_POR_HEREDOC, (todo, antes, apertura, comilla, _marca, cuerpo, cierre, en) => {
-      if (!enComando(en + antes.length)) return todo;
-      // el renglón que lo abre: el único heredoc, y no la continuación del anterior
-      const desde = s.lastIndexOf('\n', en + antes.length - 1) + 1;
-      const renglon = s.slice(desde, s.indexOf('\n', en + antes.length));
-      if ((renglon.match(/<</g) || []).length !== 1 || /\\[ \t]*$/.test(s.slice(0, desde).replace(/\n$/, ''))) return todo;
-      if (!comilla && CORRE_EL_SHELL.test(cuerpo)) return todo;
-      return `${antes}${apertura}${cierre}`;
-    });
-  return FOR_IN.test(t);
-}
-
 // `deGit`: los archivos que escriben `git apply|am|checkout|restore`, ya resueltos en su copia (bash-gate-git-batch.js):
 // cuentan aunque el comando no tenga otra forma de escribir
 function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = [], deGit = []) {
@@ -844,7 +794,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   // con su comodín expandido; la que no se sabe resolver frena
   const carpetasDeCd = [];
   const cdSinResolver = [];
-  if (enSitio && cdInicial(cmd) == null) {
+  if (enSitio && cdInicial(cmd) == null && EW.editorQueCorre(cmd)) {
     // un comodín puede dejar varias carpetas: el `cd` que sigue se resuelve desde todas
     let previas = [sesion];
     const absoluta = (v, b) => resolveTarget(v, b, process.platform, { homeVariable: true });
@@ -879,6 +829,8 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   const conRef = /\bgit\b[^\n;&|]*\scheckout\s+(?!--)[^\s-]\S*\s+--|\bgit\b[^\n;&|]*\srestore\b[^\n;&|]*\s(?:--source|-s)\b/.test(String(cmd));
   const soloRepone = new Set(conRef ? [] : destinosB.filter((d) => d.kind === 'restore').map((d) => d.raw));
   const nombradas = seds ? seds.map((x) => x.archivo) : palabrasDelEditor(cmd);
+  // la carpeta que cuenta entera, sólo la que nombra un comando que corre (T-1157)
+  const delEditor = enSitio ? EW.carpetasDelEditor(cmd, nombradas) : [];
   const crudos = [
     ...targets,
     ...deGit,
@@ -890,11 +842,11 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? nombradas : (forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? nombradas : (EW.forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)
-  const porCarpeta = new Set([...borrados, ...(enSitio ? nombradas : [])]);
+  const porCarpeta = new Set([...borrados, ...delEditor]);
   const adentro = (dir) => mdAdentro(dir);
   const vistos = new Set();
   const repuestos = new Set();   // las que sólo se nombran como algo que se repone
@@ -1217,4 +1169,4 @@ function constanciasSinHuella(event, opts = {}) {
 }
 
 
-module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell };
+module.exports = { constanciasTocadas, historiasPorConsola, coordinadoraPorConsola, constanciasSinHuella, forDelShell: EW.forDelShell };

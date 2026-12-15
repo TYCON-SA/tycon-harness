@@ -124,6 +124,20 @@ test('T39 StoryGate_EsperaDeTurno_SigueOcupada @story-8.202 @ac-34', () => {
   assert.strictEqual(IO.waitingTurn(E.estado, 's-sin-nota'), null);
 });
 
+test('T39b ArregloRapido_EsperaDeTurno_NoVence @T-1250: el arreglo rápido de la que espera su turno no vence a las 6 h; sin nota, o con la espera de más de 24 h, sí', () => {
+  // 🔴 mutación: readAdhoc sin mirar la espera anotada → a las 6 h el camino corto cierra y pide otra firma del dueño
+  const E = entorno();
+  const adhoc = (sid, horas) => IO.writeAdhoc(E.estado, sid, { reason: 'arreglo chico', maxFiles: 2, files: [], declaredAt: hace(horas + 1), lastTouch: hace(horas) });
+  adhoc('s-espera', 8);
+  E.espera('s-espera', 7);
+  adhoc('s-sin-nota', 8);
+  adhoc('s-nota-vieja', 30);
+  E.espera('s-nota-vieja', 30);
+  assert.ok(IO.readAdhoc(E.estado, 's-espera'), 'la que espera su turno conserva el arreglo rápido');
+  assert.strictEqual(IO.readAdhoc(E.estado, 's-sin-nota'), null, 'sin nota, vence a las 6 h como siempre');
+  assert.strictEqual(IO.readAdhoc(E.estado, 's-nota-vieja'), null, 'una espera de más de 24 h no lo protege');
+});
+
 test('T40 Poda_GuardaCopia_YRestoreLaRearma @story-8.202 @ac-35', () => {
   const E = entorno();
   E.arrancar('s-podada', 30);

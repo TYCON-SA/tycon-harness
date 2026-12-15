@@ -270,7 +270,7 @@ Estado por sesión en `active/<sessionId>.json` de la carpeta del estado (`marke
 - Checks: `marker.js run-check <name> -- <cmd>` (exit code real).
 - Recovery: `marker.js adopt-session <sid-viejo>` · `list-all` · `find-by-story <id>` ·
   `clear-session <sid>` · `update-story-status <spec> <estado>`.
-- Preparar el pull request: la persona aprueba el pull request, no el commit; termina con `marker.js clear` + `marker.js update-story-status <spec> review` (las horas NO se cierran).
+- Preparar el pull request: la persona aprueba el pull request; termina con `marker.js clear` y la historia en review desde antes del commit (`update-story-status`; horas abiertas).
 
 Hooks: `on-prompt.js` (intención de story, conflicto cross-sesión, "listo" con pasos pendientes),
 `on-edit.js` (registra ediciones), `on-write-collision.js`, `on-story-gate.js` + `on-bash-write-gate.js`

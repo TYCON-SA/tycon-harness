@@ -378,6 +378,18 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const [ruta, why] of Object.entries(W.NOT_ON_WINDOWS)) { assert.ok(rutas.has(ruta), ruta); assert.ok(String(why).trim().length > 10, ruta); }
 });
 
+test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 el instalador del freno de producción no corre en Windows, con su motivo', () => {
+  const ruta = 'tests/install-guard.test.sh';
+  assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del instalador no está declarada fuera de Windows');
+  assert.match(W.NOT_ON_WINDOWS[ruta], /no se instala en Windows/);
+  assert.match(W.NOT_ON_WINDOWS[ruta], /sólo desde una Mac/);
+  // es una decisión, no una falla anotada: no va en las dos listas
+  const { known } = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'windows-pr-known.json'), 'utf8'));
+  assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
+  // el catálogo de producción sí se revisa en Windows: su suite corre
+  assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
+});
+
 test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suite roja y los tiempos del renglón marcado', () => {
   const out = [
     'suites-portables: parte 1 de 8 …',
@@ -522,6 +534,25 @@ test('T22 @fix-T-1149 el corte por tiempo de prod-access-guard y bash-write-afte
   const v = W.verdict(r, { known: list.known, isWin: true });
   assert.deepStrictEqual(v.findings.map((f) => f.id), []);
   assert.strictEqual(v.knownFindings.length, cut.length);
+});
+
+test('T23 @fix-T-1180 una suite de los frenos que va en partes: cada parte con su peso de Windows, y lejos de su tope', () => {
+  const { partitioned, PART_FILE } = require('./lib/suite-parts.js');
+  const { weights, ownNames } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
+  const split = [...partitioned(__dirname)].filter(([base]) => W.BRAKE_SUITES.test(base));
+  assert.ok(split.some(([base]) => base === 'safety-escape.test.js'), 'safety-escape va en partes');
+  const run = new Set(W.brakeSuites().map((r) => path.posix.basename(r)));
+  // una corrida tarda hasta un 15 % más que otra con el mismo código: con tres cuartos del tope queda lugar para crecer
+  const most = 0.75 * W.BRAKE_SUITE_CAP_S;
+  for (const [base, parts] of split) {
+    for (let k = 1; k <= parts; k++) {
+      const part = base.replace(/\.test\.(js|sh)$/, `.p${k}.test.$1`);
+      assert.ok(PART_FILE.test(part) && run.has(part), `${part} no corre en Windows`);
+      // sin peso propio llevaría el del nocturno, mucho menor, y una parte en el borde no se vería
+      assert.ok(ownNames.has(part), `${part} no tiene peso en el juego «windows»`);
+      assert.ok(weights[part] <= most, `${part} tarda ${weights[part]} s en Windows: pasa de ${most} s y su tope es de ${W.BRAKE_SUITE_CAP_S} s; sumale una parte a ${base} en suite-parts.json`);
+    }
+  }
 });
 
 test('T15 @fix-T-1104 installed-tree: los ganchos de PreToolUse se leen con su matcher y se eligen como Claude Code', () => {

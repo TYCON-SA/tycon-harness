@@ -2267,6 +2267,17 @@
       "requiere": []
     },
     {
+      "__nota": "T-1071: el freno de producción con un reloj vencido (el propio o el de quien lo lanza) frena lo que menciona algo protegido; lo que no, pasa como antes.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-slow-clock.test.js",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "scripts/production/**",
+        "scripts/lib/**"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-stale-content.test.js",
       "requiere": []
@@ -3241,51 +3252,57 @@
       "requiere": []
     },
     {
-      "__nota": "Parte 1 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 1 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p1.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 2 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 2 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p2.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 3 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 3 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p3.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 4 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 4 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p4.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 5 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 5 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p5.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 6 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 6 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p6.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 7 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 7 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p7.test.js",
       "requiere": []
     },
     {
-      "__nota": "Parte 8 de 8 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "__nota": "Parte 8 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
       "raiz": "arnes",
       "ruta": "tests/safety-escape.p8.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 9 de 9 de tests/safety-escape.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). Los escapes del freno de seguridad (y los de la revisión de producción y de nombres) los autoriza la persona con su frase en el chat; el agente no se los pone solo.",
+      "raiz": "arnes",
+      "ruta": "tests/safety-escape.p9.test.js",
       "requiere": []
     },
     {
@@ -6690,6 +6707,12 @@
       "__nota": "T-1123: el lugar guardado para el paso siguiente de una misma sesión (heavy-turn.js next). La sesión que encadena dos tareas pesadas guarda su lugar mientras corre la primera, y la segunda lo usa sin el «arrancá» ni la memoria; sin guardarlo sale con 77 como antes. Un solo paso siguiente; nunca para un pase, y con el lugar guardado o el pase propio en vuelo no van juntos; sin usarse en 10 minutos se libera solo y la toma siguiente lo dice; otra sesión no lo toma. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-next.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1176: la regla del segundo turno, una sola para el aviso de la coordinadora y heavy-turn.js (un pase no va al lado de una ejecución grande: grant no da ese «arrancá»), y la fila al liberarse el turno (take y next no se adelantan a la que espera; la coordinadora no frena; la espera declarada con la nota también es fila). Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/heavy-turn-second-rule.test.js",
       "requiere": []
     },
     {

@@ -185,13 +185,25 @@ test('8.141 T7 Signatures_AdhocLane_FueraDeLosGrupos', () => {
 function archivosDelRepo(dir = RAIZ, rel = '') {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', '.advisors', '.codegraph'].includes(e.name)) continue;
+    if (['node_modules', '.git', '.advisors', '.codegraph'].includes(e.name) || e.name.startsWith('.prod-saved-')) continue;
     const r = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) out.push(...archivosDelRepo(path.join(dir, e.name), r));
     else if (/\.(js|sh|ps1|json|md|yaml|yml|html)$/.test(e.name)) out.push(r);
   }
   return out;
 }
+
+// prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer.
+// 🔴 Falla con: un recorrido que entra a esa carpeta (da rojo cuando las dos suites corren a la vez).
+test('T-1198 ArchivosDelRepo_SalteaElJugueteDeProdSaved', () => {
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'signatures-guide-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts', 'cerrado.sh'), '');
+    fs.writeFileSync(path.join(dir, 'queda.sh'), '');
+    assert.deepStrictEqual(archivosDelRepo(dir), ['queda.sh']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 // 8.141 T17 SignaturesGuide_TraeAdhocLane @story-8.141 @ac-7 @ac-11
 // 🔴 Falla con: la guía de coordinación sin el relevo local, el portón pidiendo la cita, o un archivo que todavía nombra

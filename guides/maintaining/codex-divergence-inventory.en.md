@@ -313,11 +313,13 @@ rule. The brake cuts the form as it does every invocation of the door. Bench cas
 `codex-frena-abrir-firewall` (`40-prod-access-guard.json`). The query from a file (`--file`) does not pass in
 either tool; in Codex it is cut like every invocation of the door. Case: `codex-frena-archivo`.
 
-**Windows**: the binary reads `%PROGRAMDATA%\ClaudeCode\managed-settings.json`; the startup notice
-(`production-notice.js`) is registered by the `.ps1`, and the `.ps1` installs the global git hooks in
-the full profile, so the catalog's lint (`.tycon/production.json`) runs there too. The brake itself is
-not installed on Windows: the startup notice says so and sends production work only to a Mac with the
-brake.
+**Windows**: the brake is not installed there, by the owner's decision: production is touched only from a Mac with the
+brake. The binary reads `%PROGRAMDATA%\ClaudeCode\managed-settings.json`, but with Claude Code the brake does not run,
+because only its installer registers it, and that one is for macOS; with Codex it runs through the common Windows launcher
+(`run-sh-hook.js --gate`), without a protected copy or a clock. What does run is the startup notice
+(`production-notice.js`), which the `.ps1` registers and which says the brake is not installed and sends production work
+only to a Mac with the brake, and the catalog's lint (`.tycon/production.json`), through the global git hooks the `.ps1`
+installs in the full profile. Stated in `guides/production-with-permission.en.md`, «Only on a Mac».
 
 ## Reviewers without the CLAUDE.md — ③ asymmetry DECLARED (2026-09-19)
 

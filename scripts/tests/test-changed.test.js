@@ -113,11 +113,12 @@ test('T4 TestChanged_Entorno_CasaVaciaBaseYTmpdir @story-10.3 @ac-3', () => {
   assert.equal(env.TYCON_DIFF_BASE, undefined, 'el corredor no la pasa a las suites: no se promete');
   assert.ok(!/\.claude/.test(env.TMPDIR), env.TMPDIR);
   assert.ok(!env.TMPDIR.endsWith('/') && !env.TMPDIR.includes('//'), env.TMPDIR);
-  assert.equal(env.PATH, '/bin');
+  // el Node que corre el comando va primero (T-1231): el corredor enlaza el primer `node` del PATH
+  assert.equal(env.PATH, [path.dirname(process.execPath), '/bin'].join(path.delimiter));
   // la carpeta interna de git que git antepone al PATH (rebase -x, bisect run, un gancho) va al final: el corredor enlaza
   // el primer git, y el de ahí no encuentra sus plantillas
   const conInterna = tc.runnerEnv({ PATH: ['/x/git-core', '/usr/bin'].join(path.delimiter), GIT_EXEC_PATH: '/x/git-core', HOME: '/h' }, { only: ['tests/a.test.js'] });
-  assert.equal(conInterna.PATH, ['/usr/bin', '/x/git-core'].join(path.delimiter));
+  assert.equal(conInterna.PATH, [path.dirname(process.execPath), '/usr/bin', '/x/git-core'].join(path.delimiter));
   assert.equal(conInterna.GIT_EXEC_PATH, undefined);
   assert.match(tc.upstreamWarning('origin/wt/otra-rama') || '', /origin\/main/);
   assert.equal(tc.upstreamWarning('origin/main'), null);
@@ -475,4 +476,121 @@ test('T15 TestChanged_AnotaElUso @story-10.3 @ac-15', () => {
   tc.runAll({ ...OPTS, prePush: true, budget: 90 }, pp);
   assert.equal(pp.llamadas.gates[0].mode, 'pre-push');
   assert.equal(pp.llamadas.rules.length, 0, 'con --pre-push no repite las cuatro reglas');
+});
+
+test('T16 TestChanged_Lane_SoloLasSuitesDeLoTocado (T-1172)', () => {
+  const suites = {
+    diarias: [
+      { raiz: 'arnes', ruta: 'tests/nombra.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/ajena.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/tocada.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/ilegible.test.js', requiere: [] },
+      { raiz: 'arnes', ruta: 'tests/grande.p1.test.js', requiere: [] },
+      { raiz: 'agent-skills', ruta: 'tycon-pipeline/scripts/tests/p.test.js', requiere: [] },
+    ],
+    semanales: [],
+  };
+  const textos = {
+    '/r/scripts/tests/nombra.test.js': "require('../lib/a.js');",
+    '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
+    '/r/scripts/tests/tocada.test.js': "require('../lib/otra.js');",
+    '/r/scripts/tests/grande.p1.test.js': "require('./lib/suite-parts.js').runPart(__filename);",
+    '/r/scripts/tests/grande.test.js': "const a = require('../lib/a.js');",
+    '/r/skills/tycon-pipeline/scripts/tests/p.test.js': "require('../lib/nada.js');",
+  };
+  const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const elegir = (files) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => abs in textos,
+  });
+  // la que nombra lo tocado, la tocada, la que no se deja leer (ante la duda corre) y la partida cuyo entero lo nombra
+  assert.deepStrictEqual(elegir(['scripts/lib/a.js', 'scripts/tests/tocada.test.js']),
+    ['tests/nombra.test.js', 'tests/tocada.test.js', 'tests/ilegible.test.js', 'tests/grande.p1.test.js']);
+  // tocar el entero de una partida elige su parte; la ajena y la de skills no nombran nada de lo tocado
+  assert.deepStrictEqual(elegir(['scripts/tests/grande.test.js']), ['tests/ilegible.test.js', 'tests/grande.p1.test.js']);
+});
+
+test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)', () => {
+  const pedidas = [];
+  const lane = (run) => (rutas, files) => { pedidas.push({ rutas, files }); return { run }; };
+  // con pesos que no entrarían en ningún presupuesto: el carril no los mira y corre todas las de lo tocado
+  const d = deps({
+    changedFiles: () => ({ files: ['scripts/lib/a.js', 'guides/x.md'] }),
+    plan: () => ({ planText: 'RUN\t/r/scripts/tests/a.test.js\nRUN\t/r/scripts/tests/b.test.js\n' }),
+    weights: () => ({ default: 900, weights: {} }),
+    laneSuites: lane(['tests/a.test.js']),
+  });
+  const r = tc.runAll({ ...OPTS, lane: true }, d);
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.deepStrictEqual(d.llamadas.runner, [['tests/a.test.js']]);
+  assert.deepStrictEqual(pedidas[0].files, ['scripts/lib/a.js'], 'los .md no eligen suites');
+  assert.ok(pedidas[0].rutas.includes('tests/b.test.js'), 'elige de la lista del pedido');
+  assert.match(r.lines.join('\n'), /las demás las corre la CI del pedido/);
+  assert.match(r.lines[r.lines.length - 1], /verde .*de lo tocado.*el resto de las pruebas lo corre la CI del pedido/);
+  assert.equal(d.llamadas.gates[0].mode, 'lane');
+  assert.equal(d.llamadas.gates[0].left, 0);
+  // sin ninguna suite de lo tocado no hay con qué guardar: no medido, sin correr nada
+  const vacio = deps({ laneSuites: lane([]) });
+  const rv = tc.runAll({ ...OPTS, lane: true }, vacio);
+  assert.equal(rv.code, 77);
+  assert.match(rv.lines.join('\n'), /ninguna suite del pedido nombra lo tocado/);
+  assert.equal(vacio.llamadas.runner.length, 0);
+  // un rojo de lo tocado sigue siendo rojo
+  const rojo = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [{ ruta: 'tests/a.test.js', tail: 'falló' }] }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, rojo).code, 1);
+  // lo que esta máquina no puede medir (una suite ⏭, un banco sin casos en este sistema) lo mide la CI: no saca 3
+  const aMedias = deps({
+    changedFiles: () => ({ files: ['scripts/lib/a.js', 'scripts/hooks/g.sh'] }),
+    benchHooks: () => [{ hook: 'g', script: '${TCG}/scripts/hooks/g.sh' }],
+    runBench: () => ({ code: 3, cases: 0 }),
+    laneSuites: lane(['tests/a.test.js', 'tests/b.test.js']),
+    runPortables: () => ({ code: 0, red: [], notMeasured: ['b.test.js'] }),
+  });
+  const rm = tc.runAll({ ...OPTS, lane: true }, aMedias);
+  assert.equal(rm.code, 0, rm.lines.join('\n'));
+  assert.match(rm.lines.join('\n'), /las mide la CI del pedido/);
+  assert.match(rm.lines.join('\n'), /lo mide la CI del pedido/);
+  // sin ninguna medida en esta máquina: no medido
+  const ninguna = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, ninguna).code, 77);
+  // T-1207: el corredor sale 1 («cero no es verde») cuando todas quedaron no medidas (topes con la máquina saturada):
+  // no es un rojo de lo tocado. 🔴 mutación: sacar `todasSinMedir` (sale 1 con «el corredor portable»).
+  const saturadas = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: no se corrió ninguna (todas NO MEDIDAS): cero no es verde' }) });
+  // otro rojo del corredor con todas no medidas (la foto de skills/ cambiada) sigue siendo rojo
+  const otroRojo = deps({ laneSuites: lane(['tests/a.test.js']), runPortables: () => ({ code: 1, red: [], notMeasured: ['a.test.js'], message: '❌ suites-portables: una suite cambió skills/' }) });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, otroRojo).code, 1);
+  const rs = tc.runAll({ ...OPTS, lane: true }, saturadas);
+  assert.equal(rs.code, 77, rs.lines.join('\n'));
+  assert.doesNotMatch(rs.lines.join('\n'), /❌ el corredor portable/);
+  // fuera del camino corto sigue igual: lo no medido queda para la CI y sale 3
+  assert.equal(tc.runAll(OPTS, deps({ runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) })).code, 3);
+});
+
+test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
+  assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true } });
+  assert.match(tc.parseArgs(['--lane', '--budget', '600']).error, /--lane .*--budget/);
+  assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
+});
+
+test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231)', (t) => {
+  // con Node propio del arnés y otro en el PATH: se vuelve a lanzar con el del arnés
+  const casa = tmpDir(t, 'tc-node-');
+  const bin = require(path.join(RAIZ, 'scripts', 'lib', 'node-floor.js')).harnessBin({ TYCON_HOME: casa });
+  const env = { TYCON_HOME: casa };
+  const igual = (p) => p;
+  assert.deepStrictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => true }), { relaunch: bin });
+  // ya corre con ese (por el enlace `current`): sigue acá
+  const real = (p) => (p === bin ? '/v24/bin/node' : p);
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', realpath: real, exists: () => true }), null);
+  // sin Node propio (la CI): corre con el que arrancó
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => false }), null);
+  // la carpeta de este Node va primera en el PATH de los hijos, sin repetirse
+  const d = path.dirname('/v24/bin/node');
+  const out = tc.sameNodeFirst({ PATH: ['/opt/homebrew/bin', d, '/usr/bin'].join(path.delimiter), X: '1' }, '/v24/bin/node');
+  assert.strictEqual(out.PATH, [d, '/opt/homebrew/bin', '/usr/bin'].join(path.delimiter));
+  assert.strictEqual(out.X, '1');
+  // el corredor portable recibe el mismo Node que corre el comando
+  const re = tc.runnerEnv({ PATH: '/opt/homebrew/bin', HOME: casa }, { only: ['a.test.js'] });
+  assert.strictEqual(re.PATH.split(path.delimiter)[0], path.dirname(process.execPath));
 });

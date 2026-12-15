@@ -87,5 +87,24 @@ node "$LINT" --staged --repo "$R" >"$TMP/out" 2>&1; rc=$?
 if [ "$rc" = 1 ] && grep -q "los dos nombres" "$TMP/out"; then ok "el catálogo con los dos nombres en el mismo repo se rechaza"
 else no "el catálogo con los dos nombres pasó (rc=$rc)"; fi
 
+# qué archivo juzga y en qué repo: acá y no sólo en install-guard.test.sh, que no corre en Windows
+R2="$TMP/repo2"; mkdir -p "$R2/.tycon" "$R2/database"
+( cd "$R2" && git init -q . ) >/dev/null 2>&1
+printf '{"servers":[{%s}]}' "$SRV" > "$R2/.tycon/production.json"
+( cd "$R2" && git add .tycon ) >/dev/null 2>&1
+printf '{"servers":[{"roto":1}]}' > "$R2/.tycon/production.json"   # roto en el disco, sin stagear
+node "$LINT" --staged --repo "$R2" >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" = 0 ]; then ok "juzga lo stageado, no el disco"
+else no "juzgó el archivo del disco en vez del stageado (rc=$rc)"; fi
+rm -rf "$R2/database"
+node "$LINT" --staged --repo "$R2" >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" = 1 ] && grep -q "sin migraciones" "$TMP/out"; then ok "producción declarada en un repo sin migraciones se rechaza"
+else no "producción en un repo sin database/ ni BD/ pasó (rc=$rc)"; fi
+printf '{"servers":[{"host":"stg.acme.test","environment":"no-produccion"}]}' > "$R2/.tycon/production.json"
+( cd "$R2" && git add .tycon ) >/dev/null 2>&1
+node "$LINT" --staged --repo "$R2" >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" = 0 ]; then ok "un servidor de no producción se declara en cualquier repo"
+else no "un no-produccion en un repo sin migraciones fue rechazado (rc=$rc)"; fi
+
 echo "— lint-prod: $pasaron ok, $fallos fallos —"
 [ "$fallos" -eq 0 ]

@@ -989,10 +989,12 @@ JS
     # el freno instalado, directo con su intérprete y el trazador → imprime el código de salida
     # Con «sin-raiz» corre sin TYCON_REPOS_ROOT, como en una máquina de verdad: así el índice se arma resolviendo la raíz
     # de repos (repos-root.js y sus vecinas), un camino que la costura de la raíz saltea.
+    # El trazador va por NODE_OPTIONS y no por `-r`: lo que menciona algo protegido lo juzga el freno en un proceso aparte
+    # (`--under-watch`), y ahí carga sus bibliotecas. Con `-r` sólo se veía el proceso que vigila.
     directo31(){ # $1 = raíz, $2 = traza, $3 = comando, $4 = «sin-raiz» (opcional)
       local raiz_repos=(); [ "${4:-}" = sin-raiz ] || raiz_repos=(TYCON_REPOS_ROOT="$REPOS31")
       payload31 "$3" | env -u TYCON_REPOS_ROOT HOME="$CASA31" ${raiz_repos[@]+"${raiz_repos[@]}"} TYCON_PROD_SESSION_SINCE=0 TYCON_PROD_ROOT="$1" TRACE_31="$2" \
-        "$1/opt/tycon/bin/node" -r "$TRAZADOR31" "$1/opt/tycon/hooks/prod-access-guard.js" >/dev/null 2>"$TMP/err-31"; echo $?; }
+        NODE_OPTIONS="--require=$TRAZADOR31" "$1/opt/tycon/bin/node" "$1/opt/tycon/hooks/prod-access-guard.js" >/dev/null 2>"$TMP/err-31"; echo $?; }
     # el índice vuelve a «ilegible» antes de cada camino que lo lee: si no, el primero lo deja fresco y los demás no lo arman
     indiceIlegible31(){ printf '{}' > "$CASA31/.claude/.tycon-pipeline/${P31}-index.json"; }
     # el freno instalado por donde lo corre la configuración administrada: el lanzador instalado
