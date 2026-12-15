@@ -365,6 +365,35 @@ test('7.30-adv TextosCortos_CadenasYJsxLiteralesCuentan', () => {
   assert.deepStrictEqual(r.missing.map((t) => t.text), ['Pagar']);
 });
 
+// 🔴 Falla con: un texto que la pantalla arma con cadenas unidas con «+» dado por faltante (T-1219). Una variable en el
+//    medio es un hueco del mensaje; una cadena sola sumada a una variable no se une, y una suma sin cadenas tampoco.
+test('T-1219 TextosUnidosConMas_CuentanEnteros', () => {
+  const src = [
+    "export const F = ({ n, total }) => <div><p>{'El pedido se guarda cuando ' +",
+    "  'la persona lo confirma'}</p><b>{\"Ver \" + 'todo'}</b>",
+    "  <i>{'Quedan ' + n + ' facturas por cobrar'}</i><s>{'Total: ' + total}</s></div>;",
+  ].join('\n');
+  const r = comparar(src, ['El pedido se guarda cuando la persona lo confirma', 'Ver todo', 'Quedan 3 facturas por cobrar', 'Total: 9']);
+  assert.deepStrictEqual(r.missing.map((t) => t.text), ['Total: 9']);
+  const ui = require(path.join(SK, 'lib', 'ui-texts.js'));
+  const textos = ui.visibleTexts(src).map((x) => x.text);
+  assert.ok(textos.includes('El pedido se guarda cuando la persona lo confirma'), JSON.stringify(textos));
+  assert.ok(textos.includes('Quedan {…} facturas por cobrar'), JSON.stringify(textos));
+  assert.deepStrictEqual(ui.visibleTexts('const x = a + b + c;\n'), []);
+  // la comilla que cierra una cadena no abre otra, y una clase con huecos sigue siendo una clase (revisión de Fable)
+  const ruido = [
+    "const a = lista.split(',').join(' + ');",
+    "const b = v > 0 ? '+' : esPositivo ? '+' : '';",
+    "export const C = ({ size }) => <div className={'flex items-center ' + size + ' gap-2'} />;",
+  ].join('\n');
+  assert.deepStrictEqual(ui.visibleTexts(ruido).map((x) => x.text), [], 'nada de eso es texto visible');
+  // una tira larga sin cortes (un hash) no se prueba desde cada letra
+  // stable-data: el reloj mide cuánto tarda (antes 41 s, ahora milisegundos); ninguna prueba compara una fecha
+  const desde = Date.now();
+  ui.visibleTexts(`const h = '${'a1'.repeat(25000)}' + x;\nconst k = ${'f0'.repeat(50000)};\n`);
+  assert.ok(Date.now() - desde < 3000, `tardó ${Date.now() - desde} ms`);
+});
+
 test('7.30-adv TextosConEspaciosRaros_SeComparanColapsados', () => {
   const r = comparar('export const F = () => <div><a>Ver todo</a><b>Guardar cambios</b></div>;\n', ['Ver  todo', 'Guardar\ncambios']);
   assert.deepStrictEqual(r.missing, []);
