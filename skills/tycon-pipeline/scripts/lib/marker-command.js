@@ -388,7 +388,7 @@ function heredocQueSoloSeEscribe(tr) {
   // `cat > archivo` o `cat >> archivo`: la redirección y su destino, nada más
   const destino = w.length === 3 && /^>>?$/.test(w[1]) ? w[2] : w.length === 2 ? (/^>>?([^<>]+)$/.exec(w[1]) || [])[1] : null;
   if (!destino || /[<>]/.test(destino) || !/^\/.*\.md$/i.test(destino)) return false;
-  return destinoComun(destino);
+  return destinoComun(destino) && destino;
 }
 
 // El destino, si ya existe, es un archivo común con un solo nombre: un `a.md` que es un enlace (`ln -s run.sh a.md`)
@@ -405,20 +405,26 @@ function destinoComun(destino) {
 /**
  * El comando sin el cuerpo de los heredocs que sólo se escriben (ver arriba), o null si no tiene ninguno o hay algo que
  * no se entiende. Con el cuerpo quitado queda `<<'EOF'` y el renglón del delimitador: el resto del comando, tal cual.
+ * El destino del `cat` también se cambia por un nombre neutro: es un documento que se escribe, y una ruta como
+ * `…/harness/guides/sign.md` no corre nada (T-1251).
  */
 function sinTextosQueSeEscriben(cmd) {
   const texto = String(cmd);
-  if (texto.includes('\r') || HEREDOC_QUE_NO_SE_LEE.test(texto)) return null;
+  // un `${`, `$[` o `$((` que cruza renglones puede seguir adentro de lo que parece el texto: el shell corre lo que
+  // tenga (Fable, T-1251)
+  if (texto.includes('\r') || /\$(?:\{[^}]*|\[[^\]]*|\(\([^)]*)(?:<<|\n)/.test(texto)) return null;
   // las redirecciones que tiran la salida, con espacios del mismo largo: los lugares de los cuerpos siguen valiendo
   const sinInocuas = texto.replace(REDIRECCION_INOCUA, (m, a) => a + ' '.repeat(m.length - a.length));
   let t;
   try { t = tramos(sinInocuas, 'bash'); } catch { return null; }
   if (t.abierta || t.subs.length) return null;
   const quitar = [];
+  const destinos = [];
   const mandan = new Set(t.tramos.map((tr) => tr.desde).filter(Boolean));
   for (const tr of t.tramos) {
     // un heredoc que sale por un caño, o que recibe uno, lo lee otro programa
-    if (heredocQueSoloSeEscribe(tr) && !tr.desde && !mandan.has(tr)) { quitar.push(...tr.cuerpos); continue; }
+    const destino = heredocQueSoloSeEscribe(tr);
+    if (destino && !tr.desde && !mandan.has(tr)) { quitar.push(...tr.cuerpos); destinos.push(destino); continue; }
     if ((tr.cuerpos || []).length || !tramoQueNoLaCorre(tr)) return null;
     // git lee su configuración, sus ganchos y sus atributos del repo: el texto escrito al lado puede ser uno de ellos
     // (`diff.external`, `.git/hooks/…`), y hasta `git diff` lo corre
@@ -430,6 +436,13 @@ function sinTextosQueSeEscriben(cmd) {
   if (!quitar.length) return null;
   let out = texto;
   for (const c of quitar.sort((a, b) => b.desde - a.desde)) out = out.slice(0, c.desde) + out.slice(c.hasta);
+  // un heredoc que el lector no sabe leer (`<<$X`, `<<\EOF`) se busca fuera de los textos quitados: adentro de uno es
+  // texto (una guía que lo explica); afuera, nada se quita
+  if (HEREDOC_QUE_NO_SE_LEE.test(out)) return null;
+  // el destino tiene sólo letras, números, `.`, `_`, `-` y `/` (`destinoComun`): la redirección y su destino, ya
+  // juzgados, quedan como un nombre neutro del mismo largo (`/xxxx.md`) sin el `>`, y quien lee el resto ve un `cat`
+  // que lee, del que vuelve a juzgar los otros tramos
+  for (const d of destinos) out = out.replace(new RegExp(`(>>?[ \\t]*)${d.replace(/[.]/g, '\\.')}(?=[\\s;&|]|$)`), (m, op) => `${' '.repeat(op.length)}/${'x'.repeat(d.length - 4)}.md`);
   return out;
 }
 
