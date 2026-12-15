@@ -919,7 +919,7 @@ function enRaiz(raiz, sesion) {
  * lo traen; con `tope`, una que pasa del tope no se lee (`code: 'ETOPE'`).
  */
 const renglones = (ruta, opciones) => lector().leerRenglones(ruta, opciones);
-// desde el final: una aprobación es de los últimos 30 minutos, y lo que la confirma está cerca del final de la conversación
+// desde el final: lo que confirma una aprobación suele estar cerca del final de la conversación
 const desdeElFinal = (ruta, opciones) => lector().leerDesdeElFinal(ruta, opciones);
 
 const bloques = (r) => (r && r.message && Array.isArray(r.message.content) ? r.message.content : []);
@@ -1510,8 +1510,8 @@ function firmaEnLaLista({ casa, cuadro, ahora = Date.now() }) {
 }
 
 /**
- * La aprobación vigente para la firma `firma` pedida desde `sesion` sobre `destino` (por defecto, la misma): sin usar, de
- * los últimos 30 minutos, dada en `sesion` o en la coordinadora (`coordinadora`: su id, o null), contestando el cuadro
+ * La aprobación vigente para la firma `firma` pedida desde `sesion` sobre `destino` (por defecto, la misma): sin usar
+ * (no vence por tiempo), dada en `sesion` o en la coordinadora (`coordinadora`: su id, o null), contestando el cuadro
  * que armó el guion para ese comando (`cuadro`: `{ pregunta, sello }`, de `cuadroDe`). La de la propia sesión tiene que
  * venir del mismo proceso de la herramienta que firma (`herramienta`: su `pid` y, si la trae, su hora de inicio); la de
  * la coordinadora, de su proceso vivo (`arbol`, se lee si falta). `validar(aprobacion, contexto)` la confirma contra la
@@ -1538,8 +1538,10 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
   const pide = new Set(Array.isArray(plataformas) ? plataformas : ['claude']);
   candidatas = candidatas.filter((r) => {
     const edad = ahora - Date.parse(r.ts);
-    if (!(edad >= 0 && edad <= VENCE_MIN * 60000) || usada(casa, r.id)) return false;
+    // un click o un «aprobado» no vence: vale una sola vez, para el cuadro que contesta. La constancia de la terminal de
+    // Codex sí vence a los VENCE_MIN minutos, como dice quien la escribe
     const plataforma = plataformaDe(r);
+    if (!(edad >= 0) || (plataforma === 'codex' && edad > VENCE_MIN * 60000) || usada(casa, r.id)) return false;
     if (!pide.has(plataforma)) return false;
     // la de Codex se confirma abajo, con su marca; vale sólo en la sesión que la nombra, no por la coordinadora
     if (plataforma === 'codex') return r.sesion === sesion;
@@ -1555,10 +1557,10 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
   const descartados = enLaLista ? candidatas.filter(escritoAca).length : 0;
   if (descartados) candidatas = candidatas.filter((r) => !escritoAca(r));
   if (!candidatas.length && descartados) return { ok: false, motivo: VA_POR_LA_COORDINADORA };
-  if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña de los últimos 30 minutos sin usar'
-    : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, de los últimos 30 minutos sin usar'
-      : enLaLista ? 'no hay un click del dueño en el cuadro de la coordinadora de los últimos 30 minutos sin usar'
-        : 'no hay un click en el cuadro ni un «aprobado» tuyo de los últimos 30 minutos sin usar' };
+  if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña sin usar'
+    : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, sin usar'
+      : enLaLista ? 'no hay un click del dueño en el cuadro de la coordinadora sin usar'
+        : 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' };
   // un «Sí» a esta misma firma y sesión con otro código: la fuente (el plan, el diff, el hallazgo) cambió después del cuadro
   const mismaFirma = cuadro.sello.slice(0, cuadro.sello.lastIndexOf('código '));
   // de qué firma es cada candidato: el click lo dice el sello con que termina su pregunta (el que pone `cuadroDe`; la
@@ -1629,8 +1631,7 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
 /**
  * El click de la persona para el renglón `permiso` cuyo cuadro es `cuadro` (signature-list.js `cuadroDePermiso`): sólo un
  * click (nunca un «aprobado» escrito ni una delegación), anotado por la herramienta en la pestaña de la coordinadora
- * confirmada `coordinadora`, con su proceso vivo, sin usar, después de `desde` (la hora del renglón) y de los últimos 30
- * minutos, contestando esa pregunta entera con «Sí, aprobar». Se confirma como cualquier click (`validarEnClaude`: la
+ * confirmada `coordinadora`, con su proceso vivo, sin usar, después de `desde` (la hora del renglón), contestando esa pregunta entera con «Sí, aprobar». Se confirma como cualquier click (`validarEnClaude`: la
  * transcripción y los ganchos que escuchan el cuadro), en la carpeta de la pestaña donde se contestó (sin ella, `carpeta`,
  * la del pedido). `{ ok, aprobacion }`
  * o `{ ok: false, motivo }`, con `noLeida` si una lectura falló. `validar` y `arbol`, para las pruebas. No la gasta: eso
@@ -1644,7 +1645,7 @@ function buscarPermiso({ casa, cuadro, coordinadora, carpeta = null, desde = 0, 
   candidatas = candidatas.filter((r) => {
     const t = Date.parse(r.ts);
     return r.sesion === coordinadora && plataformaDe(r) === 'claude' && r.tipo === 'click' && r.respuesta === APRUEBA && r.pregunta === cuadro.pregunta
-      && t >= desde && ahora - t >= 0 && ahora - t <= VENCE_MIN * 60000 && !usada(casa, r.id);
+      && t >= desde && ahora - t >= 0 && !usada(casa, r.id);
   }).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   if (!candidatas.length) return { ok: false, motivo: 'no hay un click de la persona en el cuadro de este permiso' };
   const check = validar || ((a, ctx) => validarEnClaude(a, ctx));

@@ -509,18 +509,19 @@ test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida 
   assert.ok(W.BRAKE_SUITE_CAP_S > 0 && W.BRAKE_SUITE_CAP_S < 900);
 });
 
-test('T21 @fix-T-1149 las suites de los frenos en dos partes: entre las dos están todas, ninguna repetida, y con cargas parejas', () => {
-  assert.deepStrictEqual([...W.BRAKE_SCENARIOS], ['brake-suites-1-of-2', 'brake-suites-2-of-2']);
+test('T21 @fix-T-1149 las suites de los frenos en cuatro partes: entre todas están todas, ninguna repetida, y con cargas parejas', () => {
+  assert.deepStrictEqual([...W.BRAKE_SCENARIOS], ['brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4']);
   const parts = W.BRAKE_SCENARIOS.map((sc) => W.brakeSuites(W.brakePart(sc)));
   const together = parts.flat();
-  assert.strictEqual(new Set(together).size, together.length, 'una suite quedó en las dos partes');
-  assert.deepStrictEqual([...together].sort(), [...W.brakeSuites()].sort(), 'entre las dos partes están todas');
+  assert.strictEqual(new Set(together).size, together.length, 'una suite quedó en dos partes');
+  assert.deepStrictEqual([...together].sort(), [...W.brakeSuites()].sort(), 'entre las partes están todas');
   // parejas por lo que tardan en Windows: con una que se lleva casi todo volvería a llegar a su tope
   const { weights, fallback } = require('../ci/suites-shard.js').readWeights(path.join(ROOT, 'scripts', 'ci', 'suites-weights.json'), 'windows');
   const load = parts.map((p) => p.reduce((sum, r) => { const b = path.posix.basename(r); return sum + (Object.hasOwn(weights, b) ? weights[b] : fallback); }, 0));
-  assert.ok(Math.max(...load) / (load[0] + load[1]) < 0.51, `cargas desparejas: ${load.join(' y ')} s`);
+  const total = load.reduce((a, b) => a + b, 0);
+  assert.ok(Math.max(...load) / total < 1 / load.length + 0.01, `cargas desparejas: ${load.join(', ')} s`);
   // el nombre viejo y una parte que no existe no son una parte
-  for (const no of ['brake-suites', 'brake-suites-0-of-2', 'brake-suites-3-of-2', 'brake-suites-1-of-3', 'edges']) assert.strictEqual(W.brakePart(no), null, no);
+  for (const no of ['brake-suites', 'brake-suites-0-of-4', 'brake-suites-5-of-4', 'brake-suites-1-of-2', 'brake-suites-1-of-3', 'edges']) assert.strictEqual(W.brakePart(no), null, no);
   for (const sc of W.BRAKE_SCENARIOS) assert.deepStrictEqual(W.STEP_IDS[sc], ['portable-suites']);
 });
 
