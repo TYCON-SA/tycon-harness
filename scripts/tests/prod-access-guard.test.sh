@@ -1937,6 +1937,24 @@ pasa  "G1 CarpetaDeEstado_BorrarConFiltro_Pasa" "find ~/.tycon/state -name '*.tm
 pasa  "G1 CarpetaDeEstado_BorrarUnaCosa_Pasa" "rm -rf ~/.tycon/state/active/viejo.json"
 pasa  "G1 CarpetaDeEstado_ListarConComodin_Pasa" "ls ~/.tycon/state/*"
 pasa  "G1 CarpetaDeEstado_CopiarConComodin_Pasa" "cp -r ~/.tycon/state/* /tmp/estado-copia/"
+# `find` que borra desde la carpeta del estado, desde `~/.tycon` o desde adentro alcanza el índice, la memoria y el firewall.
+# 🔴 Falla con: find sólo buscaba el índice debajo de la carpeta vieja del pipeline y de sus ancestros (T-1122).
+frena "T-1122 FindDesdeElEstado_NombreEntero_Frena" "find ~/.tycon/state -name 'production-index.json' -delete"
+frena "T-1122 FindDesdeTycon_Frena" "find ~/.tycon -name 'production-memory.json' -delete"
+frena "T-1122 FindAdentroDelEstado_Frena" "cd ~/.tycon/state && find . -name '*-index.json' -delete"
+frena "T-1122 FindDesdeElEstado_ConExec_Frena" "find ~/.tycon/state -name 'production-firewall.json' -exec rm {} +"
+frena "T-1122 FindDesdeElEstadoConComodin_Frena" "find ~/.tycon/stat* -name 'production-memory.json' -delete"
+pasa  "T-1122 FindDesdeElEstado_OtroNombre_Pasa" "find ~/.tycon/state -name 'session-*.json' -delete"
+pasa  "T-1122 FindDesdeElEstado_SoloLista_Pasa" "find ~/.tycon/state -name 'production-index.json' -print"
+# Los archivos de la carpeta del estado como punto de partida (`state/*`), y un punto de partida con comodín y barra final.
+# 🔴 Falla con: `state/*` quedaba como una carpeta de nombre `*` y la barra final no casaba con la carpeta del estado.
+frena "T-1122 FindDesdeLosArchivosDelEstado_Frena" "find ~/.tycon/state/* -name 'production-index.json' -delete"
+frena "T-1122 FindDesdeLosArchivosDelEstado_ConExec_Frena" "find ~/.tycon/state/* -name 'production-memory.json' -exec rm -f {} \\;"
+frena "T-1122 FindTodoAdentroDelEstado_Frena" "cd ~/.tycon/state && find * -name 'production-firewall.json' -delete"
+frena "T-1122 FindComodinConBarraFinal_Frena" "find ~/.tycon/*/ -name 'production-index.json' -delete"
+frena "T-1122 FindComodinDeCasaConBarraFinal_Frena" "find ~/*/state/ -name 'production-index.json' -delete"
+frena "T-1122 FindDosComodinesConBarraFinal_Frena" "find ~/*/*/ -name 'production-index.json' -delete"
+pasa  "T-1122 FindDesdeLosArchivosDelEstado_OtroNombre_Pasa" "find ~/.tycon/state/* -name 'session-*.json' -delete"
 
 # ── 6.6 · el cuadro muestra la consulta: el archivo ya no pasa, la consulta en línea tiene tope ─────────────────────────
 # El cuadro de aprobación muestra el comando y nada más: lo que el freno escribe aparece después.

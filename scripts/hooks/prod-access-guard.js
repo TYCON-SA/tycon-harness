@@ -3878,6 +3878,29 @@ const CARPETA_DE_ESTADO = 'state';
 // los dos nombres (`production…`, `produccion…`) y nada más: `product*` es un comodín cualquiera, y frenarlo en un
 // freno sin escape es cómo muere un control (pase adversarial de la tanda P, 2026-09-30)
 const NOMBRA_PRODUCCION = /^(?:production|produccion)/i;
+/**
+ * ¿El comodín deletrea `production`/`produccion` en sus diez primeras letras? Cada letra puede venir escrita, como `?`
+ * o como una clase (`[p]roduction`, `produc[ct]ion`, `p?oduction`): el shell las expande y casan con el nombre
+ * protegido, y el texto crudo no empieza con production. Un `*` antes de completar la palabra corta el deletreo
+ * (`product*`, `*-index.json`): eso es un comodín cualquiera, como en NOMBRA_PRODUCCION. Diez `?` solos tampoco
+ * deletrean nada (`??????????.json`). Las mismas reglas de lectura que `patternToRegExp`.
+ */
+function deletreaProduccion(sp, pat) {
+  const p = String(pat);
+  let k = 0; let letras = 0; let escrito = false;
+  while (letras < 10 && k < p.length) {
+    const c = p[k];
+    if (c === '*') return false;
+    if (c !== '?') escrito = true;
+    if (c === '\\' && k + 1 < p.length) k += 2;
+    else if (c === '[' && sp.globClassEnd(p, k) > 0) k = sp.globClassEnd(p, k) + 1;
+    else k += 1;
+    letras++;
+  }
+  if (letras < 10 || !escrito) return false;
+  let re; try { re = sp.patternToRegExp(p.slice(0, k), { nocase: true }); } catch { return true; }
+  return re.test('production') || re.test('produccion');
+}
 // La mención ENTERA de un nombre protegido dentro de un argumento que no es una ruta: el programa de `python3 -c`,
 // `node -e`, `perl -e` (`os.remove('…/production-memory.json')`). Era la red del texto crudo sobre el segmento entero;
 // ahora es por palabra y con borde de nombre: `production-index.json0` (L3) es OTRO archivo y no se frena.
@@ -3987,7 +4010,10 @@ function escrituraProtegida(cmd, payload) {
   const path = require('path'); const os = require('os'); const fs = require('fs');
   const sp = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
   const home = path.resolve(process.env.HOME || os.homedir());
-  const raizPipeline = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(home);
+  const tyconHome = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
+  const raizPipeline = tyconHome.legacyStateDir(home);
+  // donde viven el índice y la memoria: la carpeta del estado de hoy y la vieja del pipeline
+  const carpetasDelEstado = [...new Set([raizPipeline, ...tyconHome.stateDirs(home)])];
   // el presupuesto es GLOBAL: todas las palabras de todos los textos del comando (AC 15)
   // `substitutionsOf`: el texto de las sustituciones de las que salió el valor de cada variable (`F=$(…)`): el AC 13c vale también
   // cuando la sustitución llega por una variable (pase adversarial de la 8.14 A, #5)
@@ -4165,7 +4191,9 @@ function escrituraProtegida(cmd, payload) {
     if (/\s/.test(baseTxt)) return null;
     const literal = sp.patternIsLiteral(i.base);
     const n = baseTxt.toLowerCase();
-    const alcance = i.enRaizTycon || i.enRaizPipeline || NOMBRA_PRODUCCION.test(baseTxt)
+    // el nombre dice production escrito, o deletreado con comodines que el shell expande (`[p]roduction-index.json`)
+    const nombraProduccion = NOMBRA_PRODUCCION.test(baseTxt) || (!literal && deletreaProduccion(sp, i.base));
+    const alcance = i.enRaizTycon || i.enRaizPipeline || nombraProduccion
       || (literal && i.dirDesconocida && CATALOGOS.includes(n));
     const ruta = mostrar(i.ruta);
     // una de las dos carpetas protegidas, si el comodín pudiera casar con ella (sin mirar el punto del principio:
@@ -4191,9 +4219,11 @@ function escrituraProtegida(cmd, payload) {
     // `~/.tycon/state/*` vacía la carpeta entera de una vez: para quien borra, es lo mismo que borrarla
     if (i.enEstado && i.base === '*') return { tipo: 'carpeta', ruta, alcance, literal, estado: true };
     let re; try { re = sp.patternToRegExp(i.base, { nocase: true }); } catch { return alcance ? { tipo: 'archivo', ruta, alcance, literal } : null; }
+    // en la carpeta del estado viven el índice, la memoria y las reglas de firewall: ahí todo comodín se compara con ellos,
+    // como en la raíz del pipeline (`~/.tycon/state/*-index.json` casa con el índice aunque no diga production)
     const candidatos = new Set([
-      ...(i.enRaizTycon ? CATALOGOS : []), ...(i.enRaizPipeline ? ESTADOS : []),
-      ...(NOMBRA_PRODUCCION.test(baseTxt) ? NOMBRES_PROTEGIDOS : []),
+      ...(i.enRaizTycon ? CATALOGOS : []), ...(i.enRaizPipeline || i.enEstado ? ESTADOS : []),
+      ...(nombraProduccion ? NOMBRES_PROTEGIDOS : []),
     ]);
     const hit = [...candidatos].find((c) => re.test(c));
     if (hit) return { tipo: 'archivo', ruta: mostrar(i.dir ? `${i.dir === '/' ? '' : i.dir}/${escPatron(hit)}` : escPatron(hit)), alcance, literal, desde: ruta };
@@ -4219,7 +4249,7 @@ function escrituraProtegida(cmd, payload) {
     // EMPIEZA con production (X7): quien lo lee dentro de una sustitución no nombra el alcance (T-1067)
     // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado.
     // Desconocida también con barras (`cd "$D" && … ./production-*.bak`): la ruta no llega a empezar con `/`
-    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && NOMBRA_PRODUCCION.test(baseTxt)
+    const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion
       && !i.dirDesconocida && i.ruta.startsWith('/') && sp.patternIsLiteral(i.dir)
       // sólo con `*` y `?`: una clase (`[[:alpha:]]` no la lee patternToRegExp), unas llaves o una alternativa pueden casar
       // con un nombre protegido sin que la comparación de arriba lo vea
@@ -4604,21 +4634,31 @@ function escrituraProtegida(cmd, payload) {
     }
     return null;
   };
-  /** Desde esta carpeta, ¿`find` alcanza el catálogo (un repo, `.tycon/`) o el índice y la memoria (la carpeta del pipeline o un ancestro)? */
+  /**
+   * Desde esta carpeta, ¿`find` alcanza el catálogo (un repo, `.tycon/`) o el índice y la memoria (la carpeta del estado
+   * `~/.tycon/state`, la vieja del pipeline, o un ancestro de cualquiera de las dos)?
+   */
   const alcanceDeFind = (p, cwd, desconocida) => {
     const todo = { catalogo: true, estados: true };
     if (desconocida) return todo;
-    const abs = unir(cwd, p);
-    if (abs === null || !abs.startsWith('/')) return todo;                       // carpeta desconocida
+    const conBarra = unir(cwd, p);
+    if (conBarra === null || !conBarra.startsWith('/')) return todo;             // carpeta desconocida
+    // `find ~/.tycon/*/` es la misma carpeta que sin la barra del final: con ella, la comparación con los ancestros no casaba
+    const abs = conBarra.replace(/\/+$/, '') || '/';
     const comps = abs.split('/').filter(Boolean);
     const ultima = comps.length ? comps[comps.length - 1] : '';
     if (componenteEs(ultima, '.tycon-pipeline')) return { catalogo: false, estados: true };
-    if (componenteEs(ultima, '.tycon')) return { catalogo: true, estados: false };
-    const raiz = raizPipeline.toLowerCase();
-    const ancestros = raiz.split('/').map((_, k, a) => a.slice(0, k + 1).join('/') || '/');
+    // `.tycon/state` guarda el índice y la memoria, y `.tycon` la tiene adentro: también la de otra casa (T-1122)
+    if (componenteEs(ultima, CARPETA_DE_ESTADO) && comps.length >= 2 && componenteEs(comps[comps.length - 2], '.tycon')) return { catalogo: false, estados: true };
+    if (componenteEs(ultima, '.tycon')) return todo;
+    const ancestros = [...new Set(carpetasDelEstado.flatMap((raiz) => raiz.toLowerCase().split('/').map((_, k, a) => a.slice(0, k + 1).join('/') || '/')))];
     if (!sp.patternIsLiteral(abs)) {
       let re; try { re = sp.patternToRegExp(abs, { nocase: true }); } catch { return todo; }
-      return ancestros.some((x) => re.test(x)) ? todo : { catalogo: false, estados: false };
+      if (ancestros.some((x) => re.test(x))) return todo;
+      // `find ~/.tycon/state/* -name 'production-index.json'` arranca en cada archivo de la carpeta del estado: el índice,
+      // la memoria y el firewall pueden ser un punto de partida
+      if (carpetasDelEstado.some((raiz) => ESTADOS.some((n) => re.test(`${raiz}/${n}`)))) return { catalogo: false, estados: true };
+      return { catalogo: false, estados: false };
     }
     const lit = sp.patternToLiteral(abs);
     if (ancestros.includes(lit.toLowerCase())) return todo;                     // `~`, la carpeta de Claude Code, `/`: un ancestro
