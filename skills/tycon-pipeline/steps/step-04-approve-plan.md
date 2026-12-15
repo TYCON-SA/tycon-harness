@@ -155,10 +155,8 @@ otra corrida o de otra sesión no cuenta.
     (sin página estática, `--url <dirección donde corre la app>`, que se le pregunta);
   - el no → `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/e2e-setup.js defer --repo <repo> --story <spec> --approved-by "<el dev>" --no "<su respuesta>"`:
     la historia queda con la prueba con navegador pendiente, y la próxima historia con pantalla vuelve a recibir la oferta.
-  Los dos comandos los aprueba la persona en la ventana de permiso, que le muestra el comando; donde la ventana no llega,
-  con un click o un «aprobado» escrito; o los firma en su terminal con `--terminal`. Lo reenviado por otra sesión no
-  firma, ni un mensaje suyo donde hay ventana; el no, además, va después de
-  la oferta, con su respuesta en `--no`, que queda en la historia. Por qué: medido en un repo nuevo, el agente instaló Playwright fuera del repo sin preguntar, y sin eso
+  Los dos comandos corren sin firma: lo decide la historia. El no va después de la oferta, con la respuesta de la
+  persona en `--no`, que queda en la historia. Por qué: medido en un repo nuevo, el agente instaló Playwright fuera del repo sin preguntar, y sin eso
   el cierre frenaba sin salida.
 - **Con la persona** → checkpoint HITL exactamente como se describe abajo (con riesgo bajo o normal).
 - El user puede forzar HITL siempre con `warnings_pause: true` en `.tycon/advisors.yaml` del repo.
