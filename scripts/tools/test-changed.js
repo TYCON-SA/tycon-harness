@@ -438,7 +438,10 @@ function runAll(opts, d) {
         cuenta.left += cortadas.length;
         say(`🟡 test-changed: ${res.message}; sin terminar, para la CI: ${cortadas.slice(0, LEFT_SHOWN).join(', ')}${cortadas.length > LEFT_SHOWN ? ` y ${cortadas.length - LEFT_SHOWN} más` : ''}`);
       }
-      if (res.code !== 0 && !(res.red || []).length && !(cortadas.length && cuenta.ran > 0)) {
+      // todas no medidas (p. ej. topes vencidos con la máquina saturada, T-1207): el «cero no es verde» del corredor no
+      // es un rojo de lo tocado; lo cuentan las líneas de las no medidas, abajo
+      const todasSinMedir = (res.notMeasured || []).length >= n && /no se corrió ninguna/.test(String(res.message || ''));
+      if (res.code !== 0 && !(res.red || []).length && !(cortadas.length && cuenta.ran > 0) && !todasSinMedir) {
         if (res.code === 77) sinMedir = res.message || 'el corredor no pudo medir';
         else rojas.push({ ruta: 'el corredor portable', tail: res.message || `salió ${res.code}`, sola: false });
       }
@@ -590,8 +593,12 @@ function realDeps(repo, env) {
     runPortables: (only, ms) => {
       if (!bash) return { code: 77, message: `no encontré bash para el corredor portable (${bashWhy})` };
       // con un tope (el empuje), SIGKILL al bash: el vigía del corredor ve que su bash ya no está y corta las suites
-      const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')],
-        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...tope(ms) });
+      // el avance, una línea por suite terminada, por un descriptor aparte (el 3 del corredor es nuestra salida de
+      // errores): la salida normal se lee al final, y una corrida de cientos de suites no decía cuánto faltaba (T-1207).
+      // En Windows el bash de Git no pasa ese descriptor: ahí no hay avance.
+      const conAvance = process.platform !== 'win32';
+      const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')].concat(conAvance ? ['--progress-fd', '3'] : []),
+        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
       const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
       if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
       const { red, notMeasured, unfinished } = readRunner(r.stdout, only);

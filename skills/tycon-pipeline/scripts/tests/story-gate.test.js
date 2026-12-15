@@ -221,7 +221,9 @@ test('T16 StoryGate_MensajeDelTope_DiceElValor @story-8.182 @ac-18 — con un to
   for (const harness of [true, false]) {
     const m = gate.textoDelTope({ harness, tocados: 10, cupo: 10, archivos: [] });
     assert.match(m, /cupo 10\b/, `harness=${harness}`);
-    assert.doesNotMatch(m, /\b8\b/, `harness=${harness}: ningún 8 escrito a mano`);
+    // La ruta del guion entre comillas puede traer un 8 (una copia «…-8»): no cuenta como tope escrito a mano.
+    const sinRutas = m.replace(/"[^"]*"/g, '""');
+    assert.doesNotMatch(sinRutas, /\b8\b/, `harness=${harness}: ningún 8 escrito a mano`);
   }
   // el portón sin carril nombra el cupo de la organización, no el de fábrica
   const nl = gate.blockMessage({ kind: 'no-lane' }, { filePath: BASE.filePath, repoRoot: REPO, topes: { delegado: 3, maximo: 10 } });
