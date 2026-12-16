@@ -69,8 +69,19 @@ function leerEventos(home, { archivo } = {}) {
   // la lista no cambia. Fuera de una decisión lee siempre. Quien la recibe tiene su propia lista
   const donde = path.resolve(archivo || gatesPath(home));
   // una lectura que falló no se guarda: la próxima lectura del comando prueba de nuevo, como antes
-  const r = require('./bash-gate-decision-memo.js').recordado('eventos-de-ejecuciones', donde, () => leerEventosDelDisco(donde), (v) => v.ok);
+  const memo = memoDeLaDecision();
+  if (!memo) return leerEventosDelDisco(donde);
+  const r = memo.recordado('eventos-de-ejecuciones', donde, () => leerEventosDelDisco(donde), (v) => v.ok);
   return r.ok ? { ok: true, eventos: r.eventos.slice() } : r;
+}
+
+// el caso del banco de worktree-sweep copia este archivo sin el resto de lib/: sin la memoria al lado no hay decisión
+// del freno en curso, y se lee del disco como antes. Sólo se perdona que falte ella, no algo que ella carga
+function memoDeLaDecision() {
+  try { return require('./bash-gate-decision-memo.js'); } catch (e) {
+    if (e && e.code === 'MODULE_NOT_FOUND' && String(e.message).split('\n')[0].includes('bash-gate-decision-memo.js')) return null;
+    throw e;
+  }
 }
 
 function leerEventosDelDisco(archivo) {
