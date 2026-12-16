@@ -1524,6 +1524,43 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/combo/clientes.js')), 5, null)), /lo abre una persona/);
 });
 
+// 🔴 Falla con: owner-next dando por delegable pasar el tope de un camino corto de riesgo alto que `adhoc set` niega, o
+// negando el de riesgo alto que la suspensión deja abrir a la coordinadora (T-1287)
+test('CaminoCortoSobreCupo_RiesgoAlto_OwnerNextYElFrenoMidenComoAdhocSet — @fix-T-1287', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const repo = path.join(toy.raiz, 'producto');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+  const conv = path.join(toy.casa, '.claude', 'projects', 'producto');
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
+  const OW = require('../lib/owner-window.js');
+  const DR = require('../lib/delegation-routing.js');
+  const L = require('../../skills/tycon-pipeline/scripts/lib/adhoc-list.js');
+  const sobreCupo = (archivo) => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file ${archivo} --terminal`;
+  const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane:sobre-cupo', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo, soloRiesgoBajo: false });
+  // pasar el tope con una ruta de riesgo alto: lo abre una persona, también en owner-next
+  assert.match(String(de(sobreCupo('src/auth/login.js'))), /riesgo alto \(regla/);
+  // sin riesgo, pasar el tope sigue siendo su propia firma delegable: el tope no la niega (una prueba, que de fábrica abre
+  // la coordinadora); el código de un producto, de fábrica, lo abre una persona, como en `adhoc set` (revisión de Fable)
+  assert.strictEqual(de(sobreCupo('src/combo/clientes.test.js')), null);
+  assert.match(String(de(sobreCupo('src/combo/clientes.js'))), /sólo un camino corto de riesgo bajo/);
+  // el freno mide igual con la marca de pasar el tope
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/auth/login.js')), 5, repo, { sobreCupo: true, porDelegacion: true })), /riesgo alto \(regla/);
+  assert.strictEqual(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/combo/clientes.js')), 5, repo, { sobreCupo: true, porDelegacion: true }), null);
+  // sin la marca, el tope sigue negando: pasar el tope no se cuela como un camino corto común
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/combo/clientes.js')), 5, repo)), /supera/);
+  // con el modo suspendido cubriendo el riesgo, la coordinadora lo abre por delegación, como `adhoc set`; el arreglo
+  // «hecho y avisado» (sin delegación) sigue con la persona, como en el guion
+  const cubre = L.suspensionCubreLaLista;
+  L.suspensionCubreLaLista = () => ({ hasta: '2026-12-22' });
+  try {
+    assert.strictEqual(de(sobreCupo('src/auth/login.js')), null);
+    assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/auth/login.js')), 5, repo, { sobreCupo: true })), /riesgo alto \(regla/);
+  } finally { L.suspensionCubreLaLista = cubre; }
+});
+
 test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {
   // 🔴 rojo si: signature-done le busca al renglón de un freno un archivo que no tiene («apunta a <carpeta>, que no es un
   //    archivo de la carpeta de firmas») y owner-next lo sigue ofreciendo; o si lo cierra cualquier sesión, sin nombrar a
@@ -1568,4 +1605,56 @@ test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de fi
   fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([...crudas(toy), { id: 'fuera', key: 'k2', file: path.join(toy.raiz, 'otro.command'), kind: 'tema', title: 't', at: Date.now() }]));
   assert.strictEqual(C.signatureDone('fuera', perfil('ses-a')).ok, false);
   assert.ok(crudas(toy).some((x) => x.id === 'fuera'));
+});
+
+test('Lista_SesionCerradaConClickSinUsar_LaPasadaLoAvisa — @fix-T-1318', (t) => {
+  // la persona aprobó la fila en el cuadro y la sesión se cerró antes de repetir el comando: el click no firmó nada, y la
+  // pasada que borra la fila lo dice una vez
+  const click = (toy, { sesionDelClick = 'ses-a', firmaId = 'manual-test', destino = 'ses-a', min = 5 } = {}) => {
+    const reg = { tipo: 'click', sesion: sesionDelClick, ts: new Date(antes(min)).toISOString(), respuesta: oa.APRUEBA,
+      pregunta: `¿Marco el criterio 3 como probado a mano? (firma ${firmaId} · sesión ${destino} · código abc123)` };
+    oa.anotar(toy.casa, reg);
+    return oa.leerSesion(toy.casa, sesionDelClick).pop();
+  };
+  const pasada = (toy) => { const huerfanos = []; sl.limpiar(toy.casa, { ahora: AHORA, huerfanos }); return huerfanos; };
+
+  let toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  const f = firma(toy);
+  click(toy);
+  const h = pasada(toy);
+  assert.deepStrictEqual(h.map((x) => [x.id, x.firma, x.destino]), [[f.id, 'manual-test', 'ses-a']]);
+  assert.deepStrictEqual(crudas(toy), [], 'la fila se borra igual');
+  assert.deepStrictEqual(pasada(toy), [], 'se dice una vez: la fila ya no está');
+  const texto = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [], huerfanos: h }, 'ses-coord');
+  assert.match(texto, /Un click de la persona quedó sin usar porque su sesión se cerró antes de repetir el comando/);
+  assert.match(texto, /No firmaron nada\. Decíselo a la persona/);
+
+  // el click que dio la coordinadora por esa sesión también cuenta
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  sesion(toy.casa, 'ses-coord');
+  designar(toy.casa);
+  firma(toy);
+  click(toy, { sesionDelClick: 'ses-coord' });
+  assert.strictEqual(pasada(toy).length, 1, 'click en la pestaña de la coordinadora');
+
+  // un click ya usado, uno anterior a la fila o a otra firma no es de esta fila
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  firma(toy);
+  const usado = click(toy);
+  oa.consumir(toy.casa, usado, { firma: 'manual-test', sesion: 'ses-a' });
+  click(toy, { min: 20 });
+  click(toy, { firmaId: 'critical-waiver' });
+  assert.deepStrictEqual(pasada(toy), [], 'usado, viejo o de otra firma');
+
+  // con la sesión viva la fila sigue, y no hay aviso
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  firma(toy);
+  click(toy);
+  assert.deepStrictEqual(pasada(toy), []);
+  assert.strictEqual(crudas(toy).length, 1);
+  assert.strictEqual(sl.textoDeHuerfanos([]), null);
 });

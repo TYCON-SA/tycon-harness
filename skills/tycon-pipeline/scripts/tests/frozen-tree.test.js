@@ -3029,3 +3029,45 @@ test('EntradasDelArbol_RutaPorRuta_IgualQueLsTreeDeAUna (T-1016)', () => {
   assert.strictEqual(ft().entradaEnElArbol(r.repo, '0'.repeat(40), 'a.js'), null);
   assert.match(ft().entradasDelArbol(r.repo, '0'.repeat(40)).error, /no pude leer el árbol/);
 });
+
+// 🔴 Falla con: una vuelta extra lanzada después de Hallazgos, sin volver a cerrar el paso de revisores, no mueve su
+// cierre: el arreglo hecho antes de sellarla (y que sus revisores leyeron en la copia) seguía contando como «cambió código
+// después de los revisores», y pasado el tope pedía otra vuelta con la firma del dueño. Lo editado después del sello de
+// la última vuelta vista entera sigue pidiendo otra vuelta.
+test('T1273 ReviewersRound_VueltaVistaEnteraSinCerrar_LoSelladoNoPideOtra (T-1273)', () => {
+  const C = corridaRevisada('s-ft-1273');
+  // el cierre de la vuelta 1, una hora antes del arranque de la corrida: la vuelta 2 se sella y se lanza después
+  const cierre = Date.parse(C.marcador().startedAt) - 3600 * 1000;
+  C.escribir((m) => ({ stepTimings: { ...m.stepTimings, reviewers: { completedAt: new Date(cierre).toISOString(), rounds: 1 } } }));
+  const b = path.join(C.codigo.repo, 'src', 'b.js');
+  // el arreglo después de Hallazgos, con su evento como lo anota on-edit: pide la vuelta 2
+  fs.writeFileSync(b, B_CODIGO);
+  C.escribir((m) => ({ fileEvents: [...(m.fileEvents || []), { path: b, ts: new Date(cierre + 60000).toISOString(), code: true }] }));
+  assert.deepStrictEqual((C.ronda() || {}).archivos, ['src/b.js'], 'el arreglo pide la vuelta 2');
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  // sus revisores se lanzan enteros después del sello; nadie corre `complete-step reviewers`
+  lanzarLaVuelta(C, { rerun: [...v2.json.rerun, ...((v2.json.skipped || []).map((s) => s.name))] });
+  const registro = path.join(C.estado(), 'advisor-runs', `${C.sid}.jsonl`);
+  const esperados = fs.readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((d) => d.event === 'step5-start' && d.iter === 2).pop();
+  assert.ok(esperados && esperados.expected.length, 'la vuelta 2 anota a quiénes espera');
+  assert.ok(C.marcador().fotosAlLanzar && C.marcador().fotosAlLanzar['2'], 'la vuelta 2 deja su foto al lanzar');
+  // lanzados no es contados: sin el conteo real de la vuelta, el arreglo sigue pidiéndola
+  assert.deepStrictEqual((C.ronda() || {}).archivos, ['src/b.js'], 'sin el conteo de la vuelta 2, sigue pedida');
+  const sello = Date.parse(require(path.join(SCRIPTS, 'lib', 'frozen-tree.js')).vueltas(C.estado(), C.sid).filter((x) => x.etiqueta === 'rev-iter2').pop().ts);
+  // un conteo verde de antes del sello no vale para esta vuelta
+  const contar = (ms) => C.escribir((m) => ({ checks: { ...(m.checks || {}), advisors: 'green' }, checksProvenance: { ...(m.checksProvenance || {}), advisors: 'run-check' },
+    checksAt: { ...(m.checksAt || {}), advisors: new Date(ms).toISOString() } }));
+  contar(sello - 1000);
+  assert.deepStrictEqual((C.ronda() || {}).archivos, ['src/b.js'], 'un conteo anterior al sello no cuenta');
+  contar(sello + 30000);
+  assert.strictEqual(C.ronda(), null, 'lo que leyó la vuelta 2, contada, no pide otra vuelta');
+  // después del sello, un comentario cambiado se compara contra el sello de la vuelta 2: no pide vuelta
+  fs.writeFileSync(b, `${B_CODIGO}// el valor de la prueba\n`);
+  C.escribir((m) => ({ fileEvents: [...(m.fileEvents || []), { path: b, ts: new Date(sello + 40000).toISOString(), code: true }] }));
+  assert.strictEqual(C.ronda(), null, 'sólo un comentario después del sello');
+  // un cambio de código después del sello de la vuelta 2 sí la pide
+  fs.writeFileSync(b, B_CODIGO.replace('20', '21'));
+  C.escribir((m) => ({ fileEvents: [...(m.fileEvents || []), { path: b, ts: new Date(sello + 60000).toISOString(), code: true }] }));
+  assert.deepStrictEqual((C.ronda() || {}).archivos, ['src/b.js'], 'lo editado después del sello pide otra vuelta');
+});

@@ -471,22 +471,26 @@ test('T22 Result_FormaDeHoy_SigueAndando @story-1.8 @ac-15', () => {
 
 // ─────────────────────────── El paso 8 no cierra sin el pase atendido ───────────────────────────
 
-test('T23 Paso8_LanzadoSinResultado_Bloquea @story-1.8 @ac-16', () => {
-  // Sin el freno, complete-step 8 no mira el pase y cierra con dodRuntimeChecked y el resto.
+// Con el pase lanzado y sin resultado, «Preparar» (el paso 8) se hace y se repite: un cambio chico durante el pase no
+// traba la sesión. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297): ese lado lo prueba
+// SaveBrake_PaseSinResultado_ElPedidoLoEspera, en las pruebas del freno de guardar.
+test('T23 Paso8_LanzadoSinResultado_NoTraba_ElResultadoLoPideElPedido @story-1.8 @ac-16 @fix-T-1297', () => {
   const home = casa(); const SID = 't23'; const repo = mkRepo();
   enPaso8(home, SID, repo, { adversarial: lanzamiento('wf_SIN'), adversarialPasses: [] });
   const r = correr(home, SID, ['complete-step', '8']);
-  assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /el pase adversarial se lanzó \(wf_SIN/);
-  assert.match(r.stderr, /mark-adversarial-result <N confirmados> --type 5b --result <RUN_DIR>\/step-05b-adversarial\.json --run wf_SIN/);
+  assert.doesNotMatch(r.stderr, /BLOQUEADO — el pase adversarial/);
+  // sale igual que el mismo paso con el resultado anotado: el pase en curso no cambia el resultado de «Preparar»
+  const homeConResultado = casa();
+  enPaso8(homeConResultado, SID, mkRepo(), { adversarial: lanzamiento('wf_SIN'), adversarialPasses: [{ ts: DESPUES, tipo: '5b', confirmados: 0 }] });
+  assert.equal(r.status, correr(homeConResultado, SID, ['complete-step', '8']).status, r.stderr);
+  assert.match(r.stderr, /el pase adversarial \(wf_SIN, [^)]*\) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado/);
   const l = lineaDelFreno(home);
   assert.equal(l.length, 1);
-  assert.equal(l[0].status, 'blocked');
-  assert.equal(l[0].motivo, 'sin-resultado');
+  assert.equal(l[0].status, 'ok');
+  assert.equal(l[0].motivo, 'sin-resultado: pasa a abrir el pedido');
   assert.equal(l[0].story, 'A');
   assert.equal(l[0].step, 8);
   assert.equal(l[0].runId, 'wf_SIN');
-  assert.ok(leerMarker(home, SID).stepsPending.includes(8), 'el paso 8 sigue pendiente');
 });
 
 test('T24 Paso8_ResultadoDespuesDelLanzamiento_Pasa @story-1.8 @ac-17', () => {
@@ -499,12 +503,18 @@ test('T24 Paso8_ResultadoDespuesDelLanzamiento_Pasa @story-1.8 @ac-17', () => {
   assert.equal(l[0].motivo, 'resultado');
 });
 
-test('T25 Paso8_ResultadoDeOtroLanzamiento_Bloquea @story-1.8 @ac-18', () => {
+// El pase relanzado con el resultado del lanzamiento anterior: el nuevo sigue en curso, y tampoco traba «Preparar» (T-1297)
+test('T25 Paso8_ResultadoDeOtroLanzamiento_NoTraba @story-1.8 @ac-18 @fix-T-1297', () => {
   const home = casa(); const SID = 't25'; const repo = mkRepo();
   enPaso8(home, SID, repo, { adversarial: lanzamiento(), adversarialPasses: [{ ts: ANTES, tipo: '5b', confirmados: 0 }] });
   const r = correr(home, SID, ['complete-step', '8']);
-  assert.equal(r.status, 2);
-  assert.equal(lineaDelFreno(home)[0].motivo, 'resultado-de-otro-lanzamiento');
+  assert.doesNotMatch(r.stderr, /BLOQUEADO — el pase adversarial/);
+  const homeConResultado = casa();
+  enPaso8(homeConResultado, SID, mkRepo(), { adversarial: lanzamiento(), adversarialPasses: [{ ts: DESPUES, tipo: '5b', confirmados: 0 }] });
+  assert.equal(r.status, correr(homeConResultado, SID, ['complete-step', '8']).status, r.stderr);
+  const l = lineaDelFreno(home)[0];
+  assert.equal(l.status, 'ok');
+  assert.equal(l.motivo, 'resultado-de-otro-lanzamiento: pasa a abrir el pedido');
 });
 
 test('T26 Paso8_SalteoAnotado_Pasa @story-1.8 @ac-19', () => {
@@ -551,11 +561,12 @@ test('T28 Paso8_DodBypass_NoAbreEsteFreno @story-1.8 @ac-21', () => {
   });
   writeFakeMarker(home, SID, {
     repoPath: repo, storyPath: null, stepsCompleted: [0, 1, 2, 3, 4, 5, 6, 7], stepsPending: [8],
-    dodRuntimeChecked: false, adversarial: lanzamiento('wf_BYP'),
+    // un pase que no revisó todo frena «Preparar»; el lanzado sin resultado lo espera el pedido (T-1297)
+    dodRuntimeChecked: false, adversarial: lanzamiento('wf_BYP'), adversarialPasses: [{ ts: DESPUES, tipo: '5b', veredicto: 'no-medido' }],
   });
   const r = correr(home, SID, ['complete-step', '8'], { env: { DOD_BYPASS: '1', TYCON_GUIDES_DIR: ARNES } });
   assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /el pase adversarial se lanzó \(wf_BYP/, 'el exit 2 sale de ESTE freno');
+  assert.match(r.stderr, /el pase adversarial \(wf_BYP, [^)]*\) quedó NO MEDIDO/, 'el exit 2 sale de ESTE freno');
   assert.match(r.stderr, /no se abre con DOD_BYPASS/);
   // Con el resultado anotado, DOD_BYPASS abre el freno viejo y el paso 8 cierra.
   const m = leerMarker(home, SID);
@@ -567,11 +578,11 @@ test('T28 Paso8_DodBypass_NoAbreEsteFreno @story-1.8 @ac-21', () => {
 
 test('T29 Paso8_DosFrenosALaVez_DosMensajes @story-1.8 @ac-22', () => {
   const home = casa(); const SID = 't29'; const repo = mkRepo({ runDir: true });
-  enPaso8(home, SID, repo, { adversarial: lanzamiento('wf_DOS') });
+  enPaso8(home, SID, repo, { adversarial: lanzamiento('wf_DOS'), adversarialPasses: [{ ts: DESPUES, tipo: '5b', veredicto: 'no-medido' }] });
   const r = correr(home, SID, ['complete-step', '8']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /FALTA el findings\.json/);
-  assert.match(r.stderr, /el pase adversarial se lanzó \(wf_DOS/);
+  assert.match(r.stderr, /el pase adversarial \(wf_DOS, [^)]*\) quedó NO MEDIDO/);
 });
 
 test('T30 Paso8_RegistroIlegible_Bloquea @story-1.8 @ac-23', () => {

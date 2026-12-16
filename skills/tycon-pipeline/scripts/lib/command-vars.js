@@ -369,12 +369,16 @@ const ASIGNA_EN_CUENTA = /(?:\+\+|--)[ \t]*([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A
  * Que no asigne nada más depende de lo que valen los que usa: si uno vale un texto (`e='D=0'`), la cuenta lo evalúa y
  * asigna. Eso lo mira `asignaciones`, que sabe qué vale cada uno.
  */
+// Una cuenta que no puede fallar si sus nombres valen enteros: `[n op=] término (op término)*`, con términos de un
+// nombre (con `++`/`--` a un lado) o un decimal, y sin `/` ni `%` (dividir por cero falla). Lo demás puede fallar
+const TERMINO_DE_CUENTA = '(?:(?:\\+\\+|--)?[ \\t]*[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*[ \\t]*(?:\\+\\+|--)?|0|[1-9][0-9]*)';
+const CUENTA_QUE_NO_FALLA = new RegExp(`^[ \\t]*(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*[-+*&|^]?=[ \\t]*)?${TERMINO_DE_CUENTA}(?:[ \\t]*[-+*&|^][ \\t]*${TERMINO_DE_CUENTA})*[ \\t]*$`);
 function cuentaLeida(cuenta) {
   if (/[^A-Za-z0-9_ \t+\-*/%&|^!~<>=?:,]/.test(cuenta) || /<<|>>/.test(cuenta)) return null;
   const asigna = [];
   const resto = cuenta.replace(ASIGNA_EN_CUENTA, (m, antes, despues) => { asigna.push(antes || despues); return ' 0 '; });
   if (/(^|[^=!<>])=(?!=)|\+\+|--/.test(resto)) return null;
-  return { asigna, usa: [...new Set(cuenta.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])] };
+  return { asigna, usa: [...new Set(cuenta.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])], segura: CUENTA_QUE_NO_FALLA.test(cuenta) };
 }
 
 /** El texto con cada cuenta `$(( … ))` en blancos del mismo largo: las posiciones de lo demás no cambian. */
@@ -410,7 +414,8 @@ function conCuentasLeidas(out, leidas, s) {
     for (let m; (m = re.exec(fuera));) if (!anotadas.has(`${nombre}\0${m.index}`)) return true;
     return false;
   };
-  const entera = (a) => /^[+-]?[0-9]+$/.test(a.valor) || /^\$\(\([^()$`'"]*\)\)$/.test(a.valor);
+  // un entero que la cuenta acepta: `08` es un octal inválido, y la cuenta que lo lee falla y saltea su renglón
+  const entera = (a) => /^[+-]?(0|[1-9][0-9]*)$/.test(a.valor) || /^\$\(\([^()$`'"]*\)\)$/.test(a.valor);
   // por nombre, una sola pasada: su primera asignación y si todas valen un entero (con un recorrido por cuenta, la
   // lectura crecía al cubo con un contador en cada renglón)
   const porNombre = new Map();
@@ -419,9 +424,13 @@ function conCuentasLeidas(out, leidas, s) {
     if (!p) porNombre.set(a.nombre, { primera: a, enteras: entera(a) });
     else { if (a.pos < p.primera.pos) p.primera = a; if (!entera(a)) p.enteras = false; }
   }
+  // un nombre que el shell cambia solo (`$_` es el último argumento del comando anterior; `=~` pone `match` y
+  // `BASH_REMATCH`) puede valer un texto que la cuenta evalúa aunque el comando le haya puesto un número. Y el valor
+  // tiene que ser un entero que la cuenta acepte: `08` es un octal inválido y la cuenta falla
   const valen = [...leidas.values()].every((c) => c.usa.every((nombre) => {
     const p = porNombre.get(nombre);
-    return !!p && p.enteras && p.primera.pos < c.pos && p.primera.cierta && /^[+-]?[0-9]+$/.test(p.primera.valor) && !sueltoSinAnotar(nombre);
+    return !!p && !LOS_PONE_EL_SHELL.has(nombre) && !DEL_SHELL.has(nombre) && p.enteras && p.primera.pos < c.pos
+      && p.primera.cierta && /^[+-]?(0|[1-9][0-9]*)$/.test(p.primera.valor) && !sueltoSinAnotar(nombre);
   }));
   if (!valen) {
     const todas = out.map(({ nombre, valor, pos }) => ({ nombre, valor, pos, cierta: false }));
@@ -430,7 +439,12 @@ function conCuentasLeidas(out, leidas, s) {
     return todas;
   }
   const mas = [...leidas.values()].flatMap((c) => c.asigna.map((nombre) => ({ nombre, valor: '', pos: c.pos, cierta: false })));
-  const juntas = [...out, ...mas].sort((a, b) => a.pos - b.pos);
+  // una cuenta que falla (división por cero, sintaxis rota, un nombre que no se puede asignar) corta el resto de su
+  // renglón: lo que se asigna después de ella puede no haber corrido. El renglón no se busca (un salto entre comillas o
+  // adentro de un `$(…)` no lo termina): cuenta hasta el final del comando, del lado seguro
+  const cortes = [...leidas.values()].filter((c) => !c.segura).map((c) => [c.pos, s.length]);
+  const tras = out.map((a) => (cortes.some(([d, h]) => a.pos > d && a.pos < h) ? { ...a, cierta: false } : a));
+  const juntas = [...tras, ...mas].sort((a, b) => a.pos - b.pos);
   juntas.bucles = out.bucles;
   return juntas;
 }
@@ -618,6 +632,11 @@ function asignacionesDelTexto(cmd) {
 const MAX_PROFUNDIDAD = 32;
 // Variables que mantiene el shell de la sesión (cambian con cada `cd` o cada vez que se leen): el ambiente del proceso
 // del freno no las sabe (`cat > $PWD/src/x.cs` se resolvería contra la carpeta del hook).
+// Las que el shell pone solo después de otro comando: `$_` (el último argumento del anterior), y las de `=~` en bash y zsh
+// (y las que recalcula en cada lectura sin aceptar otro valor: `EPOCHREALTIME` vale un número con decimales aunque se le
+// asigne un entero, y la cuenta que lo lee falla)
+const LOS_PONE_EL_SHELL = new Set(['_', 'BASH_REMATCH', 'match', 'MATCH', 'mbegin', 'mend', 'MBEGIN', 'MEND', 'BASH_COMMAND', 'BASH_ARGV', 'BASH_ARGC',
+  'EPOCHREALTIME', 'EPOCHSECONDS', 'SRANDOM', 'HISTCMD', 'GROUPS', 'FUNCNAME', 'BASH_LINENO', 'BASH_SOURCE', 'BASH_SUBSHELL', 'BASH_ARGV0']);
 const DEL_SHELL = new Set(['PWD', 'OLDPWD', 'RANDOM', 'SECONDS', 'LINENO', 'PPID', 'BASHPID', 'DIRSTACK', 'PIPESTATUS', 'REPLY', 'OPTARG', 'OPTIND']);
 
 /** ¿La posición `pos` del comando cae adentro de unas comillas simples del shell? (adentro de "…", una ' es literal) */

@@ -594,7 +594,8 @@ test('T16 WorkPriority_NoCortaLoQueCorre @story-9.12 @ac-16', () => {
   assert.equal(HT.reserve({ home: m3.home, arnes: m3.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase de Reservada', to: 's-y', now: AHORA - 5 * MIN }).ok, true);
   HT.noteWait(m3.home, 's-pri', 'suite completa', AHORA - 2 * MIN);
   conModo(m3, 's-pri', 40);
-  const n3 = C.capNotice(m3.opts);
+  // sin memoria para un segundo lugar al lado de la reserva (con ella, la reserva de un pase que no arrancó lo da)
+  const n3 = C.capNotice({ ...m3.opts, readMemory: () => ({ pct: 30, why: null }) });
   assert.match(n3, /sigue Pri\b/, n3);
   assert.equal(HT.lastReserve({ home: m3.home, now: AHORA }).to, 's-y', 'la reserva sigue siendo de la otra');
 });

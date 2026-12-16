@@ -96,8 +96,9 @@ test('T4 Delegada_RepoConLaCasa_SeResuelveContraLaCasa (T-879)', () => {
 
 test('T5 Delegada_SinFormaDeGuion_NoDaComandoListo (T-879)', () => {
   const E = escenario();
-  // otra firma que se delega por el perfil (la de abrir un camino corto mira antes si lo abre una persona)
-  const fila = { ...E.fila, firma: 'adhoc-lane:sobre-cupo', comando: `cd ${E.copia} && ${E.comando}` };
+  // una firma ajena al camino corto que se delega por el perfil: las del camino corto (desde T-1287 también la de pasar
+  // su tope) miden antes si lo abre una persona, y sin forma de guion no se miden y lo abre una persona
+  const fila = { ...E.fila, firma: 'extra-round', comando: `cd ${E.copia} && ${E.comando}` };
   const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
   assert.ok(v && v.delegada, JSON.stringify(v));
   assert.ok(!v.texto.includes('último renglón'), v.texto);

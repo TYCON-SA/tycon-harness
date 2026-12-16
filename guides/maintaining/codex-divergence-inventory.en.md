@@ -355,6 +355,9 @@ process decides the same as on the Claude side, counting the thread's real recor
 when the person answers. With no `UserPromptSubmit` registered, the deadline process detects the return through the thread:
 it closes with `answered` or `kept-working` and does not notify. Case: T19 of `scripts/tests/wait-notice.test.js`.
 
+In both tools it starts turned off: it is registered only with `TYCON_WAIT_NOTICE=1` (on the Codex side, the deployer
+decides with the same hook list as Claude Code).
+
 ## The quote of the plan approval (ESC-C6) — ③ asymmetry DECLARED (2026-10-22)
 
 **Claude Code**: the safety brake reads the saved conversation and stops `marker.js complete-step approve-plan

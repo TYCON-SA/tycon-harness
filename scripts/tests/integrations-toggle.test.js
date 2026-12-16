@@ -11,7 +11,8 @@
  * QUÉ MIDE. El manifiesto del tipo nuevo y sus motivos de rotura (T55); que el aplicador registra los mismos hooks de
  * instintos que antes, prendidos y apagados, en Mac y en Windows (T56); que una instalación de hoy se actualiza sin
  * rutas muertas (T57); que sin poder decidir (configuración rota o sin lector, manifiesto roto) queda como estaba
- * mientras el archivo viejo exista y, si ya se movió, no queda apuntando a la nada (T57b); que Codex los toma del manifiesto (T59);
+ * mientras el archivo viejo exista y, si ya se movió, no queda apuntando a la nada (T57b); que Codex los toma del manifiesto (T59)
+ * y deja sin registrar los avisos que nacen apagados mientras su variable no esté en 1 (T59b);
  * y que la tabla de efectos, los textos del sitio y «Cómo trabaja» los muestran con el id nuevo (T60).
  *
  * Nada toca el HOME real: cada casa es una carpeta temporal.
@@ -204,6 +205,38 @@ test('T59 Codex_InstinctsFromManifest @story-7.40 @ac-26', () => {
   const r = DCH.activeFragment(raw, { env: env(home), tcg: ROOT });
   assert.strictEqual(count(r.fragment, 'instinct-observe.js'), 1, `configuración rota: la grabadora queda (${r.aviso})`);
   assert.strictEqual(count(r.fragment, 'instincts-notice.js'), 1);
+});
+
+test('T59b Codex_OptInApagadoSoloConSuVariable @T-1323', () => {
+  // los avisos que nacen apagados del lado Claude Code (optin con default off) tampoco se registran en Codex sin su
+  // variable en 1; con la variable, sí. Los opt-in que nacen prendidos siguen registrados.
+  const DCH = require(path.join(ROOT, 'build', 'deploy-codex-hooks.js'));
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'codex', 'hooks.json'), 'utf8'));
+  const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  const off = list.hooks.filter((h) => /^optin:/.test(h.when) && h.default === 'off');
+  const has = (frag, s) => commandsOf(frag).some((c) => c.includes(`/scripts/hooks/${s}`));
+  const rawCmds = commandsOf(raw);
+  // los que el fragmento trae y que la lista no registra en ningún otro evento como «siempre» (el aviso de llegada de
+  // session-collision-guard.js se registra siempre; su freno es el opt-in)
+  const siempre = new Set(list.hooks.filter((h) => h.when === 'always').map((h) => h.spec));
+  const enFragmento = [...new Map(off.filter((h) => !siempre.has(h.spec)
+    && rawCmds.some((c) => c.includes(`/scripts/hooks/${h.spec.replace(/^@tcg:/, '')}`))).map((h) => [h.spec, h])).values()];
+  assert.ok(enFragmento.length >= 5, `los avisos apagados que trae el fragmento: ${enFragmento.map((h) => h.spec).join(', ')}`);
+  // la casa de prueba no hereda las variables de opt-in de quien corre la prueba
+  const limpio = (extra = {}) => {
+    const e = env(casa(), extra);
+    for (const k of off.map((h) => h.when.split(':')[1]).concat('TYCON_SAFETY_GUARD')) if (!(k in extra)) delete e[k];
+    return e;
+  };
+  const sinVariables = DCH.activeFragment(raw, { env: limpio(), tcg: ROOT });
+  for (const h of enFragmento) {
+    const s = h.spec.replace(/^@tcg:/, '');
+    const v = h.when.split(':')[1];
+    assert.ok(!has(sinVariables.fragment, s), `${s}: sin ${v} no se registra en Codex`);
+    const conVariable = DCH.activeFragment(raw, { env: limpio({ [v]: '1' }), tcg: ROOT });
+    assert.ok(has(conVariable.fragment, s), `${s}: con ${v}=1 se registra en Codex`);
+  }
+  assert.ok(has(sinVariables.fragment, 'safety-guard-pre.sh'), 'un opt-in que nace prendido sigue registrado');
 });
 
 test('T60 Instincts_PiecesWithNewIds @story-7.40 @ac-27', () => {
