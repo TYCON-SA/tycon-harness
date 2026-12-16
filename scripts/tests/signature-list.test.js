@@ -1524,6 +1524,43 @@ test('CaminoCorto_ConBanderasOIlegible_NoSeDaPorDelegable — @fix-T-852', (t) =
   assert.match(String(OW.pasaDelCupoDelegado(palabras(conBanderas('src/combo/clientes.js')), 5, null)), /lo abre una persona/);
 });
 
+// 🔴 Falla con: owner-next dando por delegable pasar el tope de un camino corto de riesgo alto que `adhoc set` niega, o
+// negando el de riesgo alto que la suspensión deja abrir a la coordinadora (T-1287)
+test('CaminoCortoSobreCupo_RiesgoAlto_OwnerNextYElFrenoMidenComoAdhocSet — @fix-T-1287', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const repo = path.join(toy.raiz, 'producto');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+  const conv = path.join(toy.casa, '.claude', 'projects', 'producto');
+  fs.mkdirSync(conv, { recursive: true });
+  fs.writeFileSync(path.join(conv, 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, message: { role: 'user', content: 'x' } })}\n`);
+  const OW = require('../lib/owner-window.js');
+  const DR = require('../lib/delegation-routing.js');
+  const L = require('../../skills/tycon-pipeline/scripts/lib/adhoc-list.js');
+  const sobreCupo = (archivo) => `node ${MARKER} adhoc set --reason "arreglo del combo de clientes" --max-files 9 --data sin-cambio --file ${archivo} --terminal`;
+  const de = (comando) => DR.deUnaPersona({ firma: 'adhoc-lane:sobre-cupo', casa: toy.casa, destino: 'ses-a', palabras: palabras(comando), cwd: repo, soloRiesgoBajo: false });
+  // pasar el tope con una ruta de riesgo alto: lo abre una persona, también en owner-next
+  assert.match(String(de(sobreCupo('src/auth/login.js'))), /riesgo alto \(regla/);
+  // sin riesgo, pasar el tope sigue siendo su propia firma delegable: el tope no la niega (una prueba, que de fábrica abre
+  // la coordinadora); el código de un producto, de fábrica, lo abre una persona, como en `adhoc set` (revisión de Fable)
+  assert.strictEqual(de(sobreCupo('src/combo/clientes.test.js')), null);
+  assert.match(String(de(sobreCupo('src/combo/clientes.js'))), /sólo un camino corto de riesgo bajo/);
+  // el freno mide igual con la marca de pasar el tope
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/auth/login.js')), 5, repo, { sobreCupo: true, porDelegacion: true })), /riesgo alto \(regla/);
+  assert.strictEqual(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/combo/clientes.js')), 5, repo, { sobreCupo: true, porDelegacion: true }), null);
+  // sin la marca, el tope sigue negando: pasar el tope no se cuela como un camino corto común
+  assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/combo/clientes.js')), 5, repo)), /supera/);
+  // con el modo suspendido cubriendo el riesgo, la coordinadora lo abre por delegación, como `adhoc set`; el arreglo
+  // «hecho y avisado» (sin delegación) sigue con la persona, como en el guion
+  const cubre = L.suspensionCubreLaLista;
+  L.suspensionCubreLaLista = () => ({ hasta: '2026-12-22' });
+  try {
+    assert.strictEqual(de(sobreCupo('src/auth/login.js')), null);
+    assert.match(String(OW.pasaDelCupoDelegado(palabras(sobreCupo('src/auth/login.js')), 5, repo, { sobreCupo: true })), /riesgo alto \(regla/);
+  } finally { L.suspensionCubreLaLista = cubre; }
+});
+
 test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de firma sin archivo lo cierra su sesión o la coordinadora, y deja de esperar', (t) => {
   // 🔴 rojo si: signature-done le busca al renglón de un freno un archivo que no tiene («apunta a <carpeta>, que no es un
   //    archivo de la carpeta de firmas») y owner-next lo sigue ofreciendo; o si lo cierra cualquier sesión, sin nombrar a
