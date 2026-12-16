@@ -1782,7 +1782,7 @@ function laboratorioWindows(t) {
 
 test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   if (process.platform === 'win32') return;   // en Windows de verdad se abriría: eso lo mide el ensayo de Windows
-  const { home, repo, story } = laboratorioWindows(t);
+  const { home, repo } = laboratorioWindows(t);
   // Windows simulado, sin cmd.exe y en la terminal del dueño (sin variable de sesión): cada firma intenta abrir la ventana
   // (la vuelta extra pide una corrida con el tope ya avisado; llega a la misma `exigir` que las de acá)
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_WAIVER_PLATFORM: 'win32', TYCON_WAIVER_IN_WINDOW: '', TYCON_LANE_LLM: '0' };
