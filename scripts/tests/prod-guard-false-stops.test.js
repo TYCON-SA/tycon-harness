@@ -66,6 +66,10 @@ test('ProgramaPorEntrada_NombraElCatalogoEnUnaOracion — edita una guía, y pas
     porEntrada('python3 -', "p = 'guides/a.md'", `open(p, 'w').write('El catálogo ${CATALOGO} se edita con el editor')`),
     porEntrada('python3 -', "p = 'guides/a.md'", 's = """', `- El catálogo \`${CATALOGO}\` se edita con el editor.`, '"""', "open(p, 'w').write(s)"),
     porEntrada('node -', `// el catálogo ${CATALOGO} queda como está`, "require('fs').writeFileSync('guides/a.md', 'hola');"),
+    // una división en el renglón siguiente a `i++` o `i--` no abre una expresión regular (T-1308)
+    porEntrada('node -', 'let i = 1; let x = i++', `/ 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+    porEntrada('node -', 'let i = 1; let x = i--', '', `  / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+    porEntrada('node -', 'let i = 1; let x = i++', '', `  / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
   ], 0);
 });
 
@@ -89,6 +93,13 @@ test('ProgramaPorEntrada_PuedeTocarElCatalogo — la ruta suelta, la lista o un 
     // una división detrás de `i--` o `i++` no abre una expresión regular que se coma las comillas
     porEntrada('node -', `let i = 4; i-- / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
     porEntrada('node -', `let i = 4; i++ / 2; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+    porEntrada('node -', 'let i = 4; let x = i++', `/ 2; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+    // el `--` de la cola de un comentario no es un `i--`: lo que sigue es una expresión regular con una comilla
+    porEntrada('node -', '// fin --', `/"/.test(x); require('fs').writeFileSync('${CATALOGO}', '{}'); const z = "el texto de antes";`),
+    // ni la de un renglón que node toma por comentario y el lector no corta
+    porEntrada('node -', '#!/usr/bin/env node --', `/"/.test(''); require('fs').writeFileSync('${CATALOGO}', '{}'); const zeta = "a"; // "`),
+    porEntrada('node -', '<!-- nota --', `/"/.test(''); require('fs').writeFileSync('${CATALOGO}', '{}'); const zeta = "a"; // "`),
+    porEntrada('node -', 'var nota', '--> nota --', `/"/.test(''); require('fs').writeFileSync('${CATALOGO}', '{}'); const zeta = "a"; // "`),
     // sin comillas en el delimitador, el shell expande el cuerpo
     nl('node - <<EOF', `require('fs').writeFileSync('guides/a.md', 'El catálogo ${CATALOGO} $(date) se edita');`, 'EOF'),
     // un intérprete que el freno no sabe leer
@@ -181,4 +192,196 @@ test('NombreQueSaleDeUnaVariable_YSeEscribe — sigue frenado', (t) => {
     // un salto de renglón adentro de la sustitución es otro comando, no parte de la lista
     'node scripts/lint.js "$(git ls-files .tycon\ntouch .tycon/x)"',
     'F=$(git ls-files .tycon\ncp otro.json .tycon/x); node scripts/lint.js "$F"',  ], 2);
+});
+
+// ── una lista que llega a la variable de un read ──────────────────────────────────────────────
+
+test('ListaDeGitPorRead_YSeEscribe — un while read que borra la lista de git sigue frenado (T-1302)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    'git ls-files .tycon | while read f; do rm "$f"; done',
+    'git ls-files .tycon | while IFS= read -r f; do rm -- "$f"; done',
+    'git ls-files .tycon | while read -r f; do echo x > "$f"; done',
+    'while read f; do rm "$f"; done < <(git ls-files .tycon)',
+    'while read -r a b; do rm "$b"; done < <(git ls-files -s .tycon)',
+    'git ls-files .tycon | { read f; rm "$f"; }',
+    'read f <<< "$(git ls-files .tycon)"; rm "$f"',
+    'mapfile -t L < <(git ls-files .tycon); rm "${L[@]}"',
+    'git ls-files .tycon | while read; do rm "$REPLY"; done',
+    'ls .tycon | while read f; do mv ".tycon/$f" /tmp/; done',
+    // un lazo adentro del cuerpo no corta la lectura
+    'git ls-files .tycon | while read f; do for x in 1; do :; done; rm "$f"; done',
+    // el read no es el primer comando del grupo o del lazo que recibe la lista
+    'git ls-files .tycon | { echo hola; read f; rm "$f"; }',
+    'git ls-files .tycon | while true; do read f; rm "$f"; done',
+    'git ls-files .tycon | while read a; do read f; rm "$f"; done',
+    'git ls-files .tycon | ( cd . ; while read f; do rm "$f"; done )',
+    '{ read f; rm "$f"; } < <(git ls-files .tycon)',
+    'if read f; then rm "$f"; fi < <(git ls-files .tycon)',
+    // un arreglo de read, un read de otra variable y una entrada que abre exec
+    `IFS=$'\\n' read -d '' -r -a L < <(git ls-files .tycon); rm "\${L[@]}"`,
+    'git ls-files .tycon | while read f; do read -r g <<< "$f"; rm "$g"; done',
+    'exec 3< <(git ls-files .tycon); read f <&3; rm "$f"',
+    // un read que puede no correr no borra de dónde salió la variable
+    'F=$(git ls-files .tycon); if false; then read F; fi; rm $F',
+    'F=$(git ls-files .tycon); while false; do read F; done; rm $F',
+    'F=$(git ls-files .tycon); case x in y) read F;; esac; rm $F',
+    'F=$(git ls-files .tycon); g() { read F; }; rm $F',
+    'F=$(git ls-files .tycon); false && { read F; }; rm $F',
+    // ni uno que corre en otro shell, en segundo plano o detrás de una tubería
+    'F=$(git ls-files .tycon); echo guides/a.md | read F; rm $F',
+    'F=$(git ls-files .tycon); echo guides/a.md | while read F; do :; done; rm $F',
+    'F=$(git ls-files .tycon); echo x | { read F; }; rm $F',
+    'F=$(git ls-files .tycon); echo guides/a.md | mapfile -t F; rm "${F[@]}"',
+    'F=$(git ls-files .tycon); ( read F <<< guides/a.md ); rm $F',
+    "F=$(git ls-files .tycon); bash -c 'read F <<< guides/a.md'; rm $F",
+    'F=$(git ls-files .tycon); read F <<< guides/a.md & rm $F',
+    'F=$(git ls-files .tycon); g() { echo hi; read F <<< guides/a.md; }; rm $F',
+    // un heredoc como entrada, la que abre exec con <<<, y un campo de varios (pase adversarial)
+    nl('read f <<EOF', CATALOGO, 'EOF', 'rm "$f"'),
+    nl('while read f; do rm "$f"; done <<EOF', CATALOGO, 'EOF'),
+    nl('cat <<EOF | while read f; do rm "$f"; done', CATALOGO, 'EOF'),
+    nl('mapfile -t L <<EOF', CATALOGO, 'EOF', 'rm "${L[@]}"'),
+    `exec 3<<< ${CATALOGO}; read -u 3 f; rm "$f"`,
+    `read a b <<< "${CATALOGO} x"; rm "$a"`,
+    `IFS=: read a b <<< "${CATALOGO}:x"; rm "$a"`,
+    `echo '${CATALOGO} x' | while read a b; do rm "$a"; done`,
+    // cualquier separador (IFS) y cualquier cantidad de campos antes del nombre
+    `IFS=@ read a b <<< 'x@${CATALOGO}'; rm "$b"`,
+    `IFS=q read a b <<< 'xq${CATALOGO}'; rm "$b"`,
+    `IFS=qz read a b <<< 'xq${CATALOGO}z'; rm "$b"`,
+    // la ruta en una variable dentro del texto que lee
+    `F=${CATALOGO}; read a b <<< "x $F"; rm $b`,
+    `IFS=: read a b < <(echo x:${CATALOGO}); rm $b`,
+    nl('mapfile -t L < <(cat <<EOF', CATALOGO, 'EOF', ')', 'rm "${L[@]}"'),
+    `A=$(echo x:${CATALOGO}); IFS=: read a b <<< "$A"; rm $b`,
+    `IFS=: cat <<< x:${CATALOGO} | while read a b; do rm $b; done`,
+    nl(`F=${CATALOGO}`, 'read f <<EOF', '$F', 'EOF', 'rm "$f"'),
+    nl(`F=${CATALOGO}`, 'mapfile -t L <<EOF', 'x $F', 'EOF', 'rm "${L[@]}"'),
+    `read -a L <<< '${Array.from({ length: 40 }, (_, i) => `c${i}`).join(' ')} ${CATALOGO}'; rm "\${L[@]}"`,
+    nl('read -a L <<EOF', `${Array.from({ length: 40 }, (_, i) => `c${i}`).join(' ')} ${CATALOGO}`, 'EOF', 'rm "${L[@]}"'),
+    // las opciones de read como getopt: el arreglo pegado a -a o después de -ra
+    `read -ar L <<< '${CATALOGO}'; rm "\${L[@]}"`,
+    `read -aL <<< '${CATALOGO}'; rm "\${L[@]}"`,
+    `read -ra L <<< '${CATALOGO}'; rm "\${L[@]}"`,
+    `mapfile -t -- L < <(git ls-files ${CATALOGO.split('/')[0]}); rm "\${L[@]}"`,
+    `read -r -- f <<< '${CATALOGO}'; rm "$f"`,
+    // muchas lecturas antes de la que trae el nombre, y un arreglo con índice
+    `${Array.from({ length: 70 }, (_, i) => `read f <<< c${i}; `).join('')}read f <<< ${CATALOGO}; rm "$f"`,
+    `read 'a[0]' <<< ${CATALOGO}; rm "\${a[0]}"`,
+    // un read de otra lista con el mismo nombre de variable: frena de más, por el lado seguro
+    'git ls-files .tycon | while read f; do echo $f; done; ls src | while read f; do rm "$f"; done',
+  ], 2);
+});
+
+test('ListaDeGitPorRead_SinEscribir — leerla, pasarla a un guion del repo o borrar otra lista, pasa', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    'git ls-files .tycon | while read f; do wc -l "$f"; done',
+    'git ls-files .tycon | while read f; do node scripts/lint.js "$f"; done',
+    'git ls-files src | while read f; do rm "$f"; done',
+    'while read f; do rm "$f"; done < <(git ls-files src)',
+    // una entrada que no es del catálogo, y otra variable que la lista no toca
+    'while read f; do rm "$f"; done < lista.txt',
+    'echo a | while read f; do rm "$f"; done',
+    'git ls-files .tycon | while read f; do rm "$g"; done',
+    // las formas nuevas de entrada, con nombres que no son del catálogo
+    'read f <<< guides/a.md; rm "$f"',
+    'exec 3<<< guides/a.md; read -u 3 f; rm "$f"',
+    nl('read f <<EOF', 'guides/a.md', 'EOF', 'rm "$f"'),
+    `read -a L <<< '${Array.from({ length: 40 }, (_, i) => `c${i}`).join(' ')}'; rm "\${L[@]}"`,
+    `read -ar L <<< 'guides/a.md'; rm "\${L[@]}"`,
+    'git ls-files .tycon | while read f; do echo "$f"; done; ls src | while read g; do rm "$g"; done',
+    // el cierre de un lazo de después no es el del read
+    'while read f; do rm "$f"; done < <(git ls-files src); while read g; do echo $g; done < <(git ls-files .tycon)',
+  ], 0);
+});
+
+test('ParallelConElComandoEntreComillas — escribe sobre el catálogo igual que suelto (T-1307)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `parallel "rm ${CATALOGO}" ::: a`,
+    `parallel "rm {}" ::: ${CATALOGO}`,
+    `parallel "echo x; rm {}" ::: ${CATALOGO}`,
+    `parallel -I X "rm X" ::: ${CATALOGO}`,
+    // una opción cuyo valor se escribe pegado y se llama como otra (pase adversarial)
+    `parallel -Iquote 'rm ${CATALOGO}' ::: x`,
+    `parallel -Squote 'rm ${CATALOGO}' ::: x`,
+    `parallel -j50% rm {} ::: ${CATALOGO}`,
+    `parallel -kj4 'rm {}' ::: ${CATALOGO}`,
+    // con la marca de -I los datos se pegan al comando: se juzga además como siempre
+    `parallel -I% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel -I{} rm ${CATALOGO.split('/')[0]}/{} ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel ${'-'.repeat(2)}rep=% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel -kI% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel -J% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    // sin -q las palabras se leen también enteras, como las leía el camino de siempre
+    `parallel bash -c "cd ${CATALOGO.split('/')[0]}; rm ${CATALOGO.split('/').slice(1).join('/')}" ::: a`,
+    // otro separador de datos: se juzga además como siempre
+    `parallel ${'-'.repeat(2)}arg-sep ,, "echo x > {}" ,, ${CATALOGO}`,
+    // los campos de un heredoc son de ese heredoc: el de un texto anidado no toma los del de afuera
+    nl('read f <<EOF', 'nada', 'EOF', "bash <<'OUT'", 'read g <<EOF', CATALOGO, 'EOF', 'rm "$g"', 'OUT'),
+    `parallel sh -c 'cd ${CATALOGO.split('/')[0]} && rm ${CATALOGO.split('/').slice(1).join('/')}' ::: a`,
+    `parallel -j 2 -J % rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel ${'-'.repeat(2)}re=% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel -j 2 -I% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel ${'-'.repeat(2)}colsep , ${'-'.repeat(2)}replace=% rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `parallel -0I % rm ${CATALOGO.split('/')[0]}/% ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    `echo ${CATALOGO.split('/').slice(1).join('/')} | parallel -I% rm ${CATALOGO.split('/')[0]}/%`,
+    `parallel -I% sh -c 'rm ${CATALOGO.split('/')[0]}/%' ::: ${CATALOGO.split('/').slice(1).join('/')}`,
+    // un cd dentro del comando mueve la carpeta de lo que le sigue
+    "parallel 'cd .tycon && rm {}' ::: production.json",
+    "parallel 'cd -; rm {}' ::: .tycon/production.json",
+    "parallel 'pushd .tycon && rm {}' ::: production.json",
+    // las opciones que escriben un archivo
+    `parallel ${'-'.repeat(2)}tagstring x ${'-'.repeat(2)}joblog ${CATALOGO} true ::: a`,
+    `parallel ${'-'.repeat(2)}joblog=${CATALOGO} true ::: a`,
+    `parallel ${'-'.repeat(2)}jl=${CATALOGO} true ::: a`,
+    `parallel ${'-'.repeat(2)}jobl=${CATALOGO} true ::: a`,
+    `parallel ${'-'.repeat(2)}result=${CATALOGO} true ::: a`,
+    `parallel ${'-'.repeat(2)}res ${CATALOGO} true ::: a`,
+    "parallel 'builtin cd .tycon && rm {}' ::: production.json",
+    "parallel 'command cd .tycon && rm {}' ::: production.json",
+    "parallel -I X 'cd X && rm production.json' ::: .tycon",
+    // sin comando, cada dato es un comando: sigue frenando como antes
+    "parallel ::: $(git ls-files .tycon | sed 's/^/rm /')",
+    "parallel 'cd \"$D\" && rm {}' ::: production.json",
+    // el comando que borra después de muchos otros dentro del texto entre comillas
+    `parallel "${Array.from({ length: 70 }, () => 'true; ').join('')}rm {}" ::: ${CATALOGO}`,
+    `parallel ::: "rm ${CATALOGO}"`,
+    'git ls-files .tycon | parallel "rm {}"',
+    // el destino de una redirección que arma parallel con sus datos
+    `parallel "echo x > {}" ::: ${CATALOGO}`,
+    `parallel "echo x >> {}" ::: ${CATALOGO}`,
+    `parallel "cat guides/a.md > {}" ::: ${CATALOGO}`,
+    `parallel 'f={}; echo x > "$f"' ::: ${CATALOGO}`,
+    'git ls-files .tycon | parallel "echo x > {}"',
+    `parallel 'echo x > $(echo {})' ::: ${CATALOGO}`,
+    // lo que escribe adentro de una sustitución del comando
+    `parallel 'echo $(rm {})' ::: ${CATALOGO}`,
+    `parallel 'echo \`rm {}\`' ::: ${CATALOGO}`,
+    `parallel 'x=$(rm {})' ::: ${CATALOGO}`,
+    `parallel 'cat <(rm {})' ::: ${CATALOGO}`,
+    `parallel 'echo "$(echo x > {})"' ::: ${CATALOGO}`,
+    "git ls-files .tycon | parallel 'echo $(rm {})'",
+  ], 2);
+  todos(m, [
+    // el comando entre comillas no es un programa con ese nombre: `wc` sólo lee
+    `parallel "wc -l {}" ::: ${CATALOGO}`,
+    'ls guides | parallel "gzip {}"',
+    // el mismo rm, con datos que no son del catálogo, y un echo de los del catálogo
+    'parallel "rm {}" ::: guides/a.md',
+    'git ls-files src | parallel "rm {}"',
+    `parallel "echo {}" ::: ${CATALOGO}`,
+    "parallel 'cd guides && rm {}' ::: a.md",
+    "parallel 'pushd guides && rm {}' ::: a.md",
+    `parallel ${'-'.repeat(2)}joblog /tmp/registro.log true ::: a`,
+    `parallel "${Array.from({ length: 70 }, () => 'true; ').join('')}rm {}" ::: guides/a.md`,
+    'parallel -I X "rm X" ::: guides/a.md',
+    // opciones cortas con el valor pegado: no son el comando
+    `parallel -j50% wc -l {} ::: ${CATALOGO}`,
+    `parallel -d, -E, -P50% wc -l {} ::: ${CATALOGO}`,
+    `parallel -kj+0 wc -l {} ::: ${CATALOGO}`,
+    "parallel 'echo x > {}' ::: guides/a.md",
+  ], 0);
 });
