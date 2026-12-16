@@ -125,6 +125,16 @@ const TIPOS = {
     cuerpo: (args, o, t) => (args.includes('--extra-round') ? cuerpoDeLaVentana(args, o, t) : { problema: 'la vuelta extra se pide con --extra-round' }),
     plazo: 50 * 1000,
   },
+  // tanda 5: las firmas sobre un archivo (`marker.js sign-file <firma> <archivo>`), un tipo por firma (`sign-file:<firma>`).
+  // El cuadro dice lo mismo que la ventana (la firma y el archivo); el guion deja la constancia de siempre, que consume
+  // la escritura siguiente de la sesión de la decisión sobre ese archivo, con el cuadro del dueño (el id del click)
+  ...Object.fromEntries(require('./signatures.js').FIRMAS_DE_ARCHIVO.map((f) => [`sign-file:${f}`, {
+    guion: 'marker.js',
+    comando: ['sign-file', f],
+    firma: `escape:${f}`,
+    firmas: new Set([`escape:${f}`]),
+    cuerpo: cuerpoDeLaVentana,
+  }])),
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
