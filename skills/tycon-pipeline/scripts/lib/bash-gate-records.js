@@ -132,10 +132,21 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const { signedRecordKind } = require('./story-gate.js');
   const installedTree = require('./installed-tree.js');
   const registros = stateDir ? [...new Set([stateDir, installedTree.realPath(stateDir)].filter(Boolean).map((d) => path.join(d, 'gates.log')))] : [];
+  // la ruta real de cada ruta, una vez por llamada y por decisión del freno (lib/bash-gate-decision-memo.js; esta función
+  // se llama a sí misma por cada `git` de un guion): un guion de pruebas que el comando corre trae miles de redirecciones
+  // a las mismas pocas rutas, y cada una se seguía parte por parte en el disco (45 mil preguntas por 223 rutas, `/dev/null`
+  // 19 mil veces: 18 s sin carga y más de 50 con la máquina cargada; T-1213). Mientras se lee el comando no corre nada
+  // suyo, y lo que el freno escribe al decidir son registros de su estado, nunca un enlace: la respuesta no cambia
+  const reales = new Map();
+  const { recordado } = require('./bash-gate-decision-memo.js');
+  const rutaReal = (p) => {
+    if (!reales.has(p)) reales.set(p, recordado('ruta-real-de-constancias', String(p), () => installedTree.realPath(p)));
+    return reales.get(p);
+  };
   const esRegistro = (p) => {
     if (!registros.length || !path.isAbsolute(String(p))) return false;
     const a = path.resolve(String(p));
-    return registros.includes(a) || registros.includes(installedTree.realPath(a));
+    return registros.includes(a) || registros.includes(rutaReal(a));
   };
   // un archivo con más de un nombre que es el mismo que una constancia del repo (un enlace duro) es la constancia
   const { constanciaDelMismoArchivo } = require('./story-gate-io.js');
@@ -152,8 +163,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const constanciaDeGit = (p) => isControlApproval(p) && !isRunApprovalsRecord(p);
   // una carpeta donde vive una constancia del salteo: la del estado, o la de una ejecución (`pipeline-runs/<carpeta>`)
   const carpetaDeFirma = (d) => {
-    const reales = [...new Set([path.resolve(String(d)), installedTree.realPath(path.resolve(String(d)))].filter(Boolean))];
-    return reales.some((r) => registros.some((g) => r === path.dirname(g)) || path.basename(path.dirname(r)) === 'pipeline-runs');
+    const comoSon = [...new Set([path.resolve(String(d)), rutaReal(path.resolve(String(d)))].filter(Boolean))];
+    return comoSon.some((r) => registros.some((g) => r === path.dirname(g)) || path.basename(path.dirname(r)) === 'pipeline-runs');
   };
   let base = cwd;
   // con un `cd` que no se puede resolver (`cd "$X"`), una ruta relativa que nombra la carpeta o el archivo de las

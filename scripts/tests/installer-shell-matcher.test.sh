@@ -11,14 +11,16 @@
 # AGREGARÍA el registro nuevo y dejaría el viejo, y en Bash el freno correría dos veces. Un guion registrado con un
 # matcher MÁS ANGOSTO que el de la lista (mismo evento, mismo guion) es la misma pieza: se mueve al matcher nuevo con su
 # comando tal cual, y una copia que sobre se saca. Lo ajeno que comparte el bloque viejo queda donde estaba.
+# Los frenos de antes de un comando van dentro de la entrada única de los frenos de consola (pre-bash.js, historia
+# 10.27), cada uno con su matcher: ahí cuentan como su registro, y uno suelto con el matcher viejo se saca.
 #
 # Qué mide (el instalador REAL, con HOME falso y todo lo que sale a la red apagado, como installer-cleanup-period):
 #   1. instalación nueva: cada hook que mira comandos está UNA vez, con `Bash|PowerShell`; ninguno con `Bash` solo.
-#   2. una settings.json de antes (los mismos hooks con `Bash`, y hooks ajenos en esos bloques): queda igual que (1),
-#      lo ajeno sigue con `Bash`, el reporte lo dice, y `Edit|Write` de rebuild-before-verify.js no se toca.
+#   2. una settings.json de antes (los mismos hooks sueltos con `Bash`, y hooks ajenos en esos bloques): queda igual que
+#      (1), lo ajeno sigue con `Bash`, el reporte lo dice, y `Edit|Write` de rebuild-before-verify.js no se toca.
 #   3. una segunda corrida deja settings.json byte a byte igual.
 #   4. el viejo y el nuevo a la vez (una máquina que volvió a una versión anterior y después avanzó): queda uno.
-#   5. --check sobre la de antes: sale 0, no escribe, y nombra lo que falta con su matcher nuevo.
+#   5. --check sobre la de antes: sale 0, no escribe, y nombra lo que falta.
 #   6. la de antes reinstalada por un enlace al clon: tampoco duplica.
 # Lo que NO mide: el .ps1 (eso es installer-ps1.test.sh, sección v) ni Windows de verdad.
 # Correr: bash scripts/tests/installer-shell-matcher.test.sh
@@ -67,7 +69,13 @@ const norm = (m) => String(m || '').split('|').map((x) => x.trim()).filter(Boole
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
 const out = [];
 const rows = [];   // { event, matcher, cmd }
-for (const [event, bucket] of Object.entries(s.hooks || {})) for (const e of bucket) for (const h of e.hooks || []) rows.push({ event, matcher: norm(e.matcher), cmd: String(h.command || '') });
+for (const [event, bucket] of Object.entries(s.hooks || {})) for (const e of bucket) for (const h of e.hooks || []) {
+  const cmd = String(h.command || '');
+  // la entrada única de los frenos de consola (historia 10.27): cada freno va adentro, con su matcher, y cuenta como
+  // un registro suyo
+  if (/\/pre-bash\.js"/.test(cmd)) { for (const m of cmd.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) rows.push({ event, matcher: norm(m[2]), cmd: `node "${m[1]}"` }); continue; }
+  rows.push({ event, matcher: norm(e.matcher), cmd });
+}
 const ours = (cmd, rel) => /^(node|bash) "/.test(cmd) && cmd.endsWith('/' + rel + '"');
 for (const [event, rels] of Object.entries(WANT)) {
   for (const rel of rels) {
@@ -100,6 +108,16 @@ make_old() {
     const s = JSON.parse(fs.readFileSync(src, "utf8"));
     // antes no había hooks después de una herramienta que falló: ese evento lo suma la instalación nueva
     delete s.hooks.PostToolUseFailure;
+    // antes no había entrada única de los frenos de consola (historia 10.27): cada freno iba suelto, con su matcher
+    for (const e of s.hooks.PreToolUse || []) {
+      const group = (e.hooks || []).find((h) => /\/pre-bash\.js"/.test(h.command));
+      if (!group) continue;
+      e.hooks = e.hooks.filter((h) => h !== group);
+      for (const m of group.command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)) {
+        s.hooks.PreToolUse.push({ matcher: m[2], hooks: [{ type: "command", command: `${m[1].endsWith(".sh") ? "bash" : "node"} "${m[1]}"` }] });
+      }
+    }
+    s.hooks.PreToolUse = (s.hooks.PreToolUse || []).filter((e) => (e.hooks || []).length);
     // antes había un solo bloque `Bash`: el del freno (que hoy suma Monitor) se junta con el resto
     for (const ev of ["PreToolUse", "PostToolUse"]) {
       const shell = (s.hooks[ev] || []).filter((e) => /^Bash\|PowerShell(\|Monitor)?$/.test(e.matcher));
@@ -128,12 +146,17 @@ run "$T/old.json" > "$T/2.out" 2>&1; RC=$?
 R="$(node "$T/check.js" "$T/old.json" foreign)"; CK=$?
 [ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && ok "2. una settings.json de antes: una entrada por guion, con el matcher nuevo; lo ajeno sigue con «Bash»" \
   || bad "2. una settings.json de antes (rc $RC): $R"
+# los de después de un comando amplían su matcher; los de antes (los siete frenos) pasan a la entrada única, y se dice
 N="$(grep -c 'matcher ampliado' "$T/2.out")"
-[ "$N" -ge 12 ] && ok "2. el reporte dice cada matcher ampliado ($N)" || bad "2. el reporte nombra $N matcher(s) ampliado(s) (esperaba al menos 12) · $(grep -m2 '^  +' "$T/2.out" | tr '\n' ' ')"
-# el comando del guion migrado es el mismo de antes (se mueve, no se reescribe)
-SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks)if(/safety-guard-pre\.sh"$/.test(h.command))console.log(h.command)' "$T/old.before.json")"
-grep -qF "\"command\": \"$(printf '%s' "$SG" | sed 's/"/\\"/g')\"" "$T/old.json" && ok "2. el guion migrado conserva su comando tal cual" \
-  || bad "2. el comando de safety-guard cambió al migrar (antes: $SG)"
+[ "$N" -ge 3 ] && ok "2. el reporte dice cada matcher ampliado ($N)" || bad "2. el reporte nombra $N matcher(s) ampliado(s) (esperaba al menos 3) · $(grep -m2 '^  +' "$T/2.out" | tr '\n' ' ')"
+G="$(grep -c 'lo corre la entrada única' "$T/2.out")"
+[ "$G" -ge 7 ] && grep -q "+ PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:pre-bash.js" "$T/2.out" \
+  && ok "2. el reporte dice cada freno que pasa a la entrada única ($G) y la entrada" \
+  || bad "2. el reporte nombra $G freno(s) que pasan a la entrada única (esperaba al menos 7) · $(grep -m1 'pre-bash.js' "$T/2.out")"
+# el guion migrado es el mismo archivo de antes, ahora dentro de la entrada única
+SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks){const m=/"([^"]*safety-guard-pre\.sh)"$/.exec(h.command);if(m)console.log(m[1])}' "$T/old.before.json")"
+[ -n "$SG" ] && grep -qF -- "--member \\\"$SG\\\"" "$T/old.json" && ok "2. el guion migrado es el mismo archivo, dentro de la entrada única" \
+  || bad "2. safety-guard no quedó en la entrada única con su ruta de antes ($SG)"
 
 # 3) idempotente
 cp "$T/old.json" "$T/old.after.json"
@@ -145,19 +168,21 @@ run "$T/old.json" > "$T/3.out" 2>&1; RC=$?
 node -e '
   const fs = require("fs"); const [src, dst] = process.argv.slice(1);
   const s = JSON.parse(fs.readFileSync(src, "utf8"));
-  const sg = s.hooks.PreToolUse.flatMap((e) => e.hooks).find((h) => /safety-guard-pre\.sh"$/.test(h.command));
-  s.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: sg.command }] });
+  // el freno, dentro de la entrada única y además suelto con el matcher viejo
+  const sg = s.hooks.PreToolUse.flatMap((e) => e.hooks).map((h) => /--member\s+"([^"]*safety-guard-pre\.sh)"/.exec(h.command)).find(Boolean)[1];
+  s.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: `bash "${sg}"` }] });
   fs.writeFileSync(dst, JSON.stringify(s, null, 2) + "\n");' "$T/fresh.json" "$T/both.json"
 run "$T/both.json" > "$T/4.out" 2>&1; RC=$?
 R="$(node "$T/check.js" "$T/both.json")"; CK=$?
-[ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && grep -q 'safety-guard-pre.sh .*matcher viejo' "$T/4.out" && ok "4. el viejo y el nuevo a la vez: queda uno, y se dice" \
+[ "$RC" -eq 0 ] && [ "$CK" -eq 0 ] && grep -q 'safety-guard-pre.sh .*entrada única' "$T/4.out" && ok "4. el viejo y el nuevo a la vez: queda uno, y se dice" \
   || bad "4. el viejo y el nuevo a la vez (rc $RC): $R · $(grep -m1 'safety-guard' "$T/4.out")"
 
 # 5) --check sobre la de antes
 cp "$T/old.before.json" "$T/check.json"
 run "$T/check.json" --check > "$T/5.out" 2>&1; RC=$?
-[ "$RC" -eq 0 ] && cmp -s "$T/check.json" "$T/old.before.json" && grep -q "PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:safety-guard-pre.sh" "$T/5.out" \
-  && ok "5. --check sobre la de antes: sale 0, no escribe y nombra el freno con su matcher nuevo" \
+[ "$RC" -eq 0 ] && cmp -s "$T/check.json" "$T/old.before.json" && grep -q "@tcg:safety-guard-pre.sh .*entrada única" "$T/5.out" \
+  && grep -q "+ PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:pre-bash.js" "$T/5.out" \
+  && ok "5. --check sobre la de antes: sale 0, no escribe y nombra el freno que pasa a la entrada única" \
   || bad "5. --check sobre la de antes (rc $RC): $(grep -m1 'safety-guard' "$T/5.out") · $(cmp -s "$T/check.json" "$T/old.before.json" && echo 'sin escribir' || echo 'ESCRIBIÓ')"
 
 # 6) la de antes, reinstalada llamando al instalador por OTRA ruta al mismo clon (un enlace):

@@ -398,6 +398,9 @@ function repeatedHooks(settings, roots = [], { identity = fileIdentity } = {}) {
   const ownFile = (command) => {
     for (const m of String(command).matchAll(/"([^"]+)"/g)) {
       if (!path.isAbsolute(m[1])) continue;
+      // el lanzador del freno de publicación va delante de varios ganchos (y de la entrada única de los frenos de
+      // consola): el archivo del gancho es el que lanza, no él
+      if (/[\\/]node-missing-launcher\.sh$/.test(m[1])) continue;
       const file = realOrNull(m[1]);
       const key = file ? ownKey(file) : null;
       if (key) return { file, key };

@@ -75,7 +75,18 @@ const LAUNCHER = '(?:bash\\s+"[^"]*/node-missing-launcher\\.sh"\\s+)?';
 // entre el intérprete y la ruta, el piso de Node y el lanzador de los `.sh` en Windows, como los escribe el aplicador:
 // `<node> "<…>/node-floor.js" [--gate] "<…>/run-sh-hook.js" [--gate] "<ruta>"`
 const BETWEEN = '(?:\\s+"[^"]*/(?:node-floor|run-sh-hook)\\.js"(?:\\s+--gate)?)*';
-const RUNNER_RE = new RegExp(`^\\s*${LAUNCHER}${RUNNER}${BETWEEN}\\s+"([^"]+)"\\s*$`, 'i');
+// detrás de la entrada única de los frenos de consola (pre-bash.js, historia 10.27), sus frenos como argumentos: pares
+// `--member "<ruta>" "<matcher>"` que escribe el aplicador. Sólo detrás de ese guion; otro texto al final sigue siendo
+// texto agregado (de la persona) y no se toca
+const MEMBERS = '(?:\\s+--member\\s+"[^"]*"\\s+"[^"]*")*';
+const RUNNER_RE = new RegExp(`^\\s*${LAUNCHER}${RUNNER}${BETWEEN}\\s+"([^"]+)"(${MEMBERS})\\s*$`, 'i');
+/** El guion que corre un comando del arnés, o null: con argumentos de grupo, sólo si el guion es pre-bash.js. */
+function runnerScript(command) {
+  const m = RUNNER_RE.exec(command);
+  if (!m) return null;
+  if (m[2] && !/(?:^|\/)pre-bash\.js$/.test(m[1])) return null;
+  return m[1];
+}
 const BOM = /^﻿/;
 
 /**
@@ -145,8 +156,8 @@ function isHarnessPath(raw, relpath, roots, home) {
 
 /** ¿Este `command` es el que escribe el aplicador para esa ruta? (forma exacta `runner "<ruta>"`, la ruta del arnés) */
 function isHarnessCommand(command, relpath, roots, home = null) {
-  const m = RUNNER_RE.exec(slash(command || ''));
-  return Boolean(m) && isHarnessPath(m[1], relpath, roots, home);
+  const script = runnerScript(slash(command || ''));
+  return Boolean(script) && isHarnessPath(script, relpath, roots, home);
 }
 
 /** ¿El `command` corre ese hook del arnés con texto alrededor (un argumento al final, un prefijo de env)? */
@@ -187,6 +198,26 @@ function dropHooks(settings, match) {
     if (kept.length) settings.hooks[event] = kept; else delete settings.hooks[event];
   }
   if (!Object.keys(settings.hooks).length) delete settings.hooks;
+  return n;
+}
+
+/**
+ * Saca un freno de la entrada única de los frenos de consola (historia 10.27): el par `--member "<ruta>" "<matcher>"`
+ * cuya ruta acepta `isMember`, en las entradas que acepta `isGroup` (las del arnés). Una entrada que se queda sin frenos
+ * se saca entera. Devuelve cuántos pares sacó.
+ */
+function dropGroupMember(settings, event, isMember, isGroup) {
+  if (!isObject(settings) || !isObject(settings.hooks)) return 0;
+  let n = 0;
+  for (const [ev, groups] of Object.entries(settings.hooks)) {
+    if ((event && ev !== event) || !Array.isArray(groups)) continue;
+    for (const g of groups) for (const x of (isObject(g) && Array.isArray(g.hooks) ? g.hooks : [])) {
+      if (!isObject(x) || typeof x.command !== 'string' || !isGroup(x.command)) continue;
+      const pairs = [...x.command.matchAll(/\s+--member\s+"([^"]*)"\s+"[^"]*"/g)].filter((m) => isMember(slash(m[1])));
+      for (const m of pairs) { x.command = x.command.replace(m[0], ''); n++; }
+    }
+  }
+  if (n) dropHooks(settings, (ev, h) => (!event || ev === event) && isGroup(h.command) && !M.preBashMembers(slash(h.command)).length);
   return n;
 }
 
@@ -306,7 +337,10 @@ function removePieces(pieces, { home = os.homedir(), env = process.env, tree = n
         case 'hook': {
           const d = json(piece); if (!d) break;
           const { event, relpath } = M.hookId(piece.id);
-          const n = dropHooks(d.data, (ev, h) => (!event || ev === event) && isHarnessCommand(h.command, relpath, roots, home));
+          // un freno de la entrada única de los frenos de consola se saca de la entrada (su par `--member`), y la entrada se
+          // va con el último freno; el mismo freno puede tener además un registro suelto (con otro matcher)
+          const n = dropHooks(d.data, (ev, h) => (!event || ev === event) && isHarnessCommand(h.command, relpath, roots, home))
+            + dropGroupMember(d.data, event, (file) => isHarnessPath(file, relpath, roots, home), (cmd) => isHarnessCommand(cmd, M.PRE_BASH_RELPATH, roots, home));
           // lo que queda y corre ese mismo hook con texto alrededor lo cambió el dev: no se toca, pero se dice
           const edited = [];
           if (isObject(d.data.hooks)) {

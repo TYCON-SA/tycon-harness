@@ -230,7 +230,7 @@ function sHooks(ctx) {
     const i = pool.indexOf(k);
     if (i >= 0) pool.splice(i, 1); else faltan.push(k);
   }
-  const offNote = act.dropped.length ? ` · ${act.dropped.length} sin registrar por su integración apagada` : '';
+  const offNote = act.dropped.length ? ` · ${act.dropped.length} sin registrar por su integración o su variable apagada` : '';
   const vivo = frenoVivoDeCodex(ctx.hooksDeployed);
   if (!vivo.ok) return { name: 'hooks', ok: false, detail: vivo.detail };
   return { name: 'hooks', ok: faltan.length === 0, detail: (faltan.length ? `faltan ${faltan.length}: ${faltan.slice(0, 2).map((k) => k.split('|')[2].split('/').pop()).join(' · ')}` : `${esp.length} registrados`) + offNote };

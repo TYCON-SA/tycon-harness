@@ -19,6 +19,15 @@
 const path = require('path');
 
 /**
+ * La ruta de Git Bash (ya normalizada) sin el `/proc/self/root` (o el de un proceso) del principio: es la raíz de Git
+ * Bash. Sacar todos los prefijos de una pasada deja una ruta sin `.` ni `..`. La usan `nativePath` y `montajeDeGitBash`,
+ * para que las dos lean igual `/proc/self/root/tmp/a` y `/tmp/a`.
+ */
+function sinRaizDeProc(s) {
+  return s.replace(/^(?:\/proc\/(?:self|\d+)\/root)+(?=\/|$)/, '') || '/';
+}
+
+/**
  * La ruta en su forma nativa. Fuera de Windows, o si no es un texto con algo, la devuelve tal cual.
  * En Windows, además de `C:\…`, `C:/…` y `/c/…`, las otras formas que llegan a la misma unidad (medido con Git Bash):
  * el prefijo largo (`\\?\C:\…`, `\\.\C:\…`), el recurso administrativo de cualquier equipo (`\\localhost\c$\…`,
@@ -42,9 +51,7 @@ function nativePath(p, platform = process.platform) {
   // repetidas colapsadas como las colapsa bash
   if (/^\//.test(s) && !/^\/\/[^/]/.test(s)) {
     s = require('path').posix.normalize(s.replace(/^\/+/, '/'));
-    // `/proc/self/root` (o el de un proceso) es la raíz de Git Bash
-    // (ya normalizada, sacar todos los prefijos de una pasada deja una ruta sin `.` ni `..`)
-    s = s.replace(/^(?:\/proc\/(?:self|\d+)\/root)+(?=\/|$)/, '') || '/';
+    s = sinRaizDeProc(s);
   }
   // `/c/a/b`, `/cygdrive/c/a/b` y `/proc/cygdrive/c/a/b`: una barra, UNA letra, y otra barra o el final. `//servidor/x`
   // (red) no entra.
@@ -105,7 +112,7 @@ function raizDeGitBash() {
  */
 function montajeDeGitBash(p, platform = process.platform) {
   if (platform !== 'win32' || typeof p !== 'string' || !/^\/(?!\/)/.test(p)) return null;
-  const s = path.posix.normalize(p);
+  const s = sinRaizDeProc(path.posix.normalize(p));
   if (/^\/(?:[A-Za-z]|cygdrive|proc)(?:\/|$)/.test(s)) return null;   // una unidad: la lee nativePath
   const tmp = /^\/tmp(\/[\s\S]*)?$/i.exec(s);
   if (tmp) return path.win32.join(require('os').tmpdir(), tmp[1] || '');

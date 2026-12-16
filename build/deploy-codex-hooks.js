@@ -164,8 +164,9 @@ function harnessInterpreter(env = process.env) {
 // (scripts/setup/apply-hooks.js) decide cada uno por el `when` de scripts/setup/hooks-list.json.
 // La decisión es la MISMA del aplicador (`decide`, con la configuración leída por `readConfig`) y la usan quien
 // despliega y quien audita (scripts/lib/harness-parity.js): no pueden mirar listas distintas.
-//   · sólo se filtran los hooks de una integración (`when: integration:*`); lo de siempre, los opt-in y el perfil siguen
-//     como están en Codex. La decisión es la misma de Mac y Linux en las dos
+//   · se filtran los hooks de una integración (`when: integration:*`) y los opt-in que nacen apagados (`optin:*` con
+//     `default: off`, T-1323): éstos van sólo con su variable en `1`, como del lado Claude Code. Lo de siempre, los
+//     opt-in que nacen prendidos y el perfil siguen como están en Codex. La decisión es la misma de Mac y Linux en las dos
 //     plataformas: lo que Windows excluye por `platforms.windows` tampoco se filtra acá.
 //   · el barrido de la herramienta de horas no está en la lista (del lado Claude Code no lo registra el aplicador): su integración va en
 //     NOT_IN_HOOKS_LIST. El hook de CodeGraph tampoco está, y NO se filtra: del lado Claude Code lo registra
@@ -253,8 +254,9 @@ function activeFragment(raw0, { env = process.env, tcg = TCG } = {}) {
   }
   const extra = Object.entries(NOT_IN_HOOKS_LIST).map(([spec, when]) => ({ event: null, spec, when, platforms: { windows: true } }));
   const all = list.hooks.concat(extra, intEntries);
-  const GATED = /^(integration|time):/;   // los que dependen de una integración (llave o herramienta de horas)
-  const gated = all.filter((h) => GATED.test(h.when));
+  // los que dependen de una integración (llave o herramienta de horas) y los opt-in que nacen apagados
+  const isGated = (h) => /^(integration|time):/.test(h.when) || (/^optin:/.test(h.when) && h.default === 'off');
+  const gated = all.filter(isGated);
   const { active } = ah.decide({ hooks: gated }, { env, integ: cfg.integ, profile: { state: 'ok', value: 'full' }, minimalIds: null, platform: 'posix' });
   const dropped = [];
   const keep = (event, command) => {
@@ -263,7 +265,7 @@ function activeFragment(raw0, { env = process.env, tcg = TCG } = {}) {
     const hits = all.filter((h) => h.spec === spec);
     const sameEvent = hits.filter((h) => h.event === event);
     const relevant = sameEvent.length ? sameEvent : hits;
-    if (!relevant.length || relevant.some((h) => !GATED.test(h.when))) return true;
+    if (!relevant.length || relevant.some((h) => !isGated(h))) return true;
     if (relevant.some((h) => active.includes(h))) return true;
     dropped.push({ event, spec, when: relevant[0].when });
     return false;
@@ -509,7 +511,7 @@ function main() {
   listaDelGancho();
   console.log(`deploy-codex-hooks: DESPLEGADO → ${target} (backup: ${current !== null ? bak : 'no había archivo previo'})`);
   if (act.dropped.length) {
-    console.log(`deploy-codex-hooks: sin registrar porque su integración está apagada: ${act.dropped.map((d) => `${d.spec.replace(/^@tcg:/, '')} (${d.when.split(':')[1]})`).join(' · ')}`);
+    console.log(`deploy-codex-hooks: sin registrar porque su integración o su variable está apagada: ${act.dropped.map((d) => `${d.spec.replace(/^@tcg:/, '')} (${d.when.split(':')[1]})`).join(' · ')}`);
   }
   // Codex aprueba cada control por su contenido: uno que cambió vuelve a pedir aprobación, y sin ella no corre. La marca
   // ⚠ es la que hace que el informe de la instalación repita el renglón (report.warningLines y tools.js NOTICE_RE).

@@ -132,6 +132,34 @@ test('T5 Check_OnlyDeciders — el gancho que hace trabajo no corre y se nombra;
   assert.ok(!fs.existsSync(path.join(h, 'corrio-el-que-trabaja')), 'el gancho que trabaja no corrió');
 });
 
+test('T25 WhyBlocked_Check_ExpandsGroup @story-10.27 @ac-10 — con los frenos en la entrada única de los frenos de consola, revisa los mismos y dice cuál frena', (t) => {
+  // la misma casa, dos veces: los frenos sueltos y los mismos dentro de la entrada única (pre-bash.js)
+  const sueltos = home(t);
+  withHooks(sueltos, BLOCKS_ON_RM);
+  const enGrupo = home(t);
+  withHooks(enGrupo, BLOCKS_ON_RM);
+  const settings = path.join(enGrupo, '.claude', 'settings.json');
+  const s = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  const deConsola = s.hooks.PreToolUse.filter((b) => /Bash/.test(b.matcher));
+  const miembros = deConsola.flatMap((b) => b.hooks.map((x) => ['--member', `"${x.command.match(/"([^"]+)"/)[1]}"`, `"${b.matcher}"`]));
+  s.hooks.PreToolUse = [
+    { matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: `node "${path.join(ROOT, 'scripts', 'hooks', 'pre-bash.js')}" ${miembros.flat().join(' ')}` }] },
+    ...s.hooks.PreToolUse.filter((b) => !/Bash/.test(b.matcher)),
+  ];
+  fs.writeFileSync(settings, JSON.stringify(s));
+  const json = (h) => {
+    const r = run(h, ['check', '--json', '--cwd', h, '--', 'rompe']);
+    assert.strictEqual(r.status, 0, r.err);
+    return JSON.parse(r.out);
+  };
+  const a = json(sueltos);
+  const b = json(enGrupo);
+  assert.strictEqual(b.wouldBlock, true, 'frenaría');
+  assert.deepStrictEqual(b.answers.map((x) => [x.script, x.verdict]), a.answers.map((x) => [x.script, x.verdict]), 'los mismos frenos revisados, con lo mismo');
+  assert.deepStrictEqual(b.notChecked, a.notChecked, 'los mismos sin revisar');
+  assert.ok(!JSON.stringify(b.notChecked).includes('pre-bash'), 'la entrada única no aparece como «no revisado»');
+});
+
 test('T6 Check_AskAndJson — un freno que pide permiso se dice así; --json da el veredicto; --stdin lee el comando', (t) => {
   const h = home(t);
   withHooks(h, 'printf \'%s\' \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Firma [ESC-C7]\\nCómo seguir: aprobalo en la ventana."}}\'; exit 0');

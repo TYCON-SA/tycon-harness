@@ -177,3 +177,88 @@ test('Freno_ComandoQueEscribeCodigo_NingunaPreguntaAGitDosVeces', (t) => {
   const repetidas = preguntas.filter((p, i) => preguntas.indexOf(p) !== i);
   assert.deepStrictEqual(repetidas, [], `ninguna pregunta a git dos veces en un comando: ${preguntas.join(' · ')}`);
 });
+
+// ── las lecturas repetidas del disco en un comando con varias lecturas (T-1213) ───────────────────────────────────────
+
+/**
+ * Cuántas veces `fn` lee con `fs.readFileSync` el archivo `archivo` desde lib/open-runs.js (la coordinadora también lee el
+ * registro, con su propia memoria entre comandos: no cuenta acá).
+ */
+function contarLecturas(archivo, fn) {
+  const orig = fs.readFileSync;
+  let n = 0;
+  fs.readFileSync = function (p) { if (path.resolve(String(p)) === archivo && /open-runs\.js/.test(String(new Error().stack))) n++; return orig.apply(this, arguments); };
+  try { fn(); } finally { fs.readFileSync = orig; }
+  return n;
+}
+
+// 🔴 Falla con: el registro del arnés (decenas de megas) leído entero en cada lectura del comando: las variantes con `;`
+// y la de los comentarios lo leían 12 veces en un comando (1 s sin carga); o una ejecución perdida que deja de frenar
+// porque se usó una lista de eventos de otra decisión.
+test('Freno_VariasLecturas_ElRegistroDeEjecucionesSeLeeUnaVez_YLaPerdidaFrenaIgual (T-1213)', (t) => {
+  const casa = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-memo-eventos-')));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  const { stateDir } = require(path.join(__dirname, '..', 'lib', 'state-dir.js'));
+  const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
+  const estado = conCarpetaPersonal(casa, () => stateDir(casa));
+  const registro = path.join(estado, 'gates.log');
+  fs.mkdirSync(estado, { recursive: true });
+  fs.writeFileSync(registro, `${JSON.stringify({ ts: '2026-12-16T00:00:00Z', name: 'otro-control', status: 'ok' })}\n`);
+  // tres lecturas del comando: la tal cual y dos con el `;` detrás de las cabeceras
+  const command = 'echo a > /dev/null; if (true) then echo b; fi; while (false) do echo c; done';
+  const juzgar = (sesion) => conCarpetaPersonal(casa, () => bash.handle({ tool_name: 'Bash', session_id: sesion, cwd: casa, tool_input: { command } }));
+  const leidas = contarLecturas(registro, () => assert.ok(!(juzgar('memo-sana') || {}).block, 'una sesión sin ejecución pasa'));
+  assert.strictEqual(leidas, 1, `el registro se lee una vez por decisión, no una por lectura del comando: ${leidas}`);
+  // una apertura sin su marcador: frena, y en la decisión siguiente también (cada decisión lee el registro de nuevo)
+  fs.appendFileSync(registro, `${JSON.stringify({ ts: '2026-12-16T00:01:00Z', name: 'run-open', sesion: 'memo-perdida', story: '1.1', runDir: path.join(casa, 'corrida') })}\n`);
+  const r = juzgar('memo-perdida');
+  assert.ok(r && r.block && /EJECUCIÓN PERDIDA|perdi/i.test(r.block), `la ejecución sin su marcador frena: ${r && r.block}`);
+});
+
+// 🔴 Falla con: una lista de eventos compartida entre dos lecturas (quien la cambia, se la cambia al otro), un registro
+// que no se pudo leer guardado como respuesta, o la memoria usada fuera de una decisión.
+test('LeerEventos_UnaVezPorDecision_ConSuPropiaLista_YLoQueFallaSeVuelveALeer (T-1213)', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-memo-leer-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const or = require(path.join(__dirname, '..', 'lib', 'open-runs.js'));
+  const archivo = path.join(dir, 'gates.log');
+  fs.writeFileSync(archivo, `${JSON.stringify({ ts: 't1', name: 'run-open', sesion: 's1' })}\n`);
+  assert.strictEqual(contarLecturas(archivo, () => { or.leerEventos(null, { archivo }); or.leerEventos(null, { archivo }); }), 2, 'fuera de una decisión, lee siempre');
+  memo.unaDecision(() => {
+    let b;
+    const leidas = contarLecturas(archivo, () => {
+      const a = or.leerEventos(null, { archivo });
+      a.eventos.push({ sesion: 'intrusa' });
+      b = or.leerEventos(null, { archivo });
+    });
+    assert.strictEqual(leidas, 1, 'dentro de una decisión, una vez');
+    assert.deepStrictEqual(b.eventos.map((e) => e.sesion), ['s1'], 'cada uno recibe su propia lista');
+  });
+  // un registro que no se puede leer (una carpeta en su lugar) no queda guardado: aparece y se lee
+  const otro = path.join(dir, 'otro.log');
+  fs.mkdirSync(otro);
+  memo.unaDecision(() => {
+    assert.strictEqual(or.leerEventos(null, { archivo: otro }).ok, false);
+    fs.rmdirSync(otro);
+    fs.writeFileSync(otro, `${JSON.stringify({ ts: 't2', name: 'run-close', sesion: 's2' })}\n`);
+    assert.deepStrictEqual(or.leerEventos(null, { archivo: otro }).eventos.map((e) => e.sesion), ['s2']);
+  });
+});
+
+// 🔴 Falla con: la ruta real de cada redirección seguida parte por parte en el disco cada vez: un guion de pruebas que el
+// comando corre por nombre trae miles de redirecciones a las mismas rutas (45 mil preguntas por 223 rutas, 18 s).
+test('ConstanciasTocadas_LaRutaRealDeCadaRutaUnaVez (T-1213)', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'decision-memo-reales-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const arbol = require(path.join(__dirname, '..', 'lib', 'installed-tree.js'));
+  const { constanciasTocadas } = require(path.join(__dirname, '..', 'lib', 'bash-gate-records.js'));
+  const orig = arbol.realPath;
+  let n = 0;
+  arbol.realPath = function (p) { if (String(p) === '/dev/null') n++; return orig.apply(this, arguments); };
+  let out;
+  try {
+    out = constanciasTocadas(Array.from({ length: 200 }, (_, i) => `echo ${i} > /dev/null`).join('\n'), dir, path.join(dir, 'estado'));
+  } finally { arbol.realPath = orig; }
+  assert.deepStrictEqual(out, [], 'no toca ninguna constancia');
+  assert.ok(n >= 1 && n <= 2, `200 redirecciones a /dev/null preguntan su ruta real una vez: ${n}`);
+});

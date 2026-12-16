@@ -267,13 +267,17 @@ const RESTO_DE_APERTURA = /<<(?!<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|
  * `/(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*)(?<!\$\(\([^\n]*)(?<!<)<<(?!<)…/g`, pero esas miradas hacia atrás
  * recorren la línea desde el principio por cada `<<`: con miles en una línea tardan el cuadrado. Acá la línea se recorre
  * una vez, llevando si se está entre comillas y si ya pasó un `$((`.
+ * Un `<<` detrás de una cuenta que ya cerró en la misma línea sí abre (`n=0; echo $((n+1)); cat > f <<EOF`, T-1195).
+ * La cuenta se da por cerrada sólo si cierra con `))` y no tiene comillas, barras ni comillas invertidas adentro (un
+ * `")"` correría el cierre): si no, como antes, hasta el final de la línea.
  */
 function aperturasQueAbren(linea) {
   const out = new Set();
   let comilla = null;
-  let trasCuenta = false;
+  let finDeCuenta = -1;      // hasta dónde llega la cuenta `$((…))` abierta: adentro, `<<` es un desplazamiento
   for (let j = 0; j < linea.length; j++) {
     const c = linea[j];
+    const trasCuenta = j <= finDeCuenta;
     if (c === '<' && linea[j + 1] === '<' && linea[j - 1] !== '<' && !comilla && !trasCuenta) {
       RESTO_DE_APERTURA.lastIndex = j;
       const m = RESTO_DE_APERTURA.exec(linea);
@@ -285,7 +289,13 @@ function aperturasQueAbren(linea) {
       }
     }
     if (comilla) { if (c === comilla) comilla = null; } else if (c === '"' || c === "'") comilla = c;
-    if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') trasCuenta = true;
+    if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(' && !trasCuenta) {
+      let prof = 0;
+      let k = j + 1;
+      for (; k < linea.length; k++) { if (linea[k] === '(') prof++; else if (linea[k] === ')' && --prof === 0) break; }
+      const cerrada = k < linea.length && linea[k - 1] === ')' && !/['"`\\]/.test(linea.slice(j, k));
+      finDeCuenta = cerrada ? k : linea.length;
+    }
   }
   return out;
 }

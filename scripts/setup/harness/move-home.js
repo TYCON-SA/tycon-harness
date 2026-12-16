@@ -275,7 +275,9 @@ function dropOldHooks(settingsFile, oldTreeReal, { newTree = null, log = null } 
   const SUB_RXS = [new RegExp(`"([^"]+?)${SUB}`), new RegExp(`'([^']+?)${SUB}`), new RegExp(`(?:^|\\s)([^"'\\s]+?)${SUB}`)];
   const relOf = (command) => {
     // la ruta del guion: lo que viene tras `/scripts/hooks/` o `/skills/` (así se compara el MISMO guion en dos árboles)
-    const m = /(\/scripts\/hooks\/|\/skills\/)([^"']+?)(?=["']|$)/.exec(slash(command));
+    // sin el lanzador del freno de publicación delante (va delante de varios ganchos: no es el guion de ninguno)
+    const run = slash(command).replace(/^\s*bash\s+"[^"]*\/node-missing-launcher\.sh"\s+/, '');
+    const m = /(\/scripts\/hooks\/|\/skills\/)([^"']+?)(?=["']|$)/.exec(run);
     return m ? `${m[1]}${m[2]}` : null;
   };
   const prefixOf = (command) => { for (const rx of SUB_RXS) { const m = rx.exec(String(command)); if (m) return m[1]; } return null; };

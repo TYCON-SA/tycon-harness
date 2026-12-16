@@ -84,10 +84,37 @@ function settingsCommands(settings) {
   for (const [event, blocks] of Object.entries(hooks)) {
     if (!Array.isArray(blocks)) continue;
     for (const b of blocks) for (const h of (isObject(b) && Array.isArray(b.hooks) ? b.hooks : [])) {
-      if (isObject(h) && typeof h.command === 'string') out.push({ event, command: slash(h.command) });
+      // la entrada única de los frenos de consola es la pieza pre-bash.js: sus argumentos nombran a sus frenos y no son
+      // ellos (cada uno se mira con `controlState`)
+      if (isObject(h) && typeof h.command === 'string') out.push({ event, command: preBashHead(slash(h.command)) });
     }
   }
   return out;
+}
+
+/** Las entradas únicas de los frenos de consola de settings.json, con la línea entera: `[{ event, command }]`. */
+function groupCommands(settings) {
+  const out = [];
+  const hooks = isObject(settings) && isObject(settings.hooks) ? settings.hooks : {};
+  for (const [event, blocks] of Object.entries(hooks)) {
+    if (!Array.isArray(blocks)) continue;
+    for (const b of blocks) for (const h of (isObject(b) && Array.isArray(b.hooks) ? b.hooks : [])) {
+      if (isObject(h) && typeof h.command === 'string' && PRE_BASH_HEAD.test(slash(h.command))) out.push({ event, command: slash(h.command) });
+    }
+  }
+  return out;
+}
+
+// La entrada única de los frenos de consola (historia 10.27): `<intérprete> "<…>/pre-bash.js" --member "<freno>" "<matcher>" …`
+const PRE_BASH_HEAD = /^[\s\S]*?\/pre-bash\.js"(?=\s|$)/;
+/** La ruta de la entrada única en el registro (`<EVENTO>:<ruta>`), como la anota el aplicador. */
+const PRE_BASH_RELPATH = '@tcg:pre-bash.js';
+/** El comando hasta `pre-bash.js"` si es la entrada del grupo; si no, tal cual. Con barras normales. */
+function preBashHead(command) { const m = PRE_BASH_HEAD.exec(command); return m ? m[0] : command; }
+/** Los frenos de la entrada del grupo, `[{ file, matcher }]`; ninguno si el comando es otro. */
+function preBashMembers(command) {
+  if (!PRE_BASH_HEAD.test(command)) return [];
+  return [...command.matchAll(/--member\s+"([^"]*)"\s+"([^"]*)"/g)].map((m) => ({ file: m[1], matcher: m[2] }));
 }
 
 const SPEC_RE = new RegExp(`"((?:${EVENTS.join('|')})\\|[^"\\n]*)"`, 'g');
@@ -198,7 +225,9 @@ function present(piece, { home = os.homedir(), env = process.env, isStartupLine 
       if (!s) return false;
       const { event, relpath } = hookId(piece.id);
       const needle = hookNeedle(relpath);
-      return settingsCommands(s).some((c) => (!event || c.event === event) && c.command.includes(needle));
+      if (settingsCommands(s).some((c) => (!event || c.event === event) && c.command.includes(needle))) return true;
+      // un freno de la entrada única de los frenos de consola está registrado dentro de ella, con su `--member`
+      return groupCommands(s).some((c) => (!event || c.event === event) && preBashMembers(c.command).some((m) => m.file.includes(needle)));
     }
     case 'setting': {
       const s = json(piece.where);
@@ -743,7 +772,32 @@ function expectedControls({ platform = process.platform, tree = null, integratio
       out.missing.push(Object.assign({}, control, { why: s.why, label }));
     }
   }
+  for (const name of preBashDoubles(settings)) out.problems.push(`${name} está en la entrada única de los frenos de consola y además registrado suelto antes de los comandos: corre dos veces (harness.js apply saca el suelto)`);
   return out;
+}
+
+/**
+ * Los frenos de la entrada única de los frenos de consola que además están registrados sueltos en PreToolUse con un
+ * matcher que alcanza a la consola (Bash, PowerShell o Monitor, o sin matcher): por su nombre de archivo.
+ */
+function preBashDoubles(settings) {
+  const blocks = isObject(settings) && isObject(settings.hooks) && Array.isArray(settings.hooks.PreToolUse) ? settings.hooks.PreToolUse : [];
+  const members = new Set();
+  const loose = [];
+  for (const b of blocks) {
+    if (!isObject(b) || !Array.isArray(b.hooks)) continue;
+    const n = normMatcher(b.matcher);
+    const alcanzaConsola = !n || n === '*' || n.split('|').some((x) => ['Bash', 'PowerShell', 'Monitor'].includes(x));
+    for (const h of b.hooks) {
+      if (!isObject(h) || typeof h.command !== 'string') continue;
+      const full = slash(h.command);
+      const inGroup = preBashMembers(full);
+      if (inGroup.length) { for (const m of inGroup) members.add(path.posix.basename(m.file)); continue; }
+      if (!alcanzaConsola) continue;
+      for (const q of full.matchAll(/"([^"]+\.(?:js|sh))"/g)) loose.push(path.posix.basename(q[1]));
+    }
+  }
+  return [...new Set(loose.filter((x) => members.has(x)))];
 }
 
 // ── «está registrado» para un control (B5) ──────────────────────────────────────────────────────────────────────────
@@ -783,7 +837,15 @@ function controlState(control, settings, siblings = []) {
     if (!isObject(b) || !Array.isArray(b.hooks)) continue;
     for (const h of b.hooks) {
       if (!isObject(h) || typeof h.command !== 'string') continue;
-      const command = slash(h.command);
+      const full = slash(h.command);
+      // dentro de la entrada única de los frenos de consola, cada freno lleva su propio matcher
+      const member = preBashMembers(full).find((x) => x.file.includes(needle));
+      if (member) {
+        if (!sameMatcher(member.matcher, control.matcher)) { if (!siblings.some((x) => sameMatcher(x, member.matcher))) why = why || `en la entrada única de los frenos de consola con otro matcher (${member.matcher || 'ninguno'}; se espera ${control.matcher || 'ninguno'})`; continue; }
+        if (scriptOnDisk(member.file) === false) { why = `su guion no está en el disco: ${member.file}`; continue; }
+        return { ok: true, why: null };
+      }
+      const command = preBashHead(full);
       if (!command.includes(needle)) continue;
       if (!sameMatcher(b.matcher, control.matcher)) { if (!siblings.some((x) => sameMatcher(x, b.matcher))) why = why || `registrado con otro matcher (${b.matcher || 'ninguno'}; se espera ${control.matcher || 'ninguno'})`; continue; }
       const runner = commandRunner(command);
@@ -799,5 +861,5 @@ function controlState(control, settings, siblings = []) {
 module.exports = {
   KINDS, EVENTS, parseReport, hookId, hookNeedle, applierHooks, ps1Hooks, present, merge, missing, unregistered, describe, expectedControls,
   EFFECTS_FILE, EFFECT_KINDS, EFFECT_BLOCKS, EFFECT_INTEGRATIONS, PROFILES, effectProblems, readEffects, mergeEffects, manifestEffects, effectsAtCommit, brakes,
-  integrationProblems, manifestProblems, readIntegrations,
+  integrationProblems, manifestProblems, readIntegrations, controlState, preBashHead, preBashMembers, preBashDoubles, PRE_BASH_RELPATH,
 };
