@@ -840,13 +840,17 @@ function cmdAdhoc(sub, payloadJson) {
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
+      // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
+      // coordinadora designada por delegación; producción y lo demás, no
+      const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(allowedFiles, riesgoDeLaLista) : null;
+      if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
-      if (riesgoDeLaLista) {
+      if (riesgoDeLaLista && !suspendido) {
         const quien = enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
         return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
       }
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
-      const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
+      const deFabrica = !suspendido && viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
       const negativa = LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica });
       if (negativa) return { codigo: 1, motivo: negativa };
