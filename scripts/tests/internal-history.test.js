@@ -86,9 +86,9 @@ test('PublishedFiles_PrNumbers_OnlyDeclaredTestData', () => {
   assert.ok(archivos.length > 100, `pocos archivos publicados (${archivos.length}): la lista no se resolvió`);
   // un pedido del repo público no es historia interna: se le pregunta a ese repo, y sólo si aparece uno sin declarar
   const ih = require('../publishing/internal-history.js');
-  const lookup = ih.publicLookup(RAIZ);
+  let lookup = ih.publicLookup(RAIZ);
   const vistos = new Set();
-  const fuera = [];
+  let fuera = [];
   for (const f of archivos) {
     if (f === LISTA) continue;
     const datos = fs.readFileSync(path.join(RAIZ, f));
@@ -100,6 +100,14 @@ test('PublishedFiles_PrNumbers_OnlyDeclaredTestData', () => {
         else if (!ih.isPublicReference({ form: 'pr-number', value: m[0] }, lookup)) fuera.push(`${f}:${i + 1}: «${m[0]}»`);
       }
     });
+  }
+  // el repo público a veces no contesta a tiempo (T-1264: tiró un pedido de la cola de merge sin culpa suya). Lo que no
+  // se pudo distinguir se le pregunta de nuevo, hasta dos veces más; si sigue sin contestar, la prueba da rojo y dice por qué
+  for (let vuelta = 0; vuelta < 2 && fuera.length && lookup.problem(); vuelta++) {
+    const otra = ih.publicLookup(RAIZ);
+    const quedan = fuera.filter((h) => !ih.isPublicReference({ form: 'pr-number', value: /«(.*)»$/.exec(h)[1] }, otra));
+    lookup = otra;
+    fuera = quedan;
   }
   assert.deepStrictEqual(fuera, [], `números de pull request en lo publicado, fuera de la lista de datos de prueba${lookup.problem() ? ` (el repo público no contestó: ${lookup.problem()})` : ''}`);
   const sobran = permitidos.filter((e) => !vistos.has(`${e.file}\0${e.value}`)).map((e) => `${e.file}: «${e.value}»`);
