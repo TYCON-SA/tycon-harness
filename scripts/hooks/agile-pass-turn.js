@@ -20,7 +20,12 @@
  * Sin turno FRENA el lanzamiento y dice, al modelo y a la persona, con quién está el turno y cómo pedirlo: varios pases
  * a la vez dejan la máquina sin procesos, y un aviso no los separaba. La sesión frenada queda en la fila del turno
  * (`heavy-turn.js noteWait`, @T-580): cuando el turno se libera, owner-wait le reserva el turno a la primera de la fila y
- * la coordinadora le avisa. La que lanza con turno (su «arrancá», su reserva o su turno propio) sale de la fila. Cada freno o lanzamiento con turno queda en
+ * la coordinadora le avisa. Con el turno libre del todo y owner-wait vivo, el freno espera hasta RESERVE_WAIT_MS a que
+ * owner-wait le ponga esa reserva antes de frenar (T-1247): owner-wait mira cada 2 s, y sin esa espera la reserva llega
+ * unos segundos después del freno y el primer cazador del abanico se pierde.
+ * Con su reserva, su «arrancá» de sesión (heavy-turn.js grant --session-wide, T-1255) o su «arrancá», el pase espera si
+ * corre una ejecución grande de otra sesión (T-1217): la reserva de un pase que todavía no arrancó deja el segundo lugar
+ * a otra sesión, y un pase no va al lado de una ejecución grande. La que lanza con turno (su «arrancá», su reserva o su turno propio) sale de la fila. Cada freno o lanzamiento con turno queda en
  * gates.log (`agile-pass-turn`: la herramienta, la sesión y el resultado, sin el pedido).
  * En un repo con el modo suspendido del perfil (scripts/lib/suspension.js, T-1304) el pase no pide turno ni entra a la
  * fila: lanza, salvo con la memoria libre debajo del piso del pase (heavy-turn.js suspendedPass), y lo anota como freno
@@ -105,6 +110,9 @@ const DICE_PASE = /adversari/i;
 const REVISOR_DE_HISTORIAS = 'tycon-story-adversarial-reviewer';
 // el «para qué» de un turno tomado para lanzar un pase o un Workflow (heavy-turn.js take --what …)
 const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
+// cuánto espera el freno, con el turno libre, a que owner-wait le reserve el turno (mira cada 2 s), y cada cuánto relee
+const RESERVE_WAIT_MS = 6000;
+const RESERVE_POLL_MS = 500;
 
 /**
  * ¿Este lanzamiento es un pase? Todo Workflow; un Agent sólo si su descripción o su tipo de agente dicen «adversarial».
@@ -146,8 +154,18 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   const HT = turnModule();
   // el «arrancá» dado como segundo lugar, al lado de la reserva de otra sesión (T-1015), es para una ejecución grande: un
   // pase no tiene proceso que lo ocupe mientras corre, y al lado de la reserva va con el pase extra
-  const secondPlace = HT.grantRelation(g, sid) === 'for' && Boolean(g.second);
-  if (HT.grantRelation(g, sid) === 'for' && !secondPlace) return { status: 'con-turno', message: null };
+  // el turno de sesión (T-1255) es para las tandas de pruebas: el pase va con la reserva, como siempre
+  const wide = HT.grantRelation(g, sid) === 'for' && Boolean(g.wide);
+  const secondPlace = HT.grantRelation(g, sid) === 'for' && Boolean(g.second) && !wide;
+  // una ejecución grande de otra sesión que corre: con el turno en la mano, el pase espera a que termine (T-1217)
+  const foreignRunWait = (con) => {
+    const foreign = d.foreignRuns ? d.foreignRuns(sid) : [];
+    if (!foreign.length) return null;
+    const message = `Lanzás ${que} con ${con}, pero corre ${foreign.join(' y ')}, de otra sesión: un pase no va al lado de una ejecución grande. Lanzalo cuando termine (las pruebas de otra sesión tardan hasta media hora).`
+      + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
+    return { status: modo === 'block' ? 'freno' : 'aviso', message };
+  };
+  if (HT.grantRelation(g, sid) === 'for' && !secondPlace && !wide) return foreignRunWait('el «arrancá» de la coordinadora') || { status: 'con-turno', message: null };
   // el turno que ya tiene esta sesión, tomado para un pase o un Workflow, es el de lo que lanza (se toma y después se
   // lanza), también con la reserva: se mira antes que ella, que si no frenaría a la sesión por su propio pase
   const propios = d.propios ? d.propios(sid) : [];
@@ -155,7 +173,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   if (HT.reserveRelation(r, sid) === 'for') {
     // la reserva es para una cosa por vez: si el portón de esta sesión ya tomó el turno con ella, el pase espera
     const propias = d.propias(sid);
-    if (!propias.length) return { status: 'con-turno', message: null };
+    if (!propias.length) return foreignRunWait('la reserva de la coordinadora') || { status: 'con-turno', message: null, via: 'reserve' };
     const message = `Lanzás ${que} con la reserva de la coordinadora, pero con esa reserva ya corre ${propias.join(' y ')}, de esta sesión: es para una cosa por vez. Lanzalo cuando termine.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
@@ -193,13 +211,20 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   }
   const quien = [
     ...d.corriendo(),
+    ...(d.wideOthers ? d.wideOthers(sid) : []),
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
     ...extras.map((e) => `el pase extra de ${e.toSession || 'otra sesión'}`),
   ];
   // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
   const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
+  // con el turno libre del todo, owner-wait se lo reserva a la primera de la fila en su próxima vuelta: se la espera un
+  // momento en vez de frenar (T-1247). Sin owner-wait vivo no hay quién la ponga, y frena como siempre
+  // con su turno de sesión vigente, owner-wait no ve el turno libre: no hay qué esperar
+  const got = enFila && !quien.length && !secondPlace && !wide && d.awaitTurn ? d.awaitTurn(sid) : false;
+  if (got) return { status: 'con-turno', message: null, waited: true, ...(got === 'reserve' ? { via: 'reserve' } : {}) };
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
+    + (wide ? 'Tu turno de sesión es para tus tandas de pruebas, no para un pase: el pase va con la reserva. ' : '')
     + (secondPlace ? `Tu «arrancá» es el segundo lugar para una ejecución grande, no para un pase: al lado de la reserva, el pase va con el pase extra (heavy-turn.js extra-pass --to ${sid}). ` : '')
     + (enFila ? 'Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take. '
       : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. `)
@@ -211,11 +236,14 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
 // el módulo del turno, cargado cuando hay un pase que mirar: lo que no es pase sale antes, sin cargarlo
 const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
 
-/** Lo que se lee de la máquina, para `decidir`: el turno sale de una sola lectura (heavy-turn.js turnView). */
-function lectores(home, now, cwd) {
+/**
+ * Lo que se lee de la máquina, para `decidir`: el turno sale de una sola lectura (heavy-turn.js turnView), vista desde
+ * `sid`: con dos «arrancá» vigentes, el de esta sesión y no el de otra (T-1247). `awaitTurn` relee el turno de nuevo.
+ */
+function lectores(home, now, cwd, sid = null) {
   const HT = turnModule();
   let vista = null;
-  const turno = () => { if (!vista) vista = HT.turnView({ home, now }); return vista; };
+  const turno = () => { if (!vista) vista = HT.turnView({ home, now, sid }); return vista; };
   const { designacionVigente } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'critical-waivers.js'));
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   return {
@@ -242,6 +270,26 @@ function lectores(home, now, cwd) {
     otrosPases: (sid) => [...HT.passesInUse({ home, now }).sids].some((k) => k !== sid),
     pisoDeEspera: () => HT.passWaitFloor({ home }),
     corriendo: () => HT.holders({ home, now }).map((h) => HT.describe(h)),
+    // las ejecuciones grandes de otras sesiones que corren ahora (T-1217)
+    foreignRuns: (s) => HT.holders({ home, now }).filter((h) => h.sid !== s).map((h) => HT.describe(h)),
+    // los turnos de sesión de otras, entre tandas (T-1255): ocupan un lugar
+    wideOthers: (s) => HT.wideHolders({ home, now, sid: s }).map((h) => HT.describe(h)),
+    // espera a que owner-wait le ponga a `s` la reserva (o el «arrancá») del turno libre (T-1247): 'reserve' o 'grant' si
+    // llegó, false si no. Sin owner-wait vivo no espera
+    awaitTurn: (s) => {
+      let alive = null;
+      try { alive = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).ownerWaitAlive(home); } catch (_) { alive = null; }
+      if (!alive) return false;
+      const deadline = Date.now() + RESERVE_WAIT_MS;
+      while (Date.now() < deadline) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RESERVE_POLL_MS);
+        let v;
+        try { v = HT.turnView({ home, now: Date.now(), sid: s }); } catch (_) { return false; }
+        if (v.reserveIs === 'for') return 'reserve';
+        if (v.grantIs === 'for' && v.grant && !v.grant.second && !v.grant.wide) return 'grant';
+      }
+      return false;
+    },
     propias: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => HT.describe(h)),
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
     // no poder mirar los pases no frena: el error sube y el evento queda como no medido
@@ -252,6 +300,7 @@ function lectores(home, now, cwd) {
     },
     // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
     salirDeLaFila: (sid) => HT.dropWait(home, sid),
+    markLaunched: (s) => HT.markReserveLaunched({ home, sid: s }),
     anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },
   };
 }
@@ -284,23 +333,26 @@ function responder(ev, env, leer, modo = MODO) {
   // con turno, la sesión ya no espera: sale de la fila, o owner-wait le daría el turno otra vez cuando se libere (@T-580).
   // No poder sacarla no cambia la decisión
   if ((r.status === 'con-turno' || r.status === 'suspendido') && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
+  // el pase que sale con la reserva no deja marcador: la reserva queda marcada como lanzada, y ya no da el segundo lugar
+  if (r.status === 'con-turno' && r.via === 'reserve' && d && typeof d.markLaunched === 'function') { try { d.markLaunched(sid); } catch { /* sin marca, el segundo lugar puede darse */ } }
   let salida = null;
   if (r.message && r.status === 'freno') salida = { systemMessage: `⛔ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.message } };
   else if (r.message) salida = { systemMessage: `⚠️ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.message } };
-  return { fila: { sessionId: sid, tool: toolName, status: r.status }, salida };
+  return { fila: { sessionId: sid, tool: toolName, status: r.status, ...(r.waited ? { waitedForReserve: true } : {}) }, salida };
 }
 
 function main() {
   let ev;
   try { ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return; }
   const home = os.homedir();
-  const r = responder(ev, process.env, () => lectores(home, Date.now(), typeof ev.cwd === 'string' && ev.cwd ? ev.cwd : undefined));
+  const sid = ev.session_id || process.env.CLAUDE_CODE_SESSION_ID || null;
+  const r = responder(ev, process.env, () => lectores(home, Date.now(), typeof ev.cwd === 'string' && ev.cwd ? ev.cwd : undefined, sid));
   if (!r) return;
   anotar(home, r.fila);
   if (r.salida) process.stdout.write(`${JSON.stringify(r.salida)}\n`);
 }
 
-module.exports = { MODO, NOMBRE, esPase, decidir, responder, lectores };
+module.exports = { MODO, NOMBRE, RESERVE_WAIT_MS, esPase, decidir, responder, lectores };
 
 if (require.main === module) {
   // lo que se le escapa a main lo atrapa la red de arranque: deja pasar, lo anota y lo dice

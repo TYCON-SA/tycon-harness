@@ -1571,7 +1571,8 @@ test('HT-T789b Grant_ReservaAjenaVigente_NoArranca (T-789) — con el turno rese
   addSession(m, 's-ana', 'Ana');
   const coord = { CLAUDE_CODE_SESSION_ID: COORD };
   assert.strictEqual(HT.reserve({ home: m.home, arnes: m.arnes, env: coord, what: 'pase adversarial', to: 's-ana' }).ok, true);
-  const g = grantAs(m, COORD, 's-uma');
+  // sin memoria para un segundo lugar (con ella, la reserva de un pase que no arrancó lo deja: T-1217)
+  const g = grantAs(m, COORD, 's-uma', { readMemory: () => ({ pct: 10, why: null }) });
   assert.deepStrictEqual([g.ok, g.code], [false, 2], g.message);
   assert.match(g.message, /reservado para «pase adversarial» de Ana/);
   assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')), 'no escribió un «arrancá» que no se puede tomar');

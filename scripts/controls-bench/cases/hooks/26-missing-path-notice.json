@@ -134,6 +134,32 @@
               "command": "cd scripts/controls-bench && head -60 live-fire.js"
             }
           }
+        },
+        {
+          "id": "cd-entre-parentesis-tambien-es-injuzgable-y-calla",
+          "type": "must-stay-quiet",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks && cp $TCG/scripts/hooks/missing-path-notice.js tcg/scripts/hooks/"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "(cd backend && ls -la src/DevHost/bin/Debug/net9.0/DevHost.dll)"
+            }
+          }
+        },
+        {
+          "id": "cd-en-otro-renglon-o-pushd-tambien-calla",
+          "type": "must-stay-quiet",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks && cp $TCG/scripts/hooks/missing-path-notice.js tcg/scripts/hooks/"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo compilado\ncd backend\nls src/DevHost/bin/Debug/net9.0/DevHost.dll && pushd web >/dev/null && cat app/page.tsx"
+            }
+          }
         }
       ]
     }

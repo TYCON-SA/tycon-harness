@@ -289,3 +289,43 @@ test('T22 · AvisoSinSubir_SigueLaxo @story-8.316 @ac-16', () => {
   const rutas = scan.repos.map((x) => fs.realpathSync(x.path));
   assert.ok(rutas.includes(b) && rutas.includes(c), JSON.stringify(rutas));
 });
+
+// ── El commit hecho con `-F archivo` (T-1220) ─────────────────────────────────────────────────────────────────────────
+//
+// Con `git commit -F msg.txt` el asunto no está en el comando: el registro no anotaba el sha y, al cerrar el turno, el
+// commit propio salía como ajeno. El asunto se lee del archivo; si no coincide con el de HEAD, sigue sin anotarse.
+
+function commitConArchivo(name, asunto) {
+  const { wt } = repoConWorktree(name);
+  fs.writeFileSync(path.join(wt, 'f.txt'), name);
+  git(wt, ['add', '-A']);
+  const msg = path.join(BASE, `${name}-msg.txt`);
+  fs.writeFileSync(msg, `${asunto}\n\nel cuerpo del mensaje\n`);
+  git(wt, ['commit', '-q', '-F', msg]);
+  return { wt, msg, sha: git(wt, ['rev-parse', 'HEAD']) };
+}
+const shaAnotado = (sid) => fs.readFileSync(path.join(stateDir(HOME), `unpushed-commits-${sid}.jsonl`), 'utf8')
+  .split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.kind === 'commit');
+
+test('UnpushedRecord_CommitConArchivo_AnotaElShaPropio @T-1220', () => {
+  const { wt, msg, sha } = commitConArchivo('rec-archivo', 'fix: el asunto vive en el archivo');
+  const sid = 'rec-archivo-session';
+  runHook([], { input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command: `git commit -F ${msg}` }, cwd: wt }) });
+  assert.strictEqual(shaAnotado(sid).sha, sha);
+});
+
+test('UnpushedRecord_CommitConArchivoDeOtroAsunto_NoAdoptaElHead @T-1220', () => {
+  const { wt, msg } = commitConArchivo('rec-archivo-otro', 'fix: el commit que hizo otra sesión');
+  fs.writeFileSync(msg, 'chore: un mensaje que no llegó a commitearse\n');
+  const sid = 'rec-archivo-otro-session';
+  runHook([], { input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command: `git commit -F ${msg}` }, cwd: wt }) });
+  assert.strictEqual(shaAnotado(sid).sha, null);
+});
+
+test('UnpushedRecord_CommitConArchivoRelativoYMenosC_LoLeeDesdeElRepo @T-1220', () => {
+  const { wt, msg, sha } = commitConArchivo('rec-archivo-c', 'fix: el archivo relativo al repo de -C');
+  fs.copyFileSync(msg, path.join(wt, 'msg.txt'));
+  const sid = 'rec-archivo-c-session';
+  runHook([], { input: JSON.stringify({ session_id: sid, tool_name: 'Bash', tool_input: { command: `git -C ${wt} commit -F msg.txt` }, cwd: BASE }) });
+  assert.strictEqual(shaAnotado(sid).sha, sha);
+});
