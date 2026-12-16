@@ -450,3 +450,17 @@ test('T16 AsignacionDeArregloEntera_DejaLaVariableSinLeer — `D=(…)` y `D=([0
   // una sustitución `$(…)` no es un arreglo: se sigue leyendo como antes
   assert.deepEqual(v('D=/tmp/x; E=$(pwd); cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
 });
+
+// 🔴 Falla con (printf -vD[0] pegado): `printf -v` con el nombre pegado y un subíndice (`-vD[0]`, `-v"D[0]"`) asigna a
+// `$D`, y el lector sólo reconocía `-vNOMBRE` sin corchete: seguía leyendo el valor de antes.
+test('T17 PrintfMenosVPegadoConSubindice_DejaLaVariableSinLeer — `printf -vD[0] …` deja la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['printf -vD[0] /etc', 'printf -v"D[0]" /etc', "printf -v'D[0]' /etc", 'printf -vD /etc', 'printf -v D[0] /etc',
+    'printf -vD[$((0))] /etc', 'printf -vD[$(echo 0)] /etc', 'printf >/dev/null -vD[0] /etc', '\\printf -vD[0] /etc', '"printf" -vD[0] /etc',
+    'p\\rintf -vD[0] /etc', 'printf "-vD[0]" /etc', "printf '-vD' /etc", 'printf "-v" D /etc', 'printf -"v" D /etc', 'printf \\-vD /etc',
+    'printf 2>&1 -vD /etc', 'printf &>/dev/null -vD /etc', 'printf >"/tmp/a;b" -vD /etc', "printf $'-vD' /etc", 'printf $(:)-vD /etc', '{printf,-vD,/etc}']) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // un printf sin -v no asigna
+  assert.deepEqual(v('D=/tmp/x; printf x; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});

@@ -322,7 +322,7 @@ function ilegible(s) {
 // converge, así que la lista es cerrada y todo lo demás es «no sé»).
 // 🔴 Sólo `[ \t]` entre piezas, nunca `\s*`: sobre el cuerpo de un heredoc en blanco (miles de líneas de espacios) un
 // `\s*` que cruza saltos de línea vuelve cuadrática la búsqueda (medido: 11 s con 20000 líneas).
-const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v(?:[A-Za-z_][A-Za-z0-9_]*)?|source|unset|let|getopts|trap)(?=[\s;]|$)/;
+const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v[^\s;&|()]*|source|unset|let|getopts|trap)(?=[\s;]|$)/;
 const PUNTO_COMO_SOURCE = /(^|[;&|(){}\n])[ \t]*\.[ \t]+\S/;
 // Lo que asigna al expandirse, aun entre comillas dobles (T-1334). Un `=` adentro de `${…}` (hasta su primer `}` o
 // salto de línea), salvo detrás de una lectura (`${v:-a=b}`, `${v%%=*}`, `${1#*=}`, `${a[0]%=*}`): `${v=…}`, `${v:=…}`,
@@ -543,10 +543,19 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete) en cualquier
   // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
   // seguro: ninguna asignación del comando es segura
-  if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[[\s\S]*\]\+?=/.test(s)) return true;
+  // (en dos búsquedas lineales: el primer `NOMBRE[` y un `]=` después; con una sola expresión, muchos corchetes la
+  // volvían cuadrática)
+  const primerSubindice = s.search(/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[/);
+  if (primerSubindice >= 0 && /\]\+?=/.test(s.slice(primerSubindice))) return true;
   // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
   // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
+  // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
+  // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
+  // lado seguro (en dos búsquedas lineales)
+  const sinComillasNiBarras = s.replace(/["'\\]/g, '');
+  const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
+  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
   // `${D:=…}`, `${D[0]:=…}` y `${(A)D::=…}` (con subíndice o banderas también asignan a `$D`), además de lo que mira
   // `asignaEnLlaves`
