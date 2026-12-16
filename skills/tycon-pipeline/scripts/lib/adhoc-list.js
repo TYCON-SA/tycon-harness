@@ -456,6 +456,27 @@ function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
 }
 
 /**
+ * El riesgo alto de lo que la rama ya guardó y la lista no nombra (`faltan`, rutas enteras), o null: con la regla del
+ * carril corto, la de `riesgoConLaRama`, y con la de la lista (`riesgoDeLaLista`, sin carril), la que los mide al
+ * repedirlos ya nombrados. Lo usa el rechazo de `adhoc set` por la lista incompleta (T-1340), para que repedir no frene
+ * después por un riesgo que no dijo (T-1279). Nunca tira: si no se puede medir, «no-pude-saber».
+ */
+function riesgoDeLoDeLaRama(faltan) {
+  const { riesgoDeArchivos } = require('./risk-paths.js');
+  const archivos = Array.isArray(faltan) ? faltan.filter((f) => typeof f === 'string' && f) : [];
+  for (const repo of reposDeLaLista(archivos)) {
+    const propios = archivos.filter((f) => f.startsWith(repo + path.sep)).map((f) => path.relative(repo, f));
+    if (!propios.length) continue;
+    for (const como of [{ carril: 'corto' }, {}]) {
+      let r;
+      try { r = riesgoDeArchivos(propios, { repo, ...como }); } catch (_) { r = { value: true, rule: 'no-pude-saber', file: propios[0] }; }
+      if (r && r.value) return { regla: r.rule, archivo: path.join(repo, r.file || propios[0]), deLaRama: true };
+    }
+  }
+  return null;
+}
+
+/**
  * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
  * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
  * `{ hasta }` o null: entonces el camino corto de riesgo alto lo abre la coordinadora designada por delegación. Nunca tira.
@@ -804,5 +825,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

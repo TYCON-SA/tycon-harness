@@ -835,20 +835,7 @@ function cmdAdhoc(sub, payloadJson) {
         for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
         // lo de la rama de riesgo alto se dice ya: repedir con la lista completa lo vuelve a frenar por el riesgo (T-1279),
-        // con la regla del carril corto que usa la medida de la rama (adhoc-list.js riesgoConLaRama) y con la de la lista
-        // (riesgoDeLaLista, sin carril), que es la que los mide al repedirlos ya nombrados
-        const { riesgoDeArchivos } = require('./risk-paths.js');
-        let riesgoDeLaRama = null;
-        for (const repo of LISTA.reposDeLaLista(faltan)) {
-          const propios = faltan.filter((f) => f.startsWith(repo + path.sep)).map((f) => path.relative(repo, f));
-          if (!propios.length) continue;
-          for (const como of [{ carril: 'corto' }, {}]) {
-            let r;
-            try { r = riesgoDeArchivos(propios, { repo, ...como }); } catch (_) { r = { value: true, rule: 'no-pude-saber', file: propios[0] }; }
-            if (r && r.value) { riesgoDeLaRama = { regla: r.rule, archivo: path.join(repo, r.file || propios[0]), deLaRama: true }; break; }
-          }
-          if (riesgoDeLaRama) break;
-        }
+        const riesgoDeLaRama = LISTA.riesgoDeLoDeLaRama(faltan);
         if (riesgoDeLaRama) lineas.push(`  Con eso, la lista es de ${LISTA.textoDelRiesgo(riesgoDeLaRama, { cwd: carpetaDeLaLista })}: un camino corto de riesgo alto lo abre una persona.`);
         if (cupoNecesario > ADHOC_CUPO_MAX) {
           lineas.push(`  Con lo de la rama son ${total} archivos (${codigo} de código): pide un cupo de ${cupoNecesario} y el camino corto llega hasta ${ADHOC_CUPO_MAX}. Si main ya trae parte, traé main a la rama y repetí; si no, esto va por historia.`);
