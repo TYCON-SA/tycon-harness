@@ -2711,10 +2711,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  const fueraDelCupo = delegada && (firmaGuion === 'adhoc-lane' || firmaGuion === SOBRE_CUPO)
-    ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, sobreCupo: firmaGuion === SOBRE_CUPO, porDelegacion: true,
-      // pasar el tope se mide como `adhoc set`: de fábrica es lo que diga `adhoc-lane`, no la delegación del sobre-cupo
-      soloRiesgoBajo: firmaGuion === SOBRE_CUPO ? require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa }) : !!delegada.soloRiesgoBajo }) : null;
+  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
+  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
+    : delegada && firmaGuion === 'adhoc-lane'
+      ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
