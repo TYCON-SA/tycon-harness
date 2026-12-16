@@ -170,20 +170,10 @@ cp "$CODEX_HOME/agents/rev-capa-dos.toml" "$BASE/editado-afuera.toml" 2>/dev/nul
 printf '# editado a mano\n' >> "$CODEX_HOME/rev-capa-cinco.config.toml"
 cp "$CODEX_HOME/rev-capa-cinco.config.toml" "$BASE/editado-adentro.toml"
 [ -f "$CODEX_HOME/lab-advisor.config.toml" ] && [ -f "$CODEX_HOME/agents/lab-advisor.toml" ] && ok "(i) antes de desinstalar están los dos archivos del revisor de la versión" || mal "(i) falta el revisor de la versión antes de desinstalar"
-# TEMPORAL T-1085: se leen antes de desinstalar, que se lleva los dos archivos
-CODEX_REC_ANTES="$(j "$(REC)" "d.get('codex_home')")"; CODEX_MANAGED_ANTES="$(estado "(lambda w: '%d de la capa, %s' % (len(w), w[:1]))([p['where'] for p in d.get('managed') or [] if p.get('kind')=='codex' and 'rev-capa' in p.get('id','')])")"
 OUT="$(harness_release uninstall --yes 2>&1)"; RC=$?
 [ "$RC" = 0 ] && ok "(i) uninstall sale 0" || mal "(i) uninstall salió $RC: $OUT"
 QUEDAN=""; for r in $REGISTRADOS lab-advisor.config.toml agents/lab-advisor.toml; do [ "$r" != rev-capa-cinco.config.toml ] && [ -e "$CODEX_HOME/$r" ] && QUEDAN="$QUEDAN $r"; done
 [ -z "$QUEDAN" ] && ok "(i) ningún .toml sin editar que escribió el arnés queda en \$CODEX_HOME" || mal "(i) quedan:$QUEDAN"
-# TEMPORAL T-1085 (no se encola): qué dijo el desinstalador y con qué carpeta de Codex, para saber por qué quedan en Windows
-if [ -n "$QUEDAN" ]; then
-  mal "(i) TEMPORAL CODEX_HOME en bash: $CODEX_HOME"
-  mal "(i) TEMPORAL CODEX_HOME en node: $(node -p 'process.env.CODEX_HOME')"
-  mal "(i) TEMPORAL codex_home del registro: $CODEX_REC_ANTES"
-  mal "(i) TEMPORAL piezas registradas: $CODEX_MANAGED_ANTES"
-  while IFS= read -r l; do mal "(i) TEMPORAL uninstall: ${l%$'\r'}"; done <<< "$(printf '%s\n' "$OUT" | grep -i 'rev-capa\|✗\|no pude\|queda\|no la toco' | tail -5)"
-fi
 cmp -s "$BASE/editado-afuera.toml" "$CODEX_HOME/agents/rev-capa-dos.toml" && ok "(i) el editado a mano de un revisor que la capa ya sacó queda, byte a byte" || mal "(i) uninstall borró o cambió agents/rev-capa-dos.toml, editado a mano"
 cmp -s "$BASE/editado-adentro.toml" "$CODEX_HOME/rev-capa-cinco.config.toml" && ok "(i) …y el de uno que la capa todavía trae, también" || mal "(i) uninstall borró o cambió rev-capa-cinco.config.toml, editado a mano"
 DEJA="${OUT#*deja:}"

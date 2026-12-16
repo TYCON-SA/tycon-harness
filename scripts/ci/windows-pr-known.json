@@ -24,13 +24,6 @@
     },
     {
       "scenario": "suites",
-      "step": "suite:prod-guard-test-homes.test.js",
-      "task": "T-1148",
-      "why": "en Windows una casa de prueba o un catálogo de juguete en la carpeta temporal cuentan como producción, y el freno de producción frena",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
       "step": "suite:bash-write-variables.test.js",
       "task": "T-1109",
       "why": "la prueba arma rutas de Windows (C:\\…) que el bash de Git no lee así, o compara con la forma de Unix; el freno ya mira el guion sin bit de ejecución (T-1107)",
@@ -48,13 +41,6 @@
       "step": "suite:bash-write-node-e-delete.test.js",
       "task": "T-1110",
       "why": "RmRf_EstadoORaiz_SigueFrenado falla en Windows y en la MacBook, pasa en la Mac mini",
-      "match": "^\\S+ \\(exit \\d+\\)"
-    },
-    {
-      "scenario": "suites",
-      "step": "suite:prod-guard-production-named-globs.test.js",
-      "task": "T-1136",
-      "why": "RegistroLocal_ComodinProductionSinNombreProtegido_Pasa (@fix-T-1067) falla en Windows",
       "match": "^\\S+ \\(exit \\d+\\)"
     },
     {
