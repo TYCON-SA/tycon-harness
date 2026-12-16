@@ -157,6 +157,30 @@ function formaSimpleDeReponer(cmd) {
   return fuentes <= 1;
 }
 
+/**
+ * Lo que se le suma al freno de «fuera de la lista» cuando el comando lleva, entre otros, un `git restore|checkout` en
+ * la forma simple que, corrido solo desde la carpeta de la sesión, devuelve este archivo a la base en la copia propia
+ * (`git restore -- x && git status`): esa salida existe (T-1294) y sin decirlo la sesión cerraba el carril y pedía otra
+ * firma (T-1342). El tramo se juzga aislado, con la misma regla y la misma medida que lo dejarían pasar: si el tramo solo
+ * frenaría (otra fuente, opciones, otro índice, lo preparado, otra carpeta), no hay pista. Sólo dice: lo que pasa lo
+ * sigue decidiendo `formaSimpleDeReponer`. Vacío si no aplica.
+ */
+function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) {
+  try {
+    if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list') return '';
+    const propia = GB.raizDeTrabajo(baseCwd);
+    if (!propia || GB.raizDeTrabajo(path.dirname(abs)) !== propia) return '';
+    const tramos = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim());
+    // un `cd` del comando cambia desde dónde se lee el tramo: medido desde la sesión, `git restore .` repondría otro alcance
+    if (tramos.some((t) => /^(?:cd|pushd|popd)(?:\s|$)/.test(t))) return '';
+    const tramo = tramos
+      .find((t) => formaSimpleDeReponer(t) && (GB.escriturasDeGitParaElFreno(t, baseCwd, logHookError).aLaBase || []).includes(abs));
+    if (!tramo) return '';
+    return `  Si sólo querés devolverlo al último commit, corré \`${tramo}\` solo, sin otros comandos en la misma línea:\n` +
+      '  el camino corto deja volver a la base un archivo de tu copia aunque no esté en la lista, sin otra firma.\n';
+  } catch (e) { logHookError(e); return ''; }
+}
+
 function salirPorLaRed(e, texto) {
   // una pieza rota frena todo
   let rota = piezaRota;
@@ -1035,7 +1059,7 @@ function handleCarrilEHistoria(event, opts = {}) {
           return { block: mensajeRutaSinResolver(rutaSinResolver, via) };
         }
         const aLaBase = r.verdict.kind === 'adhoc-out-of-list' && soloALaBase.has(abs);
-        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' };
+        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' + pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) };
       }
       if (quizasCodigo) passedCode.push(abs);
     }
