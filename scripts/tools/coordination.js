@@ -1459,7 +1459,7 @@ function status(opts = {}) {
     const g = HT.lastGrant({ home, now });
     // el de sesión vence a su hora (T-1255)
     if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: HT.grantEnds(g), ...(g.wide ? { wide: true } : {}) };
-    turnGrants = HT.grantsWritten({ home, now }).map((x) => ({ to: x.to, toSession: nameOf(x.to), at: x.at, inForce: x.inForce, venceAt: HT.grantEnds(x), ...(x.wide ? { wide: true } : {}) }));
+    turnGrants = HT.grantsWritten({ home, now }).map((x) => ({ to: x.to, toSession: nameOf(x.to), at: x.at, inForce: x.inForce, venceAt: HT.grantEnds(x), ...(x.wide ? { wide: true } : {}), ...(Number.isFinite(x.memoryBlocked) ? { memoryBlocked: x.memoryBlocked } : {}) }));
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
   // la trabada, la quieta o la que espera a su agente callado que tiene el turno de tarea pesada (lo corre, lo reservó o le
   // dieron el «arrancá»): el estado lo dice al lado de su espera, porque mientras tanto nadie más lo usa (T-1047). No sale
@@ -1557,9 +1557,9 @@ function turnQueue(s, sid, grant) {
   }
   if (Object.keys(pr).length) queue = WPL().order(queue, (x) => pr[x.sid]);
   // cada sesión con su «arrancá» (T-1183): la lista del estado, o el que pasa quien llama
-  const lapsed = (Array.isArray(s.turnGrants) ? s.turnGrants : grant ? [grant] : []).filter((g) => g && !g.inForce && Number.isFinite(g.at));
+  const HT = require('./heavy-turn.js');
+  const lapsed = (Array.isArray(s.turnGrants) ? s.turnGrants : grant ? [grant] : []).filter((g) => HT.grantLapsedUntaken(g));
   if (lapsed.length) {
-    const HT = require('./heavy-turn.js');
     queue = queue.filter((x) => !lapsed.some((g) => HT.grantRelation(g, x.sid) === 'for' && Number.isFinite(x.since) && Math.max(x.since, x.noted || 0) <= g.at));
   }
   return queue;
