@@ -27,7 +27,8 @@
  *
  * Las decisiones viven en `<estado>/owner-approvals/decisiones/`, que el freno de escrituras protege como el registro de
  * aprobaciones. Cada tipo de `TIPOS` dice su guion, su comando, las firmas que ese comando pide y lo que dice el cuadro.
- * Hoy: el arreglo rápido (`adhoc-lane`). Un tipo nuevo dice lo mismo que la ventana de su firma con `cuerpoDeLaVentana`
+ * Hoy: el arreglo rápido (`adhoc-lane`) y las exenciones (`compare-waiver`, `manual-test`, `runtime-waiver`,
+ * `critical-waiver`). Un tipo nuevo dice lo mismo que la ventana de su firma con `cuerpoDeLaVentana`
  * (owner-window.js `cuadroPara`, sin el sello de la ventana). Al firmar, el guion vuelve a armar lo que dice el cuadro y,
  * si cambió (otro criterio, otra historia), no firma.
  * El camino viejo de la firma sigue andando al lado.
@@ -41,9 +42,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..', '..');
-// los guiones de las decisiones: marker.js y pipeline.js, al lado del pipeline
+// los guiones de las decisiones: marker.js y pipeline.js, al lado del pipeline; un tipo con su guion en otra carpeta
+// dice su `ruta`
 const GUIONES = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
-const rutaDelGuion = (t) => path.join(GUIONES, t.guion);
+const rutaDelGuion = (t) => t.ruta || path.join(GUIONES, t.guion);
 const SESION = /^[\w-]+$/;
 const CODIGO = /^[0-9a-f]{12}$/;
 // el ambiente con que el gancho lanza el guion de la decisión; sin la decisión tomada por el gancho no vale nada
@@ -55,7 +57,8 @@ const PLAZO_MS = 40 * 1000;
 const TOPE_TOMA_MS = 10 * 60 * 1000;
 
 // `comando`: las primeras palabras del pedido; `firmas`: las que ese comando puede pedir a `exigir`; `cuerpo`: lo que dice
-// el cuadro, `{ texto }` o `{ problema }`; `plazo`: lo que puede tardar su guion, si no es PLAZO_MS
+// el cuadro, `{ texto }` o `{ problema }`; `plazo`: lo que puede tardar su guion, si no es PLAZO_MS; `ruta`: dónde está su
+// guion, si no está al lado del pipeline; `chequeo`: su chequeo previo, si su guion no tiene el de la ventana
 const TIPOS = {
   'adhoc-lane': {
     guion: 'marker.js',
@@ -65,6 +68,90 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // las exenciones (tanda 2): un comando de marker.js, una historia, sin pasos del pipeline. El cuadro, el de la ventana
+  'compare-waiver': { guion: 'marker.js', comando: ['compare-waiver'], firma: 'compare-waiver', firmas: new Set(['compare-waiver']), cuerpo: cuerpoDeLaVentana },
+  'manual-test': { guion: 'marker.js', comando: ['mark-tested'], firma: 'manual-test', firmas: new Set(['manual-test']), cuerpo: cuerpoDeLaVentana },
+  // la matriz se calcula dos veces (el pase arma otra vez la pregunta, y la firma la mide), y con la máquina cargada cada
+  // una puede tardar (T-1208): debajo del tope del gancho (60 s)
+  'runtime-waiver': { guion: 'marker.js', comando: ['runtime-waiver'], firma: 'runtime-waiver', firmas: new Set(['runtime-waiver']), cuerpo: cuerpoDeLaVentana, plazo: 50 * 1000 },
+  'critical-waiver': { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver', firmas: new Set(['critical-waiver']), cuerpo: cuerpoDeLaVentana },
+  // los salteos del pipeline (parte D, tanda 3): el cuadro dice lo mismo que la ventana de su firma. El de una sesión de
+  // fondo lo contesta la coordinadora confirmada (D2), sin --for-session: el guion corre con la sesión que lo pidió
+  'adversarial-skip': {
+    guion: 'marker.js',
+    comando: ['sign-adversarial-skip'],
+    firma: 'adversarial-skip',
+    firmas: new Set(['adversarial-skip']),
+    cuerpo: cuerpoDeLaVentana,
+  },
+  'atdd-skip': {
+    guion: 'marker.js',
+    comando: ['sign-atdd-skip'],
+    firma: 'atdd-skip',
+    firmas: new Set(['atdd-skip']),
+    cuerpo: cuerpoDeLaVentana,
+  },
+  'review-skip': {
+    guion: 'marker.js',
+    comando: ['review-answer'],
+    firma: 'review-skip',
+    firmas: new Set(['review-skip']),
+    // `review-answer` firma `review-skip` sólo con «skip» al pase del código y sin --by-profile (owner-window.js
+    // `firmaDeLlamado`): otra respuesta no es esta decisión. Las banderas se leen como el guion (`opcionesDe`: la primera,
+    // con espacio); la forma `--kind=code` el guion no la entiende, y no se pregunta
+    cuerpo: (args, donde, t) => {
+      const valor = (b) => { const i = args.indexOf(b); return i >= 0 ? args[i + 1] : undefined; };
+      if (valor('--kind') !== 'code' || valor('--choice') !== 'skip' || args.some((w) => w === '--by-profile' || /^--(kind|choice|by-profile)=/.test(w))) {
+        return { problema: 'la decisión review-skip es contestar «skip» al pase del código: review-answer --kind code --choice skip, sin --by-profile' };
+      }
+      return cuerpoDeLaVentana(args, donde, t);
+    },
+  },
+  // aprobar el plan: la pregunta de la ventana, con el plan. Las reglas del plan (la historia delicada, el veredicto de la
+  // revisión automática, haberlo visto) las corre su guion antes de firmar, igual que con la ventana
+  'plan-approval': {
+    guion: 'marker.js',
+    comando: ['complete-step', 'approve-plan'],
+    firma: 'plan-approval',
+    firmas: new Set(['plan-approval']),
+    cuerpo: cuerpoDeLaVentana,
+    plazo: 50 * 1000,
+  },
+  // una vuelta más de revisores pasado el tope: el mismo pedido del set con --extra-round. La nota de repensar la pide su
+  // guion antes de firmar, igual que con la ventana
+  'extra-round': {
+    guion: 'pipeline.js',
+    comando: ['smart-reloop'],
+    firma: 'extra-round',
+    firmas: new Set(['extra-round']),
+    cuerpo: (args, o, t) => (args.includes('--extra-round') ? cuerpoDeLaVentana(args, o, t) : { problema: 'la vuelta extra se pide con --extra-round' }),
+    plazo: 50 * 1000,
+  },
+  // tanda 5: las firmas sobre un archivo (`marker.js sign-file <firma> <archivo>`), un tipo por firma (`sign-file:<firma>`).
+  // El cuadro dice lo mismo que la ventana (la firma y el archivo); el guion deja la constancia de siempre, que consume
+  // la escritura siguiente de la sesión de la decisión sobre ese archivo, con el cuadro del dueño (el id del click)
+  ...Object.fromEntries(require('./signatures.js').FIRMAS_DE_ARCHIVO.map((f) => [`sign-file:${f}`, {
+    guion: 'marker.js',
+    comando: ['sign-file', f],
+    firma: `escape:${f}`,
+    firmas: new Set([`escape:${f}`]),
+    cuerpo: cuerpoDeLaVentana,
+  }])),
+  // la emergencia (nivel 3), con el click de la persona: el mismo permiso que la firma en la terminal. Su guion es la
+  // biblioteca de la emergencia, no `harness.js sign`: el freno de seguridad frena todo `harness … sign` que corra un
+  // agente, también el pedido del cuadro. Nunca por delegación: el pase pide el click anotado por el gancho
+  emergency: {
+    guion: 'harness-sign.js',
+    ruta: path.join(ROOT, 'scripts', 'lib', 'harness-sign.js'),
+    comando: ['emergency'],
+    firma: 'emergency',
+    firmas: new Set(['emergency']),
+    cuerpo: (args, { cwd, casa } = {}) => require('./harness-sign.js').cuadroDeLaEmergencia(args, { cwd, casa }),
+    // lo que la firma en la terminal comprueba antes de preguntar (el motivo, el pedido vigente) ya lo comprueba el cuerpo
+    chequeo: () => ({ ok: true }),
+  },
+  // la llave del dueño (T-1275): el cuadro dice hasta cuándo y en qué repos; su guion niega la delegación y deja la llave
+  'owner-key': { guion: 'owner-key.js', comando: ['on'], firma: 'owner-key', firmas: new Set(['owner-key']), cuerpo: (args) => require(rutaDelGuion(TIPOS['owner-key'])).cuerpoDelCuadro(args) },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
@@ -127,7 +214,7 @@ function cuerpoDeLaVentana(args, { cwd, sesion, casa } = {}, t) {
  * Pide una decisión: `{ ok, codigo, pregunta, cuadro }` o `{ ok: false, motivo }`. `comprobar` corre el chequeo previo
  * del guion (las pruebas lo cambian); sin un sí del chequeo no se guarda nada: el dueño no aprueba algo que se va a negar.
  */
-function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = chequeoDelGuion, vivo = procesoVivo } = {}) {
+function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = null, vivo = procesoVivo } = {}) {
   const t = TIPOS[tipo];
   if (!t) return { ok: false, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
@@ -137,7 +224,7 @@ function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = 
   cwd = path.resolve(cwd || process.cwd());
   const c = t.cuerpo(args, { cwd, sesion, casa }, t);
   if (c.problema) return { ok: false, motivo: c.problema };
-  const ch = comprobar({ firma: t.firma, guion: t.guion, args, cwd, sesion, casa });
+  const ch = (comprobar || t.chequeo || chequeoDelGuion)({ firma: t.firma, guion: t.guion, args, cwd, sesion, casa });
   if (!ch || !ch.ok) return { ok: false, motivo: ch && ch.niega ? `el guion lo niega antes de preguntar: ${ch.niega}` : `no pude comprobar el pedido con su guion (${(ch && ch.sinRespuesta) || 'no contestó'}): no pregunto algo que no sé si se puede aplicar` };
   const codigo = huella({ tipo, sesion, cwd, args, cuerpo: c.texto, fuente: c.fuente });
   const pregunta = `${c.texto} ${selloDe(codigo, sesion)}`;
@@ -394,6 +481,10 @@ function main(argv) {
       '     node owner-decisions.js status <código>',
       `Los tipos: ${Object.entries(TIPOS).map(([k, t]) => `${k} (${t.guion} ${t.comando.join(' ')})`).join(', ')}. Por ejemplo:`,
       '  request adhoc-lane -- adhoc set \'{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}\' [--for-session <id>] [--repo <carpeta>]',
+      '  request critical-waiver -- waive-critical --rule <regla> --reason "<por qué>" [--file <archivo>]',
+      '  request runtime-waiver -- runtime-waiver <historia> --acs <n,m>',
+      '  request owner-key -- on --until <AAAA-MM-DD> --repos <repo> [--reason "<por qué>"]',
+      '  request emergency -- emergency --reason "<por qué>" (--request <número del cartel del freno> | --commit)',
       '',
     ].join('\n'));
     return 2;

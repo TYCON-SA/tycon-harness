@@ -5057,6 +5057,12 @@
       "requiere": []
     },
     {
+      "__nota": "la emergencia con un click (owner-decisions.js, tipo emergency, y la biblioteca de la emergencia): la pregunta empieza diciendo que es una emergencia y qué suspende, el click deja el mismo permiso que la terminal, y sin la decisión tomada, sin el click o con el pedido usado no firma. Registro de mentira, sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/emergency-click.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.141 (tanda B): el aviso de arranque cuenta los arreglos rápidos de los últimos 7 días por cómo se firmaron, sólo cuando hay alguno nuevo, y --report da la misma cuenta.",
       "raiz": "arnes",
       "ruta": "tests/lane-llm-notice.test.js",
@@ -6741,6 +6747,12 @@
       "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
       "raiz": "arnes",
       "ruta": "tests/suspension-skips.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1275: la llave del dueño (scripts/lib/suspension.js y skills/tycon-pipeline/scripts/owner-key.js): la suspensión puesta en esta máquina con el click del dueño, sin pedido al perfil; delPerfil y la delegación la leen, y la firma owner-key es sólo del dueño. Con casas y repos temporales; sin red ni avisos reales.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-key.test.js",
       "requiere": []
     },
     {

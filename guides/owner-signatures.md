@@ -84,7 +84,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `compare-waiver` | 1 · rutina | dev y mantenimiento | eximir de la comparación con main a un comando que la historia modifica (la firma la coordinadora designada por defecto; el perfil la vuelve sólo del dueño con approvals.owner_only) | `compare-waiver` |
 | `refresh-after-main` | 1 · rutina | sólo mantenimiento | refirmar los controles tras traer main, sin cambio propio (ya no se pide: el guion comprueba que es lo que el dueño firmó más lo que trajo main, dice que no hace falta, y la revisión lo acepta con esa constancia) | `refresh-after-main` |
 | `lost-run:particion` | 1 · rutina | dev y mantenimiento | cerrar una ejecución perdida que la partición de su historia en tandas dejó sin objeto (la firma la coordinadora designada por defecto) | `lost-run:particion` |
-| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite ni la firma la coordinadora | `extra-round` |
+| `extra-round` | 2 · excepción | dev y mantenimiento | una vuelta más de revisores pasado el tope: la primera de la ejecución sale sin firma si no quedó nada abierto de seguridad o de datos; desde la segunda, la firma el dueño, con su click o su terminal; no es trámite, y la coordinadora designada la firma sólo con el dueño ausente | `extra-round` |
 | `save:sensible` | 2 · excepción | dev y mantenimiento | guardar cuando un commit toca algo de lo sensible | `save` |
 | `write-after-release` | 2 · excepción | dev y mantenimiento | liberar el freno que sigue a una mirada fallida de lo que escribió un comando (nunca la sesión frenada: la persona, o la coordinadora designada por defecto) | `write-after-release` |
 | `adhoc-lane:datos` | 2 · excepción | dev y mantenimiento | dejar pasar un arreglo rápido que cambia de dónde sale un dato o quién lo ve, sin historia (sólo el click del dueño) | `adhoc-lane:datos` |
@@ -122,6 +122,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `escape:external-pr` | 3 · irreversible | dev y mantenimiento | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación | `escape:external-pr` |
 | `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
 | `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
+| `owner-key` | 3 · irreversible | dev y mantenimiento | la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación | `owner-key` |
 <!-- fin: niveles -->
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
@@ -186,7 +187,7 @@ guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a 
 comando exacto.
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, y las retiradas `escape:TYCON_SAFETY_OFF` y
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
@@ -229,6 +230,23 @@ días o menos de hoy: más lejos, el perfil no pasa la validación (`scripts/ci/
 nada. Al pasar la fecha todo vuelve solo; la opción escrita no hace nada y se puede borrar cuando se quiera. La regla vive
 en `scripts/lib/suspension.js`.
 
+#### La llave del dueño
+
+Lo mismo, en un minuto y sin pedido al perfil: la llave del dueño suspende los controles en **esta máquina**, con las
+mismas reglas (hasta 7 días, en los repos que nombra, y producción, borrados y empujes forzados siguen igual). La pide
+una sesión con una decisión con código, y se pone con el click del dueño en el cuadro:
+
+```bash
+node scripts/lib/owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos tycon-harness
+```
+
+La firma `owner-key` es sólo del dueño: su click en el cuadro o su terminal (`owner-key.js on … --terminal`); nunca la
+ventana, un «aprobado» escrito ni la coordinadora, tampoco con la suspensión puesta. Queda en
+`~/.tycon/state/owner-approvals/llave.json` (la carpeta que el freno de escrituras protege), se anota en
+`~/.tycon/state/suspension/llave.jsonl` y en el registro de firmas, y se avisa por los canales de la sesión. Vale sólo
+en la máquina del click: en otra, otro click. `owner-key.js status` dice si hay llave; `owner-key.js off` la saca antes
+de la fecha, sin firma. Los frenos que miran la suspensión miran el perfil y la llave juntos.
+
 ## Quién firma cada nivel
 
 El nivel que rige es el mayor entre la tabla de arriba y lo que suba el perfil (`approvals.levels`). Quién lo firma
@@ -238,7 +256,7 @@ firmar, y en la columna tu situación:
 | Nivel | Lo que hay que firmar | Sin coordinadora, estás | Sin coordinadora, no estás | Con coordinadora, estás | Con coordinadora, no estás | La revisión automática |
 |---|---|---|---|---|---|---|
 | 1 · rutina | **Abrir el pull request** (`save`): los pull requests y el push a una rama compartida; el commit y el push a tu rama de trabajo no se firman. Es rutina porque se deshace; si un commit toca algo sensible, pasa a `save:sensible`, de nivel 2. | vos | espera | la coordinadora \* | la coordinadora \* | no aplica |
-| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | espera | no aplica |
+| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código, salvo con el dueño ausente, para que la ejecución no espere días. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | la coordinadora, por delegación | no aplica |
 | 1 · rutina | **Aprobar el plan** (`plan-approval`) de una historia que no es delicada. Es rutina porque decide qué se construye antes de construirlo, y se cambia. | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, vos | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, espera | vos, o la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | su «aprobado» es lo único con que se aprueba sin vos: con coordinadora la lanza ella; sin ella, la propia sesión. Con `plan_review.routine_approval: person`, aprobás vos siempre |
 | 1 · rutina | **Eximir un comando de la comparación con main** (`compare-waiver`): un comando que la historia modifica y que no se puede comparar con su versión de `main` (por ejemplo, porque usa la red). La firma la coordinadora, aunque el perfil no la nombre; sin coordinadora, la persona que trabaja. El perfil la vuelve tuya con `approvals.owner_only`. | vos | espera | la coordinadora \*, o vos | la coordinadora \* | no aplica |
 | 2 · excepción | **Aprobar el plan de una historia delicada** (`plan-approval` cuando `risk-class` dice `delicate`), con su maqueta | vos, con tu click o tu «aprobado» | espera | vos, con tu click o tu «aprobado» (también en la pestaña de la coordinadora); sin eso, nadie, aunque el perfil nombre `plan-approval:delicada` | espera | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado |
@@ -313,7 +331,10 @@ firmar, y en la columna tu situación:
 - **La emergencia** (`emergency`) es la única salida para pasar por encima del freno de seguridad: la persona la firma en
   su terminal con `harness.js sign emergency`, con su motivo (cómo, en el párrafo de arriba). La terminal muestra qué se
   firma y pregunta «¿Firmás? (s/n)»: firma con `s`, `si` o `sí`, y cualquier otra respuesta es «no». En Windows se abre una
-  ventana nueva y ahí se escriben tres palabras al azar. El agente no la puede correr.
+  ventana nueva y ahí se escriben tres palabras al azar. El agente no la puede correr. También se firma con un click: la
+  sesión pide el cuadro con `node owner-decisions.js request emergency -- emergency --reason "<por qué>" --request
+  <número>` (o `--commit`), y la pregunta empieza con «EMERGENCIA», qué suspende y por cuánto. Permite lo mismo que en
+  la terminal, y vale sólo el click de la persona, nunca la delegación.
 - En los repos del arnés, el dueño ocupa el lugar del dev (ver «Quién aprueba»).
 - «En la ventana» vale para Claude Code. Codex no tiene ventana de permiso, y el click y el «aprobado» no valen ahí: en
   Codex todo se firma en la terminal (`guides/safety-guard.md`, y abajo, «En Codex»).
@@ -666,6 +687,7 @@ vuelve a pedir la firma del dueño.
 | `designation-confirm` | confirmar qué sesión es la coordinadora de esta máquina | `delegated-signing.js confirm-designation` | no, en la pestaña de esa sesión | `delegated-signing.js confirm-designation --terminal` |
 | `designation-set` | nombrar a esta sesión coordinadora de la máquina | `marker.js designate-relay` | no, en la pestaña de esa sesión | `marker.js designate-relay --terminal` |
 | `designation-withdraw` | retirar a esta sesión de coordinadora de la máquina | `marker.js withdraw-relay` | no, en la pestaña de esa sesión | `marker.js withdraw-relay --terminal` |
+| `owner-key` | suspender al instante los controles del arnés en esta máquina (la llave del dueño) | `owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos <repo>` | no, en la pestaña de esa sesión | `owner-key.js on --until <AAAA-MM-DD> --repos <repo> --terminal` |
 | `escape:TYCON_SAFETY_OFF` | apagar el freno de seguridad para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --request <número>` |
 | `escape:TYCON_PROD_LINT` | apagar el control de consultas a producción para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --commit` |
 | `escape:TYCON_NEW_NAMES` | apagar el control de nombres nuevos en lo que se publica | `TYCON_NEW_NAMES=0 <comando>` | no, en la pestaña de esa sesión | `TYCON_NEW_NAMES=0 <comando>` |

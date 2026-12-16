@@ -633,8 +633,8 @@ tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
   sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y
   preguntale: una vuelta más (`smart-reloop … --extra-round --approved-by "<el dueño>"`, que el dueño aprueba en la
   ventana de permiso, o con `--terminal`; la cita ya no la autoriza), o eximirlo (`marker.js waive-critical`). La
-  vuelta extra no es trámite ni la firma la coordinadora por delegación, aunque el perfil la liste: pasado el tope, la
-  firma el dueño. Eximir el crítico sigue siendo de una persona.
+  vuelta extra no es trámite: pasado el tope, la firma el dueño; con el dueño ausente, la coordinadora designada por
+  delegación. Eximir el crítico sigue siendo de una persona.
   Sin eso, `complete-step prepare-commit` no cierra.
 - **lo demás** queda como deuda visible y el recorrido sigue sin otra vuelta: en `findings.json` con
   `"disposition": "deferred"` y `"deuda": "tope"` (`write-findings`), después `write-followups`. Si después de la
