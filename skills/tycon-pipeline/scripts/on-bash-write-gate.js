@@ -158,17 +158,22 @@ function formaSimpleDeReponer(cmd) {
 }
 
 /**
- * Lo que se le suma al freno de «fuera de la lista» cuando el archivo es uno que el `git restore|checkout` del comando
- * devuelve al último commit en la copia propia, pero el comando no es la forma simple (lleva otros comandos, como
- * `git restore -- x && git status`): esa salida existe (T-1294) y sin decirlo la sesión cerraba el carril y pedía otra
- * firma (T-1342). Sólo dice; lo que pasa lo sigue decidiendo `formaSimpleDeReponer`. Vacío si no aplica.
+ * Lo que se le suma al freno de «fuera de la lista» cuando el comando lleva, entre otros, un `git restore|checkout` en
+ * la forma simple que, corrido solo desde la carpeta de la sesión, devuelve este archivo a la base en la copia propia
+ * (`git restore -- x && git status`): esa salida existe (T-1294) y sin decirlo la sesión cerraba el carril y pedía otra
+ * firma (T-1342). El tramo se juzga aislado, con la misma regla y la misma medida que lo dejarían pasar: si el tramo solo
+ * frenaría (otra fuente, opciones, otro índice, lo preparado, otra carpeta), no hay pista. Sólo dice: lo que pasa lo
+ * sigue decidiendo `formaSimpleDeReponer`. Vacío si no aplica.
  */
-function pistaDeReponerSolo({ r, abs, formaSimple, deGit, baseCwd, GB }) {
+function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) {
   try {
-    if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list' || !(deGit.aLaBase || []).includes(abs)) return '';
+    if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list') return '';
     const propia = GB.raizDeTrabajo(baseCwd);
     if (!propia || GB.raizDeTrabajo(path.dirname(abs)) !== propia) return '';
-    return '  Si sólo querés devolverlo al último commit, corré el `git restore` solo, sin otros comandos en la misma línea:\n' +
+    const tramo = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim())
+      .find((t) => formaSimpleDeReponer(t) && (GB.escriturasDeGitParaElFreno(t, baseCwd, logHookError).aLaBase || []).includes(abs));
+    if (!tramo) return '';
+    return `  Si sólo querés devolverlo al último commit, corré \`${tramo}\` solo, sin otros comandos en la misma línea:\n` +
       '  el camino corto deja volver a la base un archivo de tu copia aunque no esté en la lista, sin otra firma.\n';
   } catch (e) { logHookError(e); return ''; }
 }
@@ -1051,7 +1056,7 @@ function handleCarrilEHistoria(event, opts = {}) {
           return { block: mensajeRutaSinResolver(rutaSinResolver, via) };
         }
         const aLaBase = r.verdict.kind === 'adhoc-out-of-list' && soloALaBase.has(abs);
-        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' + pistaDeReponerSolo({ r, abs, formaSimple, deGit, baseCwd, GB }) };
+        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' + pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) };
       }
       if (quizasCodigo) passedCode.push(abs);
     }

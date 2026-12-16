@@ -2775,7 +2775,8 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
   // lista (T-1294), y sin decirlo la sesión cerraba el carril y pedía otro (T-1342)
   const sacar = '  Para sacar del cambio lo que no es tuyo (lo que regrabó una prueba, por ejemplo): `git restore -- <ruta o carpeta>`,\n' +
     '  corrido solo, sin otros comandos en la línea. El camino corto deja volver al último commit aunque no esté en la lista,\n' +
-    '  sin otra firma. Un archivo nuevo, sin seguir por git, se borra o se mueve fuera de la copia.';
+    '  sin otra firma. Si lo preparaste con `git add`, `git restore --staged --worktree -- <ruta>`. Un archivo nuevo (sin\n' +
+    '  seguir por git, o preparado sin estar en el último commit) no tiene a dónde volver: se borra o se mueve fuera de la copia.';
   return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
