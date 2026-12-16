@@ -440,7 +440,7 @@ Each file edit goes through a chain of six brakes, in this order:
 
 | The brake | What it prevents | (script) |
 |---|---|---|
-| **the lane gate** | touching code without a story or a fast-path lane; with a story open, you edit the story's repo, the repo of its file and its `repo_group` siblings, and nothing else (for now the rest goes through and is noted) | `on-story-gate` |
+| **the lane gate** | touching code without a story or a fast-path lane; with a story open, you edit the story's repo, the repo of its file and its `repo_group` siblings, and nothing else (for now the rest goes through and is noted). In the harness repo, with no story or fast path, everything can be written except what the short path counts as serious (production, security, the owner's signatures, the git hooks and CI), which needs the fast path first | `on-story-gate` |
 | **the one that does not let you fabricate the evidence** | inventing the test that later unlocks the story's close | `on-dod-evidence-guard` |
 | **the one that guards "done"** | marking a story as finished without meeting the closing checklist | `on-frontmatter-write` |
 | **the one that demands the test first** | writing the first code file before its test | `on-atdd-preedit` |

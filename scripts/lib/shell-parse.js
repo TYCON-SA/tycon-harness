@@ -112,6 +112,18 @@ function sinBlancosDeLasPuntas(t) {
  */
 function renglonDeCierre(t, conTabs) { return conTabs ? t.replace(/^\t+/, '') : t; }
 
+// el primer renglón `[ini, fin]` de la lista (en orden) que empieza después de `desde`, por búsqueda binaria: recorrerla
+// de punta por cada apertura crece al cuadrado con miles de aperturas
+function primeroDespues(renglones, desde) {
+  let lo = 0;
+  let hi = renglones.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (renglones[mid][0] > desde) hi = mid; else lo = mid + 1;
+  }
+  return renglones[lo];
+}
+
 /**
  * Los heredocs del texto, en orden: `{ indice, fin, delim, comillas, resto, cuerpo }`. `indice` es la posición del `<<`
  * y `fin` la del final de la línea que lo cierra. `delim` es el que usa el shell y `comillas` dice si la palabra traía
@@ -151,7 +163,7 @@ function heredocsPorOperador(texto) {
     if (s[re.lastIndex] === '\\' && s[re.lastIndex + 1] === '\n') continue;
     const delim = delimitadorDelShell(m[1]);
     const desde = finLinea === lineaPrevia ? finPrevio : finLinea;
-    const cierre = (lineasDe(/^<<-/.test(m[0])).get(delim) || []).find(([ini]) => ini > desde);
+    const cierre = primeroDespues(lineasDe(/^<<-/.test(m[0])).get(delim) || [], desde);
     if (!cierre) continue;
     out.push({
       indice: m.index, fin: cierre[1], delim, comillas: /[\\'"]/.test(m[1]),
@@ -326,9 +338,17 @@ function sinHeredocs(cmd, opciones) {
   let out = '';
   let desde = 0;
   let inicioDeLinea = 0;                                  // en `out`, dónde van las líneas de lo que corre del cuerpo
+  // (el renglón del heredoc anterior, `[ini, fin]`: con miles de heredocs en un renglón, buscar su comienzo desde cada
+  // uno crece al cuadrado)
+  let renglonIni = 0;
+  let renglonFin = -1;
   for (const h of heredocs(s)) {
-    const antes = s.slice(s.lastIndexOf('\n', h.indice - 1) + 1, h.indice);
-    const alimentaShell = opciones && opciones.salvoShell && (SHELL_ANTES.test(antes) || SHELL_DESPUES.test(h.resto));
+    if (h.indice > renglonFin) {
+      renglonIni = s.lastIndexOf('\n', h.indice - 1) + 1;
+      renglonFin = s.indexOf('\n', h.indice);
+      if (renglonFin < 0) renglonFin = s.length;
+    }
+    const alimentaShell = opciones && opciones.salvoShell && (SHELL_ANTES.test(s.slice(renglonIni, h.indice)) || SHELL_DESPUES.test(h.resto));
     const corre = alimentaShell || h.comillas ? [] : comandosDelCuerpo(h.cuerpo);
     if (h.indice < desde) {
       // otro heredoc de la misma línea: su marca ya quedó en el resto del anterior y su cuerpo sigue al de aquél

@@ -8,7 +8,8 @@
  * (`guionUnaVez`), nunca una consulta al disco: puede cambiar durante una decisión (el freno crea carpetas suyas entre
  * una lectura y otra). Hay una excepción, el recorrido que busca las historias de un repo (`repoConHistorias`): lo que el
  * freno escribe mientras decide son registros y carpetas de su estado, nunca un `.md`, así que no agrega ni saca una
- * historia. Entre dos decisiones el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.
+ * historia. La otra es la lectura del texto que corre otro programa (lib/bash-gate-once.js), que mira si una palabra es
+ * una carpeta: su porqué está ahí. Entre dos decisiones el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.
  *
  *   unaDecision(() => decidir(evento))
  *   recordado('git', clave, () => preguntarle(...))   // fuera de una decisión, pregunta siempre

@@ -30,6 +30,8 @@ const real = process.platform === 'win32' ? fs.realpathSync.native : fs.realpath
 function realPath(p, depth = 0) {
   const s = String(p);
   const abs = path.isAbsolute(s) ? s : `${process.cwd()}${path.sep}${s}`;
+  const corto = deUnaVez(abs);
+  if (corto !== null) return corto;
   const root = path.parse(abs).root;
   let cur = root;
   try { cur = real(root); } catch (_) { /* la raíz queda como vino */ }
@@ -39,6 +41,32 @@ function realPath(p, depth = 0) {
     cur = follow(path.join(cur, part), depth);
   }
   return cur;
+}
+
+/**
+ * Lo mismo que parte por parte, con menos consultas al disco: la parte que existe la resuelve el sistema de una vez, y
+ * lo que falta se agrega tal cual. Da null (y se sigue parte por parte) con un `..` (sube desde el destino de un enlace,
+ * y la de una vez lo resolvería antes de seguirlo), con una ruta escrita de otra forma que la normal (`.`, `//`, la
+ * barra del final), cuando lo primero que falta es un enlace roto (se sigue hasta su destino) y ante otro error que
+ * «no existe».
+ */
+const NO_EXISTE = ['ENOENT', 'ENOTDIR'];
+function deUnaVez(abs) {
+  if (/(^|[\\/])\.\.([\\/]|$)/.test(abs) || path.normalize(abs) !== abs || /[\\/]$/.test(abs)) return null;
+  const faltan = [];
+  for (let d = abs; ;) {
+    let r = null;
+    try { r = real(d); } catch (e) { if (!NO_EXISTE.includes(e && e.code)) return null; }
+    if (r !== null) {
+      if (!faltan.length) return r;
+      try { fs.lstatSync(path.join(d, faltan[faltan.length - 1])); return null; } catch (e) { if (!NO_EXISTE.includes(e && e.code)) return null; }
+      return path.join(r, ...faltan.reverse());
+    }
+    const arriba = path.dirname(d);
+    if (arriba === d) return null;
+    faltan.push(path.basename(d));
+    d = arriba;
+  }
 }
 
 function follow(p, depth) {

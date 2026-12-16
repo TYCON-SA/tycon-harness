@@ -584,3 +584,35 @@ test('T20 RestoreToTheBaseInOwnCopy_Passes — volver al último commit en la co
   // la forma simple sigue pasando
   assert.equal(gate('git restore src/other.js'), '');
 });
+
+// T21 QuoteOpeningMidWord_Unreadable
+// 🔴 Falla con: el lector de palabras corta en cada comilla que abre en medio de una palabra (`:!'a "'`, `--source='x'`),
+// distinto que bash: con `git restore src/other.js :!'a "' -s HEAD~1 :!y'"'` no veía ninguna escritura y el camino
+// corto dejaba pasar, mientras git escribía `src/other.js` con lo de HEAD~1 (T-1325). Con una comilla así el comando no
+// se puede leer: frena con la lista. Lo que no tiene una comilla en medio se sigue leyendo.
+test('T21 QuoteOpeningMidWord_Unreadable — comillas que abren en medio de una palabra', () => {
+  const { own, gate } = setup();
+  // dos commits: HEAD~1 existe, como en el caso del hallazgo
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'b\n');
+  git(own, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qam', 'dos');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  for (const command of [
+    `git restore src/other.js :!'a "' -s HEAD~1 :!y'"'`,
+    "git restore --source='HEAD' src/other.js",
+    "git checkout -- src/o'th'er.js",
+    'git restore src/other"".js',
+  ]) {
+    const read = escriturasDeGit(command, own);
+    assert.match(read.ilegibles.join('\n'), /comilla en medio de una palabra/, command);
+    assert.match(gate(command), CANNOT_SEE, command);
+  }
+  // una comilla en el prefijo de ambiente o en una opción de git, antes de la orden, no toca las rutas: se lee como siempre
+  for (const command of ['LANG="C" git checkout main', 'FOO="x" git restore src/listed.js', 'git -c advice.detachedHead="false" checkout main',
+    'git -c user.name="a b" checkout -b otra']) {
+    assert.doesNotMatch(escriturasDeGit(command, own).ilegibles.join('\n'), /comilla en medio/, command);
+  }
+  // sin comilla en medio, se lee como siempre: la ruta entre comillas enteras y la de la lista
+  assert.ok(escriturasDeGit("git restore 'src/other.js'", own).destinos.includes(path.join(own, 'src', 'other.js')));
+  fs.writeFileSync(path.join(own, 'src', 'listed.js'), 'c\n');
+  assert.equal(gate('git restore "src/listed.js"'), '');
+});

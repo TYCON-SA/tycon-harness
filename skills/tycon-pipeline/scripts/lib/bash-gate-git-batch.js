@@ -504,6 +504,15 @@ function escriturasDeGit(cmd, sesion) {
       if (sinVer) { ilegibles.push(`${comoSeEscribio.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
       if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${comoSeEscribio.trim()} (no sé en qué carpeta corre)`); continue; }
       if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
+      // el lector de palabras corta en una comilla que abre en medio de una palabra (`--source='x'`, `:!'a "'`), y bash
+      // no: lo que lee ya no es lo que corre git, y una opción puede quedar adentro de una ruta (T-1325)
+      // (desde la orden de git: una comilla del prefijo de ambiente o de una opción, `LANG="C"`, `-c k="v"`, no toca las rutas)
+      const delTramo = String(tramo).slice(0, corte);
+      const desdeLaOrden = delTramo.search(new RegExp(`(?:^|\\s)${sub}(?=\\s|$)`));
+      if (sub !== 'apply' && sub !== 'am' && comillaEnMedio(desdeLaOrden < 0 ? delTramo : delTramo.slice(desdeLaOrden))) {
+        ilegibles.push(`${comoSeEscribio.trim()} (una comilla en medio de una palabra)`);
+        continue;
+      }
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
         const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
@@ -707,6 +716,25 @@ function archivosDeReponer(sub, args, dir, tramo) {
   }
   // `git checkout <fuente> -- <rutas>` no borra lo que la fuente no tiene (`restore --source` sí): eso no se escribe
   return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta: true }) : { destinos: [], ilegibles: [] };
+}
+
+/**
+ * Si el texto tiene una comilla que abre pegada a lo anterior de su palabra (`a'b'`, `--source="x"`), fuera de otras
+ * comillas y sin barra delante. Una palabra que empieza con la comilla (`'src/a.js'`) no cuenta.
+ */
+function comillaEnMedio(texto) {
+  let modo = '';
+  for (let k = 0; k < texto.length; k++) {
+    const ch = texto[k];
+    if (modo === "'") { if (ch === "'") modo = ''; continue; }
+    if (ch === '\\') { k++; continue; }
+    if (modo === '"') { if (ch === '"') modo = ''; continue; }
+    if (ch === "'" || ch === '"') {
+      if (k > 0 && !/[\s;&|()<>]/.test(texto[k - 1])) return true;
+      modo = ch;
+    }
+  }
+  return false;
 }
 
 /** El mensaje del camino corto con lista cuando no se puede ver qué escribe un comando de git. */
