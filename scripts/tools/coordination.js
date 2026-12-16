@@ -4148,6 +4148,12 @@ function adversarialTurn(opts = {}) {
   // Una coordinadora que ya se cerró no da turnos; el pase de una sesión que ya no vive quedó abandonado.
   if (!(sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(d.sesion) || {}).alive) return null;
   const now = opts.now == null ? Date.now() : Number(opts.now);
+  // el modo suspendido del perfil en este repo (T-1304): el pase no pide turno; sólo espera con la memoria libre debajo
+  // del piso del pase
+  let sp = null;
+  try { sp = require('./heavy-turn.js').suspendedPass({ home, env, arnes: opts.arnes, now, ...(opts.readMemory ? { readMemory: opts.readMemory } : {}), ...(opts.suspended ? { suspended: opts.suspended } : {}) }); } catch (e) { sp = null; }
+  if (sp && sp.ok) return null;
+  if (sp) return { other_in_flight: [], heavy_run: null, heavy_runs: [], gates_running: [], gate_waits: false, waiting_turn: true, suspended: sp.hasta, turn: sp.message };
   const passes = heavyPassesInFlight({ ...opts, home, now, includeOwn: false });
   // entre dos pases, el de una sesión que no se sabe si vive cuenta, en la duda, como antes
   const other_in_flight = passes.passes.map(({ stale: _s, uncertain: _u, sid: _k, ...a }) => a);

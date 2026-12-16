@@ -111,6 +111,22 @@ test('T13 DeepReviewGate_OtherPassInFlight @story-8.122 @ac-13: un pase de otra 
   assert.match(r.turn, /9\.2/);
 });
 
+// 🔴 Falla con: el pase del pipeline que en un repo suspendido sigue esperando al otro pase (T-1304), o que lanza con la
+// memoria libre debajo del piso del pase.
+test('T13b DeepReviewGate_Suspended_NoTurn @T-1304: con el modo suspendido no espera a otro pase; sólo al piso de memoria', () => {
+  const t = toy();
+  const me = 'propia-1';
+  session(t, me, 'Propia', { status: 'busy' });
+  session(t, 'otra-2', 'Vecina', { status: 'busy' });
+  inFlight(t, 'otra-2', '9.2', 12);
+  const suspended = () => ({ hasta: '2026-12-22' });
+  assert.ok(C.adversarialTurn({ ...t.opts, sessionId: me }), 'sin suspensión espera al otro pase');
+  assert.strictEqual(C.adversarialTurn({ ...t.opts, sessionId: me, suspended, readMemory: () => ({ pct: 80 }) }), null);
+  const r = C.adversarialTurn({ ...t.opts, sessionId: me, suspended, readMemory: () => ({ pct: 10 }) });
+  assert.deepStrictEqual([r.waiting_turn, r.suspended], [true, '2026-12-22']);
+  assert.match(r.turn, /memoria libre está en 10 %/);
+});
+
 // ── Quiet without a coordinator (AC 20) and own errors (AC 21) ───────────────────────────────────────────────────
 
 test('T20 NoRole_NothingSaid @story-8.122 @ac-20 @story-8.199 @ac-6: sin designación o en otra sesión, ni el tope ni el pase dicen nada (sin rol en el perfil, la designada ordena igual)', () => {
