@@ -482,11 +482,25 @@ test('T18 PrintfMenosVArmado_DejaLaVariableSinLeer — escapes, expansiones vac�
     // redirecciones antes del nombre, `;` o `&` dentro del printf, envoltorios con varias opciones, `${…}` con blancos
     // y comodines
     '2>/dev/null pr$()intf -vD /etc', '2>&1 pr$()intf -vD /etc', "printf 'a;' $P D /etc", 'printf 2>&1 $P D /etc',
-    'command -p -- pr$()intf -vD /etc', 'X=${a:-b c} pr$()intf -vD /etc', 'pr?ntf -vD /etc', 'printf -[v]D /etc']) {
+    'command -p -- pr$()intf -vD /etc', 'X=${a:-b c} pr$()intf -vD /etc', 'pr?ntf -vD /etc', 'printf -[v]D /etc',
+    // el nombre en una variable que puede ser `printf` (#2957): asignada a uno que asigna, dos veces, por un `for`, detrás
+    // de un `&&`, después de usarla, o la marca de una sustitución
+    'N=printf; $N -vD /etc', 'N=$(command -v printf); $N -vD /etc', 'N=node; N=printf; $N -vD /etc', 'N=node; for N in printf; do $N -vD /etc; done',
+    'true && N=node; $N -vD /etc', '$N -vD /etc; N=node', 'N=-v; $N D /etc', 'N=$(echo printf); $N -vD /etc', 'N=node true; $N -vD /etc',
+    // una palabra con `/` que las llaves vuelven `printf`, la asignación dentro de comillas, y `IFS` que parte el valor
+    String.raw`{pr\intf,-vD,/etc}`, String.raw`echo "a;N=node;"; $N pr\intf -vD /etc`, 'IFS=+; N=printf+-vD+/etc; $N', 'IFS=.; N=x.printf; $N -vD /etc',
+    String.raw`./{pr\intf,-vD,/etc}`, '# N=node\n$N -vD /etc',
+    // `$N` vacío deja de comando a la palabra que sigue; la asignación en el subshell de una tubería; `print -v` de zsh
+    String.raw`N=$(command -v zzz); $N pr\intf -vD /etc`, String.raw`true |` + '\n' + String.raw`N=node; $N pr\intf -vD /etc`,
+    'N=node; print -v N pri{n,}tf; $N -vD /etc',
+    // con `$N` vacío, una redirección o un envoltorio delante del nombre armado
+    String.raw`N=$(command -v zzz); $N >/dev/null pr\intf -vD /etc`, String.raw`N=$(command -v zzz); $N command pr\intf -vD /etc`]) {
     assert.deepEqual(v(`D=/tmp/x; ${armado}; cat > $D/a.cs`).sinResolver, ['D'], armado);
   }
   // lo común sigue leyéndose: un `printf` sin `-v` ni `$`, unas llaves o un `$'…'` sin printf
-  for (const comun of ['printf "%s" hola', 'cp a{,.bak} /tmp', String.raw`echo $'a\tb'`, 'ls -la', 'echo "$HOME"', 'echo x > /tmp/v-$(date +%Y).md', 'cat > /tmp/x-$!.txt']) {
+  for (const comun of ['printf "%s" hola', 'cp a{,.bak} /tmp', String.raw`echo $'a\tb'`, 'ls -la', 'echo "$HOME"', 'echo x > /tmp/v-$(date +%Y).md', 'cat > /tmp/x-$!.txt',
+    // un programa en una variable que no es `printf`, o una ruta con una variable (#2957)
+    'N=$(command -v node); $N x.js', 'N=node; $N --test x.js', 'N=/usr/bin/python3; $N x.py', 'E=scripts; ./$E/x.js']) {
     assert.deepEqual(v(`D=/tmp/x; ${comun}; cat > $D/a.cs`), { valor: '/tmp/x/a.cs', sinResolver: [] }, comun);
   }
 });

@@ -662,12 +662,48 @@ function printfArmado(s) {
   ultimoArmado = [t, r];
   return r;
 }
+// Lo que un nombre de comando armado puede valer sin ser el `printf` del shell (#2957: con cualquier variable en el
+// nombre, `./$D/x.js` o `$N $F`, el lector dejaba de leer y el freno de guiones no veía el guion que corre):
+// - una ruta (un `/` escrito afuera de la expansión): corre un archivo, nunca el `printf` del shell;
+// - `$NOMBRE` asignado una sola vez, en una sentencia propia al principio del comando (sin `&&`, `||`, bloques ni
+//   subshells antes), antes de usarlo y fuera de un `for`/`select`, con un programa escrito tal cual
+//   (`N=node`, `N=/usr/bin/node`) o lo que imprime `command -v`/`which` de uno (`N=$(command -v node)`): una ruta, el
+//   nombre, o `alias …`. Nunca uno de los que asignan (`printf`, `builtin`, `eval`, …).
+const PROGRAMAS_QUE_ASIGNAN = new Set(['printf', 'builtin', 'command', 'eval', 'exec', 'source', '.', 'read', 'readarray', 'mapfile',
+  'declare', 'typeset', 'local', 'export', 'readonly', 'let', 'unset', 'getopts', 'trap', 'set', 'env', 'sudo', 'xargs', 'enable']);
+function nombreQueNoEsPrintf(t, palabra) {
+  // con `IFS` tocado, la partición de una expansión no se sabe (`IFS=+; N=printf+-vD`)
+  // (y el `print -v` de zsh asigna sin la forma `N=`)
+  if (/IFS|\bprint\b/.test(t)) return false;
+  // la ruta: letras simples y variables, con un `/` escrito antes de la primera expansión (el primer campo empieza
+  // con lo escrito, que no se parte). Sin llaves, escapes, comillas ni comodines: `{pr\intf,-vD,/etc}` es `printf`
+  if (/^[A-Za-z0-9_.\/+-]*\/[A-Za-z0-9_.\/+-]*(?:\$(?:#|[A-Za-z_]\w*)[A-Za-z0-9_.\/+-]*)+$/.test(palabra)) return true;
+  const v = /^\$([A-Za-z_]\w*)$/.exec(palabra);
+  if (!v) return false;
+  const nombre = v[1];
+  // sin lo que va entre comillas ni los comentarios: ahí un `N=node` no asigna
+  t = t.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`/g, '""').replace(/(^|[\s;&|])#.*$/gm, '$1');
+  const asignaciones = [...t.matchAll(new RegExp(`(?<![\\w$\\]])${nombre}(?:\\[[^\\]]*\\])?\\+?=`, 'g'))];
+  if (asignaciones.length !== 1 || new RegExp(`\\b(?:for|select)\\s+${nombre}\\b`).test(t)) return false;
+  const pos = asignaciones[0].index;
+  const antes = t.slice(0, pos);
+  if (!/(?:^|[;\n])[ \t]*$/.test(antes) || /[&|(){}`]|\b(?:if|then|else|elif|case|while|until|for|select|do|function)\b/.test(antes)) return false;
+  const uso = t.indexOf(`$${nombre}`);
+  if (uso < pos) return false;
+  const m = /^=(?:([A-Za-z0-9_.\/-]+)|\$\((?:command[ \t]+-v|which)[ \t]+([A-Za-z0-9_.-]+)\))[ \t]*(?:;|\n|$)/.exec(t.slice(pos + nombre.length));
+  if (!m) return false;
+  const programa = m[1] || m[2];
+  if (programa.startsWith('-')) return false;
+  return !PROGRAMAS_QUE_ASIGNAN.has(programa.split('/').pop());
+}
+
 function juzgarArmado(t) {
   if (!/[$`{\\'"<>?*[]/.test(t)) return false;
   // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
   // sigue siendo una asignación y su comando
   let afuera = t.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`/g, (q) => `${q[0]}${q[0]}`);
-  for (let k = 0; k < 4 && /\$[({]/.test(afuera); k++) afuera = afuera.replace(/\$\([^()]*\)|\$\{[^{}]*\}/g, '$X');
+  // (la marca `$#` no es un nombre: no se confunde con una variable del comando)
+  for (let k = 0; k < 4 && /\$[({]/.test(afuera); k++) afuera = afuera.replace(/\$\([^()]*\)|\$\{[^{}]*\}/g, '$#');
   // los `&` de una redirección (`2>&1`, `&>`) no cortan la sentencia
   afuera = afuera.replace(/([<>])&|&(>)/g, '$1$2');
   const esAsignacion = (w) => /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(w);
@@ -675,14 +711,25 @@ function juzgarArmado(t) {
     const pal = tramo.trim().split(/\s+/);
     let i = 0;
     let trasEnvoltorio = false;
-    while (i < pal.length) {
-      const w = pal[i];
-      if (ENVOLTORIOS_DE_COMANDO.has(w)) trasEnvoltorio = true;
-      else if (/^\d*[<>]+$/.test(w)) i++; // la redirección suelta se lleva su destino
-      else if (!(/^\d*[<>]/.test(w) || esAsignacion(w) || (trasEnvoltorio && /^-/.test(w)))) break;
+    // detrás de un `$N` vacío, `A=1` ya no es una asignación: es el comando
+    let trasVacio = false;
+    for (;;) {
+      while (i < pal.length) {
+        const w = pal[i];
+        if (ENVOLTORIOS_DE_COMANDO.has(w)) trasEnvoltorio = true;
+        else if (/^\d*[<>]+$/.test(w)) i++; // la redirección suelta se lleva su destino
+        else if (!(/^\d*[<>]/.test(w) || (!trasVacio && esAsignacion(w)) || (trasEnvoltorio && /^-/.test(w)))) break;
+        i++;
+      }
+      if (i >= pal.length || !/[$`'"\\{<?*[]/.test(pal[i])) break;
+      if (!nombreQueNoEsPrintf(t, pal[i])) return true;
+      // un `$N` aceptado puede quedar vacío (`command -v` de algo que no existe): entonces el comando es lo que sigue,
+      // con sus redirecciones y envoltorios, que se juzga igual
+      if (!/^\$[A-Za-z_]\w*$/.test(pal[i])) break;
       i++;
+      trasEnvoltorio = false;
+      trasVacio = true;
     }
-    if (i < pal.length && /[$`'"\\{<?*[]/.test(pal[i])) return true;
   }
   if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
   for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
