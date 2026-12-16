@@ -30,7 +30,8 @@
  *   next --for "<qué>"                          la sesión que corre con turno guarda su lugar para su paso siguiente: al
  *                                               soltarlo queda suyo 10 min (2 = no se puede, y dice por qué; T-1123)
  *   release --held                              la sesión suelta su lugar guardado antes de que venza
- *   grant --to <sesión>                         el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede)
+ *   grant --to <sesión> [--replace]             el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede;
+ *                                               con la primera de la fila esperando un pase, sólo con --replace, T-1349)
  *   grant --to <sesión> --session-wide [--hours N]
  *                                               el turno de sesión (T-1255): cubre todas las tandas pesadas de esa sesión
  *                                               mientras viva, hasta N horas (8 de fábrica y de tope); ocupa un lugar y se
@@ -447,6 +448,19 @@ function queueAhead(home, sid, now) {
     out.push({ sid: w.sid, what: w.what, at: w.at, session: sessionName(home, w.sid) });
   }
   return out.sort((a, b) => a.at - b.at);
+}
+/**
+ * La primera de la fila del turno, si espera un pase y llegó antes que `sid` (T-1349): `{ sid, session, what, at }` o
+ * null. Lo que `sid` espera se mide con su espera anotada; sin ella, llegó última. No poder leer la fila no frena.
+ */
+function passAheadInQueue(home, sid, now) {
+  let q;
+  try { q = queueAhead(home, sid, now); } catch { return null; }
+  const head = q[0];
+  if (!head || !PARA_UN_PASE.test(String(head.what || ''))) return null;
+  const own = readWait(home, sid, now, { keep: true });
+  const ownAt = own && Number.isFinite(Number(own.at)) ? Number(own.at) : Infinity;
+  return head.at < ownAt ? head : null;
 }
 const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) => `${oneLine(w.session)} (desde las ${hhmm(w.at)})`).join(', ')}`;
 
@@ -1005,7 +1019,7 @@ function resolveSession(home, to) {
  * coordinadora lo renueva dándolo de nuevo y `release --grant` lo suelta. Como el segundo lugar, se da con la memoria en
  * el piso si ya hay otro trabajo pesado.
  */
-function grant({ home = require('os').homedir(), env = process.env, arnes, to, now = Date.now(), priorityHead, readMemory = freeMemory, wide = false, hours } = {}) {
+function grant({ home = require('os').homedir(), env = process.env, arnes, to, now = Date.now(), priorityHead, readMemory = freeMemory, wide = false, hours, replace = false } = {}) {
   const by = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const c = coordinatorSession({ home, env, arnes, sid: by });
   if (c.why) return { ok: false, code: 2, message: c.why };
@@ -1039,6 +1053,13 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
   // con un pase extra de otra sesión, `take` también frena (T-977)
   const ex = view.extras.find((e) => e.rel === 'other');
   if (ex) return { ok: false, code: 2, message: `No doy el «arrancá»: hay un ${describeExtra(home, ex)}. Con un pase arrancando, ${sessionName(home, r.sid)} no puede tomar el turno: se lo das cuando se suelte.` };
+  // la primera de la fila espera un pase (T-1349, modelo HeavyTurn.tla, T2): su reserva sale sólo con el turno libre del
+  // todo, y cada «arrancá» a quien llegó después lo vuelve a ocupar. Dos portones que se turnan la dejarían esperando para
+  // siempre. Pasarla es una decisión explícita: --replace
+  const passFirst = replace ? null : passAheadInQueue(home, r.sid, now);
+  if (passFirst) {
+    return { ok: false, code: 2, message: `No doy el «arrancá»: en la fila primero espera ${oneLine(passFirst.session)} su pase («${oneLine(passFirst.what)}», desde las ${hhmm(passFirst.at)}), y una ejecución grande más no deja libre el turno que su pase necesita. Cuando quede libre, reservaselo (heavy-turn.js reserve --for "${oneLine(passFirst.what)}" --to ${passFirst.sid}); para pasar igual a ${sessionName(home, r.sid)}, repetí con --replace.` };
+  }
   // con el turno reservado para otra sesión, el «arrancá» es el segundo lugar, al lado de la reserva, si hay lugar y
   // memoria (T-1015); si no, `take` frena y se da cuando la reserva se suelte (T-789)
   const rv = view.reserve;
@@ -1894,7 +1915,7 @@ function main(argv) {
   if (cmd === 'grant' || cmd === 'reserve') {
     // `--to` sin su sesión (al final, o seguido de otra opción) no es «sin --to»: falla en vez de reservar sin sesión
     const toOf = () => (rest.includes('--to') ? (/^--/.test(val('--to') || '--') ? '' : val('--to')) : undefined);
-    const r = cmd === 'grant' ? grant({ to: val('--to'), wide: rest.includes('--session-wide'), hours: rest.includes('--hours') ? val('--hours') : undefined }) : reserve({ what: val('--for'), to: toOf(), replace: rest.includes('--replace') });
+    const r = cmd === 'grant' ? grant({ to: val('--to'), wide: rest.includes('--session-wide'), hours: rest.includes('--hours') ? val('--hours') : undefined, replace: rest.includes('--replace') }) : reserve({ what: val('--for'), to: toOf(), replace: rest.includes('--replace') });
     (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
     return r.code;
   }
@@ -1916,7 +1937,7 @@ function main(argv) {
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --held | release --reserve | drop-wait [--session <sesión>] | next --for "<qué>" | grant --to <sesión> [--session-wide [--hours N]] | release --grant [--to <sesión>] | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --held | release --reserve | drop-wait [--session <sesión>] | next --for "<qué>" | grant --to <sesión> [--replace] [--session-wide [--hours N]] | release --grant [--to <sesión>] | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
   return 2;
 }
 
