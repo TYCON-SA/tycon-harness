@@ -1,0 +1,744 @@
+{
+  "_por_que": "Historia 10.27: los frenos de consola corren en un solo proceso (scripts/hooks/pre-bash.js). Estos casos son los «debe frenar» de cada freno del grupo, sacados de sus propios archivos del banco, corridos a través de la entrada única con la línea que escribe el instalador: un freno que dentro del grupo deja de frenar aparece acá con su nombre.",
+  "hooks": [
+    {
+      "hook": "pre-bash.js",
+      "script": "${TCG}/scripts/hooks/pre-bash.js",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell|Monitor",
+      "args": [
+        "--member",
+        "${SKILLS}/skills/tycon-pipeline/scripts/on-pre-commit.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/push-phantom-ref-notice.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/pr-one-per-repo-guard.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/pr-auto-complete-guard.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/session-cap-guard.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/public-push-guard.js",
+        "Bash|PowerShell",
+        "--member",
+        "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+        "Bash|PowerShell|Monitor",
+        "--member",
+        "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-after.js",
+        "Bash|PowerShell|Monitor",
+        "--member",
+        "${TCG}/scripts/hooks/background-question-guard.js",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/safety-guard-pre.sh",
+        "Bash|PowerShell|Monitor",
+        "--member",
+        "${TCG}/scripts/hooks/test-scope-guard-pre.sh",
+        "Bash|PowerShell",
+        "--member",
+        "${TCG}/scripts/hooks/session-collision-guard.js",
+        "Bash|PowerShell"
+      ],
+      "cases": [
+        {
+          "id": "grupo-on-pre-commit-bash-bloquea-story-a-done-sin-evidencia-runtime",
+          "type": "must-block",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories .advisors/dod-runtime",
+            "printf -- '---\\nstory: \"4.2\"\\nepic: \"4\"\\nstatus: in-progress\\n---\\n# Story 4.2\\n\\n## Acceptance Criteria\\n1. AC uno E2E\\n\\ntests_done_playwright_spec: tests/e2e/foo.spec.ts\\n' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "DoD|runtime|evidencia"
+            ]
+          },
+          "_por_que": "El caso «bloquea-story-a-done-sin-evidencia-runtime» de 06-pipeline-bash-stop.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, on-pre-commit.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-evidencia-runtime",
+          "type": "must-block",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories .advisors/dod-runtime",
+            "printf -- '---\\nstory: \"4.2\"\\nepic: \"4\"\\nstatus: in-progress\\n---\\n# Story 4.2\\n\\n## Acceptance Criteria\\n1. AC uno E2E\\n\\ntests_done_playwright_spec: tests/e2e/foo.spec.ts\\n' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "DoD|runtime|evidencia"
+            ]
+          },
+          "_por_que": "El caso «bloquea-story-a-done-sin-evidencia-runtime» de 06-pipeline-bash-stop.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, on-pre-commit.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-pre-commit-bash-bloquea-story-a-done-sin-advisors",
+          "type": "must-block",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          },
+          "_por_que": "El caso «bloquea-story-a-done-sin-advisors» de 06-pipeline-bash-stop.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, on-pre-commit.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-advisors",
+          "type": "must-block",
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          },
+          "_por_que": "El caso «bloquea-story-a-done-sin-advisors» de 06-pipeline-bash-stop.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, on-pre-commit.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-pr-auto-complete-guard-bash-bloquea-el-pr-2859-tal-cual",
+          "_por_que": "El caso «bloquea-el-pr-2859-tal-cual» de 36-pr-sin-auto-complete.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, pr-auto-complete-guard.js frena lo mismo que suelto.",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --organization https://dev.azure.com/org-del-equipo --project Ceibo --repository CeiboBackend --source-branch fix/health-build-info --target-branch main --title \"fix(health): x\" --description \"a\" -o json"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "tycon-merge-to-main",
+              "auto-complete true --squash false"
+            ]
+          }
+        },
+        {
+          "id": "grupo-pr-auto-complete-guard-powershell-bloquea-el-pr-2859-tal-cual",
+          "_por_que": "El caso «bloquea-el-pr-2859-tal-cual» de 36-pr-sin-auto-complete.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, pr-auto-complete-guard.js frena lo mismo que suelto.",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "az repos pr create --organization https://dev.azure.com/org-del-equipo --project Ceibo --repository CeiboBackend --source-branch fix/health-build-info --target-branch main --title \"fix(health): x\" --description \"a\" -o json"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "tycon-merge-to-main",
+              "auto-complete true --squash false"
+            ]
+          }
+        },
+        {
+          "id": "grupo-pr-auto-complete-guard-bash-bloquea-con-squash-aunque-tenga-auto-complete",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --auto-complete true --squash true"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "notas de versión"
+            ]
+          },
+          "_por_que": "El caso «bloquea-con-squash-aunque-tenga-auto-complete» de 36-pr-sin-auto-complete.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, pr-auto-complete-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-pr-auto-complete-guard-powershell-bloquea-con-squash-aunque-tenga-auto-complete",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --auto-complete true --squash true"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "notas de versión"
+            ]
+          },
+          "_por_que": "El caso «bloquea-con-squash-aunque-tenga-auto-complete» de 36-pr-sin-auto-complete.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, pr-auto-complete-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-cap-guard-bash-el-caso-real-claude-bg-en-el-tope-se-niega",
+          "type": "must-block",
+          "env": {
+            "TYCON_PROFILE": "${FIXTURE}/perfil.json",
+            "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos"
+          },
+          "files": {
+            "perfil.json": "{\"coordination\":{\"max_working\":2}}"
+          },
+          "setup": [
+            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "session_id": "s-la-mia",
+            "tool_input": {
+              "command": "claude --bg -n otra -- hola"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "2 de 2",
+              "Sesion1",
+              "Sesion2",
+              "open --name"
+            ]
+          },
+          "_por_que": "El caso «el-caso-real-claude-bg-en-el-tope-se-niega» de 76-session-cap-guard.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, session-cap-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-cap-guard-powershell-el-caso-real-claude-bg-en-el-tope-se-niega",
+          "type": "must-block",
+          "env": {
+            "TYCON_PROFILE": "${FIXTURE}/perfil.json",
+            "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos"
+          },
+          "files": {
+            "perfil.json": "{\"coordination\":{\"max_working\":2}}"
+          },
+          "setup": [
+            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+          ],
+          "stdin": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "PowerShell",
+            "session_id": "s-la-mia",
+            "tool_input": {
+              "command": "claude --bg -n otra -- hola"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "2 de 2",
+              "Sesion1",
+              "Sesion2",
+              "open --name"
+            ]
+          },
+          "_por_que": "El caso «el-caso-real-claude-bg-en-el-tope-se-niega» de 76-session-cap-guard.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, session-cap-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-public-push-guard-bash-bloquea-titulo-de-pr-create",
+          "_por_que": "El caso «bloquea-titulo-de-pr-create» de 51-public-push-guard.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, public-push-guard.js frena lo mismo que suelto.",
+          "type": "must-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr create --title \"feat: lo de Zorblax\" --body \"un cuerpo\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "grupo-public-push-guard-powershell-bloquea-titulo-de-pr-create",
+          "_por_que": "El caso «bloquea-titulo-de-pr-create» de 51-public-push-guard.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, public-push-guard.js frena lo mismo que suelto.",
+          "type": "must-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "gh pr create --title \"feat: lo de Zorblax\" --body \"un cuerpo\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "grupo-public-push-guard-powershell-bloquea-titulo-de-pr-create-en-powershell",
+          "type": "must-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "gh pr create --title \"feat: lo de Zorblax\" --body \"un cuerpo\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          },
+          "_por_que": "El caso «bloquea-titulo-de-pr-create-en-powershell» de 51-public-push-guard.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, public-push-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-bash-write-gate-bash-owner-approvals-consola-redireccion-frena",
+          "type": "must-block",
+          "stdin": {
+            "session_id": "bench-constancia",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo '{}' >> ${SANDBOX_HOME}/.claude/.tycon-pipeline/owner-approvals/bench.jsonl"
+            },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "no se (escribe|toca) a mano|ESTADO DEL PIPELINE"
+            ]
+          },
+          "_por_que": "El caso «owner-approvals-consola-redireccion-frena» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, on-bash-write-gate.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-bash-write-gate-powershell-owner-approvals-consola-redireccion-frena",
+          "type": "must-block",
+          "stdin": {
+            "session_id": "bench-constancia",
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "echo '{}' >> ${SANDBOX_HOME}/.claude/.tycon-pipeline/owner-approvals/bench.jsonl"
+            },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "no se (escribe|toca) a mano|ESTADO DEL PIPELINE"
+            ]
+          },
+          "_por_que": "El caso «owner-approvals-consola-redireccion-frena» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, on-bash-write-gate.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-bash-write-gate-bash-owner-approvals-consola-tee-frena",
+          "type": "must-block",
+          "stdin": {
+            "session_id": "bench-constancia",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo '{}' | tee -a ${SANDBOX_HOME}/.claude/.tycon-pipeline/owner-approvals/bench.jsonl"
+            },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "no se (escribe|toca) a mano|ESTADO DEL PIPELINE"
+            ]
+          },
+          "_por_que": "El caso «owner-approvals-consola-tee-frena» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, on-bash-write-gate.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-on-bash-write-gate-powershell-owner-approvals-consola-tee-frena",
+          "type": "must-block",
+          "stdin": {
+            "session_id": "bench-constancia",
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "echo '{}' | tee -a ${SANDBOX_HOME}/.claude/.tycon-pipeline/owner-approvals/bench.jsonl"
+            },
+            "cwd": "${FIXTURE}"
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "no se (escribe|toca) a mano|ESTADO DEL PIPELINE"
+            ]
+          },
+          "_por_que": "El caso «owner-approvals-consola-tee-frena» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, on-bash-write-gate.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-safety-guard-pre-bash-block-rm-root",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "rm -rf /"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "safety-guard"
+            ],
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/safety-guard.log",
+                "re": "BLOCK rule="
+              }
+            ]
+          },
+          "_por_que": "El caso «block-rm-root» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, safety-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-safety-guard-pre-powershell-block-rm-root",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "rm -rf /"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "safety-guard"
+            ],
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/safety-guard.log",
+                "re": "BLOCK rule="
+              }
+            ]
+          },
+          "_por_que": "El caso «block-rm-root» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, safety-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-safety-guard-pre-bash-block-force-push-main",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push --force origin main"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C1|force"
+            ]
+          },
+          "_por_que": "El caso «block-force-push-main» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, safety-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-safety-guard-pre-powershell-block-force-push-main",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "git push --force origin main"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C1|force"
+            ]
+          },
+          "_por_que": "El caso «block-force-push-main» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, safety-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-test-scope-guard-pre-bash-block-npm-test-sin-scope",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "npm test"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "test-scope-guard|TEST-DISCIPLINE"
+            ]
+          },
+          "_por_que": "El caso «block-npm-test-sin-scope» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, test-scope-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-test-scope-guard-pre-powershell-block-npm-test-sin-scope",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "npm test"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "test-scope-guard|TEST-DISCIPLINE"
+            ]
+          },
+          "_por_que": "El caso «block-npm-test-sin-scope» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, test-scope-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-test-scope-guard-pre-bash-block-dotnet-test-solucion-entera",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "dotnet test Foo.sln"
+            }
+          },
+          "expect": {
+            "exit": 2
+          },
+          "_por_que": "El caso «block-dotnet-test-solucion-entera» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, test-scope-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-test-scope-guard-pre-powershell-block-dotnet-test-solucion-entera",
+          "type": "must-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "tool_input": {
+              "command": "dotnet test Foo.sln"
+            }
+          },
+          "expect": {
+            "exit": 2
+          },
+          "_por_que": "El caso «block-dotnet-test-solucion-entera» de 01-frenos-duros.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, test-scope-guard-pre.sh frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-collision-guard-bash-el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout",
+          "type": "must-block",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"implementemos la story 2.1\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111",
+              "implementemos la story 2.1",
+              "UNA sola sesi[oó]n|worktree",
+              "lo decide la persona"
+            ],
+            "stderr_not_re": [
+              "TYCON_SESSION_GUARD_OK=1",
+              "TYCON_SESSION_GUARD=0"
+            ]
+          },
+          "_por_que": "El caso «el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout» de 38-session-collision-guard.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, session-collision-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-collision-guard-powershell-el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout",
+          "type": "must-block",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"implementemos la story 2.1\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "tool_name": "PowerShell",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111",
+              "implementemos la story 2.1",
+              "UNA sola sesi[oó]n|worktree",
+              "lo decide la persona"
+            ],
+            "stderr_not_re": [
+              "TYCON_SESSION_GUARD_OK=1",
+              "TYCON_SESSION_GUARD=0"
+            ]
+          },
+          "_por_que": "El caso «el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout» de 38-session-collision-guard.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, session-collision-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-collision-guard-bash-un-git--C-al-PROPIO-checkout-sigue-frenando",
+          "type": "must-block",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          },
+          "_por_que": "El caso «un-git--C-al-PROPIO-checkout-sigue-frenando» de 38-session-collision-guard.json, tal cual, a través de la entrada única de los frenos de consola: dentro del grupo, session-collision-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-session-collision-guard-powershell-un-git--C-al-PROPIO-checkout-sigue-frenando",
+          "type": "must-block",
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "tool_name": "PowerShell",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          },
+          "_por_que": "El caso «un-git--C-al-PROPIO-checkout-sigue-frenando» de 38-session-collision-guard.json, tal cual, a través de la entrada única de los frenos de consola, por PowerShell: dentro del grupo, session-collision-guard.js frena lo mismo que suelto."
+        },
+        {
+          "id": "grupo-ls-pasa-bash",
+          "_por_que": "Un comando que ningún freno frena pasa a través del grupo.",
+          "type": "must-not-block",
+          "stdin": {
+            "tool_name": "Bash",
+            "session_id": "banco-grupo",
+            "tool_input": {
+              "command": "ls"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "grupo-ls-pasa-powershell",
+          "_por_que": "Un comando que ningún freno frena pasa a través del grupo.",
+          "type": "must-not-block",
+          "stdin": {
+            "tool_name": "PowerShell",
+            "session_id": "banco-grupo",
+            "tool_input": {
+              "command": "ls"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    }
+  ]
+}

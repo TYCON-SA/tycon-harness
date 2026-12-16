@@ -219,6 +219,7 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/hooks/git-post-commit-global.sh](pieces/machine.en.md#scriptshooksgit-post-commit-globalsh)
 - [scripts/hooks/git-prepare-commit-msg-global.sh](pieces/machine.en.md#scriptshooksgit-prepare-commit-msg-globalsh)
 - [scripts/hooks/session-collision-guard.js](pieces/machine.en.md#scriptshookssession-collision-guardjs)
+- [scripts/hooks/pre-bash.js](pieces/machine.en.md#scriptshookspre-bashjs) _(scripts/hooks/pre-bash.js + scripts/lib/pre-bash-group.js + scripts/lib/pre-bash-member.js)_
 - [scripts/lib/canonical-path.js](pieces/machine.en.md#scriptslibcanonical-pathjs)
 - [scripts/lib/harness-repo.js](pieces/machine.en.md#scriptslibharness-repojs)
 - [scripts/lib/night-data.js](pieces/machine.en.md#scriptslibnight-datajs)

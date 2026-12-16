@@ -68,6 +68,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshookssession-collision-guardjs)
 
+## scripts/hooks/pre-bash.js
+
+**What it is:** The single entry for Claude Code's console brakes (Bash, PowerShell, Monitor): it runs the brakes on its line in one process, each JS brake in its own thread with its file untouched.
+
+**Why it exists:** On Windows the antivirus scans every process that starts: eleven separate brakes meant waiting about 5 s per command. They all run and a «no» from any of them wins, as before.
+
+**Who uses it:** The installer writes it instead of the brakes the list marks with `"group": "pre-bash"`. If a brake leaves no result, it runs on its own and goes to `hook-errors.log`. Codex still registers them one by one.
+
+**Where it is tested:** `scripts/tests/pre-bash-group.test.js` and `scripts/tests/pre-bash-parity.test.js`
+
 ## scripts/lib/canonical-path.js
 
 **What it is:** It warns if the harness clone is not in the canonical path where the rest of the harness thinks it is.

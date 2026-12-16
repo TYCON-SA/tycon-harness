@@ -6804,6 +6804,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.27 (T1-T7, T11-T17, T22, T26): los frenos de consola en un solo proceso — la entrada única (scripts/hooks/pre-bash.js), el grupo que corre cada freno en su hilo (scripts/lib/pre-bash-group.js) y su envoltorio; con frenos de juguete en carpetas temporales: quién corre con cada herramienta, que corran todos aunque uno frene, cómo se juntan las respuestas, el respaldo cuando el grupo o un freno falla, el plazo, el lanzador sin Node; y lo que escribe el instalador (una sola entrada, los mismos frenos, sin repetidos al actualizar, la vuelta atrás, la salud, los lectores de settings.json). Usa git sólo para leer el instalador de antes (sin el commit en el clon, esa prueba se saltea).",
+      "raiz": "arnes",
+      "ruta": "tests/pre-bash-group.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.27 (T9, T23): cada freno de consola decide lo mismo dentro del grupo que solo, con cinco comandos y una casa temporal nueva en cada vuelta; y la lectura como texto de los frenos y lo que cargan, que frena una forma de entrada o salida que el envoltorio no atiende.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-bash-parity.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "lo instalado contra lo declarado, en el arranque (scripts/setup/harness/health.js#registryCheck y su enganche en harness.js): una vez por día, después de aplicar, el arranque le pide su plan al aplicador sin escribir; una pieza del registro (gancho, línea de pull, ajuste) que no sale «igual» se nombra en el aviso de arranque y se vuelve a mirar en cada arranque hasta que salga igual; no poder mirar no es «todo igual»; un aplicador apagado no avisa; el aviso de un arranque anterior no se arrastra. Con una carpeta temporal como casa y un aplicador de juguete en bash (ese caso se saltea en Windows).",
       "raiz": "arnes",
       "ruta": "tests/registry-check.test.js",
