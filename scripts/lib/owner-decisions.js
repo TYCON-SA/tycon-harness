@@ -389,7 +389,8 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = c
     oa.devolver(casa, click);
     return { ok: false, motivo: `la toma de la decisión ${codigo} venció antes de que el guion arrancara: no se aplicó` };
   }
-  return { ok: true, codigo, sesion: d.sesion, herramienta: click.herramienta, aprobadaTs: click.ts || null, controlRemoto: click.control_remoto, ...(deQuien !== d.sesion ? { clickDe: deQuien } : {}) };
+  // `aprobacion`: el id del click (el sha256 de su renglón), el que guardan las constancias como el cuadro del dueño
+  return { ok: true, codigo, sesion: d.sesion, herramienta: click.herramienta, aprobacion: click.id, aprobadaTs: click.ts || null, controlRemoto: click.control_remoto, ...(deQuien !== d.sesion ? { clickDe: deQuien } : {}) };
 }
 
 function main(argv) {

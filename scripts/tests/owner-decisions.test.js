@@ -170,6 +170,13 @@ test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo i
   assert.equal(resultado.sesion, SES);
   assert.equal(renglones[0].name, 'adhoc-lane-signed');
   assert.equal(renglones[0].via, 'click');
+  // la constancia guarda el cuadro del dueño: el id del click y su hora (revisión de Fable, tanda 2)
+  const click = oa.leerSesion(casa, SES).find((x) => x.tipo === 'click' && x.pregunta === r.pregunta);
+  const ap = require('../lib/signed-record-approval.js').aprobacionDe(resultado, 'adhoc-lane');
+  assert.ok(ap, 'sin el cuadro del dueño el freno de lo firmado niega la constancia');
+  assert.equal(ap.aprobacion, click.id);
+  assert.equal(ap.via, 'click');
+  assert.equal(ap.aprobada_en, '2026-12-15T16:00:00.000Z');
   const otra = ow.exigir({ firma: 'adhoc-lane', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {} });
   assert.notEqual(otra.codigo, 0);
 });
