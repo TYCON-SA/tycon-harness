@@ -99,6 +99,13 @@ const ONLY = argVal('--only', null);
 // `--only-not-on linux`: sólo los casos declarados para el sistema donde corre y no para ése. Es lo que el trabajo de
 // macOS y el de Windows le suman de noche al de Linux, sin repetir lo que Linux ya corre.
 const ONLY_NOT_ON = argVal('--only-not-on', null);
+// `--part 3/6`: sólo los casos de esa parte (por la clave del caso, `partOf`). La CI de Windows reparte así el banco
+// entero en varias máquinas.
+const PART = argVal('--part', null);
+// `--launch pwsh|gitbash`: cada gancho se lanza como lo lanza el asistente en Windows, por esa consola (`launchArgv`).
+const LAUNCH = argVal('--launch', null);
+// `--one-per-guard`: por cada freno, sólo su primer caso «debe frenar» que corre en este sistema.
+const ONE_PER_GUARD = argv.includes('--one-per-guard');
 const BASELINE_MODE = argVal('--baseline', null);
 const JSON_OUT = argVal('--json', null);
 const LIST = argv.includes('--list');
@@ -106,18 +113,33 @@ const { nombreDeReporte } = require('./report-name.js');
 const VERBOSE = argv.includes('--verbose');
 
 const USO = `Uso: node runner.js [--tool claude|codex|both] [--only <texto>] [--only-not-on <sistema>]
+                 [--part <i>/<n>] [--launch pwsh|gitbash] [--one-per-guard]
                  [--baseline write|check] [--json <ruta>] [--list] [--verbose] [--help]
 
   --tool         con qué herramienta (claude de fábrica; both compara las dos)
   --only         sólo los casos cuya clave (<gancho>::<id>) contiene el texto
   --only-not-on  sólo los casos declarados para este sistema y no para ése (linux, darwin, win32)
+  --part         sólo la parte <i> de <n> (por la clave del caso; las n partes cubren todo, sin repetir)
+  --launch       sólo en Windows: lanza cada gancho por PowerShell 7 (pwsh) o por el bash de Git (gitbash)
+  --one-per-guard  por cada freno, sólo su primer caso «debe frenar» que corre en este sistema
   --baseline     write fija la línea de base; check falla si un verde se puso rojo
   --json         dónde dejar el reporte, además de .bench/
   --list         lista los casos sin correrlos
   --verbose      muestra la salida de cada caso`;
 // las opciones con su valor en la palabra que sigue, las que van solas, y los valores que aceptan
-const CON_VALOR = { '--tool': ['claude', 'codex', 'both'], '--only': null, '--only-not-on': null, '--baseline': ['write', 'check'], '--json': null };
-const SOLAS = ['--list', '--verbose'];
+const CON_VALOR = { '--tool': ['claude', 'codex', 'both'], '--only': null, '--only-not-on': null, '--part': null, '--launch': ['pwsh', 'gitbash'], '--baseline': ['write', 'check'], '--json': null };
+const SOLAS = ['--list', '--verbose', '--one-per-guard'];
+/** `{ i, n }` de `--part <i>/<n>`, o null si no tiene esa forma (con 1 ≤ i ≤ n). */
+function parsePart(v) {
+  const m = /^(\d+)\/(\d+)$/.exec(String(v || ''));
+  if (!m) return null;
+  const i = Number(m[1]), n = Number(m[2]);
+  return n >= 1 && i >= 1 && i <= n ? { i, n } : null;
+}
+/** La parte (1 a n) de un caso: un resumen de su clave, así el reparto no depende del orden de los casos. */
+function partOf(key, n) {
+  return (parseInt(require('crypto').createHash('sha1').update(String(key)).digest('hex').slice(0, 8), 16) % n) + 1;
+}
 
 /**
  * null si se entienden todos los argumentos; si no, por qué no. Una opción que no conoce, un valor pegado con `=` o que
@@ -131,6 +153,7 @@ function problemaDeArgumentos(args) {
       const v = args[i + 1];
       if (v === undefined || v.startsWith('--')) return `${a} necesita un valor`;
       if (CON_VALOR[a] && !CON_VALOR[a].includes(v)) return `${a} acepta ${CON_VALOR[a].join(', ')}, no «${v}»`;
+      if (a === '--part' && !parsePart(v)) return `--part pide <i>/<n> con 1 ≤ i ≤ n, no «${v}»`;
       i++;
       continue;
     }
@@ -306,6 +329,34 @@ function interpreterFor(script, ctx) {
 }
 
 /**
+ * Un gancho lanzado como lo lanza el asistente en Windows: por PowerShell 7 (`pwsh -NoProfile -NonInteractive -Command
+ * "<comando>"`) o por el bash de Git (`<bash> -c "<comando>"`), con el comando en la forma en que queda registrado
+ * (`node "<guion>"`, o `bash "<guion>"` para uno de bash). El veredicto sale de lo que devuelve la consola: así se ve un
+ * freno que sale con 2 y que la consola devuelve con otro código. `argv` es lo que se lanzaría directo
+ * (`interpreterFor` y los argumentos). Null fuera de Windows o sin el bash de Git: no hay con qué lanzar.
+ */
+function launchArgv(launch, argv, ctx) {
+  if (platformOf(ctx) !== 'win32') return null;
+  const [bin, ...rest] = argv;
+  const shell = benchShell(ctx);
+  const isNode = bin === process.execPath || /(^|[\\/])node(\.exe)?$/i.test(String(bin));
+  const isBash = Boolean(shell.path) && bin === shell.path;
+  const winPath = (p) => /^[A-Za-z]:[\\/]/.test(String(p));
+  if (launch === 'gitbash') {
+    if (!shell.path) return null;
+    const q = (t) => `"${String(winPath(t) ? toSlash(t) : t).replace(/[\\"$`]/g, (c) => `\\${c}`)}"`;
+    const head = isNode ? 'node' : (isBash ? 'bash' : q(bin));
+    return [shell.path, '-c', [head, ...rest.map(q)].join(' ')];
+  }
+  if (launch === 'pwsh') {
+    const q = (t) => `"${String(t).replace(/[`"$]/g, (c) => `\`${c}`)}"`;
+    const head = isNode ? 'node' : `& ${q(bin)}`;
+    return [(ctx && ctx.pwsh) || 'pwsh', '-NoProfile', '-NonInteractive', '-Command', [head, ...rest.map(q)].join(' ')];
+  }
+  return null;
+}
+
+/**
  * Un comando de la preparación de un caso. Fuera de Windows va al shell por defecto, como siempre. En Windows el
  * shell por defecto es `cmd.exe`, que no entiende `mkdir -p` ni `printf`: va al bash de Git, y por un ARCHIVO —no por
  * `-c`— para no sumar otra capa de comillas entre Node, Windows y bash.
@@ -380,7 +431,8 @@ function missingOnPath(ctx) {
   const exists = (ctx && ctx.exists) || ((p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } });
   const key = Object.keys(env).filter((k) => k.toLowerCase() === 'path').find((k) => env[k]) || 'PATH';
   const dirs = String(env[key] || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
-  return CASE_TOOLS.filter((t) => !dirs.some((d) => ['.exe', '.cmd', '.bat'].some((ext) => exists(path.win32.join(d, t + ext)))));
+  // en Windows las dos uniones son la misma; con Windows inyectado en otro sistema, la de ese sistema encuentra la carpeta
+  return CASE_TOOLS.filter((t) => !dirs.some((d) => ['.exe', '.cmd', '.bat'].some((ext) => exists(path.win32.join(d, t + ext)) || exists(path.join(d, t + ext)))));
 }
 
 /**
@@ -399,25 +451,37 @@ function missingOnPath(ctx) {
  * Un hueco sin tanda, sin `match` o con un `match` que no es una expresión válida no tapa nada (`invalid`); una lista
  * ilegible, tampoco (`problem`). Fuera de Windows no se mira: la lista es de lo que no anda en Windows.
  */
-function knownGaps(ctx) {
-  const none = { gaps: new Map(), invalid: [], problem: null };
-  if (platformOf(ctx) !== 'win32' || !KNOWN_GAPS_FILE) return none;
+// lo que cierra un hueco: una tanda de la medición de Windows (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>)
+const GAP_CLOSES = /^(W[1-8]|T-\d+|\d+\.\d+)$/;
+function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
+  const none = { gaps: new Map(), fire: new Map(), invalid: [], problem: null };
+  if (platformOf(ctx) !== 'win32' || !file) return none;
   let text;
-  try { text = fs.readFileSync(KNOWN_GAPS_FILE, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? none : { ...none, problem: e.message }; }
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? none : { ...none, problem: e.message }; }
   let doc;
   try { doc = JSON.parse(text); } catch (e) { return { ...none, problem: e.message }; }
   if (!doc || !Array.isArray(doc.gaps)) return { ...none, problem: 'no trae «gaps»' };
   const gaps = new Map();
+  // `fire:<consola>:<gancho>`: un freno que, lanzado por esa consola, no frena (o no se puede medir) por un motivo dicho
+  const fire = new Map();
   const invalid = [];
   for (const g of doc.gaps) {
-    const m = /^bench:red:(.+)$/.exec(String((g && g.id) || ''));
+    const id = String((g && g.id) || '');
+    const declared = Boolean(g) && GAP_CLOSES.test(String(g.closes || '')) && String(g.note || '').trim() !== '';
+    const f = /^fire:(pwsh|gitbash):(.+)$/.exec(id);
+    if (f) {
+      if (declared) fire.set(`${f[1]}:${f[2]}`, { closes: g.closes, note: String(g.note) });
+      else invalid.push(`${f[1]}:${f[2]}`);
+      continue;
+    }
+    const m = /^bench:red:(.+)$/.exec(id);
     if (!m) continue;   // un hueco de otro paso de la medición: no es del banco
     let match = null;
     try { match = typeof g.match === 'string' && g.match ? new RegExp(g.match) : null; } catch (_) { match = null; }
-    if (match && /^W[1-8]$/.test(String(g.closes || ''))) gaps.set(m[1], { closes: g.closes, note: String(g.note || ''), match });
+    if (match && declared) gaps.set(m[1], { closes: g.closes, note: String(g.note), match });
     else invalid.push(m[1]);
   }
-  return { gaps, invalid, problem: null };
+  return { gaps, fire, invalid, problem: null };
 }
 
 /**
@@ -436,6 +500,15 @@ function cannotMeasure(ctx) {
   const what = missing.map((t) => `\`${t}\``).join(' y ');
   const head = missing.includes('git') ? 'falta Git for Windows en el PATH' : `falta ${missing.join(' y ')} en el PATH`;
   return `${head} — el bash de Git está (${shell.path}), pero ${what} no ${missing.length > 1 ? 'están' : 'está'} en el PATH con que corren los casos, y los hooks y las preparaciones ${missing.length > 1 ? 'los' : 'lo'} llaman por su nombre`;
+}
+
+/** ¿Se puede lanzar por esa consola acá? `null` si sí; si no, el motivo. Sólo en Windows, y con la consola a mano. */
+function cannotLaunch(launch, ctx) {
+  if (platformOf(ctx) !== 'win32') return `lanzar por ${launch} es lo que hace el asistente en Windows, y esto es ${platformOf(ctx)}`;
+  if (launch === 'gitbash') return benchShell(ctx).path ? null : `falta el bash de Git — ${benchShell(ctx).reason}`;
+  if (ctx && ctx.pwsh) return null;
+  const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  return r.status === 0 ? null : `falta PowerShell 7 (pwsh): ${r.error ? r.error.code || r.error.message : `salió ${r.status}`}`;
 }
 
 function mkFixture(caseDef, vars, ctx) {
@@ -579,7 +652,11 @@ function runCase(tool, hookDef, caseDef, ctx) {
     const stdin = buildStdin(tool, hookDef.event, caseDef.stdin, vars);
     // un caso puede pasarle argumentos al guion (`args`, con las variables del banco), después de la ruta: así se lanza
     // un hook como lo registra el aplicador, por ejemplo el piso de Node con `--gate <freno>`
-    const [bin, ...pre] = [...interpreterFor(script, ctx), ...(caseDef.args || hookDef.args || []).map((a) => subst(String(a), vars))];
+    const direct = [...interpreterFor(script, ctx), ...(caseDef.args || hookDef.args || []).map((a) => subst(String(a), vars))];
+    const launch = (ctx && ctx.launch) || LAUNCH;
+    const viaShell = launch ? launchArgv(launch, direct, ctx) : null;
+    if (launch && !viaShell) throw new NotMeasured(`NO MEDIDO: no hay con qué lanzar el gancho por ${launch} en este sistema`);
+    const [bin, ...pre] = viaShell || direct;
     const opciones = {
       input: JSON.stringify(stdin),
       cwd: FIXTURE,
@@ -740,23 +817,58 @@ function main(ctx) {
     console.log('   El banco prepara cada caso y corre los hooks de bash con el bash de Git, y los casos llaman a `git` y a `node` por su nombre: sin eso no hay nada que medir. No se corrió ningún caso.');
     return 2;
   }
+  // Lanzar por una consola es lo que hace el asistente en Windows: en otro sistema, o sin esa consola, no se mide nada
+  const launch = (ctx && ctx.launch) || LAUNCH;
+  if (launch) {
+    const noLaunch = cannotLaunch(launch, ctx);
+    if (noLaunch) {
+      console.log(`🟡 NO MEDIDO: ${noLaunch}. No se corrió ningún caso.`);
+      return 2;
+    }
+  }
   const tools = TOOL === 'both' ? ['claude', 'codex'] : [TOOL];
   const results = {}; // caseKey -> { tool -> {pass, failures} }
   let ran = 0, failed = 0, skipped = 0, skippedOs = 0, nomedido = 0, known = 0;
   const frenoInstalado = ctx && 'frenoInstalado' in ctx ? ctx.frenoInstalado : FRENO_INSTALADO;
+  const part = parsePart(PART);
+  const aquí = (h, c) => { const so = c.so || h.so; return !so || so.includes(platform); };
+  // un caso que de verdad corre acá: en este sistema, en alguna de las herramientas de la corrida, y con lo que necesita
+  const corre = (h, c) => aquí(h, c) && (c.tools || h.tools || ['claude', 'codex']).some((t) => tools.includes(t))
+    && !((c.sin_freno_instalado || h.sin_freno_instalado) && frenoInstalado);
+  // un freno es el guion que se lanza (el mismo gancho puede tener varias definiciones); se mide con el primer «debe
+  // frenar» de todas ellas que corre acá (`--one-per-guard`)
+  const nombreDelFreno = (h) => path.basename(String(h.script || h.hook));
+  const frenos = new Map();
+  for (const h of hookDefs) for (const c of h.cases) {
+    if (c.type !== 'must-block') continue;
+    const name = nombreDelFreno(h);
+    if (!frenos.has(name)) frenos.set(name, { blocks: [], first: null });
+    const g = frenos.get(name);
+    g.blocks.push({ h, c });
+    if (!g.first && corre(h, c)) g.first = { h, c };
+  }
+  const primeros = new Set([...frenos.values()].filter((g) => g.first).map((g) => g.first.c));
+  const listedCases = new Set(hookDefs.flatMap((h) => h.cases.map((c) => claveDeCaso(h, c))));
   const enElRecorte = (h, c) => {
+    if (part && partOf(claveDeCaso(h, c), part.n) !== part.i) return false;
+    if (ONE_PER_GUARD && !primeros.has(c)) return false;
     if (!ONLY_NOT_ON) return true;
     const so = c.so || h.so;
     return !!so && !so.includes(ONLY_NOT_ON) && so.includes(platform);
   };
   const delRecorte = new Set(hookDefs.flatMap((h) => h.cases.filter((c) => enElRecorte(h, c)).map((c) => claveDeCaso(h, c))));
   const fueraDelFiltro = (key) => (ONLY && !key.includes(ONLY)) || !delRecorte.has(key);
+  // un recorte de los casos: lo que deja afuera no se juzga (huecos viejos, deuda, línea de base)
+  const RECORTE = Boolean(ONLY_NOT_ON || part || ONE_PER_GUARD);
+  // con `--part` sola, una clave de una lista que ya no es un caso se juzga en la parte que le toca por su clave
+  const sinCaso = (key) => part && !ONE_PER_GUARD && !ONLY_NOT_ON && !listedCases.has(key) && partOf(key, part.n) === part.i;
+  const recortado = (key) => (ONLY && !key.includes(ONLY)) || (RECORTE && !delRecorte.has(key) && !sinCaso(key));
   // cómo frenan los carteles de los casos que frenan (una vez por caso, aunque corra en las dos herramientas)
   const carteles = { comando: 0, llano: 0, callejon: 0 };
   const cartelesContados = new Set();
   const declared = knownGaps(ctx);
   if (declared.problem) console.log(`⚠️ known-gaps.json no se pudo leer (${declared.problem}): ningún rojo cuenta como conocido.`);
-  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin la tanda que lo cierra (closes) o sin el motivo con que falla (match)— no tapan nada: ${declared.invalid.join(', ')}`);
+  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note) o sin el texto con que falla (match)— no tapan nada: ${declared.invalid.join(', ')}`);
   const debt = wayForwardDebt();
   if (debt.problem) console.log(`⚠️ way-forward-debt.json no se pudo leer (${debt.problem}): ningún freno sin salida cuenta como deuda.`);
 
@@ -826,13 +938,12 @@ function main(ctx) {
   // La lista está vieja: un hueco cuyo caso corrió y salió verde, o que ya no tiene caso que lo mida (no está en la
   // lista de casos, o en este sistema se saltea). Los que deja afuera `--only` no se juzgan.
   let staleGaps = 0;
-  const listedCases = new Set(hookDefs.flatMap((h) => h.cases.map((c) => claveDeCaso(h, c))));
   // La deuda de los frenos sin salida sólo se achica: un caso que ya dice cómo seguir, que no frena o que ya no está
   // sale de la lista, y mientras siga ahí es un rojo. Los que deja afuera `--only` no se juzgan.
   let staleDebt = 0;
   const caseTypes = new Map(hookDefs.flatMap((h) => h.cases.map((c) => [claveDeCaso(h, c), c.type])));
   for (const key of debt.keys) {
-    if ((ONLY && !key.includes(ONLY)) || (ONLY_NOT_ON && !delRecorte.has(key))) continue;
+    if (recortado(key)) continue;
     const measured = Object.values((results[key] && results[key].tools) || {}).filter((r) => r && r.cartel);
     let why = null;
     if (!listedCases.has(key)) why = 'no está en la lista de casos';
@@ -841,7 +952,7 @@ function main(ctx) {
     if (why) { staleDebt++; console.log(`🔻 DEUDA VIEJA: ${key} ${why} — sacalo de way-forward-debt.json`); }
   }
   for (const [key, gap] of declared.gaps) {
-    if ((ONLY && !key.includes(ONLY)) || (ONLY_NOT_ON && !delRecorte.has(key))) continue;
+    if (recortado(key)) continue;
     const all = Object.values((results[key] && results[key].tools) || {});
     const ranHere = all.filter((r) => r && !r.skipped && !r.nomedido);
     if (ranHere.length && ranHere.every((r) => r.pass)) {
@@ -851,6 +962,52 @@ function main(ctx) {
       staleGaps++;
       console.log(`🔻 HUECO SIN CASO QUE LO MIDA: ${key} (lo cerraba ${gap.closes}) ${listedCases.has(key) ? 'se saltea en este sistema' : 'no está en la lista de casos'} — sacalo de known-gaps.json`);
     }
+  }
+
+  // Los frenos medidos (`--one-per-guard`): un freno es un gancho con algún caso «debe frenar». Medido, si su caso corrió
+  // en verde; declarado fuera de este sistema, si todos sus «debe frenar» declaran otro (`so`), y eso se cuenta aparte,
+  // no es rojo; sin medir, si su caso no corrió o salió rojo: eso es rojo, salvo un hueco `fire:<consola>:<gancho>`
+  // declarado (en Windows, con la consola de `--launch`). Un hueco `fire:` de un freno que salió verde está viejo.
+  let guards = null;
+  if (ONE_PER_GUARD) {
+    guards = { total: 0, measured: [], declaredOut: [], unmeasured: [], knownGaps: [] };
+    for (const [name, g] of frenos) {
+      if (ONLY && !g.blocks.some(({ h, c }) => claveDeCaso(h, c).includes(ONLY))) continue;
+      guards.total++;
+      const fireGap = launch ? declared.fire.get(`${launch}:${name}`) : null;
+      if (!g.first) {
+        guards.declaredOut.push({ hook: name, so: [...new Set(g.blocks.map(({ h, c }) => (c.so || h.so || [platform]).join('/')))], tools: [...new Set(g.blocks.flatMap(({ h, c }) => c.tools || h.tools || ['claude', 'codex']))] });
+        if (fireGap) { staleGaps++; console.log(`🔻 HUECO SIN CASO QUE LO MIDA: fire:${launch}:${name} (lo cerraba ${fireGap.closes}) no tiene un caso que corra acá — sacalo de known-gaps.json`); }
+        continue;
+      }
+      const key = claveDeCaso(g.first.h, g.first.c);
+      const rs = Object.values((results[key] && results[key].tools) || {}).filter((r) => r && !r.skipped);
+      // medido es que frenó: un rojo tapado por un hueco no es un freno medido
+      if (rs.length && rs.every((r) => r.pass)) {
+        guards.measured.push(name);
+        if (fireGap) { staleGaps++; console.log(`🔻 HUECO QUE YA NO SE REPRODUCE: fire:${launch}:${name} (lo cerraba ${fireGap.closes}) frenó — sacalo de known-gaps.json`); }
+        continue;
+      }
+      const reds = rs.filter((r) => !r.pass && !r.nomedido);
+      if (reds.length && fireGap) {
+        // el hueco de la consola tapa el rojo del caso: queda marcado en el caso y deja de contarse como rojo
+        for (const r of reds) if (!r.known_gap) { r.known_gap = { closes: fireGap.closes, note: fireGap.note, fire: launch }; failed--; known++; }
+        guards.knownGaps.push({ hook: name, case: key, closes: fireGap.closes, note: fireGap.note });
+      } else if (reds.length && reds.every((r) => r.known_gap)) {
+        guards.knownGaps.push({ hook: name, case: key, closes: reds[0].known_gap.closes, note: reds[0].known_gap.note });
+      } else {
+        guards.unmeasured.push({ hook: name, case: key, why: rs.length ? [].concat(...rs.filter((r) => !r.pass).map((r) => r.failures || ['no medido'])) : ['no corrió'] });
+        if (!reds.length) failed++;   // no corrió, o no se pudo medir: un freno sin medir es rojo
+      }
+    }
+    // un hueco de consola de un freno que no existe tampoco tapa nada: la lista quedó vieja
+    if (launch) for (const [k, fg] of declared.fire) {
+      const [sh, name] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)];
+      if (sh === launch && !frenos.has(name) && !ONLY) { staleGaps++; console.log(`🔻 HUECO SIN CASO QUE LO MIDA: fire:${k} (lo cerraba ${fg.closes}) no es un freno del banco — sacalo de known-gaps.json`); }
+    }
+    const via = launch ? ` por ${launch}` : '';
+    console.log(`\nfrenos con un caso medido${via}: ${guards.measured.length} de ${guards.total} · fuera de este sistema por declaración: ${guards.declaredOut.length} · con hueco declarado: ${guards.knownGaps.length} · sin medir: ${guards.unmeasured.length}`);
+    for (const g of guards.unmeasured) console.log(`❌ freno sin medir${via}: ${g.hook} (${g.case}) — ${[].concat(g.why || []).join(' | ')}`);
   }
 
   // paridad por caso (--tool both)
@@ -880,7 +1037,7 @@ function main(ctx) {
       // 🔴 Con `--only`, la comparación mira SÓLO los casos que se corrieron. Sin esto, una corrida acotada de 6
       // casos declararía cientos de "desaparecidos": todos los que el filtro dejó afuera. Un rojo por construcción
       // es la clase de rojo que enseña a no mirar. `--only-not-on` es otro recorte: vale lo mismo.
-      if ((ONLY && !key.includes(ONLY)) || (ONLY_NOT_ON && !delRecorte.has(key))) continue;
+      if (recortado(key)) continue;
       const now = results[key] && results[key].tools.claude;
       // un rojo conocido ya está dicho como tal: no es además una regresión
       if (wasPass && now && !now.skipped && !now.nomedido && !now.pass && !now.known_gap) {
@@ -896,6 +1053,9 @@ function main(ctx) {
   const report = {
     ts: new Date().toISOString(), tool: TOOL, so: platform, ran, failed, skipped, skippedOs, nomedido, parityBreaks, baselineRegressions,
     carteles,
+    ...(PART ? { part: PART } : {}),
+    ...(launch ? { launch } : {}),
+    ...(guards ? { guards } : {}),
     results,
   };
   if (platform === 'win32') Object.assign(report, { knownGaps: known, staleGaps });
@@ -905,7 +1065,8 @@ function main(ctx) {
   // general del banco, con todos los demás casos desaparecidos y sin que nada lo dijera. Es el mismo criterio que
   // usa el examen de revisores (`report-name.js`). `--json` sigue mandando por encima: pisar la foto completa se
   // puede, pero hay que pedirlo.
-  const filtros = [...(ONLY ? [ONLY] : []), ...(ONLY_NOT_ON ? [`not-on-${ONLY_NOT_ON}`] : [])];
+  const filtros = [...(ONLY ? [ONLY] : []), ...(ONLY_NOT_ON ? [`not-on-${ONLY_NOT_ON}`] : []), ...(part ? [`part-${part.i}-of-${part.n}`] : []),
+    ...(launch ? [`via-${launch}`] : []), ...(ONE_PER_GUARD ? ['one-per-guard'] : [])];
   const { nombre } = nombreDeReporte({ tool: TOOL, only: filtros, prefijo: 'last-run' });
   const outPath = JSON_OUT || path.join(OUT_DIR, nombre);
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + '\n');
@@ -926,7 +1087,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure };
+module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso

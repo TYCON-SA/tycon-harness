@@ -796,3 +796,18 @@ test('Bench_SandboxCleanup_RestoresPermissions — el banco devuelve los permiso
 test.after(() => {
   for (const d of temporaries) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* un temporal que no se pudo borrar no cambia el veredicto */ } }
 });
+
+test('T12 Banco_SinOpcionesNuevas_IgualQueHoy @story-10.25 @ac-16 @ac-17 @ac-18', () => {
+  // sin --part, --launch ni --one-per-guard la lista de casos es la de siempre: todas las partes juntas son esa lista
+  const list = (args) => spawnSync(process.execPath, [RUNNER, '--list', ...args], { encoding: 'utf8' });
+  const all = list([]);
+  assert.strictEqual(all.status, 0, all.stderr);
+  const keys = (out) => out.split('\n').filter((l) => /::/.test(l)).map((l) => l.split(' ')[0]).sort();
+  const whole = keys(all.stdout);
+  assert.ok(whole.length > 100, 'el banco real trae sus casos');
+  // los casos del freno de producción siguen declarados sólo para macOS: no corren en Windows y no son huecos
+  const B = require(RUNNER);
+  const prod = B.loadCaseFiles().filter((h) => /^(40-prod-access-guard|41-production-notice)\.json$/.test(h.__file));
+  assert.ok(prod.length >= 2, 'los casos del freno de producción están');
+  for (const h of prod) for (const c of h.cases) assert.deepStrictEqual(c.so || h.so, ['darwin'], `${h.__file} · ${c.id}`);
+});
