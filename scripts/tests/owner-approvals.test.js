@@ -1743,7 +1743,7 @@ test('T5 OwnerApprovals_ManyClicks_ReasonOfThisSignature @story-8.287 @ac-8 @ac-
   // sin el click con el sello, el más viejo con otro código sigue diciendo que lo mostrado cambió, como hoy
   const casa5 = casaNueva(t);
   oa.anotar(casa5, { ...click('toolu_5', hace(4)), pregunta: viejo.pregunta });
-  assert.strictEqual(oa.buscar({ casa: casa5, sesion: 'ses-a', cuadro: delGuion, ahora: AHORA }).motivo, 'lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(oa.buscar({ casa: casa5, sesion: 'ses-a', cuadro: delGuion, ahora: AHORA }).motivo, oa.LO_MOSTRADO_CAMBIO);
 });
 
 // el motivo de cada clase de candidato, con un validar de prueba que dice de qué candidato es
@@ -1781,7 +1781,7 @@ test('T5b OwnerApprovals_ReasonOfThisSignature_EachClass @story-8.287 @ac-8', (t
   // un click a esta firma con otro código que no es un «Sí» (no lo saca la salida anticipada): lo mostrado cambió
   const casa7 = casaNueva(t);
   oa.anotar(casa7, { ...click('toolu_5', hace(1)), pregunta: otroCodigo.pregunta, respuesta: 'No', motivoDePrueba: 'el del no' });
-  assert.strictEqual(motivoDe(casa7), 'la aprobación no vale: lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(motivoDe(casa7), `la aprobación no vale: ${oa.LO_MOSTRADO_CAMBIO}`);
   // un click de esta firma con un salto de línea después del sello sigue siendo de esta firma
   const casa5 = casaNueva(t);
   oa.anotar(casa5, { ...click('toolu_1', hace(1)), pregunta: `${PIDE}\n`, motivoDePrueba: 'el de esta firma' });
@@ -1804,7 +1804,7 @@ test('T5c OwnerApprovals_OtherSignatureQuotingThisSeal_IsNotThisSignature @story
   // con un «Sí» más viejo a esta firma con otro código, lo mostrado cambió, como hoy
   const viejo = armar(FIRMA, 'ses-a', '99999999');
   oa.anotar(casa, { ...click('toolu_5', hace(3)), pregunta: viejo.pregunta, motivoDePrueba: 'el del viejo' });
-  assert.strictEqual(motivoDe(casa), 'lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(motivoDe(casa), oa.LO_MOSTRADO_CAMBIO);
 });
 
 test('T47 OwnerApprovals_ReadFailure_IsNoLeida @story-8.234 @ac-15: una lectura que falló se dice aparte de una negativa', (t) => {
@@ -1893,7 +1893,7 @@ test('T13 OwnerApprovals_OldFormatClick_NotSigned_RowStays @story-8.275 @ac-16 @
   const otro = armar(FIRMA, 'ses-a', 'ee11ee11');
   transcripcion(casa, 'ses-a', [cuadro('toolu_1', otro.pregunta), respuesta('toolu_1', { pregunta: otro.pregunta })]);
   oa.anotar(casa, { ...click('toolu_1'), pregunta: otro.pregunta });
-  assert.strictEqual(oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA }).motivo, 'lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(oa.buscar({ casa, sesion: 'ses-a', cuadro: CUADRO, ahora: AHORA }).motivo, oa.LO_MOSTRADO_CAMBIO);
 });
 
 // --- el control remoto de la sesión --------------------------------------------------------------------------------
@@ -2290,4 +2290,11 @@ test('Buscar_FirmaEnLaLista_ElAprobadoEscritoDiceLaCoordinadora — @fix-T-864',
   const coord = casaNueva(t);
   oa.anotar(coord, mensaje('aprobado', hace(1), 'ses-b'));
   assert.ok(oa.buscar({ casa: coord, sesion: 'ses-b', destino: 'ses-a', cuadro: CUADRO, coordinadora: 'ses-b', ahora: AHORA, validar: SIEMPRE, enLaLista: true }).ok);
+});
+
+test('Aprobaciones_ClickAUnaPreguntaQueCambio_LaSesionSeLoDiceALaPersona — @fix-T-1317', () => {
+  // el click a esta firma con otro código no firma nada: el motivo que recibe la sesión le pide decírselo a la persona
+  // antes del cuadro nuevo, para que no crea que ya firmó
+  assert.match(oa.LO_MOSTRADO_CAMBIO, /^lo que se mostró cambió: pedí el cuadro de nuevo/);
+  assert.match(oa.LO_MOSTRADO_CAMBIO, /decile a la persona en una línea que su click a esta firma fue sobre una pregunta que cambió y no firmó nada: hace falta uno nuevo/);
 });

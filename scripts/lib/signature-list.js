@@ -571,15 +571,53 @@ function procesoDe(casa, sid, arbol) {
  * Borra los renglones `firma` que ya se cerraron, y los del gancho de permisos que ya no tienen gancho. Uno rechazado con su
  * gancho vivo queda: lo saca el gancho al leer el «No». Tira si no puede.
  */
-function limpiar(casa, { ahora = Date.now(), s = sesiones(casa) } = {}) {
+function limpiar(casa, { ahora = Date.now(), s = sesiones(casa), huerfanos = null } = {}) {
   return conCandado(casa, () => {
     const lista = leer(casa);
     const cerrada = criterioDeCierre(casa, ahora, s, undefined, entender(lista).filas);
     const esperaAlGancho = (f) => esDelGancho(f) && !ganchoSeFue(f, ahora);
     const quedan = lista.filter((f) => porQueNoSeEntiende(f) || !cerrada(f) || esperaAlGancho(f));
+    // el renglón que se va porque su sesión se cerró, con un click de la persona sin usar: ese click no firmó nada (T-1318)
+    if (huerfanos) {
+      const coord = oa().coordinadoraConfirmada(casa);
+      for (const f of lista) {
+        if (quedan.includes(f) || tipoDe(f) !== 'firma' || vive(s, f.destino) !== false) continue;
+        const c = clickSinUsar(casa, f, coord);
+        if (c) huerfanos.push({ id: f.id, firma: f.firma, destino: f.destino, title: f.title, ts: c.ts || null });
+      }
+    }
     if (quedan.length !== lista.length) escribir(casa, quedan);
     return lista.length - quedan.length;
   });
+}
+
+// el sello con que termina la pregunta de un cuadro de firma (owner-approvals.js `cuadroDe`)
+const SELLO_DE_FIRMA = /\(firma ([\w:.-]+) · sesión ([\w-]+) · código [0-9a-f]+\)\s*$/;
+
+/**
+ * El click de la persona, sin usar, a la firma de la fila `f` y dado después de anotarla: en la pestaña destino o en la
+ * de la coordinadora confirmada `coord`. Lo dice el sello con que termina la pregunta clickeada. null si no hay.
+ */
+function clickSinUsar(casa, f, coord) {
+  const o = oa();
+  for (const quien of [...new Set([f.destino, coord].filter((x) => x && SESION.test(String(x))))]) {
+    let regs;
+    try { regs = o.leerSesion(casa, quien); } catch (_) { continue; }
+    const c = regs.find((r) => {
+      if (!r || r.tipo !== 'click' || r.respuesta !== o.APRUEBA || !(Date.parse(r.ts) >= f.at)) return false;
+      const m = SELLO_DE_FIRMA.exec(String(r.pregunta || ''));
+      return Boolean(m && m[1] === f.firma && m[2] === f.destino && !o.usada(casa, r.id));
+    });
+    if (c) return c;
+  }
+  return null;
+}
+
+/** El aviso de los clicks que quedaron sin usar porque su sesión se cerró (`limpiar` con `huerfanos`), o null. */
+function textoDeHuerfanos(huerfanos) {
+  if (!huerfanos || !huerfanos.length) return null;
+  const cuales = huerfanos.map((h) => `«${una(h.title || h.firma).slice(0, 80)}» de ${una(h.destino).slice(0, 12)}`).join('; ');
+  return `${huerfanos.length === 1 ? 'Un click de la persona quedó' : `${huerfanos.length} clicks de la persona quedaron`} sin usar porque su sesión se cerró antes de repetir el comando: ${cuales}. No firmaron nada. Decíselo a la persona en una línea; si todavía hace falta, que otra sesión lo pida de nuevo y salga un cuadro nuevo.`;
 }
 
 /**
@@ -661,13 +699,14 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   if (!l.encendida) return { tipo: 'apagada', texto: l.problema ? `No pude leer la llave de la lista de firmas (${una(l.problema)}): cuenta como apagada y no paso nada hasta arreglarla. Si había renglones, siguen en el registro.` : 'La lista de firmas está apagada (approvals.signature_list): no hay nada para pasar.', faltaRepetir: [], problemas: [] };
   const s = sesiones(casa);
   const problemas = [];
-  try { limpiar(casa, { ahora, s }); } catch (e) { problemas.push(`no pude borrar lo ya cerrado (${e.message})`); }
+  const huerfanos = [];
+  try { limpiar(casa, { ahora, s, huerfanos }); } catch (e) { problemas.push(`no pude borrar lo ya cerrado (${e.message})`); }
   let filas;
   try {
     const a = abiertos(casa, { arnes, env, ahora, s });
     filas = a.filas;
     problemas.push(...a.problemas);
-  } catch (e) { return { tipo: 'sin-leer', texto: `No pude leer la lista de firmas: ${una(e.message)}. No paso nada hasta arreglarla.`, faltaRepetir: [], problemas }; }
+  } catch (e) { return { tipo: 'sin-leer', texto: `No pude leer la lista de firmas: ${una(e.message)}. No paso nada hasta arreglarla.`, faltaRepetir: [], problemas, huerfanos }; }
   const coord = oa().coordinadoraConfirmada(casa);
   // la coordinadora pasa las de todas. Las de sólo click de otra sesión no llevan cuadro (ese click vale sólo en la
   // pestaña destino): salen con la vía que anda (`viaQueAnda`)
@@ -682,7 +721,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   const faltaRepetir = [];
   // lo que no se arma desde aquí no corta la pasada: queda, con su motivo y la carpeta desde la que se pidió
   const saltados = [];
-  const sale = (o) => ({ faltaRepetir, problemas, saltados, ...o });
+  const sale = (o) => ({ faltaRepetir, problemas, saltados, huerfanos, ...o });
   // lo desviado a la coordinadora (delegation-routing.js): suyo mientras ella viva y no pase el plazo; después, del dueño
   const DR = require('./delegation-routing.js');
   const plazo = firmas.some((f) => f.delegable) ? DR.plazoMs({ casa, arnes, env }) : 0;
@@ -1016,4 +1055,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
