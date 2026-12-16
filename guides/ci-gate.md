@@ -210,7 +210,7 @@ pedía unas 40 firmas, y algunas eran exenciones de revisión para historias que
 
 **La salida: un manifiesto y la aprobación del pedido.** El pedido de la mudanza trae un manifiesto,
 `.tycon/story-moves/<nombre>.json`, con el repo y el commit de origen y la huella (sha256) de cada archivo que se muda.
-El dueño del código aprueba ese pedido en la plataforma (GitHub o Azure DevOps), como cualquier cambio de control, y ésa
+El dueño del código aprueba ese pedido en la plataforma del equipo, como cualquier cambio de control, y ésa
 es la única firma. No hay constancia propia. El servidor de destino no puede leer el origen: la comparación con el
 origen la hace la herramienta que arma el manifiesto, en la máquina que tiene los dos repos.
 

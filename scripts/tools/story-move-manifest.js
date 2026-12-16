@@ -31,7 +31,7 @@ const { execFileSync } = require('child_process');
 const CARPETA = '.tycon/story-moves';
 
 function git(repo, args, opts) {
-  return execFileSync('git', ['-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...(opts || {}) });
+  return execFileSync('git', ['-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...(opts || {}), windowsHide: true });
 }
 
 /** Los blobs de un árbol: `Map<id del blob, [rutas]>`. */

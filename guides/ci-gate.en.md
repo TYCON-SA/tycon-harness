@@ -200,7 +200,7 @@ authorship record. It already had them, in the source repo. Without a way out, m
 
 **The way out: a manifest and the pull request's approval.** The move's pull request brings a manifest,
 `.tycon/story-moves/<name>.json`, with the source repo and commit and the fingerprint (sha256) of each moved file. The
-code owner approves that pull request on the platform (GitHub or Azure DevOps), like any control change, and that is the
+code owner approves that pull request on the team's platform, like any control change, and that is the
 only signature. There is no record of its own. The destination server cannot read the source: the comparison with the
 source is done by the tool that builds the manifest, on the machine that has both repos.
 
