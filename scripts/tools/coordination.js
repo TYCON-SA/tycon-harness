@@ -4166,9 +4166,9 @@ function awayNoticeLine(r, aus = {}) {
  * cerraron (T-1345, N5 del modelo de firmas). Nadie más las mira: sin esto quedan tomadas para siempre, y la persona no
  * se entera de que su «Sí» no aplicó nada, o de que no se sabe si aplicó. Las vence (D1) y devuelve un aviso por cada una,
  * una sola vez: vencida, ya no está tomada. Con la sesión viva, o sin saber si vive, no toca nada: la mira su sesión.
- * `vive(sid)`: true, false o null. No tira.
+ * `vive(sid)`: true, false o null. Lo que no puede leer o vencer va a `problemas`. No tira.
  */
-function closedSessionDecisions({ home, vive, ahora = Date.now(), od = require('../lib/owner-decisions.js') } = {}) {
+function closedSessionDecisions({ home, vive, ahora = Date.now(), od = require('../lib/owner-decisions.js'), problemas = [] } = {}) {
   const avisos = [];
   let nombres = [];
   try { nombres = fs.readdirSync(od.carpeta(home)); } catch { return avisos; }
@@ -4176,9 +4176,11 @@ function closedSessionDecisions({ home, vive, ahora = Date.now(), od = require('
     const m = /^([0-9a-f]{12})\.tomada$/.exec(n);
     if (!m) continue;
     const l = od.leer(home, m[1]);
-    if (!l.ok || vive(l.d.sesion) !== false) continue;
+    // una toma que no se lee no se saltea callada: quedaría tomada para siempre
+    if (!l.ok) { problemas.push(`una decisión tomada no se lee (${l.motivo}): no sé si su sesión se cerró`); continue; }
+    if (vive(l.d.sesion) !== false) continue;
     let v;
-    try { v = od.vencerToma(home, m[1], { ahora }); } catch { continue; }
+    try { v = od.vencerToma(home, m[1], { ahora }); } catch (e) { problemas.push(`no pude vencer la decisión ${m[1]} de la sesión cerrada ${l.d.sesion} (${e.code || e.message})`); continue; }
     if (!v.vencida) continue;
     const que = v.estado === 'fallida' ? 'no se sabe si su «Sí» la aplicó: mirá su efecto antes de pedirla de nuevo'
       : 'su «Sí» no aplicó nada';
@@ -6526,7 +6528,8 @@ function main(argv) {
       // las decisiones tomadas de sesiones cerradas, que nadie más va a mirar (T-1345)
       try {
         const s = signatureList.sesiones(home);
-        r.decisionesCerradas = closedSessionDecisions({ home, vive: (sid) => signatureList.vive(s, sid) });
+        r.problemas = r.problemas || [];
+        r.decisionesCerradas = closedSessionDecisions({ home, vive: (sid) => signatureList.vive(s, sid), problemas: r.problemas });
       } catch (e) { r.problemas = [...(r.problemas || []), `no pude mirar las decisiones de sesiones cerradas (${e.code || e.message})`]; }
       // sin un renglón para pasar, lo que «Tu firma» de la oficina tiene fuera de la lista
       let nota = ownerWaitsNote({ r, sesion, read: () => readOwnerWaits(), destinos: openSignatureSessions(home, {}, Date.now()), retained: () => retainedWaits({ home, env: process.env }, sesion) });

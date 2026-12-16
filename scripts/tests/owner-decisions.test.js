@@ -871,4 +871,11 @@ test('T-1345 (N5): owner-next vence la toma sin gancho de una sesión cerrada y 
   // y el texto de owner-next lo dice como aviso
   const texto = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [], huerfanos: [], decisionesCerradas: avisos }, 'ses-coord');
   assert.match(texto, /Aviso: La decisión .* que se cerró, quedó sin terminar/);
+  // una toma que no se lee se dice como problema, no se saltea callada
+  const casa4 = casaNueva(t);
+  fs.mkdirSync(od.carpeta(casa4), { recursive: true });
+  fs.writeFileSync(path.join(od.carpeta(casa4), 'abcdef012345.tomada'), '{}\n');
+  const problemas = [];
+  assert.deepEqual(C.closedSessionDecisions({ home: casa4, vive: cerrada, ahora: AHORA, problemas }), []);
+  assert.match(problemas.join(' '), /una decisión tomada no se lee/);
 });
