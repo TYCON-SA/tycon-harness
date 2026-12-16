@@ -8,6 +8,7 @@
  *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/main` local, que puede
  *                             estar movido o atrasado: lee lo que trajo (FETCH_HEAD).
  *   conBase(adhoc, repo)      el carril con la base de ese repo anotada, si todavía no la tenía (el primer toque).
+ *   loQueLaRamaYaGuardo(repo) los archivos de los commits de la rama desde su base: el pedido del carril los nombra.
  *   conBasesAlDia(adhoc)      el carril con `main` traído otra vez en cada repo cuyo `origin` es el de su base: lo que el freno
  *                             hace antes de frenar.
  *   mismoOrigen(a, b)         ¿dos formas de escribir la misma remota?
@@ -391,6 +392,26 @@ function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
     return { falla: `camino corto: la base anotada de ${repo} (${corto(shaAnotado)}) no está en el repo: con red, repetí el comando (trae ${RAMA} de nuevo); sin red, cerrá y reabrí el carril (marker.js adhoc clear y adhoc set)` };
   }
   return { sha: nacido ? puntoDeSalida(repo, shaAnotado) : null, de: 'anotada' };
+}
+
+/**
+ * Lo que la rama ya guardó contra su base (la misma de `laBase`, sin carril): los archivos de los commits desde ahí hasta
+ * HEAD, con la ruta vieja de un movimiento, sin lo de la copia de trabajo. Es lo que el freno cuenta al empujar: el pedido
+ * del carril lo pide en la lista y en el cupo antes de la firma, o el empuje pide otra sobre cupo y otra por la lista
+ * (T-1340). `{ rutas: [abs…] }`; `{ rutas: [], falla }` si git no contesta o la base no se puede medir.
+ */
+function loQueLaRamaYaGuardo(repo) {
+  try {
+    if (!sigueElRepo(repo)) return { rutas: [] };
+    try { git(repo, ['rev-parse', '--verify', '-q', 'HEAD']); } catch (e) { if (e.status === 1) return { rutas: [] }; throw e; }
+    const base = laBase(repo, null, true);
+    if (base.falla) return { rutas: [], falla: base.falla };
+    if (!base.sha || base.de === 'sin-base') return { rutas: [] };
+    const rels = cambiosDeGit(repo, [base.sha, 'HEAD', '--']).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean);
+    return { rutas: [...new Set(rels)].map((rel) => path.join(repo, rel)) };
+  } catch (e) {
+    return { rutas: [], falla: `git no contestó en ${repo} (${primeraLinea(e)})` };
+  }
 }
 
 // ── la punta con constancia ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1417,7 +1438,7 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
-module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
+module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };
