@@ -464,3 +464,29 @@ test('T17 PrintfMenosVPegadoConSubindice_DejaLaVariableSinLeer — `printf -vD[0
   // un printf sin -v no asigna
   assert.deepEqual(v('D=/tmp/x; printf x; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
 });
+
+// 🔴 Falla con (T-1359): un `printf -v` armado por el shell (un escape de `$'…'`, una expansión vacía, las llaves, una
+// variable con `-v`) asigna a `$D`, y el lector leía la ruta de antes en lugar de «no sé».
+test('T18 PrintfMenosVArmado_DejaLaVariableSinLeer — escapes, expansiones vacías, llaves y variables dan «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const armado of [String.raw`printf $'\x2dvD' /etc`, String.raw`printf $'-\x76D' /etc`, String.raw`$'\x70rintf' -vD /etc`,
+    'pr$()intf -vD /etc', 'printf -$()vD /etc', 'pr``intf -vD /etc', 'pr${x}intf -vD /etc', 'printf -{v,}D /etc', 'pri{n,}tf -vD /etc',
+    'P=-v; printf $P D /etc', 'printf $x-vD /etc',
+    // el nombre del comando armado por el shell puede ser cualquiera, también `printf -v`
+    String.raw`pr$'\x69'ntf -vD /etc`, 'printf -{v..v}D /etc', 'pri{n..n}tf -vD /etc', 'printf -{{v,},}D /etc', 'pr$(:)intf -vD /etc',
+    'pr`:`intf -vD /etc', 'pr$@intf -vD /etc', 'pr$1intf -vD /etc', 'pr<()intf -vD /etc', 'p=pr; ${p}intf -vD /etc', 'p=pr; "$p"intf -vD /etc',
+    'command $P D /etc',
+    // cualquier printf del comando, y el nombre detrás de palabras clave, envoltorios encadenados o asignaciones
+    'printf x; printf -{v..v}D /etc', 'echo printf; printf $P D /etc', 'if :; then pr$()intf -vD /etc; fi', 'if pr$()intf -vD /etc; then :; fi',
+    'while pr$()intf -vD /etc; do break; done', 'command builtin pr$()intf -vD /etc', 'X=$(echo a b) pr$()intf -vD /etc',
+    // redirecciones antes del nombre, `;` o `&` dentro del printf, envoltorios con varias opciones, `${…}` con blancos
+    // y comodines
+    '2>/dev/null pr$()intf -vD /etc', '2>&1 pr$()intf -vD /etc', "printf 'a;' $P D /etc", 'printf 2>&1 $P D /etc',
+    'command -p -- pr$()intf -vD /etc', 'X=${a:-b c} pr$()intf -vD /etc', 'pr?ntf -vD /etc', 'printf -[v]D /etc']) {
+    assert.deepEqual(v(`D=/tmp/x; ${armado}; cat > $D/a.cs`).sinResolver, ['D'], armado);
+  }
+  // lo común sigue leyéndose: un `printf` sin `-v` ni `$`, unas llaves o un `$'…'` sin printf
+  for (const comun of ['printf "%s" hola', 'cp a{,.bak} /tmp', String.raw`echo $'a\tb'`, 'ls -la', 'echo "$HOME"', 'echo x > /tmp/v-$(date +%Y).md', 'cat > /tmp/x-$!.txt']) {
+    assert.deepEqual(v(`D=/tmp/x; ${comun}; cat > $D/a.cs`), { valor: '/tmp/x/a.cs', sinResolver: [] }, comun);
+  }
+});

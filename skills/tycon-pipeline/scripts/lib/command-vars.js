@@ -531,6 +531,54 @@ function conCuentasLeidas(out, leidas, s) {
 }
 
 /**
+ * ¿El texto tiene un `printf -v` armado por el shell (T-1359)? Ver `noSeLee`. Del lado seguro, por palabra (fuera de
+ * las comillas, con su contenido vaciado; las asignaciones `NOMBRE=…` no cuentan):
+ * - el nombre de un comando con una expansión, comillas, escapes o llaves (`$P -vD`, `pr$()intf`, `$'\x70rintf'`,
+ *   `"$p"intf`, `pri{n,}tf`, `pr<()intf`): el shell lo arma y puede ser `printf`. También detrás de palabras clave
+ *   (`if`, `then`, `while`), asignaciones y envoltorios (`command builtin …`);
+ * - un `printf` (cualquiera del comando) con un `$`, unas llaves, comillas invertidas o comodines en su sentencia
+ *   (`printf $P D`, `printf -[v]D`).
+ * Los comodines en el nombre (`pr?ntf`) también: pueden dar con un archivo `printf` de la carpeta.
+ */
+const ENVOLTORIOS_DE_COMANDO = new Set(['builtin', 'command', 'env', 'exec', 'nohup', 'sudo', 'nice', 'time', 'if', 'then', 'do', 'else', 'elif',
+  'while', 'until', '!', '{', '(']);
+// el mismo texto se juzga varias veces por destino: la última respuesta queda a mano
+let ultimoArmado = [null, false];
+function printfArmado(s) {
+  const t = String(s);
+  if (ultimoArmado[0] === t) return ultimoArmado[1];
+  const r = juzgarArmado(t);
+  ultimoArmado = [t, r];
+  return r;
+}
+function juzgarArmado(t) {
+  if (!/[$`{\\'"<>?*[]/.test(t)) return false;
+  // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
+  // sigue siendo una asignación y su comando
+  let afuera = t.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`/g, (q) => `${q[0]}${q[0]}`);
+  for (let k = 0; k < 4 && /\$[({]/.test(afuera); k++) afuera = afuera.replace(/\$\([^()]*\)|\$\{[^{}]*\}/g, '$X');
+  // los `&` de una redirección (`2>&1`, `&>`) no cortan la sentencia
+  afuera = afuera.replace(/([<>])&|&(>)/g, '$1$2');
+  const esAsignacion = (w) => /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(w);
+  for (const tramo of afuera.split(/[;&|\n]+/)) {
+    const pal = tramo.trim().split(/\s+/);
+    let i = 0;
+    let trasEnvoltorio = false;
+    while (i < pal.length) {
+      const w = pal[i];
+      if (ENVOLTORIOS_DE_COMANDO.has(w)) trasEnvoltorio = true;
+      else if (/^\d*[<>]+$/.test(w)) i++; // la redirección suelta se lleva su destino
+      else if (!(/^\d*[<>]/.test(w) || esAsignacion(w) || (trasEnvoltorio && /^-/.test(w)))) break;
+      i++;
+    }
+    if (i < pal.length && /[$`'"\\{<?*[]/.test(pal[i])) return true;
+  }
+  if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
+  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
+  return false;
+}
+
+/**
  * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
  * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
  */
@@ -553,9 +601,14 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
   // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
   // lado seguro (en dos búsquedas lineales)
-  const sinComillasNiBarras = s.replace(/["'\\]/g, '');
+  const sinComillasNiBarras = /p\W*r\W*i\W*n\W*t\W*f/.test(s) ? s.replace(/["'\\]/g, '') : '';
   const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
   if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
+  // las formas armadas de `printf -v` (T-1359): el nombre o la opción los arma el shell y el lector no los ve. Con los
+  // escapes de `$'…'` decodificados (`$'\x2dvD'`, `$'\x70rintf'`), las llaves con su primera alternativa (`-{v,}D`,
+  // `pri{n,}tf`) y sin las expansiones (`pr$()intf`, `-$x`, `pr${x}intf`): un `printf` con un `-v` después, o con un `$`
+  // en su sentencia (`printf $P D`), asigna
+  if (printfArmado(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
   // `${D:=…}`, `${D[0]:=…}` y `${(A)D::=…}` (con subíndice o banderas también asignan a `$D`), además de lo que mira
   // `asignaEnLlaves`
