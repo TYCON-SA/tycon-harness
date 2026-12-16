@@ -416,6 +416,28 @@ test('T28b GitConfigQueSoloLeeOrigin_Pasa_YElQueLoCambiaFrena', () => {
   }
 });
 
+// 🔴 Falla con: dar por lectura sólo `--get`/`get`. `git config remote.origin.url`, con la clave sola y sin valor, lee
+//    (T-1338) y frenaba como el que cambia a dónde apunta origin; con un valor o una acción que escribe sigue frenando.
+test('T28d GitConfigConLaClaveSola_EsLectura_ConValorOAccionFrena', () => {
+  const c = corral();
+  const ORIGIN = /apunta origin/;
+  const URL = 'https://host.example/org/repo.git';
+  for (const cmd of ['git config remote.origin.url', 'git config --file .git/config remote.origin.url',
+    'git config --type bool remote.origin.mirror', 'git -C . config remote.origin.pushurl']) {
+    const r = c.correr(cmd);
+    assert.ok(!(r && r.block && ORIGIN.test(r.block)), `sólo lee, pasa: ${cmd}`);
+  }
+  for (const cmd of [`git config remote.origin.url ${URL}`, `git config --type bool remote.origin.mirror true`,
+    'git config --remove-section remote.origin', 'git config --unset remote.origin.url', 'git config -e remote.origin.url',
+    `git config --file .git/config remote.origin.url ${URL}`, 'git config --rename-section remote.origin remote.x',
+    // git acepta una opción abreviada (`--unset-a` es `--unset-all`), y detrás de `--` todo es palabra (revisión de Fable)
+    'git config --unset-a remote.origin.url', 'git config --remove-sec remote.origin', 'git config -- remote.origin.url -x',
+    'git config --no-such-option remote.origin.url', 'GIT_EDITOR="sed -i s/x/remote.origin.url/" git config edit']) {
+    const r = c.correr(cmd);
+    assert.ok(r && r.block && ORIGIN.test(r.block), `cambia a dónde apunta, frena: ${cmd}`);
+  }
+});
+
 test('T7 SinConstanciasNuevas_OComandosQueNoSonCommitNiPush_ComoAntes', () => {
   const c = corral();
   assert.strictEqual(c.correr('git commit -m x'), null);
