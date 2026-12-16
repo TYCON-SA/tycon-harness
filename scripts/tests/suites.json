@@ -4913,6 +4913,12 @@
       "requiere": []
     },
     {
+      "__nota": "owner-next le da a la coordinadora como suya sólo lo que el freno le deja firmar: los dos le preguntan a la misma regla (owner-window.js delegacionDelFreno). La constancia de un cambio de control, que la CI pide con el cuadro del dueño, no va como delegada (T-1452).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-same-decider.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la firma delegable que pide la sesión que trabaja va sola a la coordinadora (scripts/lib/delegation-routing.js): el freno de verdad con la delegación inyectada, la lista de firmas, owner-next, el respaldo al dueño y el cruce con la conversación. Sin red, segundos.",
       "raiz": "arnes",
       "ruta": "tests/delegation-routing.test.js",
