@@ -242,7 +242,9 @@ DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harn
 # decide si la firma de control con el guion de una copia se niega antes del click (T-582): aflojarlo vuelve a como era,
 # con el click gastado y el otro freno negando igual; no deja pasar nada. coordination-writes.js y live-sessions.js, por
 # lo mismo: sólo deciden si la firma de un archivo que la coordinadora pide a su nombre se niega antes del click, y qué
-# sesión nombra el aviso; aflojarlas vuelve a la firma a su nombre, que no le sirve a nadie, y no deja pasar nada).
+# sesión nombra el aviso; aflojarlas vuelve a la firma a su nombre, que no le sirve a nadie, y no deja pasar nada.
+# work-in-progress.js, por lo mismo: sólo da el id de la sesión viva que un --for-session nombra por su nombre, para
+# negarlo antes del click (T-1258); aflojarlo vuelve a como era, con el click gastado, y no deja pasar nada).
 SIN_MARCA_DECIDIDO="scripts/lib/signature-list.js scripts/hooks/background-question-guard.js"
 # Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen. ci-bypass.js se lo pide a
 # command-readers.js, que desde la unificación U1b es un reenvío al lector común (shell-parse.js); external-pr.js lo pide
@@ -257,7 +259,7 @@ for par in ${LECTORES_DEL_CLICK}; do
   grep -qF "$(basename "${que}")" "${ROOT}/${quien}" && ok "T115c ${quien} todavía carga ${que}" \
     || no "T115c ${quien} ya no nombra ${que}: sacalo de LECTORES_DEL_CLICK o mirá quién lee el comando ahora"
 done
-SIN_MARCA="scripts/lib/coordination-writes.js scripts/lib/live-sessions.js scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js scripts/lib/signature-sources.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/installed-tree.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js"
+SIN_MARCA="scripts/lib/coordination-writes.js scripts/lib/live-sessions.js scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js scripts/lib/signature-sources.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/installed-tree.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js scripts/tools/work-in-progress.js"
 CARGAS="$(node -e '
 const fs=require("fs"),path=require("path");const raiz=process.argv[1];const out=new Set();
 for(const lib of ["scripts/lib/owner-approvals.js","scripts/lib/owner-window.js"]){

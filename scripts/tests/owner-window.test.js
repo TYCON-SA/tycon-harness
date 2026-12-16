@@ -123,7 +123,8 @@ const GUIONES = [
   ['lost-run', `node ${MARKER} clear-session ses-a --lost`, [MARKER, 'clear-session', 'ses-a', '--lost']],
   ['lost-run', `node ${MARKER} restore ses-b`, [MARKER, 'restore', 'ses-b']],
   ['extra-round', `node ${PIPELINE} smart-reloop --iter 3 --extra-round`, [PIPELINE, 'smart-reloop', '--iter', '3', '--extra-round']],
-  ['control-change', `bash ${CONTROLES} approve`, [CONTROLES, 'approve']],
+  // la constancia con lo que firma: sin --file, --entries ni --range con --expect el freno la niega antes del cuadro (T-1267)
+  ['control-change', `bash ${CONTROLES} approve --root /r --file a.yml --rev abc123`, [CONTROLES, 'approve', '--root', '/r', '--file', 'a.yml', '--rev', 'abc123']],
 ];
 
 test('OwnerWindow_FirmaReconocida_PideVentanaYAnota (T7)', (t) => {
@@ -881,7 +882,7 @@ test('OwnerWindow_PasosDeOtraSesion_SegunElCatalogo (T27)', (t) => {
 // 🔴 Falla con (T-949): la refirma comprobada que pide la ventana, se delega o deja un registro; o un cambio de control
 //    (la clase no la comprueba) que no pide la ventana del dueño.
 test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVentana (T41) @T-949', (t) => {
-  const cmd = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+  const cmd = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
   let casa = casaConDesignada(t);
   let pedidoAlClasificador = null;
   const refirma = (palabras, cwd) => { pedidoAlClasificador = { palabras, cwd }; return { clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }; };
@@ -919,7 +920,7 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
   // sin --base no se clasifica: cambio de control, y control-change es sólo del dueño
   casa = casaConDesignada(t);
   let clasificado = false;
-  r = pedir(casa, `bash ${CONTROLES} approve --root /r --for-session ses-a`, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => { clasificado = true; return { clase: 'refresh-after-main', refirma_de: 'x' }; } });
+  r = pedir(casa, `bash ${CONTROLES} approve --root /r --file a.yml --for-session ses-a`, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => { clasificado = true; return { clase: 'refresh-after-main', refirma_de: 'x' }; } });
   assert.strictEqual(r.decision, 'ask');
   assert.strictEqual(clasificado, false);
 });
@@ -929,8 +930,8 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
 // 🔴 Falla con: el guion busca sólo el pedido de la refirma, no lo encuentra y no firma (el Sí del dueño se pierde); o usa
 // un pedido de cambio de control que no aprobó una persona; o una refirma aprobada firma un cambio de control.
 test('OwnerWindow_RefirmaPedidaComoCambioDeControl_FirmaLoQueElDuenoAprobo (T-674)', (t) => {
-  const cmd = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-  const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
+  const cmd = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
+  const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--file', 'a.yml', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
   const guion = (casa, firma, extra = {}) => ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION, ...extra });
   // la clase no contestó: la ventana del dueño, con control-change
   let casa = casaConDesignada(t);
@@ -4162,7 +4163,7 @@ test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSi
   assert.strictEqual(renglones(casa)[0].firma, 'extra-round');
   // la lista sólo suma la vuelta extra
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('extra-round'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
   // y una firma que no está en la lista no consulta al guion antes del cuadro, aunque el guion la negaría
   casa = casaDeLista(t);
   let consultado = false;
@@ -4185,7 +4186,9 @@ test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18'
   assert.strictEqual(renglones(casa).length, 0, 'sin renglón en la lista del dueño');
   // la lista suma el camino corto; las firmas de hoy que no son de camino corto siguen afuera
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('adhoc-lane'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  // la exención de la prueba en vivo se suma (T-1256): con criterios sin correr, el guion la niega después del click
+  assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('runtime-waiver'));
 });
 
 test('T2 OwnerWindow_AdhocSetAccepted_SameFingerprint + OwnerWindow_AdhocPrecheckTimeout_BoxAsToday @story-8.276 @ac-2 @ac-3', (t) => {
@@ -5496,8 +5499,8 @@ test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
 });
 
 // ── la refirma tras traer main y el cambio de control, con el mismo comando ─────────────────────────────────────────────────────────────────
-const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
+const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
 const noClassT700 = () => null;
 const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });
 // el sí de la persona al cuadro con ese sello, y a ningún otro
