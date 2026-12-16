@@ -1483,7 +1483,10 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   // ruta resuelta: una ruta relativa desde otra carpeta es otro archivo, y el click dado a uno no vale para el otro
   const real = archivoDelPedido(firma, sinDestino, cwd);
   const huella = sha256(`${delPedido}\0${partes.fuente || ''}${real ? `\0${real}` : ''}`).slice(0, 8);
-  const q = require('./owner-approvals.js').cuadroDe({ firma, destino, que: partes.que || s.approves, historia: fuentes.historiaDe(m), criterios: partes.criterios, queHace: partes.queHaceALaVista || partes.queHace, todoQueHace: !!partes.todoQueHace, nota: partes.nota, archivos: partes.archivos,
+  // el camino corto es sin historia: su pregunta no nombra la corrida abierta, así cerrarla no vuelve viejo el click dado
+  // junto con el de cerrar (T-1404). Lo que ata el click al pedido y a sus archivos es la huella, que no la lee
+  const sinCorrida = firma === 'adhoc-lane' || firma.startsWith('adhoc-lane:');
+  const q = require('./owner-approvals.js').cuadroDe({ firma, destino, que: partes.que || s.approves, historia: sinCorrida ? null : fuentes.historiaDe(m), criterios: partes.criterios, queHace: partes.queHaceALaVista || partes.queHace, todoQueHace: !!partes.todoQueHace, nota: partes.nota, archivos: partes.archivos,
     completo: partes.completo, completoEnPalabras: partes.completoEnPalabras, revision: partes.revision, siSaleMal: partes.siSaleMal || s.ifWrong, cita: partes.cita, huella, soloClick: s.soloClick, clickDelDueno: s.clickDelDueno, descripciones: partes.descripciones || s.descripciones,
     // sólo la fuente que lee la explicación del cambio la trae (null si la leyó y no hay): las demás, el cuadro de siempre
     ...(partes.explica !== undefined ? { explica: partes.explica } : {}),
