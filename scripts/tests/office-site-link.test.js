@@ -2368,6 +2368,10 @@ test('Regresion_SuitesDeLaOficina_SeAislanDelSitio: con site.url en el perfil, l
   const suite = inTree('scripts', 'tests', 'office-server.test.js');
   fs.mkdirSync(path.dirname(suite), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'office-server.test.js'), suite);
+  // y lo que la suite carga de al lado: quién le avisa los cambios de carpeta lejos de la CI
+  const steady = inTree('scripts', 'tests', 'lib', 'steady-folder-watch.js');
+  fs.mkdirSync(path.dirname(steady), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'tests', 'lib', 'steady-folder-watch.js'), steady);
   try {
     const r = await run('--test', ['--test-name-pattern=^T(8|10|14) ', suite], envOf(m));
     assert.strictEqual(r.status, 0, r.stdout.slice(-1500));
