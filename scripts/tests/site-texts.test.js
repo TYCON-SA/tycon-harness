@@ -467,7 +467,7 @@ test('2.57 · Textos_TodasLasSeccionesDeConfiguracionEnIngles @story-2.57 @ac-6 
   assert.deepStrictEqual(delCatalogo, [], `piezas en castellano en la página en inglés:\n${delCatalogo.join('\n')}`);
   // y la frase en castellano de los interruptores («lo prende»), que va dentro de una oración: se busca adentro
   const frases = EFECTOS().map((e) => (typeof e.switch === 'string' ? e.switch.trim().split(' ').slice(1).join(' ') : '')).filter(Boolean);
-  assert.strictEqual(frases.length, 4, `los cuatro interruptores con frase (${frases.join(' | ')})`);
+  assert.strictEqual(frases.length, 14, `los catorce interruptores con frase (${frases.join(' | ')})`);
   const conFrase = textos.filter((t) => frases.some((f) => t.includes(f)));
   assert.deepStrictEqual(conFrase, [], `interruptores en castellano en la página en inglés:\n${conFrase.join('\n')}`);
 });

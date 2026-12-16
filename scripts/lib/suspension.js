@@ -34,6 +34,11 @@
  *
  * Sin `--output`, el informe queda en `<estado>/suspension/informe.md`, que lee la coordinadora.
  *
+ * La llave del dueño (T-1275, `deLaLlave`): la misma suspensión, puesta en esta máquina con un click del dueño en el
+ * cuadro de una decisión, sin pedido al perfil ni pasar por los controles que suspende. La escribe sólo el guion
+ * skills/tycon-pipeline/scripts/owner-key.js, en la carpeta protegida de las aprobaciones; `delPerfil` junta las dos, así
+ * que todo freno que mira la suspensión mira también la llave. Excluye lo mismo que el perfil.
+ *
  * El riesgo alto que suspende (`REGLAS_SUSPENDIDAS`, `cubreElRiesgo`): el de los controles y el del portón, el instalador
  * y sus migraciones. En esos repos guardarlo no pide revisores ni pase, el empuje sale sin carril y el camino corto lo
  * abre la coordinadora designada por delegación. Lo de producción que vive entre ellos (el freno de producción y su
@@ -51,6 +56,11 @@ const SIGUEN_DEL_DUENO = Object.freeze([
   'emergency', 'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT',
   'escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config',
   'designation-set', 'designation-withdraw', 'designation-confirm',
+  // la llave misma: con la suspensión puesta, la coordinadora no se la alarga ni la pone en otro repo
+  'owner-key',
+  // pasar el tope del camino corto: `adhoc set` lo abre sólo con el click o la terminal de la persona, y lo que el
+  // guion niega no se ofrece por delegación (T-1335)
+  'adhoc-lane:sobre-cupo',
 ]);
 
 const FORMA = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -123,12 +133,74 @@ function rigeEn(susp, cwd) {
   return !!nombre && susp.repos.some((r) => r.toLowerCase() === nombre.toLowerCase());
 }
 
-/** La suspensión del perfil del equipo de este arnés; sin poder leerlo, no rige. */
-function delPerfil({ env, home, arnes, ahora } = {}) {
+/** La suspensión que escribe el perfil del equipo, sola; sin poder leerlo, no rige. */
+function soloDelPerfil({ env, home, arnes, ahora } = {}) {
   try {
     const r = require('./tycon-config.js').cargar({ ...(env ? { env } : {}), ...(home ? { home } : {}), ...(arnes ? { arnes } : {}) });
     return vigente((r.valores && r.valores.approvals) || {}, ahora);
   } catch (_) { return { activa: false }; }
+}
+
+/**
+ * La llave del dueño (T-1275): la misma suspensión, puesta en esta máquina con un click del dueño, sin pedido al perfil.
+ * Vive en `<estado>/owner-approvals/llave.json`, la carpeta que el freno de escrituras protege; la escribe sólo el guion
+ * de la llave (skills/tycon-pipeline/scripts/owner-key.js) con la firma del dueño. Vale en esta máquina: en otra, otro click.
+ */
+const ARCHIVO_LLAVE = 'llave.json';
+function rutaDeLaLlave(home) {
+  let estado;
+  try { estado = require('../setup/harness/tycon-home.js').stateDir(home || os.homedir()); } catch (_) {
+    estado = path.join(home || os.homedir(), '.tycon', 'state');
+  }
+  return path.join(estado, 'owner-approvals', ARCHIVO_LLAVE);
+}
+/** Lo escrito en la llave, o null si no hay o no se lee. */
+function leerLlave(home) {
+  try { return JSON.parse(fs.readFileSync(rutaDeLaLlave(home), 'utf8')); } catch (_) { return null; }
+}
+/** La suspensión de la llave, como la de `vigente`, con `origen: 'llave'`. Sin llave, o con una que no vale, no rige. */
+function deLaLlave({ home, ahora = new Date() } = {}) {
+  const l = leerLlave(home);
+  if (!l || typeof l !== 'object') return { activa: false };
+  const v = vigente({ suspended_until: { until: l.until, repos: l.repos } }, ahora);
+  return v.activa ? { ...v, origen: 'llave' } : { activa: false };
+}
+
+/**
+ * Las dos suspensiones juntas: rige si rige una; los repos de las que rigen; `hasta`, la más lejana, y `porRepo`, la
+ * fecha de cada repo (la más lejana de las que lo nombran), que es la que dice `hastaEn`.
+ */
+function juntar(a, b) {
+  const rigen = [a, b].filter((x) => x && x.activa);
+  if (!rigen.length) return a && a.hasta ? a : { activa: false };
+  if (rigen.length === 1) return rigen[0];
+  const porRepo = {};
+  for (const x of rigen) {
+    for (const r of x.repos) {
+      const k = r.toLowerCase();
+      if (!porRepo[k] || x.hasta > porRepo[k]) porRepo[k] = x.hasta;
+    }
+  }
+  const repos = [...new Set(rigen.flatMap((x) => x.repos))];
+  const hasta = rigen.map((x) => x.hasta).sort().pop();
+  return { activa: true, hasta, repos, porRepo, origen: 'perfil y llave' };
+}
+
+/** La fecha hasta la que la suspensión `susp` rige en la carpeta `cwd`: la de su repo si las dos lo nombran distinto. */
+function hastaEn(susp, cwd) {
+  if (!susp || !susp.porRepo) return susp ? susp.hasta : undefined;
+  const nombre = nombreDelRepo(cwd);
+  return (nombre && susp.porRepo[nombre.toLowerCase()]) || susp.hasta;
+}
+
+/**
+ * La suspensión que rige en esta máquina: la del perfil del equipo y la llave del dueño, juntas. La leen todos los frenos
+ * que la miran; sin poder leer el perfil, rige sólo la llave.
+ */
+function delPerfil({ env, home, arnes, ahora } = {}) {
+  let llave = { activa: false };
+  try { llave = deLaLlave({ home, ...(ahora ? { ahora } : {}) }); } catch (_) { /* sin llave legible, no rige */ }
+  return juntar(soloDelPerfil({ env, home, arnes, ahora }), llave);
 }
 
 /** Los frenos de la máquina que la suspensión deja pasar en sus repos, con lo que dicen al dejar pasar (T-1295). */
@@ -164,7 +236,7 @@ function cubreElRiesgo(regla, archivos = []) {
 function rigeAqui({ cwd = process.cwd(), env, home, arnes, ahora } = {}) {
   try {
     const s = delPerfil({ env, home, arnes, ahora });
-    return rigeEn(s, cwd) ? { hasta: s.hasta } : null;
+    return rigeEn(s, cwd) ? { hasta: hastaEn(s, cwd) } : null;
   } catch (_) { return null; }
 }
 
@@ -357,6 +429,6 @@ function main(argv) {
   return leido.faltas.length ? 3 : 0;
 }
 
-module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, FRENOS_SALTEADOS, REGLAS_SUSPENDIDAS, sigueConPase, cubreElRiesgo, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
+module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, ARCHIVO_LLAVE, rutaDeLaLlave, leerLlave, deLaLlave, juntar, hastaEn, soloDelPerfil, FRENOS_SALTEADOS, REGLAS_SUSPENDIDAS, sigueConPase, cubreElRiesgo, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

@@ -170,6 +170,13 @@ test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo i
   assert.equal(resultado.sesion, SES);
   assert.equal(renglones[0].name, 'adhoc-lane-signed');
   assert.equal(renglones[0].via, 'click');
+  // la constancia guarda el cuadro del dueño: el id del click y su hora (revisión de Fable, tanda 2)
+  const click = oa.leerSesion(casa, SES).find((x) => x.tipo === 'click' && x.pregunta === r.pregunta);
+  const ap = require('../lib/signed-record-approval.js').aprobacionDe(resultado, 'adhoc-lane');
+  assert.ok(ap, 'sin el cuadro del dueño el freno de lo firmado niega la constancia');
+  assert.equal(ap.aprobacion, click.id);
+  assert.equal(ap.via, 'click');
+  assert.equal(ap.aprobada_en, '2026-12-15T16:00:00.000Z');
   const otra = ow.exigir({ firma: 'adhoc-lane', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {} });
   assert.notEqual(otra.codigo, 0);
 });
@@ -234,4 +241,602 @@ test('repetir un pedido ya negado o aplicado no vuelve a mostrar el cuadro (revi
   const otra = pedir(casa);
   assert.equal(otra.ok, false);
   assert.match(otra.motivo, /ya está negada/);
+});
+
+// --- los arreglos del modelo de firmas (docs/signature-model, D1-D4; T-1319, T-1320, T-1321) ---------------------------
+
+const AHORA = Date.parse('2026-12-15T16:00:00.000Z');
+const MUERTO = () => false;
+const VIVO = () => true;
+// una toma que dejó un gancho que se cortó: la marca existe y no hay aplicada ni fallida
+function tomaHuerfana(casa, codigo, { ts = new Date(AHORA).toISOString(), gancho = 999999, guion = null } = {}) {
+  fs.writeFileSync(path.join(od.carpeta(casa), `${codigo}.tomada`), `${JSON.stringify({ ts, herramienta: HERRAMIENTA, gancho, clickDe: SES })}\n`);
+  if (guion) fs.writeFileSync(path.join(od.carpeta(casa), `${codigo}.guion-${guion}`), `${JSON.stringify({ ts, pid: guion })}\n`);
+}
+
+test('D1 (N1): una toma sin gancho vivo y sin guion arrancado vuelve a pendiente al pedirla, con aviso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  // con el gancho vivo, se está aplicando: no se vuelve a preguntar
+  const vivo = pedir(casa, { vivo: VIVO, ahora: AHORA });
+  assert.equal(vivo.ok, false);
+  assert.match(vivo.motivo, /se está aplicando/);
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, true, otra.motivo);
+  assert.match(otra.aviso, /se cortó antes de correr su guion/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+});
+
+test('D1 (N1): el click siguiente toma de nuevo una toma sin gancho vivo y la aplica una vez', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  clickDelGancho(casa, r.pregunta);
+  let corridas = 0;
+  const avisos = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, vivo: MUERTO, correr: () => { corridas += 1; return { ok: true, status: 0 }; } });
+  assert.equal(corridas, 1);
+  assert.match(avisos.join(' '), /aplicada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
+test('D1: un número de proceso vivo no sostiene una toma pasado el tope (lo reusó otro programa)', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { ts: new Date(AHORA - od.TOPE_TOMA_MS - 1000).toISOString() });
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: VIVO }).vencida, true);
+});
+
+test('D1: con un guion que pasó el pase y ya no vive, queda fallida con «no sé si se aplicó», nunca pendiente', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  // el guion todavía vivo sostiene la toma aunque el gancho haya muerto
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: (pid) => pid === 999998 }).vencida, false);
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'fallida');
+  assert.match(e.motivo, /no sé si se aplicó/);
+  assert.doesNotMatch(e.aviso, /no se aplicó/);
+  // el pedido siguiente, ya avisado, la vuelve a preguntar (D4)
+  assert.equal(pedir(casa).ok, true);
+});
+
+test('D1: el pedido que encuentra la toma «no sé si se aplicó» avisa y no pregunta en el mismo paso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, false);
+  assert.match(otra.motivo, /no sé si se aplicó/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+});
+
+test('D4 (N4): una fallida se vuelve a preguntar con el mismo comando y pide un click nuevo', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta);
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => ({ ok: false, status: 1, salida: 'otro carril abierto' }) });
+  assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+  const otra = pedir(casa);
+  assert.equal(otra.ok, true, otra.motivo);
+  assert.equal(otra.codigo, r.codigo);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+  // el guion no corre sin otro click: el pase busca un click sin usar
+  clickDelGancho(casa, r.pregunta);
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv: ['marker.js', ...ARGS], casa, sesion: SES, cwd: casa, pid: 4321 });
+    return { ok: true, status: 0 };
+  } });
+  assert.equal(pase.ok, true, pase.motivo);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
+test('D2 (N2): el click de la coordinadora confirmada aplica la decisión de una sesión de fondo, y el pase lee su click', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  const COORD = 'ses-coord-1';
+  oa.anotar(casa, { tipo: 'click', sesion: COORD, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't9', pregunta: r.pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  const argv = ['marker.js', ...ARGS];
+  let pase;
+  let sinCoordinadora;
+  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, coordinadora: () => COORD, correr: ({ d }) => {
+    assert.equal(d.sesion, SES);
+    sinCoordinadora = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => null });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => COORD });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(sinCoordinadora.motivo, /no es la coordinadora confirmada/);
+  assert.equal(pase.ok, true, pase.motivo);
+  assert.equal(pase.sesion, SES);
+  assert.equal(pase.clickDe, COORD);
+  assert.match(avisos[0], /aplicada/);
+  assert.match(avisos[0], new RegExp(`Es de la sesión ${SES}`));
+});
+
+test('D2: el click de otra sesión que no es la coordinadora confirmada no aplica nada', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  const avisos = od.alClick({ casa, sesion: 'ses-cualquiera', salida: salida(r.pregunta, oa.APRUEBA), coordinadora: () => 'ses-coord-1', correr: () => assert.fail('no tenía que correr') });
+  assert.match(avisos[0], /no es la coordinadora confirmada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+});
+
+test('D3 (N3): un «No» después del «Sí» no crea la marca ni avisa «no se aplicó nada» sobre algo aplicado', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta);
+  let enCurso;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    // el «No» llega mientras el guion corre: no lo frena
+    enCurso = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.NIEGA), vivo: VIVO, correr: () => assert.fail('no tenía que correr') });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(enCurso[0], /no la frena/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  const despues = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.NIEGA), correr: () => assert.fail('no tenía que correr') });
+  assert.match(despues[0], /ya estaba aplicada/);
+  assert.doesNotMatch(despues.join(' '), /no se aplicó nada/);
+  assert.equal(fs.existsSync(path.join(od.carpeta(casa), `${r.codigo}.negada`)), false);
+});
+
+test('status: dice el estado y destraba una toma sin gancho vivo', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  assert.equal(od.estado({ casa, codigo: r.codigo }).estado, 'pendiente');
+  tomaHuerfana(casa, r.codigo);
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'pendiente');
+  assert.match(e.aviso, /hace falta otro click/);
+  assert.equal(od.estado({ casa, codigo: 'abcdefabcdef' }).ok, false);
+});
+
+test('D1 (revisión de Fable): con la decisión ya aplicada o fallida no hay toma que vencer ni aviso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  fs.writeFileSync(path.join(od.carpeta(casa), `${r.codigo}.aplicada`), '{}\n');
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: MUERTO }).vencida, false);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
+
+// la generalización (parte D, tanda 2): cada tipo dice su guion, su comando y lo que dice su cuadro
+function conTipo(t, nombre, tipo) {
+  od.TIPOS[nombre] = tipo;
+  t.after(() => { delete od.TIPOS[nombre]; });
+}
+
+test('generalización: el tipo dice su guion; el chequeo lo recibe y el pase niega el comando de otro guion', (t) => {
+  const casa = casaNueva(t);
+  let texto = 'Lo que se aprueba, tal cual.';
+  conTipo(t, 'prueba-pipeline', { guion: 'pipeline.js', comando: ['hacer', 'algo'], firma: 'prueba', firmas: new Set(['prueba']), cuerpo: () => ({ texto }) });
+  const vistos = [];
+  const args = ['hacer', 'algo', '--reason', 'probar'];
+  assert.match(od.pedir({ casa, tipo: 'prueba-pipeline', args: ['hacer', 'otra'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /es el comando pipeline\.js hacer algo/);
+  const r = od.pedir({ casa, tipo: 'prueba-pipeline', args, cwd: casa, sesion: SES, comprobar: (o) => { vistos.push(o); return { ok: true }; } });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(vistos[0].guion, 'pipeline.js');
+  assert.ok(r.pregunta.startsWith(texto));
+  clickDelGancho(casa, r.pregunta);
+  let conOtro;
+  let cambiado;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    conOtro = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    // lo que dice el cuadro cambió después de la pregunta: el click no lo vio, y no se gasta
+    texto = 'Otra cosa que la persona no vio.';
+    cambiado = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/pipeline.js', ...args], casa, sesion: SES, cwd: casa });
+    texto = 'Lo que se aprueba, tal cual.';
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/pipeline.js', ...args], casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(conOtro.motivo, /no es el de la decisión/);
+  assert.match(cambiado.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('generalización: correrElGuion lanza el guion del tipo, y con su plazo', (t) => {
+  const casa = casaNueva(t);
+  conTipo(t, 'prueba-plazo', { guion: 'pipeline.js', comando: ['x'], firma: 'prueba', firmas: new Set(['prueba']), cuerpo: () => ({ texto: 'x' }), plazo: 1 });
+  const r = od.correrElGuion({ casa, d: { tipo: 'prueba-plazo', sesion: SES, codigo: 'abcdefabcdef', cwd: casa, args: ['--help'] } });
+  assert.equal(r.ok, false);
+  assert.match(String(r.status), /por tiempo \(0\.001 s\)/);
+});
+
+test('cuerpoDeLaVentana: dice lo mismo que la ventana de su firma, sin el sello de la ventana', (t) => {
+  const casa = casaNueva(t);
+  const tipo = { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver' };
+  const args = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+  const c = od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, tipo);
+  assert.ok(c.texto, c.problema);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.equal(c.texto, v.texto.replace(/\s+/g, ' ').trim());
+  assert.ok(!c.texto.includes('código'), c.texto);
+  assert.match(c.texto, /falso positivo del lector/);
+  assert.match(od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, { ...tipo, firma: 'no-es-una-firma' }).problema, /no es una firma/);
+});
+
+test('revisión de Fable: lo recortado de la pregunta cuenta; otra fuente con el mismo texto no firma, y el detalle se ve', (t) => {
+  const casa = casaNueva(t);
+  let fuente = 'aaaa1111';
+  conTipo(t, 'prueba-fuente', { guion: 'marker.js', comando: ['hacer'], firma: 'prueba', firmas: new Set(['prueba']),
+    cuerpo: () => ({ texto: 'Eximir 4 criterios, y 2 más en el detalle.', fuente, detalle: ['AC 3: lo cubre la prueba X'] }) });
+  const args = ['hacer', '--acs', '1,2,3,4'];
+  const r = od.pedir({ casa, tipo: 'prueba-fuente', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.cuadro.questions[0].options[0].preview, 'AC 3: lo cubre la prueba X');
+  assert.equal(r.cuadro.questions[0].options[1].preview, undefined);
+  // la misma pregunta con otra fuente es otra decisión
+  fuente = 'bbbb2222';
+  assert.notEqual(od.pedir({ casa, tipo: 'prueba-fuente', args, cwd: casa, sesion: SES, comprobar: SIEMPRE }).codigo, r.codigo);
+  fuente = 'aaaa1111';
+  clickDelGancho(casa, r.pregunta);
+  let cambiada;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    fuente = 'cccc3333';
+    cambiada = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    fuente = 'aaaa1111';
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(cambiada.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('cuerpoDeLaVentana: trae la huella de la ventana y su detalle', (t) => {
+  const casa = casaNueva(t);
+  const tipo = { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver' };
+  const args = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+  const c = od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, tipo);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.ok(v.sello.endsWith(`código ${c.fuente}`), `${v.sello} / ${c.fuente}`);
+  assert.ok(Array.isArray(c.detalle));
+  const otra = od.cuerpoDeLaVentana([...args.slice(0, 4), '--reason', 'otro motivo'], { cwd: casa, sesion: SES, casa }, tipo);
+  assert.notEqual(otra.fuente, c.fuente);
+});
+
+// tanda 2: las exenciones pasan a decisiones con código
+const MARKER_JS = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+const CRITICO = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+
+test('tanda 2: cada exención es una decisión de marker.js con su comando, su firma y la pregunta de la ventana', (t) => {
+  const casa = casaNueva(t);
+  for (const [tipo, comando, firma] of [['compare-waiver', 'compare-waiver', 'compare-waiver'], ['manual-test', 'mark-tested', 'manual-test'],
+    ['runtime-waiver', 'runtime-waiver', 'runtime-waiver'], ['critical-waiver', 'waive-critical', 'critical-waiver']]) {
+    const tp = od.TIPOS[tipo];
+    assert.equal(tp.guion, 'marker.js', tipo);
+    assert.deepEqual(tp.comando, [comando], tipo);
+    assert.ok(tp.firmas.has(firma) && tp.firmas.size === 1, tipo);
+    assert.equal(tp.cuerpo, od.cuerpoDeLaVentana, tipo);
+    assert.match(od.pedir({ casa, tipo, args: ['adhoc', 'set', pedido()], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, new RegExp(`es el comando marker\\.js ${comando}`));
+  }
+  assert.equal(od.TIPOS['runtime-waiver'].plazo, 50 * 1000);
+  const r = od.pedir({ casa, tipo: 'critical-waiver', args: CRITICO, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [MARKER_JS, ...CRITICO], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.equal(r.pregunta, `${v.texto.replace(/\s+/g, ' ').trim()} (decisión ${r.codigo} · sesión ${SES})`);
+  const m = od.pedir({ casa, tipo: 'manual-test', args: ['mark-tested', '--acs', '1,2'], cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(m.ok, true, m.motivo);
+  assert.match(m.pregunta, /probado a mano/);
+});
+
+test('tanda 2: exigir firma la exención de un crítico con el pase, y el pase de otra firma no vale', (t) => {
+  const casa = casaNueva(t);
+  const r = od.pedir({ casa, tipo: 'critical-waiver', args: CRITICO, cwd: process.cwd(), sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [MARKER_JS, ...CRITICO];
+  let otra;
+  let resultado;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    otra = od.paseDelGuion({ codigo: r.codigo, firma: 'manual-test', argv, casa, sesion: SES, cwd: process.cwd() });
+    resultado = ow.exigir({ firma: 'critical-waiver', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {}, avisar: () => {} });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(otra.motivo, /es de critical-waiver, no de manual-test/);
+  assert.equal(resultado.codigo, 0, resultado.motivo);
+  assert.equal(resultado.via, 'click');
+  assert.equal(resultado.registro.decision, r.codigo);
+});
+
+/** Una historia de ensayo en un repo git, con tres criterios que no se prueban en vivo (1, 3 y 4). */
+function historiaConTres(t) {
+  const { spawnSync } = require('child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'od-tres-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, 'repo');
+  fs.mkdirSync(path.join(repo, 'h'), { recursive: true });
+  assert.strictEqual(spawnSync('git', ['init', '-q', repo]).status, 0);
+  const story = path.join(repo, 'h', 'tres.md');
+  const escribir = (texto1) => fs.writeFileSync(story, ['---', 'story: "9.94"', 'status: in-progress', 'runtime_not_verifiable:',
+    ...[1, 3, 4].flatMap((n) => [`  - ac: ${n}`, '    reason: "el servicio externo no tiene ambiente de prueba"', `    covered_by: T${n}`]), '---', '', '# Story 9.94', '',
+    '## Acceptance Criteria', '', `1. **Given** un pedido **Then** ${texto1}.`, '2. **Given** otro **Then** se ve.', '3. **Given** un tercero **Then** queda afuera.',
+    '4. **Given** un cuarto **Then** queda afuera también.', '', '### Tests', '', '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|',
+    '| T1 | `Uno` | 1 | unit | x | y |', '| T3 | `Tres` | 3 | unit | x | y |', '| T4 | `Cuatro` | 4 | unit | x | y |', ''].join('\n'));
+  escribir('el aviso queda en el servicio externo');
+  fs.mkdirSync(path.join(repo, '.advisors'));
+  fs.writeFileSync(path.join(repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: '2026-12-15T12:00:00.000Z', story_id: '9.94', suite_green: true }));
+  return { repo, story, escribir };
+}
+
+test('tanda 2: un criterio que cambia después de la pregunta no se exime con ese click', (t) => {
+  const casa = casaNueva(t);
+  const { repo, story, escribir } = historiaConTres(t);
+  const args = ['runtime-waiver', story, '--acs', '1,3,4'];
+  const r = od.pedir({ casa, tipo: 'runtime-waiver', args, cwd: repo, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  let cambiado;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    escribir('el aviso se borra sin que nadie lo vea');
+    cambiado = od.paseDelGuion({ codigo: r.codigo, firma: 'runtime-waiver', argv: [MARKER_JS, ...args], casa, sesion: SES, cwd: repo });
+    escribir('el aviso queda en el servicio externo');
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'runtime-waiver', argv: [MARKER_JS, ...args], casa, sesion: SES, cwd: repo });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(cambiado.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('tanda 2: la exención de criterios con el pase firma por la decisión aunque el gancho tenga terminal', (t) => {
+  const { spawnSync } = require('child_process');
+  const casa = casaNueva(t);
+  const { repo, story } = historiaConTres(t);
+  // un solo criterio, el que no se prueba en vivo: la firma no se frena antes por otro sin correr
+  fs.writeFileSync(story, ['---', 'story: "9.94"', 'status: in-progress', 'runtime_not_verifiable:', '  - ac: 1', '    reason: "el servicio externo no tiene ambiente de prueba"',
+    '    covered_by: T1', '---', '', '# Story 9.94', '', '## Acceptance Criteria', '', '1. **Given** un pedido **Then** el aviso queda en el servicio externo.', '',
+    '### Tests', '', '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|', '| T1 | `Uno` | 1 | unit | x | y |', ''].join('\n'));
+  // la terminal fingida: el guion la vería disponible, como en un gancho con terminal
+  const conTerminal = path.join(casa, 'con-terminal.js');
+  fs.writeFileSync(conTerminal, `require(${JSON.stringify(path.join(path.dirname(MARKER_JS), 'lib', 'runtime-waiver.js'))}).hasTty = () => true;\n`);
+  // casa-de-prueba: la casa temporal de la decisión (casaNueva, mkdtemp), la misma con que el gancho lanza el guion
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, [od.PASE]: 'abcdefabcdef' };
+  for (const k of ['CI', 'TF_BUILD', 'GITHUB_ACTIONS', ow.PRECHEQUEO]) delete env[k];
+  const r = spawnSync(process.execPath, ['-r', conTerminal, MARKER_JS, 'runtime-waiver', story, '--acs', '1'], { cwd: repo, env, encoding: 'utf8', timeout: 30000, input: '', windowsHide: true });
+  const dijo = `${r.stdout}\n${r.stderr}`;
+  assert.equal(r.error, undefined, 'no tenía que quedarse esperando la terminal');
+  assert.notEqual(r.status, 0);
+  // llegó a la firma por la decisión: el pase inventado se niega ahí, no en la pregunta de la terminal
+  assert.match(dijo, /no hay una decisión abcdefabcdef pedida/);
+});
+
+// los salteos del pipeline (parte D, tanda 3): el cuadro dice lo de la ventana, y el click firma con la biblioteca de siempre
+const SALTEOS = [
+  { tipo: 'adversarial-skip', args: ['sign-adversarial-skip', '--story', '9.9', '--reason', 'cambio de un renglón de texto'], texto: /pase adversarial/ },
+  { tipo: 'atdd-skip', args: ['sign-atdd-skip', '--story', '9.9', '--reason', 'sólo cambia la documentación'], texto: /pruebas primero/ },
+  { tipo: 'review-skip', args: ['review-answer', '--kind', 'code', '--choice', 'skip', '--reason', 'ya lo revisó Fable'], texto: /«skip»/ },
+];
+
+test('salteos: cada uno pregunta lo que pregunta la ventana de su firma, con su motivo y lo que pasa si sale mal', (t) => {
+  const casa = casaNueva(t);
+  for (const s of SALTEOS) {
+    const r = od.pedir({ casa, tipo: s.tipo, args: s.args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+    assert.equal(r.ok, true, `${s.tipo}: ${r.motivo}`);
+    const v = ow.cuadroPara({ firma: od.TIPOS[s.tipo].firma, comando: 'x', palabras: [path.join('/x', 'marker.js'), ...s.args], destino: SES, cwd: casa, casa, sesion: SES });
+    assert.ok(r.pregunta.startsWith(v.texto.replace(/\s+/g, ' ').trim()), `${s.tipo}: ${r.pregunta}`);
+    assert.match(r.pregunta, s.texto);
+    assert.match(r.pregunta, new RegExp(s.args[s.args.length - 1]));
+    assert.match(r.pregunta, /Si sale mal/);
+  }
+});
+
+test('salteos: el chequeo previo es el de su firma, y el pase de uno no firma otro salteo', (t) => {
+  const casa = casaNueva(t);
+  const vistos = [];
+  const r = od.pedir({ casa, tipo: 'atdd-skip', args: SALTEOS[1].args, cwd: casa, sesion: SES, comprobar: (o) => { vistos.push(o); return { ok: true }; } });
+  assert.equal(r.ok, true, r.motivo);
+  assert.deepEqual([vistos[0].firma, vistos[0].guion], ['atdd-skip', 'marker.js']);
+  clickDelGancho(casa, r.pregunta);
+  let otra;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    otra = od.paseDelGuion({ codigo: r.codigo, firma: 'adversarial-skip', argv: ['/x/marker.js', ...SALTEOS[1].args], casa, sesion: SES, cwd: casa });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'atdd-skip', argv: ['/x/marker.js', ...SALTEOS[1].args], casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(otra.motivo, /es de atdd-skip, no de adversarial-skip/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('review-skip: sólo «skip» al pase del código, sin --by-profile; otra respuesta no es esta decisión', (t) => {
+  const casa = casaNueva(t);
+  const pedirCon = (args) => od.pedir({ casa, tipo: 'review-skip', args, cwd: casa, sesion: SES, comprobar: () => assert.fail('no tenía que comprobar') });
+  for (const args of [
+    ['review-answer', '--kind', 'plan', '--choice', 'skip'],
+    ['review-answer', '--kind', 'code', '--choice', 'review'],
+    ['review-answer', '--kind', 'code', '--choice', 'skip', '--by-profile'],
+    ['review-answer', '--kind=code', '--choice=wait'],
+    // la forma con «=» el guion no la lee (opcionesDe): no se pregunta lo que el guion niega
+    ['review-answer', '--kind=code', '--choice=skip'],
+    ['review-answer', '--kind', 'code', '--choice=skip'],
+  ]) assert.match(pedirCon(args).motivo, /review-answer --kind code --choice skip, sin --by-profile/, args.join(' '));
+});
+
+test('salteos (D2): el click de la coordinadora confirmada aplica el salteo de una sesión de fondo, sin --for-session', (t) => {
+  const casa = casaNueva(t);
+  const COORD = 'ses-coord-1';
+  const r = od.pedir({ casa, tipo: 'adversarial-skip', args: SALTEOS[0].args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  oa.anotar(casa, { tipo: 'click', sesion: COORD, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't9', pregunta: r.pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  let pase;
+  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, coordinadora: () => COORD, correr: ({ d }) => {
+    assert.equal(d.sesion, SES);
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adversarial-skip', argv: ['/x/marker.js', ...SALTEOS[0].args], casa, sesion: SES, cwd: casa, coordinadora: () => COORD });
+    return { ok: true, status: 0 };
+  } });
+  assert.equal(pase.ok, true, pase.motivo);
+  assert.equal(pase.clickDe, COORD);
+  assert.match(avisos[0], new RegExp(`Es de la sesión ${SES}`));
+});
+
+test('salteos con su biblioteca: el click firma la constancia del pase y la de «pruebas primero», por click', (t) => {
+  const casa = casaNueva(t);
+  const SKILL = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  const casos = [
+    { s: SALTEOS[0], lib: require(path.join(SKILL, 'adversarial-skip.js')), firmar: (lib, o) => lib.firmarSalteo(o) },
+    { s: SALTEOS[1], lib: require(path.join(SKILL, 'atdd-skip.js')), firmar: (lib, o) => lib.firmar(o) },
+  ];
+  for (const { s, lib, firmar } of casos) {
+    const carpeta = fs.mkdtempSync(path.join(casa, `${s.tipo}-`));
+    lib.muestra({ story: '9.9', carpeta, ejecucion: '2026-12-16T03:00:00.000Z', camino: 'prueba', casa });
+    const r = od.pedir({ casa, tipo: s.tipo, args: s.args, cwd: process.cwd(), sesion: SES, comprobar: SIEMPRE });
+    assert.equal(r.ok, true, r.motivo);
+    clickDelGancho(casa, r.pregunta);
+    let f;
+    od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+      f = firmar(lib, { story: '9.9', motivo: s.args[4], argv: [path.join('/x', 'marker.js'), ...s.args], sesion: SES, casa,
+        exigir: (o) => ow.exigir({ ...o, env: { [od.PASE]: r.codigo }, notificar: () => {} }), aprobar: () => {} });
+      return { ok: f.codigo === 0, status: f.codigo };
+    } });
+    assert.equal(f.codigo, 0, `${s.tipo}: ${f.motivo}`);
+    assert.equal(f.linea.via, 'click');
+    assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+    assert.ok(fs.existsSync(path.join(carpeta, lib.FILE)), `${s.tipo}: quedó la constancia`);
+  }
+});
+
+// la tanda 4 (parte D): aprobar el plan y la vuelta extra de revisores, con lo que dice su ventana
+test('tanda 4: el plan y la vuelta extra son decisiones de su guion, con la pregunta de su ventana', (t) => {
+  const casa = casaNueva(t);
+  const plan = od.TIPOS['plan-approval'];
+  const vuelta = od.TIPOS['extra-round'];
+  assert.deepStrictEqual([plan.guion, plan.comando, [...plan.firmas]], ['marker.js', ['complete-step', 'approve-plan'], ['plan-approval']]);
+  assert.deepStrictEqual([vuelta.guion, vuelta.comando, [...vuelta.firmas]], ['pipeline.js', ['smart-reloop'], ['extra-round']]);
+  // el gancho tiene su tope de 60 s: el plazo del guion queda debajo
+  assert.ok(plan.plazo < 60000 && vuelta.plazo < 60000);
+  const argsPlan = ['complete-step', 'approve-plan', '--approved', 'dale, aprobado'];
+  const argsVuelta = ['smart-reloop', '--story', 's.md', '--iter', '4', '--files', 'a.js', '--extra-round'];
+  // sin --extra-round no hay vuelta extra que aprobar; otro paso no es el plan
+  assert.match(od.pedir({ casa, tipo: 'extra-round', args: argsVuelta.slice(0, -1), cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /con --extra-round/);
+  assert.match(od.pedir({ casa, tipo: 'plan-approval', args: ['complete-step', 'prepare-commit'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /marker\.js complete-step approve-plan/);
+  for (const [tipo, args, firma] of [['plan-approval', argsPlan, 'plan-approval'], ['extra-round', argsVuelta, 'extra-round']]) {
+    const t1 = od.TIPOS[tipo];
+    const v = ow.cuadroPara({ firma, comando: 'x', palabras: [path.join('/x', t1.guion), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+    const r = od.pedir({ casa, tipo, args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+    assert.equal(r.ok, true, r.motivo);
+    assert.ok(r.pregunta.startsWith(v.texto.replace(/\s+/g, ' ').trim()), `${tipo}: ${r.pregunta}`);
+    clickDelGancho(casa, r.pregunta);
+    let ajena;
+    let pase;
+    od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+      // el pase de una no firma la otra
+      ajena = od.paseDelGuion({ codigo: r.codigo, firma: firma === 'plan-approval' ? 'extra-round' : 'plan-approval', argv: [`/x/${t1.guion}`, ...args], casa, sesion: SES, cwd: casa });
+      pase = od.paseDelGuion({ codigo: r.codigo, firma, argv: [`/x/${t1.guion}`, ...args], casa, sesion: SES, cwd: casa });
+      return { ok: true, status: 0 };
+    } });
+    assert.match(ajena.motivo, new RegExp(`es de ${tipo}`));
+    assert.equal(pase.ok, true, `${tipo}: ${pase.motivo}`);
+  }
+});
+
+// tanda 5: las firmas sobre un archivo (marker.js sign-file) pasan por la decisión con código
+const { FIRMAS_DE_ARCHIVO } = require('../lib/signatures.js');
+
+test('tanda 5: cada firma sobre un archivo tiene su tipo, con el comando sign-file y su firma', () => {
+  assert.equal(FIRMAS_DE_ARCHIVO.length, 6);
+  for (const f of FIRMAS_DE_ARCHIVO) {
+    const t = od.TIPOS[`sign-file:${f}`];
+    assert.ok(t, `falta el tipo de ${f}`);
+    assert.equal(t.guion, 'marker.js');
+    assert.deepEqual(t.comando, ['sign-file', f]);
+    assert.equal(t.firma, `escape:${f}`);
+    assert.deepEqual([...t.firmas], [`escape:${f}`]);
+  }
+});
+
+test('tanda 5: el cuadro de sign-file nombra el archivo como la ventana, y otra firma u otro comando no entran', (t) => {
+  const casa = casaNueva(t);
+  const archivo = path.join(casa, 'story-9-9.md');
+  const args = ['sign-file', 'story-skill-bypass', archivo];
+  const r = od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.match(r.pregunta, /story-9-9\.md/);
+  const v = ow.cuadroPara({ firma: 'escape:story-skill-bypass', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.ok(r.pregunta.startsWith(v.texto.replace(/\s+/g, ' ').trim()), `${r.pregunta} / ${v.texto}`);
+  assert.match(r.cuadro.questions[0].options[0].preview || '', /story-9-9\.md/);
+  assert.match(od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args: ['sign-file', 'advisors_exempt', archivo], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /es el comando marker\.js sign-file story-skill-bypass/);
+  assert.equal(od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args: [...args, '--terminal'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).ok, false);
+});
+
+test('tanda 5: con el click, exigir firma sign-file por click y la constancia es la de siempre, que consume la escritura', (t) => {
+  const casa = casaNueva(t);
+  const archivo = path.join(casa, 'story-9-9.md');
+  const args = ['sign-file', 'advisors_exempt', archivo];
+  const r = od.pedir({ casa, tipo: 'sign-file:advisors_exempt', args, cwd: process.cwd(), sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [path.join(casa, 'marker.js'), ...args];
+  let resultado;
+  let otraFirma;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    // el pase de una firma sobre un archivo no vale para otra firma sobre el mismo archivo
+    otraFirma = od.paseDelGuion({ codigo: r.codigo, firma: 'escape:cambiar-el-estado', argv, casa, sesion: SES, cwd: process.cwd() });
+    resultado = ow.exigir({ firma: 'escape:advisors_exempt', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {}, avisar: () => {} });
+    // lo mismo que hace cmdSignFile: la constancia con el cuadro del dueño (aprobacionDelCuadro)
+    if (resultado.codigo === 0) ow.firmarArchivo({ firma: 'advisors_exempt', via: resultado.via, sesion: resultado.sesion, archivo, casa, aprobacion: require('../lib/signed-record-approval.js').aprobacionDe(resultado, 'advisors_exempt') });
+    return { ok: resultado.codigo === 0, status: resultado.codigo };
+  } });
+  assert.match(otraFirma.motivo, /es de sign-file:advisors_exempt, no de escape:cambiar-el-estado/);
+  assert.equal(resultado.codigo, 0, resultado.motivo);
+  assert.equal(resultado.via, 'click');
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  const c = ow.consumirArchivo({ firma: 'advisors_exempt', sesion: SES, archivo, casa });
+  assert.equal(c.ok, true, c.motivo);
+  // la forma de siempre: ningún campo nuevo que el freno de escrituras no conozca
+  for (const k of Object.keys(c.constancia)) assert.ok(['archivo', 'destino', 'firma', 'sesion', 'ts', 'via', 'aprobacion'].includes(k), k);
+  assert.equal(c.constancia.via, 'click');
+  // la exención del frontmatter se anota con el cuadro del dueño: sin él, el freno de lo firmado la niega
+  const click = oa.leerSesion(casa, SES).find((x) => x.tipo === 'click' && x.pregunta === r.pregunta);
+  assert.equal(c.constancia.aprobacion && c.constancia.aprobacion.aprobacion, click.id);
+  assert.equal(ow.consumirArchivo({ firma: 'advisors_exempt', sesion: SES, archivo, casa }).ok, false);
+});
+
+test('un tipo con su guion fuera del pipeline: corre el de su `ruta` y pregunta con su propio `chequeo`', (t) => {
+  const casa = casaNueva(t);
+  const guion = path.join(casa, 'otro-guion.js');
+  fs.writeFileSync(guion, "process.stdout.write('corrió ' + process.argv.slice(2).join(' ') + ' con ' + process.env.TYCON_OWNER_DECISION);\n");
+  let chequeos = 0;
+  od.TIPOS['prueba-ruta'] = { guion: 'otro-guion.js', ruta: guion, comando: ['hacer'], firma: 'prueba', firmas: new Set(['prueba']),
+    cuerpo: () => ({ texto: '¿Hago lo de otra carpeta?' }), chequeo: () => { chequeos += 1; return { ok: true }; } };
+  t.after(() => { delete od.TIPOS['prueba-ruta']; });
+  const r = od.pedir({ casa, tipo: 'prueba-ruta', args: ['hacer', 'esto'], cwd: casa, sesion: SES });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(chequeos, 1);
+  // el chequeo que pasa quien pide (las pruebas) sigue mandando sobre el del tipo
+  const niega = od.pedir({ casa, tipo: 'prueba-ruta', args: ['hacer', 'otra'], cwd: casa, sesion: SES, comprobar: () => ({ niega: 'no' }) });
+  assert.equal(niega.ok, false);
+  assert.equal(chequeos, 1);
+  const c = od.correrElGuion({ casa, d: od.leer(casa, r.codigo).d });
+  assert.equal(c.ok, true, c.salida);
+  assert.match(c.salida, new RegExp(`corrió hacer esto con ${r.codigo}`));
+});
+
+// la llave del dueño (T-1275): el cuadro dice hasta cuándo y en qué repos, y el click firma owner-key, no otra firma
+test('owner-key: la llave se pide desde el cuadro con lo que dice su guion, y el click firma la llave', (t) => {
+  const casa = casaNueva(t);
+  const llave = require('../../skills/tycon-pipeline/scripts/owner-key.js');
+  const tp = od.TIPOS['owner-key'];
+  assert.deepStrictEqual([tp.guion, tp.comando, [...tp.firmas]], ['owner-key.js', ['on'], ['owner-key']]);
+  // stable-data: la llave vale hasta 7 días desde el reloj real (cuerpoDelCuadro no recibe la fecha); dos días adelante cae adentro
+  const hasta = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const args = ['on', '--until', hasta, '--repos', 'tycon-harness', '--reason', 'la cola trabada'];
+  // una llave vencida no se pregunta
+  assert.match(od.pedir({ casa, tipo: 'owner-key', args: ['on', '--until', '2020-01-01', '--repos', 'tycon-harness'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /llave/);
+  const r = od.pedir({ casa, tipo: 'owner-key', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.ok(r.pregunta.startsWith(llave.cuerpoDelCuadro(args).texto), r.pregunta);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'owner-key.js'), ...args];
+  let otra;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    otra = od.paseDelGuion({ codigo: r.codigo, firma: 'emergency', argv, casa, sesion: SES, cwd: casa });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'owner-key', argv, casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(otra.motivo, /es de owner-key, no de emergency/);
+  assert.equal(pase.ok, true, pase.motivo);
 });

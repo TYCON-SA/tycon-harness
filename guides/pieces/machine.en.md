@@ -68,6 +68,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptshookssession-collision-guardjs)
 
+## scripts/hooks/pre-bash.js
+
+**What it is:** The single entry for Claude Code's console brakes (Bash, PowerShell, Monitor): it runs the brakes on its line in one process, each JS brake in its own thread with its file untouched.
+
+**Why it exists:** On Windows the antivirus scans every process that starts: eleven separate brakes meant waiting about 5 s per command. They all run and a «no» from any of them wins, as before.
+
+**Who uses it:** The installer writes it instead of the brakes the list marks with `"group": "pre-bash"`. If a brake leaves no result, it runs on its own and goes to `hook-errors.log`. Codex still registers them one by one.
+
+**Where it is tested:** `scripts/tests/pre-bash-group.test.js` and `scripts/tests/pre-bash-parity.test.js`
+
 ## scripts/lib/canonical-path.js
 
 **What it is:** It warns if the harness clone is not in the canonical path where the rest of the harness thinks it is.
@@ -198,7 +208,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** An `ls` to the wrong folder returns empty, and that empty is read as «there is no documentation». The failure is silenced in several ways, so the control looks at the disk and not at the output. When in doubt, it stays quiet.
 
-**Who uses it:** The hook that runs after each terminal command, in Claude Code and in Codex.
+**Who uses it:** The hook that runs after each terminal command, in Claude Code and in Codex. It starts turned off: `TYCON_MISSING_PATH_NOTICE=1` turns it on.
 
 **Where it is tested:** no suite of its own
 
@@ -222,7 +232,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** The startup list gets lost among many things; the notice arrives right when the file enters the conversation. Once per file and session.
 
-**Who uses it:** The hook that runs after each read (Read) and each terminal command; in Codex, only the terminal.
+**Who uses it:** The hook that runs after each read (Read) and each terminal command; in Codex, only the terminal. It starts turned off: `TYCON_DEPRECATED_READ_NOTICE=1` turns it on.
 
 **Where it is tested:** `scripts/tests/deprecated-notices.test.js` and case 64 of the bench
 
@@ -270,7 +280,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** «I don't see it» is not «there is none»: an `az` that fails with a filter at the end leaves the output empty, the same as «there are none».
 
-**Who uses it:** The hook that runs after each terminal command; on Windows also after PowerShell. It is turned off with `TYCON_FAILED_QUERY_NOTICE=0`.
+**Who uses it:** The hook that runs after each terminal command; on Windows also after PowerShell. It starts turned off: `TYCON_FAILED_QUERY_NOTICE=1` turns it on.
 
 **Where it is tested:** `controls-bench/cases/hooks/39-consulta-fallida-notice.json`
 
@@ -292,7 +302,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** Waiting for a person is a good part of a run's clock, and nothing warned: whoever left it running found out late about an unanswered question. Each new wait is a new message; without Telegram turned on it does nothing.
 
-**Who uses it:** The end-of-turn, question and permission hooks. Deadline: `wait_notice.minutes`.
+**Who uses it:** The end-of-turn, question and permission hooks. Deadline: `wait_notice.minutes`. It starts turned off: `TYCON_WAIT_NOTICE=1` turns it on, in Claude Code and in Codex.
 
 **Where it is tested:** `scripts/tests/wait-notice.test.js`
 

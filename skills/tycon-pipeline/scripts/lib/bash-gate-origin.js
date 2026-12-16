@@ -84,4 +84,51 @@ function cambioDeOriginALaVista(comando) {
   return m && URL_A_LA_VISTA.test(m[1]) ? m[1] : null;
 }
 
-module.exports = { yaHayOrigin, recienIniciado, cambioDeOriginALaVista };
+// las acciones de `git config` que cambian la configuración, en su forma de opción
+const ACCIONES_QUE_ESCRIBEN_CONFIG = /^--(?:add|replace-all|unset|unset-all|remove-section|rename-section|edit)$|^-e$/;
+
+/**
+ * Cómo se usa `git config`, de sus argumentos: `{ sueltos, sub, clave, lee, quita }`. `sueltos` son las palabras sin las
+ * opciones ni sus valores (`--file .git/config`); `sub`, el subcomando si lo hay (`get`, `set`, `remove-section`…);
+ * `lee`, si es `get`/`list`, `--get*`/`--list` o una clave sola sin acción; `quita`, si es `unset`.
+ */
+// las opciones con las que `git config <clave>` sigue siendo una lectura: dónde mira, cómo muestra y el tipo. Escritas
+// enteras: cualquier otra (una abreviada, `--`, una que no conozco) deja la clave sola sin contar como lectura
+const LECTURA_DE_CONFIG = /^(?:--(?:global|system|local|worktree|includes|no-includes|show-origin|show-scope|null|name-only|bool|int|bool-or-int|path|expiry-date|no-type)|-z|(?:--file|--blob|--type|--default)=.*)$/;
+const LECTURA_CON_VALOR = /^(?:-f|--file|--blob|-t|--type|--default)$/;
+function opcionesDeLectura(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (LECTURA_CON_VALOR.test(args[i])) { i++; continue; }
+    if (args[i].startsWith('-') && !LECTURA_DE_CONFIG.test(args[i])) return false;
+  }
+  return true;
+}
+// ¿Hay una opción que no es de lectura ni una acción escrita entera? (`--unset-a`, `--remove-sec`, `--`): git acepta la
+// abreviada, y con una clave de origin no se sabe si la cambia
+const OPCION_CONOCIDA = /^--(?:get|get-all|get-regexp|get-urlmatch|list|replace-all)$|^-l$/;
+function opcionDesconocida(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (LECTURA_CON_VALOR.test(args[i])) { i++; continue; }
+    if (args[i].startsWith('-') && !LECTURA_DE_CONFIG.test(args[i]) && !ACCIONES_QUE_ESCRIBEN_CONFIG.test(args[i]) && !OPCION_CONOCIDA.test(args[i])) return true;
+  }
+  return false;
+}
+
+function formaDeGitConfig(args) {
+  const sueltos = [];
+  for (let i = 0; i < args.length; i++) {
+    if (/^(?:-f|--file|--blob|-t|--type|--default|--comment|--value)$/.test(args[i])) { i++; continue; }
+    if (!args[i].startsWith('-')) sueltos.push(args[i]);
+  }
+  // la forma con subcomando (`git config set|unset|remove-section|rename-section <clave>`) y la de opciones
+  const sub = /^(?:get|list|set|unset|remove-section|rename-section|edit)$/.test(sueltos[0] || '') ? sueltos[0] : null;
+  const clave = sub ? sueltos[1] : sueltos[0];
+  // sin subcomando, una clave sola es su lectura (`git config remote.origin.url`, T-1338); con valor, la escribe. Sólo
+  // con opciones de LECTURA_DE_CONFIG: git acepta una opción abreviada (`--unset-a` es `--unset-all`) y `--` corta
+  const lee = sub ? /^(?:get|list)$/.test(sub) : args.some((w) => /^--(?:get|get-all|get-regexp|list)$|^-l$/.test(w))
+    || (sueltos.length === 1 && opcionesDeLectura(args));
+  const quita = sub ? sub === 'unset' : args.some((w) => /^--(?:unset|unset-all)$/.test(w));
+  return { sueltos, sub, clave, lee, quita };
+}
+
+module.exports = { yaHayOrigin, recienIniciado, cambioDeOriginALaVista, ACCIONES_QUE_ESCRIBEN_CONFIG, formaDeGitConfig, opcionDesconocida };

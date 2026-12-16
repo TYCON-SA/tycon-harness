@@ -499,6 +499,24 @@ test('T1157_GuionDeSedConPwdPegado_NoCuentaLaCarpetaDeArriba', () => {
   }
 });
 
+// 🔴 Falla con: que la excepción del guion sin partir quede sólo para `sed` (un `perl -pi` que sólo sustituye vuelve a
+//    contar la carpeta de arriba), o que alcance a un guion con efectos: el modificador `w` de un `s///` de sed escribe
+//    otro archivo y el `e` de un `s///` de perl corre código, así que esos se siguen partiendo y frenan (T-1245).
+test('T1245_PerlSoloSustituyePasa_SedConWYPerlConEFrenan', () => {
+  const c = carpeta();
+  const sub = path.join(c.lab, 'sub');
+  fs.mkdirSync(sub);
+  fs.writeFileSync(path.join(sub, 'g.sh'), 'ROOT=x\n');
+  const enSub = (command) => conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd: sub, tool_input: { command } }, { stateDir: c.estado }));
+  const pasa = "perl -pi -e 's#ROOT=(cd x)/../.. && pwd)#ROOT=/abs/dir#' g.sh";
+  const r = enSub(pasa);
+  assert.ok(!frenaComoHistoria(r), (r && r.block) || pasa);
+  for (const command of [
+    `sed ${EN_LUGAR} 's#ROOT=(cd x)/../.. && pwd)#ROOT=/abs/dir#w out.txt' g.sh`,
+    "perl -pi -e 's#ROOT=(cd x)/../.. && pwd)#ROOT=/abs/dir#e' g.sh",
+  ]) assert.ok(frenaComoHistoria(enSub(command)), command);
+});
+
 // el coordination.js del mismo arnés que el freno: su encargo tampoco se exime (lo lee otra sesión, pero un texto en la
 // consola se puede correr de muchas formas); un encargo con «sed -i» se pasa en un archivo
 const COORDINACION = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'coordination.js');

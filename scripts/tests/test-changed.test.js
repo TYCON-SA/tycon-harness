@@ -81,6 +81,54 @@ test('T1 TestChanged_ListaDeCambios_UneRangoYArbol @story-10.3 @ac-1', (t) => {
   assert.match(mala.error, /no-existe/);
 });
 
+// 🔴 Falla con: un merge de main a medias que cuenta como tocado todo lo que trae main (135 archivos en vez de 6).
+test('T1b TestChanged_MergeAMedias_SoloLoDelCambio @story-10.3 @ac-1 @fix-T-1131', (t) => {
+  const T = tmpDir(t, 'tc-merge-');
+  const remoto = path.join(T, 'remoto.git');
+  const repo = path.join(T, 'repo');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remoto], { env: envGit() });
+  fs.mkdirSync(repo);
+  git(repo, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(repo, 'quieto.js'), 'quieto\n');
+  fs.writeFileSync(path.join(repo, 'choca.js'), 'antes\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'base']);
+  git(repo, ['remote', 'add', 'origin', remoto]); git(repo, ['push', '-q', 'origin', 'main']);
+  git(repo, ['checkout', '-q', '-b', 'trabajo']);
+  fs.writeFileSync(path.join(repo, 'mio.js'), 'del cambio\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'el cambio']);
+  // main avanza con archivos que no son del cambio
+  git(repo, ['checkout', '-q', 'main']);
+  for (const f of ['de-main-1.js', 'de-main-2.js', 'de-main-3.js']) fs.writeFileSync(path.join(repo, f), 'main\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'main avanza']); git(repo, ['push', '-q', 'origin', 'main']);
+  git(repo, ['checkout', '-q', 'trabajo']);
+  git(repo, ['merge', '-q', '--no-commit', '--no-ff', 'origin/main']);
+  fs.writeFileSync(path.join(repo, 'suelto.js'), 'sin seguimiento\n');
+  const r = tc.changedFiles({ repo, base: 'origin/main', env: envGit() });
+  assert.equal(r.error, undefined);
+  assert.deepStrictEqual([...r.files].sort(), ['mio.js', 'suelto.js'], 'lo que trae main no es del cambio');
+  git(repo, ['merge', '--abort']);
+  fs.rmSync(path.join(repo, 'suelto.js'));
+
+  // un merge parado por un choque: el archivo que choca es del cambio; lo demás que trae main, no
+  git(repo, ['checkout', '-q', 'main']);
+  fs.writeFileSync(path.join(repo, 'choca.js'), 'main dice otra cosa\n');
+  fs.writeFileSync(path.join(repo, 'de-main-4.js'), 'main\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'main toca choca']); git(repo, ['push', '-q', 'origin', 'main']);
+  git(repo, ['checkout', '-q', 'trabajo']);
+  fs.writeFileSync(path.join(repo, 'choca.js'), 'el cambio dice esto\n');
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'el cambio toca choca']);
+  const m = spawnSync('git', [...QUIEN, 'merge', '-q', '--no-ff', 'origin/main'], { cwd: repo, env: envGit(), encoding: 'utf8' });
+  assert.notStrictEqual(m.status, 0, 'el merge choca');
+  const c = tc.changedFiles({ repo, base: 'origin/main', env: envGit() });
+  assert.equal(c.error, undefined);
+  assert.deepStrictEqual([...c.files].sort(), ['choca.js', 'mio.js']);
+
+  // sin merge, igual que siempre: el rango contra la base y el árbol
+  git(repo, ['merge', '--abort']);
+  const s = tc.changedFiles({ repo, base: 'origin/main', env: envGit() });
+  assert.deepStrictEqual([...s.files].sort(), ['choca.js', 'mio.js']);
+});
+
 test('T2 TestChanged_Plan_LasMismasPortablesQueElPedido @story-10.3 @ac-2', () => {
   const plan = ['ROOT\tarnes=/r/scripts', 'RUN\t/r/scripts/tests/a.test.js', 'SKIP\tb.test.js', 'SKIP\tdup.test.js', 'SKIP\tp.test.js', ''].join('\n');
   const r = tc.portablesToRun({ planText: plan, suites: SUITES, ...DIRS });
@@ -525,6 +573,30 @@ test('TestChanged_Lane_LaneCoversEligeLaSuiteDeLaFamilia (T-1252)', () => {
   const modulos = fs.readdirSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib')).filter((f) => /^bash-gate-.+\.js$/.test(f));
   assert.ok(modulos.length > 0);
   for (const m of modulos) assert.ok(tc.laneCovers(tope).some((r) => r.test(`skills/tycon-pipeline/scripts/lib/${m}`)), m);
+});
+
+// 🔴 Falla con: un cambio que agrega un lanzamiento de procesos no elige la suite que revisa todos los lanzamientos (la
+//    ventana oculta), y su rojo sale recién en la CI (T-1293).
+test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-1293)', () => {
+  const suites = { diarias: [{ raiz: 'arnes', ruta: 'tests/lanzamientos.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/ajena.test.js', requiere: [] }], semanales: [] };
+  const textos = {
+    '/r/scripts/tests/lanzamientos.test.js': '// lane-covers-launches: recorre todo el árbol\nconst x = 1;',
+    '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
+    '/r/scripts/lib/lanza.js': "const { spawnSync } = require('child_process');",
+    '/r/scripts/lib/quieto.js': 'module.exports = 1;',
+  };
+  const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const elegir = (files) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => abs in textos,
+  });
+  assert.deepStrictEqual(elegir(['scripts/lib/lanza.js']), ['tests/lanzamientos.test.js']);
+  assert.deepStrictEqual(elegir(['scripts/lib/quieto.js']), []);
+  // un archivo borrado (no se deja leer) no lanza nada
+  assert.deepStrictEqual(elegir(['scripts/lib/borrado.js']), []);
+  // la suite real de la ventana oculta lo declara
+  assert.match(fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'hidden-window.test.js'), 'utf8'), /lane-covers-launches/);
 });
 
 test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)', () => {

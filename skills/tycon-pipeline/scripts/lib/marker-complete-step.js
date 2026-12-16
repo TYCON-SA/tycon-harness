@@ -596,6 +596,12 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(2);
     }
     const antesDeFirmar = (via, registro) => noPisa(via) || (reemplaza ? soloLaPersona(via, registro) : null) || antesDelPlan(via, registro);
+    // la decisión con código (owner-decisions.js): firma por el click de la persona sin pasar por `antes`. Las reglas del
+    // plan corren igual, como con su click en el cuadro de la ventana, antes de gastar el pase (`PASE` de las decisiones)
+    if (!autoRevision && process.env.TYCON_OWNER_DECISION) {
+      const n = antesDeFirmar('click', { via: 'click' });
+      if (n && n.codigo) { console.error(`🔒 marker.js: ${n.motivo}`); process.exit(n.codigo); }
+    }
     const firmaPlan = autoRevision ? porLaPropia() : firmaDelDueno('plan-approval', `plan de ${marker.storyId}${approved ? `: ${approved}` : ''}`, { antes: antesDeFirmar });
     // lo comprobó el control previo; si igual llegara otra vía sin persona, lo de la persona no se reescribe
     if (loDeLaPersona.length && !conPersona(firmaPlan.via)) {
@@ -1209,11 +1215,16 @@ function cmdCompleteStep(nRaw, flags) {
       appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
     } else {
       const v = veredictoPaseAdversarial(marker);
+      // con el pase lanzado y todavía sin resultado, «Preparar» se puede hacer y repetir: un cambio chico durante el pase
+      // no traba la sesión horas. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297)
+      const paseEnCurso = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento';
       appendLog('gates.log', {
-        name: 'adversarial-result-gate', status: v.veredicto === 'paso' ? 'ok' : 'blocked',
-        motivo: v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
+        name: 'adversarial-result-gate', status: v.veredicto === 'paso' || paseEnCurso ? 'ok' : 'blocked',
+        motivo: paseEnCurso ? `${v.motivo}: pasa a abrir el pedido` : v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
       });
-      if (v.veredicto === 'bloqueo') {
+      if (paseEnCurso) {
+        console.error(`ℹ️  el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado.`);
+      } else if (v.veredicto === 'bloqueo') {
         bloqueoAdversarial = v.motivo;
         mensajeDelPaseAdversarial(v);
       }

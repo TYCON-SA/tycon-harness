@@ -68,6 +68,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptshookssession-collision-guardjs)
 
+## scripts/hooks/pre-bash.js
+
+**Qué es:** La entrada única de los frenos de consola de Claude Code (Bash, PowerShell, Monitor): corre en un proceso los frenos de su línea, cada freno en JS en su hilo y sin tocar su archivo.
+
+**Por qué existe:** En Windows el antivirus revisa cada proceso que arranca: once frenos sueltos hacían esperar unos 5 s por comando. Corren todos y un «no» de cualquiera gana, como antes.
+
+**Quién la usa:** El instalador la escribe en lugar de los frenos que la lista marca con `"group": "pre-bash"`. Si un freno no deja su resultado, corre aparte y queda en `hook-errors.log`. Codex los sigue registrando sueltos.
+
+**Dónde se prueba:** `scripts/tests/pre-bash-group.test.js` y `scripts/tests/pre-bash-parity.test.js`
+
 ## scripts/lib/canonical-path.js
 
 **Qué es:** Avisa si el clon del arnés no está en la ruta canónica donde el resto del arnés cree que está.
@@ -208,7 +218,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Por qué existe:** Un `ls` a la carpeta equivocada devuelve vacío, y ese vacío se lee como «no hay documentación». El fallo queda silenciado por varias vías, así que el control mira el disco y no la salida. Ante la duda, calla.
 
-**Quién la usa:** El hook que corre tras cada comando de terminal, en Claude Code y en Codex.
+**Quién la usa:** El hook que corre tras cada comando de terminal, en Claude Code y en Codex. Nace apagado: se prende con `TYCON_MISSING_PATH_NOTICE=1`.
 
 **Dónde se prueba:** sin suite propia
 
@@ -232,7 +242,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Por qué existe:** La lista del arranque se pierde entre muchas cosas; el aviso llega justo cuando el archivo entra en la conversación. Una vez por archivo y sesión.
 
-**Quién la usa:** El hook que corre tras cada lectura (Read) y cada comando de terminal; en Codex, sólo la terminal.
+**Quién la usa:** El hook que corre tras cada lectura (Read) y cada comando de terminal; en Codex, sólo la terminal. Nace apagado: se prende con `TYCON_DEPRECATED_READ_NOTICE=1`.
 
 **Dónde se prueba:** `scripts/tests/deprecated-notices.test.js` y el caso 64 del banco
 
@@ -280,7 +290,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Por qué existe:** «No lo veo» no es «no hay»: un `az` que falla con un filtro al final deja la salida vacía, igual a «no hay ninguno».
 
-**Quién la usa:** El hook que corre tras cada comando de terminal; en Windows también tras PowerShell. Se apaga con `TYCON_FAILED_QUERY_NOTICE=0`.
+**Quién la usa:** El hook que corre tras cada comando de terminal; en Windows también tras PowerShell. Nace apagado: se prende con `TYCON_FAILED_QUERY_NOTICE=1`.
 
 **Dónde se prueba:** `controls-bench/cases/hooks/39-consulta-fallida-notice.json`
 
@@ -302,7 +312,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Por qué existe:** La espera por una persona es buena parte del reloj de una corrida y nada avisaba: quien la dejaba corriendo se enteraba tarde de una pregunta sin contestar. Cada espera nueva es un mensaje nuevo; sin Telegram prendido no hace nada.
 
-**Quién la usa:** Los hooks de cierre de turno, de pregunta y de permiso. Plazo: `wait_notice.minutes`.
+**Quién la usa:** Los hooks de cierre de turno, de pregunta y de permiso. Plazo: `wait_notice.minutes`. Nace apagado: se prende con `TYCON_WAIT_NOTICE=1`, en Claude Code y en Codex.
 
 **Dónde se prueba:** `scripts/tests/wait-notice.test.js`
 

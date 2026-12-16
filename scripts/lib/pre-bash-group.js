@@ -1,0 +1,197 @@
+'use strict';
+// El grupo de los frenos de consola (historia 10.27): corre en un solo proceso los frenos que la entrada del grupo
+// nombra, cada uno en su hilo y sin tocar su archivo (scripts/lib/pre-bash-member.js), y los dos frenos en bash como
+// procesos hijos. Lo lanza scripts/hooks/pre-bash.js, que junta las respuestas y, si este archivo no carga o se cae,
+// corre aparte cada freno que no dejó su resultado.
+//
+// Por qué: en Windows con el antivirus, cada proceso que arranca se revisa; once frenos en once procesos hacían esperar
+// unos 5 s antes de cada comando. En un proceso, el antivirus revisa Node una vez.
+//
+// Qué deja: por cada freno, apenas termina, su resultado en `<carpeta del evento>/<n>.json`
+// ({ file, code, stdout, stderr, how }): si el grupo se cae a mitad, lo que ya terminó no vuelve a correr.
+// Plazo de cada freno: su reloj propio de la política de fallas más un margen, o su plazo del instalador, o el de la
+// herramienta (600 s). Al vencer, o si su hilo no carga, tira o termina sin código, se lo lanza aparte como hoy y vale
+// lo que decida así; queda su línea FAILED en hook-errors.log. En su hilo, un freno con reloj propio (lib/gate-clock.js)
+// no lo arranca: el reloj sólo corre en el hilo principal. Por eso, si no decide en su hilo, aparte le toca el tope de los
+// relojes (50 s, el máximo que acepta su variable) más el margen, y decide su reloj, como hoy, aunque la variable lo
+// haya alargado.
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const MEMBER = path.join(__dirname, 'pre-bash-member.js');
+const POLICY = path.join(__dirname, '..', 'setup', 'hook-failure-policy.json');
+const PLAZO_DE_LA_HERRAMIENTA_MS = 600 * 1000;
+const MARGEN_MS = 10 * 1000;
+// el reloj más largo que acepta la variable de un freno (lib/gate-clock.js, segundosDelReloj: de 1 a 50)
+const RELOJ_MAXIMO_MS = 50 * 1000;
+const SALIDA_MAXIMA = 4 * 1024 * 1024;
+
+/** El plazo de cada freno, por el nombre de su guion: `{ ms, frenaAlVencer, reloj }` (`reloj`: tiene reloj propio). */
+function plazos(policyFile = POLICY) {
+  const out = new Map();
+  let p = null;
+  try { p = JSON.parse(fs.readFileSync(policyFile, 'utf8')); } catch { return out; }
+  for (const f of Array.isArray(p && p.frenos) ? p.frenos : []) {
+    if (!f || f.evento !== 'PreToolUse' || typeof f.guion !== 'string' || out.has(f.guion)) continue;
+    let ms = PLAZO_DE_LA_HERRAMIENTA_MS;
+    if (Number.isInteger(f.reloj_propio_ms) && f.reloj_propio_ms > 0) ms = f.reloj_propio_ms + MARGEN_MS;
+    else if (Number.isInteger(f.timeout_del_instalador) && f.timeout_del_instalador > 0) ms = f.timeout_del_instalador * 1000;
+    const frenaAlVencer = (Array.isArray(f.fail_closed_today) ? f.fail_closed_today : []).some((c) => c && /reloj|vencid/.test(String(c.camino)));
+    out.set(f.guion, { ms, frenaAlVencer, reloj: Number.isInteger(f.reloj_propio_ms) && f.reloj_propio_ms > 0 });
+  }
+  return out;
+}
+
+/** La herramienta del evento, o null si el evento no se lee o no la trae. */
+function toolOf(input) {
+  try {
+    const e = JSON.parse(input);
+    return e && typeof e === 'object' && typeof e.tool_name === 'string' && e.tool_name ? e.tool_name : null;
+  } catch { return null; }
+}
+
+/** Los frenos que corren con esta herramienta: los que su matcher la nombra; sin herramienta, todos (criterio 3). */
+function select(members, tool) {
+  if (!tool) return members.slice();
+  return members.filter((m) => {
+    try { return new RegExp(`^(?:${m.matcher || '.*'})$`).test(tool); } catch { return true; }
+  });
+}
+
+// El renglón con el nombre del freno primero y la marca que lee el aviso de fallas del arranque
+// (scripts/hooks/hook-failures-notice.js: el control sale de la primera palabra; sin la marca, se saltea callado)
+function anotarFalla(stateDir, nombre, motivo, frena = false) {
+  try {
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.appendFileSync(path.join(stateDir, 'hook-errors.log'), `[${new Date().toISOString()}] ${nombre} ${frena ? 'FRENÓ POR FALLA' : 'FAILED OPEN'}: en el grupo de los frenos de consola (pre-bash), ${motivo}\n\n`, 'utf8');
+  } catch { /* sin dónde anotarlo, el resultado vale igual */ }
+}
+
+function guardar(dir, idx, r) {
+  const final = path.join(dir, `${idx}.json`);
+  const tmp = `${final}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(r));
+  fs.renameSync(tmp, final);
+}
+
+/** Un proceso hijo con el evento por la entrada: `{ code, stdout, stderr, timedOut, error }`. */
+function runProcess(program, args, input, { env, cwd, ms }) {
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawn(program, args, { env, cwd, windowsHide: true }); } catch (error) { resolve({ code: null, stdout: '', stderr: '', error: error.message }); return; }
+    // los pedazos se juntan como bytes y se leen al final: una letra de varios bytes partida entre dos pedazos se leía
+    // como dos signos rotos
+    const out = { o: [], e: [], no: 0, ne: 0 };
+    let done = false;
+    const keep = (k, d) => { const n = k === 'o' ? 'no' : 'ne'; if (out[n] < SALIDA_MAXIMA) { out[k].push(d); out[n] += d.length; } };
+    const text = (k) => Buffer.concat(out[k]).toString('utf8');
+    const finish = (r) => { if (!done) { done = true; clearTimeout(timer); resolve(Object.assign({ stdout: text('o'), stderr: text('e') }, r)); } };
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ya terminó */ } finish({ code: null, timedOut: true }); }, ms);
+    child.stdout.on('data', (d) => keep('o', d));
+    child.stderr.on('data', (d) => keep('e', d));
+    child.on('error', (e) => finish({ code: null, error: e.message }));
+    child.on('close', (code, signal) => finish({ code: code === null ? null : code, error: code === null ? `señal ${signal}` : null }));
+    child.stdin.on('error', () => { /* el freno no leyó la entrada entera */ });
+    child.stdin.end(input);
+  });
+}
+
+/** El intérprete de un freno en bash: `bash`, y en Windows el bash de Git (sin el Node intermedio de run-sh-hook.js). */
+function bashFor({ platform, env, findBash }) {
+  if (platform !== 'win32') return { path: 'bash' };
+  try {
+    const b = (findBash || ((o) => require('./git-bash.js').findGitBash(o)))({ env });
+    return b && b.path ? { path: b.path } : { path: null, reason: (b && b.reason) || 'no encontré Git Bash' };
+  } catch (e) { return { path: null, reason: `no pude buscar Git Bash (${e.message})` }; }
+}
+
+/** Un freno lanzado aparte, como hoy (el camino de respaldo, también para pre-bash.js). */
+async function runApart(member, input, { env = process.env, cwd = process.cwd(), ms = PLAZO_DE_LA_HERRAMIENTA_MS, platform = process.platform, findBash = null, node = process.execPath } = {}) {
+  if (/\.sh$/i.test(member.file)) {
+    const bash = bashFor({ platform, env, findBash });
+    if (!bash.path) return { code: 2, stdout: '', stderr: `🛑 tycon: el freno ${path.basename(member.file)} no pudo correr: ${bash.reason}. Por seguridad, el comando no sigue. Instalá Git para Windows, o avisale a quien mantiene el arnés.`, how: 'aparte', unrun: true };
+    // en Windows un freno en bash se registraba con el lanzador de los .sh en modo freno (run-sh-hook.js --gate), que
+    // frena si el archivo no está o si el freno termina con otra cosa que 0, 1 o 2 (o por una señal): en el grupo, igual
+    const gate = (motivo) => ({ code: 2, stdout: '', stderr: `🛑 tycon: el freno ${path.basename(member.file)} ${motivo}, y un freno sólo termina con 0, 1 o 2. Por seguridad, el comando no sigue. Si se repite, avisale a quien mantiene el arnés.`, how: 'aparte' });
+    if (platform === 'win32' && !fs.existsSync(member.file)) return gate('no está en el disco');
+    const r = Object.assign(await runProcess(bash.path, [member.file], input, { env, cwd, ms }), { how: 'aparte' });
+    if (platform === 'win32' && !r.timedOut && ![0, 1, 2].includes(r.code)) return Object.assign(gate(r.code === null ? `terminó sin código (${r.error || 'una señal'})` : `terminó con el código ${r.code}`), { stdout: r.stdout });
+    return r;
+  }
+  return Object.assign(await runProcess(node, [member.file], input, { env, cwd, ms }), { how: 'aparte' });
+}
+
+/** Un freno en JS en su hilo: `{ code, stdout, stderr, how: 'grupo' }`, o `{ fallo }` si hay que lanzarlo aparte. */
+function runThread(member, input, { dir, idx, ms, env }) {
+  return new Promise((resolve) => {
+    const outFile = path.join(dir, `${idx}.out.jsonl`);
+    let worker;
+    try {
+      // vacío al empezar: el envoltorio y los hilos que el freno cree le agregan, y nada de otro evento se mezcla
+      fs.writeFileSync(outFile, '');
+      worker = new (require('worker_threads').Worker)(MEMBER, { workerData: { preBash: { member: member.file, input, outFile, nested: false } }, argv: [], env: Object.assign({}, env), stdout: true, stderr: true });
+    } catch (e) { resolve({ fallo: `no cargó en su hilo (${e.message})` }); return; }
+    let thrown = null;
+    let settled = false;
+    // al vencer se contesta en el acto: un hilo trabado en una llamada que no vuelve (un git colgado) no termina aunque
+    // se lo pare, y esperarlo trababa al grupo entero
+    const timer = setTimeout(() => {
+      settled = true;
+      try { worker.terminate(); } catch { /* ya terminó */ }
+      resolve({ fallo: `no decidió en ${Math.round(ms / 1000)} s` });
+    }, ms);
+    worker.on('error', (e) => { thrown = e; });
+    worker.on('exit', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      let stdout = '';
+      let stderr = '';
+      try {
+        for (const l of fs.readFileSync(outFile, 'utf8').split('\n')) {
+          if (!l) continue;
+          const [c, t] = JSON.parse(l);
+          if (c === 'o') stdout += t; else stderr += t;
+        }
+      } catch { /* no escribió nada */ }
+      if (thrown) resolve({ fallo: `se cayó en su hilo (${String(thrown.message).split('\n')[0].slice(0, 200)})` });
+      else if (!Number.isInteger(code)) resolve({ fallo: 'terminó su hilo sin código' });
+      else resolve({ code, stdout, stderr, how: 'grupo' });
+    });
+  });
+}
+
+/**
+ * Corre los frenos. `members`: `[{ file, matcher }]` en el orden de la lista. Devuelve los resultados en ese orden, sólo
+ * de los que corrieron: `[{ file, code, stdout, stderr, how, timedOut?, frenaAlVencer? }]`. Cada uno queda además en
+ * `dir` apenas termina.
+ */
+async function run({ input, members, dir, stateDir, env = process.env, cwd = process.cwd(), platform = process.platform, findBash = null, policy = null, plazoMs = null, relojMs = RELOJ_MAXIMO_MS + MARGEN_MS }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const tabla = policy || plazos();
+  const chosen = select(members, toolOf(input));
+  const runs = chosen.map(async (m) => {
+    const idx = members.indexOf(m);
+    const nombre = path.basename(m.file);
+    const p = tabla.get(nombre) || { ms: PLAZO_DE_LA_HERRAMIENTA_MS, frenaAlVencer: false };
+    const ms = plazoMs || p.ms;
+    let r;
+    if (/\.sh$/i.test(m.file)) r = await runApart(m, input, { env, cwd, ms, platform, findBash });
+    else {
+      const t = await runThread(m, input, { dir, idx, ms, env });
+      if (t.fallo) {
+        anotarFalla(stateDir, nombre, `${t.fallo}: lo corro aparte`);
+        // aparte, un freno con reloj propio lo arranca: le toca el tope de los relojes, para que decida su reloj
+        r = await runApart(m, input, { env, cwd, ms: p.reloj ? Math.max(ms, relojMs) : ms, platform, findBash });
+      } else r = t;
+    }
+    if (r.timedOut) anotarFalla(stateDir, nombre, `no decidió en ${Math.round(ms / 1000)} s ${p.frenaAlVencer ? 'y su política frena al vencer' : 'y pasa, como un gancho vencido'}`, p.frenaAlVencer);
+    else if (r.code === null) anotarFalla(stateDir, nombre, `no pudo correr (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)}) ${p.frenaAlVencer ? 'y su política frena' : 'y pasa, como un gancho suelto que no corre'}`, p.frenaAlVencer);
+    const out = { file: m.file, code: r.code, stdout: r.stdout || '', stderr: r.stderr || '', how: r.how, timedOut: Boolean(r.timedOut), frenaAlVencer: p.frenaAlVencer, error: r.error || null };
+    try { guardar(dir, idx, out); } catch { /* sin dónde dejarlo, cuenta igual */ }
+    return out;
+  });
+  return Promise.all(runs);
+}
+
+module.exports = { run, runApart, select, toolOf, plazos, bashFor, PLAZO_DE_LA_HERRAMIENTA_MS };
