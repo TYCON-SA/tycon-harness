@@ -514,6 +514,20 @@ function cmdAdhoc(sub, payloadJson) {
       if (r.problema) { console.error(`marker.js adhoc test --repo: ${r.problema}; no corrí nada.`); process.exit(2); }
       repo = r.raiz;
     }
+    // los controles del commit, en seco, ANTES de correr (T-1263): lo que piden (un comentario «stable-data», un nombre
+    // real) cambia la huella, y pedido después de una corrida verde la vencía y obligaba a repetirla entera. Con lo del
+    // disco que ya pasó, la mirada de después no vuelve a correr el gancho (queda anotado por árbol)
+    const controlesDelCommit = (repos) => require('./commit-checks-first.js').antesDeRevisar({ repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el camino corto', accion: 'no está listo para revisar', volver: 'volvé a correr `adhoc test`' });
+    const reposAMirar = () => (repo ? [repo] : adhocBase.reposDelCarril(a)).filter((r) => adhocBase.sigueElRepo(r));
+    {
+      const previos = reposAMirar();
+      const antesDeCorrer = previos.length ? controlesDelCommit(previos) : {};
+      if (antesDeCorrer.error) {
+        appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 1, antesDeCorrer: true, motivo: antesDeCorrer.error.slice(0, 600), ...(repo ? { repo } : {}) });
+        console.error(`marker.js adhoc test: no corrí las pruebas: ${antesDeCorrer.error}. Arreglalo antes: un arreglo después de la corrida la vence.`);
+        process.exit(1);
+      }
+    }
     // la huella antes de correr: es lo que se probó, aunque las pruebas escriban algo
     const huella = adhocBase.huellaDelCarril(a);
     const huellaDelRepo = repo ? adhocBase.huellaDelCarril(a, undefined, { repo }) : null;
@@ -559,7 +573,7 @@ function cmdAdhoc(sub, payloadJson) {
         appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 0, sinRepos: true, ...(repo ? { repo } : {}) });
         console.error('⚠️  marker.js adhoc test: el carril no tiene ningún repo en disco: los controles del commit no se corrieron.');
       }
-      const antes = require('./commit-checks-first.js').antesDeRevisar({ repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el camino corto', accion: 'no está listo para revisar', volver: 'volvé a correr `adhoc test`' });
+      const antes = controlesDelCommit(repos);
       if (antes.error) {
         appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 1, motivo: antes.error.slice(0, 600), ...(repo ? { repo } : {}) });
         console.error(`marker.js adhoc test: las pruebas pasaron, pero ${antes.error}.`);

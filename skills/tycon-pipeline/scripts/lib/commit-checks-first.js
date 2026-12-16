@@ -25,7 +25,8 @@
  *
  * Lo llaman `pipeline.js advisors` y `smart-reloop` (por `congelarVuelta`) y `marker.js freeze-adversarial` y
  * `mark-adversarial-launched` (por `congelarPase`), antes de sellar y copiar lo que se va a mirar. Y antes que ellos, el
- * cierre de «Correr las pruebas» (`complete-step run-tests`) y cada verde de `adhoc test` en el camino corto (T-822): el
+ * cierre de «Correr las pruebas» (`complete-step run-tests`) y `adhoc test` en el camino corto, antes de correr (T-1263) y
+ * en cada verde (T-822): el
  * arreglo que piden (un comentario «stable-data», un nombre real) entra antes de pedir los revisores, y el pedido llega
  * con el árbol ya pasado, sin gastar la vuelta.
  *
