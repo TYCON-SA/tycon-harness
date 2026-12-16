@@ -46,9 +46,16 @@ function blobsDe(repo, ref) {
 
 /** Lo que el índice del destino agrega contra `base`: `[{ ruta, blob }]`. */
 function agregados(repo, base) {
-  const partes = git(repo, ['diff', '--cached', '--name-status', '--no-renames', '-z', base]).toString('utf8').split('\0');
+  // con renombres, como los lee el portón: un archivo que se renombra dentro del destino no es de la mudanza
+  const partes = git(repo, ['diff', '--cached', '--name-status', '-M', '-z', base]).toString('utf8').split('\0');
   const nuevas = [];
-  for (let i = 0; i + 1 < partes.length; i += 2) if (partes[i].charAt(0) === 'A') nuevas.push(partes[i + 1]);
+  for (let i = 0; i < partes.length;) {
+    const letra = (partes[i] || '').charAt(0);
+    if (!letra) { i += 1; continue; }
+    if (letra === 'R' || letra === 'C') { i += 3; continue; }
+    if (letra === 'A') nuevas.push(partes[i + 1]);
+    i += 2;
+  }
   const indice = new Map();
   for (const e of git(repo, ['ls-files', '-s', '-z']).toString('utf8').split('\0')) {
     const m = /^\d+ ([0-9a-f]+) 0\t(.+)$/s.exec(e);
@@ -73,7 +80,11 @@ function armar({ from, commit, to, name, base = 'HEAD', sourceName }) {
     const bytes = git(to, ['show', `:${a.ruta}`]);
     files.push({ path: a.ruta, from: de, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
   }
-  if (!files.length) throw new Error('ningún archivo agregado en el destino está idéntico en el commit de origen');
+  if (!files.length) {
+    throw new Error(!missing.length && base === 'HEAD'
+      ? 'el destino no agrega nada contra HEAD: si la mudanza ya está commiteada en la rama, pasá --base con la rama de la que salió (por ejemplo --base origin/main)'
+      : 'ningún archivo agregado en el destino está idéntico en el commit de origen');
+  }
   const manifiesto = { v: 1, source: { repo: sourceName || path.basename(path.resolve(from)), commit: sha }, files };
   fs.mkdirSync(path.dirname(destino), { recursive: true });
   fs.writeFileSync(destino, `${JSON.stringify(manifiesto, null, 2)}\n`);

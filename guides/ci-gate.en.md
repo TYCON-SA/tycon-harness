@@ -220,7 +220,8 @@ exemptions or reviewers, when all of these hold:
 - each file in the manifest is new in the repo (neither there before nor a rename) and has that fingerprint. With a
   single different one, the manifest accepts no story and blocks (`mudanza-no-coincide`). If it cannot be read, it also
   blocks (`mudanza-ilegible`);
-- its story number was not in the repo before the pull request;
+- its story number (ignoring quotes, spaces and case) was not in the repo before the pull request and is not at the tip
+  of the base;
 - all the evidence of its key that the pull request adds or changes (`.advisors/dod-runtime/<key>*`,
   `.advisors/pipeline-runs/<key>*/`) is in the manifest. If the pull request brings other evidence, the story goes back
   to its rules, with a warning saying why (`mudanza-no-aplica`).

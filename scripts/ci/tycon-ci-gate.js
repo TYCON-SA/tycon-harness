@@ -1353,7 +1353,8 @@ function revisarConstancias({ repo, base, staged, fase }) {
 //     de su clave que el pedido agrega o cambia también está en el manifiesto. Si no, vuelve a sus reglas de siempre,
 //     con un aviso que dice por qué (`mudanza-no-aplica`).
 // Una historia mudada no es una transición: el portón no le revisa evidencia, exenciones ni revisores, y lo dice.
-const CARPETA_DE_MUDANZAS = /^\.tycon\/story-moves\/[^/]+\.json$/i;
+// el nombre del manifiesto sale en la salida del portón: sólo letras, números, punto, guion y guion bajo
+const CARPETA_DE_MUDANZAS = /^\.tycon\/story-moves\/[A-Za-z0-9._-]+\.json$/;
 const HUELLA_SHA256 = /^[0-9a-f]{64}$/;
 
 /** Los bytes de `rel` en `ref` (el índice con ''), o null. La huella se toma de los bytes, no del texto. */
@@ -1386,11 +1387,13 @@ function leerManifiesto(texto) {
   if (o.v !== 1) return { error: 'falta `v: 1`' };
   const s = o.source;
   if (!s || typeof s.repo !== 'string' || !s.repo.trim()) return { error: 'falta `source.repo`' };
+  // lo que nombra el origen sale en la salida del portón: un renglón de más inyectaría un mensaje de la plataforma
+  if (/[\u0000-\u001f\u007f]/.test(s.repo) || s.repo.length > 200) return { error: '`source.repo` trae saltos de renglón o caracteres de control' };
   if (typeof s.commit !== 'string' || !/^[0-9a-f]{7,64}$/i.test(s.commit)) return { error: '`source.commit` no es un commit' };
   if (!Array.isArray(o.files) || !o.files.length) return { error: '`files` está vacío' };
   const vistos = new Set();
   for (const f of o.files) {
-    if (!f || typeof f.path !== 'string' || !f.path || /(^|\/)\.\.(\/|$)|^\/|\\/.test(f.path)) return { error: 'un archivo sin `path` válido' };
+    if (!f || typeof f.path !== 'string' || !f.path || /(^|\/)\.\.(\/|$)|^\/|\\|[\u0000-\u001f\u007f]/.test(f.path)) return { error: 'un archivo sin `path` válido' };
     if (typeof f.sha256 !== 'string' || !HUELLA_SHA256.test(f.sha256)) return { error: `\`${f.path}\` no trae \`sha256\`` };
     if (vistos.has(f.path)) return { error: `\`${f.path}\` aparece dos veces` };
     vistos.add(f.path);
@@ -1430,13 +1433,31 @@ function mudanzasDelPedido({ repo, viejo, refNuevo, staged }) {
   return { aceptados, cambios, hallazgos, ninguno: !manifiestos.length };
 }
 
-/** Los números de historia que ya estaban en `ref` (cualquier `story:` al principio de un renglón de un `.md`). */
-function numerosEn(repo, ref) {
+/** Un número de historia como se compara en la mudanza: el escalar del frontmatter, sin comillas, espacios ni mayúsculas. */
+function numeroComparable(id) {
+  let v = String(id == null ? '' : id).replace(/\r/g, '').trim();
+  const q = /^(["'])(.*?)\1/.exec(v);
+  v = q ? q[2] : v.replace(/\s+#.*$/, '');
+  return v.replace(/^["']|["']$/g, '').trim().toLowerCase();
+}
+
+/**
+ * Los números de historia que ya estaban en cada `ref` (cualquier `story:` al principio de un renglón de un `.md`), o
+ * null si git no contestó. Se lee como texto aunque un `.gitattributes` lo declare binario (`-a`), y con la config de
+ * salida fija: el pedido trae su propio `.gitattributes` y la máquina su propia config, y ninguno apaga este chequeo.
+ */
+function numerosEn(repo, refs) {
   const out = new Set();
-  if (!ref) return out;
-  let t = '';
-  try { t = git(repo, ['grep', '-h', '-E', '^story:', ref, '--', '*.md'], { maxBuffer: 64 * 1024 * 1024 }); } catch (e) { if (e.status !== 1) return null; }
-  for (const l of t.split('\n')) { const id = l.replace(/^story:\s*/, '').replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, ''); if (id) out.add(id); }
+  const fija = ['-c', 'grep.lineNumber=false', '-c', 'grep.column=false', '-c', 'color.grep=never', '-c', 'color.ui=never',
+    '-c', 'grep.fullName=false', '-c', 'grep.extendedRegexp=true', '-c', 'grep.patternType=extended'];
+  for (const ref of [...new Set(refs.filter(Boolean))]) {
+    let t = '';
+    try { t = git(repo, [...fija, 'grep', '-a', '-h', '--no-color', '-E', '-e', '^story:', ref, '--', '*.md'], { maxBuffer: 64 * 1024 * 1024 }); } catch (e) { if (e.status !== 1) return null; }
+    for (const l of t.split('\n')) {
+      const id = numeroComparable(l.replace(/\r$/, '').replace(/^story:/, ''));
+      if (id) out.add(id);
+    }
+  }
   return out;
 }
 
@@ -1496,9 +1517,10 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
   const mudanzaDe = (rel, id) => {
     const entrada = mud.aceptados.get(rel);
     if (!entrada) return null;
-    if (numerosDeAntes === undefined) numerosDeAntes = numerosEn(repo, staged ? refDeAntes() : (mergeBase(repo, base, 'HEAD') || base));
+    // lo de antes y, en el pedido, también la punta de la base: un número que entró a la base después de abrir la rama
+    if (numerosDeAntes === undefined) numerosDeAntes = numerosEn(repo, staged ? [refDeAntes()] : [mergeBase(repo, base, 'HEAD'), base]);
     if (numerosDeAntes === null) return { noAplica: 'no pude leer qué historias había antes en el repo' };
-    if (numerosDeAntes.has(String(id))) return { noAplica: `la historia ${id} ya estaba en el repo` };
+    if (numerosDeAntes.has(numeroComparable(id))) return { noAplica: `la historia ${id} ya estaba en el repo` };
     const pref = prefijoDeEvidencia(id, path.join(repo, rel));
     if (!pref) return { noAplica: 'no pude calcular la clave de su evidencia' };
     const clave = pref.slice(0, -1);
@@ -2449,7 +2471,7 @@ function main() {
   const mudadas = r.mudanzas || [];
   if (mudadas.length) {
     const origenes = [...new Set(mudadas.map((m) => `${m.origen.repo} @ ${m.origen.commit.slice(0, 12)} (${m.manifiesto})`))];
-    console.log(`tycon-ci-gate: ${mudadas.length} historia(s) mudada(s) de otro repo, idénticas al manifiesto: ${origenes.map(textoDeAfuera).join(' · ')}`);
+    console.log(`tycon-ci-gate: ${mudadas.length} historia(s) mudada(s) de otro repo, idénticas al manifiesto: ${origenes.map((o) => WMG.seguro(textoDeAfuera(o))).join(' · ')}`);
     for (const m of mudadas) console.log(`   · ${m.story} — ${m.archivo}`);
     console.log('   El portón no les revisó evidencia, exenciones ni revisores: ya los tuvieron en el origen. Lo que vale la mudanza es la aprobación del dueño del código en este pedido.');
   }

@@ -230,7 +230,8 @@ exenciones ni revisores, si se cumplen todas estas condiciones:
 - cada archivo del manifiesto es nuevo en el repo (ni estaba antes ni es un renombre) y tiene esa huella. Con uno solo
   distinto, el manifiesto no acepta ninguna historia y frena (`mudanza-no-coincide`). Si no se puede leer, también
   frena (`mudanza-ilegible`);
-- su número de historia no estaba en el repo antes del pedido;
+- su número de historia (sin contar comillas, espacios ni mayúsculas) no estaba en el repo antes del pedido ni está en la
+  punta de la base;
 - toda la evidencia de su clave que el pedido agrega o cambia (`.advisors/dod-runtime/<clave>*`,
   `.advisors/pipeline-runs/<clave>*/`) está en el manifiesto. Si el pedido trae otra evidencia, la historia vuelve a sus
   reglas, con un aviso que dice por qué (`mudanza-no-aplica`).

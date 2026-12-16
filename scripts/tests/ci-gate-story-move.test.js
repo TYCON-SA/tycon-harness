@@ -200,3 +200,90 @@ test('T10 Herramienta_ArmaElManifiesto — compara con el commit de origen y dej
   assert.deepStrictEqual(reglas(res.hallazgos), [], JSON.stringify(res.hallazgos));
   assert.strictEqual((res.mudanzas || []).length, 1);
 });
+
+/** Una historia del repo (en `base`) que el pedido mueve a la ruta de la mudanza y pasa a done, con su manifiesto. */
+function historiaDelRepoMovida(t, { antes, preparar } = {}) {
+  const r = repo(t, 'cigate-mudanza-trampa-');
+  r.escribir('specs/a-1.md', antes || STORY().replace('status: done', 'status: in-progress'));
+  if (preparar) preparar(r);
+  const base = r.commit();
+  return { r, base };
+}
+
+test('T11 RenombreDisfrazado_Frena — un .gitattributes del pedido no esconde que el número ya estaba', (t) => {
+  const { r, base } = historiaDelRepoMovida(t);
+  r.git('rm', '-q', 'specs/a-1.md');
+  r.escribir('docs/copia.txt', STORY().replace('status: done', 'status: in-progress'));
+  r.escribir('.gitattributes', 'specs/a-1.md -diff\n*.md -diff\n');
+  for (const [p, a] of Object.entries(MUDADOS)) r.escribir(p, a.txt);
+  r.escribir('.tycon/story-moves/acme-parte-2.json', manifiesto());
+  r.commit();
+  for (const staged of [false]) {
+    const res = revisar(r, { base, staged });
+    assert.deepStrictEqual(res.mudanzas || [], [], JSON.stringify(res.mudanzas));
+    assert.ok(deLaHistoria(res).length, JSON.stringify(res.hallazgos));
+  }
+});
+
+test('T12 NumeroDeLaBaseEscritoDistinto_Frena — comillas, espacios, comentario, CRLF o mayúsculas no cambian el número', (t) => {
+  for (const linea of ['story: "A-1"  # nota\r\n', 'story: " A-1 "\n', "story: 'a-1'\n", 'story: A-1\r\n']) {
+    const { r, base } = historiaDelRepoMovida(t, { antes: `---\n${linea}status: in-progress\n---\n# vieja\n` });
+    r.git('rm', '-q', 'specs/a-1.md');
+    for (const [p, a] of Object.entries(MUDADOS)) r.escribir(p, a.txt);
+    r.escribir('.tycon/story-moves/acme-parte-2.json', manifiesto());
+    r.commit();
+    const res = revisar(r, { base });
+    assert.deepStrictEqual(res.mudanzas || [], [], `${JSON.stringify(linea)}: ${JSON.stringify(res.mudanzas)}`);
+  }
+});
+
+test('T13 ConfigDeGrep_NoApagaElChequeo — números de renglón, columna o color en la config de git no esconden el número', (t) => {
+  const { r, base } = historiaDelRepoMovida(t);
+  for (const [k, v] of [['grep.lineNumber', 'true'], ['grep.column', 'true'], ['color.grep', 'always'], ['grep.fullName', 'true']]) r.git('config', k, v);
+  r.git('rm', '-q', 'specs/a-1.md');
+  for (const [p, a] of Object.entries(MUDADOS)) r.escribir(p, a.txt);
+  r.escribir('.tycon/story-moves/acme-parte-2.json', manifiesto());
+  r.commit();
+  assert.deepStrictEqual(revisar(r, { base }).mudanzas || [], []);
+});
+
+test('T14 NumeroQueEntroAMainDespues_Frena — un número que la base sumó después de abrir la rama también cuenta', (t) => {
+  const r = repo(t, 'cigate-mudanza-main-');
+  const raiz = r.base;
+  r.git('checkout', '-q', '-b', 'mudanza');
+  for (const [p, a] of Object.entries(MUDADOS)) r.escribir(p, a.txt);
+  r.escribir('.tycon/story-moves/acme-parte-2.json', manifiesto());
+  r.commit();
+  r.git('checkout', '-q', 'main');
+  r.escribir('specs/otra/a-1.md', STORY().replace('status: done', 'status: in-progress'));
+  const main = r.commit();
+  r.git('checkout', '-q', 'mudanza');
+  assert.ok(raiz);
+  assert.deepStrictEqual(revisar(r, { base: main }).mudanzas || [], []);
+});
+
+test('T15 OrigenConRenglones_Ilegible — el nombre del origen no puede inyectar renglones en la salida', (t) => {
+  const texto = JSON.stringify({ v: 1, source: { repo: 'acme\n::error::falso', commit: 'a'.repeat(40) }, files: JSON.parse(manifiesto()).files });
+  const res = revisar(mudanza(t, { manifiestoTexto: texto }));
+  assert.ok(reglas(res.hallazgos).includes('mudanza-ilegible'), JSON.stringify(res.hallazgos));
+});
+
+test('T16 Herramienta_RenombreYBase — no mete un renombre interno y dice qué pasa con la base', (t) => {
+  const origen = repo(t, 'mudanza-origen2-');
+  for (const a of Object.values(MUDADOS)) origen.escribir(a.from, a.txt);
+  origen.escribir('docs/guia.md', 'una guía\n');
+  const commit = origen.commit();
+  const destino = repo(t, 'mudanza-destino2-');
+  destino.escribir('docs/guia.md', 'una guía\n');
+  const base = destino.commit();
+  destino.git('mv', 'docs/guia.md', 'docs/guia-nueva.md');
+  for (const [p, a] of Object.entries(MUDADOS)) destino.escribir(p, a.txt);
+  destino.commit();
+  const sinBase = spawnSync(process.execPath, [TOOL, '--from', origen.dir, '--commit', commit, '--to', destino.dir, '--name', 'x', '--json'], { encoding: 'utf8' });
+  assert.strictEqual(sinBase.status, 1);
+  assert.match(sinBase.stderr, /--base/, 'con la mudanza commiteada y sin --base, lo dice');
+  const out = spawnSync(process.execPath, [TOOL, '--from', origen.dir, '--commit', commit, '--to', destino.dir, '--name', 'x', '--base', base, '--json'], { encoding: 'utf8' });
+  assert.strictEqual(out.status, 0, out.stderr);
+  const m = JSON.parse(fs.readFileSync(path.join(destino.dir, '.tycon/story-moves/x.json'), 'utf8'));
+  assert.ok(!m.files.some((f) => f.path === 'docs/guia-nueva.md'), 'un renombre interno no va al manifiesto');
+});
