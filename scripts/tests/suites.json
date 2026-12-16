@@ -7668,6 +7668,12 @@
       "requiere": []
     },
     {
+      "__nota": "historia 10.6: el corredor de las portables cuenta las pruebas que no corrieron: cero ejecutadas es rojo, un resumen de node:test que no se lee no es verde, 77 o la marca de no medida cuentan como no medidas, y las salteadas se publican y se comparan con su línea de base por plataforma. Lanza el corredor sobre raíces de juguete (~1 min).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-skips.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las sondas del arreglo rápido del ensayo de Windows (scripts/tests/windows/waiver-probe.js) traen lo que exige marker.js adhoc set y llegan a la firma; corre en cualquier máquina con el chequeo previo de la firma, sin firmar ni escribir.",
       "raiz": "arnes",
       "ruta": "tests/windows-probe-adhoc.test.js",
