@@ -57,7 +57,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { SUITES: REPO_RULES, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
+const { SUITES: REPO_RULES, ARGS: REPO_RULES_ARGS, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
 
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
@@ -728,7 +728,7 @@ function realDeps(repo, env) {
       let ran = 0;
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
-        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
         // un filtro que no encuentra su caso sale 0 sin correr nada
         if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
