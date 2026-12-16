@@ -355,6 +355,9 @@ del plazo decide igual que del lado Claude, contando los registros de verdad del
 cuando la persona contesta. Sin `UserPromptSubmit` registrado, la vuelta la detecta el proceso del plazo por el hilo:
 cierra con `answered` o `kept-working` y no avisa. Caso: T19 de `scripts/tests/wait-notice.test.js`.
 
+En las dos herramientas nace apagado: se registra sólo con `TYCON_WAIT_NOTICE=1` (del lado Codex, el desplegador
+decide con la misma lista de ganchos que Claude Code).
+
 ## La cita de la aprobación del plan (ESC-C6) — ③ asimetría DECLARADA (2026-10-22)
 
 **Claude Code**: el freno de seguridad lee la conversación guardada y frena `marker.js complete-step approve-plan

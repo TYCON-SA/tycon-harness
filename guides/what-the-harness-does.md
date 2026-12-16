@@ -449,7 +449,8 @@ Y uno que no bloquea nada pero salva el día: **el que mira el disco, no la sali
 *(`missing-path-notice.js`)*. Avisa cuando un comando de lectura nombró una ruta que no existe —
 para que un listado vacío no se lea como *"acá no hay nada"*. Ante un comando que no puede
 interpretar con certeza, **se calla y pierde el caso**: hablar ante la duda es cómo mueren estos
-controles.
+controles. Nace apagado, porque casi nunca tenía qué decir: se prende con
+`TYCON_MISSING_PATH_NOTICE=1`.
 
 **Cómo se cuenta**: *"no puedo tocar código sin decir qué estoy haciendo, y no puedo escribir el
 código antes que el test."*
