@@ -2771,7 +2771,12 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
   const salida = harness
     ? '  Sacalos del cambio, o ampliá la lista con «marker.js adhoc set»: vuelve a pedir el sí de una persona, y por delegación la lista nueva contiene entera la firmada.'
     : '  Sacalos del cambio, o pedile al dev que amplíe la lista: con su sí, corré «marker.js adhoc set» con la lista nueva, solo; lo aprueba él en la ventana o el cuadro, como al abrir.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
+  // sacarlos del cambio no pide firma: devolver a la base lo que una prueba regrabó pasa el carril aunque no esté en la
+  // lista (T-1294), y sin decirlo la sesión cerraba el carril y pedía otro (T-1342)
+  const sacar = '  Para sacar del cambio lo que no es tuyo (lo que regrabó una prueba, por ejemplo): `git restore -- <ruta o carpeta>`,\n' +
+    '  corrido solo, sin otros comandos en la línea. El camino corto deja volver al último commit aunque no esté en la lista,\n' +
+    '  sin otra firma. Un archivo nuevo, sin seguir por git, se borra o se mueve fuera de la copia.';
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────

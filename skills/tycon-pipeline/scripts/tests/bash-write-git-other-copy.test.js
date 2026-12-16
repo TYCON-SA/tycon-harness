@@ -584,3 +584,33 @@ test('T20 RestoreToTheBaseInOwnCopy_Passes — volver al último commit en la co
   // la forma simple sigue pasando
   assert.equal(gate('git restore src/other.js'), '');
 });
+
+// T21 RestoreChained_SaysToRunItAlone
+// 🔴 Falla con: `git restore -- <carpeta> && git status` frenado como fuera de la lista sin decir que el restore solo pasa:
+// la sesión cerraba el carril y pedía otra firma para sacar del cambio lo que una prueba regrabó (T-1342).
+test('T21 RestoreChained_SaysToRunItAlone — la carpeta sola pasa; encadenado frena con la salida; en otra copia, sin ella', () => {
+  const { own, other, gate } = setup();
+  fs.mkdirSync(path.join(own, 'capturas'));
+  fs.writeFileSync(path.join(own, 'capturas', 'a.js'), 'a\n');
+  fs.writeFileSync(path.join(own, 'capturas', 'b.js'), 'a\n');
+  git(own, 'add', 'capturas');
+  git(own, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'capturas');
+  const regrabar = () => { for (const f of ['a.js', 'b.js']) fs.writeFileSync(path.join(own, 'capturas', f), 'regrabada\n'); };
+  regrabar();
+  const SOLO = /corré el `git restore` solo/;
+  // encadenado con lecturas: frena (otra parte del comando podría escribir) y dice cómo salir
+  const encadenado = gate('git restore -- capturas && git status --short | wc -l');
+  assert.match(encadenado, OUT_OF_LIST);
+  assert.match(encadenado, SOLO);
+  // solo, la carpeta entera vuelve a la base y pasa
+  assert.equal(gate('git restore -- capturas'), '');
+  // una escritura que no vuelve a la base no lleva la pista: fuera de la lista, como siempre
+  assert.doesNotMatch(gate('echo x > src/other.js && git status'), SOLO);
+  // otra fuente no es la base: frena sin la pista
+  assert.doesNotMatch(gate('git restore --source HEAD~1 -- capturas && git status'), SOLO);
+  // en otra copia, volver a la base borraría lo que otra sesión no guardó: frena sin la pista
+  fs.writeFileSync(path.join(other, 'src', 'other.js'), 'c\n');
+  const otra = gate(`git -C ${other} restore src/other.js && git status`);
+  assert.match(otra, OUT_OF_LIST);
+  assert.doesNotMatch(otra, SOLO);
+});
