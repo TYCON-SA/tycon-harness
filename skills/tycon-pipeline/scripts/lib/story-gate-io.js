@@ -329,6 +329,20 @@ function nombresQueLleganDelComando(cmd, cwd = process.cwd()) {
 }
 
 /**
+ * Para el freno de consola: anota en `lleganA` (abs de la carpeta → nombres, o null) lo que cae en cada carpeta destino
+ * de una copia, para que `primeraGraveSinCarril` cuente sólo eso y no todos sus archivos (T-1305). `destinos`: los del
+ * lector (`{ raw, abs }`); `otros`, rutas que escribe otra cosa (no se sabe qué cae). Un mismo abs con un destino que
+ * no se sabe queda en null. Una carpeta donde un destino relativo puede caer por un `cd` que no se sigue no se anota:
+ * ahí cuenta la carpeta entera.
+ */
+function anotarLlegadas(lleganA, cmd, cwd, destinos, otros) {
+  const llegan = nombresQueLleganDelComando(cmd, cwd);
+  const anotar = (a, n) => { const v = lleganA.has(a) ? lleganA.get(a) : []; lleganA.set(a, v && n ? [...new Set([...v, ...n])] : null); };
+  for (const d of destinos) anotar(d.abs, llegan.get(d.raw) || null);
+  for (const a of otros) anotar(a, null);
+}
+
+/**
  * La ruta con las mayúsculas que guarda el disco: en macOS y Windows, `scripts/Hooks/x.js` es `scripts/hooks/x.js`, y
  * las reglas comparan el texto. La parte que existe la da el sistema; lo que falta se agrega tal cual. En un disco que
  * distingue mayúsculas, otra grafía no existe y la ruta queda como vino.
@@ -1071,5 +1085,5 @@ module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
-  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, nombresQueLleganDelComando, conMayusculasDelDisco,
+  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
 };
