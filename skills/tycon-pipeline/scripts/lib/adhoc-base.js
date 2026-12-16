@@ -344,7 +344,7 @@ const corto = (sha) => String(sha).slice(0, 12);
  *  - otro `origin`, o una base sin `origen` (de un carril viejo): no se le cree a sus ramas, que podrían traer esta misma
  *    rama como `main`. Se mide desde el punto de salida de la base anotada, con aviso; sin ella, no se mide.
  */
-function laBase(repo, adhoc, nacido) {
+function laBase(repo, adhoc, nacido, { pedidoAbierto, estado } = {}) {
   // el arreglo de un rojo de CI (lib/ci-red-lane.js) se mide desde la punta del pedido que dio rojo: lo ya revisado del
   // pedido no suma al tope ni pide revisores
   const delPedido = adhoc && adhoc.ciRojo && adhoc.ciRojo.puntas && adhoc.ciRojo.puntas[repo];
@@ -374,12 +374,16 @@ function laBase(repo, adhoc, nacido) {
     if (candidatas.length) {
       const M = candidatas.sort((a, b) => a.adelante - b.adelante)[0].sha;
       // lo que la rama ya guardó con su constancia no se vuelve a medir: se mide desde esa punta
-      const p = puntaConConstancia(repo, M, { adhoc });
+      const conEstado = estado ? { dir: estado } : {};
+      const p = puntaConConstancia(repo, M, { adhoc, ...conEstado });
       if (p.sha) return { sha: p.sha, de: 'constancia', ...(p.aviso ? { aviso: p.aviso } : {}) };
       // con main traído después de la punta, la punta juntada con main (fila 262)
-      const j = p.aviso ? { sha: null } : puntaJuntadaConMain(repo, M, { adhoc });
+      const j = p.aviso ? { sha: null } : puntaJuntadaConMain(repo, M, { adhoc, ...conEstado });
       if (j.sha) return { sha: j.sha, de: 'constancia-con-main', ...(j.aviso ? { aviso: j.aviso } : {}) };
-      const aviso = p.aviso || j.aviso;
+      // una rama apilada sobre otra con pedido abierto y revisada en esta máquina se mide desde su punta (T-1357)
+      const ap = p.aviso || j.aviso ? { sha: null } : puntaApilada(repo, M, { adhoc, ...conEstado, ...(pedidoAbierto ? { pedidoAbierto } : {}) });
+      if (ap.sha) return { sha: ap.sha, de: 'apilada', apilada: { pedido: ap.pedido, rama: ap.rama, punta: ap.sha } };
+      const aviso = p.aviso || j.aviso || ap.aviso;
       return { sha: M, de: 'integracion', ...(aviso ? { aviso } : {}) };
     }
   }
@@ -473,7 +477,13 @@ function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), 
     if (!rels.length) return { anotado: false };
     const rama = ramaDe(repo);
     if (!rama) return no('HEAD suelto, sin rama');
-    const renglon = { ts: ahora, repo: rutaReal(repo), rama, base: e.base.sha, carril: idDelCarril(adhoc), marca: !!(adhoc && adhoc.riesgoAlto), archivos: contenidosDe(repo, rels) };
+    // con los revisores y el pase vigentes para lo que guarda (un pase salteado no cuenta): sólo un guardado así le sirve de
+    // base a una rama apilada encima (`puntaApilada`, T-1357)
+    const revisado = !!(adhoc && adhoc.revisores && adhoc.pase && !adhoc.pase.salteado) && (() => {
+      const huella = module.exports.huellaDelCarril(adhoc, medida);
+      return constanciaVigente(adhoc.revisores, adhoc, medida, { huella }) && constanciaVigente(adhoc.pase, adhoc, medida, { huella });
+    })();
+    const renglon = { ts: ahora, repo: rutaReal(repo), rama, base: e.base.sha, carril: idDelCarril(adhoc), marca: !!(adhoc && adhoc.riesgoAlto), revisado, archivos: contenidosDe(repo, rels) };
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, GUARDADOS), `${JSON.stringify(renglon)}\n`);
     return { anotado: true };
@@ -523,7 +533,7 @@ function ramasDelCarril({ adhoc, repo, dir = estadoDelArnes() } = {}) {
 
 const esContenido = (x) => x === null || (typeof x === 'string' && ES_SHA.test(x));
 /** Los guardados anotados de ese repo y esa rama, del más nuevo al más viejo. Un renglón que no se lee lo dice el aviso. */
-function guardadosDe(dir, repo, rama) {
+function guardadosDe(dir, repo, rama, { delRepo = (r) => r === repo } = {}) {
   let texto;
   try { texto = fs.readFileSync(path.join(dir, GUARDADOS), 'utf8'); } catch (e) {
     if (e.code === 'ENOENT') return { lista: [] };
@@ -537,7 +547,7 @@ function guardadosDe(dir, repo, rama) {
     const forma = g && ES_SHA.test(String(g.base)) && g.archivos && typeof g.archivos === 'object'
       && Object.values(g.archivos).every((c) => c && esContenido(c.indice) && esContenido(c.disco));
     if (!forma) { rotos += 1; continue; }
-    if (g.repo === repo && g.rama === rama) lista.push(g);
+    if (g.rama === rama && delRepo(g.repo)) lista.push(g);
   }
   return { lista, ...(rotos ? { aviso: noPudeLeer(GUARDADOS, { code: `${rotos} renglón(es) que no se leen` }) } : {}) };
 }
@@ -604,18 +614,21 @@ function arbolesRevisados(dir, real) {
  * base en M u otra punta válida—. Un merge de `main` después de P lo deja fuera: P ya no desciende del M de hoy. `adhoc`:
  * el carril que mide, cuyos guardados no cuentan. `{ sha }` (null: no hay) y `aviso` si una constancia no se pudo leer.
  */
-function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), hasta = 'HEAD' } = {}) {
+function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), hasta = 'HEAD', rama: deOtraRama = null, soloRevisados = false } = {}) {
   try {
     const real = rutaReal(repo);
-    const rama = ramaDe(repo);
+    const rama = deOtraRama || ramaDe(repo);
     if (!rama) return { sha: null };
     const commits = git(repo, ['rev-list', '--ancestry-path', `--max-count=${COMMITS_MAX}`, `${M}..${hasta}`]).split('\n').filter(Boolean);
     if (!commits.length) return { sha: null };
     const propio = idDelCarril(adhoc);
-    const g = guardadosDe(dir, real, rama);
-    const guardados = g.lista.filter((x) => !propio || x.carril !== propio);
-    const f = fotosDe(dir, real, rama, Number(git(repo, ['log', '-1', '--format=%ct', M])) || 0);
-    const rv = arbolesRevisados(dir, real);
+    // la rama base de una apilada se guardó casi siempre en otra copia del mismo repo (otro worktree): cuenta igual
+    const g = guardadosDe(dir, real, rama, soloRevisados ? { delRepo: (r) => r === real || mismoDepositoDeGit(r, real) } : {});
+    // `soloRevisados`: sólo los guardados con revisores y pase vigentes; las fotos y las vueltas de revisores no dicen
+    // si corrió el pase
+    const guardados = g.lista.filter((x) => (!propio || x.carril !== propio) && (!soloRevisados || x.revisado === true));
+    const f = soloRevisados ? { fotos: [] } : fotosDe(dir, real, rama, Number(git(repo, ['log', '-1', '--format=%ct', M])) || 0);
+    const rv = soloRevisados ? { arboles: [] } : arbolesRevisados(dir, real);
     const aviso = g.aviso || f.aviso || rv.aviso;
     if (!guardados.length && !f.fotos.length && !rv.arboles.length) return { sha: null, ...(aviso ? { aviso } : {}) };
     const enLaRama = new Set(commits);
@@ -660,7 +673,8 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
         const ahi = blobsDe(sha);
         const coincide = Object.entries(x.archivos).every(([r, c]) => {
           const b = ahi.get(r) || null;
-          return b === c.disco || (!x.marca && b === c.indice);
+          // en una rama apilada vale sólo el disco: es lo que vieron los revisores y el pase
+          return b === c.disco || (!x.marca && !soloRevisados && b === c.indice);
         });
         if (!coincide) return false;
         const cambiados = git(repo, ['-c', 'core.quotepath=false', 'diff', '-z', '--name-only', '--no-renames', x.base, sha, '--']).split('\0').filter(Boolean);
@@ -710,6 +724,58 @@ function puntaJuntadaConMain(repo, M, { adhoc = null, dir = estadoDelArnes() } =
       if (!ES_SHA.test(arbol)) return { sha: null };
       const sha = git(repo, ['-c', 'user.name=camino corto', '-c', 'user.email=camino-corto@ejemplo.invalid', 'commit-tree', arbol, '-p', M, '-p', p.sha, '-m', 'la punta con constancia juntada con main'], 20000);
       return { sha };
+    }
+    return { sha: null };
+  } catch (e) {
+    return { sha: null, aviso: noPudeLeer(repo, e) };
+  }
+}
+
+/**
+ * ¿Las dos carpetas son copias del mismo depósito de git (un worktree y su checkout, o dos worktrees)? Una carpeta que ya
+ * no existe o que git no contesta: no.
+ */
+function mismoDepositoDeGit(a, b) {
+  const comun = (d) => deLaDecision(null, `comun\0${d}`, () => {
+    try { return rutaReal(path.resolve(d, git(d, ['rev-parse', '--git-common-dir']))); } catch (_) { return null; }
+  });
+  const x = comun(a);
+  return !!x && x === comun(b);
+}
+
+/**
+ * La punta de la rama base de una rama apilada (T-1357, diseño aprobado por el dueño el 16/12): el commit T más nuevo de la
+ * rama (entre M y HEAD) al que apunta otra rama de `origin` (ni main, ni dev, ni la propia). Sirve de base sólo si T es la
+ * punta EXACTA de un pedido abierto de esa rama (la plataforma lo dice) y T es una punta con constancia de esa rama con
+ * guardados que tenían revisores y pase vigentes en ESTA máquina. Si no, `{ sha: null }`: se mide desde M, como antes.
+ * Nunca afloja: sin las dos constancias de la base, la base sin revisar cuenta entera. `{ sha, pedido, rama }`.
+ */
+function puntaApilada(repo, M, { adhoc = null, dir = estadoDelArnes(), pedidoAbierto = consultarPedido } = {}) {
+  try {
+    const commits = git(repo, ['rev-list', '--ancestry-path', `--max-count=${COMMITS_MAX}`, `${M}..HEAD`]).split('\n').filter(Boolean);
+    if (!commits.length) return { sha: null };
+    const propias = new Set();
+    try { propias.add(git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim()); } catch (_e) { /* HEAD suelto */ }
+    try { propias.add(git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']).trim().replace(/^origin\//, '')); } catch (_e) { /* sin rama seguida */ }
+    // las ramas de `origin` leídas una vez, por el commit al que apuntan
+    const porCommit = new Map();
+    for (const l of git(repo, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')) {
+      const [sha, r] = l.trim().split(' ');
+      if (!sha || !r || r === 'HEAD' || r === RAMA || r === RAMA_DE_TRABAJO || propias.has(r)) continue;
+      if (!porCommit.has(sha)) porCommit.set(sha, []);
+      porCommit.get(sha).push(r);
+    }
+    if (!porCommit.size) return { sha: null };
+    for (const T of commits) {
+      const ramas = porCommit.get(T) || [];
+      if (!ramas.length) continue;
+      // la base es la punta más nueva de otra rama: con ésa se decide, sin buscar otra más vieja
+      const r = deLaDecision(null, `pedido\0${repo}\0${T}`, () => pedidoAbierto({ sha: T, ramas, cwd: repo }));
+      if (!r || !r.pedido) return { sha: null };
+      const rama = r.rama && ramas.includes(r.rama) ? r.rama : ramas[0];
+      const p = puntaConConstancia(repo, M, { adhoc, dir, hasta: T, rama, soloRevisados: true });
+      if (p.aviso) return { sha: null, aviso: p.aviso };
+      return p.sha === T ? { sha: T, pedido: r.pedido, rama } : { sha: null };
     }
     return { sha: null };
   } catch (e) {
@@ -826,7 +892,7 @@ function medirLoPropio(adhoc, opciones = {}) {
     return { porRepo: {}, avisos: [f], fallas: [f], sinMedir: [] };
   }
 }
-function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto } = {}) {
+function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto, estado } = {}) {
   const porRepo = {};
   const avisos = [];
   const fallas = [];
@@ -843,7 +909,7 @@ function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto } = {}) {
       if (repo === casa) { avisos.push(`camino corto: ${repo} es tu carpeta personal: no se cuenta en el arreglo`); continue; }
       let nacido = true;
       try { deLaDecision(null, `nacido\0${repo}`, () => git(repo, ['rev-parse', '--verify', '-q', 'HEAD'])); } catch (e) { if (e.status === 1) nacido = false; else throw e; }
-      const base = laBase(repo, adhoc, nacido);
+      const base = laBase(repo, adhoc, nacido, { pedidoAbierto, estado });
       if (base.falla) { fallas.push(base.falla); sinMedir.push(repo); continue; }
       if (base.aviso) avisos.push(base.aviso);
       const cambios = new Map();
@@ -882,7 +948,7 @@ function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto } = {}) {
           if (etiquetas.has(rel)) { if (CON_BANDERA.test(etiquetas.get(rel)) || (base.de === 'sin-base' && enDisco)) anotados.push(rel); } else if (enDisco) anotados.push(rel);
         }
       }
-      porRepo[repo] = { base: { sha: base.sha, de: base.de }, cambios: [...cambios.values()], sinSeguir, anotados,
+      porRepo[repo] = { base: { sha: base.sha, de: base.de, ...(base.apilada ? { apilada: base.apilada } : {}) }, cambios: [...cambios.values()], sinSeguir, anotados,
         ...(integradas.length ? { integradas } : {}) };
     } catch (e) {
       fallas.push(`camino corto: git no contestó en ${repo} (${primeraLinea(e)})`);

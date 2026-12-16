@@ -2302,10 +2302,12 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
-  const riesgo = L.riesgoDeLaLista(n.lista);
+  // con lo que la rama ya cambió, la misma medida que `adhoc set` y el freno de guardar (T-1279)
+  const conLaRama = L.riesgoConLaRama(n.lista, { ciRojo: pedido.ciRojo !== undefined && pedido.ciRojo !== null && pedido.ciRojo !== false });
+  const riesgo = conLaRama.riesgo;
   // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
   // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
-  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(n.lista, riesgo) : null;
+  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
   if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
   if (soloRiesgoBajo && !suspendido) {

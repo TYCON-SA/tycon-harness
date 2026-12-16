@@ -3157,6 +3157,13 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
       const todos = e.flatMap((x) => x.choques || []);
       return todos.length ? todos.filter((c, i) => todos.findIndex((x) => x.repo === c.repo && x.f === c.f) === i) : null;
     };
+    // una rama apilada medida desde la punta revisada de su base queda anotada: la rama, el pedido y la punta (T-1357)
+    if (registrar) {
+      for (const repo of Object.keys(m.porRepo || {})) {
+        const ap = m.porRepo[repo].base && m.porRepo[repo].base.apilada;
+        if (ap) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `rama apilada: en ${repo} se mide desde la punta ${String(ap.punta).slice(0, 12)} de ${ap.rama} (pedido #${ap.pedido}), con revisores y pase en esta máquina`, repo, rama: ap.rama, pedido: ap.pedido, punta: ap.punta });
+      }
+    }
     // lo que mide el riesgo: las dos rutas de cada cambio, lo anotado y todo lo que git no sigue, en cada repo medido
     const porRepo = base.rutasDe(m, a, { como: 'todo' });
     let nueva = null;

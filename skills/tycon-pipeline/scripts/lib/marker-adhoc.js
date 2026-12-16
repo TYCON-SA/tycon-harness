@@ -834,6 +834,9 @@ function cmdAdhoc(sub, payloadJson) {
         const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
         for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
+        // lo de la rama de riesgo alto se dice ya: repedir con la lista completa lo vuelve a frenar por el riesgo (T-1279),
+        const riesgoDeLaRama = LISTA.riesgoDeLoDeLaRama(faltan);
+        if (riesgoDeLaRama) lineas.push(`  Con eso, la lista es de ${LISTA.textoDelRiesgo(riesgoDeLaRama, { cwd: carpetaDeLaLista })}: un camino corto de riesgo alto lo abre una persona.`);
         if (cupoNecesario > ADHOC_CUPO_MAX) {
           lineas.push(`  Con lo de la rama son ${total} archivos (${codigo} de código): pide un cupo de ${cupoNecesario} y el camino corto llega hasta ${ADHOC_CUPO_MAX}. Si main ya trae parte, traé main a la rama y repetí; si no, esto va por historia.`);
         } else {
@@ -882,8 +885,10 @@ function cmdAdhoc(sub, payloadJson) {
         process.exit(2);
       }
     }
-    // una ruta de riesgo alto en la lista: la firma de una persona lo dice, y sin una persona no se abre
-    const riesgoDeLaLista = LISTA.riesgoDeLaLista(allowedFiles);
+    // una ruta de riesgo alto en la lista, o en lo que la rama ya cambió (lo que mide el freno de guardar, T-1279): la
+    // firma de una persona lo dice, y sin una persona no se abre
+    const conLaRama = LISTA.riesgoConLaRama(allowedFiles, { ciRojo: payload.ciRojo !== undefined && payload.ciRojo !== null && payload.ciRojo !== false });
+    const riesgoDeLaLista = conLaRama.riesgo;
     // la clasificación del carril (bajo, común o alto), que decide la máquina con la lista y queda escrita en el carril
     // para auditarla (T-1026). Usa la misma medida del riesgo alto de arriba
     const clasificacion = LISTA.clasificarCarril({ lista: allowedFiles, datos: payload.datos || (actual && actual.datos) || null, cwd: carpetaDeLaLista, riesgo: () => riesgoDeLaLista });
@@ -905,7 +910,7 @@ function cmdAdhoc(sub, payloadJson) {
       if (firmaDelPedido === firmas.SOBRE_CUPO) return { codigo: 1, motivo: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' };
       // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
       // coordinadora designada por delegación; producción y lo demás, no
-      const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(allowedFiles, riesgoDeLaLista) : null;
+      const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
       if (riesgoDeLaLista && !suspendido) {
@@ -1011,7 +1016,7 @@ function cmdAdhoc(sub, payloadJson) {
     let r = null;
     const ampliacion = LISTA.ampliacionSinFirma({ actual, nueva: allowedFiles, reason, maxFiles: payload.maxFiles, datos: payload.datos, maqueta,
       sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)),
-      clasificar: () => clasificacion });
+      riesgo: () => riesgoDeLaLista, clasificar: () => clasificacion });
     if (ampliacion.ok) {
       const agregadosRel = ampliacion.agregados.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos));
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));

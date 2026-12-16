@@ -2811,7 +2811,10 @@ test('Adhoc_PestanaSinPermisos_PideMasQueElCupo_NoSeHaceAvisado', (t) => {
   const r = pedirSinVentana(casa, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":7}'`, { evento: { session_id: 'ses-a' } });
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.match(r.texto, /supera los 5 archivos/);
-  const chico = pedirSinVentana(casaNueva(t), `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}'`, { evento: { session_id: 'ses-a' } });
+  // la carpeta del pedido es la de la casa, fuera de todo repo: sin ella sería la del proceso, el clon que corre la suite,
+  // y el riesgo mediría lo que su rama ya cambió (T-1279) y daría otro veredicto en cada rama
+  const casaChica = casaNueva(t);
+  const chico = pedirSinVentana(casaChica, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}'`, { evento: { session_id: 'ses-a', cwd: path.join(casaChica, 'trabajo') } });
   assert.deepStrictEqual([chico.decision, chico.via], ['allow', 'avisado'], chico.texto);
 });
 
