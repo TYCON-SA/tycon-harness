@@ -422,14 +422,36 @@ const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) =
  * o null. Lo anota como freno salteado. Sólo con la casa real: una casa de prueba no lee la suspensión del perfil
  * instalado, que haría que las pruebas del turno dependan de la fecha. Nunca tira.
  */
-function suspendedHere({ home, env, arnes, now, note = true } = {}) {
+function suspendedHere({ home, env, arnes, now, note = true, cwd, detail } = {}) {
   try {
     if (path.resolve(home || '') !== path.resolve(require('os').homedir())) return null;
     const S = require(path.join(__dirname, '..', 'lib', 'suspension.js'));
-    const r = S.rigeAqui({ env, home, arnes, ahora: new Date(now || Date.now()) });
-    if (r && note) S.anotarSalteado({ freno: 'turno-pesado', home });
+    const r = S.rigeAqui({ env, home, arnes, ahora: new Date(now || Date.now()), ...(cwd ? { cwd } : {}) });
+    if (r && note) S.anotarSalteado({ freno: 'turno-pesado', home, ...(cwd ? { cwd } : {}), ...(detail ? { detalle: detail } : {}) });
     return r;
   } catch (_) { return null; }
+}
+
+/**
+ * Un pase en un repo con el modo suspendido (T-1304, decisión del dueño del 15/12): no pide turno ni reserva; el único
+ * límite es el piso de memoria del pase (`passWaitFloor`). null si la suspensión no rige ahí; si rige, `{ hasta, ok, pct,
+ * floor, message }`: ok false sólo con la memoria libre medida debajo del piso (sin poder medirla, lanza, como el pase
+ * extra). Nunca tira.
+ */
+function suspendedPass({ home = require('os').homedir(), env = process.env, arnes, now = Date.now(), cwd, readMemory = freeMemory, suspended = suspendedHere } = {}) {
+  let susp = null;
+  try { susp = suspended({ home, env, arnes, now, cwd, detail: 'pase' }); } catch (_) { susp = null; }
+  if (!susp) return null;
+  let mem = null;
+  try { mem = readMemory(); } catch (_) { mem = null; }
+  let floor;
+  try { floor = passWaitFloor({ home, env, arnes }); } catch (_) { floor = PASS_WAIT_FREE_PCT; }
+  const pct = mem && mem.pct != null ? mem.pct : null;
+  if (pct != null && pct < floor) {
+    return { hasta: susp.hasta, ok: false, pct, floor,
+      message: `Modo suspendido hasta el ${susp.hasta} en este repo: el pase no pide turno, pero la memoria libre está en ${pct} % y con menos de ${floor} % espera, para no dejar la máquina sin memoria. Lanzalo cuando suba (termina otro pase o se cierra algo).` };
+  }
+  return { hasta: susp.hasta, ok: true, pct, floor, message: null };
 }
 
 /**
@@ -440,8 +462,16 @@ function suspendedHere({ home, env, arnes, now, note = true } = {}) {
 function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true, suspended = suspendedHere } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, taken: false, message: null };
-  // el modo suspendido del perfil en el repo desde donde se corre (T-1295): las pruebas no piden turno. Un pase sí:
-  // la suspensión no lo corre, y el que se pide a mano sigue con su reserva
+  // el modo suspendido del perfil en el repo desde donde se corre (T-1295): las pruebas no piden turno. Un pase tampoco
+  // (T-1304): su único límite es el piso de memoria del pase
+  if (PARA_UN_PASE.test(String(what || ''))) {
+    const sp = suspendedPass({ home, env, arnes, now, readMemory, suspended });
+    if (sp && !sp.ok) return { ok: false, taken: false, message: sp.message, suspended: sp.hasta };
+    if (sp) {
+      process.stderr.write(`heavy-turn: modo suspendido hasta el ${sp.hasta} en este repo: el pase corre sin turno (approvals.suspended_until del perfil del equipo)\n`);
+      return { ok: true, taken: false, message: null, suspended: sp.hasta };
+    }
+  }
   const susp = PARA_UN_PASE.test(String(what || '')) ? null : suspended({ home, env, arnes, now });
   if (susp) {
     process.stderr.write(`heavy-turn: modo suspendido hasta el ${susp.hasta} en este repo: corre sin turno (approvals.suspended_until del perfil del equipo)\n`);
@@ -1643,6 +1673,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

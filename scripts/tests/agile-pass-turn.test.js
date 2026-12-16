@@ -296,3 +296,23 @@ test('APT14 TieneCorrida_SoloConUnMarcadorQueSeLee @T-1039', () => {
     assert.strictEqual(L.tieneCorrida('ses-a'), true, 'un marcador que se lee');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con: un pase en un repo suspendido que todavía pide turno o entra a la fila (T-1304, MB-g-prod el 15/12), o
+// que lanza con la memoria libre debajo del piso del pase.
+test('APT15 Suspendido_PaseSinTurno_SoloElPisoDeMemoria @T-1304', () => {
+  const ocupada = { corriendo: () => ['Bea (120 suites, desde las 09:10)'], pases: () => ['el pase de la 8.3 (Ana)'] };
+  let enFila = false;
+  const libre = G.decidir(pase, maquina({ ...ocupada, anotarEspera: () => { enFila = true; return true; }, suspension: () => ({ hasta: '2026-12-22', ok: true }) }));
+  assert.deepStrictEqual([libre.status, libre.message], ['suspendido', null]);
+  assert.strictEqual(enFila, false, 'no entra a la fila');
+  const wf = G.decidir({ ...pase, toolName: 'Workflow', toolInput: {} }, maquina({ ...ocupada, suspension: () => ({ hasta: '2026-12-22', ok: true }) }));
+  assert.strictEqual(wf.status, 'suspendido', 'un Workflow tampoco');
+  const baja = G.decidir(pase, maquina({ ...ocupada, suspension: () => ({ hasta: '2026-12-22', ok: false, message: 'memoria en 12 %' }) }));
+  assert.deepStrictEqual([baja.status, baja.message], ['freno', 'memoria en 12 %']);
+  // sin suspensión, frena como siempre
+  assert.strictEqual(G.decidir(pase, maquina({ ...ocupada, suspension: () => null })).status, 'freno');
+  // el evento: suspendido no dice nada, sale de la fila y se anota
+  let salio = false;
+  const r = G.responder({ tool_name: 'Workflow', tool_input: {}, session_id: 'ses-a' }, {}, () => maquina({ suspension: () => ({ hasta: '2026-12-22', ok: true }), salirDeLaFila: () => { salio = true; } }));
+  assert.deepStrictEqual([r.fila.status, r.salida, salio], ['suspendido', null, true]);
+});
