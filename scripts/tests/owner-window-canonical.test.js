@@ -212,10 +212,10 @@ test('T23 Huella_SinFormaCanonica_ComoHoy @story-8.296 @ac-20', (t) => {
 test('T24 Click_SelloDeAntes_NoSeToma_YLaGuiaLoDice @story-8.296 @ac-21', (t) => {
   // una firma sin fuente propia, con un click anotado a la huella sobre el texto tal cual (sha256(texto + "\0")): no vale
   const casa = casaNueva(t);
-  const cmd = `node ${E2E} prepare --repo /r --story s.md`;
-  const nuevo = cuadroDe(casa, 'browser-test', cmd);
+  const cmd = `node ${MARKER} compare-waiver --story s.md --command c --reason r`;
+  const nuevo = cuadroDe(casa, 'compare-waiver', cmd);
   assert.ok(!nuevo.error, nuevo.error);
-  const deAntes = crypto.createHash('sha256').update('e2e-setup.js prepare --repo /r --story s.md\0').digest('hex').slice(0, 8);
+  const deAntes = crypto.createHash('sha256').update('marker.js compare-waiver --story s.md --command c --reason r\0').digest('hex').slice(0, 8);
   assert.notStrictEqual(nuevo.sello.slice(-8), deAntes, 'la huella no cambió: el click de antes se tomaría');
   anotarClick(casa, nuevo.pregunta.replace(/código [0-9a-f]{8}/, `código ${deAntes}`));
   const r = pedirSinVentana(casa, cmd);
@@ -329,4 +329,84 @@ test('T40 RepoRelativoYAbsoluto_MismaFormaCanonica (T-933) — la carpeta va por
   // sin con qué resolverla, una carpeta relativa no tiene forma canónica; la absoluta sí, por su ruta real
   assert.strictEqual(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo repo-x --story s.md`)), null);
   assert.ok(ow.formaCanonica(ow.canonica(`node ${E2E} prepare --repo ${path.join(padre, 'repo-x')} --story s.md`)).includes(path.join(padre, 'repo-x')));
+});
+
+test('T41 TerminalEnLaPestana_SeNiegaAntesDelCuadro (T-1269) — el click no se pierde', (t) => {
+  // el pedido con --terminal corrido desde una pestaña: el guion firma por la terminal, que la pestaña no tiene, y negaba
+  // después del click. El freno lo niega antes del cuadro, sin cuadro, con la forma sin --terminal
+  const casa = casaNueva(t);
+  const cmd = `node ${MARKER} compare-waiver --story s.md --command c --reason r --terminal`;
+  const r = ow.decidir({ evento: evento(cmd, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa,
+    ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones, plataforma: 'darwin' });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(!r.cuadro, 'sin cuadro: no hay click que gastar');
+  assert.match(r.texto, /--terminal es para la terminal de la persona/);
+  assert.match(r.texto, /compare-waiver --story s\.md --command c --reason r(?!.*--terminal)/);
+  // sin --terminal, el mismo pedido arma su cuadro como siempre
+  const sin = pedirSinVentana(casa, cmd.replace(' --terminal', ''));
+  assert.doesNotMatch(String(sin.texto || ''), /--terminal es para la terminal/);
+  // en Windows, --terminal abre su ventana nueva: esta negativa no aplica
+  const win = ow.decidir({ evento: evento(cmd, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa,
+    ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones, plataforma: 'win32' });
+  assert.doesNotMatch(String(win.texto || ''), /--terminal es para la terminal/);
+});
+
+test('T42 ConstanciaRecortada_SeNiegaAntesDelCuadro (T-1267) — sin --range y --expect no hay click que gastar', (t) => {
+  const casa = casaNueva(t);
+  const guion = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+  const pedir = (resto) => pedirSinVentana(casa, `bash ${guion} approve --root /r/pedido --base abc123 ${resto}`);
+  const sinNada = pedir('--out .github/control-changes/');
+  assert.strictEqual(sinNada.decision, 'deny', sinNada.texto);
+  assert.ok(!sinNada.cuadro, 'sin cuadro');
+  assert.match(sinNada.texto, /no dice qué firma/);
+  const sinHuella = pedir('--range abc123...HEAD --out .github/control-changes/');
+  assert.strictEqual(sinHuella.decision, 'deny', sinHuella.texto);
+  assert.ok(!sinHuella.cuadro, 'sin cuadro');
+  assert.match(sinHuella.texto, /va con --expect/);
+  // la forma entera no cae en esta negativa
+  const entera = pedir(`--range abc123...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`);
+  assert.doesNotMatch(String(entera.texto || ''), /no dice qué firma|va con --expect/);
+  assert.strictEqual(ow.constanciaRecortada(['g', 'approve', '--entries', '[]']), null);
+  assert.strictEqual(ow.constanciaRecortada(['g', 'pending', '--root', 'x']), null);
+  // una opción sin su valor no cuenta: la siguiente no es el archivo ni el rango
+  assert.match(ow.constanciaRecortada(['g', 'approve', '--file', '--rev', 'abc']), /no dice qué firma/);
+  assert.match(ow.constanciaRecortada(['g', 'approve', '--range', '--expect', 'a'.repeat(64)]), /no dice qué firma/);
+  assert.strictEqual(ow.constanciaRecortada(['g', 'approve', '--file', 'a.yml', '--rev', 'abc']), null);
+});
+
+test('T43 ExencionConCriteriosSinCorrer_SinCuadroNiRenglon (T-1256) — el guion la niega antes del click', (t) => {
+  const casa = casaNueva(t);
+  const { story } = historiaConTres(t);
+  let visto = null;
+  const r = ow.decidir({ evento: evento(`node ${MARKER} runtime-waiver ${story} --acs 1`, { permission_mode: 'bypassPermissions' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa,
+    ahora: AHORA, delegacion: SIN_DELEGACION, clasificar: () => null, aprobador: DEL_ARNES, aprobaciones,
+    comprobar: (o) => { visto = o; return { niega: 'marker.js runtime-waiver RECHAZADO — hay criterios SIN CORRER que no se pueden eximir: AC #8' }; } });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(!r.cuadro, 'sin cuadro: no hay click que gastar');
+  assert.match(r.texto, /ni te doy el cuadro.*SIN CORRER/);
+  assert.strictEqual(visto && visto.firma, 'runtime-waiver', 'el chequeo corre antes del cuadro');
+  const lista = sl.leer(casa);
+  assert.strictEqual((Array.isArray(lista) ? lista : (lista.filas || [])).filter((f) => f && f.firma === 'runtime-waiver').length, 0, 'sin renglón en la lista del dueño');
+});
+
+test('T44 ForSessionConElNombre_SeNiegaConElId (T-1258) — el carril no queda a nombre de nadie', (t) => {
+  const casa = casaNueva(t);
+  const ID = '00000000-0000-4000-8000-000000000042';
+  const sesiones = path.join(casa, '.claude', 'sessions');
+  fs.mkdirSync(sesiones, { recursive: true });
+  fs.writeFileSync(path.join(sesiones, '4242.json'), JSON.stringify({ sessionId: ID, pid: process.pid, name: 'Mascherano-8', cwd: casa }));
+  const r = pedirSinVentana(casa, `node ${MARKER} compare-waiver --story s.md --command c --reason r --for-session Mascherano-8`);
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.ok(!r.cuadro, 'sin cuadro: no hay click que gastar');
+  assert.match(r.texto, new RegExp(`es el nombre de una sesión.*${ID}`));
+  // con el id, esta negativa no aplica
+  const conId = pedirSinVentana(casa, `node ${MARKER} compare-waiver --story s.md --command c --reason r --for-session ${ID}`);
+  assert.doesNotMatch(String(conId.texto || ''), /es el nombre de una sesión/);
+  // dos con el mismo nombre: las nombra; un nombre que no es de nadie: nada
+  const dos = new Map([['b', { name: 'X-1' }], ['a', { name: 'x-1' }], ['c', { name: 'X-1', alive: false }]]);
+  assert.deepStrictEqual(ow.idsDelNombre('X-1', { sesiones: dos }), ['a', 'b'], 'las vivas, sin la cerrada');
+  assert.deepStrictEqual(ow.idsDelNombre('Nadie', { sesiones: dos }), []);
+  // el texto que ya es el id de una sesión va a ésa, aunque otra se llame igual
+  assert.deepStrictEqual(ow.idsDelNombre('a', { sesiones: new Map([['a', { name: 'z' }], ['b', { name: 'a' }]]) }), []);
+  assert.deepStrictEqual(ow.idsDelNombre(ID, { sesiones: new Map([['b', { name: ID }]]) }), [], 'con forma de id no se buscan nombres');
 });

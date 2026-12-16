@@ -137,11 +137,14 @@ process.stdin.on('error', (e) => emergencia(raw, e));
 // Clientes de base y la bandera con la que cada uno nombra el servidor. `sqlpackage` estaba en la
 // lista y sólo se le miraba `-S`, que NO es su bandera: la suya es `/TargetServerName:` (pase
 // adversarial 2026-09-15). Lo mismo `tsql` (FreeTDS, `-H`) y `mssql` (sql-cli, `-s`).
+// Los diccionarios que se consultan con una palabra del comando no heredan de Object: `constructor` o `__proto__`
+// escritos en un comando (o en una tabla de un heredoc) no son un cliente ni un intérprete (T-1184).
 const CLIENTES = {
   sqlcmd: ['-S', '--server'], bcp: ['-S'], 'mssql-cli': ['-S', '--server'], sqlps: ['-S'], osql: ['-S'],
   tsql: ['-H', '-S'], mssql: ['-s', '--server'], usql: [], 'invoke-sqlcmd': ['-ServerInstance', '-serverinstance'],
   sqlpackage: ['/TargetServerName', '/tsn', '/SourceServerName', '/ssn'],
 };
+Object.setPrototypeOf(CLIENTES, null);
 // Variables de entorno que los clientes leen cuando NO viene la bandera: `SQLCMDSERVER=<prod> sqlcmd -Q …`
 // conecta a producción sin un solo `-S` (documentado, y reproducido en el pase adversarial).
 const VARIABLES_SERVIDOR = ['SQLCMDSERVER', 'MSSQL_HOST', 'PGHOST', 'DBSERVER'];
@@ -491,6 +494,7 @@ const OPCIONES_QUE_EJECUTAN = {
   // corren un programa o instalan algo)
   code: /^-(?!(r|g|n|w|d|a)$|-(reuse-window|new-window|wait|goto|diff|add)$)/,
 };
+Object.setPrototypeOf(OPCIONES_QUE_EJECUTAN, null);
 // Los subcomandos de git que leen o registran: el resto (`difftool`, `bisect`, `rebase`, `submodule`, un alias…) puede
 // correr un programa.
 const GIT_QUE_LEE = new Set(['log', 'show', 'diff', 'blame', 'annotate', 'status', 'add', 'rm', 'mv', 'restore', 'ls-files',
@@ -860,7 +864,9 @@ function mencionEscrita(t) {
  * en la carpeta del arnés, cuenta si el comando sube con un `..`.
  */
 function carpetaProtegida(cwd, cmd) {
-  const aca = String(cwd || '');
+  // en Windows la carpeta llega con barras invertidas, y CARPETA_PROTEGIDA reconoce `.tycon/harness` con la normal: sin
+  // esto, un `ls` parado en la carpeta del arnés frenaba (T-1233)
+  const aca = process.platform === 'win32' ? String(cwd || '').replace(/\\/g, '/') : String(cwd || '');
   return CARPETA_PROTEGIDA.test(aca) || (/\.tycon/i.test(aca) && saleDelArnes(`${aca}\n${cmd}`)) ? `la carpeta de trabajo ${String(cwd).slice(0, 120)}` : null;
 }
 
@@ -1370,8 +1376,17 @@ function decidir(entrada) {
   // `vars` guarda el último valor de cada variable; un uso anterior a una reasignación ve otro valor, y se juzga
   // también con ése, en su tramo o en el comando entero (fotosDeVariables)
   const fotos = fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER);
+  // El comando entero sin los cuerpos de heredoc que sólo se guardan en un archivo (`heredocSoloAArchivo`): la búsqueda
+  // de una bandera escondida lee el texto entero, y una tabla de markdown con «sqlcmd (…)» se leía como un cliente con
+  // una bandera que no sabe leer (T-1184). Los cuerpos que algo corre siguen ahí, y se juzgan además como su propio texto
+  let sinContenido = cmd;
+  for (const h of heredocs(cmd).reverse()) {
+    if (!h.cuerpo || !escondidos.some((e) => e.contenido && e.texto === h.cuerpo)) continue;
+    const k = sinContenido.indexOf(h.cuerpo, h.indice);
+    if (k >= 0) sinContenido = sinContenido.slice(0, k) + sinContenido.slice(k + h.cuerpo.length);
+  }
   const conJuego = (x, j) => servidoresNombrados(j.partes, tokens, PREFIJOS, j.vs, expandir,
-    x === textos[0] && escritoPorUnShell ? j.texto : '', x === textos[0] && escritoPorUnShell, j.texto);
+    x === textos[0] && escritoPorUnShell ? j.texto : '', x === textos[0] && escritoPorUnShell, j.texto === cmd ? sinContenido : j.texto);
   // primero la lectura con el último valor; si ya vio un cliente o un servidor, lo que no se llegue a juzgar con los
   // otros valores (por el tope o por el reloj) frena aunque el texto crudo no nombre bases (`sq""lcmd`)
   const conBase = ejecutados.map((x) => ({ x, base: conJuego(x, { vs: vars, partes: x.partes, texto: x.texto }) }));
@@ -1620,10 +1635,12 @@ function soloLeeTexto(partes, tokens, PREFIJOS) {
 const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: ['-c'], python: ['-c'], python3: ['-c'], node: ['-e', '--eval', '-p', '--print'], perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], pwsh: ['-Command', '-c'], powershell: ['-Command', '-c'], osascript: ['-e'], security: ['-i'],
   rscript: ['-e'], lua: ['-e'], luajit: ['-e'], julia: ['-e', '-E', '--eval', '--print'], bun: ['-e', '--eval', '-p', '--print'],
   raku: ['-e'], elixir: ['-e', '--eval'], r: ['-e'] };
+Object.setPrototypeOf(INTERPRETES, null);
 const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell',
   'rscript', 'lua', 'luajit', 'julia', 'raku', 'elixir']);
 const MAX_ESCONDIDO = 64 * 1024;
 const MAX_ANIDADOS = 32;                    // textos escondidos que se abren buscando otros adentro
+const MAX_CARPETAS_VISTAS = 8;              // carpetas en que se buscan los guiones de un texto escondido; más, opaco
 // Los shells que corren el texto de `-c`, también con otras letras juntas (`-lc`, `-ce`, `-lic`)
 const SHELLS_CON_C = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'ash', 'mksh', 'yash', 'fish', 'tcsh', 'csh']);
 /**
@@ -2454,6 +2471,13 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   // buscando servidores ni el Llavero
   // `delDisco`: lo que un archivo fuera de la carpeta temporal ya tenía antes del comando, leído porque el comando lo
   // escribe y lo corre (c2). Se juzga como siempre, salvo en el borrado en Azure por la mención suelta (ver el paso 3b)
+  // las carpetas por las que pasa el comando (la del evento, sus `cd` y sus `env -C`): un texto escondido corre en una de
+  // ellas, y no siempre se sabe cuál (un heredoc se lee antes que el `cd` que lo precede, el mismo `bash -c` puede ir en
+  // dos carpetas), así que los guiones que corre se buscan en todas (T-1177). `aRecorrer`: los textos que un shell de
+  // esta máquina corre pero que no se leen como comandos (llevan una expansión, como `bash -c 'echo $(…)'`): sólo se
+  // buscan en ellos los guiones que corren
+  const carpetasVistas = new Set([carpetaDelComando || process.cwd()]);
+  const aRecorrer = [];
   const agregar = (t, shell, contenido = false, ps = false, codigo = false, delDisco = false) => {
     if (t === null || t === undefined) { opaco = true; return; }
     const v = String(t);
@@ -2530,7 +2554,11 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
         if (!(esPs ? banderas.some((b) => b.toLowerCase() === t[i].toLowerCase()) : banderas.includes(t[i]))) continue;
         // un intérprete SIN su texto (`bash -c "$CMD"`, con la variable definida afuera) es opaco:
         // no se puede ver qué corre, y eso NO es lo mismo que «lo vi y no había nada».
-        if (t[i + 1] === undefined || NO_LITERAL.test(t[i + 1])) { opaco = true; continue; }
+        if (t[i + 1] === undefined || NO_LITERAL.test(t[i + 1])) {
+          opaco = true;
+          if (t[i + 1] !== undefined && local && ES_SHELL.has(prog)) aRecorrer.push(String(t[i + 1]));
+          continue;
+        }
         agregar(t[i + 1], local && ES_SHELL.has(prog), false, esPs, !ES_SHELL.has(prog) && !esPs);
         agregarSinBarras(t[i + 1], !ES_SHELL.has(prog) && !esPs);
       }
@@ -2538,7 +2566,7 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     // el `-c` junto con otras letras (`bash -lc`, `sh -ce`) o detrás de opciones con valor (`bash -o pipefail -c`)
     if (SHELLS_CON_C.has(progN)) {
       const v = comandoDeShell(t, 0);
-      if (v !== null && NO_LITERAL.test(v)) opaco = true;
+      if (v !== null && NO_LITERAL.test(v)) { opaco = true; if (local && ES_SHELL.has(prog)) aRecorrer.push(String(v)); }
       else if (v !== null) {
         agregar(v, local && ES_SHELL.has(prog));
         agregarSinBarras(v);
@@ -2650,94 +2678,124 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   };
 
   // La carpeta en que corre cada tramo: la del evento, movida por los `cd`/`pushd` del mismo comando. Un `cd` a algo
-  // que no se puede leer (una variable) la deja en null.
+  // que no se puede leer (una variable) la deja en null. `local`: los tramos corren en esta máquina (no del otro lado
+  // de un ssh): sólo ahí se leen los guiones que corren
   const pathM = require('path');
-  let carpeta = carpetaDelComando || process.cwd();
-  for (const { texto } of partes) {
-    const t = tokensDeSegmento(texto, tokens, PREFIJOS);
-    if (!t.length) continue;
-    const prog = basename(t[0]);
-    if (CAMBIAN_CARPETA.has(prog)) {
-      const destino = t.slice(1).find((x) => !x.startsWith('-'));
-      if (prog === 'popd') carpeta = null;
-      else if (destino === undefined) carpeta = process.env.HOME || null;
-      else if (NO_LITERAL.test(destino) || /[*?[\]{}]/.test(destino)) carpeta = null;
-      else {
-        const d = guionComoLoLeeBash(desescaparRuta(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~'));
-        carpeta = pathM.isAbsolute(d) ? d : (carpeta === null ? null : pathM.resolve(carpeta, d));
+  const recorrer = (partesX, carpetaInicial, local) => {
+    let carpeta = carpetaInicial;
+    for (const { texto } of partesX) {
+      let t = tokensDeSegmento(texto, tokens, PREFIJOS);
+      if (!t.length) continue;
+      const prog = basename(t[0]);
+      if (CAMBIAN_CARPETA.has(prog)) {
+        const destino = t.slice(1).find((x) => !x.startsWith('-'));
+        if (prog === 'popd') carpeta = null;
+        else if (destino === undefined) carpeta = process.env.HOME || null;
+        else if (NO_LITERAL.test(destino) || /[*?[\]{}]/.test(destino)) carpeta = null;
+        else {
+          const d = guionComoLoLeeBash(desescaparRuta(sinComillas(destino)).replace(/^~(?=\/|$)/, process.env.HOME || '~'));
+          carpeta = pathM.isAbsolute(d) ? d : (carpeta === null ? null : pathM.resolve(carpeta, d));
+        }
+        if (local && carpeta !== null) carpetasVistas.add(carpeta);
+        continue;
       }
-      continue;
-    }
-    // (b), (c) y (c2): lo que este tramo corre escondido en un argumento
-    if (extraer(t, true)) continue;
-    const progN = nombreDePrograma(t[0]);
-    // (d) el CONTENIDO del script que este comando ejecuta (el camino fácil: escribirlo y correrlo)
-    // el shell busca por ruta todo programa cuyo nombre lleva una barra (`scripts/x.sh`, `../x.sh`, `/abs/x.sh`) o empieza
-    // con `~/`: todos esos corren un archivo, no sólo los que empiezan con `./`
-    const porRuta = desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]);
-    if (CORRE_ARCHIVO.has(progN) || porRuta) {
-      for (let i = CORRE_ARCHIVO.has(progN) ? 1 : 0; i < t.length; i++) {
-        const a = t[i];
-        if (!a || a.startsWith('-')) continue;
-        if (!/[./]/.test(desescaparRuta(a))) continue;
-        const ruta = guionComoLoLeeBash(a.replace(/^~(?=\/)/, process.env.HOME || ''));
-        // 🔴 Sólo se mira ADENTRO de un guion RECIÉN FABRICADO: uno en una carpeta temporal, o uno que
-        // este mismo comando acaba de escribir. El camino que esto cierra es «escribo un script y lo
-        // corro»; mirar adentro de CUALQUIER guion del disco frena el trabajo normal — el día de la
-        // instalación, `node scripts/hooks/prod-access-guard.js` (probar el propio hook) se frenaba a
-        // sí mismo, porque su código fuente habla del Llavero (2026-09-15, en vivo).
-        const esc = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        // contra la carpeta del tramo (la del evento y sus `cd`), no contra la del proceso del freno
-        if (carpeta === null && !pathM.isAbsolute(ruta)) break;
-        const abs = pathM.resolve(carpeta || '/', ruta);   // un `bash leer.sh` también cuenta
-        // Las piezas del propio freno NO son texto escondido: su código fuente habla del Llavero y de
-        // los clientes de base porque ESO es lo que vigilan. Leerlas como si fueran un guion ajeno
-        // hace que el freno se frene a sí mismo (2026-09-15).
-        // `produccion-notice.js` es el reemplazo del aviso que el repo del equipo deja en su ruta de antes del renombre;
-        // sale de esta lista cuando se borran los reemplazos.
-        // Se reconocen por el nombre Y por dónde viven (la instalación en /opt o el arnés de este mismo freno): un guion
-        // recién hecho en otra carpeta con el nombre de una pieza se lee igual que cualquiera.
-        const esDelFreno = esPiezaDelFreno(abs);
-        const esTemporal = !esDelFreno && (
-             /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/|\/private\/var\/folders\/)/.test(abs)
-          || (process.env.TMPDIR && abs.startsWith(require('path').resolve(process.env.TMPDIR)))
-          || enLaTemporalDeWindows(abs)
-          || /\/scratchpad\//.test(abs));
-        const loEscribeEsteComando = new RegExp(`>\\s*['"]?${esc}`).test(cmd)
-          || new RegExp(`(?:tee|cp|mv|install)\\b[^\\n]*${esc}`).test(cmd);
-        // el guion lo corre un shell (`bash x.sh`, `./x.sh`) o un intérprete: el paso del borrado en Azure lo lee como
-        // comandos en el primer caso y como código en el segundo
-        const porShell = ES_SHELL.has(prog) || prog === 'source' || prog === '.' || (porRuta && !CORRE_ARCHIVO.has(progN));
-        if (esDelFreno) break;
-        // Un guion que ya vivía en el disco se mira aparte (`crearMirador`) y sólo por lo DECLARADO en el índice de la
-        // máquina: con el análisis de siempre, un guion cualquiera que nombra un servidor de prueba frenaría el trabajo normal.
-        if (!esTemporal && !loEscribeEsteComando) break;
-        try {
-          const st = fs.statSync(abs);
-          // `shell: false` a propósito: el CONTENIDO se mira por si nombra un servidor o el Llavero,
-          // pero sus escrituras son suyas, no de este comando.
-          if (st.isFile() && st.size <= MAX_ESCONDIDO) {
-            const texto = fs.readFileSync(abs, 'utf8');
-            // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando. La carpeta temporal se
-            // mira acá más ancha que arriba (sin distinguir mayúsculas, que el disco de la Mac no distingue, y con
-            // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero. Se mira también adónde lleva un
-            // enlace: uno del repo que apunta a la carpeta temporal lee un archivo temporal
-            let real = abs;
-            try { real = fs.realpathSync(abs); } catch { /* sin resolver: la ruta tal cual */ }
-            const temporalAmplio = esTemporal || [abs, real].some((r) =>
-              /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(r)
-              || (process.env.TMPDIR && r.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
-              || /\/scratchpad\//i.test(r));
-            agregar(texto, false, false, false, !porShell, !temporalAmplio);
-            const e = out.find((y) => y.texto === texto);
-            if (e && porShell) e.guion = true;
+      // `env -C <carpeta>` corre su programa en esa carpeta: ahí se busca el guion (T-1177)
+      const conEnv = programaDeEnvConCarpeta(texto, carpeta);
+      if (conEnv) t = conEnv.t;
+      const carpetaTramo = conEnv ? conEnv.carpeta : carpeta;
+      if (local && carpetaTramo !== null) carpetasVistas.add(carpetaTramo);
+      // (b), (c) y (c2): lo que este tramo corre escondido en un argumento
+      if (!t.length || extraer(t, local)) continue;
+      // lo que corre del otro lado de un ssh o en un contenedor no corre un guion de esta máquina
+      if (!local) continue;
+      // el shell que corre `xargs`, `parallel` o `find -exec` (`xargs -I{} bash -c '…'`) es de esta máquina: sus guiones
+      // se leen
+      const lanzador = nombreDePrograma(t[0]);
+      if (/^(?:g?xargs|parallel|g?find)$/.test(lanzador)) {
+        const desde = /find$/.test(lanzador) ? t.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(String(w))) : 0;
+        const p = desde < 0 ? -1 : t.findIndex((w, n) => n > desde && SHELLS_CON_C.has(nombreDePrograma(w)));
+        const v = p > 0 ? comandoDeShell(t, p) : null;
+        if (v !== null) aRecorrer.push(String(v));
+        else {
+          // sin `-c`: el shell o el intérprete que el lanzador corre con su guion de argumento (`xargs bash x.sh`,
+          // `find … -exec bash x.sh \;`, `parallel bash x.sh ::: 1`), hasta el fin de lo que corre
+          const q = desde < 0 ? -1 : t.findIndex((w, n) => n > desde && CORRE_ARCHIVO.has(nombreDePrograma(w)));
+          if (q > 0) {
+            const fin = t.findIndex((w, n) => n > q && /^(?:\\?;|\+|:::+|::::)$/.test(String(w)));
+            aRecorrer.push(t.slice(q, fin < 0 ? t.length : fin).map((w) => citarParaShell(String(w))).join(' '));
           }
-          else if (st.isFile()) opaco = true;
-        } catch { /* no existe, o no se puede leer: eso último lo anota `crearMirador`, que lee este mismo archivo */ }
-        break;                                   // sólo el primer argumento no-bandera: el script
+        }
+      }
+      const progN = nombreDePrograma(t[0]);
+      // (d) el CONTENIDO del script que este comando ejecuta (el camino fácil: escribirlo y correrlo)
+      // el shell busca por ruta todo programa cuyo nombre lleva una barra (`scripts/x.sh`, `../x.sh`, `/abs/x.sh`) o empieza
+      // con `~/`: todos esos corren un archivo, no sólo los que empiezan con `./`
+      const porRuta = desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]);
+      if (CORRE_ARCHIVO.has(progN) || porRuta) {
+        for (let i = CORRE_ARCHIVO.has(progN) ? 1 : 0; i < t.length; i++) {
+          const a = t[i];
+          if (!a || a.startsWith('-')) continue;
+          if (!/[./]/.test(desescaparRuta(a))) continue;
+          const ruta = guionComoLoLeeBash(a.replace(/^~(?=\/)/, process.env.HOME || ''));
+          // 🔴 Sólo se mira ADENTRO de un guion RECIÉN FABRICADO: uno en una carpeta temporal, o uno que
+          // este mismo comando acaba de escribir. El camino que esto cierra es «escribo un script y lo
+          // corro»; mirar adentro de CUALQUIER guion del disco frena el trabajo normal — el día de la
+          // instalación, `node scripts/hooks/prod-access-guard.js` (probar el propio hook) se frenaba a
+          // sí mismo, porque su código fuente habla del Llavero (2026-09-15, en vivo).
+          const esc = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          // contra la carpeta del tramo (la del evento y sus `cd`), no contra la del proceso del freno
+          if (carpetaTramo === null && !pathM.isAbsolute(ruta)) break;
+          const abs = pathM.resolve(carpetaTramo || '/', ruta);   // un `bash leer.sh` también cuenta
+          // Las piezas del propio freno NO son texto escondido: su código fuente habla del Llavero y de
+          // los clientes de base porque ESO es lo que vigilan. Leerlas como si fueran un guion ajeno
+          // hace que el freno se frene a sí mismo (2026-09-15).
+          // `produccion-notice.js` es el reemplazo del aviso que el repo del equipo deja en su ruta de antes del renombre;
+          // sale de esta lista cuando se borran los reemplazos.
+          // Se reconocen por el nombre Y por dónde viven (la instalación en /opt o el arnés de este mismo freno): un guion
+          // recién hecho en otra carpeta con el nombre de una pieza se lee igual que cualquiera.
+          const esDelFreno = esPiezaDelFreno(abs);
+          const esTemporal = !esDelFreno && (
+               /^(?:\/tmp\/|\/private\/tmp\/|\/var\/folders\/|\/private\/var\/folders\/)/.test(abs)
+            || (process.env.TMPDIR && abs.startsWith(require('path').resolve(process.env.TMPDIR)))
+            || enLaTemporalDeWindows(abs)
+            || /\/scratchpad\//.test(abs));
+          const loEscribeEsteComando = new RegExp(`>\\s*['"]?${esc}`).test(cmd)
+            || new RegExp(`(?:tee|cp|mv|install)\\b[^\\n]*${esc}`).test(cmd);
+          // el guion lo corre un shell (`bash x.sh`, `./x.sh`) o un intérprete: el paso del borrado en Azure lo lee como
+          // comandos en el primer caso y como código en el segundo
+          const porShell = ES_SHELL.has(prog) || prog === 'source' || prog === '.' || (porRuta && !CORRE_ARCHIVO.has(progN));
+          if (esDelFreno) break;
+          // Un guion que ya vivía en el disco se mira aparte (`crearMirador`) y sólo por lo DECLARADO en el índice de la
+          // máquina: con el análisis de siempre, un guion cualquiera que nombra un servidor de prueba frenaría el trabajo normal.
+          if (!esTemporal && !loEscribeEsteComando) break;
+          try {
+            const st = fs.statSync(abs);
+            // `shell: false` a propósito: el CONTENIDO se mira por si nombra un servidor o el Llavero,
+            // pero sus escrituras son suyas, no de este comando.
+            if (st.isFile() && st.size <= MAX_ESCONDIDO) {
+              const texto = fs.readFileSync(abs, 'utf8');
+              // fuera de la carpeta temporal, lo leído es lo que el archivo tenía ANTES del comando. La carpeta temporal se
+              // mira acá más ancha que arriba (sin distinguir mayúsculas, que el disco de la Mac no distingue, y con
+              // /var/tmp): un guion temporal que el comando escribe sigue juzgado entero. Se mira también adónde lleva un
+              // enlace: uno del repo que apunta a la carpeta temporal lee un archivo temporal
+              let real = abs;
+              try { real = fs.realpathSync(abs); } catch { /* sin resolver: la ruta tal cual */ }
+              const temporalAmplio = esTemporal || [abs, real].some((r) =>
+                /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(r)
+                || (process.env.TMPDIR && r.toLowerCase().startsWith(require('path').resolve(process.env.TMPDIR).toLowerCase()))
+                || /\/scratchpad\//i.test(r));
+              agregar(texto, false, false, false, !porShell, !temporalAmplio);
+              const e = out.find((y) => y.texto === texto);
+              if (e && porShell) e.guion = true;
+            }
+            else if (st.isFile()) opaco = true;
+          } catch { /* no existe, o no se puede leer: eso último lo anota `crearMirador`, que lee este mismo archivo */ }
+          break;                                   // sólo el primer argumento no-bandera: el script
+        }
       }
     }
-  }
+  };
+  recorrer(partes, carpetaDelComando || process.cwd(), true);
   // (c4) el comando que entra por la entrada de un shell (`echo '…' | bash`, `printf '…' | ssh h`, `bash <<< '…'`), el
   // que corre `sudo` y el que arma `env -S`. Lo que entra por una tubería desde otro programa (`cat x | bash`, `curl … |
   // sh`) no se ve y queda como en el comando escrito; sólo una variable entera hacia un shell de esta máquina
@@ -2949,7 +3007,42 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   // un heredoc a un shell con un `bash -c` adentro. Sin esto, el segundo nivel pasa sin leerse. La lista
   // crece mientras se recorre; con más de MAX_ANIDADOS textos, lo que queda es opaco
   const { segmentos: segmentosEscondidos } = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
-  for (let k = 0, mirados = 0; k < out.length; k++) {
+  // los guiones que corre un texto de esta máquina, buscados en cada carpeta por la que pasa el comando
+  // (las últimas primero). Con más que el tope queda opaco, pero sólo si el texto corre un guion por una ruta relativa:
+  // uno que no corre ningún guion, o que lo nombra entero, no depende de la carpeta
+  const recorrerEnLasCarpetas = (partesX) => {
+    const carpetas = [...carpetasVistas].reverse();
+    if (carpetas.length > MAX_CARPETAS_VISTAS && correGuionRelativo(partesX)) opaco = true;
+    for (const c of carpetas.slice(0, MAX_CARPETAS_VISTAS)) recorrer(partesX, c, true);
+  };
+  // los cuerpos de heredoc que un texto de esta máquina le da a un shell (`bash -c 'bash <<EOF … EOF'`): el lector de
+  // tramos los saca, así que sus guiones se buscan aparte
+  const cuerposAUnShell = (texto) => {
+    for (const h of heredocs(String(texto))) {
+      const linea = String(texto).slice(String(texto).lastIndexOf('\n', h.indice) + 1, h.indice);
+      const tl = tokensDeSegmento(linea.split(/[;&|]/).pop() || '', tokens, PREFIJOS);
+      if (h.cuerpo && tl.length && ES_SHELL.has(nombreDePrograma(tl[0]))) aRecorrer.push(h.cuerpo);
+    }
+  };
+  const correGuionRelativo = (partesX) => partesX.some(({ texto }) => {
+    const t = tokensDeSegmento(texto, tokens, PREFIJOS);
+    if (!t.length) return false;
+    const progN = nombreDePrograma(t[0]);
+    const porRuta = desescaparRuta(t[0]).includes('/') || /^~\//.test(t[0]);
+    const g = CORRE_ARCHIVO.has(progN) ? t.slice(1).find((a) => a && !a.startsWith('-')) : (porRuta ? t[0] : undefined);
+    // como en la regla (d): un guion lleva un punto o una barra (el texto de `-c` no es un guion)
+    return g !== undefined && /[./]/.test(desescaparRuta(g)) && !t.slice(1).some((a) => /^-[A-Za-z]*[ce]$/.test(a)) && !pathM.isAbsolute(guionComoLoLeeBash(desescaparRuta(g))) && !/^~\//.test(g);
+  });
+  for (let k = 0, kR = 0, mirados = 0; k < out.length || kR < aRecorrer.length; k++) {
+    // lo que sólo se recorre, entre un texto escondido y el siguiente: lo de adentro puede sumar otros
+    if (k >= out.length) {
+      k--;
+      if (++mirados > MAX_ANIDADOS) { opaco = true; break; }
+      const y = aRecorrer[kR++];
+      cuerposAUnShell(y);
+      recorrerEnLasCarpetas(segmentosEscondidos(y));
+      continue;
+    }
     const x = out[k];
     if (x.contenido) continue;
     // el código de un intérprete (python, node, perl, osascript) no son comandos, pero lo que le pasa al shell sí
@@ -2962,10 +3055,9 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     if (!(x.shell || x.ps || x.pasado)) continue;
     if (++mirados > MAX_ANIDADOS) { opaco = true; break; }
     const partesEscondidas = segmentosEscondidos(x.texto);
-    for (const { texto } of partesEscondidas) {
-      const t = tokensDeSegmento(texto, tokens, PREFIJOS);
-      if (t.length) extraer(t, x.shell);
-    }
+    // leyendo los guiones que corre si corre en esta máquina, en cada carpeta por la que pasa el comando (T-1177)
+    if (x.shell) { cuerposAUnShell(x.texto); recorrerEnLasCarpetas(partesEscondidas); }
+    else recorrer(partesEscondidas, null, false);
     entradas(partesEscondidas, x.shell);
     loEscritoQueSeCorre(x.texto, x.shell);
     porSustitucionDeProceso(x.texto, x.shell);
@@ -3056,12 +3148,95 @@ function guionComoLoLeeBash(ruta) {
 }
 
 /** ¿Está en la temporal de Windows? También por la ruta real: TEMP puede venir con el nombre corto (`RUNNER~1`). */
+/**
+ * ¿El guion es recién hecho? Lo es uno de una carpeta temporal (la del sistema, la de TMPDIR, la de Windows o un
+ * scratchpad, también por adónde lleva un enlace) que no está adentro de un repo de git: el freno no lo da por un guion
+ * del repo, que ya estaba en el disco. Un repo armado a mano en la carpeta temporal es un límite conocido.
+ */
+function guionRecienHecho(abs) {
+  const path = require('path');
+  const fs = require('fs');
+  let real = abs;
+  try { real = fs.realpathSync(abs); } catch { /* sin resolver: la ruta tal cual */ }
+  const tmp = process.env.TMPDIR ? path.resolve(process.env.TMPDIR).toLowerCase() : null;
+  const temporal = [abs, real].some((r) => /^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)\//i.test(r)
+    || (tmp !== null && r.toLowerCase().startsWith(tmp)) || enLaTemporalDeWindows(r) || /\/scratchpad\//i.test(r));
+  if (!temporal) return false;
+  for (let d = path.dirname(real); d !== path.dirname(d); d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return false;
+  }
+  return true;
+}
+
 function enLaTemporalDeWindows(abs) {
   if (process.platform !== 'win32') return false;
   const path = require('path');
   const formas = (p) => { try { return [p, require('fs').realpathSync.native(p)]; } catch { return [p]; } };
   const temporales = formas(path.resolve(require('os').tmpdir())).map((p) => p.toLowerCase() + path.sep);
   return formas(abs).some((p) => temporales.some((raiz) => p.toLowerCase().startsWith(raiz)));
+}
+
+// los lanzadores que pueden ir delante de `env` y corren su comando en esta máquina, con las letras de sus opciones que
+// llevan un valor aparte
+const ENVOLTORIOS_DE_ENV = Object.assign(Object.create(null), {
+  sudo: 'ugCDhprtUT', doas: 'uC', time: 'fo', nohup: '', nice: 'n', command: '', exec: 'a', builtin: '', caffeinate: 'tw',
+});
+/**
+ * `env -C <carpeta> <programa> …` (también `-C<carpeta>`, `--chdir=<carpeta>` y `--chdir <carpeta>`, con otras opciones y
+ * asignaciones alrededor): `{ carpeta, t }`, con la carpeta resuelta contra la del tramo (null si no se puede leer) y las
+ * palabras desde el programa. Sin `-C`, null.
+ */
+function programaDeEnvConCarpeta(texto, carpeta) {
+  const path = require('path');
+  const sp = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const w = sp.tokens(String(texto)).map(String);
+  let i = 0;
+  // delante de env: asignaciones y los lanzadores que corren su comando acá (`sudo -u x`, `time`, `nice -n 5`)
+  for (;;) {
+    while (i < w.length && ASIGNACION.test(w[i])) i++;
+    const p = nombreDePrograma(w[i] || '');
+    const conValor = ENVOLTORIOS_DE_ENV[p];
+    if (conValor === undefined) break;
+    for (i++; i < w.length && w[i].startsWith('-'); i++) {
+      if (w[i] === '--') { i++; break; }
+      if (/^-[A-Za-z]$/.test(w[i]) && conValor.includes(w[i][1])) i++;
+    }
+  }
+  if (nombreDePrograma(w[i] || '') !== 'env') return null;
+  let dir = null;
+  let dividido = null;
+  for (i++; i < w.length; i++) {
+    const a = w[i];
+    if (a === '--') { i++; break; }
+    // las opciones largas con valor, también abreviadas mientras no sean ambiguas (`--chd=…`, como las acepta GNU env)
+    const larga = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(a);
+    const nombre = larga ? ['chdir', 'unset', 'split-string', 'argv0'].filter((o) => o.startsWith(larga[1])) : [];
+    if (nombre.length === 1 && !'ignore-environment'.startsWith(larga[1]) && !'null'.startsWith(larga[1])) {
+      const v = larga[2] !== undefined ? larga[2] : w[++i];
+      if (nombre[0] === 'chdir') dir = v === undefined ? null : v;
+      if (nombre[0] === 'split-string') dividido = v === undefined ? null : v;
+      continue;
+    }
+    if (a.startsWith('--')) continue;
+    if (a.startsWith('-') && a.length > 1) {
+      // letras juntas (`-iC <carpeta>`): la primera que lleva valor se lo come, pegado o en la palabra siguiente
+      for (let k = 1; k < a.length; k++) {
+        if (!'CuSPaLU'.includes(a[k])) continue;
+        const v = k + 1 < a.length ? a.slice(k + 1) : w[++i];
+        if (a[k] === 'C') dir = v === undefined ? null : v;
+        if (a[k] === 'S') dividido = v === undefined ? null : v;
+        break;
+      }
+      continue;
+    }
+    if (!ASIGNACION.test(a)) break;
+  }
+  if (dir === null) return null;
+  // `-S '<comando>'`: env parte ese texto en palabras y lo corre con lo que sigue
+  const t = dividido !== null ? [...sp.tokens(dividido).map(String), ...w.slice(i)] : w.slice(i);
+  if (NO_LITERAL.test(dir) || /[*?[\]{}]/.test(dir)) return { carpeta: null, t };
+  const d = desescapar(sinComillas(dir)).replace(/^~(?=\/|$)/, process.env.HOME || '~');
+  return { carpeta: path.isAbsolute(d) ? d : (carpeta === null ? null : path.resolve(carpeta, d)), t };
 }
 
 /** Las carpetas en que puede correr lo que sigue a un `cd`: el `cd` pudo fallar o vivir en una subshell, así que se suma. */
@@ -3252,6 +3427,7 @@ function existeExacto(ruta) {
   try { return require('fs').readdirSync(path.dirname(ruta)).includes(path.basename(ruta)); } catch { return false; }
 }
 const NPM_ATAJOS = { test: 'test', t: 'test', tst: 'test', start: 'start', stop: 'stop', restart: 'restart' };
+Object.setPrototypeOf(NPM_ATAJOS, null);
 const CON_CARPETA = new Set(['--prefix', '-C', '--dir', '--cwd']);
 const CARPETA_DESCONOCIDA = 'la carpeta del comando no se puede saber (un cd que no se puede leer)';
 
@@ -3699,6 +3875,7 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
   // Todos los tramos, no sólo la línea del `<<`: un `echo … > ~/.zshrc` al lado también escribe. Las redirecciones las
   // lee el parser del shell (`>&archivo` y `a>archivo` también escriben; una regex con espacio delante no las veía).
   const destinos = [];
+  const guiones = [];
   let conCd = false;
   for (const { texto } of partes) {
     const pp = parseSimpleCommand(texto);
@@ -3709,7 +3886,12 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
     // `cd` no corre nada; después de un `cd`, un destino relativo ya no se resuelve contra la carpeta del evento
     if (t[0] === 'cd') conCd = true;
     // sin ruta ni prefijo: `cat`, no `/x/cat` ni `sudo cat`
-    else if (!INOFENSIVOS.has(t[0]) && !abrePedidoConTexto(t)) return false;
+    else if (!INOFENSIVOS.has(t[0]) && !abrePedidoConTexto(t) && !leeSinCorrer(t)) {
+      // un guion que ya estaba en el disco, corrido por node o python sin opciones: se mira abajo, con los destinos
+      const guion = guionQueLee(t);
+      if (!guion) return false;
+      guiones.push(guion);
+    }
     for (const r of pp.redirections) {
       if (r.dup && /^\d+$/.test(String(r.target))) continue;       // `2>&1`: no es un archivo
       if (!r.write) continue;                                      // `< x`: lee, no escribe
@@ -3791,10 +3973,51 @@ function heredocSoloAArchivo(cmd, indice, partes, tokens, PREFIJOS, vars, expand
     return relativa && !relativa.includes(path.sep) && !relativa.startsWith('.') ? rj : null;
   })();
   const sinOcultas = (r, desde) => !r.slice(desde.length).split(path.sep).some((parte) => parte.startsWith('.'));
-  return rutas.every((r) => r !== null && ((deLaSesion && bajo(r, deLaSesion) && sinOcultas(r, deLaSesion))
+  const aDondeVa = rutas.every((r) => r !== null && ((deLaSesion && bajo(r, deLaSesion) && sinOcultas(r, deLaSesion))
     || ([...raices, casaReal].some((raiz) => bajo(r, raiz))
     && !bajo(r, path.join(casa, 'Library')) && !bajo(r, path.join(casaReal, 'Library'))
     && !r.split(path.sep).some((parte) => parte.startsWith('.')))));
+  if (!aDondeVa || !guiones.length) return aDondeVa;
+  // Con un guion de node o python al lado (`node scripts/lint.js x.md`), lo escrito tiene que ser texto que ningún
+  // intérprete carga como código (`.md` o `.txt`), y el guion uno que ya estaba en el disco y no es lo escrito
+  if (conCd || !carpetaDelComando || !rutas.every((r) => /\.(?:md|txt)$/i.test(r))) return false;
+  return guiones.every((g) => {
+    const abs = path.resolve(carpetaDelComando, g.replace(/^~(?=\/)/, casa));
+    let st;
+    try { st = fs.lstatSync(abs); } catch { return false; }
+    // uno de la carpeta temporal es recién hecho: puede correr lo que recibe
+    if (!st.isFile() || guionRecienHecho(abs)) return false;
+    const dir = real(path.dirname(abs));
+    return dir !== null && !rutas.includes(path.join(dir, path.basename(abs)));
+  });
+}
+
+/**
+ * Lo que puede ir al lado de un heredoc que se guarda en un archivo (`cat > x.md <<'EOF' … EOF` y `git status`) sin
+ * correr lo escrito (T-1184). Lista cerrada: lectores sin las opciones con que corren un programa, y git con un
+ * subcomando que lee. Afuera quedan los que copian, mueven o cambian permisos (`cp`, `mv`, `chmod`), los que escriben
+ * otro archivo (`sort -o`, `uniq a b`), `find` (`-exec`) y los que abren un programa (`less`, `code`).
+ */
+const COLA_QUE_LEE = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'ls', 'file', 'diff', 'cmp',
+  'shasum', 'md5', 'basename', 'dirname', 'realpath', 'readlink', 'cut', 'tr', 'column', 'nl', 'jq', 'pwd', 'date']);
+const GIT_COLA_QUE_LEE = new Set(['status', 'diff', 'log', 'show', 'ls-files', 'rev-parse', 'branch', 'add', 'blame']);
+/** ¿El tramo `t` (sin prefijos ni ruta en el programa) sólo lee lo que nombra? */
+function leeSinCorrer(t) {
+  if (!t.length) return false;
+  if (t[0] === 'git') {
+    // el subcomando, sin opciones globales delante: `-C`, `-c` y `--git-dir` cambian qué lee y qué corre
+    return GIT_COLA_QUE_LEE.has(t[1]) && gitQueLee(t);
+  }
+  if (!COLA_QUE_LEE.has(t[0])) return false;
+  const op = OPCIONES_QUE_EJECUTAN[t[0]];
+  return !op || !t.slice(1).some((x) => op.test(desescapar(x)));
+}
+/** El guion de `node <guion> …` o `python3 <guion> …`, sin opciones del intérprete y escrito tal cual; si no, null. */
+function guionQueLee(t) {
+  if (!['node', 'python3', 'python'].includes(t[0]) || t.length < 2) return null;
+  const g = t[1];
+  if (!/^[\w./~@+-]+$/.test(g) || g.startsWith('-') || !/\.(?:m?js|cjs|py)$/.test(g)) return null;
+  return g;
 }
 
 /**
@@ -4004,6 +4227,7 @@ const PREFIJOS_DE_PROGRAMA = {
   nohup: null, time: null, command: null, builtin: null, noglob: null, nocorrect: null,
   stdbuf: /^-[ioe]$/, caffeinate: /^-[tw]$/, arch: /^-(?:arch|d|e)$/, ionice: /^-[cnp]$/, setsid: null, unbuffer: null,
 };
+Object.setPrototypeOf(PREFIJOS_DE_PROGRAMA, null);
 // Los shells: lo que corren con `-c` (sola o junta: `-lc`, `-euo pipefail -c`), un `<(…)` como guion o su entrada
 // estándar se lee como shell, en el punto en que corre (pase adversarial de la 8.14 A, #1, #8, #9, #40).
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash']);
@@ -4021,6 +4245,7 @@ const XARGS_LARGAS = {
   eof: false, 'max-lines': false, replace: false, null: false, 'no-run-if-empty': false, interactive: false, 'open-tty': false,
   verbose: false, 'show-limits': false, exit: false, help: false, version: false,
 };
+Object.setPrototypeOf(XARGS_LARGAS, null);
 const XARGS_CON_ARGUMENTO =/^-(?:[LnPsEeRSda]|-(?:max-args|max-procs|max-lines|delimiter|arg-file|eof|max-chars))$/;
 const escPatron = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 
@@ -4053,11 +4278,23 @@ const escPatron = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 function escrituraProtegida(cmd, payload) {
   const path = require('path'); const os = require('os'); const fs = require('fs');
   const sp = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
-  const home = path.resolve(process.env.HOME || os.homedir());
+  // En Windows las rutas se leen con `/` (`C:/Users/x`), como las escribe quien corre el comando en el bash de Git, y una
+  // ruta que empieza con la letra del disco es absoluta: si no, `C:/x` se pegaba detrás de la carpeta de trabajo y una
+  // carpeta de trabajo con `\` no se partía por carpetas (T-1136)
+  const WIN = process.platform === 'win32';
+  const conBarras = (p) => (WIN && typeof p === 'string' ? p.split('\\').join('/') : p);
+  const esAbsoluta = (p) => p.startsWith('/') || (WIN && /^[A-Za-z]:\//.test(p));
+  const sinUnidad = (p) => (WIN ? String(p).replace(/^[A-Za-z]:(?=\/)/, '') : String(p));
+  const bajo = (p, raiz) => (WIN ? p.toLowerCase().startsWith(raiz.toLowerCase()) : p.startsWith(raiz));
+  // en el patrón de una palabra, una `\` escrita es `\\`. En Windows ningún nombre de archivo lleva `\`: es siempre un
+  // separador, también mezclada con `/` (`"$HOME\.tycon\x"`, `'.tycon\x'`). La forma `/c/x` del bash de Git es la
+  // unidad C:. La raíz de una unidad se escribe `C:/` (path.posix.normalize la deja así)
+  const deWindows = (p) => (WIN ? String(p).replace(/\\\\/g, '/').replace(/^\/([A-Za-z])(?=\/|$)/, '$1:/') : p);
+  const home = conBarras(path.resolve(process.env.HOME || os.homedir()));
   const tyconHome = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
-  const raizPipeline = tyconHome.legacyStateDir(home);
+  const raizPipeline = conBarras(tyconHome.legacyStateDir(home));
   // donde viven el índice y la memoria: la carpeta del estado de hoy y la vieja del pipeline
-  const carpetasDelEstado = [...new Set([raizPipeline, ...tyconHome.stateDirs(home)])];
+  const carpetasDelEstado = [...new Set([raizPipeline, ...tyconHome.stateDirs(home).map(conBarras)])];
   // el presupuesto es GLOBAL: todas las palabras de todos los textos del comando (AC 15)
   // `substitutionsOf`: el texto de las sustituciones de las que salió el valor de cada variable (`F=$(…)`): el AC 13c vale también
   // cuando la sustitución llega por una variable (pase adversarial de la 8.14 A, #5)
@@ -4103,15 +4340,16 @@ function escrituraProtegida(cmd, payload) {
     for (let i = 0; i < comp.length; i++) { if (comp[i] === '\\') { flojo += comp.slice(i, i + 2); i++; } else flojo += comp[i] === '?' ? '*' : comp[i]; }
     try { return sp.patternToRegExp(flojo, { nocase: true }).test(nombre); } catch { return false; }
   };
-  const unir = (cwd, p) => {
-    if (p.startsWith('/')) return path.posix.normalize(p);
+  const unir = (cwd, p0) => {
+    const p = deWindows(p0);
+    if (esAbsoluta(p)) return path.posix.normalize(p);
     if (cwd === null) return null;
     return path.posix.normalize(`${sp.sinBarrasFinales(cwd)}/${p}`);
   };
   /** Un nombre (patrón) en su carpeta: la carpeta sale de la ruta o de la carpeta de trabajo (AC 2, 12). */
   const partir = (p, cwd) => {
-    let s = String(p); let dirDesconocida = false;
-    if (!s.startsWith('/')) {
+    let s = deWindows(p); let dirDesconocida = false;
+    if (!esAbsoluta(s)) {
       if (cwd !== null) s = `${sp.sinBarrasFinales(cwd)}/${s}`;
       else if (!sp.sinBarrasFinales(s).includes('/')) dirDesconocida = true;
     }
@@ -4135,8 +4373,18 @@ function escrituraProtegida(cmd, payload) {
    * un laboratorio que copia a `<casa de prueba>/.tycon/` no escribe el catálogo de nadie. Lo que no se puede mirar
    * (comodines, una variable, la carpeta que no se lee) no es una casa de prueba.
    */
-  const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
-  const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  const realOnada = (r) => { try { return conBarras(fs.realpathSync(r)); } catch { return null; } };
+  // en Windows, la temporal de la persona (TEMP), también por su ruta real: puede venir con el nombre corto (`RUNNER~1`)
+  const RAICES_TEMPORALES = WIN
+    ? [...new Set([conBarras(os.tmpdir()), realOnada(os.tmpdir())].filter(Boolean).map((r) => `${sp.sinBarrasFinales(r)}/`))]
+    : ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
+  const casas = [home, realOnada(home)].filter(Boolean);
+  /**
+   * ¿`ruta` es de la casa? En Windows la temporal vive adentro de la casa (`AppData\Local\Temp`): lo que está en la
+   * temporal no es de la casa, salvo que la casa esté a su vez adentro de la temporal (una casa de prueba).
+   */
+  const enCasa = (ruta) => casas.some((h) => (ruta === h || bajo(ruta, `${h}/`))
+    && !RAICES_TEMPORALES.some((r) => bajo(ruta, r) && bajo(r, `${h}/`) && r.length > h.length + 1));
   // Un comando que además crea enlaces, mueve o borra puede cambiar una carpeta del camino por un enlace a un repo o a la
   // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
   // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
@@ -4148,12 +4396,12 @@ function escrituraProtegida(cmd, payload) {
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
-    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    if (!esAbsoluta(i.ruta) || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
     // sólo una ruta simple: un texto con blancos, comillas o paréntesis es un programa o un mensaje, no un nombre
-    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
-    if (!RAICES_TEMPORALES.some((r) => ruta.startsWith(r))) return false;
-    if (casas.some((h) => ruta === h || ruta.startsWith(`${h}/`))) return false;
+    if (!/^[\w/.@+-]+$/.test(sinUnidad(ruta)) || !/^[\w/.@+~-]+$/.test(sinUnidad(p))) return false;
+    if (!RAICES_TEMPORALES.some((r) => bajo(ruta, r))) return false;
+    if (enCasa(ruta)) return false;
     const comps = ruta.split('/');
     const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
     if (k <= 1) return false;
@@ -4163,9 +4411,9 @@ function escrituraProtegida(cmd, payload) {
     // y su ruta real también es de prueba: un enlace más arriba en el camino (en la carpeta temporal, hacia la casa o un
     // repo) la llevaría a otro lado
     let real;
-    try { real = fs.realpathSync(duenia); } catch { return false; }
-    if (!RAICES_TEMPORALES.some((r) => `${real}/`.startsWith(r))) return false;
-    if (casas.some((h) => real === h || real.startsWith(`${h}/`))) return false;
+    try { real = conBarras(fs.realpathSync(duenia)); } catch { return false; }
+    if (!RAICES_TEMPORALES.some((r) => bajo(`${real}/`, r))) return false;
+    if (enCasa(real)) return false;
     try { fs.lstatSync(path.join(real, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
   };
   /**
@@ -4180,7 +4428,6 @@ function escrituraProtegida(cmd, payload) {
    */
   const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
   const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
-  const realOnada = (r) => { try { return fs.realpathSync(r); } catch { return null; } };
   const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
     .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
   const enLaboratorioDelPase = (p, cwd) => {
@@ -4188,10 +4435,10 @@ function escrituraProtegida(cmd, payload) {
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
-    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    if (!esAbsoluta(i.ruta) || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
-    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
-    const raiz = raicesDeLaboratorios.find((r) => ruta.startsWith(`${r}/`));
+    if (!/^[\w/.@+-]+$/.test(sinUnidad(ruta)) || !/^[\w/.@+~-]+$/.test(sinUnidad(p))) return false;
+    const raiz = raicesDeLaboratorios.find((r) => bajo(ruta, `${r}/`));
     if (!raiz) return false;
     const resto = ruta.slice(raiz.length + 1).split('/');
     if (resto.length < 2 || !NOMBRE_DEL_LABORATORIO.test(resto[0]) || resto.includes('..')) return false;
@@ -4278,7 +4525,7 @@ function escrituraProtegida(cmd, payload) {
       // adentro ninguna de las dos carpetas protegidas, el comodín no puede alcanzarlas: vaciar `~/Library/Caches/x/.[!.]*`
       // no toca el catálogo. Una carpeta que no existe no tiene nada que casar (como en `alcanceDeFind`). Una carpeta con
       // comodines, desconocida o que no se deja leer sigue frenando.
-      if (i.dir && i.dir.startsWith('/') && sp.patternIsLiteral(i.dir)) {
+      if (i.dir && esAbsoluta(i.dir) && sp.patternIsLiteral(i.dir)) {
         const dir = sp.patternToLiteral(i.dir);
         let nombres = null;
         try { nombres = fs.readdirSync(dir).map((x) => x.toLowerCase()); } catch (e) {
@@ -4294,7 +4541,7 @@ function escrituraProtegida(cmd, payload) {
     // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado.
     // Desconocida también con barras (`cd "$D" && … ./production-*.bak`): la ruta no llega a empezar con `/`
     const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && nombraProduccion
-      && !i.dirDesconocida && i.ruta.startsWith('/') && sp.patternIsLiteral(i.dir)
+      && !i.dirDesconocida && esAbsoluta(i.ruta) && sp.patternIsLiteral(i.dir)
       // sólo con `*` y `?`: una clase (`[[:alpha:]]` no la lee patternToRegExp), unas llaves o una alternativa pueden casar
       // con un nombre protegido sin que la comparación de arriba lo vea
       && !/[[\](){}|]/.test(i.base)
@@ -4346,8 +4593,12 @@ function escrituraProtegida(cmd, payload) {
     // una subshell que el partidor no cortó, como argumento (`coproc p ( … )`): no es un nombre, es texto sin leer
     if (isUncutSubshell(raw)) return unreadTextVerdict(raw, cwd, 'una subshell que el freno no supo separar del comando');
     const r = expandir(raw, opts);
+    // la palabra entera sin resolver que un guion del disco recibe (`node x.js --files "$F"`), con la lista de archivos de
+    // git como valor: es un dato del guion, como lo que el guion calcula solo (T-1197; ver `listaDeGit`)
+    const datoDelGuion = (t) => !!(opts && opts.datoDeGuion) && r.unknown && r.patterns.every((p) => p === '*') && listaDeGit(t);
     // (AC 13c) una sustitución como argumento: si su texto nombra el alcance, el argumento cuenta como protegido
     for (const t of r.substitutions) {
+      if (datoDelGuion(t)) continue;
       const v = nombraAlcance(t, cwd, 1, marcoDe(raw, t));
       if (v && typeof v !== 'string') return v;                                  // pasó el tope de anidamiento, en alcance
       if (v) return { motivo: `ese comando ESCRIBE sobre un nombre que arma una sustitución, y esa sustitución nombra ${v} («${corto(raw)}»).` };
@@ -4355,6 +4606,7 @@ function escrituraProtegida(cmd, payload) {
     // …también cuando la sustitución llega por una variable (`F=$(…); rm "$F"`, #5)
     for (const n of variablesUsedIn(raw)) {
       for (const t of (ctx.substitutionsOf[n] || [])) {
+        if (datoDelGuion(t)) continue;
         // por una variable, sin la excepción de `basename`: la asignación pudo pegarle texto (`g=x$(…)`) que no se ve acá
         const v = nombraAlcance(t, cwd, 1);
         if (v && typeof v !== 'string') return v;
@@ -4686,9 +4938,10 @@ function escrituraProtegida(cmd, payload) {
     const todo = { catalogo: true, estados: true };
     if (desconocida) return todo;
     const conBarra = unir(cwd, p);
-    if (conBarra === null || !conBarra.startsWith('/')) return todo;             // carpeta desconocida
-    // `find ~/.tycon/*/` es la misma carpeta que sin la barra del final: con ella, la comparación con los ancestros no casaba
-    const abs = conBarra.replace(/\/+$/, '') || '/';
+    if (conBarra === null || !esAbsoluta(conBarra)) return todo;                 // carpeta desconocida
+    // `find ~/.tycon/*/` es la misma carpeta que sin la barra del final: con ella, la comparación con los ancestros no casaba.
+    // La raíz (`/`, y `C:/` en Windows) queda como está
+    const abs = conBarra.replace(/([^/:])\/+$/, '$1');
     const comps = abs.split('/').filter(Boolean);
     const ultima = comps.length ? comps[comps.length - 1] : '';
     if (componenteEs(ultima, '.tycon-pipeline')) return { catalogo: false, estados: true };
@@ -4706,6 +4959,8 @@ function escrituraProtegida(cmd, payload) {
     }
     const lit = sp.patternToLiteral(abs);
     if (ancestros.includes(lit.toLowerCase())) return todo;                     // `~`, la carpeta de Claude Code, `/`: un ancestro
+    // la raíz de la unidad donde vive una de las carpetas del estado
+    if (WIN && /^[a-z]:\/?$/i.test(lit) && carpetasDelEstado.some((r) => r.toLowerCase().startsWith(lit.slice(0, 2).toLowerCase()))) return todo;
     if (existeCarpeta(path.join(lit, '.tycon'))) return { catalogo: true, estados: false };   // un repo
     // una carpeta de repos (un hijo con `.tycon/`). 🔴 Lo que NO se pudo mirar no es «fuera de alcance»: con más de
     // MAX_HIJOS_FIND hijos, o sin permiso para leerla, el catálogo de un hijo puede estar ahí — es indecidible y frena con
@@ -5101,10 +5356,19 @@ function escrituraProtegida(cmd, payload) {
       return null;                                                                  // sus archivos sólo se leen
     }
     if (esLector(prog, args)) return null;
+    // un intérprete que corre un guion del disco escrito tal cual (`node scripts/x.js …`), no un programa en línea
+    // que ya estaba en el disco y no en la carpeta temporal: uno recién hecho puede correr lo que recibe
+    const guionDelDisco = (g) => {
+      if (cwdSeg === null && !path.isAbsolute(g)) return false;
+      const abs = path.resolve(cwdSeg || '/', g.replace(/^~(?=\/)/, os.homedir()));
+      try { return fs.statSync(abs).isFile() && !guionRecienHecho(abs); } catch { return false; }
+    };
+    const deGuion = INTERPRETE_DE_PROGRAMA.test(prog) && args.length > 0 && /^[\w./~@+-]+$/.test(pal(args[0])) && !pal(args[0]).startsWith('-')
+      && guionDelDisco(pal(args[0])) ? { datoDeGuion: true } : undefined;
     for (const raw of args) {
-      const v = juzgarPalabra(raw, cwdSeg, prog); if (v) return v;
+      const v = juzgarPalabra(raw, cwdSeg, prog, deGuion); if (v) return v;
       const m = /^--?[A-Za-z][\w-]*=([\s\S]+)$/.exec(raw);                           // `--out=<ruta>`
-      if (m) { const v2 = juzgarPalabra(m[1], cwdSeg, prog); if (v2) return v2; }
+      if (m) { const v2 = juzgarPalabra(m[1], cwdSeg, prog, deGuion); if (v2) return v2; }
     }
     return null;
   }
@@ -5192,7 +5456,7 @@ function escrituraProtegida(cmd, payload) {
     return { veredicto: null, cwd };
   };
 
-  const r0 = texto(cmd, escPatron(path.resolve(String((payload && payload.cwd) || process.cwd()))), 0);
+  const r0 = texto(cmd, escPatron(conBarras(path.resolve(String((payload && payload.cwd) || process.cwd())))), 0);
   return r0.veredicto || programaPorHeredoc(cmd, sp) || null;
 }
 
@@ -5207,7 +5471,7 @@ function programaPorHeredoc(cmd, sp, prof = 0) {
   if (!cmd.includes('<<')) return null;
   for (const p of sp.programasPorEntrada(cmd)) {
     const m = MENCION_PROTEGIDA.exec(String(p.cuerpo || ''));
-    if (m) return { motivo: `ese comando ESCRIBE sobre ${m[0]} (lo nombra el programa que el intérprete recibe por su entrada).` };
+    if (m && !soloEnOraciones(p)) return { motivo: `ese comando ESCRIBE sobre ${m[0]} (lo nombra el programa que el intérprete recibe por su entrada).` };
   }
   // El heredoc que le llega a un xargs con un intérprete lo juzga juzgarXargs, que sabe si le llega en el lugar del
   // programa. Salvo con el renglón del heredoc continuado con una barra (`cat <<EOF | \\` y el xargs abajo): para el shell
@@ -5233,6 +5497,103 @@ function programaPorHeredoc(cmd, sp, prof = 0) {
   return null;
 }
 
+/**
+ * ¿Cada mención protegida del programa de node o python que llega por la entrada está en una ORACIÓN? (T-1165) Una
+ * oración es el texto de una comilla o de un comentario que, en el mismo renglón, tiene al menos dos palabras de letras
+ * además de la mención: «El catálogo .tycon/production.json se edita con el editor». Eso no es una ruta que el programa
+ * pueda abrir: una ruta sola, una lista de rutas o un renglón con sólo la ruta siguen frenando. Tampoco pasa: el texto
+ * que el shell expande (delimitador sin comillas con `$` o una comilla invertida), una comilla seguida de un método o un
+ * índice (`'…'.split(' ')`), una plantilla con `${…}`, una cadena de formato de python, y un programa que corre otro
+ * programa o evalúa texto (child_process, exec, system, subprocess, eval…). Lo armado a propósito para que una oración
+ * se vuelva ruta (cortarla con un índice guardado en otra variable) es un límite conocido.
+ */
+// sin `\b` delante de los verbos: `os.posix_spawn`, `os.execvp` y `_exec` los llevan pegados a otra palabra. También el
+// `$\`…\`` de zx y el `.run(` de invoke o fabric
+const CORRE_OTRO_PROGRAMA = /child_process|exec|spawn|\bsystem\b|popen|subprocess|\beval\b|\bFunction\s*\(|\bvm\.|__import__|\bimport\s*\(|\bshell\s*=|\bcompile\s*\(|\brunpy\b|\bpty\b|\bWorker\s*\(|\$`|\.run\s*\(/i;
+const PALABRA_DE_LETRAS = /^[«"'`(¿¡]*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}[»"'`).,;:!?]*$/;
+function menciones(texto) {
+  const out = [];
+  const re = new RegExp(MENCION_PROTEGIDA.source, 'gi');
+  let m;
+  while ((m = re.exec(texto))) out.push({ k: m.index, n: m[0].length });
+  return out;
+}
+/** Los tramos de texto (comillas y comentarios) del programa, con dónde empieza y termina el contenido. */
+function tramosDeTexto(src, py) {
+  const out = [];
+  let i = 0;
+  // ¿el `/` de `k` abre una expresión regular de JavaScript? Sí detrás de un operador, una apertura o el principio
+  const abreRegex = (k) => {
+    let j = k - 1;
+    while (j >= 0 && /[ \t]/.test(src[j])) j--;
+    // detrás de `i++` o `i--` es una división, no una expresión regular
+    if (j > 0 && /[+-]/.test(src[j]) && src[j - 1] === src[j]) return false;
+    if (j < 0 || /[(,=:[!&|?{};+\-*%<>~^\n]/.test(src[j])) return true;
+    return /\b(?:return|typeof|case|do|else|in|of|void|yield|await)$/.test(src.slice(Math.max(0, j - 7), j + 1));
+  };
+  while (i < src.length) {
+    const c = src[i];
+    if (py && c === '#') { const f = src.indexOf('\n', i); const fin = f < 0 ? src.length : f; out.push({ ini: i + 1, fin, tipo: 'comentario' }); i = fin; continue; }
+    if (!py && c === '/' && src[i + 1] === '/') { const f = src.indexOf('\n', i); const fin = f < 0 ? src.length : f; out.push({ ini: i + 2, fin, tipo: 'comentario' }); i = fin; continue; }
+    if (!py && c === '/' && src[i + 1] === '*') { const f = src.indexOf('*/', i + 2); if (f < 0) return null; out.push({ ini: i + 2, fin: f, tipo: 'comentario' }); i = f + 2; continue; }
+    if (!py && c === '/' && abreRegex(i)) {
+      // la expresión regular: hasta la `/` sin escapar fuera de una clase, en el mismo renglón
+      let j = i + 1; let clase = false;
+      for (; j < src.length && src[j] !== '\n'; j++) {
+        if (src[j] === '\\') { j++; continue; }
+        if (src[j] === '[') clase = true; else if (src[j] === ']') clase = false; else if (src[j] === '/' && !clase) break;
+      }
+      if (src[j] !== '/') return null;                     // no se sabe leer: el llamador frena
+      out.push({ ini: i + 1, fin: j, tipo: 'regex' });
+      i = j + 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      // en python, un prefijo pegado (f, r, b, u, rb…) cambia la comilla: f y una cadena de formato evalúan lo de las llaves
+      const prefijo = py ? (/([A-Za-z]{1,2})$/.exec(src.slice(Math.max(0, i - 2), i)) || [])[1] || '' : '';
+      const triple = py && src.startsWith(c.repeat(3), i);
+      const cierre = triple ? c.repeat(3) : c;
+      let j = i + cierre.length;
+      const crudo = /r/i.test(prefijo);
+      for (; j < src.length; j++) {
+        if (src[j] === '\\' && !crudo) { j++; continue; }
+        if (src.startsWith(cierre, j)) break;
+        if (!triple && c !== '`' && src[j] === '\n') return null;    // una comilla sin cerrar en su renglón
+      }
+      if (j >= src.length) return null;
+      const t = { ini: i + cierre.length, fin: j, tipo: 'comilla', formato: /f/i.test(prefijo) || (c === '`' && src.slice(i, j).includes('${')),
+        despues: src.slice(j + cierre.length).match(/^\s*(\S?)/)[1] };
+      out.push(t);
+      i = j + cierre.length;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+function soloEnOraciones(programa) {
+  const cuerpo = String(programa.cuerpo || '');
+  const ms = menciones(cuerpo);
+  if (!ms.length) return true;
+  if (!/^(?:node|nodejs|python[\d.]*)$/.test(String(programa.interprete || ''))) return false;
+  if (!programa.comillas && /[$`]/.test(cuerpo)) return false;
+  if (CORRE_OTRO_PROGRAMA.test(cuerpo)) return false;
+  const tramos = tramosDeTexto(cuerpo, /^python/.test(programa.interprete));
+  if (!tramos) return false;
+  return ms.every(({ k, n }) => {
+    const t = tramos.find((x) => x.ini <= k && k + n <= x.fin);
+    if (!t || t.tipo === 'regex' || t.formato || t.despues === '.' || t.despues === '[') return false;
+    // suelta entre las palabras: pegada a una barra o a otra letra es la cola de una ruta (`/Disco de Ana/.tycon/…`)
+    if (k > t.ini && !/[\s«("'`¿¡]/.test(cuerpo[k - 1])) return false;
+    if (k + n < t.fin && !/[\s.,;:!?)»"'`]/.test(cuerpo[k + n])) return false;
+    const ini = Math.max(t.ini, cuerpo.lastIndexOf('\n', k) + 1);
+    const finRenglon = cuerpo.indexOf('\n', k + n);
+    const fin = Math.min(t.fin, finRenglon < 0 ? cuerpo.length : finRenglon);
+    const renglon = cuerpo.slice(ini, k) + ' ' + cuerpo.slice(k + n, fin);
+    return renglon.split(/\s+/).filter((w) => PALABRA_DE_LETRAS.test(w)).length >= 2;
+  });
+}
+
 /** El patrón de `find -name` como RegExp (find no expande llaves: `production-{index,memory}.json` es literal, X10). */
 function globDeFind(g, ci) {
   let re = '';
@@ -5249,6 +5610,25 @@ function globDeFind(g, ci) {
   }
   // Un patrón que no se puede leer coincide con todo: el freno frena (por el lado seguro).
   try { return new RegExp(`^${re}$`, ci ? 'i' : ''); } catch { return { test: () => true }; }
+}
+
+/**
+ * ¿La sustitución es una lista de archivos de git (`git diff --name-only … -- .tycon`, `git ls-files src .tycon`), con a
+ * lo sumo filtros de texto detrás? Su salida son nombres, y un guion que la recibe entera los recibe como dato (T-1197).
+ * No cuenta si nombra un archivo protegido (`production…`), si lleva comodines, llaves, sustituciones o redirecciones,
+ * o si algún tramo es otra cosa.
+ */
+function listaDeGit(t) {
+  const texto = String(t);
+  // un salto de renglón separa comandos: lo que viene después no es parte de la lista
+  if (/produc|[*?[\]{}<>`;&\n\r]|\$\(|\|\|/i.test(texto)) return false;
+  const tramos = texto.split('|').map((x) => x.trim().split(/\s+/));
+  const [git, sub, ...resto] = tramos[0];
+  if (git !== 'git') return false;
+  const nombres = sub === 'ls-files' || (['diff', 'log', 'show'].includes(sub) && resto.includes('--name-only'));
+  if (!nombres || resto.some((w) => /^--?(?:output|ext-diff|textconv|exec|upload-pack)/.test(w.replace(/['"]/g, '')))) return false;
+  return tramos.slice(1).every((w) => ['tr', 'sort', 'paste', 'cut', 'head', 'tail', 'grep'].includes(w[0])
+    && !w.slice(1).some((x) => /^-[A-Za-z]*o$|^--output/.test(x)));
 }
 
 /** Los nombres de las variables que una palabra cruda usa (`$F`, `${F}`, `${F:-…}`). Por el lado seguro: no mira comillas. */
@@ -7614,6 +7994,7 @@ function comoLoDejaElShell(texto, valor, bandera, vecesQueLaVeElLector) {
 //   caja: sin distinguir mayúsculas (en sqlcmd y compañía `-s` es el separador de columnas: ahí sí se distinguen)
 // Las palabras de las herramientas de Windows que llevan un archivo detrás (`-i /Seed.sql`, `bcp t in /Sdatos.dat`)
 const OPCIONES_CON_ARCHIVO = { sqlcmd: ['-i', '-o'], osql: ['-i', '-o'], bcp: ['-i', '-o', '-f', '-e', 'in', 'out', 'queryout', 'format'] };
+Object.setPrototypeOf(OPCIONES_CON_ARCHIVO, null);
 const FORMAS_DE_SERVIDOR = {
   sqlcmd: { cortas: ['-S'], barra: true, largas: ['--server'] },
   bcp: { cortas: ['-S'], barra: true },
@@ -7626,6 +8007,7 @@ const FORMAS_DE_SERVIDOR = {
   'invoke-sqlcmd': { largas: ['-ServerInstance'], abrevia: 4, caja: true },
   sqlpackage: { largas: ['/TargetServerName', '/tsn', '/SourceServerName', '/ssn'], guion: true, caja: true },
 };
+Object.setPrototypeOf(FORMAS_DE_SERVIDOR, null);
 
 /**
  * ¿Esta palabra es una bandera de servidor del cliente? `{ sola: true }` si el valor va en la palabra que sigue,

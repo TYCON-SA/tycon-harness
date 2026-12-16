@@ -389,7 +389,7 @@ function queueAhead(home, sid, now) {
   const list = (dir) => { try { return fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { return []; } };
   let running = new Set();
   try { running = runningSids({ state: stateDir(home), now }); } catch { /* sin el registro, cuenta la espera */ }
-  const g = lastGrant({ home, now });
+  const written = grantsWritten({ home, now });
   const found = new Map();
   const add = (wsid, what, at) => {
     if (!wsid || String(wsid) === String(sid) || !Number.isFinite(at) || now - at >= TURN_MAX_MS) return;
@@ -410,7 +410,8 @@ function queueAhead(home, sid, now) {
   const out = [];
   for (const w of found.values()) {
     if (running.has(w.sid) || !sessionAlive(home, w.sid)) continue;
-    if (g && !g.inForce && grantRelation(g, w.sid) === 'for' && Number.isFinite(g.at) && w.last <= g.at) continue;
+    const g = written.find((x) => grantRelation(x, w.sid) === 'for');
+    if (g && !g.inForce && Number.isFinite(g.at) && w.last <= g.at) continue;
     out.push({ sid: w.sid, what: w.what, at: w.at, session: sessionName(home, w.sid) });
   }
   return out.sort((a, b) => a.at - b.at);
@@ -418,13 +419,65 @@ function queueAhead(home, sid, now) {
 const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) => `${oneLine(w.session)} (desde las ${hhmm(w.at)})`).join(', ')}`;
 
 /**
+ * ¿Rige el modo suspendido del perfil del equipo (scripts/lib/suspension.js) en el repo desde donde se corre? `{ hasta }`
+ * o null. Lo anota como freno salteado. Sólo con la casa real: una casa de prueba no lee la suspensión del perfil
+ * instalado, que haría que las pruebas del turno dependan de la fecha. Nunca tira.
+ */
+function suspendedHere({ home, env, arnes, now, note = true, cwd, detail } = {}) {
+  try {
+    if (path.resolve(home || '') !== path.resolve(require('os').homedir())) return null;
+    const S = require(path.join(__dirname, '..', 'lib', 'suspension.js'));
+    const r = S.rigeAqui({ env, home, arnes, ahora: new Date(now || Date.now()), ...(cwd ? { cwd } : {}) });
+    if (r && note) S.anotarSalteado({ freno: 'turno-pesado', home, ...(cwd ? { cwd } : {}), ...(detail ? { detalle: detail } : {}) });
+    return r;
+  } catch (_) { return null; }
+}
+
+/**
+ * Un pase en un repo con el modo suspendido (T-1304, decisión del dueño del 15/12): no pide turno ni reserva; el único
+ * límite es el piso de memoria del pase (`passWaitFloor`). null si la suspensión no rige ahí; si rige, `{ hasta, ok, pct,
+ * floor, message }`: ok false sólo con la memoria libre medida debajo del piso (sin poder medirla, lanza, como el pase
+ * extra). Nunca tira.
+ */
+function suspendedPass({ home = require('os').homedir(), env = process.env, arnes, now = Date.now(), cwd, readMemory = freeMemory, suspended = suspendedHere } = {}) {
+  let susp = null;
+  try { susp = suspended({ home, env, arnes, now, cwd, detail: 'pase' }); } catch (_) { susp = null; }
+  if (!susp) return null;
+  let mem = null;
+  try { mem = readMemory(); } catch (_) { mem = null; }
+  let floor;
+  try { floor = passWaitFloor({ home, env, arnes }); } catch (_) { floor = PASS_WAIT_FREE_PCT; }
+  const pct = mem && mem.pct != null ? mem.pct : null;
+  if (pct != null && pct < floor) {
+    return { hasta: susp.hasta, ok: false, pct, floor,
+      message: `Modo suspendido hasta el ${susp.hasta} en este repo: el pase no pide turno, pero la memoria libre está en ${pct} % y con menos de ${floor} % espera, para no dejar la máquina sin memoria. Lanzalo cuando suba (termina otro pase o se cierra algo).` };
+  }
+  return { hasta: susp.hasta, ok: true, pct, floor, message: null };
+}
+
+/**
  * Toma un lugar del turno para `pid`. `{ ok, taken, message, note }`: ok false = no hay lugar (dos corriendo, una y la
  * memoria debajo del piso o sin medir, o un pase en vuelo), y el mensaje dice por qué y quién corre; `note` es lo que hay
  * que decir aunque se haya tomado (también va a la salida de errores). `readMemory` mide la memoria libre (`freeMemory`).
  */
-function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true } = {}) {
+function take({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now(), readMemory = freeMemory, queue = true, enqueue = true, suspended = suspendedHere } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, taken: false, message: null };
+  // el modo suspendido del perfil en el repo desde donde se corre (T-1295): las pruebas no piden turno. Un pase tampoco
+  // (T-1304): su único límite es el piso de memoria del pase
+  if (PARA_UN_PASE.test(String(what || ''))) {
+    const sp = suspendedPass({ home, env, arnes, now, readMemory, suspended });
+    if (sp && !sp.ok) return { ok: false, taken: false, message: sp.message, suspended: sp.hasta };
+    if (sp) {
+      process.stderr.write(`heavy-turn: modo suspendido hasta el ${sp.hasta} en este repo: el pase corre sin turno (approvals.suspended_until del perfil del equipo)\n`);
+      return { ok: true, taken: false, message: null, suspended: sp.hasta };
+    }
+  }
+  const susp = PARA_UN_PASE.test(String(what || '')) ? null : suspended({ home, env, arnes, now });
+  if (susp) {
+    process.stderr.write(`heavy-turn: modo suspendido hasta el ${susp.hasta} en este repo: corre sin turno (approvals.suspended_until del perfil del equipo)\n`);
+    return { ok: true, taken: false, message: null, suspended: susp.hasta };
+  }
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   // La fila del «arrancá» vale sólo con una coordinadora designada y viva, que es quien lo da: con el turno prendido a
   // mano (TYCON_SUITE_TURN=1) y nadie designado, un portón anotado quedaría frenado sin nadie que lo destrabe.
@@ -635,7 +688,7 @@ function dropWait(home, sid) {
 // sólo se borra (T-1044).
 function renoteAfterLapsedGrant({ home, sid, what, now, enqueue }) {
   const old = readWait(home, sid, now);
-  const g = old ? lastGrant({ home, now }) : null;
+  const g = old ? lastGrant({ home, now, sid }) : null;
   if (!g || g.inForce || grantRelation(g, sid) !== 'for' || !Number.isFinite(g.at) || old.at > g.at) return;
   dropWait(home, sid);
   if (enqueue) noteWait(home, sid, what, now);
@@ -662,19 +715,61 @@ function leaveQueue({ home = require('os').homedir(), env = process.env, arnes, 
   return { ok: true, code: 0, message: dropWait(home, sid) ? `espera de ${name} borrada de la fila` : `${name} no estaba en la fila` };
 }
 
-/** El «arrancá» vigente (`{ to, by, at }`): su sesión vive y no pasaron GRANT_MS. Uno vencido queda escrito y es null. */
-function grantInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
+// Los «arrancá» escritos, uno por sesión (`{ grants: [{ to, by, at, second? }] }`): con dos turnos a la vez, la
+// coordinadora da dos y ninguno pisa al otro (T-1183). El archivo de antes, con uno solo (`{ to, by, at }`), se lee igual.
+function readGrants(home) {
   const g = readTurn(grantFile(home));
-  return g && g.to && Number.isFinite(g.at) && now - g.at < GRANT_MS && sessionAlive(home, g.to) ? g : null;
+  if (!g || typeof g !== 'object') return [];
+  const list = Array.isArray(g.grants) ? g.grants : [g];
+  return list.filter((x) => x && x.to);
 }
-/** El último «arrancá» escrito, vigente o no, para la fila: `{ to, by, at, inForce }` o null. */
-function lastGrant({ home = require('os').homedir(), now = Date.now() } = {}) {
-  const g = readTurn(grantFile(home));
-  return g && g.to ? { ...g, inForce: Boolean(grantInForce({ home, now })) } : null;
+const grantLive = (home, g, now) => Number.isFinite(g.at) && now - g.at < GRANT_MS && sessionAlive(home, g.to);
+// El de `sid` si lo hay; si no, el más nuevo de la lista (`pick` elige entre ellos).
+const grantFor = (list, sid) => (sid && list.find((x) => grantRelation(x, sid) === 'for')) || [...list].sort((a, b) => b.at - a.at)[0] || null;
+
+/**
+ * El «arrancá» vigente (`{ to, by, at }`): su sesión vive y no pasaron GRANT_MS. Con `sid`, el suyo si lo tiene; si no, el
+ * más nuevo de los vigentes. Uno vencido queda escrito y no cuenta.
+ */
+function grantInForce({ home = require('os').homedir(), now = Date.now(), sid = null } = {}) {
+  return grantFor(readGrants(home).filter((g) => grantLive(home, g, now)), sid);
+}
+/** Los «arrancá» vigentes, del más viejo al más nuevo. */
+function grantsInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
+  return readGrants(home).filter((g) => grantLive(home, g, now)).sort((a, b) => a.at - b.at);
+}
+/**
+ * Un «arrancá» escrito, vigente o no, para la fila: `{ to, by, at, inForce }` o null. Con `sid`, el suyo si lo tiene; si
+ * no, el más nuevo de los vigentes y, sin vigentes, el más nuevo escrito.
+ */
+function lastGrant({ home = require('os').homedir(), now = Date.now(), sid = null } = {}) {
+  const all = readGrants(home).map((g) => ({ ...g, inForce: grantLive(home, g, now) }));
+  return (sid && all.find((g) => grantRelation(g, sid) === 'for')) || grantFor(all.filter((g) => g.inForce), null) || grantFor(all, null);
+}
+/** Todos los «arrancá» escritos, con `inForce` cada uno, del más viejo al más nuevo. */
+function grantsWritten({ home = require('os').homedir(), now = Date.now() } = {}) {
+  return readGrants(home).map((g) => ({ ...g, inForce: grantLive(home, g, now) })).sort((a, b) => a.at - b.at);
+}
+// Escribe la lista con `change` aplicado, bajo el candado: dos grant o un take y un grant a la vez no se pisan. Un
+// «arrancá» de más de RESERVE_MS ya no lo mira nadie (ni la fila, que saca a quien dejó vencer el suyo) y se saca.
+function writeGrants(home, now, change) {
+  const file = grantFile(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const r = underLock(file, () => {
+    const next = change(readGrants(home)).filter((g) => Number.isFinite(g.at) && now - g.at < RESERVE_MS);
+    // uno solo se escribe como antes (`{ to, by, at }`): una copia del arnés de antes lo sigue leyendo
+    if (next.length === 1) writeWhole(file, next[0]);
+    else if (next.length) writeWhole(file, { grants: next });
+    else { try { fs.unlinkSync(file); } catch { /* no estaba */ } }
+    return true;
+  });
+  if (!r.ran) throw new Error('no pude escribir el «arrancá»: el candado de su archivo no se soltó');
 }
 function dropGrant(home, sid) {
-  const g = readTurn(grantFile(home));
-  if (grantRelation(g, sid) === 'for') { try { fs.unlinkSync(grantFile(home)); } catch { /* otro lo borró */ } }
+  if (!readGrants(home).some((g) => grantRelation(g, sid) === 'for')) return;
+  try { writeGrants(home, Date.now(), (list) => list.filter((g) => grantRelation(g, sid) !== 'for')); } catch (e) {
+    process.stderr.write(`heavy-turn: ${oneLine(e.message)}\n`);
+  }
 }
 
 // ¿Vive alguna sesión de la reserva? La que la puso o la sesión para la que es (`--to`): la de un pase vive con quien lo
@@ -755,7 +850,7 @@ function turnView({ home = require('os').homedir(), env = process.env, now = Dat
   let grant = null;
   let reserveNote = null;
   try { reserve = reserveInForce({ home, now }); } catch (e) { reserveNote = `no pude ver si el turno está reservado: ${oneLine(e.message)}`; }
-  try { grant = grantInForce({ home, now }); } catch (e) { reserveNote = [reserveNote, `no pude ver el «arrancá» dado: ${oneLine(e.message)}`].filter(Boolean).join('; '); }
+  try { grant = grantInForce({ home, now, sid }); } catch (e) { reserveNote = [reserveNote, `no pude ver el «arrancá» dado: ${oneLine(e.message)}`].filter(Boolean).join('; '); }
   // los pases extra (T-977), cada uno con su relación con `sid` en `rel`; un archivo que no se lee no cuenta, y se dice
   const extraProblems = [];
   const extras = extrasInForce({ home, now, problems: extraProblems }).map((e) => ({ ...e, rel: reserveRelation(e, sid) }));
@@ -867,9 +962,13 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
     const no = w ? secondTurnBlocked({ what: w.what }) : null;
     if (no) return { ok: false, code: 2, message: `No doy el «arrancá»: corre ${runs.map(describe).join(' y ')}, y ${sessionName(home, r.sid)} espera «${oneLine(w.what)}»: ${no}. Cuando termine, reservale el turno para lanzarlo (heavy-turn.js reserve --for "${oneLine(w.what)}" --to ${r.sid}).` };
   }
-  writeWhole(grantFile(home), { to: r.sid, by, at: now, ...(beside ? { second: true } : {}) });
+  try {
+    writeGrants(home, now, (list) => [...list.filter((g) => grantRelation(g, r.sid) !== 'for'), { to: r.sid, by, at: now, ...(beside ? { second: true } : {}) }]);
+  } catch (e) { return { ok: false, code: 2, message: oneLine(e.message) }; }
+  // con dos «arrancá» vigentes, las dos sesiones toman su lugar: el segundo no pisa al primero (T-1183)
+  const others = grantsInForce({ home, now }).filter((g) => grantRelation(g, r.sid) !== 'for');
   const how = beside ? `el segundo lugar, al lado de la reserva de ${reserveWho(home, rv)} (memoria libre ${beside.mem.pct} %, ${floorText(beside.floor)}), es suyo` : 'el turno libre es suyo';
-  return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: ${how} por ${GRANT_MS / 60000} min${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
+  return { ok: true, code: 0, message: `«arrancá» para ${sessionName(home, r.sid)}: ${how} por ${GRANT_MS / 60000} min${others.length ? ` (sigue vigente el de ${others.map((g) => sessionName(home, g.to)).join(' y ')})` : ''}${p.problem ? ` (no pude mirar la prioridad de la fila: ${p.problem})` : ''}` };
 }
 
 /**
@@ -1194,6 +1293,45 @@ function lightStarted({ home = require('os').homedir(), env = process.env, arnes
     return { file, error: null };
   } catch (e) { return { file: null, error: e.code || oneLine(e.message) }; }
 }
+// El pase adversarial que corre por consola (workflow-lite.js con adversarial-verify.workflow.js), fuera de la herramienta
+// Workflow y sin corrida del pipeline: nada lo contaba, y el turno se repartía como si no corriera (T-1214). Se anota con
+// su proceso en `passes-running/<pid>.json`, y cuenta como pase en vuelo (coordination.js heavyPassesInFlight) mientras
+// el proceso vive y por menos de TURN_MAX_MS. Se anota sólo con coordinadora, que es quien reparte el turno.
+const passRunDir = (home) => path.join(coordDir(home), 'passes-running');
+function passStarted({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now() } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  if (!coordinator({ home, env, arnes })) return { file: null, error: null };
+  const file = path.join(passRunDir(home), `${pid}.json`);
+  try {
+    writeWhole(file, { pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now });
+    return { file, error: null };
+  } catch (e) { return { file: null, error: e.code || oneLine(e.message) }; }
+}
+/** Borra la anotación del pase por consola de `pid`. */
+function passEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
+  try { fs.unlinkSync(path.join(passRunDir(home), `${pid}.json`)); } catch { /* no estaba */ }
+}
+/**
+ * Los pases por consola que corren: `[{ pid, sid, session, what, at }]`, del más viejo al más nuevo. Los de un proceso que
+ * ya no vive, o de más de TURN_MAX_MS, se descartan (y se borran). Con `problems`, la carpeta que no se lee se anota.
+ */
+function passesRunning({ home = require('os').homedir(), now = Date.now(), problems = null } = {}) {
+  const dir = passRunDir(home);
+  let names;
+  try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch (e) {
+    if (e.code !== 'ENOENT' && problems) problems.push(`los pases por consola (${dir}) no se pueden leer (${e.code || oneLine(e.message)})`);
+    return [];
+  }
+  const out = [];
+  for (const n of names) {
+    const t = readTurn(path.join(dir, n));
+    if (inForce(t, now)) out.push(t);
+    else if (!t && alive(Number(n.split('.')[0]))) continue;
+    else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
 /** Borra la anotación de la suite liviana de `pid`. */
 function lightEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
   try { fs.unlinkSync(path.join(lightDirIn(stateDir(home)), `${pid}.json`)); } catch { /* no estaba */ }
@@ -1445,9 +1583,12 @@ function orphanHogs({ platform = process.platform, run, uid = typeof process.get
  * `BESIDE_PASS_MAX_SUITES` o menos, no hay otro portón al lado y la memoria libre llega al piso. `pass` es el pase al
  * lado y `reserve` la reserva al lado, para la relectura.
  */
-function besidePass({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, suites, now = Date.now(), readMemory = freeMemory } = {}) {
+function besidePass({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, suites, now = Date.now(), readMemory = freeMemory, suspended = suspendedHere } = {}) {
   const role = coordinator({ home, env, arnes });
   if (!role) return { ok: true, pass: null, reserve: null };
+  // con el modo suspendido en este repo (T-1295), el portón corre al lado de lo que haya, como sin turno
+  const susp = suspended({ home, env, arnes, now, note: false });
+  if (susp) return { ok: true, pass: null, reserve: null, suspended: susp.hasta };
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const view = turnView({ home, env, now, sid });
   const { pass, passNote } = view;
@@ -1608,7 +1749,10 @@ function main(argv) {
     // la reserva también ocupa el turno (la vencida sin soltar, para owner-wait): sin ella, «nadie» invita a reservar encima
     const home = require('os').homedir();
     const rv = lastReserve({ home });
-    const lines = [...all.map(describe), ...(rv ? [describeReserve(home, rv)] : []), ...extrasInForce({ home }).map((e) => describeExtra(home, e))];
+    // el pase en vuelo también ocupa el turno: sin él, «nadie» con un pase corriendo (T-1214)
+    let passes = [];
+    try { passes = turnView({ home }).passes.filter((p) => !p.stale); } catch { /* sin poder mirarlos, quedan los demás */ }
+    const lines = [...all.map(describe), ...passes.map((p) => `pase adversarial de ${p.storyId ? `la ${oneLine(p.storyId)}` : 'una sesión sin story'} (${oneLine(p.session)}, desde las ${hhmmIso(p.since)})`), ...(rv ? [describeReserve(home, rv)] : []), ...extrasInForce({ home }).map((e) => describeExtra(home, e))];
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
@@ -1618,6 +1762,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

@@ -409,3 +409,113 @@ test('RefreshAfterMain_CommitConFechaViejaYOtroMain_EsControl (A54)', () => {
   assert.strictEqual(r.clase, 'control-change', `aceptó sacar lo de main: ${r.motivo}`);
   assert.match(r.motivo, /versiones distintas de main/);
 });
+
+/**
+ * T-1235: el inventario de controles, un control por renglón. El pedido suma una regla al control y el dueño lo firma;
+ * `main` suma otra regla al MISMO renglón; la sesión resuelve el choque conservando las dos (`resuelto`). Devuelve el
+ * repo, la constancia anterior y la entrada de ahora.
+ */
+const INV = 'scripts/ci/controls-from-base.json';
+const renglon = (reglas) => `{\n  "controls": [\n    { "name": "a", "rules": [${reglas.map((r) => `{ "path": "${r}" }`).join(', ')}] },\n    { "name": "b", "rules": [] }\n  ]\n}\n`;
+function mismoRenglon(resuelto) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-'));
+  LABS.push(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  escribir(dir, INV, renglon(['uno.js', 'dos.js', 'tres.js']));
+  commit(dir, 'base');
+  git(dir, 'checkout', '-q', '-b', 'pedido');
+  escribir(dir, INV, renglon(['uno.js', 'del-pedido.js', 'dos.js', 'tres.js']));
+  const c = commit(dir, 'el pedido suma una regla');
+  const anterior = constancia([{ path: INV, blob: blob(dir, c, INV) }]);
+  git(dir, 'checkout', '-q', 'main');
+  escribir(dir, INV, renglon(['uno.js', 'dos.js', 'de-main.js', 'tres.js']));
+  commit(dir, 'main suma otra en el mismo renglón');
+  git(dir, 'checkout', '-q', 'pedido');
+  spawnSync('git', ['-C', dir, 'merge', '-q', '--no-edit', 'main'], { env: ENV });
+  escribir(dir, INV, renglon(resuelto));
+  commit(dir, 'merge resuelto');
+  return { dir, anterior, entrada: { path: INV, blob: blob(dir, 'HEAD', INV) } };
+}
+
+// 🔴 Falla con: el dueño que tiene que volver a firmar porque main sumó otra regla en el mismo renglón del inventario.
+test('RefreshAfterMain_MismoRenglonOtraRegla_EsRefirma (T-1235)', () => {
+  const { dir, anterior, entrada } = mismoRenglon(['uno.js', 'del-pedido.js', 'dos.js', 'de-main.js', 'tres.js']);
+  const r = clasificar(dir, { entries: [entrada], approvals: [anterior] });
+  assert.strictEqual(r.clase, 'refresh-after-main', r.motivo);
+  assert.strictEqual(r.refirma_de, anterior.hash);
+});
+
+// 🔴 Falla con: una resolución del choque que no es lo firmado más lo de main y pasa por la mezcla fina.
+test('RefreshAfterMain_MismoRenglonResueltoDistinto_EsControl (T-1235)', () => {
+  // la resolución pierde la regla de main
+  const sinMain = mismoRenglon(['uno.js', 'del-pedido.js', 'dos.js', 'tres.js']);
+  assert.strictEqual(clasificar(sinMain.dir, { entries: [sinMain.entrada], approvals: [sinMain.anterior] }).clase, 'control-change');
+  // la resolución saca otra regla que ninguno de los dos sacó
+  const afloja = mismoRenglon(['uno.js', 'del-pedido.js', 'de-main.js', 'tres.js']);
+  assert.strictEqual(clasificar(afloja.dir, { entries: [afloja.entrada], approvals: [afloja.anterior] }).clase, 'control-change');
+});
+
+/**
+ * Un caso del inventario armado a mano: `base`, lo que firmó el dueño, lo que trajo main y la punta resuelta, como
+ * textos. Devuelve lo que dice el clasificador.
+ */
+function inventarioACaso(archivo, base, firmado, deMain, punta) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-'));
+  LABS.push(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  escribir(dir, archivo, base);
+  commit(dir, 'base');
+  git(dir, 'checkout', '-q', '-b', 'pedido');
+  escribir(dir, archivo, firmado);
+  const c = commit(dir, 'el cambio propio');
+  const anterior = constancia([{ path: archivo, blob: blob(dir, c, archivo) }]);
+  git(dir, 'checkout', '-q', 'main');
+  escribir(dir, archivo, deMain);
+  commit(dir, 'main avanza');
+  git(dir, 'checkout', '-q', 'pedido');
+  spawnSync('git', ['-C', dir, 'merge', '-q', '--no-edit', 'main'], { env: ENV });
+  escribir(dir, archivo, punta);
+  commit(dir, 'merge resuelto');
+  return clasificar(dir, { entries: [{ path: archivo, blob: blob(dir, 'HEAD', archivo) }], approvals: [anterior] });
+}
+
+// dos reglas sumadas en el mismo lugar del renglón no chocan por estructura: quedan las dos
+test('RefreshAfterMain_MismoLugarDelRenglon_EsRefirma (T-1235)', () => {
+  const r = inventarioACaso(INV, renglon(['uno.js', 'dos.js']), renglon(['uno.js', 'del-pedido.js', 'dos.js']),
+    renglon(['uno.js', 'de-main.js', 'dos.js']), renglon(['uno.js', 'del-pedido.js', 'de-main.js', 'dos.js']));
+  assert.strictEqual(r.clase, 'refresh-after-main', r.motivo);
+});
+
+// 🔴 Falla con: una regla que el pedido cambió y main también, mezclada campo por campo en algo que nadie firmó.
+test('RefreshAfterMain_MismaReglaDeLosDosLados_EsControl (T-1235)', () => {
+  const inv = (regla) => `{\n  "controls": [\n    { "name": "a", "rules": [{ "path": "uno.js" }, ${regla}] }\n  ]\n}\n`;
+  const r = inventarioACaso(INV, inv('{ "path": "x.js", "optional": false, "sign_on_change": true }'),
+    inv('{ "path": "y.js", "optional": false, "sign_on_change": true }'),
+    inv('{ "path": "x.js", "optional": false, "sign_on_change": false }'),
+    inv('{ "path": "y.js", "optional": false, "sign_on_change": false }'));
+  assert.strictEqual(r.clase, 'control-change');
+  // con una coma dentro del texto de la regla, igual
+  const conComa = inventarioACaso(INV, inv('{ "path": "src/{a,b,c}/**" }'), inv('{ "path": "src/{*,b,c}/**" }'),
+    inv('{ "path": "src/{a,b,c,d}/../**" }'), inv('{ "path": "src/{*,b,c,d}/../**" }'));
+  assert.strictEqual(conComa.clase, 'control-change');
+});
+
+// 🔴 Falla con: la comparación por estructura usada fuera del inventario, o con un cambio firmado que no es de reglas.
+test('RefreshAfterMain_FueraDelInventarioOFueraDeLasReglas_EsControl (T-1235)', () => {
+  // un .js firmado: dos cambios en el mismo renglón separados por una coma
+  const js = (cmd, verify) => `const r = run(${cmd}, [a, b], { verify: ${verify} });\n`;
+  const r = inventarioACaso('scripts/hooks/control.js', js('cmd', 'true'), js('other', 'true'), js('cmd', 'false'), js('other', 'false'));
+  assert.strictEqual(r.clase, 'control-change');
+  // en el inventario, lo firmado cambia también otra cosa que no es una regla
+  const otro = (nombre, reglas) => `{\n  "controls": [\n    { "name": "a", "script": "${nombre}", "rules": [${reglas.map((x) => `{ "path": "${x}" }`).join(', ')}] }\n  ]\n}\n`;
+  const r2 = inventarioACaso(INV, otro('a.js', ['uno.js', 'dos.js']), otro('b.js', ['uno.js', 'del-pedido.js', 'dos.js']),
+    otro('a.js', ['uno.js', 'dos.js', 'de-main.js']), otro('b.js', ['uno.js', 'del-pedido.js', 'dos.js', 'de-main.js']));
+  assert.strictEqual(r2.clase, 'control-change');
+  // la punta suma algo que no está ni en lo firmado ni en main
+  const r3 = inventarioACaso(INV, renglon(['uno.js', 'dos.js', 'tres.js']), renglon(['uno.js', 'del-pedido.js', 'dos.js', 'tres.js']),
+    renglon(['uno.js', 'dos.js', 'de-main.js', 'tres.js']), renglon(['uno.js', 'del-pedido.js', 'dos.js', 'de-main.js', 'tres.js', 'colado.js']));
+  assert.strictEqual(r3.clase, 'control-change');
+  // una regla repetida en un control: sacar una copia no es sacar la regla
+  const r4 = inventarioACaso(INV, renglon(['r.js', 'r.js']), renglon(['r.js']), renglon(['r.js', 's.js']), renglon(['s.js']));
+  assert.strictEqual(r4.clase, 'control-change');
+});

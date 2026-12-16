@@ -123,9 +123,8 @@ const GUIONES = [
   ['lost-run', `node ${MARKER} clear-session ses-a --lost`, [MARKER, 'clear-session', 'ses-a', '--lost']],
   ['lost-run', `node ${MARKER} restore ses-b`, [MARKER, 'restore', 'ses-b']],
   ['extra-round', `node ${PIPELINE} smart-reloop --iter 3 --extra-round`, [PIPELINE, 'smart-reloop', '--iter', '3', '--extra-round']],
-  ['browser-test', `node ${E2E} prepare --repo /r --story s.md`, [E2E, 'prepare', '--repo', '/r', '--story', 's.md']],
-  ['browser-test', `node ${E2E} defer --repo /r --story s.md --no "no, después"`, [E2E, 'defer', '--repo', '/r', '--story', 's.md', '--no', 'no, después']],
-  ['control-change', `bash ${CONTROLES} approve`, [CONTROLES, 'approve']],
+  // la constancia con lo que firma: sin --file, --entries ni --range con --expect el freno la niega antes del cuadro (T-1267)
+  ['control-change', `bash ${CONTROLES} approve --root /r --file a.yml --rev abc123`, [CONTROLES, 'approve', '--root', '/r', '--file', 'a.yml', '--rev', 'abc123']],
 ];
 
 test('OwnerWindow_FirmaReconocida_PideVentanaYAnota (T7)', (t) => {
@@ -428,9 +427,9 @@ test('OwnerWindow_Terminal_FirmaYSinTtySaleDos (T15)', (t) => {
   assert.strictEqual(gates(casa).find((g) => g.name === 'critical-waiver-signed').via, 'terminal');
   r = ow.porTerminal({ firma: 'critical-waiver', destino: 'ses-a', casa, ahora: AHORA, tty: { windows: true, hay: () => true, confirmarFrase: () => false } });
   assert.strictEqual(r.codigo, 1);
-  // cada firma del catálogo con comando tiene su forma de terminal
+  // cada firma del catálogo con comando tiene su forma de terminal; la prueba con navegador ya no se firma
   for (const s of require('../lib/signatures.js').SIGNATURES) {
-    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver') assert.match(s.terminal, /--terminal/, s.id);
+    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver' && !s.noLongerAsked) assert.match(s.terminal, /--terminal/, s.id);
   }
 });
 
@@ -883,7 +882,7 @@ test('OwnerWindow_PasosDeOtraSesion_SegunElCatalogo (T27)', (t) => {
 // 🔴 Falla con (T-949): la refirma comprobada que pide la ventana, se delega o deja un registro; o un cambio de control
 //    (la clase no la comprueba) que no pide la ventana del dueño.
 test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVentana (T41) @T-949', (t) => {
-  const cmd = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+  const cmd = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
   let casa = casaConDesignada(t);
   let pedidoAlClasificador = null;
   const refirma = (palabras, cwd) => { pedidoAlClasificador = { palabras, cwd }; return { clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }; };
@@ -921,7 +920,7 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
   // sin --base no se clasifica: cambio de control, y control-change es sólo del dueño
   casa = casaConDesignada(t);
   let clasificado = false;
-  r = pedir(casa, `bash ${CONTROLES} approve --root /r --for-session ses-a`, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => { clasificado = true; return { clase: 'refresh-after-main', refirma_de: 'x' }; } });
+  r = pedir(casa, `bash ${CONTROLES} approve --root /r --file a.yml --for-session ses-a`, { evento: DE_LA_COORD, delegacion: delegacionReal(), clasificar: () => { clasificado = true; return { clase: 'refresh-after-main', refirma_de: 'x' }; } });
   assert.strictEqual(r.decision, 'ask');
   assert.strictEqual(clasificado, false);
 });
@@ -931,8 +930,8 @@ test('OwnerWindow_Refirma_NoPideNada + OwnerWindow_RefirmaNoComprobada_PideVenta
 // 🔴 Falla con: el guion busca sólo el pedido de la refirma, no lo encuentra y no firma (el Sí del dueño se pierde); o usa
 // un pedido de cambio de control que no aprobó una persona; o una refirma aprobada firma un cambio de control.
 test('OwnerWindow_RefirmaPedidaComoCambioDeControl_FirmaLoQueElDuenoAprobo (T-674)', (t) => {
-  const cmd = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-  const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
+  const cmd = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
+  const argv = [CONTROLES, 'approve', '--root', '/r', '--base', 'main', '--file', 'a.yml', '--out', '.tycon/control-changes/', '--for-session', 'ses-a'];
   const guion = (casa, firma, extra = {}) => ow.exigir({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA + 60000, propia: DE_LA_COORD.session_id, antes: CONTROL_DEL_GUION, ...extra });
   // la clase no contestó: la ventana del dueño, con control-change
   let casa = casaConDesignada(t);
@@ -1032,7 +1031,7 @@ test('OwnerWindow_FormaQueElGuionNiega_NoPideVentana (pase adversarial)', (t) =>
   const casa = casaNueva(t);
   for (const cmd of [`node ${PIPELINE} smart-reloop --iter 3 --extra-round --approved-by x --quote "dale"`,
     `node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, `node ${MARKER} mark-tested --acs 1 --relayed-by coord`,
-    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`, `node ${E2E} prepare --repo /r --story s.md --ok "dale"`]) {
+    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`]) {
     const r = pedir(casa, cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /ya no firma/);
@@ -1142,7 +1141,7 @@ test('OwnerWindow_FirmaNombradaEnUnTexto_NoSePide', () => {
   for (const c of [`git commit -m 'run-base-controls.sh approve --relayed-by: la firma'`, `git commit -m 'node e2e-setup.js prepare'`, `echo "bash ${CONTROLES} approve"`]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
   }
-  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`sh -lc 'node e2e-setup.js prepare'`, 'browser-test'],
+  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'],
     [`env bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`eval 'bash ${CONTROLES} approve'`, 'control-change']]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [id], c);
   }
@@ -1667,8 +1666,9 @@ test('FirmasDelComando_BanderaConCDeOtroPrograma_NoEsUnaConsola (pase adversaria
   assert.deepStrictEqual([...ow.firmasDelComando("grep -rc 'bash /h/scripts/ci/run-base-controls.sh approve' .")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("rg -ic 'node /h/e2e-setup.js defer --no x' .")], []);
   // una consola de verdad sigue contando, también detrás de env o con su ruta
-  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
-  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
+  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
+  // preparar la prueba con navegador ya no es una firma, tampoco dentro de una consola
+  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("/bin/zsh -lc 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
 });
 
@@ -1783,7 +1783,7 @@ function laboratorioWindows(t) {
 
 test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   if (process.platform === 'win32') return;   // en Windows de verdad se abriría: eso lo mide el ensayo de Windows
-  const { home, repo, story } = laboratorioWindows(t);
+  const { home, repo } = laboratorioWindows(t);
   // Windows simulado, sin cmd.exe y en la terminal del dueño (sin variable de sesión): cada firma intenta abrir la ventana
   // (la vuelta extra pide una corrida con el tope ya avisado; llega a la misma `exigir` que las de acá)
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_WAIVER_PLATFORM: 'win32', TYCON_WAIVER_IN_WINDOW: '', TYCON_LANE_LLM: '0' };
@@ -1792,8 +1792,6 @@ test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   const casos = [
     ['plan-approval', process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'ses-w']],
     ['lost-run', process.execPath, [MARKER, 'clear-session', 'ses-w', '--lost', '--terminal', '--for-session', 'ses-w']],
-    // con la dirección de la app: lo que prepare comprueba va antes de la firma
-    ['browser-test', process.execPath, [E2E, 'prepare', '--repo', repo, '--story', story, '--url', 'http://localhost:4173', '--terminal', '--for-session', 'ses-w']],
     ['control-change', 'bash', [CONTROLES, 'approve', '--root', repo, '--file', 'specs/story-9.97-ventana.md', '--terminal']],
   ];
   for (const [firma, prog, args] of casos) {
@@ -2467,7 +2465,7 @@ test('Precheck_AprobarElPlan_FueraDeOrdenNiegaYEnOrdenNoEscribe', (t) => {
 // Las otras firmas de guion con requisitos propios pasan por el mismo chequeo. Quedan sin chequeo el carril, que no
 // tiene requisitos antes de la firma, y las cuatro firmas sobre un archivo.
 const CON_REQUISITOS = ['plan-approval', 'extra-round', 'save', 'atdd-skip', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver',
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
+  'manual-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
   'designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', 'autonomy-resume', 'lost-run:particion', 'escape:no-mutation',
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous'];
 
@@ -4165,7 +4163,7 @@ test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSi
   assert.strictEqual(renglones(casa)[0].firma, 'extra-round');
   // la lista sólo suma la vuelta extra
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('extra-round'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
   // y una firma que no está en la lista no consulta al guion antes del cuadro, aunque el guion la negaría
   casa = casaDeLista(t);
   let consultado = false;
@@ -4188,7 +4186,9 @@ test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18'
   assert.strictEqual(renglones(casa).length, 0, 'sin renglón en la lista del dueño');
   // la lista suma el camino corto; las firmas de hoy que no son de camino corto siguen afuera
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('adhoc-lane'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  // la exención de la prueba en vivo se suma (T-1256): con criterios sin correr, el guion la niega después del click
+  assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('runtime-waiver'));
 });
 
 test('T2 OwnerWindow_AdhocSetAccepted_SameFingerprint + OwnerWindow_AdhocPrecheckTimeout_BoxAsToday @story-8.276 @ac-2 @ac-3', (t) => {
@@ -4730,8 +4730,10 @@ test('OwnerWindow_Prechequeo_PlazoPropioMenorQueElDelFreno', (t) => {
   ow.comprobarConElGuion({ firma: 'runtime-waiver', palabras: [MARKER, 'runtime-waiver', '/r/specs/story-9.99.md'], cwd: os.tmpdir(), sesion: 'ses-a' });
   ow.comprobarConElGuion({ firma: 'save', palabras: [MARKER, 'approve-save'], cwd: os.tmpdir(), sesion: 'ses-a' });
   cp.spawnSync = original;
-  // el freno tiene 20 s para todo: el chequeo del guion espera menos, y el ok de guardar conserva el suyo
-  assert.strictEqual(plazos['runtime-waiver'], ow.PLAZO_DEL_PRECHEQUEO_MS);
+  // el chequeo del guion espera menos que el reloj del freno, y el ok de guardar conserva el suyo. La exención calcula la
+  // matriz entera y tiene su plazo propio, que igual acota lo que le queda al freno (T-1208)
+  assert.strictEqual(plazos['runtime-waiver'], 30000);
+  assert.ok(plazos['runtime-waiver'] < 50000, 'la exención espera menos que el reloj entero del freno');
   assert.ok(ow.PLAZO_DEL_PRECHEQUEO_MS <= 12000, `el chequeo del guion espera ${ow.PLAZO_DEL_PRECHEQUEO_MS} ms`);
   assert.strictEqual(plazos['approve-save'], 240000);
 });
@@ -5497,8 +5499,8 @@ test('Windows_RootWithTilde_DeniedBeforeTheBox', (t) => {
 });
 
 // ── la refirma tras traer main y el cambio de control, con el mismo comando ─────────────────────────────────────────────────────────────────
-const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
-const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --out .tycon/control-changes/ --for-session ses-a`;
+const T700_CMD = `bash ${CONTROLES} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
+const T700_WIN = `node ${path.join(RAIZ, 'scripts', 'ci', 'run-base-controls-window.js')} approve --root /r --base main --file a.yml --out .tycon/control-changes/ --for-session ses-a`;
 const noClassT700 = () => null;
 const refreshT700 = () => ({ clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) });
 // el sí de la persona al cuadro con ese sello, y a ningún otro

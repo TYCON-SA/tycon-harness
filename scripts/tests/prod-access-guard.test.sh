@@ -1954,6 +1954,9 @@ frena "T-1122 FindTodoAdentroDelEstado_Frena" "cd ~/.tycon/state && find * -name
 frena "T-1122 FindComodinConBarraFinal_Frena" "find ~/.tycon/*/ -name 'production-index.json' -delete"
 frena "T-1122 FindComodinDeCasaConBarraFinal_Frena" "find ~/*/state/ -name 'production-index.json' -delete"
 frena "T-1122 FindDosComodinesConBarraFinal_Frena" "find ~/*/*/ -name 'production-index.json' -delete"
+frena "T-1122 FindLiteralConBarraFinal_Frena" "find ~/.tycon/state/ -name 'production-index.json' -delete"
+frena "T-1122 FindDeTyconConBarraFinal_Frena" "find ~/.tycon/ -name 'production-memory.json' -delete"
+frena "T-1069 FindDesdeElIndiceDeletreado_Frena" "find ~/.tycon/state/[p]roduction-index.json -delete"
 pasa  "T-1122 FindDesdeLosArchivosDelEstado_OtroNombre_Pasa" "find ~/.tycon/state/* -name 'session-*.json' -delete"
 
 # ── 6.6 · el cuadro muestra la consulta: el archivo ya no pasa, la consulta en línea tiene tope ─────────────────────────

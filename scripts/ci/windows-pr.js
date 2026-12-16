@@ -62,7 +62,8 @@ const ROOT = path.join(__dirname, '..', '..');
 // el trabajo más largo de la CI del pedido: en cuatro, unos 8, decisión del dueño del 15/12). Todas, cada noche, repartidas en SUITE_PARTS partes: en Windows tardan
 // unas 9 a 10 veces lo de Linux (medido en windows-latest: ~315 min de máquina), y SUITE_PARTS es lo que hace falta
 // para que cada parte entre en su tope (CAP.suites). Las partes usan el mismo corredor que las de Linux
-// (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js)
+// (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js). La noche las corre en
+// el workflow windows-nightly.yml (T-1101), una máquina por parte
 const SUITE_PARTS = 14;
 const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
 // las de los frenos, por el nombre de su archivo: una suite nueva de un freno entra sola
@@ -106,7 +107,7 @@ function brakeSuites(part = null) {
 /**
  * Las suites portables que NO corren en Windows por diseño, cada una con su motivo: no se saltean en silencio. Se le
  * pasan al corredor (TYCON_PORTABLE_SKIP) antes del reparto y van al reporte de cada parte. Una suite que falla en Windows
- * por un defecto NO va acá: va a windows-pr-known.json con su tarea (escenario `suites`, paso `suite:<nombre>`).
+ * por un defecto NO va acá: va a windows-pr-known/ con su tarea, en su propio archivo (escenario `suites`, paso `suite:<nombre>`).
  */
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
@@ -266,13 +267,23 @@ function addDays(day, n) { return new Date(Date.parse(`${day}T00:00:00Z`) + n * 
 const INTERMITTENT_MAX_DAYS = 90;
 
 /**
- * Las fallas que hoy ya da main, cada una con su tarea (`windows-pr-known.json`): `{ known }` o `{ problem }`. Una
- * entrada sin tarea, sin qué falla, sin su firma (`match`, una expresión que tiene que aparecer en el detalle del
- * hallazgo), de un escenario o un paso que no existen o que no se anotan, o repetida, es un archivo roto: no se ensaya
- * a medias. La instalación de cero no se anota: corta su escenario, y el pedido que la arregla pasa solo (instala su
- * propio árbol). La de la versión publicada sí: instala main, y sin anotarla el arreglo quedaría trabado.
+ * Las fallas que hoy ya da main, cada una con su tarea: un archivo por falla en la carpeta `windows-pr-known/`, así dos
+ * pedidos que arreglan Windows a la vez no tocan el mismo archivo (T-1146). `{ known }` o `{ problem }`. Una entrada
+ * sin tarea, sin qué falla, sin su firma (`match`, una expresión que tiene que aparecer en el detalle del hallazgo), de
+ * un escenario o un paso que no existen o que no se anotan, repetida, o en un archivo que no lleva su nombre, es una
+ * lista rota: no se ensaya a medias. Sin la carpeta no hay fallas anotadas: todo frena, nada se tapa. La instalación de
+ * cero no se anota: corta su escenario, y el pedido que la arregla pasa solo (instala su propio árbol). La de la versión
+ * publicada sí: instala main, y sin anotarla el arreglo quedaría trabado. Cambiar la carpeta pide la constancia del
+ * dueño como todo `scripts/ci/` (scripts/lib/sensitive-paths.json).
  */
-const KNOWN_FILE = path.join(__dirname, 'windows-pr-known.json');
+const KNOWN_DIR = path.join(__dirname, 'windows-pr-known');
+const KNOWN_REL = 'scripts/ci/windows-pr-known';
+/** El nombre del archivo de una anotación: `<escenario>--<paso>.json`, el paso de una suite sin `suite:`. */
+function knownFileName(k) {
+  const step = String((k && k.step) || '');
+  return `${k && k.scenario}--${step.startsWith('suite:') ? step.slice('suite:'.length) : step}.json`;
+}
+const knownPath = (k) => `${KNOWN_REL}/${knownFileName(k)}`;
 const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh', 'installed-tree-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
@@ -296,31 +307,36 @@ function knownStepOk(k) {
 }
 // los pasos que cortan su escenario y que el pedido que los arregla pasa solo
 const NOT_ANNOTATED = Object.freeze(['install-pwsh', 'install-gitbash']);
-function readKnown(file = KNOWN_FILE, { today = new Date().toISOString().slice(0, 10) } = {}) {
-  let d = null;
-  try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { problem: `no pude leer ${path.basename(file)}: ${e.code || e.message}` }; }
-  if (!d || !Array.isArray(d.known)) return { problem: `${path.basename(file)} no trae la lista \`known\`` };
-  const seen = new Set();
-  for (const k of d.known) {
+function readKnown(dir = KNOWN_DIR, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  let names;
+  try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.json')).sort(); } catch (e) {
+    if (e.code !== 'ENOENT') return { problem: `no pude leer ${path.basename(dir)}/: ${e.code || e.message}` };
+    names = [];
+  }
+  const known = [];
+  // el nombre del archivo sale del escenario y el paso: dos anotaciones de la misma falla no pueden convivir
+  for (const name of names) {
+    let k = null;
+    try { k = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch (e) { return { problem: `no pude leer ${path.basename(dir)}/${name}: ${e.code || e.message}` }; }
     const where = JSON.stringify(k);
-    if (!k || !knownStepOk(k)) return { problem: `${path.basename(file)}: ${where} no nombra un escenario y un paso que existan` };
-    if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${path.basename(file)}: ${where} no trae su tarea (\`task\`: T-<número>)` };
-    if (!String(k.why || '').trim()) return { problem: `${path.basename(file)}: ${where} no dice qué falla (\`why\`)` };
-    if (NOT_ANNOTATED.includes(k.step)) return { problem: `${path.basename(file)}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
-    if (k.intermittent !== undefined && typeof k.intermittent !== 'boolean') return { problem: `${path.basename(file)}: ${where} dice \`intermittent\` con algo que no es true ni false` };
+    if (!k || typeof k !== 'object' || Array.isArray(k)) return { problem: `${name} no trae una anotación (un objeto con scenario, step, task, why y match)` };
+    if (!knownStepOk(k)) return { problem: `${name}: ${where} no nombra un escenario y un paso que existan` };
+    if (!/^T-\d+$/.test(String(k.task || ''))) return { problem: `${name}: ${where} no trae su tarea (\`task\`: T-<número>)` };
+    if (!String(k.why || '').trim()) return { problem: `${name}: ${where} no dice qué falla (\`why\`)` };
+    if (NOT_ANNOTATED.includes(k.step)) return { problem: `${name}: ${where} anota la instalación de cero, que no se anota (corta su escenario; el pedido que la arregla pasa solo)` };
+    if (k.intermittent !== undefined && typeof k.intermittent !== 'boolean') return { problem: `${name}: ${where} dice \`intermittent\` con algo que no es true ni false` };
     if (k.intermittent === true) {
       const u = String(k.until || '');
       // una fecha de calendario real (2026-99-99 no), y a no más de INTERMITTENT_MAX_DAYS de hoy (un año mal tipeado no)
       const real = /^\d{4}-\d{2}-\d{2}$/.test(u) && !Number.isNaN(Date.parse(`${u}T00:00:00Z`)) && new Date(`${u}T00:00:00Z`).toISOString().slice(0, 10) === u;
-      if (!real) return { problem: `${path.basename(file)}: ${where} es intermitente y no trae una fecha de revisión real (\`until\`, AAAA-MM-DD): sin ella taparía la falla para siempre` };
-      if (u > addDays(today, INTERMITTENT_MAX_DAYS)) return { problem: `${path.basename(file)}: ${where} pone la revisión a más de ${INTERMITTENT_MAX_DAYS} días (${u}): firmá una fecha más cercana` };
+      if (!real) return { problem: `${name}: ${where} es intermitente y no trae una fecha de revisión real (\`until\`, AAAA-MM-DD): sin ella taparía la falla para siempre` };
+      if (u > addDays(today, INTERMITTENT_MAX_DAYS)) return { problem: `${name}: ${where} pone la revisión a más de ${INTERMITTENT_MAX_DAYS} días (${u}): firmá una fecha más cercana` };
     }
-    try { if (!String(k.match || '').trim()) throw new Error('vacía'); new RegExp(k.match); } catch (e) { return { problem: `${path.basename(file)}: ${where} no trae la firma de la falla (\`match\`, una expresión: ${e.message})` }; }
-    const key = `${k.scenario}/${k.step}`;
-    if (seen.has(key)) return { problem: `${path.basename(file)}: ${key} está dos veces` };
-    seen.add(key);
+    try { if (!String(k.match || '').trim()) throw new Error('vacía'); new RegExp(k.match); } catch (e) { return { problem: `${name}: ${where} no trae la firma de la falla (\`match\`, una expresión: ${e.message})` }; }
+    if (knownFileName(k) !== name) return { problem: `${name} anota ${k.scenario}/${k.step}: tiene que llamarse ${knownFileName(k)} (un archivo por falla, con su nombre)` };
+    known.push(k);
   }
-  return { known: d.known };
+  return { known };
 }
 
 // ── el servidor de juguete ──────────────────────────────────────────────────────────────────────────────────────
@@ -1177,7 +1193,7 @@ function renderMarkdown(report, v) {
     out.push(`- ${taskOf(s) ? '🟠' : ICON[s.status] || '·'} **${s.id}**${taskOf(s) ? ` (ya falla en main: ${taskOf(s)})` : ''}${s.ms !== null ? ` (${(s.ms / 1000).toFixed(1)} s)` : ''}: ${s.detail.split('\n')[0]}`);
     for (const l of s.detail.split('\n').slice(1)) out.push(`  ${l}`);
   }
-  for (const k of v.staleBlocks) out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
+  for (const k of v.staleBlocks) out.push('', `${report.mode === 'block' ? '❌' : 'ℹ️'} ${k.scenario}/${k.step} ya no falla: borrá su anotación, ${knownPath(k)} (${k.task}); si quedara, taparía la próxima vez que se rompa así.`);
   for (const k of v.stale.filter((x) => x.intermittent === true && !v.expired.includes(x))) out.push('', `ℹ️ ${k.scenario}/${k.step} hoy pasó; sigue anotada como intermitente hasta el ${k.until} (${k.task}).`);
   for (const k of v.expiring) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
   for (const k of v.expired) out.push('', `⚠️ la revisión de ${k.scenario}/${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva si sigue fallando a veces, o sacá la anotación si se arregló.`);
@@ -1260,7 +1276,7 @@ function finish(report, dir, list) {
   try { fs.writeFileSync(path.join(dir, 'windows-pr.json'), `${JSON.stringify(Object.assign({}, report, { exit: v.code }), null, 2)}\n`); } catch (_) { /* el reporte ya salió */ }
   if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md); } catch (_) { /* el reporte ya salió arriba */ } }
   for (const f of v.findings) console.log(`::${v.code ? 'error' : 'warning'}::${scenario} · ${f.id}: ${f.detail.split('\n')[0]}`);
-  for (const k of v.staleBlocks) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: sacá su anotación de scripts/ci/windows-pr-known.json (${k.task})`);
+  for (const k of v.staleBlocks) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: borrá su anotación, ${knownPath(k)} (${k.task})`);
   for (const k of v.expiring) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva o sacá la anotación`);
   for (const k of v.expired) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva o sacá la anotación`);
   for (const f of v.knownFindings) console.log(`::warning::${scenario} · ${f.id} (ya falla en main, ${f.task}): ${f.detail.split('\n')[0]}`);
@@ -1269,4 +1285,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

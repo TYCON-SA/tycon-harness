@@ -1658,3 +1658,33 @@ test('HT-T853 BesideReserve_PortonGrandeEspera_ChicoCorre (T-853) — con el tur
   assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD } }), true);
   assert.strictEqual(besideAs(m, 84, memory(90)).ok, true);
 });
+
+// 🔴 Falla con: correr pruebas en un repo suspendido que todavía pide el turno pesado (T-1295), un pase que lo sigue
+// pidiendo o que lanza con la memoria debajo del piso (T-1304), o una casa de prueba que lee la suspensión del perfil instalado.
+test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en el repo, las pruebas corren sin turno; un pase, no', (t) => {
+  const m = toy();
+  const other = otherProcess(t);
+  const a = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: other, what: 'suites portables' });
+  assert.deepStrictEqual([a.ok, a.taken], [true, true]);
+  const suspendida = () => ({ hasta: '2026-12-22' });
+  const b = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'suites.json', suspended: suspendida });
+  assert.deepStrictEqual([b.ok, b.taken, b.suspended], [true, false, '2026-12-22']);
+  // el turno de la otra sigue siendo suyo: la suspensión no lo pisa
+  assert.strictEqual(HT.holder({ home: m.home }).pid, other);
+  // un pase tampoco pide turno (T-1304): sólo espera con la memoria libre debajo del piso del pase
+  const p = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'pase adversarial', suspended: suspendida, readMemory: memory(80) });
+  assert.deepStrictEqual([p.ok, p.taken, p.suspended], [true, false, '2026-12-22']);
+  const pb = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'pase adversarial', suspended: suspendida, readMemory: memory(10) });
+  assert.strictEqual(pb.ok, false);
+  assert.match(pb.message, /memoria libre está en 10 %/);
+  assert.strictEqual(HT.suspendedPass({ home: m.home, arnes: m.arnes, suspended: () => null }), null, 'sin suspensión, nada');
+  assert.strictEqual(HT.suspendedPass({ home: m.home, arnes: m.arnes, suspended: suspendida, readMemory: () => ({ pct: null }) }).ok, true, 'sin poder medir, lanza');
+  // sin suspensión inyectada, un pase frena como siempre
+  assert.strictEqual(HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'pase adversarial' }).ok, false);
+  // el portón al lado de lo que haya, también sin turno
+  assert.strictEqual(HT.besidePass({ home: m.home, arnes: m.arnes, env: {}, suites: 500, suspended: suspendida }).ok, true);
+  // sin suspensión inyectada, la casa de prueba no lee la del perfil instalado: frena como siempre
+  const c = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'suites.json' });
+  assert.strictEqual(c.ok, false);
+  assert.ok(!fs.existsSync(path.join(stateDir(m.home), 'suspension')), 'la casa de prueba no anota nada');
+});

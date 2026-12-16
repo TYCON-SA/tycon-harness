@@ -430,6 +430,42 @@ test('T16d RutaConVariable_NoNombraLaEjecucion — `../$w` en un for: dice que n
   carpetaDeTrabajo(F);
   const r = F.consola('s-t16d', 'for w in x y; do git worktree remove ../$w; done', F.repo);
   assert.doesNotMatch(r.out, VARIABLE, r.out);
+  // con el registro de aperturas ilegible (una carpeta en su lugar), `../$w` frena igual: quizás hay una abierta
+  const G = entorno();
+  carpetaDeTrabajo(G);
+  fs.mkdirSync(G.gates(), { recursive: true });
+  const ilegible = G.consola('s-t16d', 'for w in x y; do git worktree remove ../$w; done', G.repo);
+  assert.ok(frena(ilegible), ilegible.out);
+  assert.match(ilegible.out, /quizás hay|no pude leer el registro/, ilegible.out);
+});
+
+test('T16e RutaQueEmpiezaConVariable_Frena — `rm -rf $w` (T-1249): sin parte fija, frena si hay una ejecución abierta en la máquina', () => {
+  const E = entorno();
+  const wt = carpetaDeTrabajo(E);
+  E.abrir('s-otra', wt);
+  const VARIABLE = /RUTA CON UNA VARIABLE/;
+  for (const c of ['rm -rf $w', 'rm -rf "$w"', 'git worktree remove $W', 'rm -rf "$(cat lista)"', 'mv $w /tmp/otro', 'for w in $(ls); do rm -rf $w; done']) {
+    const r = E.consola('s-t16e', c, E.base);
+    assert.ok(frena(r), `${c}: ${r.out}`);
+    assert.match(r.out, VARIABLE, `${c}: ${r.out}`);
+    assert.match(r.out, /en esta máquina hay una ejecución abierta/, c);
+    assert.doesNotMatch(r.out, /s-otra|9\.9/, `${c}: no nombra la ejecución de otra sesión`);
+  }
+  // una variable que se sabe (de `mktemp`, una asignación escrita, `$HOME`) no es una ruta suelta
+  for (const c of ['d=$(mktemp -d) && rm -rf $d', 'w=nada-x && rm -rf $w', 'rm -rf $HOME/nada-x', 'rm -f $w']) {
+    const r = E.consola('s-t16e', c, E.base);
+    assert.doesNotMatch(r.out, VARIABLE, `${c}: ${r.out}`);
+  }
+  // sin ninguna ejecución abierta, pasa
+  const F = entorno();
+  carpetaDeTrabajo(F);
+  assert.doesNotMatch(F.consola('s-t16e', 'rm -rf $w', F.base).out, VARIABLE);
+  // con el registro ilegible, frena: quizás hay una
+  const G = entorno();
+  fs.mkdirSync(G.gates(), { recursive: true });
+  const ilegible = G.consola('s-t16e', 'rm -rf $w', G.base);
+  assert.ok(frena(ilegible), ilegible.out);
+  assert.match(ilegible.out, /quizás hay una ejecución abierta/, ilegible.out);
 });
 
 test('T16c BorrarCarpeta_SinRetrocesoNiEscapeIncompleto @story-8.318 @ac-13 — CodeQL del pedido: el freno no se cuelga y cita bien', () => {

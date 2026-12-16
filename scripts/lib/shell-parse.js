@@ -1819,7 +1819,7 @@ function patternToRegExp(p, opciones) {
         // con un escape o una clase de POSIX, cualquier letra: el lado seguro es casar de más. Lo mismo una negación sin
         // distinguir mayúsculas: `/[^P]/i` no casa con `p`, y el shell sí (`[!P]roduction`)
         const floja = /\\|\[[:=.]/.test(clase) || (niega && opciones && opciones.nocase);
-        re += floja ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\]^]/g, '\\$&') + ']';
+        re += floja ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\\\]^]/g, '\\$&') + ']';
         i = k; continue;
       }
     }

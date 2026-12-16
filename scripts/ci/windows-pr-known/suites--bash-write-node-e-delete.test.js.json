@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:bash-write-node-e-delete.test.js",
+  "task": "T-1110",
+  "why": "RmRf_EstadoORaiz_SigueFrenado falla en Windows y en la MacBook, pasa en la Mac mini",
+  "match": "^\\S+ \\(exit \\d+\\)"
+}

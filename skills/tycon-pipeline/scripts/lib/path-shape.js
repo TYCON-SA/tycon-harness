@@ -70,4 +70,82 @@ function nativeEvent(event, platform = process.platform) {
   return out;
 }
 
-module.exports = { nativePath, nativeEvent };
+/**
+ * La consola del comando que se juzga: `Bash` (también la de Monitor y la de Codex) o `PowerShell`. En Windows las dos
+ * leen distinto una ruta como `/tmp/a.js`: el bash de Git la abre en la carpeta temporal de la persona, y PowerShell en
+ * `\\tmp\\a.js` de la unidad actual. La fija la entrada del freno de escrituras con la herramienta del evento.
+ */
+let consola = 'Bash';
+function usarConsola(nombre) { consola = nombre === 'PowerShell' ? 'PowerShell' : 'Bash'; }
+
+/**
+ * La raíz de la instalación de Git for Windows (la carpeta de `bin\\bash.exe` o `usr\\bin\\bash.exe`), donde el bash de
+ * Git monta su `/`. La busca `scripts/lib/git-bash.js` del arnés, sin lanzar ningún proceso; null si no está.
+ */
+// una por cada entorno que la busca (el bash de la variable, el PATH y las carpetas de instalación): las pruebas lo cambian
+const raicesDeGit = new Map();
+function raizDeGitBash() {
+  const clave = ['CLAUDE_CODE_GIT_BASH_PATH', 'PATH', 'Path', 'ProgramW6432', 'ProgramFiles', 'LOCALAPPDATA'].map((n) => process.env[n] || '').join('\0');
+  if (raicesDeGit.has(clave)) return raicesDeGit.get(clave);
+  let raizDeGit = null;
+  try {
+    const { findGitBash } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'git-bash.js'));
+    const bash = findGitBash({ platform: 'win32' }).path;
+    const m = bash && /^([\s\S]+?)[\\/](?:usr[\\/])?bin[\\/]bash(?:\.exe)?$/i.exec(bash);
+    if (m) raizDeGit = m[1];
+  } catch (_) { /* sin el buscador del arnés: los montajes de la instalación de Git no se leen */ }
+  raicesDeGit.set(clave, raizDeGit);
+  return raizDeGit;
+}
+
+/**
+ * Dónde abre el bash de Git una ruta de su raíz que no es una unidad (`/tmp/a.js`, `/home/u/a.js`, `/usr/x`), o null.
+ * `/tmp` es la carpeta temporal de la persona; lo demás cuelga de la instalación de Git, y `/bin` es `/usr/bin`. Los
+ * montajes propios que una persona agrega a mano (`/etc/fstab` de Git) no se leen. Fuera de Windows, null.
+ */
+function montajeDeGitBash(p, platform = process.platform) {
+  if (platform !== 'win32' || typeof p !== 'string' || !/^\/(?!\/)/.test(p)) return null;
+  const s = path.posix.normalize(p);
+  if (/^\/(?:[A-Za-z]|cygdrive|proc)(?:\/|$)/.test(s)) return null;   // una unidad: la lee nativePath
+  const tmp = /^\/tmp(\/[\s\S]*)?$/i.exec(s);
+  if (tmp) return path.win32.join(require('os').tmpdir(), tmp[1] || '');
+  const raiz = raizDeGitBash();
+  if (!raiz) return null;
+  return path.win32.join(raiz, s.replace(/^\/bin(?=\/|$)/i, '/usr/bin'));
+}
+
+/**
+ * Las rutas en que puede estar en el disco el guion `valor`, nombrado desde la carpeta `base`, en el orden en que las
+ * abre la consola del comando: la de Git Bash y la de Windows pueden ser dos archivos distintos. Las dos se ofrecen, y
+ * quien busca toma la primera que existe: un bash puede correr adentro de PowerShell, y al revés. `base` puede venir en
+ * la forma de Git Bash sin unidad (`\\tmp` tras `cd /tmp`, `\\` tras `cd /`): la ruta se arma con barras, como bash.
+ * Fuera de Windows, la ruta de siempre.
+ */
+function formasDelGuion(valor, base, platform = process.platform) {
+  const v = String(valor);
+  if (platform !== 'win32') return [path.isAbsolute(v) ? v : `${base}${path.sep}${v}`];
+  if (/^[A-Za-z]:[\\/]/.test(v)) return [v];   // con la letra del disco, la misma desde cualquier carpeta
+  const deBash = /^[\\/](?![\\/])/.test(String(base)) && !/^[\\/]/.test(v);
+  const escrita = /^[\\/]/.test(v) ? v : deBash ? `${String(base).split('\\').join('/').replace(/\/$/, '')}/${v}` : null;
+  if (escrita === null) return [path.win32.isAbsolute(v) ? v : `${base}${path.sep}${v}`];
+  const unidad = nativePath(escrita, platform);
+  // una ruta escrita con `\` no es de los montajes: bash se la pasa tal cual al programa, y Windows la lee en la unidad
+  const montada = v.includes('\\') ? null : montajeDeGitBash(escrita.split('\\').join('/'), platform);
+  const formas = montada ? (consola === 'PowerShell' ? [unidad, montada] : [montada, unidad]) : [unidad];
+  return [...new Set(formas)];
+}
+
+/**
+ * La ruta real del guion `valor`, nombrado desde la carpeta `base`: la primera de sus formas (`formasDelGuion`) que
+ * `real` encuentra en el disco (`real` devuelve la ruta real o null), o null. `~/x` es la casa de la persona.
+ */
+function guionEnDisco(valor, base, real) {
+  if (String(valor).startsWith('~/')) return real(require('os').homedir() + String(valor).slice(1));
+  for (const forma of formasDelGuion(valor, base)) {
+    const r = real(forma);
+    if (r !== null) return r;
+  }
+  return null;
+}
+
+module.exports = { nativePath, nativeEvent, montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };

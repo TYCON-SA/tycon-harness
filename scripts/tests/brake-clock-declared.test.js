@@ -61,6 +61,14 @@ test('T1 FrenoConElRelojComun_DeclaraSuReloj @U10 — la tabla dice el reloj de 
   assert.deepStrictEqual(mal, [], `la tabla de frenos no dice su reloj:\n${mal.join('\n')}`);
 });
 
+// 🔴 Falla con: el freno del commit de vuelta a los 20 s de fábrica. En Windows cada pregunta a git es un proceso de unos
+// 0,25 s, y el commit del cierre de una corrida larga tardaba 11 s o más: con 20 s no llegaba a decidir y el commit se
+// cancelaba, cuatro veces seguidas (T-1266).
+test('T1b FrenoDelCommit_RelojDeFabrica_EsCincuenta @fix-T-1266', () => {
+  const guion = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-pre-commit.js');
+  assert.strictEqual(relojDelGuion(fs.readFileSync(guion, 'utf8')), 50000);
+});
+
 // ── T-994: los frenos que quedaban fuera del reloj común ────────────────────────────────────────────────────────────
 // U10 dejó afuera cuatro frenos de Node sin el reloj común (hook-pre-edit, on-advisor-cap, agile-pass-turn) o con uno
 // propio de 60 s (public-push-guard), y dos de shell que corren con el reloj de 50 s pero figuraban sin reloj

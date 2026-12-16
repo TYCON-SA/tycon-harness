@@ -394,6 +394,54 @@ test('T-1219 TextosUnidosConMas_CuentanEnteros', () => {
   assert.ok(Date.now() - desde < 3000, `tardó ${Date.now() - desde} ms`);
 });
 
+// 🔴 Falla con: una suma con un hueco que no es un nombre simple (un ternario entre paréntesis, `await f()`, `new D()`,
+//    `-n`, `!x`) o con un nombre con tilde no se une, y el texto entero se da por faltante (T-1271).
+test('T-1271 TextosUnidosConMas_OperandosConParentesisPrefijosYTildes', () => {
+  const ui = require(path.join(SK, 'lib', 'ui-texts.js'));
+  const casos = [
+    ["const a = 'Quedan ' + (n > 1 ? 'varias' : 'una') + ' facturas';", 'Quedan {…} facturas'],
+    ["const b = 'Error ' + await f() + ' al guardar';", 'Error {…} al guardar'],
+    ["const c = 'Quedan ' + -n + ' dias';", 'Quedan {…} dias'],
+    ["const d = 'Hay ' + new Date().getFullYear() + ' años';", 'Hay {…} años'],
+    ["const e = 'Total de ' + año + ' pesos';", 'Total de {…} pesos'],
+    ["const g = 'Sin ' + !listo + ' aviso';", 'Sin {…} aviso'],
+    ["const h = 'Vence el ' + fmt(fecha(x)) + ' a la noche';", 'Vence el {…} a la noche'],
+  ];
+  for (const [src, esperado] of casos) {
+    const textos = ui.visibleTexts(`${src}\n`).map((x) => x.text);
+    assert.ok(textos.includes(esperado), `${src} → ${JSON.stringify(textos)}`);
+  }
+  const r = comparar("export const F = ({ n }) => <p>{'Quedan ' + (n > 1 ? 'varias' : 'una') + ' facturas por cobrar'}</p>;\n", ['Quedan 3 facturas por cobrar']);
+  assert.deepStrictEqual(r.missing, []);
+  // lo que sigue sin ser texto: una cuenta sin cadenas y una clase con un hueco entre paréntesis
+  assert.deepStrictEqual(ui.visibleTexts('const x = -a + (b ? c : d) + new E();\n'), []);
+  assert.deepStrictEqual(ui.visibleTexts("const k = 'flex items-center ' + (grande ? 'p-4' : 'p-2') + ' gap-2';\n").map((x) => x.text), []);
+  // una suma adentro de un paréntesis que a su vez se suma se sigue leyendo (revisión de Fable)
+  const adentro = [
+    ["const m = (ok ? 'Se guardaron ' + n + ' filas nuevas' : 'No se pudo guardar') + '.';", 'Se guardaron {…} filas nuevas'],
+    ["const p = ('Quedan ' + n + ' facturas').trim() + sufijo;", 'Quedan {…} facturas'],
+    ["const q = setError(t('Faltan ' + n + ' campos obligatorios')) + 0;", 'Faltan {…} campos obligatorios'],
+  ];
+  for (const [src, esperado] of adentro) {
+    const textos = ui.visibleTexts(`${src}\n`).map((x) => x.text);
+    assert.ok(textos.includes(esperado), `${src} → ${JSON.stringify(textos)}`);
+  }
+  // un paréntesis abierto sin cerrar, una tira de prefijos o de llamadas sin operando al final no hacen que la lectura
+  // tarde (revisión de Fable: 100 mil guiones tardaban 140 s)
+  // stable-data: el reloj mide cuánto tarda; ninguna prueba compara una fecha
+  for (const largo of [
+    `const z = 'a b' + ${'('.repeat(20000)}x + 'c d' + ${'-'.repeat(20000)}y;\n`,
+    `// ${'-'.repeat(100000)}\n`,
+    `const w = ${'new '.repeat(20000)};\n`,
+    `const v = f${'(a)'.repeat(30000)};\n`,
+    `const u = ${'!'.repeat(50000)};\n`,
+  ]) {
+    const desde = Date.now();
+    ui.visibleTexts(largo);
+    assert.ok(Date.now() - desde < 3000, `tardó ${Date.now() - desde} ms con ${JSON.stringify(largo.slice(0, 30))}…`);
+  }
+});
+
 test('7.30-adv TextosConEspaciosRaros_SeComparanColapsados', () => {
   const r = comparar('export const F = () => <div><a>Ver todo</a><b>Guardar cambios</b></div>;\n', ['Ver  todo', 'Guardar\ncambios']);
   assert.deepStrictEqual(r.missing, []);

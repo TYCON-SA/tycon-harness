@@ -260,6 +260,22 @@ function traidasPorGit(foto, diferencias) {
   });
 }
 
+/**
+ * Borra lo que haya en `abs` sin seguir enlaces: un enlace (aun colgado) o un archivo, con unlink; una carpeta, sólo con
+ * `recursive`. Con Node 25, `fs.rmSync` sobre un enlace colgado vuelve sin error y deja el enlace; por eso se borra con
+ * unlink y se mira después: si algo quedó, es una falla y no un borrado.
+ */
+function borrar(abs, { recursive = false } = {}) {
+  let st;
+  try { st = fs.lstatSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (st.isDirectory() && !st.isSymbolicLink()) fs.rmSync(abs, { force: true, recursive });
+  else fs.unlinkSync(abs);
+  try { fs.lstatSync(abs); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  const err = new Error(`no se pudo borrar ${abs}`);
+  err.code = 'EQUEDO';
+  throw err;
+}
+
 /** Deshace cada diferencia. Devuelve `{ hechas: [], fallas: [{ abs, motivo }] }`. */
 function undo(foto, diferencias, { stateDir }) {
   const hechas = [];
@@ -267,7 +283,7 @@ function undo(foto, diferencias, { stateDir }) {
   for (const d of diferencias) {
     try {
       if (!carpetaSinEnlaces(foto, d.abs)) { fallas.push({ abs: d.abs, motivo: 'su carpeta ya no es la de la foto (un enlace en el camino): no toqué nada' }); continue; }
-      if (d.deshacer === 'borrar') fs.rmSync(d.abs, { force: true });
+      if (d.deshacer === 'borrar') borrar(d.abs);
       else {
         const c = copia(stateDir, d.sha);
         if (!c) { fallas.push({ abs: d.abs, motivo: 'no está la copia de lo que había, o no coincide con su huella' }); continue; }
@@ -323,6 +339,6 @@ function readBrake(stateDir, sid) {
   } catch (_) { return ilegible; }
 }
 
-const clearBrake = (stateDir, sid) => fs.rmSync(archivoDelFreno(stateDir, sid), { force: true, recursive: true });
+const clearBrake = (stateDir, sid) => borrar(archivoDelFreno(stateDir, sid), { recursive: true });
 
 module.exports = { setBrake, readBrake, clearBrake, brakeSession: sesionDelFreno, copyOf: copia, takePhoto, photoIntact, differences, undo, gitBrought: traidasPorGit, photosDir: dirFotos, writeWhole: escribirEntero, storyStatusOf: estadoDelTexto };

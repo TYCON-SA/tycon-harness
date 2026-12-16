@@ -141,6 +141,65 @@ function anteriores(approvals, baseHashes) {
 
 // ¿la entrada {p, B2} es lo que firmó la constancia, tal cual o con main traído encima? `{ tal: true }` si quedó tal cual,
 // `{ tal: false }` si es lo que da traer main, `{ no: <motivo> }` si no es ninguna de las dos
+// ── el inventario de controles, por su estructura (T-1235) ─────────────────────────────────────────────────────────
+// Lo que trajo main sobre lo firmado, cuando la mezcla por renglones choca en el inventario. Vale sólo si:
+// · las tres versiones (main de hoy O2, el ancestro O1, lo firmado B1) y la punta B2 son JSON con `controls`, una lista de
+//   controles de nombre único, cada uno con su lista `rules`;
+// · lo firmado cambia sólo reglas enteras: fuera de las `rules`, O1 y B1 son iguales, y en cada control lo firmado suma o
+//   saca reglas completas (iguales campo por campo);
+// · la punta es O2 con esas mismas reglas sumadas y sacadas (cada sacada tiene que estar en O2), y fuera de las `rules`
+//   es igual a O2.
+// El orden de las reglas no cuenta (el control las lee como una lista de rutas); todo lo demás se compara entero. Una
+// regla con un campo cambiado es una sacada más una sumada: no se mezcla con un cambio de main en esa misma regla
+const INVENTARIO = 'scripts/ci/controls-from-base.json';
+const canonico = (v) => (Array.isArray(v) ? `[${v.map(canonico).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}` : JSON.stringify(v));
+function inventarioLeido(texto) {
+  let j;
+  try { j = JSON.parse(texto); } catch (_) { return null; }
+  if (!j || typeof j !== 'object' || Array.isArray(j) || !Array.isArray(j.controls)) return null;
+  const reglas = new Map();
+  for (const c of j.controls) {
+    if (!c || typeof c !== 'object' || typeof c.name !== 'string' || !Array.isArray(c.rules) || reglas.has(c.name)) return null;
+    const estas = c.rules.map(canonico).sort();
+    // una regla repetida en un control: el control lee un conjunto, y sacar una copia no se distingue de sacarla entera
+    if (estas.some((x, i) => i > 0 && x === estas[i - 1])) return null;
+    reglas.set(c.name, estas);
+  }
+  const sinReglas = canonico({ ...j, controls: j.controls.map((c) => ({ ...c, rules: [] })) });
+  return { reglas, sinReglas };
+}
+// a − b, como multiconjuntos de textos ordenados
+function resta(a, b) {
+  const quedan = new Map();
+  for (const x of b) quedan.set(x, (quedan.get(x) || 0) + 1);
+  return a.filter((x) => { const n = quedan.get(x) || 0; if (n) { quedan.set(x, n - 1); return false; } return true; });
+}
+// el texto de la punta (B2), o null si git no lo da
+function textoDeLaPunta(root, blob) {
+  const r = git(root, ['cat-file', 'blob', blob]);
+  return r.status === 0 ? r.stdout : null;
+}
+function reglasSumadasIgual([textoMain, textoAncestro, textoFirmado], textoPunta) {
+  const [o2, o1, b1, b2] = [textoMain, textoAncestro, textoFirmado, textoPunta].map(inventarioLeido);
+  if (!o2 || !o1 || !b1 || !b2) return false;
+  if (o1.sinReglas !== b1.sinReglas || o2.sinReglas !== b2.sinReglas) return false;
+  for (const [nombre, deO2] of o2.reglas) {
+    const deO1 = o1.reglas.get(nombre);
+    const deB1 = b1.reglas.get(nombre);
+    const sumadas = deO1 && deB1 ? resta(deB1, deO1) : [];
+    const sacadas = deO1 && deB1 ? resta(deO1, deB1) : [];
+    if (resta(sacadas, deO2).length) return false;
+    const esperadas = [...resta(deO2, sacadas), ...sumadas].sort();
+    if (canonico(esperadas) !== canonico(b2.reglas.get(nombre))) return false;
+  }
+  // un control que lo firmado cambió y que main ya no tiene: no se sabe dónde va
+  for (const [nombre, deB1] of b1.reglas) {
+    if (!o2.reglas.has(nombre) && canonico(deB1) !== canonico(o1.reglas.get(nombre))) return false;
+  }
+  return true;
+}
+
 function porQueNo(ctx, anterior, e) {
   const { root, mb, tipC, commits, tmp } = ctx;
   const no = (motivo) => ({ no: motivo });
@@ -175,6 +234,10 @@ function porQueNo(ctx, anterior, e) {
   const ancestro = archivo('ancestro', o1.blob);
   const otro = archivo('otro', regla.blob);
   const m = spawnSync('git', ['merge-file', '-p', '-q', actual, ancestro, otro], { windowsHide: true, encoding: 'buffer', env: GIT_ENV, maxBuffer: 256 * 1024 * 1024 });
+  // T-1235: el inventario de controles lleva un control por renglón, y dos pedidos que suman cada uno una regla al mismo
+  // control cambian el mismo renglón: por renglones choca aunque los dos cambios no se toquen. Ahí se compara la
+  // estructura (reglasSumadasIgual): lo firmado sólo suma o saca reglas enteras, y la punta es main con eso mismo
+  if ((m.error || m.status !== 0) && e.path === INVENTARIO && reglasSumadasIgual([actual, ancestro, otro].map((x) => fs.readFileSync(x, 'utf8')), textoDeLaPunta(root, e.blob))) return { tal: false };
   if (m.error || m.status !== 0) return no(`traer main sobre ${e.path} no es limpio (conflicto o archivo que git no fusiona)`);
   const h = git(root, ['hash-object', '--stdin'], m.stdout);
   if (h.status !== 0) throw new NoSe('no pude calcular el blob de la fusión');

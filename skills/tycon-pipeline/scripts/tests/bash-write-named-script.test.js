@@ -336,3 +336,80 @@ test('T11 GitBashPath_ScriptIsFoundAndRead_OnWindows @fix-T-1151', () => {
     assert.strictEqual(freno(sh`${ruta}`), GRANDE, `${ruta} en el lugar del programa`);
   }
 });
+
+// T12 GitBashMounts_ScriptIsFoundAndRead_OnWindows
+// 🔴 Falla con: tomar `/tmp/a.js` por `\tmp\a.js` de la unidad actual. El bash de Git abre ahí la carpeta temporal de la
+// persona, y las demás carpetas de su raíz (`/home`, `/usr`) son las de la instalación de Git: el guion no se encontraba
+// y el freno callaba. Con `cd /`, la carpeta más la ruta se armaba `\\c\…`, una ruta de red.
+test('T12 GitBashMounts_ScriptIsFoundAndRead_OnWindows @fix-T-1167', () => {
+  const { rutaRealDelGuion } = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
+  const { usarConsola } = require(path.join(SCRIPTS, 'lib', 'path-shape.js'));
+  const TEMPORAL = 'C:\\Users\\x\\AppData\\Local\\Temp';
+  // la instalación de Git: su bash.exe existe en el disco de esta máquina, porque el buscador lo mira
+  const git = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-bash-montajes-')));
+  fs.mkdirSync(path.join(git, 'bin'));
+  fs.writeFileSync(path.join(git, 'bin', 'bash.exe'), '');
+  const deGit = (...p) => path.win32.join(git, ...p);
+  const { native } = fs.realpathSync;
+  const { tmpdir } = os;
+  const plataforma = Object.getOwnPropertyDescriptor(process, 'platform');
+  let disco = new Set();
+  const abre = (valor, base, hay, { en = 'win32', consola = 'Bash' } = {}) => {
+    disco = new Set(hay);
+    Object.defineProperty(process, 'platform', { ...plataforma, value: en });
+    usarConsola(consola);
+    try { return rutaRealDelGuion(valor, base); } finally { Object.defineProperty(process, 'platform', plataforma); usarConsola('Bash'); }
+  };
+  fs.realpathSync.native = (p) => { if (disco.has(p)) return p; throw Object.assign(new Error('no está'), { code: 'ENOENT' }); };
+  os.tmpdir = () => TEMPORAL;
+  try {
+    conEnv({ CLAUDE_CODE_GIT_BASH_PATH: path.join(git, 'bin', 'bash.exe') }, () => {
+      const enTemporal = `${TEMPORAL}\\a.js`;
+      const literal = '\\tmp\\a.js';
+      const casos = [
+        ['/tmp/a.js', 'C:\\repo', enTemporal],
+        ['/TMP/a.js', 'C:\\repo', enTemporal],
+        ['/tmp/x/../a.js', 'C:\\repo', enTemporal],
+        ['/home/u/a.js', 'C:\\repo', deGit('home', 'u', 'a.js')],
+        ['/usr/share/a.js', 'C:\\repo', deGit('usr', 'share', 'a.js')],
+        // `/bin` es `/usr/bin`
+        ['/bin/a.js', 'C:\\repo', deGit('usr', 'bin', 'a.js')],
+        // parado en una carpeta montada (`cd /tmp && node a.js`) y en la raíz (`cd / && node c/x/a.js`)
+        ['a.js', '\\tmp', enTemporal],
+        ['./a.js', '\\tmp', enTemporal],
+        ['../home/u/a.js', '\\tmp', deGit('home', 'u', 'a.js')],
+        ['c/x/a.js', '\\', 'C:\\x\\a.js'],
+        ['tmp/a.js', '\\', enTemporal],
+      ];
+      for (const [valor, base, espera] of casos) assert.strictEqual(abre(valor, base, [espera]), espera, `${valor} desde ${base}`);
+      // con un archivo en los dos lugares vale el que abre la consola del comando
+      assert.strictEqual(abre('/tmp/a.js', 'C:\\repo', [enTemporal, literal]), enTemporal, 'Bash abre el de la temporal');
+      assert.strictEqual(abre('/tmp/a.js', 'C:\\repo', [enTemporal, literal], { consola: 'PowerShell' }), literal, 'PowerShell, el de la unidad');
+      // si sólo está en el otro, se lee igual: adentro de un comando de PowerShell puede correr un bash, y al revés
+      assert.strictEqual(abre('/tmp/a.js', 'C:\\repo', [literal]), literal);
+      assert.strictEqual(abre('/tmp/a.js', 'C:\\repo', [enTemporal], { consola: 'PowerShell' }), enTemporal);
+      // una carpeta de la red no es un montaje, ni lo es una que sólo empieza igual
+      assert.strictEqual(abre('//tmp/r/a.js', 'C:\\repo', [`${TEMPORAL}\\r\\a.js`]), null, 'ruta de red');
+      assert.strictEqual(abre('/tmpx/a.js', 'C:\\repo', [`${TEMPORAL}x\\a.js`, enTemporal]), null, '/tmpx');
+      // fuera de Windows, `/tmp` es `/tmp`
+      assert.strictEqual(abre('/tmp/a.js', '/repo', ['/tmp/a.js', enTemporal], { en: 'linux' }), '/tmp/a.js');
+    });
+    // sin el bash de Git, `/tmp` se sigue leyendo y lo demás queda como estaba
+    conEnv({ CLAUDE_CODE_GIT_BASH_PATH: undefined, PATH: '', ProgramW6432: undefined, ProgramFiles: git, LOCALAPPDATA: undefined }, () => {
+      assert.strictEqual(abre('/tmp/a.js', 'C:\\repo', [`${TEMPORAL}\\a.js`]), `${TEMPORAL}\\a.js`);
+      assert.strictEqual(abre('/home/u/a.js', 'C:\\repo', []), null);
+    });
+  } finally {
+    fs.realpathSync.native = native;
+    os.tmpdir = tmpdir;
+    fs.rmSync(git, { recursive: true, force: true });
+  }
+  if (process.platform !== 'win32') return;
+  // en Windows, con el guion de verdad en la carpeta temporal y nombrado como lo nombra Git Bash
+  const c = corral();
+  const freno = juzgador(c);
+  const rel = path.relative(fs.realpathSync(os.tmpdir()), path.join(c.repo, 'scripts')).split('\\').join('/');
+  for (const cmd of [`node /tmp/${rel}/otro-grande.js`, `/tmp/${rel}/otro-grande.js`, `cd /tmp/${rel} && node otro-grande.js`]) {
+    assert.strictEqual(freno(cmd), GRANDE, cmd);
+  }
+});

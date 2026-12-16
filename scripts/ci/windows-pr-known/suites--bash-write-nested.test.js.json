@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:bash-write-nested.test.js",
+  "task": "T-1108",
+  "why": "el freno de escrituras se cae (0xC0000005) con un comando que tiene que frenar, o se cuelga hasta el tope de la suite",
+  "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
+}

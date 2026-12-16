@@ -1506,6 +1506,12 @@
       "requiere": []
     },
     {
+      "__nota": "El guion de shell que escribe una historia frena también cuando corre entre paréntesis ((bash h.sh), (cd sub && bash h.sh), (env -C sub bash h.sh)) y cuando hace su propio cd con un espacio o una comilla en una carpeta de arriba del repo; el que no toca historias pasa (T-1158).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-group.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
@@ -3144,6 +3150,16 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-nested-script.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
@@ -4756,6 +4772,12 @@
       "__nota": "la aprobación explícita de la persona sin terminal (scripts/lib/owner-approvals.js y el gancho owner-approval-record.js): un click en el cuadro de opciones o un «aprobado» escrito; se niega sin aprobación, con una vieja, de otra sesión que no es la coordinadora, ya usada, mandada por otra sesión o contestada por un gancho. Sin red, milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-approvals.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la decisión del dueño con un código (scripts/lib/owner-decisions.js y el gancho owner-approval-record.js): el cuadro lleva su sello, el click la aplica una vez sin repetir el comando, y no vale con un pedido cambiado, otra sesión, un «No», un pase sin click o un gancho corrido a mano. Sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-decisions.test.js",
       "requiere": []
     },
     {
@@ -6621,6 +6643,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-nightly-workflow.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/new-quality-findings.test.js",
       "requiere": []
@@ -6710,6 +6738,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/suspension-skips.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-door.test.js",
@@ -6731,6 +6765,12 @@
       "__nota": "T-1123: el lugar guardado para el paso siguiente de una misma sesión (heavy-turn.js next). La sesión que encadena dos tareas pesadas guarda su lugar mientras corre la primera, y la segunda lo usa sin el «arrancá» ni la memoria; sin guardarlo sale con 77 como antes. Un solo paso siguiente; nunca para un pase, y con el lugar guardado o el pase propio en vuelo no van juntos; sin usarse en 10 minutos se libera solo y la toma siguiente lo dice; otra sesión no lo toma. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-next.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1183, T-1214, T-1204, T-1208: dos «arrancá» a la vez sin que el segundo pise al primero; el pase por consola (workflow-lite.js) anotado con su proceso como pase en vuelo; lo sin commitear que la marca o la lista firmada del arreglo rápido explican no se vuelve a preguntar; la exención sin respuesta de su chequeo no va a la coordinadora. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-coordination-fixes.test.js",
       "requiere": []
     },
     {

@@ -1113,21 +1113,8 @@ function lasQuePoda(dir) {
   return { ok: true, carpetas: lista.slice(1).filter((w) => w.prunable).map((w) => w.path) };
 }
 
-/** El cartel de «cerrá la ejecución antes»: cada ejecución con su historia, su sesión y cómo se cierra. */
-function cartelBorraAbierta(abiertas, sid, via) {
-  const or = require('./open-runs.js');
-  const lineas = [`🔒 CERRÁ LA EJECUCIÓN ANTES — ${via} borra o mueve la carpeta de una ejecución abierta. Si se va, la ejecución queda perdida y para salir hace falta la firma de una persona.`];
-  for (const a of abiertas) {
-    const propia = a.sesion === String(sid);
-    const f = or.formaDeMarker(propia ? 'clear' : `clear-session ${a.sesion}`, a.sesion);
-    lineas.push(`  · story ${a.story || '?'} (sesión ${a.sesion}), su carpeta ${a.runDir}, dentro de ${a.en}.`);
-    lineas.push(propia
-      ? `    Cerrala antes, después del último push y del último pedido: ${f.ventana}`
-      : `    Es de otra sesión: se cierra desde esa sesión, con ${f.ventana}. Si esa sesión ya no está, la cierra una persona en su terminal: ${f.terminal}`);
-  }
-  lineas.push('Con la ejecución cerrada, el mismo comando pasa.');
-  return lineas.join('\n');
-}
+/** El cartel de «cerrá la ejecución antes»: vive en open-runs.js, con los otros carteles de las ejecuciones. */
+const cartelBorraAbierta = (...x) => require('./open-runs.js').cartelBorraAbierta(...x);
 
 /**
  * Las constancias firmadas (las de control: `.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`;
@@ -1190,11 +1177,13 @@ function borraEjecucionAbierta(event) {
   const carpetas = new Set();
   const comodines = [];
   const apr = new Set();
+  // las rutas sin ninguna parte fija (`rm -rf $w`, `git -C $X worktree remove a`): ni la carpeta de arriba se sabe
+  let sueltas = 0;
   for (const desde of cwds) {
     for (const d of rutas) {
       for (const raw of expandirLlaves(conRangos(d.raw))) {
         const r = resolver(raw, d.base, desde);
-        if (!r.abs) continue;
+        if (!r.abs) { sueltas += 1; continue; }
         // un comodín no se expande: se compara con cada ejecución
         if (/[*?[]/.test(r.abs)) comodines.push(r.abs);
         else if (r.aproximada) { if (esCarpeta(r.abs)) apr.add(r.abs); }
@@ -1228,7 +1217,7 @@ function borraEjecucionAbierta(event) {
       `saca una constancia sin commitear: ${sueltas.join(', ')}`);
     }
   }
-  if (!carpetas.size && !motivos.length && !comodines.length && !apr.size) return null;
+  if (!carpetas.size && !motivos.length && !comodines.length && !apr.size && !sueltas) return null;
   const or = require('./open-runs.js');
   const r = or.abiertasDentro([...carpetas], { comodines });
   if (!r.ok) {
@@ -1240,6 +1229,9 @@ function borraEjecucionAbierta(event) {
   // `../$w`: con una ejecución abierta adentro, frena sin nombrarla
   const a = apr.size && or.abiertasDentro([...apr]);
   if (a && (!a.ok || a.abiertas.length)) return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta es, y adentro ${a.ok ? 'hay' : 'quizás hay'} una ejecución abierta. Escribí cada ruta entera, sin variables.`, 'ruta con variable');
+  // `rm -rf $w` (T-1249): puede ser cualquier carpeta; frena si hay alguna ejecución abierta en la máquina
+  const h = sueltas && or.hayAbiertas();
+  if (h && (!h.ok || h.n > 0)) return frena(`🔒 RUTA CON UNA VARIABLE — ${via}: no sé qué carpeta es, y en esta máquina ${h.ok ? 'hay' : 'quizás hay'} una ejecución abierta. Escribí cada ruta entera, sin variables.`, 'ruta con variable');
   if (motivos.length) {
     // sin saber qué se poda, pesa sólo si hay alguna ejecución abierta en la máquina
     const todas = or.hayAbiertas();

@@ -1,0 +1,48 @@
+# windows-nightly — todas las suites portables en Windows, cada noche (T-1101).
+#
+# En cada pedido corren sólo las suites de los frenos en Windows (el job `windows-pr` de ci.yml); todas no entran: en
+# Windows tardan unas 10 veces lo de Linux. Acá corren todas, repartidas en las 14 partes de scripts/ci/windows-pr.js
+# (`suites-<i>-of-14`), una máquina windows-latest por parte y todas a la vez. De noche no compiten con los pedidos por
+# las máquinas. Decisión del dueño sobre T-1053 (opción d).
+#
+# Avisa y no frena (`--mode warn`): lo que encuentra queda en el resumen de cada parte, con las fallas que main ya tiene
+# anotadas con su tarea (scripts/ci/windows-pr-known/). Rojo es no haber podido correr la parte entera.
+#
+# Sólo lee el repo: no sube nada, no usa secretos y el checkout no deja la credencial guardada. Corre a la hora fija y
+# a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
+#
+# Su forma exacta la lleva scripts/ci/check-public-workflow.js (`--windows-nightly`): cambiar este archivo es cambiar
+# `NIGHTLY_SHAPE` en el mismo commit. Las pruebas: scripts/tests/windows-nightly-workflow.test.js.
+name: windows-nightly
+on:
+  # 06:17 UTC: lejos de la hora en punto, cuando más se demoran las corridas programadas
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: windows-nightly
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  suites:
+    name: Windows de noche · ${{ matrix.scenario }}
+    runs-on: windows-latest
+    # 33 min de cada parte (CAP.suites de windows-pr.js) más lo que tarda en prepararse la máquina
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [suites-1-of-14, suites-2-of-14, suites-3-of-14, suites-4-of-14, suites-5-of-14, suites-6-of-14, suites-7-of-14, suites-8-of-14, suites-9-of-14, suites-10-of-14, suites-11-of-14, suites-12-of-14, suites-13-of-14, suites-14-of-14]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una parte de las suites portables en Windows
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
+          exit $LASTEXITCODE

@@ -33,7 +33,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── EL CAMINO CORTO (`--lane`) ───────────────────────────────────────────────────────────────────────────────────
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
- * `names` del selector), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
@@ -188,9 +188,24 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
     for (const a of propias) {
       let texto = null;
       try { texto = read(a); } catch (_) { texto = null; }
-      if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }))) { nombra = true; break; }
+      if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || laneCovers(texto).some((re) => re.test(f)))) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);
+  }
+  return out;
+}
+
+/**
+ * Lo que una suite declara cubrir sin nombrarlo: un renglón `lane-covers: <patrón>` (en un comentario), con la ruta
+ * desde la raíz del repo y `*` como un tramo sin barras. Es para la suite que lee una familia de archivos por su forma
+ * (el tope de letras de los módulos del freno los lista con readdir): sin esto, tocar uno no la elige y su rojo sale
+ * recién en la CI (T-1252). Devuelve una expresión por patrón.
+ */
+function laneCovers(texto) {
+  const out = [];
+  for (const m of String(texto).matchAll(/lane-covers:[ \t]*([\w./*-]+)/g)) {
+    const esc = m[1].split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*');
+    out.push(new RegExp(`^${esc}$`));
   }
   return out;
 }
@@ -712,6 +727,6 @@ if (require.main === module) {
 
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
-  touchesRunner, laneSuites, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
+  touchesRunner, laneSuites, laneCovers, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
   knownTimes, readRunner, isHarness, main, sameNodeFirst, harnessNodeChoice,
 };

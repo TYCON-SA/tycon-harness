@@ -23,17 +23,20 @@ const AHORA = 1_800_000_000_000;
 const tope = (ms) => String(Math.floor((AHORA + ms) / 1000));
 
 test('T108h Prechequeo_SinElTopeDelFreno_SuPlazoDeSiempre', () => {
-  assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', {}, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS);
+  assert.strictEqual(ow.plazoDelChequeo('atdd-skip', {}, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS);
   assert.strictEqual(ow.plazoDelChequeo('save', {}, AHORA), 240000);
+  // la exención calcula la matriz entera: su plazo propio (T-1208)
+  assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', {}, AHORA), 30000);
   // un valor que no es un segundo de reloj no acota: el plazo de siempre
   for (const malo of ['', 'mañana', '-5', '0', '12', '1.8e9', '18000000000000']) {
-    assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: malo }, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, malo);
+    assert.strictEqual(ow.plazoDelChequeo('atdd-skip', { TYCON_SAFETY_DEADLINE_S: malo }, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, malo);
   }
 });
 
 test('T108i Prechequeo_ConElTopeDelFreno_UsaLoQueQuedaMenosElMargen', () => {
   // 🔴 rojo si: el chequeo espera su plazo entero aunque al freno le queden pocos segundos
-  assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: tope(60000) }, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, 'con tiempo de sobra, el suyo');
+  assert.strictEqual(ow.plazoDelChequeo('atdd-skip', { TYCON_SAFETY_DEADLINE_S: tope(60000) }, AHORA), ow.PLAZO_DEL_PRECHEQUEO_MS, 'con tiempo de sobra, el suyo');
+  assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: tope(60000) }, AHORA), 30000, 'la exención, el suyo propio');
   assert.strictEqual(ow.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: tope(9000) }, AHORA), 6000, '9 s que quedan, menos 3 de margen');
   assert.strictEqual(ow.plazoDelChequeo('save', { TYCON_SAFETY_DEADLINE_S: tope(20000) }, AHORA), 17000, 'el ok de guardar también');
   // con menos del mínimo (aquí, medio segundo) no se corre

@@ -14,7 +14,7 @@ const path = require('path');
 const { igualAMainDelArbolPropio, palabras } = require('./bash-gate-words.js');
 const { comandosAnidados, guionesDeShellEnDisco, tuberiasDelRenglon } = require('./bash-gate-commands.js');
 const { tramos } = require('./bash-gate-targets.js');
-const { resolveTarget } = require('./bash-gate-expansions.js');
+const { citarParaElShell, resolveTarget } = require('./bash-gate-expansions.js');
 
 // una prueba de shell, por su nombre (`x.test.sh`): la que tiene los bytes de main no se lee renglón por renglón
 const PRUEBA_DE_SHELL = /\.test\.sh$/i;
@@ -443,4 +443,93 @@ function motivoDelGuionGrande(archivo, cmd, cwd, sesion) {
     + "`node <arnés instalado>/scripts/tools/test-changed.js`, que la corre en una casa vacía)";
 }
 
-module.exports = { motivoDelGuionGrande, PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, sinIntegracionesDelLaboratorio, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben };
+/**
+ * El `cd` a la carpeta del disco donde sigue un renglón del guion, para ponerlo delante: relativo a `desde` (la carpeta
+ * del comando, desde donde se resuelven los `cd`) si se escribe sin comillas (con `./` delante si empieza con `-`); si no,
+ * entre comillas simples, el que no lleva una comilla. Así una comilla o un espacio en una carpeta de arriba
+ * (`/Users/Ana Paz/repo`, `o'b`) no lo deja sin seguir (T-1158). En Windows, con `/`.
+ */
+function cdDesde(carpeta, desde, platform = process.platform) {
+  const win = platform === 'win32';
+  const conBarras = (x) => (win ? String(x).split('\\').join('/') : String(x));
+  const sinGuion = (x) => (x.startsWith('-') ? `./${x}` : x);
+  const relativa = sinGuion(conBarras((win ? path.win32 : path.posix).relative(String(desde), String(carpeta))) || '.');
+  const entera = conBarras(carpeta);
+  if (/^[\w@%+=:,./-]+$/.test(relativa)) return `cd ${relativa}`;
+  const elegida = [relativa, entera].find((x) => !/['\n]/.test(x));
+  return elegida ? `cd '${elegida}'` : `cd ${citarParaElShell(entera)}`;
+}
+
+// La tabla de los `)` que cierran un grupo, de un comando: se arma una vez por comando y la usan todos sus tramos, y
+// `desde` es donde terminó el último tramo encontrado. Armarla, o buscar el tramo desde el principio, en cada tramo
+// recorre el comando entero por tramo, y un comando largo con muchos tramos tardaría con el cuadrado de su
+// largo (18 s en la CI con `cp a b <<<x;` repetido, contra un tope de 5).
+let gruposGuardados = { cmd: null, valor: null };
+function gruposDelComando(cmd) {
+  const c = String(cmd);
+  if (gruposGuardados.cmd === c) return gruposGuardados.valor;
+  const s = c.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (m) => ' '.repeat(m.length));
+  const cierraGrupo = [];
+  const pila = [];
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === ')') { cierraGrupo[i] = pila.length ? pila.pop() : false; continue; }
+    if (s[i] !== '(') continue;
+    let j = i - 1;
+    while (j >= 0 && (s[j] === ' ' || s[j] === '\t')) j--;
+    let k = j;
+    while (k >= 0 && /\w/.test(s[k])) k--;
+    const delante = j < 0 ? '' : s[j];
+    pila.push(j < 0 || (/[;&|\n(!{]/.test(delante) && !(delante === '(' && s[j - 1] === '$'))
+      || /^(?:if|then|else|elif|do|while|until|time)$/.test(s.slice(k + 1, j + 1)));
+  }
+  const valor = { c, s, conCase: /(?:^|[\s;&|(])case\s/.test(s), cierraGrupo, desde: 0 };
+  gruposGuardados = { cmd: c, valor };
+  return valor;
+}
+
+/**
+ * Cuántos `)` del final de `tramo` cierran un grupo de `cmd`: el que abre un `(` en el lugar de un comando (al principio,
+ * después de `;`, `&`, `|`, `(`, `!`, `{`, un renglón o `if`, `then`, `do`…), no el de `$(`, `<(`, `=(`, una función o un
+ * texto entre comillas. Con un `case` en el comando, ninguno: su patrón puede llevar paréntesis.
+ */
+function cierresDeGrupo(tramo, cmd) {
+  const t = String(tramo);
+  // sin un `)` al final no hay nada que contar: la mayoría de los tramos sale acá, sin mirar el comando
+  if (!/\)[\s&]*$/.test(t)) return 0;
+  const grupos = gruposDelComando(cmd);
+  const { s, conCase, cierraGrupo } = grupos;
+  if (conCase) return 0;
+  // los tramos llegan en orden: se busca desde donde terminó el anterior, y desde el principio si no está (otra pasada)
+  let ini = grupos.c.indexOf(t, grupos.desde);
+  if (ini < 0) ini = grupos.c.indexOf(t);
+  if (ini < 0) return 0;
+  grupos.desde = ini + t.length;
+  let n = 0;
+  for (let i = ini + t.length - 1; i >= ini; i--) {
+    if (/[\s&]/.test(s[i])) continue;
+    if (s[i] !== ')' || !cierraGrupo[i]) break;
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * Las palabras de un tramo que cierra un grupo (`(bash g.sh)`, `(sh < g.sh)`, `( (bash g.sh) )`, `(bash g.sh)&`) sin
+ * los `)` que lo cierran, que no son del guion ni de sus argumentos (T-1158): de las últimas palabras, tantos como
+ * `cierresDeGrupo`. Así `(bash 'g)')` sigue nombrando a `g)`, y el `)` de un patrón de `case`, de una lista (`a=(x g.sh)`)
+ * o de una sustitución (`x=$(cat g.sh)`) queda como está. Una palabra con un `(` tampoco se toca.
+ */
+function sinElCierre(tramo, words, cmd = tramo) {
+  let quedan = cierresDeGrupo(tramo, cmd);
+  const out = [...words];
+  while (quedan > 0 && out.length) {
+    const ultima = out[out.length - 1];
+    if (ultima.includes('(') || !ultima.endsWith(')')) break;
+    out[out.length - 1] = ultima.slice(0, -1);
+    quedan -= 1;
+    if (out[out.length - 1] === '') out.pop();
+  }
+  return out;
+}
+
+module.exports = { sinElCierre, motivoDelGuionGrande, PRUEBA_DE_SHELL, pruebasQueSoloCorre, pruebaRevisadaDe, sinIntegracionesDelLaboratorio, guionesDeShellQueCorre, renglonesQueLanzan, conArgumentos, conPalabrasDeLosFor, renglonesQueEscriben, cdDesde };

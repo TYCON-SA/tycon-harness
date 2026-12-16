@@ -293,6 +293,9 @@ function paso(texto) {
  * no juzgan otra vez lo de la coordinadora, que leyó todas con el click del dueño (`comandoTalCual`).
  */
 function handle(event, opts = {}) {
+  // en Windows, `/tmp/a.js` es otro archivo para el bash de Git que para PowerShell: los guiones se buscan como los abre
+  // la consola de este comando (lib/path-shape.js). Sin la pieza, la lectura de siempre
+  try { require('./lib/path-shape.js').usarConsola(event?.tool_name); } catch (_) { /* sin la pieza */ }
   return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
@@ -784,7 +787,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     };
     const texto = String(cmd);
     // sin `$` ni comillas invertidas no hay destino sin resolver: no se vuelve a leer el comando (leerlo cuesta)
-    for (const t of /[$`]/.test(texto) ? [...extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }), ...trasCdSinResolver(cmd)] : []) {
+    for (const t of (/[$`]/).test(texto) ? [...extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }), ...trasCdSinResolver(cmd)] : []) {
       if (!/[$`]/.test(t)) continue;
       const ex = expandirRuta(cmd, t);
       const palabras = [];
@@ -871,7 +874,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
   // las llaves antes que las variables, como el shell: `{<estado>,$NOSE}` tiene una alternativa que se resuelve
   for (const d of resueltos) {
-    for (const alt of /\{[^{}]*,[^{}]*\}/.test(String(d.raw)) ? expandirLlaves(String(d.raw)) : []) {
+    for (const alt of (/\{[^{}]*,[^{}]*\}/).test(String(d.raw)) ? expandirLlaves(String(d.raw)) : []) {
       const ex = expandirRuta(cmdDestinos, alt);
       if (ex.sinResolver.length) continue;
       const x = resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true });

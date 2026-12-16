@@ -1,0 +1,151 @@
+'use strict';
+// stable-data: las horas de estas pruebas son relativas al reloj de quien las corre (turnos recién dados).
+/**
+ * turn-coordination-fixes.test.js — tres fallas del turno de tarea pesada y de la coordinación del 14/12.
+ *
+ *   TCF1  dos «arrancá» a la vez (T-1183): el segundo grant no pisa al primero, las dos sesiones toman su lugar y el
+ *         estado de la coordinadora muestra los dos; el archivo de antes, con uno solo, se lee igual.
+ *   TCF2  el pase por consola (T-1214): workflow-lite.js lo anota con su proceso; mientras vive cuenta como pase en vuelo
+ *         (frena la ejecución grande y sale en holders), y al terminar el proceso deja de contar.
+ *   TCF4  la exención sin respuesta de su chequeo (T-1208): no se le manda a la coordinadora, y su chequeo tiene su
+ *         plazo propio, más largo que el de las demás.
+ * 🔴 Nada toca el HOME real: la máquina de juguete vive en una carpeta temporal.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const HT_FILE = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
+const HT = require(HT_FILE);
+const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const COORD = 'coord-sid-1';
+
+/** Una máquina de juguete: la coordinadora designada y viva, Ana y Uma vivas (este proceso), el perfil con el rol. */
+function toy(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-coord-fixes-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'home');
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const state = stateDir(home);
+  fs.mkdirSync(state, { recursive: true });
+  const arnes = path.join(root, 'arnes');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'relay-designation', status: 'ok', sesion: COORD, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' })}\n`);
+  const sess = (sid, name) => fs.writeFileSync(path.join(home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', status: 'busy', statusUpdatedAt: Date.now(), cwd: root }));
+  sess(COORD, 'Coordinadora');
+  sess('s-ana', 'Ana');
+  sess('s-uma', 'Uma');
+  return { root, home, arnes, state };
+}
+function proc(t) {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)'], { stdio: 'ignore', windowsHide: true });
+  t.after(() => child.kill());
+  return child.pid;
+}
+const memory = (pct) => () => ({ pct, why: null });
+const envOf = (sid) => ({ CLAUDE_CODE_SESSION_ID: sid });
+const grantTo = (m, to) => HT.grant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to, priorityHead: null, readMemory: memory(90) });
+const takeAs = (m, sid, pid, what = '204 suites de repo') => HT.take({ home: m.home, arnes: m.arnes, env: envOf(sid), pid, what, readMemory: memory(90) });
+const grantFile = (m) => path.join(m.state, 'coordination', 'suite-grant.json');
+// la fila: las dos esperan su turno
+function waiting(m, ...sids) {
+  const dir = path.join(m.state, 'coordination', 'suite-waits');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const sid of sids) fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({ sid, what: '204 suites de repo', at: Date.now() - 60000 }));
+}
+
+test('TCF1 dos «arrancá» a la vez: el segundo no pisa al primero y las dos toman su lugar (T-1183)', (t) => {
+  const m = toy(t);
+  waiting(m, 's-ana', 's-uma');
+  const a = grantTo(m, 's-ana');
+  assert.strictEqual(a.ok, true, a.message);
+  const u = grantTo(m, 's-uma');
+  assert.strictEqual(u.ok, true, u.message);
+  assert.match(u.message, /sigue vigente el de Ana/);
+  assert.deepStrictEqual(HT.grantsInForce({ home: m.home }).map((g) => g.to), ['s-ana', 's-uma']);
+  // cada una ve el suyo
+  assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-ana' }).to, 's-ana');
+  assert.strictEqual(HT.grantInForce({ home: m.home, sid: 's-uma' }).to, 's-uma');
+  // el estado de la coordinadora dice los dos
+  const s = C.status({ home: m.home, arnes: m.arnes, env: envOf(COORD), readMemory: memory(90) });
+  assert.deepStrictEqual(s.turnGrants.filter((g) => g.inForce).map((g) => g.to), ['s-ana', 's-uma']);
+  // la primera toma su lugar con su «arrancá»: antes, el segundo grant la dejaba sin turno
+  const ra = takeAs(m, 's-ana', proc(t));
+  assert.strictEqual(ra.taken, true, ra.message);
+  assert.deepStrictEqual(HT.grantsInForce({ home: m.home }).map((g) => g.to), ['s-uma'], 'al tomarlo, sólo se gasta el suyo');
+  const ru = takeAs(m, 's-uma', proc(t));
+  assert.strictEqual(ru.taken, true, ru.message);
+  assert.strictEqual(fs.existsSync(grantFile(m)), false, 'gastados los dos, no queda archivo');
+});
+
+test('TCF1 el archivo de antes, con un solo «arrancá», se lee igual', (t) => {
+  const m = toy(t);
+  fs.mkdirSync(path.dirname(grantFile(m)), { recursive: true });
+  fs.writeFileSync(grantFile(m), JSON.stringify({ to: 's-ana', by: COORD, at: Date.now() - 60000 }));
+  assert.strictEqual(HT.grantInForce({ home: m.home }).to, 's-ana');
+  assert.strictEqual(HT.lastGrant({ home: m.home, sid: 's-ana' }).inForce, true);
+  waiting(m, 's-uma');
+  assert.strictEqual(grantTo(m, 's-uma').ok, true);
+  assert.deepStrictEqual(HT.grantsInForce({ home: m.home }).map((g) => g.to), ['s-ana', 's-uma']);
+});
+
+test('TCF2 el pase por consola cuenta como pase en vuelo mientras su proceso vive (T-1214)', (t) => {
+  const m = toy(t);
+  const pid = proc(t);
+  const r = HT.passStarted({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), pid, what: 'pase adversarial por consola' });
+  assert.ok(r.file, r.error);
+  assert.deepStrictEqual(HT.passesRunning({ home: m.home }).map((p) => p.sid), ['s-ana']);
+  const v = HT.turnView({ home: m.home, env: envOf('s-uma'), sid: 's-uma' });
+  assert.ok(v.pass, 'la vista del turno ve el pase');
+  assert.strictEqual(v.pass.sid, 's-ana');
+  // la ejecución grande de otra sesión no arranca al lado
+  const take = takeAs(m, 's-uma', proc(t));
+  assert.strictEqual(take.taken, false);
+  assert.match(take.message, /pase adversarial en vuelo/);
+  // y holders lo dice: antes decía «nadie»
+  // casa-de-prueba: la consola tiene que ver la misma máquina de juguete donde corre el pase (toy())
+  const out = spawnSync(process.execPath, [HT_FILE, 'holders'], { env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_HOME: '' }, encoding: 'utf8', windowsHide: true });
+  assert.match(out.stdout, /pase adversarial de una sesión sin story \(Ana/);
+  HT.passEnded({ home: m.home, pid });
+  assert.deepStrictEqual(HT.passesRunning({ home: m.home }), []);
+  assert.strictEqual(HT.turnView({ home: m.home, env: envOf('s-uma'), sid: 's-uma' }).pass, null);
+});
+
+test('TCF2 el pase de un proceso que ya no vive no cuenta, y sin coordinadora no se anota', (t) => {
+  const m = toy(t);
+  const dir = path.join(m.state, 'coordination', 'passes-running');
+  fs.mkdirSync(dir, { recursive: true });
+  const muerto = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8', windowsHide: true });
+  const pid = Number(muerto.stdout);
+  fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify({ pid, sid: 's-ana', session: 'Ana', what: 'pase', at: Date.now() }));
+  assert.deepStrictEqual(HT.passesRunning({ home: m.home }), []);
+  assert.strictEqual(fs.existsSync(path.join(dir, `${pid}.json`)), false, 'el vencido se borra');
+  const sin = toy(t);
+  fs.writeFileSync(path.join(sin.arnes, 'perfil-equipo.json'), JSON.stringify({}));
+  fs.writeFileSync(path.join(sin.state, 'gates.log'), '');
+  assert.strictEqual(HT.passStarted({ home: sin.home, arnes: sin.arnes, env: { ...envOf('s-ana'), TYCON_SUITE_TURN: '0' }, pid: process.pid }).file, null);
+});
+
+test('TCF2 workflow-lite.js anota el pase en el turno y lo suelta al terminar', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'workflow-lite.js'), 'utf8');
+  assert.match(src, /anotarPaseEnElTurno\(\)/);
+  assert.match(src, /finally \{ if \(turno\) turno\.soltar\(\); \}/);
+  assert.strictEqual(typeof require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'workflow-lite.js')).anotarPaseEnElTurno, 'function');
+});
+
+test('TCF4 la exención sin respuesta de su chequeo no va a la coordinadora, y su chequeo tiene plazo propio (T-1208)', () => {
+  const OW = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  assert.ok(OW.plazoDelChequeo('runtime-waiver', {}) > OW.plazoDelChequeo('atdd-skip', {}), 'la exención calcula la matriz: más plazo');
+  // lo acota igual lo que le queda al freno
+  const ahora = Date.now();
+  assert.ok(OW.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: String(Math.floor(ahora / 1000) + 10) }, ahora) <= 7000);
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8');
+  assert.match(src, /c\.sinRespuesta && CHEQUEO_APARTE\[firmaGuion\]/);
+  assert.match(src, /'runtime-waiver': 'check-runtime-waiver'/);
+});
