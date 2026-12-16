@@ -3,7 +3,8 @@
 El dueño pidió un modelo formal de cómo viaja una firma, para encontrar dónde se pierde un click. Los modelos están en
 esta carpeta, escritos en TLA+, y los revisa TLC, que recorre todos los órdenes posibles de los pasos. La primera
 versión (T-1278, 15/12) encontró siete fallas (T-1315 a T-1321), todas cerradas en main. Esta versión (16/12) pone el
-modelo al día con main y suma el carril y el turno pesado.
+modelo al día con main y suma el carril y el turno pesado. El quinto modelo (T-1341, 16/12) sale de las firmas: modela
+las sesiones de fondo y sus copias de trabajo.
 
 ## Lo que salió, en corto
 
@@ -17,6 +18,8 @@ modelo al día con main y suma el carril y el turno pesado.
 - **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
   fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349). Con el «arrancá» en orden,
   el pase siempre llega.
+- **Relanzar una sesión parada no mira el tope ni el nombre** (T-1379, T-1378). Con el barrido borrando la copia de una
+  parada (T-1380), dos sesiones vivas terminan con el mismo nombre en la misma carpeta. `open` solo cumple todo.
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -143,6 +146,39 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 - **Dos corridas con la memoria en 50 % o más** es lo que el diseño permite: el piso es 40 %, y se mide una sola vez, al
   dar el segundo lugar. El modelo lo cumple.
 
+## 5. Las sesiones y sus copias (`SessionFolders.tla`)
+
+`coordination.js open --repo` toma un nombre libre y abre la sesión en su copia `<principal>--wt-<nombre>`, en la rama
+`wt/<nombre>`, sólo debajo del tope. Libre quiere decir: ninguna sesión viva con ese nombre, y ni copia ni rama con él.
+Una sesión parada (`stop`, o cerrada por Claude Code por quieta) no deja archivo de sesión, y vuelve con `relaunch --id`.
+`close` cierra una quieta o parada con su rama en main, o viva con su pedido traspasado al cuidador. La copia no la
+borra `close`: la borra el barrido (`worktree-sweep.js`) cuando está limpia, con la punta en main, 4 horas sin uso y
+sin una sesión **viva** adentro.
+
+`RelaunchChecks` es el arreglo de `relaunch`: mirar el tope, el nombre y que la carpeta siga, antes de lanzar.
+`SweepSparesStopped` es el del barrido: saltear la copia de una sesión parada que se puede retomar. Hoy, los dos en
+`FALSE`.
+
+| Propiedad | hoy | con el arreglo |
+|---|---|---|
+| `UniqueLiveNames`: dos sesiones vivas nunca se llaman igual | **no** (S1) | se cumple |
+| `NoStartOverCap`: ninguna sesión arranca con la máquina en el tope | **no** (S2) | se cumple |
+| `StoppedKeepsFolder`: una sesión parada conserva su copia | **no** (S3) | se cumple |
+| `RelaunchKeepsFolder`: la relanzada vuelve a su copia, no a una borrada ni a la rehecha para otra | **no** (S3) | se cumple, con los dos arreglos |
+| `NoForeverOrphan`: una copia sin sesión termina borrada | **no** (S4, avisado) | igual |
+
+- **S1 (T-1378).** Pasos: `open a` → `stop a` → el barrido borra `--wt-a` y `wt/a` → `open` sin nombre toma «a» y
+  rehace la copia → `relaunch` de la vieja «a». Dos sesiones vivas llamadas «a», en la misma carpeta y la misma rama.
+  Con `claude respawn`, `relaunch` mira sólo que no haya una viva con su mismo id de fondo.
+- **S2 (T-1379).** Con tope 1: `open a` → `stop a` → `open b` → `relaunch a`. Quedan dos trabajando. `relaunch` no
+  llama a `capCheck`, y el freno del tope deja pasar `claude respawn`.
+- **S3 (T-1380).** `open a` → `stop a` → el barrido borra la copia. El barrido protege la carpeta de una sesión viva, y
+  una parada no lo es. La coordinadora igual la ofrece para `relaunch`.
+- **S4 (sin ficha).** Una copia cuyo pedido se cerró sin entrar a main no se borra nunca, y su nombre queda tomado para
+  siempre en `coordination.session_names`. El barrido la nombra una vez por día: está avisado, y la borra una persona.
+
+Lo que el modelo cumple hoy: `open` nunca repite un nombre vivo, nunca pasa el tope, y nunca pisa una copia que existe.
+
 ## Lo que este modelo no cubre
 
 - **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
@@ -155,14 +191,20 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
   sin turno: lo que «se cumple» del turno pesado vale sin él.
 - **Una sesión con «arrancá» que puede tomar el turno lo toma antes de que venza** (justicia fuerte en el modelo).
 - **Lo que la coordinadora decide.** El modelo le da al «arrancá» cualquier orden, porque el código lo permite.
+- **En las sesiones:** los puestos fijos (`--slot`), las sesiones abiertas con `--cwd` y las interactivas. El candado
+  de las aperturas es atómico en el modelo: se lo roba otra apertura sólo pasados 2 minutos, y una apertura tarda
+  menos. Las horas del barrido (4 horas sin uso, main que avanza) son pasos que pueden pasar o no.
 
 ## Cómo correrlo
 
 TLC 1.8.0, de la página de versiones del proyecto TLA+ (tlaplus). Archivo `tla2tools.jar`, sha256
-`23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más.
+`23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más. La
+versión 1.8.0 se vuelve a publicar con el mismo nombre: el 16/12 bajó con sha256
+`b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7`, y con ella se corrieron los de `SessionFolders`. En un Mac con chip de
+Apple hace falta un Java para ese chip: uno para Intel no arranca sin Rosetta.
 
 ```bash
-docs/signature-model/run.sh            # los 43 chequeos, unos minutos
+docs/signature-model/run.sh            # los 52 chequeos, unos minutos
 docs/signature-model/run.sh HeavyTurn  # sólo los de un modelo
 ```
 
