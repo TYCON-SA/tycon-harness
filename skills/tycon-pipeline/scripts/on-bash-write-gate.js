@@ -851,16 +851,17 @@ function handleCarrilEHistoria(event, opts = {}) {
   // la primera ruta grave de la lista, o null: las que no se vieron, en una sola cuenta del riesgo por raíz (con miles
   // de destinos, una por ruta pasaba el plazo del freno)
   const gravesVistos = new Map();
+  const lleganA = new Map();
   const primeraGrave = (lista) => {
-    const vista = lista.find((a) => gravesVistos.get(a) === true);
-    if (vista) return vista;
+    const vista = lista.find((a) => gravesVistos.get(a));
+    if (vista) return gravesVistos.get(vista);
     const nuevas = [...new Set(lista.filter((a) => !gravesVistos.has(a)))];
     if (!nuevas.length) return null;
     let g;
-    try { g = io.primeraGraveSinCarril(nuevas); } catch (e) { logHookError(e); g = { abs: nuevas[0] }; }
+    try { g = io.primeraGraveSinCarril(nuevas, { llegan: lleganA }); } catch (e) { logHookError(e); g = { abs: nuevas[0] }; }
     if (!g) { for (const a of nuevas) gravesVistos.set(a, false); return null; }
-    gravesVistos.set(g.abs, true);
-    return g.abs;
+    gravesVistos.set(g.abs, g.raiz && g.file && !g.carpeta && lleganA.get(g.abs) ? path.join(g.raiz, g.file) : g.abs);
+    return gravesVistos.get(g.abs);
   };
   // el comando entero en un paréntesis corre como sin él: su `cd` del principio (`(cd /otra && …)`) se sigue igual
   const deLoGrave = (() => {
@@ -996,6 +997,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       }
     }
   } catch (e) { logHookError(e); }
+  try { io.anotarLlegadas(lleganA, cmdDestinos, cwd, resueltos, [...enOtras, ...armadosAbs, ...deGit.destinos]); } catch (e) { logHookError(e); lleganA.clear(); }
   // Antes de decidir y aunque los frenos estén apagados: dónde escribió la consola es un dato de la
   // corrida, no una decisión del freno.
   anotarEscriturasConsola(stateDir, sessionId, absTargets);

@@ -341,7 +341,7 @@ function ilegible(s) {
 // converge, así que la lista es cerrada y todo lo demás es «no sé»).
 // 🔴 Sólo `[ \t]` entre piezas, nunca `\s*`: sobre el cuerpo de un heredoc en blanco (miles de líneas de espacios) un
 // `\s*` que cruza saltos de línea vuelve cuadrática la búsqueda (medido: 11 s con 20000 líneas).
-const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v(?:[A-Za-z_][A-Za-z0-9_]*)?|source|unset|let|getopts|trap)(?=[\s;]|$)/;
+const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v[^\s;&|()]*|source|unset|let|getopts|trap)(?=[\s;]|$)/;
 const PUNTO_COMO_SOURCE = /(^|[;&|(){}\n])[ \t]*\.[ \t]+\S/;
 // Lo que asigna al expandirse, aun entre comillas dobles (T-1334). Un `=` adentro de `${…}` (hasta su primer `}` o
 // salto de línea), salvo detrás de una lectura (`${v:-a=b}`, `${v%%=*}`, `${1#*=}`, `${a[0]%=*}`): `${v=…}`, `${v:=…}`,
@@ -446,7 +446,16 @@ function aritmeticaQueAsigna(s, leidas = null, contadores = new Set()) {
     if (contador && contadores.has(contador[1] || contador[2])) continue;
     for (let antes = null; antes !== cuenta;) { antes = cuenta; cuenta = cuenta.replace(/\$\([^()]*\)/g, '0'); }
     const asigna = /[()]/.test(cuenta) || /(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cuenta) || (/[A-Za-z_]/.test(cuenta) && i < desdeLaCola);
-    if (!asigna) continue;
+    if (!asigna) {
+      // una cuenta sin nombres que puede fallar (`$((1/0))`, `$((08))`) no asigna, pero corta el resto de su renglón: lo
+      // que se asigna después puede no haber corrido. Va a `leidas` para que `conCuentasLeidas` corte; sin `leidas`
+      // (o con una sustitución en el comando), «no sé». En el `echo` final no hay nada después que cortar
+      if (i >= desdeLaCola || CUENTA_QUE_NO_FALLA.test(cuenta)) continue;
+      const leida = leidas && !conSustitucion ? cuentaLeida(cuenta) : null;
+      if (!leida) return true;
+      leidas.set(i, { pos: i, ...leida });
+      continue;
+    }
     const leida = leidas && !conSustitucion ? cuentaLeida(cruda) : null;
     if (!leida) return true;
     leidas.set(i, { pos: i, ...leida });
@@ -633,6 +642,104 @@ function contadoresSeguros(s) {
 }
 
 /**
+ * ¿El texto tiene un `printf -v` armado por el shell (T-1359)? Ver `noSeLee`. Del lado seguro, por palabra (fuera de
+ * las comillas, con su contenido vaciado; las asignaciones `NOMBRE=…` no cuentan):
+ * - el nombre de un comando con una expansión, comillas, escapes o llaves (`$P -vD`, `pr$()intf`, `$'\x70rintf'`,
+ *   `"$p"intf`, `pri{n,}tf`, `pr<()intf`): el shell lo arma y puede ser `printf`. También detrás de palabras clave
+ *   (`if`, `then`, `while`), asignaciones y envoltorios (`command builtin …`);
+ * - un `printf` (cualquiera del comando) con un `$`, unas llaves, comillas invertidas o comodines en su sentencia
+ *   (`printf $P D`, `printf -[v]D`).
+ * Los comodines en el nombre (`pr?ntf`) también: pueden dar con un archivo `printf` de la carpeta.
+ */
+const ENVOLTORIOS_DE_COMANDO = new Set(['builtin', 'command', 'env', 'exec', 'nohup', 'sudo', 'nice', 'time', 'if', 'then', 'do', 'else', 'elif',
+  'while', 'until', '!', '{', '(']);
+// el mismo texto se juzga varias veces por destino: la última respuesta queda a mano
+let ultimoArmado = [null, false];
+function printfArmado(s) {
+  const t = String(s);
+  if (ultimoArmado[0] === t) return ultimoArmado[1];
+  const r = juzgarArmado(t);
+  ultimoArmado = [t, r];
+  return r;
+}
+// Lo que un nombre de comando armado puede valer sin ser el `printf` del shell (#2957: con cualquier variable en el
+// nombre, `./$D/x.js` o `$N $F`, el lector dejaba de leer y el freno de guiones no veía el guion que corre):
+// - una ruta (un `/` escrito afuera de la expansión): corre un archivo, nunca el `printf` del shell;
+// - `$NOMBRE` asignado una sola vez, en una sentencia propia al principio del comando (sin `&&`, `||`, bloques ni
+//   subshells antes), antes de usarlo y fuera de un `for`/`select`, con un programa escrito tal cual
+//   (`N=node`, `N=/usr/bin/node`) o lo que imprime `command -v`/`which` de uno (`N=$(command -v node)`): una ruta, el
+//   nombre, o `alias …`. Nunca uno de los que asignan (`printf`, `builtin`, `eval`, …).
+const PROGRAMAS_QUE_ASIGNAN = new Set(['printf', 'builtin', 'command', 'eval', 'exec', 'source', '.', 'read', 'readarray', 'mapfile',
+  'declare', 'typeset', 'local', 'export', 'readonly', 'let', 'unset', 'getopts', 'trap', 'set', 'env', 'sudo', 'xargs', 'enable']);
+function nombreQueNoEsPrintf(t, palabra) {
+  // con `IFS` tocado, la partición de una expansión no se sabe (`IFS=+; N=printf+-vD`)
+  // (y el `print -v` de zsh asigna sin la forma `N=`)
+  if (/IFS|\bprint\b/.test(t)) return false;
+  // la ruta: letras simples y variables, con un `/` escrito antes de la primera expansión (el primer campo empieza
+  // con lo escrito, que no se parte). Sin llaves, escapes, comillas ni comodines: `{pr\intf,-vD,/etc}` es `printf`
+  // (en dos pasos lineales: con una sola expresión, `$A0$A0…` la volvía exponencial)
+  const primeraExpansion = palabra.indexOf('$');
+  if (primeraExpansion > 0 && palabra.slice(0, primeraExpansion).includes('/')
+    && /^[A-Za-z0-9_.\/-]*$/.test(palabra.replace(/\$(?:#|[A-Za-z_]\w*)/g, ''))) return true;
+  const v = /^\$([A-Za-z_]\w*)$/.exec(palabra);
+  if (!v) return false;
+  const nombre = v[1];
+  // sin lo que va entre comillas ni los comentarios: ahí un `N=node` no asigna
+  t = t.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`/g, '""').replace(/(^|[\s;&|])#.*$/gm, '$1');
+  const asignaciones = [...t.matchAll(new RegExp(`(?<![\\w$\\]])${nombre}(?:\\[[^\\]]*\\])?\\+?=`, 'g'))];
+  if (asignaciones.length !== 1 || new RegExp(`\\b(?:for|select)\\s+${nombre}\\b`).test(t)) return false;
+  const pos = asignaciones[0].index;
+  const antes = t.slice(0, pos);
+  if (!/(?:^|[;\n])[ \t]*$/.test(antes) || /[&|(){}`]|\b(?:if|then|else|elif|case|while|until|for|select|do|function)\b/.test(antes)) return false;
+  const uso = t.indexOf(`$${nombre}`);
+  if (uso < pos) return false;
+  const m = /^=(?:([A-Za-z0-9_.\/-]+)|\$\((?:command[ \t]+-v|which)[ \t]+([A-Za-z0-9_.-]+)\))[ \t]*(?:;|\n|$)/.exec(t.slice(pos + nombre.length));
+  if (!m) return false;
+  const programa = m[1] || m[2];
+  if (programa.startsWith('-')) return false;
+  return !PROGRAMAS_QUE_ASIGNAN.has(programa.split('/').pop());
+}
+
+function juzgarArmado(t) {
+  if (!/[$`{\\'"<>?*[]/.test(t)) return false;
+  // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
+  // sigue siendo una asignación y su comando
+  let afuera = t.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`[^`]*`/g, (q) => `${q[0]}${q[0]}`);
+  // (la marca `$#` no es un nombre: no se confunde con una variable del comando)
+  for (let k = 0; k < 4 && /\$[({]/.test(afuera); k++) afuera = afuera.replace(/\$\([^()]*\)|\$\{[^{}]*\}/g, '$#');
+  // los `&` de una redirección (`2>&1`, `&>`) no cortan la sentencia
+  afuera = afuera.replace(/([<>])&|&(>)/g, '$1$2');
+  const esAsignacion = (w) => /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(w);
+  for (const tramo of afuera.split(/[;&|\n]+/)) {
+    const pal = tramo.trim().split(/\s+/);
+    let i = 0;
+    let trasEnvoltorio = false;
+    // detrás de un `$N` vacío, `A=1` ya no es una asignación: es el comando
+    let trasVacio = false;
+    for (;;) {
+      while (i < pal.length) {
+        const w = pal[i];
+        if (ENVOLTORIOS_DE_COMANDO.has(w)) trasEnvoltorio = true;
+        else if (/^\d*[<>]+$/.test(w)) i++; // la redirección suelta se lleva su destino
+        else if (!(/^\d*[<>]/.test(w) || (!trasVacio && esAsignacion(w)) || (trasEnvoltorio && /^-/.test(w)))) break;
+        i++;
+      }
+      if (i >= pal.length || !/[$`'"\\{<?*[]/.test(pal[i])) break;
+      if (!nombreQueNoEsPrintf(t, pal[i])) return true;
+      // un `$N` aceptado puede quedar vacío (`command -v` de algo que no existe): entonces el comando es lo que sigue,
+      // con sus redirecciones y envoltorios, que se juzga igual
+      if (!/^\$[A-Za-z_]\w*$/.test(pal[i])) break;
+      i++;
+      trasEnvoltorio = false;
+      trasVacio = true;
+    }
+  }
+  if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
+  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
+  return false;
+}
+
+/**
  * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
  * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
  */
@@ -642,9 +749,33 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // `echo y\<salto>done` no cierra el bucle), y escapada (`\\<salto>`) el salto corta la sentencia. El lector no cuenta
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
+  // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete) en cualquier
+  // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
+  // seguro: ninguna asignación del comando es segura
+  // (en dos búsquedas lineales: el primer `NOMBRE[` y un `]=` después; con una sola expresión, muchos corchetes la
+  // volvían cuadrática)
+  const primerSubindice = s.search(/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[/);
+  if (primerSubindice >= 0 && /\]\+?=/.test(s.slice(primerSubindice))) return true;
+  // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
+  // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
+  if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
+  // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
+  // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
+  // lado seguro (en dos búsquedas lineales)
+  const sinComillasNiBarras = /p\W*r\W*i\W*n\W*t\W*f/.test(s) ? s.replace(/["'\\]/g, '') : '';
+  const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
+  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
+  // las formas armadas de `printf -v` (T-1359): el nombre o la opción los arma el shell y el lector no los ve. Con los
+  // escapes de `$'…'` decodificados (`$'\x2dvD'`, `$'\x70rintf'`), las llaves con su primera alternativa (`-{v,}D`,
+  // `pri{n,}tf`) y sin las expansiones (`pr$()intf`, `-$x`, `pr${x}intf`): un `printf` con un `-v` después, o con un `$`
+  // en su sentencia (`printf $P D`), asigna
+  if (printfArmado(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
+  // `${D:=…}`, `${D[0]:=…}` y `${(A)D::=…}` (con subíndice o banderas también asignan a `$D`), además de lo que mira
+  // `asignaEnLlaves`
   const contadores = contadoresSeguros(s);
-  if (aritmeticaQueAsigna(s, leidas, contadores) || asignaEnLlaves(sinComillasSimples(s))) return true;
+  if (aritmeticaQueAsigna(s, leidas, contadores) || asignaEnLlaves(sinComillasSimples(s))
+    || /\$\{(?:\([^)]*\))?[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:{0,2}=/.test(s)) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
     || aritmeticaQueAsigna(f, leidas && new Map(), contadores) // aritmética que asigna
@@ -735,7 +866,12 @@ function asignacionesDelTexto(cmd) {
       const grupo = [];
       let j = i;
       for (;;) {
-        const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(s.slice(j, j + 256));
+        // con subíndice (`D[0]=…`, `D[0 ]=…`, `D[a[0]]=…`, con un salto o de cualquier largo adentro) también asigna: en
+        // bash, `D[0]` es `$D`. El subíndice no se lee: una sentencia que empieza con `NOMBRE[` deja la variable en «no
+        // sé», asigne o no, y lo que sigue se lee como comando
+        const conCorchete = /^([A-Za-z_][A-Za-z0-9_]*)\[/.exec(s.slice(j, j + 256));
+        if (conCorchete) { grupo.push({ nombre: conCorchete[1], valor: '', pos: j, incierta: true }); break; }
+        const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?)=/.exec(s.slice(j, j + 256));
         if (!m) break;
         let k = j + m[0].length;
         let q = null;
@@ -751,7 +887,7 @@ function asignacionesDelTexto(cmd) {
           if (ch === ')' && prof > 0) { prof--; continue; }
           if (prof === 0 && /[\s;&|)]/.test(ch)) break;
         }
-        grupo.push({ nombre: m[1], valor: s.slice(j + m[0].length, k), pos: j });
+        grupo.push({ nombre: m[1], valor: s.slice(j + m[0].length, k), pos: j, ...(m[2] ? { incierta: true } : {}) });
         j = k;
         while (j < n && (s[j] === ' ' || s[j] === '\t')) j++;
       }
@@ -765,7 +901,11 @@ function asignacionesDelTexto(cmd) {
         // `x && D=… && cat > $D/f`: la escritura corre sólo si la asignación corrió, así que en su cadena vale. Más allá
         // de la cadena vale también (es el mismo shell), pero como condicional: si no corrió, la variable queda vacía
         const deCadena = !cierta && trasY && !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0;
-        for (const a of grupo) { const x = { ...a, cierta, ...(deCadena ? { condicional: true } : {}) }; out.push(x); if (deCadena) enCadena.push(x); }
+        for (const { incierta, ...a } of grupo) {
+          const x = { ...a, cierta: cierta && !incierta, ...(deCadena && !incierta ? { condicional: true } : {}) };
+          out.push(x);
+          if (deCadena && !incierta) enCadena.push(x);
+        }
         i = j;
         continue;
       }
