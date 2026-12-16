@@ -672,6 +672,8 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     // al lado de la reserva, la reserva ocupa un lugar: se mira de nuevo, con lo que corre ahora, si queda el otro
     if (besideRsv) {
       const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running });
+      // la memoria debajo del piso (o sin medir) no la dejó: el «arrancá» queda marcado, como en el segundo lugar de abajo
+      if (!b.open && mineGrant && lined && b.mem && (b.mem.pct == null || b.mem.pct < b.floor.value)) markGrantMemoryBlocked(home, sid, now);
       if (!b.open) return refuse({ ok: false, taken: false, note, holder: { kind: 'reserve', ...reserved }, message: `El turno de tarea pesada está ${describeReserve(home, reserved)}, y el segundo lugar que te dio la ${role} ya no está: ${b.why}. ${wait.replace('que termine', 'que se suelte la reserva')}.` });
       // la memoria ya se midió: la ejecución de la dueña, si corre, no la vuelve a medir
       floor = b.floor;
