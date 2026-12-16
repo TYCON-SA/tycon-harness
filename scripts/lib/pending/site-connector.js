@@ -31,7 +31,10 @@
  * sesión que la tiene, o la coordinadora designada o una persona en su terminal, la misma regla que cerrar o parar otra
  * sesión. Tomarla con `replace` es pasarla a otra sesión, con esa misma regla. En los dos casos, si no la soltó su dueña,
  * una nota en la ficha dice quién la tenía. Una nota es «[nota dd/mm hh:mm, <quién>] <texto>» al final de la nota de la
- * fila, antes de la historia: el detalle no cambia, y al listar las notas vuelven aparte (`notas`).
+ * fila, antes de la historia: el detalle no cambia, y al listar las notas vuelven aparte (`notas`). Una nota nunca se
+ * rechaza por el tope de la nota del sitio (T-1399): las más viejas pasan al historial de la máquina
+ * (`pendientes-historial.jsonl` de la carpeta de estado, `pending.js history --id`), y la ficha dice cuántas y dónde. No va
+ * a un campo nuevo de la fila: las máquinas sin actualizar rechazarían el tablero entero del sitio al leerlo.
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -114,20 +117,138 @@ function separarNotas(texto) {
   return { detalle: texto.slice(0, marcas[0].index), notas };
 }
 
+// el renglón que dice cuántas notas viejas pasaron al historial: una nota firmada por «historial», siempre la primera
+const AUTOR_HISTORIAL = 'historial';
+const MARCA_HISTORIAL = /^(?:(\d+) notas? más viejas?)?(?:(?: y )?(el detalle entero))? en el historial de (.+): pending\.js history --id \S+$/;
+// el final de un detalle que no entraba: el entero quedó en el historial
+const DETALLE_CORTADO = ' … (sigue en el historial)';
+const HISTORIAL_ARCHIVO = 'pendientes-historial.jsonl';
+
+const horaDeNota = (now) => {
+  const d = new Date(now);
+  const dos = (x) => String(x).padStart(2, '0');
+  return `${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+};
+const renglon = (n) => `[nota ${n.cuando}, ${n.autor}] ${n.texto}`;
+
 /**
- * La nota de la fila con una nota más, al final de las notas y antes de la historia; o null si no entra en el tope del
- * sitio. El detalle y la historia quedan como estaban.
+ * La nota de la fila con una nota más, al final de las notas y antes de la historia: `{ nota, movidas }`. La nueva entra
+ * siempre (T-1399): si con ella la nota pasa del tope del sitio, las notas más viejas salen de la ficha, de a una, a
+ * `movidas` (las guarda el historial de la máquina), y la primera nota pasa a ser la que dice cuántas hay ahí y cómo
+ * verlas. Si sin ninguna vieja igual no entra, se corta el final del detalle y el detalle entero va a `movidas`. La
+ * historia queda como estaba. `maquina`: dónde queda el historial, para decirlo en la ficha.
  */
-function conNota(nota, autor, texto, now) {
+function conNota(nota, autor, texto, now, { id = '', maquina = 'esta máquina' } = {}) {
   const n = typeof nota === 'string' ? nota : '';
   const h = n.match(HISTORIA);
   const cuerpo = h ? n.slice(0, h.index) : n;
-  const d = new Date(now);
-  const dos = (x) => String(x).padStart(2, '0');
-  const linea = `[nota ${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}, ${autor}] ${texto}`;
+  const linea = renglon({ cuando: horaDeNota(now), autor, texto });
   const cola = !h ? '' : h.index === 0 ? `${SEP}${n}` : n.slice(h.index);
-  const nueva = `${cuerpo ? `${cuerpo}${SEP}` : ''}${linea}${cola}`;
-  return nueva.length <= NOTA_MAX ? nueva : null;
+  const simple = `${cuerpo ? `${cuerpo}${SEP}` : ''}${linea}${cola}`;
+  if (simple.length <= NOTA_MAX) return { nota: simple, movidas: [] };
+  const { detalle, notas } = separarNotas(cuerpo);
+  // el renglón del historial de antes no es una nota: su cuenta y sus máquinas siguen en el nuevo
+  let antes = 0;
+  let detalleAntes = false;
+  const maquinas = [];
+  const propias = [];
+  for (const x of notas) {
+    const m = x.autor === AUTOR_HISTORIAL ? x.texto.match(MARCA_HISTORIAL) : null;
+    if (!m) { propias.push(x); continue; }
+    antes += Number(m[1] || 0);
+    if (m[2]) detalleAntes = true;
+    for (const q of m[3].split(', ')) if (q && !maquinas.includes(q)) maquinas.push(q);
+  }
+  if (!maquinas.includes(maquina)) maquinas.push(maquina);
+  const movidas = [];
+  let det = detalle;
+  const armar = () => {
+    const cuantas = antes + movidas.filter((x) => x.autor !== 'detalle').length;
+    const conDetalle = detalleAntes || movidas.some((x) => x.autor === 'detalle');
+    const que = [cuantas ? `${cuantas} nota${cuantas === 1 ? '' : 's'} más vieja${cuantas === 1 ? '' : 's'}` : '', conDetalle ? 'el detalle entero' : ''].filter(Boolean).join(' y ');
+    const marca = que ? [renglon({ cuando: horaDeNota(now), autor: AUTOR_HISTORIAL, texto: `${que} en el historial de ${maquinas.join(', ')}: pending.js history --id ${id}` })] : [];
+    const partes = [...marca, ...propias.map(renglon), linea];
+    return `${det ? `${det}${SEP}` : ''}${partes.join(SEP)}${cola}`;
+  };
+  let nueva = armar();
+  while (nueva.length > NOTA_MAX && propias.length) {
+    movidas.push(propias.shift());
+    nueva = armar();
+  }
+  if (nueva.length > NOTA_MAX && det) {
+    // lo que sobra sale del final del detalle, en una palabra entera; el entero queda en el historial
+    // uno ya cortado tiene el entero en el historial: no se guarda otra vez, y su final no se repite
+    if (det.endsWith(DETALLE_CORTADO)) det = det.slice(0, -DETALLE_CORTADO.length);
+    else movidas.push({ cuando: horaDeNota(now), autor: 'detalle', texto: det.trim() });
+    // se mide con el renglón del historial ya puesto: ahora también dice «el detalle entero»
+    const sobra = armar().length - NOTA_MAX + DETALLE_CORTADO.length;
+    let corto = det.slice(0, Math.max(0, det.length - sobra));
+    // sin partir una letra de dos unidades (un emoji) por la mitad
+    if (/[\uD800-\uDBFF]$/.test(corto)) corto = corto.slice(0, -1);
+    const espacio = corto.lastIndexOf(' ');
+    if (espacio > corto.length - 40) corto = corto.slice(0, espacio);
+    det = corto.trimEnd() ? `${corto.trimEnd()}${DETALLE_CORTADO}` : '';
+    nueva = armar();
+  }
+  return { nota: nueva, movidas };
+}
+
+/** El archivo del historial de las fichas en esta máquina: un renglón JSON por nota que salió de una ficha. */
+const archivoHistorial = (sdir) => path.join(sdir, HISTORIAL_ARCHIVO);
+
+/** Lo que salió de la ficha `id` en esta máquina, en el orden en que salió: `[{ id, cuando, autor, texto, motivo, at }]`. */
+function historial(idDado, opts = {}) {
+  // como al tomarla: «12» o «t-12» es T-12
+  let id = idDado;
+  try { id = board().taskId(idDado) || idDado; } catch { /* sin el tablero, tal cual */ }
+  let raw = '';
+  try { raw = require('fs').readFileSync(archivoHistorial(sdirDe(opts)), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const out = [];
+  for (const l of raw.split('\n')) {
+    if (!l.trim()) continue;
+    let e;
+    try { e = JSON.parse(l); } catch { continue; }
+    if (e && e.id === id) out.push(e);
+  }
+  return out;
+}
+
+/**
+ * Guarda en el historial de la máquina lo que sale de una ficha, antes de escribirla: si la escritura falla, la nota
+ * sigue en la ficha y además en el historial, pero nunca en ninguno. Una que ya está (un reintento) no se repite.
+ * Devuelve null o el problema en texto.
+ */
+function guardarEnHistorial(sdir, id, notas, motivo, now) {
+  if (!notas.length) return null;
+  const fs = require('fs');
+  try {
+    const ya = new Set(historial(id, { stateDir: sdir }).map((e) => `${e.cuando}\u0000${e.autor}\u0000${e.texto}`));
+    const nuevas = notas.filter((x) => !ya.has(`${x.cuando}\u0000${x.autor}\u0000${x.texto}`));
+    if (!nuevas.length) return null;
+    fs.mkdirSync(sdir, { recursive: true });
+    const at = new Date(now).toISOString();
+    fs.appendFileSync(archivoHistorial(sdir), nuevas.map((x) => `${JSON.stringify({ id, cuando: x.cuando, autor: x.autor, texto: x.texto, motivo, at })}\n`).join(''));
+    return null;
+  } catch (e) {
+    return `no pude guardar el historial de ${id} en ${archivoHistorial(sdir)} (${e.code || e.message})`;
+  }
+}
+
+/** El nombre de esta máquina para decir dónde quedó el historial. */
+function estaMaquina(opts) {
+  if (opts.machine) return String(opts.machine);
+  try { return String(require(path.join(__dirname, '..', '..', 'tools', 'coordination.js')).machineName()).replace(/[(),\]]/g, '').trim() || 'esta máquina'; } catch { return 'esta máquina'; }
+}
+
+/**
+ * La nota de la fila con una nota más, con lo que sale ya guardado en el historial: `{ nota }` o `{ problema }` (no se
+ * pudo guardar lo que salía: entonces no se escribe la ficha, para no perderlo).
+ */
+function notaNueva(sdir, id, fila, autor, texto, opts) {
+  const now = opts.now || Date.now();
+  const r = conNota(fila.nota, autor, texto, now, { id, maquina: estaMaquina(opts) });
+  const problema = guardarEnHistorial(sdir, id, r.movidas, 'llena', now);
+  return problema ? { problema } : { nota: r.nota };
 }
 
 /**
@@ -295,11 +416,10 @@ function tomar(a, opts) {
   if (!SIGUE.includes(fila.estado)) pares.push('estado=curso');
   // lo que dejó una sesión que se paró («Sin sesión: …») ya no es lo que falta
   if (/^Sin sesión:/.test(String(fila.falta || ''))) pares.push('falta=');
-  const avisos = [];
   if (pase) {
-    const nota = conNota(fila.nota, pase.como, `pasó de ${pase.antes} a ${quien}`, opts.now || Date.now());
-    if (nota) pares.push(`nota=${nota}`);
-    else avisos.push(`la nota de ${id} está llena: el pase de ${pase.antes} a ${quien} no quedó anotado en la ficha`);
+    const n = notaNueva(sdir, id, fila, pase.como, `pasó de ${pase.antes} a ${quien}`, opts);
+    if (n.problema) return no('no_medido', `${n.problema}: no la pasé`);
+    pares.push(`nota=${n.nota}`);
   }
   const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
   const escrita = !!r && r.code === 0;
@@ -309,7 +429,7 @@ function tomar(a, opts) {
   if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si es tuya: ${otra.detail}`);
   const ahora = otra.value.find((x) => x.id === id);
   // la retoma de la propia sólo vale si escribió: si no, la fila sigue como estaba
-  if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien || !!pase, ...(pase ? { antes: pase.antes } : {}), ...(avisos.length ? { warnings: avisos } : {}) } };
+  if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien || !!pase, ...(pase ? { antes: pase.antes } : {}) } };
   // con el pase, la que sigue con su dueña de antes es un pase que no entró, no otra toma
   if (ahora && ahora.quien && !suya(ahora.quien) && !(pase && ahora.quien === pase.antes)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
   // con el sitio, una escritura fallada puede haber entrado (sin respuesta, lento, cortado), y la relectura puede ser la
@@ -348,27 +468,27 @@ function soltar(a, opts) {
   const pares = ['quien='];
   if (!SIGUE.includes(fila.estado)) pares.push('estado=sin-empezar');
   if (/^Sin sesión:/.test(String(fila.falta || ''))) pares.push('falta=');
-  const avisos = [];
   if (como) {
-    const nota = conNota(fila.nota, como, `la soltó; la tenía ${p.quien}`, opts.now || Date.now());
-    if (nota) pares.push(`nota=${nota}`);
-    else avisos.push(`la nota de ${id} está llena: no quedó anotado que la tenía ${p.quien}`);
+    const n = notaNueva(sdir, id, fila, como, `la soltó; la tenía ${p.quien}`, opts);
+    if (n.problema) return no('no_medido', `${n.problema}: no la solté`);
+    pares.push(`nota=${n.nota}`);
   }
   const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
   const escrita = !!r && r.code === 0;
   const otra = leer();
   if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si quedó libre: ${otra.detail}`);
   const ahora = otra.value.find((x) => x.id === id);
-  if (ahora && !ahora.quien) return { ok: true, value: { id, released: true, antes: p.quien, ...(avisos.length ? { warnings: avisos } : {}) } };
+  if (ahora && !ahora.quien) return { ok: true, value: { id, released: true, antes: p.quien } };
   if (ahora && ahora.quien !== p.quien) return no('ocupada', `${id} la tomó ${ahora.quien} mientras la soltabas: es suya`);
   if (!ahora) return no('no_medido', `${escrita ? 'la escribí' : 'no la escribí'} y al volver a leerla ya no está abierta`);
   return no(escrita ? 'no_medido' : 'rechazado', escrita ? `la escribí pero al volver a leerla sigue siendo de ${p.quien}` : `el tablero no la soltó: ${primera(r)}`);
 }
 
 /**
- * Suma una nota fechada y firmada a una ficha abierta, sin tocar su título ni su detalle: va al final de las notas, antes
- * de la historia. La puede sumar cualquier sesión, tenga o no la ficha. Si no entra en el tope de la nota, no se escribe.
- * Sin red no se anota, y sólo dice anotada si al volver a leer la nota es la que escribió.
+ * Suma una nota fechada y firmada a una ficha abierta, sin tocar su título: va al final de las notas, antes de la
+ * historia. La puede sumar cualquier sesión, tenga o no la ficha. Nunca se rechaza por el tope (T-1399): si no entra,
+ * las notas más viejas pasan al historial de la máquina (`pending.js history`). Sin red no se anota en la ficha, pero
+ * la nota queda en ese historial y la respuesta lo dice. Sólo dice anotada si al volver a leer la nota es la que escribió.
  */
 function anotar(a, opts) {
   const sdir = sdirDe(opts);
@@ -377,15 +497,21 @@ function anotar(a, opts) {
   const hay = abiertos(sdir, { fresco: true, todas: true, B });
   if (!hay.ok) return hay;
   if (!hay.value.some((x) => x.id === id)) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
-  const nota = conNota(filaDe(B, sdir, id).nota, a.session.trim(), a.text.trim(), opts.now || Date.now());
-  if (!nota) return no('rechazado', `la nota no entra: con ella, la de ${id} pasaría de ${NOTA_MAX} letras. Anotala más corta, o en su pedido`);
+  const autor = a.session.trim();
+  const texto = a.text.trim();
+  const n = notaNueva(sdir, id, filaDe(B, sdir, id), autor, texto, opts);
+  if (n.problema) return no('no_medido', `${n.problema}: no escribí la nota`);
   // como al tomarla: sin red no queda en la cola (la nota se arma con la de ahora, y una diferida pisaría otra), y se
   // vuelve a leer para ver que quedó como se escribió
-  const r = B.set(sdir, id, [`nota=${nota}`], { home: opts.home, sinCola: true });
-  if (!r || r.code !== 0) return no('rechazado', `el tablero no la anotó: ${primera(r)}`);
+  const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true });
+  if (!r || r.code !== 0) {
+    // la nota no se pierde: queda en el historial de la máquina, para repetirla cuando el tablero vuelva
+    const g = guardarEnHistorial(sdir, id, [{ cuando: horaDeNota(opts.now || Date.now()), autor, texto }], 'sin-subir', opts.now || Date.now());
+    return no('rechazado', `el tablero no la anotó (${primera(r)})${g ? `, y ${g}` : `: quedó guardada en el historial de esta máquina (pending.js history --id ${id}); repetila cuando vuelva el tablero`}`);
+  }
   const otra = abiertos(sdir, { fresco: true, todas: true, B });
   if (!otra.ok) return no('no_medido', `la escribí y no pude volver a leerla: ${otra.detail}`);
-  if (filaDe(B, sdir, id).nota !== nota) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
+  if (filaDe(B, sdir, id).nota !== n.nota) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
   return { ok: true, value: { id } };
 }
 
@@ -411,4 +537,4 @@ function run(op, args, opts = {}) {
   return no('no_soportado', `el tablero no atiende ${op}`);
 }
 
-module.exports = { run, comoPendiente, filasAjenasAbiertas, TEMA, SEP };
+module.exports = { run, comoPendiente, filasAjenasAbiertas, historial, TEMA, SEP };
