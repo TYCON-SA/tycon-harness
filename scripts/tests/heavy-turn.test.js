@@ -1897,6 +1897,22 @@ test('Turno_PaseAgilLargo_LaReservaSigueConSuSesionViva @T-1351', () => {
   assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
 });
 
+// El pase extra (un segundo pase ágil) tenía el mismo tope de 90 min que la reserva (T-1351).
+// 🔴 mutación: no marcar el extra al lanzarse, o dejarle el tope de 90 min ya lanzado con su sesión viva.
+test('Turno_PaseExtraLargo_LanzadoSigueConSuSesionViva @T-1351', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  const file = path.join(stateDir(m.home), 'coordination', 'pass-extra', 's-ana.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ sid: COORD, session: 'Coordinadora', to: 's-ana', toSession: 'Ana', what: 'pase adversarial', at: Date.now() - 100 * 60000 }));
+  assert.strictEqual(HT.extrasInForce({ home: m.home, now: Date.now() - 50 * 60000 }).length, 1, 'a los 50 min vale');
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), [], 'sin lanzar, vence a los 90 min como siempre');
+  assert.strictEqual(HT.markExtraLaunched({ home: m.home, sid: 's-ana' }), true);
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }).map((e) => e.to), ['s-ana'], 'lanzado y con su sesión viva, a los 100 min sigue');
+  addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
+  assert.deepStrictEqual(HT.extrasInForce({ home: m.home }), [], 'con su sesión cerrada, no');
+});
+
 // El pase del pipeline de más de hora y media, con su sesión viva, sigue frenando y el estado lo dice (T-1351).
 test('Turno_PasePipelineLargo_ElEstadoLoDice @T-1351', () => {
   const m = toy();

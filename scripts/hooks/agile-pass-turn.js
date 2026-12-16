@@ -200,11 +200,11 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
       return { status: modo === 'block' ? 'freno' : 'aviso', message };
     }
     // sin otro pase ni reserva de pase en la máquina, el extra no hace falta: lanza como primer pase, sin mirar la memoria
-    if (d.otrosPases && !d.otrosPases(sid)) return { status: 'con-turno', message: null };
+    if (d.otrosPases && !d.otrosPases(sid)) return { status: 'con-turno', message: null, via: 'extra' };
     let mem = null;
     try { mem = d.memoria ? d.memoria() : null; } catch { mem = null; }
     const piso = d.pisoDeEspera ? d.pisoDeEspera() : HT.PASS_WAIT_FREE_PCT;
-    if (!(mem && mem.pct != null && mem.pct < piso)) return { status: 'con-turno', message: null };
+    if (!(mem && mem.pct != null && mem.pct < piso)) return { status: 'con-turno', message: null, via: 'extra' };
     const message = `Tenés el pase extra de la coordinadora, pero la memoria libre está en ${mem.pct} %: con menos de ${piso} % el pase espera, para no dejar la máquina sin memoria. Lanzalo cuando suba (termina otro pase o se cierra algo), o avisale a la coordinadora.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
@@ -314,6 +314,8 @@ function lectores(home, now, cwd, sid = null) {
     // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
     salirDeLaFila: (sid) => HT.dropWait(home, sid),
     markLaunched: (s) => HT.markReserveLaunched({ home, sid: s }),
+    // el extra lanzado vale mientras viva la sesión del pase, hasta el tope del turno (T-1351)
+    markExtraLaunched: (s) => HT.markExtraLaunched({ home, sid: s }),
     anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },
   };
 }
@@ -347,6 +349,7 @@ function responder(ev, env, leer, modo = MODO) {
   // No poder sacarla no cambia la decisión
   if ((r.status === 'con-turno' || r.status === 'suspendido') && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
   // el pase que sale con la reserva no deja marcador: la reserva queda marcada como lanzada, y ya no da el segundo lugar
+  if (r.status === 'con-turno' && r.via === 'extra' && d && typeof d.markExtraLaunched === 'function') { try { d.markExtraLaunched(sid); } catch { /* sin marca, el extra vence como antes */ } }
   if (r.status === 'con-turno' && r.via === 'reserve' && d && typeof d.markLaunched === 'function') { try { d.markLaunched(sid); } catch { /* sin marca, el segundo lugar puede darse */ } }
   // el pase que sale en el hueco del relevo publica su lugar: el take de otra sesión lo ve como un pase en vuelo
   if (r.status === 'relevo' && d && typeof d.publicarPase === 'function') { try { d.publicarPase(sid, toolName); } catch { /* sin lugar, la fila lo dice */ } }

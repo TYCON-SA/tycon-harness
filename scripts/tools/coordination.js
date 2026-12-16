@@ -1431,8 +1431,11 @@ function status(opts = {}) {
     working.push({ session: o.name, sid: null, why: 'recién abierta, todavía sin archivo de sesión', since: o.at });
   }
   const flights = inFlight(markers, nameOf, home);
-  // el pase de una sesión que se sabe viva frena hasta PASS_ALIVE_MAX_MS; el de una cerrada o sin leer, una hora
-  const passAlive = (a) => Boolean(a.sid && sessions.has(a.sid) && sessions.get(a.sid).alive);
+  // el pase de una sesión que se sabe viva (también la de Codex) frena hasta PASS_ALIVE_MAX_MS; el de una cerrada o sin
+  // leer, una hora
+  const passAlive = (a) => Boolean(a.sid && aliveSids.has(String(a.sid)));
+  // los pases que siguen frenando y llevan más de PASS_LONG_MS: el estado lo dice para soltarlos a mano
+  const passLong = flights.filter((a) => passAlive(a) && !passIsStale(a.since, now, true) && now - Date.parse(a.since) >= PASS_LONG_MS).map((a) => ({ session: a.session, since: a.since }));
   const adversarial = flights.map(({ sid, ...a }) => a);
   const r = recipe({ home, arnes: opts.arnes, env });
   if (r.problem) problems.push(r.problem);
@@ -1530,7 +1533,7 @@ function status(opts = {}) {
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, gates, turnReserve, turnGrant, turnGrants,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
     unnamed, problems,
   };
@@ -1683,10 +1686,12 @@ function statusText(s) {
   const procs = procsLine(s);
   if (procs) lines.push(procs);
   lines.push(...orphansLines(s));
-  // un pase de más de PASS_LONG_MS sigue frenando mientras su sesión viva: se dice, para soltarlo a mano si quedó colgado
+  // un pase de más de PASS_LONG_MS que sigue frenando (su sesión vive y no pasó el tope): se dice, para soltarlo a mano si
+  // quedó colgado
   const longFor = (at) => (Number.isFinite(at) && Number.isFinite(s.now) && s.now - at >= PASS_LONG_MS ? Math.floor((s.now - at) / 60000) : null);
   const longText = (session, at, how) => { const min = longFor(at); return min == null ? '' : `; pase de ${session} corriendo hace ${min} min: si quedó colgado, ${how}`; };
-  const passText = (a) => `pase adversarial de ${a.storyId ? `la ${a.storyId}` : 'una sesión sin story'} (${a.session}, desde las ${hhmm(a.since)}${longText(a.session, Date.parse(a.since), 'que su sesión anote el resultado o lo saltee')})`;
+  const isLong = (a) => (s.passLong || []).some((p) => p.session === a.session && p.since === a.since);
+  const passText = (a) => `pase adversarial de ${a.storyId ? `la ${a.storyId}` : 'una sesión sin story'} (${a.session}, desde las ${hhmm(a.since)}${isLong(a) ? longText(a.session, Date.parse(a.since), 'que su sesión anote el resultado o lo saltee') : ''})`;
   const h = s.heavyTurn;
   // con una ejecución grande, si entra la segunda; con dos, las dos
   const runs = s.suites || (s.suite ? [s.suite] : []);
@@ -1697,7 +1702,7 @@ function statusText(s) {
   const others = s.adversarial.filter((a) => !(h && h.kind === 'pass' && a.session === h.session && a.since === h.since));
   lines.push(`Turno de tarea pesada: ${holderText}${others.length ? `; además en vuelo: ${others.map(passText).join(' · ')}` : ''}`);
   const rv = s.turnReserve;
-  if (rv) lines.push(`Reserva del turno: ${reserveText(rv)}${rv.inForce && PARA_UN_PASE.test(String(rv.what || '')) ? longText(reserveWho(rv), rv.launchedAt, 'soltalo con heavy-turn.js release --reserve') : ''}`);
+  if (rv) lines.push(`Reserva del turno: ${reserveText(rv)}${rv.inForce && rv.ownerAlive && PARA_UN_PASE.test(String(rv.what || '')) ? longText(reserveWho(rv), rv.launchedAt, 'soltalo con heavy-turn.js release --reserve') : ''}`);
   // con dos turnos a la vez puede haber dos «arrancá» vigentes (T-1183): se dicen todos
   const vigentes = (Array.isArray(s.turnGrants) ? s.turnGrants : s.turnGrant ? [s.turnGrant] : []).filter((x) => x && x.inForce);
   if (vigentes.length) lines.push(`«Arrancá» vigente: ${vigentes.map((g) => `${g.toSession || label(String(g.to).slice(0, 8))}${g.wide ? ' (turno de sesión)' : ''} desde las ${hhmm(g.at)} (vence a las ${hhmm(g.venceAt)})`).join(' · ')}`);
@@ -3573,8 +3578,8 @@ function capNotice(opts = {}) {
   for (const w of s.passWaiting.filter((x) => x.sid !== sid)) {
     const t = adversarialTurn({ ...opts, sessionId: w.sid, statusCache: s });
     const now = opts.now == null ? Date.now() : Number(opts.now);
-    // los pases de `other_in_flight` son de sesiones vivas (o que no se pudieron leer): cuentan con el tope de una viva
-    const pass = t && t.other_in_flight.find((a) => !passIsStale(a.since, now, true));
+    // el que frena, con el mismo tope que el turno (`blocking_in_flight`: tres horas con su sesión viva, una sin leerla)
+    const pass = t && (t.blocking_in_flight || t.other_in_flight.filter((a) => !passIsStale(a.since, now)))[0];
     const holderOf = (x) => (x.heavy_run ? `${x.heavy_run.session || 'una sesión sin nombre'}, con una ejecución grande de pruebas`
       : pass ? pass.session
         : x.gate_waits ? `${x.gates_running[0].session || 'una sesión sin nombre'}, con un portón de ${x.gates_running[0].suites == null ? 'una cantidad desconocida de' : x.gates_running[0].suites} suites`
@@ -4265,6 +4270,8 @@ function adversarialTurn(opts = {}) {
   const passes = heavyPassesInFlight({ ...opts, home, now, includeOwn: false });
   // entre dos pases, el de una sesión que no se sabe si vive cuenta, en la duda, como antes
   const other_in_flight = passes.passes.map(({ stale: _s, uncertain: _u, sid: _k, ...a }) => a);
+  // los que frenan, con el tope de cada uno (tres horas con su sesión viva, una sin poder leerla)
+  const blocking_in_flight = passes.passes.filter((a) => !a.stale).map(({ stale: _s, uncertain: _u, sid: _k, ...a }) => a);
   // la ejecución grande frena también a la propia sesión: el turno es de la máquina
   const runProblems = [];
   const runs = suiteHolders(home, now, runProblems);
@@ -4283,7 +4290,7 @@ function adversarialTurn(opts = {}) {
     let mem;
     try { mem = (opts.readMemory || require('./heavy-turn.js').freeMemory)(); } catch (e) { mem = { pct: null, why: e.message }; }
     if (!(mem && mem.pct != null && mem.pct < extra.waitFloor)) return null;
-    return { other_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: false, waiting_turn: true, extra_waits: true,
+    return { other_in_flight, blocking_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: false, waiting_turn: true, extra_waits: true,
       turn: `Tenés el pase extra, pero la memoria libre está en ${mem.pct} %: con menos de ${extra.waitFloor} % el pase espera, para no dejar la máquina sin memoria. Lanzalo cuando suba, o avisale a la ${rol.valor}.` };
   }
   if (!other_in_flight.length && !heavy_run && !gates.why) {
@@ -4293,7 +4300,7 @@ function adversarialTurn(opts = {}) {
       process.stderr.write(`coordination: no pude mirar la prioridad del turno del pase (${oneLine(e.message)}): no frena\n`);
     }
     if (!ahead) return null;
-    return { other_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: false, waiting_turn: true, priority_wait: ahead,
+    return { other_in_flight, blocking_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: false, waiting_turn: true, priority_wait: ahead,
       turn: `Una sesión con prioridad espera su pase: ${ahead.session}; pedile turno a la ${rol.valor}.` };
   }
   const list = other_in_flight.map((a) => `${a.storyId ? `la ${a.storyId}` : 'sin story'}, ${a.session}, desde las ${hhmm(a.since)}`).join(' · ');
@@ -4310,7 +4317,7 @@ function adversarialTurn(opts = {}) {
       : gates.why
         ? `Corre un portón de pruebas en la máquina (${gates.running.map(gateLabel).join(' · ')}) y ${gates.why}: el arnés no deja lanzar el pase hasta que termine (guides/coordination.md, «Lo pesado, con turno»); pedile turno a la ${rol.valor}.`
         : `Hay otro pase adversarial anotado hace más de una hora, o de tres con su sesión viva (${list}): puede estar terminado o colgado, así que no frena; pedile turno a la ${rol.valor} antes de lanzar este.`;
-  return { other_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: Boolean(gates.why), waiting_turn, turn };
+  return { other_in_flight, blocking_in_flight, heavy_run, heavy_runs, gates_running: gates.running, gate_waits: Boolean(gates.why), waiting_turn, turn };
 }
 
 // Qué hacer con una sesión que espera su pase detrás de otros pases (T-977): con lugar debajo del tope, darle el pase
