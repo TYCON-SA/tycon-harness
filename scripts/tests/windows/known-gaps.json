@@ -151,6 +151,132 @@
       "step": "fire-registered",
       "closes": "W1",
       "note": "@tcg:coordination-fill-gate.js frena (el banco le pide frenar) y el banco no trae, para Stop, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
+    },
+    {
+      "id": "fire:pwsh:safety-guard-pre.sh",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:test-scope-guard-pre.sh",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:hook-pre-edit.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:on-bash-write-gate.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:engram-pre-commit.sh",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:on-pre-commit.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:retro-pending.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:unpushed-work-notice.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:missing-path-notice.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:pr-auto-complete-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:session-collision-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:failed-query-notice.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:public-push-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:correr.sh",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:session-cap-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:coordination-fill-gate.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:on-advisor-cap.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:pwsh:pre-bash.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:gitbash:session-cap-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1464",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:gitbash:coordination-fill-gate.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1464",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
+    },
+    {
+      "id": "fire:gitbash:pre-bash.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1464",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
     }
   ]
 }
