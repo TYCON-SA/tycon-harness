@@ -500,6 +500,21 @@ test('T-1326 OwnerWait_ConTurnoDeSesion_UnPaseAlFrente_SeLoDiceUnaVezALaCoordina
   assert.strictEqual(JSON.parse(fs.readFileSync(grantFile(t), 'utf8')).to, 'ses-ana', 'sólo el turno de sesión');
 });
 
+// 🔴 mutación: decidir si espera un pase sólo por la fila. Con la nota de turno (`marker.js doing --kind turno`), la fila
+// no trae qué espera, y owner-wait le ponía una reserva de pase al lado del turno de sesión (revisión de Fable).
+test('T-1326 OwnerWait_ConTurnoDeSesion_NotaDeTurnoQueEsperaUnPase_NoReserva @T-1326', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Ana');
+  viva(t, 'ses-bea', 'Bea');
+  assert.strictEqual(HT.grant({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to: 'ses-ana', wide: true, now: NOW, priorityHead: null, readMemory: () => ({ pct: 90 }) }).ok, true);
+  note(t, 'ses-bea', { text: 'espero', at: iso(mins(30)), waitingFor: 'turno del pase', waitingSince: iso(mins(30)), waitingKind: 'turno' });
+  espera(t, 'ses-bea', 'pase adversarial (Workflow)', mins(30));
+  const r = C.ownerWaitOnce({ ...turnOpts(t), readMemory: () => ({ pct: 90, why: null }) });
+  assert.ok(r.lines.some((l) => /Bea, la primera de la fila .*espera un pase/.test(l)), r.lines.join('\n'));
+  assert.ok(!r.lines.some((l) => /arrancá/.test(l)), r.lines.join('\n'));
+  assert.ok(!fs.existsSync(reserveFile(t)), 'sin reserva al lado del turno de sesión');
+});
+
 // 🔴 mutación: que el aviso, con la reserva de otra sesión, diga «cuando se suelte» aunque haya lugar a su lado, ofrezca
 // el segundo lugar con poca memoria, o diga «hay lugar para una segunda» que la reserva no deja tomar (el 12/12, T-1015).
 test('T-1015 Aviso_ConReservaDeOtra_OfreceElSegundoLugar @T-1015', () => {

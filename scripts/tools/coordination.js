@@ -2413,8 +2413,10 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   let queue = libre ? turnQueue(s, me, s.turnGrant) : [];
   if (anchas) {
     queue = turnQueue(s, me, s.turnGrant).filter((x) => !anchas.has(x.sid));
-    // un pase no va al lado de lo que corre: lo decide la coordinadora, y se le dice una vez
-    if (queue.length && (queue[0].pass || PARA_UN_PASE.test(String(queue[0].what || '')))) {
+    // un pase no va al lado de lo que corre: lo decide la coordinadora, y se le dice una vez. Lo que espera se lee como lo
+    // lee giveTurn: la espera anotada por take, o lo que dice la fila (una nota de turno no trae qué espera)
+    const w0 = queue.length ? HT.readWait(home, queue[0].sid, now, { keep: true }) : null;
+    if (queue.length && (queue[0].pass || PARA_UN_PASE.test(String((w0 && w0.what) || queue[0].what || '')))) {
       const clave = `pase@${queue[0].sid}@${queue[0].since}`;
       if (a.turnoFallido !== clave) {
         a.turnoFallido = clave;
@@ -2431,7 +2433,10 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
     // ya está calculada (es la primera): grant y reserve no vuelven a armar el estado
     const fp = (s.priorities || {})[first.sid];
     const head = fp && fp.prioridad ? { sid: first.sid, session: first.session, nombre: fp.nombre, desde: fp.desde } : null;
-    const r = HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: (w && w.what) || first.what, now, priorityHead: head });
+    // al lado del turno de sesión va sólo el «arrancá», nunca una reserva
+    const r = anchas
+      ? { ...HT.grant({ home, env, arnes: opts.arnes, to: first.sid, now, priorityHead: head }), como: 'arranca' }
+      : HT.giveTurn({ home, env, arnes: opts.arnes, to: first.sid, what: (w && w.what) || first.what, now, priorityHead: head });
     const clave = `${first.sid}@${first.since}`;
     if (r.ok) {
       a.turnoFallido = null;
