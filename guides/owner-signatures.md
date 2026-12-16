@@ -961,6 +961,12 @@ El límite de la consola: el portón de edición ve las herramientas de edición
 (un archivo movido o generado por un programa) lo frena el freno de guardar, que compara todo lo que cambió contra la
 lista y nombra lo que sobra. Un carril delegado, además, no guarda nada de lo sensible.
 
+**Apilar sobre otro pedido.** Traer a la rama del carril otra rama del mismo repo que tiene su pedido abierto (un arreglo
+que depende de otro que todavía no entró a main) es integración, no trabajo propio: lo que esa rama trajo y quedó igual
+a su punta no cuenta contra la lista ni contra el tope; lo que se cambió encima, sí. Vale con el merge en curso o ya
+commiteado, y sólo con la punta exacta del pedido, que se le pregunta a la plataforma del repo: si el pedido siguió
+(tiene otra punta) o la plataforma no contesta, sus archivos cuentan como propios, como antes.
+
 **El plan de una parte.** Cuando la ejecución anota su tanda con `marker.js set-batch` y la parte vale (declara `files:`
 o, sin él, la historia le ata archivos; sus archivos están en la historia y no pisa el código de otra parte abierta), la
 marca de delicada del plan se mide por la parte más lo que el cambio toca, con coordinadora y sin ella. Es lo único que
