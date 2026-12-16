@@ -1200,6 +1200,10 @@ test('HT-T1348 Relevo_ElTurnoSeSiguePidiendo — en el hueco del relevo no corre
   // uno por sesión: cada agente del abanico pisa el mismo lugar, no suma otro
   HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
   assert.deepStrictEqual(fs.readdirSync(path.join(stateDir(m.home), 'coordination', 'passes-running')), ['relay-s-otra.json']);
+  // con el archivo de la sesión del pase a medio escribir, en la duda cuenta: no se borra y la ejecución espera
+  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', 's-otra.json'), '{"pid": ');
+  assert.strictEqual(asSid(m, 's-uma').ok, false, 'con la sesión del pase ilegible');
+  assert.ok(fs.existsSync(path.join(stateDir(m.home), 'coordination', 'passes-running', 'relay-s-otra.json')), 'el lugar sigue');
   // con la sesión del pase cerrada, deja de contar: la ejecución toma su lugar
   addSession(m, 's-otra', 'Otra', deadPid());
   const trasElCierre = asSid(m, 's-uma');

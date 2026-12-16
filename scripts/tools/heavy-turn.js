@@ -1508,11 +1508,19 @@ function passesRunning({ home = require('os').homedir(), now = Date.now(), probl
     return [];
   }
   const out = [];
+  // el del pase del relevo no tiene proceso: vale mientras viva su sesión. Si las sesiones no se pudieron leer todas (un
+  // archivo a medio escribir), la que no aparece cuenta, en la duda, como viva: como `uncertain` en heavyPassesInFlight
+  let sessions = null;
+  const unreadable = [];
+  const relayAlive = (sid) => {
+    if (!sessions) sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null);
+    const s = sid && sessions.get(String(sid));
+    return s ? s.alive : unreadable.length > 0;
+  };
   for (const n of names) {
     const t = readTurn(path.join(dir, n));
-    // el del pase del relevo no tiene proceso: vale mientras viva su sesión
     const relay = n.startsWith('relay-');
-    if (inForce(t, now) && (!relay || sessionAlive(home, t.sid))) out.push(t);
+    if (inForce(t, now) && (!relay || relayAlive(t.sid))) out.push(t);
     else if (!t && alive(Number(n.split('.')[0]))) continue;
     else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
   }
@@ -1536,11 +1544,19 @@ function gatesRunning({ home = require('os').homedir(), now = Date.now(), proble
     return [];
   }
   const out = [];
+  // el del pase del relevo no tiene proceso: vale mientras viva su sesión. Si las sesiones no se pudieron leer todas (un
+  // archivo a medio escribir), la que no aparece cuenta, en la duda, como viva: como `uncertain` en heavyPassesInFlight
+  let sessions = null;
+  const unreadable = [];
+  const relayAlive = (sid) => {
+    if (!sessions) sessions = sessionsBySid(path.join(claudeDir(home), 'sessions'), unreadable, null);
+    const s = sid && sessions.get(String(sid));
+    return s ? s.alive : unreadable.length > 0;
+  };
   for (const n of names) {
     const t = readTurn(path.join(dir, n));
-    // el del pase del relevo no tiene proceso: vale mientras viva su sesión
     const relay = n.startsWith('relay-');
-    if (inForce(t, now) && (!relay || sessionAlive(home, t.sid))) out.push(t);
+    if (inForce(t, now) && (!relay || relayAlive(t.sid))) out.push(t);
     // una que no se pudo leer de un proceso vivo puede estar a medio publicar: se deja, y la próxima lectura la ve
     else if (!t && alive(Number(n.split('.')[0]))) continue;
     else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
