@@ -241,7 +241,8 @@ test('T2 Windows_LaEntradaDeNode_ConElClick_Firma_YElGuionLoComprueba', { skip: 
 // La ruta de Git Bash (`/c/…`) que escribe la consola y la de Windows que recibe node son la misma entrada.
 test('T3 Windows_LaEntradaDeNode_ConLasRutasDeGitBash', (t) => {
   const casa = casaNueva(t);
-  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/'];
+  // con lo que firma: sin --file, --entries ni --range con --expect el freno la niega antes del cuadro (T-1267)
+  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/', '--file', 'a.yml', '--rev', 'abc123'];
   const cmd = conNode('/c/h/scripts/ci/run-base-controls-window.js', resto);
   const r = pedirWin(casa, cmd, { ...LIVIANO, aprobaciones: conClick() });
   assert.deepStrictEqual([r.decision, r.via], ['allow', 'click'], r.texto);
@@ -294,7 +295,7 @@ test('T4 Windows_ElGuionDeBash_SiguePorLaTerminal_YDaElComandoDeNode', { skip: S
 // La entrada de node de una copia de trabajo, con el arnés instalado: se niega antes del cuadro y del click.
 test('T5 Windows_LaEntradaDeUnaCopia_NoFirma', { skip: SIN_BASH }, (t) => {
   const { casa, inst } = casaConArnesInstalado(t);
-  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/'];
+  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/', '--file', 'a.yml', '--rev', 'abc123'];
   const instalada = path.join(inst, 'scripts', 'ci', 'run-base-controls-window.js');
   for (const copia of ['/c/src/tycon-harness/scripts/ci/run-base-controls-window.js', 'scripts/ci/run-base-controls-window.js']) {
     const usos = [];
@@ -325,7 +326,7 @@ test('T5 Windows_LaEntradaDeUnaCopia_NoFirma', { skip: SIN_BASH }, (t) => {
 // verdad sigue sirviendo.
 test('T6 Windows_LaEntradaDeNode_OtrosArgumentosUOtraCadena_NoFirma', (t) => {
   const casa = casaNueva(t);
-  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/'];
+  const resto = ['approve', '--root', '/c/r', '--base', 'main', '--out', '.tycon/control-changes/', '--file', 'a.yml', '--rev', 'abc123'];
   const entrada = '/c/h/scripts/ci/run-base-controls-window.js';
   const cmd = conNode(entrada, resto);
   assert.strictEqual(pedirWin(casa, cmd, { ...LIVIANO, aprobaciones: conClick() }).decision, 'allow');
@@ -384,7 +385,7 @@ test('T7 Windows_LaEntradaDeNode_PorPowerShell_NiegaSinGastarElClick', (t) => {
 test('T8 MacYLinux_LaEntradaDeNode_NoFirma_YElGuionDeBashSigueIgual', { skip: SIN_BASH }, (t) => {
   for (const plataforma of ['darwin', 'linux']) {
     const casa = casaNueva(t);
-    const resto = ['approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/'];
+    const resto = ['approve', '--root', '/r', '--base', 'main', '--out', '.tycon/control-changes/', '--file', 'a.yml', '--rev', 'abc123'];
     const pedir = (cmd, aprobaciones) => ow.decidir({ plataforma, evento: evento(cmd), escapes: [], arbol: arbolDelFrenoMac(), pid: 201, casa, ahora: AHORA, delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE,
       clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, aprobaciones });
     // la entrada de node: el freno la reconoce como la firma y la niega, sin ventana, sin cuadro y sin gastar el click

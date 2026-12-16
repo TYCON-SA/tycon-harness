@@ -14,6 +14,16 @@
  *               el gancho, el mismo comando y el click de la persona anotado por el gancho y sin usar, que se gasta acá.
  *               Sin huella del comando, sin vencimiento y sin mirar consolas de fondo: lo que garantiza que firmó la
  *               persona es lo mismo de siempre, que el click lo anota sólo el gancho de la herramienta.
+ *   estado    → lo que pasó con una decisión (`status <código>`): la sesión lo mira si el aviso del gancho no le llegó.
+ *
+ * Los arreglos del modelo de firmas (docs/signature-model, D1-D4):
+ *   D1  una toma cuyo gancho ya no vive vence: sin guion arrancado vuelve a pendiente; con guion arrancado y muerto queda
+ *       fallida con «no sé si se aplicó». Se mira si el proceso vive, y el reloj sólo como tope (un número de proceso
+ *       se reusa). Lo vence quien la mira: el pedido, el click siguiente y `status`.
+ *   D2  el click en la pestaña de la coordinadora confirmada vale para la decisión de una sesión de fondo, si el sello
+ *       nombra a la que la pidió. El guion corre con la sesión de la decisión, y el pase lee el click de la coordinadora.
+ *   D3  «No» sólo cierra una decisión pendiente: sobre una tomada o aplicada no crea la marca y dice lo que pasó.
+ *   D4  una decisión fallida se vuelve a preguntar con el mismo comando, y pide un click nuevo.
  *
  * Las decisiones viven en `<estado>/owner-approvals/decisiones/`, que el freno de escrituras protege como el registro de
  * aprobaciones. La primera decisión es el arreglo rápido (`adhoc-lane`: `marker.js adhoc set`); el camino viejo de la
@@ -36,6 +46,8 @@ const PASE = 'TYCON_OWNER_DECISION';
 const SELLO = /\(decisión ([0-9a-f]{12}) · sesión ([\w-]+)\)\s*$/;
 // lo que tarda el guion de un arreglo rápido; el gancho tiene su propio tope (60 s)
 const PLAZO_MS = 40 * 1000;
+// pasado este tope, una toma no tiene gancho ni guion vivos aunque su número de proceso exista: lo reusó otro programa
+const TOPE_TOMA_MS = 10 * 60 * 1000;
 
 const TIPOS = {
   'adhoc-lane': {
@@ -81,7 +93,7 @@ function cuerpoDelArreglo(args) {
  * Pide una decisión: `{ ok, codigo, pregunta, cuadro }` o `{ ok: false, motivo }`. `comprobar` corre el chequeo previo
  * del guion (las pruebas lo cambian); sin un sí del chequeo no se guarda nada: el dueño no aprueba algo que se va a negar.
  */
-function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = chequeoDelGuion } = {}) {
+function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = chequeoDelGuion, vivo = procesoVivo } = {}) {
   const t = TIPOS[tipo];
   if (!t) return { ok: false, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
@@ -101,8 +113,16 @@ function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = 
     if (e.code !== 'EEXIST') return { ok: false, motivo: `no pude guardar la decisión (${e.code || e.message})` };
     // el mismo pedido dos veces es la misma decisión: si ya se usó, se pide cambiando algo, o se espera su resultado
     const vieja = leer(casa, codigo);
-    const estado = vieja.ok ? estadoDe(casa, codigo) : 'ilegible';
+    if (!vieja.ok) return { ok: false, motivo: `esa misma decisión no se lee: ${vieja.motivo}` };
+    const v = vencerToma(casa, codigo, { ahora, vivo });
+    // la que recién quedó «no sé si se aplicó» no se vuelve a preguntar en el mismo paso: primero se mira su efecto
+    if (v.vencida && v.estado === 'fallida') return { ok: false, motivo: v.aviso };
+    let estado = estadoDe(casa, codigo);
+    // D4: la fallida se vuelve a preguntar con el mismo comando; el click viejo ya no sirve, pide uno nuevo
+    if (estado === 'fallida') estado = reabrir(casa, codigo, ahora) ? estadoDe(casa, codigo) : 'fallida';
+    if (estado === 'tomada') return { ok: false, motivo: 'esa misma decisión se está aplicando con el click de la persona: esperá su aviso o mirá su estado' };
     if (estado !== 'pendiente') return { ok: false, motivo: `esa misma decisión ya está ${estado}: no se vuelve a preguntar` };
+    if (v.vencida) return { ok: true, codigo, pregunta, cuadro: cuadroDe(pregunta), aviso: v.aviso };
   }
   return { ok: true, codigo, pregunta, cuadro: cuadroDe(pregunta) };
 }
@@ -142,38 +162,125 @@ function estadoDe(casa, codigo) {
   for (const e of ['aplicada', 'fallida', 'negada', 'tomada']) if (tiene(casa, codigo, e)) return e;
   return 'pendiente';
 }
+function leerMarca(casa, codigo, estado) {
+  try { return JSON.parse(fs.readFileSync(path.join(carpeta(casa), `${codigo}.${estado}`), 'utf8')); } catch (_) { return null; }
+}
+/** Las marcas de los guiones que pasaron por el pase de esta toma: `<código>.guion-<número de proceso>`. */
+function guionesDe(casa, codigo) {
+  let nombres = [];
+  try { nombres = fs.readdirSync(carpeta(casa)); } catch (_) { return []; }
+  return nombres.filter((n) => n.startsWith(`${codigo}.guion-`) && /^\d+$/.test(n.slice(codigo.length + 7)))
+    .map((n) => ({ nombre: n, pid: Number(n.slice(codigo.length + 7)), marca: leerMarca(casa, codigo, n.slice(codigo.length + 1)) }));
+}
+/** ¿Vive el proceso? Un permiso negado es un proceso vivo de otro usuario. */
+function procesoVivo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+/** Saca una marca de en medio sin borrarla: queda con la hora, para leer después qué pasó. true si la movió. */
+function apartar(casa, nombre, ahora) {
+  const dir = carpeta(casa);
+  try { fs.renameSync(path.join(dir, nombre), path.join(dir, `${nombre}.vieja-${ahora}`)); return true; } catch (_) { return false; }
+}
+
+/**
+ * D1: la toma sin gancho vivo vence. `{ vencida: false }` si no está tomada o algo suyo vive; si no, `{ vencida: true,
+ * estado, aviso }`. Sin guion que haya pasado el pase, el click no aplicó nada y vuelve a pendiente. Con un guion que
+ * pasó el pase y ya no vive, no se sabe si se aplicó: queda fallida con ese motivo, y se puede volver a preguntar (D4).
+ */
+function vencerToma(casa, codigo, { ahora = Date.now(), vivo = procesoVivo } = {}) {
+  if (estadoDe(casa, codigo) !== 'tomada') return { vencida: false };
+  const toma = leerMarca(casa, codigo, 'tomada') || {};
+  const guiones = guionesDe(casa, codigo);
+  const reciente = (m) => Number.isFinite(Date.parse(m && m.ts)) && ahora - Date.parse(m.ts) < TOPE_TOMA_MS;
+  const vive = (pid, m) => reciente(m) && vivo(pid);
+  if (vive(toma.gancho, toma) || guiones.some((g) => vive(g.pid, g.marca))) return { vencida: false };
+  // el gancho pudo dejar su marca justo antes de salir: con la decisión ya aplicada o fallida, no hay toma que vencer
+  if (estadoDe(casa, codigo) !== 'tomada') return { vencida: false };
+  if (guiones.length) {
+    const motivo = 'el gancho del click se cortó después de que el guion arrancó: no sé si se aplicó';
+    if (!marcar(casa, codigo, 'fallida', { motivo, vencida: true })) return { vencida: false };
+    return { vencida: true, estado: 'fallida', aviso: `La decisión ${codigo} quedó sin terminar: ${motivo}. Mirá su efecto antes de pedirla de nuevo; si hace falta, se pide igual y sale el cuadro.` };
+  }
+  // la toma se aparta primero: mientras tanto se ve tomada, nunca pendiente con un guion por arrancar
+  if (!apartar(casa, `${codigo}.tomada`, ahora)) return { vencida: false };
+  // un guion que pasó el pase mientras se apartaba la toma: ya no se sabe si se aplicó, y no vuelve a pendiente
+  if (guionesDe(casa, codigo).length) {
+    const motivo = 'el gancho del click se cortó mientras el guion arrancaba: no sé si se aplicó';
+    marcar(casa, codigo, 'fallida', { motivo, vencida: true });
+    return { vencida: true, estado: 'fallida', aviso: `La decisión ${codigo} quedó sin terminar: ${motivo}. Mirá su efecto antes de pedirla de nuevo; si hace falta, se pide igual y sale el cuadro.` };
+  }
+  return { vencida: true, estado: 'pendiente', aviso: `La decisión ${codigo} no se aplicó: el gancho del click se cortó antes de correr su guion. El click no aprobó nada; hace falta otro click en el cuadro.` };
+}
+
+/** D4: una fallida vuelve a pendiente para preguntarse otra vez. Aparta la toma, sus guiones y la marca de fallida. */
+function reabrir(casa, codigo, ahora = Date.now()) {
+  for (const g of guionesDe(casa, codigo)) apartar(casa, g.nombre, ahora);
+  apartar(casa, `${codigo}.tomada`, ahora);
+  return apartar(casa, `${codigo}.fallida`, ahora);
+}
 
 /**
  * Lo que hace el gancho con un cuadro ya anotado: por cada pregunta con sello de decisión, aplica o cierra. Devuelve los
  * avisos para la sesión (uno por decisión). `correr` lanza el guion (las pruebas lo cambian). `sesion` es la del evento
  * del cuadro; `herramienta`, la que anotó el click.
  */
-function alClick({ casa, sesion, salida, herramienta, correr = correrElGuion } = {}) {
+function alClick({ casa, sesion, salida, herramienta, correr = correrElGuion, coordinadora = coordinadoraDe, vivo = procesoVivo, pid = process.pid, ahora = Date.now() } = {}) {
   const oa = OA();
   const todas = oa.respuestasDelCuadro(salida);
   if (!todas.ok) return [];
   const avisos = [];
+  let coord;
+  const laCoordinadora = () => (coord === undefined ? (coord = coordinadora(casa) || null) : coord);
   for (const [pregunta, respuesta] of todas.respuestas) {
     const s = selloDeLaPregunta(pregunta);
     if (!s) continue;
-    const no = (motivo) => avisos.push(`La decisión ${s.codigo} no se aplicó: ${motivo}. El click no aprobó nada más; si todavía hace falta, la sesión la pide de nuevo.`);
-    if (s.sesion !== sesion) { no('el cuadro lo mostró otra sesión que la que la pidió'); continue; }
+    // D2: el cuadro de una sesión de fondo se contesta en la coordinadora; el aviso le pide que se lo pase a esa sesión
+    const enLaCoordinadora = s.sesion !== sesion;
+    const pasale = enLaCoordinadora ? ` Es de la sesión ${s.sesion}: pasáselo.` : '';
+    const no = (motivo) => avisos.push(`La decisión ${s.codigo} no se aplicó: ${motivo}. El click no aprobó nada más; si todavía hace falta, la sesión la pide de nuevo.${pasale}`);
+    if (enLaCoordinadora && (!SESION.test(String(sesion || '')) || laCoordinadora() !== sesion)) { no('el cuadro lo mostró otra sesión que la que la pidió, y no es la coordinadora confirmada'); continue; }
     const l = leer(casa, s.codigo);
     if (!l.ok) { no(l.motivo); continue; }
     const d = l.d;
-    if (d.sesion !== sesion || d.pregunta !== String(pregunta)) { no('la pregunta del cuadro no es la que se guardó'); continue; }
+    if (d.sesion !== s.sesion || d.pregunta !== String(pregunta)) { no('la pregunta del cuadro no es la que se guardó'); continue; }
+    // D1: una toma vieja sin gancho vivo vence acá también, y este click la puede tomar de nuevo
+    const v = vencerToma(casa, s.codigo, { ahora, vivo });
+    if (v.vencida && v.estado === 'fallida') { avisos.push(`${v.aviso}${pasale}`); continue; }
     if (respuesta === oa.NIEGA) {
-      if (marcar(casa, s.codigo, 'negada')) avisos.push(`La persona dijo que no a la decisión ${s.codigo}: no se aplicó nada.`);
+      // D3: «No» sólo cierra una pendiente; sobre una tomada o aplicada dice lo que pasó y no cambia nada
+      const antes = estadoDe(casa, s.codigo);
+      if (antes === 'pendiente' && marcar(casa, s.codigo, 'negada')) {
+        // un «Sí» que la tomó al mismo tiempo gana: la marca de negada se saca y no se avisa nada falso
+        if (tiene(casa, s.codigo, 'tomada')) { try { fs.unlinkSync(path.join(carpeta(casa), `${s.codigo}.negada`)); } catch (_) { /* queda negada: el pase la niega y avisa fallida */ } avisos.push(`El «No» a la decisión ${s.codigo} llegó cuando ya se estaba aplicando con un «Sí»: no la frenó.${pasale}`); continue; }
+        avisos.push(`La persona dijo que no a la decisión ${s.codigo}: no se aplicó nada.${pasale}`);
+      } else avisos.push(`El «No» a la decisión ${s.codigo} no cambió nada: ${antes === 'aplicada' ? 'ya estaba aplicada, y el «No» no la deshace' : antes === 'tomada' ? 'ya se estaba aplicando con un «Sí», y el «No» no la frena' : `ya estaba ${antes}`}.${pasale}`);
       continue;
     }
     if (respuesta !== oa.APRUEBA) { no('la opción elegida no es «Sí, aprobar»'); continue; }
-    if (estadoDe(casa, s.codigo) !== 'pendiente' || !marcar(casa, s.codigo, 'tomada', { herramienta: herramienta || null })) { no(`ya estaba ${estadoDe(casa, s.codigo)}`); continue; }
+    if (estadoDe(casa, s.codigo) !== 'pendiente' || !marcar(casa, s.codigo, 'tomada', { herramienta: herramienta || null, gancho: pid, clickDe: sesion })) { no(`ya estaba ${estadoDe(casa, s.codigo)}`); continue; }
     const r = correr({ casa, d });
     const dijo = String(r.salida || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(-4).join(' · ').slice(0, 600);
-    if (r.ok) { marcar(casa, s.codigo, 'aplicada'); avisos.push(`Decisión ${s.codigo} aplicada con el click de la persona: ${dijo || 'listo'}. No hace falta correr nada.`); }
+    if (r.ok) { marcar(casa, s.codigo, 'aplicada'); avisos.push(`Decisión ${s.codigo} aplicada con el click de la persona: ${dijo || 'listo'}. No hace falta correr nada.${pasale}`); }
     else { marcar(casa, s.codigo, 'fallida', { motivo: dijo }); no(`su guion salió ${r.status}${dijo ? ` (${dijo})` : ''}`); }
   }
   return avisos;
+}
+
+/** La coordinadora confirmada por el dueño, o null (owner-approvals.js `coordinadoraConfirmada`). */
+function coordinadoraDe(casa) { return OA().coordinadoraConfirmada(casa); }
+
+/**
+ * Lo que pasó con una decisión, para la sesión que la pidió: `{ ok, codigo, estado, motivo?, aviso? }`. Vence una toma
+ * sin gancho vivo (D1), así que mirarla también la destraba.
+ */
+function estado({ casa, codigo, ahora = Date.now(), vivo = procesoVivo } = {}) {
+  const l = leer(casa, codigo);
+  if (!l.ok) return { ok: false, motivo: l.motivo };
+  const v = vencerToma(casa, codigo, { ahora, vivo });
+  const e = estadoDe(casa, codigo);
+  const marca = e === 'pendiente' ? null : leerMarca(casa, codigo, e);
+  return { ok: true, codigo, sesion: l.d.sesion, estado: e, ...(marca && marca.motivo ? { motivo: marca.motivo } : {}), ...(v.vencida ? { aviso: v.aviso } : {}) };
 }
 
 /** Corre el guion de la decisión con su pase, en su carpeta, con la sesión que la pidió y la casa de la cuenta. */
@@ -191,7 +298,7 @@ function correrElGuion({ casa, d }) {
  * decisión tomada por el gancho y no aplicada, el mismo comando (`argv` del guion: su ruta y sus palabras) y el click de
  * la persona a esa pregunta, anotado por el gancho de la herramienta y sin usar; el click se gasta acá.
  */
-function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd }) {
+function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd, coordinadora = coordinadoraDe, pid = process.pid }) {
   const l = leer(casa, codigo);
   if (!l.ok) return { ok: false, motivo: l.motivo };
   const d = l.d;
@@ -203,30 +310,50 @@ function paseDelGuion({ codigo, firma, argv, casa, sesion, cwd }) {
   const palabras = (argv || []).map(String);
   if (path.basename(palabras[0] || '') !== 'marker.js' || JSON.stringify(palabras.slice(1)) !== JSON.stringify(d.args)) return { ok: false, motivo: `el comando no es el de la decisión ${codigo}` };
   const oa = OA();
+  // D2: el click se lee de la sesión que contestó el cuadro: la que pidió, o la coordinadora confirmada todavía hoy
+  const toma = leerMarca(casa, codigo, 'tomada') || {};
+  const deQuien = toma.clickDe && toma.clickDe !== d.sesion ? String(toma.clickDe) : d.sesion;
+  if (deQuien !== d.sesion && (!SESION.test(deQuien) || coordinadora(casa) !== deQuien)) return { ok: false, motivo: `el click de la decisión ${codigo} lo dio la sesión ${deQuien}, que no es la coordinadora confirmada` };
   let clicks;
-  try { clicks = oa.leerSesion(casa, d.sesion); } catch (e) { return { ok: false, motivo: e.message }; }
+  try { clicks = oa.leerSesion(casa, deQuien); } catch (e) { return { ok: false, motivo: e.message }; }
   const click = clicks.reverse().find((r) => r && r.tipo === 'click' && r.pregunta === d.pregunta && r.respuesta === oa.APRUEBA && r.herramienta);
   if (!click) return { ok: false, motivo: `no hay un click de la persona anotado por el gancho para la decisión ${codigo}` };
   const g = oa.consumir(casa, click, { firma, sesion: d.sesion });
   if (!g.ok) return { ok: false, motivo: g.motivo };
-  return { ok: true, codigo, sesion: d.sesion, herramienta: click.herramienta, aprobadaTs: click.ts || null, controlRemoto: click.control_remoto };
+  // D1: el guion que pasó el pase deja su marca; si el gancho muere, la toma no vence mientras este proceso viva, y
+  // después queda «no sé si se aplicó», nunca pendiente
+  if (!marcar(casa, codigo, `guion-${pid}`, { pid })) { oa.devolver(casa, click); return { ok: false, motivo: `no pude anotar el guion de la decisión ${codigo}: el click vuelve a valer` }; }
+  // si la toma venció mientras tanto (el gancho se cortó), este guion no aplica: saca su marca y devuelve el click
+  if (!tiene(casa, codigo, 'tomada')) {
+    try { fs.unlinkSync(path.join(carpeta(casa), `${codigo}.guion-${pid}`)); } catch (_) { /* queda la marca: la toma se ve «no sé si se aplicó» */ }
+    oa.devolver(casa, click);
+    return { ok: false, motivo: `la toma de la decisión ${codigo} venció antes de que el guion arrancara: no se aplicó` };
+  }
+  return { ok: true, codigo, sesion: d.sesion, herramienta: click.herramienta, aprobadaTs: click.ts || null, controlRemoto: click.control_remoto, ...(deQuien !== d.sesion ? { clickDe: deQuien } : {}) };
 }
 
 function main(argv) {
   const [accion, tipo, sep, ...args] = argv;
+  if (accion === 'status' && tipo && sep === undefined) {
+    const r = estado({ casa: require('./real-home.js').casaDeLaCuenta(), codigo: tipo });
+    if (!r.ok) { process.stderr.write(`owner-decisions: ${r.motivo}\n`); return 1; }
+    process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+    return 0;
+  }
   if (accion !== 'request' || !tipo || sep !== '--') {
-    process.stderr.write(`Uso: node owner-decisions.js request adhoc-lane -- adhoc set '{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}' [--for-session <id>] [--repo <carpeta>]\n`);
+    process.stderr.write(`Uso: node owner-decisions.js request adhoc-lane -- adhoc set '{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}' [--for-session <id>] [--repo <carpeta>]\n     node owner-decisions.js status <código>\n`);
     return 2;
   }
   const sesion = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'session-id.js')).resolveSessionId();
   const casa = require('./real-home.js').casaDeLaCuenta();
   const r = pedir({ casa, tipo, args, cwd: process.cwd(), sesion });
   if (!r.ok) { process.stderr.write(`owner-decisions: no pregunté nada — ${r.motivo}\n`); return 1; }
+  if (r.aviso) process.stderr.write(`${r.aviso}\n`);
   process.stdout.write(`${JSON.stringify(r.cuadro, null, 2)}\n`);
-  process.stderr.write(`Mostrá este cuadro tal cual con la herramienta de preguntas (la pregunta entera, con su sello, y las dos opciones sin agregados). Al click, el gancho aplica la decisión ${r.codigo}: no corras el comando.\n`);
+  process.stderr.write(`Mostrá este cuadro tal cual con la herramienta de preguntas (la pregunta entera, con su sello, y las dos opciones sin agregados); si corrés de fondo, pasáselo a la coordinadora para que lo muestre ella. Al click, el gancho aplica la decisión ${r.codigo}: no corras el comando. Si el aviso del gancho no llega, mirá su estado: node owner-decisions.js status ${r.codigo}\n`);
   return 0;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { PASE, TIPOS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, alClick, correrElGuion, paseDelGuion, main };
+module.exports = { PASE, TIPOS, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, procesoVivo, main };
