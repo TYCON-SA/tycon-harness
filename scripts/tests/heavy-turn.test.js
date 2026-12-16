@@ -1727,3 +1727,30 @@ test('HT-T1349 Grant_PaseEnLaFila_VaPrimero — con la primera de la fila espera
   assert.strictEqual(reserva.ok, true, reserva.message);
   assert.strictEqual(reserva.como, 'reserva');
 });
+
+// 🔴 mutación: mirar sólo la cabeza de la fila deja pasar el «arrancá» con un pase detrás de un portón; tomar la hora del
+// destino sólo de suite-waits/ le niega el «arrancá» a quien se anotó con la nota de espera de turno antes que el pase.
+test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un portón también va primero; la nota de espera cuenta la hora del destino', () => {
+  const m = toy();
+  addSession(m, 's-pase', 'Pase');
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const now = Date.now();
+  // fila: Ana (portón, hace 20 min), Pase (hace 10), Uma (portón, hace 5)
+  HT.noteWait(m.home, 's-ana', '80 suites de repo', now - 20 * 60000);
+  HT.noteWait(m.home, 's-pase', 'pase adversarial de la 9.9', now - 10 * 60000);
+  HT.noteWait(m.home, 's-uma', '120 suites de repo', now - 5 * 60000);
+  const negado = grantAs(m, COORD, 's-uma', { priorityHead: null });
+  assert.strictEqual(negado.ok, false, 'Uma llegó después del pase, aunque la cabeza sea un portón');
+  assert.match(negado.message, /primero espera Pase su pase/);
+  // Ana llegó antes que el pase: va en orden
+  const ana = grantAs(m, COORD, 's-ana', { priorityHead: null });
+  assert.strictEqual(ana.ok, true, ana.message);
+  // Bea se anotó sólo con la nota de espera de turno, antes que el pase: también va en orden
+  const doing = path.join(stateDir(m.home), 'doing');
+  fs.mkdirSync(doing, { recursive: true });
+  const hace15 = new Date(now - 15 * 60000).toISOString();
+  fs.writeFileSync(path.join(doing, 's-bea.json'), JSON.stringify({ at: hace15, waitingFor: 'turno de portón', waitingSince: hace15, waitingKind: 'turno' }));
+  const bea = grantAs(m, COORD, 's-bea', { priorityHead: null });
+  assert.strictEqual(bea.ok, true, bea.message);
+});

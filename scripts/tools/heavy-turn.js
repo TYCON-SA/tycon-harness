@@ -418,14 +418,14 @@ function secondTurnBlocked({ what, pass = false } = {}) {
  * sesión trabajó después de anotarse (eso lo pregunta la coordinadora): quien frena por ella queda en la fila, y la
  * coordinadora le da el «arrancá».
  */
-function queueAhead(home, sid, now) {
+function queueAhead(home, sid, now, { includeSelf = false } = {}) {
   const list = (dir) => { try { return fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { return []; } };
   let running = new Set();
   try { running = runningSids({ state: stateDir(home), now }); } catch { /* sin el registro, cuenta la espera */ }
   const written = grantsWritten({ home, now });
   const found = new Map();
   const add = (wsid, what, at) => {
-    if (!wsid || String(wsid) === String(sid) || !Number.isFinite(at) || now - at >= TURN_MAX_MS) return;
+    if (!wsid || (!includeSelf && String(wsid) === String(sid)) || !Number.isFinite(at) || now - at >= TURN_MAX_MS) return;
     // la hora más vieja ordena y se muestra; la más nueva dice si volvió a pedir después de un «arrancá» vencido
     const prev = found.get(String(wsid));
     if (!prev) found.set(String(wsid), { sid: String(wsid), what: oneLine(what), at, last: at });
@@ -450,17 +450,17 @@ function queueAhead(home, sid, now) {
   return out.sort((a, b) => a.at - b.at);
 }
 /**
- * La primera de la fila del turno, si espera un pase y llegó antes que `sid` (T-1349): `{ sid, session, what, at }` o
- * null. Lo que `sid` espera se mide con su espera anotada; sin ella, llegó última. No poder leer la fila no frena.
+ * El primer pase de la fila del turno que llegó antes que `sid` (T-1349): `{ sid, session, what, at }` o null. Se mira
+ * toda la fila, no sólo la cabeza: un pase detrás de un portón también espera el turno libre del todo. La hora de `sid`
+ * sale de la misma fila (su espera anotada o su nota de espera de turno); sin ninguna, llegó última. No poder leer la
+ * fila no frena.
  */
 function passAheadInQueue(home, sid, now) {
   let q;
-  try { q = queueAhead(home, sid, now); } catch { return null; }
-  const head = q[0];
-  if (!head || !PARA_UN_PASE.test(String(head.what || ''))) return null;
-  const own = readWait(home, sid, now, { keep: true });
-  const ownAt = own && Number.isFinite(Number(own.at)) ? Number(own.at) : Infinity;
-  return head.at < ownAt ? head : null;
+  try { q = queueAhead(home, sid, now, { includeSelf: true }); } catch { return null; }
+  const own = q.find((w) => w.sid === String(sid));
+  const ownAt = own ? own.at : Infinity;
+  return q.find((w) => w.sid !== String(sid) && PARA_UN_PASE.test(String(w.what || '')) && w.at < ownAt) || null;
 }
 const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) => `${oneLine(w.session)} (desde las ${hhmm(w.at)})`).join(', ')}`;
 
