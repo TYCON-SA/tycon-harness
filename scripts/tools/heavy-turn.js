@@ -444,7 +444,7 @@ function suspendedPass({ home = require('os').homedir(), env = process.env, arne
   if (!susp) return null;
   let mem = null;
   try { mem = readMemory(); } catch (_) { mem = null; }
-  let floor = PASS_WAIT_FREE_PCT;
+  let floor;
   try { floor = passWaitFloor({ home, env, arnes }); } catch (_) { floor = PASS_WAIT_FREE_PCT; }
   const pct = mem && mem.pct != null ? mem.pct : null;
   if (pct != null && pct < floor) {
