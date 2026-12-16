@@ -44,7 +44,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            relanzada a mano no cuenta como suya. Desde la coordinadora va con el modo de permisos de
  *                            ella (con otro modo, Claude Code les retiene los mensajes); desde una terminal, con --mode o,
  *                            sin él, con el que tenía. Con el mismo modo, claude respawn <id>; con otro, claude --bg --resume.
- *                            Si vuelve con un cuadro abierto, sale 1 y dice que hace falta una sesión nueva y cómo (T-1001)
+ *                            Si vuelve con un cuadro abierto, sale 1 y dice que hace falta una sesión nueva y cómo (T-1001).
+ *                            Antes de lanzar mira, como open, el tope, que su nombre esté libre y que su carpeta siga y sea
+ *                            la suya (T-1378, T-1379, T-1380)
  *   owner-wait               lo lanza la coordinadora confirmada, de fondo: mira cada 2 s y termina, con una línea por
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
@@ -358,6 +360,11 @@ function openFailed(home, o, now) {
   // sólo la de `claude --bg` con nombre deja ficha: la de `claude -p … &` o sin nombre cuenta toda la ventana, como siempre
   if (o.bg !== true || now - o.at < OPENED_LAUNCH_GRACE_MS) return false;
   const jobs = path.join(claudeDir(home), 'jobs');
+  // la que anotó `relaunch` (`job`): su ficha es vieja y no cambia de hora. Falló si la ficha sigue parada o terminada;
+  // relanzada, Claude Code la pasa a trabajar. Sin leerla, sigue contando
+  if (typeof o.job === 'string' && RELAUNCH_ID_RE.test(o.job)) {
+    try { return ['stopped', 'done'].includes(JSON.parse(fs.readFileSync(path.join(jobs, o.job, 'state.json'), 'utf8')).state); } catch { return false; }
+  }
   let dirs;
   try { dirs = fs.readdirSync(jobs, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return false; }
   for (const d of dirs) {
@@ -4712,10 +4719,10 @@ function reviewVerdict(c, { home, donde }) {
 }
 
 /** Anota una sesión recién abierta en `opened.json`, para que cuente hasta que escriba su archivo. Tira si no puede. */
-function noteOpened({ home, now, name, cwd, bg = false }) {
+function noteOpened({ home, now, name, cwd, bg = false, job = null }) {
   // `bg`: la abre `claude --bg` con su nombre, que deja una ficha de fondo con ese nombre: sólo ésa puede liberar su
   // lugar antes de la ventana si la ficha no aparece (openFailed)
-  writeJson(openedFile(home), [...recentOpened(home, now, []).filter((o) => o.name !== name), { name, cwd, at: now, ...(bg ? { bg: true } : {}) }]);
+  writeJson(openedFile(home), [...recentOpened(home, now, []).filter((o) => o.name !== name), { name, cwd, at: now, ...(bg ? { bg: true } : {}), ...(job ? { job } : {}) }]);
 }
 
 // ── Las sesiones que abrió `open` ──
@@ -5970,6 +5977,62 @@ const SLOT_CLAIM_WAIT_MS = 10000;
 // cuánto mira `relaunch` cómo vuelve una sesión cuya ficha guardaba un cuadro pendiente (T-1001): puede volver con él, y
 // figurar quieta un momento antes de mostrarlo
 const DIALOG_SETTLE_MS = 10000;
+
+/**
+ * Lo que `relaunch` mira antes de lanzar, como `open` (modelo docs/signature-model/SessionFolders.tla): el tope de
+ * sesiones (T-1379), que ninguna sesión viva ni recién abierta use su nombre (T-1378) y que su carpeta siga en el disco
+ * (T-1380). Va bajo el candado de las aperturas y la anota entre las recién abiertas con su nombre, así una apertura que
+ * llega mientras aparece no le saca el lugar ni el nombre. El nombre y la carpeta salen de su ficha de fondo: sin ficha
+ * que los diga, mira sólo el tope. `{ soltar }`, que la saca de las recién abiertas si no se llega a lanzar, o `{ error }`.
+ */
+function relaunchPlace(opts, id, nada) {
+  const { home } = opts;
+  const now = opts.now == null ? Date.now() : Number(opts.now);
+  const j = jobInfo(claudeDir(home), id);
+  const name = (!j.problem && j.name) || null;
+  const cwd = (!j.problem && j.cwd) || null;
+  const creada = (withJobStart(home, { jobId: id }) || {}).jobCreatedAt;
+  if (cwd) {
+    let st = null;
+    try { st = fs.statSync(cwd); } catch { st = null; }
+    if (!st || !st.isDirectory()) return { error: `Su carpeta ${cwd} ya no está: ${nada} Si hay que seguir ese trabajo, abrí una sesión nueva.` };
+    // la carpeta rehecha después de abrirse la sesión es otra copia con el mismo nombre (el barrido borró la suya y
+    // `open` la volvió a crear para otra sesión): retomada ahí, trabajaría sobre la rama de la otra. Sin la hora de
+    // creación de la carpeta (un disco que no la guarda da 0) o de la ficha, no se sabe, y se relanza
+    // Node da 0 donde el disco no guarda la hora de creación (Linux sin statx): ahí no se sabe. Igual a la del último
+    // cambio no quiere decir que falte: en Linux una carpeta recién creada tiene las dos iguales
+    if (st.birthtimeMs > 0 && Number.isFinite(creada) && st.birthtimeMs > creada + LAUNCHED_LATE_MS) {
+      return { error: `Su carpeta ${cwd} se volvió a crear después de que se abrió la sesión: es la copia de otra sesión con el mismo nombre, ${nada} Si hay que seguir ese trabajo, abrí una sesión nueva.` };
+    }
+  }
+  // los renglones de ella misma entre las recién abiertas: el de un relanzamiento anterior que no se vio a tiempo (`job`),
+  // o el de la apertura que creó su ficha (anotado justo antes). No la frenan ni le ocupan el lugar: se sacan y se anota
+  // el de ahora
+  const propio = (o) => o.job === id || (!o.job && Number.isFinite(creada) && o.at <= creada + LAUNCHED_EARLY_MS && o.at >= creada - LAUNCHED_LATE_MS);
+  const r = withOpenLock(home, OPEN_LOCK_WAIT_MS, () => {
+    const antes = [];
+    const lista = recentOpened(home, now, antes);
+    if (!antes.length && lista.some(propio)) {
+      try { writeJson(openedFile(home), lista.filter((o) => !propio(o))); } catch (e) { return { error: `No pude sacar su anotación anterior de las recién abiertas (${e.code || e.message}): ${nada}` }; }
+    }
+    // relanzarla no suma nada a lo que espera revisión: sólo el tope de sesiones
+    const c = capCheck({ ...opts, now, reviewLoad: () => null });
+    if (c.problems.length) return { error: `No pude leer todo el estado de la máquina (${c.problems[0]}): ${nada}` };
+    if (c.atCap) return { error: `Ya hay ${c.used} trabajando y el tope es ${c.cap.value} (${ORIGIN[c.cap.origin] || c.cap.origin}): no relancé nada, espera su turno.` };
+    if (!name) return { ok: true };
+    const problemas = [];
+    const live = [...sessionsBySid(path.join(claudeDir(home), 'sessions'), problemas, null).values()].filter((x) => x.alive && x.name).map((x) => x.name);
+    const taken = new Set([...live, ...recentOpened(home, now, problemas).map((o) => o.name)]);
+    if (problemas.length) return { error: `No pude saber qué nombres están en uso (${problemas[0]}): ${nada}` };
+    if (taken.has(name) || taken.has(listedName(name))) return { error: `«${name}» ya lo usa otra sesión viva: ${nada}` };
+    try { noteOpened({ home, now, name, cwd: cwd || '', bg: true, job: id }); } catch (e) { return { error: `No pude anotarla entre las recién abiertas (${e.code || e.message}): ${nada}` }; }
+    return { ok: true, noted: true };
+  });
+  if (r.error) return { error: r.error };
+  if (r.ok === false) return { error: r.message.replace(/no la abrí\./, nada) };
+  return { soltar: () => { if (r.noted) sacarDeLasAbiertas(home, [name], now); } };
+}
+
 function relaunch(opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
@@ -6001,13 +6064,16 @@ function relaunch(opts = {}) {
     const twin = [...before.m.entries()].find(([, x]) => x.alive && /^(bg|background)$/.test(String(x.kind)) && x.name === listedName(plan.resume.name) && x.cwd && realDir(x.cwd) === realDir(plan.resume.cwd));
     if (twin) return no(`«${twin[1].name}» ya está viva en ${plan.resume.cwd}${twin[1].jobId ? ` con el id ${twin[1].jobId}` : ''}: ${nada}`);
   }
+  // el tope, el nombre y la carpeta, como `open` (T-1378, T-1379, T-1380): relanzada, es una sesión más que trabaja
+  const lugar = relaunchPlace({ ...opts, home, env }, id, nada);
+  if (lugar.error) return no(lugar.error);
   const job = jobVerbs(opts, id, nada);
-  if (job.error) return no(job.error);
+  if (job.error) { lugar.soltar(); return no(job.error); }
   // Su puesto (T-986): la que soltó su puesto y se relanza en esa carpeta sigue trabajando ahí. Sin volver a tomarlo
   // antes de lanzarla, queda libre y se lo dan a otra sesión, y el «traer main» de una cae sobre la rama de la otra. Si
   // otra ya lo tomó, no se la relanza ahí. Sin su carpeta en la ficha, se lo toma cuando aparece viva.
   const puesto = slotFor({ home, env, arnes: opts.arnes, id });
-  if (puesto.error) return no(`${puesto.error}: ${nada}`);
+  if (puesto.error) { lugar.soltar(); return no(`${puesto.error}: ${nada}`); }
   // el cuadro que su ficha guarda pendiente (T-1001), antes de lanzarla: puede volver con él
   const pendiente = overlayOf(claudeDir(home), id);
   // la hora antes de lanzar, como en `open`: la sesión nueva arranca después, dentro de la ventana de su anotación
@@ -6018,6 +6084,7 @@ function relaunch(opts = {}) {
   if (failed && !unsure) {
     // no se relanzó: el puesto no queda tomado a su nombre
     if (puesto.claimed) workSlots.unclaim({ home, env, slot: puesto.slot, owner: puesto.owner });
+    lugar.soltar();
     return no(`${id}: no la pude relanzar (${failed}), ${nada}${job.note}`);
   }
   const waitMs = Number.isFinite(opts.waitMs) ? opts.waitMs : LAUNCH_TIMEOUT_MS;
