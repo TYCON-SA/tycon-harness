@@ -939,7 +939,6 @@ test('T28 Pendientes_PasarUnaFicha @T-1014: take con replace se la pasa a otra s
 
 test('T29 Pendientes_NotaSobreUnaFicha @T-1014: cualquier sesión suma una nota fechada y firmada a una ficha abierta; el título, el detalle y la historia no cambian; las notas vuelven en orden; una con « · » no se escribe', async () => {
   const m = maquina();
-  const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
   const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-8.236', title: 'Sin el click real', detail: 'renglón uno\nrenglón dos', story: '8.236' }, m);
   const id = a.value.id;
   assert.strictEqual((await PD.run('pending.take', { id, session: 'Aimar-4', machine: 'macmini' }, m)).ok, true);
