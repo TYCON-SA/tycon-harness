@@ -19,6 +19,9 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js complete-ste
 
 El comando frena en código lo siguiente (no hace falta repetir la verificación a mano; sí leer su mensaje y arreglar):
 
+- **Falta la suite completa** (`tests-filtered`, también en una ejecución en deuda): la última constancia de las pruebas
+  (la del repo o la de un repo hermano) es la filtrada de «Correr las pruebas» (`test-gate.sh --touched`). Sale 1 y da
+  el comando: la completa, sin `--touched`, como pide la salida de los revisores (`step-07-reviewers.md`).
 - **Código sin revisar** (`unreviewed-code`, no se abre con `--out-of-order`): un cambio de código posterior al último
   cierre de los revisores, con la misma regla que `pipeline.js next` (una prueba o un texto no cuentan; ver
   `step-07-reviewers.md` §«Otra vuelta»). Sale 2 y dice «cambió código después de los revisores: <hasta cinco rutas, y

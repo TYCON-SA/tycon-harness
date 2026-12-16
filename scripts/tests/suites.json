@@ -652,6 +652,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Correr las pruebas» con filtro (test-gate.sh --touched: vitest related, jest findRelatedTests, dotnet --filter por clase) y la suite completa una vez al salir de los revisores: suite-freshness la pide y «Preparar» frena con un verde filtrado (herramientas falsas en el PATH).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/touched-filter.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el entorno de pruebas que declara la organización (stack.test_environments): se valida, el portón lo prepara antes de la suite y lo desarma al terminar, y si no queda listo sale 8, «entorno sin preparar», sin correr la suite (herramienta falsa en el PATH).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-environment.test.js",

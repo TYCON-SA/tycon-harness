@@ -14,7 +14,11 @@
 #     provenance=run-check, gates.log) — el Stop-gate autónomo lee ground-truth.
 #
 # Uso:
-#   test-gate.sh <repo-dir> [story-id|story-path] [subdir]
+#   test-gate.sh <repo-dir> [story-id|story-path] [subdir] [--touched]
+#
+#   `--touched` (el paso «Correr las pruebas»): vitest, jest y dotnet corren sólo las pruebas de lo tocado
+#   (lib/touched-filter.js) y la constancia lo dice en `filtered_run`. La completa corre al salir de los revisores, sin
+#   la opción: suite-freshness.js da STALE con un verde filtrado y «Preparar el pull request» no cierra con él.
 #
 #   Detecta el stack: *.csproj → dotnet test --collect; package.json con vitest
 #   → npx vitest run --coverage; las de lib/test-runners.js (pytest, Playwright…). Un solo proyecto con pruebas en una
@@ -58,6 +62,10 @@ unset NODE_TEST_CONTEXT
 # la corrida completa. Es la que se repite primero después de un rojo (ver «Primero la suite que falló», en la rama de
 # suites.json). Se saca antes de leer los posicionales.
 SUITE_ONLY=""
+# `--touched` (en cualquier lugar de los argumentos): el paso «Correr las pruebas» corre sólo las pruebas de lo tocado
+# (lib/touched-filter.js: vitest, jest y dotnet; las demás herramientas corren entero). La suite completa corre una sola
+# vez al salir de los revisores, sin `--touched`; «Preparar el pull request» no cierra con un verde filtrado.
+TG_TOUCHED=""
 # Los argumentos tal cual, para volver a lanzar el portón dentro de su entorno de pruebas (ver «El entorno de pruebas»).
 _TG_ORIG=("$@")
 _TG_ARGS=()
@@ -65,6 +73,8 @@ while [[ $# -gt 0 ]]; do
   if [[ "$1" == "--suite" ]]; then
     [[ -n "${2:-}" ]] || { echo "[test-gate] 🔴 --suite sin ruta: test-gate.sh <repo> [story] --suite <ruta de suites.json>" >&2; exit 2; }
     SUITE_ONLY="$2"; shift 2
+  elif [[ "$1" == "--touched" ]]; then
+    TG_TOUCHED=1; shift
   else
     _TG_ARGS+=("$1"); shift
   fi
@@ -312,10 +322,10 @@ correr_hermanos_al_salir() {
     # `< /dev/null`: la lista de hermanos entra al bucle por la entrada estándar; una suite que la lee se traga los
     # hermanos siguientes: quedarían sin correr y sin aviso.
     if [[ -n "$scope" ]]; then
-      TYCON_TEST_GATE_COMPANION=1 TYCON_TEST_GATE_STORY_REPO="$REPO_STORY" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$root" "$story_abs" "$scope" < /dev/null || hrc=$?
+      TYCON_TEST_GATE_COMPANION=1 TYCON_TEST_GATE_STORY_REPO="$REPO_STORY" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$root" "$story_abs" "$scope" ${TG_TOUCHED:+--touched} < /dev/null || hrc=$?
     else
       # Sin alcance propio: el de este repo (TYCON_TEST_SCOPE) no vale para el hermano.
-      TYCON_TEST_GATE_COMPANION=1 TYCON_TEST_GATE_STORY_REPO="$REPO_STORY" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$root" "$story_abs" < /dev/null || hrc=$?
+      TYCON_TEST_GATE_COMPANION=1 TYCON_TEST_GATE_STORY_REPO="$REPO_STORY" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$root" "$story_abs" ${TG_TOUCHED:+--touched} < /dev/null || hrc=$?
     fi
     # 75: en el hermano hay otra corrida de las pruebas en marcha. El total no se midió: no queda tests-result.json, el
     # check queda en rojo (este repo pudo dejarlo verde) y la puerta sale 75, igual que si el ocupado fuera este repo.
@@ -496,7 +506,7 @@ correr_partes() {
       echo "[test-gate] parte $scope: conservo su verde ($motivo)" >&2
     else
       [[ -n "$huella" && -n "${motivo:-}" ]] && echo "[test-gate] parte $scope: corre ($motivo)" >&2
-      TYCON_TEST_GATE_PART=1 TYCON_TEST_GATE_OUT_FILE="$out" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$REPO" "${story_abs:-$STORY_ARG}" "$scope" < /dev/null || hrc=$?
+      TYCON_TEST_GATE_PART=1 TYCON_TEST_GATE_OUT_FILE="$out" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$REPO" "${story_abs:-$STORY_ARG}" "$scope" ${TG_TOUCHED:+--touched} < /dev/null || hrc=$?
       # con un verde se anota la huella de después de correr (con lo que la herramienta escribió en lo ignorado, como
       # bin/), sólo si lo versionado no cambió mientras corría: con eso el próximo arreglo sabe si esta parte cambió
       if [[ "$hrc" == "0" && -n "$huella" ]]; then
@@ -714,7 +724,7 @@ if [[ -z "$RUNNER" && -z "$SCOPE" && -n "$TG_CANDS" && "$TG_CANDS" != *,* ]]; th
   if [[ -n "$_UNICO" && "$_UNICO" != "." && -d "$REPO/$_UNICO" ]]; then
     echo "[test-gate] alcance: el único proyecto con pruebas, $_UNICO/" >&2
     trap - EXIT
-    TYCON_TEST_SCOPE= exec bash "$SCRIPT_DIR/test-gate.sh" "$REPO" "$STORY_ARG" "$_UNICO" ${SUITE_ONLY:+--suite "$SUITE_ONLY"}
+    TYCON_TEST_SCOPE= exec bash "$SCRIPT_DIR/test-gate.sh" "$REPO" "$STORY_ARG" "$_UNICO" ${SUITE_ONLY:+--suite "$SUITE_ONLY"} ${TG_TOUCHED:+--touched}
   fi
 fi
 
@@ -878,6 +888,37 @@ export TYCON_TEST_GATE=1
 # variables y su destino de prueba.
 export TYCON_MAILBOX=0 TYCON_NO_UPLOAD_RUNS=1 TYCON_MAILBOX_JSON="${TMPDIR:-/tmp}/sin-llave-del-buzon-$$/corridas-buzon.json" TYCON_SUITE_RUNNER=test-gate
 
+# `--touched`: el filtro de lo tocado para vitest, jest y dotnet (lib/touched-filter.js). Sin poder filtrar bien (no se
+# sabe qué se tocó, se tocó la configuración o un proyecto), corre entero y lo dice. Las demás herramientas, entero.
+TG_FILTER_ARGS=()
+TG_FILTER_JSON=""
+if [[ -n "$TG_TOUCHED" && "$RUNNER" =~ ^(vitest|jest|dotnet)$ && -z "$SUITE_ONLY" ]]; then
+  BASE_JSON="$(TYCON_TEST_GATE_CROSS_REPO="$TG_CROSS" node "$SCRIPT_DIR/lib/coverage-base.js" "$REPO" 2>/dev/null)" || BASE_JSON=""
+  [[ -n "$BASE_JSON" ]] || BASE_JSON='{"ref":null,"source":null,"descartadas":[{"source":"coverage-base","motivo":"no se pudo correr lib/coverage-base.js"}]}'
+  _tg_leer _TGF_BASE _TGF_BASE_SRC < <(node "$GATE_READ" base "$BASE_JSON" "corre entero") || { _TGF_BASE=""; _TGF_BASE_SRC=""; }
+  _TGF_STORY=""; [[ -n "$STORY_ARG" && -f "$STORY_ARG" ]] && _TGF_STORY="$STORY_ARG"
+  node "$SCRIPT_DIR/lib/touched-files.js" "$REPO_RUN" "$_TGF_STORY" "$_TGF_BASE" "$_TGF_BASE_SRC" > "$RESULTS_DIR/touched.json" 2>/dev/null \
+    || echo '{"known":false,"reason":"touched-files.js falló"}' > "$RESULTS_DIR/touched.json"
+  TG_FILTER_JSON="$(node "$SCRIPT_DIR/lib/touched-filter.js" "$RUNNER" "$REPO_RUN" "$RESULTS_DIR/touched.json" 2>/dev/null)" \
+    || TG_FILTER_JSON='{"mode":"full","reason":"lib/touched-filter.js falló"}'
+  # los argumentos del filtro, uno por renglón (son rutas o una expresión de dotnet: sin saltos de línea)
+  while IFS= read -r _tgf; do [[ -n "$_tgf" ]] && TG_FILTER_ARGS+=("$_tgf"); done < <(node -e 'try{const j=JSON.parse(process.argv[1]);if(j.mode==="filtered")for(const a of j.args)process.stdout.write(String(a).replace(/[\r\n]/g,"")+"\n")}catch(e){}' "$TG_FILTER_JSON")
+  _TGF_DESC="$(node -e 'try{const j=JSON.parse(process.argv[1]);process.stdout.write(String(j.mode==="filtered"?(j.describe||""):(j.reason||"")))}catch(e){}' "$TG_FILTER_JSON")"
+  if [[ ${#TG_FILTER_ARGS[@]} -gt 0 ]]; then
+    echo "[test-gate] con filtro (--touched): $_TGF_DESC. La suite completa corre al salir de los revisores, sin --touched."
+  else
+    TG_FILTER_JSON=""
+    echo "[test-gate] --touched pedido, pero corre entero: $_TGF_DESC"
+  fi
+elif [[ -n "$TG_TOUCHED" && -z "$SUITE_ONLY" && "$RUNNER" != "suites-json" ]]; then
+  # suites.json se acota por su cuenta (lo tocado, la liviana, `.test-gate.yaml`): ahí `--touched` no cambia nada
+  echo "[test-gate] --touched pedido, pero el portón no sabe filtrar $RUNNER: corre entero"
+fi
+# el filtro ya escapado para los `bash -c` de abajo; vacío corre entero
+_TGF_Q=""; [[ ${#TG_FILTER_ARGS[@]} -gt 0 ]] && _TGF_Q="$(printf ' %q' "${TG_FILTER_ARGS[@]}")"
+# vitest: `run` entero, o `related <archivos> --run` con el filtro
+_TGF_VITEST="run"; [[ -n "$_TGF_Q" ]] && _TGF_VITEST="related${_TGF_Q} --run --passWithNoTests"
+
 if [[ -n "$GENERICO" ]]; then
   # El comando, con {results} ya reemplazado por la carpeta de esta corrida; la definición queda en runner.json para
   # el informe (qué reporte y qué cobertura leer). La marca de inicio sirve para leer sólo los reportes de esta corrida.
@@ -931,14 +972,14 @@ elif [[ "$RUNNER" == "dotnet" ]]; then
     echo "[test-gate] dotnet test SECUENCIAL — ${#TEST_PROJECTS[@]} proyectos de test (anti race bi-assembly), results → $RESULTS_DIR"
     SEQ_CMD="rc=0; "
     for tp in "${TEST_PROJECTS[@]}"; do
-      SEQ_CMD+="dotnet test $(printf %q "$tp") --collect:'XPlat Code Coverage' --results-directory $(printf %q "$RESULTS_DIR") --logger trx --nologo || rc=1; "
+      SEQ_CMD+="dotnet test $(printf %q "$tp")${_TGF_Q} --collect:'XPlat Code Coverage' --results-directory $(printf %q "$RESULTS_DIR") --logger trx --nologo || rc=1; "
     done
     SEQ_CMD+='exit $rc'
     ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- bash -c "$SEQ_CMD" ) || SUITE_EXIT=$?
   else
     echo "[test-gate] dotnet test + coverage (1 sola corrida, results → $RESULTS_DIR)"
     ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- \
-        dotnet test --collect:"XPlat Code Coverage" --results-directory "$RESULTS_DIR" --logger "trx;LogFileName=test-gate.trx" --nologo ) || SUITE_EXIT=$?
+        dotnet test ${TG_FILTER_ARGS[@]+"${TG_FILTER_ARGS[@]}"} --collect:"XPlat Code Coverage" --results-directory "$RESULTS_DIR" --logger "trx;LogFileName=test-gate.trx" --nologo ) || SUITE_EXIT=$?
   fi
 elif [[ "$RUNNER" == "node-test" ]]; then
   echo "[test-gate] node --test (1 sola corrida, salida → $RESULTS_DIR/node-test.txt)"
@@ -1480,11 +1521,11 @@ elif [[ "$RUNNER" == "jest" ]]; then
   JEST_WORKERS="${TYCON_JEST_MAX_WORKERS:-50%}"
   echo "[test-gate] jest --coverage (1 sola corrida, maxWorkers=$JEST_WORKERS)"
   ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- \
-      bash -c "set -o pipefail; npx jest --coverage --maxWorkers=$(printf %q "$JEST_WORKERS") --json --outputFile $(printf %q "$RESULTS_DIR/jest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
+      bash -c "set -o pipefail; npx jest${_TGF_Q:+ --findRelatedTests${_TGF_Q} --passWithNoTests} --coverage --maxWorkers=$(printf %q "$JEST_WORKERS") --json --outputFile $(printf %q "$RESULTS_DIR/jest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
 else
   echo "[test-gate] vitest run --coverage (1 sola corrida)"
   ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- \
-      bash -c "set -o pipefail; npx vitest run --coverage --reporter=json --outputFile $(printf %q "$RESULTS_DIR/vitest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
+      bash -c "set -o pipefail; npx vitest ${_TGF_VITEST} --coverage --reporter=json --outputFile $(printf %q "$RESULTS_DIR/vitest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
   # Sin el paquete de la cobertura (un repo nuevo sin @vitest/coverage-v8), vitest sale en rojo aunque las pruebas pasen:
   # no es un rojo de las pruebas. Se vuelven a correr sin cobertura, para que el check diga lo que pasó con ellas, y la
   # cobertura queda «no medida» con el paquete que falta.
@@ -1498,7 +1539,7 @@ else
     # una cobertura de una corrida anterior no se lee como la de ésta; y la del archivo de configuración queda apagada
     rm -rf "$REPO_RUN/coverage"
     ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- \
-        bash -c "set -o pipefail; npx vitest run --coverage.enabled=false --reporter=json --outputFile $(printf %q "$RESULTS_DIR/vitest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
+        bash -c "set -o pipefail; npx vitest ${_TGF_VITEST} --coverage.enabled=false --reporter=json --outputFile $(printf %q "$RESULTS_DIR/vitest.json") 2>&1 | tee $(printf %q "$RESULTS_DIR/run.log")" ) || SUITE_EXIT=$?
   fi
 fi
 
@@ -1753,7 +1794,7 @@ BASE_REF="$(node -e 'try{const j=JSON.parse(process.argv[1]);process.stdout.writ
 # `realpath`, que en un Git Bash pueden faltar: el informe trae su propio reemplazo de los dos.
 # El artefacto de una corrida anterior se borra antes: si el informe falla, no puede quedar un verde viejo a la vista.
 rm -f "$OUT_FILE"
-TYCON_TEST_GATE_COVERAGE_MISSING="${TG_COV_MISSING:-}" TYCON_TEST_GATE_AFTER_MAIN="${TG_AFTER_MAIN:-}" TYCON_TEST_GATE_TREE_TOUCHED="${TG_TREE_TOUCHED_FILE:-}" node "$SCRIPT_DIR/lib/test-gate-report.js" "$RUNNER" "$REPO" "$REPO_RUN" "$RESULTS_DIR" "$OUT_FILE" "$SUITE_EXIT" "$STORY_ID" "$COV_MIN" "$TS" "$TEST_PROJECT_COUNT" "$SCOPE" "$SCOPE_SOURCE" "$DECLARED_NEW" "$CODE_STATE_JSON" "$BASE_REF" "$BASE_JSON" \
+TYCON_TEST_GATE_FILTER="${TG_FILTER_JSON:-}" TYCON_TEST_GATE_COVERAGE_MISSING="${TG_COV_MISSING:-}" TYCON_TEST_GATE_AFTER_MAIN="${TG_AFTER_MAIN:-}" TYCON_TEST_GATE_TREE_TOUCHED="${TG_TREE_TOUCHED_FILE:-}" node "$SCRIPT_DIR/lib/test-gate-report.js" "$RUNNER" "$REPO" "$REPO_RUN" "$RESULTS_DIR" "$OUT_FILE" "$SUITE_EXIT" "$STORY_ID" "$COV_MIN" "$TS" "$TEST_PROJECT_COUNT" "$SCOPE" "$SCOPE_SOURCE" "$DECLARED_NEW" "$CODE_STATE_JSON" "$BASE_REF" "$BASE_JSON" \
   || echo "[test-gate] ⚠️  el informe falló (lib/test-gate-report.js): mirá el error de arriba; no quedó artefacto" >&2
 
 # 🔴 Una suite que sale 0 sin haber corrido ninguna prueba (o sin informe que lo cuente) NO es verde (story 8.17,
