@@ -1614,7 +1614,7 @@ test('Lista_SesionCerradaConClickGastado_LaPasadaLoAvisa — @fix-T-1344 (H5, H6
     const dir = ow.carpeta(toy.casa);
     fs.mkdirSync(dir, { recursive: true });
     const n = `manual-test--${sid}--${sid}.json`;
-    fs.writeFileSync(path.join(dir, n), JSON.stringify({ ts: new Date(antes(3)).toISOString(), via: 'click', sesion: sid, destino: sid, ...(aprobacion ? { aprobacion } : {}) }));
+    fs.writeFileSync(path.join(dir, n), JSON.stringify({ ts: new Date(antes(3)).toISOString(), via: 'click', firma: 'manual-test', sesion: sid, destino: sid, ...(aprobacion ? { aprobacion } : {}) }));
     return path.join(dir, n);
   };
 

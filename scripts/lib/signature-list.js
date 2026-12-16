@@ -606,14 +606,17 @@ function gastadosDeCerradas(casa, s, ahora = Date.now()) {
   let nombres = [];
   try { nombres = fs.readdirSync(dir); } catch (_) { nombres = []; }
   for (const n of nombres) {
-    const m = /^(.+)--([\w-]+)--([\w-]+)\.json$/.exec(n);
-    if (!m || !cerrada(m[3])) continue;
+    if (!n.endsWith('.json') || !n.includes('--')) continue;
     let reg;
     try { reg = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
+    // la sesión y la firma, del registro y no del nombre (una sesión con «--» lo parte mal); el nombre tiene que terminar
+    // con esa sesión, como lo lee `vencerPedidos`
+    if (!reg || !SESION.test(String(reg.sesion || '')) || !n.endsWith(`--${reg.sesion}.json`) || !cerrada(reg.sesion)) continue;
     // sólo el que se escribió con el sí de una persona: los demás no gastaron nada
-    if (!reg || typeof reg.aprobacion !== 'string' || !/^[0-9a-f]{64}$/.test(reg.aprobacion)) continue;
+    if (typeof reg.aprobacion !== 'string' || !/^[0-9a-f]{64}$/.test(reg.aprobacion)) continue;
+    // apartado sin devolver la aprobación: la sesión que lo iba a usar ya no está, y se le dice a la persona
     try { fs.renameSync(path.join(dir, n), path.join(dir, `${n}.vencido-${ahora}`)); } catch (_) { continue; }
-    salen.push({ gastado: true, firma: m[1], destino: m[3], ts: reg.ts || null });
+    salen.push({ gastado: true, firma: typeof reg.firma === 'string' ? reg.firma : n.split('--')[0], destino: reg.sesion, ts: reg.ts || null });
   }
   const perdidos = path.join(dir, 'perdidos');
   let anotados = [];
