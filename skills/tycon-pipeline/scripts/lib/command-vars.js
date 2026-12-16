@@ -472,9 +472,12 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
   // seguro: ninguna asignación del comando es segura
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[[\s\S]*\]\+?=/.test(s)) return true;
+  // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
+  // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
+  if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
   // `${D:=…}` y `${D[0]:=…}` (con subíndice también asigna a `$D`)
-  if (aritmeticaQueAsigna(s, leidas) || /\$\{[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:?=/.test(s)) return true;
+  if (aritmeticaQueAsigna(s, leidas) || /\$\{(?:\([^)]*\))?[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:{0,2}=/.test(s)) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
     || aritmeticaQueAsigna(f, leidas && new Map())        // aritmética que asigna

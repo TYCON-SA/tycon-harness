@@ -437,3 +437,16 @@ test('T15 AsignacionConSubindice_DejaLaVariableSinLeer — con o sin blancos en 
   // sin subíndice que asigne, se sigue leyendo (un `grep` con corchetes no es una asignación)
   assert.deepEqual(v('D=/tmp/x; grep a[0-9] f; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
 });
+
+// 🔴 Falla con (freno-escrituras-asignacion-de-arreglo): `D=(/etc)` hace que `$D` valga `/etc`, y el lector leía el
+// texto `(/etc` como valor: el destino daba `(/etc/a.cs` y el shell escribía en /etc.
+test('T16 AsignacionDeArregloEntera_DejaLaVariableSinLeer — `D=(…)` y `D=([0]=…)` dejan la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['D=(/etc)', 'D=([0]=/etc)', 'D=( /etc )', 'true && D=(/etc)', 'export D=(/etc)',
+    // las de zsh (el shell de la consola en macOS)
+    'set -A D /etc', ': ${(A)D::=/etc}', ': ${D::=/etc}']) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // una sustitución `$(…)` no es un arreglo: se sigue leyendo como antes
+  assert.deepEqual(v('D=/tmp/x; E=$(pwd); cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});
