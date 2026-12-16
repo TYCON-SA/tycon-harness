@@ -63,8 +63,19 @@ function mismaRuta(a, b, platform = process.platform) {
  * ejecución: el registro tiene megas de otros controles.
  */
 function leerEventos(home, { archivo } = {}) {
+  // una vez por decisión del freno de escrituras (lib/bash-gate-decision-memo.js): un comando con varias lecturas (las
+  // variantes con `;` y la de los comentarios) leía el registro entero, de decenas de megas, en cada una (12 veces, 1 s
+  // sin carga; T-1213). Mientras el freno decide no corre nada del comando, y el freno no anota aperturas ni cierres:
+  // la lista no cambia. Fuera de una decisión lee siempre. Quien la recibe tiene su propia lista
+  const donde = path.resolve(archivo || gatesPath(home));
+  // una lectura que falló no se guarda: la próxima lectura del comando prueba de nuevo, como antes
+  const r = require('./bash-gate-decision-memo.js').recordado('eventos-de-ejecuciones', donde, () => leerEventosDelDisco(donde), (v) => v.ok);
+  return r.ok ? { ok: true, eventos: r.eventos.slice() } : r;
+}
+
+function leerEventosDelDisco(archivo) {
   let raw;
-  try { raw = fs.readFileSync(archivo || gatesPath(home)); } catch (e) {
+  try { raw = fs.readFileSync(archivo); } catch (e) {
     return e && e.code === 'ENOENT' ? { ok: false, ausente: true } : { ok: false, error: (e && (e.code || e.message)) || 'error' };
   }
   // corre en cada comando de consola: se buscan los dos nombres en los bytes y se parsea sólo su renglón, porque partir
