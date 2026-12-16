@@ -153,6 +153,12 @@ test('T5 EncargoDeLaCoordinacion_QueNombraLaFirma_NoLaPide', () => {
     `eval "node()" "{ sh -c \\"\\$4\\"; }"; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
     `eval "export NODE_OPTIONS=--require=/tmp/a.js"; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
     `builtin export NODE_OPTIONS; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    // las tablas de zsh redefinen node sin `()`, y read, printf -v o for cambian PATH sin asignarlo (revisión de Fable)
+    `functions[node]='sh -c "$4"'; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `commands[node]=/tmp/x/sh; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `read PATH <<< /tmp/x; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `printf -v PATH /tmp/x; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `for PATH in /tmp/x; do node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"; done`,
   ]) assert.deepStrictEqual(ow.firmasDelComando(c, { delegado: 3, maximo: 10 }), VUELTA, c);
   // la forma de todos los días, con otros tramos que no cambian el entorno, sigue pasando
   for (const c of [

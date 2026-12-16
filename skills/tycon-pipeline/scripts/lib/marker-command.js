@@ -52,6 +52,8 @@ const SUBCOMANDOS_DE_TEXTO = new Set(['open', 'keep-free']);
 // lo que, en otro tramo del mismo comando, cambia qué corre `node` o qué carga (`export NODE_OPTIONS=…`, `PATH=…`, un alias)
 const CAMBIA_EL_ENTORNO = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'alias', 'unalias', 'source', '.',
   'set', 'shopt', 'enable', 'hash', 'unset', 'trap', 'eval', 'builtin', 'command', 'exec', 'function']);
+// las tablas de zsh que, asignadas, definen una función, un alias o el programa de un nombre
+const TABLA_DE_ZSH = /^(?:functions|aliases|galiases|saliases|commands|builtins|dis_\w+)$/;
 
 /**
  * ¿El tramo corre una herramienta del arnés que guarda o pasa sus textos sin consola (las fichas, `pending.js`; el
@@ -73,10 +75,14 @@ function textoDeHerramienta(texto, lista, tramo) {
     let k = 0;
     while (k < t.palabras.length && t.palabras[k].literal && PALABRAS_DEL_SHELL.has(t.palabras[k].texto)) k++;
     const w = t.palabras[k];
-    // una asignación cuenta si es de una variable que decide qué se corre o qué carga (`PATH`, `NODE_OPTIONS`, …)
-    const asigna = (x) => ASIGNACION.test(x.texto) && (!x.literal || VARIABLE_QUE_CORRE.test(x.texto.split('=')[0].replace(/\[.*$/, '').replace(/\+$/, '')));
+    // una asignación cuenta si es de una variable que decide qué se corre o qué carga (`PATH`, `NODE_OPTIONS`, …) o de
+    // una tabla de zsh que define funciones, alias o programas (`functions[node]=…`, `commands[node]=…`)
+    const nombre = (x) => x.texto.split('=')[0].replace(/\[.*$/, '').replace(/\+$/, '');
+    const asigna = (x) => ASIGNACION.test(x.texto) && (!x.literal || VARIABLE_QUE_CORRE.test(nombre(x)) || TABLA_DE_ZSH.test(nombre(x)));
+    // esa variable nombrada sola la puede cambiar `read PATH`, `printf -v PATH …` o `for PATH in …`
+    const nombraLaVariable = (x) => x.literal && VARIABLE_QUE_CORRE.test(x.texto);
     // el programa de cada tramo, escrito tal cual: uno en una variable puede ser `export`
-    return !w || (w.literal && !t.palabras.slice(k).some(asigna) && !CAMBIA_EL_ENTORNO.has(w.texto));
+    return !w || (w.literal && !t.palabras.slice(k).some((x) => asigna(x) || nombraLaVariable(x)) && !CAMBIA_EL_ENTORNO.has(w.texto));
   });
 }
 
