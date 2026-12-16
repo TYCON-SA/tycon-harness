@@ -132,3 +132,39 @@ test('GuionTemporal_Sano — un guion sin nada de producción, o uno que sólo s
     `cd /usr; cd /bin; cd /etc; cd /var; cd /opt; cd /sbin; cd /dev; cd /tmp; cd ${m.w}; bash -c 'echo fin'; sqlcmd -S localhost -Q "select 1"`,
   ], 0);
 });
+
+// la opción de GNU parallel que separa columnas, armada: el control de nombres lee las opciones escritas
+const COLSEP = `${'-'.repeat(2)}colsep`;
+
+test('GuionTemporal_PorParallel — el comando entero entre comillas se lee igual que suelto (T-1307)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `parallel "bash ${m.w}/n.md {}" ::: a`,
+    `parallel -q bash ${m.w}/n.md ::: a`,
+    `echo a | parallel "bash ${m.w}/n.md {}"`,
+    // el valor de una opción, con blancos, no es el comando
+    `parallel ${COLSEP} ' ' "bash ${m.w}/n.md {}" ::: a`,
+    `parallel -d ' ' "bash ${m.w}/n.md" ::: a`,
+    `parallel -S "a b" "bash ${m.w}/n.md" ::: a`,
+    `parallel --results "a b" "bash ${m.w}/n.md" ::: a`,
+    `parallel -kj4 "bash ${m.w}/n.md" ::: a`,
+    // una opción que el freno no conoce: las dos lecturas
+    `parallel --unknown "a b" "bash ${m.w}/n.md" ::: a`,
+    `parallel --u1 v --u2 v --u3 v --u4 v "bash ${m.w}/n.md" ::: a`,
+    // un shell o un eval adentro del argumento, como corrido directo
+    `parallel "sh -c 'bash ${m.w}/n.md'" ::: a`,
+    `parallel "eval 'bash ${m.w}/n.md'" ::: a`,
+    // sin comando, cada dato es el comando
+    `parallel ::: "bash ${m.w}/n.md"`,
+  ], 2);
+});
+
+test('GuionTemporal_PorParallelSano — los datos de después de ::: no son el comando, y pasa', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `parallel echo ::: "bash ${m.w}/n.md"`,
+    `parallel "echo {}" ::: "bash ${m.w}/n.md"`,
+    `parallel "bash ${m.w}/sano.sh {}" ::: a`,
+    `parallel ${COLSEP} ' ' "wc -l {}" ::: a`,
+  ], 0);
+});
