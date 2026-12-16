@@ -35,6 +35,7 @@
  *   T48-T50b la vuelta de choque: con un cambio propio fuera del choque (otro archivo o el mismo) pide la entera; la de
  *           choque renueva las dos constancias y el guardado pasa; con el pase vencido por otra cosa, o salteado, renueva
  *           sólo la de revisores
+ *   T54 por delegación, lo que la rama ya cambió de riesgo alto niega el carril aunque la lista no lo nombre (T-1279)
  *   T51 con el sello de un main viejo y muchos archivos traídos, los procesos de git no crecen con lo traído (T-1016)
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
@@ -283,6 +284,33 @@ test('T3 Delegado_ListaConAuth_SeNiega_EnElArnes — @story-8.174 @ac-2', () => 
   // sin riesgo alto, la lista no se niega por esto (llega al aviso, que en la prueba no tiene canal)
   const otra = abrir(tmp('home-'), 'del', arnes, ['skills/a/combo/b.js'], { delegadaPor: 'coord' });
   assert.doesNotMatch(otra.stderr, /riesgo alto/);
+});
+
+test('T54 Delegado_LaRamaYaTraeRiesgoAlto_SeNiega (T-1279)', () => {
+  const raiz = tmp('t52-');
+  const arnes = repoConOrigen(raiz, 'tycon-harness');
+  // la rama ya cambió un archivo de las firmas en un commit previo; la lista nombra sólo uno de riesgo bajo
+  git(arnes, 'switch', '-qc', 'wt/rama');
+  escribir(arnes, 'scripts/lib/signatures.js', 'module.exports = {};\n');
+  git(arnes, 'add', '.');
+  commitear(arnes, 'firmas');
+  const lista = ['skills/a/combo/b.js'];
+  const h = tmp('home-');
+  const r = abrir(h, 'del', arnes, lista, { delegadaPor: 'coord' });
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /riesgo alto \(regla: [a-z-]+, scripts\/lib\/signatures\.js, que la rama ya cambió\)/, r.stderr);
+  assert.ok(!carrilEscrito(h, 'del'));
+  // el freno previo de la delegación mide lo mismo: no se le ofrece a la coordinadora
+  const palabras = [MARKER, 'adhoc', 'set', JSON.stringify({ reason: 'arreglo del combo de clientes', datos: 'sin-cambio', allowedFiles: lista })];
+  assert.match(ow.pasaDelCupoDelegado(palabras, 5, arnes) || '', /signatures\.js, que la rama ya cambió/);
+  // sin el commit de la rama, la misma lista no tiene riesgo alto
+  const LISTA = require(path.join(SCRIPTS, 'lib', 'adhoc-list.js'));
+  git(arnes, 'switch', '-q', 'main');
+  const limpio = LISTA.riesgoConLaRama([path.join(arnes, 'skills/a/combo/b.js')]);
+  assert.equal(limpio.riesgo, null, JSON.stringify(limpio));
+  // sin poder medir la rama, en duda es riesgo alto, como en el freno de guardar
+  const sinMedir = LISTA.riesgoConLaRama([path.join(arnes, 'skills/a/combo/b.js')], { medir: () => ({ porRepo: {}, fallas: ['git no contestó'] }) });
+  assert.equal(sinMedir.riesgo && sinMedir.riesgo.regla, 'no-pude-saber');
 });
 
 test('T5 Persona_AbreRiesgoAlto_AvisaLaRegla — @story-8.174 @ac-2 @ac-4', () => {

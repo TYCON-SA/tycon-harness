@@ -414,6 +414,48 @@ function riesgoDeLaLista(lista) {
 }
 
 /**
+ * El riesgo alto de la lista más lo que la rama de cada repo de la lista ya cambió contra su base: lo mismo que mide el
+ * freno de guardar (adhoc-base.js `medirLoPropio`, con la regla del camino corto). Sin esto, un carril que la lista hace
+ * de riesgo bajo o común sale delegado y el freno de guardar después pide una persona por un archivo de un commit previo
+ * de la rama (T-1279). `{ riesgo, lista, deLaRama }`: el riesgo (o null), la lista con lo de la rama sumado y lo que sumó
+ * la rama. Sin poder medir la rama: riesgo alto («no-pude-saber»), como el freno, que con una falla no da verde.
+ */
+function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
+  const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  const deLista = riesgoDeLaLista(archivos);
+  // el arreglo de un rojo de CI: el freno de guardar no le pide revisores ni pase (lo sensible no entra en su lista), y lo
+  // ya revisado del pedido no se le suma
+  if (ciRojo) return { riesgo: deLista, lista: archivos, deLaRama: [] };
+  const base = require('./adhoc-base.js');
+  const repos = [...new Set(archivos.map(raizDe).filter(Boolean))];
+  if (!repos.length) return { riesgo: deLista, lista: archivos, deLaRama: [] };
+  const carril = { files: archivos };
+  let m;
+  try { m = (medir || base.medirLoPropio)(carril, { repos }); } catch (e) { m = { porRepo: {}, fallas: [String(e && e.message)] }; }
+  const ya = new Set(archivos);
+  const deLaRama = [];
+  const rutas = m && m.porRepo ? base.rutasDe(m, carril, { como: 'todo' }) : {};
+  for (const repo of Object.keys(rutas)) {
+    for (const rel of rutas[repo]) {
+      const abs = path.join(repo, rel);
+      if (!ya.has(abs)) { ya.add(abs); deLaRama.push(abs); }
+    }
+  }
+  const todo = [...archivos, ...deLaRama];
+  if (deLista) return { riesgo: deLista, lista: todo, deLaRama };
+  if (!m || (m.fallas && m.fallas.length)) return { riesgo: { regla: 'no-pude-saber', archivo: archivos[0] }, lista: todo, deLaRama };
+  const { riesgoDeArchivos } = require('./risk-paths.js');
+  for (const repo of Object.keys(rutas)) {
+    const propios = deLaRama.filter((f) => f.startsWith(repo + path.sep)).map((f) => path.relative(repo, f));
+    if (!propios.length) continue;
+    let r;
+    try { r = riesgoDeArchivos(propios, { repo, carril: 'corto' }); } catch (_) { return { riesgo: { regla: 'no-pude-saber', archivo: path.join(repo, propios[0]) }, lista: todo, deLaRama }; }
+    if (r && r.value) return { riesgo: { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : path.join(repo, propios[0]), deLaRama: true }, lista: todo, deLaRama };
+  }
+  return { riesgo: null, lista: todo, deLaRama };
+}
+
+/**
  * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
  * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
  * `{ hasta }` o null: entonces el camino corto de riesgo alto lo abre la coordinadora designada por delegación. Nunca tira.
@@ -503,7 +545,7 @@ function negativaDeFabrica({ via, clasificacion, deFabrica }) {
 function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
   if (!riesgo) return '';
   const rel = path.relative(cwd, riesgo.archivo || '') || riesgo.archivo;
-  return `riesgo alto (regla: ${riesgo.regla}, ${rel})`;
+  return `riesgo alto (regla: ${riesgo.regla}, ${rel}${riesgo.deLaRama ? ', que la rama ya cambió' : ''})`;
 }
 
 /** ¿`rel` (relativa a su repo) es evidencia del pipeline o un trozo de memoria? Pasan sin nombrarlos. */
@@ -762,5 +804,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
