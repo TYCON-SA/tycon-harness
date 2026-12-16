@@ -803,8 +803,8 @@ function cmdAdhoc(sub, payloadJson) {
     // lo que la rama ya guardó contra main también lo cuenta el freno al empujar: sin nombrarlo, el empuje pedía otra firma
     // sobre cupo y otra por la lista (T-1340). Se frena antes de pedir la firma, que cubre el pedido tal como se escribe
     // (no se le suma nada por dentro), con la lista y el cupo para repedirlo una sola vez. El arreglo de un rojo de CI se
-    // mide desde la punta del pedido: no aplica
-    if (!payload.ciRojo) {
+    // mide desde la punta del pedido: no aplica, ni sobre uno abierto (abajo se frena con su motivo)
+    if (!payload.ciRojo && !(actual && actual.ciRojo)) {
       const BASE = require('./adhoc-base.js');
       const deLaRama = [];
       for (const repo of LISTA.reposDeLaLista(allowedFiles)) {
