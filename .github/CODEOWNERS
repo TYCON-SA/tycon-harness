@@ -502,6 +502,7 @@
 /scripts/tools/pr-keeper.js @TYCON-SA/harness-owners
 /scripts/tools/rules-distill.js @TYCON-SA/harness-owners
 /scripts/tools/story-index.js @TYCON-SA/harness-owners
+/scripts/tools/story-move-manifest.js @TYCON-SA/harness-owners
 /scripts/tools/suite-times.js @TYCON-SA/harness-owners
 /scripts/tools/test-changed.js @TYCON-SA/harness-owners
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
