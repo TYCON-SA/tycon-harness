@@ -86,6 +86,9 @@ test('ProgramaPorEntrada_PuedeTocarElCatalogo — la ruta suelta, la lista o un 
     porEntrada('python3 -', 'import os', `os.system('rm -f este archivo viejo ${CATALOGO}')`),
     // la ruta entre comillas adentro de otra comilla, y una expresión regular con una comilla
     porEntrada('node -', `const r = /"/; require('fs').writeFileSync('${CATALOGO}', 'uno dos tres'); const z = "fin";`),
+    // una división detrás de `i--` o `i++` no abre una expresión regular que se coma las comillas
+    porEntrada('node -', `let i = 4; i-- / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+    porEntrada('node -', `let i = 4; i++ / 2; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
     // sin comillas en el delimitador, el shell expande el cuerpo
     nl('node - <<EOF', `require('fs').writeFileSync('guides/a.md', 'El catálogo ${CATALOGO} $(date) se edita');`, 'EOF'),
     // un intérprete que el freno no sabe leer
@@ -175,5 +178,7 @@ test('NombreQueSaleDeUnaVariable_YSeEscribe — sigue frenado', (t) => {
     `F=$(git ls-files .tycon); node -e 'require("fs").writeFileSync(process.argv[1], "")' "$F"`,
     'F=$(git ls-files .tycon); sed -i "" s/a/b/ "$F"',
     'F=$(git ls-files .tycon); bash -c "rm $F"',
-  ], 2);
+    // un salto de renglón adentro de la sustitución es otro comando, no parte de la lista
+    'node scripts/lint.js "$(git ls-files .tycon\ntouch .tycon/x)"',
+    'F=$(git ls-files .tycon\ncp otro.json .tycon/x); node scripts/lint.js "$F"',  ], 2);
 });

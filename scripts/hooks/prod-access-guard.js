@@ -5461,6 +5461,8 @@ function tramosDeTexto(src, py) {
   const abreRegex = (k) => {
     let j = k - 1;
     while (j >= 0 && /[ \t]/.test(src[j])) j--;
+    // detrás de `i++` o `i--` es una división, no una expresión regular
+    if (j > 0 && /[+-]/.test(src[j]) && src[j - 1] === src[j]) return false;
     if (j < 0 || /[(,=:[!&|?{};+\-*%<>~^\n]/.test(src[j])) return true;
     return /\b(?:return|typeof|case|do|else|in|of|void|yield|await)$/.test(src.slice(Math.max(0, j - 7), j + 1));
   };
@@ -5553,7 +5555,8 @@ function globDeFind(g, ci) {
  */
 function listaDeGit(t) {
   const texto = String(t);
-  if (/produc|[*?[\]{}<>`;&]|\$\(|\|\|/i.test(texto)) return false;
+  // un salto de renglón separa comandos: lo que viene después no es parte de la lista
+  if (/produc|[*?[\]{}<>`;&\n\r]|\$\(|\|\|/i.test(texto)) return false;
   const tramos = texto.split('|').map((x) => x.trim().split(/\s+/));
   const [git, sub, ...resto] = tramos[0];
   if (git !== 'git') return false;
