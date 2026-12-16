@@ -4030,8 +4030,20 @@ const escPatron = (s) => String(s).replace(/[\\*?[\]~]/g, '\\$&');
 function escrituraProtegida(cmd, payload) {
   const path = require('path'); const os = require('os'); const fs = require('fs');
   const sp = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
-  const home = path.resolve(process.env.HOME || os.homedir());
-  const raizPipeline = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(home);
+  // En Windows las rutas se leen con `/` (`C:/Users/x`), como las escribe quien corre el comando en el bash de Git, y una
+  // ruta que empieza con la letra del disco es absoluta: si no, `C:/x` se pegaba detrás de la carpeta de trabajo y una
+  // carpeta de trabajo con `\` no se partía por carpetas (T-1136)
+  const WIN = process.platform === 'win32';
+  const conBarras = (p) => (WIN && typeof p === 'string' ? p.split('\\').join('/') : p);
+  const esAbsoluta = (p) => p.startsWith('/') || (WIN && /^[A-Za-z]:\//.test(p));
+  const sinUnidad = (p) => (WIN ? String(p).replace(/^[A-Za-z]:(?=\/)/, '') : String(p));
+  const bajo = (p, raiz) => (WIN ? p.toLowerCase().startsWith(raiz.toLowerCase()) : p.startsWith(raiz));
+  // en el patrón de una palabra, una `\` escrita es `\\`. En Windows ningún nombre de archivo lleva `\`: es siempre un
+  // separador, también mezclada con `/` (`"$HOME\.tycon\x"`, `'.tycon\x'`). La forma `/c/x` del bash de Git es la
+  // unidad C:. La raíz de una unidad se escribe `C:/` (path.posix.normalize la deja así)
+  const deWindows = (p) => (WIN ? String(p).replace(/\\\\/g, '/').replace(/^\/([A-Za-z])(?=\/|$)/, '$1:/') : p);
+  const home = conBarras(path.resolve(process.env.HOME || os.homedir()));
+  const raizPipeline = conBarras(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(home));
   // el presupuesto es GLOBAL: todas las palabras de todos los textos del comando (AC 15)
   // `substitutionsOf`: el texto de las sustituciones de las que salió el valor de cada variable (`F=$(…)`): el AC 13c vale también
   // cuando la sustitución llega por una variable (pase adversarial de la 8.14 A, #5)
@@ -4077,15 +4089,16 @@ function escrituraProtegida(cmd, payload) {
     for (let i = 0; i < comp.length; i++) { if (comp[i] === '\\') { flojo += comp.slice(i, i + 2); i++; } else flojo += comp[i] === '?' ? '*' : comp[i]; }
     try { return sp.patternToRegExp(flojo, { nocase: true }).test(nombre); } catch { return false; }
   };
-  const unir = (cwd, p) => {
-    if (p.startsWith('/')) return path.posix.normalize(p);
+  const unir = (cwd, p0) => {
+    const p = deWindows(p0);
+    if (esAbsoluta(p)) return path.posix.normalize(p);
     if (cwd === null) return null;
     return path.posix.normalize(`${sp.sinBarrasFinales(cwd)}/${p}`);
   };
   /** Un nombre (patrón) en su carpeta: la carpeta sale de la ruta o de la carpeta de trabajo (AC 2, 12). */
   const partir = (p, cwd) => {
-    let s = String(p); let dirDesconocida = false;
-    if (!s.startsWith('/')) {
+    let s = deWindows(p); let dirDesconocida = false;
+    if (!esAbsoluta(s)) {
       if (cwd !== null) s = `${sp.sinBarrasFinales(cwd)}/${s}`;
       else if (!sp.sinBarrasFinales(s).includes('/')) dirDesconocida = true;
     }
@@ -4109,8 +4122,18 @@ function escrituraProtegida(cmd, payload) {
    * un laboratorio que copia a `<casa de prueba>/.tycon/` no escribe el catálogo de nadie. Lo que no se puede mirar
    * (comodines, una variable, la carpeta que no se lee) no es una casa de prueba.
    */
-  const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
-  const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  const realOnada = (r) => { try { return conBarras(fs.realpathSync(r)); } catch { return null; } };
+  // en Windows, la temporal de la persona (TEMP), también por su ruta real: puede venir con el nombre corto (`RUNNER~1`)
+  const RAICES_TEMPORALES = WIN
+    ? [...new Set([conBarras(os.tmpdir()), realOnada(os.tmpdir())].filter(Boolean).map((r) => `${sp.sinBarrasFinales(r)}/`))]
+    : ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
+  const casas = [home, realOnada(home)].filter(Boolean);
+  /**
+   * ¿`ruta` es de la casa? En Windows la temporal vive adentro de la casa (`AppData\Local\Temp`): lo que está en la
+   * temporal no es de la casa, salvo que la casa esté a su vez adentro de la temporal (una casa de prueba).
+   */
+  const enCasa = (ruta) => casas.some((h) => (ruta === h || bajo(ruta, `${h}/`))
+    && !RAICES_TEMPORALES.some((r) => bajo(ruta, r) && bajo(r, `${h}/`) && r.length > h.length + 1));
   // Un comando que además crea enlaces, mueve o borra puede cambiar una carpeta del camino por un enlace a un repo o a la
   // casa después de que el freno la miró (`rm -r lab/repo && ln -s <repo> lab/repo && cp … lab/repo/.tycon/…`): con
   // uno así, ni la casa de prueba ni el laboratorio cuentan, y el nombre se juzga como en cualquier otro lado.
@@ -4122,12 +4145,12 @@ function escrituraProtegida(cmd, payload) {
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
-    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    if (!esAbsoluta(i.ruta) || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
     // sólo una ruta simple: un texto con blancos, comillas o paréntesis es un programa o un mensaje, no un nombre
-    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
-    if (!RAICES_TEMPORALES.some((r) => ruta.startsWith(r))) return false;
-    if (casas.some((h) => ruta === h || ruta.startsWith(`${h}/`))) return false;
+    if (!/^[\w/.@+-]+$/.test(sinUnidad(ruta)) || !/^[\w/.@+~-]+$/.test(sinUnidad(p))) return false;
+    if (!RAICES_TEMPORALES.some((r) => bajo(ruta, r))) return false;
+    if (enCasa(ruta)) return false;
     const comps = ruta.split('/');
     const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
     if (k <= 1) return false;
@@ -4137,9 +4160,9 @@ function escrituraProtegida(cmd, payload) {
     // y su ruta real también es de prueba: un enlace más arriba en el camino (en la carpeta temporal, hacia la casa o un
     // repo) la llevaría a otro lado
     let real;
-    try { real = fs.realpathSync(duenia); } catch { return false; }
-    if (!RAICES_TEMPORALES.some((r) => `${real}/`.startsWith(r))) return false;
-    if (casas.some((h) => real === h || real.startsWith(`${h}/`))) return false;
+    try { real = conBarras(fs.realpathSync(duenia)); } catch { return false; }
+    if (!RAICES_TEMPORALES.some((r) => bajo(`${real}/`, r))) return false;
+    if (enCasa(real)) return false;
     try { fs.lstatSync(path.join(real, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
   };
   /**
@@ -4154,7 +4177,6 @@ function escrituraProtegida(cmd, payload) {
    */
   const MARCA_DEL_LABORATORIO = '.tycon-lab.json';
   const NOMBRE_DEL_LABORATORIO = /^tycon-lab\.[A-Za-z0-9_-]+$/;
-  const realOnada = (r) => { try { return fs.realpathSync(r); } catch { return null; } };
   const raicesDeLaboratorios = [...new Set([os.tmpdir(), realOnada(os.tmpdir()), ...(process.platform !== 'win32' ? ['/tmp', realOnada('/tmp')] : [])]
     .filter(Boolean).map((r) => sp.sinBarrasFinales(r.replace(/\\/g, '/'))))];
   const enLaboratorioDelPase = (p, cwd) => {
@@ -4162,10 +4184,10 @@ function escrituraProtegida(cmd, payload) {
     // `a/../b` se normaliza como texto antes de mirar, y con un enlace en `a` el shell escribe en otro lado
     if (/(^|\/)\.\.(\/|$)/.test(String(p))) return false;
     const i = partir(conHome(p), cwd);
-    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    if (!esAbsoluta(i.ruta) || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
     const ruta = sp.patternToLiteral(i.ruta);
-    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
-    const raiz = raicesDeLaboratorios.find((r) => ruta.startsWith(`${r}/`));
+    if (!/^[\w/.@+-]+$/.test(sinUnidad(ruta)) || !/^[\w/.@+~-]+$/.test(sinUnidad(p))) return false;
+    const raiz = raicesDeLaboratorios.find((r) => bajo(ruta, `${r}/`));
     if (!raiz) return false;
     const resto = ruta.slice(raiz.length + 1).split('/');
     if (resto.length < 2 || !NOMBRE_DEL_LABORATORIO.test(resto[0]) || resto.includes('..')) return false;
@@ -4248,7 +4270,7 @@ function escrituraProtegida(cmd, payload) {
       // adentro ninguna de las dos carpetas protegidas, el comodín no puede alcanzarlas: vaciar `~/Library/Caches/x/.[!.]*`
       // no toca el catálogo. Una carpeta que no existe no tiene nada que casar (como en `alcanceDeFind`). Una carpeta con
       // comodines, desconocida o que no se deja leer sigue frenando.
-      if (i.dir && i.dir.startsWith('/') && sp.patternIsLiteral(i.dir)) {
+      if (i.dir && esAbsoluta(i.dir) && sp.patternIsLiteral(i.dir)) {
         const dir = sp.patternToLiteral(i.dir);
         let nombres = null;
         try { nombres = fs.readdirSync(dir).map((x) => x.toLowerCase()); } catch (e) {
@@ -4264,7 +4286,7 @@ function escrituraProtegida(cmd, payload) {
     // con la carpeta escrita entera: una carpeta con comodines (`~/.tycon/*/…`) o desconocida puede ser la del estado.
     // Desconocida también con barras (`cd "$D" && … ./production-*.bak`): la ruta no llega a empezar con `/`
     const sinNombreProtegido = alcance && !i.enRaizTycon && !i.enRaizPipeline && !i.enEstado && NOMBRA_PRODUCCION.test(baseTxt)
-      && !i.dirDesconocida && i.ruta.startsWith('/') && sp.patternIsLiteral(i.dir)
+      && !i.dirDesconocida && esAbsoluta(i.ruta) && sp.patternIsLiteral(i.dir)
       // sólo con `*` y `?`: una clase (`[[:alpha:]]` no la lee patternToRegExp), unas llaves o una alternativa pueden casar
       // con un nombre protegido sin que la comparación de arriba lo vea
       && !/[[\](){}|]/.test(i.base)
@@ -4653,7 +4675,7 @@ function escrituraProtegida(cmd, payload) {
     const todo = { catalogo: true, estados: true };
     if (desconocida) return todo;
     const abs = unir(cwd, p);
-    if (abs === null || !abs.startsWith('/')) return todo;                       // carpeta desconocida
+    if (abs === null || !esAbsoluta(abs)) return todo;                           // carpeta desconocida
     const comps = abs.split('/').filter(Boolean);
     const ultima = comps.length ? comps[comps.length - 1] : '';
     if (componenteEs(ultima, '.tycon-pipeline')) return { catalogo: false, estados: true };
@@ -4665,7 +4687,8 @@ function escrituraProtegida(cmd, payload) {
       return ancestros.some((x) => re.test(x)) ? todo : { catalogo: false, estados: false };
     }
     const lit = sp.patternToLiteral(abs);
-    if (ancestros.includes(lit.toLowerCase())) return todo;                     // `~`, la carpeta de Claude Code, `/`: un ancestro
+    if (ancestros.includes(lit.toLowerCase())) return todo;
+    if (WIN && /^[a-z]:\/?$/i.test(lit) && raiz.startsWith(lit.slice(0, 2).toLowerCase())) return todo;   // la raíz de la unidad                     // `~`, la carpeta de Claude Code, `/`: un ancestro
     if (existeCarpeta(path.join(lit, '.tycon'))) return { catalogo: true, estados: false };   // un repo
     // una carpeta de repos (un hijo con `.tycon/`). 🔴 Lo que NO se pudo mirar no es «fuera de alcance»: con más de
     // MAX_HIJOS_FIND hijos, o sin permiso para leerla, el catálogo de un hijo puede estar ahí — es indecidible y frena con
@@ -5152,7 +5175,7 @@ function escrituraProtegida(cmd, payload) {
     return { veredicto: null, cwd };
   };
 
-  const r0 = texto(cmd, escPatron(path.resolve(String((payload && payload.cwd) || process.cwd()))), 0);
+  const r0 = texto(cmd, escPatron(conBarras(path.resolve(String((payload && payload.cwd) || process.cwd())))), 0);
   return r0.veredicto || programaPorHeredoc(cmd, sp) || null;
 }
 
