@@ -890,6 +890,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       } catch (e) { logHookError(e); }
     }
     if (NOMBRE_SIN_LEER.test(path.basename(abs)) && /[\\/]/.test(String(v)) && !/[$`]/.test(path.dirname(abs))) out.push(path.dirname(abs));
+    // un comodín que zsh expande y este lector no (`**/x`, `x.(js|sh)`): cuenta la carpeta escrita antes de él entera
+    const partes = abs.split(path.sep);
+    const i = partes.findIndex((p) => /\*\*|\([^()]*\|[^()]*\)/.test(p));
+    if (i >= 0) out.push(partes.slice(0, i).join(path.sep) || path.sep);
     return out;
   };
   // la ruta grave donde puede caer el destino `v` (ya expandido), o null
@@ -1100,7 +1104,7 @@ function handleCarrilEHistoria(event, opts = {}) {
           return { block: mensajeRutaSinResolver(rutaSinResolver, via) };
         }
         const aLaBase = r.verdict.kind === 'adhoc-out-of-list' && soloALaBase.has(abs);
-        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' };
+        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' + GB.pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, registrarFalla: logHookError }) };
       }
       if (quizasCodigo) passedCode.push(abs);
     }

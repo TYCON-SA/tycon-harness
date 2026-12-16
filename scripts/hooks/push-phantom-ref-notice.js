@@ -30,7 +30,7 @@
  *     que una ruta armada con variables (`$DIR/../controls-bench/periodic-exam.js`) se resuelve
  *     igual — que es exactamente la forma que tenía el caso real.
  *
- * Off: TYCON_PUSH_GHOST=0
+ * Nace apagado: TYCON_PUSH_GHOST=1 lo prende (el instalador lo registra sólo así).
  * Autotest: node scripts/hooks/push-phantom-ref-notice.js --selftest
  */
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto

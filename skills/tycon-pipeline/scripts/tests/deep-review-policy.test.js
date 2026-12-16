@@ -316,3 +316,33 @@ test('DeepReviewGate_Suspendido_SoloEnElRepoDeLaLista (T-1257) — suspendido, e
   const deProd = caso(arnes, { delicate: undefined, files: [require('path').join(arnes, 'scripts', 'production', 'consulta.js')] });
   assert.strictEqual(deProd.run, true, `producción del carril: corre (${deProd.reason})`);
 });
+
+test('DeepReviewGate_CaminoCorto_SinHistoria_MideElRiesgoConLosArchivos (T-1339) — un JSON de datos no corre el pase por «no computable»; los controles y producción sí', (t) => {
+  // 🔴 rojo: sin historia el riesgo sale «no computable (--story inválido: null)» y el pase corre por defecto, o un
+  // archivo de producción del carril deja de correrlo. Una historia nombrada que no existe sigue sin poder medirse.
+  const repo = repoCon(t);
+  const correr = (rel) => {
+    const f = path.join(repo, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, '{}\n');
+    return pipeline.computeDeepReviewGate({ repo, story: null, delCarril: true, files: [f], runSize: { size: 'completa', reason: 'archivos del camino rápido', firmado: true } });
+  };
+  const json = correr('datos/lista.json');
+  assert.strictEqual(json.run, false, json.reason);
+  assert.doesNotMatch(json.reason, /no computable/);
+  assert.strictEqual(json.delicate.value, false, JSON.stringify(json.delicate));
+  // el perfil del equipo es de los controles: lo delicado lo dice la misma regla del freno de guardar, no la falta de historia
+  const perfil = correr('team-profile.json');
+  assert.strictEqual(perfil.run, true, perfil.reason);
+  assert.doesNotMatch(perfil.reason, /no computable/);
+  assert.match(String(perfil.delicate.reason), /^controles/, JSON.stringify(perfil.delicate));
+  const prod = correr('scripts/production/consulta.js');
+  assert.strictEqual(prod.run, true, prod.reason);
+  assert.match(String(prod.delicate.reason), /produccion/);
+  const { computeRiskClass } = require('../lib/pipeline-risk.js');
+  const rota = computeRiskClass({ story: path.join(repo, 'no-existe.md'), repo, delCarril: true, files: [path.join(repo, 'team-profile.json')] });
+  assert.match(rota.error || '', /--story inválido/);
+  // sin historia y fuera del camino corto (una corrida a la que le falta la historia), sigue sin poder medirse: delicado
+  const sinCarril = pipeline.computeDeepReviewGate({ repo, story: null, files: [path.join(repo, 'datos/lista.json')], runSize: { size: 'completa', reason: 'x', firmado: true } });
+  assert.strictEqual(sinCarril.run, true, sinCarril.reason);
+});
