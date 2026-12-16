@@ -108,6 +108,38 @@ test('@ficha-T-1285 Apilado_LoCambiadoEncimaDeLoTraido_EsPropio', (t) => {
   assert.deepStrictEqual(rutas(m, d), ['src/compartido.js'], 'el archivo traído y cambiado después cuenta');
 });
 
+test('@ficha-T-1285 Apilado_PreparadoDistintoYCarpetaRestaurada_EsPropio', (t) => {
+  const { d, baseSha, punta } = escenario(t);
+  sh(d, 'merge', '-q', '--no-ff', '-m', 'traigo el otro arreglo', 'origin/otro');
+  // lo propio preparado, y la carpeta vuelta a la punta del pedido: lo preparado es lo que se commitea
+  escribir(d, 'src/otro.js', 'propio, escondido\n');
+  sh(d, 'add', 'src/otro.js');
+  sh(d, 'restore', '--source=origin/otro', '--worktree', 'src/otro.js');
+  const m = base().medirLoPropio(adhocDe(d, baseSha), { pedidoAbierto: conPedido(punta) });
+  assert.deepStrictEqual(rutas(m, d), ['src/otro.js']);
+  sh(d, 'commit', '-q', '-m', 'escondido');
+  const m2 = base().medirLoPropio(adhocDe(d, baseSha), { pedidoAbierto: conPedido(punta) });
+  assert.deepStrictEqual(rutas(m2, d), ['src/otro.js'], 'ya commiteado, sigue siendo propio');
+});
+
+test('@ficha-T-1285 Apilado_TraerLaPropiaDelRemoto_NoSacaNada', (t) => {
+  const { d, baseSha } = escenario(t);
+  // el pedido del propio carril ya tiene un commit en el remoto que la copia local no tiene
+  sh(d, 'checkout', '-q', '-b', 'remota', 'carril');
+  escribir(d, 'src/b.js', 'propio, ya empujado\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'propio empujado');
+  sh(d, 'push', '-q', 'origin', 'remota:carril');
+  sh(d, 'checkout', '-q', 'carril');
+  sh(d, 'branch', '-q', '--set-upstream-to=origin/carril');
+  escribir(d, 'src/a.js', 'a del carril\n');
+  sh(d, 'commit', '-q', '-am', 'propio local');
+  sh(d, 'merge', '-q', '--no-ff', '-m', 'traigo la mía', 'origin/carril');
+  const todas = ({ ramas }) => ({ pedido: 4242, rama: ramas[0], motivo: null });
+  const m = base().medirLoPropio(adhocDe(d, baseSha), { pedidoAbierto: todas });
+  assert.deepStrictEqual(rutas(m, d), ['src/a.js', 'src/b.js'], 'lo del propio pedido sigue contando');
+});
+
 test('@ficha-T-1285 Apilado_RamaYaEnMain_NoPreguntaALaPlataforma', (t) => {
   const { d, baseSha } = escenario(t);
   sh(d, 'push', '-q', 'origin', 'otro:main');

@@ -126,9 +126,14 @@ function frenarFiltrada(marker, n) {
   let art;
   try { art = JSON.parse(fs.readFileSync(path.join(repo, '.advisors', 'tests-result.json'), 'utf8')); } catch { return; }
   // la propia y la de cada repo hermano (la misma lectura que suite-freshness.js `filteredRuns`, que el despachador no carga)
-  const filtrados = art.filtered_run ? ['.'] : [];
+  // un total de partes cuenta como filtrado si alguna parte lo es
+  const conFiltro = (a) => Boolean(a && (a.filtered_run || (Array.isArray(a.parts) ? a.parts : []).some((x) => {
+    if (x && x.filtered) return true;
+    try { return Boolean(x && x.artifact && JSON.parse(fs.readFileSync(x.artifact, 'utf8')).filtered_run); } catch { return false; }
+  })));
+  const filtrados = conFiltro(art) ? ['.'] : [];
   for (const c of Array.isArray(art.companions) ? art.companions : []) {
-    try { if (c && c.artifact && JSON.parse(fs.readFileSync(c.artifact, 'utf8')).filtered_run) filtrados.push(path.basename(c.root || c.artifact)); } catch { /* un hermano ilegible lo miran los otros controles */ }
+    try { if (c && c.artifact && conFiltro(JSON.parse(fs.readFileSync(c.artifact, 'utf8')))) filtrados.push(path.basename(c.root || c.artifact)); } catch { /* un hermano ilegible lo miran los otros controles */ }
   }
   if (!filtrados.length) return;
   appendLog('gates.log', { name: 'tests-filtered', status: 'blocked', story: marker.storyId || null, step: n, filtrados });

@@ -543,13 +543,18 @@ correr_partes() {
       let a = null; try { a = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_e) { a = null; }
       // una parte conservada no corrió: su artefacto es el de su verde, y se dice de cuándo
       const conservada = kept === "1" ? { kept: true, kept_from: a ? a.ts : null } : {};
-      return { scope, exit: Number(exit), green: Number(exit) === 0, runner: a ? a.runner : null, totals: a ? a.totals : {}, artifact: file, ...conservada };
+      return { scope, exit: Number(exit), green: Number(exit) === 0, runner: a ? a.runner : null, totals: a ? a.totals : {}, artifact: file,
+        ...(a && a.filtered_run ? { filtered: true } : {}), ...conservada };
     });
+    // una parte con filtro hace filtrado al total: falta la suite completa de esa parte
+    const filtradas = parts.filter((x) => x.filtered).map((x) => x.scope);
     const suma = (k) => parts.reduce((n, x) => n + (Number.isFinite(x.totals && x.totals[k]) ? x.totals[k] : 0), 0);
     // cero pruebas corridas entre todas las partes no es verde (salida 6), como en una corrida de un solo proyecto
     let fin = Number(final);
     const corridas = suma("total") - suma("skipped");
-    if (fin === 0 && !(corridas > 0)) fin = 6;
+    // con filtro en todas las partes, que ninguna prueba lea lo tocado no es un rojo (como con un solo proyecto)
+    const ningunaLeeLoTocado = fin === 0 && !(corridas > 0) && parts.length > 0 && filtradas.length === parts.length;
+    if (fin === 0 && !(corridas > 0) && !ningunaLeeLoTocado) fin = 6;
     // una parte que dejó pruebas sin correr (salteadas sin motivo o que no se pudieron medir) sale 6 con pruebas
     // corridas: el total dice cuántas y en qué parte, no «ninguna corrió»
     const sinCorrer = suma("not_run");
@@ -562,6 +567,8 @@ correr_partes() {
         unscoped_reason: `parte(s) sin acotar: ${parts.filter((x) => x.exit === 7).map((x) => x.scope).join(", ")} — la cubre la CI del pedido` } : {}),
       totals: { total: suma("total"), passed: suma("passed"), failed: suma("failed"), skipped: suma("skipped"),
         ...(sinCorrer > 0 ? { not_run: sinCorrer } : {}) },
+      ...(filtradas.length ? { filtered_run: { mode: "filtered", parts: filtradas, full_suite_pending: true,
+        ...(ningunaLeeLoTocado ? { none_matched: true } : {}) } } : {}),
       parts,
       coverage: { per_new_file: {}, new_files_pct: null, threshold: null, meets_threshold: null,
         no_cross_check: "la cobertura está en el artefacto de cada parte (parts[].artifact)" },

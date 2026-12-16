@@ -748,11 +748,15 @@ function integracionesConPedido(repo, baseSha, { pedidoAbierto = consultarPedido
     const lineas = git(repo, ['rev-list', '--merges', '--parents', `--max-count=${INTEGRACIONES_MAX}`, `${baseSha}..HEAD`]).split('\n').filter(Boolean);
     for (const l of lineas) { const padres = l.split(' ').slice(1); if (padres.length === 2) candidatos.push(padres[1]); }
   }
+  // la rama del carril y la que sigue no son «otro pedido»: traer la propia del remoto no saca nada de la cuenta
+  const propias = new Set();
+  try { propias.add(git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim()); } catch (_e) { /* HEAD suelto */ }
+  try { propias.add(git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']).trim().replace(/^origin\//, '')); } catch (_e) { /* sin rama seguida */ }
   const out = [];
   for (const sha of [...new Set(candidatos)].filter((x) => ES_SHA.test(x))) {
     if (enRamaDeIntegracion(repo, sha)) continue;
     const ramas = git(repo, ['for-each-ref', '--points-at', sha, '--format=%(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')
-      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO);
+      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && !propias.has(r));
     if (!ramas.length) continue;
     const r = deLaDecision(null, `pedido\0${repo}\0${sha}`, () => pedidoAbierto({ sha, ramas, cwd: repo }));
     if (r && r.pedido) out.push({ sha, pedido: r.pedido, rama: r.rama });
@@ -768,7 +772,12 @@ function sinLoIntegrado(repo, baseSha, cambios, integraciones) {
   for (const { sha } of integraciones) {
     const desde = git(repo, ['merge-base', baseSha || 'HEAD', sha]);
     const traidos = new Set(cambiosDeGit(repo, [desde, sha]).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
-    const distintos = new Set(cambiosDeGit(repo, [sha, '--']).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
+    // distinto de la punta en la carpeta, en lo preparado o (con el merge ya commiteado) en lo commiteado: cualquiera de
+    // los tres es propio. Con el merge en curso, HEAD todavía no tiene la rama: lo commiteado no se compara
+    let commiteado = true;
+    try { git(repo, ['merge-base', '--is-ancestor', sha, 'HEAD']); } catch (e) { if (e.status !== 1) throw e; commiteado = false; }
+    const comparaciones = [[sha, '--'], ['--cached', sha, '--'], ...(commiteado ? [[sha, 'HEAD', '--']] : [])];
+    const distintos = new Set(comparaciones.flatMap((args) => cambiosDeGit(repo, args)).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
     for (const [ruta, c] of [...cambios]) {
       const deLaRama = traidos.has(ruta) && !distintos.has(ruta) && !(c.vieja && (distintos.has(c.vieja) || !traidos.has(c.vieja)));
       if (deLaRama) cambios.delete(ruta);
