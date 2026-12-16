@@ -1531,15 +1531,15 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   const corta = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
   assert.equal(corta.status, 2, corta.stderr);
   assert.match(corta.stderr, /la rama ya guardó contra main 2 archivo\(s\) que la lista no nombra/);
-  assert.match(corta.stderr, /--file '?src\/a\.js'? --file '?src\/x\.js'? --file '?src\/y\.js'?\n/);
-  assert.doesNotMatch(corta.stderr, /cupo de 8|--max-files/);
+  assert.match(corta.stderr, /"allowedFiles": \["src\/a\.js","src\/x\.js","src\/y\.js"\]\n/);
+  assert.doesNotMatch(corta.stderr, /cupo de 8|maxFiles/);
   assert.doesNotMatch(corta.stderr, /suelto/);
   assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's69.json')), 'sin firma no abre');
   // lo de la rama con un cupo pedido menor: el pedido para repedir lleva el cupo que hace falta
   const sinCupo = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
   assert.equal(sinCupo.status, 2, sinCupo.stderr);
   assert.match(sinCupo.stderr, /y un cupo de 3/);
-  assert.match(sinCupo.stderr, /--max-files 3/);
+  assert.match(sinCupo.stderr, /"maxFiles": 3/);
   // con todo lo de la rama en la lista, el cupo corto lo frena la lista misma, sin hablar de la rama
   const listaLarga = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
   assert.equal(listaLarga.status, 2, listaLarga.stderr);
@@ -1548,10 +1548,18 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   const completa = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'] })], { cwd: dir, ventana: true });
   assert.equal(completa.status, 0, completa.stderr);
   assert.equal(leerCarril(h, 's69').allowedFiles.length, 3);
-  // desde una subcarpeta, lo de arriba va con su ruta entera: la lista sugerida se puede repedir tal cual (Fable)
-  const sub = marker(tmp('home-'), 's69c', ['adhoc', 'set', pedido({ allowedFiles: ['a.js'] })], { cwd: path.join(dir, 'src'), ventana: true });
+  // desde una subcarpeta con lo guardado más arriba, la lista sugerida va desde la raíz, con --repo: se puede repedir
+  // tal cual (Fable, dos vueltas)
+  escribir(dir, 'web/w.js');
+  const hs = tmp('home-');
+  const sub = marker(hs, 's69c', ['adhoc', 'set', pedido({ allowedFiles: ['w.js'] })], { cwd: path.join(dir, 'web'), ventana: true });
   assert.equal(sub.status, 2, sub.stderr);
   assert.doesNotMatch(sub.stderr, /\.\.\//);
+  const sugerida = /Lista completa: "allowedFiles": (\[.*\]), con --repo '?([^'\n]*)'?$/m.exec(sub.stderr);
+  assert.ok(sugerida, sub.stderr);
+  const repedido = marker(hs, 's69c', ['adhoc', 'set', pedido({ allowedFiles: JSON.parse(sugerida[1]) }), '--repo', sugerida[2]], { cwd: path.join(dir, 'web'), ventana: true });
+  assert.equal(repedido.status, 0, repedido.stderr);
+  fs.rmSync(path.join(dir, 'web'), { recursive: true });
   // lo que ya entró a main en el remoto (sin traer main a mano) no se pide: se trae main antes de medir (Fable)
   git(dir, 'push', '-q', 'origin', 'pedido');
   const otro = path.join(raiz, 'otro');

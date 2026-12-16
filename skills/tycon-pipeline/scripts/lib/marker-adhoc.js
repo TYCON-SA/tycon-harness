@@ -809,7 +809,8 @@ function cmdAdhoc(sub, payloadJson) {
       const deLaRama = [];
       for (const repo of LISTA.reposDeLaLista(allowedFiles)) {
         // main al día antes de medir, como el freno antes de frenar: lo que ya entró por un merge no se pide
-        BASE.traerBase(repo);
+        const traida = BASE.traerBase(repo);
+        if (!traida.traida) console.error(`⚠️  marker.js adhoc set: ${traida.motivo}: mido contra el main que ya estaba en la copia, y puede pedir lo que ya entró.`);
         const r = BASE.loQueLaRamaYaGuardo(repo);
         if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
         deLaRama.push(...r.rutas);
@@ -823,8 +824,12 @@ function cmdAdhoc(sub, payloadJson) {
       const cupoNecesario = Math.max(cupoPedido, codigo, Math.ceil(total / 2));
       // con todo lo de la rama en la lista, el cupo lo juzga la lista misma (más abajo)
       if (faltan.length) {
-        // desde una subcarpeta, lo de arriba va con su ruta entera: la lista no acepta «..»
-        const rel = (f) => { const r = LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos); return String(r).split(/[\\/]/).includes('..') ? f : r; };
+        // desde una subcarpeta, lo de arriba no se puede nombrar (la lista no acepta «..» ni rutas enteras): con un solo
+        // repo, la lista sugerida va desde su raíz, con `--repo`
+        const conSubida = completa.some((f) => String(LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)).split(/[\\/]/).includes('..'));
+        const reposDeLaCompleta = LISTA.reposDeLaLista(completa);
+        const desdeLaRaiz = conSubida && reposDeLaCompleta.length === 1 ? reposDeLaCompleta[0] : null;
+        const rel = (f) => LISTA.relDeLaLista(f, desdeLaRaiz || carpetaDeLaLista, pedidaLista.hermanos);
         const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
         for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
@@ -833,7 +838,8 @@ function cmdAdhoc(sub, payloadJson) {
         } else {
           const conCupo = cupoNecesario > cupoPedido || cupoNecesario > topes.maximo;
           lineas.push(`  Pedilo una sola vez con la lista completa (${completa.length} archivos)${conCupo ? ` y un cupo de ${cupoNecesario}` : ''}: una firma, en vez de otra sobre cupo y otra por la lista al empujar.`);
-          lineas.push(`  Lista completa: ${completa.map((f) => `--file ${citar(rel(f))}`).join(' ')}${conCupo ? ` --max-files ${cupoNecesario}` : ''}`);
+          // en la forma del pedido JSON, la que usa una sesión; en la terminal, cada una va con --file
+          lineas.push(`  Lista completa: "allowedFiles": ${JSON.stringify(completa.map(rel))}${conCupo ? `, "maxFiles": ${cupoNecesario}` : ''}${desdeLaRaiz ? `, con --repo ${citar(desdeLaRaiz)}` : ''}`);
         }
         console.error(lineas.join('\n'));
         process.exit(2);
