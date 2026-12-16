@@ -321,30 +321,9 @@ function posicionales(args, conValor) {
  * contesta, la ref no se pudo mirar y no pasa. Fuera de alcance: editar a mano los archivos de `.git`.
  * `extra.tramo`: el tramo entero, con lo de antes del comando · `extra.anidado(cmd)`: lo mismo para un comando adentro.
  */
-// las acciones de `git config` que cambian la configuración, en su forma de opción
-const ACCIONES_QUE_ESCRIBEN_CONFIG = /^--(?:add|replace-all|unset|unset-all|remove-section|rename-section|edit)$|^-e$/;
-
-/**
- * Cómo se usa `git config`, de sus argumentos: `{ sueltos, sub, clave, lee, quita }`. `sueltos` son las palabras sin las
- * opciones ni sus valores (`--file .git/config`); `sub`, el subcomando si lo hay (`get`, `set`, `remove-section`…);
- * `lee`, si es `get`/`list` o `--get*`/`--list`; `quita`, si es `unset`.
- */
-function formaDeGitConfig(args) {
-  const sueltos = [];
-  for (let i = 0; i < args.length; i++) {
-    if (/^(?:-f|--file|--blob|-t|--type|--default|--comment|--value)$/.test(args[i])) { i++; continue; }
-    if (!args[i].startsWith('-')) sueltos.push(args[i]);
-  }
-  // la forma con subcomando (`git config set|unset|remove-section|rename-section <clave>`) y la de opciones
-  const sub = /^(?:get|list|set|unset|remove-section|rename-section)$/.test(sueltos[0] || '') ? sueltos[0] : null;
-  const clave = sub ? sueltos[1] : sueltos[0];
-  const lee = sub ? /^(?:get|list)$/.test(sub) : args.some((w) => /^--(?:get|get-all|get-regexp|list)$|^-l$/.test(w));
-  const quita = sub ? sub === 'unset' : args.some((w) => /^--(?:unset|unset-all)$/.test(w));
-  return { sueltos, sub, clave, lee, quita };
-}
-
 // si el repo de un `git remote add origin` ya tiene origin, o es uno de juguete que el mismo comando acaba de crear
 const origen = require('./bash-gate-origin.js');
+const { ACCIONES_QUE_ESCRIBEN_CONFIG, formaDeGitConfig, opcionDesconocida } = origen;
 const { recordado } = require('./bash-gate-decision-memo.js');
 
 function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
@@ -419,7 +398,8 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     // con una opción que no conozco antes del subcomando, la palabra del subcomando vale donde esté
     const suelta = sueltos.findIndex((w) => /^(?:remove-section|rename-section)$/.test(w));
     const deOrigin = (ns) => ns.some((n) => /^remote\.origin$/i.test(n));
-    if (pone || (seccion && deOrigin(nombres)) || (suelta >= 0 && deOrigin(sueltos.slice(suelta + 1, suelta + 3)))) out.push('cambiar a dónde apunta origin deja de probar qué está en la rama principal');
+    const dudosa = !lee && opcionDesconocida(args) && sueltos.some((n) => /^remote\.origin(?:\.|$)/i.test(n));
+    if (pone || dudosa || (seccion && deOrigin(nombres)) || (suelta >= 0 && deOrigin(sueltos.slice(suelta + 1, suelta + 3)))) out.push('cambiar a dónde apunta origin deja de probar qué está en la rama principal');
     return out;
   }
   if (c === 'git remote') {

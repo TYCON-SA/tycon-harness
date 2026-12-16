@@ -632,7 +632,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
     // la lista va relativa al repo (la ruta entera la rechaza `adhoc set`), con `--repo` para que se lea desde su raíz
     // y no desde la carpeta donde se pide, y con `datos`, que pide un carril nuevo
     // la ruta y la raíz son nombres de archivo: van escapadas, para que una comilla o un `$` no cambien el comando
-    const json = JSON.stringify({ reason: '<qué y por qué>', datos: 'sin-cambio', allowedFiles: [r.carpeta ? `${norm(r.carpeta)}/<cada archivo que cae>` : norm(r.archivo || filePath)] }).replace(/'/g, "'\\''");
+    const json = JSON.stringify({ reason: '<qué y por qué>', datos: 'sin-cambio', allowedFiles: [r.carpeta ? `${r.carpeta === '.' ? '' : `${norm(r.carpeta)}/`}<cada archivo que cae>` : norm(r.archivo || filePath)] }).replace(/'/g, "'\\''");
     const repo = r.repo ? ` --repo "${norm(r.repo).replace(/["$`\\]/g, '\\$&')}"` : '';
     const pedido = `${signatureCommand(MARKER_REL)} adhoc set '${json}'${repo}`;
     return [
@@ -643,7 +643,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Cómo seguir: pedí el camino rápido con la lista de los archivos que vas a tocar, corriendo este comando solo y en',
       '  su forma exacta (trae el cuadro, y una persona lo firma con su sí):',
       `   ${pedido}`,
-      r.carpeta ? `  El destino es una carpeta: la lista lleva cada archivo que cae en ella (${norm(r.carpeta)}/<nombre>), no la carpeta.` : '',
+      r.carpeta ? `  El destino es una carpeta${r.carpeta === '.' ? ' (la raíz del repo)' : ''}: la lista lleva cada archivo que cae en ella (${r.carpeta === '.' ? '' : `${norm(r.carpeta)}/`}<nombre>), no la carpeta.` : '',
       '  Si trabajás con una coordinadora, pedíselo a ella: ella le lleva el cuadro a una persona. O seguí con una historia.',
     ].filter((l) => l !== '').join('\n');
   }
