@@ -2292,11 +2292,16 @@ function otherProjectStalled(home, stalled, sessions, now) {
 
 // Las trabadas con un cuadro abierto que NO abrió ni relanzó la coordinación, por su sid: esa pregunta la contesta la
 // persona en la pestaña de la sesión (T-807), como la de otro proyecto que abrió a mano, y no es trabajo de la
-// coordinadora. La que avisa que Claude Code no le manda nada (`cuenta`) no entra: es de la máquina. Sin el registro de
-// las lanzadas, o sin poder leerlo o leer la sesión, ninguna queda afuera: ante la duda, despierta.
-function cuadroNotCoordinated(home, stalled) {
+// coordinadora. La que avisa que Claude Code no le manda nada (`cuenta`) no entra: es de la máquina. Con la marca de
+// dueño ausente esas preguntas sí van a la coordinadora (T-807), y ninguna queda afuera. Sin el registro de las
+// lanzadas, o sin poder leerlo, leer la sesión o leer la marca, tampoco: ante la duda, despierta.
+function cuadroNotCoordinated(home, stalled, now) {
   const cuadros = stalled.filter((x) => x.cuadro && !x.cuenta);
   if (!cuadros.length || !fs.existsSync(launchedFile(home))) return new Set();
+  try {
+    const g = require(path.join(__dirname, '..', 'lib', 'owner-away.js')).get({ estado: stateDir(home), ahora: now });
+    if (g.mark || g.problem) return new Set();
+  } catch { return new Set(); }
   const out = new Set();
   for (const x of cuadros) {
     let r;
@@ -2351,7 +2356,7 @@ function ownerWaitOnce(opts = {}) {
   const now = new Set();
   const others = otherProjectStalled(home, s.stalled, sessions, opts.now == null ? Date.now() : Number(opts.now));
   // el cuadro de una que no abrió la coordinación tampoco es suyo (T-1387): se trata igual que la de otro proyecto
-  for (const sid of cuadroNotCoordinated(home, s.stalled)) others.add(sid);
+  for (const sid of cuadroNotCoordinated(home, s.stalled, opts.now == null ? Date.now() : Number(opts.now))) others.add(sid);
   // el modo de la coordinadora, sólo si alguna trabada sin herramienta tiene el suyo: se lee de su conversación
   let modoLeido;
   const coordMode = () => (modoLeido === undefined ? (modoLeido = coordinatorMode(opts, me)) : modoLeido);
@@ -2620,7 +2625,7 @@ function ownerWaitLines(opts, sid, s) {
   const pending = s.stalled.filter((x) => x.sid !== sid && now - x.since >= STALLED_NOTICE_MS && !a.waits[x.sid]);
   // la regla de owner-wait: la trabada de otro proyecto no es trabajo de la coordinadora, tampoco en su aviso de cada turno
   const others = pending.length ? otherProjectStalled(home, pending, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
-  for (const sid of cuadroNotCoordinated(home, pending)) others.add(sid);
+  for (const sid of cuadroNotCoordinated(home, pending, now)) others.add(sid);
   // lo que este aviso dice queda anotado como dicho, igual que lo que dice owner-wait: si no, owner-wait lo repetía al
   // despertar y el turno siguiente lo volvía a nombrar
   let said = false;

@@ -3758,6 +3758,15 @@ test('T-1387 OwnerWait_CuadroDeUnaQueNoAbrioLaCoordinacion_NoDespierta @fix-T-13
       session(u.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
       assert.ok(u.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'sin registro, despierta');
     } finally { u.restore(); }
+    // con la marca de dueño ausente, la pregunta de la abierta a mano va a la coordinadora (T-807): despierta
+    const w = ownerWaitLab();
+    try {
+      fs.mkdirSync(C.coordinationDir(w.t.home), { recursive: true });
+      fs.writeFileSync(path.join(C.coordinationDir(w.t.home), 'launched.json'), JSON.stringify([]));
+      require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: w.t.state, quien: 'coordinadora', frase: 'me voy', ahora: NOW - 60000 });
+      session(w.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+      assert.ok(w.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'con el dueño ausente, despierta');
+    } finally { w.restore(); }
   } finally { restore(); }
 });
 
