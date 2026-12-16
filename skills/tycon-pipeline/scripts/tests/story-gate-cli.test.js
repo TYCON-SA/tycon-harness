@@ -946,11 +946,65 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   }
 });
 
+// 🔴 Falla con: sin camino rápido ni historia, en el repo del arnés, lo grave que el shell alcanza sin que se lea su
+//    nombre literal pasaba: un comodín que el shell expande a un control grave (`.githook?/pre-commit`,
+//    `scripts/hooks/*.js`; T-1310) y un nombre que sale de `$(…)` o de comillas invertidas dentro de una carpeta con
+//    controles graves (T-1311). Con la raíz del repo como destino (`cp x .`) el cartel mandaba a firmar un control que el
+//    comando no toca (T-1309), y el renglón del freno quedaba en gates.log sin el repo (T-1313)
+test('harness: sin carril, lo grave por un comodín o por un nombre armado frena; el cartel de la raíz y el repo del renglón (T-1309, T-1310, T-1311, T-1313)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.github/workflows/ci.yml', '.githooks/pre-commit', 'scripts/hooks/prod-access-guard.js', 'src/a.js', 'guides/story-format.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  const GRAVE = /RUTA DE RIESGO ALTO DEL ARNÉS/;
+  // T-1310: el comodín en una carpeta o en el nombre, como lo expande el shell
+  for (const cmd of [
+    'echo x >> .githook?/pre-commit', 'echo x >> .git*/pre-commit', 'echo x >> scripts/hook?/prod-access-guard.js',
+    "sed -i '' 's/a/b/' .gith*/workflows/ci.yml", 'echo x >> .github/*/ci.yml', "sed -i '' 's/a/b/' scripts/hooks/*.js",
+    'echo x >> scripts/hooks/prod-*', 'echo x >> scripts/hooks/pr?d-access-guard.js', 'echo x >> scripts/*/prod-access-guard.js',
+    "perl -pi -e 's/a/b/' scripts/hooks/*.js", 'echo x >> scripts/hoo[k]s/prod-access-guard.js',
+    // los de zsh que este lector no expande (pase adversarial de #2939): cuenta la carpeta de antes entera
+    'echo x >> **/prod-access-guard.js', 'echo x >> scripts/**/prod-access-guard.js', 'echo x >> scripts/hooks/prod-access-guard.(js|x)',
+  ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
+  // T-1311: la carpeta se sabe y el nombre no: puede ser cualquier archivo de adentro
+  for (const cmd of [
+    'echo x >> scripts/hooks/$(echo prod-access-guard.js)', 'echo x >> scripts/hooks/`echo prod-access-guard.js`',
+    'echo x > scripts/hooks/$(date +%s).js', "sed -i '' 's/a/b/' scripts/hooks/$(echo prod-access-guard.js)",
+    'echo x >> .githooks/"$(echo pre-commit)"',
+  ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
+  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave
+  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md',
+    'echo x >> src/**/a.js', 'echo x >> src/a.(js|ts)']) {
+    assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+  // T-1309: hacia la raíz del repo, el cartel dice que el destino es una carpeta y no manda a firmar un control de adentro
+  for (const cmd of ['cp /tmp/nota.md .', 'mv /tmp/nota.md ./']) {
+    const m = consola(cmd).block || '';
+    assert.match(m, GRAVE, cmd);
+    assert.match(m, /El destino es una carpeta/, `${cmd}: ${m}`);
+    assert.doesNotMatch(m, /"allowedFiles":\["\.githooks/, `${cmd}: ${m}`);
+  }
+  // T-1325: sin carril, un git restore o checkout que no se puede leer (una comilla en medio de una palabra) puede
+  // reponer cualquier archivo de su copia: si en ella hay algo grave, frena
+  for (const cmd of ['git restore .githooks/pre-comm"it"', 'git checkout -- .githooks/pre-c"omm"it', 'git restore -- .gith"ooks"']) {
+    assert.match(consola(cmd).block || '', GRAVE, cmd);
+  }
+  // T-1313: el renglón del freno en gates.log lleva el repo
+  const renglon = enHijo(tcg, `const fs=require('fs'),path=require('path');const io=require(${JSON.stringify(IO)});io.evaluate({filePath:process.argv[1],sessionId:'s-h',via:'Edit',stateDir:process.argv[2]});const l=fs.readFileSync(path.join(process.argv[2],'gates.log'),'utf8').trim().split('\\n').map(JSON.parse).filter((x)=>x.kind==='no-lane-high-risk');process.stdout.write(JSON.stringify(l))`, [path.join(clon, '.githooks', 'pre-commit')]);
+  assert.equal(renglon.length, 1, JSON.stringify(renglon));
+  assert.equal(fs.realpathSync(renglon[0].repoPath), fs.realpathSync(clon), JSON.stringify(renglon));
+});
+
 // 🔴 Falla con: sin camino rápido, un destino con comodín (también en una carpeta) o con una variable que el lector no
 //    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
 //    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo
 //    que sólo alcanza archivos comunes sigue pasando
-test('harness: un destino con comodín o con una variable sin resolver no esquiva la ruta grave (pase-2888-clase-1, 2 y 6, pendiente-12)', () => {
+test('harness: un destino con comodín o con una variable sin resolver no esquiva la ruta grave (pase-2888-clase-1, 2 y 6, freno-escrituras-enlace-dentro-de-carpeta)', () => {
   const tcg = tcgDeMentira('harness-repo.js');
   const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
   fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
@@ -991,7 +1045,7 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', 'echo x > /tmp/x*.md']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
-  // un enlace simbólico dentro de la carpeta destino (pendiente-12): lo que cae en `notas/enlace` escribe adonde apunta.
+  // un enlace simbólico dentro de la carpeta destino (freno-escrituras-enlace-dentro-de-carpeta): lo que cae en `notas/enlace` escribe adonde apunta.
   // Con enlaces a archivos comunes, la copia a la carpeta sigue pasando
   fs.mkdirSync(path.join(clon, 'notas'));
   fs.mkdirSync(path.join(clon, 'comunes'));

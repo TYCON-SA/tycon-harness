@@ -448,6 +448,8 @@ function porLaDecision({ argv = process.argv.slice(1), env = process.env, casa, 
   // dice el cuadro cambió desde la pregunta (otro pedido con ese número, otro repo), no firma
   const pase = OD.paseDelGuion({ codigo, firma: EMERGENCIA, argv, casa: deLaCuenta, sesion: env.CLAUDE_CODE_SESSION_ID, cwd });
   if (!pase.ok) return no(1, `emergency: ${pase.motivo}`);
+  // como en `exigir`: el guion que sale con 0 deja la decisión aplicada, aunque el gancho haya muerto (T-1346)
+  OD.aplicadaAlSalir({ casa: deLaCuenta, codigo: pase.codigo });
   const firmante = signer || (() => { try { return os.userInfo().username; } catch (_) { return null; } })();
   const r = (append || appendDeVerdad)({
     signature: EMERGENCIA, via: 'click', signer: firmante, orderedBy: firmante, target: comando, reason: p.motivo, source: `owner-decisions ${pase.codigo}`, home: deLaCuenta,

@@ -1556,7 +1556,7 @@ function preparado(m, salientes = [], home) {
   const suspendido = preparadoPorLaSuspension(m, home);
   if (suspendido) return suspendido;
   if (!pasoPreparado(m)) return { texto: textoSinPreparar() };
-  const pase = paseSinResultado(m);
+  const pase = paseSinResultado(m) || paseConHallazgosDespuesDePreparar(m);
   if (pase) return { texto: pase };
   const fotos = m.prepareCommitHuellas;
   // una foto vacía es la de una toma que falló al cerrar el paso: falta, no «no hay nada»
@@ -1631,6 +1631,44 @@ function paseSinResultado(m) {
     return `🔒 el pase adversarial no tiene resultado (${v.motivo}${v.runId ? `, ${v.runId}` : ''}): el pedido y el empuje lo esperan; ${como}.`;
   } catch (e) {
     return `🔒 no pude leer el resultado del pase adversarial (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
+  }
+}
+
+/**
+ * El pase adversarial que anotó hallazgos confirmados después del último cierre de «Preparar» (T-1327). Con el pase
+ * abierto, «Preparar» sigue (T-1297), y su freno de críticos abiertos o diferidos no vio esos hallazgos. Si todos se
+ * difieren, el código no cambia y la foto sigue igual: el pedido salía sin ese freno. Lo que sale espera a que se vuelva a
+ * preparar, con los hallazgos escritos en `findings.json` (lo único que lee ese freno; el resultado del pase no los
+ * escribe): el archivo tiene que ser de después del resultado. El texto del freno, o null. Sin la hora del cierre de
+ * «Preparar», o sin poder mirar `findings.json`, no se sabe qué vio: frena.
+ */
+function paseConHallazgosDespuesDePreparar(m) {
+  try {
+    if (!require('./run-mode.js').has(m, 'adversarial-pass')) return null;
+    const pases = (Array.isArray(m.adversarialPasses) ? m.adversarialPasses : []).filter((p) => p && p.tipo === '5b');
+    const ultimo = pases[pases.length - 1];
+    if (!ultimo || !(Number(ultimo.confirmados) > 0)) return null;
+    const tiempos = m.stepTimings || {};
+    const cierre = Date.parse((tiempos[PASO_PREPARAR] || tiempos['8'] || {}).completedAt);
+    const anotado = Date.parse(ultimo.ts);
+    const pedir = 'Escribí sus hallazgos con pipeline.js write-findings y volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.';
+    if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) {
+      // un modo de trabajo sin «Hallazgos» no tiene findings.json ni ese freno: alcanza con haber vuelto a preparar
+      if (!require('./run-mode.js').has(m, 'findings')) return null;
+      // la carpeta de la corrida, como la elige «Preparar» (la del marcador, con la historia desde la carpeta del repo)
+      const repo = path.resolve(m.repoPath || process.cwd());
+      const story = m.storyPath ? path.resolve(repo, String(m.storyPath)) : undefined;
+      const rd = require('./run-dir.js').resolveRunDir(repo, String(m.storyId), false, story, { marker: m });
+      let escrito = NaN;
+      try { escrito = fs.statSync(path.join(rd, 'findings.json')).mtimeMs; } catch (_) { /* sin carpeta o sin archivo: no se sabe */ }
+      if (Number.isFinite(escrito) && escrito >= anotado) return null;
+      return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s) y ${Number.isFinite(escrito) ? 'findings.json es de antes de ese resultado' : 'no encuentro el findings.json de la corrida'}: el freno de críticos abiertos o diferidos no los vio. ${pedir}`;
+    }
+    const diferidos = Number(ultimo.diferidos) > 0 ? `, ${ultimo.diferidos} diferido(s)` : '';
+    const cuando = Number.isFinite(cierre) ? 'después del último cierre de «Preparar el pull request»' : 'y no sé a qué hora se cerró «Preparar el pull request»';
+    return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s)${diferidos} ${cuando}: el freno de críticos abiertos o diferidos no los vio. ${pedir}`;
+  } catch (e) {
+    return `🔒 no pude ver si el pase adversarial anotó hallazgos después de «Preparar el pull request» (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
   }
 }
 
@@ -1934,6 +1972,11 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   if (!cs.length && !dudas.length) return null;
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
+  // un comando que sólo empuja mezclas con main a una rama ya empujada no es trabajo del carril (T-1303): sale como sin él
+  if (!dudas.length && cs.every((c) => c.tipo === 'push' && !c.opaco) && esSoloEmpujar(command, cs, home, donde) && cs.every(empujaSoloMezclaConMain)) {
+    for (const c of cs) anotarMezclaConMain(sid, home, c);
+    return null;
+  }
   const base = require('./adhoc-base.js');
   const raiz = (p) => SO().raizDe(p);
   // los repos se eligen en un solo lugar: el tope, la pantalla y los datos leen `delCarril`; el riesgo, también `delComando`
@@ -1997,6 +2040,10 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
   // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
   // siempre con el carril abierto (abajo)
+  // un commit en un repo que el carril no mide, con archivos fuera de la lista (escritos por un guion: el portón de edición
+  // no los vio), tampoco pasa (T-1234)
+  const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz) : null;
+  if (enOtro) return enOtro;
   if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return f && f.pregunta ? { pregunta: f.pregunta } : null; }
   const { pantalla, datos } = v;
   const de = `del camino rápido «${String(a.reason).slice(0, 160)}»`;
@@ -2166,7 +2213,13 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
   const { cs } = leerComando(command, donde, 0, [], home);
   const gits = gitsDelShell(command, donde, home);
   const guardaAntes = loQueGuardaAntes(gits);
+  // el atajo de la mezcla con main sólo vale para un comando que no hace otra cosa que empujar (un `am`, un `revert` o un
+  // `pull` antes del empuje sumarían commits que el atajo no midió)
+  const soloEmpuja = !guardaAntes.preparado && !guardaAntes.cambiado && !guardaAntes.sinSeguir && !guardaAntes.rutas.length
+    && !guardaAntes.refs.length && esSoloEmpujar(command, cs, home, donde);
   for (const c of cs.filter((x) => x.tipo === 'pr' || (x.tipo === 'push' && !x.simulado && !x.borrado))) {
+    // traer main a una rama ya empujada no pide carril (T-1303): lo de riesgo alto ya salió con el suyo, la CI prueba
+    if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
     try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
@@ -2275,6 +2328,57 @@ function archivosQueSalen(raiz, c) {
   const ver = ['-c', 'core.quotepath=false'];
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
+}
+/**
+ * ¿El empuje sólo trae main a una rama ya empujada? (T-1303). Lo nuevo para el remoto (lo que no tienen ni su rama ni
+ * main) son sólo commits de mezcla con un padre en main, y lo propio de cada mezcla (los archivos que difieren de todos
+ * sus padres: el choque resuelto) son archivos que la rama ya le llevaba a main. Lo de riesgo alto de la rama ya salió
+ * con su carril; el resto lo prueba la CI del pedido. Un commit común, una mezcla con otra rama, un archivo nuevo en la
+ * resolución, un empuje que no avanza la rama (forzado), una rama compartida o sin empujar, o lo que git no contesta: false.
+ */
+function empujaSoloMezclaConMain(c) {
+  try {
+    if (c.tipo !== 'push' || c.simulado || c.borrado || c.incierto) return false;
+    const raiz = RAIZ(c.dir);
+    const destino = destinoDelEmpuje(c);
+    if (!raiz || !destino.rama || destino.compartida || !c.origen || /[$`]/.test(c.origen) || c.origen.startsWith('-')) return false;
+    // el remoto, por su nombre: sin escribirlo, el de empuje de la rama. Una dirección o una ruta no tiene rama de
+    // seguimiento que diga qué ya tiene: no vale
+    const actual = gitEn(raiz, ['symbolic-ref', '--short', '-q', 'HEAD']);
+    const remoto = c.remoto || (actual ? gitEn(raiz, ['for-each-ref', '--format=%(push:remotename)', `refs/heads/${actual}`]) : null);
+    if (!remoto || !/^[\w.-]+$/.test(remoto) || !gitEn(raiz, ['remote', 'get-url', remoto])) return false;
+    const sha = (ref) => gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    const punta = sha(c.origen);
+    const antes = sha(`refs/remotes/${remoto}/${destino.rama}`);
+    const main = [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`].map(sha).find(Boolean);
+    if (!punta || !antes || !main || punta === antes) return false;
+    const ancestro = (a, b) => spawnSync('git', ['-C', raiz, 'merge-base', '--is-ancestor', a, b], { windowsHide: true }).status === 0;
+    if (!ancestro(antes, punta)) return false;
+    const nuevos = (gitEn(raiz, ['rev-list', '--parents', punta, '--not', antes, main]) || '').split('\n').filter(Boolean);
+    if (!nuevos.length) return false;
+    const ver = ['-c', 'core.quotepath=false'];
+    const yaLlevaba = nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${main}...${antes}`, '--']));
+    if (!yaLlevaba) return false;
+    const delPedido = new Set(yaLlevaba);
+    // lo que la rama le lleva a main después tiene que ser lo que ya le llevaba: una mezcla que descarta lo de main
+    // (`-s ours`, `checkout --ours`, un `rm`) o que suma un archivo nuevo no es traer main
+    const despues = nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${main}...${punta}`, '--']));
+    if (!despues || !despues.every((f) => delPedido.has(f))) return false;
+    return nuevos.every((linea) => {
+      const [m, ...padres] = linea.split(' ');
+      if (padres.length < 2 || !padres.some((p) => ancestro(p, main))) return false;
+      const porPadre = padres.map((p) => nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', p, m, '--'])));
+      if (porPadre.some((l) => !l)) return false;
+      const propios = porPadre[0].filter((f) => porPadre.every((l) => l.includes(f)));
+      return propios.every((f) => delPedido.has(f));
+    });
+  } catch (_) { return false; }
+}
+function anotarMezclaConMain(sid, home, c) {
+  try {
+    const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+    require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `empuje de una mezcla con main (${c.forma}): sólo trae main y resuelve choques en archivos que la rama ya llevaba; sale sin carril, la CI del pedido lo prueba (T-1303)` });
+  } catch (_) { /* sale igual: el registro no decide */ }
 }
 // ¿el commit suma lo cambiado sin preparar (`-a`, `--all`, o la `a` en un grupo de letras antes de una que lleva valor)?
 const CON_VALOR = new Set(['m', 'F', 'c', 'C', 't']);
@@ -2473,6 +2577,43 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   }
   if (!fuera.length) return null;
   if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
+  const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+}
+
+/**
+ * Un carril con lista tampoco commitea en un repo que no mide (T-1234, decisión del dueño del 15/12): el portón de edición
+ * frena escribir ahí, pero no ve lo que escribe un guion o un intérprete. Lo preparado y lo cambiado con seguimiento de
+ * ese repo pasa por la misma comparación que una edición (el laboratorio de un cazador pasa, como al editar). Lo que
+ * git no contesta no pasa. `{ texto }` o null; sin lista, null.
+ */
+function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
+  if (!a || !Array.isArray(a.allowedFiles) || !commits.length) return null;
+  const LISTA = require('./adhoc-list.js');
+  const io = require('./story-gate-io.js');
+  const gate = require('./story-gate.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  const delegado = a.via === 'delegacion' || a.via === 'avisado';
+  const fuera = [];
+  const vistos = new Set();
+  for (const c of commits) {
+    let r = null;
+    try { r = raiz(c.dir); } catch (_) { r = null; }
+    if (!r || repos.includes(r) || vistos.has(r)) continue;
+    vistos.add(r);
+    const preparados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '-z']);
+    const cambiados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '-z']);
+    if (preparados === null || cambiados === null) {
+      io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: no pude medir el commit en otro repo (${r})` });
+      return { texto: `🔒 GUARDAR: no pude medir qué guarda este commit en ${r}, un repo que el camino corto no mide. Sin medir no guarda: arreglá eso y repetí el comando.` };
+    }
+    for (const rel of new Set([...preparados.split('\0'), ...cambiados.split('\0')].filter(Boolean))) {
+      const abs = path.join(r, rel);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+    }
+  }
+  if (!fuera.length) return null;
+  io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista en otro repo`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
   return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
 }
@@ -2733,7 +2874,13 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
   const salida = harness
     ? '  Sacalos del cambio, o ampliá la lista con «marker.js adhoc set»: vuelve a pedir el sí de una persona, y por delegación la lista nueva contiene entera la firmada.'
     : '  Sacalos del cambio, o pedile al dev que amplíe la lista: con su sí, corré «marker.js adhoc set» con la lista nueva, solo; lo aprueba él en la ventana o el cuadro, como al abrir.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
+  // sacarlos del cambio no pide firma: devolver a la base lo que una prueba regrabó pasa el carril aunque no esté en la
+  // lista (T-1294), y sin decirlo la sesión cerraba el carril y pedía otro (T-1342)
+  const sacar = '  Para sacar del cambio lo que no es tuyo (lo que regrabó una prueba, por ejemplo): `git restore -- <ruta o carpeta>`,\n' +
+    '  corrido solo, sin otros comandos en la línea. El camino corto deja volver al último commit aunque no esté en la lista,\n' +
+    '  sin otra firma. Si lo preparaste con `git add`, `git restore --staged --worktree -- <ruta>`. Un archivo nuevo (sin\n' +
+    '  seguir por git, o preparado sin estar en el último commit) no tiene a dónde volver: se borra o se mueve fuera de la copia.';
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────

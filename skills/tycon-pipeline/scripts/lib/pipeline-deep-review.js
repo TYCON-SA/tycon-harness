@@ -248,7 +248,8 @@ function criterioDeLaMatriz(args, { model, extras }) {
   // alcance declarado no se sabe el tamaño: cuenta como grande, como hoy cuenta NORMAL
   const alcance = Array.isArray(args.files) && args.files.length ? args.files : historiaDeclara(args.story);
   const archivosDeCodigo = alcance.filter((f) => codeFiles.isCode(f, { extra: stackConfig.orgExtra() })).length;
-  const delicada = args.delicate || computeDelicate({ story: args.story, repo: args.repo, planText: '' });
+  // sin historia (el camino corto, T-1339), lo delicado se mide con los archivos del carril
+  const delicada = args.delicate || computeDelicate({ story: args.story, repo: args.repo, planText: '', ...(args.delCarril && !args.story ? { files: args.files, delCarril: true } : {}) });
   // todo documentación según el tamaño de la corrida: sólo así una historia sin archivos de código se queda sin pase
   const soloDocumentacion = alcance.length > 0 && alcance.every((f) => runSizeLib.classifyFile(f).kind === 'doc');
   const celda = (dense) => POLITICA.codeReview({ delicate: !!delicada.value, codeFiles: archivosDeCodigo, onlyDocs: soloDocumentacion,

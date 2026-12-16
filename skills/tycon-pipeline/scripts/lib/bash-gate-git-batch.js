@@ -504,6 +504,15 @@ function escriturasDeGit(cmd, sesion) {
       if (sinVer) { ilegibles.push(`${comoSeEscribio.trim()} (no pude resolver la carpeta de \`${sinVer}\`)`); continue; }
       if (!fija && !trabajo && (lectura.demasiadas || lectura.sinResolver.length)) { ilegibles.push(`${comoSeEscribio.trim()} (no sé en qué carpeta corre)`); continue; }
       if (trabajo) dirs = dirs.map((d) => resolveTarget(trabajo, d, process.platform, { homeVariable: true }));
+      // el lector de palabras corta en una comilla que abre en medio de una palabra (`--source='x'`, `:!'a "'`), y bash
+      // no: lo que lee ya no es lo que corre git, y una opción puede quedar adentro de una ruta (T-1325)
+      // (desde la orden de git: una comilla del prefijo de ambiente o de una opción, `LANG="C"`, `-c k="v"`, no toca las rutas)
+      const delTramo = String(tramo).slice(0, corte);
+      const desdeLaOrden = delTramo.search(new RegExp(`(?:^|\\s)${sub}(?=\\s|$)`));
+      if (sub !== 'apply' && sub !== 'am' && comillaEnMedio(desdeLaOrden < 0 ? delTramo : delTramo.slice(desdeLaOrden))) {
+        ilegibles.push(`${comoSeEscribio.trim()} (una comilla en medio de una palabra)`);
+        continue;
+      }
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
         const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
@@ -709,6 +718,28 @@ function archivosDeReponer(sub, args, dir, tramo) {
   return rutas.length ? archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta: true }) : { destinos: [], ilegibles: [] };
 }
 
+/**
+ * Si el texto tiene una comilla que abre pegada a lo anterior de su palabra (`a'b'`, `--source="x"`) o que cierra pegada
+ * a lo que sigue (`'src/a'.js`), fuera de otras comillas y sin barra delante. Una palabra entera entre comillas
+ * (`'src/a.js'`) no cuenta.
+ */
+function comillaEnMedio(texto) {
+  let modo = '';
+  // la comilla que cierra con más palabra detrás: bash junta los pedazos (`'command-vars'.js` es `command-vars.js`)
+  const cierraEnMedio = (k) => k + 1 < texto.length && !/[\s;&|()<>]/.test(texto[k + 1]);
+  for (let k = 0; k < texto.length; k++) {
+    const ch = texto[k];
+    if (modo === "'") { if (ch === "'") { if (cierraEnMedio(k)) return true; modo = ''; } continue; }
+    if (ch === '\\') { k++; continue; }
+    if (modo === '"') { if (ch === '"') { if (cierraEnMedio(k)) return true; modo = ''; } continue; }
+    if (ch === "'" || ch === '"') {
+      if (k > 0 && !/[\s;&|()<>]/.test(texto[k - 1])) return true;
+      modo = ch;
+    }
+  }
+  return false;
+}
+
 /** El mensaje del camino corto con lista cuando no se puede ver qué escribe un comando de git. */
 function mensajeGitSinVer(ilegibles, via) {
   return [
@@ -748,4 +779,60 @@ function frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoot
   return { block: mensajeGitSinVer(deGit.ilegibles, via) };
 }
 
-module.exports = { raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+// las dos de volver a la base viven acá, con el lector de git que usan (el despachador del freno tiene un tope de letras)
+/**
+ * ¿`cmd` es sólo `git [-C <carpeta>] restore|checkout` con opciones de una lista cerrada (T-1294)? Lo que el freno lee
+ * como fuente tiene que ser la que usa git: una opción abreviada (`--sourc=`, `--so`), pegada (`-WsHEAD~1`), repetida o
+ * expandida por el shell (llaves, comodines, `~`) podría darle otra. Ante la duda, no es simple.
+ */
+function formaSimpleDeReponer(cmd) {
+  const texto = String(cmd).trim();
+  // sin comillas: una que abre en medio de una palabra la parte distinto que bash
+  if (/[;&|$`<>()\\\n{}*?[\]"']/.test(texto)) return false;
+  const w = texto.split(/ +/);
+  let i = 0;
+  if (w[i++] !== 'git') return false;
+  if (w[i] === '-C') i += 2;
+  const sub = w[i++];
+  if (sub !== 'restore' && sub !== 'checkout') return false;
+  let fuentes = 0;
+  let corte = false;
+  for (; i < w.length; i++) {
+    const x = w[i];
+    // `~` lo expande el shell; `:` abre la magia de rutas de git
+    if (!x || x.startsWith('~') || x.startsWith(':')) return false;
+    if (corte || !x.startsWith('-')) continue;
+    if (x === '--') { corte = true; continue; }
+    if (sub === 'restore' && (x === '--staged' || x === '-S' || x === '--worktree' || x === '-W')) continue;
+    if (sub === 'restore' && (x === '--source' || x === '-s')) { fuentes++; i++; if (!w[i] || w[i].startsWith('-')) return false; continue; }
+    if (sub === 'restore' && /^--source=[^-]/.test(x)) { fuentes++; continue; }
+    return false;
+  }
+  return fuentes <= 1;
+}
+
+/**
+ * Lo que se le suma al freno de «fuera de la lista» cuando el comando lleva, entre otros, un `git restore|checkout` en
+ * la forma simple que, corrido solo desde la carpeta de la sesión, devuelve este archivo a la base en la copia propia
+ * (`git restore -- x && git status`): esa salida existe (T-1294) y sin decirlo la sesión cerraba el carril y pedía otra
+ * firma (T-1342). El tramo se juzga aislado, con la misma regla y la misma medida que lo dejarían pasar: si el tramo solo
+ * frenaría (otra fuente, opciones, otro índice, lo preparado, otra carpeta), no hay pista. Sólo dice: lo que pasa lo
+ * sigue decidiendo `formaSimpleDeReponer`. Vacío si no aplica.
+ */
+function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, registrarFalla }) {
+  try {
+    if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list') return '';
+    const propia = raizDeTrabajo(baseCwd);
+    if (!propia || raizDeTrabajo(path.dirname(abs)) !== propia) return '';
+    const tramos = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim());
+    // un `cd` del comando cambia desde dónde se lee el tramo: medido desde la sesión, `git restore .` repondría otro alcance
+    if (tramos.some((t) => /^(?:cd|pushd|popd)(?:\s|$)/.test(t))) return '';
+    const tramo = tramos
+      .find((t) => formaSimpleDeReponer(t) && (escriturasDeGitParaElFreno(t, baseCwd, registrarFalla).aLaBase || []).includes(abs));
+    if (!tramo) return '';
+    return `  Si sólo querés devolverlo al último commit, corré \`${tramo}\` solo, sin otros comandos en la misma línea:\n` +
+      '  el camino corto deja volver a la base un archivo de tu copia aunque no esté en la lista, sin otra firma.\n';
+  } catch (e) { registrarFalla(e); return ''; }
+}
+
+module.exports = { formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };

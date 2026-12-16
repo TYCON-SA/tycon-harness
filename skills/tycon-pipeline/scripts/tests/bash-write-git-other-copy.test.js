@@ -584,3 +584,90 @@ test('T20 RestoreToTheBaseInOwnCopy_Passes — volver al último commit en la co
   // la forma simple sigue pasando
   assert.equal(gate('git restore src/other.js'), '');
 });
+
+// T21 QuoteOpeningMidWord_Unreadable
+// 🔴 Falla con: el lector de palabras corta en cada comilla que abre en medio de una palabra (`:!'a "'`, `--source='x'`),
+// distinto que bash: con `git restore src/other.js :!'a "' -s HEAD~1 :!y'"'` no veía ninguna escritura y el camino
+// corto dejaba pasar, mientras git escribía `src/other.js` con lo de HEAD~1 (T-1325). Con una comilla así el comando no
+// se puede leer: frena con la lista. Lo que no tiene una comilla en medio se sigue leyendo.
+test('T21 QuoteOpeningMidWord_Unreadable — comillas que abren en medio de una palabra', () => {
+  const { own, gate } = setup();
+  // dos commits: HEAD~1 existe, como en el caso del hallazgo
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'b\n');
+  git(own, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qam', 'dos');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  for (const command of [
+    `git restore src/other.js :!'a "' -s HEAD~1 :!y'"'`,
+    "git restore --source='HEAD' src/other.js",
+    "git checkout -- src/o'th'er.js",
+    'git restore src/other"".js',
+    // y la que cierra con más palabra detrás: bash junta los pedazos (pase adversarial de #2939)
+    "git restore 'src/other'.js",
+    'git restore "src/other".js',
+  ]) {
+    const read = escriturasDeGit(command, own);
+    assert.match(read.ilegibles.join('\n'), /comilla en medio de una palabra/, command);
+    assert.match(gate(command), CANNOT_SEE, command);
+  }
+  // una comilla en el prefijo de ambiente o en una opción de git, antes de la orden, no toca las rutas: se lee como siempre
+  for (const command of ['LANG="C" git checkout main', 'FOO="x" git restore src/listed.js', 'git -c advice.detachedHead="false" checkout main',
+    'git -c user.name="a b" checkout -b otra']) {
+    assert.doesNotMatch(escriturasDeGit(command, own).ilegibles.join('\n'), /comilla en medio/, command);
+  }
+  // sin comilla en medio, se lee como siempre: la ruta entre comillas enteras y la de la lista
+  assert.ok(escriturasDeGit("git restore 'src/other.js'", own).destinos.includes(path.join(own, 'src', 'other.js')));
+  fs.writeFileSync(path.join(own, 'src', 'listed.js'), 'c\n');
+  assert.equal(gate('git restore "src/listed.js"'), '');
+});
+
+// T22 RestoreChained_SaysToRunItAlone
+// 🔴 Falla con: `git restore -- <carpeta> && git status` frenado como fuera de la lista sin decir que el restore solo pasa:
+// la sesión cerraba el carril y pedía otra firma para sacar del cambio lo que una prueba regrabó (T-1342).
+test('T22 RestoreChained_SaysToRunItAlone — la carpeta sola pasa; encadenado frena con la salida; en otra copia, sin ella', () => {
+  const { own, other, gate } = setup();
+  fs.mkdirSync(path.join(own, 'capturas'));
+  fs.writeFileSync(path.join(own, 'capturas', 'a.js'), 'a\n');
+  fs.writeFileSync(path.join(own, 'capturas', 'b.js'), 'a\n');
+  git(own, 'add', 'capturas');
+  git(own, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'capturas');
+  const regrabar = () => { for (const f of ['a.js', 'b.js']) fs.writeFileSync(path.join(own, 'capturas', f), 'regrabada\n'); };
+  regrabar();
+  const SOLO = /corré `[^`]*` solo/;
+  // encadenado con lecturas: frena (otra parte del comando podría escribir) y dice el tramo exacto que pasa solo
+  const encadenado = gate('git restore -- capturas && git status --short | wc -l');
+  assert.match(encadenado, OUT_OF_LIST);
+  assert.match(encadenado, /corré `git restore -- capturas` solo/);
+  // solo, la carpeta entera vuelve a la base y pasa
+  assert.equal(gate('git restore -- capturas'), '');
+  // una escritura que no vuelve a la base no lleva la pista: fuera de la lista, como siempre
+  assert.doesNotMatch(gate('echo x > src/other.js && git status'), SOLO);
+  // la pista sólo sale si el tramo, solo, pasaría: otra fuente, opciones, otro repo u otro índice, otra carpeta o un
+  // comando que ya va solo no la llevan (revisión de Fable)
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  for (const command of [
+    'git restore --source HEAD~1 -- capturas && git status',
+    'git restore --so HEAD~1 src/other.js && git status',
+    'git restore -WsHEAD~1 src/other.js && git status',
+    'git restore -q src/other.js',
+    'git restore -q src/other.js && git status',
+    'git restore -- "src/other.js" && git status',
+    `GIT_DIR=${other}/.git git checkout HEAD -- src/other.js && git status`,
+    'GIT_INDEX_FILE=/tmp/otro-indice git checkout -- src/other.js && git status',
+    'cd src && git restore other.js',
+    // medido desde la sesión, `git restore .` repondría la copia entera (segunda revisión de Fable)
+    'cd src && git restore .',
+  ]) assert.doesNotMatch(gate(command), SOLO, command);
+  // lo preparado en el índice no vuelve a la base con un restore del índice: sin pista
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'staged\n');
+  git(own, 'add', 'src/other.js');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  assert.doesNotMatch(gate('git restore src/other.js && git status'), SOLO);
+  // lo que el freno de guardar promete para lo preparado: el índice y la copia, juntos, vuelven a la base y pasan
+  assert.equal(gate('git restore --staged --worktree -- src/other.js'), '');
+  git(own, 'reset', '-q', 'src/other.js');
+  // en otra copia, volver a la base borraría lo que otra sesión no guardó: frena sin la pista
+  fs.writeFileSync(path.join(other, 'src', 'other.js'), 'c\n');
+  const otra = gate(`git -C ${other} restore src/other.js && git status`);
+  assert.match(otra, OUT_OF_LIST);
+  assert.doesNotMatch(otra, SOLO);
+});

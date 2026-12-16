@@ -593,7 +593,7 @@ Lo que cambió adentro de un archivo de código (`.js`, `.ts`, `.tsx`, `.cs`) lo
 
 Que los textos lleven la vuelta chica, o ninguna, lo decide el dueño: es una línea de `lib/review-change-policy.js`.
 
-Una prueba o un texto no piden otra vuelta: lo decide `lib/reloop-code.js`. Una prueba es lo que `isTestPath` (`lib/atdd-order.js`) reconoce en la ruta desde la raíz de su repo (la carpeta con `.git` más cercana): `*.test.ts`, `*.spec.ts`, `test_*.py`, `*Tests.cs`, el código dentro de una carpeta de pruebas. Un texto es lo que no es código (un `.md`, un `.json`). Un archivo sin raíz de repo cuenta como código: ante la duda, se revisa. Con un arreglo de código y uno de prueba, la vuelta mira el de código. El re-loop reducido (`smart-reloop`) usa la misma regla: un delta de sólo pruebas no repite revisores. Una vuelta sin código se cierra sola, también pasado el tope: sin revisores, sin firma y sin nota de repensar. Tampoco se cierra sola con algo que cuenta siempre aunque no sea código (`cuentaSiempre` de `lib/reloop-code.js`): una instrucción para un agente (skills, agents, steps, guides, un CLAUDE.md o AGENTS.md; una prueba que vive en una de esas carpetas, como `src/hooks/useX.test.ts`, sigue siendo una prueba), una imagen que compara una prueba visual, lo sensible. «Preparar el pull request» usa el mismo lector y, de lo que el re-loop no revisa, perdona sólo lo que no se ejecuta: una prueba del proyecto, una imagen suelta, y la guía, el informe o una imagen de la historia en su carpeta qa, fuera de una carpeta que la app sirve o compila. Lo demás (una nota suelta, la configuración, el estado del sprint, la historia) sigue sus reglas de papeleo.
+Una prueba o un texto no piden otra vuelta: lo decide `lib/reloop-code.js`. Una prueba es lo que `isTestPath` (`lib/atdd-order.js`) reconoce en la ruta desde la raíz de su repo (la carpeta con `.git` más cercana): `*.test.ts`, `*.spec.ts`, `test_*.py`, `*Tests.cs`, el código dentro de una carpeta de pruebas. Un texto es lo que no es código (un `.md`, un `.json`). Un guion de medición o de evidencia, en una carpeta `tasks/medicion-<x>/` o `tasks/evidencia-<x>/` de la raíz del repo, tampoco: no es código del producto, salvo que el producto use su carpeta (la nombra código que no es una prueba ni otro guion de medición, o un `package.json`), y entonces sí pide. Un archivo sin raíz de repo cuenta como código: ante la duda, se revisa. Con un arreglo de código y uno de prueba, la vuelta mira el de código. El re-loop reducido (`smart-reloop`) usa la misma regla: un delta de sólo pruebas no repite revisores. Una vuelta sin código se cierra sola, también pasado el tope: sin revisores, sin firma y sin nota de repensar. Tampoco se cierra sola con algo que cuenta siempre aunque no sea código (`cuentaSiempre` de `lib/reloop-code.js`): una instrucción para un agente (skills, agents, steps, guides, un CLAUDE.md o AGENTS.md; una prueba que vive en una de esas carpetas, como `src/hooks/useX.test.ts`, sigue siendo una prueba), una imagen que compara una prueba visual, lo sensible. «Preparar el pull request» usa el mismo lector y, de lo que el re-loop no revisa, perdona sólo lo que no se ejecuta: una prueba del proyecto, una imagen suelta, y la guía, el informe o una imagen de la historia en su carpeta qa, fuera de una carpeta que la app sirve o compila. Lo demás (una nota suelta, la configuración, el estado del sprint, la historia) sigue sus reglas de papeleo.
 
 La decisión queda escrita en el marcador (`otraVuelta`: la vuelta, los archivos y desde cuándo) en cada cambio y cada cierre de paso, y el cartel la lee: dice «falta revisar lo cambiado después de los revisores (vuelta N, M archivos)» y cuenta los minutos desde el primer cambio sin revisar.
 
@@ -682,13 +682,13 @@ Antes de continuar a «Probar en vivo», correr (barato — ~50ms, no ejecuta ni
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/suite-freshness.js check <repo_path>
 ```
 
-- **exit 0 (FRESCO)** → el verde del cierre de «Correr las pruebas» midió exactamente el código actual →
-  continuar a «Probar en vivo». Es el caso común (1 sola iteración, sin fixes): cero corridas extra.
-- **exit 5 (STALE)** → hubo cambios de código desde ese verde: re-correr
-  `test-gate.sh <repo_path> <story_path>` **UNA vez** (anunciando "suite completa, ~90s") y
-  seguir con su resultado. Esta re-corrida ES la ejecución del pipeline de
-  `test-execution-discipline.md` regla 2, desplazada al código final — no una segunda: se paga
-  una sola vez al converger, NUNCA una por iteración.
+- **exit 0 (FRESCO)** → el verde de la suite completa midió exactamente el código actual → continuar a «Probar en
+  vivo». Pasa cuando «Correr las pruebas» no pudo filtrar y corrió entero, sin arreglos después.
+- **exit 5 (STALE)** → el verde fue con filtro («Correr las pruebas» con `--touched`: el caso común) o hubo cambios de
+  código desde ese verde: correr `test-gate.sh <repo_path> <story_path>` **sin `--touched`, UNA vez** (anunciando "suite
+  completa, ~90s") y seguir con su resultado. Ésta ES la ejecución de la suite completa del pipeline
+  (`test-execution-discipline.md` regla 2), con el código final: se paga una sola vez al converger, NUNCA una por
+  iteración. «Preparar el pull request» no cierra mientras la constancia siga siendo la filtrada.
 - **exit 6 (SIN DATOS)** → artefacto viejo (sin `code_state`), un freno, o repo sin git:
   avisar en una línea y continuar — el DoD checker («Probar en vivo») sigue de red, como hasta ahora.
 

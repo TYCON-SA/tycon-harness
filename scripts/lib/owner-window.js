@@ -2711,10 +2711,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  const fueraDelCupo = delegada && (firmaGuion === 'adhoc-lane' || firmaGuion === SOBRE_CUPO)
-    ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, sobreCupo: firmaGuion === SOBRE_CUPO, porDelegacion: true,
-      // pasar el tope se mide como `adhoc set`: de fábrica es lo que diga `adhoc-lane`, no la delegación del sobre-cupo
-      soloRiesgoBajo: firmaGuion === SOBRE_CUPO ? require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa }) : !!delegada.soloRiesgoBajo }) : null;
+  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
+  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
+    : delegada && firmaGuion === 'adhoc-lane'
+      ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
@@ -3607,6 +3607,8 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const casaDelPase = casa === undefined ? casaDeLaCuenta() : casa;
     const d = require('./owner-decisions.js').paseDelGuion({ codigo: decision, firma, argv, casa: casaDelPase, sesion: propia, cwd: process.cwd() });
     if (!d.ok) return { codigo: 1, motivo: d.motivo, destino };
+    // el guion que sale con 0 deja la decisión aplicada, aunque el gancho que lo lanzó haya muerto (T-1346)
+    require('./owner-decisions.js').aplicadaAlSalir({ casa: casaDelPase, codigo: d.codigo });
     // con el id y la hora del click, como el registro de un click en la ventana: las constancias guardan el cuadro del
     // dueño (signed-record-approval.js `aprobacionDe`), y sin él el freno de lo firmado las niega
     const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobacion: d.aprobacion, ts: d.aprobadaTs, aprobada_ts: d.aprobadaTs, decision: d.codigo };

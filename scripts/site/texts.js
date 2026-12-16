@@ -1355,7 +1355,7 @@ const TEXTOS = {
   'pantalla.interruptorAyuda.pr_one_per_repo': { es: "No deja abrir un pull request en un repo que ya tiene uno construyendo. Sirve para tandas de cambios en muchos repos. Viene apagado.", en: "It does not let a pull request open on a repo that already has one building. It is for batches of changes across many repos. It comes off." },
   'pantalla.interruptorAyuda.response_meter': { es: "Cuenta el largo de cada respuesta y avisa si pasó el tope.", en: "It counts the length of each answer and warns when it goes over the limit." },
   'pantalla.interruptorAyuda.blocking_meter': { es: "Mide cuánto tiempo quedó la conversación esperando un paso largo y avisa si pasó de 2 minutos.", en: "It measures how long the conversation waited on a long step and warns when it went over 2 minutes." },
-  'pantalla.esperaLaMaquinaGana': { es: "Una máquina que puso TYCON_WAIT_NOTICE sigue con lo suyo: 0 lo apaga en ella, otro valor lo deja encendido.", en: "A machine that set TYCON_WAIT_NOTICE keeps its own setting: 0 turns it off there, any other value keeps it on." },
+  'pantalla.esperaLaMaquinaGana': { es: "Nace apagado: corre sólo en la máquina que puso TYCON_WAIT_NOTICE=1, y ahí la variable gana sobre lo de acá.", en: "Off by default: it runs only on a machine that set TYCON_WAIT_NOTICE=1, and there the variable wins over this setting." },
   'pantalla.esperaEncendido': { es: "Si el aviso de espera corre", en: "Whether the wait notice runs" },
   'pantalla.coordinacionTitulo': { es: "Las sesiones de cada máquina", en: "The sessions on each machine" },
   'pantalla.oficinaTitulo': { es: "La oficina de /office", en: "The /office office" },

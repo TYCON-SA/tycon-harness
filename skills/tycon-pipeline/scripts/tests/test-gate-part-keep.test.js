@@ -77,12 +77,12 @@ function repo(archivos) {
 }
 const tocar = (d, rel, texto = '\n# tocado\n') => { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.appendFileSync(path.join(d, rel), texto); };
 
-function correr(d, { bin, story = true, extra = {} } = {}) {
+function correr(d, { bin, story = true, extra = {}, touched = false } = {}) {
   const env = { ...process.env };
   for (const k of DEL_ENTORNO) delete env[k];
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tpk-home-'));
   const lanz = path.join(home, 'lanzamientos');
-  const args = [TEST_GATE, d]; if (story) args.push(path.join(d, 'specs', '9.46.md'));
+  const args = [TEST_GATE, d]; if (story) args.push(path.join(d, 'specs', '9.46.md')); if (touched) args.push('--touched');
   const r = spawnSync('bash', args, { encoding: 'utf8', cwd: d,
     env: { ...env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'tpk', PATH: `${bin}:${process.env.PATH}`, FAKE_LANZAMIENTOS: lanz, ...extra } });
   let art = null; try { art = JSON.parse(fs.readFileSync(path.join(d, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
@@ -289,4 +289,28 @@ test('PK12 PartKeep_OutsideRoutes_ProjectReferenceAndSiblingRepo', () => {
   // un enlace de la parte que apunta a la otra
   fs.symlinkSync('../web/Web.csproj', path.join(d, 'api', 'enlace.csproj'));
   assert.match(PK.dependenciasDeAfuera(d, 'api', ['api', 'web']).join('\n'), /api\/enlace\.csproj → \(enlace\)/);
+});
+
+test('@ficha-T-1199 TestGateParts_Touched_TotalIsFilteredAndPrepareBlocks', (t) => {
+  const bin = herramientas(); const d = repo({ ...BACK, ...FRONT });
+  const base = spawnSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  const r = correr(d, { bin, touched: true, extra: { TYCON_COVERAGE_BASE: base } });
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.art.parts.find((p) => p.scope === 'frontend').filtered, r.out);
+  // el total de partes lleva el filtro: los dos lectores lo ven aunque no registre code_state
+  assert.deepEqual(r.art.filtered_run.parts, ['frontend']);
+  const fresh = require(path.join(SCRIPTS, 'lib', 'suite-freshness.js')).checkFreshness(d);
+  assert.equal(fresh.status, 'stale', JSON.stringify(fresh));
+  assert.equal(fresh.filtered, true);
+  // aunque el total no lo dijera, una parte filtrada alcanza
+  const art = { ...r.art }; delete art.filtered_run;
+  fs.writeFileSync(path.join(d, '.advisors', 'tests-result.json'), JSON.stringify(art));
+  assert.equal(require(path.join(SCRIPTS, 'lib', 'suite-freshness.js')).checkFreshness(d).filtered, true);
+  const casaPrep = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('test-gate-part-keep');
+  t.after(casaPrep.limpiar);
+  const prep = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-complete-step.js'))})
+    .frenarFiltrada({ repoPath: ${JSON.stringify(d)}, storyId: '9.46' }, 'prepare-commit')`],
+  { encoding: 'utf8', env: { ...casaPrep.env, CLAUDE_CODE_SESSION_ID: 'tpk' } });
+  assert.equal(prep.status, 1, prep.stderr);
+  assert.match(prep.stderr, /falta la suite completa/);
 });
