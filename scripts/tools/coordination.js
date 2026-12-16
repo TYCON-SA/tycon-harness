@@ -1967,15 +1967,15 @@ function keeperLines(opts, problems) {
     const tree = opts.arnes || require(path.join(__dirname, '..', 'lib', 'platform', 'platform.js')).teamTree({ env: opts.env || process.env, home });
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
+    const reloj = opts.now == null ? {} : { now: Number(opts.now) };
     // los vigentes ya entregados salen también: el turno los dice una vez a cada coordinadora (T-1402)
-    const lines = [...new Set([...avisos.lines, ...K.currentNotices({ home })])].map((l) => `Coordinación: ${l}`);
+    const lines = [...new Set([...avisos.lines, ...K.currentNotices({ home, ...reloj })])].map((l) => `Coordinación: ${l}`);
     // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo. Se
     // pregunta sólo cuando la línea saldría: saber qué máquina es ésta puede lanzar `scutil` en macOS, y el aviso corre
     // en cada turno. El perfil es el del árbol del aviso
     const enOtra = () => {
       try { return (opts.keeperMachine || (() => K.maquinaDelCuidador({ home, env: opts.env || process.env, arnes: tree })))().otra === true; } catch { return false; }
     };
-    const reloj = opts.now == null ? {} : { now: Number(opts.now) };
     if (!K.alive({ home, ...reloj }) && fs.existsSync(path.join(tree, 'team-repos.json')) && !enOtra()) {
       // los pedidos traspasados (T-980) no los mira nadie más: su sesión ya terminó
       const traspasados = K.handoffs({ home, ...reloj });

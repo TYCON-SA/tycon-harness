@@ -3201,7 +3201,7 @@ test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () 
 function avisoDelCuidador(t, key, line) {
   const dir = path.join(t.state, 'pr-keeper');
   fs.mkdirSync(path.join(dir, 'notices'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date(NOW).toISOString() }));
   fs.writeFileSync(path.join(dir, 'sent.json'), JSON.stringify({ [key]: new Date(NOW).toISOString() }));
   fs.writeFileSync(path.join(dir, 'notices', `${String(NOW).padStart(15, '0')}-0000-x.json`), JSON.stringify({ key, line }));
 }

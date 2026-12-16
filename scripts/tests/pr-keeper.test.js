@@ -1016,6 +1016,8 @@ test('T980b PrKeeper_HandedOffPr_NoticeSaysWhereToFixAndForgetsItWhenMerged @T-9
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer, ramaDe: () => 'wt/7' });
   assert.strictEqual(K.takeNotices({ home: w.home }).length, 3);
   assert.strictEqual((await K.handoff({ home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), leer: leido(), folder, session: 'Ana', task: 'T-1', repo: REPO, number: 7 })).code, 0);
+  // entre el traspaso y la vuelta siguiente, lo entregado del 7 ya no sale (vuelve con el traspaso); el del 9, sí (T-1402)
+  assert.deepStrictEqual(K.currentNotices({ home: w.home }).map((l) => l.split(' ')[1]), ['9']);
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer, ramaDe: () => 'wt/7' });
   const lineas = K.takeNotices({ home: w.home });
   const del7 = lineas.filter((l) => /^pedido 7 /.test(l));
@@ -1025,6 +1027,16 @@ test('T980b PrKeeper_HandedOffPr_NoticeSaysWhereToFixAndForgetsItWhenMerged @T-9
   }
   // el de otro pedido, ya avisado, no se repite
   assert.strictEqual(lineas.some((l) => /^pedido 9 /.test(l)), false, lineas.join('\n'));
+  // los vigentes que oye una coordinadora nueva (T-1402): los del 7 son los de ahora, con el traspaso, no los de antes
+  const vigentes = K.currentNotices({ home: w.home });
+  assert.deepStrictEqual(vigentes.filter((l) => /^pedido 7 /.test(l)).sort(), del7.slice().sort(), vigentes.join('\n'));
+  assert.strictEqual(vigentes.filter((l) => /^pedido 9 /.test(l)).length, 1);
+  // con el cuidador parado, sent.json no se pone al día: no se dicen
+  const latido = path.join(K.dirDe(w.home), 'keeper.json');
+  const conLatido = fs.readFileSync(latido, 'utf8');
+  fs.rmSync(latido);
+  assert.deepStrictEqual(K.currentNotices({ home: w.home }), []);
+  fs.writeFileSync(latido, conLatido);
   // la carpeta tomó otra ficha: el aviso no la ofrece
   const t = K.handoffs({ home: w.home })[0];
   fs.writeFileSync(path.join(K.dirDe(w.home), 'handoffs', `${encodeURIComponent(REPO)}#7.json`), JSON.stringify({ ...t, main: '/repos/harness' }));

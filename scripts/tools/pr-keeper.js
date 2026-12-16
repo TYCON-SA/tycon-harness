@@ -70,6 +70,7 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
@@ -103,8 +104,10 @@ const prsDe = (home) => path.join(dirDe(home), 'prs');
 const avisosDe = (home) => path.join(dirDe(home), 'notices');
 const arreglosDe = (home) => path.join(dirDe(home), 'fixes.json');
 const enviadosDe = (home) => path.join(dirDe(home), 'sent.json');
-// los avisos ya entregados mientras su clave siga en sent.json: la coordinadora que llega después los oye (T-1402)
-const entregadosDe = (home) => path.join(dirDe(home), 'delivered.json');
+// los avisos ya entregados mientras su clave siga en sent.json, uno por archivo: la coordinadora que llega después los
+// oye (T-1402). Un archivo por clave: el turno que entrega y la vuelta que poda no se pisan
+const entregadosDe = (home) => path.join(dirDe(home), 'delivered');
+const entregadoArchivo = (home, k) => path.join(entregadosDe(home), `${crypto.createHash('sha256').update(String(k)).digest('hex').slice(0, 24)}.json`);
 const puestoDe = (home) => path.join(dirDe(home), 'keeper.lock');
 const fotoDe = (home) => path.join(stateDir(home), 'stuck-prs-photo.json');
 
@@ -358,7 +361,7 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
     }
     // lo enviado que ya no está vigente se olvida: si vuelve, es otra noticia
     try { escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => vigentes.has(k)))); } catch (e) { problems.push(`no pude guardar los avisos enviados (${e.code || e.message})`); }
-    try { podarEntregados(home, vigentes); } catch (e) { problems.push(`no pude guardar los avisos entregados (${e.code || e.message})`); }
+    try { podarEntregados(home, (k) => !vigentes.has(k)); } catch (e) { problems.push(`no pude guardar los avisos entregados (${e.code || e.message})`); }
     return { ok: problems.length === 0, problems, notices: nuevos, ...r };
   };
   const inicio = Date.now();
@@ -483,16 +486,16 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
   return cerrar({ open: abiertos, closed: cerrados });
 }
 
-/** Los avisos entregados: `{ <clave>: renglón }`. */
+/** Los avisos entregados: `[{ archivo, key, line }]`. */
 function leerEntregados(home) {
-  const x = leerJson(entregadosDe(home));
-  return x && typeof x === 'object' && !Array.isArray(x) ? x : {};
+  let nombres = [];
+  try { nombres = fs.readdirSync(entregadosDe(home)).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  return nombres.map((f) => ({ archivo: path.join(entregadosDe(home), f), ...(leerJson(path.join(entregadosDe(home), f)) || {}) }))
+    .filter((x) => typeof x.key === 'string' && x.key && typeof x.line === 'string' && x.line);
 }
-/** Deja en los entregados sólo las claves vigentes. */
-function podarEntregados(home, vigentes) {
-  const antes = leerEntregados(home);
-  const quedan = Object.fromEntries(Object.entries(antes).filter(([k]) => vigentes.has(k)));
-  if (Object.keys(quedan).length !== Object.keys(antes).length) escribirJson(entregadosDe(home), quedan);
+/** Borra los entregados cuya clave `fuera(clave)` dice que ya no va. */
+function podarEntregados(home, fuera) {
+  for (const x of leerEntregados(home)) if (fuera(x.key)) fs.rmSync(x.archivo, { force: true });
 }
 
 /**
@@ -519,7 +522,7 @@ function peekNotices({ home = os.homedir() } = {}) {
     lines,
     ack: () => {
       // primero se guardan, después se borran: un corte entre medio repite el aviso, nunca lo pierde
-      if (Object.keys(entregar).length) escribirJson(entregadosDe(home), { ...leerEntregados(home), ...entregar });
+      for (const [k, line] of Object.entries(entregar)) escribirJson(entregadoArchivo(home, k), { key: k, line });
       for (const f of tomados) fs.rmSync(path.join(avisosDe(home), f), { force: true });
     },
   };
@@ -528,12 +531,14 @@ function peekNotices({ home = os.homedir() } = {}) {
 /**
  * Los avisos ya entregados que siguen vigentes (su clave sigue en sent.json: el problema no cambió): `[renglón]`. El turno
  * de la coordinadora los dice una vez a cada coordinadora, y otra vez después de compactar o limpiar su conversación: la
- * que llega con un relevo sabe del rojo que oyó la anterior (T-1402).
+ * que llega con un relevo sabe del rojo que oyó la anterior (T-1402). Sólo con el cuidador vivo: parado, sent.json no se
+ * pone al día y el rojo pudo haberse ido; al relanzarlo, su primera vuelta los poda.
  */
-function currentNotices({ home = os.homedir() } = {}) {
+function currentNotices({ home = os.homedir(), now = Date.now() } = {}) {
+  if (!alive({ home, now })) return [];
   const enviados = leerJson(enviadosDe(home));
   if (!enviados || typeof enviados !== 'object' || Array.isArray(enviados)) return [];
-  return Object.entries(leerEntregados(home)).filter(([k, l]) => enviados[k] && typeof l === 'string' && l).map(([, l]) => l);
+  return leerEntregados(home).filter((x) => enviados[x.key]).map((x) => x.line);
 }
 
 /** `peekNotices` y su confirmación juntos, para quien entrega en el mismo paso: `[renglón]`. */
@@ -618,12 +623,14 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   });
   // lo ya avisado de este pedido se vuelve a avisar, ahora con el traspaso: la coordinadora lo leyó creyendo que la
   // sesión seguía
+  const pre = `${clave}#${n}:`;
   try {
     const enviados = leerJson(enviadosDe(home));
     if (enviados && typeof enviados === 'object' && !Array.isArray(enviados)) {
-      const pre = `${clave}#${n}:`;
       if (Object.keys(enviados).some((k) => k.startsWith(pre))) escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => !k.startsWith(pre))));
     }
+    // y lo entregado de antes no sale al lado del aviso nuevo
+    podarEntregados(home, (k) => k.startsWith(pre));
   } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
   return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo. Avisale el número a la coordinadora y terminá.` };
 }
