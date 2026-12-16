@@ -5827,7 +5827,14 @@ function escrituraProtegida(cmd, payload) {
       // la llamada a una función que define este texto corre su cuerpo con las variables de ahora, no las de cuando se
       // definió (`f() { rm "$L"; }; L=$(git ls-files …); f`, T-1385); la definición (`f` delante de `()`) no la llama
       const definicion = segs[k].sep === '(' || segs[k].sep === ')' || (pp.words.length && pal(pp.words[0]) === 'function');
-      if (prog && funciones.has(prog) && !definicion) { const v = adentro(funciones.get(prog), cwd); if (v) return { veredicto: v }; }
+      // El cuerpo se juzga sin tocar las variables de afuera: la función puede correr en otro proceso (`f | cat`, `( f )`,
+      // `f &`, `f() ( … )`), no correr (`false && f`) o asignar con `local`; lo que asigna no le cambia el valor a quien la llama
+      if (prog && funciones.has(prog) && !definicion) {
+        const copia = { s: { ...ctx.substitutionsOf }, v: { ...ctx.vars } };
+        let v;
+        try { v = adentro(funciones.get(prog), cwd); } finally { ctx.substitutionsOf = copia.s; ctx.vars = copia.v; }
+        if (v) return { veredicto: v };
+      }
       if (CAMBIAN_CARPETA.has(prog)) cwd = nuevaCarpeta(prog, args, cwd);
       else { ctx.forLeido = null; const v = segmento(pp, i0, prog, args, cwd, [...tuberia, ...deDescriptor], prof); if (v) return { veredicto: v }; }
       ctx.entradaHeredada = null;

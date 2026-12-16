@@ -469,6 +469,13 @@ test('AgujerosViejos — formas de escribir sobre el catálogo que el freno no l
     `f=${CATALOGO}; g=f; rm "\${!g}"`,
     // una función definida antes que la variable que usa
     `f() { rm "$L"; }; L=$(git ls-files ${DIR}); f`,
+    // lo que asigna el cuerpo de una función no le cambia la variable a quien la llama (pase adversarial: main frenaba)
+    `F=${CATALOGO}; f() { F=guides/a.md; }; f | cat; rm $F`,
+    `F=${CATALOGO}; f() { F=guides/a.md; }; (f); rm $F`,
+    `F=${CATALOGO}; f() { F=guides/a.md; }; f & rm $F`,
+    `F=${CATALOGO}; f() { F=guides/a.md; }; false && f; rm $F`,
+    `F=${CATALOGO}; f() ( F=guides/a.md ); f; rm $F`,
+    `F=${CATALOGO}; f() { local F=guides/a.md; }; f; rm $F`,
     // printf con escapes en una tubería a xargs
     `printf '${CATALOGO}\\n' | xargs rm`,
     `printf '\\x2e${CATALOGO.slice(1)}\\n' | xargs rm`,
