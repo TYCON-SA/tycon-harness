@@ -25,6 +25,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *       --staged     sólo lo que trae el commit, leído del índice; la línea de base también, del índice
  *       --base <rev> sin --staged: marca los renglones que cambiaron desde <rev> y dice si la línea de base subió
  *       --config-from <rev>  las reglas de esa revisión (la base de un pedido): un pedido no se mide con las suyas
+ *       --file <ruta> un solo archivo del árbol contra la línea de base, sin instalar nada (el chequeo de después de cada
+ *                    edición): marca los renglones que cambiaron desde HEAD, o todos si el archivo no está rastreado;
+ *                    sin herramientas sale 4
  *       --read-only  no instala nada (el pre-commit en su modo de sólo lectura)
  *       --ci         las herramientas tienen que estar; no instala (public-ci.sh: no usa la red)
  *   node scripts/ci/lint-baseline.js update [--allow-increase] [--root <repo>]
@@ -33,7 +36,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *       instala las herramientas en la carpeta compartida de la máquina, si no están
  *
  * Salida: 0 verde · 1 hay hallazgos nuevos (o `update` que subiría sin permiso) · 2 argumentos · 3 no medido (sin
- * herramientas, ESLint que no corre, línea de base ilegible). «No medido» nunca sale 0.
+ * herramientas, ESLint que no corre, línea de base ilegible) · 4 sin herramientas, con --file. «No medido» nunca sale 0.
  *
  * Casos: scripts/tests/lint-baseline.test.js · scripts/tests/public-ci.test.sh
  */
@@ -48,10 +51,13 @@ const SCOPE_DIRS = ['scripts/', 'skills/tycon-pipeline/scripts/', 'build/', 'int
 const INSTALL_TIMEOUT_MS = 120000;
 const STALE_TEMP_MS = 10 * 60 * 1000;
 const NOT_MEASURED = 3;
+const NO_TOOLS = 4;
 const UPDATE_CMD = 'node scripts/ci/lint-baseline.js update';
 const INSTALL_CMD = 'node scripts/ci/lint-baseline.js install';
 
 class NotMeasured extends Error {}
+/** Faltan las herramientas en un chequeo de un archivo: no es una falla, las instala y las mira el commit. */
+class NoTools extends NotMeasured {}
 
 /**
  * Un archivo del alcance: .js o .cjs de las cuatro carpetas, sin pruebas, fixtures, vendor ni node_modules. Un
@@ -301,6 +307,7 @@ async function check(opts) {
   let increases = [];
   let changed = new Map();
   const { changedLines } = require('./new-quality-findings.js');
+  if (opts.file) return checkFile(opts, changedLines);
   if (staged) {
     files = git(root, ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z']).split('\0').filter(Boolean).filter(inScope).sort();
     if (!files.length) return 0;
@@ -354,6 +361,42 @@ async function check(opts) {
 }
 
 /**
+ * Un archivo del árbol contra la línea de base: lo que dice el pre-commit para ese archivo, sin lo que la línea de base
+ * tiene de más ni sus subidas (eso es del commit). Los renglones marcados son los que cambiaron desde HEAD; un archivo
+ * sin rastrear no tiene contra qué compararse y los marca todos.
+ */
+async function checkFile(opts, changedLines) {
+  const { root } = opts;
+  const rel = path.relative(root, path.resolve(root, opts.file)).split(path.sep).join('/');
+  if (!inScope(rel)) return 0;
+  const p = path.join(lintDir(root), 'baseline.json');
+  if (!fs.existsSync(p)) throw new NotMeasured('falta la línea de base (build/lint/baseline.json)');
+  // un archivo movido desde el último commit se lleva su entrada, como en el commit
+  const moved = git(root, ['diff', '--name-status', '-M', '-z', '--diff-filter=R', 'HEAD'], { allowFail: true });
+  const baseFiles = carryRenames(readBaseline(fs.readFileSync(p, 'utf8'), 'build/lint/baseline.json'), moved);
+  const nodeModules = tools({ ...opts, readOnly: true });
+  let findings;
+  try {
+    const eslint = makeLinter(root, nodeModules);
+    findings = findingsOf(root, await eslint.lintFiles([path.join(root, rel)]));
+  } catch (e) {
+    throw new NotMeasured(`ESLint no pudo correr: ${String(e.message).split('\n')[0]}`);
+  }
+  const tracked = (git(root, ['ls-files', '-z', '--', rel], { allowFail: true }) || '').length > 0;
+  let changed;
+  if (tracked) {
+    changed = changedLines(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', 'HEAD', '--', rel], { allowFail: true }) || '');
+  } else {
+    const count = fs.readFileSync(path.join(root, rel), 'utf8').split('\n').length;
+    changed = new Map([[rel, new Set(Array.from({ length: count }, (_, i) => i + 1))]]);
+  }
+  const { news } = compare(baseFiles, countsOf(findings), [rel]);
+  const out = report({ findings, news, stale: [], changed, increases: [], scanned: 1 });
+  console.log(out.text);
+  return out.code;
+}
+
+/**
  * Las reglas de `rev` (la base de un pedido), en un archivo temporal: un pedido que afloja la configuración no se mide
  * con la suya. Si la base todavía no la trae (el pedido que la crea), las del árbol, y lo dice.
  */
@@ -397,6 +440,7 @@ function tools(opts) {
   if (!nodeFitsEslint()) throw new NotMeasured(`no revisado: ESLint pide Node 20.19, 22.13 o 24 y más, y este es ${process.version}`);
   const found = findTools(opts);
   if (found) return found;
+  if (opts.file) throw new NoTools(`no revisado: faltan las herramientas y un chequeo de un archivo no las instala. A mano: ${INSTALL_CMD}`);
   if (opts.ci) throw new NotMeasured('faltan las herramientas en build/lint/node_modules (el workflow las instala con npm ci --ignore-scripts --prefix build/lint)');
   if (opts.readOnly) throw new NotMeasured(`no revisado (sólo lectura): faltan las herramientas y en sólo lectura no las instalo. A mano: ${INSTALL_CMD}`);
   const r = installTools({ root: opts.root, home: opts.home, timeoutMs: opts.timeoutMs });
@@ -440,17 +484,19 @@ function parse(argv) {
     else if (a === '--allow-increase') opts.allowIncrease = true;
     else if (a === '--root' && argv[i + 1]) opts.root = path.resolve(argv[++i]);
     else if (a === '--base' && argv[i + 1]) opts.base = argv[++i];
+    else if (a === '--file' && argv[i + 1]) opts.file = argv[++i];
     else if (a === '--config-from' && argv[i + 1]) opts.configFrom = argv[++i];
     else if (a === '--install-timeout-ms' && /^\d+$/.test(argv[i + 1] || '')) opts.timeoutMs = Number(argv[++i]);
     else return null;
   }
+  if (opts.file && (opts.cmd !== 'check' || opts.staged)) return null;
   return ['check', 'update', 'install'].includes(opts.cmd) ? opts : null;
 }
 
 async function main(argv) {
   const opts = parse(argv);
   if (!opts) {
-    console.error('uso: lint-baseline.js check [--staged] [--root <repo>] [--base <rev>] [--read-only | --ci] · update [--allow-increase] [--root <repo>] · install [--root <repo>]');
+    console.error('uso: lint-baseline.js check [--staged | --file <ruta>] [--root <repo>] [--base <rev>] [--read-only | --ci] · update [--allow-increase] [--root <repo>] · install [--root <repo>]');
     return 2;
   }
   try {
@@ -464,7 +510,7 @@ async function main(argv) {
   } catch (e) {
     if (!(e instanceof NotMeasured)) e.message = `falló el lint: ${e.message}`;
     console.log(`⚠️ lint: no medido — ${e.message}`);
-    return NOT_MEASURED;
+    return e instanceof NoTools ? NO_TOOLS : NOT_MEASURED;
   }
 }
 
@@ -472,4 +518,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.log(`⚠️ lint: no medido — ${e.message}`); process.exitCode = NOT_MEASURED; });
 }
 
-module.exports = { inScope, sharedToolsDir, findTools, installTools, sweepStaleTemps, carryRenames, nodeFitsEslint, compare, countsOf, findingsOf, NOT_MEASURED };
+module.exports = { inScope, sharedToolsDir, findTools, installTools, sweepStaleTemps, carryRenames, nodeFitsEslint, compare, countsOf, findingsOf, NOT_MEASURED, NO_TOOLS };
