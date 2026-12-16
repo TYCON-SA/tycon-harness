@@ -687,7 +687,7 @@ hook_order() { # <settings>: una línea por hook, en el orden del archivo (event
 # motivo en windows-support.json y el opt-in que nace apagado
 MISSING_CONTROLS=(
   "PreToolUse|Bash|PowerShell|Monitor|safety-guard-pre.sh" "PreToolUse|Bash|PowerShell|test-scope-guard-pre.sh" "PreToolUse|Bash|PowerShell|engram-pre-commit.sh"
-  "PreToolUse|Bash|PowerShell|push-phantom-ref-notice.js" "PreToolUse|Bash|PowerShell|pr-auto-complete-guard.js"
+  "PreToolUse|Bash|PowerShell|pr-auto-complete-guard.js"
   "PreToolUse|Bash|PowerShell|Monitor|tycon-pipeline/scripts/on-bash-write-gate.js" "PostToolUse|Skill|tycon-pipeline/scripts/on-skill-invoke.js"
   "PostToolUse|Artifact|artifact-archive.js" "UserPromptSubmit||rebuild-before-verify.js" "Stop||large-read-meter.js"
   "SessionStart|startup|resume|clear|dependencies-notice.js" "SessionStart|startup|resume|clear|lane-llm-notice.js"
@@ -731,7 +731,7 @@ if suite_part 1; then   # ── parte 1 de 2: de (n) a (r) ──
 HT="$(new_home team)"; ST="$HT/.claude/settings.json"
 installer "$HT" "${HELD[@]}" "${TEAM[@]}" > "$T/t.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$ST" 1 "${MISSING_CONTROLS[@]}")"
-if [ "$RC" -eq 0 ] && [ -z "$BAD" ]; then ok "(n) T90 con lo de fábrica de una máquina del equipo, los doce controles que faltaban quedan registrados: cada uno una vez, en su evento y con su matcher"
+if [ "$RC" -eq 0 ] && [ -z "$BAD" ]; then ok "(n) T90 con lo de fábrica de una máquina del equipo, los once controles que faltaban quedan registrados: cada uno una vez, en su evento y con su matcher"
 else no "(n) T90 controles que faltaban (rc $RC), no están una vez:${BAD:- —} · $(brief "$T/t.out" 200)"; fi
 R="$(INTEG_FILE="$T/integrations-team.json" check settings "$ST" "$T/b.left.json")"; CK=$?
 if [ "$CK" -eq 0 ] && [ "${R% }" = "$TEAM_HOOKS hooks" ]; then ok "(n) T90 la lista entera: $TEAM_HOOKS controles, cada uno una vez (los de la lista declarada para una máquina del equipo, sin los que Windows deja afuera)"
@@ -851,7 +851,7 @@ back_to_factory() { # <qué se apagó>: con todo de fábrica otra vez, settings.
 # el espejo primero: con todo de fábrica, los tres .sh están
 if [ "$(n_of PreToolUse safety-guard-pre.sh)$(n_of PreToolUse test-scope-guard-pre.sh)$(n_of PreToolUse engram-pre-commit.sh)" = 111 ]; then ok "(p) T92 el espejo: con todo de fábrica, los tres .sh están registrados"
 else no "(p) T92 el espejo: con todo de fábrica no están los tres .sh (safety $(n_of PreToolUse safety-guard-pre.sh), test-scope $(n_of PreToolUse test-scope-guard-pre.sh), engram $(n_of PreToolUse engram-pre-commit.sh))"; fi
-# T90, el camino de las máquinas del equipo: una instalada sin los doce controles los recibe cada uno
+# T90, el camino de las máquinas del equipo: una instalada sin los once controles los recibe cada uno
 # en su lugar, y queda igual que una instalada de cero
 cat > "$T/strip.js" <<'JS'
 'use strict';
@@ -876,8 +876,8 @@ fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n');
 console.log(gone);
 JS
 STRIPPED="$(node "$T/strip.js" "$ST" "${MISSING_CONTROLS[@]}" 2>&1)"
-if [ "$STRIPPED" = 12 ] && [ -z "$(wrong_counts "$ST" 0 "${MISSING_CONTROLS[@]}")" ]; then back_to_factory "(T90) una máquina instalada antes de esta tanda, sin los doce controles"
-else no "(p) T90 no pude armar la máquina instalada antes de esta tanda (saqué «${STRIPPED}» hooks, esperaba 12)"; fi
+if [ "$STRIPPED" = 11 ] && [ -z "$(wrong_counts "$ST" 0 "${MISSING_CONTROLS[@]}")" ]; then back_to_factory "(T90) una máquina instalada antes de esta tanda, sin los once controles"
+else no "(p) T90 no pude armar la máquina instalada antes de esta tanda (saqué «${STRIPPED}» hooks, esperaba 11)"; fi
 team_run "${TEAM[@]}" TYCON_SAFETY_GUARD=0; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(n_of PreToolUse safety-guard-pre.sh)$(n_of PreToolUse test-scope-guard-pre.sh)$(n_of PreToolUse engram-pre-commit.sh)" = 011 ] && grep -q -- '- PreToolUse .*safety-guard-pre\.sh' "$T/h.out"; then
   ok "(p) T92 TYCON_SAFETY_GUARD=0: el freno de comandos se saca, se dice, y los otros dos quedan"
@@ -937,9 +937,9 @@ HR="$(new_home crlf)"; SR="$HR/.claude/settings.json"
 crlf_installer "$HR" "${HELD[@]}" > "$T/r.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(hook_n "$SR" PreToolUse '*' safety-guard-pre.sh)" = 0 ] && [ "$(crlf_notice "$T/r.out")" = 1 ]; then ok "(q) T93 un .sh de la lista con finales \\r\\n no se registra, y UNA línea lo nombra con el remedio"
 else no "(q) T93 un .sh con \\r\\n (rc $RC): está registrado $(hook_n "$SR" PreToolUse '*' safety-guard-pre.sh) vez/veces, $(crlf_notice "$T/r.out") línea(s) con su nombre y el remedio · $(brief "$T/r.out" 200)"; fi
-if [ "$(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SR" PreToolUse '*' push-phantom-ref-notice.js)$(hook_n "$SR" Stop '*' blocking-meter.js)" = 111 ] && ! grep -q 'test-scope-guard-pre\.sh.*rm --cached' "$T/r.out"; then
+if [ "$(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js)$(hook_n "$SR" Stop '*' blocking-meter.js)" = 111 ] && ! grep -q 'test-scope-guard-pre\.sh.*rm --cached' "$T/r.out"; then
   ok "(q) T93 el espejo: el .sh sano de al lado se registra sin aviso, y los demás controles también"
-else no "(q) T93 el espejo: con un .sh con \\r\\n, los demás no quedaron bien (test-scope $(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh), push-phantom $(hook_n "$SR" PreToolUse '*' push-phantom-ref-notice.js), blocking-meter $(hook_n "$SR" Stop '*' blocking-meter.js))"; fi
+else no "(q) T93 el espejo: con un .sh con \\r\\n, los demás no quedaron bien (test-scope $(hook_n "$SR" PreToolUse '*' test-scope-guard-pre.sh), pr-auto-complete $(hook_n "$SR" PreToolUse '*' pr-auto-complete-guard.js), blocking-meter $(hook_n "$SR" Stop '*' blocking-meter.js))"; fi
 if [ "$(hook_n "$SR" Stop '*' large-read-meter.js)$(hook_n "$SR" PreToolUse '*' tycon-pipeline/scripts/on-bash-write-gate.js)" = 00 ] \
    && [ "$(grep -c 'large-read-meter\.js.*no está en el disco' "$T/r.out")" = 1 ] && [ "$(grep -c 'tycon-pipeline/scripts/on-bash-write-gate\.js.*no está en el disco' "$T/r.out")" = 1 ]; then
   ok "(q) T93 un guion de la lista que no está en el disco: no se registra y una línea lo dice por su nombre (uno del arnés y uno de las skills)"
@@ -1154,8 +1154,8 @@ if [ "$RC" -eq 0 ] && [ "$(sh_state "$SM")" = 000 ] && [ "$(report_sh "$T/m1.rep
    && grep 'se registran en la ejecución siguiente' "$T/m1.out" | grep 'safety-guard-pre\.sh' >/dev/null; then
   ok "(u) lanzado por un harness.js de antes (sin TYCON_HARNESS_GIT_BASH_HEALTH): ningún .sh en settings.json ni en el reporte (sus $OLD_JUDGE_IDS ids de hook son .js de eventos que conoce), y UNA línea dice que se registran en la ejecución siguiente"
 else no "(u) lanzado por un harness.js de antes (rc $RC): .sh registrados «$(sh_state "$SM")» (esperaba 000), reporte «$(report_sh "$T/m1.report.json")» (esperaba «0 de ${OLD_JUDGE_IDS}»), $(deferred_notice "$T/m1.out") línea(s) · $(brief "$T/m1.out" 200)"; fi
-if [ "$(hook_n "$SM" Stop '*' large-read-meter.js)$(hook_n "$SM" PreToolUse 'Bash|PowerShell' push-phantom-ref-notice.js)$(hook_n "$SM" UserPromptSubmit '*' rebuild-before-verify.js)" = 111 ]; then ok "(u) …en esa misma ejecución los .js se registran como siempre"
-else no "(u) lanzado por un harness.js de antes, los .js no quedaron: large-read-meter $(hook_n "$SM" Stop '*' large-read-meter.js), push-phantom $(hook_n "$SM" PreToolUse 'Bash|PowerShell' push-phantom-ref-notice.js)"; fi
+if [ "$(hook_n "$SM" Stop '*' large-read-meter.js)$(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)$(hook_n "$SM" UserPromptSubmit '*' rebuild-before-verify.js)" = 111 ]; then ok "(u) …en esa misma ejecución los .js se registran como siempre"
+else no "(u) lanzado por un harness.js de antes, los .js no quedaron: large-read-meter $(hook_n "$SM" Stop '*' large-read-meter.js), pr-auto-complete $(hook_n "$SM" PreToolUse 'Bash|PowerShell' pr-auto-complete-guard.js)"; fi
 # la corrida siguiente, ya con un harness.js actual: quedan los tres, una vez cada uno, en el reporte y sin la línea
 installer "$HM" "${HELD[@]}" "${TEAM[@]}" -- -ReportJson "$T/m2.report.json" > "$T/m2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && [ "$(sh_state "$SM")" = 111 ] && [ "$(report_sh "$T/m2.report.json")" = "${#SH_HOOKS[@]} de $REPORT_IDS" ] && [ "$(deferred_notice "$T/m2.out")" = 0 ]; then
@@ -1201,9 +1201,9 @@ else no "(u) -Check lanzado por un harness.js de antes (rc $RC): $(grep -c '+ Pr
 # su comando tal cual; una copia que sobre se saca; lo ajeno de ese bloque queda donde estaba.
 SHELL_ROWS=(
   "PreToolUse|Bash|PowerShell|Monitor|safety-guard-pre.sh" "PreToolUse|Bash|PowerShell|test-scope-guard-pre.sh" "PreToolUse|Bash|PowerShell|engram-pre-commit.sh"
-  "PreToolUse|Bash|PowerShell|push-phantom-ref-notice.js" "PreToolUse|Bash|PowerShell|pr-auto-complete-guard.js" "PreToolUse|Bash|PowerShell|session-cap-guard.js" "PreToolUse|Bash|PowerShell|public-push-guard.js"
+  "PreToolUse|Bash|PowerShell|pr-auto-complete-guard.js" "PreToolUse|Bash|PowerShell|session-cap-guard.js" "PreToolUse|Bash|PowerShell|public-push-guard.js"
   "PreToolUse|Bash|PowerShell|tycon-pipeline/scripts/on-pre-commit.js" "PreToolUse|Bash|PowerShell|Monitor|tycon-pipeline/scripts/on-bash-write-gate.js"
-  "PostToolUse|Bash|PowerShell|retro-pending.js" "PostToolUse|Bash|PowerShell|unpushed-work-notice.js" "PostToolUse|Bash|PowerShell|failed-query-notice.js"
+  "PostToolUse|Bash|PowerShell|retro-pending.js" "PostToolUse|Bash|PowerShell|unpushed-work-notice.js"
 )
 cat > "$T/widen.js" <<'JS'
 'use strict';
@@ -1243,7 +1243,7 @@ JS
 HW="$(new_home widen)"; SW="$HW/.claude/settings.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n0.out" 2>&1
 node "$T/widen.js" old "$SW" "$SW"; cp "$SW" "$T/n.old.json"
-if [ "$(node "$T/widen.js" state "$SW")" != "15 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «15 2/2»)"; fi
+if [ "$(node "$T/widen.js" state "$SW")" != "13 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «13 2/2»)"; fi
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SW" 1 "${SHELL_ROWS[@]}")"
 RB="$(hook_n "$SW" PostToolUse 'Bash|PowerShell' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse 'Edit|Write' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse '*' rebuild-before-verify.js)"
@@ -1252,8 +1252,8 @@ if [ "$RC" -eq 0 ] && [ -z "$BAD" ] && [ "$RB" = 112 ] && [ "$(node "$T/widen.js
 else no "(v) una settings.json de antes (rc $RC):${BAD:- —} · rebuild «${RB}» (esperaba 112) · estado «$(node "$T/widen.js" state "$SW")» (esperaba «0 2/2») · $(brief "$T/n1.out" 200)"; fi
 N="$(grep -c 'matcher ampliado' "$T/n1.out")"
 OLD_SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks)if(/safety-guard-pre\.sh"$/.test(h.command))console.log(h.command)' "$T/n.old.json")"
-if [ "$N" = 15 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (15) y el guion conserva su comando tal cual"
-else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 15); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
+if [ "$N" = 13 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (13) y el guion conserva su comando tal cual"
+else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 13); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
 cp "$SW" "$T/n.after.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$SW" "$T/n.after.json"; then ok "(v) una segunda ejecución deja settings.json byte a byte igual"

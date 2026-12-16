@@ -358,11 +358,13 @@ test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
   // otro evento.
   assert.strictEqual(today.in_place, team.hooks.length - missing.length - today.misplaced.length);
   for (const m of today.misplaced) assert.strictEqual(m.found.event, m.expected.event, `${m.hook}: en su evento, con otro matcher`);
-  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 0, 0]);
+  // el aviso de consulta vacía nace apagado: el de la foto sobra, y el instalador lo saca
+  assert.deepStrictEqual([today.duplicated.length, today.unexpected.length, today.dangling.length], [0, 1, 0]);
+  assert.match(JSON.stringify(today.unexpected), /failed-query-notice\.js/);
   assert.deepStrictEqual(today.startup_line, { count: 1, events: ['SessionStart'], is_async: [true] });
   assert.deepStrictEqual(today.runners, { node: 29 }, 'el de Windows sólo sabe escribir node');
   const ids = count.findingsOf(today).map((f) => f.id);
-  assert.strictEqual(ids.length, missing.length + today.superseded.length + today.misplaced.length, 'un hallazgo por cada hook que falta, por cada uno que corre dos veces y por cada uno con otro matcher');
+  assert.strictEqual(ids.length, missing.length + today.superseded.length + today.misplaced.length + today.unexpected.length, 'un hallazgo por cada hook que falta, por cada uno que corre dos veces, por cada uno con otro matcher y por cada uno que sobra');
   assert.ok(ids.includes('hooks:missing:PreToolUse:@tcg:safety-guard-pre.sh') && ids.includes('hooks:superseded:PostToolUse:tycon-ado-story-wi/scripts/on-story-create.js'));
   assert.strictEqual(new Set(ids).size, ids.length, 'un id por hallazgo');
 

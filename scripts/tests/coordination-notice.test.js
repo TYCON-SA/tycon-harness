@@ -3111,6 +3111,35 @@ test('T1127b UnaFicha_TraspasoConCambiosSinCommitear_NoMandaCerrar @T-1127', () 
   assert.deepStrictEqual(quietLines(), ['Coordinación: Quieta está quieta hace 25 min y traspasó su pedido 2599 (harness) al cuidador: no le des otra, pero no la cierres todavía: close no la cerró: falta: 2 commit(s) sin empujar. Preguntale qué es.']);
 });
 
+// 🔴 Falla con: la coordinadora vuelve a preguntar por los archivos sin commitear que la sesión ya explicó en su nota de
+//    `marker.js doing` o que están en la lista de su carril firmado (Aimar-7 contestó tres veces, 14/12); o la manda cerrar
+//    ya, y `close` se niega por esos archivos; o calla también cuando la nota o el carril cubren sólo una parte.
+test('T1204 UnaFicha_SinCommitearYaExplicado_NoPreguntaDeNuevo @T-1204', () => {
+  const caso = (preparar) => {
+    const t = toy();
+    const dir = path.join(t.root, 'carpeta');
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+    spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', dir]);
+    fs.writeFileSync(path.join(dir, 'a-medio.txt'), 'x\n');
+    fs.writeFileSync(path.join(dir, 'scripts', 'otro.js'), 'x\n');
+    bg(t, 's-quiet', 'Quieta', 30, { cwd: dir });
+    handedOffTo(t, 's-quiet', 2599, 'Quieta');
+    preparar(t, fs.realpathSync(dir));
+    return (C.capNotice({ ...t.opts, readMemory: mem(55) }) || '').split('\n').filter((l) => /Quieta/.test(l));
+  };
+  const nota = (t, texto) => { fs.mkdirSync(path.join(t.state, 'doing'), { recursive: true }); fs.writeFileSync(path.join(t.state, 'doing', 's-quiet.json'), JSON.stringify({ text: texto, at: new Date(NOW).toISOString() })); };
+  // ni pregunta ni manda cerrar ya: `close` se negaría por esos mismos archivos (revisión de Fable)
+  const cerrala = (lineas) => { assert.strictEqual(lineas.length, 1, JSON.stringify(lineas)); assert.match(lineas[0], /ni le preguntes: tiene 2 archivo\(s\) sin commitear .*ya explicó en su nota o su carril; cerrala cuando quede limpia/); assert.doesNotMatch(lineas[0], /Preguntale|cerrala ya/); };
+  cerrala(caso((t) => nota(t, 'a-medio.txt y scripts/otro.js son borradores para el click del dueño')));
+  cerrala(caso((t, dir) => {
+    fs.mkdirSync(path.join(t.state, 'adhoc'), { recursive: true });
+    fs.writeFileSync(path.join(t.state, 'adhoc', 's-quiet.json'), JSON.stringify({ allowedFiles: [path.join(dir, 'a-medio.txt'), path.join(dir, 'scripts', 'otro.js')] }));
+  }));
+  const parcial = caso((t) => nota(t, 'a-medio.txt es un borrador'));
+  assert.strictEqual(parcial.length, 1, JSON.stringify(parcial));
+  assert.match(parcial[0], /tiene 2 archivo\(s\) sin commitear en .*Preguntale qué es/);
+});
+
 // 🔴 Falla con: el cuidador deja de correr con pedidos traspasados y el turno sólo dice «lanzalo», sin decir que esos
 //    pedidos no los mira nadie (revisión de Fable de T-980).
 test('T980f Cuidador_NoCorreConPedidosTraspasados_LoDice @T-980', () => {
