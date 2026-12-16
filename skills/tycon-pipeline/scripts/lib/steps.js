@@ -333,19 +333,27 @@ function reviewersRound(marker, { aunConHallazgos = false, textosConVueltaChica 
   const t = (marker.stepTimings || {}).reviewers || {};
   const cierre = reviewersClose(marker);
   if (cierre === null) return null;
+  const eventos = Array.isArray(marker.fileEvents) ? marker.fileEvents : [];
+  const despuesDe = (ms) => (marker.otraVuelta && typeof marker.otraVuelta === 'object' && Date.parse(marker.otraVuelta.desde || '') > ms)
+    || eventos.some((e) => Date.parse((e && e.ts) || '') > ms);
+  if (!despuesDe(cierre)) return null;
+  // una vuelta que sus revisores vieron entera leyó lo editado antes de su sello, aunque después nadie haya vuelto a
+  // cerrar el paso de revisores: el corte es el más tardío de los dos
+  const sello = selloDeLaUltimaVistaEntera(marker);
+  const corte = sello !== null && sello > cierre ? sello : cierre;
   const { pideOtraVuelta } = require('./reloop-code.js');
-  const previo = marker.otraVuelta && typeof marker.otraVuelta === 'object' && Date.parse(marker.otraVuelta.desde || '') > cierre ? marker.otraVuelta : null;
+  const previo = marker.otraVuelta && typeof marker.otraVuelta === 'object' && Date.parse(marker.otraVuelta.desde || '') > corte ? marker.otraVuelta : null;
   let desde = previo ? Date.parse(previo.desde) : null;
   // si la regla falla, el archivo pide otra vuelta: ante la duda, se revisa (lo mismo que anota on-edit)
   const pide = (p) => { try { return pideOtraVuelta(p, { storyPath: marker.storyPath, repoPath: marker.repoPath }); } catch (_) { return true; } };
   // sin repetir por la ruta entera: por el nombre, dos archivos de repos distintos se juntarían
   const absolutos = [];
   const primero = new Map();
-  for (const e of Array.isArray(marker.fileEvents) ? marker.fileEvents : []) {
+  for (const e of eventos) {
     const ts = Date.parse((e && e.ts) || '');
     // la marca `code` en falso (la pone on-edit) gana: el cartel decide con ella y tiene que decidir igual; en verdadero
     // no alcanza, porque un marcador de antes la ponía también en lo que el arnés escribe en .advisors o en una prueba
-    if (!(ts > cierre) || e.code === false || !pide(e.path)) continue;
+    if (!(ts > corte) || e.code === false || !pide(e.path)) continue;
     const abs = path.resolve(String(e.path));
     if (!absolutos.includes(abs)) absolutos.push(abs);
     if (!primero.has(abs) || ts < primero.get(abs)) primero.set(abs, ts);
@@ -354,7 +362,7 @@ function reviewersRound(marker, { aunConHallazgos = false, textosConVueltaChica 
   // cuenta; sólo textos pide la vuelta chica; lo que no se pudo mirar cuenta como código
   let tipos = new Map();
   if (absolutos.length) {
-    try { tipos = require('./frozen-tree.js').tiposDesdeLaVuelta({ marker, cierre, archivos: absolutos }); } catch (e) { anotarFalla(e); }
+    try { tipos = require('./frozen-tree.js').tiposDesdeLaVuelta({ marker, cierre: corte, archivos: absolutos }); } catch (e) { anotarFalla(e); }
   }
   const politica = require('./review-change-policy.js');
   const tipoDe = (abs) => (tipos.get(abs) || {}).tipo || 'codigo';
@@ -366,6 +374,36 @@ function reviewersRound(marker, { aunConHallazgos = false, textosConVueltaChica 
   for (const nombre of nombresDeArchivos(cuentan, marker)) if (!archivos.includes(nombre)) archivos.push(nombre);
   if (!archivos.length) return null;
   return { round: (Number(t.rounds) || 1) + 1, archivos, desde: new Date(desde).toISOString(), ...(chica ? { chica: true } : {}) };
+}
+
+/**
+ * La hora del sello de la última vuelta de revisores que sus revisores vieron entera (round-seen.js
+ * `rondaVistaEntera`: su foto con los sellos de esa vuelta y cada revisor esperado lanzado después de sellarla), en
+ * milisegundos, o null. Se busca con la sesión del marcador; ante cualquier duda, null.
+ */
+function selloDeLaUltimaVistaEntera(marker) {
+  try {
+    if (!marker || !marker.sessionId) return null;
+    const rr = require('./round-seen.js');
+    const ft = require('./frozen-tree.js');
+    const stateDir = require('./state-dir.js').stateDir(require('os').homedir());
+    const sid = String(marker.sessionId).replace(/[/\\]/g, '_');
+    const numeros = [...new Set([...Object.keys(marker.iterations || {}), ...Object.keys(marker.fotosAlLanzar || {})])]
+      .map(Number).filter((n) => Number.isInteger(n) && n >= 1).sort((a, b) => b - a);
+    // el conteo real de la vuelta (`run-check advisors -- check-count`, en verde y posterior al sello): lo mismo que pide
+    // cerrar el paso de revisores (marker-complete-step.js), así el corte no avanza con revisores sólo lanzados
+    const conteo = (marker.checks || {}).advisors === 'green'
+      && ['run-check', 'manual-forced'].includes((marker.checksProvenance || {}).advisors)
+      ? Date.parse((marker.checksAt || {}).advisors || '') : NaN;
+    for (const n of numeros) {
+      if (!rr.rondaVistaEntera({ stateDir, sid, marker, n })) continue;
+      const v = ft.vueltas(stateDir, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${n}`).pop();
+      if (!v || (v.story != null && String(v.story) !== String(marker.storyId))) return null;
+      const ms = Date.parse(v.ts);
+      return Number.isFinite(ms) && Number.isFinite(conteo) && conteo > ms ? ms : null;
+    }
+  } catch (_) { /* ante la duda, el cierre de siempre */ }
+  return null;
 }
 
 /** Una falla al mirar lo revisado: queda en hook-errors.log y la decisión sigue como si no se hubiera mirado. */
