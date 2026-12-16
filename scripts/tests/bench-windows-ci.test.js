@@ -21,10 +21,14 @@ const temporal = (t) => {
   return dir;
 };
 
-/** Un gancho de Node de juguete: frena (sale 2) salvo que el entorno traiga la variable `PASA_SI`. */
+/** El código del gancho de juguete, fijo: el nombre de la variable que lo deja pasar lo lee de `<gancho>.pasa`. */
+const CODIGO_DEL_GANCHO = "const v=require('fs').readFileSync(__filename+'.pasa','utf8');let d='';process.stdin.on('data',(b)=>{d+=b;});process.stdin.on('end',()=>{if(process.env[v]){process.exit(0);}process.stderr.write('frenado. Cómo seguir: corré otra cosa\\n');process.exit(2);});\n";
+
+/** Un gancho de Node de juguete: frena (sale 2) salvo que el entorno traiga la variable `pasaSi`. */
 function gancho(dir, nombre, { pasaSi = 'NO_EXISTE_NUNCA' } = {}) {
   const script = path.join(dir, nombre);
-  fs.writeFileSync(script, `let d='';process.stdin.on('data',(b)=>{d+=b;});process.stdin.on('end',()=>{if(process.env[${JSON.stringify(pasaSi)}]){process.exit(0);}process.stderr.write('frenado. Cómo seguir: corré otra cosa\\n');process.exit(2);});\n`);
+  fs.writeFileSync(script, CODIGO_DEL_GANCHO);
+  fs.writeFileSync(`${script}.pasa`, pasaSi);
   return script;
 }
 
