@@ -358,7 +358,7 @@ function passHolder({ home, env, now, sid }) {
   const notes = [];
   if (r.problems.length) notes.push(`no pude ver si hay un pase en vuelo: ${oneLine(r.problems.join(' · '))}`);
   if (unsure.length) notes.push(`no sé si vive la sesión del pase de ${unsure.map((p) => `la ${oneLine(p.storyId) || 'sin story'} (${oneLine(p.session)})`).join(' · ')}: no frena`);
-  if (!pass && stale.length) notes.push(`hay un pase adversarial anotado hace más de una hora (${stale.map((p) => `la ${oneLine(p.storyId) || 'sin story'}, ${oneLine(p.session)}`).join(' · ')}): puede estar terminado o colgado, así que no frena`);
+  if (!pass && stale.length) notes.push(`hay un pase adversarial anotado hace más de una hora (de tres, con su sesión viva) (${stale.map((p) => `la ${oneLine(p.storyId) || 'sin story'}, ${oneLine(p.session)}`).join(' · ')}): puede estar terminado o colgado, así que no frena`);
   return { pass, passes: r.passes, failed: null, note: notes.length ? notes.join('; ') : null };
 }
 
@@ -902,10 +902,16 @@ const grantLapsedUntaken = (g) => Boolean(g) && !g.inForce && Number.isFinite(g.
 // `--to`, vive con ella: lo que lanzó se cierra con su sesión.
 const reserveAlive = (home, r) => sessionAlive(home, r.sid) || Boolean(r.to && sessionAlive(home, r.to));
 
-/** La reserva vigente (`{ sid, session, what, at }`): menos de RESERVE_MS, y menos de GRANT_MS si sus sesiones ya no viven. */
+// Cuánto vale una reserva desde que se puso: RESERVE_MS; la de un pase ya lanzado, mientras viva la sesión del pase (la
+// dueña de la reserva, no la coordinadora que la puso), hasta TURN_MAX_MS. El turno no sabe si el pase sigue corriendo, sólo si su sesión vive: con el tope de 90 min, un pase
+// largo (de 967 pases medidos, 4 pasaron de 90 min) dejaba arrancar una ejecución grande a su lado (modelo HeavyTurn.tla,
+// T3). Uno colgado con la sesión abierta frena hasta ese tope, o hasta release --reserve
+const reserveSpan = (home, r) => (r.launchedAt && PARA_UN_PASE.test(String(r.what || '')) && sessionAlive(home, reserveOwner(r)) ? TURN_MAX_MS : RESERVE_MS);
+
+/** La reserva vigente (`{ sid, session, what, at }`): menos de `reserveSpan`, y menos de GRANT_MS si sus sesiones ya no viven. */
 function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
   const r = readTurn(reserveFile(home));
-  if (!r || !Number.isFinite(r.at) || now - r.at >= RESERVE_MS) return null;
+  if (!r || !Number.isFinite(r.at) || now - r.at >= reserveSpan(home, r)) return null;
   return now - r.at < GRANT_MS || reserveAlive(home, r) ? r : null;
 }
 
@@ -920,10 +926,10 @@ function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
   const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}`;
   if (r.inForce === false) {
-    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + RESERVE_MS)}` : 'porque se cerró su sesión';
+    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + reserveSpan(home, r))}` : 'porque se cerró su sesión';
     return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;
   }
-  const until = r.at + (reserveAlive(home, r) ? RESERVE_MS : GRANT_MS);
+  const until = r.at + (reserveAlive(home, r) ? reserveSpan(home, r) : GRANT_MS);
   return `turno reservado para ${head}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
 }
 
@@ -936,8 +942,9 @@ function lastReserve({ home = require('os').homedir(), now = Date.now() } = {}) 
   const r = readTurn(reserveFile(home));
   if (!r || !Number.isFinite(r.at)) return null;
   const inForce = Boolean(reserveInForce({ home, now }));
-  const vencio = inForce ? null : now - r.at >= RESERVE_MS ? 'tiempo' : 'sesion';
-  return { ...r, inForce, venceAt: r.at + RESERVE_MS, vencio };
+  const span = reserveSpan(home, r);
+  const vencio = inForce ? null : now - r.at >= span ? 'tiempo' : 'sesion';
+  return { ...r, inForce, venceAt: r.at + span, vencio };
 }
 
 /**

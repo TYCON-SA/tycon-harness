@@ -444,14 +444,20 @@ test('HT12b HeavyTurn_FinishedPassWithoutResult_TurnFree @story-8.277 @ac-10 @ac
   }
 });
 
-// 🔴 mutación: sin el tope de la hora, un pase colgado traba las suites para siempre; sin mirar la sesión, uno abandonado.
-test('HT13 HeavyTurn_StaleOrDeadPass_DoesNotBlock @story-8.228 @ac-6 — un pase de más de una hora o de una sesión cerrada no frena', () => {
+// 🔴 mutación: sin el tope, un pase colgado traba las suites para siempre; sin mirar la sesión, uno abandonado. Con la
+// sesión viva el tope es de tres horas (T-1351, modelo HeavyTurn.tla T3): a la hora y pico un pase vivo sigue frenando.
+test('HT13 HeavyTurn_StaleOrDeadPass_DoesNotBlock @story-8.228 @ac-6 @T-1351 — un pase de sesión viva frena hasta tres horas; uno más viejo o de una sesión cerrada no frena', () => {
   const m = toy();
   addSession(m, 's-ana', 'Ana');
-  passMarker(m, 's-ana', '7.7', 61);
+  passMarker(m, 's-ana', '7.7', 100);
+  const vivo = takeAs(m, 's-uma');
+  assert.strictEqual(vivo.taken, false, 'un pase de 100 min con su sesión viva frena');
+  assert.strictEqual(vivo.holder.kind, 'pass');
+  sinFila(m, 's-uma');
+  passMarker(m, 's-ana', '7.7', 181);
   const r = takeAs(m, 's-uma');
   assert.strictEqual(r.taken, true);
-  assert.match(r.note, /hace más de una hora.*no frena/);
+  assert.match(r.note, /hace más de una hora \(de tres, con su sesión viva\).*no frena/);
   HT.release({ home: m.home, pid: process.pid });
   addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
   passMarker(m, 's-ana', '7.7', 5);
@@ -1619,11 +1625,11 @@ test('HT-T789 Grant_PassInFlight_NoArranca (T-789) — con un pase en vuelo no s
   // con el resultado del pase anotado, el «arrancá» se da como siempre
   passMarker(m, 's-ana', '9.8', 30, { adversarialPasses: [result(2, 'listo')], deepReviewDone: true });
   assert.strictEqual(grantAs(m, COORD, 's-uma').ok, true);
-  // un pase de más de una hora, o de una sesión cerrada, no frena take: tampoco el «arrancá»
+  // un pase de más de tres horas con su sesión viva (T-1351), o de una sesión cerrada, no frena take: tampoco el «arrancá»
   const viejo = toy();
   addSession(viejo, 's-ana', 'Ana');
-  passMarker(viejo, 's-ana', '9.8', 61);
-  assert.strictEqual(grantAs(viejo, COORD, 's-uma').ok, true, 'un pase de más de una hora');
+  passMarker(viejo, 's-ana', '9.8', 181);
+  assert.strictEqual(grantAs(viejo, COORD, 's-uma').ok, true, 'un pase de más de tres horas');
   const cerrada = toy();
   passMarker(cerrada, 's-cerrada', '9.8', 5);
   assert.strictEqual(grantAs(cerrada, COORD, 's-uma').ok, true, 'el pase de una sesión cerrada');
@@ -1858,4 +1864,49 @@ test('Turno_ArrancaQueFrenoLaMemoria_AlVencerNoSacaDeLaFila', (t) => {
   // el que venció sin que lo intentara sí la saca, como siempre (T-1044)
   fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-ana', by: COORD, at: vencido }));
   assert.deepStrictEqual(HT.queueAhead(m.home, 's-uma', Date.now()).map((w) => w.sid), []);
+});
+
+// Modelo HeavyTurn.tla, T3 (NoRunBesidePass), el pase ágil: su reserva vencía a los 90 min con el pase corriendo, y desde
+// ahí nada frenaba a una ejecución grande. Decisión (T-1351): la reserva de un pase lanzado vale hasta tres horas mientras
+// su sesión viva, y pasada la hora y media el estado de la coordinadora lo dice para soltarlo a mano.
+// 🔴 mutación: dejar el tope de 90 min para el pase lanzado, alargarlo también al que no se lanzó o al de una sesión
+// cerrada, o no decir el pase largo en el estado.
+test('Turno_PaseAgilLargo_LaReservaSigueConSuSesionViva @T-1351', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  const at = Date.now() - 100 * 60000;
+  fs.mkdirSync(path.dirname(coordFile(m, 'suite-reserve.json')), { recursive: true });
+  const reserva = (extra) => fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: COORD, session: 'Coordinadora', to: 's-ana', toSession: 'Ana', what: 'pase adversarial (Workflow)', at, ...extra }));
+  reserva({ launchedAt: at + 60000 });
+  assert.ok(HT.reserveInForce({ home: m.home }), 'lanzado y con su sesión viva, a los 100 min sigue');
+  const uma = takeAs(m, 's-uma');
+  assert.strictEqual(uma.taken, false, 'una ejecución grande no arranca al lado');
+  assert.strictEqual(uma.holder.kind, 'reserve');
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const text = COORDJS.statusText(COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 90 }) }));
+  assert.match(text, /pase de Ana corriendo hace 99 min: si quedó colgado, soltalo con heavy-turn\.js release --reserve/);
+  // sin lanzar, el tope sigue en 90 min
+  reserva({});
+  assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
+  // a las tres horas vence aunque su sesión viva
+  fs.writeFileSync(coordFile(m, 'suite-reserve.json'), JSON.stringify({ sid: COORD, to: 's-ana', what: 'pase adversarial (Workflow)', at: Date.now() - 181 * 60000, launchedAt: Date.now() - 180 * 60000 }));
+  assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
+  // con su sesión cerrada, como siempre: a los 10 min
+  addSession(m, 's-ana', 'Ana', spawnSync(process.execPath, ['-e', '']).pid);
+  reserva({ launchedAt: at + 60000 });
+  assert.strictEqual(HT.reserveInForce({ home: m.home }), null);
+});
+
+// El pase del pipeline de más de hora y media, con su sesión viva, sigue frenando y el estado lo dice (T-1351).
+test('Turno_PasePipelineLargo_ElEstadoLoDice @T-1351', () => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  passMarker(m, 's-ana', '7.7', 95);
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const text = COORDJS.statusText(COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 90 }) }));
+  assert.match(text, /Turno de tarea pesada: pase adversarial de la 7\.7 \(Ana, desde las \d\d:\d\d; pase de Ana corriendo hace 9[45] min: si quedó colgado, que su sesión anote el resultado o lo saltee\)/);
+  // a los 30 min no se dice
+  passMarker(m, 's-ana', '7.7', 30);
+  const corto = COORDJS.statusText(COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 90 }) }));
+  assert.doesNotMatch(corto, /corriendo hace/);
 });

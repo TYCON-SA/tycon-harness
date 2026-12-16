@@ -811,7 +811,7 @@ test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin aut
   assert.ok(!fs.existsSync(path.join(t.state, 'stuck-prs-refresh.lock')), 'con la foto vigente no lanza la lectura de fondo');
 });
 
-test('Q4 AdversarialTurn_Waits_UpToAnHour: frena con un pase en vuelo; pasada una hora, con una fecha ilegible o con la sesión cerrada, no', () => {
+test('Q4 AdversarialTurn_Waits_UpToAnHour @T-1351: frena con un pase en vuelo; con su sesión viva, hasta tres horas; pasadas, con una fecha ilegible o con la sesión cerrada, no', () => {
   const t = toy();
   session(t, 'otra-2', 'Vecina', { status: 'busy' });
   inFlight(t, 'otra-2', '9.2', 12);
@@ -819,10 +819,12 @@ test('Q4 AdversarialTurn_Waits_UpToAnHour: frena con un pase en vuelo; pasada un
   assert.strictEqual(r.waiting_turn, true);
   assert.match(r.turn, /el arnés no deja lanzar este hasta que termine/);
   assert.match(r.turn, /Vecina/);
-  inFlight(t, 'otra-2', '9.2', 61);
+  inFlight(t, 'otra-2', '9.2', 100);
+  assert.strictEqual(C.adversarialTurn({ ...t.opts, sessionId: 'propia-1' }).waiting_turn, true, 'con su sesión viva, a los 100 min sigue');
+  inFlight(t, 'otra-2', '9.2', 181);
   const viejo = C.adversarialTurn({ ...t.opts, sessionId: 'propia-1' });
   assert.strictEqual(viejo.waiting_turn, false);
-  assert.match(viejo.turn, /hace más de una hora/);
+  assert.match(viejo.turn, /hace más de una hora, o de tres con su sesión viva/);
   marker(t, 'otra-2', { storyId: '9.2', adversarial: { launchedAt: 'no es una fecha', runId: 'wf_x' } });
   assert.strictEqual(C.adversarialTurn({ ...t.opts, sessionId: 'propia-1' }).waiting_turn, false);
   // una sesión cerrada no deja archivo: su pase quedó abandonado y no ocupa el lugar
@@ -868,7 +870,7 @@ test('Q6c Notice_WaitingForPassTurn_NamesTheFreshPass @story-8.228 @ac-2: con un
   bg(t, 'bg-debe', 'Rita', 40);
   marker(t, 'bg-debe', { storyId: '9.8', adversarialGate: { run: true, files: ['a.js'] } });
   session(t, 'a-vieja', 'Vieja', { status: 'busy' });
-  inFlight(t, 'a-vieja', '9.1', 120);
+  inFlight(t, 'a-vieja', '9.1', 181);
   session(t, 'b-fresca', 'Fresca', { status: 'busy' });
   inFlight(t, 'b-fresca', '9.2', 5);
   assert.match(C.capNotice(t.opts), /Rita espera su turno de pase adversarial \(lo tiene Fresca\)/);
