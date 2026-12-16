@@ -1548,6 +1548,18 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   const completa = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'] })], { cwd: dir, ventana: true });
   assert.equal(completa.status, 0, completa.stderr);
   assert.equal(leerCarril(h, 's69').allowedFiles.length, 3);
+  // desde una subcarpeta, lo de arriba va con su ruta entera: la lista sugerida se puede repedir tal cual (Fable)
+  const sub = marker(tmp('home-'), 's69c', ['adhoc', 'set', pedido({ allowedFiles: ['a.js'] })], { cwd: path.join(dir, 'src'), ventana: true });
+  assert.equal(sub.status, 2, sub.stderr);
+  assert.doesNotMatch(sub.stderr, /\.\.\//);
+  // lo que ya entró a main en el remoto (sin traer main a mano) no se pide: se trae main antes de medir (Fable)
+  git(dir, 'push', '-q', 'origin', 'pedido');
+  const otro = path.join(raiz, 'otro');
+  execFileSync('git', ['clone', '-q', path.join(raiz, 'producto-origen.git'), otro]);
+  git(otro, 'merge', '-q', '--ff-only', 'origin/pedido');
+  git(otro, 'push', '-q', 'origin', 'main');
+  const yaEntro = marker(tmp('home-'), 's69d', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(yaEntro.status, 0, yaEntro.stderr);
   // en main, sin nada guardado contra main, la lista corta abre como siempre
   const h2 = tmp('home-');
   git(dir, 'checkout', '-q', 'main');

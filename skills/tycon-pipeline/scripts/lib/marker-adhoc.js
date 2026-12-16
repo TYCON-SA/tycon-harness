@@ -808,23 +808,28 @@ function cmdAdhoc(sub, payloadJson) {
       const BASE = require('./adhoc-base.js');
       const deLaRama = [];
       for (const repo of LISTA.reposDeLaLista(allowedFiles)) {
+        // main al día antes de medir, como el freno antes de frenar: lo que ya entró por un merge no se pide
+        BASE.traerBase(repo);
         const r = BASE.loQueLaRamaYaGuardo(repo);
         if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
         deLaRama.push(...r.rutas);
       }
-      const faltan = [...new Set(deLaRama.filter((abs) => LISTA.fueraDeLaLista({ lista: allowedFiles, filePath: abs, real: abs })))];
+      // una carpeta (un submódulo, un enlace a carpeta) no va en la lista: pedirla dejaría el carril sin abrir nunca
+      const esArchivo = (abs) => { try { return !fs.statSync(abs).isDirectory(); } catch (_) { return true; } };
+      const faltan = [...new Set(deLaRama.filter((abs) => esArchivo(abs) && LISTA.fueraDeLaLista({ lista: allowedFiles, filePath: abs, real: abs })))];
       const completa = [...allowedFiles, ...faltan];
       const { codigo, total } = LISTA.contar(completa);
       const cupoPedido = payload.maxFiles !== undefined ? payload.maxFiles : (actual ? actual.maxFiles : topes.maximo);
       const cupoNecesario = Math.max(cupoPedido, codigo, Math.ceil(total / 2));
       // con todo lo de la rama en la lista, el cupo lo juzga la lista misma (más abajo)
       if (faltan.length) {
-        const rel = (f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos);
+        // desde una subcarpeta, lo de arriba va con su ruta entera: la lista no acepta «..»
+        const rel = (f) => { const r = LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos); return String(r).split(/[\\/]/).includes('..') ? f : r; };
         const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
         for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
         if (cupoNecesario > ADHOC_CUPO_MAX) {
-          lineas.push(`  Con lo de la rama son ${codigo} archivos de código; el camino corto llega hasta ${ADHOC_CUPO_MAX}: esto va por historia.`);
+          lineas.push(`  Con lo de la rama son ${total} archivos (${codigo} de código): pide un cupo de ${cupoNecesario} y el camino corto llega hasta ${ADHOC_CUPO_MAX}. Si main ya trae parte, traé main a la rama y repetí; si no, esto va por historia.`);
         } else {
           const conCupo = cupoNecesario > cupoPedido || cupoNecesario > topes.maximo;
           lineas.push(`  Pedilo una sola vez con la lista completa (${completa.length} archivos)${conCupo ? ` y un cupo de ${cupoNecesario}` : ''}: una firma, en vez de otra sobre cupo y otra por la lista al empujar.`);
