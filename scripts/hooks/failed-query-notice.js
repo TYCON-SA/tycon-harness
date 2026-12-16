@@ -45,7 +45,7 @@
  *
  * Medido con `--measure` sobre las transcripciones reales (lee `toolUseResult`, que es lo que el
  * hook ve, no el texto renderizado): ver el número en `install-tycon-hooks.sh`, al registrar el hook.
- * Off: TYCON_FAILED_QUERY_NOTICE=0. Red: controls-bench/cases/hooks/39-consulta-fallida-notice.json.
+ * Nace apagado: TYCON_FAILED_QUERY_NOTICE=1 lo prende (el instalador lo registra sólo así). Red: controls-bench/cases/hooks/39-consulta-fallida-notice.json.
  *
  * 🔴 Lo que el hook cuida, cada uno con su caso en el banco: la mirada del proyecto lee SÓLO el `-p` de un comando
  * de la plataforma de verdad (no imprime una contraseña de un `login -p`, no marca `mkdir -p`, ni vuelca los proyectos

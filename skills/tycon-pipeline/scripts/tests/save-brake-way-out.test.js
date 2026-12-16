@@ -98,3 +98,13 @@ test('PedidoSinPreparar_DiceLaSalidaSiNoEsDeLaHistoria', (t) => {
   // el empuje a una rama compartida no lleva la salida: no es un pedido
   assert.doesNotMatch((decide(h, 'git push origin main', a) || {}).texto || '', /no es de la historia/);
 });
+
+// 🔴 Falla con: el freno de la lista al guardar que no dice cómo sacar del cambio lo que una prueba regrabó: la sesión
+// cerraba el carril y pedía otro, otra firma del dueño, cuando `git restore` solo ya lo deja (T-1342). En los dos perfiles.
+test('FueraDeLaLista_DiceComoDevolverALaBase', () => {
+  for (const harness of [true, false]) {
+    const texto = require(BRAKE_LIB).textoFueraDeLaLista({ harness, archivos: ['/r/capturas/a.png'] });
+    assert.match(texto, /`git restore -- <ruta o carpeta>`,\n {2}corrido solo/, texto);
+    assert.match(texto, /sin otra firma/, texto);
+  }
+});

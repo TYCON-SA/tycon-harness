@@ -181,7 +181,8 @@ function cmdRevisoresDelCarril(cmd, args) {
     if (suBase && suBase.de !== 'sin-base' && suBase.sha) salida = suBase.sha;
     else process.stderr.write(`⚠️  deep-review-gate: ${r} no tiene la base del carril medida; mido contra la bifurcación con la rama principal\n`);
     const marcador = salida ? { baseSha: salida, repoPath: r } : null;
-    const res = computeDeepReviewGate({ ...conModelos, repo: r, files: deEse, story: null, runSize, marcador });
+    // los archivos del carril son la lista del diff: se miden (T-1339), aunque la línea de comandos no trajo `--files`
+    const res = computeDeepReviewGate({ ...conModelos, repo: r, files: deEse, filesDeclarado: true, delCarril: true, story: null, runSize, marcador });
     if (!res || res.run === null) salir(`${r}: ${(res && res.reason) || 'no pude decidir el pase'}`);
     decisiones.push({ repo: r, res });
   }

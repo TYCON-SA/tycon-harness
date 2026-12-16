@@ -1756,3 +1756,68 @@ test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en
   assert.strictEqual(c.ok, false);
   assert.ok(!fs.existsSync(path.join(stateDir(m.home), 'suspension')), 'la casa de prueba no anota nada');
 });
+
+// T-1349 (modelo HeavyTurn.tla, T2, PassGetsTurn): la reserva del pase sale sólo con el turno libre del todo. Si `grant`
+// no mira el orden de la fila, dos portones que llegaron después del pase y se turnan el «arrancá» lo dejan esperando
+// para siempre. Con el «arrancá» sólo para la primera de la fila, el pase siempre llega.
+// 🔴 mutación: sin `passAheadInQueue` en `grant`, el «arrancá» a quien llegó después del pase sale.
+test('HT-T1349 Grant_PaseEnLaFila_VaPrimero — con la primera de la fila esperando un pase, el «arrancá» a quien llegó después se niega salvo --replace', () => {
+  const m = toy();
+  addSession(m, 's-pase', 'Pase');
+  addSession(m, 's-ana', 'Ana');
+  const now = Date.now();
+  const coord = { CLAUDE_CODE_SESSION_ID: COORD };
+  HT.noteWait(m.home, 's-pase', 'pase adversarial de la 9.9', now - 10 * 60000);
+  HT.noteWait(m.home, 's-uma', '120 suites de repo', now - 5 * 60000);
+  const negado = grantAs(m, COORD, 's-uma', { priorityHead: null });
+  assert.strictEqual(negado.ok, false, 'el «arrancá» a quien llegó después del pase');
+  assert.strictEqual(negado.code, 2);
+  assert.match(negado.message, /primero espera Pase su pase/);
+  assert.match(negado.message, /--replace/);
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')), 'no se escribió el «arrancá»');
+  // el turno de sesión tampoco se le adelanta
+  assert.strictEqual(grantAs(m, COORD, 's-uma', { priorityHead: null, wide: true }).ok, false);
+  // pasarla es explícito
+  const pisado = grantAs(m, COORD, 's-uma', { priorityHead: null, replace: true });
+  assert.strictEqual(pisado.ok, true, pisado.message);
+  HT.releaseGrant({ home: m.home, arnes: m.arnes, env: coord, to: 's-uma' });
+  // quien llegó antes que el pase va en orden
+  HT.noteWait(m.home, 's-ana', '80 suites de repo', now - 20 * 60000);
+  const enOrden = grantAs(m, COORD, 's-ana', { priorityHead: null });
+  assert.strictEqual(enOrden.ok, true, enOrden.message);
+  HT.releaseGrant({ home: m.home, arnes: m.arnes, env: coord, to: 's-ana' });
+  HT.dropWait(m.home, 's-ana');
+  // sin espera anotada, quien pide el «arrancá» llegó último: va detrás del pase
+  assert.strictEqual(grantAs(m, COORD, 's-ana', { priorityHead: null }).ok, false, 'sin espera anotada');
+  // la primera de la fila, con su pase, recibe la reserva (owner-wait)
+  const reserva = HT.giveTurn({ home: m.home, arnes: m.arnes, env: coord, to: 's-pase', what: 'pase adversarial de la 9.9', priorityHead: null });
+  assert.strictEqual(reserva.ok, true, reserva.message);
+  assert.strictEqual(reserva.como, 'reserva');
+});
+
+// 🔴 mutación: mirar sólo la cabeza de la fila deja pasar el «arrancá» con un pase detrás de un portón; tomar la hora del
+// destino sólo de suite-waits/ le niega el «arrancá» a quien se anotó con la nota de espera de turno antes que el pase.
+test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un portón también va primero; la nota de espera cuenta la hora del destino', () => {
+  const m = toy();
+  addSession(m, 's-pase', 'Pase');
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const now = Date.now();
+  // fila: Ana (portón, hace 20 min), Pase (hace 10), Uma (portón, hace 5)
+  HT.noteWait(m.home, 's-ana', '80 suites de repo', now - 20 * 60000);
+  HT.noteWait(m.home, 's-pase', 'pase adversarial de la 9.9', now - 10 * 60000);
+  HT.noteWait(m.home, 's-uma', '120 suites de repo', now - 5 * 60000);
+  const negado = grantAs(m, COORD, 's-uma', { priorityHead: null });
+  assert.strictEqual(negado.ok, false, 'Uma llegó después del pase, aunque la cabeza sea un portón');
+  assert.match(negado.message, /primero espera Pase su pase/);
+  // Ana llegó antes que el pase: va en orden
+  const ana = grantAs(m, COORD, 's-ana', { priorityHead: null });
+  assert.strictEqual(ana.ok, true, ana.message);
+  // Bea se anotó sólo con la nota de espera de turno, antes que el pase: también va en orden
+  const doing = path.join(stateDir(m.home), 'doing');
+  fs.mkdirSync(doing, { recursive: true });
+  const hace15 = new Date(now - 15 * 60000).toISOString();
+  fs.writeFileSync(path.join(doing, 's-bea.json'), JSON.stringify({ at: hace15, waitingFor: 'turno de portón', waitingSince: hace15, waitingKind: 'turno' }));
+  const bea = grantAs(m, COORD, 's-bea', { priorityHead: null });
+  assert.strictEqual(bea.ok, true, bea.message);
+});
