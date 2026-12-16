@@ -507,13 +507,13 @@ El gate del proyecto (el script que el repo declaró en `e2e.gate`) hace, por co
 
 Si el repo no tenía cómo probar en un navegador y la persona contestó que no a la oferta (en «Aprobar el plan»), la historia lleva
 `browser_test: deferred` y `browser_test_reason: "<fecha> — la persona: «<su respuesta>»"`, y `gates.log` la constancia
-`browser-test-deferred` que escribió `e2e-setup.js defer`, después de la firma de la persona en la ventana de permiso, con
-un click o un «aprobado», o en su terminal (`browser-test-signed`). `complete-step prepare-commit`, el commit y el paso a `review` vuelven a buscar
-esa firma, posterior a la oferta: si la encuentran, el gate no corre (la historia se prueba con la guía para probarla a
+`browser-test-deferred` que escribió `e2e-setup.js defer` después de la oferta, sin firma: lo decide la historia.
+`complete-step prepare-commit`, el commit y el paso a `review` vuelven a buscar la marca y esa constancia: si las
+encuentran, el gate no corre (la historia se prueba con la guía para probarla a
 mano) y dicen en una línea «Prueba con navegador pendiente en la historia …», que queda anotada (`browser-test-debt`).
-Si falta la marca, la constancia, la oferta o la firma, o si el repo ya tiene prueba con navegador (ahí se corre),
+Si falta la marca, la constancia o la oferta, o si el repo ya tiene prueba con navegador (ahí se corre),
 frenan como siempre y dicen por qué. Se paga
-preparando el repo: `e2e-setup.js prepare --repo <repo> --story <spec> --approved-by "<el dev>"` (lo aprueba la persona en la ventana de permiso) y
+preparando el repo: `e2e-setup.js prepare --repo <repo> --story <spec> --approved-by "<el dev>"` (sin firma) y
 corriendo el gate. Se deshace con `e2e-setup.js undo --repo <repo>`.
 
 ### Parte 3, escape — Cuándo se permite NO correr el gate (estrictísimo)

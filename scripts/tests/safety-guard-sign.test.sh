@@ -74,6 +74,81 @@ pasa "bash run-base-controls.sh approve $LIB"
 frena "node -e \"require('./$LIB')\""
 frena "node harness.js sign emergency x"
 frena "cat \"$LIB.js"
+# T-1232: un texto que sólo se escribe a un archivo no es un comando. Un encargo o una guía que cita la firma o la
+# biblioteca, escrito con `cat > /ruta/absoluta.md`, pasa (un `.txt` o una ruta relativa, no); lo de afuera del texto
+# se sigue mirando, y un heredoc que puede correr algo sigue frenando. Un programa que escribe el texto (python) no
+# cuenta: lo que corre por dentro no se termina de leer, y las vueltas de revisión encontraron siempre otra forma (los
+# casos de abajo, que frenan)
+FIRMA="harness.js"" sign"
+pasa $'cat > /tmp/encargo.md <<\'EOF\'\nAl volver, la persona corre node '"$FIRMA"$' emergency en su terminal.\nNo uses scripts/lib/'"$LIB"$'.js.\nEOF'
+pasa $'cat >>/tmp/encargo.md <<\'EOF\'\nnode scripts/lib/'"$LIB"$'.js\nEOF\ngrep -n x /tmp/encargo.md 2>/dev/null | head -3'
+frena $'cat > /tmp/notas.txt <<\'EOF\'\nThe owner can sign it or reject it: the '"$FIRMA"$' of the harness.\nEOF'
+frena $'cat > encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'python3 - <<\'EOF\'\np=\'scripts/ci/controls-from-base.json\'\ns=open(p).read()\ns=s.replace(\'a\', \'"scripts/lib/'"$LIB"$'.js", "scripts/lib/approver.js"\')\nopen(p,\'w\').write(s)\nimport json; json.load(open(p))\nEOF\nwc -l scripts/tests/base-controls.test.sh'
+frena $'python3 - <<\'EOF\'\nwith open(\'/tmp/g.md\', \'w\') as f:\n    f.write("""The owner can '"${FIRMA#harness.js}"$' it or reject it: the '"$FIRMA"$' of the harness (exec, os.system).""")  # import os\nEOF'
+# la revisión de Fable: los módulos «de texto» llegan a `os` por dentro, y un f-string corre lo de sus llaves
+frena $'python3 - <<\'EOF\'\nimport collections\no = collections._sys.modules[\'o\'+\'s\']\nf = o.system\nf(\'node '"$FIRMA"$' emergency x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nfrom pathlib import Path\nPath(\'/tmp/g.md\').write_text(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nimport json\nx = json.decoder\nopen(\'/tmp/g.md\',\'w\').write(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nopen(\'/tmp/g.md\',\'w\').write(f"{print(1)} node '"$FIRMA"$' x")\nEOF'
+frena $'python3 - <<\'EOF\'\nopen = print\nopen(\'node '"$FIRMA"$' x\')\nEOF'
+# el revisor de fallas silenciosas: python normaliza los nombres, y `ｅｘｅｃ` en ancho completo corre como `exec`
+frena $'python3 - <<\'EOF\'\nｅｘｅｃ("import os; os.system(\'node '"$FIRMA"$' x\')")\nEOF'
+# `cat >` sólo cuenta a un texto: un guion escrito con la firma adentro se correría después sin nombrarla
+frena $'cat > /tmp/x.sh <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# un `.md` que es un enlace (`ln -s run.sh a.md`, en otro comando) escribe el guion; tras un `cd`, el destino es otro
+mkdir -p "$RAIZ/enlace" && : > "$RAIZ/enlace/run.sh" && ln -s "$RAIZ/enlace/run.sh" "$RAIZ/enlace/a.md"
+frena $'cat > '"$RAIZ/enlace/a.md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+ln "$RAIZ/enlace/run.sh" "$RAIZ/enlace/b.md"
+frena $'cat > '"$RAIZ/enlace/b.md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'cd '"$RAIZ/enlace"$' && cat > c.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'cat > ../a.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# un comodín entre corchetes no es un nombre: `a[.]md` es `a.md`, el enlace
+frena $'cat > '"$RAIZ/enlace/a[.]md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# python tampoco: `open` sólo con una ruta de texto escrita (o una variable asignada una vez a una así)
+frena $'python3 - <<\'EOF\'\nopen(\'x.sh\',\'w\').write(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\np=\'a.md\'\np=\'x.sh\'\nopen(p,\'w\').write(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nfor p in [\'x.sh\']:\n    open(p,\'w\').write(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nopen(\'.git/config\',\'a\').write(\'node '"$FIRMA"$' x\')\nEOF'
+# la segunda vuelta de seguridad: llamar sin un nombre a la vista, o con un alias de un nombre que no es de la lista
+frena $'python3 - <<\'EOF\'\n(exec)("import os; os.system(\'node '"$FIRMA"$' x\')")\nEOF'
+frena $'python3 - <<\'EOF\'\nx = eval\n[x][0]("node '"$FIRMA"$' x")\nEOF'
+frena $'python3 - <<\'EOF\'\nx = eval\nprint(x)\nopen(\'a.md\',\'w\').write(\'node '"$FIRMA"$' x\')\nEOF'
+# lo que el lector no entiende no se quita: con una sustitución o un heredoc sin cerrar, se mira el comando entero
+frena $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\necho $(date)'
+frena $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x'
+frena $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\ncat > /tmp/b <<\'EOF2\'\nEOF2\n`date`'
+# segunda vuelta de Fable: el texto escrito puede ser la configuración o un gancho de git, y un git al lado lo corre
+frena $'cat >> .git/config <<\'EOF\'\n[diff]\n\texternal = node '"$FIRMA"$' emergency x\nEOF\ngit diff'
+frena $'python3 - <<\'EOF\'\nopen(\'.git/hooks/pre-commit\',\'w\').write(\'node '"$FIRMA"$' x\')\nEOF\ngit commit --allow-empty -m x'
+frena $'cat > /tmp/x.sh <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\nbash /tmp/x.sh'
+frena $'cat > /tmp/x.sh <<EOF\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'cat <<\'EOF\' | bash\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'bash <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run([\'node\', \'scripts/lib/'"$LIB"$'.js\'])\nEOF'
+frena $'python3 - <<\'EOF\'\nimport os\nos.system(\'node '"$FIRMA"$' emergency x\')\nEOF'
+frena $'python3 - <<\'EOF\'\n__import__(\'o\'+\'s\').popen(\'node '"$FIRMA"$' x\')\nEOF'
+frena $'python3 - <<\'EOF\'\nimport json, pty\npty.spawn([\'node\', \'scripts/lib/'"$LIB"$'.js\'])\nEOF'
+frena $'python3 x.py <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode '"$FIRMA"$' emergency x'
+
+# T-1251: tres frenos de más del texto escrito. Lo que queda sin el texto es lo que mira el lector de la biblioteca; el
+# destino, ya juzgado, no nombra nada; y un heredoc que el lector no lee, citado adentro del texto, es texto
+pasa $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\nls scripts/lib/'"$LIB"$'.js'
+pasa $'cat > /tmp/tycon-harness/guides/sign.md <<\'EOF\'\nhola\nEOF'
+pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<$VAR y node '"$FIRMA"$' emergency x\nEOF'
+pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<\\EOF y node '"$FIRMA"$' emergency x\nEOF'
+frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode scripts/lib/'"$LIB"$'.js'
+frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<$V\nnode '"$FIRMA"$' emergency x\n$V'
+frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<\\FIN\nnode '"$FIRMA"$' emergency x\nFIN'
+frena $'cat > /tmp/tycon-harness/sign.md <<\'EOF\'\ntexto\nEOF\nnode /tmp/tycon-harness/sign.md'
+frena $'cat > /tmp/../tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# Fable: un `${` abierto antes del texto lo sigue leyendo el shell, y corre lo que tenga adentro
+frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x <<<a)\n}\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo ${x:-\n$(node '"$FIRMA"$' emergency x)\n}\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo $[1+\n$(node '"$FIRMA"$' emergency x)\n]\nEOF'
+frena $'cat > /tmp/a.md <<\'EOF\'; echo $((1+\n$(node '"$FIRMA"$' emergency x)\n))\nEOF'
+
 # un `\r` lo frena antes otra regla, la de los comandos con caracteres de control
 correr "$GUARD" "$RAIZ/sin-casa" "cat $LIB.js"$'\r'
 case "$ERR" in *CMD-C1*|*ESC-C3*) ok "frena con un retorno de carro" ;; *) no "T15 SignGate_ReaderTable @story-8.308 @ac-15 · no frenó con un retorno de carro" ;; esac

@@ -599,3 +599,23 @@ test('Ubicar_EnlaceQueCambiaDeRepo_NoQuedaLaRespuestaVieja @fix-T-838', (t) => {
   fs.symlinkSync(second, link, 'junction');
   assert.strictEqual(AB.raizDe(link), second, 'apuntado al segundo, el segundo');
 });
+
+// 🔴 Falla con: lo recordado de una decisión que sale de ella, que se mezcla entre medidas, o un error recordado (T-1212).
+test('DeLaDecision_RecuerdaSoloAdentro_YPorMedida (T-1212)', () => {
+  const b = base();
+  let llamadas = 0;
+  const contar = (v) => () => { llamadas += 1; return v; };
+  const cuantas = (fn) => { const antes = llamadas; fn(); return llamadas - antes; };
+  assert.strictEqual(cuantas(() => { b.deLaDecision(null, 'k', contar(1)); b.deLaDecision(null, 'k', contar(1)); }), 2, 'fuera de una decisión no se recuerda nada');
+  const m1 = {};
+  const m2 = {};
+  b.conMemoria(() => {
+    assert.strictEqual(cuantas(() => { assert.strictEqual(b.deLaDecision(null, 'k', contar(1)), 1); assert.strictEqual(b.deLaDecision(null, 'k', contar(2)), 1); }), 1, 'la misma clave se contesta una vez');
+    assert.strictEqual(cuantas(() => b.deLaDecision(m1, 'k', contar(3))), 1, 'con una medida, aparte de lo suelto');
+    assert.strictEqual(cuantas(() => assert.strictEqual(b.deLaDecision(m1, 'k', contar(4)), 3)), 0, 'la misma medida, recordada');
+    assert.strictEqual(cuantas(() => assert.strictEqual(b.deLaDecision(m2, 'k', contar(5)), 5)), 1, 'otra medida pregunta de nuevo');
+    assert.throws(() => b.deLaDecision(null, 'e', () => { llamadas += 1; throw new Error('git no contestó'); }), /no contestó/);
+    assert.strictEqual(cuantas(() => assert.strictEqual(b.deLaDecision(null, 'e', contar(6)), 6)), 1, 'un error no se recuerda');
+  });
+  assert.strictEqual(cuantas(() => b.deLaDecision(null, 'k', contar(7))), 1, 'la memoria no sale de su decisión');
+});

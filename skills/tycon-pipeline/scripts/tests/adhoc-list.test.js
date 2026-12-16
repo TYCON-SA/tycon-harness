@@ -1330,6 +1330,18 @@ test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
   assert.deepStrictEqual(mismo.rutas, [deB]);
   assert.deepStrictEqual(mismo.revisores, { huella: 'de-b' });
   assert.ok(Object.keys(mismo.bases || {}).includes(b));
+  // 🔴 T-1284: volver a la copia de antes devuelve lo hecho allá (valen por su huella); lo de los datos, no
+  const r3 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: a, ventana: true });
+  assert.equal(r3.status, 0, r3.stderr);
+  const vuelta = leerCarril(h, 's64');
+  assert.deepStrictEqual(vuelta.files, [deA], 'lo tocado en la copia vuelve');
+  for (const k of ['revisores', 'pase', 'pruebas']) assert.deepStrictEqual(vuelta[k], { huella: 'de-a' }, `${k} vuelve con su huella`);
+  assert.ok(vuelta.riesgoAlto, 'la marca de riesgo vuelve');
+  for (const k of ['frenoDatos', 'datosPermitido']) assert.strictEqual(vuelta[k], undefined, `${k} no vuelve`);
+  // y lo de la copia b queda guardado para cuando vuelva
+  const r4 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
+  assert.equal(r4.status, 0, r4.stderr);
+  assert.deepStrictEqual(leerCarril(h, 's64').revisores, { huella: 'de-b' });
 });
 
 // 🔴 Falla con: la coordinadora que, de fábrica (el perfil no nombra adhoc-lane), abre con el guion un camino corto sobre
@@ -1457,5 +1469,46 @@ test('T67 Lista_MayusculasDelDisco_NoCuentan', (t) => {
     assert.ok(fuera && /no está en la lista/.test(fuera.motivo), JSON.stringify(fuera));
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('T68 Lista_ConstanciaDelDueño_FirmaLoGuardado_Pasa (T-1181)', () => {
+  const p = conPapeleo('t68');
+  // una guía del pedido guardada antes del carril: está en la punta y fuera de la lista
+  escribir(p.dir, 'guides/guia.md', 'guía\n');
+  git(p.dir, 'add', '.');
+  commitear(p.dir, 'guía');
+  const enLaPunta = git(p.dir, 'rev-parse', 'HEAD:guides/guia.md');
+  const huella = (reglas) => require('crypto').createHash('sha256').update(reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('')).digest('hex');
+  const poner = (reglas, nombre) => {
+    const h = huella(reglas);
+    const rel = `.github/control-changes/${nombre || h}.json`;
+    escribir(p.dir, rel, JSON.stringify({ hash: h, rules: reglas, at: '2026-12-14', by: 'dueño' }));
+    return rel;
+  };
+  // la del dueño: la regla de la lista y la guía con su blob de la punta (y una ruta borrada)
+  const buena = [{ path: 'scripts/ci/control.js', blob: 'f00' }, { path: 'guides/guia.md', blob: enLaPunta }, { path: 'scripts/ci/viejo.js', blob: 'borrado' }];
+  assert.strictEqual(p.fuera(poner(buena)), null);
+  // la guía con otro blob que el de la punta: firma algo que no está guardado
+  assert.notStrictEqual(p.fuera(poner([buena[0], { path: 'guides/guia.md', blob: 'abc' }])), null);
+  // «borrado» de una ruta que la punta tiene
+  assert.notStrictEqual(p.fuera(poner([buena[0], { path: 'guides/guia.md', blob: 'borrado' }])), null);
+  // con otro nombre que su hash
+  assert.notStrictEqual(p.fuera(poner(buena, 'otro')), null);
+  // un hash que sus reglas no dan
+  const rel = `.github/control-changes/${'0'.repeat(64)}.json`;
+  escribir(p.dir, rel, JSON.stringify({ hash: '0'.repeat(64), rules: buena }));
+  assert.notStrictEqual(p.fuera(rel), null);
+  // una ruta con un salto de línea que correría las respuestas de git a la regla siguiente
+  escribir(p.dir, 'scripts/ci/otro.js', 'otro\n');
+  git(p.dir, 'add', '.');
+  commitear(p.dir, 'otro');
+  const deOtro = git(p.dir, 'rev-parse', 'HEAD:scripts/ci/otro.js');
+  assert.notStrictEqual(p.fuera(poner([buena[0], { path: 'guides/guia.md\nHEAD:scripts/ci/otro.js', blob: enLaPunta }, { path: 'guides/ajena.md', blob: deOtro }])), null);
+  // sin blob en una regla ajena
+  assert.notStrictEqual(p.fuera(poner([buena[0], { path: 'guides/guia.md' }].map((x) => ({ ...x, blob: x.blob || undefined })))), null);
+  // «borrado» de una ruta que la punta tiene, escrita de otra forma: git no la encuentra y no es un borrado (el pase)
+  for (const otra of ['guides/./guia.md', 'guides//guia.md', 'guides/guia.md/']) {
+    assert.notStrictEqual(p.fuera(poner([buena[0], { path: otra, blob: 'borrado' }])), null, otra);
   }
 });

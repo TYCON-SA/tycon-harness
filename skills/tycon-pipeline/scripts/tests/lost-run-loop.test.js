@@ -377,7 +377,7 @@ test('T16b BorrarCarpeta_FormasDelPaseAdversarial @story-8.318 @ac-13 @ac-15 —
   const frenan = [
     [`mv -T ${wt} ${wt}-2`, 'Bash'], [`if true; then rm -rf ${wt}; fi`, 'Bash'], [`time rm -rf ${wt}`, 'Bash'], [`! rm -rf ${wt}`, 'Bash'],
     [`for x in 1; do rm -rf ${wt}; done`, 'Bash'], [`{ rm -rf ${wt}; }`, 'Bash'], ['rm -rf {nada,repo-wt-a}', 'Bash'], ['rm -rf $PWD/repo-wt-a', 'Bash'],
-    ['rm -rf "$(pwd)/repo-wt-a"', 'Bash'], ['rm -rf ./repo-wt-$X', 'Bash'], [`Remove-Item ${E.base}/nada,${wt} -Recurse`, 'PowerShell'],
+    ['rm -rf "$(pwd)/repo-wt-a"', 'Bash'], [`Remove-Item ${E.base}/nada,${wt} -Recurse`, 'PowerShell'],
     ['(cd repo && rm -rf ../repo-wt-a)', 'Bash'], ['pushd repo; rm -rf ../repo-wt-a', 'Bash'], [`bash -c "rm -rf ${wt}"`, 'Bash'],
     [`git -C /no/existe -C ${E.repo} worktree remove ../repo-wt-a`, 'Bash'],
     // la segunda vuelta del pase
@@ -405,6 +405,67 @@ test('T16b BorrarCarpeta_FormasDelPaseAdversarial @story-8.318 @ac-13 @ac-15 —
     const r = E.consola('s-t16b', c, c.startsWith('git worktree') ? E.repo : E.base);
     assert.doesNotMatch(r.out, ANTES, `${c}: ${r.out}`);
   }
+});
+
+test('T16d RutaConVariable_NoNombraLaEjecucion — `../$w` en un for: dice que no sabe qué carpeta es y pide la ruta escrita', () => {
+  const E = entorno();
+  const wt = carpetaDeTrabajo(E);
+  E.abrir('s-otra', wt);
+  const VARIABLE = /RUTA CON UNA VARIABLE/;
+  for (const [c, cwd] of [['for w in x y; do git worktree remove ../$w; done', E.repo], ['rm -rf ./repo-wt-$X', E.base]]) {
+    const r = E.consola('s-t16d', c, cwd);
+    assert.ok(frena(r), `${c}: ${r.out}`);
+    assert.match(r.out, VARIABLE, `${c}: ${r.out}`);
+    assert.match(r.out, /no sé qué carpeta/, c);
+    assert.match(r.out, /sin variables/, c);
+    assert.doesNotMatch(r.out, ANTES, `${c}: no manda a cerrar una ejecución`);
+    assert.doesNotMatch(r.out, /s-otra|9\.9/, `${c}: no nombra la ejecución de otra sesión`);
+  }
+  // con la ruta escrita: la de otra carpeta pasa, la de la ejecución abierta frena con su cartel
+  const otra = carpetaDeTrabajo(E, 'repo-wt-b');
+  assert.ok(!frena(E.consola('s-t16d', `git worktree remove ${otra}`, E.repo)), 'la carpeta sin ejecución pasa');
+  assert.match(E.consola('s-t16d', `git worktree remove ${wt}`, E.repo).out, ANTES);
+  // sin ninguna ejecución abierta adentro, la variable no frena
+  const F = entorno();
+  carpetaDeTrabajo(F);
+  const r = F.consola('s-t16d', 'for w in x y; do git worktree remove ../$w; done', F.repo);
+  assert.doesNotMatch(r.out, VARIABLE, r.out);
+  // con el registro de aperturas ilegible (una carpeta en su lugar), `../$w` frena igual: quizás hay una abierta
+  const G = entorno();
+  carpetaDeTrabajo(G);
+  fs.mkdirSync(G.gates(), { recursive: true });
+  const ilegible = G.consola('s-t16d', 'for w in x y; do git worktree remove ../$w; done', G.repo);
+  assert.ok(frena(ilegible), ilegible.out);
+  assert.match(ilegible.out, /quizás hay|no pude leer el registro/, ilegible.out);
+});
+
+test('T16e RutaQueEmpiezaConVariable_Frena — `rm -rf $w` (T-1249): sin parte fija, frena si hay una ejecución abierta en la máquina', () => {
+  const E = entorno();
+  const wt = carpetaDeTrabajo(E);
+  E.abrir('s-otra', wt);
+  const VARIABLE = /RUTA CON UNA VARIABLE/;
+  for (const c of ['rm -rf $w', 'rm -rf "$w"', 'git worktree remove $W', 'rm -rf "$(cat lista)"', 'mv $w /tmp/otro', 'for w in $(ls); do rm -rf $w; done']) {
+    const r = E.consola('s-t16e', c, E.base);
+    assert.ok(frena(r), `${c}: ${r.out}`);
+    assert.match(r.out, VARIABLE, `${c}: ${r.out}`);
+    assert.match(r.out, /en esta máquina hay una ejecución abierta/, c);
+    assert.doesNotMatch(r.out, /s-otra|9\.9/, `${c}: no nombra la ejecución de otra sesión`);
+  }
+  // una variable que se sabe (de `mktemp`, una asignación escrita, `$HOME`) no es una ruta suelta
+  for (const c of ['d=$(mktemp -d) && rm -rf $d', 'w=nada-x && rm -rf $w', 'rm -rf $HOME/nada-x', 'rm -f $w']) {
+    const r = E.consola('s-t16e', c, E.base);
+    assert.doesNotMatch(r.out, VARIABLE, `${c}: ${r.out}`);
+  }
+  // sin ninguna ejecución abierta, pasa
+  const F = entorno();
+  carpetaDeTrabajo(F);
+  assert.doesNotMatch(F.consola('s-t16e', 'rm -rf $w', F.base).out, VARIABLE);
+  // con el registro ilegible, frena: quizás hay una
+  const G = entorno();
+  fs.mkdirSync(G.gates(), { recursive: true });
+  const ilegible = G.consola('s-t16e', 'rm -rf $w', G.base);
+  assert.ok(frena(ilegible), ilegible.out);
+  assert.match(ilegible.out, /quizás hay una ejecución abierta/, ilegible.out);
 });
 
 test('T16c BorrarCarpeta_SinRetrocesoNiEscapeIncompleto @story-8.318 @ac-13 — CodeQL del pedido: el freno no se cuelga y cita bien', () => {

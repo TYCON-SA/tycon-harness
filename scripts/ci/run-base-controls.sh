@@ -57,6 +57,9 @@
 #     aplica. Lo que trajo main no cuenta; declarar sin cambiar ningún archivo de control avisa y no frena;
 #   · «control_change_paused_until» del inventario de la base (una hora UTC) apaga la exigencia de la constancia hasta
 #     esa hora: cada ejecución lo imprime, lo aprobado se mide igual que con una constancia, y después vuelve sola;
+#   · «control_change_approval»: "platform" del inventario de la base deja la aprobación a la plataforma (el dueño del
+#     código, por el CODEOWNERS que escribe `code-owners`): lo mismo que la pausa, sin hora. La constancia no se pide, lo
+#     aprobado se mide igual y cada cambio queda listado;
 #   · el pedido frena → rojo, como siempre.
 # Cada cambio queda listado archivo por archivo: lo que se suma (+), lo que se saca (-) y lo que cambia (~).
 #
@@ -89,6 +92,8 @@
 #        repo no; la copia los corre con el gancho público y TYCON_CHECKS_ONLY. Uno que el arnés no trae sale 1)
 #   bash scripts/ci/run-base-controls.sh sensitive --root <dir> --ref <rev> --files-from <archivo>
 #        (de las rutas del archivo, las sensibles en <rev> con su motivo, en JSON: la prueba de paridad con save-ok.js)
+#   bash scripts/ci/run-base-controls.sh code-owners --root <dir> [--ref <rev>] [--check <archivo>]
+#        (el CODEOWNERS de los controles de <rev>, o del árbol de trabajo sin --ref; con --check sale 1 si no cuadra)
 #
 # LA FIRMA CUBRE LOS ARCHIVOS, NO LA PUNTA (T-1025). Una constancia del dueño que agregó el pedido cubre cada archivo que
 # firmó mientras su blob siga igual: traer main o un commit que no toca lo firmado no la vence, y cambiar un archivo firmado
@@ -155,11 +160,11 @@ const [cmd, ...rest] = enLaVentana ? JSON.parse(process.env.BASE_CONTROLS_WINDOW
 delete process.env.BASE_CONTROLS_WINDOW_ARGS;
 
 function usage(code) {
-  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo>');
+  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo> · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
   process.exit(code);
 }
 // las opciones que son rutas: ninguna empieza con «~»
-const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--files-from'];
+const PATH_OPTIONS = ['--root', '--out', '--file', '--approvals-out', '--files-from', '--check'];
 function opt(name) {
   const i = rest.indexOf(name);
   if (i < 0) return null;
@@ -1210,6 +1215,18 @@ function pausedUntil(inv) {
   }
   return Date.now() < Date.parse(until) ? until : null;
 }
+/**
+ * Quién aprueba un cambio de control, del inventario de la base («control_change_approval»): sin la clave o con
+ * «constancia», la constancia del dueño; con «platform», la plataforma, con la aprobación del dueño del código
+ * (el archivo de dueños del código, o los revisores obligatorios por ruta). La revisión mide igual que con la pausa: la
+ * pasada de la base con lo del pedido tiene que dar verde, y lo que cambia queda listado. Mal escrita, no corre.
+ */
+function approvalByPlatform(inv) {
+  const m = inv && inv.control_change_approval;
+  if (m === undefined || m === 'constancia') return false;
+  if (m === 'platform') return true;
+  return notRun('«control_change_approval» del inventario de la base no se entiende: va "constancia" o "platform"');
+}
 // la pausa no cubre al pedido que la alarga: un inventario que no se lee, o una hora posterior a la de la base o que no
 // se entiende. Acortarla o sacarla sí entra.
 function extendsPause(tipRead, paused) {
@@ -1312,21 +1329,24 @@ function alarm(a) {
 }
 
 // ── los comandos ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// --ref, o sin él el árbol de trabajo tal cual (lo versionado y lo nuevo que no ignora .gitignore), como un árbol de git
+function refOrWorkTree(root, rev) {
+  if (rev) {
+    if (!resolveCommit(root, rev)) notRun(`${rev} no resuelve a un commit en ${root}`);
+    return rev;
+  }
+  const idx = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'base-controls-idx-')), 'index');
+  const env = { GIT_INDEX_FILE: idx };
+  if (resolveCommit(root, 'HEAD')) git(root, ['read-tree', 'HEAD'], { env });
+  git(root, ['add', '-A', '.'], { env });
+  const tree = trimNl(git(root, ['write-tree'], { env }).stdout);
+  fs.rmSync(path.dirname(idx), { recursive: true, force: true });
+  return tree;
+}
 function cmdCheckInventory() {
   const rootArg = opt('--root'); if (!rootArg) usage(2);
   const root = path.resolve(rootArg);
-  let rev = opt('--ref');
-  if (rev) {
-    if (!resolveCommit(root, rev)) notRun(`${rev} no resuelve a un commit en ${root}`);
-  } else {
-    // sin --ref, el árbol de trabajo tal cual (lo versionado y lo nuevo que no ignora .gitignore), como un árbol de git
-    const idx = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'base-controls-idx-')), 'index');
-    const env = { GIT_INDEX_FILE: idx };
-    if (resolveCommit(root, 'HEAD')) git(root, ['read-tree', 'HEAD'], { env });
-    git(root, ['add', '-A', '.'], { env });
-    rev = trimNl(git(root, ['write-tree'], { env }).stdout);
-    fs.rmSync(path.dirname(idx), { recursive: true, force: true });
-  }
+  const rev = refOrWorkTree(root, opt('--ref'));
   const read = readInventory(root, rev);
   if (read.missing) notRun(`${rev} no trae ${INVENTORY}`);
   if (read.error) notRun(`${INVENTORY} no se lee: ${read.error}`);
@@ -1334,6 +1354,51 @@ function cmdCheckInventory() {
   for (const p of problems) console.log(`❌ base-controls: ${p}`);
   console.log(problems.length ? `❌ base-controls: el inventario no cuadra (${problems.length})` : `✅ base-controls: el inventario cuadra con ${read.inv.hook} (${read.inv.controls.length} controles)`);
   process.exit(problems.length ? 1 : 0);
+}
+
+// El CODEOWNERS de los controles: cada archivo que esta revisión cuenta como control (las reglas, el código que corre
+// cada control, los workflows y las constancias del inventario) y los patrones de lo sensible, con los dueños de
+// «code_owners» del inventario. Sale del mismo cálculo que la revisión, así que la marca de la plataforma y lo que acá
+// es un control son lo mismo. Límite: lo sensible por cargar un nombre de la lista («requires_sensitive») no se nombra.
+// Con --check <archivo>, sale 1 si el archivo no es el que da el cálculo, y dice cómo escribirlo.
+const CODEOWNERS_HEAD = [
+  '# Los controles del arnés: un pedido que toca uno pide la aprobación del dueño del código.',
+  '# Lo escribe scripts/ci/run-base-controls.sh code-owners, desde scripts/ci/controls-from-base.json y',
+  '# scripts/lib/sensitive-paths.json: no se edita a mano.',
+  '',
+];
+function codeownersText(root, rev, inv) {
+  const owners = Array.isArray(inv.code_owners) ? inv.code_owners.filter((o) => typeof o === 'string' && /^@[\w.-]+(\/[\w.-]+)?$/.test(o)) : [];
+  if (!owners.length || owners.length !== (inv.code_owners || []).length) notRun('«code_owners» del inventario va con una lista de dueños, como ["@usuario"] o ["@org/equipo"]');
+  const r = resolveInventory(root, rev, inv);
+  const rutas = new Set([...r.rules, ...r.workflows.map((w) => w.path), ...approvalFiles(inv), '.github/CODEOWNERS']);
+  const sens = show(root, rev, SENSITIVE_LIST);
+  if (sens !== null) {
+    let j;
+    try { j = JSON.parse(sens); } catch (e) { notRun(`${SENSITIVE_LIST} no es JSON válido (${e.message})`); }
+    for (const g of (j && j.sensitive) || []) for (const p of (g && g.paths) || []) if (typeof p === 'string') rutas.add(p);
+  }
+  const raras = [...rutas].filter((p) => /[\s#\\!\[\]]/.test(p));
+  if (raras.length) notRun(`estas rutas no se pueden escribir en un CODEOWNERS: ${raras.map(safe).join(', ')}`);
+  return [...CODEOWNERS_HEAD, ...[...rutas].sort().map((p) => `/${p} ${owners.join(' ')}`)].join('\n') + '\n';
+}
+function cmdCodeowners() {
+  const rootArg = opt('--root'); if (!rootArg) usage(2);
+  const root = path.resolve(rootArg);
+  const ref = opt('--ref');
+  const rev = refOrWorkTree(root, ref);
+  const donde = ref ? short(ref) : 'el árbol de trabajo';
+  const read = readInventory(root, rev);
+  if (read.missing) notRun(`${donde} no trae ${INVENTORY}`);
+  if (read.error) notRun(`${INVENTORY} no se lee: ${read.error}`);
+  const text = codeownersText(root, rev, read.inv);
+  const check = opt('--check');
+  if (!check) { process.stdout.write(text); return; }
+  let actual = null;
+  try { actual = fs.readFileSync(path.resolve(root, check), 'utf8'); } catch (e) { actual = null; }
+  if (actual === text) { console.log(`✅ base-controls: ${check} cuadra con los controles (${donde})`); return; }
+  console.log(`❌ base-controls: ${check} no cuadra con los controles (${donde})${actual === null ? ' (no existe)' : ''}. Se escribe con: bash scripts/ci/run-base-controls.sh code-owners --root . > ${check}`);
+  process.exit(1);
 }
 
 // La lista para la copia propia del pre-commit de otro repo: los guiones del inventario del arnés que su gancho público
@@ -1385,8 +1450,11 @@ function cmdRun() {
     if (paused) console.log(`⚠️ base-controls: la exigencia de la constancia del dueño está APAGADA hasta ${paused} (UTC), por «control_change_paused_until» del inventario de la base: un cambio de control entra sin ella. Después de esa hora la vuelve a exigir sola.`);
     const baseProblems = inventoryProblems(a.root, a.base, a.inv);
     const tipRead = readInventory(a.root, a.tip);
-    const pauseCovers = !!paused && !extendsPause(tipRead, paused);
-    if (paused && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
+    // con la aprobación en la plataforma, lo cubre la regla de la base sin hora: el pedido que la prende lo mide la base
+    const platform = approvalByPlatform(a.inv);
+    if (platform) console.log('⚠️ base-controls: un cambio de control no pide la constancia del dueño: lo aprueba el dueño del código en la plataforma (CODEOWNERS), por «control_change_approval» del inventario de la base');
+    const pauseCovers = platform || (!!paused && !extendsPause(tipRead, paused));
+    if (paused && !platform && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
     // Un problema de la base que el pedido deja bien no frena: cuando el público suma un control que la copia propia del
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
@@ -1545,6 +1613,8 @@ function cmdRun() {
     if (reasons.length) {
       for (const r of reasons) console.log(`❌ base-controls: rojo — ${r}`);
       process.exitCode = 1;
+    } else if (approvedByPause && platform) {
+      console.log(`✅ base-controls: cambio de control sin constancia, lo aprueba el dueño del código en la plataforma: ${a.changed.join(', ')}`);
     } else if (approvedByPause) {
       console.log(`✅ base-controls: cambio de control sin constancia, por la pausa hasta ${paused} (UTC): ${a.changed.join(', ')}`);
     } else if (approved && refreshedOf) {
@@ -2322,6 +2392,7 @@ try {
   else if (cmd === 'removed-approvals') cmdRemovedApprovals();
   else if (cmd === 'unnamed') cmdUnnamed();
   else if (cmd === 'sensitive') cmdSensitive();
+  else if (cmd === 'code-owners') cmdCodeowners();
   else if (cmd === '-h' || cmd === '--help') usage(0);
   else usage(2);
 } catch (e) {

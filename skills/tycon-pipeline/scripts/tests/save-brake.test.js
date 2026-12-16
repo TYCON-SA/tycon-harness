@@ -2506,3 +2506,155 @@ test('SaveBrake_NotPrivateHarnessPr_Unchanged (T3) @T-504', (t) => {
     assert.ok(d && d.pregunta && !d.texto, `«${cmd}» en ${path.basename(a)} pregunta como siempre: ${JSON.stringify(d)}`);
   }
 });
+
+// 🔴 Falla con: las copias del shell con el mismo texto leídas como si fueran distintas, o una con otro texto salteada
+// por tener el mismo nombre de alias (T-1212: se lee cada texto una vez).
+test('SaveBrake_CopiasDelShellIguales_SeLeenUnaVez_YLasDistintasSiguenContando (T-1212)', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  const d = path.join(h, '.claude', 'shell-snapshots');
+  fs.mkdirSync(d, { recursive: true });
+  const texto = ["alias -- gp='git push'", "alias -- gst='git status'", ''].join('\n');
+  for (const n of [1, 2, 3]) fs.writeFileSync(path.join(d, `snapshot-zsh-${n}-igual.sh`), texto);
+  const leer = (command) => brake().leerComando(command, a, 0, [], h);
+  // tres copias iguales: el alias se sabe, y es un empuje
+  assert.ok(leer('gp').cs.some((c) => c.tipo === 'push'));
+  // otra copia con otro texto para el mismo alias: ya no se sabe qué corre (en otro proceso, sin lo leído antes)
+  fs.writeFileSync(path.join(d, 'snapshot-zsh-4-distinta.sh'), ["alias -- gp='git status'", ''].join('\n'));
+  const programa = `const b = require(${JSON.stringify(BRAKE_LIB)}); const r = b.leerComando('gp', ${JSON.stringify(a)}, 0, [], ${JSON.stringify(h)}); process.stdout.write(JSON.stringify({ cs: r.cs.length, dudas: r.dudas.length }));`;
+  const r = spawnSync(process.execPath, ['-e', programa], { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  // un alias con dos textos no se sabe qué corre: queda como duda, no como inocuo
+  assert.deepStrictEqual(JSON.parse(r.stdout), { cs: 0, dudas: 1 });
+});
+
+// 🔴 Falla con: el freno de riesgo alto del camino corto que pide revisores y pase con el modo suspendido del perfil
+// vigente en su repo (T-1257), o que deja de pedirlos cuando el repo no está en la suspensión.
+test('SaveBrake_RiesgoAlto_ConElModoSuspendido_GuardaSinRevisores (T-1257)', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  escribir(d, 'src/auth/y.ts', 'export const rol = 1;\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'auth');
+  const archivo = path.join(d, 'src', 'auth', 'y.ts');
+  const marca = { regla: 'rutas-sensibles', archivo, motivo: 'de prueba', ts: new Date().toISOString() };
+  const ruta = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js');
+  const real = require(ruta);
+  const conSuspension = (rige) => {
+    require.cache[require.resolve(ruta)].exports = { ...real, delPerfil: () => ({ activa: true, hasta: '2026-12-22', repos: ['repo'] }), rigeEn: () => rige };
+  };
+  t.after(() => { require.cache[require.resolve(ruta)].exports = real; });
+  // la regla del riesgo, a mano: la suspensión sólo saltea la de los controles
+  const rp = path.join(SCRIPTS, 'lib', 'risk-paths.js');
+  const rpReal = require(rp).riesgoDeArchivos;
+  const conRegla = (regla) => { require(rp).riesgoDeArchivos = (files) => (files && files.length ? { value: true, rule: regla, file: files[0].rel || files[0], reason: `de prueba (${regla})` } : rpReal(files)); };
+  t.after(() => { require(rp).riesgoDeArchivos = rpReal; });
+  const decidirRiesgo = () => {
+    carril(h, { maxFiles: 8, files: [archivo], rutas: [archivo], riesgoAlto: marca });
+    const a = JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), 'utf8'));
+    const base = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+    // con la medida, como en la vuelta del freno que decide y registra
+    return base.conMemoria(() => brake().frenoDelRiesgo(a, SID, h, [], { medida: base.medirLoPropio(a), registrar: true }));
+  };
+  // sin suspensión en el repo, pide los revisores y el pase como siempre
+  conSuspension(false);
+  const sin = decidirRiesgo();
+  assert.ok(sin && sin.faltanRevisores, `pide revisores: ${JSON.stringify(sin)}`);
+  // con la suspensión vigente en el repo, lo de los controles guarda, y lo anota en el registro
+  conSuspension(true);
+  conRegla('controles');
+  marca.regla = 'controles';
+  assert.strictEqual(decidirRiesgo(), null);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /modo suspendido hasta el 2026-12-22/);
+  // el riesgo del instalador también guarda sin revisores ni pase
+  conRegla('porton-instalador-migracion');
+  marca.regla = 'porton-instalador-migracion';
+  assert.strictEqual(decidirRiesgo(), null, 'el instalador con la suspensión');
+  // producción y las rutas sensibles siguen pidiendo revisores y pase, con la suspensión (T-1281: lo quiere el dueño)
+  for (const regla of ['produccion', 'rutas-sensibles']) {
+    conRegla(regla);
+    marca.regla = regla;
+    const v = decidirRiesgo();
+    assert.ok(v && v.faltanRevisores, `${regla}: pide revisores con la suspensión (${JSON.stringify(v)})`);
+  }
+  // el freno de producción, aunque su regla sea la de los controles, sigue pidiéndolos
+  const guardia = path.join(d, 'scripts', 'hooks', 'prod-access-guard.js');
+  escribir(d, 'scripts/hooks/prod-access-guard.js', 'module.exports = 1;\n');
+  conRegla('controles');
+  marca.regla = 'controles';
+  marca.archivo = guardia;
+  carril(h, { maxFiles: 8, files: [archivo, guardia], rutas: [archivo, guardia], riesgoAlto: marca });
+  const a = JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), 'utf8'));
+  const base = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const v = base.conMemoria(() => brake().frenoDelRiesgo(a, SID, h, [], { medida: base.medirLoPropio(a), registrar: true }));
+  assert.ok(v && v.faltanRevisores, `el freno de producción pide revisores con la suspensión (${JSON.stringify(v)})`);
+});
+
+// 🔴 Falla con: el empuje sin carril de una ruta de riesgo alto (T-1102) que frena con el modo suspendido del perfil
+// vigente en su repo (T-1257: el #2858 en la MacBook), o que sale cuando el repo no está en la suspensión.
+test('SaveBrake_SinCarril_RiesgoAlto_ConElModoSuspendido_Sale (T-1281)', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  sh(d, 'push', '-q', 'origin', `HEAD:refs/heads/${RAMA}`);
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "consulta";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'consulta');
+  const ruta = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js');
+  const real = require(ruta);
+  const conSuspension = (rige) => {
+    require.cache[require.resolve(ruta)].exports = { ...real, delPerfil: () => ({ activa: true, hasta: '2026-12-22', repos: ['repo'] }), rigeEn: () => rige };
+  };
+  t.after(() => { require.cache[require.resolve(ruta)].exports = real; });
+  // la regla del riesgo, a mano: la suspensión sólo saltea la de los controles
+  const rp = path.join(SCRIPTS, 'lib', 'risk-paths.js');
+  const rpReal = require(rp).riesgoDeArchivos;
+  const conRegla = (regla) => { require(rp).riesgoDeArchivos = (files) => (files && files.length ? { value: true, rule: regla, file: files[0].rel || files[0], reason: `de prueba (${regla})` } : rpReal(files)); };
+  t.after(() => { require(rp).riesgoDeArchivos = rpReal; });
+  const empujar = () => brake().decidir({ command: `git push origin ${RAMA}`, cwd: d, sid: SID, home: h });
+  // el repo fuera de la suspensión: no sale, como siempre
+  conSuspension(false);
+  assert.match((empujar() || {}).texto || '', /NO SALE/);
+  // con la suspensión vigente en el repo, producción no sale igual (T-1281)
+  conSuspension(true);
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'producción con la suspensión');
+  // lo de los controles y del instalador sale (pregunta como cualquier empuje) y queda anotado
+  conRegla('porton-instalador-migracion');
+  const vi = empujar();
+  assert.ok(!vi || !vi.texto, `el instalador sale con la suspensión: ${JSON.stringify(vi)}`);
+  conRegla('controles');
+  const v = empujar();
+  assert.ok(!v || !v.texto, `sale con la suspensión: ${JSON.stringify(v)}`);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /modo suspendido hasta el 2026-12-22/);
+  // a otro remoto, la suspensión del origin no vale: no sale (Fable)
+  sh(d, 'remote', 'add', 'otro', sh(d, 'remote', 'get-url', 'origin').trim());
+  const otro = brake().decidir({ command: `git push otro ${RAMA}`, cwd: d, sid: SID, home: h });
+  assert.match((otro || {}).texto || '', /NO SALE/);
+});
+
+// 🔴 Falla con: un pedido de una corrida en un repo suspendido que todavía pide «Preparar el pull request» (T-1295), uno
+// fuera de la suspensión que deja de pedirlo, o el salteo que no queda anotado para la medición del dueño.
+test('SaveBrake_Pedido_ConElModoSuspendido_SaleSinPreparar (T-1295)', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  abrir(h, corrida(a));
+  const ruta = path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js');
+  const real = require(ruta);
+  const conSuspension = (rige) => {
+    require.cache[require.resolve(ruta)].exports = { ...real, delPerfil: () => ({ activa: true, hasta: '2026-12-22', repos: ['repo'] }), rigeEn: () => rige };
+  };
+  t.after(() => { require.cache[require.resolve(ruta)].exports = real; });
+  // fuera de la suspensión, frena sin preparar como siempre
+  conSuspension(false);
+  assert.match((decide(h, 'gh pr create --fill', a) || {}).texto || '', SIN_PREPARAR);
+  // con la suspensión en el repo, el pedido no pide el paso: pregunta como cualquier pedido, y queda anotado
+  conSuspension(true);
+  const d = decide(h, 'gh pr create --fill', a);
+  assert.ok(d && !d.texto && d.pregunta, `sale sin preparar: ${JSON.stringify(d)}`);
+  assert.match(d.pregunta, ABRO);
+  const anotado = fs.readFileSync(path.join(real.carpeta(h), 'salteados.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(anotado.some((f) => f.freno === 'preparar' && f.detalle === corrida(a).storyId), JSON.stringify(anotado));
+  // el empuje a la rama de trabajo, con código cambiado después de preparar, tampoco frena
+  abrir(h, preparada(a));
+  escribir(a, 'src/otro.js', 'module.exports = 2;\n');
+  assert.ok(!(decide(h, 'git push origin HEAD:refs/heads/wt/x', a) || {}).texto);
+});

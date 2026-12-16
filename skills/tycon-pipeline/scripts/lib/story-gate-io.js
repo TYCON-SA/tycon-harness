@@ -35,6 +35,30 @@ const DEFAULT_STATE_DIR = path.join(stateDirOf(os.homedir()));
 // Las raíces del árbol instalado se guardan una vez encontradas (el despachador corre in-process). Una respuesta vacía
 // no se guarda: si la instalación aparece después, la próxima escritura ya la ve.
 let installedRootsMemo = null;
+
+/**
+ * El modo suspendido del perfil (scripts/lib/suspension.js) para lo que escribe un carril delegado en `abs`: `{ hasta,
+ * instalador }` si rige en su repo y cubre su riesgo (los controles o el instalador, sin producción), o null. `instalador`
+ * dice si el archivo es del instalador: lo sensible de él (la lista de ganchos) también lo escribe el delegado. Nunca tira.
+ */
+function suspensionDelCarrilDelegado(abs, repoRoot, riesgo) {
+  if (!repoRoot) return null;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
+    const regla = riesgo && riesgo.value ? riesgo.rule : 'porton-instalador-migracion';
+    const instalador = require('./risk-paths.js').RE_PORTON.test(rel);
+    if (!(riesgo && riesgo.value) && !instalador) return null;
+    if (!S.cubreElRiesgo(regla, [rel])) return null;
+    const susp = S.delPerfil();
+    return susp.activa && S.rigeEn(susp, repoRoot) ? { hasta: susp.hasta, instalador } : null;
+  } catch (_) { return null; }
+}
+/** Lo sensible del arnés (save-ok.js) sin el instalador: con el modo suspendido, el delegado escribe la lista de ganchos. */
+function sinElInstalador(rel) {
+  return !require('./risk-paths.js').RE_PORTON.test(rel) && require('./save-ok.js').esSensible(rel);
+}
+
 function defaultInstalledRoots() {
   if (installedRootsMemo) return installedRootsMemo;
   const r = installedTree.roots({ home: os.homedir() });
@@ -111,10 +135,12 @@ function readMarker(stateDir, sessionId) {
   return m && m.storyId ? m : null;
 }
 
+// El arreglo rápido vence a las STALE_HOURS sin tocarse, salvo que la sesión haya anotado que espera su turno: como a
+// las ejecuciones, la espera lo protege hasta su tope (WAIT_TURN_MAX_MS). Si no, al llegar el turno pide otra firma.
 function readAdhoc(stateDir, sessionId) {
   const a = readJson(adhocPath(stateDir, sessionId));
   if (!a || !a.reason) return null;
-  if (isStale(a)) return null;
+  if (isStale(a) && !waitingTurn(stateDir, sessionId)) return null;
   return a;
 }
 
@@ -712,6 +738,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   // archivo: con la raíz supuesta de abajo ninguna ruta quedaba adentro y esos frenos no se disparaban.
   let adhocRepoRoot = null;
   let riesgoAlto = null;
+  let suspendido = null;
   if (adhoc && (adhoc.via === 'delegacion' || adhoc.via === 'avisado')) {
     adhocRepoRoot = contextoDelRepo(abs).repoRoot;
     if (adhoc.via === 'delegacion') {
@@ -719,6 +746,10 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
       try { riesgoAlto = riesgoDeLaRutaYSuReal(abs, adhocRepoRoot); } catch (e) {
         riesgoAlto = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` };
       }
+      // con el modo suspendido del perfil en el repo, el riesgo alto de los controles o del instalador lo escribe también
+      // el carril delegado, y lo sensible del instalador (la lista de ganchos) también
+      suspendido = suspensionDelCarrilDelegado(abs, adhocRepoRoot, riesgoAlto);
+      if (suspendido && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
     }
   }
   // la lista del camino corto se compara con la raíz real del repo del archivo, y la del carril de una persona se apaga
@@ -752,7 +783,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop,
+    extraActionStop, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;

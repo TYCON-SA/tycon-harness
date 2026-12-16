@@ -511,6 +511,22 @@ test('T16 TestChanged_Lane_SoloLasSuitesDeLoTocado (T-1172)', () => {
   assert.deepStrictEqual(elegir(['scripts/tests/grande.test.js']), ['tests/ilegible.test.js', 'tests/grande.p1.test.js']);
 });
 
+// 🔴 Falla con: la suite que lee una familia de archivos por su forma (el tope de letras de los módulos del freno, que los
+//    lista con readdir) no entra en lo tocado al cambiar uno de ellos, y su rojo sale recién en la CI (T-1252).
+test('TestChanged_Lane_LaneCoversEligeLaSuiteDeLaFamilia (T-1252)', () => {
+  const re = tc.laneCovers("// lane-covers: skills/tycon-pipeline/scripts/lib/bash-gate-*.js\nconst x = 1;");
+  assert.strictEqual(re.length, 1);
+  assert.ok(re[0].test('skills/tycon-pipeline/scripts/lib/bash-gate-words.js'));
+  assert.ok(!re[0].test('skills/tycon-pipeline/scripts/lib/sub/bash-gate-words.js'), 'el comodín no cruza carpetas');
+  assert.ok(!re[0].test('skills/tycon-pipeline/scripts/lib/bash-gateXwords.js'), 'el punto es un punto');
+  assert.deepStrictEqual(tc.laneCovers('sin declaración'), []);
+  // la suite real del tope lo declara, y su patrón cubre cada módulo del freno
+  const tope = fs.readFileSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'bash-gate-split.test.js'), 'utf8');
+  const modulos = fs.readdirSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib')).filter((f) => /^bash-gate-.+\.js$/.test(f));
+  assert.ok(modulos.length > 0);
+  for (const m of modulos) assert.ok(tc.laneCovers(tope).some((r) => r.test(`skills/tycon-pipeline/scripts/lib/${m}`)), m);
+});
+
 test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)', () => {
   const pedidas = [];
   const lane = (run) => (rutas, files) => { pedidas.push({ rutas, files }); return { run }; };

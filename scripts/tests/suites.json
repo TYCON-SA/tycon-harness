@@ -1506,6 +1506,12 @@
       "requiere": []
     },
     {
+      "__nota": "El guion de shell que escribe una historia frena también cuando corre entre paréntesis ((bash h.sh), (cd sub && bash h.sh), (env -C sub bash h.sh)) y cuando hace su propio cd con un espacio o una comilla en una carpeta de arriba del repo; el que no toca historias pasa (T-1158).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-group.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
@@ -2951,6 +2957,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1239: en el repo del arnés el camino corto guarda sin la corrida local de pruebas (las corre la CI del pedido); un producto sigue pidiéndola; short_path.harness_tests: local del perfil vuelve a pedirla.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-harness-tests-ci.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Parte 1 de 4 de tycon-pipeline/scripts/tests/adhoc-foreign-save.test.js (ninguna suite pasa de 45 s; el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta). story 8.236: un guardado ajeno a un camino corto que espera sus revisores pide el click de una persona, con lo que guarda a la vista; vale una vez y para eso; lo que no se puede ver entero frena como siempre; el chequeo en seco no trae la base.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-foreign-save.p1.test.js",
@@ -3975,9 +3987,21 @@
       "requiere": []
     },
     {
-      "__nota": "story 1.20: la revisión de un pedido corre los controles de la BASE (scripts/ci/run-base-controls.sh) sobre repos de juguete armados con git, sin red: un pedido que vacía el pre-commit, borra el guion de un control, suma su excepción o baja un modo sale rojo; un control nuevo del pedido corre igual; endurecer entra solo y aflojar pide la constancia del dueño; la base que no se lee es «no pude correr»; el inventario real cuadra con el pre-commit; la alarma a posteriori y la lista de excepciones que se suman. ~40 s. Viaja.",
+      "__nota": "story 1.20: la revisión de un pedido corre los controles de la BASE (scripts/ci/run-base-controls.sh) sobre repos de juguete armados con git, sin red: un pedido que vacía el pre-commit, borra el guion de un control, suma su excepción o baja un modo sale rojo; un control nuevo del pedido corre igual; endurecer entra solo y aflojar pide la constancia del dueño; la base que no se lee es «no pude correr»; el inventario real cuadra con el pre-commit; la alarma a posteriori y la lista de excepciones que se suman (T1-T18; el resto, desde T-1244, en base-controls-approvals.test.sh y base-controls-signed-rules.test.sh). Viaja.",
       "raiz": "arnes",
       "ruta": "tests/base-controls.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1244: la parte de base-controls.test.sh de las constancias del dueño (T19-T127): un archivo por constancia y el jsonl viejo, lo que no firma nada, la línea delegada y la refirma, lo que entra en lo que se firma y las reglas con «sign_on_change». Se partió porque la suite entera tardaba de 6 a 11 min en una Mac y con la máquina cargada pasaba el tope de 900 s del corredor; el juguete es scripts/tests/lib/base-controls-lab.sh. Repos de juguete, sin red. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/base-controls-approvals.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1244: la parte de base-controls.test.sh de lo que pide la constancia en cada cambio: borrar o reescribir una constancia, los catálogos de quién firma qué, main que se mueve después de que salió el pedido, una regla que afloja a otra, lo sensible del freno local, el cambio de control declarado, la pausa y el banco de la base. Se partió porque la suite entera pasaba el tope de 900 s con la máquina cargada; el juguete es scripts/tests/lib/base-controls-lab.sh. Repos de juguete, sin red. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/base-controls-signed-rules.test.sh",
       "requiere": []
     },
     {
@@ -4741,6 +4765,12 @@
       "requiere": []
     },
     {
+      "__nota": "la decisión del dueño con un código (scripts/lib/owner-decisions.js y el gancho owner-approval-record.js): el cuadro lleva su sello, el click la aplica una vez sin repetir el comando, y no vale con un pedido cambiado, otra sesión, un «No», un pase sin click o un gancho corrido a mano. Sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-decisions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "si la conversación guardada de Codex distingue lo que tipeó la persona (scripts/lib/codex-typed-verdict.js y scripts/tests/fixtures/codex-typed/): los renglones medidos de cada forma de llegar un mensaje, sin datos reales, y su veredicto leído con falla cerrada; la guía de firmas trae la medición. Sin red, milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/codex-typed-fixtures.test.js",
@@ -5032,6 +5062,12 @@
       "__nota": "lecturas falsas del freno de las constancias: git archive a tar con rutas sin constancias, un texto entre comillas simples que va a un .md y el detalle de un pendiente pasan; lo que sí corre sigue frenando.",
       "raiz": "arnes",
       "ruta": "tests/control-changes-false-readings.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "frenos de más del freno de las constancias (T-1216, T-1223): un grep cuya expresión nombra Patch y traer main a una rama propia (un repo de formularios grande, o la sesión fuera de todo repo) pasan; lo que corre un shell o trae otra rama con constancias sigue frenando.",
+      "raiz": "arnes",
+      "ruta": "tests/control-changes-false-blocks.test.js",
       "requiere": []
     },
     {
@@ -6597,6 +6633,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-nightly-workflow.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/new-quality-findings.test.js",
       "requiere": []
@@ -6683,6 +6725,12 @@
       "__nota": "arreglo rápido 2026-11-01 (reglas de la coordinadora): el turno de la suite completa (scripts/tools/heavy-turn.js). Con coordinadora, una suite completa por vez: la segunda no arranca y dice quién tiene el lugar; sin coordinadora no cambia nada; un turno de un proceso muerto o de más de tres horas se libera solo y el ajeno no se suelta. El corredor de suites.json lo pide sólo sin acotar, y las portables sólo enteras. Con HOME de juguete y un arnés instalado de juguete, porque el clon no trae el perfil; también toma el turno con varios procesos a la vez y corre las portables de verdad hasta su negativa.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/suspension-skips.test.js",
       "requiere": []
     },
     {

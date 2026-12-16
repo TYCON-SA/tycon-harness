@@ -902,7 +902,7 @@ _firma_solo_lee() {
   _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
-  printf '%s' "$CMD" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
+  printf '%s' "$_c3_lee" | "$HNODE" "$_lib" --sign-gate >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
@@ -917,14 +917,47 @@ _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
 # sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
 shopt -s nocasematch
 _c3_firma=0; _c3_lib=0
+# lo que mira el lector de la biblioteca: el comando, o lo que queda sin los textos que sólo se escriben (T-1251)
+_c3_lee="$CMD"
 [[ "$_esc_cmd" =~ $_sign_re ]] && _c3_firma=1
 [[ "$_esc_cmd" == *harness-sign* ]] && _c3_lib=1
 shopt -u nocasematch
+# Un texto que sólo se escribe a un archivo (un heredoc con el delimitador entre comillas que recibe `cat > /ruta/archivo.md`
+# con ruta absoluta) no corre lo que nombra: un encargo o una guía que cita la firma no la pide. El lector
+# (marker-command.js `--without-written-text`) devuelve el comando sin esos cuerpos, y se mira de nuevo; si no contesta
+# en 5 s, no entiende el comando o lo de afuera del texto no es de lo que sólo lee, se mira el comando entero.
+_sin_textos_que_se_escriben() {
+  tool_is_ps && return 1
+  local _lib _salida _pid _vigia _respuesta
+  _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/marker-command.js" || return 1
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-textos.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  printf '%s' "$CMD" | "$HNODE" "$_lib" --without-written-text >"$_salida" 2>/dev/null &
+  _pid=$!
+  ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  _vigia=$!
+  wait "$_pid" 2>/dev/null
+  kill "$_vigia" 2>/dev/null
+  _respuesta="$(cat "$_salida" 2>/dev/null; printf x)"
+  rm -f "$_salida"
+  _respuesta="${_respuesta%x}"
+  [[ "$_respuesta" == "sin-textos=1"$'\n'* ]] || return 1
+  _c3_sin_textos="${_respuesta#sin-textos=1$'\n'}"
+}
+if [[ "$_c3_firma" == 1 || "$_c3_lib" == 1 ]] && [[ "$CMD" == *"<<"* ]] && _sin_textos_que_se_escriben; then
+  # lo que queda se mira igual que el comando: sin continuaciones de renglón ni comillas
+  _c3_resto="${_c3_sin_textos//$_esc_bscrlf/}"; _c3_resto="${_c3_resto//$_esc_bsnl/}"; _c3_resto="${_c3_resto//[\"\'\\\`]/}"
+  _c3_firma=0; _c3_lib=0; _c3_lee="$_c3_sin_textos"
+  shopt -s nocasematch
+  [[ "$_c3_resto" =~ $_sign_re ]] && _c3_firma=1
+  [[ "$_c3_resto" == *harness-sign* ]] && _c3_lib=1
+  shopt -u nocasematch
+fi
 if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
   ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
-    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella."
+    "Si un freno te para, mostrale a la persona el comando y el cartel: la emergencia la firma ella. ¿Sólo escribías un texto que la nombra (una guía, un encargo)? Usá la herramienta de edición, o cat > /ruta/absoluta/archivo.md con el delimitador del heredoc entre comillas, en un comando que no corra nada más."
 fi
 
 # `TYCON_PROD_LINT=0` ya no apaga la revisión del catálogo de producción (la salida es la emergencia del commit): no se

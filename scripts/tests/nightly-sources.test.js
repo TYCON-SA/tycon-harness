@@ -697,12 +697,14 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const wf = '.github/workflows/ci.yml';
   for (const linea of ["        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'",
     '          GH_TOKEN: ${{ github.token }}',
-    "run-name: ${{ github.event_name == 'pull_request' && format('{0} · {1}', github.event.pull_request.title, github.base_ref) || '' }}"]) {
+    "run-name: ${{ github.event_name == 'pull_request' && format('{0} · {1}', github.event.pull_request.title, github.base_ref) || '' }}",
+    "    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')"]) {
     assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core), [], `el contexto del workflow no es un nombre: ${linea}`);
   }
   for (const linea of ['# las acciones de GitHub', '          echo "subo a GitHub"', '          curl -s https://github.com/acme/x', '        if: always() # en GitHub',
     "          X: ${{ format('https://github.com/{0}', x) }}", "          X: ${{ 'api.github.com' }}", "          X: ${{ 'GitHub.Actions' }}",
-    '        if: always() # ver github.com/acme/x', "        if: contains(x, 'github.com/acme')", '          X: ${{ github.com }}', '          X: ${{ GitHub.token }}']) {
+    '        if: always() # ver github.com/acme/x', "        if: contains(x, 'github.com/acme')", '          X: ${{ github.com }}', '          X: ${{ GitHub.token }}',
+    "        if: contains(x, 'github-merge-queue[bot]')", "          echo 'github-merge-queue[bot]'"]) {
     assert.deepStrictEqual(nombresNuevos(lab(wf, linea), names, core).map((x) => x.archivo), [wf], `en un workflow, fuera del contexto, sí cuenta: ${linea}`);
   }
   assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '  x: ${{ github.token }}'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'fuera de los workflows, el contexto sí cuenta');
@@ -716,6 +718,13 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', 'el [código de conducta](/.github/CODE_OF_CONDUCT.md) y [SECURITY.md](/.github/SECURITY.md)'), names, core), [], 'los enlaces de la guía para contribuir a sus papeles');
   assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', '[SECURITY.md](/.github/SECURITY.md), o abrí un issue en GitHub'), names, core).map((x) => x.archivo), ['.github/CONTRIBUTING.md'], 'otra mención en la guía cuenta');
   assert.deepStrictEqual(nombresNuevos(lab('guides/x.md', '[SECURITY.md](/.github/SECURITY.md)'), names, core).map((x) => x.archivo), ['guides/x.md'], 'la ruta en otro archivo cuenta');
+  // 🔴 el archivo de dueños del código lista rutas de la carpeta que impone la plataforma: la ruta del renglón no cuenta;
+  //    un comentario que nombra la plataforma en el mismo archivo sí
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CODEOWNERS', '/.github/workflows/ci.yml @acme/owners'), names, core), [], 'la ruta de un renglón del archivo de dueños');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CODEOWNERS', '/scripts/x/github-auth.js @acme/owners'), names, core), [], 'una ruta con el nombre en el medio');
+  assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.sh', "const f = '.github/CODEOWNERS';"), names, core), [], 'la ruta del archivo de dueños en el guion que lo escribe');
+  assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.sh', "const f = '.github/otro';"), names, core).map((x) => x.archivo), ['scripts/ci/x.sh'], 'otra ruta de la carpeta sí cuenta');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CODEOWNERS', '# los aprueba GitHub'), names, core).map((x) => x.archivo), ['.github/CODEOWNERS'], 'un comentario del archivo de dueños cuenta');
   // 🔴 cambiar o mover una línea que ya nombraba una plataforma no suma ningún nombre: se cuenta por archivo, y frena
   //    sólo si sube (cambiar de lugar un comentario que ya nombraba a GitHub frenaba a cualquier pedido)
   const cambio = (archivo, menos, mas) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,${menos.length} +1,${mas.length} @@\n${menos.map((x) => `-${x}`).join('\n')}\n${mas.map((x) => `+${x}`).join('\n')}\n`;
@@ -1474,6 +1483,11 @@ function nombresNuevos(diff, names, core) {
     // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
     let sinRutas = l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/');
     if (archivo === '.github/CONTRIBUTING.md') sinRutas = sinRutas.replace(/\(\/\.github\/(CODE_OF_CONDUCT|SECURITY)\.md\)/g, '(/<papeles>/$1.md)');
+    // el archivo de dueños del código lista las rutas de los controles, y algunas viven en la carpeta que impone la
+    // plataforma o llevan su nombre: sólo la ruta al principio del renglón se cambia; un comentario sigue contando.
+    // La ruta de ese archivo la impone la plataforma, como la de sus papeles: el guion que lo escribe la nombra
+    if (archivo === '.github/CODEOWNERS') sinRutas = sinRutas.replace(/^([+-])\/\S+(?=\s)/, '$1<ruta>');
+    sinRutas = sinRutas.replace(/(^|[\s'"`(])\/?\.github\/CODEOWNERS\b/g, '$1<dueños del código>');
     // un workflow lee el evento y el token con el contexto que le da su lenguaje (`github.event_name`, `github.token`):
     // dentro de una expresión `${{ … }}` o de un `if:`, ese nombre lo impone la sintaxis, no es una elección. Un
     // comentario, un texto o una dirección que nombra la plataforma en un workflow sí cuenta (T-737)
@@ -1483,7 +1497,10 @@ function nombresNuevos(diff, names, core) {
       const PROPIEDAD = /\bgithub\.(?=(?:event_name|event|token|base_ref|head_ref|ref|ref_name|sha|actor|repository|run_id|run_attempt|workspace)\b)/g;
       const contexto = (s) => s.split(/('(?:[^']|'')*')/).map((p, i) => (i % 2 ? p : p.replace(PROPIEDAD, '<contexto>.'))).join('');
       sinRutas = sinRutas.replace(/\$\{\{[\s\S]*?\}\}/g, contexto)
-        .replace(/^([+-]\s*(?:-\s+)?if:)(.*?)(\s#.*)?$/, (_m, k, v, com) => k + contexto(v) + (com || ''));
+        .replace(/^([+-]\s*(?:-\s+)?if:)(.*?)(\s#.*)?$/, (_m, k, v, com) => k + contexto(v) + (com || ''))
+        // quién empuja, comparado con el bot de la cola de merge: ese nombre lo pone la plataforma, y cada trabajo que se
+        // saltea en el empuje de la cola lo repite. Sólo comparado con el actor del contexto; suelto, sigue contando
+        .replace(/(<contexto>\.actor\s*[!=]=\s*)'github-merge-queue\[bot\]'/g, "$1'<bot de la cola>'");
     }
     if (!re.test(sinRutas)) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0, porNombre: new Map() };

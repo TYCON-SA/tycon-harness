@@ -413,6 +413,23 @@ function riesgoDeLaLista(lista) {
   return null;
 }
 
+/**
+ * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
+ * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
+ * `{ hasta }` o null: entonces el camino corto de riesgo alto lo abre la coordinadora designada por delegación. Nunca tira.
+ */
+function suspensionCubreLaLista(lista, riesgo) {
+  if (!riesgo || !Array.isArray(lista) || !lista.length) return null;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
+    const raices = [...new Set(lista.map(raizDe))];
+    if (raices.some((r) => !r)) return null;
+    const susp = S.delPerfil();
+    return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
+  } catch (_) { return null; }
+}
+
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
 // agente. Un `.txt` no entra: también son `requirements.txt`, `constraints.txt` o `CMakeLists.txt`
 const RE_DOCUMENTACION = /\.(md|markdown|rst|adoc)$/i;
@@ -502,6 +519,33 @@ const esObjeto = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
 const relSegura = (r) => typeof r === 'string' && r !== '' && !path.isAbsolute(r) && !norm(r).split('/').includes('..');
 
 /**
+ * ¿La constancia firma lo que ya está guardado en la punta del repo? Las rutas de sus reglas que la lista no nombra
+ * (`ajenas`: el pedido las guardó antes del carril, o en otro) pasan sólo si la constancia es entera (sus reglas dan su
+ * hash, como la lee el juez de firmas, y se llama `<hash>.json`) y el blob de cada una es el de esa ruta en `HEAD`
+ * (`borrado` si no está): así firma un cambio ya hecho, y no deja entrar uno nuevo. Lo que no se puede leer no pasa.
+ */
+function firmaLoGuardado(c, ajenas, raiz, rel) {
+  const reglas = c.rules;
+  if (typeof c.hash !== 'string' || path.posix.basename(rel) !== `${c.hash}.json`) return false;
+  if (!reglas.every((x) => typeof x.blob === 'string')) return false;
+  // git contesta un renglón por ruta: una ruta con un salto de línea correría las respuestas de las que siguen
+  if (ajenas.some((x) => /[\r\n\0]/.test(x.path))) return false;
+  // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
+  if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
+  const texto = reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('');
+  if (require('crypto').createHash('sha256').update(texto).digest('hex') !== c.hash) return false;
+  const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
+  const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  if (r.error || r.status !== 0) return false;
+  const renglones = String(r.stdout).split('\n');
+  return ajenas.every((x, i) => {
+    const m = /^([0-9a-f]+) blob \d+$/.exec(renglones[i] || '');
+    const enLaPunta = m ? m[1] : (/ missing$/.test(renglones[i] || '') ? 'borrado' : null);
+    return enLaPunta !== null && enLaPunta === x.blob;
+  });
+}
+
+/**
  * ¿`abs` (relativa `rel` a su repo `raiz`) es papeleo de lo que nombra la lista? La constancia pasa si se lee y cada ruta
  * de sus `rules` está en la lista; suites.json, si contra su versión del último commit sólo suma renglones de pruebas de
  * la lista. Lo que no se puede leer, o sin git, no pasa.
@@ -513,7 +557,9 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
     let c;
     try { c = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
     const reglas = esObjeto(c) && Array.isArray(c.rules) ? c.rules : [];
-    return reglas.length > 0 && reglas.every((x) => esObjeto(x) && relSegura(x.path) && esta(norm(x.path)));
+    if (!reglas.length || !reglas.every((x) => esObjeto(x) && relSegura(x.path))) return false;
+    const ajenas = reglas.filter((x) => !esta(norm(x.path)));
+    return !ajenas.length || firmaLoGuardado(c, ajenas, raiz, rel);
   }
   if (rel !== SUITES) return false;
   let ahora;
@@ -716,5 +762,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

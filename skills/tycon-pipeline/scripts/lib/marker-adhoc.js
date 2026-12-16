@@ -514,6 +514,20 @@ function cmdAdhoc(sub, payloadJson) {
       if (r.problema) { console.error(`marker.js adhoc test --repo: ${r.problema}; no corrí nada.`); process.exit(2); }
       repo = r.raiz;
     }
+    // los controles del commit, en seco, ANTES de correr (T-1263): lo que piden (un comentario «stable-data», un nombre
+    // real) cambia la huella, y pedido después de una corrida verde la vencía y obligaba a repetirla entera. Con lo del
+    // disco que ya pasó, la mirada de después no vuelve a correr el gancho (queda anotado por árbol)
+    const controlesDelCommit = (repos) => require('./commit-checks-first.js').antesDeRevisar({ repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el camino corto', accion: 'no está listo para revisar', volver: 'volvé a correr `adhoc test`' });
+    const reposAMirar = () => (repo ? [repo] : adhocBase.reposDelCarril(a)).filter((r) => adhocBase.sigueElRepo(r));
+    {
+      const previos = reposAMirar();
+      const antesDeCorrer = previos.length ? controlesDelCommit(previos) : {};
+      if (antesDeCorrer.error) {
+        appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 1, antesDeCorrer: true, motivo: antesDeCorrer.error.slice(0, 600), ...(repo ? { repo } : {}) });
+        console.error(`marker.js adhoc test: no corrí las pruebas: ${antesDeCorrer.error}. Arreglalo antes: un arreglo después de la corrida la vence.`);
+        process.exit(1);
+      }
+    }
     // la huella antes de correr: es lo que se probó, aunque las pruebas escriban algo
     const huella = adhocBase.huellaDelCarril(a);
     const huellaDelRepo = repo ? adhocBase.huellaDelCarril(a, undefined, { repo }) : null;
@@ -559,7 +573,7 @@ function cmdAdhoc(sub, payloadJson) {
         appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 0, sinRepos: true, ...(repo ? { repo } : {}) });
         console.error('⚠️  marker.js adhoc test: el carril no tiene ningún repo en disco: los controles del commit no se corrieron.');
       }
-      const antes = require('./commit-checks-first.js').antesDeRevisar({ repos, stateDir: STATE_DIR, sid: estado.SID, quien: 'el camino corto', accion: 'no está listo para revisar', volver: 'volvé a correr `adhoc test`' });
+      const antes = controlesDelCommit(repos);
       if (antes.error) {
         appendLog('adhoc.log', { kind: 'ADHOC_COMMIT_CHECKS', codigo: 1, motivo: antes.error.slice(0, 600), ...(repo ? { repo } : {}) });
         console.error(`marker.js adhoc test: las pruebas pasaron, pero ${antes.error}.`);
@@ -840,13 +854,17 @@ function cmdAdhoc(sub, payloadJson) {
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
+      // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
+      // coordinadora designada por delegación; producción y lo demás, no
+      const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(allowedFiles, riesgoDeLaLista) : null;
+      if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
-      if (riesgoDeLaLista) {
+      if (riesgoDeLaLista && !suspendido) {
         const quien = enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
         return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
       }
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
-      const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
+      const deFabrica = !suspendido && viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
       const negativa = LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica });
       if (negativa) return { codigo: 1, motivo: negativa };
@@ -882,9 +900,23 @@ function cmdAdhoc(sub, payloadJson) {
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero
     // queda en la terminal, antes de la firma, y en adhoc.log
     const datosDelCarril = payload.datos || (actual && actual.datos) || null;
-    const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     // lo lee quien firma: sin saltos de línea ni escapes que armen renglones falsos
     const { enUnRenglon } = require('./adhoc-screen.js');
+    // una lista que toca una pantalla y va sin maqueta se dice antes de la firma (T-1218): el freno de guardar la pide recién
+    // al commit, y anotarla después es firmar de nuevo. La conservada de la misma copia cuenta; el arreglo de un rojo de
+    // CI no tiene maqueta. En el resumen va corto, antes del motivo que se corta a los 200; el motivo entero, en la terminal
+    let pantallasSinMaqueta = [];
+    const conservaMaqueta = actual && actual.mockup && !require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
+    if (!maqueta && !conservaMaqueta && payload.ciRojo === undefined) {
+      try { pantallasSinMaqueta = require('./adhoc-screen.js').pantallasDeLaLista(allowedFiles); } catch (e) {
+        console.error(`⚠ marker.js adhoc set: no pude ver si la lista toca una pantalla (${String(e && e.message || e).split('\n')[0]}): si la toca, al guardar se pide la maqueta aprobada y una captura.`);
+      }
+    }
+    if (pantallasSinMaqueta.length) {
+      const nombradas = pantallasSinMaqueta.map((f) => enUnRenglon(LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)));
+      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido. Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
+    }
+    const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${pantallasSinMaqueta.length ? ', pantalla sin maqueta' : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);
     const firmas = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
     // la misma regla que mira el freno: pasar el tope es otra firma
@@ -997,6 +1029,8 @@ function cmdAdhoc(sub, payloadJson) {
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
+    // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
+    const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, destino, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -1007,7 +1041,7 @@ function cmdAdhoc(sub, payloadJson) {
       reason, maxFiles,
       // la lista cerrada de archivos: el portón y el freno de guardar no dejan pasar lo que no nombra
       allowedFiles,
-      files: delMismoRepo ? (delMismoRepo.files || []) : [],
+      files: delMismoRepo ? (delMismoRepo.files || []) : (deVuelta.files || []),
       declaredAt: existing ? existing.declaredAt : nowIso(),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
@@ -1038,6 +1072,7 @@ function cmdAdhoc(sub, payloadJson) {
       // huella, y declarar el carril de nuevo no las vence
       ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'paseLanzado', 'pruebas', 'pruebasPorRepo']
         .filter((k) => delMismoRepo[k] !== undefined).map((k) => [k, delMismoRepo[k]])) : {}),
+      ...(!delMismoRepo ? Object.fromEntries(Object.entries(deVuelta).filter(([k]) => k !== 'files')) : {}),
     };
     // abrir trae la base de cada repo de la lista, como el primer toque: sin red abre igual, con la base «sin traer» y el
     // aviso. Un repo que ya tiene la suya la conserva. La base se anota con la raíz de git, la misma con que la busca la
@@ -1054,7 +1089,9 @@ function cmdAdhoc(sub, payloadJson) {
       const anotado = require('./ci-red-lane.js').anotarApertura({ stateDir: STATE_DIR, ciRojo, archivos: archivosDelRojo });
       if (anotado.problema) { console.error(`marker.js adhoc set: ${anotado.problema}; el arreglo del rojo de CI no abrió.`); process.exit(1); }
     }
+    if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, destino, existing, copiasReemplazadas);
     io.writeAdhoc(STATE_DIR, destino, obj);
+    if (Object.keys(deVuelta).length) require('./adhoc-base.js').olvidarDeLaCopia(STATE_DIR, destino, allowedFiles);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, destino);
     syncSessionState(destino);
@@ -1097,7 +1134,7 @@ function cmdAdhoc(sub, payloadJson) {
 }
 
 /**
- * El aviso de abrir el camino corto en otra copia: qué copia deja y qué se pierde de allá (los archivos tocados, las
+ * El aviso de abrir el camino corto en otra copia: qué copia deja y qué deja allá (los archivos tocados, las
  * constancias, la maqueta). La salida que propone es la de la regla: una sesión, una copia a la vez.
  */
 function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
@@ -1107,7 +1144,8 @@ function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
     .filter(([k]) => carril[k] !== undefined || (k === 'pruebas' && carril.pruebasPorRepo !== undefined)).map(([, t]) => t);
   if (constancias.length) pierde.push(`la constancia de ${constancias.join(', ')}`);
   if (carril.mockup) pierde.push('la maqueta aprobada');
-  const loQue = pierde.length ? ` y se pierde lo hecho allá (${pierde.join(', ')})` : '';
+  // las constancias y lo tocado quedan guardados para esa copia (T-1284); la maqueta no
+  const loQue = pierde.length ? `; lo hecho allá (${pierde.join(', ')}) queda guardado y vuelve si la sesión vuelve a esa copia, valiendo sólo si no cambió` : '';
   // las rutas, en un renglón: un nombre de carpeta con saltos o escapes no arma renglones falsos en lo que lee quien firma
   const { enUnRenglon } = require('./adhoc-screen.js');
   return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.map(enUnRenglon).join(', ')} se reemplaza por éste${loQue}. `

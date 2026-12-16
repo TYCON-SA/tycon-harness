@@ -195,9 +195,14 @@ function copiaDelShell(home) {
     return out;
   }
   const anotar = (mapa, nombre, valor) => { if (!mapa.has(nombre)) mapa.set(nombre, valor); else if (mapa.get(nombre) !== valor) mapa.set(nombre, null); };
+  // muchas copias tienen el mismo texto (105 copias, 32 textos distintos en la Mac mini, T-1212): uno ya leído anota lo
+  // mismo otra vez, así que se lee una vez
+  const vistos = new Set();
   for (const archivo of archivos) {
     let txt;
     try { txt = fs.readFileSync(archivo, 'utf8'); } catch (_) { out.ilegible = true; continue; }
+    if (vistos.has(txt)) continue;
+    vistos.add(txt);
     const lineas = txt.split('\n');
     for (let i = 0; i < lineas.length; i++) {
       const a = /^alias (?:-- )?([^=\s]+)=(.*)$/.exec(lineas[i]);
@@ -1547,7 +1552,9 @@ const pasoPreparado = (m) => (Array.isArray(m.stepsCompleted) && m.stepsComplete
  * antes de preparar, sin commitear todavía) o tener su mismo árbol (lo preparado, commiteado). Otra rama, o un commit
  * que el disco ya no muestra, no es lo preparado aunque el disco lo sea.
  */
-function preparado(m, salientes = []) {
+function preparado(m, salientes = [], home) {
+  const suspendido = preparadoPorLaSuspension(m, home);
+  if (suspendido) return suspendido;
   if (!pasoPreparado(m)) return { texto: textoSinPreparar() };
   const fotos = m.prepareCommitHuellas;
   // una foto vacía es la de una toma que falló al cerrar el paso: falta, no «no hay nada»
@@ -1602,6 +1609,25 @@ function preparado(m, salientes = []) {
     }
   }
   return { ok: true, repos: fotos.map((f) => f.repo) };
+}
+
+/**
+ * El modo suspendido del perfil (scripts/lib/suspension.js, T-1295): si rige en todos los repos de la corrida, lo que
+ * sale no pide «Preparar el pull request» ni su matriz de cierre; queda la CI del pedido. `{ ok, repos, suspendido }`, o
+ * null si no rige (un repo fuera de la lista, o sin poder ubicar los repos): entonces se mide como siempre. Lo dice en una
+ * línea y lo anota para la medición del dueño.
+ */
+function preparadoPorLaSuspension(m, home) {
+  let repos;
+  try { repos = reposDe(m); } catch (_) { return null; }
+  const susp = suspensionDelCarril(repos);
+  if (!susp) return null;
+  process.stderr.write(`save-brake: modo suspendido hasta el ${susp.hasta}: sale sin «Preparar el pull request» ni su matriz; la CI del pedido es el portón (approvals.suspended_until del perfil del equipo)\n`);
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    for (const r of repos) S.anotarSalteado({ freno: 'preparar', cwd: r, home, detalle: m.storyId });
+  } catch (_) { /* no poder anotar no frena */ }
+  return { ok: true, repos, suspendido: susp.hasta };
 }
 
 // Lo que el mismo comando cambia antes de guardar (`escritos` del lector), sin el papeleo: un archivo de la historia, del
@@ -1701,7 +1727,7 @@ function decidir({ command, cwd, sid, home, arnes }) {
   const markerPath = require('./open-runs.js').markerPath(sid, home);
   let crudo = null;
   try { crudo = fs.readFileSync(markerPath, 'utf8'); } catch (e) {
-    if (e.code === 'ENOENT') return decidirCarril({ command, cwd, sid, home });
+    if (e.code === 'ENOENT') return decidirCarril({ command, cwd, sid, home, arnes });
   }
   const { cs, dudas } = leerComando(command, cwd || process.cwd(), 0, [], home);
   if (!cs.length && !dudas.length) return null;
@@ -1734,7 +1760,7 @@ function decidir({ command, cwd, sid, home, arnes }) {
     ...(c.tipo === 'pr' && !empuja ? [{ dir: c.dir, remoto: true, ...(sinEmpujar(c) ? {} : { crear: true }) }] : []),
   ]);
   let prep = null;
-  const prepDe = () => { prep = prep || preparado(m, salientes); return prep; };
+  const prepDe = () => { prep = prep || preparado(m, salientes, home); return prep; };
   if (dudas.length || cs.some((c) => c.opaco)) {
     if (!pasoCerrado) return { pregunta: preguntaNoLeo(m.storyId) };
     const p = prepDe();
@@ -1856,7 +1882,7 @@ function carrilAbierto(sid, home) {
 function decidirCarril(args) {
   return require('./adhoc-base.js').conMemoria(() => decidirCarrilUnaVez(args));
 }
-function decidirCarrilUnaVez({ command, cwd, sid, home }) {
+function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   let a = null;
   let ilegible = null;
   try { a = carrilAbierto(sid, home); } catch (e) { a = null; ilegible = e; }
@@ -1920,7 +1946,7 @@ function decidirCarrilUnaVez({ command, cwd, sid, home }) {
     // las pruebas y la rama: las reglas del carril con lista (uno viejo, sin ella, sigue como antes)
     const rama = esDelCarril ? frenoDeLaRama(carril, sid, home, cs, { registrar }) : null;
     if (registrar && rama) return { freno: rama };
-    const pruebas = esDelCarril ? frenoDeLasPruebas(carril, sid, home, { registrar, medida: m }) : null;
+    const pruebas = esDelCarril ? frenoDeLasPruebas(carril, sid, home, { registrar, medida: m, arnes }) : null;
     if (registrar && pruebas) return { freno: pruebas };
     // el arreglo de un rojo de CI: el control que falló, otra vez, en local
     const ciRojo = esDelCarril && carril.ciRojo ? require('./ci-red-lane.js').frenoAlGuardar(carril) : null;
@@ -2121,6 +2147,16 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
     let r;
     try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
+    // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
+    // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
+    const susp = r.repo && r.archivo && cubreLaSuspension(r.regla, r.archivos) && vaAOrigin(c, r.repo) ? suspensionDelCarril([r.repo]) : null;
+    if (susp) {
+      try {
+        const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+        require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `riesgo alto sin carril: ${r.archivo} sale por el modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo)` });
+      } catch (_) { /* sale igual: el registro no decide */ }
+      continue;
+    }
     try {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `riesgo alto sin carril: ${r.archivo || r.motivo}` });
@@ -2198,7 +2234,7 @@ function riesgoQueSale(c, guardaAntes = {}) {
   const archivos = listas.flat();
   if (!archivos.length) return null;
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
-  return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason } : null;
+  return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
 // los nombres de una salida de git con `-z`, o null si git no la dio
 const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
@@ -2398,10 +2434,12 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   for (const [repo, r] of Object.entries(m.porRepo || {})) {
     // un renombre cambia las dos rutas: la vieja se borra, y también tiene que estar en la lista (y no ser sensible)
     const rels = new Set([...(r.cambios || []).flatMap((c) => [c.ruta, c.vieja]), ...(sinSeguir ? (r.sinSeguir || []) : []), ...(r.anotados || [])].filter(Boolean));
+    // con el modo suspendido en el repo, lo sensible del instalador (la lista de ganchos) lo guarda también el delegado
+    const instaladorSuspendido = delegado && suspensionDelCarril([repo]) ? (rel) => require('./risk-paths.js').RE_PORTON.test(rel) && cubreLaSuspension('porton-instalador-migracion', [rel]) : () => false;
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || esSensible(rel))) sensibles.push(abs);
+      if (delegado && (!esSensible || esSensible(rel)) && !instaladorSuspendido(rel)) sensibles.push(abs);
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
     }
   }
@@ -2422,13 +2460,22 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
  * Un carril con lista que cambió código no guarda sin una corrida de pruebas en verde con la huella de hoy
  * (`marker.js adhoc test`): cambiar código después la vence. Sin código (sólo guías o datos), no la pide. `{ texto }` o null.
  */
-function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
+function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {}) {
   if (!a || !Array.isArray(a.allowedFiles)) return null;
   const base = require('./adhoc-base.js');
   const m = medida || base.medirLoPropio(a);
   // lo que no se pudo medir lo frena el tope, con su motivo
   if (m.fallas && m.fallas.length) return null;
-  const { archivos } = base.cuentaDelCarril(a, { medida: m });
+  const todos = base.cuentaDelCarril(a, { medida: m }).archivos;
+  // el código del repo del arnés no pide corrida local si el perfil deja las pruebas a la CI del pedido
+  const ci = todos.length ? pruebasDelArnesEnLaCI({ home, arnes }) : null;
+  const esDelArnes = ci ? esDelArnesVersionado(arnes, a.bases) : () => false;
+  const archivos = todos.filter((f) => !esDelArnes(f));
+  if (registrar && archivos.length < todos.length) {
+    const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+    // no es el veredicto del guardado: sólo dice que esta regla no pidió la corrida; los otros frenos deciden aparte
+    require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'pruebas-del-arnes-en-la-ci', status: 'ok', reason: 'camino corto: al código del arnés no se le pide corrida local; las pruebas las corre la CI del pedido (short_path.harness_tests)' });
+  }
   if (!archivos.length) return null;
   const frenar = (porque, enRepo, comando, nombre) => {
     if (registrar) {
@@ -2479,6 +2526,77 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida } = {}) {
  * `test-changed` sin `--lane`, que deja suites para la CI) no guardaría nunca.
  */
 const PRUEBAS_DEL_ARNES = 'node scripts/tools/test-changed.js --lane';
+
+/**
+ * ¿El perfil del equipo deja las pruebas del repo del arnés a la CI del pedido? `short_path.harness_tests`: `ci` o sin
+ * valor, true; `local`, false. Cuenta sólo el perfil del árbol, como `commitLocalDelPerfil`. Un perfil que no se lee o un
+ * valor que no se entiende pide la corrida local (false): lo que no se sabe no afloja un freno. `arnes`: otra raíz del
+ * árbol, para las pruebas. Nunca tira.
+ */
+/**
+ * Quién es el repo del arnés para no pedirle la corrida: un archivo cuyo repo tiene, siguiendo su `origin`, la identidad
+ * del árbol del perfil o una de las que el árbol declara en sus archivos versionados. No cuentan lo que dice la máquina
+ * (`paths.maintainers`), la variable de identidades ni el nombre de la carpeta: el agente los puede poner, y con eso un
+ * producto guardaría sin pruebas. Sin identidad legible, nadie es el arnés. El origen que el carril anotó al firmarse
+ * (`bases[repo].origen`) también tiene que ser una dirección del arnés: un `origin` cambiado después de la firma no
+ * exime, y un origen anotado que es una carpeta tampoco, porque esa carpeta se puede reapuntar. Devuelve
+ * `(archivo) => boolean`; nunca tira.
+ */
+function esDelArnesVersionado(arnes, bases) {
+  let ids = [];
+  let HR = null;
+  try {
+    HR = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const raiz = arnes || require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).RAIZ_ARNES;
+    const propia = HR.resolverRemoto(raiz).id;
+    ids = [propia, ...((HR.declaradas() || {}).ids || [])].filter(Boolean);
+  } catch (_) { ids = []; }
+  if (!HR || !ids.length) return () => false;
+  // el origen anotado al firmar vale sólo como dirección: una carpeta (un origen local) se podría reapuntar después
+  const esIdDelArnes = (url) => { const id = HR.identidadRemoto(url); return !!id && ids.some((x) => HR.mismaIdentidad(x, id)); };
+  // a dónde empuja de verdad (`pushurl`, `pushInsteadOf`): una dirección de empuje que no es del arnés no exime
+  const empujaAlArnes = (f) => {
+    const dir = path.dirname(String(f));
+    const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'],
+      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').map((s) => s.trim()).filter(Boolean);
+    return urls.length > 0 && urls.every(esIdDelArnes);
+  };
+  const anotadoEsDelArnes = (f) => {
+    // la base del repo más adentro: un producto metido en la carpeta del arnés no hereda la base del arnés
+    const clave = Object.keys(bases || {}).filter((k) => String(f).startsWith(k + path.sep)).sort((x, y) => y.length - x.length)[0];
+    const origen = clave && bases[clave] ? bases[clave].origen : null;
+    if (typeof origen !== 'string' || !origen) return false;
+    const id = HR.identidadRemoto(origen);
+    return !!id && ids.some((x) => HR.mismaIdentidad(x, id));
+  };
+  return (f) => {
+    try {
+      const j = HR.juzgarRuta(f, { identidades: ids });
+      return j.arnes === true && j.por === 'remoto' && anotadoEsDelArnes(f) && empujaAlArnes(f);
+    } catch (_) { return false; }
+  };
+}
+
+function pruebasDelArnesEnLaCI({ home, arnes } = {}) {
+  try {
+    const TC = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js'));
+    const raiz = arnes || TC.RAIZ_ARNES;
+    const delArbol = TC.perfilDelArbol(raiz).ruta;
+    const c = TC.cargar({ env: {}, ...(home ? { home } : {}), arnes: raiz });
+    // la ruta se compara resuelta (un enlace no la disfraza); la clave mal escrita cuenta venga de donde venga
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p || '')); } };
+    const malo = c.errores.some((e) => e.clave === 'short_path' || e.clave === 'short_path.harness_tests'
+      || (e.clave === null && real(e.archivo) === real(delArbol)));
+    if (malo) return false;
+    const v = c.valores && c.valores.short_path ? c.valores.short_path.harness_tests : undefined;
+    return v === undefined || v === null || v === 'ci';
+  } catch (_) {
+    return false;
+  }
+}
 function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archivos = [], comando = null, repo = null, harness = false } = {}) {
   const marker = require('./story-gate.js').MARKER_JS;
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;
@@ -2671,16 +2789,26 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
   const avisar = (m) => { if (registrar) avisarSinMedir(m, sid, home); };
   let r;
   try {
-    const porRepo = new Map();
-    const senales = (repo) => {
-      if (!porRepo.has(repo)) {
-        const c = (cargar || ss.cargar)({ repo });
-        for (const m of c.avisos) avisar(m);
-        porRepo.set(repo, c.senales);
-      }
-      return porRepo.get(repo);
+    // la vuelta que registra vuelve a mirar la misma medida: la búsqueda (cinco git por repo) y los avisos de cargar las
+    // señales se recuerdan con ella (T-1212); los avisos salen igual, en la vuelta que registra
+    const buscar = () => {
+      const avisosDeCargar = [];
+      const guardar = (m) => avisosDeCargar.push(m);
+      const deCargar = new Map();
+      const senalesRecordadas = (repo) => {
+        if (!deCargar.has(repo)) {
+          const c = (cargar || ss.cargar)({ repo });
+          for (const m of c.avisos) guardar(m);
+          deCargar.set(repo, c.senales);
+        }
+        return deCargar.get(repo);
+      };
+      return { r: (medir || ss.buscar)(a, senalesRecordadas, { repos, sinSeguir, medida }), avisosDeCargar };
     };
-    r = (medir || ss.buscar)(a, senales, { repos, sinSeguir, medida });
+    const clave = JSON.stringify(['datos', repos, sinSeguir, a.allowedFiles || null, a.files || null, a.rutas || null, a.bases || null]);
+    const hecho = medida && !cargar && !medir ? require('./adhoc-base.js').deLaDecision(medida, clave, buscar) : buscar();
+    for (const m of hecho.avisosDeCargar) avisar(m);
+    r = hecho.r;
   } catch (e) { r = { hallazgos: [], avisos: [], fallas: [e.message] }; }
   if (r.fallas.length) {
     if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `datos del carril sin medir: ${r.fallas[0]}` });
@@ -2798,6 +2926,38 @@ function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = []
   }
   return decidirRiesgo(a, sid, home, { medida, alDia, registrar });
 }
+/**
+ * La suspensión del perfil del equipo (scripts/lib/suspension.js, T-1257), si rige en todos los `repos` medidos del
+ * carril: `{ hasta }`, o null. Un repo fuera de su lista, sin repos, o sin poder leer el perfil o la biblioteca: no rige,
+ * y el riesgo alto pide sus revisores y su pase como siempre. Se lee una vez por decisión.
+ */
+function suspensionDelCarril(repos) {
+  if (!Array.isArray(repos) || !repos.length) return null;
+  const base = require('./adhoc-base.js');
+  let S;
+  try { S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')); } catch (_) { return null; }
+  const susp = base.deLaDecision(null, 'suspension', () => S.delPerfil());
+  if (!susp || !susp.activa) return null;
+  const rige = (repo) => base.deLaDecision(null, `suspension\0${repo}`, () => S.rigeEn(susp, repo));
+  return repos.every(rige) ? { hasta: susp.hasta } : null;
+}
+/**
+ * ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos` (suspension.js, `cubreElRiesgo`)? Sin poder cargar la
+ * biblioteca, no: el riesgo alto pide sus revisores y su pase como siempre.
+ */
+function cubreLaSuspension(regla, archivos) {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')).cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
+}
+/**
+ * ¿Lo que sale va al `origin` del repo, el que nombra la suspensión? El pedido, sí; el empuje, si nombra `origin`, o si
+ * sin nombrarlo su destino (`@{push}`) es de `origin`. Otro remoto, una dirección o lo que git no contesta: no.
+ */
+function vaAOrigin(c, repo) {
+  if (c.tipo === 'pr') return true;
+  if (c.remoto) return c.remoto === 'origin';
+  const destino = gitEn(repo, ['rev-parse', '--abbrev-ref', '@{push}']);
+  return typeof destino === 'string' && destino.trim().startsWith('origin/');
+}
 function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   const io = require('./story-gate-io.js');
   const base = require('./adhoc-base.js');
@@ -2855,6 +3015,22 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     }
     if (marca && vigentes(a)) {
       if (registrar) io.writeAdhoc(dir, sid, a);
+      return null;
+    }
+    // el modo suspendido del perfil (T-1257): en sus repos, el riesgo alto de los controles (firmas, frenos, perfil) y
+    // del instalador (el portón, los ganchos que instala y sus migraciones) guarda sin revisores ni pase. Producción
+    // (también el freno de producción, entre los controles), rutas sensibles y lo demás siguen pidiéndolos: lo quiere
+    // controlado el dueño. Cada repo se mide entero (la primera regla que da es la más fuerte: `controles` va última)
+    const soloControles = (!marca || cubreLaSuspension(marca.regla, [marca.archivo])) && Object.keys(porRepo).every((repo) => {
+      const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
+      return !r.value || cubreLaSuspension(r.rule, porRepo[repo]);
+    });
+    const susp = (marca || nueva) && !m.fallas.length && soloControles ? suspensionDelCarril(Object.keys(porRepo)) : null;
+    if (susp) {
+      if (registrar) {
+        io.writeAdhoc(dir, sid, a);
+        io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `riesgo alto sin revisores ni pase: modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo)` });
+      }
       return null;
     }
     if (!registrar) return { frenaria: true };

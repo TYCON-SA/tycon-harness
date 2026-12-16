@@ -72,10 +72,10 @@ function correrFreno({ repo, home }, command) {
   return { code: r.status, err: r.stderr || '' };
 }
 
-function correrAdd({ repo, home }, archivo) {
+function correrAdd({ repo, home }, archivo, { extra = [], cwd = repo } = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: SID };
   delete env.TYCON_HOME; delete env.CODEX_SESSION_ID; delete env.ANTHROPIC_MODEL;
-  return spawnSync(process.execPath, [LIB, 'add', archivo], { cwd: repo, env, encoding: 'utf8' });
+  return spawnSync(process.execPath, [LIB, 'add', archivo, ...extra], { cwd, env, encoding: 'utf8' });
 }
 
 // ── la biblioteca, sin máquina ──────────────────────────────────────────────────────────────────────
@@ -180,13 +180,35 @@ test('T11 Freno_DiceElComandoExacto: con -F, el comando nombra este guion y ese 
   fs.writeFileSync(msg, 'feat: algo\n');
   const r = correrFreno(j, `git commit -F "${msg}"`);
   assert.equal(r.code, 2, r.err);
-  const exacto = `node "${LIB}" add "${msg}"`;
+  // con el repo del commit: el comando sirve desde cualquier carpeta (T-1203)
+  const repoReal = fs.realpathSync(j.repo);
+  const exacto = `node "${LIB}" add "${msg}" --repo "${repoReal}"`;
   assert.ok(r.err.includes(exacto), `el freno no dice «${exacto}»:\n${r.err}`);
-  assert.equal(CT.addCommand(msg), exacto);
-  // el comando que dijo, corrido tal cual (sin shell), arregla el mensaje
-  const a = correrAdd(j, msg);
+  assert.equal(CT.addCommand(msg, repoReal), exacto);
+  assert.equal(CT.addCommand(msg), `node "${LIB}" add "${msg}"`);
+  // el comando que dijo, corrido tal cual (sin shell) desde otra carpeta, arregla el mensaje
+  const a = correrAdd(j, msg, { extra: ['--repo', repoReal], cwd: j.home });
   assert.equal(a.status, 0, a.stderr);
   assert.equal(correrFreno(j, `git commit -F "${msg}"`).code, 0);
+});
+
+// 🔴 Falla con: `add` corrido fuera de la carpeta del repo diciendo «no agregué nada» como si no hubiera ejecución (T-1203)
+test('T13 Add_FueraDelRepo_DiceQueDependeDeLaCarpeta', (t) => {
+  const j = armar(t);
+  const msg = path.join(j.base, 'mensaje.txt');
+  fs.writeFileSync(msg, 'feat: algo\n');
+  const a = correrAdd(j, msg, { cwd: j.home });
+  assert.equal(a.status, 2, a.stdout);
+  assert.match(a.stderr, /no está en un repo de git/);
+  assert.match(a.stderr, /--repo/);
+  assert.equal(fs.readFileSync(msg, 'utf8'), 'feat: algo\n');
+  // en un repo sin ejecución: lo dice, con el repo que miró
+  const otro = path.join(j.base, 'otro');
+  fs.mkdirSync(otro);
+  execFileSync('git', ['init', '-q', otro], { stdio: 'ignore' });
+  const b = correrAdd(j, msg, { extra: ['--repo', otro] });
+  assert.equal(b.status, 0, b.stderr);
+  assert.match(b.stdout, /sin ejecución de esta sesión en .*otro: no agregué nada/);
 });
 
 test('T12 Opciones_TrailerSinComillas: --trailer=Clave=valor se lee igual que «Clave: valor»', () => {
@@ -207,4 +229,14 @@ test('T10 Veredicto_CaminoRapido_SoloAvisa', (t) => {
   assert.match(v.warn || '', /Harness-Lane: fast-path/);
   const ok = CT.verdictForCommit({ words: ['-m', 'fix: algo\n\nHarness-Lane: fast-path\nHarness-Run: fast-path-20261205131415'], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado });
   assert.equal(ok.warn, null);
+});
+
+// 🔴 Falla con: la raíz compartida (save-ok `raizDe`, T-1266) que sube desde una carpeta que todavía no existe hasta el
+// repo de la ejecución: el commit de un repo nuevo (`mkdir sub && cd sub && git init && git commit`) pide su rastro.
+test('T13 Veredicto_CarpetaQueNoExiste_NoOpina (T-1266)', (t) => {
+  const j = armar(t, { marcador: false, carril: true });
+  const v = CT.verdictForCommit({ words: ['-m', 'fix: algo'], dir: path.join(j.repo, 'sub-nueva'), sessionId: SID, env: {}, stateDir: j.estado });
+  assert.deepEqual([v.block, v.warn], [null, null]);
+  // la carpeta del repo, como siempre
+  assert.match(CT.verdictForCommit({ words: ['-m', 'fix: algo'], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado }).warn || '', /camino rápido/);
 });

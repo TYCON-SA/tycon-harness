@@ -212,10 +212,10 @@ test('T23 Huella_SinFormaCanonica_ComoHoy @story-8.296 @ac-20', (t) => {
 test('T24 Click_SelloDeAntes_NoSeToma_YLaGuiaLoDice @story-8.296 @ac-21', (t) => {
   // una firma sin fuente propia, con un click anotado a la huella sobre el texto tal cual (sha256(texto + "\0")): no vale
   const casa = casaNueva(t);
-  const cmd = `node ${E2E} prepare --repo /r --story s.md`;
-  const nuevo = cuadroDe(casa, 'browser-test', cmd);
+  const cmd = `node ${MARKER} compare-waiver --story s.md --command c --reason r`;
+  const nuevo = cuadroDe(casa, 'compare-waiver', cmd);
   assert.ok(!nuevo.error, nuevo.error);
-  const deAntes = crypto.createHash('sha256').update('e2e-setup.js prepare --repo /r --story s.md\0').digest('hex').slice(0, 8);
+  const deAntes = crypto.createHash('sha256').update('marker.js compare-waiver --story s.md --command c --reason r\0').digest('hex').slice(0, 8);
   assert.notStrictEqual(nuevo.sello.slice(-8), deAntes, 'la huella no cambió: el click de antes se tomaría');
   anotarClick(casa, nuevo.pregunta.replace(/código [0-9a-f]{8}/, `código ${deAntes}`));
   const r = pedirSinVentana(casa, cmd);

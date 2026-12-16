@@ -408,7 +408,10 @@ El mismo aviso trae dos cosas más:
   quieta hace N min: cerrala o dale trabajo». No sale la que espera su pase adversarial, la que anotó hace poco qué hace
   (`marker.js doing`) ni la que tiene la suite completa de la máquina. Una espera anotada (`--waiting-for`) la calla sólo
   media hora desde que empezó a esperar: una sesión esperó así 7 h 40 min a un agente trabado y nadie se enteró. La espera
-  de turno o de afuera (la CI, la cola) no sale como quieta, porque ya tiene su propio aviso.
+  de turno o de afuera (la CI, la cola) no sale como quieta, porque ya tiene su propio aviso. Tampoco la que anotó que
+  espera un turno pesado o su pase (con `--kind turno`, o una nota que nombra el turno o el pase), hasta un día desde que
+  empezó a esperar: esperar la máquina no es estar ociosa, y darle trabajo liviano carga la máquina que se quiere vaciar.
+  Por eso tampoco la cuenta el freno de «nadie quieto» al cerrar el turno de la coordinadora.
 - **La sesión que espera a su agente callado.** Una sesión de fondo quieta que lanzó un agente que no avisó que terminó,
   y cuyo archivo (`<conversación>/subagents/agent-<id>.jsonl`) no cambió en 20 minutos, sale como «X espera a su agente Y,
   que no escribe hace N min (su último paso: …)». `owner-wait` lo dice una vez por agente. Por qué: un comando del agente
@@ -779,12 +782,9 @@ El dueño firma desde el celular, con un click en el cuadro de la coordinadora. 
   Una mejora que está en mano de la coordinadora se aplica enseguida: no espera a la tanda. Una sesión que espera al
   dueño y no tiene otro trabajo cuenta como parada: primero la coordinadora le da trabajo de la fila, si hay algo que
   pueda tomar; si no hay, la pregunta va al dueño al instante.
-- **El `owner-wait` de fondo no le quita el click al dueño**: el freno lo deja pasar, si corre exactamente como lo pide su
-  aviso (con la ruta completa o con `~/`, también en Windows desde la consola Bash de Git). No hace falta pararlo para
-  firmar: si el freno niega por una consola de fondo, dice cuál es. El cuidador de pedidos tampoco hace falta pararlo: si es la única consola que frena, el freno le pide una pausa de 10 minutos y deja firmar; si está en medio de una vuelta, pide repetir en un minuto. Con otra consola viva, frena como siempre y lo nombra. Tampoco el vigilante de sólo lectura de un pedido
-  (`coordination.js pr-wait --repo <org/repo> --number <n>`, también con `--ci`), ni la espera de que una historia abra su pedido
-  (`pr-wait --repo <org/repo> --story <historia>`). Los dos además dejan firmar por delegación (`guides/owner-signatures.md`, «Aprobar en
-  nombre del dueño»). Cualquier otra consola de fondo viva sí lo frena: se cierra antes de pedir el cuadro.
+- **Las consolas de fondo no le quitan el click al dueño**: ninguna consola de fondo viva frena una firma, ni la de la
+  coordinadora ni la de la sesión que pide. No hace falta parar el `owner-wait`, un `pr-wait` ni el cuidador de pedidos
+  para firmar, ni para firmar por delegación.
 - **Un pedido sin código lo aprueba la coordinadora**: si trae sólo historias, registros, evidencia, memoria o
   documentación, la coordinadora da en nombre del dueño las dos aprobaciones del merge (el mensaje y la subida) y le
   muestra la lista en la tanda de la hora. Con un solo archivo de código, las dos siguen siendo del dueño.
@@ -799,7 +799,7 @@ probarla.
 - **Qué se anota.** El freno anota la firma que niega con su cuadro a la propia sesión destino. No dejan renglón el pedido que
   corre otra sesión, lo delegado, lo «hecho y avisado», una ventana abierta, `designation-confirm`, lo irreversible y Codex.
   Lo que deja `coordination.js signature` queda en el mismo registro.
-- **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando), 24 horas o que su sesión ya no viva.
+- **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando) o que su sesión ya no viva: no vence por tiempo.
   Usar una firma no cierra las otras pendientes de la misma sesión: cada renglón espera su firma. Una firma de antes, o
   una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
   reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma
@@ -824,7 +824,7 @@ probarla.
   del teléfono, suma el renglón «Este cuadro pasa el tope del teléfono (N de M letras)»: no frena nada. Si un renglón
   no se puede mostrar, o su repetición se niega, `owner-next --after <id>` da el siguiente.
 - **Siempre repite el comando la sesión que lo pidió**, con o sin coordinadora. Con el «Sí», la coordinadora le manda el aviso,
-  y la sesión repite el mismo comando dentro de los 30 minutos. Con un click sin usar, `owner-next` saltea ese renglón y dice
+  y la sesión repite el mismo comando: el «Sí» no vence. Con un click sin usar, `owner-next` saltea ese renglón y dice
   que falta repetir.
 - **Con un «No»:** `coordination.js owner-reject <id>` saca el renglón y nombra la sesión a la que hay que avisarle. Un cuadro
   cerrado o resuelto solo deja el renglón, y la pasada se corta. El permiso de una sesión de fondo es distinto: con el
@@ -1163,8 +1163,7 @@ pantalla anotada en un worktree anidado que ya se borró sigue pidiendo maqueta 
 ## Una sesión trabada, al instante
 
 **Al designarse, y cada vez que termina, la coordinadora lanza `node "<arnés>/scripts/tools/coordination.js" owner-wait`
-de fondo,** con la ruta completa que da su aviso: es la única consola de fondo con la que el dueño sigue firmando con un
-click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la despierta:
+de fondo,** con la ruta completa que da su aviso. Mira cada 2 segundos y termina con una línea por novedad, y terminar la despierta:
 
 - «<sesión> espera un permiso desde las HH:MM: <herramienta> <qué pide>. Para entrar: claude attach <sesión>»: se lo
   pasa al dueño con la sesión, qué pide y su recomendación. El permiso lo contesta una persona, en la pestaña de la
@@ -1177,8 +1176,10 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
   se lo había pedido. «Siguió» no pide nada y no la despierta, igual que «… ya no espera a la persona»: esas líneas
   quedan guardadas y salen delante de la próxima novedad que sí la despierta.
 - «<sesión>: la cerró Claude Code a las HH:MM por falta de memoria, quieta N min. Para levantarla: coordination.js relaunch --id <id>»:
-  Claude Code cierra solo las sesiones de fondo quietas cuando la máquina se queda sin memoria, y no se puede evitar
-  desde el arnés. La coordinadora decide si la levanta: levantarla vuelve a ocupar memoria y cuenta para el tope.
+  Claude Code cierra solo las sesiones de fondo quietas cuando la máquina se queda sin memoria, y también, «por llevar
+  horas quieta», a las que pasan 8 h sin un mensaje, aunque hayan anotado que esperan su turno o las corridas de la
+  noche. Ninguno de los dos se puede evitar desde el arnés. La coordinadora decide si la levanta: levantarla vuelve a
+  ocupar memoria y cuenta para el tope. La que esperaba su turno se levanta cuando le toca: la línea dice qué esperaba.
 
 - «un permiso para la persona: «<sesión>» pide «<herramienta>» en «<carpeta>» (<renglón>). Te da el cuadro owner-next…»:
   el permiso de una sesión de fondo llegó como cuadro (la sección que sigue). Cada renglón se anuncia una vez.
