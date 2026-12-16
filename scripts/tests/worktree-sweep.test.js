@@ -615,7 +615,7 @@ function ficha(L, id, { state = 'stopped', cwd, name = id, horas = 1 }) {
 
 // 🔴 Falla con (T-1380): el barrido protegía sólo la carpeta de una sesión VIVA. Una parada (stop, o la que cerró Claude
 // Code) no deja archivo de sesión, y su copia se borraba aunque la coordinadora la ofreciera para relaunch --id.
-test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada que se puede retomar queda; la de una terminada o parada hace días, no', () => {
+test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada o retirada por Claude Code que se puede retomar queda; la de una parada hace días o en marcha sin sesión, no', () => {
   const L = lugar();
   const parada = carpeta(L, 'producto-wt-parada', 'wt/parada');
   const vieja = carpeta(L, 'producto-wt-vieja', 'wt/vieja');
@@ -623,7 +623,11 @@ test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada que 
   for (const r of ['wt/parada', 'wt/vieja', 'wt/hecha']) mergear(L, r);
   ficha(L, 'aaaa0001', { cwd: parada, name: 'Parada' });
   ficha(L, 'aaaa0002', { cwd: vieja, name: 'Vieja', horas: 24 * 30 });
-  ficha(L, 'aaaa0003', { cwd: hecha, name: 'Hecha', state: 'done' });
+  ficha(L, 'aaaa0003', { cwd: hecha, name: 'Hecha', state: 'done', horas: 24 * 30 });
+  // la que retiró Claude Code por quieta queda `done`: se retoma igual
+  const retirada = carpeta(L, 'producto-wt-retirada', 'wt/retirada');
+  mergear(L, 'wt/retirada');
+  ficha(L, 'aaaa0005', { cwd: retirada, name: 'Retirada', state: 'done' });
   // una ficha rota no frena el barrido de las demás
   fs.mkdirSync(path.join(L.home, '.claude', 'jobs', 'aaaa0004'), { recursive: true });
   fs.writeFileSync(path.join(L.home, '.claude', 'jobs', 'aaaa0004', 'state.json'), '{ roto');
@@ -633,5 +637,6 @@ test('T-1380 Barrido_SesionParada_NoBorraSuCopia — la copia de una parada que 
   assert.match(r.out, /producto-wt-parada \([^)]*sesión parada[^)]*Parada[^)]*aaaa0001/, r.out);
   assert.ok(ramas(L).includes('wt/parada'), 'borró la rama de la parada');
   assert.ok(!fs.existsSync(vieja), `la parada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
-  assert.ok(!fs.existsSync(hecha), `la terminada no se retoma: su copia tenía que borrarse\n${r.out}`);
+  assert.ok(!fs.existsSync(hecha), `la retirada hace un mes no se retoma: su copia tenía que borrarse\n${r.out}`);
+  assert.ok(fs.existsSync(retirada), `borró la copia de una sesión que retiró Claude Code\n${r.out}`);
 });

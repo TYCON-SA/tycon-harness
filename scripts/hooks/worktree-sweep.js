@@ -36,7 +36,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *     Además el borrado va sin `--force`: si git ve algo, se niega él también;
  *   · una carpeta que es, o contiene, el cwd de una sesión viva (`<claude>/sessions/`), aunque esté quieta;
  *   · la de una sesión de fondo parada que se puede retomar con `relaunch --id` (su ficha `<claude>/jobs/<id>/state.json`
- *     dice `stopped`, movida en las últimas 72 h; TYCON_WORKTREE_SWEEP_STOPPED_HOURS lo cambia en la máquina);
+ *     dice `stopped` o `done`, movida en las últimas 72 h; TYCON_WORKTREE_SWEEP_STOPPED_HOURS lo cambia en la máquina);
  *   · una carpeta con commits que no están en origin/main (o en la rama por defecto de origin);
  *   · una carpeta bloqueada (`git worktree lock`), una que ya no existe en disco, o la que contiene el cwd de esta sesión;
  *   · una carpeta con una ejecución abierta adentro (su apertura vigente en gates.log, lib/open-runs.js): borrarla deja
@@ -374,7 +374,7 @@ function leerContexto(home) {
 
 /**
  * Las sesiones de fondo paradas que todavía se pueden retomar: su ficha de Claude Code (`<claude>/jobs/<id>/state.json`)
- * dice `stopped`, con su carpeta, y se movió en las últimas `STOPPED_KEEP_HOURS` horas. Una parada (`coordination.js
+ * dice `stopped` o `done` (`PARADAS`), con su carpeta, y se movió en las últimas `STOPPED_KEEP_HOURS` horas. Una parada (`coordination.js
  * stop`, o la que cerró Claude Code por quieta) no deja archivo de sesión: sin esto, el barrido borraba su copia y
  * `relaunch` la retomaba en una carpeta que ya no estaba (T-1380, modelo docs/signature-model/SessionFolders.tla). Una
  * cerrada con `close` no queda: `claude rm` borra su ficha. Una ficha que no se lee se saltea: no es de una parada que se
@@ -389,7 +389,7 @@ function paradas(claude, now) {
   for (const id of dirs) {
     let j;
     try { j = JSON.parse(fs.readFileSync(path.join(jobs, id, 'state.json'), 'utf8')); } catch (_) { continue; }
-    if (!j || j.state !== 'stopped' || typeof j.cwd !== 'string' || !j.cwd) continue;
+    if (!j || !PARADAS.has(j.state) || typeof j.cwd !== 'string' || !j.cwd) continue;
     const at = Date.parse(j.updatedAt || j.createdAt);
     if (Number.isFinite(at) && now - at > horas * 3600000) continue;
     out.push({ id, name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: j.cwd });
@@ -406,6 +406,9 @@ function sesionParadaEn(ctx, wt) {
 // Cuántas horas después de pararse se protege la copia de una sesión parada: 72 de fábrica, o
 // TYCON_WORKTREE_SWEEP_STOPPED_HOURS en la máquina. Pasado eso, la copia se barre como cualquier otra.
 const STOPPED_KEEP_HOURS = 72;
+// `stopped`: la paró `stop`; `done`: la retiró Claude Code por quieta (`bg retire` y `settled (done)` en su daemon.log), y
+// la coordinadora la ofrece para relaunch. Una cerrada con `close` no tiene ficha: `claude rm` la borra
+const PARADAS = new Set(['stopped', 'done']);
 function stoppedKeepHours(env = process.env) {
   const n = Number(env.TYCON_WORKTREE_SWEEP_STOPPED_HOURS);
   return env.TYCON_WORKTREE_SWEEP_STOPPED_HOURS !== undefined && env.TYCON_WORKTREE_SWEEP_STOPPED_HOURS !== '' && Number.isFinite(n) && n >= 0 ? n : STOPPED_KEEP_HOURS;

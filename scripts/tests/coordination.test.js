@@ -5269,6 +5269,14 @@ test('T-1378 Relaunch_NameOfALiveSession_DoesNotLaunch: si otra sesión viva ya 
   C.noteOpened({ home: t2.home, now: Date.now(), name: 'Relanzada', cwd: t2.repo });
   assert.match(C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { cwd: t2.repo }) }).message, /ya lo usa otra sesión viva/);
   assert.deepStrictEqual(closed(t2), []);
+  // el renglón de la apertura que creó su ficha es de ella misma: no la frena
+  const t3 = closeLab();
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  const f3 = path.join(t3.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(f3, JSON.stringify({ ...JSON.parse(fs.readFileSync(f3, 'utf8')), createdAt: new Date(Date.now() + 60000).toISOString() }));
+  C.noteOpened({ home: t3.home, now: Date.now() + 58000, name: 'Relanzada', cwd: t3.repo, bg: true });
+  const propia = C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) });
+  assert.strictEqual(propia.ok, true, propia.message);
 });
 
 // 🔴 Falla con (T-1379): relanzar sin contar el tope. Con tope 1 y otra trabajando, la parada vuelve igual y quedan dos.
@@ -5288,6 +5296,17 @@ test('T-1379 Relaunch_AtCap_DoesNotLaunch: en el tope no la relanza; con lugar, 
   const muda = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
   assert.deepStrictEqual(closed(t2), [`respawn ${ID}`], muda.message);
   assert.strictEqual(C.capCheck({ ...t2.closeOpts }).atCap, true, 'la relanzada no ocupa su lugar mientras aparece');
+  // pasado el plazo del lanzador sigue contando mientras su ficha no diga que quedó parada (la ficha es vieja: su hora
+  // de creación no sirve para saber si arrancó)
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts, now: NOW + 60000 }).atCap, true, 'a los 45 s dejó de contar');
+  // reintentarla no la frena su propio renglón
+  const otraVez = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
+  assert.doesNotMatch(otraVez.message, /ya lo usa otra sesión viva/, otraVez.message);
+  assert.deepStrictEqual(closed(t2), [`respawn ${ID}`, `respawn ${ID}`]);
+  // si la ficha sigue parada, el relanzamiento no prendió y el lugar se libera
+  const f2 = path.join(t2.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(f2, JSON.stringify({ ...JSON.parse(fs.readFileSync(f2, 'utf8')), state: 'stopped' }));
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts, now: NOW + 60000 }).atCap, false, 'una que no prendió sigue ocupando el lugar');
   // si el lanzador falla, el lugar queda libre
   const t3 = closeLab();
   fs.writeFileSync(path.join(t3.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
