@@ -2641,3 +2641,40 @@ test('BoardRequest_ReadOverOneMegabyte_IsRead_AndOverTheCapIsCut', async () => {
     assert.match(over.error.message, /pasa de 8 MB/);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
+
+test('BoardRequest_SlowBodyLongerThanTheTimeout_IsRead_AndANoDataGapIsCut', async () => {
+  // the timeout covers the wait for the reply and each gap without data, not the whole body: a big board on a slow link
+  // takes longer than the timeout to arrive
+  const chunk = 'x'.repeat(64 * 1024);
+  let gapMs = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json', [fields().SITE_HEADER]: '1' });
+      res.write('{"ok":true,"filler":"');
+      let sent = 0;
+      const next = () => {
+        if (res.destroyed) return;
+        if (sent === 6) { res.end('"}'); return; }
+        sent += 1;
+        res.write(chunk);
+        setTimeout(next, gapMs);
+      };
+      next();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const site = `http://127.0.0.1:${server.address().port}`;
+  try {
+    gapMs = 150;
+    const slow = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 400);
+    assert.ok(!slow.error, slow.error && slow.error.message);
+    assert.strictEqual(slow.cuerpo.filler.length, 6 * chunk.length);
+    gapMs = 1000;
+    const stalled = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 400);
+    assert.strictEqual(stalled.error && stalled.error.code, 'ETIMEDOUT');
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
