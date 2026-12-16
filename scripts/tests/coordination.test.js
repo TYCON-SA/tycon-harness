@@ -4925,6 +4925,45 @@ test('T98f BusySilence_SinLeerLosPasos_RetomadaNoMuestraLaHerramientaVieja', () 
   assert.strictEqual(callada(t2, mins(120)).herramienta, 'Bash');
 });
 
+test('T98g Status_OcupadaCallada_CorreAlgo_NoSaleTrabada: con una prueba pesada en el registro de turnos o un comando de fondo abierto, no sale (T-1331)', () => {
+  // 🔴 mutación: no cruzar con el registro de turnos (la que corre test-changed hace 75 min sale «no corre nada: ¿trabada?»)
+  const t = toy();
+  const raiz = path.join(t.root, 'tareas');
+  fs.mkdirSync(raiz);
+  const opts = { ...t.opts, tasksRoot: raiz };
+  session(t, 's-prueba', 'ConPrueba', { status: 'busy', statusUpdatedAt: mins(90) });
+  conversacionQuieta(t, 's-prueba', { minutos: 75 });
+  const dir = path.join(t.state, 'coordination', 'gates');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sid: 's-prueba', session: 'ConPrueba', what: '565 suites de test-changed', at: mins(80) }));
+  assert.deepStrictEqual(C.status(opts).busySilent, []);
+  // el portón de otra sesión no la cubre
+  fs.writeFileSync(path.join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sid: 's-otra', session: 'Otra', what: 'portón', at: mins(80) }));
+  assert.deepStrictEqual(C.status(opts).busySilent.map((b) => b.session), ['ConPrueba']);
+  // 🔴 mutación: no mirar sus comandos de fondo (uno abierto, sin el renglón de cierre, es algo que corre)
+  const tareas = path.join(raiz, t.root.replace(/[^a-zA-Z0-9]/g, '-'), 's-prueba', 'tasks');
+  fs.mkdirSync(tareas, { recursive: true });
+  const salida = path.join(tareas, 'b1x.output');
+  fs.writeFileSync(salida, 'corriendo suites…\n');
+  fs.utimesSync(salida, new Date(mins(2)), new Date(mins(2)));
+  assert.deepStrictEqual(C.status(opts).busySilent, []);
+  // 🔴 (Fable) un archivo abierto sin salida hace 3 h y sin consola viva es un huérfano: no la calla
+  fs.utimesSync(salida, new Date(mins(180)), new Date(mins(180)));
+  const actividad = path.join(t.state, 'background-activity.json');
+  fs.writeFileSync(actividad, JSON.stringify({ 's-prueba': { sinConsola: true, seen: mins(1) } }));
+  assert.deepStrictEqual(C.status(opts).busySilent.map((b) => b.session), ['ConPrueba']);
+  // sin salida nueva pero con sus consolas activas hace 3 min: corre
+  fs.writeFileSync(actividad, JSON.stringify({ 's-prueba': { sig: 'x', at: mins(3), seen: mins(1) } }));
+  assert.deepStrictEqual(C.status(opts).busySilent, []);
+  // consolas quietas hace 40 min: no corre
+  fs.writeFileSync(actividad, JSON.stringify({ 's-prueba': { sig: 'x', at: mins(40), seen: mins(1) } }));
+  assert.deepStrictEqual(C.status(opts).busySilent.map((b) => b.session), ['ConPrueba']);
+  // con el renglón de cierre, ese comando ya no corre aunque haya escrito recién: vuelve a salir
+  fs.appendFileSync(salida, '[exited with code 0]\n');
+  fs.utimesSync(salida, new Date(mins(1)), new Date(mins(1)));
+  assert.deepStrictEqual(C.status(opts).busySilent.map((b) => b.session), ['ConPrueba']);
+});
+
 test('T98d Status_OcupadaCallada_CarpetaLarga: con un cwd largo, Claude Code corta el nombre de su carpeta y la conversación igual se encuentra', () => {
   const t = toy();
   const largo = path.join(t.root, ...Array.from({ length: 20 }, (_, i) => `carpeta-xxxxxxxx-${i}`));
