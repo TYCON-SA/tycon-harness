@@ -454,6 +454,10 @@ test('LecturasRepetidas — cientos de read de una misma fuente no agotan el pre
   todos(m, [cmd, `cat ${CATALOGO}; ${muchos(500, 'read a < <(echo guides/a.md); ').slice(0, -2)}`], 0);
   // la prueba de tiempo: dos comandos de 500 read, lejos del reloj de 5 s del freno cada uno
   assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
+  // un printf -v que se nombra a sí mismo no crece en cada sentencia (revisión de Fable: tardaba 11,8 s y frenaba)
+  const t1 = Date.now();
+  todos(m, [`${Array.from({ length: 6 }, (_, i) => `printf -v v '%s-%s' "$v" b${i}; `).join('')}echo x > "/tmp/$v.txt"`], 0);
+  assert.ok(Date.now() - t1 < 4000, `printf -v tardó ${Date.now() - t1} ms`);
   // con la escritura al final, frena igual
   todos(m, [`git ls-files ${DIR} | while read a; do echo "$a"; done; ${muchos(500, 'read b <<< guides/a.md; ')}rm "$a"`], 2);
 });
@@ -476,6 +480,17 @@ test('AgujerosViejos — formas de escribir sobre el catálogo que el freno no l
     `F=${CATALOGO}; f() { F=guides/a.md; }; false && f; rm $F`,
     `F=${CATALOGO}; f() ( F=guides/a.md ); f; rm $F`,
     `F=${CATALOGO}; f() { local F=guides/a.md; }; f; rm $F`,
+    // un -n que puede no correr en este shell no le quita a la variable lo que valía (revisión de Fable: main frenaba)
+    `F=${CATALOGO}; G=guides/a.md; f() { local -n F=G; }; f; rm $F`,
+    `F=${CATALOGO}; false && declare -n F=G; rm $F`,
+    `F=$(git ls-files ${DIR}); false && declare -n F=G; rm $F`,
+    `F=${CATALOGO}; ( declare -n F=G ); rm $F`,
+    `F=${CATALOGO}; true || typeset -n F=G; rm $F`,
+    // `${!g}` con `g` que sale de un printf -v o un mapfile no se resuelve con el valor de antes
+    `cd ${DIR}; f=/tmp/x; h=${ARCH}; g=f; printf -v g h; rm "\${!g}"`,
+    `cd ${DIR}; f=/tmp/x; h=${ARCH}; g=f; mapfile -t g <<< h; rm "\${!g}"`,
+    // printf -v no descarta las fuentes de más de 16
+    `${Array.from({ length: 8 }, (_, i) => `read f <<< guides/a${i}.md; `).join('')}read f < <(git ls-files ${DIR}); printf -v f %s "$f"; rm "$f"`,
     // printf con escapes en una tubería a xargs
     `printf '${CATALOGO}\\n' | xargs rm`,
     `printf '\\x2e${CATALOGO.slice(1)}\\n' | xargs rm`,

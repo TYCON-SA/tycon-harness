@@ -5801,7 +5801,9 @@ function escrituraProtegida(cmd, payload) {
       // `${!g}` con `g` de valor conocido es la variable que nombra ese valor (`g=f; rm "${!g}"`, T-1385)
       const indirecta = (w) => String(w).replace(/\$\{!([A-Za-z_]\w*)\}/g, (todo, n) => {
         const v = [].concat(ctx.vars[n] === undefined ? [] : ctx.vars[n]);
-        return v.length === 1 && /^[A-Za-z_]\w*$/.test(String(v[0])) ? `\${${v[0]}}` : todo;
+        // si `g` también sale de una sustitución, un `read` o un `printf -v`, su valor no es seguro: queda como estaba
+        const seguro = !(ctx.substitutionsOf[n] || []).length;
+        return seguro && v.length === 1 && /^[A-Za-z_]\w*$/.test(String(v[0])) ? `\${${v[0]}}` : todo;
       });
       if (pp.words.some((w) => String(w).includes('${!'))) pp.words = pp.words.map(indirecta);
       const i0 = programa(pp.words); const prog = progDe(pp.words[i0]);
@@ -5884,9 +5886,15 @@ function escrituraProtegida(cmd, payload) {
       if (prog === 'printf' && args.length > 1 && pal(args[0]) === '-v' && /^[A-Za-z_]\w*/.test(pal(args[1]))) {
         const n = /^[A-Za-z_]\w*/.exec(pal(args[1]))[0];
         const resto = args.slice(2);
-        const ecosImpresos = (printedText('printf', resto) || []).map((t) => `echo ${citarParaShell(t)}`);
-        const fuentes = [`printf ${resto.join(' ')}`, ...conCampos(ecosImpresos)];
-        ctx.substitutionsOf[n] = [...new Set([...(ctx.substitutionsOf[n] || []), ...fuentes])].slice(0, 16);
+        // las variables que usa traen sus fuentes; lo que imprime se lee sólo si ninguna sale de una sustitución (si no,
+        // un `printf -v v … "$v"` repetido crece en cada sentencia y vence el reloj del freno)
+        const usadas = variablesUsedIn(resto.join(' '));
+        const deSustitucion = usadas.flatMap((x) => ctx.substitutionsOf[x] || []);
+        const ecosImpresos = deSustitucion.length ? [] : (printedText('printf', resto) || []).map((t) => `echo ${citarParaShell(t)}`);
+        // el texto del printf no va si usa la misma variable: sus fuentes ya están, y leerlo la expandiría en cadena
+        const fuentes = [...(usadas.includes(n) ? [] : [`printf ${resto.join(' ')}`]), ...deSustitucion, ...conCampos(ecosImpresos)];
+        // se suman a las que ya tenía, con el mismo tope que las de `read`: ninguna se descarta
+        ctx.substitutionsOf[n] = juntarFuentes([...new Set([...(ctx.substitutionsOf[n] || []), ...fuentes])], 64);
       }
       // lo que el shell pisó seguro olvida también de qué sustitución salía (`F=$(…); F=/tmp/a; rm $F`); si no, la unión
       pp.assignments.forEach((a, j) => {
@@ -5902,9 +5910,11 @@ function escrituraProtegida(cmd, payload) {
         for (const a of pares) {
           const m = /^([A-Za-z_]\w*)=([A-Za-z_]\w*)$/.exec(a);
           if (!m) continue;
-          if (ctx.vars[m[2]] !== undefined) ctx.vars[m[1]] = ctx.vars[m[2]]; else delete ctx.vars[m[1]];
+          // se SUMA a lo que ya valía: la declaración puede no correr en este shell (`false && …`, una función, un
+          // subshell, `local`), y entonces el nombre sigue valiendo lo de antes
+          if (ctx.vars[m[2]] !== undefined) ctx.vars[m[1]] = [...new Set([...[].concat(ctx.vars[m[1]] === undefined ? [] : ctx.vars[m[1]]), ...[].concat(ctx.vars[m[2]])])];
           const subs = ctx.substitutionsOf[m[2]] || [];
-          ctx.substitutionsOf[m[1]] = [...new Set([...subs, `echo "\${${m[2]}}"`])].slice(0, 16);
+          ctx.substitutionsOf[m[1]] = juntarFuentes([...new Set([...(ctx.substitutionsOf[m[1]] || []), ...subs, `echo "\${${m[2]}}"`])], 64);
         }
       }
       // un `done`, `fi` o `esac` que entra a una tubería le da lo que imprime todo su lazo, su `if` o su `case`
