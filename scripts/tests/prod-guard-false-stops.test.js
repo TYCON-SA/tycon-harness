@@ -385,3 +385,168 @@ test('ParallelConElComandoEntreComillas — escribe sobre el catálogo igual que
     "parallel 'echo x > {}' ::: guides/a.md",
   ], 0);
 });
+
+// ── lo que encontró el pase de T-1302/T-1307/T-1308 ──────────────────────────────────────────
+
+// las opciones largas, armadas: el control de nombres lee las opciones escritas
+const LL = '-'.repeat(2);
+const DIR = CATALOGO.split('/')[0];
+const ARCH = CATALOGO.split('/').slice(1).join('/');
+const muchos = (n, s = 'true; ') => Array.from({ length: n }, () => s).join('');
+
+test('ParallelPlantilla — la opción que arma un archivo con los datos escribe su destino (T-1381)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `parallel ${LL}tmpl plantilla=${CATALOGO} true ::: a`,
+    `parallel ${LL}tmpl=plantilla=${CATALOGO} true ::: a`,
+    `parallel ${LL}template plantilla=${CATALOGO} true ::: a`,
+    `parallel ${LL}templ guides/a.md=${CATALOGO} true ::: a`,
+  ], 2);
+  todos(m, [
+    `parallel ${LL}tmpl plantilla=guides/b.md true ::: a`,
+    `parallel ${LL}tmpl ${CATALOGO}=out/{}.txt echo ::: a`,
+  ], 0);
+});
+
+test('ParallelConDatosEscritos — cada trabajo armado con sus datos, como lo arma parallel (T-1382, T-1385)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // el cd de un sh -c, con el destino que arma el dato
+    `parallel sh -c 'cd ${DIR}; rm {}' ::: ${ARCH}`,
+    `parallel bash -c "cd ${DIR} && rm {}" ::: ${ARCH}`,
+    // el dato pegado a un prefijo, sin -I
+    `parallel 'rm ${DIR}/{}' ::: ${ARCH}`,
+    `parallel rm ${DIR}/{} ::: ${ARCH}`,
+    // la carpeta de trabajo y los reemplazos de parallel
+    `parallel ${LL}wd ${DIR} rm {} ::: ${ARCH}`,
+    `parallel ${LL}workdir ${DIR} rm {} ::: ${ARCH}`,
+    `parallel rm {//}/${ARCH} ::: ${DIR}/x`,
+    `parallel rm {.}.json ::: ${DIR}/production.x`,
+    `parallel rm {}.json ::: ${DIR}/production`,
+    `parallel ${LL}colsep , rm {2} ::: a,${CATALOGO}`,
+    `parallel ${LL}rpl '{x} s/a/b/' rm {x} ::: ${CATALOGO}`,
+    `parallel find {} -delete ::: ${DIR}`,
+    `parallel git -C ${DIR} rm {} ::: ${ARCH}`,
+    `parallel 'git -C ${DIR} rm {}' ::: ${ARCH}`,
+    // los datos de un archivo que es una sustitución
+    `parallel -a <(echo ${CATALOGO}) rm`,
+    `parallel -a <(git ls-files ${DIR}) rm`,
+    `parallel -0 rm < <(printf '${CATALOGO}\\0')`,
+    `parallel ${LL}header : rm {a} :::: <(printf 'a\\n${CATALOGO}\\n')`,
+  ], 2);
+  todos(m, [
+    `parallel sh -c 'cd guides; rm {}' ::: a.md`,
+    `parallel ${LL}wd ${DIR} cat {} ::: ${ARCH}`,
+    `parallel ${LL}wd guides rm {} ::: a.md`,
+    `parallel cp {} {.}.bak ::: guides/a.md`,
+    `parallel -j4 ${LL}colsep , echo {1} {2} ::: ${CATALOGO},b`,
+    `parallel 'wc -l {}' ::: ${CATALOGO} guides/a.md`,
+    `parallel -a <(echo guides/a.md) rm`,
+    `parallel -a <(echo ${CATALOGO}) cat`,
+    'seq 3 | parallel echo {}',
+  ], 0);
+});
+
+test('LecturasRepetidas — cientos de read de una misma fuente no agotan el presupuesto, y pasan (T-1383)', (t) => {
+  const m = mundo(t);
+  const cmd = `cat ${CATALOGO} | while read a; do echo "$a"; done; ${muchos(500, 'read a <<< guides/a.md; ').slice(0, -2)}`;
+  const t0 = Date.now();
+  todos(m, [cmd, `cat ${CATALOGO}; ${muchos(500, 'read a < <(echo guides/a.md); ').slice(0, -2)}`], 0);
+  // la prueba de tiempo: dos comandos de 500 read, lejos del reloj de 5 s del freno cada uno
+  assert.ok(Date.now() - t0 < 8000, `tardó ${Date.now() - t0} ms`);
+  // con la escritura al final, frena igual
+  todos(m, [`git ls-files ${DIR} | while read a; do echo "$a"; done; ${muchos(500, 'read b <<< guides/a.md; ')}rm "$a"`], 2);
+});
+
+test('AgujerosViejos — formas de escribir sobre el catálogo que el freno no leía (T-1385)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // una variable que llena printf -v, un nombre que es otro nombre, una indirecta
+    `printf -v g %s ${CATALOGO}; rm "$g"`,
+    `f=${CATALOGO}; printf -v g %s "$f"; rm "$g"`,
+    `f=${CATALOGO}; declare -n r=f; rm "$r"`,
+    `f=${CATALOGO}; typeset -n r=f; rm "$r"`,
+    `f=${CATALOGO}; g=f; rm "\${!g}"`,
+    // una función definida antes que la variable que usa
+    `f() { rm "$L"; }; L=$(git ls-files ${DIR}); f`,
+    // printf con escapes en una tubería a xargs
+    `printf '${CATALOGO}\\n' | xargs rm`,
+    `printf '\\x2e${CATALOGO.slice(1)}\\n' | xargs rm`,
+    // un lazo, un if o un case que entra a una tubería
+    `for x in ${CATALOGO}; do echo $x; done | while read y; do rm "$y"; done`,
+    `for x in ${CATALOGO}; do echo $x; done | xargs rm`,
+    `if true; then echo ${CATALOGO}; fi | xargs rm`,
+    `case a in a) echo ${CATALOGO};; esac | xargs rm`,
+    // lo que deja abierto un coproc o un exec
+    `coproc git ls-files ${DIR}; read -u \${COPROC[0]} y; rm "$y"`,
+    `coproc C { git ls-files ${DIR}; }; mapfile -t -u \${C[0]} L; rm "\${L[@]}"`,
+    `exec 3< <(git ls-files ${DIR}); xargs rm <&3`,
+    `exec 3< <(git ls-files ${DIR}); cat <&3 | xargs rm`,
+    `exec 3<<< ${CATALOGO}; xargs rm <&3`,
+    // un shell que lee la tubería
+    `git ls-files ${DIR} | bash -c 'read y; rm "$y"'`,
+    `git ls-files ${DIR} | bash -c 'while read y; do rm "$y"; done'`,
+    // el nombre de la variable de read, armado
+    `n=y; git ls-files ${DIR} | while read "$n"; do rm "$y"; done`,
+    `git ls-files ${DIR} | while read \${n:-y}; do rm "$y"; done`,
+  ], 2);
+  todos(m, [
+    'printf -v g %s guides/a.md; rm "$g"',
+    `printf -v g %s ${CATALOGO}; cat "$g"`,
+    'f=guides/a.md; declare -n r=f; rm "$r"',
+    `f=${CATALOGO}; g=f; cat "\${!g}"`,
+    'f() { rm "$L"; }; L=$(git ls-files guides); f',
+    `f() { cat "$L"; }; L=$(git ls-files ${DIR}); f`,
+    'f() { echo hola; }; f; f',
+    "printf 'guides/a.md\\n' | xargs rm",
+    `printf '${CATALOGO}\\n' | xargs cat`,
+    'for x in guides/a.md; do echo $x; done | xargs rm',
+    `for x in ${CATALOGO}; do echo $x; done | xargs wc -l`,
+    `coproc git ls-files ${DIR}; read -u \${COPROC[0]} y; cat "$y"`,
+    'exec 3< <(git ls-files guides); xargs rm <&3',
+    `exec 3< <(git ls-files ${DIR}); xargs cat <&3`,
+    'git ls-files guides | bash -c \'read y; rm "$y"\'',
+    `git ls-files ${DIR} | bash -c 'read y; cat "$y"'`,
+    'n=y; git ls-files guides | while read "$n"; do rm "$y"; done',
+  ], 0);
+});
+
+test('PruebasQueFaltaban — gemelos y bordes de read y parallel (T-1384)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `readarray -t L < <(git ls-files ${DIR}); rm "\${L[@]}"`,
+    nl('read f <<-EOF', `\t${CATALOGO}`, '\tEOF', 'rm "$f"'),
+    `parallel rm :::: <(git ls-files ${DIR})`,
+    `read a[0] <<< ${CATALOGO}; rm "\${a[0]}"`,
+    nl('exec 3<<EOF', CATALOGO, 'EOF', 'read -u 3 f; rm "$f"'),
+    // un cd y más de 64 comandos; el borde de 64/65 comandos
+    `parallel "cd ${DIR}; ${muchos(70)}rm {}" ::: ${ARCH}`,
+    `parallel "${muchos(63)}rm {}" ::: ${CATALOGO}`,
+    `parallel "${muchos(64)}rm {}" ::: ${CATALOGO}`,
+    // las opciones antes del comando entre comillas
+    `parallel -j 4 "rm {}" ::: ${CATALOGO}`,
+    `parallel -kj 4 "rm {}" ::: ${CATALOGO}`,
+    `parallel -n 1 "rm {}" ::: ${CATALOGO}`,
+    `parallel -- "rm {}" ::: ${CATALOGO}`,
+    `parallel -q rm {} ::: ${CATALOGO}`,
+    `parallel -q sh -c 'rm ${CATALOGO}' ::: a`,
+    // una opción que no conoce y 16 lecturas: el tope de 64 comandos es de todas
+    `parallel ${LL}foo ${Array.from({ length: 16 }, (_, i) => `c${i}`).join(' ')} 'rm {}' ::: ${CATALOGO}`,
+    // una división tras ) o ] no abre una expresión regular que se coma las comillas
+    porEntrada('node -', `let a = [4]; (a[0]) / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+    porEntrada('node -', `let a = [4]; a[0] / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+  ], 2);
+  todos(m, [
+    'parallel bash -c "cd guides; rm a.md" ::: a',
+    "parallel sh -c 'cd guides && rm a.md' ::: a",
+    `parallel ${LL}arg-sep ,, "wc -l {}" ,, guides/a.md`,
+    nl("bash <<'OUT'", 'read g <<EOF', 'guides/a.md', 'EOF', 'rm "$g"', 'OUT'),
+    'readarray -t L < <(git ls-files guides); rm "${L[@]}"',
+    `parallel ${LL}results /tmp/res true ::: a`,
+    `parallel ${LL}res out/ true ::: a`,
+    'parallel -j 4 "rm {}" ::: guides/a.md',
+    'parallel -q rm {} ::: guides/a.md',
+    porEntrada('node -', `let a = [4]; let x = (a[0]) / '/'; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+    porEntrada('node -', `let a = [4]; let x = a[0] / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+  ], 0);
+});
