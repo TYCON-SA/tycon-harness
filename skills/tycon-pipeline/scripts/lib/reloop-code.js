@@ -14,6 +14,11 @@
  * deja en una carpeta sin git). Un archivo borrado dentro de un repo sigue encontrando la raíz: la búsqueda sube por las
  * carpetas aunque la suya ya no exista.
  *
+ * Un guion de medición o de evidencia (una carpeta `tasks/medicion-<x>/` o `tasks/evidencia-<x>/` en la raíz del repo) no
+ * pide otra vuelta: no es código del producto (T-1332). Sí la pide si el producto usa su
+ * carpeta (la nombra código que no es prueba ni otro guion de medición, o un `package.json`); si no se puede mirar, pide.
+ * Sumarle la importación al producto es editar código del producto, y esa edición abre la vuelta igual.
+ *
  * Con el repo de la corrida (`repoPath`), tampoco pide otra vuelta un archivo de un repo que no es el de la corrida, ni
  * el de la historia, ni un hermano declarado (`evidence.companion_repos`): una prueba del pase en un laboratorio con su
  * propio git. Un repo se reconoce por su carpeta git común, así que cualquier copia (worktree) de uno de ellos, en la
@@ -61,6 +66,36 @@ function comunDe(raiz) {
   } catch (_) { return null; }
 }
 
+// La carpeta de un guion de medición o de evidencia: `tasks/medicion-<x>/` o `tasks/evidencia-<x>/` en la raíz del repo
+// (T-1332). Otra carpeta `tasks` más adentro puede ser código del producto
+const DE_MEDICION = /^tasks\/((?:medicion|evidencia)-[^/]+)\//i;
+
+// Lo ya buscado, por repo y carpeta, por unos segundos: la regla corre en cada edición y el cartel la pide por cada
+// evento; pasado el plazo se vuelve a mirar, por si el producto empezó a usarla
+const importadas = new Map();
+const VIGENCIA_MS = 5000;
+
+/**
+ * ¿Lo usa el producto? Se mira la carpeta entera del guion, no el archivo: un guion importado puede cargar otros de su
+ * carpeta, o importarse por la carpeta (su `index.js`). Cuenta si nombra la carpeta (`medicion-10.27`) un archivo de
+ * código del repo que no es una prueba ni otro guion de medición, o un `package.json` (un comando que lo corre). Mira
+ * también lo que git todavía no sigue. true si no se puede buscar: ante la duda, se revisa.
+ */
+function loUsaElProducto(raiz, carpeta) {
+  const clave = `${raiz}\0${carpeta}`;
+  const guardada = importadas.get(clave);
+  if (guardada && Date.now() - guardada.cuando < VIGENCIA_MS) return guardada.usa;
+  const r = require('child_process').spawnSync('git', ['-C', raiz, '-c', 'core.quotePath=false', 'grep', '--untracked', '-l', '-F', '-e', carpeta], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  // git grep sale 1 sin coincidencias, 0 con ellas; otra cosa no se pudo mirar (y no se guarda: la próxima vuelve a mirar)
+  if (r.error || (r.status !== 0 && r.status !== 1)) return true;
+  const enCodigo = require('./suite-freshness.js').isCodeFile;
+  const esPrueba = require('./atdd-order.js').isTestPath;
+  const usa = String(r.stdout || '').split(/\r?\n/).filter(Boolean).some((f) => !DE_MEDICION.test(f)
+    && (path.posix.basename(f) === 'package.json' || (enCodigo(path.join(raiz, f)) && !esPrueba(f))));
+  importadas.set(clave, { usa, cuando: Date.now() });
+  return usa;
+}
+
 /** ¿El repo de `raiz` no es ninguno de la corrida? false si no se puede saber. */
 function fueraDeLaCorrida(raiz, { storyPath, repoPath }) {
   const propio = comunDe(raiz);
@@ -100,7 +135,10 @@ function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
   if (!require('./suite-freshness.js').isCodeFile(abs)) return false;
   const raiz = raizDelRepo(abs);
   if (raiz === null) return false;
-  if (require('./atdd-order.js').isTestPath(path.relative(raiz, abs).split(path.sep).join('/'))) return false;
+  const rel = path.relative(raiz, abs).split(path.sep).join('/');
+  if (require('./atdd-order.js').isTestPath(rel)) return false;
+  const medicion = rel.match(DE_MEDICION);
+  if (medicion && !loUsaElProducto(raiz, medicion[1])) return false;
   if (repoPath) { try { if (fueraDeLaCorrida(raiz, { storyPath, repoPath })) return false; } catch (_) { /* pide */ } }
   return true;
 }

@@ -280,3 +280,44 @@ test('CuentaSiempre_PruebaEnCarpetaDeInstrucciones_NoCuenta (T-790)', (t) => {
   t.after(() => fs.rmSync(suelto, { recursive: true, force: true }));
   assert.equal(cuentaSiempre(path.join(suelto, 'skills', 'x', 'tests', 'a.test.js')), true, 'sin raíz de repo cuenta');
 });
+
+// 🔴 Falla con: un guion de medición o de evidencia (tasks/medicion-<x>/ en la raíz) pidiendo otra vuelta aunque el
+// producto no lo use, o dejando de pedirla cuando el producto usa su carpeta: por un archivo, por la carpeta, por otro
+// guion de ella o por un comando de package.json (T-1332)
+test('Reloop_GuionDeMedicion_NoPide_SalvoQueLoUseElProducto — @fix-T-1332', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reloop-medicion-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', dir], { windowsHide: true });
+  const escribir = (rel, texto) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), texto); };
+  escribir('tasks/medicion-10.27/antes-despues.js', 'module.exports = 1;\n');
+  escribir('tasks/medicion-10.27/lanzador.js', "require('./antes-despues.js');\n");
+  escribir('tasks/evidencia-9.1/verificar.js', 'module.exports = 2;\n');
+  escribir('src/app.test.js', "require('../tasks/evidencia-9.1/verificar.js');\n");
+  // la usa el producto por la carpeta (su index.js), y el index carga otro guion de ella; un archivo que git no sigue
+  escribir('tasks/medicion-2/index.js', "module.exports = require('./lib/b.js');\n");
+  escribir('tasks/medicion-2/lib/b.js', 'module.exports = 4;\n');
+  escribir('src/nuevo.js', "module.exports = require('../tasks/medicion-2');\n");
+  // la corre un comando del package.json
+  escribir('tasks/evidencia-3/correr.js', 'module.exports = 5;\n');
+  escribir('package.json', JSON.stringify({ scripts: { evidencia: 'node tasks/evidencia-3/correr.js' } }));
+  // otra carpeta tasks/ más adentro, u otra forma del nombre, es código como siempre
+  escribir('src/tasks/evidencia-fotos/subir.js', 'module.exports = 6;\n');
+  escribir('tasks/medicion_x/guion.js', 'module.exports = 7;\n');
+  escribir('src/app.js', 'module.exports = 3;\n');
+  execFileSync('git', ['-C', dir, 'add', 'tasks', 'src/app.js', 'src/app.test.js', 'package.json', 'src/tasks'], { windowsHide: true });
+  const story = path.join(dir, 'specs', 'story-9-9.md');
+  const pide = (rel) => pideOtraVuelta(path.join(dir, rel), { storyPath: story });
+  // ni otro guion de medición ni una prueba que lo nombre lo hacen código del producto
+  assert.equal(pide('tasks/medicion-10.27/antes-despues.js'), false);
+  assert.equal(pide('tasks/medicion-10.27/lanzador.js'), false);
+  assert.equal(pide('tasks/evidencia-9.1/verificar.js'), false);
+  // lo que el producto usa pide otra vuelta, todo el guion de su carpeta
+  assert.equal(pide('tasks/medicion-2/index.js'), true);
+  assert.equal(pide('tasks/medicion-2/lib/b.js'), true);
+  assert.equal(pide('tasks/evidencia-3/correr.js'), true);
+  // y el resto, como siempre
+  assert.equal(pide('src/tasks/evidencia-fotos/subir.js'), true);
+  assert.equal(pide('tasks/medicion_x/guion.js'), true);
+  assert.equal(pide('tasks/otra-cosa/guion.js'), true);
+  assert.equal(pide('src/app.js'), true);
+});
