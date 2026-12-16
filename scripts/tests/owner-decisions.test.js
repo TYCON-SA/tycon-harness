@@ -813,3 +813,30 @@ test('un tipo con su guion fuera del pipeline: corre el de su `ruta` y pregunta 
   assert.equal(c.ok, true, c.salida);
   assert.match(c.salida, new RegExp(`corrió hacer esto con ${r.codigo}`));
 });
+
+// la llave del dueño (T-1275): el cuadro dice hasta cuándo y en qué repos, y el click firma owner-key, no otra firma
+test('owner-key: la llave se pide desde el cuadro con lo que dice su guion, y el click firma la llave', (t) => {
+  const casa = casaNueva(t);
+  const llave = require('../../skills/tycon-pipeline/scripts/owner-key.js');
+  const tp = od.TIPOS['owner-key'];
+  assert.deepStrictEqual([tp.guion, tp.comando, [...tp.firmas]], ['owner-key.js', ['on'], ['owner-key']]);
+  // stable-data: la llave vale hasta 7 días desde el reloj real (cuerpoDelCuadro no recibe la fecha); dos días adelante cae adentro
+  const hasta = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const args = ['on', '--until', hasta, '--repos', 'tycon-harness', '--reason', 'la cola trabada'];
+  // una llave vencida no se pregunta
+  assert.match(od.pedir({ casa, tipo: 'owner-key', args: ['on', '--until', '2020-01-01', '--repos', 'tycon-harness'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /llave/);
+  const r = od.pedir({ casa, tipo: 'owner-key', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.ok(r.pregunta.startsWith(llave.cuerpoDelCuadro(args).texto), r.pregunta);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'owner-key.js'), ...args];
+  let otra;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    otra = od.paseDelGuion({ codigo: r.codigo, firma: 'emergency', argv, casa, sesion: SES, cwd: casa });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'owner-key', argv, casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(otra.motivo, /es de owner-key, no de emergency/);
+  assert.equal(pase.ok, true, pase.motivo);
+});

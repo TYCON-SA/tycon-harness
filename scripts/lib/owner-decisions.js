@@ -150,6 +150,8 @@ const TIPOS = {
     // lo que la firma en la terminal comprueba antes de preguntar (el motivo, el pedido vigente) ya lo comprueba el cuerpo
     chequeo: () => ({ ok: true }),
   },
+  // la llave del dueño (T-1275): el cuadro dice hasta cuándo y en qué repos; su guion niega la delegación y deja la llave
+  'owner-key': { guion: 'owner-key.js', comando: ['on'], firma: 'owner-key', firmas: new Set(['owner-key']), cuerpo: (args) => require(rutaDelGuion(TIPOS['owner-key'])).cuerpoDelCuadro(args) },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
@@ -481,6 +483,7 @@ function main(argv) {
       '  request adhoc-lane -- adhoc set \'{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}\' [--for-session <id>] [--repo <carpeta>]',
       '  request critical-waiver -- waive-critical --rule <regla> --reason "<por qué>" [--file <archivo>]',
       '  request runtime-waiver -- runtime-waiver <historia> --acs <n,m>',
+      '  request owner-key -- on --until <AAAA-MM-DD> --repos <repo> [--reason "<por qué>"]',
       '  request emergency -- emergency --reason "<por qué>" (--request <número del cartel del freno> | --commit)',
       '',
     ].join('\n'));
