@@ -4,7 +4,8 @@ El dueño pidió un modelo formal de cómo viaja una firma, para encontrar dónd
 esta carpeta, escritos en TLA+, y los revisa TLC, que recorre todos los órdenes posibles de los pasos. La primera
 versión (T-1278, 15/12) encontró siete fallas (T-1315 a T-1321), todas cerradas en main. Esta versión (16/12) pone el
 modelo al día con main y suma el carril y el turno pesado. El quinto modelo (T-1341, 16/12) sale de las firmas: modela
-las sesiones de fondo y sus copias de trabajo.
+las sesiones de fondo y sus copias de trabajo. El sexto y el séptimo (T-1398, 16/12) modelan el relevo de la
+coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador.
 
 ## Lo que salió, en corto
 
@@ -17,9 +18,12 @@ las sesiones de fondo y sus copias de trabajo.
   al dueño todo lo que pasa el tope. Mover sólo el orden del control no alcanza.
 - **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
   fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349). Con el «arrancá» en orden,
-  el pase siempre llega.
+  el pase siempre llega. Con el arreglo de T-1348 (#2931), el hueco del relevo ya no deja pasar nada.
 - **Relanzar una sesión parada no mira el tope ni el nombre** (T-1379, T-1378). Con el barrido borrando la copia de una
   parada (T-1380), dos sesiones vivas terminan con el mismo nombre en la misma carpeta. `open` solo cumple todo.
+- **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
+  dio la fila. Lo que se pierde es lo que la vieja sabía: el aviso del cuidador sobre un pedido traspasado en rojo
+  (T-1402) y la tarea con prioridad que eligió el dueño (T-1403).
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -125,6 +129,7 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 | `AtMostTwo` y `NoRunBesidePass`, sin relevo | se cumplen | — |
 | `AtMostTwo`, con relevo: nunca más de dos | **no** (T1) | — |
 | `NoRunBesidePass`, con relevo: nada al lado de un pase | **no** (T1) | — |
+| Las dos de arriba, con el arreglo de T-1348 (#2931, `RelayTakes`) | se cumplen | — |
 | `NoRunBesidePass`, pase ágil de más de 90 min | **no** (T3) | — |
 | `GatesGetTurn`: ningún portón espera para siempre | **no** (T4) | — |
 | `PassGetsTurn`: el pase no espera para siempre | **no** (T2) | se cumple, también con relevo |
@@ -183,6 +188,57 @@ mostrar lo que pasaba antes.
 
 Lo que el modelo cumple hoy: `open` nunca repite un nombre vivo, nunca pasa el tope, y nunca pisa una copia que existe.
 
+## 6. El relevo de la coordinadora (`CoordinatorRelay.tla`)
+
+La designación se lee de `gates.log`: la última, la confirmada y las que siguen en pie. Vigente es la confirmada o, sin
+ella, la última. Nadie anota que una sesión se cerró: cada lector mira si su proceso vive. `designate-relay` por click,
+con el rol en el perfil, anota la designación y su confirmación juntas, y reemplaza a la confirmada sin retirarla. Una
+vigente cerrada se retira con `withdraw-relay --session`, que pide el click del dueño.
+
+Las firmas delegables llevan el id de la coordinadora confirmada y viva al anotarse. owner-next se las da sólo a ella.
+Si ya no es ella, o venció el plazo, pasan al dueño. La firma la decide el freno de la sesión que corre el comando: tiene
+que ser la vigente confirmada. La tarea con prioridad lleva el id de la sesión en cuya pestaña contestó el dueño. La abre
+o la descarta sólo la designada viva con ese id.
+
+`TaskFollows` es el arreglo posible de R1: al designar una nueva, las tareas en espera pasan a ella.
+
+| Propiedad | hoy | con `TaskFollows` |
+|---|---|---|
+| `OneSigner`: nunca firman dos sesiones por delegación | se cumple | — |
+| `SameCoordinator`: la que firma es la misma que da turnos y abre tareas | se cumple | — |
+| `SignedByCurrent`: una firma delegada la hace la coordinadora a la que se le dio la fila | se cumple | — |
+| `PriorityFollowsRelay`: la tarea que eligió el dueño la puede abrir la coordinadora de ahora | **no** (R1) | se cumple |
+
+- **R1 (T-1403).** Pasos: el dueño elige una tarea con prioridad en la pestaña de A → designa a B por click. La tarea
+  sigue atada a A. Para B es «de otra coordinadora»: no frena `open`, y B sólo la puede descartar. Vence a las 12 horas.
+  La guía lo dice, así que es una decisión para revisar: la elección del dueño se pierde en cada relevo.
+- **Las firmas a nombre de la vieja no pasan.** Una fila dada a A pasa al dueño si A se cierra o es reemplazada. El
+  freno de A ya no la acepta como delegada.
+
+## 7. La cola de pedidos y el cuidador (`PrQueue.tla`)
+
+La sesión traspasa su pedido al cuidador (`pr-keeper.js hand-off`) y termina. El traspaso mira sólo que el latido del
+cuidador esté fresco. El cuidador anota un aviso por problema nuevo, con la clave `<pedido>:<causa>@<punta>` en
+`sent.json`. Sale una sola vez mientras el problema siga igual. El turno de la coordinadora lo entrega y lo borra en el
+acto. Sin coordinadora confirmada y viva en tres vueltas seguidas, el cuidador termina. La coordinadora siguiente recibe
+la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se cayó de la cola) se calculan en cada turno.
+
+`ResendOnRelay` es el arreglo posible de Q1: al confirmar una coordinadora nueva, los avisos vigentes salen otra vez.
+
+| Propiedad | hoy | con `ResendOnRelay` |
+|---|---|---|
+| `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | **no** (Q1) | se cumple |
+| `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | **no** (Q1) | se cumple |
+| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple | — |
+
+- **Q1 (T-1402).** Pasos: traspaso → la CI se pone en rojo → el cuidador anota el aviso → el turno de A lo entrega y lo
+  borra → A se cierra → el dueño confirma a B. La clave sigue en `sent.json`, así que el aviso no vuelve. Ninguna línea
+  de la foto dice un rojo fuera de la cola, y la sesión que lo traspasó ya terminó. Pasa igual si A compacta su
+  conversación.
+- **El traspaso durante la cuenta del cuidador no pierde el pedido.** El cuidador puede aceptar un traspaso y terminar a
+  los pocos minutos por falta de coordinadora. El rojo que llega en ese hueco espera en `notices/`, o se anota cuando la
+  coordinadora nueva relanza el cuidador. El modelo lo cumple sin arreglo.
+
 ## Lo que este modelo no cubre
 
 - **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
@@ -198,6 +254,13 @@ Lo que el modelo cumple hoy: `open` nunca repite un nombre vivo, nunca pasa el t
 - **En las sesiones:** los puestos fijos (`--slot`), las sesiones abiertas con `--cwd` y las interactivas. El candado
   de las aperturas es atómico en el modelo: se lo roba otra apertura sólo pasados 2 minutos, y una apertura tarda
   menos. Las horas del barrido (4 horas sin uso, main que avanza) son pasos que pueden pasar o no.
+- **En el relevo:** las ventanas de milisegundos entre una guarda y su escritura (`grant`, `reserve`, el pase del relevo
+  que publica su lugar después de decidir), el proceso reusado que hace ver viva a una coordinadora cerrada, y la sesión
+  retomada con su mismo id, que vuelve a ser coordinadora. El «arrancá» de sesión, de hasta 8 horas, sobrevive al
+  relevo: es su diseño. El pase ágil del relevo no está en el modelo del turno pesado: lo frena su lugar publicado.
+- **En la cola:** los pedidos apilados sobre otra rama. En `tycon-harness` la rama se borra al entrar y GitHub pasa el
+  de arriba a main; no hubo ninguno. Tampoco están el cuidador designado en otra máquina, el reencolado de un intento
+  que falló ni la pausa por firma del dueño.
 
 ## Cómo correrlo
 
@@ -208,7 +271,7 @@ versión 1.8.0 se vuelve a publicar con el mismo nombre: el 16/12 bajó con sha2
 Apple hace falta un Java para ese chip: uno para Intel no arranca sin Rosetta.
 
 ```bash
-docs/signature-model/run.sh            # los 52 chequeos, unos minutos
+docs/signature-model/run.sh            # los 64 chequeos, unos minutos
 docs/signature-model/run.sh HeavyTurn  # sólo los de un modelo
 ```
 
