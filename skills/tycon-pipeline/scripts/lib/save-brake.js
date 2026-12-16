@@ -1934,6 +1934,11 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   if (!cs.length && !dudas.length) return null;
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
+  // un comando que sólo empuja mezclas con main a una rama ya empujada no es trabajo del carril (T-1303): sale como sin él
+  if (!dudas.length && cs.every((c) => c.tipo === 'push' && !c.opaco) && esSoloEmpujar(command, cs, home, donde) && cs.every(empujaSoloMezclaConMain)) {
+    for (const c of cs) anotarMezclaConMain(sid, home, c);
+    return null;
+  }
   const base = require('./adhoc-base.js');
   const raiz = (p) => SO().raizDe(p);
   // los repos se eligen en un solo lugar: el tope, la pantalla y los datos leen `delCarril`; el riesgo, también `delComando`
@@ -2166,7 +2171,13 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
   const { cs } = leerComando(command, donde, 0, [], home);
   const gits = gitsDelShell(command, donde, home);
   const guardaAntes = loQueGuardaAntes(gits);
+  // el atajo de la mezcla con main sólo vale para un comando que no hace otra cosa que empujar (un `am`, un `revert` o un
+  // `pull` antes del empuje sumarían commits que el atajo no midió)
+  const soloEmpuja = !guardaAntes.preparado && !guardaAntes.cambiado && !guardaAntes.sinSeguir && !guardaAntes.rutas.length
+    && !guardaAntes.refs.length && esSoloEmpujar(command, cs, home, donde);
   for (const c of cs.filter((x) => x.tipo === 'pr' || (x.tipo === 'push' && !x.simulado && !x.borrado))) {
+    // traer main a una rama ya empujada no pide carril (T-1303): lo de riesgo alto ya salió con el suyo, la CI prueba
+    if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
     try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
@@ -2275,6 +2286,57 @@ function archivosQueSalen(raiz, c) {
   const ver = ['-c', 'core.quotepath=false'];
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
+}
+/**
+ * ¿El empuje sólo trae main a una rama ya empujada? (T-1303). Lo nuevo para el remoto (lo que no tienen ni su rama ni
+ * main) son sólo commits de mezcla con un padre en main, y lo propio de cada mezcla (los archivos que difieren de todos
+ * sus padres: el choque resuelto) son archivos que la rama ya le llevaba a main. Lo de riesgo alto de la rama ya salió
+ * con su carril; el resto lo prueba la CI del pedido. Un commit común, una mezcla con otra rama, un archivo nuevo en la
+ * resolución, un empuje que no avanza la rama (forzado), una rama compartida o sin empujar, o lo que git no contesta: false.
+ */
+function empujaSoloMezclaConMain(c) {
+  try {
+    if (c.tipo !== 'push' || c.simulado || c.borrado || c.incierto) return false;
+    const raiz = RAIZ(c.dir);
+    const destino = destinoDelEmpuje(c);
+    if (!raiz || !destino.rama || destino.compartida || !c.origen || /[$`]/.test(c.origen) || c.origen.startsWith('-')) return false;
+    // el remoto, por su nombre: sin escribirlo, el de empuje de la rama. Una dirección o una ruta no tiene rama de
+    // seguimiento que diga qué ya tiene: no vale
+    const actual = gitEn(raiz, ['symbolic-ref', '--short', '-q', 'HEAD']);
+    const remoto = c.remoto || (actual ? gitEn(raiz, ['for-each-ref', '--format=%(push:remotename)', `refs/heads/${actual}`]) : null);
+    if (!remoto || !/^[\w.-]+$/.test(remoto) || !gitEn(raiz, ['remote', 'get-url', remoto])) return false;
+    const sha = (ref) => gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    const punta = sha(c.origen);
+    const antes = sha(`refs/remotes/${remoto}/${destino.rama}`);
+    const main = [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`].map(sha).find(Boolean);
+    if (!punta || !antes || !main || punta === antes) return false;
+    const ancestro = (a, b) => spawnSync('git', ['-C', raiz, 'merge-base', '--is-ancestor', a, b], { windowsHide: true }).status === 0;
+    if (!ancestro(antes, punta)) return false;
+    const nuevos = (gitEn(raiz, ['rev-list', '--parents', punta, '--not', antes, main]) || '').split('\n').filter(Boolean);
+    if (!nuevos.length) return false;
+    const ver = ['-c', 'core.quotepath=false'];
+    const yaLlevaba = nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${main}...${antes}`, '--']));
+    if (!yaLlevaba) return false;
+    const delPedido = new Set(yaLlevaba);
+    // lo que la rama le lleva a main después tiene que ser lo que ya le llevaba: una mezcla que descarta lo de main
+    // (`-s ours`, `checkout --ours`, un `rm`) o que suma un archivo nuevo no es traer main
+    const despues = nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${main}...${punta}`, '--']));
+    if (!despues || !despues.every((f) => delPedido.has(f))) return false;
+    return nuevos.every((linea) => {
+      const [m, ...padres] = linea.split(' ');
+      if (padres.length < 2 || !padres.some((p) => ancestro(p, main))) return false;
+      const porPadre = padres.map((p) => nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', p, m, '--'])));
+      if (porPadre.some((l) => !l)) return false;
+      const propios = porPadre[0].filter((f) => porPadre.every((l) => l.includes(f)));
+      return propios.every((f) => delPedido.has(f));
+    });
+  } catch (_) { return false; }
+}
+function anotarMezclaConMain(sid, home, c) {
+  try {
+    const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+    require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `empuje de una mezcla con main (${c.forma}): sólo trae main y resuelve choques en archivos que la rama ya llevaba; sale sin carril, la CI del pedido lo prueba (T-1303)` });
+  } catch (_) { /* sale igual: el registro no decide */ }
 }
 // ¿el commit suma lo cambiado sin preparar (`-a`, `--all`, o la `a` en un grupo de letras antes de una que lleva valor)?
 const CON_VALOR = new Set(['m', 'F', 'c', 'C', 't']);
