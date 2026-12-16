@@ -496,3 +496,81 @@ test('cuerpoDeLaVentana: trae la huella de la ventana y su detalle', (t) => {
   const otra = od.cuerpoDeLaVentana([...args.slice(0, 4), '--reason', 'otro motivo'], { cwd: casa, sesion: SES, casa }, tipo);
   assert.notEqual(otra.fuente, c.fuente);
 });
+
+// tanda 2: las exenciones pasan a decisiones con código
+const MARKER_JS = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+const CRITICO = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+
+test('tanda 2: cada exención es una decisión de marker.js con su comando, su firma y la pregunta de la ventana', (t) => {
+  const casa = casaNueva(t);
+  for (const [tipo, comando, firma] of [['compare-waiver', 'compare-waiver', 'compare-waiver'], ['manual-test', 'mark-tested', 'manual-test'],
+    ['runtime-waiver', 'runtime-waiver', 'runtime-waiver'], ['critical-waiver', 'waive-critical', 'critical-waiver']]) {
+    const tp = od.TIPOS[tipo];
+    assert.equal(tp.guion, 'marker.js', tipo);
+    assert.deepEqual(tp.comando, [comando], tipo);
+    assert.ok(tp.firmas.has(firma) && tp.firmas.size === 1, tipo);
+    assert.equal(tp.cuerpo, od.cuerpoDeLaVentana, tipo);
+    assert.match(od.pedir({ casa, tipo, args: ['adhoc', 'set', pedido()], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, new RegExp(`es el comando marker\\.js ${comando}`));
+  }
+  assert.equal(od.TIPOS['runtime-waiver'].plazo, 50 * 1000);
+  const r = od.pedir({ casa, tipo: 'critical-waiver', args: CRITICO, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [MARKER_JS, ...CRITICO], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.equal(r.pregunta, `${v.texto.replace(/\s+/g, ' ').trim()} (decisión ${r.codigo} · sesión ${SES})`);
+  const m = od.pedir({ casa, tipo: 'manual-test', args: ['mark-tested', '--acs', '1,2'], cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(m.ok, true, m.motivo);
+  assert.match(m.pregunta, /probado a mano/);
+});
+
+test('tanda 2: exigir firma la exención de un crítico con el pase, y el pase de otra firma no vale', (t) => {
+  const casa = casaNueva(t);
+  const r = od.pedir({ casa, tipo: 'critical-waiver', args: CRITICO, cwd: process.cwd(), sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [MARKER_JS, ...CRITICO];
+  let otra;
+  let resultado;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    otra = od.paseDelGuion({ codigo: r.codigo, firma: 'manual-test', argv, casa, sesion: SES, cwd: process.cwd() });
+    resultado = ow.exigir({ firma: 'critical-waiver', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {}, avisar: () => {} });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(otra.motivo, /es de critical-waiver, no de manual-test/);
+  assert.equal(resultado.codigo, 0, resultado.motivo);
+  assert.equal(resultado.via, 'click');
+  assert.equal(resultado.registro.decision, r.codigo);
+});
+
+test('tanda 2: un criterio que cambia después de la pregunta no se exime con ese click', (t) => {
+  const { spawnSync } = require('child_process');
+  const casa = casaNueva(t);
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'od-tres-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, 'repo');
+  fs.mkdirSync(path.join(repo, 'h'), { recursive: true });
+  assert.strictEqual(spawnSync('git', ['init', '-q', repo]).status, 0);
+  const story = path.join(repo, 'h', 'tres.md');
+  const escribir = (texto1) => fs.writeFileSync(story, ['---', 'story: "9.94"', 'status: in-progress', 'runtime_not_verifiable:',
+    ...[1, 3, 4].flatMap((n) => [`  - ac: ${n}`, '    reason: "el servicio externo no tiene ambiente de prueba"', `    covered_by: T${n}`]), '---', '', '# Story 9.94', '',
+    '## Acceptance Criteria', '', `1. **Given** un pedido **Then** ${texto1}.`, '2. **Given** otro **Then** se ve.', '3. **Given** un tercero **Then** queda afuera.',
+    '4. **Given** un cuarto **Then** queda afuera también.', '', '### Tests', '', '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|',
+    '| T1 | `Uno` | 1 | unit | x | y |', '| T3 | `Tres` | 3 | unit | x | y |', '| T4 | `Cuatro` | 4 | unit | x | y |', ''].join('\n'));
+  escribir('el aviso queda en el servicio externo');
+  fs.mkdirSync(path.join(repo, '.advisors'));
+  fs.writeFileSync(path.join(repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: '2026-12-15T12:00:00.000Z', story_id: '9.94', suite_green: true }));
+  const args = ['runtime-waiver', story, '--acs', '1,3,4'];
+  const r = od.pedir({ casa, tipo: 'runtime-waiver', args, cwd: repo, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  let cambiado;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    escribir('el aviso se borra sin que nadie lo vea');
+    cambiado = od.paseDelGuion({ codigo: r.codigo, firma: 'runtime-waiver', argv: [MARKER_JS, ...args], casa, sesion: SES, cwd: repo });
+    escribir('el aviso queda en el servicio externo');
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'runtime-waiver', argv: [MARKER_JS, ...args], casa, sesion: SES, cwd: repo });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(cambiado.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});

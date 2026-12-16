@@ -27,7 +27,8 @@
  *
  * Las decisiones viven en `<estado>/owner-approvals/decisiones/`, que el freno de escrituras protege como el registro de
  * aprobaciones. Cada tipo de `TIPOS` dice su guion, su comando, las firmas que ese comando pide y lo que dice el cuadro.
- * Hoy: el arreglo rápido (`adhoc-lane`). Un tipo nuevo dice lo mismo que la ventana de su firma con `cuerpoDeLaVentana`
+ * Hoy: el arreglo rápido (`adhoc-lane`) y las exenciones (`compare-waiver`, `manual-test`, `runtime-waiver`,
+ * `critical-waiver`). Un tipo nuevo dice lo mismo que la ventana de su firma con `cuerpoDeLaVentana`
  * (owner-window.js `cuadroPara`, sin el sello de la ventana). Al firmar, el guion vuelve a armar lo que dice el cuadro y,
  * si cambió (otro criterio, otra historia), no firma.
  * El camino viejo de la firma sigue andando al lado.
@@ -65,6 +66,13 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // las exenciones (tanda 2): un comando de marker.js, una historia, sin pasos del pipeline. El cuadro, el de la ventana
+  'compare-waiver': { guion: 'marker.js', comando: ['compare-waiver'], firma: 'compare-waiver', firmas: new Set(['compare-waiver']), cuerpo: cuerpoDeLaVentana },
+  'manual-test': { guion: 'marker.js', comando: ['mark-tested'], firma: 'manual-test', firmas: new Set(['manual-test']), cuerpo: cuerpoDeLaVentana },
+  // la matriz se calcula dos veces (el pase arma otra vez la pregunta, y la firma la mide), y con la máquina cargada cada
+  // una puede tardar (T-1208): debajo del tope del gancho (60 s)
+  'runtime-waiver': { guion: 'marker.js', comando: ['runtime-waiver'], firma: 'runtime-waiver', firmas: new Set(['runtime-waiver']), cuerpo: cuerpoDeLaVentana, plazo: 50 * 1000 },
+  'critical-waiver': { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver', firmas: new Set(['critical-waiver']), cuerpo: cuerpoDeLaVentana },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
@@ -394,6 +402,8 @@ function main(argv) {
       '     node owner-decisions.js status <código>',
       `Los tipos: ${Object.entries(TIPOS).map(([k, t]) => `${k} (${t.guion} ${t.comando.join(' ')})`).join(', ')}. Por ejemplo:`,
       '  request adhoc-lane -- adhoc set \'{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}\' [--for-session <id>] [--repo <carpeta>]',
+      '  request critical-waiver -- waive-critical --rule <regla> --reason "<por qué>" [--file <archivo>]',
+      '  request runtime-waiver -- runtime-waiver <historia> --acs <n,m>',
       '',
     ].join('\n'));
     return 2;
