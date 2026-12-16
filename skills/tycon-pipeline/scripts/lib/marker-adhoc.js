@@ -800,6 +800,40 @@ function cmdAdhoc(sub, payloadJson) {
     if (pedidaLista.sinRepo && pedidaLista.sinRepo.length) {
       console.error(`⚠️  marker.js adhoc set: ${pedidaLista.sinRepo.length} archivo(s) de la lista no caen dentro de ningún repo desde ${carpetaDeLaLista}: ${pedidaLista.sinRepo.slice(0, 5).join(', ')}. Si no es lo que querías, pedila de nuevo desde la carpeta del repo.`);
     }
+    // lo que la rama ya guardó contra main también lo cuenta el freno al empujar: sin nombrarlo, el empuje pedía otra firma
+    // sobre cupo y otra por la lista (T-1340). Se frena antes de pedir la firma, que cubre el pedido tal como se escribe
+    // (no se le suma nada por dentro), con la lista y el cupo para repedirlo una sola vez. El arreglo de un rojo de CI se
+    // mide desde la punta del pedido: no aplica
+    if (!payload.ciRojo) {
+      const BASE = require('./adhoc-base.js');
+      const deLaRama = [];
+      for (const repo of LISTA.reposDeLaLista(allowedFiles)) {
+        const r = BASE.loQueLaRamaYaGuardo(repo);
+        if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
+        deLaRama.push(...r.rutas);
+      }
+      const faltan = [...new Set(deLaRama.filter((abs) => LISTA.fueraDeLaLista({ lista: allowedFiles, filePath: abs, real: abs })))];
+      const completa = [...allowedFiles, ...faltan];
+      const { codigo, total } = LISTA.contar(completa);
+      const cupoPedido = payload.maxFiles !== undefined ? payload.maxFiles : (actual ? actual.maxFiles : topes.maximo);
+      const cupoNecesario = Math.max(cupoPedido, codigo, Math.ceil(total / 2));
+      // con todo lo de la rama en la lista, el cupo lo juzga la lista misma (más abajo)
+      if (faltan.length) {
+        const rel = (f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos);
+        const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
+        for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
+        if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
+        if (cupoNecesario > ADHOC_CUPO_MAX) {
+          lineas.push(`  Con lo de la rama son ${codigo} archivos de código; el camino corto llega hasta ${ADHOC_CUPO_MAX}: esto va por historia.`);
+        } else {
+          const conCupo = cupoNecesario > cupoPedido || cupoNecesario > topes.maximo;
+          lineas.push(`  Pedilo una sola vez con la lista completa (${completa.length} archivos)${conCupo ? ` y un cupo de ${cupoNecesario}` : ''}: una firma, en vez de otra sobre cupo y otra por la lista al empujar.`);
+          lineas.push(`  Lista completa: ${completa.map((f) => `--file ${citar(rel(f))}`).join(' ')}${conCupo ? ` --max-files ${cupoNecesario}` : ''}`);
+        }
+        console.error(lineas.join('\n'));
+        process.exit(2);
+      }
+    }
     const deCodigo = LISTA.contar(allowedFiles).codigo;
     if (payload.maxFiles !== undefined && deCodigo > payload.maxFiles) {
       console.error(`marker.js adhoc set: la lista nombra ${deCodigo} archivos de código y pedís un cupo de ${payload.maxFiles}: achicá la lista o pedí un cupo mayor.`);

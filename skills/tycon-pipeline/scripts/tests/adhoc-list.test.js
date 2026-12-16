@@ -1512,3 +1512,45 @@ test('T68 Lista_ConstanciaDelDueño_FirmaLoGuardado_Pasa (T-1181)', () => {
     assert.notStrictEqual(p.fuera(poner([buena[0], { path: otra, blob: 'borrado' }])), null, otra);
   }
 });
+
+// T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma
+// 🔴 Falla con: un carril pedido sobre una rama que ya guardó cambios contra main que la lista no nombra: la firma salía con
+// la lista corta, y al empujar el freno contaba todo el diff contra main y pedía otra firma sobre cupo y otra por la lista
+// (T-1340). Se frena antes de pedir la firma, con la lista completa y el cupo para repedirlo una vez.
+test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
+  const raiz = tmp('t69-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  git(dir, 'checkout', '-q', '-b', 'pedido');
+  escribir(dir, 'src/x.js');
+  escribir(dir, 'src/y.js');
+  git(dir, 'add', '.');
+  commitear(dir, 'lo del pedido');
+  // lo de la copia de trabajo no es de la rama: no se pide
+  escribir(dir, 'src/suelto.js');
+  const corta = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(corta.status, 2, corta.stderr);
+  assert.match(corta.stderr, /la rama ya guardó contra main 2 archivo\(s\) que la lista no nombra/);
+  assert.match(corta.stderr, /--file '?src\/a\.js'? --file '?src\/x\.js'? --file '?src\/y\.js'?\n/);
+  assert.doesNotMatch(corta.stderr, /cupo de 8|--max-files/);
+  assert.doesNotMatch(corta.stderr, /suelto/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's69.json')), 'sin firma no abre');
+  // lo de la rama con un cupo pedido menor: el pedido para repedir lleva el cupo que hace falta
+  const sinCupo = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
+  assert.equal(sinCupo.status, 2, sinCupo.stderr);
+  assert.match(sinCupo.stderr, /y un cupo de 3/);
+  assert.match(sinCupo.stderr, /--max-files 3/);
+  // con todo lo de la rama en la lista, el cupo corto lo frena la lista misma, sin hablar de la rama
+  const listaLarga = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
+  assert.equal(listaLarga.status, 2, listaLarga.stderr);
+  assert.doesNotMatch(listaLarga.stderr, /la rama ya guardó/);
+  // con la lista completa, abre con una sola firma
+  const completa = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'] })], { cwd: dir, ventana: true });
+  assert.equal(completa.status, 0, completa.stderr);
+  assert.equal(leerCarril(h, 's69').allowedFiles.length, 3);
+  // en main, sin nada guardado contra main, la lista corta abre como siempre
+  const h2 = tmp('home-');
+  git(dir, 'checkout', '-q', 'main');
+  const enMain = marker(h2, 's69b', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(enMain.status, 0, enMain.stderr);
+});
