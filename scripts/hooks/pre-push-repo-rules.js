@@ -32,6 +32,11 @@
  *     prueba: es el mismo control que corre T34b, sale 0 si la copia está al día y 1 si alguien tiene que decidir
  *     (refresh o keep, que dice él). Tarda menos de 1 s, así que corre siempre y no sólo cuando se toca una compartida:
  *     también ve el otro lado, el freno que empieza a usar algo que la copia no tiene.
+ *   · el control de CODEOWNERS (T-1333): `run-base-controls.sh code-owners --check`, por su entrada de node. Un pedido
+ *     que suma un control a scripts/ci/controls-from-base.json sin escribir de nuevo .github/CODEOWNERS se enteraba
+ *     recién en la CI, en el caso CODE-OWNERS de `base-controls.test.sh` (dos veces en una noche: #2894 y #2917). Es
+ *     el mismo cálculo de ese caso y tarda unos 2 s: corre siempre, como el anterior, salvo en un commit cuyo guion
+ *     todavía no trae `code-owners` (`NEEDS`): ése lo saltea y lo dice.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -40,10 +45,10 @@
  * la entrada que git le da al gancho. Si el empuje es del arnés (la misma respuesta del freno, `concernsHarness`, a
  * cualquier remoto), corre las reglas sobre cada commit que viaja: en el árbol si está limpio y su HEAD es ese commit;
  * si no, en una copia temporal (`git worktree add --detach`) que se borra al terminar. Una suite que no viaja en ese
- * commit se saltea y lo dice. Tope total de 60 s.
+ * commit se saltea y lo dice. Tope total de 60 s, que crece con la carga de la máquina hasta 240 s (`capFor`).
  *
  * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
- * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` sólo baja el tope, para las pruebas.
+ * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` fija el tope, para las pruebas.
  *
  * LAS PRUEBAS DE LO TOCADO. Con las reglas en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
  * del commit que viaja (si lo trae): las suites de lo tocado que tardan menos de 15 s, con un tope propio de 90 s, aparte
@@ -74,7 +79,17 @@ const SUITES = [
   'scripts/tests/test-house.test.js',
   'scripts/tests/no-hardcoded-paths.test.js',
   'scripts/production/guard-libs-check.js',
+  'scripts/ci/run-base-controls-window.js',
 ];
+// los argumentos que van detrás de la ruta: el control de CODEOWNERS no es una suite, es un subcomando del guion
+const ARGS = {
+  'scripts/ci/run-base-controls-window.js': ['code-owners', '--root', '.', '--check', '.github/CODEOWNERS'],
+};
+// lo que el commit tiene que traer para que la regla corra: la entrada de node viaja desde antes que `code-owners`, y en
+// un commit sin main al día saldría con el uso (código 2) y frenaría un empuje sano
+const NEEDS = {
+  'scripts/ci/run-base-controls-window.js': { file: 'scripts/ci/run-base-controls.sh', text: "cmd === 'code-owners'" },
+};
 // de una suite que no es entera una regla, sólo sus casos: cómo empieza el nombre de cada uno
 const CASES = {
   'scripts/tests/site-server.test.js': ['T6b ', 'T39a '],
@@ -107,7 +122,25 @@ function casesInFile(suite, texto) {
 }
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
-const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
+/**
+ * El tope de las reglas: 60 s con la máquina holgada, y más cuanto más cargada esté. Las reglas recorren el árbol y
+ * leen miles de archivos: con la carga de un minuto por encima de los núcleos (8 sesiones, o fseventsd y replicatord
+ * indexando el disco) tardan de 3 a 5 veces más sin estar rotas, y un tope fijo de 60 s frenaba empujes sanos (T-1328).
+ * Crece con la carga por núcleo hasta 4 veces (240 s): más allá, algo está colgado y no lento. Se mide una vez, al
+ * arrancar el gancho. `TYCON_PRE_PUSH_RULES_CAP_MS` lo fija tal cual, para las pruebas.
+ */
+const BASE_CAP_MS = 60000;
+const MAX_LOAD_FACTOR = 4;
+function capFor({ env = process.env, carga = os.loadavg()[0], nucleos = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length } = {}) {
+  if (Number(env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0) return { ms: Number(env.TYCON_PRE_PUSH_RULES_CAP_MS), carga: null, nucleos: null };
+  const porNucleo = nucleos > 0 && Number.isFinite(carga) ? carga / nucleos : 1;
+  const factor = Math.min(MAX_LOAD_FACTOR, Math.max(1, porNucleo));
+  return { ms: Math.round(BASE_CAP_MS * factor), carga: Math.round(carga * 100) / 100, nucleos };
+}
+const CAP = capFor();
+const CAP_MS = CAP.ms;
+// cómo se dice el tope: con la carga que lo hizo crecer, si creció
+const topeDicho = (cap = CAP) => `${Math.round(cap.ms / 1000)} s${cap.carga !== null && cap.ms > BASE_CAP_MS ? ` (carga ${String(cap.carga).replace('.', ',')} con ${cap.nucleos} núcleos)` : ''}`;
 // Las pruebas de lo tocado: el comando del commit que viaja y su tope propio, que la misma variable sólo puede bajar
 const TEST_CHANGED = 'scripts/tools/test-changed.js';
 const SHADOW_GUARD = 'pre-push-repo-rules';
@@ -174,8 +207,13 @@ function correrReglas(dir, deadline) {
   let corridas = 0;
   for (const suite of SUITES) {
     if (!fs.existsSync(path.join(dir, suite))) { decir(`${suite}: no viaja en este commit, la salteo.`); continue; }
+    if (NEEDS[suite]) {
+      let trae = '';
+      try { trae = fs.readFileSync(path.join(dir, NEEDS[suite].file), 'utf8'); } catch (_) { /* no viaja: no la trae */ }
+      if (!trae.includes(NEEDS[suite].text)) { decir(`${suite}: este commit no trae lo que la regla usa (${NEEDS[suite].file}), la salteo (lo corre la CI con main).`); continue; }
+    }
     const queda = deadline - Date.now();
-    if (queda <= 0) return `pasó el tope de ${CAP_MS / 1000} s antes de correr ${suite}.`;
+    if (queda <= 0) return `pasó el tope de ${topeDicho()} antes de correr ${suite}.`;
     let casos = null;
     if (CASES[suite]) {
       let texto = '';
@@ -186,8 +224,9 @@ function correrReglas(dir, deadline) {
       if (!casos.length) continue;
     }
     const previos = casos ? onlyCaseArgs(casos) : [];
-    const r = spawnSync(process.execPath, [...previos, suite], { windowsHide: true, cwd: dir, env, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL' });
-    if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${CAP_MS / 1000} s con ${suite} corriendo.`;
+    const detras = ARGS[suite] || [];
+    const r = spawnSync(process.execPath, [...previos, suite, ...detras], { windowsHide: true, cwd: dir, env, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL' });
+    if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${topeDicho()} con ${suite} corriendo.`;
     if (r.error) return `no pude correr ${suite}: ${r.error.message}`;
     if (r.signal || cortado) return `el empuje se cortó con ${suite} corriendo.`;
     if (r.status !== 0) {
@@ -197,7 +236,7 @@ function correrReglas(dir, deadline) {
       const falta = [...new Set(salida.filter((l) => NAMES_FILE.test(l)).map((l) => l.replace(/^.*?(el sitio carga)/, '$1').trim()))];
       const primero = falta.length ? `${falta.map((l) => `   ${l}`).join('\n')}\n   (sumalo al COPY de scripts/site/Dockerfile y a su lista en Dockerfile.dockerignore, o cargalo desde lo que ya copia)\n` : '';
       return `la regla ${suite} salió en rojo (código ${r.status}).\n${primero}Sus últimas líneas:\n${lineas}\n` +
-        `   Para correrla sola, en la raíz del repo: node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
+        `   Para correrla sola, en la raíz del repo: node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite, ...detras].join(' ')}`;
     }
     const sinCorrer = casos ? casesNotRun(suite, `${r.stdout || ''}${r.stderr || ''}`, casos) : [];
     if (sinCorrer.length) {
@@ -307,4 +346,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { SUITES, CASES, ONLY_CASE, casesNotRun, casesInFile, main, entornoDeLaCopia };
+module.exports = { SUITES, ARGS, NEEDS, CASES, ONLY_CASE, casesNotRun, casesInFile, main, entornoDeLaCopia, capFor, topeDicho, BASE_CAP_MS, MAX_LOAD_FACTOR };

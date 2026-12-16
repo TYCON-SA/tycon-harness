@@ -116,6 +116,34 @@ function frenarSinTurno(marker, n) {
 }
 
 /**
+ * La suite completa que falta: «Correr las pruebas» corre con filtro (`test-gate.sh --touched`) y la completa corre una
+ * vez al salir de los revisores. Si la constancia de las pruebas (la propia o la de un repo hermano) sigue siendo la
+ * filtrada, «Preparar el pull request» no cierra: frena con el comando. Sin constancia legible no mide (lo miran los
+ * otros controles del paso).
+ */
+function frenarFiltrada(marker, n) {
+  const repo = marker.repoPath || process.cwd();
+  let art;
+  try { art = JSON.parse(fs.readFileSync(path.join(repo, '.advisors', 'tests-result.json'), 'utf8')); } catch { return; }
+  // la propia y la de cada repo hermano (la misma lectura que suite-freshness.js `filteredRuns`, que el despachador no carga)
+  // un total de partes cuenta como filtrado si alguna parte lo es
+  const conFiltro = (a) => Boolean(a && (a.filtered_run || (Array.isArray(a.parts) ? a.parts : []).some((x) => {
+    if (x && x.filtered) return true;
+    try { return Boolean(x && x.artifact && JSON.parse(fs.readFileSync(x.artifact, 'utf8')).filtered_run); } catch { return false; }
+  })));
+  const filtrados = conFiltro(art) ? ['.'] : [];
+  for (const c of Array.isArray(art.companions) ? art.companions : []) {
+    try { if (c && c.artifact && conFiltro(JSON.parse(fs.readFileSync(c.artifact, 'utf8')))) filtrados.push(path.basename(c.root || c.artifact)); } catch { /* un hermano ilegible lo miran los otros controles */ }
+  }
+  if (!filtrados.length) return;
+  appendLog('gates.log', { name: 'tests-filtered', status: 'blocked', story: marker.storyId || null, step: n, filtrados });
+  console.error(`marker.js complete-step ${n} BLOQUEADO — falta la suite completa: la última corrida de las pruebas fue con filtro (sólo lo tocado).`);
+  console.error('  La completa corre una vez al salir de los revisores, sin --touched:');
+  console.error('    bash <skills>/tycon-pipeline/scripts/test-gate.sh <repo> <ruta de la story>');
+  process.exit(1);
+}
+
+/**
  * Los archivos sin seguir (ni ignorados) que entran en la foto de «Preparar el pull request» y ya estaban antes de
  * arrancar la ejecución (su última escritura es anterior a `startedAt`, la misma regla que undeclared-changes.js), como
  * el motivo del freno, o null si no hay ninguno. Lo que la ejecución escribió sin seguir (su evidencia, lo nuevo que se
@@ -230,6 +258,8 @@ function cmdCompleteStep(nRaw, flags) {
     }
     // Las pruebas sin turno tampoco llegan al commit, ni con la deuda: no es un rojo que se deja, es una medición que falta.
     frenarSinTurno(marker, n);
+    // La completa de la salida de los revisores tampoco se saltea con la deuda: un verde filtrado no es el de la suite.
+    frenarFiltrada(marker, n);
     // Un control en rojo común tampoco llega al commit sin la deuda: o se arregla, o se cierra como deuda con la frase.
     const rojos = Object.entries(marker.checks || {}).filter(([, v]) => /^red\b/.test(String(v)));
     if (rojos.length && !enDeuda) {
@@ -566,6 +596,12 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(2);
     }
     const antesDeFirmar = (via, registro) => noPisa(via) || (reemplaza ? soloLaPersona(via, registro) : null) || antesDelPlan(via, registro);
+    // la decisión con código (owner-decisions.js): firma por el click de la persona sin pasar por `antes`. Las reglas del
+    // plan corren igual, como con su click en el cuadro de la ventana, antes de gastar el pase (`PASE` de las decisiones)
+    if (!autoRevision && process.env.TYCON_OWNER_DECISION) {
+      const n = antesDeFirmar('click', { via: 'click' });
+      if (n && n.codigo) { console.error(`🔒 marker.js: ${n.motivo}`); process.exit(n.codigo); }
+    }
     const firmaPlan = autoRevision ? porLaPropia() : firmaDelDueno('plan-approval', `plan de ${marker.storyId}${approved ? `: ${approved}` : ''}`, { antes: antesDeFirmar });
     // lo comprobó el control previo; si igual llegara otra vía sin persona, lo de la persona no se reescribe
     if (loDeLaPersona.length && !conPersona(firmaPlan.via)) {
@@ -1179,11 +1215,16 @@ function cmdCompleteStep(nRaw, flags) {
       appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
     } else {
       const v = veredictoPaseAdversarial(marker);
+      // con el pase lanzado y todavía sin resultado, «Preparar» se puede hacer y repetir: un cambio chico durante el pase
+      // no traba la sesión horas. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297)
+      const paseEnCurso = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento';
       appendLog('gates.log', {
-        name: 'adversarial-result-gate', status: v.veredicto === 'paso' ? 'ok' : 'blocked',
-        motivo: v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
+        name: 'adversarial-result-gate', status: v.veredicto === 'paso' || paseEnCurso ? 'ok' : 'blocked',
+        motivo: paseEnCurso ? `${v.motivo}: pasa a abrir el pedido` : v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
       });
-      if (v.veredicto === 'bloqueo') {
+      if (paseEnCurso) {
+        console.error(`ℹ️  el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado.`);
+      } else if (v.veredicto === 'bloqueo') {
         bloqueoAdversarial = v.motivo;
         mensajeDelPaseAdversarial(v);
       }
@@ -1623,6 +1664,6 @@ function decirRenglonDelPaso(marker, paso) {
 }
 
 module.exports = {
-  pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, cmdCompleteStep, avisarContextoAlCerrar,
+  pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
   markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto,
 };

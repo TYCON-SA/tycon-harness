@@ -331,13 +331,21 @@ function sign({ id, reason = '', request = null, commit = false, target = null, 
   if (!r || r.ok !== true) return no(1, `harness sign: el registro de firmas no escribió (${(r && r.error) || 'sin respuesta'}): la firma no vale`);
   if (id !== EMERGENCIA) return { code: 0, lines: [`✅ firmado: ${id} (nivel ${nivel}), anotado en ${r.path}`] };
 
+  return dejarElPermiso({ casa, pedido, request, comando, motivo, firmante, commit, cwd, ahora, quien: 'harness sign' });
+}
+
+/**
+ * Lo que deja una emergencia ya firmada y anotada: gasta el número del pedido y deja el permiso que consume el freno.
+ * `{ code, lines }`, como `sign`.
+ */
+function dejarElPermiso({ casa, pedido, request, comando, motivo, firmante, commit, cwd, ahora, quien, click = null }) {
   // el número se gasta antes de dejar el permiso: si otro ya lo usó, no hay dos permisos para un pedido
-  if (pedido && !mover(pedido.archivo, 'usado', ahora)) return no(1, `harness sign: el pedido ${request} ya se usó: la firma quedó anotada, pero no deja otro permiso`);
+  if (pedido && !mover(pedido.archivo, 'usado', ahora)) return { code: 1, lines: [`${quien}: el pedido ${request} ya se usó: la firma quedó anotada, pero no deja otro permiso`] };
   try {
     const huella = sha256(comando);
-    escribir(path.join(carpeta(casa), `${huella}.json`), { comando, sha256: huella, motivo, firmante, repo: commit ? repoDe(cwd) : null, ts: new Date(ahora).toISOString() });
+    escribir(path.join(carpeta(casa), `${huella}.json`), { comando, sha256: huella, motivo, firmante, repo: commit ? repoDe(cwd) : null, ts: new Date(ahora).toISOString(), ...(click ? { click } : {}) });
   } catch (err) {
-    return no(1, `harness sign: la firma quedó anotada, pero no pude dejar el permiso de la emergencia (${err.code || err.message}): el freno lo va a seguir parando`);
+    return { code: 1, lines: [`${quien}: la firma quedó anotada, pero no pude dejar el permiso de la emergencia (${err.code || err.message}): el freno lo va a seguir parando`] };
   }
   return {
     code: 0,
@@ -345,6 +353,111 @@ function sign({ id, reason = '', request = null, commit = false, target = null, 
       ? [`✅ emergencia firmada para el próximo commit en este repo, por ${VENCE_MIN} minutos.`]
       : [`✅ emergencia firmada para un solo comando, por ${VENCE_MIN} minutos:`, `   ${comando}`, '   El agente lo repite tal cual y el freno lo deja pasar una vez.'],
   };
+}
+
+/*
+ * La emergencia con un click (owner-decisions.js, tipo `emergency`): la sesión pide la decisión con
+ *   node owner-decisions.js request emergency -- emergency --reason "<por qué>" (--request <número> | --commit)
+ * y la pregunta del cuadro empieza diciendo que es una emergencia y qué suspende. Al click de la persona, el gancho corre
+ * este archivo con `emergency …` y el pase de la decisión, y `porLaDecision` deja el mismo permiso que la firma en la
+ * terminal: lo que la emergencia permite no cambia, sólo cómo se firma. Sin el pase de una decisión tomada por el gancho
+ * y el click de la persona anotado por él, no firma nada: por este camino no hay delegación ni terminal.
+ * El pedido no lleva la palabra `sign`: el freno de seguridad (ESC-C3) frena cualquier `harness … sign` que corra un
+ * agente, y pedir el cuadro no es firmar.
+ */
+
+/** Lee el pedido de la decisión: `{ motivo, request, commit }` o `{ problema }`. */
+function leerElPedido(args) {
+  const a = (args || []).map(String);
+  if (a[0] !== EMERGENCIA) return { problema: 'la emergencia con un click es «emergency --reason "<por qué>" --request <número>» o «… --commit»' };
+  let motivo = '';
+  let request = null;
+  let commit = false;
+  for (let i = 1; i < a.length; i += 1) {
+    if (a[i] === '--reason' && i + 1 < a.length) { i += 1; motivo = a[i]; continue; }
+    if (a[i] === '--request' && i + 1 < a.length) { i += 1; request = a[i]; continue; }
+    if (a[i] === '--commit') { commit = true; continue; }
+    return { problema: `la emergencia lleva sólo --reason, y --request o --commit (sobra «${a[i]}»)` };
+  }
+  motivo = motivo.trim();
+  if (!motivo) return { problema: 'la emergencia es de nivel 3 y pide un motivo (--reason "<por qué>")' };
+  if (Boolean(request) === commit) return { problema: 'la emergencia vale para un solo comando: el número que dio el cartel del freno (--request <número>), o el próximo commit de este repo (--commit)' };
+  return { motivo, request, commit };
+}
+
+/**
+ * Lo que dice el cuadro de la emergencia (owner-decisions.js `cuerpo`): `{ texto, fuente, detalle }` o `{ problema }`.
+ * Empieza diciendo que es una emergencia y qué suspende, con el comando y el motivo enteros; `fuente` es la huella de lo
+ * que se firma, que `porLaDecision` vuelve a mirar. Con un pedido que ya no está (usado o vencido), no hay qué preguntar.
+ */
+function cuadroDeLaEmergencia(args, { casa, cwd, ahora = Date.now() } = {}) {
+  const p = leerElPedido(args);
+  if (p.problema) return p;
+  let comando = COMMIT;
+  if (p.request) {
+    const v = pedidoVigente({ casa, numero: p.request, ahora });
+    if (!v.ok) return { problema: v.error };
+    comando = v.pedido.comando;
+  }
+  const repo = p.commit ? repoDe(cwd || process.cwd()) : null;
+  const vista = aLaVista(comando);
+  // la pregunta lleva el comando y el motivo enteros, como la terminal: el gancho sólo ve la pregunta, y lo que vaya al
+  // detalle de una opción lo arma la sesión. Lo que no entra entero no se pregunta: se firma en la terminal
+  if (vista.visto.length > TOPE_COMANDO) return { problema: `el comando tiene ${vista.visto.length} caracteres y en el cuadro entran enteros hasta ${TOPE_COMANDO}: esta emergencia se firma en la terminal de la persona` };
+  const motivo = una(p.motivo, Infinity);
+  if (motivo.length > TOPE_MOTIVO) return { problema: `el motivo tiene ${motivo.length} caracteres y en el cuadro entran enteros hasta ${TOPE_MOTIVO}: acortalo` };
+  const raro = vista.raro ? ' ⚠️ El comando trae caracteres que no se ven, escritos como \\u{…}: aprobá sólo si sabés por qué están.' : '';
+  const que = p.commit
+    ? `suspende el control del catálogo de producción para el próximo commit en ${repo}`
+    : `suspende el freno de seguridad para este comando: ${vista.visto}`;
+  const texto = `⚠️ EMERGENCIA (nivel 3): ${que}, una sola vez y por ${VENCE_MIN} minutos. Motivo: «${motivo}».${raro}`;
+  const detalle = p.commit ? [`Repo: ${repo}`, `Motivo: ${p.motivo}`] : ['Comando entero:', vista.visto, `Motivo: ${p.motivo}`];
+  return { texto, fuente: huellaDeLoFirmado({ comando, repo, motivo: p.motivo }), detalle };
+}
+// lo que entra entero en la pregunta del cuadro
+const TOPE_COMANDO = 600;
+const TOPE_MOTIVO = 300;
+// la huella de lo que se firma con el click: el comando, el repo del commit y el motivo
+const huellaDeLoFirmado = ({ comando, repo, motivo }) => sha256(JSON.stringify({ comando, repo, motivo })).slice(0, 12);
+
+/**
+ * `emergency …`, lanzado por el gancho del click: firma la emergencia con el pase de la decisión. `{ code, lines }`: 0
+ * firmó, 1 no firmó, 2 sin pase o uso mal hecho. `casa`, `env`, `append` y la hora, para las pruebas.
+ */
+function porLaDecision({ argv = process.argv.slice(1), env = process.env, casa, casaDelPedido, cwd = process.cwd(), ahora = Date.now(), append, signer } = {}) {
+  const no = (code, ...lines) => ({ code, lines });
+  const OD = require('./owner-decisions.js');
+  const codigo = env[OD.PASE];
+  if (!codigo) return no(2, 'emergency: por este camino la emergencia se firma sólo con el click de la persona en el cuadro de su decisión (owner-decisions.js request emergency); en la terminal, con `harness.js sign emergency`');
+  const deLaCuenta = casa === undefined ? casaDeLaCuenta() : casa;
+  const p = leerElPedido(argv.slice(1));
+  if (p.problema) return no(2, `emergency: ${p.problema}`);
+  let pedido = null;
+  let comando = COMMIT;
+  if (p.request) {
+    pedido = pedidoVigente({ casa: casaDelPedido === undefined ? deLaCuenta : casaDelPedido, numero: p.request, ahora });
+    if (!pedido.ok) return no(1, `emergency: ${pedido.error}`);
+    comando = pedido.pedido.comando;
+  }
+  // lo que se firma es lo que se leyó acá: tiene que ser lo que vio la persona (la huella guardada con la decisión). El
+  // pase vuelve a leer el pedido por su cuenta, y un archivo cambiado y vuelto entre las dos lecturas no pasa por acá
+  const vista = OD.leer(deLaCuenta, codigo);
+  if (!vista.ok) return no(1, `emergency: ${vista.motivo}`);
+  if (vista.d.fuente !== huellaDeLoFirmado({ comando, repo: p.commit ? repoDe(cwd) : null, motivo: p.motivo })) return no(1, `emergency: lo que se firmaría no es lo que mostró el cuadro de la decisión ${codigo}: pedila de nuevo`);
+  // el pase gasta el click de la persona: vale sólo con la decisión tomada por el gancho y el mismo comando, y si lo que
+  // dice el cuadro cambió desde la pregunta (otro pedido con ese número, otro repo), no firma
+  const pase = OD.paseDelGuion({ codigo, firma: EMERGENCIA, argv, casa: deLaCuenta, sesion: env.CLAUDE_CODE_SESSION_ID, cwd });
+  if (!pase.ok) return no(1, `emergency: ${pase.motivo}`);
+  // como en `exigir`: el guion que sale con 0 deja la decisión aplicada, aunque el gancho haya muerto (T-1346)
+  OD.aplicadaAlSalir({ casa: deLaCuenta, codigo: pase.codigo });
+  const firmante = signer || (() => { try { return os.userInfo().username; } catch (_) { return null; } })();
+  const r = (append || appendDeVerdad)({
+    signature: EMERGENCIA, via: 'click', signer: firmante, orderedBy: firmante, target: comando, reason: p.motivo, source: `owner-decisions ${pase.codigo}`, home: deLaCuenta,
+  });
+  if (!r || r.ok !== true) return no(1, `emergency: el registro de firmas no escribió (${(r && r.error) || 'sin respuesta'}): la firma no vale`);
+  return dejarElPermiso({ casa: deLaCuenta, pedido, request: p.request, comando, motivo: p.motivo, firmante, commit: p.commit, cwd, ahora, quien: 'emergency',
+    // de qué decisión y de qué click de la persona salió el permiso (el id del click es el sha256 de su renglón)
+    click: { decision: pase.codigo, aprobacion: pase.aprobacion || null, ts: pase.aprobadaTs || null } });
 }
 
 /**
@@ -525,7 +638,7 @@ function permisos(casa) {
 }
 
 module.exports = { EMERGENCIA, VENCE_MIN, carpeta, carpetaPedidos, entrada, nivelEfectivo, sign, pedir, consumir, consumirCommit, hayPermisoDeCommit, permisos, esCommit, origenDeVerdad, aLaVista,
-  acknowledge, workMode, carpetaConstancias, marcaDeConstancia, esCodex };
+  acknowledge, workMode, carpetaConstancias, marcaDeConstancia, esCodex, leerElPedido, cuadroDeLaEmergencia, porLaDecision };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
@@ -546,8 +659,13 @@ if (require.main === module) {
     process.exitCode = !r ? 1 : (r.ok ? 0 : 3);
   } else if (argv[0] === 'has-commit' && argv[1] === '--repo' && argv[2]) {
     process.exitCode = hayPermisoDeCommit({ repo: argv[2] }) ? 0 : 1;
+  } else if (argv[0] === EMERGENCIA) {
+    // lo lanza el gancho del click de una decisión `emergency` (owner-decisions.js), nunca la sesión
+    const r = porLaDecision();
+    (r.code === 0 ? process.stdout : process.stderr).write(`${r.lines.join('\n')}\n`);
+    process.exitCode = r.code;
   } else {
-    process.stderr.write('uso: harness-sign.js consume (el comando por stdin) | consume-commit --repo <carpeta> | has-commit --repo <carpeta>\n');
+    process.stderr.write('uso: harness-sign.js consume (el comando por stdin) | consume-commit --repo <carpeta> | has-commit --repo <carpeta> | emergency … (sólo con el click de una decisión)\n');
     process.exitCode = 2;
   }
 }

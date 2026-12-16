@@ -144,6 +144,9 @@ function plazoMs({ casa, arnes, env } = {}) {
  * coordinadora; el camino corto no tiene desvío (no está en `RUTAS`): ése lo pregunta sólo owner-next.
  */
 function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloRiesgoBajo = undefined } = {}) {
+  // pasar el tope (`adhoc-lane:sobre-cupo`) lo aprueba sólo el click o la terminal de la persona, como lo exige `adhoc set`:
+  // nunca la delegación, con o sin el modo suspendido (T-1335)
+  if (firma === 'adhoc-lane:sobre-cupo') return 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación';
   if (firma === 'adhoc-lane') {
     if (!palabras) return 'no pude leer el camino corto que se pide, y sin saber si es de riesgo alto lo abre una persona';
     const sinCarpeta = 'no sé desde qué carpeta se mide el camino corto, y sin ella no sé si es de riesgo alto: lo abre una persona';
@@ -169,7 +172,7 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
       // la que la coordinadora firma sólo de fábrica se le ofrece sólo con riesgo bajo, como lo mide el freno (T-1026): lo
       // dice la delegación que ya se consultó; sin ella, el perfil
       const deFabrica = soloRiesgoBajo !== undefined ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });
-      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, soloRiesgoBajo: deFabrica });
+      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, soloRiesgoBajo: deFabrica, porDelegacion: true });
     } catch (e) {
       return `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`;
     }

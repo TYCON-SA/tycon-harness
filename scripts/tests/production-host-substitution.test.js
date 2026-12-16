@@ -19,6 +19,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -374,6 +375,14 @@ test('T15 MensajeConDosPuntos_Pasa — un mensaje con un prefijo y dos puntos no
   ]);
 });
 
+// El tope mide que la lectura de un comando largo no se vuelva cuadrática. Con la máquina cargada (dos turnos pesados,
+// carga cerca de 10 o más), sólo arrancar node tarda varias veces más sin que nada esté roto: el tope crece con la carga
+// de un minuto por núcleo, hasta 4 veces (T-1243). Con la máquina holgada es el de siempre.
+function topeConCarga(ms) {
+  const nucleos = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+  return Math.round(ms * Math.min(4, Math.max(1, os.loadavg()[0] / (nucleos || 1))));
+}
+
 test('T9 ComandoLargo_DecideATiempo — 30 KB armados para la lectura nueva deciden dentro del reloj del freno', (t) => {
   const m = mundo(t);
   const largo = (pieza, delante = '') => `dotnet run --x "${delante}${pieza.repeat(Math.floor(30000 / pieza.length))}"`;
@@ -393,7 +402,8 @@ test('T9 ComandoLargo_DecideATiempo — 30 KB armados para la lectura nueva deci
       const r = decide(m, cmd, guard);
       const ms = Date.now() - t0;
       assert.ok(r.status === 0 || r.status === 2, `con ${cual}, no decidió (${r.status}) en ${cmd.slice(0, 60)}…\n${primeras(r.err)}`);
-      assert.ok(ms < 4000, `con ${cual}, tardó ${ms} ms en ${cmd.slice(0, 60)}…`);
+      const tope = topeConCarga(4000);
+      assert.ok(ms < tope, `con ${cual}, tardó ${ms} ms (tope ${tope} ms) en ${cmd.slice(0, 60)}…`);
     }
   }
 });

@@ -5,6 +5,7 @@
  *
  *   T27 la lista se guarda normalizada y la firma la muestra
  *   T28 una lista inválida se niega antes de pedir la firma; más código que el tope es pasar el tope
+ *   T28d pasar el tope por delegación se niega antes de firmar: el renglón de la lista no se cierra (T-1347)
  *   T29 el motivo con un salto de línea se niega antes de pedir nada
  *   T30 un motivo con varios temas no lo abre la coordinadora ni una pestaña sin permisos
  *   T31 un motivo vago, tampoco
@@ -163,6 +164,28 @@ test('T28 Lista_Invalida_SeNiega — @story-8.174 @ac-25 @ac-26 @ac-27', () => {
   // sobre cupo con el motivo en dos renglones se niega antes del cuadro
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has(firmas.SOBRE_CUPO));
+});
+
+test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el control del tope corre antes de la firma', () => {
+  // pasar el tope lo elige sólo el click de la persona. Antes, la delegación firmaba (cerraba el renglón de la lista de
+  // firmas) y recién después el guion lo negaba: el renglón desaparecía sin decisión. Ahora se niega antes de firmar
+  const raiz = tmp('t28d-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
+  const r = marker(h, 's28d', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, delegadaPor: 'coord' });
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /pasar el tope lo aprueba s[oó]lo el click/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
+  const gates = path.join(estado(h), 'gates.log');
+  const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
+  assert.doesNotMatch(firmado, /adhoc-lane:sobre-cupo-signed/, 'la delegación no firma lo que el guion niega después');
+  // con «hecho y avisado» (pestaña sin permisos), tampoco
+  const h2 = tmp('home-');
+  const av = marker(h2, 's28e', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, via: 'avisado' });
+  assert.notEqual(av.status, 0, av.stderr);
+  const g2 = path.join(estado(h2), 'gates.log');
+  assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
 });
 
 test('T29 Motivo_ConSaltoDeLinea_SeNiegaAntes — @story-8.174 @ac-27', () => {
@@ -1511,4 +1534,66 @@ test('T68 Lista_ConstanciaDelDueño_FirmaLoGuardado_Pasa (T-1181)', () => {
   for (const otra of ['guides/./guia.md', 'guides//guia.md', 'guides/guia.md/']) {
     assert.notStrictEqual(p.fuera(poner([buena[0], { path: otra, blob: 'borrado' }])), null, otra);
   }
+});
+
+// T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma
+// 🔴 Falla con: un carril pedido sobre una rama que ya guardó cambios contra main que la lista no nombra: la firma salía con
+// la lista corta, y al empujar el freno contaba todo el diff contra main y pedía otra firma sobre cupo y otra por la lista
+// (T-1340). Se frena antes de pedir la firma, con la lista completa y el cupo para repedirlo una vez.
+test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
+  const raiz = tmp('t69-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  git(dir, 'checkout', '-q', '-b', 'pedido');
+  escribir(dir, 'src/x.js');
+  escribir(dir, 'src/y.js');
+  git(dir, 'add', '.');
+  commitear(dir, 'lo del pedido');
+  // lo de la copia de trabajo no es de la rama: no se pide
+  escribir(dir, 'src/suelto.js');
+  const corta = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(corta.status, 2, corta.stderr);
+  assert.match(corta.stderr, /la rama ya guardó contra main 2 archivo\(s\) que la lista no nombra/);
+  assert.match(corta.stderr, /"allowedFiles": \["src\/a\.js","src\/x\.js","src\/y\.js"\]\n/);
+  assert.doesNotMatch(corta.stderr, /cupo de 8|maxFiles/);
+  assert.doesNotMatch(corta.stderr, /suelto/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's69.json')), 'sin firma no abre');
+  // lo de la rama con un cupo pedido menor: el pedido para repedir lleva el cupo que hace falta
+  const sinCupo = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
+  assert.equal(sinCupo.status, 2, sinCupo.stderr);
+  assert.match(sinCupo.stderr, /y un cupo de 3/);
+  assert.match(sinCupo.stderr, /"maxFiles": 3/);
+  // con todo lo de la rama en la lista, el cupo corto lo frena la lista misma, sin hablar de la rama
+  const listaLarga = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'], maxFiles: 1 })], { cwd: dir, ventana: true });
+  assert.equal(listaLarga.status, 2, listaLarga.stderr);
+  assert.doesNotMatch(listaLarga.stderr, /la rama ya guardó/);
+  // con la lista completa, abre con una sola firma
+  const completa = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js', 'src/x.js', 'src/y.js'] })], { cwd: dir, ventana: true });
+  assert.equal(completa.status, 0, completa.stderr);
+  assert.equal(leerCarril(h, 's69').allowedFiles.length, 3);
+  // desde una subcarpeta con lo guardado más arriba, la lista sugerida va desde la raíz, con --repo: se puede repedir
+  // tal cual (Fable, dos vueltas)
+  escribir(dir, 'web/w.js');
+  const hs = tmp('home-');
+  const sub = marker(hs, 's69c', ['adhoc', 'set', pedido({ allowedFiles: ['w.js'] })], { cwd: path.join(dir, 'web'), ventana: true });
+  assert.equal(sub.status, 2, sub.stderr);
+  assert.doesNotMatch(sub.stderr, /\.\.\//);
+  const sugerida = /Lista completa: "allowedFiles": (\[.*\]), con --repo '?([^'\n]*)'?$/m.exec(sub.stderr);
+  assert.ok(sugerida, sub.stderr);
+  const repedido = marker(hs, 's69c', ['adhoc', 'set', pedido({ allowedFiles: JSON.parse(sugerida[1]) }), '--repo', sugerida[2]], { cwd: path.join(dir, 'web'), ventana: true });
+  assert.equal(repedido.status, 0, repedido.stderr);
+  fs.rmSync(path.join(dir, 'web'), { recursive: true });
+  // lo que ya entró a main en el remoto (sin traer main a mano) no se pide: se trae main antes de medir (Fable)
+  git(dir, 'push', '-q', 'origin', 'pedido');
+  const otro = path.join(raiz, 'otro');
+  execFileSync('git', ['clone', '-q', path.join(raiz, 'producto-origen.git'), otro]);
+  git(otro, 'merge', '-q', '--ff-only', 'origin/pedido');
+  git(otro, 'push', '-q', 'origin', 'main');
+  const yaEntro = marker(tmp('home-'), 's69d', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(yaEntro.status, 0, yaEntro.stderr);
+  // en main, sin nada guardado contra main, la lista corta abre como siempre
+  const h2 = tmp('home-');
+  git(dir, 'checkout', '-q', 'main');
+  const enMain = marker(h2, 's69b', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
+  assert.equal(enMain.status, 0, enMain.stderr);
 });

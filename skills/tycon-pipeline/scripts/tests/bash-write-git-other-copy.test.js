@@ -523,3 +523,116 @@ test('T19 EscapedAmpersand_AndAbbreviatedOptions_ReadLikeGit — & escapado y op
     assert.match(escriturasDeGit(`git ${sub} ${opcion} b.txt ${listedPatch}`, own).ilegibles.join('\n'), /no se pudo leer el parche b\.txt/, `${sub} ${opcion}`);
   }
 });
+
+// T20 RestoreToTheBaseInOwnCopy_Passes
+// 🔴 Falla con: devolver a como está en el último commit un archivo de la propia copia que un grabador tocó fuera de la
+// lista frenado como una escritura fuera de la lista: hacía falta otra firma sólo para deshacer un efecto lateral (T-1294).
+test('T20 RestoreToTheBaseInOwnCopy_Passes — volver al último commit en la copia propia pasa; otra fuente, lo preparado o la otra copia frenan', () => {
+  const { own, other, gate } = setup();
+  const lab = ['-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab'];
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'v2\n');
+  git(own, 'add', 'src/other.js');
+  git(own, ...lab, 'commit', '-qm', 'v2');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  for (const command of [
+    'git restore src/other.js',
+    'git checkout -- src/other.js',
+    'git checkout HEAD -- src/other.js',
+    'git restore --source HEAD src/other.js',
+    'git restore --source main src/other.js',
+    'git restore --staged --worktree src/other.js',
+    `git -C ${own} restore src/other.js`,
+  ]) assert.equal(gate(command), '', command);
+  // otra fuente escribe otro contenido: fuera de la lista frena
+  assert.match(gate('git restore --source HEAD~1 src/other.js'), OUT_OF_LIST);
+  // otra parte del comando escribe el mismo archivo: frena
+  assert.match(gate('git restore src/other.js && echo x > src/other.js'), OUT_OF_LIST);
+  // lo preparado en el índice no es la base: reponer desde el índice frena
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'staged\n');
+  git(own, 'add', 'src/other.js');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  assert.match(gate('git restore src/other.js'), OUT_OF_LIST);
+  // en otra copia, volver a la base borraría lo que otra sesión no guardó: frena como siempre
+  fs.writeFileSync(path.join(other, 'src', 'other.js'), 'c\n');
+  assert.match(gate(`git -C ${other} restore src/other.js`), OUT_OF_LIST);
+  // también una copia anidada dentro del repo (un worktree en .claude/worktrees), aunque su ruta empiece con la propia
+  // (revisión de Fable)
+  const nested = path.join(own, 'nested-wt');
+  git(own, 'worktree', 'add', '-q', nested);
+  fs.writeFileSync(path.join(nested, 'src', 'other.js'), 'c\n');
+  assert.match(gate(`git -C ${nested} restore src/other.js`), OUT_OF_LIST);
+  assert.match(gate(`cd ${nested} && git checkout HEAD -- src/other.js`), OUT_OF_LIST);
+  // otro repo, otro índice, opciones de git o un índice cambiado en el mismo comando: no es la base que se midió
+  git(own, 'reset', '-q', 'src/other.js');
+  for (const command of [
+    `git --git-dir=${other}/.git checkout HEAD -- src/other.js`,
+    `GIT_DIR=${other}/.git git checkout HEAD -- src/other.js`,
+    'GIT_INDEX_FILE=/tmp/otro-indice git checkout -- src/other.js',
+    `git -c core.worktree=${other} checkout HEAD -- src/other.js`,
+    'B=$(echo EVIL | git hash-object -w --stdin) && git update-index --cacheinfo 100644,$B,src/other.js && git checkout -- src/other.js',
+    'git update-index --cacheinfo 100644,0000000000000000000000000000000000000000,src/other.js; git checkout -- src/other.js',
+    // una fuente que el freno no lee como git: abreviada, pegada o expandida por el shell
+    `git restore --${'source'.slice(0, 5)}=HEAD~1 src/other.js`,
+    'git restore --so HEAD~1 src/other.js',
+    'git restore -WsHEAD~1 src/other.js',
+    'git restore -s HEAD {-s,HEAD~1} src/other.js',
+    'git restore -s HEAD -s HEAD~1 src/other.js',
+    'git restore ~/x src/other.js',
+    // comillas que abren en medio de una palabra
+    'git restore --source=HEAD"~1" src/other.js',
+  ]) assert.notEqual(gate(command), '', command);
+  // la forma simple sigue pasando
+  assert.equal(gate('git restore src/other.js'), '');
+});
+
+// T21 RestoreChained_SaysToRunItAlone
+// 🔴 Falla con: `git restore -- <carpeta> && git status` frenado como fuera de la lista sin decir que el restore solo pasa:
+// la sesión cerraba el carril y pedía otra firma para sacar del cambio lo que una prueba regrabó (T-1342).
+test('T21 RestoreChained_SaysToRunItAlone — la carpeta sola pasa; encadenado frena con la salida; en otra copia, sin ella', () => {
+  const { own, other, gate } = setup();
+  fs.mkdirSync(path.join(own, 'capturas'));
+  fs.writeFileSync(path.join(own, 'capturas', 'a.js'), 'a\n');
+  fs.writeFileSync(path.join(own, 'capturas', 'b.js'), 'a\n');
+  git(own, 'add', 'capturas');
+  git(own, '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-qm', 'capturas');
+  const regrabar = () => { for (const f of ['a.js', 'b.js']) fs.writeFileSync(path.join(own, 'capturas', f), 'regrabada\n'); };
+  regrabar();
+  const SOLO = /corré `[^`]*` solo/;
+  // encadenado con lecturas: frena (otra parte del comando podría escribir) y dice el tramo exacto que pasa solo
+  const encadenado = gate('git restore -- capturas && git status --short | wc -l');
+  assert.match(encadenado, OUT_OF_LIST);
+  assert.match(encadenado, /corré `git restore -- capturas` solo/);
+  // solo, la carpeta entera vuelve a la base y pasa
+  assert.equal(gate('git restore -- capturas'), '');
+  // una escritura que no vuelve a la base no lleva la pista: fuera de la lista, como siempre
+  assert.doesNotMatch(gate('echo x > src/other.js && git status'), SOLO);
+  // la pista sólo sale si el tramo, solo, pasaría: otra fuente, opciones, otro repo u otro índice, otra carpeta o un
+  // comando que ya va solo no la llevan (revisión de Fable)
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  for (const command of [
+    'git restore --source HEAD~1 -- capturas && git status',
+    'git restore --so HEAD~1 src/other.js && git status',
+    'git restore -WsHEAD~1 src/other.js && git status',
+    'git restore -q src/other.js',
+    'git restore -q src/other.js && git status',
+    'git restore -- "src/other.js" && git status',
+    `GIT_DIR=${other}/.git git checkout HEAD -- src/other.js && git status`,
+    'GIT_INDEX_FILE=/tmp/otro-indice git checkout -- src/other.js && git status',
+    'cd src && git restore other.js',
+    // medido desde la sesión, `git restore .` repondría la copia entera (segunda revisión de Fable)
+    'cd src && git restore .',
+  ]) assert.doesNotMatch(gate(command), SOLO, command);
+  // lo preparado en el índice no vuelve a la base con un restore del índice: sin pista
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'staged\n');
+  git(own, 'add', 'src/other.js');
+  fs.writeFileSync(path.join(own, 'src', 'other.js'), 'c\n');
+  assert.doesNotMatch(gate('git restore src/other.js && git status'), SOLO);
+  // lo que el freno de guardar promete para lo preparado: el índice y la copia, juntos, vuelven a la base y pasan
+  assert.equal(gate('git restore --staged --worktree -- src/other.js'), '');
+  git(own, 'reset', '-q', 'src/other.js');
+  // en otra copia, volver a la base borraría lo que otra sesión no guardó: frena sin la pista
+  fs.writeFileSync(path.join(other, 'src', 'other.js'), 'c\n');
+  const otra = gate(`git -C ${other} restore src/other.js && git status`);
+  assert.match(otra, OUT_OF_LIST);
+  assert.doesNotMatch(otra, SOLO);
+});

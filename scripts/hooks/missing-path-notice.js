@@ -27,7 +27,7 @@
  * pegado entre llamadas— es exclusivo de Claude Code y se cierra aparte, con la variable canónica
  * CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR (Codex ya arranca cada comando en la raíz).
  *
- * Nunca bloquea: exit 0 siempre. Off: TYCON_MISSING_PATH_NOTICE=0
+ * Nunca bloquea: exit 0 siempre. Nace apagado: TYCON_MISSING_PATH_NOTICE=1 lo prende (el instalador lo registra sólo así).
  * Modo medición (no es un hook): `node missing-path-notice.js --measure <archivo.jsonl>…`
  */
 'use strict';
@@ -124,7 +124,10 @@ function missing(grupos, cwd, conservador) {
   return out;
 }
 
-module.exports = { readPaths, missing };
+// Un comando que cambia de carpeta antes de leer: sus rutas relativas no se resuelven contra la carpeta del gancho.
+const CHANGES_DIR = /(^|[;&|(){}\n]|\b(?:then|do|else))\s*(?:cd|pushd)(?:\s|$)/;
+
+module.exports = { readPaths, missing, CHANGES_DIR };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
@@ -175,7 +178,9 @@ if (require.main === module) {
     // OTRA carpeta, y este hook no puede saber cuál. El modo --measure ya descartaba estos casos
     // por injuzgables, y el modo producción hace lo mismo: sin esto, `cd scripts/x && head -60 archivo.js`
     // daría "no existe" sobre un archivo que se lee bien. Ante un cd: callado, como en la medición.
-    if (/(^|[;&|]\s*)cd\s/.test(cmd)) process.exit(0);
+    // El cambio de carpeta se reconoce también al principio de un renglón, dentro de un paréntesis o una llave, con
+    // espacios delante o con `pushd`: en cualquiera de esas formas las rutas que siguen se leen desde otra carpeta.
+    if (CHANGES_DIR.test(cmd)) process.exit(0);
     const m = missing(readPaths(cmd), (d.cwd && String(d.cwd)) || process.cwd());
     if (m.length) {
       // 🔴 stderr + exit 2, NO console.log: en PostToolUse el

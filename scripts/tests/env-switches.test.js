@@ -16,6 +16,10 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ES = require(path.join(ROOT, 'scripts', 'lib', 'env-switches.js'));
+// el recorrido del árbol real tarda de 3 a 4 s, y de 3 a 5 veces más con la máquina cargada: dos casos lo usan y lo
+// corre también el empuje con sus reglas del repo, así que se hace una vez por proceso (T-1328)
+let lecturasDelArbol = null;
+const lecturasDeRoot = () => lecturasDelArbol || (lecturasDelArbol = ES.lecturas(ROOT));
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const ATDD = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-atdd-preedit.js');
 
@@ -62,7 +66,7 @@ test('T1 EnvSwitches_SchemaAndReportVariables @story-8.256 @ac-1 @ac-7', () => {
 // T28 EnvSwitches_InventoryMatchesReaders @story-8.256 @ac-2
 // 🔴 Falla con: una variable que el arnés lee y la lista no trae, o una entrada sin lector que no se declara sin lector.
 test('T28 EnvSwitches_InventoryMatchesReaders @story-8.256 @ac-2', () => {
-  const lecturas = ES.lecturas(ROOT);
+  const lecturas = lecturasDeRoot();
   const l = ES.leer();
   assert.deepStrictEqual(ES.faltantes(l.entradas, lecturas), []);
   assert.deepStrictEqual(ES.sinLector(l.entradas, ROOT, lecturas), []);
@@ -175,7 +179,7 @@ test('EnvSwitches_EveryNameExplained — cada nombre del código está en la lis
 // 🔴 Falla con: un lector declarado que no nombra su variable (una función que se mudó al partir un guion y la lista
 //    siguió nombrando el archivo viejo), o un archivo que la lee y la lista no nombra entre sus lectores.
 test('EnvSwitches_DeclaredReadersMatchTheTree — cada lector declarado lee su variable, y cada lector del árbol está declarado', () => {
-  const r = lectoresQueNoCoinciden(ES.leer().entradas, ROOT, ES.lecturas(ROOT));
+  const r = lectoresQueNoCoinciden(ES.leer().entradas, ROOT, lecturasDeRoot());
   assert.deepStrictEqual(r.declaradosQueNoLeen, [], 'lectores declarados que no nombran la variable en su código');
   assert.deepStrictEqual(r.leenSinDeclarar, [], 'archivos que leen la variable y la lista no los nombra');
   // en un árbol de juguete: un lector que sólo la nombra en un comentario no cuenta, uno con una constante sí, y un

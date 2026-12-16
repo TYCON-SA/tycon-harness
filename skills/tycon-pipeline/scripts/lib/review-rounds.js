@@ -232,39 +232,7 @@ function vueltasDeMain({ stateDir, story, desde = null }) {
   return [...out].sort((a, b) => a - b);
 }
 
-/**
- * ¿La vuelta `n` la vieron entera sus revisores? Sí sólo si el marcador tiene su foto con los mismos sellos que la última
- * vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos de la sesión (`advisor-runs/<sid>.jsonl`)
- * muestra cada revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que pide la vuelta sin código). La
- * foto es la de la vuelta (`iterations`, la que toma el gancho al lanzar el último revisor) o, si ésa no quedó, la que
- * pipeline.js toma al sellarla (`fotosAlLanzar`, de esta historia): lleva los mismos sellos, y lo que prueba que la
- * vieron entera es el registro de lanzamientos. Una foto tomada a mano sobre una vuelta pedida y no lanzada, o lanzada a
- * medias, no cuenta. Cualquier duda es no.
- */
-function fotoDeLaVuelta(marker, n) {
-  const it = marker && marker.iterations && marker.iterations[String(n)];
-  if (it && it.sellos) return it;
-  const al = marker && marker.fotosAlLanzar && marker.fotosAlLanzar[String(n)];
-  return al && al.sellos && String(al.story) === String(marker.storyId || null) ? al : null;
-}
-function rondaVistaEntera({ stateDir, sid, marker, n }) {
-  try {
-    const foto = fotoDeLaVuelta(marker, n);
-    const sellos = foto && foto.sellos;
-    if (!sellos || typeof sellos !== 'object') return false;
-    const ft = require('./frozen-tree.js');
-    const v = ft.vueltas(stateDir, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${n}`).pop();
-    if (!v || !(v.repos || []).length || !v.repos.every((r) => sellos[r.repo] === r.tree)) return false;
-    const selloMs = Date.parse(v.ts);
-    if (!Number.isFinite(selloMs)) return false;
-    const ls = require('./late-snapshot.js');
-    const lineas = fs.readFileSync(path.join(stateDir, 'advisor-runs', `${String(sid).replace(/[/\\]/g, '_')}.jsonl`), 'utf8').split('\n');
-    const vista = ls.vistaPorRevisor(lineas, n);
-    if (!vista.medible) return false;
-    const deLaVuelta = [...vista.esperados].filter((a) => ls.esRevisor(a));
-    return deLaVuelta.length > 0 && deLaVuelta.every((a) => { const t = vista.lanzamientos.get(a); return Number.isFinite(t) && t >= selloMs; });
-  } catch (_) { return false; }
-}
+const { fotoDeLaVuelta, rondaVistaEntera } = require('./round-seen.js');
 
 /**
  * El último aviso del tope que el arnés le mostró para esa vuelta de esa historia (`review-cap-shown`), o null. El tope

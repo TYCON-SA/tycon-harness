@@ -125,6 +125,62 @@ usarRegistro(logHookError);
 const carpetaDelEstado = () => {
   try { return stateDirOf(os.homedir()); } catch { return os.tmpdir(); }
 };
+
+/**
+ * ¿`cmd` es sólo `git [-C <carpeta>] restore|checkout` con opciones de una lista cerrada (T-1294)? Lo que el freno lee
+ * como fuente tiene que ser la que usa git: una opción abreviada (`--sourc=`, `--so`), pegada (`-WsHEAD~1`), repetida o
+ * expandida por el shell (llaves, comodines, `~`) podría darle otra. Ante la duda, no es simple.
+ */
+function formaSimpleDeReponer(cmd) {
+  const texto = String(cmd).trim();
+  // sin comillas: una que abre en medio de una palabra la parte distinto que bash
+  if (/[;&|$`<>()\\\n{}*?[\]"']/.test(texto)) return false;
+  const w = texto.split(/ +/);
+  let i = 0;
+  if (w[i++] !== 'git') return false;
+  if (w[i] === '-C') i += 2;
+  const sub = w[i++];
+  if (sub !== 'restore' && sub !== 'checkout') return false;
+  let fuentes = 0;
+  let corte = false;
+  for (; i < w.length; i++) {
+    const x = w[i];
+    // `~` lo expande el shell; `:` abre la magia de rutas de git
+    if (!x || x.startsWith('~') || x.startsWith(':')) return false;
+    if (corte || !x.startsWith('-')) continue;
+    if (x === '--') { corte = true; continue; }
+    if (sub === 'restore' && (x === '--staged' || x === '-S' || x === '--worktree' || x === '-W')) continue;
+    if (sub === 'restore' && (x === '--source' || x === '-s')) { fuentes++; i++; if (!w[i] || w[i].startsWith('-')) return false; continue; }
+    if (sub === 'restore' && /^--source=[^-]/.test(x)) { fuentes++; continue; }
+    return false;
+  }
+  return fuentes <= 1;
+}
+
+/**
+ * Lo que se le suma al freno de «fuera de la lista» cuando el comando lleva, entre otros, un `git restore|checkout` en
+ * la forma simple que, corrido solo desde la carpeta de la sesión, devuelve este archivo a la base en la copia propia
+ * (`git restore -- x && git status`): esa salida existe (T-1294) y sin decirlo la sesión cerraba el carril y pedía otra
+ * firma (T-1342). El tramo se juzga aislado, con la misma regla y la misma medida que lo dejarían pasar: si el tramo solo
+ * frenaría (otra fuente, opciones, otro índice, lo preparado, otra carpeta), no hay pista. Sólo dice: lo que pasa lo
+ * sigue decidiendo `formaSimpleDeReponer`. Vacío si no aplica.
+ */
+function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) {
+  try {
+    if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list') return '';
+    const propia = GB.raizDeTrabajo(baseCwd);
+    if (!propia || GB.raizDeTrabajo(path.dirname(abs)) !== propia) return '';
+    const tramos = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim());
+    // un `cd` del comando cambia desde dónde se lee el tramo: medido desde la sesión, `git restore .` repondría otro alcance
+    if (tramos.some((t) => /^(?:cd|pushd|popd)(?:\s|$)/.test(t))) return '';
+    const tramo = tramos
+      .find((t) => formaSimpleDeReponer(t) && (GB.escriturasDeGitParaElFreno(t, baseCwd, logHookError).aLaBase || []).includes(abs));
+    if (!tramo) return '';
+    return `  Si sólo querés devolverlo al último commit, corré \`${tramo}\` solo, sin otros comandos en la misma línea:\n` +
+      '  el camino corto deja volver a la base un archivo de tu copia aunque no esté en la lista, sin otra firma.\n';
+  } catch (e) { logHookError(e); return ''; }
+}
+
 function salirPorLaRed(e, texto) {
   // una pieza rota frena todo
   let rota = piezaRota;
@@ -957,6 +1013,17 @@ function handleCarrilEHistoria(event, opts = {}) {
     }
     const frenoDeGit = frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoots, via, conLista, registrarFalla: logHookError });
     if (frenoDeGit) return frenoDeGit;
+    // lo que git sólo devuelve a como está en el último commit, en la copia de la sesión, y ninguna otra parte del
+    // comando escribe: fuera de la lista pasa, porque deshacer un efecto lateral propio no afloja nada (T-1294). Sólo en
+    // la forma simple (`git [-C <copia>] restore|checkout …`, solo, sin variables, opciones de git ni otros comandos): otro
+    // repo, otro índice o un índice cambiado antes en el mismo comando no son la base que se midió. En otra copia (también
+    // una anidada dentro del repo) borraría lo que otra sesión no guardó: frena como siempre. Lo demás lo juzga el portón
+    const GB = require('./lib/bash-gate-git-batch.js');
+    const formaSimple = formaSimpleDeReponer(cmd);
+    const otrasEscrituras = new Set([...resueltos.map((d) => d.abs), ...enOtras, ...armadosAbs]);
+    const copiaPropia = formaSimple ? GB.raizDeTrabajo(baseCwd) : null;
+    const soloALaBase = new Set((formaSimple && copiaPropia ? deGit.aLaBase || [] : [])
+      .filter((abs) => !otrasEscrituras.has(abs) && GB.raizDeTrabajo(path.dirname(abs)) === copiaPropia));
     for (const abs of absTargets) {
       // un destino con una variable sin resolver PUEDE ser código aunque su ruta cruda no tenga la extensión
       // (`cat > $F`, `src/x.$EXT`): para el registro cuenta como código
@@ -991,7 +1058,8 @@ function handleCarrilEHistoria(event, opts = {}) {
           }
           return { block: mensajeRutaSinResolver(rutaSinResolver, via) };
         }
-        if (r.verdict.action === 'block' && !sinCupo) return { block: r.message + '\n' };
+        const aLaBase = r.verdict.kind === 'adhoc-out-of-list' && soloALaBase.has(abs);
+        if (r.verdict.action === 'block' && !sinCupo && !aLaBase) return { block: r.message + '\n' + pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) };
       }
       if (quizasCodigo) passedCode.push(abs);
     }

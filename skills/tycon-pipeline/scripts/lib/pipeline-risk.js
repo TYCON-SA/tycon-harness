@@ -91,10 +91,13 @@ function runSizeDelMarcador(storyPath) {
 
 function computeRiskClass(args) {
   const storyPath = args.story;
-  if (!storyPath || !fs.existsSync(storyPath)) {
+  // el camino corto no tiene historia (T-1339): se mide sólo con los archivos del carril. Una historia nombrada que no
+  // se puede leer sigue siendo un error
+  const delCarril = !!args.delCarril && !storyPath && Array.isArray(args.files) && args.files.length > 0;
+  if (!delCarril && (!storyPath || !fs.existsSync(storyPath))) {
     return { risk: 'NORMAL', error: `--story inválido: ${storyPath}`, delicate: computeDelicate(args) };
   }
-  const content = readText(storyPath);
+  const content = delCarril ? '' : readText(storyPath);
   const fm = parseFrontmatterPipeline(content);
   // con una parte válida, su lista MÁS lo que el cambio toca (une); sin ella, `--files` reemplaza lo declarado, como siempre
   const parte = parteDelArg(args);
@@ -317,6 +320,13 @@ function computeDelicate(args) {
   const si = (rule, detalle) => ({ value: true, rule, reason: `${rule}: ${detalle}` });
   const noPude = (motivo) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: ${motivo}` });
   const storyPath = args && args.story;
+  // el camino corto, sin historia (T-1339): lo delicado lo dice la regla del freno de guardar sobre los archivos del carril
+  if (!storyPath && args && args.delCarril && Array.isArray(args.files) && args.files.length) {
+    try {
+      const r = riskPaths.riesgoDeArchivos(args.files, { repo: args.repo, carril: 'corto' });
+      return r && r.value ? { value: true, rule: r.rule, reason: r.reason } : { value: false, rule: null, reason: 'ningún archivo del carril es de riesgo alto' };
+    } catch (e) { return noPude(`no pude medir los archivos del carril (${e.message})`); }
+  }
   let content;
   try { content = fs.readFileSync(storyPath, 'utf8'); } catch (e) { return noPude(`no pude leer la story (${storyPath}: ${e.code || e.message})`); }
   const repo = repoDeLaStory(storyPath, args.repo);

@@ -612,3 +612,36 @@ test('CarrilEnElArnes_LoQueDecideElCarril_EsRiesgoAlto (T-1026)', (t) => {
   assert.strictEqual(L.negativaDeFabrica({ via: 'delegacion', clasificacion: comun, deFabrica: false }), null, 'con el perfil que lo nombra');
   assert.strictEqual(L.negativaDeFabrica({ via: 'ventana', clasificacion: comun, deFabrica: true }), null, 'con una persona');
 });
+
+// 🔴 Falla con: la vuelta extra que espera días al dueño ausente, la que firma la coordinadora con el dueño presente, o
+// la ausencia que suelta otra firma del dueño (T-1296).
+test('ExtraRound_OwnerAway_CoordinatorSigns (T-1296)', (t) => {
+  const casa = casaNueva(t);
+  porClick(casa);
+  const cat = require(path.join(LIB, 'signatures.js'));
+  const tramite = require(path.join(LIB, 'automatic-signing.js'));
+  const base = { relay_session: 'coordinadora', delegated_machines: [{ id: 'm1' }] };
+  const pide = (perfil, ausente, firma = 'extra-round') => ds.delegaSinVentana({ firma, sesion: COORDINADORA, destino: 'ses-otra', home: casa,
+    estado: paths(casa).state, perfil: () => perfil, huella: () => ({ huella: 'm1' }), ausente });
+  assert.deepStrictEqual(pide(base, true), { ok: true, maquina: 'm1' });
+  const presente = pide(base, false);
+  assert.strictEqual(presente.ok, false);
+  assert.match(presente.motivo, /sólo del dueño/);
+  // sin la respuesta inyectada mide la casa: sin marca ni mensajes anotados, el dueño cuenta como presente
+  assert.strictEqual(pide(base, undefined).ok, false);
+  // con la marca de ausente puesta, la coordinadora firma
+  // stable-data: owner-away.js mide la marca contra el reloj real; no se compara con nada guardado
+  fs.writeFileSync(path.join(paths(casa).state, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: COORDINADORA, frase: 'me voy a dormir' }));
+  assert.deepStrictEqual(pide(base, undefined), { ok: true, maquina: 'm1' });
+  // lo que no se lee cuenta como presente: la respuesta que falla, o la marca rota
+  assert.strictEqual(pide(base, () => { throw new Error('roto'); }).ok, false);
+  fs.writeFileSync(path.join(paths(casa).state, 'owner-away.json'), '{ roto');
+  assert.strictEqual(pide(base, undefined).ok, false);
+  // el perfil la sigue reservando al dueño
+  assert.match(pide({ ...base, owner_only: ['extra-round'] }, true).motivo, /approvals\.owner_only/);
+  assert.match(pide({ ...base, levels: { 'extra-round': 3 } }, true).motivo, /subió el nivel/);
+  // la ausencia no suelta otra firma del dueño, ni vuelve trámite a la vuelta extra
+  const otra = cat.LEVELS.find((l) => l.level === 2 && l.id !== 'extra-round' && !cat.isForm(l.id) && !cat.delegable(l.id) && !ds.NUNCA_DELEGABLES.has(l.id)).id;
+  assert.strictEqual(pide(base, true, otra).ok, false, otra);
+  assert.strictEqual(tramite.esDeTramite({ firma: 'extra-round', perfil: () => ({}) }).ok, false);
+});

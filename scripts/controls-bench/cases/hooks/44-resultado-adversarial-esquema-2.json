@@ -13,9 +13,9 @@
       "matcher": "Bash",
       "cases": [
         {
-          "id": "pase-adversarial-lanzado-sin-resultado-frena-el-paso-8-esquema-2",
+          "id": "pase-adversarial-lanzado-sin-resultado-no-traba-el-paso-8-esquema-2",
           "type": "must-run",
-          "__nota": "El caso de la 1.6: el pase se lanzó, nadie anotó el resultado y se quiere cerrar el paso 8. Tiene que frenar con el motivo, aunque el resto del paso 8 esté en regla (dodRuntimeChecked).",
+          "__nota": "El caso de la 1.6: el pase se lanzó, nadie anotó el resultado y se quiere cerrar el paso 8. «Preparar» no lo frena (un cambio durante el pase no traba la sesión): lo dice y lo anota, y el resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297).",
           "files": {
             "correr.sh": "#!/bin/sh\nexit 0\n",
             "specs/a.md": "---\nstory: \"A\"\nepic: 1\nstatus: in-progress\nfiles_to_modify:\n  - scripts/x.js\n---\n# Story A\n",
@@ -41,15 +41,11 @@
             "file_contains": [
               {
                 "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/gates.log",
-                "re": "\"name\":\"adversarial-result-gate\",\"status\":\"blocked\",\"motivo\":\"sin-resultado\""
-              },
-              {
-                "path": "${FIXTURE}/rc.txt",
-                "re": "rc=2"
+                "re": "\"name\":\"adversarial-result-gate\",\"status\":\"ok\",\"motivo\":\"sin-resultado: pasa a abrir el pedido\""
               },
               {
                 "path": "${FIXTURE}/c8.err",
-                "re": "su resultado no está anotado"
+                "re": "todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado"
               }
             ]
           }

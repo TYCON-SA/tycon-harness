@@ -11,7 +11,7 @@
  *
  *   HTS1  con memoria, el «arrancá» da el segundo lugar al lado de la reserva; la dueña toma el suyo igual; una tercera no.
  *   HTS2  debajo del piso, o sin poder medir la memoria, no hay segundo lugar: todo sigue como antes.
- *   HTS3  al lado de un pase no va una ejecución grande, ni un pase al lado de lo reservado para otra cosa.
+ *   HTS3  al lado de un pase en vuelo no va una ejecución grande, ni un pase al lado de lo reservado para otra cosa.
  *   HTS5  el segundo lugar saca un lugar vencido; la reserva propia de la coordinadora también conserva su lugar.
  *   HTS4  el piso es el de la configuración: 40 % de fábrica, la máquina lo cambia.
  * 🔴 Nada toca el HOME real: la máquina de juguete vive en una carpeta temporal.
@@ -140,17 +140,23 @@ test('HTS2 BesideReserve_LowMemory_OneAtATime @T-1015 — debajo del piso, o sin
   assert.strictEqual(late.ok, false);
   assert.match(late.message, /el segundo lugar que te dio la coordinadora ya no está: la memoria libre está en 30 %/);
   assert.deepStrictEqual(HT.holders({ home: m.home }), []);
+  // el «arrancá» que la memoria no dejó tomar queda marcado: al vencer no la saca de la fila (modelo HeavyTurn.tla, T4)
+  const marked = HT.grantsWritten({ home: m.home }).filter((g) => g.to === 's-ana');
+  assert.deepStrictEqual(marked.map((g) => Number.isFinite(g.memoryBlocked)), [true]);
 });
 
 // 🔴 mutación: dar una ejecución grande al lado de una reserva para un pase (T-853), lanzar un pase con el «arrancá» de
 // segundo lugar, o dar el pase extra al lado de una reserva para otra cosa (frenaría a su dueña).
 test('HTS3 BesideReserve_NoPassBesideOtherWork @T-1015 — al lado de un pase no va una ejecución grande, ni un pase al lado de otra cosa', () => {
   const m = toy();
-  // la reserva para el pase de Uma: no hay segundo lugar para una ejecución grande
+  // la reserva para el pase de Uma, que todavía no arrancó, cuenta como una ejecución grande: hay segundo lugar (T-1217)
   reserveFor(m, 's-uma', 'pase adversarial (Workflow)');
   const g = grantTo(m, 's-ana', 90);
-  assert.strictEqual(g.ok, false);
-  assert.match(g.message, /la reserva es para un pase, y una ejecución grande no va al lado de un pase/);
+  assert.strictEqual(g.ok, true, g.message);
+  // con el pase en vuelo, no hay segundo lugar para una ejecución grande
+  const b = HT.besideReserve({ home: m.home, arnes: m.arnes, env: coordEnv, reserve: HT.reserveInForce({ home: m.home }), readMemory: memory(90), passInFlight: { sid: 's-uma' } });
+  assert.strictEqual(b.open, false);
+  assert.match(b.why, /un pase que ya está en vuelo, y una ejecución grande no va al lado de un pase/);
   // la reserva para revisores de Uma: lo reservado puede ser una ejecución grande, y el pase de Otra no va a su lado
   // (el extra frenaría a Uma cuando lance su portón)
   const v = toy();

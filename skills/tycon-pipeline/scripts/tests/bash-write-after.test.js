@@ -1057,12 +1057,17 @@ test('T22 · WriteAfter_Sweep_PhotoGoesWithItsRecord_AndRecordOutlivesItsPhoto @
 test('T23 · WriteAfter_Registration_SaysWhatEachEventDoes @story-8.320 @ac-10', () => {
   const lista = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
   const filas = lista.hooks.filter((h) => h.spec === 'tycon-pipeline/scripts/on-bash-write-after.js');
-  assert.strictEqual(filas.length, 3);
+  // el de antes va en dos filas: la de la consola, dentro de la entrada única de los frenos (historia 10.27), y la de
+  // las ediciones, suelta; entre las dos cubren las mismas herramientas que una sola fila
+  assert.strictEqual(filas.length, 4);
+  const antes = filas.filter((h) => h.event === 'PreToolUse');
+  assert.deepStrictEqual(antes.map((h) => h.matcher).sort(), ['Bash|PowerShell|Monitor', 'Edit|Write|MultiEdit|NotebookEdit']);
   // el de antes puede salir 2 con el deshacer prendido: se declara freno, y su etiqueta dice que al anotar no frena
-  const antes = filas.find((h) => h.event === 'PreToolUse');
-  assert.strictEqual(antes.effect, 'blocks');
-  assert.match(antes.label, /modo que anota: nunca frena/);
-  for (const h of filas.filter((x) => x !== antes)) assert.strictEqual(h.effect, 'records', h.event);
+  for (const h of antes) {
+    assert.strictEqual(h.effect, 'blocks', h.matcher);
+    assert.match(h.label, /modo que anota: nunca frena/);
+  }
+  for (const h of filas.filter((x) => !antes.includes(x))) assert.strictEqual(h.effect, 'records', h.event);
 });
 
 // ── los ajustes de la semana medida (opción B del dueño, 4/12) ───────────────────────────────────────────────────────

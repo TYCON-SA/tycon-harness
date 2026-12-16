@@ -99,7 +99,7 @@ for h in integrations/clockify/scripts/on-prompt.js integrations/clockify/script
          dashboard-notice.js dependencies-notice.js retro-staleness-notice.js; do
   if registrado "$C1" "$h"; then no "T9 apagada, y el instalador igual registró $h"; else ok "T9 apagada: $h no se registra"; fi
 done
-for h in tycon-pipeline/scripts/hook-post-edit.js bench-notice.js failed-query-notice.js tycon-pipeline/scripts/on-pre-commit.js; do
+for h in tycon-pipeline/scripts/hook-post-edit.js bench-notice.js tycon-pipeline/scripts/on-pre-commit.js; do
   if registrado "$C1" "$h"; then ok "T9 lo compartido con el núcleo sigue: $h registrado"; else no "T9 $h (núcleo) no se registró"; fi
 done
 sleep 3   # las tandas de fondo del instalador (si alguna se lanzó) ya escribieron

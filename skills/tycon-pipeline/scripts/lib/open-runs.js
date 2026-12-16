@@ -63,8 +63,30 @@ function mismaRuta(a, b, platform = process.platform) {
  * ejecución: el registro tiene megas de otros controles.
  */
 function leerEventos(home, { archivo } = {}) {
+  // una vez por decisión del freno de escrituras (lib/bash-gate-decision-memo.js): un comando con varias lecturas (las
+  // variantes con `;` y la de los comentarios) leía el registro entero, de decenas de megas, en cada una (12 veces, 1 s
+  // sin carga; T-1213). Mientras el freno decide no corre nada del comando, y el freno no anota aperturas ni cierres:
+  // la lista no cambia. Fuera de una decisión lee siempre. Quien la recibe tiene su propia lista
+  const donde = path.resolve(archivo || gatesPath(home));
+  // una lectura que falló no se guarda: la próxima lectura del comando prueba de nuevo, como antes
+  const memo = memoDeLaDecision();
+  if (!memo) return leerEventosDelDisco(donde);
+  const r = memo.recordado('eventos-de-ejecuciones', donde, () => leerEventosDelDisco(donde), (v) => v.ok);
+  return r.ok ? { ok: true, eventos: r.eventos.slice() } : r;
+}
+
+// el caso del banco de worktree-sweep copia este archivo sin el resto de lib/: sin la memoria al lado no hay decisión
+// del freno en curso, y se lee del disco como antes. Sólo se perdona que falte ella, no algo que ella carga
+function memoDeLaDecision() {
+  try { return require('./bash-gate-decision-memo.js'); } catch (e) {
+    if (e && e.code === 'MODULE_NOT_FOUND' && String(e.message).split('\n')[0].includes('bash-gate-decision-memo.js')) return null;
+    throw e;
+  }
+}
+
+function leerEventosDelDisco(archivo) {
   let raw;
-  try { raw = fs.readFileSync(archivo || gatesPath(home)); } catch (e) {
+  try { raw = fs.readFileSync(archivo); } catch (e) {
     return e && e.code === 'ENOENT' ? { ok: false, ausente: true } : { ok: false, error: (e && (e.code || e.message)) || 'error' };
   }
   // corre en cada comando de consola: se buscan los dos nombres en los bytes y se parsea sólo su renglón, porque partir

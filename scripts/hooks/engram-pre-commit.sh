@@ -439,7 +439,15 @@ if [ ! -f "$REPO/.engram-project" ]; then
   exit 0
 fi
 
-PROJECT=$(tr -d '[:space:]' < "$REPO/.engram-project")
+# el nombre se lee con el mismo lector que el chequeo de engram (scripts/lib/engram-project-name.sh). Sin ese archivo
+# (una copia suelta del gancho) se lee acá con la misma regla: el freno del manifiesto no se afloja por un lector que falta.
+LIB_NOMBRE="$SCRIPT_DIR/../lib/engram-project-name.sh"
+if [ -f "$LIB_NOMBRE" ] && . "$LIB_NOMBRE" 2>/dev/null; then
+  PROJECT=$(engram_name_from_file "$REPO/.engram-project")
+else
+  log "falta $LIB_NOMBRE, leo el nombre con la regla de respaldo"
+  PROJECT=$(LC_ALL=C awk '{ gsub(/[[:space:]]/, "") } $0 != "" { print; exit }' "$REPO/.engram-project" 2>/dev/null)
+fi
 if [ -z "$PROJECT" ]; then
   log ".engram-project empty, exit 0"
   exit 0

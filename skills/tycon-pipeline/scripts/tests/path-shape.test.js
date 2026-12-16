@@ -224,6 +224,12 @@ test('formasDelGuion: los montajes de Git Bash, en el orden de la consola del co
     assert.strictEqual(montajeDeGitBash('/tmp/a.js', 'linux'), null, 'fuera de Windows');
     assert.deepStrictEqual(formasDelGuion('/tmp/a.js', '/repo', 'linux'), ['/tmp/a.js'], 'fuera de Windows, la ruta de siempre');
     assert.deepStrictEqual(f('s/a.js', 'C:\\repo'), [`C:\\repo${path.sep}s/a.js`], 'una relativa común, como antes (con el separador de la máquina)');
+    // T-1324: `/proc/self/root` es la raíz de Git Bash, para nativePath y para los montajes por igual. Mutación: sacar
+    // el recorte de `/proc/self/root` de montajeDeGitBash
+    assert.deepStrictEqual(f('/proc/self/root/tmp/a.js', 'C:\\repo'), f('/tmp/a.js', 'C:\\repo'), '`/proc/self/root/tmp` es `/tmp`');
+    assert.deepStrictEqual(f('/proc/1/root/proc/self/root/tmp/a.js', 'C:\\repo')[0], `${TEMP}\\a.js`, 'varios prefijos seguidos');
+    assert.strictEqual(montajeDeGitBash('/proc/self/root/home/u/a.js', 'win32'), path.win32.join(git, 'home', 'u', 'a.js'));
+    assert.deepStrictEqual(f('/proc/self/root/c/x/a.js', 'C:\\repo'), ['C:\\x\\a.js'], 'una unidad sigue sin montaje');
   } finally {
     os.tmpdir = tmpdir;
     if (antes === undefined) delete process.env.CLAUDE_CODE_GIT_BASH_PATH; else process.env.CLAUDE_CODE_GIT_BASH_PATH = antes;

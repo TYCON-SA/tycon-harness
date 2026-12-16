@@ -1822,7 +1822,8 @@ function aprobacionDelPedido(archivo) {
 
 /**
  * Una aprobación de la persona que no firmó nada vuelve a valer, una sola vez cada una: la marca se crea antes de
- * devolverla y es la misma de `devolverSiNoCorrio`. Sin poder dejar la marca, queda gastada. No tira.
+ * devolverla y es la misma de `devolverSiNoCorrio`. Sin poder dejar la marca (ya volvió una vez), queda gastada, y se
+ * anota como click perdido de la sesión (`anotarClickPerdido`): no se pierde en silencio (T-1315). No tira.
  */
 function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
   try {
@@ -1832,7 +1833,48 @@ function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
     fs.writeFileSync(path.join(marcas, aprobacion), `${JSON.stringify(datos)}\n`, { flag: 'wx' });
     oa.devolver(casa, { id: aprobacion });
     return true;
+  } catch (_) {
+    anotarClickPerdido(casa, datos && datos.sesion, { pedido: datos && datos.pedido, ts: datos && datos.ts });
+    return false;
+  }
+}
+
+// los clicks de la persona que se gastaron sin firmar nada, por sesión: los lee el próximo pedido de firma de esa sesión
+const carpetaDePerdidos = (casa) => path.join(carpeta(casa), 'perdidos');
+
+/** Anota un click perdido de `sesion`: el pedido que lo gastó (`<firma>--<destino>--<sesión>.json`) y la hora. No tira. */
+function anotarClickPerdido(casa, sesion, { pedido = null, ts = null } = {}) {
+  if (!SESION.test(String(sesion || ''))) return false;
+  try {
+    const dir = carpetaDePerdidos(casa);
+    fs.mkdirSync(dir, { recursive: true });
+    const firma = pedido ? String(pedido).split('--')[0] : null;
+    fs.appendFileSync(path.join(dir, `${sesion}.jsonl`), `${JSON.stringify({ ts: ts || new Date().toISOString(), firma })}\n`, { mode: 0o600 });
+    return true;
   } catch (_) { return false; }
+}
+
+/**
+ * El aviso de los clicks perdidos de `sesion`, una sola vez: lo lee y aparta el archivo. Sin ninguno, null. Lo dice el
+ * freno en su respuesta al próximo comando de firma de esa sesión, que es cuando hace falta el click nuevo.
+ */
+function avisoDeClicksPerdidos(casa, sesion, ahora = Date.now(), { paraLaPersona = false } = {}) {
+  if (!SESION.test(String(sesion || ''))) return null;
+  const f = path.join(carpetaDePerdidos(casa), `${sesion}.jsonl`);
+  const apartado = `${f}.avisado-${ahora}`;
+  try { fs.renameSync(f, apartado); } catch (_) { return null; }
+  let filas = [];
+  try { filas = fs.readFileSync(apartado, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean); } catch (_) { filas = []; }
+  if (!filas.length) return null;
+  const firmas = [...new Set(filas.map((x) => x.firma).filter(Boolean))];
+  const de = firmas.length ? ` (${firmas.map((x) => `«${x}»`).join(', ')})` : '';
+  // lo gastado es la aprobación de la persona: un click o un «aprobado» escrito
+  if (paraLaPersona) {
+    const tuyas = filas.length === 1 ? 'Una aprobación tuya se gastó' : `${filas.length} aprobaciones tuyas se gastaron`;
+    return `${tuyas} sin firmar nada${de}: su pedido quedó sin usar otra vez, y una aprobación vuelve a valer una sola vez. Para esa firma hace falta aprobar de nuevo.`;
+  }
+  const cuantos = filas.length === 1 ? 'Una aprobación de la persona se gastó' : `${filas.length} aprobaciones de la persona se gastaron`;
+  return `${cuantos} sin firmar nada${de}: su pedido quedó sin usar otra vez, y una aprobación vuelve a valer una sola vez. Decíselo a la persona en una línea: para esa firma hace falta aprobar de nuevo.`;
 }
 
 /**
@@ -1888,8 +1930,15 @@ function escribirRegistro(casa, reg) {
   fs.mkdirSync(dir, { recursive: true });
   const nombre = `${reg.firma.replace(/[^\w-]/g, '_')}--${reg.destino}--${reg.sesion}.json`;
   const destino = path.join(dir, nombre);
-  // un pedido igual sin consumir queda vencido: el «Sí» de su ventana ya no firma
-  if (fs.existsSync(destino)) fs.renameSync(destino, `${destino}.vencido-${Date.parse(reg.ts)}`);
+  // un pedido igual sin consumir queda vencido: el «Sí» de su ventana ya no firma. Si lo había dejado un «sí» de la
+  // persona (el de la pestaña, que el comando de un agente de fondo no venció por recién escrito), ese «sí» no firmó
+  // nada y vuelve a valer, una sola vez, como en `vencerPedidos` (T-1316)
+  if (fs.existsSync(destino)) {
+    const vencido = `${destino}.vencido-${Date.parse(reg.ts)}`;
+    fs.renameSync(destino, vencido);
+    const aprobado = aprobacionDelPedido(vencido);
+    if (aprobado && aprobado.aprobacion !== reg.aprobacion) devolverLaAprobacion(casa, aprobado.aprobacion, { ts: reg.ts, sesion: reg.sesion, pedido: nombre });
+  }
   const tmp = `${destino}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(reg), { mode: 0o600 });
   fs.renameSync(tmp, destino);
@@ -2199,8 +2248,8 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
  * regla del freno (`pasaDelCupoDelegado`) con la carpeta del pedido y el cupo de la organización. La preguntan el freno
  * y owner-next (delegation-routing.js `deUnaPersona`): lo que el freno le niega a la coordinadora no se le ofrece.
  */
-function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false } = {}) {
-  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }), { soloRiesgoBajo });
+function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
+  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }), { soloRiesgoBajo, sobreCupo, porDelegacion });
 }
 
 /**
@@ -2222,7 +2271,7 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  * Recortarlo callado le daría un arreglo que no pidió: se niega, y el freno da el cuadro para que lo apruebe una persona.
  * `tope`: el cupo delegado de la organización; sin él, se lee.
  */
-function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false } = {}) {
+function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
   // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
   const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
@@ -2239,22 +2288,27 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (!pedido || typeof pedido !== 'object') return sinMedir('no es un pedido');
   // estricto, como el que lo clasifica (signatures.js): `null`, `""` o `"5"` no son un tope medido
   if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
-  if (Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
+  // pasar el tope (`adhoc-lane:sobre-cupo`) es su propia firma, que el perfil puede delegar: el tope no la niega, el
+  // riesgo y la lista sí, como en `adhoc set` (T-1287)
+  if (!sobreCupo && Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
   const L = require(path.join(LIB, 'adhoc-list.js'));
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
   if (!Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return 'falta la lista de archivos ("allowedFiles"): sin ella el camino corto no se abre';
   // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
-  if (codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
+  if (!sobreCupo && codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
   // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
   // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
   const riesgo = L.riesgoDeLaLista(n.lista);
-  if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
+  // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
+  // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
+  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(n.lista, riesgo) : null;
+  if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
-  if (soloRiesgoBajo) {
+  if (soloRiesgoBajo && !suspendido) {
     const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
     if (c.nivel !== 'bajo') return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${c.motivo}. Lo abre una persona`;
   }
@@ -2657,7 +2711,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
+  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
+  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
+    : delegada && firmaGuion === 'adhoc-lane'
+      ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
@@ -3550,7 +3607,11 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const casaDelPase = casa === undefined ? casaDeLaCuenta() : casa;
     const d = require('./owner-decisions.js').paseDelGuion({ codigo: decision, firma, argv, casa: casaDelPase, sesion: propia, cwd: process.cwd() });
     if (!d.ok) return { codigo: 1, motivo: d.motivo, destino };
-    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobada_ts: d.aprobadaTs, decision: d.codigo };
+    // el guion que sale con 0 deja la decisión aplicada, aunque el gancho que lo lanzó haya muerto (T-1346)
+    require('./owner-decisions.js').aplicadaAlSalir({ casa: casaDelPase, codigo: d.codigo });
+    // con el id y la hora del click, como el registro de un click en la ventana: las constancias guardan el cuadro del
+    // dueño (signed-record-approval.js `aprobacionDe`), y sin él el freno de lo firmado las niega
+    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobacion: d.aprobacion, ts: d.aprobadaTs, aprobada_ts: d.aprobadaTs, decision: d.codigo };
     firmar({ firma, via: 'click', sesion: d.sesion, destino, resumen, key: claveDelPedido({ firma, destino, argv, casa: casaDelPase }), remotoConocido: d.controlRemoto,
       herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
     return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
@@ -3673,8 +3734,8 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
-  rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
+module.exports = { constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+  anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
@@ -3693,6 +3754,10 @@ if (require.main === module) {
       // que no vence el comando de un agente, en `vencerPedidos`)
       vencerPorComando(evento);
       r = decidir({ evento, escapes });
+      // un click de la persona que se gastó sin firmar (T-1315): lo dice la respuesta a este pedido de firma
+      // un comando que no pide firma (`none`) no lo lee: queda para el próximo que sí
+      const perdidos = ['deny', 'ask'].includes(r.decision) ? avisoDeClicksPerdidos(casaDeLaCuenta(), evento && evento.session_id, Date.now(), { paraLaPersona: r.decision === 'ask' }) : null;
+      if (perdidos) r = r.decision === 'deny' ? { ...r, texto: `${r.texto} ${perdidos}` } : { ...r, aviso: r.aviso ? `${r.aviso} ${perdidos}` : perdidos };
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }

@@ -128,6 +128,7 @@
 /scripts/hooks/owner-approval-record.js @TYCON-SA/harness-owners
 /scripts/hooks/pr-auto-complete-guard.js @TYCON-SA/harness-owners
 /scripts/hooks/pr-one-per-repo-guard.js @TYCON-SA/harness-owners
+/scripts/hooks/pre-bash.js @TYCON-SA/harness-owners
 /scripts/hooks/pre-push-repo-rules.js @TYCON-SA/harness-owners
 /scripts/hooks/prod-access-guard.js @TYCON-SA/harness-owners
 /scripts/hooks/prod-firewall-close.js @TYCON-SA/harness-owners
@@ -169,6 +170,7 @@
 /scripts/lib/delegation-routing.js @TYCON-SA/harness-owners
 /scripts/lib/dependency-project.js @TYCON-SA/harness-owners
 /scripts/lib/engram-chunk-secrets.js @TYCON-SA/harness-owners
+/scripts/lib/engram-project-name.sh @TYCON-SA/harness-owners
 /scripts/lib/env-switches.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.json @TYCON-SA/harness-owners
 /scripts/lib/estimates.js @TYCON-SA/harness-owners
@@ -240,6 +242,9 @@
 /scripts/lib/platform/work-items-config.js @TYCON-SA/harness-owners
 /scripts/lib/pr-keeper-pause.js @TYCON-SA/harness-owners
 /scripts/lib/pr-messages.js @TYCON-SA/harness-owners
+/scripts/lib/pr-open-tip.js @TYCON-SA/harness-owners
+/scripts/lib/pre-bash-group.js @TYCON-SA/harness-owners
+/scripts/lib/pre-bash-member.js @TYCON-SA/harness-owners
 /scripts/lib/private-inventory.js @TYCON-SA/harness-owners
 /scripts/lib/profile-only.js @TYCON-SA/harness-owners
 /scripts/lib/provider-secret-shapes.js @TYCON-SA/harness-owners
@@ -437,6 +442,7 @@
 /scripts/setup/harness/tycon-home.js @TYCON-SA/harness-owners
 /scripts/setup/harness/uninstall.js @TYCON-SA/harness-owners
 /scripts/setup/harness/version-order.js @TYCON-SA/harness-owners
+/scripts/setup/hook-failure-policy.json @TYCON-SA/harness-owners
 /scripts/setup/hooks-list.json @TYCON-SA/harness-owners
 /scripts/setup/install-codegraph.sh @TYCON-SA/harness-owners
 /scripts/setup/sync-claude-md-blocks.sh @TYCON-SA/harness-owners
@@ -706,6 +712,7 @@
 /skills/tycon-pipeline/scripts/lib/reviewer-rules.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-paths.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-score.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/round-seen.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-close.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-dir.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/run-lines.js @TYCON-SA/harness-owners

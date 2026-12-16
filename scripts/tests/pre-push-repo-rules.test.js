@@ -469,6 +469,8 @@ const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git
 
 // la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
 const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
+// el control de CODEOWNERS (T-1333), por la entrada de node de run-base-controls.sh y con sus argumentos detrás
+const CODE_OWNERS = 'scripts/ci/run-base-controls-window.js';
 
 /** El repo de juguete del arnés, en una casa de prueba (scripts/lib/lab-home.js): HOME, repos y git sin la máquina. */
 function laboratorioEnCasa(t, suites) {
@@ -507,9 +509,11 @@ test('T23 PrePushRules_WholeTreeChecks_RunBeforePush_RedStops — los controles 
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
   // todas las del gancho verdes: el empuje sale y las cuenta a todas
-  const todas = [...SUITES, ...TODO_EL_ARBOL, GUARD_LIBS];
+  const todas = [...SUITES, ...TODO_EL_ARBOL, GUARD_LIBS, CODE_OWNERS];
   assert.deepStrictEqual([...todas].sort(), [...DEL_GANCHO].sort(), 'las suites de esta prueba ya no son las del gancho');
-  const verde = laboratorioEnCasa(t, Object.fromEntries(todas.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE])));
+  // con el guion que trae `code-owners`: sin él, esa regla se saltea (T27)
+  const verde = laboratorioEnCasa(t, { ...Object.fromEntries(todas.map((s) => [s, CASES[s] ? casosDeJuguete(CASES[s]) : VERDE])),
+    'scripts/ci/run-base-controls.sh': "else if (cmd === 'code-owners') cmdCodeowners();\n" });
   assert.strictEqual(verde.code, 0, verde.err);
   assert.ok(verde.err.includes(`${todas.length} de ${todas.length} en verde`), verde.err);
 });
@@ -544,4 +548,48 @@ test('T24 PrePushRules_GuardLibsStale_Stops — la copia del freno de producció
   const alDia = laboratorioEnCasa(t, frenoConCopia('function usada() { return 1; }\nmodule.exports = { usada };\n'));
   assert.strictEqual(alDia.code, 0, alDia.err);
   assert.ok(alDia.err.includes('1 de 1 en verde'), alDia.err);
+});
+
+// 🔴 Falla con: el control de CODEOWNERS fuera de la lista del empuje, corrido sin sus argumentos (sin `--check`
+//    sólo escribe el archivo y sale 0: un CODEOWNERS viejo pasaba), o corrido en un commit cuyo guion no trae
+//    `code-owners` (sale con el uso y frena un empuje sano). El de verdad corre en las reglas del repo real.
+test('T27 PrePushRules_CodeOwnersStale_Stops — un CODEOWNERS que no cuadra con los controles frena el empuje y dice cómo correrlo (T-1333)', (t) => {
+  const { SUITES: DEL_GANCHO, ARGS } = require(GUION);
+  assert.ok(DEL_GANCHO.includes(CODE_OWNERS), 'el control de CODEOWNERS no está entre las reglas del empuje');
+  assert.deepStrictEqual(ARGS[CODE_OWNERS], ['code-owners', '--root', '.', '--check', '.github/CODEOWNERS']);
+  // de juguete: sale 1 como el de verdad con un CODEOWNERS viejo, salvo que lo llamen sin los argumentos del gancho
+  const juguete = (cuadra) => `const a = process.argv.slice(2).join(' ');\n` +
+    `if (a !== 'code-owners --root . --check .github/CODEOWNERS') { console.log('sin argumentos: ' + a); process.exit(0); }\n` +
+    (cuadra ? `console.log('✅ cuadra');\n` : `console.log('❌ base-controls: .github/CODEOWNERS no cuadra con los controles');\nprocess.exit(1);\n`);
+  // el guion que trae `code-owners`: sin él (un commit sin main al día) la regla no corre
+  const guion = { 'scripts/ci/run-base-controls.sh': "else if (cmd === 'code-owners') cmdCodeowners();\n" };
+  const sinGuion = laboratorioEnCasa(t, { [CODE_OWNERS]: juguete(false) });
+  assert.strictEqual(sinGuion.code, 0, `sin code-owners en el commit, la regla frenó\n${sinGuion.err}`);
+  assert.ok(sinGuion.err.includes(`${CODE_OWNERS}: este commit no trae lo que la regla usa`), sinGuion.err);
+  const viejo = laboratorioEnCasa(t, { ...guion, [CODE_OWNERS]: juguete(false) });
+  assert.notStrictEqual(viejo.code, 0, `el empuje salió con el CODEOWNERS viejo\n${viejo.err}`);
+  assert.ok(viejo.err.includes(`la regla ${CODE_OWNERS} salió en rojo`), viejo.err);
+  assert.ok(viejo.err.includes('.github/CODEOWNERS no cuadra con los controles'), viejo.err);
+  assert.ok(viejo.err.includes(`node ${CODE_OWNERS} code-owners --root . --check .github/CODEOWNERS`), 'no dice cómo correrla sola');
+  const alDia = laboratorioEnCasa(t, { ...guion, [CODE_OWNERS]: juguete(true) });
+  assert.strictEqual(alDia.code, 0, alDia.err);
+  assert.ok(alDia.err.includes('1 de 1 en verde'), alDia.err);
+});
+
+// 🔴 Falla con: un tope fijo de 60 s, que con la máquina cargada (carga 54) frenaba empujes sanos (T-1328); o un tope
+//    que crece sin techo y deja colgado el empuje.
+test('T26 PrePushRules_CapGrowsWithLoad — el tope crece con la carga por núcleo, hasta 4 veces, y la variable lo fija (T-1328)', () => {
+  const { capFor, topeDicho, BASE_CAP_MS, MAX_LOAD_FACTOR } = require(GUION);
+  assert.strictEqual(BASE_CAP_MS, 60000);
+  const holgada = capFor({ env: {}, carga: 3, nucleos: 10 });
+  assert.strictEqual(holgada.ms, 60000, 'con la máquina holgada, 60 s');
+  assert.strictEqual(topeDicho(holgada), '60 s', 'sin crecer, no nombra la carga');
+  assert.strictEqual(capFor({ env: {}, carga: 10, nucleos: 10 }).ms, 60000, 'una carga igual a los núcleos no lo cambia');
+  const cargada = capFor({ env: {}, carga: 25, nucleos: 10 });
+  assert.strictEqual(cargada.ms, 150000, 'carga 2,5 por núcleo: 2,5 veces');
+  assert.strictEqual(topeDicho(cargada), '150 s (carga 25 con 10 núcleos)');
+  assert.strictEqual(capFor({ env: {}, carga: 54, nucleos: 10 }).ms, BASE_CAP_MS * MAX_LOAD_FACTOR, 'con techo: algo colgado no espera para siempre');
+  assert.strictEqual(capFor({ env: {}, carga: NaN, nucleos: 10 }).ms, 60000, 'sin carga medida, el tope de siempre');
+  assert.strictEqual(capFor({ env: {}, carga: 30, nucleos: 0 }).ms, 60000, 'sin núcleos medidos, el tope de siempre');
+  assert.strictEqual(capFor({ env: { TYCON_PRE_PUSH_RULES_CAP_MS: '1500' }, carga: 54, nucleos: 10 }).ms, 1500, 'la variable de las pruebas lo fija tal cual');
 });

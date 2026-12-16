@@ -1389,7 +1389,7 @@ function preparada(a, extra = {}) {
   const so = require(SO_LIB);
   const m = corrida(a, {
     stepsCompleted: HASTA_EL_11, stepsPending: [], checks: { tests: 'green' }, checksProvenance: { tests: 'test-gate' },
-    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES } },
+    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES }, 'prepare-commit': { completedAt: ANTES } },
     adversarialSkip: { motivo: 'LOW', at: ANTES }, ...extra,
   });
   return 'prepareCommitHuellas' in extra ? m : { ...m, prepareCommitHuellas: so.huellas(so.reposDeLaCorrida({ marker: m })) };
@@ -2657,4 +2657,89 @@ test('SaveBrake_Pedido_ConElModoSuspendido_SaleSinPreparar (T-1295)', (t) => {
   abrir(h, preparada(a));
   escribir(a, 'src/otro.js', 'module.exports = 2;\n');
   assert.ok(!(decide(h, 'git push origin HEAD:refs/heads/wt/x', a) || {}).texto);
+});
+
+// 🔴 Falla con: el empuje sin carril de una mezcla con main que sólo resuelve un choque en un archivo de riesgo alto que la
+// rama ya llevaba y que pide carril (T-1303: tres clicks del dueño en el #2865), o cualquier otro empuje con riesgo alto
+// que sale sin carril: un commit común después de la mezcla, una mezcla con otra rama que no es main, una resolución que
+// suma un archivo que la rama no llevaba, una rama sin empujar.
+test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  // la rama ya lleva el archivo de riesgo alto, empujada (con su carril, en su momento)
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "rama";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'consulta en la rama');
+  sh(d, 'push', '-q', 'origin', RAMA);
+  // main cambia el mismo archivo y otro: la mezcla choca
+  sh(d, 'checkout', '-q', 'main');
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "main";\n');
+  escribir(d, 'src/de-main.js', 'module.exports = 1;\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'main avanza');
+  sh(d, 'push', '-q', 'origin', 'main');
+  sh(d, 'checkout', '-q', RAMA);
+  const antes = sh(d, 'rev-parse', 'HEAD');
+  const mezclar = (ref, resolucion) => {
+    spawnSync('git', ['-C', d, 'merge', '--no-edit', ref], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+    escribir(d, 'scripts/production/consulta.js', resolucion);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '--no-edit');
+  };
+  const empujar = () => brake().decidir({ command: `git push origin ${RAMA}`, cwd: d, sid: SID, home: h });
+  const volver = () => sh(d, 'reset', '-q', '--hard', antes);
+  // sin la mezcla, lo de la rama no sale sin carril (el freno de siempre)
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "rama 2";\n');
+  sh(d, 'commit', '-q', '-am', 'otro cambio');
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'un commit común con riesgo alto');
+  volver();
+  // la mezcla con main que resuelve el choque en el archivo que la rama ya llevaba: sale (pregunta como cualquier empuje)
+  mezclar('origin/main', 'module.exports = "resuelto";\n');
+  const v = empujar();
+  assert.ok(!v || !v.texto, `la mezcla con main sale sin carril: ${JSON.stringify(v)}`);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /mezcla con main.*T-1303/);
+  // con un carril abierto para otra cosa, el carril no cuenta la mezcla como suya: sale igual
+  carril(h, { files: [path.join(d, 'LEEME.md')], maxFiles: 1 });
+  const enCarril = empujar();
+  assert.ok(!enCarril || !enCarril.texto, `la mezcla con main sale con un carril abierto: ${JSON.stringify(enCarril)}`);
+  fs.rmSync(path.join(estado(h), 'adhoc', `${SID}.json`));
+  // y un commit común arriba de la mezcla vuelve a pedir el carril
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "después";\n');
+  sh(d, 'commit', '-q', '-am', 'después de la mezcla');
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'un commit común después de la mezcla');
+  volver();
+  // la resolución que suma un archivo de riesgo alto que la rama no llevaba
+  spawnSync('git', ['-C', d, 'merge', '--no-edit', 'origin/main'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "resuelto";\n');
+  escribir(d, 'scripts/production/nueva.js', 'module.exports = "colada";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '--no-edit');
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'un archivo nuevo en la resolución');
+  volver();
+  // una mezcla con otra rama que no es main
+  sh(d, 'checkout', '-q', '-b', 'otra', 'main~1');
+  escribir(d, 'scripts/production/consulta.js', 'module.exports = "otra";\n');
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'otra rama');
+  sh(d, 'checkout', '-q', RAMA);
+  mezclar('otra', 'module.exports = "resuelto con otra";\n');
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'una mezcla con otra rama');
+  volver();
+  // una mezcla que descarta lo de main (`-s ours`): el pedido le borraría a main lo que trajo (Fable)
+  spawnSync('git', ['-C', d, 'merge', '--no-edit', '-s', 'ours', 'origin/main'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  assert.match((empujar() || {}).texto || '', /NO SALE/, 'una mezcla que descarta main');
+  volver();
+  // con la mezcla hecha, un comando que antes de empujar suma otro commit (un `revert`), o que empuja a una dirección
+  // en vez de a un remoto con nombre, no toma el atajo (Fable)
+  mezclar('origin/main', 'module.exports = "resuelto";\n');
+  const otroComando = brake().decidir({ command: `git revert --no-edit HEAD~1 && git push origin ${RAMA}`, cwd: d, sid: SID, home: h });
+  assert.match((otroComando || {}).texto || '', /NO SALE/, 'un revert antes del empuje');
+  const aUnaDireccion = brake().decidir({ command: `git push ${sh(d, 'remote', 'get-url', 'origin')} ${RAMA}`, cwd: d, sid: SID, home: h });
+  assert.match((aUnaDireccion || {}).texto || '', /NO SALE/, 'un empuje a una dirección');
+  volver();
+  // una rama que nunca se empujó, con la mezcla
+  sh(d, 'checkout', '-q', '-b', 'sin-empujar');
+  mezclar('origin/main', 'module.exports = "resuelto";\n');
+  const nueva = brake().decidir({ command: 'git push origin sin-empujar', cwd: d, sid: SID, home: h });
+  assert.match((nueva || {}).texto || '', /NO SALE/, 'una rama sin empujar');
 });
