@@ -233,9 +233,10 @@ function recordAdhocFile(stateDir, sessionId, filePath) {
 /**
  * Los archivos que hay adentro de `abs` si es una carpeta (relativos a ella, a cualquier hondura, sin `.git` ni
  * `node_modules`), o null si no lo es. El repo entero del arnés se recorre en unos 20 ms; más allá de un tope tira, y
- * quien llama lo toma como «no pude saber».
+ * quien llama lo toma como «no pude saber». Los enlaces simbólicos de adentro (a un archivo o a una carpeta) se suman
+ * también a `enlaces`, si se pasa.
  */
-function archivosDeLaCarpeta(abs, tope = 20000) {
+function archivosDeLaCarpeta(abs, tope = 20000, enlaces = null) {
   try { if (!fs.statSync(abs).isDirectory()) return null; } catch (_) { return null; }
   const out = [];
   const pendientes = [''];
@@ -245,6 +246,7 @@ function archivosDeLaCarpeta(abs, tope = 20000) {
       if (e.name === '.git' || e.name === 'node_modules') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) pendientes.push(r); else out.push(r);
+      if (enlaces && e.isSymbolicLink()) enlaces.push(r);
       if (out.length + pendientes.length > tope) throw new Error(`la carpeta ${abs} tiene más de ${tope} archivos`);
     }
   }
@@ -280,13 +282,26 @@ function primeraGraveSinCarril(rutasEscritas) {
   // las otras rutas del mismo lote
   const esDelArnes = (a) => { try { return !!a && isHarnessRepo(a); } catch (_) { return true; } };
   const noPude = (abs, raiz, e) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})`, raiz, abs, file: path.relative(raiz, abs).split(path.sep).join('/') });
-  for (const abs of rutasEscritas) {
+  // la lista crece con los enlaces de adentro de una carpeta escrita: lo que cae en `carpeta/enlace` escribe adonde
+  // apunta (`cp /tmp/enlace docs/` con docs/enlace → .githooks/pre-commit), y cada uno se juzga por su ruta real
+  const cola = [...rutasEscritas];
+  const enCola = new Set();
+  const realDe = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  for (const p of cola) enCola.add(realDe(p));
+  for (let k = 0; k < cola.length; k++) {
+    const abs = cola[k];
     let real = null;
     try {
       real = installedTree.realPath(abs);
       // una carpeta (`cp x carpeta/`, `rsync -a a/ carpeta`): lo que cae adentro puede pisar cualquiera de sus
       // archivos, así que cuentan todos los de adentro
-      const adentro = archivosDeLaCarpeta(abs);
+      const enlaces = [];
+      const adentro = archivosDeLaCarpeta(abs, 20000, enlaces);
+      for (const rel of enlaces) {
+        const e = path.join(abs, rel);
+        const r = realDe(e);
+        if (!enCola.has(r) && cola.length < 2000) { enCola.add(r); cola.push(e); }
+      }
       const con = (ruta) => ({ abs, real, ruta, carpeta: !!adentro, rutas: adentro ? [ruta, ...adentro.map((rel) => path.join(ruta, rel))] : [ruta] });
       for (const cand of raicesDe(abs, !!adentro)) {
         sumar(cand, con(abs));
@@ -506,14 +521,21 @@ const recorridos = new Map();
 function recorrerConCarpetas(raiz, tope = 40000) {
   if (recorridos.has(raiz)) return recorridos.get(raiz);
   const out = [];
-  const pendientes = [''];
+  // cada carpeta pendiente con las carpetas reales de su camino: un enlace a una carpeta (`docs/ganchos` → .githooks) se
+  // recorre por su nombre, salvo que vuelva a una de arriba (`ln -s . d/a`), que daría vueltas sin fin
+  const pendientes = [{ rel: '', camino: [fs.realpathSync(raiz)] }];
   while (pendientes.length) {
-    const rel = pendientes.pop();
+    const { rel, camino } = pendientes.pop();
     for (const e of fs.readdirSync(path.join(raiz, rel), { withFileTypes: true })) {
       if (e.name === '.git' || e.name === 'node_modules') continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
-      out.push({ rel: r, carpeta: e.isDirectory() });
-      if (e.isDirectory()) pendientes.push(r);
+      let real = e.isDirectory() ? path.join(camino[camino.length - 1], e.name) : null;
+      if (e.isSymbolicLink()) {
+        try { if (fs.statSync(path.join(raiz, r)).isDirectory()) real = fs.realpathSync(path.join(raiz, r)); } catch (_) { /* colgado */ }
+      }
+      const carpeta = !!real && !camino.includes(real);
+      out.push({ rel: r, carpeta });
+      if (carpeta) pendientes.push({ rel: r, camino: [...camino, real] });
       if (out.length > tope) throw new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`);
     }
   }

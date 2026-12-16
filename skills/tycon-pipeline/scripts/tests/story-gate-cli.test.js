@@ -950,7 +950,7 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
 //    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
 //    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo
 //    que sólo alcanza archivos comunes sigue pasando
-test('harness: un destino con comodín o con una variable sin resolver no esquiva la ruta grave (pase-2888-clase-1, 2 y 6)', () => {
+test('harness: un destino con comodín o con una variable sin resolver no esquiva la ruta grave (pase-2888-clase-1, 2 y 6, pendiente-12)', () => {
   const tcg = tcgDeMentira('harness-repo.js');
   const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
   fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
@@ -991,6 +991,27 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', 'echo x > /tmp/x*.md']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
+  // un enlace simbólico dentro de la carpeta destino (pendiente-12): lo que cae en `notas/enlace` escribe adonde apunta.
+  // Con enlaces a archivos comunes, la copia a la carpeta sigue pasando
+  fs.mkdirSync(path.join(clon, 'notas'));
+  fs.mkdirSync(path.join(clon, 'comunes'));
+  fs.symlinkSync(path.join('..', 'guides', 'story-format.md'), path.join(clon, 'comunes', 'guia'));
+  fs.symlinkSync(path.join('..', 'docs'), path.join(clon, 'comunes', 'docs'));
+  for (const cmd of ['cp /tmp/a.md comunes/', 'rsync -a /tmp/arbol/ comunes/']) assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  fs.symlinkSync(path.join('..', '.githooks', 'pre-commit'), path.join(clon, 'notas', 'enlace'));
+  fs.mkdirSync(path.join(clon, 'notas', 'sub'));
+  fs.symlinkSync(path.join('..', '..', 'scripts', 'lib'), path.join(clon, 'notas', 'sub', 'libs'));
+  for (const cmd of ['cp /tmp/enlace notas/', 'rsync -a /tmp/arbol/ notas/', 'cp -R /tmp/arbol/. notas', 'mv /tmp/enlace notas']) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (enlace adentro)`);
+  }
+  fs.unlinkSync(path.join(clon, 'notas', 'enlace'));
+  assert.match(consola('rsync -a /tmp/arbol/ notas/').block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'enlace a una carpeta con controles, más abajo');
+  // un comodín que pasa por un enlace a una carpeta, y enlaces que vuelven a su carpeta (no multiplican el trabajo)
+  assert.match(consola('echo x >> notas/sub/libs/sig*').block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'comodín por un enlace a carpeta');
+  for (const n of ['a', 'b', 'c']) fs.symlinkSync('.', path.join(clon, 'comunes', n));
+  const t0 = Date.now();
+  assert.deepStrictEqual(consola('cp /tmp/a.md comunes/'), { pasa: true }, 'enlaces en ciclo');
+  assert.ok(Date.now() - t0 < 20000, `enlaces en ciclo: ${Date.now() - t0} ms`);
 });
 
 // El criterio se busca también por su nombre actual, no sólo por el de antes del renombre. En el equipo anda por
