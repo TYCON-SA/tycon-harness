@@ -230,6 +230,7 @@ module.exports = Object.assign({}, real, {
   fs.rmSync(L.marks, { force: true });
   const falla = await asChild({ argv: argvHijo, platform: 'win32', home: L.home, env, cwd: L.base, readInput: () => input, spawn: seCae(3221225477) });
   assert.strictEqual(vistos[0].input, input, 'el padre le da la entrada al hijo');
+  assert.ok(vistos[0].args.indexOf(DIR_FLAG) < vistos[0].args.indexOf('--member'), 'la carpeta va antes de los frenos: ningún matcher se la lleva');
   assert.strictEqual(falla.code, 0);
   const negativa = JSON.parse(falla.stdout).hookSpecificOutput;
   assert.strictEqual(negativa.permissionDecision, 'deny', 'lo que frena un freno se frena igual');
@@ -250,6 +251,15 @@ module.exports = Object.assign({}, real, {
   assert.strictEqual(JSON.parse(sinRespaldo.stdout).hookSpecificOutput.permissionDecision, 'deny', 'sin respaldo, frena');
   const sinRespaldoLog = renglones(hookErrors(L)).find((l) => /respaldo roto/.test(l));
   assert.deepStrictEqual(clasificar(sinRespaldoLog), { control: 'pre-bash', frena: true }, 'sin respaldo, FRENÓ POR FALLA');
+  // aparte, un freno que muere y cuya regla es frenar al vencer frena, como en el grupo
+  const muereAparte = path.join(L.base, 'muere-aparte.js');
+  fs.writeFileSync(muereAparte, `module.exports = { plazos: () => new Map([['frena-aparte.js', { ms: 1000, frenaAlVencer: true, reloj: false }]]), async runApart(m) { return { file: m.file, code: null, stdout: '', stderr: '', error: 'señal SIGKILL' }; } };\n`);
+  const muere = await asChild({ argv: argvHijo, platform: 'win32', home: L.home, env, cwd: L.base, readInput: () => input, groupPath: muereAparte, spawn: () => ({ status: 3221225477, signal: null }) });
+  assert.match(JSON.parse(muere.stdout).hookSpecificOutput.permissionDecisionReason, /frena-aparte\.js no pudo correr y su regla es frenar/, 'la regla de vencer del freno vale también aparte');
+  // el hijo con la carpeta del padre no la borra: si se cae al salir, el padre lee ahí lo que ya se decidió
+  const carpetaDelPadre = path.join(L.base, 'evento-del-padre');
+  await main({ argv: [DIR_FLAG, carpetaDelPadre, ...argsOf([[pasaAparte, 'Bash']])], env, cwd: L.base, home: L.home, readInput: () => input });
+  assert.ok(fs.existsSync(path.join(carpetaDelPadre, '0.json')), 'el resultado queda para el padre');
   const hijoQueFrena = await asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, readInput: () => input, spawn: () => ({ status: 2, signal: null, stdout: Buffer.from(''), stderr: Buffer.from('NO\n') }) });
   assert.strictEqual(hijoQueFrena.code, 2, 'un 2 del hijo es su respuesta');
   assert.strictEqual(String(hijoQueFrena.stderr), 'NO\n', 'con su texto, tal cual');

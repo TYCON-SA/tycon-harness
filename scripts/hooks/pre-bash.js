@@ -202,8 +202,22 @@ function newEventDir(stateDir) { return path.join(stateDir, 'pre-bash', `${proce
 
 /** El respaldo: los frenos que no dejaron su resultado en `dir`, aparte, y la respuesta juntada. Anota los que no corren. */
 async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, platform, groupPath = GROUP_PATH }) {
-  let apart = apartSinGrupo;
-  try { const g = require(groupPath); if (typeof g.runApart === 'function') apart = (m, i, o) => g.runApart(m, i, Object.assign({ env }, o)); } catch { /* el grupo no carga: el respaldo propio */ }
+  // sin la política de plazos, un freno que muere aparte frena: no se sabe si su regla es pasar
+  let apart = async (m, i, o) => Object.assign(await apartSinGrupo(m, i, o), { frenaAlVencer: true });
+  try {
+    const g = require(groupPath);
+    if (typeof g.runApart === 'function') {
+      const tabla = typeof g.plazos === 'function' ? g.plazos() : null;
+      apart = async (m, i, o) => {
+        const p = tabla && tabla.get(path.basename(m.file));
+        // con el mismo plazo que en el grupo, y el tope de los relojes para el que tiene reloj propio (aparte lo arranca)
+        const ms = p ? (p.reloj ? Math.max(p.ms, 60 * 1000) : p.ms) : undefined;
+        const r = await g.runApart(m, i, Object.assign({ env }, o, ms ? { ms } : {}));
+        // la misma regla que en el grupo; sin la tabla, frena
+        return Object.assign({}, r, { frenaAlVencer: tabla ? Boolean(p && p.frenaAlVencer) : true });
+      };
+    }
+  } catch { /* el grupo no carga: el respaldo propio */ }
   const results = await fallback({ input, members, dir, env, cwd, platform, apart });
   for (const r of results) if (r && r.code === null && !r.timedOut) anotar(stateDir, `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
@@ -224,7 +238,8 @@ async function main({ argv = process.argv.slice(2), env = process.env, cwd = pro
     anotar(stateDir, `el grupo no cargó o se cayó (${String(e && e.message).split('\n')[0].slice(0, 200)}): corro aparte los frenos que no dejaron su resultado`);
     return runApartAndCombine({ input, members, dir, stateDir, env, cwd, platform, groupPath });
   }
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
+  // la carpeta que eligió el padre (Windows) la borra él: si este hijo se cae al salir, ahí lee lo que ya se decidió
+  if (!dirOf(argv)) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ } }
   return combine(results, { platform });
 }
 
@@ -255,9 +270,11 @@ async function asChild({ argv = process.argv, platform = process.platform, home 
   let input = '';
   try { input = readInput(); } catch { input = ''; }
   const dir = newEventDir(stateDir);
-  const r = spawn(process.execPath, [...process.execArgv, __filename, ...argv.slice(2), DIR_FLAG, dir, CHILD_MARK], { input, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: (segundos + CHILD_MARGIN_S) * 1000, maxBuffer: 64 * 1024 * 1024 });
-  if (r.status === 0 || r.status === 2) return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
-  if (r.error && r.error.code === 'ETIMEDOUT') return frenar(`no contestaron en ${segundos + CHILD_MARGIN_S} s`);
+  // la carpeta antes de los frenos: un último `--member` sin matcher no la toma como su matcher
+  const r = spawn(process.execPath, [...process.execArgv, __filename, DIR_FLAG, dir, ...argv.slice(2), CHILD_MARK], { input, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: (segundos + CHILD_MARGIN_S) * 1000, maxBuffer: 64 * 1024 * 1024 });
+  const borrar = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ } };
+  if (r.status === 0 || r.status === 2) { borrar(); return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }; }
+  if (r.error && r.error.code === 'ETIMEDOUT') { borrar(); return frenar(`no contestaron en ${segundos + CHILD_MARGIN_S} s`); }
   const motivo = r.error && r.status === null && !r.signal ? `no pudieron arrancar (${r.error.code || r.error.message})` : `se cayeron (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`;
   anotar(stateDir, `el grupo ${motivo}: corro aparte los frenos que no dejaron su resultado`);
   try {
