@@ -119,7 +119,7 @@ function separarNotas(texto) {
 
 // el renglón que dice cuántas notas viejas pasaron al historial: una nota firmada por «historial», siempre la primera
 const AUTOR_HISTORIAL = 'historial';
-const MARCA_HISTORIAL = /^(\d+) notas? más viejas? en el historial de (.+): pending\.js history --id \S+$/;
+const MARCA_HISTORIAL = /^(?:(\d+) notas? más viejas?)?(?:(?: y )?(el detalle entero))? en el historial de (.+): pending\.js history --id \S+$/;
 // el final de un detalle que no entraba: el entero quedó en el historial
 const DETALLE_CORTADO = ' … (sigue en el historial)';
 const HISTORIAL_ARCHIVO = 'pendientes-historial.jsonl';
@@ -149,20 +149,24 @@ function conNota(nota, autor, texto, now, { id = '', maquina = 'esta máquina' }
   const { detalle, notas } = separarNotas(cuerpo);
   // el renglón del historial de antes no es una nota: su cuenta y sus máquinas siguen en el nuevo
   let antes = 0;
+  let detalleAntes = false;
   const maquinas = [];
   const propias = [];
   for (const x of notas) {
     const m = x.autor === AUTOR_HISTORIAL ? x.texto.match(MARCA_HISTORIAL) : null;
     if (!m) { propias.push(x); continue; }
-    antes += Number(m[1]);
-    for (const q of m[2].split(', ')) if (q && !maquinas.includes(q)) maquinas.push(q);
+    antes += Number(m[1] || 0);
+    if (m[2]) detalleAntes = true;
+    for (const q of m[3].split(', ')) if (q && !maquinas.includes(q)) maquinas.push(q);
   }
   if (!maquinas.includes(maquina)) maquinas.push(maquina);
   const movidas = [];
   let det = detalle;
   const armar = () => {
     const cuantas = antes + movidas.filter((x) => x.autor !== 'detalle').length;
-    const marca = cuantas ? [renglon({ cuando: horaDeNota(now), autor: AUTOR_HISTORIAL, texto: `${cuantas} nota${cuantas === 1 ? '' : 's'} más vieja${cuantas === 1 ? '' : 's'} en el historial de ${maquinas.join(', ')}: pending.js history --id ${id}` })] : [];
+    const conDetalle = detalleAntes || movidas.some((x) => x.autor === 'detalle');
+    const que = [cuantas ? `${cuantas} nota${cuantas === 1 ? '' : 's'} más vieja${cuantas === 1 ? '' : 's'}` : '', conDetalle ? 'el detalle entero' : ''].filter(Boolean).join(' y ');
+    const marca = que ? [renglon({ cuando: horaDeNota(now), autor: AUTOR_HISTORIAL, texto: `${que} en el historial de ${maquinas.join(', ')}: pending.js history --id ${id}` })] : [];
     const partes = [...marca, ...propias.map(renglon), linea];
     return `${det ? `${det}${SEP}` : ''}${partes.join(SEP)}${cola}`;
   };
@@ -173,9 +177,14 @@ function conNota(nota, autor, texto, now, { id = '', maquina = 'esta máquina' }
   }
   if (nueva.length > NOTA_MAX && det) {
     // lo que sobra sale del final del detalle, en una palabra entera; el entero queda en el historial
-    movidas.push({ cuando: horaDeNota(now), autor: 'detalle', texto: det.trim() });
-    const sobra = nueva.length - NOTA_MAX + DETALLE_CORTADO.length;
+    // uno ya cortado tiene el entero en el historial: no se guarda otra vez, y su final no se repite
+    if (det.endsWith(DETALLE_CORTADO)) det = det.slice(0, -DETALLE_CORTADO.length);
+    else movidas.push({ cuando: horaDeNota(now), autor: 'detalle', texto: det.trim() });
+    // se mide con el renglón del historial ya puesto: ahora también dice «el detalle entero»
+    const sobra = armar().length - NOTA_MAX + DETALLE_CORTADO.length;
     let corto = det.slice(0, Math.max(0, det.length - sobra));
+    // sin partir una letra de dos unidades (un emoji) por la mitad
+    if (/[\uD800-\uDBFF]$/.test(corto)) corto = corto.slice(0, -1);
     const espacio = corto.lastIndexOf(' ');
     if (espacio > corto.length - 40) corto = corto.slice(0, espacio);
     det = corto.trimEnd() ? `${corto.trimEnd()}${DETALLE_CORTADO}` : '';
@@ -188,7 +197,10 @@ function conNota(nota, autor, texto, now, { id = '', maquina = 'esta máquina' }
 const archivoHistorial = (sdir) => path.join(sdir, HISTORIAL_ARCHIVO);
 
 /** Lo que salió de la ficha `id` en esta máquina, en el orden en que salió: `[{ id, cuando, autor, texto, motivo, at }]`. */
-function historial(id, opts = {}) {
+function historial(idDado, opts = {}) {
+  // como al tomarla: «12» o «t-12» es T-12
+  let id = idDado;
+  try { id = board().taskId(idDado) || idDado; } catch { /* sin el tablero, tal cual */ }
   let raw = '';
   try { raw = require('fs').readFileSync(archivoHistorial(sdirDe(opts)), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   const out = [];

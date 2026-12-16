@@ -1147,7 +1147,17 @@ test('T35 Pendientes_NotasLlenas_SoloElDetalle_SeCortaYQuedaEnteroEnElHistorial 
   assert.strictEqual(p.story, '9.4');
   assert.match(p.detail, /… \(sigue en el historial\)$/);
   assert.strictEqual(p.notas[p.notas.length - 1].texto, 'una decisión que tiene que entrar');
-  const h = SC.historial(id, m);
+  // la ficha dice en qué máquina quedó el detalle entero
+  assert.deepStrictEqual(p.notas[0].autor, 'historial');
+  assert.match(p.notas[0].texto, new RegExp(`^el detalle entero en el historial de .+: pending\\.js history --id ${id}$`));
+  // otra nota que no entra: las cuentas se suman sin perder el detalle
+  await PD.run('pending.note', { id, session: 'MB-notas', text: `otra ${'z'.repeat(400)}` }, { ...m, now: NOTA_AT + 60000 });
+  await PD.run('pending.note', { id, session: 'MB-notas', text: `y otra ${'z'.repeat(400)}` }, { ...m, now: NOTA_AT + 120000 });
+  const p2 = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.match(p2.notas[0].texto, /^\d+ notas? más viejas? y el detalle entero en el historial de /);
+  assert.strictEqual(p2.notas.filter((x) => x.autor === 'historial').length, 1);
+  assert.ok(notaDe(m, id).length <= 2000);
+  const h = SC.historial(id, m).filter((e) => e.autor === 'detalle');
   assert.deepStrictEqual(h.map((e) => [e.autor, e.texto, e.motivo]), [['detalle', `${'d'.repeat(1960)} fin`, 'llena']]);
   // el comando lo muestra, y sin historial lo dice
   const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
@@ -1157,6 +1167,9 @@ test('T35 Pendientes_NotasLlenas_SoloElDetalle_SeCortaYQuedaEnteroEnElHistorial 
   const r = run('history', '--id', id);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /detalle/);
+  // con el número solo, o en minúscula, es la misma ficha
+  assert.match(run('history', '--id', id.replace('T-', 't-')).stdout, /detalle/);
+  assert.match(run('history', '--id', id.replace('T-', '')).stdout, /detalle/);
   const vacio = run('history', '--id', 'T-9999');
   assert.strictEqual(vacio.status, 0, vacio.stderr);
   assert.match(vacio.stdout, /sin historial/);
