@@ -2306,7 +2306,8 @@ function cuadroNotCoordinated(home, stalled, now) {
   for (const x of cuadros) {
     let r;
     try { r = launchedBy({ home, sid: x.sid }); } catch { continue; }
-    if (r && r.launched === false && !r.missing && !r.problem) out.add(String(x.sid));
+    // con `problem` no trae `launched`: ante la duda, despierta
+    if (r.launched === false && !r.missing) out.add(String(x.sid));
   }
   return out;
 }
