@@ -237,6 +237,14 @@ function delegable({ firma, destino, casa, palabras, cwd, delegacion, plataforma
   if (dePersona) return { ...no(dePersona), aLaPersona: true };
   if (!cwdCoord) return no('no sé desde qué carpeta trabaja la coordinadora');
   if (!w) return no(ruteo.motivo);
+  // la última palabra es la del freno: la misma regla que aplica cuando la coordinadora corra el comando
+  // (owner-window.js `delegacionDelFreno`). Lo que el freno no le deja firmar va a una persona, no a ella (T-1452)
+  let fr;
+  try {
+    const base = delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o));
+    fr = ow().delegacionDelFreno({ pendientes: [firma], firmaGuion: firma, sesion: coord, destino, casa, palabras: w, cwd: cwdCoord, delegacion: base, enWindows: plataforma === 'win32' });
+  } catch (e) { return no(`no pude consultar la delegación del freno (${e.message})`); }
+  if (!fr.delegada) return { ...no(fr.sinDelegar || 'el freno no la deja firmar por delegación cuando la corre la coordinadora: la da una persona'), aLaPersona: true };
   return { ok: true, coordinadora: coord, cwdCoord, palabras: w, comando: comandoDe(w) };
 }
 
