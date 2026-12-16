@@ -497,10 +497,18 @@ test('T7 WorkPriority_WaitingTasks_NoVenceALos30 @story-9.12 @ac-7', () => {
   // la tarea abierta (el lanzador volvió bien) sale de la lista; la otra queda
   wp.dropTask(home, p.tareas[0].id);
   assert.deepEqual(wp.waitingTasks({ casa: home, now: click + 60 * MIN, coordinadora: 'coord-1' }).map((t) => t.id), [p.tareas[1].id]);
-  // de otra coordinadora, o sin su propuesta: huérfana (esta coordinadora no la puede abrir, sólo descartarla)
+  // la elegida en la pestaña de otra coordinadora sigue al relevo (T-1403): no es huérfana para la designada de ahora
   const h = wp.waitingTasks({ casa: home, now: click + 60 * MIN, coordinadora: 'coord-2' });
   assert.equal(h.length, 1);
-  assert.match(h[0].huerfana, /otra coordinadora/);
+  assert.equal(h[0].huerfana, null);
+  assert.equal(h[0].coordinadora, 'coord-1', 'dice en qué pestaña se eligió');
+  // la designada nueva abre con la elección del dueño; otra sesión que no es la designada, no
+  const dirB = repo({ rama: 'wt/relevo' });
+  assert.equal(WMC.openChoice({ casa: home, tarea: p.tareas[1].id, coordinadora: 'coord-2', name: 'SB', cwd: dirB, ahora: click + 61 * MIN, live: true }).ok, false);
+  assert.equal(WMC.openChoice({ casa: home, tarea: p.tareas[1].id, coordinadora: 'coord-2', designada: true, name: 'SB', cwd: dirB, ahora: click + 61 * MIN, live: true }).ok, true);
+  // sin su propuesta: huérfana
+  fs.rmSync(path.join(stateDir(home), 'work-mode-choices', 'proposals', `${p.tareas[1].id}.json`));
+  assert.match(wp.waitingTasks({ casa: home, now: click + 62 * MIN, coordinadora: 'coord-2' })[0].huerfana, /ya no tiene su propuesta/);
 });
 
 test('T24 WorkModeChoice_PrLine_ConPrioridad @story-9.12 @ac-24', () => {
