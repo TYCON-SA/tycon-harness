@@ -378,7 +378,7 @@ function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } 
   const raiz = r.status === 0 ? raizDeTrabajo(dir) : null;
   if (raiz) {
     for (const p of String(r.stdout).split('\0').filter(Boolean)) destinos.push(path.join(raiz, p));
-    return { destinos, ilegibles };
+    return { destinos, ilegibles, aLaBase: vuelvenALaBase(dir, raiz, fuente, rutas, destinos) };
   }
   for (const ruta of rutas) {
     const abs = resolveTarget(ruta, dir, process.platform, { homeVariable: true });
@@ -388,6 +388,26 @@ function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } 
     else destinos.push(abs);
   }
   return { destinos, ilegibles };
+}
+
+/**
+ * De `destinos` (lo que repone un `git checkout|restore` en `dir`), los que quedan como en el último commit: con fuente,
+ * si la fuente es el mismo commit que HEAD; sin fuente (el índice), los que no tienen nada preparado. Devolver un archivo a
+ * la base no afloja nada: el camino corto lo deja aunque no esté en la lista (T-1294). Ante la duda, ninguno.
+ */
+function vuelvenALaBase(dir, raiz, fuente, rutas, destinos) {
+  if (!destinos.length) return [];
+  const cp = require('child_process');
+  const git = (args) => cp.spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+  if (fuente) {
+    const commit = (ref) => { const r = git(['rev-parse', '--verify', '-q', '--end-of-options', `${ref}^{commit}`]); return r.status === 0 ? String(r.stdout).trim() : null; };
+    const h = commit('HEAD');
+    return h && h === commit(fuente) ? destinos.slice() : [];
+  }
+  const r = git(['diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--', ...rutas]);
+  if (r.status !== 0) return [];
+  const preparados = new Set(String(r.stdout).split('\0').filter(Boolean).map((p) => path.join(raiz, p)));
+  return destinos.filter((d) => !preparados.has(d));
 }
 
 /**
@@ -403,6 +423,8 @@ function archivosQueRepone(dir, fuente, rutas, tramo, { sinLoQueFalta = false } 
 function escriturasDeGit(cmd, sesion) {
   const { expandirRuta, palabras, REDIRECCION, nombreDeComando, pelarEnv, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, quitarCuerposDeHeredoc, tramos, comandosAnidados, comandosPorOtroPrograma } = partes();
   const destinos = new Set();
+  // lo que alguna lectura escribe con otro contenido que el del último commit (`aLaBase` es el resto)
+  const noBase = new Set();
   const ilegibles = [];
   const plano = String(cmd).replace(/\\\r?\n/g, ' ');
   const textos = [...new Set([String(cmd), plano, ...comandosAnidados(String(cmd)).slice(1), ...comandosPorOtroPrograma(String(cmd), sesion)])];
@@ -485,12 +507,14 @@ function escriturasDeGit(cmd, sesion) {
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
         const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
-        for (const d of r.destinos) destinos.add(d);
+        // con `--work-tree` el contenido del commit va a otra copia: ahí no es volver a su base
+        const base = new Set(!trabajo && Array.isArray(r.aLaBase) ? r.aLaBase : []);
+        for (const d of r.destinos) { destinos.add(d); if (!base.has(d)) noBase.add(d); }
         ilegibles.push(...r.ilegibles);
       }
     }
   }
-  return { destinos: [...destinos], ilegibles: [...new Set(ilegibles)] };
+  return { destinos: [...destinos], ilegibles: [...new Set(ilegibles)], aLaBase: [...destinos].filter((d) => !noBase.has(d)) };
 }
 
 // lo que reemplaza un `\&` (dos letras: el texto queda del mismo largo) mientras se parten los tramos y las palabras
@@ -724,4 +748,4 @@ function frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoot
   return { block: mensajeGitSinVer(deGit.ilegibles, via) };
 }
 
-module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+module.exports = { raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
