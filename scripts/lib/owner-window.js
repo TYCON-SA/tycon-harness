@@ -625,7 +625,8 @@ function controlInstalado(nombre, { casa, raices, existe = fs.existsSync } = {})
  */
 function constanciaRecortada(palabras) {
   if (!Array.isArray(palabras) || palabras[1] !== 'approve') return null;
-  const valor = (op) => { const i = palabras.indexOf(op); return i >= 0 && i + 1 < palabras.length ? String(palabras[i + 1]) : null; };
+  // la opción siguiente no es su valor: `--file --rev abc` no trae archivo, y el guion la niega
+  const valor = (op) => { const i = palabras.indexOf(op); const v = i >= 0 && i + 1 < palabras.length ? String(palabras[i + 1]) : ''; return v && !v.startsWith('--') ? v : null; };
   if (valor('--entries') || valor('--file')) return null;
   const rango = valor('--range');
   const huella = valor('--expect');
@@ -2453,10 +2454,6 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (guion && !enWindows && !vaATerminal(pedidas) && can.palabras.some((w) => w === '--terminal' || /^--terminal=/.test(w))) {
     return negar(`--terminal es para la terminal de la persona, y el guion corrido desde esta pestaña no la tiene: el click no serviría. No se pidió ni se gastó ninguna aprobación: corré, solo, el mismo comando sin --terminal: ${una(sinTerminal(can.palabras), 900)}`, pedidas);
   }
-  // la constancia de un cambio de control sin su lista (ni --entries, ni --file, ni --range con --expect): el guion la
-  // niega antes de firmar, y el click se perdía (T-1267). Se niega antes del cuadro y del renglón de la lista
-  const recortada = guion === CONTROL ? constanciaRecortada(can.palabras) : null;
-  if (recortada) return negar(`${recortada}. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con \`pending\` y corré ése, solo`, pedidas);
   // la entrada de node del guion de los controles es la forma de Windows: en Mac y Linux la firma tiene una sola forma,
   // la del guion de bash, y la otra se niega antes de la ventana y de gastar la aprobación
   if (!enWindows && guion && esEntradaDeControl(can.palabras[0])) {
@@ -2474,6 +2471,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
   const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
   if (deCopia) return negar(deCopia, pedidas);
+  // la constancia de un cambio de control sin su lista (ni --entries, ni --file, ni --range con --expect): el guion la
+  // niega antes de firmar, y el click se perdía (T-1267). Se niega antes del cuadro y del renglón de la lista,
+  // y después de lo que pide otra forma del comando (la de Windows, el guion instalado, el permiso de ejecución)
+  const recortada = guion === CONTROL ? constanciaRecortada(can.palabras) : null;
+  if (recortada) return negar(`${recortada}. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con \`pending\` y corré ése, solo`, pedidas);
   for (const id of escapes) {
     const nombre = id.slice('escape:'.length);
     const s = firmaDe(id);

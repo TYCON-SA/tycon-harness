@@ -368,6 +368,10 @@ test('T42 ConstanciaRecortada_SeNiegaAntesDelCuadro (T-1267) — sin --range y -
   assert.doesNotMatch(String(entera.texto || ''), /no dice qué firma|va con --expect/);
   assert.strictEqual(ow.constanciaRecortada(['g', 'approve', '--entries', '[]']), null);
   assert.strictEqual(ow.constanciaRecortada(['g', 'pending', '--root', 'x']), null);
+  // una opción sin su valor no cuenta: la siguiente no es el archivo ni el rango
+  assert.match(ow.constanciaRecortada(['g', 'approve', '--file', '--rev', 'abc']), /no dice qué firma/);
+  assert.match(ow.constanciaRecortada(['g', 'approve', '--range', '--expect', 'a'.repeat(64)]), /no dice qué firma/);
+  assert.strictEqual(ow.constanciaRecortada(['g', 'approve', '--file', 'a.yml', '--rev', 'abc']), null);
 });
 
 test('T43 ExencionConCriteriosSinCorrer_SinCuadroNiRenglon (T-1256) — el guion la niega antes del click', (t) => {
