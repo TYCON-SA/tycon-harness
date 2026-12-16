@@ -38,7 +38,7 @@
  * Estado (en la carpeta de estado del arnés, `stateDir` de tycon-home.js): wait-notice/waits/<sesión>.json (la espera
  * abierta) · wait-notice/last-message.json (el último aviso y las sesiones que lista) · wait-notice/log.jsonl (una
  * línea por espera cerrada: story, paso, inicio, si avisó, resultado, vuelta).
- * Off: TYCON_WAIT_NOTICE=0. Red: scripts/tests/wait-notice.test.js y controls-bench/cases/hooks/58-wait-notice.json.
+ * Nace apagado: TYCON_WAIT_NOTICE=1 lo prende (el instalador lo registra sólo así). Red: scripts/tests/wait-notice.test.js y controls-bench/cases/hooks/58-wait-notice.json.
  */
 'use strict';
 

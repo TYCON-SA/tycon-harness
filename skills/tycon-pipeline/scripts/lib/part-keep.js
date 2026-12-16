@@ -170,6 +170,8 @@ function decide({ prev, current, story, branch }) {
   if (current.outside && current.outside.length) return { keep: false, why: `la parte nombra rutas de otra parte o de fuera del repo (${current.outside.slice(0, 3).join(', ')})` };
   if (!prev) return { keep: false, why: 'no hay un verde anterior de la parte' };
   if (prev.suite_green !== true) return { keep: false, why: 'la corrida anterior de la parte no fue verde' };
+  // un verde con filtro (`--touched`, lib/touched-filter.js) no midió la parte entera: no vale por una completa
+  if (prev.filtered_run) return { keep: false, why: 'el verde anterior de la parte fue con filtro (sólo lo tocado)' };
   if (prev.runner && NAVEGADOR.test(String(prev.runner))) return { keep: false, why: `una parte de navegador (${prev.runner}) prueba el producto entero: corre siempre` };
   const k = prev.kept_fingerprint;
   if (!k || !k.fingerprint) return { keep: false, why: 'el verde anterior no dejó su huella' };

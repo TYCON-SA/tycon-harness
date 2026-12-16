@@ -545,9 +545,8 @@ test('T-603 LiveBoard_SaveDeUnTableroGrande_Entra @T-603', async () => {
   // 255 filas como las del tablero de hoy pasan de 110 KB: el save entra (antes el tope era el de la oficina, 64 KB)
   assert.ok(TOPES.bytesTablero >= 4 * 110 * 1024, 'el tope del tablero deja unas cuatro veces el de hoy');
   // la lectura (las filas y los títulos dados) tiene que entrar en lo que la máquina acepta de respuesta
-  const m = /const BOARD_REPLY_MAX = (\d+) \* (\d+);/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'), 'utf8'));
-  assert.ok(m, 'site-link.js declara BOARD_REPLY_MAX');
-  assert.ok(TOPES.bytesTablero * 2 <= Number(m[1]) * Number(m[2]), 'el save aceptado deja lugar a la lectura');
+  assert.ok(Number.isInteger(SL.BOARD_REPLY_MAX), 'site-link.js declara BOARD_REPLY_MAX');
+  assert.ok(TOPES.bytesTablero * 2 <= SL.BOARD_REPLY_MAX, 'el save aceptado deja lugar a la lectura');
   assert.strictEqual(TOPES.bytesAutenticada, 64 * 1024, 'el de los mensajes de la oficina sigue en 64 KB');
   const h = await montar();
   try {

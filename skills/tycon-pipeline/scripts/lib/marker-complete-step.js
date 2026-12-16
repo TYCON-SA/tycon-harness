@@ -116,6 +116,34 @@ function frenarSinTurno(marker, n) {
 }
 
 /**
+ * La suite completa que falta: «Correr las pruebas» corre con filtro (`test-gate.sh --touched`) y la completa corre una
+ * vez al salir de los revisores. Si la constancia de las pruebas (la propia o la de un repo hermano) sigue siendo la
+ * filtrada, «Preparar el pull request» no cierra: frena con el comando. Sin constancia legible no mide (lo miran los
+ * otros controles del paso).
+ */
+function frenarFiltrada(marker, n) {
+  const repo = marker.repoPath || process.cwd();
+  let art;
+  try { art = JSON.parse(fs.readFileSync(path.join(repo, '.advisors', 'tests-result.json'), 'utf8')); } catch { return; }
+  // la propia y la de cada repo hermano (la misma lectura que suite-freshness.js `filteredRuns`, que el despachador no carga)
+  // un total de partes cuenta como filtrado si alguna parte lo es
+  const conFiltro = (a) => Boolean(a && (a.filtered_run || (Array.isArray(a.parts) ? a.parts : []).some((x) => {
+    if (x && x.filtered) return true;
+    try { return Boolean(x && x.artifact && JSON.parse(fs.readFileSync(x.artifact, 'utf8')).filtered_run); } catch { return false; }
+  })));
+  const filtrados = conFiltro(art) ? ['.'] : [];
+  for (const c of Array.isArray(art.companions) ? art.companions : []) {
+    try { if (c && c.artifact && conFiltro(JSON.parse(fs.readFileSync(c.artifact, 'utf8')))) filtrados.push(path.basename(c.root || c.artifact)); } catch { /* un hermano ilegible lo miran los otros controles */ }
+  }
+  if (!filtrados.length) return;
+  appendLog('gates.log', { name: 'tests-filtered', status: 'blocked', story: marker.storyId || null, step: n, filtrados });
+  console.error(`marker.js complete-step ${n} BLOQUEADO — falta la suite completa: la última corrida de las pruebas fue con filtro (sólo lo tocado).`);
+  console.error('  La completa corre una vez al salir de los revisores, sin --touched:');
+  console.error('    bash <skills>/tycon-pipeline/scripts/test-gate.sh <repo> <ruta de la story>');
+  process.exit(1);
+}
+
+/**
  * Los archivos sin seguir (ni ignorados) que entran en la foto de «Preparar el pull request» y ya estaban antes de
  * arrancar la ejecución (su última escritura es anterior a `startedAt`, la misma regla que undeclared-changes.js), como
  * el motivo del freno, o null si no hay ninguno. Lo que la ejecución escribió sin seguir (su evidencia, lo nuevo que se
@@ -230,6 +258,8 @@ function cmdCompleteStep(nRaw, flags) {
     }
     // Las pruebas sin turno tampoco llegan al commit, ni con la deuda: no es un rojo que se deja, es una medición que falta.
     frenarSinTurno(marker, n);
+    // La completa de la salida de los revisores tampoco se saltea con la deuda: un verde filtrado no es el de la suite.
+    frenarFiltrada(marker, n);
     // Un control en rojo común tampoco llega al commit sin la deuda: o se arregla, o se cierra como deuda con la frase.
     const rojos = Object.entries(marker.checks || {}).filter(([, v]) => /^red\b/.test(String(v)));
     if (rojos.length && !enDeuda) {
@@ -1634,6 +1664,6 @@ function decirRenglonDelPaso(marker, paso) {
 }
 
 module.exports = {
-  pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, cmdCompleteStep, avisarContextoAlCerrar,
+  pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
   markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto,
 };

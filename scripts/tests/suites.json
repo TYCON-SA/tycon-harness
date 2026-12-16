@@ -652,6 +652,12 @@
       "requiere": []
     },
     {
+      "__nota": "«Correr las pruebas» con filtro (test-gate.sh --touched: vitest related, jest findRelatedTests, dotnet --filter por clase) y la suite completa una vez al salir de los revisores: suite-freshness la pide y «Preparar» frena con un verde filtrado (herramientas falsas en el PATH).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/touched-filter.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el entorno de pruebas que declara la organización (stack.test_environments): se valida, el portón lo prepara antes de la suite y lo desarma al terminar, y si no queda listo sale 8, «entorno sin preparar», sin correr la suite (herramienta falsa en el PATH).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-environment.test.js",
@@ -2906,6 +2912,18 @@
       "__nota": "story 8.276 (T11-T13, T16, T17): la base del camino corto desde la punta con constancia — el guardado del carril que el freno dejó pasar y la foto de una corrida cerrada completa; sin punta, ilegible, fuera de la rama o con main traído después, desde main. HOME y repos de juguete con su origin desnudo, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-base.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "ficha T-1285: traer a la rama de un camino corto otra rama con pedido abierto en el mismo repo (su punta exacta) es integración y no cuenta contra la lista ni el tope; sin pedido, con la punta movida o con lo cambiado encima, cuenta. La plataforma se reemplaza en la prueba; repos de juguete con su origin desnudo, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-stacked-pr.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "ficha T-1234: un commit con archivos fuera de la lista del camino corto no pasa, los haya escrito el editor o un guion, en el repo del carril y en uno que el carril no mide; sin cambios o con sólo evidencia, pasa. Repos de juguete en la casa de prueba, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-other-repo.test.js",
       "requiere": []
     },
     {
