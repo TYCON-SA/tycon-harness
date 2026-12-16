@@ -41,9 +41,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..', '..');
-// los guiones de las decisiones: marker.js y pipeline.js, al lado del pipeline
+// los guiones de las decisiones: marker.js y pipeline.js, al lado del pipeline; un tipo con su guion en otra carpeta
+// dice su `ruta`
 const GUIONES = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
-const rutaDelGuion = (t) => path.join(GUIONES, t.guion);
+const rutaDelGuion = (t) => t.ruta || path.join(GUIONES, t.guion);
 const SESION = /^[\w-]+$/;
 const CODIGO = /^[0-9a-f]{12}$/;
 // el ambiente con que el gancho lanza el guion de la decisión; sin la decisión tomada por el gancho no vale nada
@@ -55,7 +56,8 @@ const PLAZO_MS = 40 * 1000;
 const TOPE_TOMA_MS = 10 * 60 * 1000;
 
 // `comando`: las primeras palabras del pedido; `firmas`: las que ese comando puede pedir a `exigir`; `cuerpo`: lo que dice
-// el cuadro, `{ texto }` o `{ problema }`; `plazo`: lo que puede tardar su guion, si no es PLAZO_MS
+// el cuadro, `{ texto }` o `{ problema }`; `plazo`: lo que puede tardar su guion, si no es PLAZO_MS; `ruta`: dónde está su
+// guion, si no está al lado del pipeline; `chequeo`: su chequeo previo, si su guion no tiene el de la ventana
 const TIPOS = {
   'adhoc-lane': {
     guion: 'marker.js',
@@ -127,7 +129,7 @@ function cuerpoDeLaVentana(args, { cwd, sesion, casa } = {}, t) {
  * Pide una decisión: `{ ok, codigo, pregunta, cuadro }` o `{ ok: false, motivo }`. `comprobar` corre el chequeo previo
  * del guion (las pruebas lo cambian); sin un sí del chequeo no se guarda nada: el dueño no aprueba algo que se va a negar.
  */
-function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = chequeoDelGuion, vivo = procesoVivo } = {}) {
+function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = null, vivo = procesoVivo } = {}) {
   const t = TIPOS[tipo];
   if (!t) return { ok: false, motivo: `no conozco la decisión «${tipo}»; las que hay: ${Object.keys(TIPOS).join(', ')}` };
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'sin sesión no sé a qué pestaña va el cuadro' };
@@ -137,7 +139,7 @@ function pedir({ casa, tipo, args, cwd, sesion, ahora = Date.now(), comprobar = 
   cwd = path.resolve(cwd || process.cwd());
   const c = t.cuerpo(args, { cwd, sesion, casa }, t);
   if (c.problema) return { ok: false, motivo: c.problema };
-  const ch = comprobar({ firma: t.firma, guion: t.guion, args, cwd, sesion, casa });
+  const ch = (comprobar || t.chequeo || chequeoDelGuion)({ firma: t.firma, guion: t.guion, args, cwd, sesion, casa });
   if (!ch || !ch.ok) return { ok: false, motivo: ch && ch.niega ? `el guion lo niega antes de preguntar: ${ch.niega}` : `no pude comprobar el pedido con su guion (${(ch && ch.sinRespuesta) || 'no contestó'}): no pregunto algo que no sé si se puede aplicar` };
   const codigo = huella({ tipo, sesion, cwd, args, cuerpo: c.texto, fuente: c.fuente });
   const pregunta = `${c.texto} ${selloDe(codigo, sesion)}`;
