@@ -1476,6 +1476,19 @@ function passStarted({ home = require('os').homedir(), env = process.env, arnes,
     return { file, error: null };
   } catch (e) { return { file: null, error: e.code || oneLine(e.message) }; }
 }
+/**
+ * El pase sin proceso propio (una herramienta Agent o Workflow) que arranca en el hueco del relevo (T-1348): no hay
+ * coordinadora que le dé reserva, así que deja su lugar en `passes-running/` como un lugar guardado (`hold`) por una hora,
+ * lo que cuenta un pase en vuelo. Así el `take` de otra sesión lo ve y no arranca a su lado. `{ file, error }`.
+ */
+const RELAY_PASS_MS = 60 * 60000;
+function relayPassStarted({ home = require('os').homedir(), sid, what, now = Date.now() } = {}) {
+  const file = path.join(passRunDir(home), `${now}.json`);
+  try {
+    writeWhole(file, { pid: 0, sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now, hold: true, until: now + RELAY_PASS_MS });
+    return { file, error: null };
+  } catch (e) { return { file: null, error: e.code || oneLine(e.message) }; }
+}
 /** Borra la anotación del pase por consola de `pid`. */
 function passEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
   try { fs.unlinkSync(path.join(passRunDir(home), `${pid}.json`)); } catch { /* no estaba */ }
@@ -1936,6 +1949,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

@@ -317,17 +317,27 @@ test('APT15 Suspendido_PaseSinTurno_SoloElPisoDeMemoria @T-1304', () => {
   assert.deepStrictEqual([r.fila.status, r.salida, salio], ['suspendido', null, true]);
 });
 
-// T-1348: en el hueco del relevo (la coordinadora designada se cerró) no hay quién dé turno ni reserva. El pase sale,
-// salvo con una ejecución grande de otra sesión corriendo: el pase no va a su lado (NoRunBesidePass del modelo).
-// 🔴 mutación: sin mirar `relevo`, el pase arranca al lado de la ejecución grande.
-test('APT-T1348 Relevo_PaseNoArrancaAlLadoDeUnaEjecucion — en el relevo, el pase frena sólo al lado de una ejecución grande', () => {
+// T-1348: en el hueco del relevo (la coordinadora designada se cerró) no hay quién dé turno ni reserva. El pase sale y
+// publica su lugar, salvo con una ejecución grande corriendo, de otra sesión o de la propia: el pase no va a su lado
+// (NoRunBesidePass del modelo).
+// 🔴 mutación: sin mirar `relevo`, el pase arranca al lado de la ejecución grande; sin `publicarPase`, el take de otra
+// sesión no lo ve; mirando sólo las ajenas, arranca al lado de la propia.
+test('APT-T1348 Relevo_PaseNoArrancaAlLadoDeUnaEjecucion — en el relevo, el pase publica su lugar y frena al lado de una ejecución grande', () => {
   const relevo = (cambios = {}) => maquina({ coordinadora: () => null, relevo: () => true, ...cambios });
-  assert.strictEqual(G.decidir(pase, relevo()).status, 'fuera', 'sin nada corriendo, el pase sale');
-  const alLado = G.decidir({ ...pase, modo: 'block' }, relevo({ foreignRuns: () => ['Bea (120 suites, desde las 09:10)'] }));
+  assert.strictEqual(G.decidir(pase, relevo()).status, 'relevo', 'sin nada corriendo, el pase sale');
+  const alLado = G.decidir({ ...pase, modo: 'block' }, relevo({ corriendo: () => ['Bea (120 suites, desde las 09:10)'] }));
   assert.strictEqual(alLado.status, 'freno');
   assert.match(alLado.message, /relevo/);
+  // la ejecución grande de la misma sesión también: el turno es de la máquina
+  const propia = G.decidir({ ...pase, modo: 'block' }, relevo({ corriendo: () => ['Uma (80 suites, desde las 09:20)'], foreignRuns: () => [] }));
+  assert.strictEqual(propia.status, 'freno', 'al lado de la ejecución propia');
   // la sesión con su corrida del pipeline no pasa por acá (la mira el turno del pase del pipeline)
-  assert.strictEqual(G.decidir(pase, relevo({ foreignRuns: () => ['Bea'], tieneCorrida: () => true })).status, 'fuera');
+  assert.strictEqual(G.decidir(pase, relevo({ corriendo: () => ['Bea'], tieneCorrida: () => true })).status, 'fuera');
   // sin relevo ni coordinadora (la nube, la CI), como siempre
-  assert.strictEqual(G.decidir(pase, maquina({ coordinadora: () => null, foreignRuns: () => ['Bea'] })).status, 'fuera');
+  assert.strictEqual(G.decidir(pase, maquina({ coordinadora: () => null, corriendo: () => ['Bea'] })).status, 'fuera');
+  // el evento: el pase que sale en el relevo publica su lugar
+  const publicados = [];
+  const r = G.responder({ tool_name: 'Workflow', tool_input: {}, session_id: 'ses-a' }, {}, () => relevo({ publicarPase: (s, que) => publicados.push([s, que]) }));
+  assert.strictEqual(r.fila.status, 'relevo');
+  assert.deepStrictEqual(publicados, [['ses-a', 'Workflow']]);
 });
