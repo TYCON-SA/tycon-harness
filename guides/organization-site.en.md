@@ -1290,9 +1290,9 @@ By default, both new options are at the safest setting: delegated signing off an
   or the email password do not go here: they are secrets of the nightly processes. It lives in `operations.json`, in the
   operations repo. A maintainer reviews it.
 
-- **Waiting notice**: whether the notice runs and how many minutes a run waits for a person before
-  giving notice. The minutes reach every machine. The notice starts turned off: it runs only on a machine that set
-  `TYCON_WAIT_NOTICE=1`, and there the variable wins over "Off for every machine". With a coordinator designated and alive, at the first
+- **Waiting notice**: how many minutes a run waits for a person before giving notice. The minutes reach
+  every machine. Whether the notice runs is not changed here: it starts turned off and runs only on a machine that set
+  `TYCON_WAIT_NOTICE=1`. With a coordinator designated and alive, at the first
   deadline the wait reaches her, on her next turn, and the owner only at the second one: the minutes since the wait
   started (30 by default), if it is still unresolved. When the session waits for another session (a turn it asked the
   coordinator for), the owner hears about it at a deadline of its own (120 minutes by default). With no coordinator,
