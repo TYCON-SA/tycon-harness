@@ -639,12 +639,12 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '⛔ sin camino rápido — RUTA DE RIESGO ALTO DEL ARNÉS',
       viaLine.replace(/\n$/, ''),
       `  ${f} es de riesgo alto (regla: ${r.regla || 'riesgo alto'}). En el repo del arnés, sin camino rápido ni historia,`,
-      '  se escribe todo salvo esto: su edición la aprueba antes el dueño, no recién al guardar.',
+      '  se escribe todo salvo esto: su edición la aprueba antes una persona, no recién al guardar.',
       '  Cómo seguir: pedí el camino rápido con la lista de los archivos que vas a tocar, corriendo este comando solo y en',
-      '  su forma exacta (trae el cuadro, y el dueño lo firma con su sí):',
+      '  su forma exacta (trae el cuadro, y una persona lo firma con su sí):',
       `   ${pedido}`,
       r.carpeta ? `  El destino es una carpeta: la lista lleva cada archivo que cae en ella (${norm(r.carpeta)}/<nombre>), no la carpeta.` : '',
-      '  Si trabajás con una coordinadora, pedíselo a ella: ella le lleva el cuadro al dueño. O seguí con una historia.',
+      '  Si trabajás con una coordinadora, pedíselo a ella: ella le lleva el cuadro a una persona. O seguí con una historia.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'adhoc-high-risk') {
