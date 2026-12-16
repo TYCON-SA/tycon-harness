@@ -150,7 +150,8 @@ const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
  * tarea en scripts/ci/windows-pr-known/, un archivo por falla). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
  */
 // T-1053: más las suites portables de los frenos en Windows, en cuatro partes (BRAKE_SUITES de windows-pr.js; todas van de noche)
-const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4'];
+// T-1467: más el banco de controles entero (`controls-bench`)
+const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4', 'controls-bench'];
 const WINDOWS_PR_MODE = 'block';
 // la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
 // escribe otra vez en el núcleo

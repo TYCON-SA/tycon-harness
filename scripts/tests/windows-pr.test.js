@@ -493,7 +493,7 @@ test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuá
 });
 
 test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
-  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
+  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS, W.BENCH_SCENARIO]);
   for (const sc of W.BRAKE_SCENARIOS) assert.strictEqual(W.modeFor(sc, 'block'), 'warn', sc);
   for (const sc of ['install-pwsh', 'edges', W.SUITE_SCENARIOS[0]]) assert.strictEqual(W.modeFor(sc, 'block'), 'block', sc);
   // una roja de los frenos anotada con su ficha avisa; una nueva también avisa (modo warn), y queda en el reporte
@@ -649,4 +649,40 @@ test('T18 @fix-T-1104 installed-tree: un caso que pasa y tenía que frenar, o al
   assert.match(mal.detail, /consola · ~\/\.tycon\/harness: pasó y tenía que frenar/);
   assert.match(mal.detail, /Write · el repo: frenó y tenía que pasar \(hook-pre-edit\.js\)/);
   assert.strictEqual(W.installedTreeVerdict([]).status, 'finding', 'sin casos no midió');
+});
+
+test('T-1467 el banco de controles es un escenario del pedido: avisa, y su paso es el de la corrida', () => {
+  assert.strictEqual(W.BENCH_SCENARIO, 'controls-bench');
+  assert.ok(W.SCENARIOS.includes(W.BENCH_SCENARIO));
+  assert.strictEqual(W.modeFor(W.BENCH_SCENARIO, 'block'), 'warn');
+  assert.deepStrictEqual(W.STEP_IDS[W.BENCH_SCENARIO], ['controls-bench']);
+  assert.ok(!W.runsSuites(W.BENCH_SCENARIO));
+});
+
+test('T-1467 la lista del banco: las claves, y un texto de filtro por gancho, el de más casos primero', () => {
+  const listed = ['a.js::uno [must-block] tools=claude,codex  — a.js', 'b-gate.sh::con espacio [must-emit] tools=claude  — b (x)', 'b-gate.sh::dos [must-not-block] tools=claude,codex  — b', '', 'ruido'].join('\r\n');
+  const keys = W.benchKeys(listed);
+  assert.deepStrictEqual(keys, ['a.js::uno', 'b-gate.sh::con espacio', 'b-gate.sh::dos']);
+  assert.deepStrictEqual(W.benchGroups(keys), ['b-gate.sh::', 'a.js::']);
+  assert.deepStrictEqual(W.benchKeys(''), []);
+});
+
+test('T-1467 los reportes del banco se juntan por caso y herramienta: verde, rojo, conocido, no medido, salteado y sin correr', () => {
+  const docs = [
+    { results: { 'a.js::uno': { tools: { claude: { pass: true }, codex: { pass: false, failures: ['exit 0, se esperaba 2'] } } } } },
+    // el mismo caso en otra corrida cuenta una vez
+    { results: {
+      'a.js::uno': { tools: { claude: { pass: true }, codex: { pass: false, failures: ['exit 0, se esperaba 2'] } } },
+      'b.sh::dos': { tools: { claude: { pass: false, known_gap: { closes: 'W4' }, failures: ['x'] }, codex: { skipped: true } } },
+      'b.sh::tres': { tools: { claude: { pass: false, nomedido: true, failures: ['NO MEDIDO: tiempo'] } } },
+    } },
+    null,
+  ];
+  const t = W.benchTotals(docs, ['a.js::uno', 'b.sh::dos', 'b.sh::tres', 'c.js::nunca']);
+  assert.strictEqual(t.green, 1);
+  assert.deepStrictEqual(t.red, [{ key: 'a.js::uno', tool: 'codex', why: 'exit 0, se esperaba 2' }]);
+  assert.strictEqual(t.known, 1);
+  assert.strictEqual(t.skipped, 1);
+  assert.deepStrictEqual(t.notMeasured, [{ key: 'b.sh::tres', tool: 'claude', why: 'NO MEDIDO: tiempo' }]);
+  assert.deepStrictEqual(t.missing, ['c.js::nunca']);
 });
