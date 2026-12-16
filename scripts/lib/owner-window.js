@@ -832,7 +832,8 @@ function firmaDeLlamado(guion, sub, args, llamada = null, topes = null, donde = 
     if (sub === 'check-count') return pide('--trust-ran') ? 'escape:trust-ran' : null;
     return ['smart-reloop', 'advisors'].includes(sub) && pide('--extra-round') ? 'extra-round' : null;
   }
-  if (guion === 'e2e-setup.js') return ['prepare', 'defer'].includes(sub) ? 'browser-test' : null;
+  // preparar la prueba con navegador o decirle que no ya no es una firma: lo decide la historia
+  if (guion === 'e2e-setup.js') return null;
   if (guion === GUION_DE_CONTROL || guion === ENTRADA_DE_CONTROL) return sub === 'approve' ? 'control-change' : null;
   if (guion === 'delegated-signing.js') return sub === 'confirm-designation' ? DESIGNACION : null;
   return null;
@@ -2009,7 +2010,7 @@ const PRECHEQUEO_VIA = 'TYCON_SIGN_PRECHECK_VIA';
 // las firmas de guion con requisitos propios; el carril y las firmas sobre un archivo no comprueban nada antes de firmar
 // (`adhoc-lane`: el largo del motivo y un tope menor que lo ya tocado se niegan antes de la ventana)
 const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approval', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver', 'adhoc-lane', SOBRE_CUPO,
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran',
+  'manual-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran',
   // una deuda sin anotar, un rojo esperado sin ejecución en deuda o con la fecha fuera del tope, una ejecución que no hay
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous',
   // saltear los mutantes sin motivo, o en un paso que no corre las pruebas
@@ -3466,6 +3467,18 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     }
     const r = porTerminal({ firma, sesion: propia || null, destino, resumen, casa, ahora, tty: t, anotar, extra, aprobador });
     return { ...r, destino, sesion: propia || null };
+  }
+  // la decisión con código (owner-decisions.js): el gancho del click ya la tomó y corre este guion con su pase. Firma por
+  // el click de la persona que anotó ese gancho, sin ventana, sin huella del comando y sin vencimiento; el pase se gasta acá
+  const decision = ambienteDelChequeo[require('./owner-decisions.js').PASE];
+  if (decision) {
+    const casaDelPase = casa === undefined ? casaDeLaCuenta() : casa;
+    const d = require('./owner-decisions.js').paseDelGuion({ codigo: decision, firma, argv, casa: casaDelPase, sesion: propia, cwd: process.cwd() });
+    if (!d.ok) return { codigo: 1, motivo: d.motivo, destino };
+    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobada_ts: d.aprobadaTs, decision: d.codigo };
+    firmar({ firma, via: 'click', sesion: d.sesion, destino, resumen, key: claveDelPedido({ firma, destino, argv, casa: casaDelPase }), remotoConocido: d.controlRemoto,
+      herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
+    return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
   }
   let v = verificar({ firma, argv, pid, arbol, casa, ahora, sesion: propia || undefined, destino: destino || undefined, antes, terminal });
   // La refirma que el freno no pudo comprobar (la clase no contestó, o se cayó) se le pidió al dueño como cambio de

@@ -1506,6 +1506,12 @@
       "requiere": []
     },
     {
+      "__nota": "El guion de shell que escribe una historia frena también cuando corre entre paréntesis ((bash h.sh), (cd sub && bash h.sh), (env -C sub bash h.sh)) y cuando hace su propio cd con un espacio o una comilla en una carpeta de arriba del repo; el que no toca historias pasa (T-1158).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-group.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
@@ -4759,6 +4765,12 @@
       "requiere": []
     },
     {
+      "__nota": "la decisión del dueño con un código (scripts/lib/owner-decisions.js y el gancho owner-approval-record.js): el cuadro lleva su sello, el click la aplica una vez sin repetir el comando, y no vale con un pedido cambiado, otra sesión, un «No», un pase sin click o un gancho corrido a mano. Sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-decisions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "si la conversación guardada de Codex distingue lo que tipeó la persona (scripts/lib/codex-typed-verdict.js y scripts/tests/fixtures/codex-typed/): los renglones medidos de cada forma de llegar un mensaje, sin datos reales, y su veredicto leído con falla cerrada; la guía de firmas trae la medición. Sin red, milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/codex-typed-fixtures.test.js",
@@ -6621,6 +6633,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-nightly-workflow.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/new-quality-findings.test.js",
       "requiere": []
@@ -6707,6 +6725,12 @@
       "__nota": "arreglo rápido 2026-11-01 (reglas de la coordinadora): el turno de la suite completa (scripts/tools/heavy-turn.js). Con coordinadora, una suite completa por vez: la segunda no arranca y dice quién tiene el lugar; sin coordinadora no cambia nada; un turno de un proceso muerto o de más de tres horas se libera solo y el ajeno no se suelta. El corredor de suites.json lo pide sólo sin acotar, y las portables sólo enteras. Con HOME de juguete y un arnés instalado de juguete, porque el clon no trae el perfil; también toma el turno con varios procesos a la vez y corre las portables de verdad hasta su negativa.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1295: lo que mide el modo suspendido para decidir al vencer (scripts/lib/suspension.js): cada freno que deja pasar se anota en la casa que se le da, y el informe cruza esas anotaciones con los rojos de la CI y mide los minutos entre el último commit y el empuje. Con casa y repo temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/suspension-skips.test.js",
       "requiere": []
     },
     {
