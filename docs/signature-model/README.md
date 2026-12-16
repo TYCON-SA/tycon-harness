@@ -23,7 +23,7 @@ coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con 
   parada (T-1380), dos sesiones vivas terminan con el mismo nombre en la misma carpeta. `open` solo cumple todo.
 - **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
   dio la fila. Lo que se pierde es lo que la vieja sabía: el aviso del cuidador sobre un pedido traspasado en rojo
-  (T-1402) y la tarea con prioridad que eligió el dueño (T-1403).
+  (T-1402) y la tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entran con el #2949.
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -212,6 +212,7 @@ o la descarta sólo la designada viva con ese id.
 - **R1 (T-1403).** Pasos: el dueño elige una tarea con prioridad en la pestaña de A → designa a B por click. La tarea
   sigue atada a A. Para B es «de otra coordinadora»: no frena `open`, y B sólo la puede descartar. Vence a las 12 horas.
   La guía lo dice, así que es una decisión para revisar: la elección del dueño se pierde en cada relevo.
+  El arreglo entra con el #2949, tal como lo modela `TaskFollows`.
 - **Las firmas a nombre de la vieja no pasan.** Una fila dada a A pasa al dueño si A se cierra o es reemplazada. El
   freno de A ya no la acepta como delegada.
 
@@ -235,6 +236,7 @@ la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se 
   borra → A se cierra → el dueño confirma a B. La clave sigue en `sent.json`, así que el aviso no vuelve. Ninguna línea
   de la foto dice un rojo fuera de la cola, y la sesión que lo traspasó ya terminó. Pasa igual si A compacta su
   conversación.
+  El arreglo entra con el #2949, tal como lo modela `ResendOnRelay`.
 - **El traspaso durante la cuenta del cuidador no pierde el pedido.** El cuidador puede aceptar un traspaso y terminar a
   los pocos minutos por falta de coordinadora. El rojo que llega en ese hueco espera en `notices/`, o se anota cuando la
   coordinadora nueva relanza el cuidador. El modelo lo cumple sin arreglo.
