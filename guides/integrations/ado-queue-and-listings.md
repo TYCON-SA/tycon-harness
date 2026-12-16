@@ -139,7 +139,7 @@ Es el mismo defecto que un listado vacío de carpetas leído como "no hay nada" 
 por `2>/dev/null`), una capa más arriba. Desde el 2026-09-06 hay además un
 control que lo mira solo: `scripts/hooks/failed-query-notice.js` avisa cuando una consulta a un
 servicio devolvió vacío con el código de salida enmascarado, y cuando el `--project` de un `az` no
-existe en la organización.
+existe en la organización. Nace apagado: se prende con `TYCON_FAILED_QUERY_NOTICE=1`.
 
 ## 6 · `succeeded` habla de STAGING, no de PROD (2026-08-28)
 

@@ -139,7 +139,7 @@ It is the same defect as an empty folder listing read as "there is nothing" (wit
 by `2>/dev/null`), one layer up. Since 2026-09-06 there is also a
 check that watches for it on its own: `scripts/hooks/failed-query-notice.js` warns when a query to a
 service came back empty with the exit code masked, and when an `az`'s `--project` does not
-exist in the organization.
+exist in the organization. It starts turned off: `TYCON_FAILED_QUERY_NOTICE=1` turns it on.
 
 ## 6 · `succeeded` speaks of STAGING, not PROD (2026-08-28)
 
