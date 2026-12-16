@@ -311,7 +311,8 @@ function primeraGraveSinCarril(rutasEscritas) {
         // la raíz y la ruta relativa a ella, para el comando del cartel (`adhoc set` resuelve la lista desde `--repo`)
         // (hacia una carpeta, también la carpeta: el cartel pide cada archivo que cae en ella, no uno de al lado)
         const rel = path.relative(base, it.ruta).split(path.sep).join('/');
-        return { ...r, raiz: base, abs: it.abs, file: r.file || rel, ...(it.carpeta ? { carpeta: rel } : {}) };
+        // (la raíz del repo es la carpeta `.`: con la ruta vacía el cartel la perdía y pedía un control de adentro, T-1309)
+        return { ...r, raiz: base, abs: it.abs, file: r.file || rel, ...(it.carpeta ? { carpeta: rel || '.' } : {}) };
       }
     } catch (e) {
       const it = items.find((x) => esDelArnes(x.abs) || esDelArnes(x.real));
@@ -935,8 +936,9 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const noLeidos = [];
   const otherMarkers = verdict.kind === 'no-lane' ? listOtherMarkers(stateDir, sessionId, abs, noLeidos) : [];
   // repoPath: namespace por repo — misma key que marker.js. La regla del grupo ya dejó su renglón
+  // (lo grave sin carril no pasa por contextoDelRepo: su raíz la trae el veredicto, T-1313)
   if (verdict.kind !== 'story-out-of-group') appendLog(stateDir, 'gates.log', sessionId, {
-    repoPath: repo.repoRoot || null,
+    repoPath: repo.repoRoot || (verdict.kind === 'no-lane-high-risk' ? verdict.repo : null) || null,
     name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null,
     story: marker ? marker.storyId : null, reason: verdict.reason, ...(adhocSinFirma ? { adhocSinFirma } : {}),
   });

@@ -3924,19 +3924,12 @@ ${trabajandoJs}
     box.appendChild(restoYTexto(s, d, pr, 'models', T('pantalla.losModelosComoTexto')));
     return box;
   }
-  // el plazo del aviso de espera (story 7.20): minutos enteros de 1 a 120; vacío, el de siempre (5)
-  // y si el aviso corre (enabled): vacío, como de fábrica (sí); «apagado» lo apaga en todas las máquinas, salvo donde
-  // la máquina puso su variable (la variable gana)
+  // el plazo del aviso de espera (story 7.20): minutos enteros de 1 a 120; vacío, el de siempre (5). Si el aviso corre no
+  // se elige acá: nace apagado y lo prende cada máquina con su variable, que el instalador pide para registrarlo; una
+  // opción de la organización no tendría a quién apagar (T-1336). Un «enabled» ya escrito en el perfil queda como está
   function editorEspera(s, d, pr) {
     var w = esObjeto(d.wait_notice) ? d.wait_notice : {};
     var box = el('div', { class: 'pila' });
-    var en = w.enabled === false ? 'false' : w.enabled === true ? 'true' : '';
-    var ops = [['', T('pantalla.interruptoresDeFabricaEncendido')], ['true', T('pantalla.interruptoresEncendidoParaTodas')], ['false', T('pantalla.interruptoresApagadoParaTodas')]];
-    box.appendChild(selector(T('pantalla.esperaEncendido'), en, ops, function (x) {
-      if (x === '') { if (esObjeto(d.wait_notice)) { delete d.wait_notice.enabled; if (!Object.keys(d.wait_notice).length) delete d.wait_notice; } return; }
-      if (!esObjeto(d.wait_notice)) d.wait_notice = {};
-      d.wait_notice.enabled = x === 'true';
-    }, 'wait_notice.enabled', pr));
     box.appendChild(el('p', { class: 'muted', text: T('pantalla.esperaLaMaquinaGana') }));
     box.appendChild(campo(T('pantalla.minutosQueEsperaUnaCorrida'), w.minutes, function (v) {
       if (v === '') { if (esObjeto(d.wait_notice)) { delete d.wait_notice.minutes; if (!Object.keys(d.wait_notice).length) delete d.wait_notice; } return; }

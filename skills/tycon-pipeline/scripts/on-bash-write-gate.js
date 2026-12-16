@@ -126,37 +126,6 @@ const carpetaDelEstado = () => {
   try { return stateDirOf(os.homedir()); } catch { return os.tmpdir(); }
 };
 
-/**
- * ¿`cmd` es sólo `git [-C <carpeta>] restore|checkout` con opciones de una lista cerrada (T-1294)? Lo que el freno lee
- * como fuente tiene que ser la que usa git: una opción abreviada (`--sourc=`, `--so`), pegada (`-WsHEAD~1`), repetida o
- * expandida por el shell (llaves, comodines, `~`) podría darle otra. Ante la duda, no es simple.
- */
-function formaSimpleDeReponer(cmd) {
-  const texto = String(cmd).trim();
-  // sin comillas: una que abre en medio de una palabra la parte distinto que bash
-  if (/[;&|$`<>()\\\n{}*?[\]"']/.test(texto)) return false;
-  const w = texto.split(/ +/);
-  let i = 0;
-  if (w[i++] !== 'git') return false;
-  if (w[i] === '-C') i += 2;
-  const sub = w[i++];
-  if (sub !== 'restore' && sub !== 'checkout') return false;
-  let fuentes = 0;
-  let corte = false;
-  for (; i < w.length; i++) {
-    const x = w[i];
-    // `~` lo expande el shell; `:` abre la magia de rutas de git
-    if (!x || x.startsWith('~') || x.startsWith(':')) return false;
-    if (corte || !x.startsWith('-')) continue;
-    if (x === '--') { corte = true; continue; }
-    if (sub === 'restore' && (x === '--staged' || x === '-S' || x === '--worktree' || x === '-W')) continue;
-    if (sub === 'restore' && (x === '--source' || x === '-s')) { fuentes++; i++; if (!w[i] || w[i].startsWith('-')) return false; continue; }
-    if (sub === 'restore' && /^--source=[^-]/.test(x)) { fuentes++; continue; }
-    return false;
-  }
-  return fuentes <= 1;
-}
-
 function salirPorLaRed(e, texto) {
   // una pieza rota frena todo
   let rota = piezaRota;
@@ -269,7 +238,7 @@ const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destino
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
-const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, rutasNombradasEnTexto, rutasQueElLectorNoVe } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 
@@ -586,10 +555,9 @@ function handleCarrilEHistoria(event, opts = {}) {
       || (constancias.some((c) => /(^|[\\/])gates\.log$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
     return { block: sg.blockMessage({ kind }, { filePath: constancias[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
   }
-  // lo que escriben los guiones que el comando corre por nombre y los textos de los guiones de shell: la regla de la ruta
-  // grave sin camino corto también los mira, más abajo
-  const escritosPorGuiones = [];
-  let textosDeGuionesDeShell = [];
+  // los guiones que corre, para la regla de la ruta grave (más abajo)
+  const porNombre = [];
+  let guionesDeShell = [];
   // un guion guardado en un archivo (`python3 p.py`, `node p.js <historia>`): lo que escribe se mira como si llegara por
   // la entrada. La constancia frena sin interruptor; la historia, con el freno de historias prendido
   {
@@ -597,10 +565,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     const alDia = (archivo) => (igualAlMainDeSuCopia(archivo) ? `  Es el archivo del main que trajo su copia, pero el arnés que frena tiene un main más viejo. Ponelo al día y\n  repetí el comando: node "${path.resolve(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness.js')}" update (en un clon del arnés,\n  git -C "${path.resolve(__dirname, '..', '..', '..')}" fetch origin main).\n` : '');
     // también los que lanza un guion de shell del disco que el comando corre (T-940)
     const SH = require('./lib/bash-gate-shell-test.js');
-    const guionesDeShell = SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots);
-    textosDeGuionesDeShell = guionesDeShell.filter((g) => !g.grande && g.texto).map((g) => ({ texto: g.texto, carpeta: g.carpeta || null }));
-    // uno grande: las rutas que nombra a la vista (cualquier renglón de shell puede escribir)
-    for (const g of guionesDeShell) if (g.grande && g.texto) for (const r of rutasNombradasEnTexto(g.texto)) escritosPorGuiones.push(resolveTarget(r, g.carpeta || cwd, process.platform, { homeVariable: true }));
+    guionesDeShell = SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots);
     const deShell = SH.renglonesQueLanzan(guionesDeShell);
     for (const g of [cmd, ...deShell].flatMap((t) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots))) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
@@ -609,8 +574,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
-        // para la regla de la ruta grave, lo que nombra a la vista uno que escribe
-        if (g.texto && (guionEscribe(g.texto) || algunOpenEscribe(g.texto))) for (const r of rutasNombradasEnTexto(g.texto)) escritosPorGuiones.push(resolveTarget(r, aqui, process.platform, { homeVariable: true }));
+        porNombre.push({ g, aqui, escribe: !!g.texto && (guionEscribe(g.texto) || algunOpenEscribe(g.texto)) });
         // donde no hay historias cuenta la ruta de una, no la palabra; y en un guion de JavaScript, un renglón que es entero
         // un comentario (`// …`, `/* …`, ` * …`) no corre: lo que nombra ahí (un ejemplo de ruta, una clave del tablero) no
         // es una historia que el guion toca. Con historias en el repo, la palabra cuenta en cualquier lado
@@ -630,7 +594,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
       const abs = [...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver);
-      for (const a of abs) escritosPorGuiones.push(a);
+      porNombre.push({ abs });
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {
         const sg = require('./lib/story-gate.js');
@@ -912,17 +876,31 @@ function handleCarrilEHistoria(event, opts = {}) {
     const c = m && p === 0 ? carpetasDelComando(m[1], baseCwd) : carpetas;
     return c.length === 1 ? c : carpetas;
   })();
+  // lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
+  // `.githook?/pre-commit`, T-1310); con un nombre que no se lee (`$(…)`, comillas invertidas, una variable) en una
+  // carpeta escrita a la vista, la carpeta entera: puede ser cualquier archivo de adentro (`scripts/hooks/$(…)`, T-1311)
+  const NOMBRE_SIN_LEER = /\$\(|`|\$\{?[A-Za-z_]/;
+  const alcanzadas = (v, abs) => {
+    const out = [abs];
+    if (/[*?[]/.test(abs)) {
+      try {
+        out.push(...expandirComodin(abs, path.sep, null, { ocultos: false }));
+        // la carpeta expandida con el nombre de la ruta: el archivo puede no existir todavía
+        if (/[*?[]/.test(path.dirname(abs))) for (const d of expandirComodin(path.dirname(abs), path.sep, null, { ocultos: false })) out.push(path.join(d, path.basename(abs)));
+      } catch (e) { logHookError(e); }
+    }
+    if (NOMBRE_SIN_LEER.test(path.basename(abs)) && /[\\/]/.test(String(v)) && !/[$`]/.test(path.dirname(abs))) out.push(path.dirname(abs));
+    return out;
+  };
   // la ruta grave donde puede caer el destino `v` (ya expandido), o null
-  const dondeCae = (v, soloAca = null) => (soloAca ? [soloAca] : (path.isAbsolute(String(v)) ? [cwd] : deLoGrave)).map((c) => resolveTarget(v, c, process.platform, { homeVariable: true }));
+  const dondeCae = (v, soloAca = null) => (soloAca ? [soloAca] : (path.isAbsolute(String(v)) ? [cwd] : deLoGrave))
+    .flatMap((c) => alcanzadas(v, resolveTarget(v, c, process.platform, { homeVariable: true })));
   const graveDondeCaiga = (v, soloAca = null) => primeraGrave(dondeCae(v, soloAca));
   const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && graveDondeCaiga(expandirRuta(cmd, t).valor) !== null);
   // lo que el lector de destinos no ve y escribe, borra o mueve una ruta grave (el pase del #2888): frena igual
   if (!laneOff && sinCarrilAhora()) {
     let grave = null;
-    try {
-      grave = primeraGrave([...new Set([...escritosPorGuiones, ...rutasQueElLectorNoVe(cmdDestinos, cwd, textosDeGuionesDeShell)
-        .flatMap(({ raw, carpeta }) => dondeCae(expandirRuta(cmdDestinos, raw).valor, carpeta))])]);
-    } catch (e) { logHookError(e); }
+    try { grave = graveFueraDelLector({ cmd: cmdDestinos, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae: (raw, c) => dondeCae(expandirRuta(cmdDestinos, raw).valor, c) }); } catch (e) { logHookError(e); }
     if (grave) {
       const rg = io.evaluate({ filePath: grave, sessionId: resolveSessionId(event?.session_id), cwd, stateDir, installedRoots,
         via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (por un camino que el lector de destinos no ve)` });
@@ -1054,6 +1032,16 @@ function handleCarrilEHistoria(event, opts = {}) {
     }
     const frenoDeGit = frenoDeGitIlegible({ deGit, io, cwd, sessionId, stateDir, installedRoots, via, conLista, registrarFalla: logHookError });
     if (frenoDeGit) return frenoDeGit;
+    // sin carril, lo que git escribe sin que se pueda leer puede ser cualquier archivo de la copia donde corre: si en
+    // ella hay algo grave, se juzga eso (T-1325)
+    if (deGit.ilegibles.length && sinCarrilAhora()) {
+      const grave = primeraGrave(deLoGrave);
+      if (grave) {
+        const rg = io.evaluate({ filePath: grave, sessionId, cwd, stateDir, installedRoots,
+          via: `${via} (git escribe archivos que no se pueden ver antes: ${deGit.ilegibles.map((x) => String(x).slice(0, 60)).join(', ')})` });
+        if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
+      }
+    }
     // de una vez, todas las rutas donde pueden caer: si ninguna es grave, el bucle no vuelve a contar el riesgo
     if (sinCarrilAhora()) primeraGrave(absTargets.flatMap((a) => (relativosConCdSinSeguir.has(a) ? dondeCae(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(a).raw).valor) : [a])));
     // lo que git sólo devuelve a como está en el último commit, en la copia de la sesión, y ninguna otra parte del
@@ -1062,7 +1050,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     // repo, otro índice o un índice cambiado antes en el mismo comando no son la base que se midió. En otra copia (también
     // una anidada dentro del repo) borraría lo que otra sesión no guardó: frena como siempre. Lo demás lo juzga el portón
     const GB = require('./lib/bash-gate-git-batch.js');
-    const formaSimple = formaSimpleDeReponer(cmd);
+    const formaSimple = GB.formaSimpleDeReponer(cmd);
     const otrasEscrituras = new Set([...resueltos.map((d) => d.abs), ...enOtras, ...armadosAbs]);
     const copiaPropia = formaSimple ? GB.raizDeTrabajo(baseCwd) : null;
     const soloALaBase = new Set((formaSimple && copiaPropia ? deGit.aLaBase || [] : [])
@@ -1076,8 +1064,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       const quizasCodigo = isCodeFile(abs) || isManifestFile(abs) || (sinResolverDe.has(abs) && !extLiteral);
       const enProtegido = protegido(abs);
       // sin carril, la ruta grave donde cae (con un `cd` que no se sigue, en cualquiera de sus carpetas posibles)
+      // (un destino sin resolver, con el texto que se escribió: si nombra su carpeta, la carpeta entera)
       const grave = sinCarrilAhora() ? (relativosConCdSinSeguir.has(abs)
-        ? graveDondeCaiga(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(abs).raw).valor) : graveDondeCaiga(abs, cwd)) : null;
+        ? graveDondeCaiga(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(abs).raw).valor)
+        : graveDondeCaiga(sinResolverDe.has(abs) ? expandirRuta(cmdDestinos, sinResolverDe.get(abs).raw).valor : abs, cwd)) : null;
       // la grave de otra carpeta se pregunta aparte: la de la carpeta de partida se sigue juzgando como siempre
       if (grave && grave !== abs) {
         const rg = io.evaluate({ filePath: grave, sessionId, cwd, via, stateDir, installedRoots });

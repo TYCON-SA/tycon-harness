@@ -1049,6 +1049,72 @@ test('T38 HeredocQueElShellNoAbre_NoEscondeLoQueSigue', () => {
   });
 });
 
+// 🔴 Falla con: leer el comando sin mirar los cuerpos de los heredocs sin comillas, o pedir `:=` en `${…=`. Con una
+//    orden interna el cuerpo se expande en el shell actual: `$((SP=7))` ahí adentro asigna de verdad, y el destino ya no
+//    es /tmp/x (T-1334, medido con bash y zsh). `${SP::=7}` de zsh asigna siempre, y `$[SP=7]` también, en los dos.
+test('T38b BashWrite_LoQueAsignaElCuerpoDeUnHeredocOZsh_SigueSinResolver (T-1334)', () => {
+  const { estado, repo } = corral();
+  conEnv(ENV, () => {
+    for (const cmd of [
+      'SP=/tmp/x; echo <<EOF\n$((SP=7))\nEOF\ncat > $SP/a.cs <<EOF\nx\nEOF',
+      'SP=/tmp/x; : <<EOF\nhola $((SP=7)) chau\nEOF\necho hi > $SP/a.cs',
+      'SP=/tmp/x; read <<EOF\n${SP:=7}\nEOF\necho hi > $SP/a.cs',
+      'SP=/tmp/x; : <<"EOF" <<FIN\n$((SP=1))\nEOF\n$[SP=7]\nFIN\necho hi > $SP/a.cs',  // el segundo sí se expande
+      'SP=/tmp/x; : <<-EOF\n\t$((n))\n\tEOF\necho hi > $SP/a.cs',                       // n puede valer otra cuenta
+      'SP=/tmp/x; : ${SP::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; v=SP; : ${(P)v::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : $[SP=7]; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : "${SP[1]:=7}"; echo hi > $SP/a.cs',
+      // modificadores y banderas de zsh, y el nombre armado (la revisión de Fable)
+      'SP=/tmp/x; : ${=SP::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : ${~SP::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : ${^SP::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; v=SP; : ${(P)=v::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : ${(j:):)SP::=7}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : ${(P)${:-SP}::=7}; echo hi > $SP/a.cs',
+      `SP=/tmp/x; : \${(${'j:x:'.repeat(30)})SP::=7}; echo hi > $SP/a.cs`,
+      // bash: una cuenta en el índice o en el corte
+      'SP=/tmp/x; : ${BASH_VERSINFO[SP=7]}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : ${HOME:SP=9}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : <<EOF\n${=SP::=7}\nEOF\necho hi > $SP/a.cs',
+      // zsh: el subíndice sin llaves, en el renglón y en un cuerpo; una bandera más larga que cualquier tope
+      'SP=/tmp/x; : $a[SP=7]; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : <<EOF\n$a[SP=7]\nEOF\necho hi > $SP/a.cs',
+      `SP=/tmp/x; : \${(j:${'a'.repeat(300)}:)SP::=7}; echo hi > $SP/a.cs`,
+      // una expansión adentro corre el cierre: el `=` queda detrás del primer `}` o `]` (tercera vuelta de Fable)
+      'SP=/tmp/x; : ${BASH_VERSINFO[${i}+(SP=1)]}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : <<EOF\n${BASH_VERSINFO[${i}+(SP=1)]}\nEOF\necho hi > $SP/a.cs',
+      'SP=/tmp/x; : ${HOME:${i}:SP=2}; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : $a[$b[1]+(SP=1)]; echo hi > $SP/a.cs',
+      'SP=/tmp/x; : <<EOF\n${a[\nSP=1\n]}\nEOF\necho hi > $SP/a.cs',                   // partido en renglones
+      // `<<\EOF`: el cuerpo es texto, no comandos; el lector no lo abre y no puede leer `SP=7` como asignación
+      'SP=/tmp/x; : <<\\EOF\nSP=7\nEOF\necho hi > $SP/a.cs',
+    ]) {
+      const r = bash.destinosResueltos(cmd, repo, 'linux');
+      assert.ok(r.length && r.every((d) => d.sinResolver.length), `sigue sin resolver: ${JSON.stringify(cmd)} => ${JSON.stringify(r)}`);
+    }
+    // lo que no asigna se sigue leyendo: un cuerpo entre comillas, una cuenta sin variables, una lectura `${SP:-…}`
+    for (const cmd of [
+      "SP=/tmp/x; : <<'EOF'\n$((SP=7)) ${SP:=7}\nEOF\necho hi > $SP/a.cs",
+      'SP=/tmp/x; cat <<EOF\n$((1+2)) ${SP:-x} $SP\nEOF\necho hi > $SP/a.cs',
+      'SP=/tmp/x; echo "${SP:-a=b} ${SP%%=*} ${SP/a=b/c} ${SP}=1"; echo hi > $SP/a.cs',
+      'SP=/tmp/x; echo "${1#*=} ${arr[0]%=*} $a[1] ${HOME:-${USERPROFILE}}"; echo hi > $SP/a.cs',
+      // entre comillas simples no se expande: un `${…}` de otro programa no es del shell
+      "SP=/tmp/x; node -e 'console.log(`${xs.map(x => x.id)}`)'; echo hi > $SP/a.cs",
+      "SP=/tmp/x; echo 'if: ${{ github.ref == 1 }}'; echo hi > $SP/a.cs",
+    ]) {
+      const r = bash.destinosResueltos(cmd, repo, 'linux');
+      assert.ok(r.length && r.every((d) => !d.sinResolver.length), `se lee: ${JSON.stringify(cmd)} => ${JSON.stringify(r)}`);
+    }
+    // miles de `${a` y `$a[` sin cerrar, en un renglón y en un cuerpo: el recorrido es lineal
+    const t0 = performance.now();
+    bash.destinosResueltos(`SP=/tmp/x; : <<EOF\n${'${a $a['.repeat(50000)}\nEOF\necho ${'${a $a['.repeat(50000)} > $SP/a.cs`, repo, 'linux');
+    assert.ok(performance.now() - t0 < 3000, `tardó ${Math.round(performance.now() - t0)} ms`);
+    const b = bash.handle(ev(`R=/tmp/x; echo <<EOF\n$((R=7))\nEOF\nR=${repo}; cat > $R/src/x.cs <<'EOF'\nint x;\nEOF`, repo), { stateDir: estado });
+    assert.ok(b && b.block && /EDICIÓN INVISIBLE/.test(b.block), 'una escritura al repo por variable sigue frenada');
+  });
+});
+
 // T-1195: un `<<` detrás de una cuenta YA CERRADA en el mismo renglón no se tomaba como heredoc, y el comando entero
 // quedaba sin leer («$SP sin resolver»). Mutación: dejar `trasCuenta` prendido hasta el final de la línea.
 test('T39 BashWrite_CuentaCerradaYHeredocEnElMismoRenglon_ResuelveLaVariable (T-1195)', () => {
@@ -1153,4 +1219,26 @@ test('GitConOutput_EscribeLoQueNombra: git log, diff o show con --output frenan 
       'echo HEAD | xargs git log --oneline',
     ]) assert.equal(freno(c), '', c);
   });
+});
+
+// T41 (T-1312) — las cuentas `$((…))` se leen en tiempo lineal: con un contador por renglón (`PASS=$((PASS+1))`), mirar
+// cada nombre que usan recorría el comando entero una vez por cuenta (16 s con 8000 renglones). Y `printf -vNOMBRE`, con
+// el nombre pegado, asigna como `printf -v NOMBRE`: el lector no afirma un destino que esa asignación cambia.
+test('T41 BashWrite_CuentasLineales_YPrintfVPegado', () => {
+  const { expandirRuta } = require('../lib/command-vars.js');
+  const contador = (n) => `D=/tmp/x\nPASS=0\n${'PASS=$((PASS+1))\n'.repeat(n)}echo > $D/f\n`;
+  // (la primera lectura de cada texto: el lector recuerda las asignaciones del último comando)
+  const medir = (texto) => { const t0 = process.hrtime.bigint(); expandirRuta(texto, '$D/f', { env: {} }); return Number(process.hrtime.bigint() - t0) / 1e6; };
+  const chico = medir(contador(1000));
+  const ms = medir(contador(8000));
+  assert.ok(ms < chico * 24 + 100, `con 8000 contadores tardó ${ms.toFixed(0)} ms y con 1000 ${chico.toFixed(0)} ms: no crece lineal`);
+  assert.equal(expandirRuta(contador(10), '$D/f', { env: {} }).valor, '/tmp/x/f');
+  // un elemento de arreglo con el mismo nombre (`SP[0]=…`) cambia la variable: el lector no afirma el valor viejo
+  for (const cmd of ['n=0; SP=/tmp/x; echo $((n)); SP[0]=/etc; cat > $SP/a.cs', 'SP=/tmp/x; SP[0]=/etc; cat > $SP/a.cs', 'SP=/tmp/x; SP[1]+=/y; cat > $SP/a.cs']) {
+    const d = bash.destinosResueltos(cmd, '/repo', 'linux').find((x) => /\$SP/.test(x.raw));
+    assert.ok(d && (d.sinResolver.length > 0 || d.abs === '/etc/a.cs'), `${cmd}: ${JSON.stringify(d)}`);
+  }
+  // bash escribe x4: el lector no puede decir x1
+  const r = expandirRuta('D=1; n=1; printf -vn D=4; : $((n++)); echo > x$D', 'x$D', { env: {} });
+  assert.ok(r.sinResolver.length > 0 || r.valor === 'x4', JSON.stringify(r));
 });

@@ -946,6 +946,57 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   }
 });
 
+// 🔴 Falla con: sin camino rápido ni historia, en el repo del arnés, lo grave que el shell alcanza sin que se lea su
+//    nombre literal pasaba: un comodín que el shell expande a un control grave (`.githook?/pre-commit`,
+//    `scripts/hooks/*.js`; T-1310) y un nombre que sale de `$(…)` o de comillas invertidas dentro de una carpeta con
+//    controles graves (T-1311). Con la raíz del repo como destino (`cp x .`) el cartel mandaba a firmar un control que el
+//    comando no toca (T-1309), y el renglón del freno quedaba en gates.log sin el repo (T-1313)
+test('harness: sin carril, lo grave por un comodín o por un nombre armado frena; el cartel de la raíz y el repo del renglón (T-1309, T-1310, T-1311, T-1313)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.github/workflows/ci.yml', '.githooks/pre-commit', 'scripts/hooks/prod-access-guard.js', 'src/a.js', 'guides/story-format.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  const GRAVE = /RUTA DE RIESGO ALTO DEL ARNÉS/;
+  // T-1310: el comodín en una carpeta o en el nombre, como lo expande el shell
+  for (const cmd of [
+    'echo x >> .githook?/pre-commit', 'echo x >> .git*/pre-commit', 'echo x >> scripts/hook?/prod-access-guard.js',
+    "sed -i '' 's/a/b/' .gith*/workflows/ci.yml", 'echo x >> .github/*/ci.yml', "sed -i '' 's/a/b/' scripts/hooks/*.js",
+    'echo x >> scripts/hooks/prod-*', 'echo x >> scripts/hooks/pr?d-access-guard.js', 'echo x >> scripts/*/prod-access-guard.js',
+    "perl -pi -e 's/a/b/' scripts/hooks/*.js", 'echo x >> scripts/hoo[k]s/prod-access-guard.js',
+  ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
+  // T-1311: la carpeta se sabe y el nombre no: puede ser cualquier archivo de adentro
+  for (const cmd of [
+    'echo x >> scripts/hooks/$(echo prod-access-guard.js)', 'echo x >> scripts/hooks/`echo prod-access-guard.js`',
+    'echo x > scripts/hooks/$(date +%s).js', "sed -i '' 's/a/b/' scripts/hooks/$(echo prod-access-guard.js)",
+    'echo x >> .githooks/"$(echo pre-commit)"',
+  ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
+  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave
+  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md']) {
+    assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+  // T-1309: hacia la raíz del repo, el cartel dice que el destino es una carpeta y no manda a firmar un control de adentro
+  for (const cmd of ['cp /tmp/nota.md .', 'mv /tmp/nota.md ./']) {
+    const m = consola(cmd).block || '';
+    assert.match(m, GRAVE, cmd);
+    assert.match(m, /El destino es una carpeta/, `${cmd}: ${m}`);
+    assert.doesNotMatch(m, /"allowedFiles":\["\.githooks/, `${cmd}: ${m}`);
+  }
+  // T-1325: sin carril, un git restore o checkout que no se puede leer (una comilla en medio de una palabra) puede
+  // reponer cualquier archivo de su copia: si en ella hay algo grave, frena
+  for (const cmd of ['git restore .githooks/pre-comm"it"', 'git checkout -- .githooks/pre-c"omm"it', 'git restore -- .gith"ooks"']) {
+    assert.match(consola(cmd).block || '', GRAVE, cmd);
+  }
+  // T-1313: el renglón del freno en gates.log lleva el repo
+  const renglon = enHijo(tcg, `const fs=require('fs'),path=require('path');const io=require(${JSON.stringify(IO)});io.evaluate({filePath:process.argv[1],sessionId:'s-h',via:'Edit',stateDir:process.argv[2]});const l=fs.readFileSync(path.join(process.argv[2],'gates.log'),'utf8').trim().split('\\n').map(JSON.parse).filter((x)=>x.kind==='no-lane-high-risk');process.stdout.write(JSON.stringify(l))`, [path.join(clon, '.githooks', 'pre-commit')]);
+  assert.equal(renglon.length, 1, JSON.stringify(renglon));
+  assert.equal(fs.realpathSync(renglon[0].repoPath), fs.realpathSync(clon), JSON.stringify(renglon));
+});
+
 // 🔴 Falla con: la regla de la ruta grave sólo juzgaba los destinos que el lector ve en el comando de arriba. Pasaban
 //    `git mv`, la orden de un `find -exec` o de un `xargs`, lo de adentro de `bash -c`, `eval` o un heredoc a un shell,
 //    un guion corrido por nombre que escribe el control, un `rm` y el origen de un `mv` (pase del #2888, clases 3, 5 y 14)
@@ -987,7 +1038,7 @@ test('harness: sin camino rápido, una ruta grave escrita por un camino que el l
   ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   // lo parecido que no toca un control, o que sólo lo lee, sigue pasando
   for (const cmd of ['git mv docs/nota.md docs/nota2.md', "find docs -name '*.md' -exec sed -i '' s/a/b/ {} +", "find . -name '*.md' -exec sed -i '' s/a/b/ {} +",
-    "find docs -name '*.md' -delete", "ls docs/nota.md | xargs sed -i '' s/a/b/", "bash -c 'echo x >> docs/nota.md'", "eval 'echo x >> docs/nota.md'",
+    "find docs -name '*.md' -delete", "grep -rl a docs | xargs sed -i '' s/a/b/", "bash -c 'echo x >> docs/nota.md'", "eval 'echo x >> docs/nota.md'",
     "bash -c 'cat .githooks/pre-commit'", "find scripts -name '*.js' -exec grep -l x {} +", 'python3 nota.py', 'bash nota.sh', 'rm -f docs/nota.md',
     'mv docs/nota.md docs/viejo', "find . -name '*.js' | head", 'bash grande-nota.sh', 'find -L docs -name nota.md -delete']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);

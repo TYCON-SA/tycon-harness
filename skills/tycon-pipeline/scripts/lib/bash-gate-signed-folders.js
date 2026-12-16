@@ -421,4 +421,24 @@ function rutasNombradasEnTexto(texto) {
   return [...out];
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto };
+/**
+ * La primera ruta grave (por `primeraGrave`) que el comando escribe, borra o mueve por un camino que el lector de destinos
+ * no ve, o null. `porNombre`: lo que escriben los guiones corridos por nombre (`{ abs }`) y los que no se leen enteros
+ * (`{ g, aqui, escribe }`: cuentan las rutas que nombran a la vista si escriben); `guionesDeShell`, los de shell que corre
+ * (de uno grande, las rutas que nombra a la vista: cualquier renglón puede escribir). `dondeCae(raw, carpeta)` da las rutas
+ * absolutas donde puede caer un destino crudo.
+ */
+function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae }) {
+  const abs = [];
+  const nombradas = (texto, base) => { for (const r of rutasNombradasEnTexto(texto)) abs.push(resolveTarget(r, base, process.platform, { homeVariable: true })); };
+  for (const p of porNombre) {
+    if (p.abs) abs.push(...p.abs);
+    else if (p.escribe) nombradas(p.g.texto, p.aqui);
+  }
+  for (const g of guionesDeShell) if (g.grande && g.texto) nombradas(g.texto, g.carpeta || cwd);
+  const textos = guionesDeShell.filter((g) => !g.grande && g.texto).map((g) => ({ texto: g.texto, carpeta: g.carpeta || null }));
+  for (const { raw, carpeta } of rutasQueElLectorNoVe(cmd, cwd, textos)) abs.push(...dondeCae(raw, carpeta));
+  return primeraGrave([...new Set(abs)]);
+}
+
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector };
