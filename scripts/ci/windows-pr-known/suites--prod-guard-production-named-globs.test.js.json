@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:prod-guard-production-named-globs.test.js",
+  "task": "T-1136",
+  "why": "RegistroLocal_ComodinProductionSinNombreProtegido_Pasa (@fix-T-1067) falla en Windows",
+  "match": "^\\S+ \\(exit \\d+\\)"
+}

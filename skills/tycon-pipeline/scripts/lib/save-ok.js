@@ -400,11 +400,12 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
  *     el mismo segundo en que se escribió el índice, y un cambio del mismo tamaño quedaría fuera de la huella;
  *   · `env` trae la regla fija (conReglaDeGit): la configuración de la persona no la afloja;
  *   · un índice con archivos marcados para no mirarse (assume-unchanged, skip-worktree) se arma desde HEAD, como antes:
- *     la copia llevaría las marcas y `add -A` los saltearía.
+ *     la copia llevaría las marcas y `add -A` los saltearía;
+ *   · en Windows, desde HEAD (copiaElIndiceReal).
  * Sin índice real, o si algo de lo anterior falla, desde HEAD como siempre.
  */
 function indiceDesdeHead(repo, indice, env, tieneHead) {
-  if (tieneHead) {
+  if (tieneHead && copiaElIndiceReal()) {
     const delRepo = git(repo, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
     let copiado = false;
     if (delRepo.ok && delRepo.out) {
@@ -420,6 +421,14 @@ function indiceDesdeHead(repo, indice, env, tieneHead) {
   const r = git(repo, tieneHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], env);
   return r.ok ? { ok: true } : { ok: false, err: r.err };
 }
+/**
+ * ¿La huella puede partir de una copia del índice real en esta plataforma? En Windows no (T-1221): git de Windows anota
+ * como «último cambio» la fecha de creación del archivo, que no se mueve al editarlo, y no anota inodo. Un cambio del
+ * mismo tamaño con la fecha forzada hacia atrás pasaría por un archivo que no cambió, aun con la regla fija
+ * (core.trustctime), y una firma de guardar seguiría valiendo después de ese cambio. Ahí la huella se arma desde HEAD:
+ * más lenta, pero `add -A` vuelve a leer cada archivo.
+ */
+function copiaElIndiceReal(plataforma = process.platform) { return plataforma !== 'win32'; }
 // El entorno del índice aparte con la regla de git fija, para que la configuración de la persona no deje fuera de la
 // huella lo que desde cero entraba:
 //   · git mira también el instante del último cambio de cada archivo (core.trustctime, core.checkStat): con `false` o
@@ -1180,4 +1189,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
