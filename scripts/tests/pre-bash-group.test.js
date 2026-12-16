@@ -701,3 +701,49 @@ test('T26 PreBash_Report_OnlyWrittenMembers @story-10.27 @ac-15 @ac-16', (t) => 
   assert.ok(!ids.some((id) => /session-cap-guard/.test(id)), `el informe tampoco: ${ids.join(', ')}`);
   assert.ok(ids.some((id) => /safety-guard-pre\.sh/.test(id)), 'los que sí van, en el informe');
 });
+
+/** La línea de la entrada única en settings.json, o null. */
+const entradaDe = (C) => { const e = antes(leer(C)).find((x) => ah.isPreBashCmd(x.command)); return e ? e.command : null; };
+/** Corre el aplicador de Windows con otra carpeta de frenos (la de un enlace, una versión o una ruta con `$`). */
+function aplicarWindows(C, hooksDir) {
+  const r = spawnSync(process.execPath, [APPLY, '--settings', C.settings, '--hooks-dir', hooksDir, '--skills', path.join(ROOT, 'skills'), '--platform', 'windows',
+    '--list', LIST, '--effects', EFFECTS, '--report-out', path.join(C.base, 'r.txt'), '--json-out', path.join(C.base, 'r.json')], {
+    encoding: 'utf8', timeout: 120000, env: { PATH: process.env.PATH, ...fakeHomeEnv(C.home), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1' },
+  });
+  assert.strictEqual(r.status, 0, `el aplicador: ${r.stderr}`);
+  return r;
+}
+
+test('T27 PreBash_Windows_ByLink_LineUnchanged @story-10.27 @ac-15', { skip: EN_WINDOWS ? 'el enlace de juguete es un symlink' : false }, (t) => {
+  const C = casa(t);
+  aplicarWindows(C, path.join(ROOT, 'scripts', 'hooks'));
+  const antesDelEnlace = fs.readFileSync(C.settings, 'utf8');
+  fs.symlinkSync(ROOT, path.join(C.base, 'enlace'));
+  aplicarWindows(C, path.join(C.base, 'enlace', 'scripts', 'hooks'));
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), antesDelEnlace, 'por el enlace, la línea queda como estaba');
+});
+
+test('T27 PreBash_Windows_VersionFolderMembers_Rerooted @story-10.27 @ac-15', (t) => {
+  const C = casa(t);
+  const viejo = path.join(C.base, 'h', 'versions', '1', 'scripts', 'hooks');
+  const nuevo = path.join(C.base, 'h', 'harness', 'scripts', 'hooks');
+  for (const d of [viejo, nuevo]) fs.cpSync(path.join(ROOT, 'scripts', 'hooks'), d, { recursive: true });
+  aplicarWindows(C, viejo);
+  assert.match(entradaDe(C), /\/versions\/1\/scripts\/hooks\/safety-guard-pre\.sh"/, 'la máquina de antes corre los frenos de la versión');
+  aplicarWindows(C, nuevo);
+  assert.doesNotMatch(entradaDe(C), /\/versions\//, 'ningún freno se queda en la carpeta de la versión de antes');
+  assert.match(entradaDe(C), /\/harness\/scripts\/hooks\/safety-guard-pre\.sh"/);
+});
+
+test('T27 PreBash_Windows_UnsafeTree_OldEntryOut_NoDoubleRun @story-10.27 @ac-15', (t) => {
+  const C = casa(t);
+  aplicarWindows(C, path.join(ROOT, 'scripts', 'hooks'));
+  assert.ok(entradaDe(C), 'la entrada quedó registrada por la ruta sana');
+  const insegura = path.join(C.base, 'lab$x', 'scripts', 'hooks');
+  fs.cpSync(path.join(ROOT, 'scripts', 'hooks'), insegura, { recursive: true });
+  aplicarWindows(C, insegura);
+  assert.strictEqual(entradaDe(C), null, 'la entrada vieja sale: sus frenos van sueltos');
+  const veces = antes(leer(C)).filter((x) => alcanzaConsola(x.matcher) && /on-bash-write-gate\.js"/.test(x.command)).length;
+  assert.strictEqual(veces, 1, 'el freno de las skills corre una vez antes de cada comando');
+  assert.ok(!antes(leer(C)).some((x) => /\$/.test(x.command)), 'ningún comando con la ruta insegura');
+});

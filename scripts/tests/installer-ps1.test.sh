@@ -423,11 +423,12 @@ cat > "$HE/.claude/settings.json" <<'JSON'
   }
 }
 JSON
-# lo que queda sin los hooks del arnés: todo, menos el bloque `Bash|PowerShell` que estaba vacío y ahora es del arnés
+# lo que queda sin los hooks del arnés: todo, también el bloque `Bash|PowerShell` vacío (los frenos de consola van en la
+# entrada única, con `Bash|PowerShell|Monitor`, historia 10.27: ningún gancho del arnés de antes de cada comando lo toma)
 cat > "$T/e.left.json" <<'JSON'
 {
   "hooks": {
-    "PreToolUse": [ { "matcher": "Read", "hooks": [ { "type": "prompt", "prompt": "un hook sin command" } ] } ],
+    "PreToolUse": [ { "matcher": "Bash|PowerShell" }, { "matcher": "Read", "hooks": [ { "type": "prompt", "prompt": "un hook sin command" } ] } ],
     "PostToolUse": [ { "matcher": "Glob" } ],
     "Stop": [ { "hooks": [ { "type": "command", "command": "echo lab-stop" } ] } ]
   }
@@ -684,11 +685,20 @@ const fs = require('fs');
 const [file, needle] = process.argv.slice(2);
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
 const cmds = [];
+const bad = [];
 for (const bucket of Object.values(s.hooks || {})) for (const entry of bucket) for (const h of entry.hooks || []) {
-  if (h && typeof h.command === 'string' && h.command.includes(needle)) cmds.push(h.command);
+  if (!h || typeof h.command !== 'string' || !h.command.includes(needle)) continue;
+  // la entrada única de los frenos de consola (historia 10.27): `node "<pre-bash.js>" --member "<freno>" "<matcher>"…`,
+  // cada ruta en un nivel de comillas; cada freno cuenta como su comando, con el intérprete de su extensión
+  if (/\/pre-bash\.js" /.test(h.command)) {
+    if (!/^node "[^"$`]+"( --member "[^"$`]+" "[^"$`]+")+$/.test(h.command)) { bad.push(h.command); continue; }
+    for (const m of h.command.matchAll(/--member "([^"]*)"/g)) cmds.push(`${m[1].endsWith('.sh') ? 'bash' : 'node'} "${m[1]}"`);
+    continue;
+  }
+  cmds.push(h.command);
 }
 const viaBash = (c) => /^bash "[^"$`]+"$/.test(c);
-const bad = cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c));
+bad.push(...cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c)));
 if (bad.length) { console.log(bad.slice(0, 3).join(' · ')); process.exit(1); }
 console.log(`${cmds.length} ${cmds.filter(viaBash).length}`);
 JS
@@ -849,14 +859,16 @@ if [ "$RC" -eq 0 ] && [ "$(hook_n "$SO" PreToolUse '*' safety-guard-pre.sh)" = 1
 else no "(o) T91 un .sh ya registrado con otra forma de ruta (rc $RC): safety-guard está $(hook_n "$SO" PreToolUse '*' safety-guard-pre.sh) vez/veces ($(hook_n "$SO" PreToolUse "$BRAKE_M" safety-guard-pre.sh) con «Bash|PowerShell») como «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»; test-scope-guard «$(hook_cmd "$SO" PreToolUse 'Bash|PowerShell' test-scope-guard-pre.sh)» · $(brief "$T/o.out" 200)"; fi
 cp "$SO" "$T/o.settings.json"
 installer "$HO" "${HELD[@]}" > "$T/o2.out" 2>&1; RC2=$?
-if [ "$RC" -eq 0 ] && same_cmd "$T/o.settings.json" PreToolUse "$BRAKE_M" safety-guard-pre.sh 'bash "/c/lab/.claude/tycon-claude-guides/scripts/hooks/safety-guard-pre.sh"' && [ "$RC2" -eq 0 ] && cmp -s "$SO" "$T/o.settings.json"; then
-  ok "(o) ese .sh con otra forma de ruta y el matcher de antes conserva su comando tal cual (sólo cambia el matcher); la siguiente ejecución no cambia nada"
-else no "(o) un .sh con otra forma de ruta y el matcher de antes: tras la primera ejecución quedó «$(hook_cmd "$T/o.settings.json" PreToolUse '*' safety-guard-pre.sh)» (esperaba el de antes, bash \"/c/lab/…/safety-guard-pre.sh\"); la segunda (rc $RC2) $(cmp -s "$SO" "$T/o.settings.json" && echo 'no cambió nada' || echo "lo cambió a «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»")"; fi
+# ese freno pasa a la entrada única (historia 10.27) con la ruta de este clon: pre-bash.js lo lanza por su ruta del disco,
+# y la forma del bash de Git no la lee Node
+if [ "$RC" -eq 0 ] && same_cmd "$T/o.settings.json" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$SH_PREFIX\"$CLONE/scripts/hooks/safety-guard-pre.sh\"" && [ "$RC2" -eq 0 ] && cmp -s "$SO" "$T/o.settings.json"; then
+  ok "(o) ese .sh con otra forma de ruta y el matcher de antes pasa a la entrada única con la ruta del clon; la siguiente ejecución no cambia nada"
+else no "(o) un .sh con otra forma de ruta y el matcher de antes: tras la primera ejecución quedó «$(hook_cmd "$T/o.settings.json" PreToolUse '*' safety-guard-pre.sh)» (esperaba el del clon, dentro de la entrada única); la segunda (rc $RC2) $(cmp -s "$SO" "$T/o.settings.json" && echo 'no cambió nada' || echo "lo cambió a «$(hook_cmd "$SO" PreToolUse '*' safety-guard-pre.sh)»")"; fi
 # la forma actual: los .sh con el matcher nuevo y `bash "<ruta>"`, entre dos hooks ajenos. Quedan
 # una vez cada uno, en su mismo lugar y con su mismo matcher; lo ajeno queda; la segunda corrida no cambia nada.
 HW3A="$(new_home w3a-bare-bash)"; mkdir -p "$HW3A/.claude"; ln -s "$CLONE" "$HW3A/.claude/agent-skills"; SW3A="$HW3A/.claude/settings.json"
 printf '{\n  "hooks": {\n    "PreToolUse": [ { "matcher": "Bash|PowerShell|Monitor", "hooks": [\n      { "type": "command", "command": "echo lab-antes" },\n      { "type": "command", "command": "bash \\"%s/scripts/hooks/safety-guard-pre.sh\\"" } ] },\n      { "matcher": "Bash|PowerShell", "hooks": [\n      { "type": "command", "command": "bash \\"%s/scripts/hooks/test-scope-guard-pre.sh\\"" },\n      { "type": "command", "command": "echo lab-despues" } ] } ]\n  }\n}\n' "$CLONE" "$CLONE" > "$SW3A"
-w3a_order() { node -e 'const s=require(process.argv[1]);const b=(s.hooks.PreToolUse||[]).filter((e)=>/^Bash\|PowerShell(\|Monitor)?$/.test(e.matcher));console.log(b.length?b.flatMap((e)=>e.hooks).map((h)=>/^echo /.test(h.command)?h.command.slice(5):h.command.split("/").pop().replace(/"$/,"")).filter((x)=>/^lab-|guard-pre/.test(x)).join(" "):"sin bloque")' "$1" 2>&1; }   # <settings>: lo ajeno y los dos frenos, en su orden (el freno en su bloque, con Monitor)
+w3a_order() { node -e 'const s=require(process.argv[1]);const b=(s.hooks.PreToolUse||[]).filter((e)=>/^Bash\|PowerShell(\|Monitor)?$/.test(e.matcher));console.log(b.length?b.flatMap((e)=>e.hooks).flatMap((h)=>/^echo /.test(h.command)?[h.command.slice(5)]:/\/pre-bash\.js" /.test(h.command)?[...h.command.matchAll(/--member "([^"]*)"/g)].map((m)=>m[1].split("/").pop()):[h.command.split("/").pop().replace(/"$/,"")]).filter((x)=>/^lab-|guard-pre/.test(x)).join(" "):"sin bloque")' "$1" 2>&1; }   # <settings>: lo ajeno y los dos frenos, en su orden (dentro de la entrada única, historia 10.27, en el orden de sus frenos)
 installer "$HW3A" "${HELD[@]}" > "$T/w3a1.out" 2>&1; RC=$?
 cp "$SW3A" "$T/w3a.settings.json"
 installer "$HW3A" "${HELD[@]}" > "$T/w3a2.out" 2>&1; RC2=$?
@@ -894,8 +906,13 @@ for (const spec of specs) {
   const relpath = spec.slice(spec.lastIndexOf('|') + 1);
   const bucket = [];
   for (const entry of s.hooks[event] || []) {
-    const kept = (entry.hooks || []).filter((h) => !String(h.command || '').endsWith('/' + relpath + '"'));
-    gone += (entry.hooks || []).length - kept.length;
+    // un freno de la entrada única de los frenos de consola (historia 10.27) sale de su línea: `--member "<ruta>" "<matcher>"`
+    for (const h of entry.hooks || []) {
+      if (!/\/pre-bash\.js" /.test(String(h.command || ''))) continue;
+      h.command = h.command.replace(/ --member "([^"]*)" "[^"]*"/g, (all, file) => (file.endsWith('/' + relpath) ? (gone++, '') : all));
+    }
+    const kept = (entry.hooks || []).filter((h) => !String(h.command || '').endsWith('/' + relpath + '"') && !/\/pre-bash\.js"$/.test(String(h.command || '')));
+    gone += (entry.hooks || []).filter((h) => String(h.command || '').endsWith('/' + relpath + '"')).length;
     if (kept.length) { entry.hooks = kept; bucket.push(entry); }
   }
   if (bucket.length) s.hooks[event] = bucket; else delete s.hooks[event];
@@ -987,8 +1004,8 @@ else no "(q) T93 un .sh con \\r\\n ya registrado (rc $RC): está $(hook_n "$SK" 
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
 HV="$(new_home crlf-check)"
 crlf_installer "$HV" "${HELD[@]}" -- -Check > "$T/v.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(crlf_notice "$T/v.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/v.out" && grep -q '+ PreToolUse .*test-scope-guard-pre\.sh' "$T/v.out" && [ -z "$(listing "$HV")" ]; then
-  ok "(q) T93 -Check con un .sh con \\r\\n: lo dice con su remedio, no lo cuenta entre los que faltan (el sano sí) y no escribe nada"
+if [ "$RC" -eq 0 ] && [ "$(crlf_notice "$T/v.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/v.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/v.out" && [ -z "$(listing "$HV")" ]; then
+  ok "(q) T93 -Check con un .sh con \\r\\n: lo dice con su remedio, no lo cuenta entre los que faltan (el sano va en la entrada única) y no escribe nada"
 else no "(q) T93 -Check con un .sh con \\r\\n (rc $RC): $(crlf_notice "$T/v.out") aviso(s) · $(brief "$T/v.out" 200)"; fi
 # el espejo: en el clon sano, ni un aviso de finales de línea ni de guion que falta
 if ! grep -q 'rm --cached' "$T/t.out" && ! grep -q 'no está en el disco' "$T/t.out"; then ok "(q) T93 el espejo: con el clon sano no hay aviso de \\r\\n ni de guion que falta"
@@ -1027,8 +1044,8 @@ else no "(s) el espejo en la misma ejecución: test-scope $(hook_n "$SQ" PreTool
 # con -Check: lo dice, no lo cuenta entre «los que faltan» (correr el instalador no lo registraría) y no escribe nada
 HQC="$(new_home unreadable-check)"
 unread_installer "$HQC" "${HELD[@]}" -- -Check > "$T/qc.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(unread_notice "$T/qc.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out" && grep -q '+ PreToolUse .*test-scope-guard-pre\.sh' "$T/qc.out" && [ -z "$(listing "$HQC")" ]; then
-  ok "(s) -Check con un .sh que no se puede leer: lo dice con el motivo, no lo cuenta entre los que faltan (el legible sí) y no escribe nada"
+if [ "$RC" -eq 0 ] && [ "$(unread_notice "$T/qc.out")" = 1 ] && ! grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out" && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/qc.out" && [ -z "$(listing "$HQC")" ]; then
+  ok "(s) -Check con un .sh que no se puede leer: lo dice con el motivo, no lo cuenta entre los que faltan (el legible va en la entrada única) y no escribe nada"
 else no "(s) -Check con un .sh que no se puede leer (rc $RC): $(unread_notice "$T/qc.out") aviso(s) · contado entre los que faltan: $(grep -c '+ PreToolUse .*safety-guard-pre\.sh' "$T/qc.out") · $(brief "$T/qc.out" 200)"; fi
 # el espejo: el mismo guion, legible y sano, en la corrida siguiente → registrado, sin aviso (era «se vuelve a intentar»)
 make_readable
@@ -1050,7 +1067,7 @@ make_readable
 # comilla doble en la ruta del clon o de la carpeta de usuario, el shell leería OTRA cosa. Ese hook no se registra y una
 # línea lo dice (el guion y qué carácter); nunca un comando roto. El espejo —un espacio en la carpeta, que sí se
 # registra— es el caso de (o).
-unsafe_cmds() { node -e 'const s=require(process.argv[1]);let n=0,all=0;for(const b of Object.values(s.hooks||{}))for(const e of b)for(const h of e.hooks||[]){all++;const c=String(h.command||"");if(/[$`]/.test(c)||(c.match(/"/g)||[]).length!==2)n++;}console.log(n+" de "+all)' "$1" 2>&1; }   # <settings>: «<comandos con $, acento grave o comillas de más> de <todos>»
+unsafe_cmds() { node -e 'const s=require(process.argv[1]);let n=0,all=0;for(const b of Object.values(s.hooks||{}))for(const e of b)for(const h of e.hooks||[]){const c=String(h.command||"");if(/\/pre-bash\.js" /.test(c)){if(/[$`]/.test(c)||!/^node "[^"]+"( --member "[^"]+" "[^"]+")+$/.test(c))n++;for(const m of c.matchAll(/--member "([^"]*)"/g)){all++;if(/[$`]/.test(m[1]))n++;}continue;}all++;if(/[$`]/.test(c)||(c.match(/"/g)||[]).length!==2)n++;}console.log(n+" de "+all)' "$1" 2>&1; }   # <settings>: «<comandos con $, acento grave o comillas de más> de <todos>»
 unsafe_notice() { grep 'NO quedó registrado' "$1" | grep 'su ruta trae' | grep -c "$2"; }   # <salida> <texto>: las líneas de ruta insegura que traen ese texto
 DOLLAR_DIR="$T/lab\$usr"; mkdir -p "$DOLLAR_DIR"
 # (1) la carpeta de usuario trae `$`: los guiones de las skills (su ruta pasa por ~/.claude) no se registran; los del clon,
@@ -1218,8 +1235,8 @@ else no "(u) AC 34 · con el candado tomado (rc $RC): $(grep -c 'otra sesión es
 # -Check no se juzga con ninguna salud: lista los .sh entre los que faltan aunque lo lance un harness.js anterior
 HMC="$(new_home old-harness-check)"
 installer "$HMC" "$OLD_HARNESS" "${TEAM[@]}" -- -Check > "$T/m5.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && grep -q '+ PreToolUse .*safety-guard-pre\.sh' "$T/m5.out" && [ "$(deferred_notice "$T/m5.out")" = 0 ] && [ -z "$(listing "$HMC")" ]; then ok "(u) -Check lanzado por un harness.js de antes: lista los .sh entre los que faltan, sin la línea, y no escribe nada"
-else no "(u) -Check lanzado por un harness.js de antes (rc $RC): $(grep -c '+ PreToolUse .*\.sh' "$T/m5.out") .sh listado(s), $(deferred_notice "$T/m5.out") línea(s) · $(brief "$T/m5.out" 200)"; fi
+if [ "$RC" -eq 0 ] && grep -q '+ PreToolUse .*@tcg:pre-bash\.js' "$T/m5.out" && [ "$(deferred_notice "$T/m5.out")" = 0 ] && [ -z "$(listing "$HMC")" ]; then ok "(u) -Check lanzado por un harness.js de antes: lista los .sh entre los que faltan (dentro de la entrada única, historia 10.27), sin la línea, y no escribe nada"
+else no "(u) -Check lanzado por un harness.js de antes (rc $RC): $(grep -c '+ PreToolUse .*@tcg:pre-bash\.js' "$T/m5.out") entrada(s) única(s) listada(s), $(deferred_notice "$T/m5.out") línea(s) · $(brief "$T/m5.out" 200)"; fi
 
 # ── (v) Ps1_ShellMatcherWidened_OneEntryPerScript ────────────────────────────────────────────────────
 # En Windows Claude Code corre los comandos con su herramienta PowerShell, y un hook con matcher `Bash` solo no se dispara
@@ -1284,7 +1301,8 @@ JS
 HW="$(new_home widen)"; SW="$HW/.claude/settings.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n0.out" 2>&1
 node "$T/widen.js" old "$SW" "$SW"; cp "$SW" "$T/n.old.json"
-if [ "$(node "$T/widen.js" state "$SW")" != "15 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «15 2/2»)"; fi
+# 16: los 10 frenos de la entrada única (historia 10.27), sueltos como antes, y 6 guiones sueltos de siempre
+if [ "$(node "$T/widen.js" state "$SW")" != "16 2/2" ]; then no "(v) no pude armar la settings.json de antes: «$(node "$T/widen.js" state "$SW")» (esperaba «16 2/2»)"; fi
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n1.out" 2>&1; RC=$?
 BAD="$(wrong_counts "$SW" 1 "${SHELL_ROWS[@]}")"
 RB="$(hook_n "$SW" PostToolUse 'Bash|PowerShell' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse 'Edit|Write' rebuild-before-verify.js)$(hook_n "$SW" PostToolUse '*' rebuild-before-verify.js)"
@@ -1292,9 +1310,10 @@ if [ "$RC" -eq 0 ] && [ -z "$BAD" ] && [ "$RB" = 112 ] && [ "$(node "$T/widen.js
   ok "(v) una settings.json de antes (matcher «Bash»): cada guion queda UNA vez, con «Bash|PowerShell»; rebuild-before-verify.js sigue también con «Edit|Write»; lo ajeno sigue con «Bash»"
 else no "(v) una settings.json de antes (rc $RC):${BAD:- —} · rebuild «${RB}» (esperaba 112) · estado «$(node "$T/widen.js" state "$SW")» (esperaba «0 2/2») · $(brief "$T/n1.out" 200)"; fi
 N="$(grep -c 'matcher ampliado' "$T/n1.out")"
+NG="$(grep -- '- PreToolUse' "$T/n1.out" | grep -c 'lo corre la entrada única')"
 OLD_SG="$(node -e 'const s=require(process.argv[1]);for(const e of s.hooks.PreToolUse)for(const h of e.hooks)if(/safety-guard-pre\.sh"$/.test(h.command))console.log(h.command)' "$T/n.old.json")"
-if [ "$N" = 15 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (15) y el guion conserva su comando tal cual"
-else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 15); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
+if [ "$N" = 6 ] && [ "$NG" = 10 ] && same_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh "$OLD_SG"; then ok "(v) el reporte dice cada matcher ampliado (6) y cada freno que pasa a la entrada única (10), y el guion conserva su comando"
+else no "(v) el reporte nombra $N matcher(s) ampliado(s) (esperaba 6) y $NG freno(s) que pasan a la entrada única (esperaba 10); safety-guard quedó «$(hook_cmd "$SW" PreToolUse "$BRAKE_M" safety-guard-pre.sh)» (antes «${OLD_SG}»)"; fi
 cp "$SW" "$T/n.after.json"
 installer "$HW" "${HELD[@]}" "${TEAM[@]}" > "$T/n2.out" 2>&1; RC=$?
 if [ "$RC" -eq 0 ] && cmp -s "$SW" "$T/n.after.json"; then ok "(v) una segunda ejecución deja settings.json byte a byte igual"
@@ -1304,15 +1323,15 @@ HW2="$(new_home widen-both)"; SW2="$HW2/.claude/settings.json"
 installer "$HW2" "${HELD[@]}" "${TEAM[@]}" > "$T/n3.out" 2>&1
 node "$T/widen.js" both "$SW2" "$SW2"
 installer "$HW2" "${HELD[@]}" "${TEAM[@]}" > "$T/n4.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ -z "$(wrong_counts "$SW2" 1 "${SHELL_ROWS[@]}")" ] && grep -- '- PreToolUse' "$T/n4.out" | grep 'safety-guard-pre\.sh' | grep 'matcher viejo' >/dev/null; then
+if [ "$RC" -eq 0 ] && [ -z "$(wrong_counts "$SW2" 1 "${SHELL_ROWS[@]}")" ] && grep -- '- PreToolUse' "$T/n4.out" | grep 'safety-guard-pre\.sh' | grep 'lo corre la entrada única' >/dev/null; then
   ok "(v) el viejo y el nuevo a la vez: queda uno, y se dice"
 else no "(v) el viejo y el nuevo a la vez (rc $RC):$(wrong_counts "$SW2" 1 "${SHELL_ROWS[@]}") · $(grep 'safety-guard' "$T/n4.out" | head -1 | cut -c1-200)"; fi
 # -Check sobre la de antes: sale 0, no escribe, y nombra lo que falta con su matcher nuevo
 HW3="$(new_home widen-check)"; mkdir -p "$HW3/.claude"; ln -s "$CLONE" "$HW3/.claude/agent-skills"; cp "$T/n.old.json" "$HW3/.claude/settings.json"
 installer "$HW3" "${HELD[@]}" "${TEAM[@]}" -- -Check > "$T/n5.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && grep -q "+ PreToolUse (matcher='$BRAKE_M') → @tcg:safety-guard-pre.sh" "$T/n5.out"; then
-  ok "(v) -Check sobre la de antes: sale 0, no escribe y nombra el freno con su matcher nuevo"
-else no "(v) -Check sobre la de antes (rc $RC): $(grep -m1 'safety-guard' "$T/n5.out" | cut -c1-200) · $(cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && echo 'sin escribir' || echo 'ESCRIBIÓ')"; fi
+if [ "$RC" -eq 0 ] && cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && grep -q "+ PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:pre-bash.js" "$T/n5.out"; then
+  ok "(v) -Check sobre la de antes: sale 0, no escribe y nombra la entrada única que lleva al freno"
+else no "(v) -Check sobre la de antes (rc $RC): $(grep -m1 'pre-bash' "$T/n5.out" | cut -c1-200) · $(cmp -s "$HW3/.claude/settings.json" "$T/n.old.json" && echo 'sin escribir' || echo 'ESCRIBIÓ')"; fi
 
 # ═══ el sync de bloques: un marcador `requires-integration` CASI bien escrito ═══════════════
 # Los seis bloques de juguete de integrations-off.test.sh (T32), por el .sh y por el .ps1: el CLAUDE.md, byte a byte.
@@ -1502,6 +1521,8 @@ for ev, groups in (s.get("hooks") or {}).items():
         for h in g.get("hooks", []):
             for q in re.findall(r'"([^"]+)"', h.get("command", "")):
                 q = q.replace("\\", "/")
+                # la entrada única de los frenos de consola (historia 10.27) cuenta por sus frenos, no por su lanzador
+                if q.endswith("/scripts/hooks/pre-bash.js"): continue
                 if "/scripts/hooks/" in q: print("%s:@tcg:%s" % (ev, q.split("/scripts/hooks/", 1)[1]))
                 elif "/skills/" in q: print("%s:%s" % (ev, q.split("/skills/", 1)[1]))
 PY

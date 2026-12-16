@@ -1118,24 +1118,47 @@ function applyToSettings(settings, o) {
     // la entrada del grupo de frenos de consola lleva sus frenos como argumentos, en el orden de la lista; uno que falta
     // en el disco o con una ruta que un shell leería mal no va, y se dice como si fuera suelto
     const sameFile = (a, b) => (windows ? fwd(a).toLowerCase() === fwd(b).toLowerCase() : a === b || fileId(a) === fileId(b));
+    // en Windows un freno de la entrada se reconoce como un gancho suelto: por su ruta dentro del repo, llegue por el clon,
+    // por el enlace o con otras mayúsculas, si el archivo escrito existe y no es de la carpeta de una versión (seguir ahí
+    // es correr los frenos de antes de actualizar, como un gancho suelto: deUnaVersion)
+    const sameMember = (written, spec, maCmd) => (windows
+      ? fwd(written).toLowerCase().endsWith(`/${repoPathOf(spec).toLowerCase()}`) && fs.existsSync(written) && !deUnaVersion(written, { spec })
+      : sameFile(written, maCmd));
     // lanzado por un harness.js de antes (deferSh): un freno .sh de la entrada única se trata como uno suelto. Si la
     // entrada ya lo lleva, queda en su línea y no va al informe; si no lo lleva, no entra en esta ejecución y se dice
-    let heldFiles = [];
-    if (deferSh && Array.isArray(h.members)) {
+    // los frenos que la entrada registrada ya lleva en su línea
+    let prevFiles = [];
+    if (Array.isArray(h.members)) {
       for (const entry of Array.isArray(hooks[h.event]) ? hooks[h.event] : []) {
         const cur = entry && Array.isArray(entry.hooks) ? entry.hooks.find((hk) => sameHook(cmdOf(hk), h, abs, runner)) : null;
-        if (cur) { heldFiles = preBashMembersOf(cmdOf(cur)).map((x) => x.file); break; }
+        if (cur) { prevFiles = preBashMembersOf(cmdOf(cur)).map((x) => x.file); break; }
       }
     }
+    const heldFiles = deferSh ? prevFiles : [];
     const groupMembers = [];
     for (const m of h.members || []) {
       const ma = resolve(m.spec);
       const maCmd = windows ? fwd(ma) : ma;
-      if (!fs.existsSync(ma)) { r.missing.push({ event: h.event, matcher: m.matcher, relpath: m.spec, label: `freno de la entrada única (${nameOf(m.spec)})` }); continue; }
+      if (!fs.existsSync(ma)) {
+        r.missing.push({ event: h.event, matcher: m.matcher, relpath: m.spec, label: `freno de la entrada única (${nameOf(m.spec)})` });
+        if (windows) r.notInstalled.push({ kind: 'missing', event: h.event, relpath: nameOf(m.spec), repo: repoOf(m.spec) });
+        continue;
+      }
       const mch = unsafeChar(maCmd) || unsafeChar(m.matcher);
       if (mch) { r.notInstalled.push({ kind: 'unsafe-path', event: h.event, relpath: nameOf(m.spec), repo: repoOf(m.spec), path: maCmd, char: mch }); continue; }
       const held = deferSh && runnerFor(m.spec) === 'bash';
-      if (held && !heldFiles.some((f) => sameFile(f, maCmd))) { if (!r.deferred.includes(nameOf(m.spec))) r.deferred.push(nameOf(m.spec)); continue; }
+      if (held && !heldFiles.some((f) => sameMember(f, m.spec, maCmd))) { if (!r.deferred.includes(nameOf(m.spec))) r.deferred.push(nameOf(m.spec)); continue; }
+      // en Windows un freno .sh de la entrada pasa por lo mismo que uno suelto: con finales \r\n (sale 255 y no frena) o
+      // sin poder leerlo, no entra; si ya estaba registrado (en la entrada o suelto), queda y se avisa
+      const mEol = windows && runnerFor(m.spec) === 'bash' ? crlfOnDisk(ma) : null;
+      if (mEol && (!mEol.ok || mEol.crlf)) {
+        const was = prevFiles.some((f) => sameMember(f, m.spec, maCmd))
+          || r.removed.some((x) => x.event === h.event && x.relpath === m.spec && x.why === PRE_BASH_WHY);
+        const kind = mEol.ok ? 'crlf' : 'unverified';
+        const extra = mEol.ok ? {} : { path: maCmd, reason: mEol.reason };
+        r.notInstalled.push(Object.assign({ kind: was ? `${kind}-registered` : kind, event: h.event, relpath: nameOf(m.spec), repo: repoOf(m.spec) }, extra));
+        if (!was) continue;
+      }
       groupMembers.push({ spec: m.spec, file: maCmd, matcher: m.matcher, held });
     }
     // los frenos que la entrada única lleva de verdad en su línea: el informe nombra éstos, no los que pidió la lista
@@ -1145,13 +1168,26 @@ function applyToSettings(settings, o) {
     const memberArgs = groupMembers.map((m) => ` --member "${m.file}" "${m.matcher}"`).join('');
     const command = `${headOf(h, runner)} "${absCmd}"${memberArgs}`;
     // la entrada del grupo no pasa por `reform` (que la rearmaría sin sus argumentos): se compara entera. La cabeza (el
-    // intérprete y el guion) queda como estaba escrita si `reform` no la cambiaría, y los frenos van si son otros
+    // intérprete y el guion) queda como estaba escrita si `reform` no la cambiaría, y los frenos van si son otros; un freno
+    // que ya estaba queda con su ruta como estaba escrita (correr el aplicador por el enlace o por el clon no cambia la línea)
     const regroup = (cur) => {
       const headFix = reform(preBashHead(cur), runner, h, absCmd);
       const now = preBashMembersOf(cur);
-      const same = now.length === groupMembers.length && now.every((x, i) => x.matcher === groupMembers[i].matcher && sameFile(x.file, groupMembers[i].file));
+      const same = now.length === groupMembers.length && now.every((x, i) => x.matcher === groupMembers[i].matcher && sameMember(x.file, groupMembers[i].spec, groupMembers[i].file));
       if (headFix === null && same) return null;
-      return `${headFix === null ? preBashHead(cur) : headFix}${memberArgs}`;
+      // un freno que la entrada llevaba y que la lista ya no le da (apagado por su variable o por el perfil) sale, y se
+      // dice como cuando se saca uno suelto
+      const own = new Set((h.members || []).map((m) => m.spec));
+      for (const x of now) {
+        const off = (o.list.hooks || []).find((s) => isPreBashMember(s) && !own.has(s.spec)
+          && fwd(x.file).toLowerCase().endsWith(`/${repoPathOf(s.spec).toLowerCase()}`));
+        if (off && !r.removed.some((y) => y.event === h.event && y.relpath === off.spec)) r.removed.push({ event: h.event, relpath: off.spec, why: 'sale de la entrada única de los frenos de consola: apagado' });
+      }
+      const args = groupMembers.map((m) => {
+        const was = now.find((x) => x.matcher === m.matcher && sameMember(x.file, m.spec, m.file));
+        return ` --member "${was ? was.file : m.file}" "${m.matcher}"`;
+      }).join('');
+      return `${headFix === null ? preBashHead(cur) : headFix}${args}`;
     };
     const eol = windows && isSh ? crlfOnDisk(abs) : null;
     const crlf = !!(eol && eol.ok && eol.crlf);
@@ -1358,9 +1394,14 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
   const { decision: decided, notices: startupNotices } = withStartupDispatch(decide(list, { env: envSw, integ, profile, minimalIds, platform, has }), { on: startupHere && startupDispatchOn(envSw), list, previous: previousNotices });
   // la entrada única de los frenos de consola, si su guion está en el árbol que se registra (una copia parcial no la
   // trae: cada freno suelto, como antes). Lo que nombraba la entrada registrada cuenta para lo que queda «como está»
-  const preBashHere = fs.existsSync(path.join(hooksDir, nameOf(PRE_BASH_SPEC)));
+  // …ni una ruta que un shell leería mal (`$`, acento grave, comilla): la entrada no se podría registrar y se llevaría a
+  // sus frenos, también a los de rutas sanas. Así, cada freno suelto, como antes, y no se registra sólo el de ruta insegura
+  const preBashFile = path.join(hooksDir, nameOf(PRE_BASH_SPEC));
+  const preBashHere = fs.existsSync(preBashFile) && !unsafeChar(windows ? fwd(preBashFile) : preBashFile);
   const deferShHere = windows && env.TYCON_HARNESS_LOCK_HELD === '1' && env.TYCON_HARNESS_GIT_BASH_HEALTH !== '1' && !a.check;
-  const decision = preBashHere ? withPreBashGroup(decided, { list, previous: preBashPrevious(settings, list), deferSh: deferShHere }).decision : decided;
+  // con la ruta insegura, la entrada que ya estaba registrada (por otra ruta) sale: sus frenos van sueltos y no corren dos veces
+  const decision = preBashHere ? withPreBashGroup(decided, { list, previous: preBashPrevious(settings, list), deferSh: deferShHere }).decision
+    : fs.existsSync(preBashFile) && !decided.known.includes(PRE_BASH_SPEC) ? Object.assign({}, decided, { known: decided.known.concat(PRE_BASH_SPEC) }) : decided;
   // el intérprete de los hooks `.js`: mirando el disco, también si este instalador corre suelto
   const interp = require('./harness/harness-node.js').interpreter({ env, platform: windows ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform) });
   // antes de todo, lo que pasa por un lugar viejo pasa al nuevo: así el resto lo reconoce por su ruta de hoy
