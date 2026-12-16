@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:bash-write-false-story.test.js",
+  "task": "T-1148",
+  "why": "en Windows un perl en el lugar sobre un .sh de la carpeta temporal frena como historia escrita por consola",
+  "match": "^\\S+ \\(exit \\d+\\)"
+}

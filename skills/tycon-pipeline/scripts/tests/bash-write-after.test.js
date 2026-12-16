@@ -798,6 +798,28 @@ test('WriteAfter_BrakeSlotOccupied_StillStops @story-8.320 @ac-7', () => {
   for (const raro of ['null', '0', '""', '{}']) { fs.writeFileSync(path.join(frenadas, 's1.json'), raro); assert.ok(foto.readBrake(l.estado, 's1'), raro); }
 });
 
+// 🔴 Falla con: con Node 25, fs.rmSync sobre un enlace colgado vuelve sin error y deja el enlace: liberar no saca un
+//    enlace colgado del lugar del freno (la sesión sigue frenada) y el deshacer da por borrado un enlace nuevo (T-1230).
+test('WriteAfter_DanglingLink_ClearedAndUndone_T1230 @story-8.320 @ac-7', () => {
+  const foto = require('../lib/protected-photo.js');
+  const l = lab();
+  const frenadas = path.join(l.estado, 'write-photos', 'stopped');
+  fs.mkdirSync(frenadas, { recursive: true });
+  const lugar = path.join(frenadas, 's1.json');
+  fs.symlinkSync(path.join(l.base, 'no-existe'), lugar);
+  assert.ok(foto.readBrake(l.estado, 's1'), 'un enlace colgado en el lugar del freno frena');
+  foto.clearBrake(l.estado, 's1');
+  assert.throws(() => fs.lstatSync(lugar), /ENOENT/, 'liberar sacó el enlace colgado');
+  assert.strictEqual(foto.readBrake(l.estado, 's1'), null, 'liberada, ya no');
+  // el deshacer de algo nuevo que es un enlace colgado
+  const nuevo = l.f('specs/enlace-nuevo.md');
+  fs.symlinkSync(path.join(l.base, 'tampoco-existe'), nuevo);
+  const real = fs.realpathSync(l.repo);
+  const r = foto.undo({ bases: [[l.repo, real]] }, [{ abs: nuevo, deshacer: 'borrar' }], { stateDir: l.estado });
+  assert.deepStrictEqual(r.fallas, [], 'el deshacer no pudo');
+  assert.throws(() => fs.lstatSync(nuevo), /ENOENT/, 'el deshacer dio por borrado un enlace que quedó');
+});
+
 // 🔴 Falla con: el comando agrega a la conversación una llamada falsa y el registro de esa llamada, y lo suyo no se
 //    deshace; o un comando cualquiera resucita el marcador que otra sesión cerró.
 test('WriteAfter_ForgedConversationAndOtherSessionsMarker @story-8.320 @ac-11', () => {

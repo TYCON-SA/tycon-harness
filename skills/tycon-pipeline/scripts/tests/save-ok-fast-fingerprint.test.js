@@ -13,7 +13,7 @@
  *     preparado de forma rara: un ignorado agregado a mano, uno de HEAD sacado del índice, un cambio preparado y
  *     deshecho en el disco, uno preparado y vuelto a editar, archivos marcados para no mirarse, un cambio del mismo
  *     tamaño en el segundo del índice;
- *   · con índice real, la huella parte de él (no de cero); sin índice, como siempre;
+ *   · con índice real, la huella parte de él (no de cero), salvo en Windows (T-1221); sin índice, como siempre;
  *   · el índice real del repo no cambia.
  *
  * Cada caso con su repo de juguete en una carpeta temporal y su casa (HOME).
@@ -39,6 +39,7 @@ cp.spawnSync = function (file, args, ...rest) {
   return realSpawnSync.call(this, file, args, ...rest);
 };
 const S = require('../lib/save-ok.js');
+const WIN = process.platform === 'win32';
 
 function toyRepo(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'save-ok-fast-')));
@@ -106,8 +107,13 @@ test('Huella_ConIndiceReal_ParteDeEl_YSinIndiceComoSiempre @fix-T-794', (t) => {
   assert.ok(!h.error, JSON.stringify(h));
   const add = launched.findIndex((c) => c === 'add -A');
   assert.ok(add > 0, launched.join('\n'));
-  assert.ok(launched.slice(0, add).includes('read-tree --reset HEAD'), `parte del índice real: ${launched.join(' | ')}`);
-  assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
+  if (WIN) {
+    // en Windows no parte del índice real (T-1221): Huella_EnWindows_ArmaDesdeHead
+    assert.ok(launched.includes('read-tree HEAD'), `en Windows arma desde HEAD: ${launched.join(' | ')}`);
+  } else {
+    assert.ok(launched.slice(0, add).includes('read-tree --reset HEAD'), `parte del índice real: ${launched.join(' | ')}`);
+    assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
+  }
   assert.strictEqual(h.arbol, referenceTree(repo));
   // sin índice real (un repo recién clonado con el índice borrado): como siempre, y el mismo árbol
   fs.rmSync(path.join(repo, '.git', 'index'));
@@ -128,7 +134,24 @@ test('Huella_PreparadoYVueltoAEditar_NoVuelveALoLento @fix-T-794', (t) => {
   launched.length = 0;
   const h = S.huella(repo);
   assert.ok(!h.error, JSON.stringify(h));
-  assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
+  if (!WIN) assert.ok(!launched.includes('read-tree HEAD'), `no arma desde cero: ${launched.join(' | ')}`);
+  assert.strictEqual(h.arbol, referenceTree(repo));
+});
+
+// 🔴 Falla con: una huella que en Windows parte de la copia del índice real. Git de Windows anota como último cambio la
+// fecha de creación, que editar no mueve: un cambio del mismo tamaño con la fecha vuelta atrás queda fuera de la huella,
+// y la firma de guardar sigue valiendo (los dos casos de abajo, en Windows).
+test('Huella_EnWindows_ArmaDesdeHead @fix-T-1221', (t) => {
+  assert.strictEqual(S.copiaElIndiceReal('win32'), false);
+  assert.strictEqual(S.copiaElIndiceReal('darwin'), true);
+  assert.strictEqual(S.copiaElIndiceReal('linux'), true);
+  assert.strictEqual(S.copiaElIndiceReal(), !WIN);
+  const repo = toyRepo(t);
+  fs.writeFileSync(path.join(repo, 'src', 'f1.js'), 'module.exports = "cambiado";\n');
+  launched.length = 0;
+  const h = S.huella(repo);
+  assert.ok(!h.error, JSON.stringify(h));
+  assert.strictEqual(launched.includes('read-tree --reset HEAD'), !WIN, launched.join(' | '));
   assert.strictEqual(h.arbol, referenceTree(repo));
 });
 

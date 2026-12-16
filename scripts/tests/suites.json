@@ -1506,6 +1506,12 @@
       "requiere": []
     },
     {
+      "__nota": "El guion de shell que escribe una historia frena también cuando corre entre paréntesis ((bash h.sh), (cd sub && bash h.sh), (env -C sub bash h.sh)) y cuando hace su propio cd con un espacio o una comilla en una carpeta de arriba del repo; el que no toca historias pasa (T-1158).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-shell-script-group.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La segunda capa del freno de escrituras por consola: lo protegido que un comando cambió vuelve a lo que tenía la foto de antes, comparado por contenido, salvo lo que escribe marker.js solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
@@ -4759,6 +4765,12 @@
       "requiere": []
     },
     {
+      "__nota": "la decisión del dueño con un código (scripts/lib/owner-decisions.js y el gancho owner-approval-record.js): el cuadro lleva su sello, el click la aplica una vez sin repetir el comando, y no vale con un pedido cambiado, otra sesión, un «No», un pase sin click o un gancho corrido a mano. Sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-decisions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "si la conversación guardada de Codex distingue lo que tipeó la persona (scripts/lib/codex-typed-verdict.js y scripts/tests/fixtures/codex-typed/): los renglones medidos de cada forma de llegar un mensaje, sin datos reales, y su veredicto leído con falla cerrada; la guía de firmas trae la medición. Sin red, milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/codex-typed-fixtures.test.js",
@@ -6618,6 +6630,12 @@
       "__nota": "story 8.331 (T1 a T8): .github/workflows/code-scanning.yml, el análisis de CodeQL que corre también en los pedidos desde un fork, leído por texto con check-public-workflow.js --code-scanning: disparadores (pedido, cola, push a main; no en borrador), sin pull_request_target ni secretos, permisos exactos (contents y actions de lectura, security-events de escritura), acciones por sha, checkout sin la credencial guardada, los tres lenguajes sin compilar con su categoría, la forma exacta y los cinco workflows. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/code-scanning-workflow.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1101: .github/workflows/windows-nightly.yml, todas las suites portables en Windows cada noche, leído por texto con check-public-workflow.js --windows-nightly: sólo a la hora fija y a mano, sólo lectura, todas las partes de windows-pr.js en modo aviso, la forma exacta y la firma del dueño al cambiarlo. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-nightly-workflow.test.js",
       "requiere": []
     },
     {
