@@ -541,9 +541,9 @@ test('tanda 2: exigir firma la exención de un crítico con el pase, y el pase d
   assert.equal(resultado.registro.decision, r.codigo);
 });
 
-test('tanda 2: un criterio que cambia después de la pregunta no se exime con ese click', (t) => {
+/** Una historia de ensayo en un repo git, con tres criterios que no se prueban en vivo (1, 3 y 4). */
+function historiaConTres(t) {
   const { spawnSync } = require('child_process');
-  const casa = casaNueva(t);
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'od-tres-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const repo = path.join(base, 'repo');
@@ -558,6 +558,12 @@ test('tanda 2: un criterio que cambia después de la pregunta no se exime con es
   escribir('el aviso queda en el servicio externo');
   fs.mkdirSync(path.join(repo, '.advisors'));
   fs.writeFileSync(path.join(repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: '2026-12-15T12:00:00.000Z', story_id: '9.94', suite_green: true }));
+  return { repo, story, escribir };
+}
+
+test('tanda 2: un criterio que cambia después de la pregunta no se exime con ese click', (t) => {
+  const casa = casaNueva(t);
+  const { repo, story, escribir } = historiaConTres(t);
   const args = ['runtime-waiver', story, '--acs', '1,3,4'];
   const r = od.pedir({ casa, tipo: 'runtime-waiver', args, cwd: repo, sesion: SES, comprobar: SIEMPRE });
   assert.equal(r.ok, true, r.motivo);
@@ -573,4 +579,26 @@ test('tanda 2: un criterio que cambia después de la pregunta no se exime con es
   } });
   assert.match(cambiado.motivo, /cambió desde que se preguntó/);
   assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('tanda 2: la exención de criterios con el pase firma por la decisión aunque el gancho tenga terminal', (t) => {
+  const { spawnSync } = require('child_process');
+  const casa = casaNueva(t);
+  const { repo, story } = historiaConTres(t);
+  // un solo criterio, el que no se prueba en vivo: la firma no se frena antes por otro sin correr
+  fs.writeFileSync(story, ['---', 'story: "9.94"', 'status: in-progress', 'runtime_not_verifiable:', '  - ac: 1', '    reason: "el servicio externo no tiene ambiente de prueba"',
+    '    covered_by: T1', '---', '', '# Story 9.94', '', '## Acceptance Criteria', '', '1. **Given** un pedido **Then** el aviso queda en el servicio externo.', '',
+    '### Tests', '', '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|', '| T1 | `Uno` | 1 | unit | x | y |', ''].join('\n'));
+  // la terminal fingida: el guion la vería disponible, como en un gancho con terminal
+  const conTerminal = path.join(casa, 'con-terminal.js');
+  fs.writeFileSync(conTerminal, `require(${JSON.stringify(path.join(path.dirname(MARKER_JS), 'lib', 'runtime-waiver.js'))}).hasTty = () => true;\n`);
+  // casa-de-prueba: la casa temporal de la decisión (casaNueva, mkdtemp), la misma con que el gancho lanza el guion
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: SES, [od.PASE]: 'abcdefabcdef' };
+  for (const k of ['CI', 'TF_BUILD', 'GITHUB_ACTIONS', ow.PRECHEQUEO]) delete env[k];
+  const r = spawnSync(process.execPath, ['-r', conTerminal, MARKER_JS, 'runtime-waiver', story, '--acs', '1'], { cwd: repo, env, encoding: 'utf8', timeout: 30000, input: '', windowsHide: true });
+  const dijo = `${r.stdout}\n${r.stderr}`;
+  assert.equal(r.error, undefined, 'no tenía que quedarse esperando la terminal');
+  assert.notEqual(r.status, 0);
+  // llegó a la firma por la decisión: el pase inventado se niega ahí, no en la pregunta de la terminal
+  assert.match(dijo, /no hay una decisión abcdefabcdef pedida/);
 });
