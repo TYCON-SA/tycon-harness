@@ -441,4 +441,25 @@ function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave
   return primeraGrave([...new Set(abs)]);
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector };
+// lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
+// `.githook?/pre-commit`, T-1310); con un nombre que no se lee (`$(…)`, comillas invertidas, una variable) en una
+// carpeta escrita a la vista, la carpeta entera: puede ser cualquier archivo de adentro (`scripts/hooks/$(…)`, T-1311)
+const NOMBRE_SIN_LEER = /\$\(|`|\$\{?[A-Za-z_]/;
+function rutasAlcanzadas(v, logHookError, abs) {
+  const out = [abs];
+  if (/[*?[]/.test(abs)) {
+    try {
+      out.push(...expandirComodin(abs, path.sep, null, { ocultos: false }));
+      // la carpeta expandida con el nombre de la ruta: el archivo puede no existir todavía
+      if (/[*?[]/.test(path.dirname(abs))) for (const d of expandirComodin(path.dirname(abs), path.sep, null, { ocultos: false })) out.push(path.join(d, path.basename(abs)));
+    } catch (e) { logHookError(e); }
+  }
+  if (NOMBRE_SIN_LEER.test(path.basename(abs)) && /[\\/]/.test(String(v)) && !/[$`]/.test(path.dirname(abs))) out.push(path.dirname(abs));
+  // un comodín que zsh expande y este lector no (`**/x`, `x.(js|sh)`): cuenta la carpeta escrita antes de él entera
+  const partes = abs.split(path.sep);
+  const i = partes.findIndex((p) => /\*\*|\([^()]*\|[^()]*\)/.test(p));
+  if (i >= 0) out.push(partes.slice(0, i).join(path.sep) || path.sep);
+  return out;
+}
+
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto, graveFueraDelLector, rutasAlcanzadas };

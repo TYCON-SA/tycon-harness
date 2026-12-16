@@ -238,7 +238,7 @@ const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destino
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
-const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 
@@ -876,31 +876,17 @@ function handleCarrilEHistoria(event, opts = {}) {
     const c = m && p === 0 ? carpetasDelComando(m[1], baseCwd) : carpetas;
     return c.length === 1 ? c : carpetas;
   })();
-  // lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
-  // `.githook?/pre-commit`, T-1310); con un nombre que no se lee (`$(…)`, comillas invertidas, una variable) en una
-  // carpeta escrita a la vista, la carpeta entera: puede ser cualquier archivo de adentro (`scripts/hooks/$(…)`, T-1311)
-  const NOMBRE_SIN_LEER = /\$\(|`|\$\{?[A-Za-z_]/;
-  const alcanzadas = (v, abs) => {
-    const out = [abs];
-    if (/[*?[]/.test(abs)) {
-      try {
-        out.push(...expandirComodin(abs, path.sep, null, { ocultos: false }));
-        // la carpeta expandida con el nombre de la ruta: el archivo puede no existir todavía
-        if (/[*?[]/.test(path.dirname(abs))) for (const d of expandirComodin(path.dirname(abs), path.sep, null, { ocultos: false })) out.push(path.join(d, path.basename(abs)));
-      } catch (e) { logHookError(e); }
-    }
-    if (NOMBRE_SIN_LEER.test(path.basename(abs)) && /[\\/]/.test(String(v)) && !/[$`]/.test(path.dirname(abs))) out.push(path.dirname(abs));
-    // un comodín que zsh expande y este lector no (`**/x`, `x.(js|sh)`): cuenta la carpeta escrita antes de él entera
-    const partes = abs.split(path.sep);
-    const i = partes.findIndex((p) => /\*\*|\([^()]*\|[^()]*\)/.test(p));
-    if (i >= 0) out.push(partes.slice(0, i).join(path.sep) || path.sep);
-    return out;
-  };
   // la ruta grave donde puede caer el destino `v` (ya expandido), o null
   const dondeCae = (v, soloAca = null) => (soloAca ? [soloAca] : (path.isAbsolute(String(v)) ? [cwd] : deLoGrave))
-    .flatMap((c) => alcanzadas(v, resolveTarget(v, c, process.platform, { homeVariable: true })));
+    .flatMap((c) => rutasAlcanzadas(v, logHookError, resolveTarget(v, c, process.platform, { homeVariable: true })));
   const graveDondeCaiga = (v, soloAca = null) => primeraGrave(dondeCae(v, soloAca));
-  const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && graveDondeCaiga(expandirRuta(cmd, t).valor) !== null);
+  // con comodines o una variable sin resolver, lo grave que existe donde puede caer (io.rutasDondePuedeCaer)
+  const graveDelPatron = (texto, t) => {
+    const ex = expandirRuta(texto, t, { parcial: true });
+    const l = io.rutasDondePuedeCaer(ex.parcial ?? ex.valor ?? t, deLoGrave);
+    return l ? primeraGrave(l) : null;
+  };
+  const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && (graveDondeCaiga(expandirRuta(cmd, t).valor) !== null || graveDelPatron(cmd, t) !== null));
   // lo que el lector de destinos no ve y escribe, borra o mueve una ruta grave (el pase del #2888): frena igual
   if (!laneOff && sinCarrilAhora()) {
     let grave = null;
@@ -1048,6 +1034,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     }
     // de una vez, todas las rutas donde pueden caer: si ninguna es grave, el bucle no vuelve a contar el riesgo
     if (sinCarrilAhora()) primeraGrave(absTargets.flatMap((a) => (relativosConCdSinSeguir.has(a) ? dondeCae(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(a).raw).valor) : [a])));
+    // un destino con comodines o con una variable sin resolver: el texto crudo no es el archivo que escribe
+    for (const d of sinCarrilAhora() ? resueltos : []) {
+      const g = graveDelPatron(cmdDestinos, d.raw);
+      const rg = g && io.evaluate({ filePath: g, sessionId, cwd, via, stateDir, installedRoots });
+      if (rg && rg.verdict.action === 'block') return { block: rg.message + '\n' };
+    }
     // lo que git sólo devuelve a como está en el último commit, en la copia de la sesión, y ninguna otra parte del
     // comando escribe: fuera de la lista pasa, porque deshacer un efecto lateral propio no afloja nada (T-1294). Sólo en
     // la forma simple (`git [-C <copia>] restore|checkout …`, solo, sin variables, opciones de git ni otros comandos): otro

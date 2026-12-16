@@ -4769,6 +4769,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1414: con el modo suspendido, un camino corto cuya lista nombra un archivo sensible (firmas y frenos) no se abre por delegación: va al dueño con su texto, porque el freno de edición del carril delegado no deja escribir ese archivo. Los controles que no son sensibles los sigue cubriendo. En proceso, con la suspensión reemplazada.",
+      "raiz": "arnes",
+      "ruta": "tests/adhoc-suspension-sensitive.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-give-back.test.js",

@@ -488,6 +488,13 @@ function suspensionCubreLaLista(lista, riesgo) {
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
+    // lo sensible (firmas y frenos, save-ok.js `esSensible`) no lo cubre: el carril delegado no lo puede escribir (el
+    // freno de edición lo niega), así que el pedido va al dueño con su texto (T-1414). Lo del instalador sí: con la
+    // suspensión, los frenos del carril delegado lo exceptúan (story-gate-io.js `sinElInstalador`)
+    const { esSensible } = require('./save-ok.js');
+    const { RE_PORTON } = require('./risk-paths.js');
+    const sensible = (abs) => { const rel = path.relative(raizDe(abs), abs).split(path.sep).join('/'); return !RE_PORTON.test(rel) && esSensible(rel); };
+    if (lista.some(sensible)) return null;
     const susp = S.delPerfil();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
