@@ -1339,6 +1339,128 @@ function revisarConstancias({ repo, base, staged, fase }) {
   return fin();
 }
 
+// ── La mudanza de historias de otro repo ──────────────────────────────────────────────────────────────────────────
+// Un producto pasa historias ya cerradas de un repo a otro, con su texto y su evidencia. En el destino aparecen nuevas
+// en `done`, y sin esto el portón les pediría firmas y registros que ya tuvieron en el origen. El pedido de la mudanza
+// trae un manifiesto (`.tycon/story-moves/<nombre>.json`, lo arma `scripts/tools/story-move-manifest.js` comparando con
+// el commit de origen) con el repo y el commit de origen y la huella de cada archivo. El servidor de destino no ve el
+// origen: lo que da valor al manifiesto es que el dueño del código aprueba ese pedido en la plataforma, y ésa es la
+// única firma de la mudanza. El portón sólo comprueba que lo que llega es lo que el manifiesto dice, y nada más:
+//   · cuenta sólo el manifiesto que este mismo pedido agrega; uno que ya estaba en la base no acepta nada nuevo;
+//   · cada archivo que nombra es nuevo en el repo (ni estaba ni es un renombre) y tiene esa huella; si no, frena y no
+//     acepta ninguno (`mudanza-no-coincide`); un manifiesto que no se lee también frena (`mudanza-ilegible`);
+//   · una historia cuenta como mudada si el manifiesto la nombra, su número no estaba en el repo y toda la evidencia
+//     de su clave que el pedido agrega o cambia también está en el manifiesto. Si no, vuelve a sus reglas de siempre,
+//     con un aviso que dice por qué (`mudanza-no-aplica`).
+// Una historia mudada no es una transición: el portón no le revisa evidencia, exenciones ni revisores, y lo dice.
+// el nombre del manifiesto sale en la salida del portón: sólo letras, números, punto, guion y guion bajo
+const CARPETA_DE_MUDANZAS = /^\.tycon\/story-moves\/[A-Za-z0-9._-]+\.json$/;
+const HUELLA_SHA256 = /^[0-9a-f]{64}$/;
+
+/** Los bytes de `rel` en `ref` (el índice con ''), o null. La huella se toma de los bytes, no del texto. */
+function bytesEn(repo, ref, rel) {
+  try { return git(repo, ['show', `${ref}:${rel}`], { encoding: 'buffer' }); } catch (_e) { return null; }
+}
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+/** Lo que cambia entre `viejo` y la punta (el índice con `staged`), con renombres: `Map<ruta nueva, letra>`, o null. */
+function cambiosConEstado(repo, viejo, staged) {
+  const args = staged
+    ? ['diff', '--cached', '--name-status', '-M', '-z', viejo || ARBOL_VACIO]
+    : ['diff', '--name-status', '-M', '-z', viejo, 'HEAD'];
+  let partes;
+  try { partes = git(repo, args).split('\0'); } catch (_e) { return null; }
+  const out = new Map();
+  for (let i = 0; i < partes.length;) {
+    const letra = (partes[i] || '').charAt(0);
+    if (!letra) { i += 1; continue; }
+    if (letra === 'R' || letra === 'C') { out.set(partes[i + 2], letra); i += 3; } else { out.set(partes[i + 1], letra); i += 2; }
+  }
+  return out;
+}
+
+/** Un manifiesto leído, o `{ error }` con lo que le falta. */
+function leerManifiesto(texto) {
+  let o;
+  try { o = JSON.parse(String(texto)); } catch (_e) { return { error: 'no es JSON' }; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'no es un objeto' };
+  if (o.v !== 1) return { error: 'falta `v: 1`' };
+  const s = o.source;
+  if (!s || typeof s.repo !== 'string' || !s.repo.trim()) return { error: 'falta `source.repo`' };
+  // lo que nombra el origen sale en la salida del portón: un renglón de más inyectaría un mensaje de la plataforma
+  if (/[\u0000-\u001f\u007f]/.test(s.repo) || s.repo.length > 200) return { error: '`source.repo` trae saltos de renglón o caracteres de control' };
+  if (typeof s.commit !== 'string' || !/^[0-9a-f]{7,64}$/i.test(s.commit)) return { error: '`source.commit` no es un commit' };
+  if (!Array.isArray(o.files) || !o.files.length) return { error: '`files` está vacío' };
+  const vistos = new Set();
+  for (const f of o.files) {
+    if (!f || typeof f.path !== 'string' || !f.path || /(^|\/)\.\.(\/|$)|^\/|\\|[\u0000-\u001f\u007f]/.test(f.path)) return { error: 'un archivo sin `path` válido' };
+    if (typeof f.sha256 !== 'string' || !HUELLA_SHA256.test(f.sha256)) return { error: `\`${f.path}\` no trae \`sha256\`` };
+    if (vistos.has(f.path)) return { error: `\`${f.path}\` aparece dos veces` };
+    vistos.add(f.path);
+  }
+  return { origen: { repo: s.repo, commit: s.commit }, archivos: o.files.map((f) => ({ ruta: f.path.replace(/^\.\//, ''), de: typeof f.from === 'string' ? f.from : null, sha256: f.sha256.toLowerCase() })) };
+}
+
+/**
+ * Las mudanzas que este pedido trae: `{ aceptados: Map<ruta, { origen, manifiesto }>, cambios, hallazgos, ninguno }`.
+ * `viejo`: lo de antes (el ancestro común con la base en el pedido; HEAD antes del commit, o null en el primero).
+ */
+function mudanzasDelPedido({ repo, viejo, refNuevo, staged }) {
+  const aceptados = new Map();
+  const hallazgos = [];
+  const cambios = cambiosConEstado(repo, viejo, staged);
+  if (!cambios) return { aceptados, cambios: new Map(), hallazgos, ninguno: true };
+  const manifiestos = [...cambios].filter(([r, l]) => l === 'A' && CARPETA_DE_MUDANZAS.test(r)).map(([r]) => r);
+  for (const m of manifiestos) {
+    const leido = leerManifiesto(contenidoEn(repo, refNuevo, m));
+    if (leido.error) {
+      hallazgos.push({ archivo: m, regla: 'mudanza-ilegible', mensaje: `el manifiesto de la mudanza no se puede leer (${leido.error}): no acepta ninguna historia. Lo arma \`node scripts/tools/story-move-manifest.js\` comparando con el commit de origen.` });
+      continue;
+    }
+    const malos = [];
+    for (const a of leido.archivos) {
+      const b = bytesEn(repo, refNuevo, a.ruta);
+      if (b === null) malos.push(`\`${a.ruta}\` no está`);
+      else if (cambios.get(a.ruta) !== 'A') malos.push(`\`${a.ruta}\` no es nuevo en el repo${cambios.get(a.ruta) === 'R' ? ' (es un renombre)' : ''}`);
+      else if (sha256(b) !== a.sha256) malos.push(`\`${a.ruta}\` no es el del origen (otra huella)`);
+    }
+    if (malos.length) {
+      hallazgos.push({ archivo: m, regla: 'mudanza-no-coincide', mensaje: `lo que trae el pedido no es lo que dice el manifiesto de la mudanza: ${malos.slice(0, 8).map(WMG.seguro).join('; ')}${malos.length > 8 ? ` y ${malos.length - 8} más` : ''}. Una mudanza trae los archivos idénticos al origen y nuevos en este repo; con uno distinto, el manifiesto no acepta ninguna historia.` });
+      continue;
+    }
+    for (const a of leido.archivos) aceptados.set(a.ruta, { origen: leido.origen, manifiesto: m });
+  }
+  return { aceptados, cambios, hallazgos, ninguno: !manifiestos.length };
+}
+
+/** Un número de historia como se compara en la mudanza: el escalar del frontmatter, sin comillas, espacios ni mayúsculas. */
+function numeroComparable(id) {
+  let v = String(id == null ? '' : id).replace(/\r/g, '').trim();
+  const q = /^(["'])(.*?)\1/.exec(v);
+  v = q ? q[2] : v.replace(/\s+#.*$/, '');
+  return v.replace(/^["']|["']$/g, '').trim().toLowerCase();
+}
+
+/**
+ * Los números de historia que ya estaban en cada `ref` (cualquier `story:` al principio de un renglón de un `.md`), o
+ * null si git no contestó. Se lee como texto aunque un `.gitattributes` lo declare binario (`-a`), y con la config de
+ * salida fija: el pedido trae su propio `.gitattributes` y la máquina su propia config, y ninguno apaga este chequeo.
+ */
+function numerosEn(repo, refs) {
+  const out = new Set();
+  const fija = ['-c', 'grep.lineNumber=false', '-c', 'grep.column=false', '-c', 'color.grep=never', '-c', 'color.ui=never',
+    '-c', 'grep.fullName=false', '-c', 'grep.extendedRegexp=true', '-c', 'grep.patternType=extended'];
+  for (const ref of [...new Set(refs.filter(Boolean))]) {
+    let t = '';
+    try { t = git(repo, [...fija, 'grep', '-a', '-h', '--no-color', '-E', '-e', '^story:', ref, '--', '*.md'], { maxBuffer: 64 * 1024 * 1024 }); } catch (e) { if (e.status !== 1) return null; }
+    for (const l of t.split('\n')) {
+      const id = numeroComparable(l.replace(/\r$/, '').replace(/^story:/, ''));
+      if (id) out.add(id);
+    }
+  }
+  return out;
+}
+
 function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
   const hallazgos = [];
   const avisos = [];
@@ -1385,6 +1507,31 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     }
     return renombres.get(rel) || null;
   };
+  // La mudanza de historias de otro repo: los manifiestos que este pedido agrega, una vez por corrida. Lo de antes es el
+  // ancestro común con la base, como en las constancias: lo que trae la rama destino no es de este pedido
+  const mudanzas = [];
+  const mud = mudanzasDelPedido({ repo, viejo: staged ? refDeAntes() : (mergeBase(repo, base, 'HEAD') || base), refNuevo, staged });
+  hallazgos.push(...mud.hallazgos);
+  let numerosDeAntes;
+  /** La historia `rel` cuenta como mudada: `{ origen, manifiesto }`, o `{ noAplica }` con el porqué, o null. */
+  const mudanzaDe = (rel, id) => {
+    const entrada = mud.aceptados.get(rel);
+    if (!entrada) return null;
+    // lo de antes y, en el pedido, también la punta de la base: un número que entró a la base después de abrir la rama
+    if (numerosDeAntes === undefined) numerosDeAntes = numerosEn(repo, staged ? [refDeAntes()] : [mergeBase(repo, base, 'HEAD'), base]);
+    if (numerosDeAntes === null) return { noAplica: 'no pude leer qué historias había antes en el repo' };
+    if (numerosDeAntes.has(numeroComparable(id))) return { noAplica: `la historia ${id} ya estaba en el repo` };
+    const pref = prefijoDeEvidencia(id, path.join(repo, rel));
+    if (!pref) return { noAplica: 'no pude calcular la clave de su evidencia' };
+    const clave = pref.slice(0, -1);
+    const otra = [...mud.cambios].filter(([r, l]) => {
+      if (l === 'D') return false;
+      const e = enAdvisors(r);
+      return e && (e.nombre.startsWith(pref) || (e.sub === 'pipeline-runs' && e.nombre === clave)) && !mud.aceptados.has(r);
+    }).map(([r]) => r);
+    if (otra.length) return { noAplica: `el pedido trae evidencia suya que el manifiesto no nombra: ${otra.slice(0, 5).map((r) => `\`${WMG.seguro(r)}\``).join(', ')}${otra.length > 5 ? ` y ${otra.length - 5} más` : ''}` };
+    return entrada;
+  };
   // Para la evidencia atada, una vez por corrida y sólo si alguna historia lo pide: lo que cambia el pedido y la regla
   // del juez. `juezGit` es el git del juez (lo inyectan las pruebas).
   let delPedido;
@@ -1426,6 +1573,17 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
             mensaje: `${como} y declara \`storyId:\` y no \`story:\`: para el arnés no es una story, así que el portón no le revisó evidencia ni revisores. Si es una story, la clave es \`story:\`.` });
         }
       }
+      continue;
+    }
+    // Una historia mudada de otro repo, idéntica a lo que dice el manifiesto que aprobó el dueño del código: ya estaba,
+    // en el origen. No es una transición ni una exención nueva, y la salida lo dice
+    const movida = mudanzaDe(rel, idBruto);
+    if (movida && movida.noAplica) {
+      avisos.push({ archivo: rel, story: idBruto, regla: 'mudanza-no-aplica', mensaje: `el manifiesto de la mudanza la nombra, pero no cuenta como mudada: ${movida.noAplica}. Se revisa con las reglas de siempre.` });
+    } else if (movida) {
+      mudanzas.push({ story: idBruto, archivo: rel, origen: movida.origen, manifiesto: movida.manifiesto });
+      verificacion.push({ story: idBruto, archivo: rel, chequeo: 'mudanza', nivel: NIVELES.REGISTRO,
+        detalle: `idéntica al manifiesto ${movida.manifiesto} (${movida.origen.repo} @ ${movida.origen.commit.slice(0, 12)}); la vale la aprobación del pedido` });
       continue;
     }
     // Una exención que el diff agrega a una historia, como la lee este portón (`<campo>: true` en el frontmatter), trae la
@@ -1770,7 +1928,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     verificacion.push({ story: null, chequeo: 'modo-de-trabajo', nivel: NIVELES.REGISTRO, detalle: `en ${fase}` });
   }
 
-  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
+  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mudanzas.length ? { mudanzas } : {}), ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
@@ -2309,6 +2467,19 @@ function main() {
   // Lo que dice toda línea verde: el visto bueno es «hay archivos con el nombre correcto y lo que el servidor verificó
   // él mismo», no «se probó».
   const SIN_REEJECUTAR = 'El servidor no re-ejecutó nada: no compiló, no corrió pruebas ni levantó la app.';
+  // Las historias mudadas de otro repo: su propio bloque, antes de todo, porque el portón no les revisó nada
+  const mudadas = r.mudanzas || [];
+  if (mudadas.length) {
+    const origenes = [...new Set(mudadas.map((m) => `${m.origen.repo} @ ${m.origen.commit.slice(0, 12)} (${m.manifiesto})`))];
+    console.log(`tycon-ci-gate: ${mudadas.length} historia(s) mudada(s) de otro repo, idénticas al manifiesto: ${origenes.map((o) => WMG.seguro(textoDeAfuera(o))).join(' · ')}`);
+    for (const m of mudadas) console.log(`   · ${m.story} — ${m.archivo}`);
+    console.log('   El portón no les revisó evidencia, exenciones ni revisores: ya los tuvieron en el origen. Lo que vale la mudanza es la aprobación del dueño del código en este pedido.');
+  }
+  const avisosDeMudanza = (r.avisos || []).filter((h) => h.regla === 'mudanza-no-aplica');
+  if (avisosDeMudanza.length) {
+    console.error('\n⚠️  AVISO — historias que el manifiesto de la mudanza nombra y no cuentan como mudadas (se revisan con las reglas de siempre):');
+    for (const h of avisosDeMudanza) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+  }
   if (!r.revisadas.length && !r.hallazgos.length && !(r.avisos || []).length) {
     console.log(`✅ tycon-ci-gate: ninguna story pasa a review/done en ${dondeMira} (${r.archivos} .md mirados). ${SIN_REEJECUTAR}`);
     return 0;
@@ -2335,7 +2506,7 @@ function main() {
     if (!total) continue;
     console.log(`   aprobaciones de ${a.story}: ${a.manual} ${a.manual === 1 ? 'manual' : 'manuales'} · ${a.automatica} ${a.automatica === 1 ? 'automática' : 'automáticas'}${a.sinNombrar ? ` (${a.sinNombrar} sin nombrar)` : ''}`);
   }
-  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO && h.regla !== 'pruebas-sin-rutas-no-medido' && !/^modo-/.test(h.regla));
+  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO && h.regla !== 'pruebas-sin-rutas-no-medido' && h.regla !== 'mudanza-no-aplica' && !/^modo-/.test(h.regla));
   // Las constancias sin su cuadro: su propio bloque, porque no dependen de una historia ni de su estado
   const avisosDeCuadro = (r.avisos || []).filter((h) => h.regla === REGLA_DEL_CUADRO);
   if (avisosDeCuadro.length) {

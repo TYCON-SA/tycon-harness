@@ -300,8 +300,8 @@ function estadoDeLasSuitesNocturnas() {
   const dias = isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
   if (isNaN(t) || (Date.now() - t) > BANCO_VEJEZ_MS) {
     const vieja = copiaVieja(foto, t);
-    if (vieja) return [`🟠 suites de prueba nocturnas: no sé si corrieron — su última foto es del ${fecha} y ${vieja}${foto.nota}`];
-    return [`🔕 las suites de prueba NOCTURNAS NO ESTÁN CORRIENDO desde el ${fecha}`
+    if (vieja) return [`🟠 suites de prueba nocturnas: no medido — no sé si corrieron, su última foto es del ${fecha} y ${vieja}${foto.nota}`];
+    return [`🔕 suites de prueba nocturnas: no medido — las suites de prueba NOCTURNAS NO ESTÁN CORRIENDO desde el ${fecha}`
       + (dias === null ? ' (fecha ilegible)' : ` (hace ${dias} día(s))`)
       + ' — sus números no se muestran a propósito: no son el estado de hoy'
       + ' · revisar el pipeline "Banco de controles (nocturno)" en Azure DevOps' + foto.nota];
@@ -320,8 +320,8 @@ function estadoDeLasSuitesNocturnas() {
     const cab = `suites de prueba nocturnas (foto del ${fecha}${cuando})`;
     const corridas = Array.isArray(rep.ran) ? rep.ran.length : (Number(rep.corridas) || 0);
     const idas = Array.isArray(rep.disappeared) ? rep.disappeared.length : 0;
-    if (!corridas) return [`🟡 ${cab}: la foto no dice que haya corrido ninguna suite — no es verde${foto.nota}`];
-    if (idas) return [`🟡 ${cab}: ninguna en rojo, pero ${idas} suite(s) de la foto anterior no corrieron — la noche no está completa · detalle: scripts/controls-bench/ultimo-suites.json${foto.nota}`];
+    if (!corridas) return [`🟡 ${cab}: no medido — la foto no dice que haya corrido ninguna suite, no es verde${foto.nota}`];
+    if (idas) return [`🟡 ${cab}: no medido — ninguna en rojo, pero ${idas} suite(s) de la foto anterior no corrieron — la noche no está completa · detalle: scripts/controls-bench/ultimo-suites.json${foto.nota}`];
     return [`✅ ${cab}: ${corridas} ejecución(es), ninguna en rojo${foto.nota}`];
   }
   // El MOTIVO al lado del nombre: con el nombre solo, saber por qué
@@ -332,7 +332,21 @@ function estadoDeLasSuitesNocturnas() {
   // una, un solo trabajo cortado llenaría de nombres cada arranque de cada máquina. Las rojas se
   // nombran; las no medidas se CUENTAN, agrupadas por su motivo («el trabajo 2 no terminó»). El detalle, en el reporte.
   const noMedidas = Array.isArray(rep.unmeasured) ? f.filter((n) => rep.unmeasured.includes(n)) : [];
-  const rojas = f.filter((n) => !noMedidas.includes(n));
+  const rojasTodas = f.filter((n) => !noMedidas.includes(n));
+  // 🔴 La cuarentena (scripts/ci/suites-report.js --quarantine): las rojas conocidas, con su dueño y su vencimiento, no
+  // tapan a la nueva. Se nombran sólo las de afuera; las de adentro van aparte, de la más vieja a la más nueva, con su
+  // edad y su dueño. Una foto sin el campo es de antes de la cuarentena: todas sus rojas cuentan.
+  const conCuarentena = rep.quarantined && typeof rep.quarantined === 'object' && !Array.isArray(rep.quarantined);
+  const adentro = conCuarentena ? rojasTodas.filter((n) => Object.prototype.hasOwnProperty.call(rep.quarantined, n)) : [];
+  const rojas = rojasTodas.filter((n) => !adentro.includes(n));
+  const edad = (n) => { const d = Date.parse(`${(rep.quarantined[n] || {}).since}T00:00:00Z`); return Number.isNaN(d) ? null : Math.max(0, Math.floor((Date.now() - d) / 86400000)); };
+  const MAX_CUARENTENA = 3;
+  const viejas = adentro.map((n) => ({ n, dias: edad(n) })).sort((a, b) => (b.dias || 0) - (a.dias || 0));
+  const problemasCuarentena = conCuarentena && Array.isArray(rep.quarantineProblems) ? rep.quarantineProblems.length : 0;
+  const enCuarentena = (adentro.length
+    ? ` · en cuarentena (no cuentan): ${adentro.length} — ${viejas.slice(0, MAX_CUARENTENA).map(({ n, dias }) => `${limpio(n)} (${dias === null ? 'edad ilegible' : `${dias} día(s)`}, dueño ${limpio((rep.quarantined[n] || {}).owner || '?', 60)})`).join(' · ')}`
+      + (adentro.length > MAX_CUARENTENA ? ` · y ${adentro.length - MAX_CUARENTENA} más` : '') : '')
+    + (problemasCuarentena ? ` · ⚠️ la cuarentena tiene ${problemasCuarentena} entrada(s) sin dueño o sin fechas: no excusan nada` : '');
   // nombres y motivos salen de la foto publicada: van saneados a la pantalla (una línea, sin caracteres de control)
   const conMotivo = rojas.map((n) => (typeof motivos[n] === 'string' && motivos[n]
     ? `${limpio(n)} (${motivos[n].length > 140 ? `${limpio(motivos[n], 139)}…` : limpio(motivos[n], 140)})` : limpio(n)));
@@ -343,16 +357,28 @@ function estadoDeLasSuitesNocturnas() {
   }
   const sinMedir = [...porMotivo].map(([m, cuantas]) => `${cuantas} suite(s) no medidas: ${m}`).join(' · ');
   const cola = horas !== null && horas >= 2 ? ' · es lo que vio el nocturno, no una medición de ahora: si se arregló después, esto no lo sabe' : '';
+  if (!rojas.length && sinMedir) {
+    return [`🟡 suites de prueba nocturnas (foto del ${fecha}${cuando}): no medido — ${sinMedir}; la noche quedó incompleta: no son rojas ni verdes`
+      + enCuarentena + ' · detalle: scripts/controls-bench/ultimo-suites.json' + cola + foto.nota];
+  }
   if (!rojas.length) {
-    return [`🟡 suites de prueba nocturnas (foto del ${fecha}${cuando}): ${sinMedir} — la noche quedó incompleta: no son rojas ni verdes`
+    // todas las rojas están en cuarentena: verde sólo con la noche entera, como la rama sin rojas (corrió al menos una
+    // suite y ninguna de la foto anterior desapareció); las de adentro se dicen igual
+    const corridas = Array.isArray(rep.ran) ? rep.ran.length : (Number(rep.corridas) || 0);
+    const idas = Array.isArray(rep.disappeared) ? rep.disappeared.length : 0;
+    if (!corridas || idas) {
+      return [`🟡 suites de prueba nocturnas (foto del ${fecha}${cuando}): no medido — ${idas ? `${idas} suite(s) de la foto anterior no corrieron` : 'la foto no dice que haya corrido ninguna suite'}, la noche no está completa: ningún rojo nuevo entre las medidas no es verde`
+        + enCuarentena + ' · detalle: scripts/controls-bench/ultimo-suites.json' + cola + foto.nota];
+    }
+    return [`✅ suites de prueba nocturnas (foto del ${fecha}${cuando}): ningún rojo nuevo${enCuarentena}`
       + ' · detalle: scripts/controls-bench/ultimo-suites.json' + cola + foto.nota];
   }
   // El aviso viaja en cada arranque: nombra las tres primeras con su motivo y cuenta el resto; la lista entera está en
   // el reporte. Con 22 rojas, la línea entera pesaba ~8.600 bytes en cada sesión de cada máquina.
   const MAX_ROJAS = 3;
   const nombradas = conMotivo.slice(0, MAX_ROJAS).join(' · ') + (rojas.length > MAX_ROJAS ? ` · y ${rojas.length - MAX_ROJAS} más` : '');
-  return [`🔴 suites de prueba nocturnas (foto del ${fecha}${cuando}): ${rojas.length} en rojo — ${nombradas}`
-    + (sinMedir ? ` · 🟡 ${sinMedir}` : '') + ' · detalle: scripts/controls-bench/ultimo-suites.json' + cola + foto.nota,
+  return [`🔴 suites de prueba nocturnas (foto del ${fecha}${cuando}): ${rojas.length} ${conCuarentena ? 'rojo(s) nuevo(s), fuera de cuarentena' : 'en rojo'} — ${nombradas}`
+    + (sinMedir ? ` · 🟡 ${sinMedir}` : '') + enCuarentena + ' · detalle: scripts/controls-bench/ultimo-suites.json' + cola + foto.nota,
   ...desdeLaUltimaVerde(rojas.slice(0, MAX_ROJAS), rep, foto)];
 }
 

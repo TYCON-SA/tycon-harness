@@ -170,6 +170,7 @@
 /scripts/lib/delegation-routing.js @TYCON-SA/harness-owners
 /scripts/lib/dependency-project.js @TYCON-SA/harness-owners
 /scripts/lib/engram-chunk-secrets.js @TYCON-SA/harness-owners
+/scripts/lib/engram-project-name.sh @TYCON-SA/harness-owners
 /scripts/lib/env-switches.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.json @TYCON-SA/harness-owners
 /scripts/lib/estimates.js @TYCON-SA/harness-owners
@@ -501,6 +502,7 @@
 /scripts/tools/pr-keeper.js @TYCON-SA/harness-owners
 /scripts/tools/rules-distill.js @TYCON-SA/harness-owners
 /scripts/tools/story-index.js @TYCON-SA/harness-owners
+/scripts/tools/story-move-manifest.js @TYCON-SA/harness-owners
 /scripts/tools/suite-times.js @TYCON-SA/harness-owners
 /scripts/tools/test-changed.js @TYCON-SA/harness-owners
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners

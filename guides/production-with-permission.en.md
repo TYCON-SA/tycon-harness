@@ -631,7 +631,8 @@ closing stops working. How to combine the two is the owner's decision.
 And five more, specific to reading names the way the shell does:
 
 - **A name that a program computes without its text being in view is not seen.** For example
-  `rm $(cat lista)`, or a `while read` that deletes what reaches it through the pipe. The barrier there is that
+  `rm $(cat lista)`. A `while read` that deletes what reaches it through the pipe is read: the guard looks
+  at what the command on the left prints. The barrier for what is not seen is that
   production is sticky: deleting the index does not lower any production server.
 - **A script written in an earlier command and run later with a shell** (`bash /tmp/guion.sh`) is
   read to look for servers, not writes. Closing that is left for a separate story.

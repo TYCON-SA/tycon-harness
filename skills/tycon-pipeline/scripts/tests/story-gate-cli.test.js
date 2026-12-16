@@ -934,7 +934,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   // cientos de destinos pasaba el plazo del freno)
   const RP = path.join(SCRIPTS, 'lib', 'risk-paths.js');
   const notas = `pushd guides; ${Array.from({ length: 150 }, (_, i) => `echo x > n${i}.md`).join('; ')}; popd`;
-  const cuentas = enHijo(tcg, `const rp=require(${JSON.stringify(RP)});const orig=rp.riesgoDeArchivos;let n=0;rp.riesgoDeArchivos=(...a)=>{n++;return orig(...a);};const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify({n,pasa:!(r&&r.block)}))`, [clon, notas]);
+  // las dos rutas van como argumentos, no escritas adentro del código que corre el hijo
+  const cuentas = enHijo(tcg, 'const rp=require(process.argv[3]);const orig=rp.riesgoDeArchivos;let n=0;rp.riesgoDeArchivos=(...a)=>{n++;return orig(...a);};const b=require(process.argv[4]);const r=b.handle({tool_name:\'Bash\',session_id:\'s-h\',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[5]});process.stdout.write(JSON.stringify({n,pasa:!(r&&r.block)}))', [clon, notas, RP, path.join(SCRIPTS, 'on-bash-write-gate.js')]);
   assert.ok(cuentas.pasa && cuentas.n < 20, `150 notas: ${JSON.stringify(cuentas)}`);
   // git repone archivo por archivo lo que cambia en una carpeta: cada uno se juzga como cualquier destino
   const git = (...a) => execFileSync('git', ['-C', clon, '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo.invalid', '-c', 'commit.gpgsign=false', ...a], { stdio: 'ignore' });

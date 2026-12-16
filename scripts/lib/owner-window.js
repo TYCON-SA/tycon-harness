@@ -1483,7 +1483,10 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   // ruta resuelta: una ruta relativa desde otra carpeta es otro archivo, y el click dado a uno no vale para el otro
   const real = archivoDelPedido(firma, sinDestino, cwd);
   const huella = sha256(`${delPedido}\0${partes.fuente || ''}${real ? `\0${real}` : ''}`).slice(0, 8);
-  const q = require('./owner-approvals.js').cuadroDe({ firma, destino, que: partes.que || s.approves, historia: fuentes.historiaDe(m), criterios: partes.criterios, queHace: partes.queHaceALaVista || partes.queHace, todoQueHace: !!partes.todoQueHace, nota: partes.nota, archivos: partes.archivos,
+  // el camino corto es sin historia: su pregunta no nombra la corrida abierta, así cerrarla no vuelve viejo el click dado
+  // junto con el de cerrar (T-1404). Lo que ata el click al pedido y a sus archivos es la huella, que no la lee
+  const sinCorrida = firma === 'adhoc-lane' || firma.startsWith('adhoc-lane:');
+  const q = require('./owner-approvals.js').cuadroDe({ firma, destino, que: partes.que || s.approves, historia: sinCorrida ? null : fuentes.historiaDe(m), criterios: partes.criterios, queHace: partes.queHaceALaVista || partes.queHace, todoQueHace: !!partes.todoQueHace, nota: partes.nota, archivos: partes.archivos,
     completo: partes.completo, completoEnPalabras: partes.completoEnPalabras, revision: partes.revision, siSaleMal: partes.siSaleMal || s.ifWrong, cita: partes.cita, huella, soloClick: s.soloClick, clickDelDueno: s.clickDelDueno, descripciones: partes.descripciones || s.descripciones,
     // sólo la fuente que lee la explicación del cambio la trae (null si la leyó y no hay): las demás, el cuadro de siempre
     ...(partes.explica !== undefined ? { explica: partes.explica } : {}),
@@ -2302,10 +2305,12 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
-  const riesgo = L.riesgoDeLaLista(n.lista);
+  // con lo que la rama ya cambió, la misma medida que `adhoc set` y el freno de guardar (T-1279)
+  const conLaRama = L.riesgoConLaRama(n.lista, { ciRojo: pedido.ciRojo !== undefined && pedido.ciRojo !== null && pedido.ciRojo !== false });
+  const riesgo = conLaRama.riesgo;
   // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
   // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
-  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(n.lista, riesgo) : null;
+  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
   if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
   if (soloRiesgoBajo && !suspendido) {

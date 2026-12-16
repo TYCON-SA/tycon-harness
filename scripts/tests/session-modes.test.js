@@ -245,7 +245,7 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   job(t8, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: path.join(t8.root, 'borrada') });
   const r8 = C.relaunch({ ...t8.opts, env: {}, id: 'dddd0001', mode: 'bypassPermissions', waitMs: 300, launcher: relauncher(t8) });
   assert.strictEqual(r8.ok, false);
-  assert.match(r8.message, /su carpeta .*borrada ya no existe/);
+  assert.match(r8.message, /Su carpeta .*borrada ya no está: no relancé nada/);
   assert.deepStrictEqual(calls(t8), []);
 });
 

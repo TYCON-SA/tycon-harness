@@ -161,3 +161,104 @@ test('@ficha-T-1285 PuntaDePedidoAbierto_SinPlataforma_NoEsPedido', (t) => {
   assert.equal(puntaDePedidoAbierto({ sha: punta, ramas: [], cwd: d }).pedido, null);
   assert.match(puntaDePedidoAbierto({ sha: 'no-es', ramas: ['otro'], cwd: d }).motivo, /no se puede leer/);
 });
+
+// ── T-1357: la rama apilada sobre otra con pedido abierto (diseño aprobado por el dueño el 16/12) ─────────────────────
+
+/**
+ * La rama del carril sale de la punta de `otro` (sin merge) y cambia `src/a.js`. `guardado`: el renglón de la constancia
+ * del carril de `otro` en la carpeta de estado de prueba (`revisado`, y los contenidos de su punta salvo `distinto`).
+ */
+function apilado(t, { guardado = true, revisado = true, distinto = false, soloIndice = false, enOtraCopia = false } = {}) {
+  const { d, baseSha, punta } = escenario(t);
+  sh(d, 'checkout', '-q', '-b', 'apilada', punta);
+  escribir(d, 'src/a.js', 'a del carril\n');
+  const estado = tmp(t, 'estado-');
+  // la rama base guardada desde otra copia del mismo repo (un worktree), como las ramas wt/…
+  let copia = d;
+  if (enOtraCopia) {
+    copia = path.join(path.dirname(d), 'copia-del-otro');
+    sh(d, 'worktree', 'add', '-q', '--detach', copia, punta);
+  }
+  if (guardado) {
+    const blob = (r) => sh(d, 'rev-parse', `${punta}:${r}`);
+    const otroContenido = blob('src/a.js');
+    const archivos = Object.fromEntries(['src/compartido.js', 'src/otro.js'].map((r) => {
+      const cambia = (distinto || soloIndice) && r === 'src/otro.js';
+      return [r, { indice: distinto && cambia ? otroContenido : blob(r), disco: cambia ? otroContenido : blob(r) }];
+    }));
+    const renglon = { ts: '2026-12-16T08:00:00Z', repo: copia, rama: 'otro', base: baseSha, carril: 'carril-del-otro', marca: soloIndice ? false : true, revisado, archivos };
+    fs.writeFileSync(path.join(estado, 'carril-guardados.jsonl'), `${JSON.stringify(renglon)}\n`);
+  }
+  return { d, baseSha, punta, estado };
+}
+// sin base anotada, como un carril recién abierto: se mide desde la bifurcación con main
+const apiladoDe = (d) => ({ reason: 'arreglo apilado', allowedFiles: [path.join(d, 'src/a.js')], files: [path.join(d, 'src/a.js')] });
+const TODO = ['src/a.js', 'src/compartido.js', 'src/otro.js'];
+
+test('@ficha-T-1357 Apilada_BaseConRevisoresYPase_CuentaSoloLoPropio', (t) => {
+  const { d, punta, estado } = apilado(t);
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(m.fallas, []);
+  assert.deepStrictEqual(rutas(m, d), ['src/a.js'], 'lo de la base revisada no es de la sesión');
+  assert.deepStrictEqual(m.porRepo[d].base, { sha: punta, de: 'apilada', apilada: { pedido: 4242, rama: 'otro', punta } });
+});
+
+test('@ficha-T-1357 Apilada_BaseRevisadaEnOtraCopiaDelRepo_CuentaSoloLoPropio', (t) => {
+  const { d, punta, estado } = apilado(t, { enOtraCopia: true });
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(rutas(m, d), ['src/a.js'], 'el worktree de la base es el mismo repo');
+});
+
+test('@ficha-T-1357 Apilada_GuardadoQueCoincideSoloEnLoPreparado_CuentaTodo', (t) => {
+  const { d, punta, estado } = apilado(t, { soloIndice: true });
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO, 'en una rama apilada vale el disco, que es lo que vieron los revisores');
+});
+
+test('@ficha-T-1357 Apilada_SinConstanciaDeLaBase_CuentaTodo', (t) => {
+  const { d, punta, estado } = apilado(t, { guardado: false });
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO);
+});
+
+test('@ficha-T-1357 Apilada_BaseGuardadaSinRevisoresNiPase_CuentaTodo', (t) => {
+  const { d, punta, estado } = apilado(t, { revisado: false });
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO, 'un guardado sin las dos constancias no descuenta la base');
+});
+
+test('@ficha-T-1357 Apilada_ConstanciaDeOtroContenido_CuentaTodo', (t) => {
+  const { d, punta, estado } = apilado(t, { distinto: true });
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(punta), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO);
+});
+
+test('@ficha-T-1357 Apilada_ElPedidoSiguioOtraPunta_CuentaTodo', (t) => {
+  const { d, punta, estado } = apilado(t);
+  const otra = `${punta.slice(0, 39)}${punta.endsWith('0') ? '1' : '0'}`;
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: conPedido(otra), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO);
+});
+
+test('@ficha-T-1357 Apilada_PedidoCerrado_CuentaTodo', (t) => {
+  const { d, estado } = apilado(t);
+  const m = base().medirLoPropio(apiladoDe(d), { pedidoAbierto: () => ({ pedido: null, rama: null, motivo: 'cerrado' }), estado });
+  assert.deepStrictEqual(rutas(m, d), TODO);
+});
+
+test('@ficha-T-1357 Guardado_AnotaSiTeniaRevisoresYPase', (t) => {
+  const { d, baseSha } = escenario(t);
+  escribir(d, 'src/a.js', 'a del carril\n');
+  const estado = tmp(t, 'estado-');
+  const carril = { ...adhocDe(d, baseSha), declaredAt: '2026-12-16T08:00:00Z', firmadaEn: '2026-12-16T08:00:00Z' };
+  const leer = () => fs.readFileSync(path.join(estado, 'carril-guardados.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).pop();
+  const medida = base().medirLoPropio(carril, { pedidoAbierto: () => ({ pedido: null }) });
+  assert.equal(base().anotarGuardadoDelCarril({ adhoc: carril, medida, repo: d, dir: estado }).anotado, true);
+  assert.equal(leer().revisado, false, 'sin constancias');
+  const huella = base().huellaDelCarril(carril, medida);
+  const conLasDos = { ...carril, revisores: { huella }, pase: { huella } };
+  base().anotarGuardadoDelCarril({ adhoc: conLasDos, medida, repo: d, dir: estado });
+  assert.equal(leer().revisado, true, 'con revisores y pase vigentes');
+  base().anotarGuardadoDelCarril({ adhoc: { ...conLasDos, pase: { huella, salteado: true } }, medida, repo: d, dir: estado });
+  assert.equal(leer().revisado, false, 'un pase salteado no cuenta');
+});
