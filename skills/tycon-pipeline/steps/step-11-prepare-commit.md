@@ -92,7 +92,9 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   pase lanzado → su resultado anotado en o después del ÚLTIMO lanzamiento
   (`marker.js mark-adversarial-result <N confirmados> --type 5b --result <RUN_DIR>/step-05b-adversarial.json --run <runId> --model <modelo> --tests <k promovidas> [--own <p> --in "<rutas>"] [--deferred <d> --reason "<por qué>"]`);
   pase no lanzado → el salteo que decidió el portón (`marker.js mark-adversarial-skipped --files <archivos de código del diff>`);
-  ninguno de los dos → bloquea con `no-atendido`.
+  ninguno de los dos → bloquea con `no-atendido`. Con el pase lanzado y todavía sin resultado, este paso no frena: se
+  hace y se repite mientras el pase corre (lo dice en una línea), y el resultado lo exige el freno de guardar al abrir el
+  pedido o empujar.
 - **Las aprobaciones en el repo de la story** (`approvals-story-repo`, se evalúa SIEMPRE y no se abre con `DOD_BYPASS`):
   vuelve a copiar el registro de aprobaciones al repo de la story y lo revisa con la regla del portón de CI (el plan, y
   la maqueta si se aprobó); lo que falte frena nombrando la corrida, y se anota con

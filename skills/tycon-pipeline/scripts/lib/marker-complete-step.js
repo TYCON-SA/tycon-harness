@@ -1179,11 +1179,16 @@ function cmdCompleteStep(nRaw, flags) {
       appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
     } else {
       const v = veredictoPaseAdversarial(marker);
+      // con el pase lanzado y todavía sin resultado, «Preparar» se puede hacer y repetir: un cambio chico durante el pase
+      // no traba la sesión horas. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297)
+      const paseEnCurso = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento';
       appendLog('gates.log', {
-        name: 'adversarial-result-gate', status: v.veredicto === 'paso' ? 'ok' : 'blocked',
-        motivo: v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
+        name: 'adversarial-result-gate', status: v.veredicto === 'paso' || paseEnCurso ? 'ok' : 'blocked',
+        motivo: paseEnCurso ? `${v.motivo}: pasa a abrir el pedido` : v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
       });
-      if (v.veredicto === 'bloqueo') {
+      if (paseEnCurso) {
+        console.error(`ℹ️  el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado.`);
+      } else if (v.veredicto === 'bloqueo') {
         bloqueoAdversarial = v.motivo;
         mensajeDelPaseAdversarial(v);
       }

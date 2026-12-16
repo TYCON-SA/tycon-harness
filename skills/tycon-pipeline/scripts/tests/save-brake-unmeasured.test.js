@@ -268,3 +268,23 @@ test('Cierre_SinPoderMedirElDiffEntero_NoGuarda', (t) => {
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /no pude medir el diff entero \(medida rota de prueba\)/);
 });
+
+// 🔴 Falla con: el pedido que sale con el pase adversarial lanzado y sin resultado anotado: «Preparar» lo deja seguir
+// para no trabar la sesión, y lo que lo espera es abrir el pedido (T-1297).
+test('SaveBrake_PaseSinResultado_ElPedidoLoEspera @fix-T-1297', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  const pedido = () => brake().decidir({ command: 'gh pr create --title x --body y', cwd: d, sid: SID, home: h });
+  const lanzado = { adversarialSkip: undefined, adversarial: { runId: 'wf_P', launchedAt: ANTES } };
+  abrir(h, preparada(d, { ...lanzado, adversarialPasses: [] }));
+  assert.match((pedido() || {}).texto || '', /el pase adversarial no tiene resultado \(sin-resultado, wf_P\): el pedido y el empuje lo esperan/);
+  // con el resultado anotado después del lanzamiento, este freno no habla
+  abrir(h, preparada(d, { ...lanzado, adversarialPasses: [{ ts: '2026-10-29T11:00:00.000Z', tipo: '5b', confirmados: 0 }] }));
+  assert.doesNotMatch(JSON.stringify(pedido() || {}), /pase adversarial no tiene resultado/);
+  // el pase que termina sin revisar todo después de «Preparar» (un resultado no medido) tampoco sale
+  abrir(h, preparada(d, { ...lanzado, adversarialPasses: [{ ts: '2026-10-29T11:00:00.000Z', tipo: '5b', veredicto: 'no-medido' }] }));
+  assert.match((pedido() || {}).texto || '', /el pase adversarial no tiene resultado \(pase-no-medido, wf_P\)/);
+  // un registro que no se lee, tampoco
+  abrir(h, preparada(d, { ...lanzado, adversarialPasses: 'x' }));
+  assert.match((pedido() || {}).texto || '', /el pase adversarial no tiene resultado \(registro-ilegible/);
+});

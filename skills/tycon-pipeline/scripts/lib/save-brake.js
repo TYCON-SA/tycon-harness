@@ -1556,6 +1556,8 @@ function preparado(m, salientes = [], home) {
   const suspendido = preparadoPorLaSuspension(m, home);
   if (suspendido) return suspendido;
   if (!pasoPreparado(m)) return { texto: textoSinPreparar() };
+  const pase = paseSinResultado(m);
+  if (pase) return { texto: pase };
   const fotos = m.prepareCommitHuellas;
   // una foto vacía es la de una toma que falló al cerrar el paso: falta, no «no hay nada»
   if (!Array.isArray(fotos) || !fotos.length) return { texto: textoNoComprobado('falta la foto de «Preparar el pull request»') };
@@ -1609,6 +1611,27 @@ function preparado(m, salientes = [], home) {
     }
   }
   return { ok: true, repos: fotos.map((f) => f.repo) };
+}
+
+/**
+ * El pase adversarial lanzado y sin resultado anotado: «Preparar» lo deja seguir para no trabar la sesión mientras el pase
+ * corre, y lo que sale (el pedido, el empuje después de preparar) lo espera acá (T-1297). El texto del freno, o null si
+ * el modo de trabajo no tiene el pase, si pasó o si nunca se atendió (eso lo frena «Preparar»). Lo que no se lee frena.
+ */
+function paseSinResultado(m) {
+  try {
+    if (!require('./run-mode.js').has(m, 'adversarial-pass')) return null;
+    const v = require('./adversarial-verdict.js').veredictoPaseAdversarial(m);
+    // todo lo que no pasó frena, también lo que el pase anotó después de «Preparar» (un resultado no medido, un registro
+    // ilegible). Menos el pase nunca lanzado ni salteado: lo frena siempre «Preparar», y la pregunta del pedido lo
+    // muestra como «Pase: no medido»
+    if (v.veredicto === 'paso' || v.motivo === 'no-atendido') return null;
+    const como = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento'
+      ? 'anotá su resultado con marker.js mark-adversarial-result cuando termine' : 'atendelo como lo pide «Preparar el pull request» y volvé a prepararlo';
+    return `🔒 el pase adversarial no tiene resultado (${v.motivo}${v.runId ? `, ${v.runId}` : ''}): el pedido y el empuje lo esperan; ${como}.`;
+  } catch (e) {
+    return `🔒 no pude leer el resultado del pase adversarial (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
+  }
 }
 
 /**
