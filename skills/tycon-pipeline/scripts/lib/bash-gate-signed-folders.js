@@ -306,4 +306,119 @@ function firmasPorConsola(event) {
   return { block: `${mensaje(primera, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`)}\n` };
 }
 
-module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe };
+/**
+ * Lo que hay debajo de `abs` (ella incluida) cuyo nombre cumple alguno de `nombres`, sin entrar a `.git` ni a
+ * `node_modules`; null si pasa de 20000 entradas (entonces cuenta la carpeta entera). Un archivo suelto, él mismo si cumple.
+ */
+function alcanzadosPorNombre(abs, nombres) {
+  const out = [];
+  const cumple = (n) => nombres.some((f) => f(n));
+  let st;
+  try { st = fs.statSync(abs); } catch { return [abs]; }
+  if (!st.isDirectory()) return cumple(path.basename(abs)) ? [abs] : [];
+  if (cumple(path.basename(abs))) out.push(abs);
+  const pendientes = [abs];
+  let vistas = 0;
+  while (pendientes.length) {
+    const d = pendientes.pop();
+    let hijos;
+    try { hijos = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
+    for (const h of hijos) {
+      if (++vistas > 20000) return null;
+      const ruta = path.join(d, h.name);
+      if (cumple(h.name)) out.push(ruta);
+      if (h.isDirectory() && h.name !== '.git' && h.name !== 'node_modules') pendientes.push(ruta);
+    }
+  }
+  return out;
+}
+
+/**
+ * Las rutas que el comando escribe, borra o mueve por un camino que `extractWriteTargets` no lee (el pase del #2888):
+ * lo de adentro de un envoltorio (`bash -c`, `sh -c`, `eval`, `$(…)`), la orden de un `find -exec` y la de un `xargs` con
+ * lo que le llega, lo que un heredoc o un `<<<` le da a un shell, los renglones de un guion de shell que corre
+ * (`bash g.sh`), lo que borra (`rm`, `git rm`), los orígenes de un `mv` y las dos puntas de un `git mv`. La carpeta de
+ * partida de un `find` cuya orden no sólo lee cuenta entera: lo que encuentre adentro puede ser un control.
+ * `[{ raw, carpeta }]`: `raw` sin expandir; `carpeta`, la de un guion de shell que corre en otra (o null).
+ */
+function rutasQueElLectorNoVe(cmd, cwd, guionesDeShell = []) {
+  const C = require('./bash-gate-commands.js');
+  const T = require('./bash-gate-targets.js');
+  const W = require('./bash-gate-words.js');
+  const E = require('./bash-gate-expansions.js');
+  const { LECTORES_DE_XARGS } = E;
+  const textos = [{ texto: String(cmd), carpeta: null }];
+  for (const t of C.comandosAnidados(cmd).slice(1)) textos.push({ texto: t, carpeta: null });
+  for (const t of C.comandosPorOtroPrograma(cmd, cwd)) textos.push({ texto: t, carpeta: null });
+  for (const g of guionesDeShell) {
+    textos.push(g);
+    for (const t of C.comandosAnidados(g.texto).slice(1)) textos.push({ texto: t, carpeta: g.carpeta });
+  }
+  const out = [];
+  const sumar = (raw, carpeta) => { if (raw && raw !== '{}' && !/^[;+]$/.test(raw)) out.push({ raw: String(raw), carpeta }); };
+  for (const { texto, carpeta } of textos.slice(0, 400)) {
+    // el de arriba ya lo leyó el lector de destinos; los de adentro, no
+    if (texto !== textos[0].texto || carpeta) for (const raw of T.extractWriteTargets(texto, { keep: () => true, vacios: 1 })) sumar(raw, carpeta);
+    for (const d of C.destinosBorrados(texto)) sumar(d.base ? `${d.base}/${d.raw}` : d.raw, carpeta);
+    for (const raw of T.origenesMovidos(texto)) sumar(raw, carpeta);
+    for (const tramo of T.tramos(texto)) {
+      const words = W.palabras(tramo.trim().replace(W.PREFIJO, '')).filter((w) => w !== '');
+      const programa = path.basename(String(words[0] || '')).toLowerCase();
+      // `git [-C <carpeta>] mv <origen>… <destino>`: el destino se escribe y los orígenes dejan de estar
+      if (programa === 'git') {
+        let i = 1;
+        let base = null;
+        while (i < words.length && words[i].startsWith('-')) {
+          if (words[i] === '-C') { base = base ? `${base}/${words[i + 1]}` : words[i + 1]; i += 2; continue; }
+          if (['-c', '--git-dir', '--work-tree', '--namespace'].includes(words[i])) { i += 2; continue; }
+          i++;
+        }
+        if (words[i] === 'mv') for (const w of words.slice(i + 1)) if (!w.startsWith('-')) sumar(base ? `${base}/${w}` : w, carpeta);
+      }
+      // `find [-H|-L|…] <carpeta>… <expresión>` con un `-exec`/`-execdir`/`-ok` (cualquiera de ellos) que no sólo lee, o
+      // con `-delete`: lo que alcanza en cada carpeta de partida y cumple alguno de sus `-name`/`-iname`. Con una
+      // negación, un `-o`, un `-prune`, una variable o un comodín en la carpeta, o más archivos de los que se recorren,
+      // la carpeta entera
+      if (programa === 'find') {
+        const escribe = words.includes('-delete') || words.some((w, j) => /^-(?:exec|execdir|ok|okdir)$/.test(w)
+          && !LECTORES_DE_XARGS.has(path.basename(String(words[j + 1] || '')).toLowerCase()));
+        if (escribe) {
+          let j = 1;
+          const raices = [];
+          for (; j < words.length; j++) {
+            if (/^-[HLPEsxdX]+$/.test(words[j])) continue;
+            if (words[j] === '-f' && words[j + 1] !== undefined) { raices.push(words[++j]); continue; }
+            break;
+          }
+          for (; j < words.length && !/^[-!(]/.test(words[j]); j++) raices.push(words[j]);
+          const expresion = words.slice(j);
+          const nombres = [];
+          expresion.forEach((w, k) => { if ((w === '-name' || w === '-iname') && expresion[k + 1] !== undefined) nombres.push(E.cumplePatronDeFind(expresion[k + 1], w === '-iname')); });
+          const abierta = expresion.some((w) => ['!', '-not', '-o', '-or', '-prune', ','].includes(w));
+          for (const w of raices.length ? raices : ['.']) {
+            const abs = path.resolve(carpeta || cwd, w);
+            const halladas = abierta || !nombres.length || /[$`*?[{~]/.test(w) ? null : alcanzadosPorNombre(abs, nombres);
+            if (!halladas) { sumar(w, carpeta); continue; }
+            for (const a of halladas) sumar(a, carpeta);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Las rutas escritas a la vista en el texto de un guion que no se lee entero (`scripts/lib/x.js`, `.githooks/pre-commit`):
+ * hasta 5000. Lo que arma a pedazos no se ve, como en uno chico que el lector no termina de leer.
+ */
+function rutasNombradasEnTexto(texto) {
+  const out = new Set();
+  for (const m of String(texto || '').matchAll(/(?:~\/|\.{1,2}\/|\/)?(?:[\w.@+-]+\/)+[\w.@+-]+/g)) {
+    out.add(m[0]);
+    if (out.size >= 5000) break;
+  }
+  return [...out];
+}
+
+module.exports = { firmasPorConsola, firmasBorradas, NOMBRA, escRe, rutasQueElLectorNoVe, rutasNombradasEnTexto };

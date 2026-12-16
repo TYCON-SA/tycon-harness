@@ -269,7 +269,7 @@ const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destino
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
-const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, rutasNombradasEnTexto, rutasQueElLectorNoVe } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 
@@ -586,6 +586,10 @@ function handleCarrilEHistoria(event, opts = {}) {
       || (constancias.some((c) => /(^|[\\/])gates\.log$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
     return { block: sg.blockMessage({ kind }, { filePath: constancias[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
   }
+  // lo que escriben los guiones que el comando corre por nombre y los textos de los guiones de shell: la regla de la ruta
+  // grave sin camino corto también los mira, más abajo
+  const escritosPorGuiones = [];
+  let textosDeGuionesDeShell = [];
   // un guion guardado en un archivo (`python3 p.py`, `node p.js <historia>`): lo que escribe se mira como si llegara por
   // la entrada. La constancia frena sin interruptor; la historia, con el freno de historias prendido
   {
@@ -593,7 +597,11 @@ function handleCarrilEHistoria(event, opts = {}) {
     const alDia = (archivo) => (igualAlMainDeSuCopia(archivo) ? `  Es el archivo del main que trajo su copia, pero el arnés que frena tiene un main más viejo. Ponelo al día y\n  repetí el comando: node "${path.resolve(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness.js')}" update (en un clon del arnés,\n  git -C "${path.resolve(__dirname, '..', '..', '..')}" fetch origin main).\n` : '');
     // también los que lanza un guion de shell del disco que el comando corre (T-940)
     const SH = require('./lib/bash-gate-shell-test.js');
-    const deShell = SH.renglonesQueLanzan(SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots));
+    const guionesDeShell = SH.guionesDeShellQueCorre(cmd, cwd, baseCwd, installedRoots);
+    textosDeGuionesDeShell = guionesDeShell.filter((g) => !g.grande && g.texto).map((g) => ({ texto: g.texto, carpeta: g.carpeta || null }));
+    // uno grande: las rutas que nombra a la vista (cualquier renglón de shell puede escribir)
+    for (const g of guionesDeShell) if (g.grande && g.texto) for (const r of rutasNombradasEnTexto(g.texto)) escritosPorGuiones.push(resolveTarget(r, g.carpeta || cwd, process.platform, { homeVariable: true }));
+    const deShell = SH.renglonesQueLanzan(guionesDeShell);
     for (const g of [cmd, ...deShell].flatMap((t) => guionesEnArchivo(t, [...new Set([cwd, baseCwd])], installedRoots))) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
       // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
@@ -601,6 +609,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
+        // para la regla de la ruta grave, lo que nombra a la vista uno que escribe
+        if (g.texto && (guionEscribe(g.texto) || algunOpenEscribe(g.texto))) for (const r of rutasNombradasEnTexto(g.texto)) escritosPorGuiones.push(resolveTarget(r, aqui, process.platform, { homeVariable: true }));
         // donde no hay historias cuenta la ruta de una, no la palabra; y en un guion de JavaScript, un renglón que es entero
         // un comentario (`// …`, `/* …`, ` * …`) no corre: lo que nombra ahí (un ejemplo de ruta, una clave del tablero) no
         // es una historia que el guion toca. Con historias en el repo, la palabra cuenta en cualquier lado
@@ -620,6 +630,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
       const abs = [...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver);
+      for (const a of abs) escritosPorGuiones.push(a);
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {
         const sg = require('./lib/story-gate.js');
@@ -905,6 +916,19 @@ function handleCarrilEHistoria(event, opts = {}) {
   const dondeCae = (v, soloAca = null) => (soloAca ? [soloAca] : (path.isAbsolute(String(v)) ? [cwd] : deLoGrave)).map((c) => resolveTarget(v, c, process.platform, { homeVariable: true }));
   const graveDondeCaiga = (v, soloAca = null) => primeraGrave(dondeCae(v, soloAca));
   const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && graveDondeCaiga(expandirRuta(cmd, t).valor) !== null);
+  // lo que el lector de destinos no ve y escribe, borra o mueve una ruta grave (el pase del #2888): frena igual
+  if (!laneOff && sinCarrilAhora()) {
+    let grave = null;
+    try {
+      grave = primeraGrave([...new Set([...escritosPorGuiones, ...rutasQueElLectorNoVe(cmdDestinos, cwd, textosDeGuionesDeShell)
+        .flatMap(({ raw, carpeta }) => dondeCae(expandirRuta(cmdDestinos, raw).valor, carpeta))])]);
+    } catch (e) { logHookError(e); }
+    if (grave) {
+      const rg = io.evaluate({ filePath: grave, sessionId: resolveSessionId(event?.session_id), cwd, stateDir, installedRoots,
+        via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (por un camino que el lector de destinos no ve)` });
+      if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
+    }
+  }
   // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
   const targets = extractWriteTargets(cmdDestinos, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
