@@ -1153,7 +1153,7 @@ function cmdRuntimeWaiver(storyArg, argv = []) {
   // Desde una sesión, sin terminal: lo aprueba la persona en la ventana de permiso. `--terminal` firma en la terminal.
   // Con el pase de una decisión con código lo lanzó el gancho del click: firma por ese click, aunque el gancho tenga
   // terminal; sin ese corte, preguntaría en la terminal hasta el plazo del gancho
-  const porDecision = Boolean(process.env[require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-decisions.js')).PASE]);
+  const porDecision = Boolean(process.env.TYCON_OWNER_DECISION);
   const desdeSesion = !argv.includes('--terminal') && process.env[waiver.MARCA_VENTANA] !== '1' && (porDecision || !waiver.hasTty());
   if (desdeSesion || argv.includes('--approved-by') || argv.includes('--quote') || argv.includes('--relayed-by')) {
     runtimeWaiverConOk(storyPath, argv, m);
