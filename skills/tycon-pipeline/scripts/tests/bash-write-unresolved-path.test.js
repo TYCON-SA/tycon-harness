@@ -407,3 +407,100 @@ test('T10 CdSinResolverConEditorEnElLugar_PuedeTenerHistorias — la carpeta que
   assert.match(b, /la carpeta de `cd \$NADIE_DEFINIDA`, que no sé resolver: puede tener historias/, b);
   assert.equal(freno(sh`echo hola; cd src; sed -i 's/a/b/' ${notas}`), '', 'una carpeta que se sabe y no tiene historias pasa');
 });
+
+// 🔴 Falla con (pase-2888-cuenta-sin-nombres): una cuenta sin nombres que falla (`$((1/0))`, `$((08))`) no cortaba lo
+// asignado después en su renglón: el shell deja el valor de antes y el lector leía el de después.
+test('T14 CuentaSinNombresQueFalla_CortaLoQueSigue — lo asignado después de una cuenta que puede fallar queda en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$d/x', { env: {} });
+  for (const cuenta of ['$((1/0))', '$((08))', '$((7%0))']) {
+    assert.ok(v(`d=/prod; echo ${cuenta}; d=/safe\ncat > $d/x`).sinResolver.length, `«no sé» tras ${cuenta}`);
+  }
+  // una cuenta que no puede fallar no corta, y la del `echo` del final no tiene nada después
+  assert.deepEqual(v('d=/prod; echo $((1+2)); d=/safe\ncat > $d/x'), { valor: '/safe/x', sinResolver: [] });
+  assert.deepEqual(v('d=/safe; echo $((1/0))'), { valor: '/safe/x', sinResolver: [] });
+});
+
+// 🔴 Falla con (freno-escrituras-subindice-con-blancos): `D[0 ]=/etc` (y `D[0]=/etc`) cambian `$D` en bash, y el lector
+// los tomaba por un comando: seguía leyendo el valor de antes.
+test('T15 AsignacionConSubindice_DejaLaVariableSinLeer — con o sin blancos en el corchete, la variable queda en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['D[0 ]=/etc', 'D[0]=/etc', 'D[ 0 ]=/etc', 'D[0]+=/etc', 'a=(0); D[a[0]]=/etc', 'a=(0); D[${a[0]}]=/etc', 'D[0\n]=/etc',
+    `D[${'1'.repeat(300)}-${'1'.repeat(300)}]=/etc`]) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // lo que se asigna después en la misma sentencia tampoco se lee: con un subíndice en el comando, nada es seguro
+  for (const cmd of ['D=/tmp/x; E[0]=1 D=/etc; cat > $D/a.cs', 'D=/tmp/x; true && E[0]=1 D=/etc && cat > $D/a.cs',
+    'D=/tmp/x; export E[0]=1 D=/etc; cat > $D/a.cs', 'D=/etc; E[0 ;D=/tmp/x; 0]=1; cat > $D/a.cs', 'D=/tmp/x; : ${D[0]:=/etc}; cat > $D/a.cs',
+    'D=/tmp/x; : ${D[0]=/etc}; cat > $D/a.cs']) {
+    assert.deepEqual(v(cmd).sinResolver, ['D'], cmd);
+  }
+  // sin subíndice que asigne, se sigue leyendo (un `grep` con corchetes no es una asignación)
+  assert.deepEqual(v('D=/tmp/x; grep a[0-9] f; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});
+
+// 🔴 Falla con (freno-escrituras-asignacion-de-arreglo): `D=(/etc)` hace que `$D` valga `/etc`, y el lector leía el
+// texto `(/etc` como valor: el destino daba `(/etc/a.cs` y el shell escribía en /etc.
+test('T16 AsignacionDeArregloEntera_DejaLaVariableSinLeer — `D=(…)` y `D=([0]=…)` dejan la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['D=(/etc)', 'D=([0]=/etc)', 'D=( /etc )', 'true && D=(/etc)', 'export D=(/etc)',
+    // las de zsh (el shell de la consola en macOS)
+    'set -A D /etc', ': ${(A)D::=/etc}', ': ${D::=/etc}']) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // una sustitución `$(…)` no es un arreglo: se sigue leyendo como antes
+  assert.deepEqual(v('D=/tmp/x; E=$(pwd); cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});
+
+// 🔴 Falla con (printf -vD[0] pegado): `printf -v` con el nombre pegado y un subíndice (`-vD[0]`, `-v"D[0]"`) asigna a
+// `$D`, y el lector sólo reconocía `-vNOMBRE` sin corchete: seguía leyendo el valor de antes.
+test('T17 PrintfMenosVPegadoConSubindice_DejaLaVariableSinLeer — `printf -vD[0] …` deja la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['printf -vD[0] /etc', 'printf -v"D[0]" /etc', "printf -v'D[0]' /etc", 'printf -vD /etc', 'printf -v D[0] /etc',
+    'printf -vD[$((0))] /etc', 'printf -vD[$(echo 0)] /etc', 'printf >/dev/null -vD[0] /etc', '\\printf -vD[0] /etc', '"printf" -vD[0] /etc',
+    'p\\rintf -vD[0] /etc', 'printf "-vD[0]" /etc', "printf '-vD' /etc", 'printf "-v" D /etc', 'printf -"v" D /etc', 'printf \\-vD /etc',
+    'printf 2>&1 -vD /etc', 'printf &>/dev/null -vD /etc', 'printf >"/tmp/a;b" -vD /etc', "printf $'-vD' /etc", 'printf $(:)-vD /etc', '{printf,-vD,/etc}']) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // un printf sin -v no asigna
+  assert.deepEqual(v('D=/tmp/x; printf x; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});
+
+// 🔴 Falla con (T-1359): un `printf -v` armado por el shell (un escape de `$'…'`, una expansión vacía, las llaves, una
+// variable con `-v`) asigna a `$D`, y el lector leía la ruta de antes en lugar de «no sé».
+test('T18 PrintfMenosVArmado_DejaLaVariableSinLeer — escapes, expansiones vacías, llaves y variables dan «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const armado of [String.raw`printf $'\x2dvD' /etc`, String.raw`printf $'-\x76D' /etc`, String.raw`$'\x70rintf' -vD /etc`,
+    'pr$()intf -vD /etc', 'printf -$()vD /etc', 'pr``intf -vD /etc', 'pr${x}intf -vD /etc', 'printf -{v,}D /etc', 'pri{n,}tf -vD /etc',
+    'P=-v; printf $P D /etc', 'printf $x-vD /etc',
+    // el nombre del comando armado por el shell puede ser cualquiera, también `printf -v`
+    String.raw`pr$'\x69'ntf -vD /etc`, 'printf -{v..v}D /etc', 'pri{n..n}tf -vD /etc', 'printf -{{v,},}D /etc', 'pr$(:)intf -vD /etc',
+    'pr`:`intf -vD /etc', 'pr$@intf -vD /etc', 'pr$1intf -vD /etc', 'pr<()intf -vD /etc', 'p=pr; ${p}intf -vD /etc', 'p=pr; "$p"intf -vD /etc',
+    'command $P D /etc',
+    // cualquier printf del comando, y el nombre detrás de palabras clave, envoltorios encadenados o asignaciones
+    'printf x; printf -{v..v}D /etc', 'echo printf; printf $P D /etc', 'if :; then pr$()intf -vD /etc; fi', 'if pr$()intf -vD /etc; then :; fi',
+    'while pr$()intf -vD /etc; do break; done', 'command builtin pr$()intf -vD /etc', 'X=$(echo a b) pr$()intf -vD /etc',
+    // redirecciones antes del nombre, `;` o `&` dentro del printf, envoltorios con varias opciones, `${…}` con blancos
+    // y comodines
+    '2>/dev/null pr$()intf -vD /etc', '2>&1 pr$()intf -vD /etc', "printf 'a;' $P D /etc", 'printf 2>&1 $P D /etc',
+    'command -p -- pr$()intf -vD /etc', 'X=${a:-b c} pr$()intf -vD /etc', 'pr?ntf -vD /etc', 'printf -[v]D /etc',
+    // el nombre en una variable que puede ser `printf` (#2957): asignada a uno que asigna, dos veces, por un `for`, detrás
+    // de un `&&`, después de usarla, o la marca de una sustitución
+    'N=printf; $N -vD /etc', 'N=$(command -v printf); $N -vD /etc', 'N=node; N=printf; $N -vD /etc', 'N=node; for N in printf; do $N -vD /etc; done',
+    'true && N=node; $N -vD /etc', '$N -vD /etc; N=node', 'N=-v; $N D /etc', 'N=$(echo printf); $N -vD /etc', 'N=node true; $N -vD /etc',
+    // una palabra con `/` que las llaves vuelven `printf`, la asignación dentro de comillas, y `IFS` que parte el valor
+    String.raw`{pr\intf,-vD,/etc}`, String.raw`echo "a;N=node;"; $N pr\intf -vD /etc`, 'IFS=+; N=printf+-vD+/etc; $N', 'IFS=.; N=x.printf; $N -vD /etc',
+    String.raw`./{pr\intf,-vD,/etc}`, '# N=node\n$N -vD /etc',
+    // `$N` vacío deja de comando a la palabra que sigue; la asignación en el subshell de una tubería; `print -v` de zsh
+    String.raw`N=$(command -v zzz); $N pr\intf -vD /etc`, String.raw`true |` + '\n' + String.raw`N=node; $N pr\intf -vD /etc`,
+    'N=node; print -v N pri{n,}tf; $N -vD /etc',
+    // con `$N` vacío, una redirección o un envoltorio delante del nombre armado
+    String.raw`N=$(command -v zzz); $N >/dev/null pr\intf -vD /etc`, String.raw`N=$(command -v zzz); $N command pr\intf -vD /etc`]) {
+    assert.deepEqual(v(`D=/tmp/x; ${armado}; cat > $D/a.cs`).sinResolver, ['D'], armado);
+  }
+  // lo común sigue leyéndose: un `printf` sin `-v` ni `$`, unas llaves o un `$'…'` sin printf
+  for (const comun of ['printf "%s" hola', 'cp a{,.bak} /tmp', String.raw`echo $'a\tb'`, 'ls -la', 'echo "$HOME"', 'echo x > /tmp/v-$(date +%Y).md', 'cat > /tmp/x-$!.txt',
+    // un programa en una variable que no es `printf`, o una ruta con una variable (#2957)
+    'N=$(command -v node); $N x.js', 'N=node; $N --test x.js', 'N=/usr/bin/python3; $N x.py', 'E=scripts; ./$E/x.js']) {
+    assert.deepEqual(v(`D=/tmp/x; ${comun}; cat > $D/a.cs`), { valor: '/tmp/x/a.cs', sinResolver: [] }, comun);
+  }
+});
