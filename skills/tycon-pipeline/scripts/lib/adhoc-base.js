@@ -1247,23 +1247,30 @@ function guardarAlCambiarDeCopia(stateDir, sid, existing, viejos) {
 }
 
 /**
- * Lo guardado de la copia a la que vuelve la sesión: los mismos repos que la lista nueva, y se saca del estante. `{}` si
- * no hay. Las constancias siguen valiendo sólo si su huella o su sello son los de lo que se guarda: devolverlas no da
- * por revisado nada que cambió.
+ * Lo guardado de la copia a la que vuelve la sesión: los mismos repos que la lista nueva. `{}` si no hay. No lo saca del
+ * estante: eso lo hace `olvidarDeLaCopia` cuando el carril nuevo ya quedó escrito (si abrir falla, lo guardado sigue).
+ * Las constancias siguen valiendo sólo si su huella o su sello son los de lo que se guarda: devolverlas no da por
+ * revisado nada que cambió.
  */
 function recuperarDeLaCopia(stateDir, sid, allowedFiles) {
   const nuevos = [...new Set((allowedFiles || []).map(raizDe).filter(Boolean))];
   if (!nuevos.length) return {};
+  const e = leerEstante(estanteDe(stateDir, sid)).find((x) => mismosRepos(x.repos, nuevos));
+  const guardado = e && e.guardado;
+  if (!guardado || typeof guardado !== 'object') return {};
+  return Object.fromEntries(GUARDADO_AL_CAMBIAR.filter((k) => guardado[k] !== undefined).map((k) => [k, guardado[k]]));
+}
+
+/** Saca del estante lo guardado de la copia de `allowedFiles`, ya devuelto al carril. Nunca tira. */
+function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
+  const nuevos = [...new Set((allowedFiles || []).map(raizDe).filter(Boolean))];
+  if (!nuevos.length) return;
   try {
     const f = estanteDe(stateDir, sid);
     const todos = leerEstante(f);
-    const i = todos.findIndex((x) => mismosRepos(x.repos, nuevos));
-    if (i < 0) return {};
-    const { guardado } = todos[i];
-    todos.splice(i, 1);
-    fs.writeFileSync(f, JSON.stringify(todos, null, 2) + '\n');
-    return Object.fromEntries(GUARDADO_AL_CAMBIAR.filter((k) => guardado && guardado[k] !== undefined).map((k) => [k, guardado[k]]));
-  } catch (_) { return {}; }
+    const quedan = todos.filter((x) => !mismosRepos(x.repos, nuevos));
+    if (quedan.length !== todos.length) fs.writeFileSync(f, JSON.stringify(quedan, null, 2) + '\n');
+  } catch (_) { /* sin sacarlo, al volver a esa copia devuelve lo mismo, que vale sólo por su huella */ }
 }
 
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
@@ -1271,5 +1278,5 @@ const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
-  guardarAlCambiarDeCopia, recuperarDeLaCopia,
+  guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

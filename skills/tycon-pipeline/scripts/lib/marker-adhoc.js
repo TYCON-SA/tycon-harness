@@ -1087,6 +1087,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, destino, existing, copiasReemplazadas);
     io.writeAdhoc(STATE_DIR, destino, obj);
+    if (Object.keys(deVuelta).length) require('./adhoc-base.js').olvidarDeLaCopia(STATE_DIR, destino, allowedFiles);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, destino);
     syncSessionState(destino);
