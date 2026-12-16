@@ -793,3 +793,23 @@ test('tanda 5: con el click, exigir firma sign-file por click y la constancia es
   assert.equal(c.constancia.aprobacion && c.constancia.aprobacion.aprobacion, click.id);
   assert.equal(ow.consumirArchivo({ firma: 'advisors_exempt', sesion: SES, archivo, casa }).ok, false);
 });
+
+test('un tipo con su guion fuera del pipeline: corre el de su `ruta` y pregunta con su propio `chequeo`', (t) => {
+  const casa = casaNueva(t);
+  const guion = path.join(casa, 'otro-guion.js');
+  fs.writeFileSync(guion, "process.stdout.write('corrió ' + process.argv.slice(2).join(' ') + ' con ' + process.env.TYCON_OWNER_DECISION);\n");
+  let chequeos = 0;
+  od.TIPOS['prueba-ruta'] = { guion: 'otro-guion.js', ruta: guion, comando: ['hacer'], firma: 'prueba', firmas: new Set(['prueba']),
+    cuerpo: () => ({ texto: '¿Hago lo de otra carpeta?' }), chequeo: () => { chequeos += 1; return { ok: true }; } };
+  t.after(() => { delete od.TIPOS['prueba-ruta']; });
+  const r = od.pedir({ casa, tipo: 'prueba-ruta', args: ['hacer', 'esto'], cwd: casa, sesion: SES });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(chequeos, 1);
+  // el chequeo que pasa quien pide (las pruebas) sigue mandando sobre el del tipo
+  const niega = od.pedir({ casa, tipo: 'prueba-ruta', args: ['hacer', 'otra'], cwd: casa, sesion: SES, comprobar: () => ({ niega: 'no' }) });
+  assert.equal(niega.ok, false);
+  assert.equal(chequeos, 1);
+  const c = od.correrElGuion({ casa, d: od.leer(casa, r.codigo).d });
+  assert.equal(c.ok, true, c.salida);
+  assert.match(c.salida, new RegExp(`corrió hacer esto con ${r.codigo}`));
+});
