@@ -317,13 +317,18 @@ test('HT5b Turno_PortonGrande_Sale75 — por el portón de verdad: con el turno 
   assert.ok(!fs.existsSync(path.join(repo, '.advisors', 'tests-result.json')), 'no queda un resultado que se lea como de esta corrida');
 });
 
-test('HT5c SuiteTurn_ClosedCoordinator_NoTurn_AndCliErrors — con la coordinadora cerrada no se pide; la línea de comandos dice lo que está mal', (t) => {
+test('HT5c SuiteTurn_ClosedCoordinator_StillTakes_AndCliErrors (T-1348) — con la coordinadora cerrada el turno se sigue pidiendo; la línea de comandos dice lo que está mal', (t) => {
   const m = toy();
   fs.writeFileSync(path.join(m.home, '.claude', 'sessions', `${COORD}.json`), JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, sessionId: COORD, name: 'Coordinadora', nameSource: 'user', status: 'idle', statusUpdatedAt: Date.now(), cwd: m.root }));
   const other = otherProcess(t);
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
   fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: other, session: 'Uma', what: 'x', at: Date.now() }));
-  assert.deepStrictEqual(HT.take({ home: m.home, arnes: m.arnes, env: {}, pid: process.pid }), { ok: true, taken: false, message: null });
+  assert.strictEqual(HT.relayGap({ home: m.home, arnes: m.arnes, env: {} }), true);
+  // la segunda toma el otro lugar y lo publica: sin lugar publicado, la coordinadora nueva lo vería libre
+  const r = HT.take({ home: m.home, arnes: m.arnes, env: {}, pid: process.pid, readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(r.taken, true, r.message);
+  assert.deepStrictEqual(HT.holders({ home: m.home }).map((h) => h.pid).sort(), [other, process.pid].sort());
+  HT.release({ home: m.home, pid: process.pid });
   const cli = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
   const run = (...a) => spawnSync(process.execPath, [cli, ...a], { env: machineEnv(m), encoding: 'utf8' });
   assert.strictEqual(run('take', '--process', 'abc').status, 2);
@@ -1144,9 +1149,71 @@ test('Turno_ConCoordinadora_EsperaElArranca (T10) @story-8.274 @ac-12 @ac-14', (
   fs.rmSync(HT.slotFiles(manual.home)[0]);
   assert.strictEqual(asSid(manual, 's-uma', { env: { CLAUDE_CODE_SESSION_ID: 's-uma', TYCON_SUITE_TURN: '1' } }).taken, true);
   HT.release({ home: manual.home, pid: process.pid });
-  // con la coordinadora cerrada, todo vuelve a lo de hoy: el portón en espera corre
+  // con la coordinadora cerrada (el hueco del relevo, T-1348) no hay fila ni «arrancá»: el portón en espera toma el
+  // turno libre y publica su lugar
   addSession(m, COORD, 'Coordinadora', deadPid());
-  assert.deepStrictEqual(asSid(m, 's-ana'), { ok: true, taken: false, message: null });
+  const enElHueco = asSid(m, 's-ana');
+  assert.strictEqual(enElHueco.taken, true, enElHueco.message);
+  assert.deepStrictEqual(HT.holders({ home: m.home }).map((h) => h.sid), ['s-ana']);
+  HT.release({ home: m.home, pid: process.pid });
+});
+
+// T-1348 (modelo HeavyTurn.tla, T1): en el hueco del relevo de la coordinadora (la vieja cerrada, la nueva sin designar)
+// `take` devolvía ok sin tomar ni publicar lugar. Contraejemplos de TLC: dos corriendo → relevo → arranca una tercera
+// (AtMostTwo); una corriendo → relevo → el pase arranca a su lado (NoRunBesidePass).
+// 🔴 mutación: volver a pedir la coordinadora viva en `coordinator` deja correr la tercera y no frena el pase.
+test('HT-T1348 Relevo_ElTurnoSeSiguePidiendo — en el hueco del relevo no corren más de dos ni una al lado del pase', (t) => {
+  const m = toy();
+  addSession(m, COORD, 'Coordinadora', deadPid());
+  const a = otherProcess(t);
+  const b = otherProcess(t);
+  slotOf(m, 0, a);
+  slotOf(m, 1, b);
+  // AtMostTwo: con dos corriendo, la tercera espera, también en el relevo
+  const tercera = asSid(m, 's-uma', { readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(tercera.ok, false, 'una tercera en el hueco del relevo');
+  assert.match(tercera.message, /Ya corren dos ejecuciones grandes/);
+  // sin fila: nadie podría dar el «arrancá»
+  assert.ok(!fs.existsSync(waitFile(m, 's-uma')), 'en el relevo nadie anota la fila');
+  // NoRunBesidePass, del lado del pase: con una corriendo, el turno del pase (pipeline) frena
+  fs.rmSync(HT.slotFiles(m.home)[1]);
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const turno = COORDJS.adversarialTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' } });
+  assert.ok(turno && turno.waiting_turn, 'el pase espera a la ejecución grande en el relevo');
+  assert.match(turno.turn, /relevo/);
+  // y del lado de la ejecución: con un pase en vuelo, en el relevo no arranca
+  fs.rmSync(HT.slotFiles(m.home)[0]);
+  assert.strictEqual(COORDJS.adversarialTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' } }), null, 'sin nada corriendo, el pase sale');
+  addSession(m, 's-otra', 'Otra');
+  passMarker(m, 's-otra', '9.9', 5);
+  const alLado = asSid(m, 's-uma');
+  assert.strictEqual(alLado.ok, false, 'una ejecución al lado de un pase en el relevo');
+  assert.match(alLado.message, /pase adversarial en vuelo/);
+  // el pase ágil (sin proceso) que salió en el relevo publica su lugar: el take de otra sesión lo ve y espera
+  fs.rmSync(path.join(stateDir(m.home), 'active', 's-otra.json'));
+  assert.strictEqual(asSid(m, 's-uma').taken, true, 'sin pase, la ejecución toma su lugar');
+  HT.release({ home: m.home, pid: process.pid });
+  HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
+  const trasElAgil = asSid(m, 's-uma');
+  assert.strictEqual(trasElAgil.ok, false, 'una ejecución al lado del pase ágil del relevo');
+  assert.match(trasElAgil.message, /pase adversarial en vuelo/);
+  // uno por sesión: cada agente del abanico pisa el mismo lugar, no suma otro
+  HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
+  assert.deepStrictEqual(fs.readdirSync(path.join(stateDir(m.home), 'coordination', 'passes-running')), ['relay-s-otra.json']);
+  // con el archivo de la sesión del pase a medio escribir, en la duda cuenta: no se borra y la ejecución espera
+  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', 's-otra.json'), '{"pid": ');
+  assert.strictEqual(asSid(m, 's-uma').ok, false, 'con la sesión del pase ilegible');
+  assert.ok(fs.existsSync(path.join(stateDir(m.home), 'coordination', 'passes-running', 'relay-s-otra.json')), 'el lugar sigue');
+  // con la sesión del pase cerrada, deja de contar: la ejecución toma su lugar
+  addSession(m, 's-otra', 'Otra', deadPid());
+  const trasElCierre = asSid(m, 's-uma');
+  assert.strictEqual(trasElCierre.taken, true, trasElCierre.message);
+  HT.release({ home: m.home, pid: process.pid });
+  // sin designación ninguna (la nube, la CI) sigue sin pedirse
+  const libre = toy({ designated: false });
+  slotOf(libre, 0, a);
+  slotOf(libre, 1, b);
+  assert.deepStrictEqual(HT.take({ home: libre.home, arnes: libre.arnes, env: {}, pid: process.pid }), { ok: true, taken: false, message: null });
 });
 
 // 🔴 mutación: una reserva como un lugar con proceso vence al instante (el de `reserve` termina enseguida).
