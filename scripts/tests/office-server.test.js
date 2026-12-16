@@ -34,7 +34,7 @@ const STEADY_WATCH = path.join(__dirname, 'lib', 'steady-folder-watch.js');
 function avisaElSistema(env = process.env) {
   if (env.TYCON_OFFICE_TEST_REAL_WATCH === '1') return true;
   if (env.TYCON_OFFICE_TEST_REAL_WATCH === '0') return false;
-  return Boolean(env.CI);
+  return Boolean(env.CI) && !['0', 'false'].includes(String(env.CI).toLowerCase());
 }
 const REAL_WATCH = avisaElSistema();
 if (!REAL_WATCH) require(STEADY_WATCH);
@@ -1678,7 +1678,7 @@ test('OfficeServer_PlazoPorVariable @story-8.230 @ac-13: el plazo para esperar a
 // avisando después de cerrado → el (e); la CI con el sustituto, o la máquina de quien desarrolla con el del sistema → el (g).
 test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios de carpeta los avisa un sustituto que no depende de la carga, con los mismos avisos que da el sistema', async () => {
   const systemBefore = fs.watch;
-  const { steadyWatch } = require(STEADY_WATCH);
+  const { steadyWatch, SCAN_MS } = require(STEADY_WATCH);
   // con el del sistema elegido, cargar el sustituto para probarlo no lo deja puesto
   if (REAL_WATCH) fs.watch = systemBefore;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-steady-'));
@@ -1702,22 +1702,27 @@ test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios d
     // lo de adentro de una subcarpeta no es de esta: después de escribirlo, lo próximo que se avisa es el testigo
     fs.writeFileSync(path.join(sub, 'adentro', 'x.json'), '{}');
     fs.writeFileSync(path.join(sub, 'testigo.json'), '{}');
+    // (un archivo recién escrito puede dar dos avisos, el de aparecer y el de llenarse: se mira de quién son, no cuántos)
     await until(() => said.includes('rename testigo.json'), PLAZO);
-    assert.deepStrictEqual(said.splice(0), ['rename testigo.json'], '(d) una subcarpeta no avisa por lo que cambia adentro');
+    const names = [...new Set(said.splice(0).map((line) => line.split(' ')[1]))];
+    assert.ok(names.includes('testigo.json') && !names.includes('adentro') && !names.includes('x.json'), `(d) una subcarpeta no avisa por lo que cambia adentro: ${names.join(', ')}`);
     fs.rmSync(sub, { recursive: true });
     assert.strictEqual(await dice('rename vigilada'), true, '(d) la carpeta misma, borrada');
-    w.close();
-    said.length = 0;
+    // la carpeta vuelve con un archivo mientras el primero sigue vigilando: lo avisa, y eso prueba que cerrado calla
     fs.mkdirSync(sub);
     fs.writeFileSync(path.join(sub, 'tarde.json'), '{}');
-    // un vigilante nuevo ve el archivo siguiente; el cerrado, en ese rato, no dijo nada
+    assert.strictEqual(await dice('rename tarde.json'), true, '(e) la carpeta que vuelve se sigue mirando');
+    w.close();
+    said.length = 0;
+    // un vigilante nuevo ve el archivo siguiente; el cerrado, en varias vueltas más, no dice nada
     const seen = [];
     const again = steadyWatch(sub, (event, name) => seen.push(name));
     opened.push(again);
     fs.writeFileSync(path.join(sub, 'ultimo.json'), '{}');
     await until(() => seen.includes('ultimo.json'), PLAZO);
+    await sleep(SCAN_MS * 5);
     again.close();
-    assert.deepStrictEqual(seen, ['ultimo.json'], '(e) el nuevo avisa sólo lo que pasó desde que vigila');
+    assert.deepStrictEqual([...new Set(seen)], ['ultimo.json'], '(e) el nuevo avisa sólo lo que pasó desde que vigila');
     assert.deepStrictEqual(said, [], '(e) cerrado, no avisa más');
     // (f) un archivo suelto y una ruta que no está quedan con el sistema: su vigilante, y su error
     const file = path.join(dir, 'gates.log');
@@ -1733,6 +1738,7 @@ test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios d
   // (g) quién avisa: en la CI el sistema, fuera de ella el sustituto, y la variable manda en los dos sentidos
   assert.strictEqual(avisaElSistema({}), false, '(g) fuera de la CI, el sustituto');
   assert.strictEqual(avisaElSistema({ CI: 'true' }), true, '(g) en la CI, el sistema');
+  for (const off of ['', '0', 'false']) assert.strictEqual(avisaElSistema({ CI: off }), false, `(g) CI=«${off}» no es la CI`);
   assert.strictEqual(avisaElSistema({ TYCON_OFFICE_TEST_REAL_WATCH: '1' }), true, '(g) la variable pide el del sistema');
   assert.strictEqual(avisaElSistema({ CI: 'true', TYCON_OFFICE_TEST_REAL_WATCH: '0' }), false, '(g) y el sustituto en la CI');
   // (h) el proceso de la oficina lo carga delante de lo que el caso le pida cargar, y sólo cuando toca

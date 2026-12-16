@@ -44,6 +44,7 @@ function steadyWatch(target, options, listener) {
   let seen = entriesOf(target) || new Map();
   let timer = null;
   let closed = false;
+  let held = true;
   const tell = (event, name) => { if (!closed) watcher.emit('change', event, name); };
   const scan = () => {
     if (closed) return;
@@ -62,12 +63,18 @@ function steadyWatch(target, options, listener) {
       else if (before.state !== after.state) tell('change', name);
     }
     seen = now;
-    if (!closed) timer = setTimeout(scan, SCAN_MS);
+    arm();
   };
-  timer = setTimeout(scan, SCAN_MS);
+  // cada vuelta arma la siguiente, y la que el dueño soltó (`unref`) sigue suelta
+  function arm() {
+    if (closed) return;
+    timer = setTimeout(scan, SCAN_MS);
+    if (!held) timer.unref();
+  }
+  arm();
   watcher.close = () => { closed = true; clearTimeout(timer); };
-  watcher.ref = () => { if (timer) timer.ref(); return watcher; };
-  watcher.unref = () => { if (timer) timer.unref(); return watcher; };
+  watcher.ref = () => { held = true; if (timer) timer.ref(); return watcher; };
+  watcher.unref = () => { held = false; if (timer) timer.unref(); return watcher; };
   return watcher;
 }
 
