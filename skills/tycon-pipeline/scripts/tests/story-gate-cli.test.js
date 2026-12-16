@@ -946,6 +946,53 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   }
 });
 
+// 🔴 Falla con: sin camino rápido, un destino con comodín (también en una carpeta) o con una variable que el lector no
+//    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
+//    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo
+//    que sólo alcanza archivos comunes sigue pasando
+test('harness: un destino con comodín o con una variable sin resolver no esquiva la ruta grave (pase-2888-clase-1, 2 y 6)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.githooks/pre-commit', '.github/workflows/ci.yml', 'scripts/hooks/prod-access-guard.js', 'scripts/lib/signatures.js', 'guides/story-format.md', 'docs/a.md', 'docs/b.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  const consola = (command, declarado) => enHijo(tcg, `const fs=require('fs'),path=require('path');if(process.env.UNSIGNED_LANE){const f=require(${JSON.stringify(IO)}).adhocPath(process.argv[3],'s-p');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify({reason:'sin firma'}));}const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-p',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command], declarado ? { UNSIGNED_LANE: '1' } : {});
+  for (const cmd of [
+    // un comodín en el nombre del archivo (clase 1)
+    "sed -i '' 's/a/b/' scripts/hooks/*", 'echo x >> scripts/lib/signat*res.js', 'echo x >> scripts/lib/[s]ignatures.js',
+    'perl -pi -e s/a/b/ scripts/lib/sig*', 'cp /tmp/signatures.js scripts/li?/.',
+    // un comodín en una carpeta (clase 6)
+    'echo x >> .git*/pre-commit', "sed -i '' s/a/b/ .git[h]ooks/pre-commit", 'echo x >> .githook?/pre-commit',
+    'echo x >> scripts/hook*/prod-access-guard.js', 'cp /tmp/pre-commit .git[h]ooks/',
+    // una variable que el lector no resuelve (clase 2)
+    'for d in scripts/lib; do echo x >> $d/signatures.js; done', "for f in scripts/lib/*.js; do sed -i '' s/a/b/ \"$f\"; done",
+    'F=(scripts/lib/signatures.js); echo x >> ${F[0]}',
+    // la ruta como la ve el disco (`./`, `//`, `..`, otras mayúsculas en macOS), una clase con nombre o que no se lee, y
+    // un comodín por encima de la raíz del repo
+    'echo x >> ./scripts/lib/signat*res.js', 'echo x >> scripts//lib/sig*', 'echo x >> docs/../scripts/lib/sig*',
+    'for d in scripts/lib; do echo x >> $d/../lib/signatures.js; done', 'for x in .; do echo x >> scripts/lib/$x/signatures.js; done',
+    'echo x >> scripts/lib/[[:lower:]]ignatures.js', 'echo x >> scripts/lib/signatures.js; : > /tmp/[z-a]',
+    'echo x >> ../cl?n/scripts/lib/signatures.js', 'echo x >> scripts/lib/@(signatures).js',
+    // una variable después de una ruta entera, llaves junto a un comodín, una variable en una clase, extglob anidado, `~+`
+    `for r in clon; do echo x >> ${path.dirname(clon)}/$r/scripts/lib/signatures.js; done`,
+    `for d in ${clon.slice(1)}/scripts/lib; do echo x >> /$d/signatures.js; done`,
+    "sed -i '' s/a/b/ scripts/li{b,x}/sig*", 'echo x >> scripts/lib/{sig*,}', 'for c in s; do echo x >> scripts/lib/[$c]ignatures.js; done',
+    'echo x >> scripts/lib/@(a|@(signatures)).js', 'echo x >> ~+/scripts/lib/sig*',
+    ...(process.platform === 'darwin' ? ['echo x >> scripts/LIB/sig*'] : []),
+  ]) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+    assert.match(consola(cmd, true).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (con un carril sin firma)`);
+  }
+  // lo mismo que alcanza sólo archivos comunes, o un archivo nuevo que no es un control, sigue pasando
+  for (const cmd of ['echo x >> guides/story-f*.md', "sed -i '' s/a/b/ docs/*.md", 'cp /tmp/a.md guid?s/', 'echo x >> docs/nuev*.md',
+    'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', 'echo x > /tmp/x*.md']) {
+    assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+});
+
 // El criterio se busca también por su nombre actual, no sólo por el de antes del renombre. En el equipo anda por
 // el reemplazo que deja el renombre; en una copia sin reemplazos el portón caería al nombre de carpeta sin decirlo.
 // Con un arnés que trae sólo `harness-repo.js`, el clon tiene que ser del arnés (si decidiera la carpeta daría `no-lane`).

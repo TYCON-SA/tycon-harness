@@ -904,7 +904,13 @@ function handleCarrilEHistoria(event, opts = {}) {
   // la ruta grave donde puede caer el destino `v` (ya expandido), o null
   const dondeCae = (v, soloAca = null) => (soloAca ? [soloAca] : (path.isAbsolute(String(v)) ? [cwd] : deLoGrave)).map((c) => resolveTarget(v, c, process.platform, { homeVariable: true }));
   const graveDondeCaiga = (v, soloAca = null) => primeraGrave(dondeCae(v, soloAca));
-  const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && graveDondeCaiga(expandirRuta(cmd, t).valor) !== null);
+  // con comodines o una variable sin resolver, lo grave que existe donde puede caer (io.rutasDondePuedeCaer)
+  const graveDelPatron = (texto, t) => {
+    const ex = expandirRuta(texto, t, { parcial: true });
+    const l = io.rutasDondePuedeCaer(ex.parcial ?? ex.valor ?? t, deLoGrave);
+    return l ? primeraGrave(l) : null;
+  };
+  const keepConGrave = (t) => keep(t) || (sinCarrilAhora() && (graveDondeCaiga(expandirRuta(cmd, t).valor) !== null || graveDelPatron(cmd, t) !== null));
   // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
   const targets = extractWriteTargets(cmdDestinos, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1 });
   // lo que escriben git apply, am, checkout -- y restore en la copia donde corren: un destino más (bash-gate-git-batch.js)
@@ -1032,6 +1038,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (frenoDeGit) return frenoDeGit;
     // de una vez, todas las rutas donde pueden caer: si ninguna es grave, el bucle no vuelve a contar el riesgo
     if (sinCarrilAhora()) primeraGrave(absTargets.flatMap((a) => (relativosConCdSinSeguir.has(a) ? dondeCae(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(a).raw).valor) : [a])));
+    // un destino con comodines o con una variable sin resolver: el texto crudo no es el archivo que escribe
+    for (const d of sinCarrilAhora() ? resueltos : []) {
+      const g = graveDelPatron(cmdDestinos, d.raw);
+      const rg = g && io.evaluate({ filePath: g, sessionId, cwd, via, stateDir, installedRoots });
+      if (rg && rg.verdict.action === 'block') return { block: rg.message + '\n' };
+    }
     // lo que git sólo devuelve a como está en el último commit, en la copia de la sesión, y ninguna otra parte del
     // comando escribe: fuera de la lista pasa, porque deshacer un efecto lateral propio no afloja nada (T-1294). Sólo en
     // la forma simple (`git [-C <copia>] restore|checkout …`, solo, sin variables, opciones de git ni otros comandos): otro
