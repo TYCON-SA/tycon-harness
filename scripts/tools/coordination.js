@@ -1418,8 +1418,9 @@ function status(opts = {}) {
     const rv = HT.lastReserve({ home, now });
     if (rv) turnReserve = { at: rv.at, what: label(rv.what), sid: rv.sid || null, session: rv.session ? label(rv.session) : null, to: rv.to || null, toSession: rv.toSession ? label(rv.toSession) : null, inForce: rv.inForce, venceAt: rv.venceAt, vencio: rv.vencio, ownerAlive: aliveSids.has(String(HT.reserveOwner(rv))) };
     const g = HT.lastGrant({ home, now });
-    if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: g.at + HT.GRANT_MS };
-    turnGrants = HT.grantsWritten({ home, now }).map((x) => ({ to: x.to, toSession: nameOf(x.to), at: x.at, inForce: x.inForce, venceAt: x.at + HT.GRANT_MS }));
+    // el de sesión vence a su hora (T-1255)
+    if (g) turnGrant = { to: g.to, toSession: nameOf(g.to), at: g.at, inForce: g.inForce, venceAt: HT.grantEnds(g), ...(g.wide ? { wide: true } : {}) };
+    turnGrants = HT.grantsWritten({ home, now }).map((x) => ({ to: x.to, toSession: nameOf(x.to), at: x.at, inForce: x.inForce, venceAt: HT.grantEnds(x), ...(x.wide ? { wide: true } : {}) }));
   } catch (e) { problems.push(`la reserva y el «arrancá» del turno (${e.message})`); }
   // la trabada, la quieta o la que espera a su agente callado que tiene el turno de tarea pesada (lo corre, lo reservó o le
   // dieron el «arrancá»): el estado lo dice al lado de su espera, porque mientras tanto nadie más lo usa (T-1047). No sale
@@ -1648,7 +1649,7 @@ function statusText(s) {
   if (rv) lines.push(`Reserva del turno: ${reserveText(rv)}`);
   // con dos turnos a la vez puede haber dos «arrancá» vigentes (T-1183): se dicen todos
   const vigentes = (Array.isArray(s.turnGrants) ? s.turnGrants : s.turnGrant ? [s.turnGrant] : []).filter((x) => x && x.inForce);
-  if (vigentes.length) lines.push(`«Arrancá» vigente: ${vigentes.map((g) => `${g.toSession || label(String(g.to).slice(0, 8))} desde las ${hhmm(g.at)} (vence a las ${hhmm(g.venceAt)})`).join(' · ')}`);
+  if (vigentes.length) lines.push(`«Arrancá» vigente: ${vigentes.map((g) => `${g.toSession || label(String(g.to).slice(0, 8))}${g.wide ? ' (turno de sesión)' : ''} desde las ${hhmm(g.at)} (vence a las ${hhmm(g.venceAt)})`).join(' · ')}`);
   // al lado de un pase en vuelo, el portón lo dice: la coordinadora ve que van juntos
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
@@ -3531,10 +3532,11 @@ function capNotice(opts = {}) {
   // la reserva que venció sin soltarse frena el turno hasta que la coordinadora decida (@T-580)
   // a una sesión cerrada no hay a quién avisarle: se suelta (@T-693)
   if (s.turnReserve && !s.turnReserve.inForce) lines.push(`Coordinación: la reserva del turno ${reserveText(s.turnReserve)}; ${s.turnReserve.ownerAlive === false ? 'su sesión se cerró: soltala (heavy-turn.js release --reserve).' : `avisale a ${reserveWho(s.turnReserve)} que ya no lo tiene.`}`);
-  // con dos «arrancá» vigentes (T-1183), el de una que espera en la fila; si no, el más nuevo
+  // con dos «arrancá» vigentes (T-1183), el de una que espera en la fila; si no, el más nuevo. El turno de sesión (T-1255)
+  // no es un «arrancá» que se espera tomar: ocupa un lugar y deja el otro para la fila
   let grants = [];
-  try { grants = require('./heavy-turn.js').grantsWritten({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }).filter((x) => x.inForce); } catch (e) { problems.push(`los «arrancá» dados (${e.message})`); }
-  const givenGrant = grants.find((g) => s.suiteWaiting.some((x) => require('./heavy-turn.js').grantRelation(g, x.sid) === 'for')) || (grant && grant.inForce ? grant : null);
+  try { grants = require('./heavy-turn.js').grantsWritten({ home: opts.home || require('os').homedir(), now: opts.now == null ? Date.now() : Number(opts.now) }).filter((x) => x.inForce && !x.wide); } catch (e) { problems.push(`los «arrancá» dados (${e.message})`); }
+  const givenGrant = grants.find((g) => s.suiteWaiting.some((x) => require('./heavy-turn.js').grantRelation(g, x.sid) === 'for')) || (grant && grant.inForce && !grant.wide ? grant : null);
   const given = givenGrant ? (s.suiteWaiting.find((x) => require('./heavy-turn.js').grantRelation(givenGrant, x.sid) === 'for') || { session: label(String(givenGrant.to).slice(0, 8)) }) : null;
   // con la reserva escrita de otra sesión, ni el «arrancá» ni otra reserva sirven: `reserve` no la pisa sin --replace (T-693)
   const rsv = s.turnReserve;

@@ -405,9 +405,11 @@ test('T-693 Aviso_ConReservaDeOtra_DiceDeQuienEs_YNoSugierePisarla @T-693', () =
   viva(t, 'ses-ana', 'Pinola');
   viva(t, 'ses-bea', 'Bea');
   espera(t, 'ses-bea', '120 suites de repo', mins(30));
-  const aviso = () => C.capNotice({ ...turnOpts(t), sessionId: COORD }) || '';
+  // sin memoria para un segundo lugar: con ella, la reserva de un pase que no arrancó lo ofrece (T-1217)
+  const aviso = () => C.capNotice({ ...turnOpts(t), sessionId: COORD, readMemory: () => ({ pct: 10, why: null }) }) || '';
   reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(5) });
   assert.match(aviso(), /el turno está reservado para «pase de la 9\.9» de Pinola hasta las \d\d:\d\d: cuando se suelte, sigue Bea/);
+  assert.match(C.capNotice({ ...turnOpts(t), sessionId: COORD, readMemory: () => ({ pct: 90, why: null }) }) || '', /hay lugar para una segunda al lado de la reserva de Pinola .*grant --to ses-bea/);
   assert.doesNotMatch(aviso(), /grant --to|reserve --for/);
   // vencida sin soltar, lo mismo, y dice que venció
   reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(91) });

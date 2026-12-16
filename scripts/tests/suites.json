@@ -6774,6 +6774,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1217, T-1247, T-1255: la reserva de un pase que no arrancó cuenta como una ejecución grande y deja el segundo lugar; el freno del pase espera la ejecución grande de otra sesión y, con el turno libre, unos segundos la reserva de owner-wait; el turno de sesión cubre todas las tandas de una sesión, ocupa un lugar, vence a su hora y se suelta con release --grant. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-pass-reserve-wide.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1176: la regla del segundo turno, una sola para el aviso de la coordinadora y heavy-turn.js (un pase no va al lado de una ejecución grande: grant no da ese «arrancá»), y la fila al liberarse el turno (take y next no se adelantan a la que espera; la coordinadora no frena; la espera declarada con la nota también es fila). Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-second-rule.test.js",
