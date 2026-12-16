@@ -185,9 +185,14 @@ function postJson(url, body, timeoutMs) {
   });
 }
 
-// lo más que se lee de una respuesta del tablero: la lectura `hechos` trae hasta 500 (unos 100 KB); el tope de 64 KB del
-// sitio es para lo que entra, no para lo que contesta
-const BOARD_REPLY_MAX = 1024 * 1024;
+// lo más que se lee de una respuesta del tablero. La lectura `read` trae todas las filas, también las hechas, y los
+// títulos dados: con 950 filas pasa de 1 MB, y el tablero crece cada día. Un tope que la lectura pasa deja a la máquina
+// sin tablero (ninguna toma ni cierre se confirma), así que es contra una respuesta sin fin, no contra el tablero: unas
+// ocho veces el de hoy. El tope de 64 KB del sitio es para lo que entra, no para lo que contesta
+const BOARD_REPLY_MAX = 8 * 1024 * 1024;
+// cuánto puede tardar en llegar entera una respuesta del tablero que ya empezó: el plazo del pedido es hasta la respuesta
+// y, después, el de un corte sin datos; un tablero de varios MB en un enlace lento tarda más que ese plazo en llegar
+const BOARD_BODY_MS = 60 * 1000;
 
 /**
  * El pedido del tablero firmado (historia 8.341): el cuerpo en texto y los encabezados con la huella, la hora en ms y la
@@ -214,14 +219,18 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
     let done = false;
     const end = (v) => { if (!done) { done = true; resolve(v); } };
     const req = (u.protocol === 'https:' ? https : http).request(u, { method: 'POST', timeout: timeoutMs, headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      clearTimeout(giveUp);
+      giveUp = setTimeout(() => { res.destroy(); end({ error: Object.assign(new Error('la respuesta del sitio no terminó de llegar'), { code: 'ETIMEDOUT' }) }); }, BOARD_BODY_MS);
+      giveUp.unref();
       const chunks = [];
       let size = 0;
       res.on('data', (c) => {
         size += c.length;
-        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error('la respuesta del sitio pasa de 1 MB'), { code: 'EGRANDE' }) }); return; }
+        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error(`la respuesta del sitio pasa de ${BOARD_REPLY_MAX / (1024 * 1024)} MB`), { code: 'EGRANDE' }) }); return; }
         chunks.push(c);
       });
       res.on('end', () => {
+        clearTimeout(giveUp);
         let cuerpo = null;
         try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
         const ra = Number(res.headers['retry-after']);
@@ -241,11 +250,11 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
       });
       res.on('error', (error) => end({ error }));
     });
-    const giveUp = setTimeout(() => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })), timeoutMs);
+    let giveUp = setTimeout(() => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })), timeoutMs);
     giveUp.unref();
     req.on('timeout', () => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })));
     req.on('error', (error) => { clearTimeout(giveUp); end({ error }); });
-    req.on('close', () => clearTimeout(giveUp));
+    req.on('close', () => { if (done) clearTimeout(giveUp); });
     req.end(body);
   });
 }
@@ -676,4 +685,4 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   };
 }
 
-module.exports = { signBoardRequest, boardRequest, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };
+module.exports = { signBoardRequest, boardRequest, BOARD_REPLY_MAX, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };
