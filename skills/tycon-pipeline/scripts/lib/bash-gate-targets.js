@@ -499,7 +499,7 @@ function destinosDelLector(raw, keep, out, vacios) {
   const p = partidorComun();
   if (!p || typeof p.leerComando !== 'function') throw new Error('el lector común (scripts/lib/shell-parse.js) no trae leerComando');
   // `>!` (y `>>!`, `&>!`, `2>!`) pisa en zsh; en bash es `>` con el archivo `!`, y lo que sigue es el comando: las dos
-  for (const texto of /[>]!/.test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
+  for (const texto of (/[>]!/).test(raw) ? [raw, raw.replace(/(>>?|&>>?|\d>>?)!/g, '$1 !')] : [raw]) {
     const leer = () => p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
     destinosDeUnaLectura(leer(), keep, out, vacios);
     if (!p.lecturasCoinciden(texto)) destinosDeUnaLectura(p.conLectura('comillas', leer), keep, out, vacios);
@@ -537,7 +537,7 @@ function destinosDeUnaLectura(r, keep, out, vacios) {
     for (const ult of ults) if (!c.adentro && c.programa === 'truncate' && ult && ult !== 'truncate' && !ult.startsWith('-')) sumar(ult);
     if (c.adentro || !OTRO_COPIADOR.test(String(c.programa || ''))) continue;
     for (const palabras of desdeElProgramaEnLecturas(c.crudas, c.programa)) {
-      for (const t of /^rsync$/.test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);
+      for (const t of (/^rsync$/).test(c.programa) ? [...destinosDeCpMv(palabras), ...archivosDeRsync(palabras)] : destinosDeCpMv(palabras)) sumar(t);
     }
   }
 }
