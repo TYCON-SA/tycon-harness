@@ -14,7 +14,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
  *   1. Lo tocado: el rango `<base>...HEAD` más lo que el árbol tiene sin commitear (también lo nuevo sin seguimiento),
- *      con los dos nombres de un renombrado. La base es `origin/main` si no se pasa otra.
+ *      con los dos nombres de un renombrado. La base es `origin/main` si no se pasa otra. Con un merge a medias (hay un
+ *      MERGE_HEAD), el árbol contra la base común de la base y lo que quedará mezclado: lo que trae main no es del cambio.
  *   2. Las suites: el selector de la CI (scripts/ci/suites-for-change.js) con los mismos argumentos que un pedido de la
  *      CI pública (`pr_skips` de scripts/ci/public-ci.sh), y las mismas reglas para pasar de su plan a las portables. Si
  *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
@@ -33,7 +34,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── EL CAMINO CORTO (`--lane`) ───────────────────────────────────────────────────────────────────────────────────
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
- * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
@@ -106,15 +107,49 @@ function git(repo, args, env) {
 }
 const lineas = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
-/** Lo tocado: el rango contra la base más lo que el árbol tiene sin commitear. `{ files }` o `{ error }`. */
+/**
+ * Los commits que mezcla un merge a medias (`git merge --no-commit`, o uno parado por un choque), de su MERGE_HEAD: `[]`
+ * sin merge, o `{ error }` si git no dice dónde está ese archivo o no se puede leer.
+ */
+function mergeHeads(repo, env) {
+  const r = git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD'], env);
+  if (r.status !== 0) return { error: `git no dice si hay un merge a medias: ${lineas(r.stderr).pop() || `salió ${r.status}`}` };
+  const file = path.resolve(repo, lineas(r.stdout)[0] || 'MERGE_HEAD');
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    return { error: `no pude leer el merge a medias (${e.code || e.message})` };
+  }
+  return lineas(text).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
+}
+
+/**
+ * Lo tocado: el rango contra la base más lo que el árbol tiene sin commitear. `{ files }` o `{ error }`. Con un merge a
+ * medias, lo que trae la otra rama ya está en el índice y no es del cambio: se compara el árbol contra la base de merge
+ * entre la base y lo que quedará mezclado (HEAD más lo que se mezcla), lo que va a cambiar el pedido contra main.
+ */
 function changedFiles({ repo, base, env }) {
   const v = git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], env);
   if (v.status !== 0) return { error: `la base ${base} no resuelve a un commit (¿falta un git fetch?)` };
-  const pedidos = [
-    ['diff', '--name-only', '--no-renames', `${base}...HEAD`],
-    ['diff', '--name-only', '--no-renames', 'HEAD'],
-    ['ls-files', '--others', '--exclude-standard'],
-  ];
+  const heads = mergeHeads(repo, env);
+  if (heads.error) return { error: heads.error };
+  let pedidos;
+  if (heads.length) {
+    // `merge-base A B C`: la base común de A con un merge de B y C, el que va a quedar al commitear
+    const mb = git(repo, ['merge-base', base, 'HEAD', ...heads], env);
+    const desde = mb.status === 0 ? lineas(mb.stdout)[0] : null;
+    if (!desde) return { error: `hay un merge a medias y no encontré la base común con ${base}: ${lineas(mb.stderr).pop() || `salió ${mb.status}`}` };
+    pedidos = [
+      ['diff', '--name-only', '--no-renames', desde],
+      ['ls-files', '--others', '--exclude-standard'],
+    ];
+  } else {
+    pedidos = [
+      ['diff', '--name-only', '--no-renames', `${base}...HEAD`],
+      ['diff', '--name-only', '--no-renames', 'HEAD'],
+      ['ls-files', '--others', '--exclude-standard'],
+    ];
+  }
   const files = new Set();
   for (const args of pedidos) {
     const r = git(repo, args, env);
@@ -177,6 +212,17 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
   const tocados = new Set(files);
   const rel = (abs) => path.relative(repo, abs).split(path.sep).join('/');
   const out = [];
+  // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293)
+  let lanzan = null;
+  const tocaLanzamientos = () => {
+    if (lanzan === null) {
+      lanzan = files.some((f) => {
+        if (!/\.(c|m)?js$/.test(f)) return false;
+        try { return /child_process/.test(read(path.resolve(repo, f))); } catch (_) { return false; }
+      });
+    }
+    return lanzan;
+  };
   for (const ruta of rutas) {
     const e = porRuta.get(ruta);
     const abs = path.resolve(e && e.raiz === 'agent-skills' ? dirs.skillsDir : dirs.scriptsDir, ruta);
@@ -189,6 +235,7 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
       let texto = null;
       try { texto = read(a); } catch (_) { texto = null; }
       if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || laneCovers(texto).some((re) => re.test(f)))) { nombra = true; break; }
+      if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);
   }
@@ -209,6 +256,13 @@ function laneCovers(texto) {
   }
   return out;
 }
+
+/**
+ * La suite que revisa todos los lanzamientos de procesos del arnés (la ventana oculta en Windows) lo declara con un renglón
+ * `lane-covers-launches` en un comentario: el camino corto la elige si un archivo de código tocado carga `child_process`.
+ * Sin esto, un lanzamiento nuevo sin la opción salía recién en la CI (T-1293).
+ */
+const LANE_COVERS_LAUNCHES = /lane-covers-launches\b/;
 
 /** Lo tocado que cambia cómo corren las portables en la CI: con eso, la CI corre todas. */
 function touchesRunner(files) {

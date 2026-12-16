@@ -99,7 +99,8 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 // story} y nada más: ni ruta, ni sha, ni mensaje. Un commit hecho fuera de toda sesión no pasa por
 // acá: no se ve, y la página lo dice como «no medido», nunca como cero. Sólo se anota un commit que
 // de verdad se creó (sha conocido): «el comando dijo commit» no alcanza — por eso un commit cuyo
-// asunto no aparece en el comando (`-F archivo`, `-m "$VAR"`) tampoco se ve, y también es no medido.
+// asunto no aparece en el comando (`-m "$VAR"`) tampoco se ve, y también es no medido; con `-F archivo` se lee el
+// asunto del archivo.
 // Un atajo vencido (6 h, como el portón) no es carril; un commit hasta 3 h después de CERRAR la
 // corrida de la sesión sigue siendo de esa corrida («Preparar el pull request» cierra antes del commit).
 // Off: TYCON_UNPUSHED_NOTICE=0 (solo modos hook; --scan lo ignora). Fail-open total.
@@ -414,7 +415,25 @@ function gitInvocations(cmd, baseCwd) {
 // Un `git commit` que NO commiteó (nada que commitear, pre-commit rechazado, exit enmascarado por
 // `| tail`) NO puede anotar el HEAD actual: puede ser un commit AJENO — y "reciente"
 // no alcanza para distinguirlo.
-function freshCommitSha(root, cmd) {
+// Con `-F <archivo>` (o `--file`) el asunto no está en el comando sino en el archivo: se lee el primer párrafo del
+// archivo, como lo arma git (renglones juntos con un espacio, sin los comentarios), y se compara con el asunto de HEAD.
+// Un archivo que ya no está, o `-F -` (el mensaje entra por la entrada estándar, que el comando ya trae escrita), no
+// suma nada: queda la comparación con el comando.
+function subjectFromFileArg(seg, segCwd) {
+  const m = String(seg || '').match(/(?:^|\s)(?:-F|--file)(?:=|\s+)("[^"]*"|'[^']*'|[^\s;&|]+)/);
+  if (!m) return null;
+  const f = m[1].replace(/^['"]|['"]$/g, '');
+  if (!f || f === '-') return null;
+  try {
+    const texto = fs.readFileSync(path.isAbsolute(f) ? f : path.resolve(segCwd || process.cwd(), f), 'utf8');
+    const renglones = texto.split(/\r?\n/).filter((l) => !/^#/.test(l));
+    while (renglones.length && !renglones[0].trim()) renglones.shift();
+    const fin = renglones.findIndex((l) => !l.trim());
+    const asunto = (fin < 0 ? renglones : renglones.slice(0, fin)).map((l) => l.trim()).join(' ').trim();
+    return asunto || null;
+  } catch { return null; }
+}
+function freshCommitSha(root, cmd, seg, segCwd) {
   try {
     const what = git(root, ['reflog', '-1', '--format=%gs']);
     if (!/^commit\b/.test(what)) return null;
@@ -422,8 +441,10 @@ function freshCommitSha(root, cmd) {
     const ageOk = Math.abs(Date.now() / 1000 - ct) <= 600;
     const subject = git(root, ['log', '-1', '--format=%s']).trim();
     const subjectInCmd = subject.length >= 3 && String(cmd).includes(subject);
+    const fromFile = subjectFromFileArg(seg, segCwd);
+    const subjectInFile = subject.length >= 3 && fromFile === subject;
     const amend = /^commit \(amend\)/.test(what) && ageOk;
-    if (!subjectInCmd && !amend) return null;
+    if (!subjectInCmd && !subjectInFile && !amend) return null;
     return git(root, ['rev-parse', 'HEAD']) || null;
   } catch { return null; }
 }
@@ -487,7 +508,8 @@ function record(event) {
         // commiteó" y el agente lo revirtiera. `sha: null` = el comando dijo commit pero
         // no creó ninguno (distinto de una entrada legacy sin la clave, que se trata como propia).
         const ts = new Date().toISOString();
-        const sha = freshCommitSha(root, cmd);
+        // con `git -C <repo>`, git lee el `-F` relativo desde <repo>
+        const sha = freshCommitSha(root, cmd, inv.seg, inv.repoArg ? path.resolve(inv.cwd, inv.repoArg) : inv.cwd);
         const { carril, story } = carrilDeSesion(sid);
         fs.appendFileSync(ledgerFile(sid), JSON.stringify({ ts, repo: root, kind: 'commit', sha, carril, story, common: carpetaComun(root) }) + '\n');
         // La constancia durable, sin ruta ni sha: sube al buzón. Sólo si el commit existe.

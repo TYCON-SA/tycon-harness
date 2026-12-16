@@ -40,10 +40,10 @@
  * la entrada que git le da al gancho. Si el empuje es del arnés (la misma respuesta del freno, `concernsHarness`, a
  * cualquier remoto), corre las reglas sobre cada commit que viaja: en el árbol si está limpio y su HEAD es ese commit;
  * si no, en una copia temporal (`git worktree add --detach`) que se borra al terminar. Una suite que no viaja en ese
- * commit se saltea y lo dice. Tope total de 60 s.
+ * commit se saltea y lo dice. Tope total de 60 s, que crece con la carga de la máquina hasta 240 s (`capFor`).
  *
  * Salida: 0 deja salir · 1 frena (una regla en rojo, el tope, o no se pudo medir: lo que no se midió no es verde).
- * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` sólo baja el tope, para las pruebas.
+ * No hay variable para saltearlo; `TYCON_PRE_PUSH_RULES_CAP_MS` fija el tope, para las pruebas.
  *
  * LAS PRUEBAS DE LO TOCADO. Con las reglas en verde, en la misma copia corre `scripts/tools/test-changed.js --pre-push`
  * del commit que viaja (si lo trae): las suites de lo tocado que tardan menos de 15 s, con un tope propio de 90 s, aparte
@@ -107,7 +107,25 @@ function casesInFile(suite, texto) {
 }
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
-const CAP_MS = Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0 ? Number(process.env.TYCON_PRE_PUSH_RULES_CAP_MS) : 60000;
+/**
+ * El tope de las reglas: 60 s con la máquina holgada, y más cuanto más cargada esté. Las reglas recorren el árbol y
+ * leen miles de archivos: con la carga de un minuto por encima de los núcleos (8 sesiones, o fseventsd y replicatord
+ * indexando el disco) tardan de 3 a 5 veces más sin estar rotas, y un tope fijo de 60 s frenaba empujes sanos (T-1328).
+ * Crece con la carga por núcleo hasta 4 veces (240 s): más allá, algo está colgado y no lento. Se mide una vez, al
+ * arrancar el gancho. `TYCON_PRE_PUSH_RULES_CAP_MS` lo fija tal cual, para las pruebas.
+ */
+const BASE_CAP_MS = 60000;
+const MAX_LOAD_FACTOR = 4;
+function capFor({ env = process.env, carga = os.loadavg()[0], nucleos = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length } = {}) {
+  if (Number(env.TYCON_PRE_PUSH_RULES_CAP_MS) > 0) return { ms: Number(env.TYCON_PRE_PUSH_RULES_CAP_MS), carga: null, nucleos: null };
+  const porNucleo = nucleos > 0 && Number.isFinite(carga) ? carga / nucleos : 1;
+  const factor = Math.min(MAX_LOAD_FACTOR, Math.max(1, porNucleo));
+  return { ms: Math.round(BASE_CAP_MS * factor), carga: Math.round(carga * 100) / 100, nucleos };
+}
+const CAP = capFor();
+const CAP_MS = CAP.ms;
+// cómo se dice el tope: con la carga que lo hizo crecer, si creció
+const topeDicho = (cap = CAP) => `${Math.round(cap.ms / 1000)} s${cap.carga !== null && cap.ms > BASE_CAP_MS ? ` (carga ${String(cap.carga).replace('.', ',')} con ${cap.nucleos} núcleos)` : ''}`;
 // Las pruebas de lo tocado: el comando del commit que viaja y su tope propio, que la misma variable sólo puede bajar
 const TEST_CHANGED = 'scripts/tools/test-changed.js';
 const SHADOW_GUARD = 'pre-push-repo-rules';
@@ -175,7 +193,7 @@ function correrReglas(dir, deadline) {
   for (const suite of SUITES) {
     if (!fs.existsSync(path.join(dir, suite))) { decir(`${suite}: no viaja en este commit, la salteo.`); continue; }
     const queda = deadline - Date.now();
-    if (queda <= 0) return `pasó el tope de ${CAP_MS / 1000} s antes de correr ${suite}.`;
+    if (queda <= 0) return `pasó el tope de ${topeDicho()} antes de correr ${suite}.`;
     let casos = null;
     if (CASES[suite]) {
       let texto = '';
@@ -187,7 +205,7 @@ function correrReglas(dir, deadline) {
     }
     const previos = casos ? onlyCaseArgs(casos) : [];
     const r = spawnSync(process.execPath, [...previos, suite], { windowsHide: true, cwd: dir, env, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL' });
-    if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${CAP_MS / 1000} s con ${suite} corriendo.`;
+    if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${topeDicho()} con ${suite} corriendo.`;
     if (r.error) return `no pude correr ${suite}: ${r.error.message}`;
     if (r.signal || cortado) return `el empuje se cortó con ${suite} corriendo.`;
     if (r.status !== 0) {
@@ -307,4 +325,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { SUITES, CASES, ONLY_CASE, casesNotRun, casesInFile, main, entornoDeLaCopia };
+module.exports = { SUITES, CASES, ONLY_CASE, casesNotRun, casesInFile, main, entornoDeLaCopia, capFor, topeDicho, BASE_CAP_MS, MAX_LOAD_FACTOR };

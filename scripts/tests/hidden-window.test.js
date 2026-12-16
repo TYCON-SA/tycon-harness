@@ -10,6 +10,8 @@
 //   · cada carpeta de primer nivel de scripts/ está «dentro» o «fuera»: una nueva sin declarar falla;
 //   · un `windowsHide: false` vale sólo en la lista de excepciones, y una excepción que ya no existe también falla;
 //   · lo escrito dentro de un texto (el código de otro guion) no es un lanzamiento.
+//
+// lane-covers-launches: el camino corto (test-changed.js --lane) corre esta suite si lo tocado lanza procesos (T-1293).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

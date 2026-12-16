@@ -398,7 +398,10 @@ if corre T40; then
       "scripts/hooks/safety-guard-pre.sh@Bash|PowerShell|Monitor"
       "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
       "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor"
-      "-scripts/hooks/harness-bootstrap-heal.sh")
+      "-scripts/hooks/harness-bootstrap-heal.sh"
+      # tres avisos que nacen apagados (T-1211): se prenden con su variable, y sin ella el aplicador no los registra
+      "-scripts/hooks/failed-query-notice.js" "-scripts/hooks/missing-path-notice.js"
+      "-scripts/hooks/push-phantom-ref-notice.js")
     for _aviso in bench-notice.js branch-guard-notice.js dashboard-notice.js dependencies-notice.js engram-drift-notice.js \
                   lane-llm-notice.js production-notice.js retro-pending.js retro-staleness-notice.js \
                   unpushed-work-notice.js; do
@@ -527,12 +530,10 @@ PY
     # Sin esto, el primer hook nuevo pondría roja la prueba para siempre.
     #   scripts/hooks/public-push-guard.js — el freno antes de publicar
     #   scripts/hooks/owner-email-notice.js — tu correo de git, dicho una vez, con el buzón prendido
-    #   scripts/hooks/wait-notice.js — el aviso de que una corrida espera a una persona, en sus seis eventos
     #   scripts/hooks/worktree-sweep.js — el barrido diario de las carpetas de trabajo ya mergeadas
     #   scripts/hooks/temp-sweep.js — el barrido diario de las carpetas temporales viejas
     #   scripts/hooks/disk-notice.js — el aviso de disco casi lleno, con lo que más ocupa
     #   scripts/hooks/unclosed-runs-notice.js — las corridas que quedaron sin cerrar, dicho una vez por día
-    #   scripts/hooks/deprecated-read-notice.js — avisa cuando se lee un archivo que el repo declara deprecado
     #   scripts/hooks/deprecated-session-notice.js — los archivos deprecados del repo, dichos al arrancar
     #   scripts/hooks/extension-notices.js — los avisos de las extensiones instaladas: al arrancar, después de un comando
     #     y después de uno que falló (tres)
@@ -567,9 +568,9 @@ PY
     #     después y tras una falla: tres veces)
     #   scripts/hooks/bmad-notice.js — avisa al arrancar si las skills de BMAD de la máquina no son las que reparte el arnés
     # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
-    T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js scripts/hooks/wait-notice.js=6
+    T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js
       scripts/hooks/session-collision-guard.js
-      scripts/hooks/worktree-sweep.js scripts/hooks/unclosed-runs-notice.js scripts/hooks/deprecated-read-notice.js
+      scripts/hooks/worktree-sweep.js scripts/hooks/unclosed-runs-notice.js
       scripts/hooks/deprecated-session-notice.js scripts/hooks/extension-notices.js=3 scripts/hooks/guard-update-notice.js
       scripts/hooks/dev-behind-main-notice.js scripts/hooks/stuck-pr-notice.js scripts/hooks/coordination-notice.js=2
       scripts/hooks/why-blocked-notice.js scripts/hooks/session-state.js=9 scripts/hooks/owner-approval-record.js=3

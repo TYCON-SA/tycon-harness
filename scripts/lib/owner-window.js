@@ -2199,8 +2199,8 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
  * regla del freno (`pasaDelCupoDelegado`) con la carpeta del pedido y el cupo de la organización. La preguntan el freno
  * y owner-next (delegation-routing.js `deUnaPersona`): lo que el freno le niega a la coordinadora no se le ofrece.
  */
-function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false } = {}) {
-  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }), { soloRiesgoBajo });
+function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, topes = null, soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
+  return pasaDelCupoDelegado(palabras, (topes || topesDelCaminoCorto(casa)).delegado, carpetaDelPedido({ palabras, cwd, casa, sesion }), { soloRiesgoBajo, sobreCupo, porDelegacion });
 }
 
 /**
@@ -2222,7 +2222,7 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  * Recortarlo callado le daría un arreglo que no pidió: se niega, y el freno da el cuadro para que lo apruebe una persona.
  * `tope`: el cupo delegado de la organización; sin él, se lee.
  */
-function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false } = {}) {
+function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
   // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
   const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
@@ -2239,22 +2239,27 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (!pedido || typeof pedido !== 'object') return sinMedir('no es un pedido');
   // estricto, como el que lo clasifica (signatures.js): `null`, `""` o `"5"` no son un tope medido
   if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
-  if (Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
+  // pasar el tope (`adhoc-lane:sobre-cupo`) es su propia firma, que el perfil puede delegar: el tope no la niega, el
+  // riesgo y la lista sí, como en `adhoc set` (T-1287)
+  if (!sobreCupo && Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
   const L = require(path.join(LIB, 'adhoc-list.js'));
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
   if (!Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return 'falta la lista de archivos ("allowedFiles"): sin ella el camino corto no se abre';
   // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
-  if (codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
+  if (!sobreCupo && codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
   // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
   // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
   const riesgo = L.riesgoDeLaLista(n.lista);
-  if (riesgo) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
+  // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
+  // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
+  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(n.lista, riesgo) : null;
+  if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
   // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
-  if (soloRiesgoBajo) {
+  if (soloRiesgoBajo && !suspendido) {
     const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
     if (c.nivel !== 'bajo') return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${c.motivo}. Lo abre una persona`;
   }
@@ -2657,7 +2662,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
   // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  const fueraDelCupo = delegada && firmaGuion === 'adhoc-lane' ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
+  const fueraDelCupo = delegada && (firmaGuion === 'adhoc-lane' || firmaGuion === SOBRE_CUPO)
+    ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, sobreCupo: firmaGuion === SOBRE_CUPO, porDelegacion: true,
+      // pasar el tope se mide como `adhoc set`: de fábrica es lo que diga `adhoc-lane`, no la delegación del sobre-cupo
+      soloRiesgoBajo: firmaGuion === SOBRE_CUPO ? require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa }) : !!delegada.soloRiesgoBajo }) : null;
   if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
@@ -3550,7 +3558,9 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const casaDelPase = casa === undefined ? casaDeLaCuenta() : casa;
     const d = require('./owner-decisions.js').paseDelGuion({ codigo: decision, firma, argv, casa: casaDelPase, sesion: propia, cwd: process.cwd() });
     if (!d.ok) return { codigo: 1, motivo: d.motivo, destino };
-    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobada_ts: d.aprobadaTs, decision: d.codigo };
+    // con el id y la hora del click, como el registro de un click en la ventana: las constancias guardan el cuadro del
+    // dueño (signed-record-approval.js `aprobacionDe`), y sin él el freno de lo firmado las niega
+    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobacion: d.aprobacion, ts: d.aprobadaTs, aprobada_ts: d.aprobadaTs, decision: d.codigo };
     firmar({ firma, via: 'click', sesion: d.sesion, destino, resumen, key: claveDelPedido({ firma, destino, argv, casa: casaDelPase }), remotoConocido: d.controlRemoto,
       herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
     return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
