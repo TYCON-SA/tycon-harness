@@ -332,6 +332,59 @@ test('D4 (N4): una fallida se vuelve a preguntar con el mismo comando y pide un 
   assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
 });
 
+test('T-1346 (N6): el guion que sale con 0 la deja aplicada aunque su gancho muera, y D4 no la aplica otra vez', (t) => {
+  const { EventEmitter } = require('events');
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  // el gancho la tomó, el guion pasó el pase e hizo su efecto, y el gancho murió antes de marcarla aplicada
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const guion = Object.assign(new EventEmitter(), { pid: 999998 });
+  assert.equal(od.aplicadaAlSalir({ casa, codigo: r.codigo, proceso: guion }), true);
+  guion.emit('exit', 0);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  // quien la mira con el gancho y el guion muertos no la vence a «no sé si se aplicó»
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'aplicada');
+  assert.equal(e.aviso, undefined);
+  // y pedirla de nuevo con el mismo comando no saca otro cuadro (antes: fallida → D4 → otro «Sí» → aplicada dos veces)
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, false);
+  assert.match(otra.motivo, /ya está aplicada/);
+});
+
+test('T-1346: el guion que sale distinto de 0 no marca nada, y la toma sigue el camino de siempre', (t) => {
+  const { EventEmitter } = require('events');
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const guion = Object.assign(new EventEmitter(), { pid: 999998 });
+  od.aplicadaAlSalir({ casa, codigo: r.codigo, proceso: guion });
+  guion.emit('exit', 1);
+  assert.equal(od.estadoDe(casa, r.codigo), 'tomada');
+  assert.equal(od.estado({ casa, codigo: r.codigo, vivo: MUERTO }).estado, 'fallida');
+  // un código que no se lee no registra nada
+  assert.equal(od.aplicadaAlSalir({ casa, codigo: '../x', proceso: guion }), false);
+});
+
+test('T-1346: exigir con el pase deja la decisión aplicada al salir el guion con 0', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa, { cwd: process.cwd() });
+  clickDelGancho(casa, r.pregunta);
+  const cuantos = process.listenerCount('exit');
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    const v = ow.exigir({ firma: 'adhoc-lane', argv: [path.join(casa, 'marker.js'), ...ARGS], casa, propia: SES, anotar: () => {}, notificar: () => {},
+      env: { [od.PASE]: r.codigo } });
+    assert.equal(v.codigo, 0, v.motivo);
+    return { ok: false, status: null, salida: 'el gancho se cortó' };
+  } });
+  // el guion registró su marca para la salida; la prueba la corre sin salir del proceso
+  assert.equal(process.listenerCount('exit'), cuantos + 1);
+  const alSalir = process.listeners('exit').pop();
+  process.removeListener('exit', alSalir);
+  alSalir(0);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
 test('D2 (N2): el click de la coordinadora confirmada aplica la decisión de una sesión de fondo, y el pase lee su click', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa);
