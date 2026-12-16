@@ -122,6 +122,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `escape:external-pr` | 3 · irreversible | dev y mantenimiento | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación | `escape:external-pr` |
 | `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
 | `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
+| `owner-key` | 3 · irreversible | dev y mantenimiento | la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación | `owner-key` |
 <!-- fin: niveles -->
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
@@ -186,7 +187,7 @@ guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a 
 comando exacto.
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, y las retiradas `escape:TYCON_SAFETY_OFF` y
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
@@ -228,6 +229,23 @@ El repo se reconoce por el nombre de su origin, no por su carpeta. En los demás
 días o menos de hoy: más lejos, el perfil no pasa la validación (`scripts/ci/check-profile-levels.js`) y no suspende
 nada. Al pasar la fecha todo vuelve solo; la opción escrita no hace nada y se puede borrar cuando se quiera. La regla vive
 en `scripts/lib/suspension.js`.
+
+#### La llave del dueño
+
+Lo mismo, en un minuto y sin pedido al perfil: la llave del dueño suspende los controles en **esta máquina**, con las
+mismas reglas (hasta 7 días, en los repos que nombra, y producción, borrados y empujes forzados siguen igual). La pide
+una sesión con una decisión con código, y se pone con el click del dueño en el cuadro:
+
+```bash
+node scripts/lib/owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos tycon-harness
+```
+
+La firma `owner-key` es sólo del dueño: su click en el cuadro o su terminal (`owner-key.js on … --terminal`); nunca la
+ventana, un «aprobado» escrito ni la coordinadora, tampoco con la suspensión puesta. Queda en
+`~/.tycon/state/owner-approvals/llave.json` (la carpeta que el freno de escrituras protege), se anota en
+`~/.tycon/state/suspension/llave.jsonl` y en el registro de firmas, y se avisa por los canales de la sesión. Vale sólo
+en la máquina del click: en otra, otro click. `owner-key.js status` dice si hay llave; `owner-key.js off` la saca antes
+de la fecha, sin firma. Los frenos que miran la suspensión miran el perfil y la llave juntos.
 
 ## Quién firma cada nivel
 
@@ -669,6 +687,7 @@ vuelve a pedir la firma del dueño.
 | `designation-confirm` | confirmar qué sesión es la coordinadora de esta máquina | `delegated-signing.js confirm-designation` | no, en la pestaña de esa sesión | `delegated-signing.js confirm-designation --terminal` |
 | `designation-set` | nombrar a esta sesión coordinadora de la máquina | `marker.js designate-relay` | no, en la pestaña de esa sesión | `marker.js designate-relay --terminal` |
 | `designation-withdraw` | retirar a esta sesión de coordinadora de la máquina | `marker.js withdraw-relay` | no, en la pestaña de esa sesión | `marker.js withdraw-relay --terminal` |
+| `owner-key` | suspender al instante los controles del arnés en esta máquina (la llave del dueño) | `owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos <repo>` | no, en la pestaña de esa sesión | `owner-key.js on --until <AAAA-MM-DD> --repos <repo> --terminal` |
 | `escape:TYCON_SAFETY_OFF` | apagar el freno de seguridad para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --request <número>` |
 | `escape:TYCON_PROD_LINT` | apagar el control de consultas a producción para un comando (retirada: ya no apaga nada) | retirada: ya no apaga nada; la salida es la emergencia | no, sólo en tu terminal | `harness.js sign emergency --reason "<por qué>" --commit` |
 | `escape:TYCON_NEW_NAMES` | apagar el control de nombres nuevos en lo que se publica | `TYCON_NEW_NAMES=0 <comando>` | no, en la pestaña de esa sesión | `TYCON_NEW_NAMES=0 <comando>` |

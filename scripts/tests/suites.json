@@ -6750,6 +6750,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1275: la llave del dueño (scripts/lib/suspension.js y skills/tycon-pipeline/scripts/owner-key.js): la suspensión puesta en esta máquina con el click del dueño, sin pedido al perfil; delPerfil y la delegación la leen, y la firma owner-key es sólo del dueño. Con casas y repos temporales; sin red ni avisos reales.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-key.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-door.test.js",

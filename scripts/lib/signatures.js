@@ -115,6 +115,7 @@ const LEVELS_EN = Object.freeze({
   'escape:external-pr': 'queue or merge a pull request from someone outside the team: one command, never delegated',
   'escape:origin-change': 'change where origin points, to the URL the box shows: one command, never delegated',
   'escape:global-git-config': "change git's global configuration (the person's email, name, keys or aliases), the change the box shows: one command, never delegated",
+  'owner-key': "the owner's key: suspend the harness controls on this machine at once, up to 7 days and in the repos it names (not production, deletion or force): the owner's click on a decision, never delegated",
 });
 
 // id, nivel, perfiles, qué aprueba
@@ -165,6 +166,7 @@ const LEVELS = Object.freeze([
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
   ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
   ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
+  ['owner-key', 3, AMBOS, 'la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación'],
 ].map(([id, level, profiles, approves]) => Object.freeze({ id, level, profiles, approves, approvesEn: LEVELS_EN[id] || null })));
 
 // lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que juntan dos cosas de distinto peso y
@@ -311,6 +313,7 @@ const SI_SALE_MAL = Object.freeze({
   'designation-confirm': 'esa sesión firma en tu nombre lo que el perfil delega y las que firma de fábrica, hasta que se designe otra',
   'designation-set': 'una sesión que no querías ordena esta máquina (y, con el perfil, firma en tu nombre lo que el perfil le delega y las que firma de fábrica), hasta que la retires o nombres otra',
   'designation-withdraw': 'las firmas que delegabas vuelven a vos hasta que nombres otra coordinadora',
+  'owner-key': 'en esta máquina, y en esos repos, lo que guarda, empuja o firma la coordinadora deja de pasar por revisores, pase, turno y «Preparar» hasta la fecha: sólo frenan la CI y tu click para mezclar; se apaga antes con owner-key.js off',
 });
 
 // qué aprueba cada firma, en inglés: lo muestra la pantalla de Configuración en ese idioma
@@ -318,6 +321,7 @@ const APPROVES_EN = {
   'designation-confirm': 'confirm which session is the coordinator of this machine',
   'designation-set': "name this session as the machine's coordinator",
   'designation-withdraw': "withdraw this session as the machine's coordinator",
+  'owner-key': "suspend the harness controls on this machine at once (the owner's key)",
   'plan-approval': "approve a story's plan",
   'extra-round': 'one more round of reviewers',
   'refresh-after-main': 'sign the controls again after bringing in main, with no change of its own',
@@ -438,6 +442,10 @@ const SIGNATURES = Object.freeze([
     soloClick: true, descripciones: Object.freeze(['Esa sesión ordena la máquina hasta que se nombre otra o la retires; con el perfil, también firma lo que el perfil le delega.', 'No cambia nada.']) },
   { id: 'designation-withdraw', approves: 'retirar a esta sesión de coordinadora de la máquina', command: 'marker.js withdraw-relay', otherSession: 'no', terminal: 'marker.js withdraw-relay --terminal',
     soloClick: true, descripciones: Object.freeze(['La sesión deja de firmar en tu nombre: las firmas vuelven a vos hasta que nombres otra.', 'No cambia nada: sigue siendo la coordinadora.']) },
+  // la llave del dueño (T-1275): sólo con el click del dueño en el cuadro de una decisión con código (owner-decisions.js);
+  // sin ventana, sin «aprobado» escrito y nunca por delegación, tampoco con la suspensión puesta (suspension.js)
+  { id: 'owner-key', approves: 'suspender al instante los controles del arnés en esta máquina (la llave del dueño)', command: 'owner-decisions.js request owner-key -- on --until <AAAA-MM-DD> --repos <repo>', otherSession: 'no', terminal: 'owner-key.js on --until <AAAA-MM-DD> --repos <repo> --terminal',
+    clickDelDueno: true, descripciones: Object.freeze(['Se aplica en el momento, sin otro paso.', 'No se aplica nada.']) },
   ...POR_VARIABLE.map(([nombre, valor, approves]) => ({
     id: `escape:${nombre}`, approves, command: `${nombre}=${valor} <comando>`, otherSession: 'no', terminal: `${nombre}=${valor} <comando>`,
   })),

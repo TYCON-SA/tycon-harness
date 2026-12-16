@@ -8,7 +8,7 @@
  * vale sólo si el dueño la confirmó (`confirm-designation`: con un click en la pestaña de la sesión designada, o en su
  * terminal). Ninguna firma sale de una cita en la conversación.
  *
- * En el modo suspendido (`approvals.suspended_until`, suspension.js), en un repo de su lista (`repo`, la carpeta de la
+ * En el modo suspendido (`approvals.suspended_until` o la llave del dueño, suspension.js), en un repo de su lista (`repo`, la carpeta de la
  * sesión que pide), la firma puede ser cualquiera, salvo las que siguen del dueño (`SIGUEN_DEL_DUENO`): las otras llaves
  * quedan.
  *
@@ -33,6 +33,7 @@ const NUNCA_DELEGABLES = new Map([
   ['escape:external-pr', 'encolar o mergear un pedido de alguien de afuera del equipo es sólo del dueño: no se delega'],
   ['escape:origin-change', 'cambiar a dónde apunta origin es sólo del dueño: no se delega'],
   ['escape:global-git-config', 'cambiar la configuración global de git (el correo, el nombre o las llaves de la persona) es sólo del dueño: no se delega'],
+  ['owner-key', 'la llave del dueño la pone sólo el dueño, con su click en el cuadro de la decisión: no se delega'],
   ['adhoc-lane:datos', 'dejar pasar un cambio de datos o de permisos sin historia es sólo del dueño: no se delega'],
   ['review-skip', 'contestar «skip» a la pregunta del pase del código es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],
   ['escape:dod_runtime_exempt', 'eximir una historia de la prueba en vivo es sólo del dueño, en su pestaña o la de la coordinadora: no se delega'],
@@ -184,9 +185,11 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   const SUS = require('./suspension.js');
   let susp = { activa: false };
   try { susp = SUS.vigente(perfil ? perfil() : profileLists({ env, home, arnes }).approvals); } catch (_) { /* sin perfil, no rige */ }
+  // la llave del dueño de esta máquina (T-1275) suspende igual; con el perfil inyectado sin casa (las pruebas), no se lee
+  if (!perfil || home) { try { susp = SUS.juntar(susp, SUS.deLaLlave({ home })); } catch (_) { /* sin llave legible, no rige */ } }
   // rige sólo en los repos que nombra; `repo` es la carpeta de la sesión que pide la firma, y sin ella no rige
   if (susp.activa && !SUS.rigeEn(susp, repo)) susp = { activa: false };
-  const suspendida = susp.activa ? { suspendida: susp.hasta } : {};
+  const suspendida = susp.activa ? { suspendida: SUS.hastaEn(susp, repo) } : {};
   if (susp.activa && SUS.SIGUEN_DEL_DUENO.includes(firma)) return no(`«${firma}» sigue siendo sólo del dueño también en el modo suspendido: no se delega`);
   const cat = require('./signatures.js');
   // la vuelta extra de revisores es del dueño; con la marca de dueño ausente la firma la coordinadora designada, como si el
