@@ -250,6 +250,17 @@ test('con el reloj vencido, salir de la carpeta del arnés con `..` cuenta como 
   assert.strictEqual(corre(home, 'cd .. && ls state', lejos, path.join(home, 'repos')).rc, 0, 'en otra carpeta, pasa');
 });
 
+// En Windows la carpeta de trabajo llega con barras invertidas: la carpeta del arnés se reconoce igual (T-1233). En las
+// otras máquinas una barra invertida es parte del nombre, y la carpeta no es la del arnés
+test('con el reloj vencido, la carpeta del arnés con barras invertidas: sin subir pasa, y subir cuenta', { skip: process.platform !== 'win32' && 'las barras invertidas de la carpeta son de Windows' }, (t) => {
+  const home = casa(t);
+  const T = ['.', 'tycon'].join('');
+  const lejos = adelantado(t);
+  const arnes = path.join(home, T, 'harness').replace(/\//g, '\\');
+  assert.strictEqual(corre(home, 'ls', lejos, arnes).rc, 0, 'sin subir, pasa');
+  assert.strictEqual(corre(home, 'cd .. && ls state', lejos, arnes).rc, 2, 'subir a la carpeta del estado frena');
+});
+
 test('con el reloj vencido, un índice que es un enlace se lee igual, y uno demasiado grande hace contar cualquier servidor', (t) => {
   const home = casa(t);
   const lejos = adelantado(t);

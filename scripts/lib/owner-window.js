@@ -618,6 +618,53 @@ function controlInstalado(nombre, { casa, raices, existe = fs.existsSync } = {})
  * firma por la pestaña en Windows), y al revés (la que firma en Mac y Linux). Con el guion del arnés instalado si la
  * máquina lo tiene y, si no, el que está al lado del que nombra el comando. null si las palabras no son de ese guion.
  */
+/**
+ * ¿La constancia (`approve` del guion de los controles) viene sin la lista que firma? Las formas que el guion acepta:
+ * `--entries <json>`, `--file <ruta>` o `--range <base>...<punta>` con `--expect <huella>` (la que da `pending`). El motivo,
+ * o null si la trae (T-1267). Lo demás lo sigue mirando el guion.
+ */
+function constanciaRecortada(palabras) {
+  if (!Array.isArray(palabras) || palabras[1] !== 'approve') return null;
+  // la opción siguiente no es su valor: `--file --rev abc` no trae archivo, y el guion la niega
+  const valor = (op) => { const i = palabras.indexOf(op); const v = i >= 0 && i + 1 < palabras.length ? String(palabras[i + 1]) : ''; return v && !v.startsWith('--') ? v : null; };
+  if (valor('--entries') || valor('--file')) return null;
+  const rango = valor('--range');
+  const huella = valor('--expect');
+  if (rango && /^[0-9a-f]{64}$/.test(huella || '')) return null;
+  if (rango) return 'la constancia por rango va con --expect <huella>, la de la lista que da `pending`, y este comando no la trae';
+  return 'la constancia no dice qué firma: le faltan --range <base>...<punta> y --expect <huella> (los da `pending`), o --entries o --file';
+}
+
+/**
+ * Los ids de las sesiones vivas de Claude que se llaman `nombre` (sin mirar mayúsculas), y ninguno si ya es un id: un
+ * `--for-session` con el nombre no apunta a ninguna (T-1258). Sin un nombre que coincida, o sin poder leerlas, `[]`: el
+ * pedido sigue como siempre. `sesiones` lo da quien llama (las pruebas): `Map<id, { name }>`.
+ */
+function idsDelNombre(nombre, { casa, sesiones } = {}) {
+  const buscado = String(nombre || '').trim().toLowerCase();
+  // con forma de id (el de Claude o el de Codex) no se buscan nombres: no lo son, y leer las sesiones cuesta
+  if (!buscado || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(buscado)) return [];
+  let mapa = sesiones;
+  if (!mapa) {
+    try {
+      const claude = require(path.join(LIB, 'state-dir.js')).claudeDir(casa === undefined ? casaDeLaCuenta() : casa);
+      mapa = require('../tools/work-in-progress.js').sessionsBySid(path.join(claude, 'sessions'), [], path.join(claude, 'projects'));
+    } catch (_) { return []; }
+  }
+  // el texto que ya es el id de una sesión va a ésa, aunque otra se llame igual
+  if (mapa.has(nombre)) return [];
+  const ids = [];
+  // sólo las vivas: un nombre de copia se repite, y el de una sesión cerrada no es a quién se le abre nada
+  for (const [id, s] of mapa) if (s && s.alive !== false && typeof s.name === 'string' && s.name.trim().toLowerCase() === buscado) ids.push(id);
+  return ids.sort();
+}
+
+/** El pedido sin `--terminal`, listo para la consola de la pestaña (T-1269). */
+function sinTerminal(palabras) {
+  const sin = palabras.filter((w) => w !== '--terminal' && !/^--terminal=/.test(w)).map((w) => String(w));
+  return [/\.sh$/i.test(sin[0]) ? 'bash' : 'node', ...sin.map(rutaParaLaConsola)].join(' ');
+}
+
 function controlEnLaOtraForma(palabras, { casa, raices, existe } = {}) {
   if (!Array.isArray(palabras) || !esGuionDeControl(palabras[0])) return null;
   const aNode = !esEntradaDeControl(palabras[0]);
@@ -2029,12 +2076,18 @@ const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approv
 // renglones, una lista inválida) no gasta el click. La vuelta extra también: sin el aviso del tope o la nota de repensar,
 // la sesión los agregaría después del click, el cuadro cambiaría y la firma vencería. El camino corto también: sin
 // «datos», con una lista inválida o un cupo menor que lo tocado, `adhoc set` lo niega después del click. Cerrar una
-// ejecución reemplazada por una partición: con la bandera mal puesta, el guion la niega igual
+// ejecución reemplazada por una partición: con la bandera mal puesta, el guion la niega igual. La exención de la prueba
+// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256)
 const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', SOBRE_CUPO, 'extra-round',
-  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume']);
+  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver']);
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
-const PLAZO_DEL_CHEQUEO = { save: 240000 };
+// la exención de los criterios calcula la matriz entera, y con la máquina cargada pasa los 12 s del resto: sin respuesta,
+// la firma se le mandaba a la coordinadora aunque el guion la iba a negar, y el click del dueño se perdía (T-1208). Lo
+// acota igual lo que le queda al freno (plazoDelChequeo)
+const PLAZO_DEL_CHEQUEO = { save: 240000, 'runtime-waiver': 30000 };
+// las firmas con un comando que sólo mira si pasaría: sin respuesta del chequeo, no se mandan a la coordinadora
+const CHEQUEO_APARTE = { 'runtime-waiver': 'check-runtime-waiver' };
 // el de las demás: menos que el reloj del freno entero, que antes calcula los criterios y después valida el click. Si el
 // guion no contesta a tiempo, la ventana se abre como siempre y el guion vuelve a comprobar todo al firmar
 const PLAZO_DEL_PRECHEQUEO_MS = 12000;
@@ -2400,6 +2453,12 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     return negar(`la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${(enWindows && s.windowsCommand) || s.command} …)`, pedidas);
   }
   if (guion && escapes.length) return negar('una firma y un escape en el mismo comando: van por separado', pedidas);
+  // `--terminal` firma en la terminal de la persona: fuera de Windows, el guion corrido desde una pestaña no la tiene y
+  // niega aunque la persona haya dado el click (T-1269). Se niega antes del cuadro, sin gastar nada, con la forma de la
+  // pestaña. En Windows, `--terminal` abre su ventana nueva y sigue como siempre
+  if (guion && !enWindows && !vaATerminal(pedidas) && can.palabras.some((w) => w === '--terminal' || /^--terminal=/.test(w))) {
+    return negar(`--terminal es para la terminal de la persona, y el guion corrido desde esta pestaña no la tiene: el click no serviría. No se pidió ni se gastó ninguna aprobación: corré, solo, el mismo comando sin --terminal: ${una(sinTerminal(can.palabras), 900)}`, pedidas);
+  }
   // la entrada de node del guion de los controles es la forma de Windows: en Mac y Linux la firma tiene una sola forma,
   // la del guion de bash, y la otra se niega antes de la ventana y de gastar la aprobación
   if (!enWindows && guion && esEntradaDeControl(can.palabras[0])) {
@@ -2417,6 +2476,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
   const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
   if (deCopia) return negar(deCopia, pedidas);
+  // la constancia de un cambio de control sin su lista (ni --entries, ni --file, ni --range con --expect): el guion la
+  // niega antes de firmar, y el click se perdía (T-1267). Se niega antes del cuadro y del renglón de la lista,
+  // y después de lo que pide otra forma del comando (la de Windows, el guion instalado, el permiso de ejecución)
+  const recortada = guion === CONTROL ? constanciaRecortada(can.palabras) : null;
+  if (recortada) return negar(`${recortada}. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con \`pending\` y corré ése, solo`, pedidas);
   for (const id of escapes) {
     const nombre = id.slice('escape:'.length);
     const s = firmaDe(id);
@@ -2489,6 +2553,12 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (destino.toLowerCase() === SIN_SESION && destino !== sesion) return negar(NO_ES_SESION, pendientes);
   if (destino !== sesion && destino.toLowerCase() === String(sesion || '').toLowerCase()) {
     return negar(`la sesión que nombra el comando (${una(destino, 80)}) es la tuya (${una(sesion, 80)}) escrita con otras mayúsculas: escribila igual que la tuya y repetí el comando`, pendientes);
+  }
+  // --for-session con el nombre de una sesión («Mascherano-8») y no su id: el guion guardaría lo firmado a nombre, y la
+  // sesión real no lo vería; el click se perdía (T-1258). Se niega antes del cuadro, con el id
+  if (pedida !== null && destino === pedida && destino !== sesion) {
+    const ids = idsDelNombre(destino, { casa });
+    if (ids.length) return negar(`--for-session ${una(destino, 80)} es el nombre de una sesión, y va su id: ${ids.length === 1 ? `el de ${una(destino, 80)} es ${ids[0]}` : `hay ${ids.length} sesiones con ese nombre (${ids.join(', ')}): elegí la que va`}. No se pidió ni se gastó ninguna aprobación: repetí el comando con el id`, pendientes);
   }
   paraTerminal = destino;
   // una firma sobre un archivo que pidió otra sesión, repetida sin --for-session: se niega antes de pedir la ventana o el
@@ -2710,6 +2780,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
           let c = null;
           try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+          // sin respuesta del chequeo, la que tiene su comando aparte no va a la lista: no se sabe si el click serviría (T-1208)
+          if (c && c.sinRespuesta && CHEQUEO_APARTE[firmaGuion]) {
+            const mirar = (can.palabras || []).map((p) => (p === firmaGuion ? CHEQUEO_APARTE[firmaGuion] : p)).join(' ');
+            return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` };
+          }
         }
         const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista, enSuPestana });
         // recién anotada, el motivo se lee con la firma en la lista: una sola vía también en la primera negativa (T-864)
@@ -3598,7 +3673,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
+module.exports = { constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

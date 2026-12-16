@@ -147,13 +147,25 @@ function visibleTexts(src) {
 }
 
 const LITERAL = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|` + '`(?:\\\\.|[^`\\\\])*`';
-// lo que no es una cadena y se suma a una: un nombre, con sus `.campo`, `?.campo`, `[i]` y `(args)` de un renglón, o un
-// número. Empieza donde empieza la palabra: sin eso, una tira larga de letras se probaría desde cada una de ellas
-const OPERANDO = `(?:${LITERAL}|(?<![\\w$])[A-Za-z_$][\\w$]*(?:\\??\\.[A-Za-z_$][\\w$]*|\\[[^\\[\\]\\n]*\\]|\\([^()\\n]*\\))*|(?<![\\w$.])\\d+(?:\\.\\d+)?)`;
+// lo que no es una cadena y se suma a una: un nombre (con letras de cualquier idioma: `año`), con sus `.campo`,
+// `?.campo`, `[i]` y `(args)` de un renglón, un paréntesis (`(n > 1 ? 'varias' : 'una')`), o un número; delante puede
+// llevar `await`, `new`, `-` o `!`. Los paréntesis admiten uno más adentro (`fmt(fecha(x))`), no más: lo anidado de más
+// queda como en una suma sin unir. Empieza donde empieza la palabra: sin eso, una tira larga de letras se probaría desde
+// cada una de ellas
+const LETRA = '[\\p{L}\\p{N}_$]';
+const NOMBRE = `(?<!${LETRA})[\\p{L}_$]${LETRA}*`;
+const PARENTESIS = '\\((?:[^()\\n]|\\([^()\\n]*\\))*\\)';
+const SUFIJOS = `(?:\\??\\.[\\p{L}_$]${LETRA}*|\\[[^\\[\\]\\n]*\\]|${PARENTESIS})*`;
+// hasta tres prefijos, y nunca desde el medio de una tira de `-` o `!`: con más, una tira larga sin operando al final se
+// probaría desde cada uno (cien mil guiones de un comentario tardaban minutos)
+const PREFIJO = '(?<![-!])(?:(?:await|new)\\s+|[-!]\\s*){0,3}';
+// un paréntesis que sigue a un nombre o a otro paréntesis es una llamada (un sufijo), no empieza un operando
+const GRUPO = `(?<![\\p{L}\\p{N}_$)\\]])${PARENTESIS}`;
+const OPERANDO = `(?:${LITERAL}|${PREFIJO}(?:${NOMBRE}${SUFIJOS}|${GRUPO}${SUFIJOS}|(?<![\\p{L}\\p{N}_$.])\\d+(?:\\.\\d+)?))`;
 // cada cadena se lee entera, sea o no parte de una suma: si no, la comilla que cierra una (`split(',').join(' + ')`)
 // se tomaría por la que abre otra
-const SUMA = new RegExp(`(${OPERANDO}(?:\\s*\\+\\s*${OPERANDO})+)|${LITERAL}`, 'g');
-const PARTE = new RegExp(OPERANDO, 'y');
+const SUMA = new RegExp(`(${OPERANDO}(?:\\s*\\+\\s*${OPERANDO})+)|${LITERAL}`, 'gu');
+const PARTE = new RegExp(OPERANDO, 'yu');
 
 /** Las sumas con dos cadenas o más: [{ text, idx }], con cada parte que no es cadena como `{…}`. */
 function concatenadas(src) {
@@ -171,7 +183,20 @@ function concatenadas(src) {
       const p = PARTE.exec(s);
       if (!p) break;
       const q = p[0][0];
-      if (q === '"' || q === "'" || q === '`') { texto += p[0].slice(1, -1); cadenas += 1; } else texto += '{…}';
+      if (q === '"' || q === "'" || q === '`') { texto += p[0].slice(1, -1); cadenas += 1; } else {
+        texto += '{…}';
+        // la suma entera se toma la parte como un hueco; una suma adentro de sus paréntesis
+        // (`(ok ? 'Se guardaron ' + n + ' filas' : 'No') + '.'`) se lee aparte, si no se perdería
+        const abre = p[0].indexOf('(');
+        if (abre !== -1) {
+          const desde = m.index + i + abre + 1;
+          // la lectura de adentro usa la misma búsqueda: su posición se guarda y se devuelve
+          const sigue = SUMA.lastIndex;
+          const internas = concatenadas(p[0].slice(abre + 1, p[0].lastIndexOf(')')));
+          SUMA.lastIndex = sigue;
+          for (const c of internas) out.push({ text: c.text, idx: desde + c.idx });
+        }
+      }
       i += p[0].length;
     }
     if (cadenas >= 2) out.push({ text: texto, idx: m.index });

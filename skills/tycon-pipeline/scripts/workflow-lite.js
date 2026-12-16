@@ -617,7 +617,13 @@ async function main() {
     && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     && oi >= 0 && verdict.esResultadoDelPase(argv[oi + 1]);
   const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto({ anotar: esElPase }) : null;
-  const crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
+  // el pase por consola ocupa el turno de tarea pesada mientras corre: se anota con este proceso (T-1214)
+  const turno = path.basename(scriptPath) === 'adversarial-verify.workflow.js' && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
+    ? anotarPaseEnElTurno() : null;
+  let crudo;
+  try {
+    crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
+  } finally { if (turno) turno.soltar(); }
   if (huellaDelCarril && crudo && typeof crudo === 'object' && !Array.isArray(crudo) && Array.isArray(crudo.lentes)) crudo.huella_del_carril = huellaDelCarril;
   // Una lente limpia vale sólo con su prueba en disco, junto al resultado del pase (`step-05b-adversarial.json`, el
   // archivo del contrato, el mismo que mira el control de antes de editar): la caja del guion no lee archivos, así que se
@@ -649,6 +655,30 @@ async function main() {
 }
 
 /**
+ * Anota el pase que corre en el turno de tarea pesada (heavy-turn.js passStarted), con este proceso: la coordinadora y
+ * los demás lo ven en vuelo mientras corre. Devuelve `{ soltar }`, o null si no se anotó; no poder anotarlo no frena el
+ * pase, y se dice. La anotación también se va si el proceso termina sin soltarla: vale mientras vive.
+ */
+function anotarPaseEnElTurno() {
+  // el turno del mismo árbol que este guion; si la skill vive en otra carpeta, el del arnés instalado
+  let HT;
+  try { HT = require(path.join(__dirname, '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js')); } catch (_) {
+    try {
+      HT = require(path.join(require('./lib/harness-path.js').rutaArnes(), 'scripts', 'tools', 'heavy-turn.js'));
+    } catch (e) {
+      process.stderr.write(`wflite: no pude anotar el pase en el turno de tarea pesada (${e.code || e.message})\n`);
+      return null;
+    }
+  }
+  const r = HT.passStarted({ pid: process.pid, what: 'pase adversarial por consola' });
+  if (r.error) process.stderr.write(`wflite: no pude anotar el pase en el turno de tarea pesada (${r.error})\n`);
+  if (!r.file) return null;
+  const soltar = () => HT.passEnded({ pid: process.pid });
+  process.once('exit', soltar);
+  return { soltar };
+}
+
+/**
  * La huella del camino corto firmado de esta sesión (lib/adhoc-base.js huellaDelCarril), o null: sin camino corto, sin
  * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar. Con
  * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado).
@@ -672,7 +702,7 @@ function huellaDelCaminoCorto({ anotar = false } = {}) {
   } catch (_) { return null; }
 }
 
-module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto };
+module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto, anotarPaseEnElTurno };
 
 if (require.main === module) {
   main().then((c) => process.exit(c)).catch((e) => { console.error(`workflow-lite: ${e.message}`); process.exit(1); });

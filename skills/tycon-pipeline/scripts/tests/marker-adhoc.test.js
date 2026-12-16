@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * marker-adhoc.test.js — `marker.js adhoc test` en verde corre los controles del commit (T-822).
+ * marker-adhoc.test.js — `marker.js adhoc test` corre los controles del commit antes de las pruebas y después del
+ * verde (T-822, T-1263).
  *
  * En el camino corto, las pruebas en verde son lo que habilita revisar y guardar. Un control del commit que frena se veía
  * recién al commitear, después de revisar: el arreglo cambiaba la huella y la revisión se repetía. Ahora, con las pruebas
@@ -63,15 +64,19 @@ function escenario(sid) {
 
 const VERDE = ['adhoc', 'test', '--', process.execPath, '-e', 'process.exit(0)'];
 
-test('T-822 AdhocTestVerde_ControlDelCommitFrena_SaleUnoConElMotivo @T-822', () => {
+// 🔴 Falla con: el control del commit pide un arreglo (un comentario) recién después de una corrida verde, y el
+//    arreglo la vence: hay que repetir la corrida entera (T-1263). Ahora mira antes de correr y no corre nada.
+test('T-822 T-1263 AdhocTest_ControlDelCommitFrena_AntesDeCorrer_SaleUnoConElMotivo @T-822', () => {
   const E = escenario('s822adhoc');
   fs.writeFileSync(path.join(E.dir, 'src', 'prohibido.txt'), 'x\n');
-  const r = E.correr(VERDE);
+  const marca = path.join(E.home, 'corrio');
+  const r = E.correr(['adhoc', 'test', '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marca)}, '')`]);
   assert.equal(r.status, 1, r.stderr + r.stdout);
-  assert.match(r.stderr, /las pruebas pasaron, pero/);
+  assert.match(r.stderr, /no corrí las pruebas/);
   assert.match(r.stderr, /historia interna en un comentario de prohibido\.txt/, 'dice qué dijo el control');
   assert.match(r.stderr, /volvé a correr `adhoc test`/, 'dice qué hacer después');
-  assert.equal(E.carril().pruebas.codigo, 0, 'el registro de las pruebas queda como fue: pasaron');
+  assert.ok(!fs.existsSync(marca), 'las pruebas no corrieron');
+  assert.equal(E.carril().pruebas, undefined, 'no queda una corrida anotada');
   assert.equal(git(E.dir, 'diff', '--cached', '--name-only'), '', 'el índice de la persona queda como estaba');
   // arreglado, sale 0
   fs.rmSync(path.join(E.dir, 'src', 'prohibido.txt'));
@@ -79,12 +84,12 @@ test('T-822 AdhocTestVerde_ControlDelCommitFrena_SaleUnoConElMotivo @T-822', () 
   assert.equal(ok.status, 0, ok.stderr);
 });
 
-test('T-822 AdhocTestRojo_NoCorreLosControles @T-822', () => {
+test('T-822 AdhocTestRojo_NoCorreLosControlesDespues @T-822', () => {
   const E = escenario('s822rojo');
-  fs.writeFileSync(path.join(E.dir, 'src', 'prohibido.txt'), 'x\n');
   const r = E.correr(['adhoc', 'test', '--', process.execPath, '-e', 'process.exit(3)']);
   assert.equal(r.status, 3, 'sale con el código de las pruebas, sin sumar los controles');
   assert.doesNotMatch(r.stderr, /las pruebas pasaron, pero/);
+  assert.equal(E.carril().pruebas.codigo, 3, 'la corrida roja queda anotada como fue');
 });
 
 // 🔴 Falla con: un repo del carril que ya no está en disco (una copia retirada) haciendo salir 1 a cada verde, sin nada

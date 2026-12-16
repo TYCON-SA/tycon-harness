@@ -293,6 +293,9 @@ function paso(texto) {
  * no juzgan otra vez lo de la coordinadora, que leyó todas con el click del dueño (`comandoTalCual`).
  */
 function handle(event, opts = {}) {
+  // en Windows, `/tmp/a.js` es otro archivo para el bash de Git que para PowerShell: los guiones se buscan como los abre
+  // la consola de este comando (lib/path-shape.js). Sin la pieza, la lectura de siempre
+  try { require('./lib/path-shape.js').usarConsola(event?.tool_name); } catch (_) { /* sin la pieza */ }
   return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
