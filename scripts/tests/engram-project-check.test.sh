@@ -184,6 +184,7 @@ for gancho in "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"/hooks/*pre-comm
   g="$(basename "$gancho")"
   check "$g: lee el nombre con el lector compartido" 1 "$(grep -c 'engram_name_from_file' "$gancho")"
   check "$g: no lee .engram-project por su cuenta" 0 "$(grep -c "tr -d '\[:space:\]' <" "$gancho")"
+  check "$g: sin el lector, el respaldo lee con la misma regla" 1 "$(grep -cF "$(grep -o "awk '{ gsub.*exit }'" "$LECTOR")" "$gancho")"
 done
 
 echo; if [ "$fallos" -eq 0 ]; then echo "engram-project-check: todo verde"; exit 0; else echo "engram-project-check: $fallos fallo(s)"; exit 1; fi
