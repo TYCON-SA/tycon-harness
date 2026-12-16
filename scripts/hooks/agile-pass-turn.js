@@ -139,6 +139,15 @@ function esPase(toolName, toolInput) {
 function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   if (!esPase(toolName, toolInput)) return { status: 'fuera', message: null };
   const coord = d.coordinadora();
+  // en el hueco del relevo (T-1348) no hay quién dé turno ni reserva: el pase arranca, salvo al lado de una ejecución
+  // grande de otra sesión, que el turno sigue contando
+  if (!coord && sid && d.relevo && d.relevo() && !d.tieneCorrida(sid)) {
+    const foreign = d.foreignRuns ? d.foreignRuns(sid) : [];
+    if (!foreign.length) return { status: 'fuera', message: null };
+    const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
+    return { status: modo === 'block' ? 'freno' : 'aviso',
+      message: `Lanzás ${que}, pero corre ${foreign.join(' y ')}, de otra sesión, y la coordinadora se cerró (relevo): un pase no va al lado de una ejecución grande. Lanzalo cuando termine.${modo === 'block' ? '' : ' Hoy sólo se avisa.'}` };
+  }
   if (!coord || !sid || coord === sid || d.tieneCorrida(sid)) return { status: 'fuera', message: null };
   // el modo suspendido del perfil en el repo de la sesión (T-1304): el pase no pide turno ni reserva, ni entra a la fila;
   // el único límite es el piso de memoria del pase (heavy-turn.js suspendedPass)
@@ -248,10 +257,12 @@ function lectores(home, now, cwd, sid = null) {
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   return {
     coordinadora: () => {
-      if (!HT.coordinator({ home, env: process.env })) return null;
+      if (!HT.coordinator({ home, env: process.env }) || !HT.designatedAlive(home)) return null;
       const v = designacionVigente({ home });
       return v && !v.error && v.sesion ? v.sesion : null;
     },
+    // el hueco del relevo (T-1348): la coordinadora designada se cerró y no hay otra
+    relevo: () => HT.relayGap({ home, env: process.env }),
     // un marcador que se lee como marcador: un archivo vacío o ilegible en su lugar no saca a la sesión del turno (T-1039)
     tieneCorrida: (sid) => {
       try {

@@ -4231,8 +4231,6 @@ function adversarialTurn(opts = {}) {
   if (d && d.error) process.stderr.write(`coordination: no pude saber cuál es la coordinadora (${d.error}): no miro el turno del pase\n`);
   if (!d || d.error) return null;
   const rol = { valor: rolDeCoordinar({ env, home, arnes: opts.arnes }).rol };
-  // Una coordinadora que ya se cerró no da turnos; el pase de una sesión que ya no vive quedó abandonado.
-  if (!(sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(d.sesion) || {}).alive) return null;
   const now = opts.now == null ? Date.now() : Number(opts.now);
   // el modo suspendido del perfil en este repo (T-1304): el pase no pide turno; sólo espera con la memoria libre debajo
   // del piso del pase
@@ -4240,6 +4238,17 @@ function adversarialTurn(opts = {}) {
   try { sp = require('./heavy-turn.js').suspendedPass({ home, env, arnes: opts.arnes, now, ...(opts.readMemory ? { readMemory: opts.readMemory } : {}), ...(opts.suspended ? { suspended: opts.suspended } : {}) }); } catch (e) { sp = null; }
   if (sp && sp.ok) return null;
   if (sp) return { other_in_flight: [], heavy_run: null, heavy_runs: [], gates_running: [], gate_waits: false, waiting_turn: true, suspended: sp.hasta, turn: sp.message };
+  // Una coordinadora que ya se cerró no da turnos. En ese hueco del relevo (T-1348) el pase no espera reserva, pero una
+  // ejecución grande que corre lo sigue frenando: las ejecuciones siguen tomando su lugar (heavy-turn.js `coordinator`).
+  if (!(sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(d.sesion) || {}).alive) {
+    if (env.TYCON_SUITE_TURN === '0') return null;
+    const runs = suiteHolders(home, now, []);
+    if (!runs.length) return null;
+    const heavy_runs = runs.map((x) => ({ session: x.session ? label(x.session) : null, what: label(x.what), since: x.at }));
+    const lista = heavy_runs.map((x) => `${x.session || 'una sesión sin nombre'}, ${x.what}, desde las ${hhmm(x.since)}`).join(' · ');
+    return { other_in_flight: [], heavy_run: heavy_runs[0], heavy_runs, gates_running: [], gate_waits: false, waiting_turn: true, relay_gap: true,
+      turn: `La coordinadora se cerró (relevo) y corre ${heavy_runs.length > 1 ? 'dos ejecuciones grandes' : 'una ejecución grande'} de pruebas (${lista}): el pase no va al lado de una ejecución grande; lanzalo cuando termine.` };
+  }
   const passes = heavyPassesInFlight({ ...opts, home, now, includeOwn: false });
   // entre dos pases, el de una sesión que no se sabe si vive cuenta, en la duda, como antes
   const other_in_flight = passes.passes.map(({ stale: _s, uncertain: _u, sid: _k, ...a }) => a);

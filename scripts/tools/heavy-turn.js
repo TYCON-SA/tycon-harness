@@ -86,8 +86,8 @@
  * (`passFloor`: `coordination.pass_min_free_pct`, 40 % de fábrica). Al lanzarlo, el pase espera sólo con menos de
  * `PASS_WAIT_FREE_PCT` (30 %). Ninguna ejecución grande va al lado de un pase, extra o no.
  *
- * Sin coordinadora designada y viva (la nube, la CI, una máquina sin coordinar) no se toma nada y todo corre como
- * siempre: el mismo criterio que el turno del pase (`adversarialTurn` de coordination.js). Un turno cuyo proceso ya no
+ * Sin coordinadora designada (la nube, la CI, una máquina sin coordinar) no se toma nada y todo corre como siempre. Con
+ * una designada cuya sesión se cerró (el hueco del relevo, T-1348), el turno se toma igual, sin fila ni «arrancá». Un turno cuyo proceso ya no
  * vive (una suite cortada con kill -9), o de más de tres horas, se libera solo. El primer lugar vive en
  * `<estado>/coordination/suite-turn.json` y el segundo, al lado, en `suite-turn-2.json`. El corredor carga este archivo
  * del repo que prueba: una copia de antes del segundo lugar sigue pidiendo un solo turno, del lado seguro.
@@ -146,7 +146,13 @@ function roleOf({ home, env, arnes }) {
   } catch { return own.rol; }
 }
 
-/** El rol de la coordinadora si hay una designada y viva; null si no (y entonces no hay turno que pedir). */
+/**
+ * El rol de la coordinadora si hay una designada; null si no (y entonces no hay turno que pedir). La designada que se
+ * cerró también cuenta (T-1348): es el hueco del relevo, la vieja cerrada y la nueva sin designar. Ahí el turno se sigue
+ * pidiendo como con TYCON_SUITE_TURN=1: se cuentan los dos lugares, se publica el propio y nada va al lado de un pase,
+ * pero sin fila ni «arrancá», que nadie podría dar (`designatedAlive`). Corriendo libre, sin lugar publicado, pasarían
+ * de dos, o una arrancaría al lado del pase, y la coordinadora nueva vería el turno libre.
+ */
 function coordinator({ home, env, arnes }) {
   if (env.TYCON_SUITE_TURN === '0') return null;
   // prenderlo a mano sólo puede frenar de más: no hace falta la coordinadora para pedirlo
@@ -154,11 +160,18 @@ function coordinator({ home, env, arnes }) {
   const d = designacionVigente({ home });
   // no poder leerla no es «no hay coordinadora»: la suite corre igual, pero se dice que no se pudo mirar
   if (d && d.error) process.stderr.write(`heavy-turn: no pude saber cuál es la coordinadora (${d.error}): no pido turno\n`);
-  if (!d || d.error) return null;
-  const role = roleOf({ home, env, arnes });
-  if (!role) return null;
-  const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null).get(d.sesion);
-  return s && s.alive ? role : null;
+  if (!d || d.error || !d.sesion) return null;
+  return roleOf({ home, env, arnes }) || null;
+}
+
+/**
+ * ¿Es el hueco del relevo (T-1348)? Hay una coordinadora designada con rol, pero su sesión se cerró. El turno se pide igual
+ * (`coordinator`); quien decide sin él (el pase ágil, el turno del pase) mira esto para no arrancar al lado de una
+ * ejecución grande.
+ */
+function relayGap({ home = require('os').homedir(), env = process.env, arnes } = {}) {
+  if (env.TYCON_SUITE_TURN === '0' || env.TYCON_SUITE_TURN === '1') return false;
+  return Boolean(coordinator({ home, env, arnes })) && !designatedAlive(home);
 }
 
 // sin la marca de orden de bytes del principio: un archivo escrito en Windows (PowerShell, un editor) la puede traer
@@ -514,6 +527,7 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
   // La fila del «arrancá» vale sólo con una coordinadora designada y viva, que es quien lo da: con el turno prendido a
   // mano (TYCON_SUITE_TURN=1) y nadie designado, un portón anotado quedaría frenado sin nadie que lo destrabe.
   const lined = queue && Boolean(sid) && designatedAlive(home);
+  if (relayGap({ home, env, arnes })) process.stderr.write('heavy-turn: la coordinadora designada se cerró (relevo): pido el turno igual, sin fila, hasta que haya una nueva\n');
   // todo «no» a un portón lo anota en la fila: desde ahí, el turno libre lo toma con el «arrancá» de la coordinadora
   // con `enqueue: false` (las pruebas de lo tocado del empuje) respeta la fila y el «arrancá», pero su «no» no la anota:
   // el empuje sale igual y nadie va a esperar el «arrancá»
@@ -1922,6 +1936,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
