@@ -2612,3 +2612,32 @@ test('T718e Office_LaFotoDiceLaVersionDelArnes @t-718', async () => {
   assert.strictEqual((await foto('2026.12.10.24')).meta.arnes, '2026.12.10.24');
   assert.ok(!Object.hasOwn((await foto(null)).meta, 'arnes'));
 });
+
+test('BoardRequest_ReadOverOneMegabyte_IsRead_AndOverTheCapIsCut', async () => {
+  // the read of a real board (950 rows, the given titles) passes 1 MB: the machine has to read it, or no take or close
+  // is ever confirmed; a reply past the cap is still cut
+  const cap = siteLink().BOARD_REPLY_MAX;
+  assert.ok(cap >= 8 * 1024 * 1024, 'the cap leaves room for several times the board of today');
+  let size = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json', [fields().SITE_HEADER]: '1' });
+      res.end(JSON.stringify({ ok: true, filler: 'x'.repeat(size) }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const site = `http://127.0.0.1:${server.address().port}`;
+  try {
+    size = 1100 * 1024;
+    const big = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 10000);
+    assert.ok(!big.error, big.error && big.error.message);
+    assert.strictEqual(big.status, 200);
+    assert.strictEqual(big.delTablero, true);
+    assert.strictEqual(big.cuerpo.filler.length, size);
+    size = cap + 1;
+    const over = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 10000);
+    assert.strictEqual(over.error && over.error.code, 'EGRANDE');
+    assert.match(over.error.message, /pasa de 8 MB/);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});

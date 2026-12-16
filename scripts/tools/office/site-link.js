@@ -185,9 +185,11 @@ function postJson(url, body, timeoutMs) {
   });
 }
 
-// lo más que se lee de una respuesta del tablero: la lectura `hechos` trae hasta 500 (unos 100 KB); el tope de 64 KB del
-// sitio es para lo que entra, no para lo que contesta
-const BOARD_REPLY_MAX = 1024 * 1024;
+// lo más que se lee de una respuesta del tablero. La lectura `read` trae todas las filas, también las hechas, y los
+// títulos dados: con 950 filas pasa de 1 MB, y el tablero crece cada día. Un tope que la lectura pasa deja a la máquina
+// sin tablero (ninguna toma ni cierre se confirma), así que es contra una respuesta sin fin, no contra el tablero: unas
+// ocho veces el de hoy. El tope de 64 KB del sitio es para lo que entra, no para lo que contesta
+const BOARD_REPLY_MAX = 8 * 1024 * 1024;
 
 /**
  * El pedido del tablero firmado (historia 8.341): el cuerpo en texto y los encabezados con la huella, la hora en ms y la
@@ -218,7 +220,7 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
       let size = 0;
       res.on('data', (c) => {
         size += c.length;
-        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error('la respuesta del sitio pasa de 1 MB'), { code: 'EGRANDE' }) }); return; }
+        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error(`la respuesta del sitio pasa de ${BOARD_REPLY_MAX / (1024 * 1024)} MB`), { code: 'EGRANDE' }) }); return; }
         chunks.push(c);
       });
       res.on('end', () => {
@@ -676,4 +678,4 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   };
 }
 
-module.exports = { signBoardRequest, boardRequest, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };
+module.exports = { signBoardRequest, boardRequest, BOARD_REPLY_MAX, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };
