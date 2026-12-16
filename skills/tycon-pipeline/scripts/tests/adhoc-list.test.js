@@ -1330,6 +1330,18 @@ test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
   assert.deepStrictEqual(mismo.rutas, [deB]);
   assert.deepStrictEqual(mismo.revisores, { huella: 'de-b' });
   assert.ok(Object.keys(mismo.bases || {}).includes(b));
+  // 🔴 T-1284: volver a la copia de antes devuelve lo hecho allá (valen por su huella); lo de los datos, no
+  const r3 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: a, ventana: true });
+  assert.equal(r3.status, 0, r3.stderr);
+  const vuelta = leerCarril(h, 's64');
+  assert.deepStrictEqual(vuelta.files, [deA], 'lo tocado en la copia vuelve');
+  for (const k of ['revisores', 'pase', 'pruebas']) assert.deepStrictEqual(vuelta[k], { huella: 'de-a' }, `${k} vuelve con su huella`);
+  assert.ok(vuelta.riesgoAlto, 'la marca de riesgo vuelve');
+  for (const k of ['frenoDatos', 'datosPermitido']) assert.strictEqual(vuelta[k], undefined, `${k} no vuelve`);
+  // y lo de la copia b queda guardado para cuando vuelva
+  const r4 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
+  assert.equal(r4.status, 0, r4.stderr);
+  assert.deepStrictEqual(leerCarril(h, 's64').revisores, { huella: 'de-b' });
 });
 
 // 🔴 Falla con: la coordinadora que, de fábrica (el perfil no nombra adhoc-lane), abre con el guion un camino corto sobre

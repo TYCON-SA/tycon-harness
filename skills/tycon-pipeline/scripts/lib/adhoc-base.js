@@ -1220,9 +1220,56 @@ function copiasQueSeReemplazan(existing, allowedFiles) {
   return viejos.some((v) => nuevos.some((n) => mismoRepo(v, n))) ? null : viejos;
 }
 
+// Lo que se guarda del carril que se reemplaza por otra copia (T-1284): lo que vale por su huella o su sello, y lo tocado,
+// que suma al tope. El pase en vuelo no: era de aquel momento
+const GUARDADO_AL_CAMBIAR = ['files', 'rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'pruebas', 'pruebasPorRepo'];
+const ESTANTE_MAX = 4;
+const estanteDe = (stateDir, sid) => path.join(stateDir, 'adhoc-shelf', `${String(sid || '_nosession').replace(/[^\w.-]/g, '_')}.json`);
+const leerEstante = (f) => { try { const o = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(o) ? o.filter((x) => x && Array.isArray(x.repos)) : []; } catch (_) { return []; } };
+const mismosRepos = (a, b) => a.length === b.length && a.every((x) => b.some((y) => mismoRepo(x, y)));
+
+/**
+ * Al abrir el carril en otra copia, guarda las constancias del que se reemplaza, por sus repos (T-1284): volver a esa
+ * copia no repite la revisión ni el pase. `viejos`: los repos del carril reemplazado (`copiasQueSeReemplazan`). Guarda
+ * hasta cuatro copias por sesión; la misma copia reemplaza lo guardado antes. Nunca tira: sin guardar, se pierde como antes.
+ */
+function guardarAlCambiarDeCopia(stateDir, sid, existing, viejos) {
+  if (!existing || !Array.isArray(viejos) || !viejos.length) return false;
+  const guardado = Object.fromEntries(GUARDADO_AL_CAMBIAR.filter((k) => existing[k] !== undefined).map((k) => [k, existing[k]]));
+  if (!Object.keys(guardado).length) return false;
+  try {
+    const f = estanteDe(stateDir, sid);
+    const otros = leerEstante(f).filter((x) => !mismosRepos(x.repos, viejos));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify([...otros, { repos: viejos, guardado, at: new Date().toISOString() }].slice(-ESTANTE_MAX), null, 2) + '\n');
+    return true;
+  } catch (_) { return false; }
+}
+
+/**
+ * Lo guardado de la copia a la que vuelve la sesión: los mismos repos que la lista nueva, y se saca del estante. `{}` si
+ * no hay. Las constancias siguen valiendo sólo si su huella o su sello son los de lo que se guarda: devolverlas no da
+ * por revisado nada que cambió.
+ */
+function recuperarDeLaCopia(stateDir, sid, allowedFiles) {
+  const nuevos = [...new Set((allowedFiles || []).map(raizDe).filter(Boolean))];
+  if (!nuevos.length) return {};
+  try {
+    const f = estanteDe(stateDir, sid);
+    const todos = leerEstante(f);
+    const i = todos.findIndex((x) => mismosRepos(x.repos, nuevos));
+    if (i < 0) return {};
+    const { guardado } = todos[i];
+    todos.splice(i, 1);
+    fs.writeFileSync(f, JSON.stringify(todos, null, 2) + '\n');
+    return Object.fromEntries(GUARDADO_AL_CAMBIAR.filter((k) => guardado && guardado[k] !== undefined).map((k) => [k, guardado[k]]));
+  } catch (_) { return {}; }
+}
+
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
+  guardarAlCambiarDeCopia, recuperarDeLaCopia,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

@@ -1025,6 +1025,8 @@ function cmdAdhoc(sub, payloadJson) {
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
+    // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
+    const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, destino, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -1035,7 +1037,7 @@ function cmdAdhoc(sub, payloadJson) {
       reason, maxFiles,
       // la lista cerrada de archivos: el portón y el freno de guardar no dejan pasar lo que no nombra
       allowedFiles,
-      files: delMismoRepo ? (delMismoRepo.files || []) : [],
+      files: delMismoRepo ? (delMismoRepo.files || []) : (deVuelta.files || []),
       declaredAt: existing ? existing.declaredAt : nowIso(),
       lastTouch: nowIso(),
       // la carpeta de la lista (la de --repo, o la de la sesión destino), no la de quien lo pidió: `adhoc test --repo` y la
@@ -1066,6 +1068,7 @@ function cmdAdhoc(sub, payloadJson) {
       // huella, y declarar el carril de nuevo no las vence
       ...(delMismoRepo ? Object.fromEntries(['rutas', 'riesgoAlto', 'revisoresEsperados', 'revisores', 'pase', 'paseLanzado', 'pruebas', 'pruebasPorRepo']
         .filter((k) => delMismoRepo[k] !== undefined).map((k) => [k, delMismoRepo[k]])) : {}),
+      ...(!delMismoRepo ? Object.fromEntries(Object.entries(deVuelta).filter(([k]) => k !== 'files')) : {}),
     };
     // abrir trae la base de cada repo de la lista, como el primer toque: sin red abre igual, con la base «sin traer» y el
     // aviso. Un repo que ya tiene la suya la conserva. La base se anota con la raíz de git, la misma con que la busca la
@@ -1082,6 +1085,7 @@ function cmdAdhoc(sub, payloadJson) {
       const anotado = require('./ci-red-lane.js').anotarApertura({ stateDir: STATE_DIR, ciRojo, archivos: archivosDelRojo });
       if (anotado.problema) { console.error(`marker.js adhoc set: ${anotado.problema}; el arreglo del rojo de CI no abrió.`); process.exit(1); }
     }
+    if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, destino, existing, copiasReemplazadas);
     io.writeAdhoc(STATE_DIR, destino, obj);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, destino);
@@ -1125,7 +1129,7 @@ function cmdAdhoc(sub, payloadJson) {
 }
 
 /**
- * El aviso de abrir el camino corto en otra copia: qué copia deja y qué se pierde de allá (los archivos tocados, las
+ * El aviso de abrir el camino corto en otra copia: qué copia deja y qué deja allá (los archivos tocados, las
  * constancias, la maqueta). La salida que propone es la de la regla: una sesión, una copia a la vez.
  */
 function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
@@ -1135,7 +1139,8 @@ function avisoDeOtraCopia({ destino, copias, carril, tocados }) {
     .filter(([k]) => carril[k] !== undefined || (k === 'pruebas' && carril.pruebasPorRepo !== undefined)).map(([, t]) => t);
   if (constancias.length) pierde.push(`la constancia de ${constancias.join(', ')}`);
   if (carril.mockup) pierde.push('la maqueta aprobada');
-  const loQue = pierde.length ? ` y se pierde lo hecho allá (${pierde.join(', ')})` : '';
+  // las constancias y lo tocado quedan guardados para esa copia (T-1284); la maqueta no
+  const loQue = pierde.length ? `; lo hecho allá (${pierde.join(', ')}) queda guardado y vuelve si la sesión vuelve a esa copia, valiendo sólo si no cambió` : '';
   // las rutas, en un renglón: un nombre de carpeta con saltos o escapes no arma renglones falsos en lo que lee quien firma
   const { enUnRenglon } = require('./adhoc-screen.js');
   return `marker.js adhoc set: cambiás de copia. El camino corto de la sesión ${destino} en ${copias.map(enUnRenglon).join(', ')} se reemplaza por éste${loQue}. `
