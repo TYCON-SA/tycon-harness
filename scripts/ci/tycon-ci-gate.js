@@ -1928,7 +1928,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     verificacion.push({ story: null, chequeo: 'modo-de-trabajo', nivel: NIVELES.REGISTRO, detalle: `en ${fase}` });
   }
 
-  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, mudanzas, archivos: files.length, ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
+  return { hallazgos, avisos, revisadas, aprobaciones, verificacion, exenciones, archivos: files.length, ...(mudanzas.length ? { mudanzas } : {}), ...(mem && mem.engram ? { engram: mem.engram } : {}), ...(modo ? { modo } : {}) };
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
