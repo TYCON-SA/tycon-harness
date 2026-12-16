@@ -810,7 +810,8 @@ function cmdAdhoc(sub, payloadJson) {
       for (const repo of LISTA.reposDeLaLista(allowedFiles)) {
         // main al día antes de medir, como el freno antes de frenar: lo que ya entró por un merge no se pide
         const traida = BASE.traerBase(repo);
-        if (!traida.traida) console.error(`⚠️  marker.js adhoc set: ${traida.motivo}: mido contra el main que ya estaba en la copia, y puede pedir lo que ya entró.`);
+        // sin remoto no hay main que traer ni base contra qué medir: nada que avisar
+        if (!traida.traida && traida.origen) console.error(`⚠️  marker.js adhoc set: ${traida.motivo}: mido contra el main que ya estaba en la copia, y puede pedir lo que ya entró.`);
         const r = BASE.loQueLaRamaYaGuardo(repo);
         if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
         deLaRama.push(...r.rutas);
