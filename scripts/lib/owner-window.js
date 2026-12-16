@@ -3485,7 +3485,9 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
     const casaDelPase = casa === undefined ? casaDeLaCuenta() : casa;
     const d = require('./owner-decisions.js').paseDelGuion({ codigo: decision, firma, argv, casa: casaDelPase, sesion: propia, cwd: process.cwd() });
     if (!d.ok) return { codigo: 1, motivo: d.motivo, destino };
-    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobada_ts: d.aprobadaTs, decision: d.codigo };
+    // con el id y la hora del click, como el registro de un click en la ventana: las constancias guardan el cuadro del
+    // dueño (signed-record-approval.js `aprobacionDe`), y sin él el freno de lo firmado las niega
+    const registro = { via: 'click', sesion: d.sesion, destino, herramienta: d.herramienta, aprobacion: d.aprobacion, ts: d.aprobadaTs, aprobada_ts: d.aprobadaTs, decision: d.codigo };
     firmar({ firma, via: 'click', sesion: d.sesion, destino, resumen, key: claveDelPedido({ firma, destino, argv, casa: casaDelPase }), remotoConocido: d.controlRemoto,
       herramienta: d.herramienta, casa, ahora, anotar, extra, notificar, aprobadaTs: d.aprobadaTs });
     return { codigo: 0, via: 'click', destino, sesion: d.sesion, registro };
