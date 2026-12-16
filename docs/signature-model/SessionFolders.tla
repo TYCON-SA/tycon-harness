@@ -8,12 +8,15 @@
 (*   copia <principal>--wt-<n> ni rama wt/<n>), crea la copia y abre la    *)
 (*   sesion ahi, solo debajo del tope (las que trabajan).                  *)
 (*   stop, o Claude Code que cierra una quieta: la sesion queda parada,    *)
-(*   sin archivo de sesion, y se retoma con relaunch --id.                 *)
+(*   sin archivo de sesion, y se retoma con relaunch --id. Pasadas 72 h    *)
+(*   sin moverse queda vieja: se puede retomar, pero el barrido ya no la   *)
+(*   cuida.                                                                *)
 (*   close: solo una quieta o parada con su rama entrada a main (o, viva,  *)
 (*   con su pedido traspasado al cuidador). La copia queda: la borra el    *)
 (*   barrido.                                                              *)
 (*   barrido: borra copia y rama si estan limpias, con la punta en main,   *)
-(*   quietas hace 4 h y sin una sesion VIVA adentro.                       *)
+(*   quietas hace 4 h y sin una sesion VIVA adentro (con el arreglo, ni   *)
+(*   una parada de las ultimas 72 h).                                      *)
 (*   relaunch: claude respawn <id>, en la carpeta de su ficha de fondo.    *)
 (*                                                                         *)
 (* Una sola copia por nombre: la carpeta y la rama van juntas (las crea    *)
@@ -24,14 +27,16 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Names,          \* los nombres de coordination.session_names
           Ids,            \* las sesiones que se pueden abrir en la corrida
           Cap,            \* coordination.max_working
-          RelaunchChecks, \* TRUE: relaunch mira el tope, el nombre y la carpeta antes de lanzar (hoy no)
+          RelaunchChecks, \* TRUE: relaunch mira el tope, el nombre y que su carpeta siga y sea la suya antes de lanzar (hoy no)
           MaxGen,         \* tope de copias por nombre, para que el modelo sea finito
           SweepSparesStopped \* TRUE: el barrido no toca la copia de una sesion parada que se puede retomar (hoy si)
 
 (* El estado de una copia: none (no hay), fresh (sin trabajo propio), work (commits sin empujar), pushed (pedido     *)
 (* abierto), merged (la punta entro a main), abandoned (el pedido se cerro sin entrar).                              *)
 CopyStates == {"none", "fresh", "work", "pushed", "merged", "abandoned"}
-SessStates == {"none", "working", "idle", "stopped", "closed"}
+\* stale: parada hace mas de 72 h; se retoma igual, pero el barrido ya no cuida su copia
+SessStates == {"none", "working", "idle", "stopped", "stale", "closed"}
+Parked == {"stopped", "stale"}
 
 VARIABLES st,       \* el estado de cada sesion
           nm,       \* su nombre ("-" antes de abrirse); su carpeta es la copia de ese nombre
@@ -97,18 +102,23 @@ Abandon(n) == /\ copy[n] = "pushed" /\ copy' = [copy EXCEPT ![n] = "abandoned"] 
 \* stop, o Claude Code cierra una quieta: parada, sin archivo de sesion
 Stop(i) == /\ Alive(i) /\ st' = [st EXCEPT ![i] = "stopped"] /\ UNCHANGED <<nm, copy, handed, gen, sgen, overcap, lostdir>>
 
+\* pasan 72 h sin moverse: la parada queda vieja
+Age(i) == /\ st[i] = "stopped" /\ st' = [st EXCEPT ![i] = "stale"] /\ UNCHANGED <<nm, copy, handed, gen, sgen, overcap, lostdir>>
+
 \* close: quieta o parada; su rama entro a main, o (viva) su pedido lo sigue el cuidador
 Close(i) ==
-  /\ st[i] \in {"idle", "stopped"}
+  /\ st[i] \in {"idle"} \cup Parked
   /\ \/ copy[nm[i]] \in {"none", "fresh", "merged"}
      \/ (copy[nm[i]] = "pushed" /\ st[i] = "idle" /\ i \in handed)
   /\ st' = [st EXCEPT ![i] = "closed"]
   /\ UNCHANGED <<nm, copy, handed, gen, sgen, overcap, lostdir>>
 
-\* relaunch --id: claude respawn, en la carpeta de su ficha. Hoy mira solo que no haya una viva con su mismo id
+\* relaunch --id: claude respawn, en la carpeta de su ficha. Hoy mira solo que no haya una viva con su mismo id. Con el
+\* arreglo, ademas: el tope, el nombre, que la carpeta siga y que no se haya rehecho despues de abrirse la sesion (la
+\* hora de creacion de la carpeta contra la de su ficha de fondo)
 Relaunch(i) ==
-  /\ st[i] = "stopped"
-  /\ RelaunchChecks => (Used < Cap /\ nm[i] \notin LiveNames /\ copy[nm[i]] # "none")
+  /\ st[i] \in Parked
+  /\ RelaunchChecks => (Used < Cap /\ nm[i] \notin LiveNames /\ copy[nm[i]] # "none" /\ gen[nm[i]] = sgen[i])
   /\ st' = [st EXCEPT ![i] = "working"]
   /\ overcap' = (overcap \/ Used >= Cap)
   /\ lostdir' = (lostdir \/ copy[nm[i]] = "none" \/ gen[nm[i]] # sgen[i])
@@ -118,14 +128,14 @@ Relaunch(i) ==
 Sweep(n) ==
   /\ copy[n] \in {"fresh", "merged"}
   /\ ~\E i \in Ids : Alive(i) /\ nm[i] = n
-  /\ SweepSparesStopped => ~\E i \in Ids : st[i] = "stopped" /\ nm[i] = n
+  /\ SweepSparesStopped => ~\E i \in Ids : st[i] = "stopped" /\ nm[i] = n   \* la vieja ya no la cuida
   /\ copy' = [copy EXCEPT ![n] = "none"]
   /\ UNCHANGED <<st, nm, handed, gen, sgen, overcap, lostdir>>
 
 Next ==
   \/ \E i \in Ids, n \in Names : Open(i, n)
   \/ \E n \in Names : OpenTimeout(n) \/ Merge(n) \/ Abandon(n) \/ Sweep(n)
-  \/ \E i \in Ids : Busy(i) \/ Rest(i) \/ Commit(i) \/ PushHandOff(i) \/ Stop(i) \/ Close(i) \/ Relaunch(i)
+  \/ \E i \in Ids : Busy(i) \/ Rest(i) \/ Commit(i) \/ PushHandOff(i) \/ Stop(i) \/ Age(i) \/ Close(i) \/ Relaunch(i)
 
 Spec == Init /\ [][Next]_vars
 
@@ -141,10 +151,10 @@ NoStartOverCap == ~overcap
 \* una sesion retomada vuelve a su carpeta, no a una borrada ni a la rehecha para otra sesion
 RelaunchKeepsFolder == ~lostdir
 
-\* una sesion parada que se puede retomar conserva su carpeta
+\* una sesion parada en las ultimas 72 h conserva su carpeta (la vieja no: el barrido la puede borrar, y relaunch se niega)
 StoppedKeepsFolder == \A i \in Ids : st[i] = "stopped" => copy[nm[i]] # "none"
 
 \* una copia sin ninguna sesion que la use (ni viva ni parada) termina borrada: no queda huerfana para siempre
-Owned(n) == \E i \in Ids : nm[i] = n /\ st[i] \in {"working", "idle", "stopped"}
+Owned(n) == \E i \in Ids : nm[i] = n /\ st[i] \in {"working", "idle"} \cup Parked
 NoForeverOrphan == \A n \in Names : (copy[n] = "abandoned" /\ ~Owned(n)) => FALSE
 ==============================================================================

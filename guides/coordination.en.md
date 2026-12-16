@@ -179,8 +179,12 @@ recorded and runs `claude stop` with it. It removes nothing, and the session is 
 `coordination.js relaunch --id <id>`, which records it as opened by the coordinator. From the coordinator, `relaunch`
 launches it again with the coordinator's mode: with the same mode it runs `claude respawn <id>`, and with another it
 resumes it with `claude --bg --resume <conversation>` and the same options it ran with (its name, its model, its extra
-folders), changing only `--permission-mode`, because `respawn` repeats the old mode. Resumed that way, Claude Code gives it another background id (measured on 2026-12-09 with version 2.1.340): `relaunch` recognizes it by its name and folder. If its folder no longer exists, it
-does not relaunch it and says so. If its folder is a slot, it takes it again in its name before launching
+folders), changing only `--permission-mode`, because `respawn` repeats the old mode. Resumed that way, Claude Code gives it another background id (measured on 2026-12-09 with version 2.1.340): `relaunch` recognizes it by its name and folder. Before launching it checks what `open`
+checks: relaunched, it is one more working session, so at the cap it does not relaunch it, nor when another live or just
+opened session already uses its name (T-1379, T-1378). If its folder no longer exists, or was created again after the
+session opened (it is another session's copy with the same name), it does not relaunch it and says so (T-1380). The
+copy sweep does not remove the copy of a session stopped in the last 72 hours (`TYCON_WORKTREE_SWEEP_STOPPED_HOURS`
+changes that on the machine). If its folder is a slot, it takes it again in its name before launching
 it: if it had released it, it keeps working there, and free it would be given to another session. If another session
 already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
 `--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with

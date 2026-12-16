@@ -155,15 +155,19 @@ Una sesión parada (`stop`, o cerrada por Claude Code por quieta) no deja archiv
 borra `close`: la borra el barrido (`worktree-sweep.js`) cuando está limpia, con la punta en main, 4 horas sin uso y
 sin una sesión **viva** adentro.
 
-`RelaunchChecks` es el arreglo de `relaunch`: mirar el tope, el nombre y que la carpeta siga, antes de lanzar.
-`SweepSparesStopped` es el del barrido: saltear la copia de una sesión parada que se puede retomar. Hoy, los dos en
-`FALSE`.
+`RelaunchChecks` es el arreglo de `relaunch`: mirar el tope, el nombre, que la carpeta siga y que no se haya vuelto a
+crear después de abrirse la sesión, antes de lanzar. `SweepSparesStopped` es el del barrido: saltear la copia de una
+sesión parada en las últimas 72 horas. Pasado eso la parada queda vieja (`stale`): se puede retomar, pero el barrido ya
+no cuida su copia. Por eso `StoppedKeepsFolder` habla de la parada reciente, y `relaunch` tiene que mirar la carpeta:
+la de una vieja pudo borrarse y rehacerse para otra sesión con el mismo nombre. Sin ese último chequeo, TLC encuentra
+el caso. Los dos arreglos entraron con T-1378, T-1379 y T-1380 (16/12); en los `.cfg` «hoy» siguen en `FALSE`, para
+mostrar lo que pasaba antes.
 
 | Propiedad | hoy | con el arreglo |
 |---|---|---|
 | `UniqueLiveNames`: dos sesiones vivas nunca se llaman igual | **no** (S1) | se cumple |
 | `NoStartOverCap`: ninguna sesión arranca con la máquina en el tope | **no** (S2) | se cumple |
-| `StoppedKeepsFolder`: una sesión parada conserva su copia | **no** (S3) | se cumple |
+| `StoppedKeepsFolder`: una sesión parada en las últimas 72 h conserva su copia | **no** (S3) | se cumple, con los dos arreglos |
 | `RelaunchKeepsFolder`: la relanzada vuelve a su copia, no a una borrada ni a la rehecha para otra | **no** (S3) | se cumple, con los dos arreglos |
 | `NoForeverOrphan`: una copia sin sesión termina borrada | **no** (S4, avisado) | igual |
 

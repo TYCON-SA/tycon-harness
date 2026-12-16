@@ -5250,3 +5250,79 @@ test('T-987 T3 Open_Slot_ReusedSlot_LaunchFails_LeavesItAsItWas: si la apertura 
   assert.strictEqual(branchIn(slotOf(repo, 1)), 'wt/n1', 'le sacó la rama al puesto de la sesión de antes');
   assert.notStrictEqual(gitToy(repo, 'branch', '--list', 'wt/n1'), '', 'la rama queda');
 });
+
+// ── T-1378, T-1379, T-1380: lo que relanzar mira antes de lanzar (modelo TLA+ SessionFolders, T-1341) ─────────────────
+
+// 🔴 Falla con (T-1378): relanzar sin mirar el nombre. La sesión parada «Relanzada» se retoma aunque otra viva ya se
+// llame igual (open la abrió de nuevo en la copia rehecha), y quedan dos vivas con el mismo nombre en la misma carpeta.
+test('T-1378 Relaunch_NameOfALiveSession_DoesNotLaunch: si otra sesión viva ya usa su nombre, no la relanza', () => {
+  const t = closeLab();
+  jobState(t, ID, { name: 'Relanzada', cwd: t.repo });
+  bg(t, 'Relanzada', t.repo, { jobId: 'aaaa0001' });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: t.repo }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /«Relanzada» ya lo usa otra sesión viva: no relancé nada/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // una apertura recién anotada con ese nombre también lo ocupa (todavía sin archivo de sesión)
+  const t2 = closeLab();
+  jobState(t2, ID, { name: 'Relanzada', cwd: t2.repo });
+  C.noteOpened({ home: t2.home, now: Date.now(), name: 'Relanzada', cwd: t2.repo });
+  assert.match(C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { cwd: t2.repo }) }).message, /ya lo usa otra sesión viva/);
+  assert.deepStrictEqual(closed(t2), []);
+});
+
+// 🔴 Falla con (T-1379): relanzar sin contar el tope. Con tope 1 y otra trabajando, la parada vuelve igual y quedan dos.
+test('T-1379 Relaunch_AtCap_DoesNotLaunch: en el tope no la relanza; con lugar, sí, y ocupa el lugar hasta aparecer', () => {
+  const t = closeLab();
+  fs.writeFileSync(path.join(t.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t, ID, { name: 'Relanzada', cwd: t.repo });
+  session(t, 'sid-b', 'b', { status: 'busy', kind: 'bg', jobId: 'bbbb0001', cwd: t.repo });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: t.repo }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /Ya hay 1 trabajando y el tope es 1 \([^)]*\): no relancé nada, espera su turno/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // con lugar se relanza, y mientras aparece ocupa su lugar como una recién abierta
+  const t2 = closeLab();
+  fs.writeFileSync(path.join(t2.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t2, ID, { name: 'Relanzada', cwd: t2.repo });
+  const muda = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
+  assert.deepStrictEqual(closed(t2), [`respawn ${ID}`], muda.message);
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts }).atCap, true, 'la relanzada no ocupa su lugar mientras aparece');
+  // si el lanzador falla, el lugar queda libre
+  const t3 = closeLab();
+  fs.writeFileSync(path.join(t3.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  assert.strictEqual(C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { fail: 'no existe ese id' }) }).ok, false);
+  assert.strictEqual(C.capCheck({ ...t3.closeOpts }).atCap, false, 'el lanzador falló y el lugar quedó ocupado');
+});
+
+// 🔴 Falla con (T-1380): relanzar en una carpeta que ya no está. claude respawn la retoma donde estaba su copia, que el
+// barrido borró (o que open rehízo para otra sesión con el mismo nombre).
+test('T-1380 Relaunch_FolderGone_DoesNotLaunch: si su carpeta ya no está, no la relanza', () => {
+  const t = closeLab();
+  const ida = path.join(t.root, 'repo--wt-ida');
+  jobState(t, ID, { name: 'Relanzada', cwd: ida });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: ida }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /Su carpeta .*repo--wt-ida ya no está: no relancé nada/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // la carpeta se volvió a crear después de abrirse la sesión: es la copia de otra con el mismo nombre
+  const t2 = closeLab();
+  const rehecha = path.join(t2.root, 'repo--wt-rehecha');
+  fs.mkdirSync(rehecha);
+  jobState(t2, ID, { name: 'Relanzada', cwd: rehecha });
+  const ficha = path.join(t2.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(ficha, JSON.stringify({ ...JSON.parse(fs.readFileSync(ficha, 'utf8')), createdAt: new Date(Date.now() - 6 * 3600000).toISOString() }));
+  if (fs.statSync(rehecha).birthtimeMs > 0) {
+    const r2 = C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { cwd: rehecha }) });
+    assert.strictEqual(r2.ok, false, r2.message);
+    assert.match(r2.message, /se volvió a crear después de que se abrió la sesión/);
+    assert.deepStrictEqual(closed(t2), [], 'llegó al lanzador');
+  }
+  // la suya, creada antes que la sesión, se relanza
+  const t3 = closeLab();
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  const ficha3 = path.join(t3.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(ficha3, JSON.stringify({ ...JSON.parse(fs.readFileSync(ficha3, 'utf8')), createdAt: new Date(Date.now() + 60000).toISOString() }));
+  assert.strictEqual(C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) }).ok, true);
+});
