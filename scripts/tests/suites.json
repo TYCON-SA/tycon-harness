@@ -3150,6 +3150,16 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-nested-script.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
@@ -6755,6 +6765,18 @@
       "__nota": "T-1123: el lugar guardado para el paso siguiente de una misma sesión (heavy-turn.js next). La sesión que encadena dos tareas pesadas guarda su lugar mientras corre la primera, y la segunda lo usa sin el «arrancá» ni la memoria; sin guardarlo sale con 77 como antes. Un solo paso siguiente; nunca para un pase, y con el lugar guardado o el pase propio en vuelo no van juntos; sin usarse en 10 minutos se libera solo y la toma siguiente lo dice; otra sesión no lo toma. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-next.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1183, T-1214, T-1204, T-1208: dos «arrancá» a la vez sin que el segundo pise al primero; el pase por consola (workflow-lite.js) anotado con su proceso como pase en vuelo; lo sin commitear que la marca o la lista firmada del arreglo rápido explican no se vuelve a preguntar; la exención sin respuesta de su chequeo no va a la coordinadora. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-coordination-fixes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1217, T-1247, T-1255: la reserva de un pase que no arrancó cuenta como una ejecución grande y deja el segundo lugar; el freno del pase espera la ejecución grande de otra sesión y, con el turno libre, unos segundos la reserva de owner-wait; el turno de sesión cubre todas las tandas de una sesión, ocupa un lugar, vence a su hora y se suelta con release --grant. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-pass-reserve-wide.test.js",
       "requiere": []
     },
     {

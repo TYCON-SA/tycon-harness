@@ -60,10 +60,10 @@ cat > "$T/check.js" <<'JS'
 const fs = require('fs');
 const [file, foreign] = process.argv.slice(2);
 const WANT = {
-  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'push-phantom-ref-notice.js', 'pr-one-per-repo-guard.js',
+  // los avisos que nacen apagados (empuje con archivos fantasma, ruta inexistente, consulta vacía) no se instalan
+  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'pr-one-per-repo-guard.js',
     'pr-auto-complete-guard.js', 'tycon-pipeline/scripts/on-pre-commit.js', 'tycon-pipeline/scripts/on-bash-write-gate.js'],
-  PostToolUse: ['retro-pending.js', 'unpushed-work-notice.js', 'missing-path-notice.js', 'failed-query-notice.js',
-    'rebuild-before-verify.js'],
+  PostToolUse: ['retro-pending.js', 'unpushed-work-notice.js', 'rebuild-before-verify.js'],
 };
 const norm = (m) => String(m || '').split('|').map((x) => x.trim()).filter(Boolean).sort().join('|');
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -148,7 +148,7 @@ R="$(node "$T/check.js" "$T/old.json" foreign)"; CK=$?
   || bad "2. una settings.json de antes (rc $RC): $R"
 # los de después de un comando amplían su matcher; los de antes (los siete frenos) pasan a la entrada única, y se dice
 N="$(grep -c 'matcher ampliado' "$T/2.out")"
-[ "$N" -ge 5 ] && ok "2. el reporte dice cada matcher ampliado ($N)" || bad "2. el reporte nombra $N matcher(s) ampliado(s) (esperaba al menos 5) · $(grep -m2 '^  +' "$T/2.out" | tr '\n' ' ')"
+[ "$N" -ge 3 ] && ok "2. el reporte dice cada matcher ampliado ($N)" || bad "2. el reporte nombra $N matcher(s) ampliado(s) (esperaba al menos 3) · $(grep -m2 '^  +' "$T/2.out" | tr '\n' ' ')"
 G="$(grep -c 'lo corre la entrada única' "$T/2.out")"
 [ "$G" -ge 7 ] && grep -q "+ PreToolUse (matcher='Bash|PowerShell|Monitor') → @tcg:pre-bash.js" "$T/2.out" \
   && ok "2. el reporte dice cada freno que pasa a la entrada única ($G) y la entrada" \

@@ -1,7 +1,0 @@
-{
-  "scenario": "suites",
-  "step": "suite:prod-guard-test-homes.test.js",
-  "task": "T-1148",
-  "why": "en Windows una casa de prueba o un catálogo de juguete en la carpeta temporal cuentan como producción, y el freno de producción frena",
-  "match": "^\\S+ \\(exit \\d+\\)"
-}
