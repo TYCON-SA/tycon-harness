@@ -190,22 +190,39 @@ function apartSinGrupo(member, input, { env, cwd, platform }) {
   });
 }
 
-async function main({ argv = process.argv.slice(2), env = process.env, cwd = process.cwd(), platform = process.platform, home = os.homedir(), groupPath = path.join(__dirname, '..', 'lib', 'pre-bash-group.js'), readInput = () => fs.readFileSync(0, 'utf8') } = {}) {
+const GROUP_PATH = path.join(__dirname, '..', 'lib', 'pre-bash-group.js');
+// La carpeta del evento que el padre le da al hijo en Windows (`asChild`): si el hijo se cae, el padre lee ahí lo que
+// cada freno ya decidió
+const DIR_FLAG = '--pre-bash-dir';
+function dirOf(argv) {
+  const i = argv.indexOf(DIR_FLAG);
+  return i >= 0 && typeof argv[i + 1] === 'string' && argv[i + 1] ? argv[i + 1] : null;
+}
+function newEventDir(stateDir) { return path.join(stateDir, 'pre-bash', `${process.pid}-${Date.now().toString(36)}`); }
+
+/** El respaldo: los frenos que no dejaron su resultado en `dir`, aparte, y la respuesta juntada. Anota los que no corren. */
+async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, platform, groupPath = GROUP_PATH }) {
+  let apart = apartSinGrupo;
+  try { const g = require(groupPath); if (typeof g.runApart === 'function') apart = (m, i, o) => g.runApart(m, i, Object.assign({ env }, o)); } catch { /* el grupo no carga: el respaldo propio */ }
+  const results = await fallback({ input, members, dir, env, cwd, platform, apart });
+  for (const r of results) if (r && r.code === null && !r.timedOut) anotar(stateDir, `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
+  return combine(results, { platform });
+}
+
+async function main({ argv = process.argv.slice(2), env = process.env, cwd = process.cwd(), platform = process.platform, home = os.homedir(), groupPath = GROUP_PATH, readInput = () => fs.readFileSync(0, 'utf8') } = {}) {
   let input = '';
   try { input = readInput(); } catch { input = ''; }
   const members = parseArgs(argv);
   const stateDir = stateDirOf(home);
-  const dir = path.join(stateDir, 'pre-bash', `${process.pid}-${Date.now().toString(36)}`);
+  const dir = dirOf(argv) || newEventDir(stateDir);
   let results;
   try {
     const group = require(groupPath);
     results = await group.run({ input, members, dir, stateDir, env, cwd, platform });
   } catch (e) {
     anotar(stateDir, `el grupo no cargó o se cayó (${String(e && e.message).split('\n')[0].slice(0, 200)}): corro aparte los frenos que no dejaron su resultado`);
-    let apart = apartSinGrupo;
-    try { const g = require(groupPath); if (typeof g.runApart === 'function') apart = (m, i, o) => g.runApart(m, i, Object.assign({ env }, o)); } catch { /* el grupo no carga: el respaldo propio */ }
-    results = await fallback({ input, members, dir, env, cwd, platform, apart });
-    for (const r of results) if (r && r.code === null && !r.timedOut) anotar(stateDir, `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
+    return runApartAndCombine({ input, members, dir, stateDir, env, cwd, platform, groupPath });
   }
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
   return combine(results, { platform });
@@ -219,32 +236,44 @@ const CHILD_MARGIN_S = 20;
  * En Windows el grupo corre como hijo de este proceso, que sólo lo lanza y mira cómo salió (como `comoHijo` de
  * gate-clock.js con el freno de escrituras, T-1108): una falla de Node mismo (una violación de acceso, salida
  * 3221225477) termina el proceso con todos sus hilos, ningún `try` la ve, y la herramienta toma esa salida como una falla
- * que no frena. Con el padre, 0 y 2 son la respuesta del grupo; cualquier otra salida, un corte o que no arranque frenan
- * el comando y quedan en hook-errors.log. Fuera de Windows no se vio: corre en el mismo proceso. Devuelve `null` si el
- * grupo sigue en este proceso; si no, `{ code, stdout, stderr }` para salir. La entrada la lee el hijo (se hereda).
+ * que no frena. Con el padre, 0 y 2 son la respuesta del grupo, que el padre pasa tal cual. Si el hijo se cae o no
+ * arranca, el padre corre aparte cada freno que no dejó su resultado en la carpeta del evento (la elige el padre y se la
+ * pasa al hijo) y junta con las mismas reglas: la respuesta es la de los frenos, no un «no» del lanzador que tapa el
+ * motivo de cada uno (y frenaría también lo que ellos dejan pasar). Si tampoco el respaldo corre, o el hijo no contesta a
+ * tiempo, frena. Todo queda en hook-errors.log. Fuera de Windows no se vio: corre en el mismo proceso. Promesa de `null`
+ * si el grupo sigue en este proceso; si no, de `{ code, stdout, stderr }` para salir. La entrada la lee el padre y se la
+ * da al hijo.
  */
-function asChild({ argv = process.argv, platform = process.platform, home = os.homedir(), spawn = require('child_process').spawnSync, segundos = 600 } = {}) {
+async function asChild({ argv = process.argv, platform = process.platform, home = os.homedir(), env = process.env, cwd = process.cwd(), spawn = require('child_process').spawnSync, segundos = 600, readInput = () => fs.readFileSync(0, 'utf8'), groupPath = GROUP_PATH } = {}) {
   if (platform !== 'win32' || argv.includes(CHILD_MARK)) return null;
+  const stateDir = stateDirOf(home);
   const frenar = (motivo) => {
-    anotar(stateDirOf(home), `el grupo ${motivo}: el comando no corrió`, true);
+    anotar(stateDir, `el grupo ${motivo}: el comando no corrió`, true);
     const texto = `⛔ tycon: los frenos de consola ${motivo}: el comando no corrió. Reintentalo; si se repite, decíselo a la persona.`;
     return { code: 0, stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: texto } })}\n`, stderr: '' };
   };
-  const r = spawn(process.execPath, [...process.execArgv, __filename, ...argv.slice(2), CHILD_MARK], { stdio: 'inherit', windowsHide: true, timeout: (segundos + CHILD_MARGIN_S) * 1000 });
-  if (r.status === 0 || r.status === 2) return { code: r.status, stdout: '', stderr: '' };
+  let input = '';
+  try { input = readInput(); } catch { input = ''; }
+  const dir = newEventDir(stateDir);
+  const r = spawn(process.execPath, [...process.execArgv, __filename, ...argv.slice(2), DIR_FLAG, dir, CHILD_MARK], { input, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: (segundos + CHILD_MARGIN_S) * 1000, maxBuffer: 64 * 1024 * 1024 });
+  if (r.status === 0 || r.status === 2) return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
   if (r.error && r.error.code === 'ETIMEDOUT') return frenar(`no contestaron en ${segundos + CHILD_MARGIN_S} s`);
-  if (r.error && r.status === null && !r.signal) return frenar(`no pudieron arrancar (${r.error.code || r.error.message})`);
-  return frenar(`se cayeron (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`);
+  const motivo = r.error && r.status === null && !r.signal ? `no pudieron arrancar (${r.error.code || r.error.message})` : `se cayeron (${r.status === null ? `señal ${r.signal || '?'}` : `salida ${r.status}`})`;
+  anotar(stateDir, `el grupo ${motivo}: corro aparte los frenos que no dejaron su resultado`);
+  try {
+    return await runApartAndCombine({ input, members: parseArgs(argv.slice(2)), dir, stateDir, env, cwd, platform, groupPath });
+  } catch (e) {
+    return frenar(`${motivo} y no pude correrlos aparte (${String(e && e.message).split('\n')[0].slice(0, 120)})`);
+  }
 }
 
-module.exports = { parseArgs, combine, fallback, leftBehind, main, asChild, CHILD_MARK };
+module.exports = { parseArgs, combine, fallback, leftBehind, main, asChild, CHILD_MARK, DIR_FLAG };
 
 if (require.main === module) {
-  const padre = asChild();
-  if (padre) {
-    if (padre.stdout) process.stdout.write(padre.stdout);
-    process.exitCode = padre.code;
-  } else main({ argv: process.argv.slice(2).filter((a) => a !== CHILD_MARK) }).then((r) => {
+  asChild().then((padre) => {
+    if (!padre) return main({ argv: process.argv.slice(2).filter((a) => a !== CHILD_MARK) });
+    return padre;
+  }).then((r) => {
     // la respuesta se escribe entera y se sale: un hilo de freno que venció trabado en una llamada que no vuelve dejaría
     // al proceso abierto hasta que la herramienta lo corte (y entonces el comando pasaría)
     const escribir = (fd, s) => {

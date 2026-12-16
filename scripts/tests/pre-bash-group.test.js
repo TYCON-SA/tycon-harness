@@ -209,17 +209,51 @@ module.exports = Object.assign({}, real, {
   assert.ok(EN_WINDOWS ? /deny/.test(r.stdout) : r.code === 2, `el comando se frena: ${JSON.stringify(r)}`);
   assert.deepStrictEqual(marksOf(L).sort(), ['cuenta.js', 'sano.js'], 'los que ya corrieron no corren dos veces');
   assert.match(hookErrors(L), /se cayó a mitad/);
-  // (c) en Windows el grupo corre como hijo: una falla de Node mismo (3221225477) mata el hijo y el padre frena
-  const { asChild } = require(LAUNCHER);
-  const falla = asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, spawn: () => ({ status: 3221225477, signal: null }) });
+  // (c) en Windows el grupo corre como hijo. Una falla de Node mismo (3221225477) lo mata: el padre corre aparte los
+  // frenos que no dejaron su resultado, y la respuesta es la de ellos, con su motivo (la de la CI de Windows del 16/12:
+  // un «no» del lanzador tapaba el del freno del árbol instalado)
+  const { asChild, DIR_FLAG } = require(LAUNCHER);
+  const yaDecidio = L.toy('ya-decidio.js', '');
+  const frenaAparte = L.toy('frena-aparte.js', "process.stderr.write('FRENA-APARTE\\n'); process.exit(2);");
+  const pasaAparte = L.toy('pasa-aparte.js', '');
+  const hijo = [[yaDecidio, 'Bash'], [frenaAparte, 'Bash'], [pasaAparte, 'Bash']];
+  const argvHijo = ['node', LAUNCHER, ...argsOf(hijo)];
+  const vistos = [];
+  // el hijo que alcanza a dejar el resultado del primero y se cae: el padre le pasó la carpeta del evento y la entrada
+  const seCae = (status) => (prog, args, opts) => {
+    vistos.push({ args, input: opts.input });
+    const dir = args[args.indexOf(DIR_FLAG) + 1];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '0.json'), JSON.stringify({ file: yaDecidio, code: 2, stdout: '', stderr: 'FRENA-EN-EL-HIJO\n', how: 'hilo' }));
+    return { status, signal: null };
+  };
+  fs.rmSync(L.marks, { force: true });
+  const falla = await asChild({ argv: argvHijo, platform: 'win32', home: L.home, env, cwd: L.base, readInput: () => input, spawn: seCae(3221225477) });
+  assert.strictEqual(vistos[0].input, input, 'el padre le da la entrada al hijo');
   assert.strictEqual(falla.code, 0);
-  assert.strictEqual(JSON.parse(falla.stdout).hookSpecificOutput.permissionDecision, 'deny', 'una caída del hijo frena');
-  assert.match(hookErrors(L), /salida 3221225477/);
+  const negativa = JSON.parse(falla.stdout).hookSpecificOutput;
+  assert.strictEqual(negativa.permissionDecision, 'deny', 'lo que frena un freno se frena igual');
+  assert.match(negativa.permissionDecisionReason, /FRENA-EN-EL-HIJO/, 'el resultado que el hijo dejó vale');
+  assert.match(negativa.permissionDecisionReason, /FRENA-APARTE/, 'el motivo de cada freno, no el del lanzador');
+  assert.doesNotMatch(negativa.permissionDecisionReason, /los frenos de consola se cayeron/);
+  assert.deepStrictEqual(marksOf(L).sort(), ['frena-aparte.js', 'pasa-aparte.js'], 'el que ya decidió no corre dos veces');
   const caida = renglones(hookErrors(L)).find((l) => /3221225477/.test(l));
-  assert.deepStrictEqual(clasificar(caida), { control: 'pre-bash', frena: true }, 'la caída que frena se cuenta como FRENÓ POR FALLA');
-  const hijoQueFrena = asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, spawn: () => ({ status: 2, signal: null }) });
-  assert.deepStrictEqual(hijoQueFrena, { code: 2, stdout: '', stderr: '' }, 'un 2 del hijo es su respuesta');
-  assert.strictEqual(asChild({ argv: ['node', LAUNCHER], platform: 'darwin' }), null, 'fuera de Windows, en el mismo proceso');
+  assert.deepStrictEqual(clasificar(caida), { control: 'pre-bash', frena: false }, 'la caída con respaldo se cuenta como FAILED OPEN');
+  // si lo que corre aparte deja pasar, el comando pasa: la caída del hijo no frena por sí sola
+  const sinFreno = await asChild({ argv: ['node', LAUNCHER, ...argsOf([[yaDecidio, 'Bash'], [pasaAparte, 'Bash']])], platform: 'win32', home: L.home, env, cwd: L.base, readInput: () => input, spawn: (p, a) => { fs.mkdirSync(a[a.indexOf(DIR_FLAG) + 1], { recursive: true }); return { status: 1, signal: null }; } });
+  assert.strictEqual(sinFreno.code, 0);
+  assert.doesNotMatch(String(sinFreno.stdout), /deny/, `pasa como pasarían los frenos sueltos: ${sinFreno.stdout}`);
+  // si tampoco el respaldo corre, frena, y se cuenta como FRENÓ POR FALLA
+  const respaldoRoto = path.join(L.base, 'respaldo-roto.js');
+  fs.writeFileSync(respaldoRoto, "module.exports = { runApart() { throw new Error('respaldo roto'); } };\n");
+  const sinRespaldo = await asChild({ argv: argvHijo, platform: 'win32', home: L.home, env, cwd: L.base, readInput: () => input, groupPath: respaldoRoto, spawn: () => ({ status: 3221225477, signal: null }) });
+  assert.strictEqual(JSON.parse(sinRespaldo.stdout).hookSpecificOutput.permissionDecision, 'deny', 'sin respaldo, frena');
+  const sinRespaldoLog = renglones(hookErrors(L)).find((l) => /respaldo roto/.test(l));
+  assert.deepStrictEqual(clasificar(sinRespaldoLog), { control: 'pre-bash', frena: true }, 'sin respaldo, FRENÓ POR FALLA');
+  const hijoQueFrena = await asChild({ argv: ['node', LAUNCHER], platform: 'win32', home: L.home, readInput: () => input, spawn: () => ({ status: 2, signal: null, stdout: Buffer.from(''), stderr: Buffer.from('NO\n') }) });
+  assert.strictEqual(hijoQueFrena.code, 2, 'un 2 del hijo es su respuesta');
+  assert.strictEqual(String(hijoQueFrena.stderr), 'NO\n', 'con su texto, tal cual');
+  assert.strictEqual(await asChild({ argv: ['node', LAUNCHER], platform: 'darwin' }), null, 'fuera de Windows, en el mismo proceso');
 });
 
 // ── T13 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
