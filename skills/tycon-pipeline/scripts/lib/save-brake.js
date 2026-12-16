@@ -1638,7 +1638,9 @@ function paseSinResultado(m) {
  * El pase adversarial que anotó hallazgos confirmados después del último cierre de «Preparar» (T-1327). Con el pase
  * abierto, «Preparar» sigue (T-1297), y su freno de críticos abiertos o diferidos no vio esos hallazgos. Si todos se
  * difieren, el código no cambia y la foto sigue igual: el pedido salía sin ese freno. Lo que sale espera a que se vuelva a
- * preparar. El texto del freno, o null. Sin la hora del cierre de «Preparar» no se sabe qué vio: frena.
+ * preparar, con los hallazgos escritos en `findings.json` (lo único que lee ese freno; el resultado del pase no los
+ * escribe): el archivo tiene que ser de después del resultado. El texto del freno, o null. Sin la hora del cierre de
+ * «Preparar», o sin poder mirar `findings.json`, no se sabe qué vio: frena.
  */
 function paseConHallazgosDespuesDePreparar(m) {
   try {
@@ -1649,10 +1651,17 @@ function paseConHallazgosDespuesDePreparar(m) {
     const tiempos = m.stepTimings || {};
     const cierre = Date.parse((tiempos[PASO_PREPARAR] || tiempos['8'] || {}).completedAt);
     const anotado = Date.parse(ultimo.ts);
-    if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) return null;
+    const pedir = 'Escribí sus hallazgos con pipeline.js write-findings y volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.';
+    if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) {
+      const rd = require('./run-dir.js').resolveRunDir(path.resolve(m.repoPath || process.cwd()), String(m.storyId), false, m.storyPath ? path.resolve(m.storyPath) : undefined);
+      let escrito = NaN;
+      try { escrito = fs.statSync(path.join(rd, 'findings.json')).mtimeMs; } catch (_) { /* sin carpeta o sin archivo: no se sabe */ }
+      if (Number.isFinite(escrito) && escrito >= anotado) return null;
+      return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s) y ${Number.isFinite(escrito) ? 'findings.json es de antes de ese resultado' : 'no encuentro el findings.json de la corrida'}: el freno de críticos abiertos o diferidos no los vio. ${pedir}`;
+    }
     const diferidos = Number(ultimo.diferidos) > 0 ? `, ${ultimo.diferidos} diferido(s)` : '';
     const cuando = Number.isFinite(cierre) ? 'después del último cierre de «Preparar el pull request»' : 'y no sé a qué hora se cerró «Preparar el pull request»';
-    return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s)${diferidos} ${cuando}: el freno de críticos abiertos o diferidos no los vio. Volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.`;
+    return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s)${diferidos} ${cuando}: el freno de críticos abiertos o diferidos no los vio. ${pedir}`;
   } catch (e) {
     return `🔒 no pude ver si el pase adversarial anotó hallazgos después de «Preparar el pull request» (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
   }

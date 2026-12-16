@@ -304,9 +304,19 @@ test('SaveBrake_PaseConHallazgosDespuesDePreparar_PidePrepararDeNuevo @fix-T-132
   });
   // anotado después de «Preparar»: frena y pide prepararlo de nuevo
   abrir(h, con('2026-10-29T13:00:00.000Z'));
-  assert.match((pedido() || {}).texto || '', /el pase adversarial anotó 2 hallazgo\(s\) confirmado\(s\), 2 diferido\(s\) después del último cierre de «Preparar el pull request»: el freno de críticos abiertos o diferidos no los vio\. Volvé a prepararlo/);
-  // anotado antes del último cierre de «Preparar»: ese cierre lo vio, y este freno no habla
+  assert.match((pedido() || {}).texto || '', /el pase adversarial anotó 2 hallazgo\(s\) confirmado\(s\), 2 diferido\(s\) después del último cierre de «Preparar el pull request»: el freno de críticos abiertos o diferidos no los vio\. Escribí sus hallazgos con pipeline\.js write-findings y volvé a prepararlo/);
+  // preparado de nuevo, pero sin findings.json: el freno de críticos no tenía qué leer (revisión de Fable)
   abrir(h, con('2026-10-29T11:00:00.000Z'));
+  assert.match((pedido() || {}).texto || '', /no encuentro el findings\.json de la corrida/);
+  // con un findings.json de antes del resultado del pase, tampoco: los hallazgos del pase no están
+  const carpeta = path.join(d, '.advisors', 'pipeline-runs', '9.99-20991231120000');
+  fs.mkdirSync(carpeta, { recursive: true });
+  const hallazgos = path.join(carpeta, 'findings.json');
+  fs.writeFileSync(hallazgos, '[]');
+  fs.utimesSync(hallazgos, new Date('2026-10-29T10:30:00.000Z'), new Date('2026-10-29T10:30:00.000Z'));
+  assert.match((pedido() || {}).texto || '', /findings\.json es de antes de ese resultado/);
+  // escrito después del resultado y preparado después: este freno no habla
+  fs.writeFileSync(hallazgos, '[]');
   assert.doesNotMatch(JSON.stringify(pedido() || {}), /hallazgo\(s\) confirmado\(s\)/);
   // sin hallazgos confirmados, tampoco
   abrir(h, con('2026-10-29T13:00:00.000Z', { confirmados: 0, diferidos: 0 }));
