@@ -170,6 +170,7 @@
 /scripts/lib/delegation-routing.js @TYCON-SA/harness-owners
 /scripts/lib/dependency-project.js @TYCON-SA/harness-owners
 /scripts/lib/engram-chunk-secrets.js @TYCON-SA/harness-owners
+/scripts/lib/engram-project-name.sh @TYCON-SA/harness-owners
 /scripts/lib/env-switches.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.json @TYCON-SA/harness-owners
 /scripts/lib/estimates.js @TYCON-SA/harness-owners

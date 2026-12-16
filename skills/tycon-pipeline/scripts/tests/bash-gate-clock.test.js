@@ -518,10 +518,10 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     ].join('\n'));
     const padre = path.join(d, 'padre.js');
     fs.writeFileSync(padre, [
-      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: 1 });`,
+      `const r = require(${JSON.stringify(RELOJ)}).comoHijo({ archivo: ${JSON.stringify(hijo)}, plataforma: process.argv[2], segundos: 1, margen: Number(process.argv[3]) });`,
       "process.stdout.write('siguió en este proceso:' + r);",
     ].join('\n'));
-    const correr = (salida, plataforma = 'win32') => spawnSync(process.execPath, [padre, plataforma], {
+    const correr = (salida, plataforma = 'win32', margen = 1) => spawnSync(process.execPath, [padre, plataforma, String(margen)], {
       input: JSON.stringify({ salida }), encoding: 'utf8', env: { ...process.env, HOME: d, USERPROFILE: d }, timeout: 30000, windowsHide: true,
     });
     let r = correr(0);
@@ -531,9 +531,11 @@ test('T10 BashGateClock_CrashCountsAsBlock_OnWindows @fix-T-1108 — una caída 
     r = correr(5);
     assert.strictEqual(r.status, 2, 'otra salida frena');
     assert.match(r.stderr, /el freno de escrituras se cayó \(salida 5\): el comando no corrió/);
-    r = correr('abort');
+    // una caída con traza nativa (y volcado de memoria, en Linux) puede tardar más que el reloj corto de los otros casos:
+    // en la CI de Linux pasó los 2 s y el padre la contó como «no contestó». Con más margen se mide la caída misma.
+    r = correr('abort', 'win32', 20);
     assert.strictEqual(r.status, 2, `una caída de Node frena: ${r.stderr}`);
-    assert.match(r.stderr, /se cayó \((señal SIGABRT|salida \d+)\)/);
+    assert.match(r.stderr, /se cayó \((señal SIGABRT|salida \d+)\)/, `motivo del padre: …${r.stderr.slice(-400)}`);
     // un hijo colgado (un hilo trabado que el reloj no corta en Windows) frena al vencer el reloj más el margen
     r = correr('colgado');
     assert.strictEqual(r.status, 2, `colgado frena: ${r.stderr}`);
