@@ -622,6 +622,14 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "tests-filtered": {
+    "tipo": "exigencia",
+    "motivo": "Protege la constancia de pruebas: «Correr las pruebas» corre con filtro, y sin la suite completa de la salida de los revisores el pedido no se prepara.",
+    "review_before": "2027-12-15",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "tests-no-turn": {
     "tipo": "exigencia",
     "motivo": "Protege la constancia de pruebas: sin turno para lo pesado, las pruebas no corrieron, y el paso no se da por probado.",

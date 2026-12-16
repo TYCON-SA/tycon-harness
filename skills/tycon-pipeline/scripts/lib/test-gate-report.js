@@ -188,6 +188,16 @@ function redondear1(x) {
 }
 
 /** int() de Python sobre lo que puede venir en un JSON o un atributo; lanza como Python si no se puede. */
+/** El filtro de la corrida, de `TYCON_TEST_GATE_FILTER` (el JSON de lib/touched-filter.js), o null sin filtro. */
+function leerFiltro(txt) {
+  if (!txt) return null;
+  try {
+    const j = JSON.parse(txt);
+    if (!j || j.mode !== 'filtered') return null;
+    return { files: Array.isArray(j.files) ? j.files : [], ...(Array.isArray(j.classes) ? { classes: j.classes } : {}), describe: j.describe || null };
+  } catch (_) { return null; }
+}
+
 function pyInt(v) {
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (typeof v === 'number') {
@@ -668,6 +678,10 @@ function informe(argv) {
     // describiendo el working tree o quedó viejo tras iteraciones de fix.
     code_state: codeState,
   };
+  // Con filtro (`test-gate.sh --touched`, lib/touched-filter.js): corrieron sólo las pruebas de lo tocado. La constancia
+  // lo dice, y suite-freshness.js y «Preparar el pull request» piden la completa antes de cerrar.
+  const filtro = leerFiltro(process.env.TYCON_TEST_GATE_FILTER);
+  if (filtro) result.filtered_run = { ...filtro, full_suite_pending: true };
 
   // ── Totales ──
   // Las pruebas `todo` se cuentan aparte: no corren, pero jest y vitest las suman al total (y vitest, a las pasadas).
@@ -913,7 +927,11 @@ function informe(argv) {
   const nadaQueLea = Boolean(result.scoped_by_repo && result.scoped_by_repo.none_touched && runner === 'suites-json');
   if (result.suite_green && !nadaQueLea) {
     const corridas = pruebasCorridas(runner, result.totals, todo);
-    if (!(corridas > 0)) {
+    if (filtro && corridas === 0) {
+      // ninguna prueba lee lo tocado: con filtro no es un rojo, y la completa de la salida de los revisores lo mide todo
+      result.filtered_run.none_matched = true;
+      process.stderr.write('[test-gate] con filtro: ninguna prueba lee lo tocado; la suite completa corre al salir de los revisores\n');
+    } else if (!(corridas > 0)) {
       result.suite_green = false;
       result.no_tests_run = corridas === 0
         ? `la suite salió 0 pero no corrió ninguna prueba (${runner}): eso no es verde`

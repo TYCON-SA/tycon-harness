@@ -1,8 +1,10 @@
 # Correr las pruebas
 
-**Objetivo**: con el build verde (`step-05-implement.md`), correr la suite y la cobertura UNA sola vez con `test-gate.sh`,
-resolver las dependencias nuevas y, si corresponde, lanzar el pase adversarial antes de los revisores. Cierra con
-`marker.js complete-step run-tests`, que exige el verde de `test-gate.sh`.
+**Objetivo**: con el build verde (`step-05-implement.md`), correr las pruebas de lo tocado y la cobertura con
+`test-gate.sh --touched`, resolver las dependencias nuevas y, si corresponde, lanzar el pase adversarial antes de los
+revisores. Cierra con `marker.js complete-step run-tests`, que exige el verde de `test-gate.sh`. La suite completa corre
+una sola vez, al salir de los revisores (`step-07-reviewers.md`, «Al salir del loop»): así un arreglo de los revisores o
+del pase no hace repetirla.
 
 ## Inputs
 
@@ -17,11 +19,19 @@ algún archivo tocado (las que lo nombran, la suite misma, o las de su carpeta);
 como «diferida por ejecución liviana». El lanzamiento temprano del pase adversarial no aplica: el portón dice
 «ejecución liviana».
 
-## Test gate — suite + cobertura UNA sola vez
+## Test gate — las pruebas de lo tocado, con filtro
 
 ```bash
-bash ~/.claude/agent-skills/skills/tycon-pipeline/scripts/test-gate.sh <repo_path> <story_path>
+bash ~/.claude/agent-skills/skills/tycon-pipeline/scripts/test-gate.sh <repo_path> <story_path> --touched
 ```
+
+**Con filtro (`--touched`)**: con vitest corre `vitest related` sobre lo tocado, con jest `--findRelatedTests`, y con
+.NET un `--filter` por clase (una prueba tocada por su nombre, un `Foo.cs` por `FooTests`). Corre entero, y lo dice, si no
+se sabe qué se tocó o se tocó algo que cambia todas las pruebas (la configuración de la herramienta, un paquete, un
+proyecto o una solución de .NET, una migración `.sql`). Las demás herramientas corren entero, y suites.json se acota por
+su cuenta (abajo). Si ninguna prueba lee lo tocado, no es un rojo: la constancia lo dice (`filtered_run.none_matched`).
+`tests-result.json` lleva `filtered_run` con lo que se filtró; la completa la pide la salida de los revisores, y
+«Preparar el pull request» no cierra con un verde filtrado.
 
 🔴 **Pasar la RUTA de la story, no el id**. Con la ruta, el gate deduce solo qué proyecto testear a partir de lo que la
 story declara (`files_to_create` / `files_to_modify`) y saca el id del frontmatter. Con un id no tiene de dónde deducir
@@ -30,8 +40,8 @@ y, en un repo con más de un proyecto, **frena** (ver abajo).
 En una sola corrida: suite de tests + cobertura, exit code REAL → `marker.checks.tests` (vía `run-check`), y escribe
 `<repo>/.advisors/tests-result.json` (totales + cobertura por archivo NUEVO + `meets_threshold` 75% + `scope`/
 `scope_source`: qué proyecto se miró y quién lo decidió). **El revisor `tycon-plugin-tests-coverage` de «Revisores» ya
-NO corre tests él mismo: LEE ese artefacto**. NO re-correr la suite después de esto (regla
-`test-execution-discipline.md`: suite completa máximo 1 vez).
+NO corre tests él mismo: LEE ese artefacto**. NO re-correr la suite después de esto: la completa corre una vez, al
+salir de los revisores (regla `test-execution-discipline.md`: suite completa máximo 1 vez).
 
 Si el gate sale en rojo → mismo tratamiento que un build fallido: pausar, mostrar el resultado, corregir y re-correr.
 
@@ -65,7 +75,10 @@ eso. Si el gate no puede saber qué toca la story, no corre nada y sale 7, tambi
 repo hermano y el árbol armado del privado), y dice cómo dar la base (`TYCON_COVERAGE_BASE`).
 `TYCON_GATE_ALL_SUITES=1` corre todo: sólo a pedido de una persona. El nocturno y el control del PR no cambian.
 
-### 🔴 El verde de `tests` tiene que venir de ACÁ, y de la suite COMPLETA
+### 🔴 El verde de `tests` tiene que venir del portón, y de la suite COMPLETA antes de «Preparar»
+
+El verde filtrado de este paso cierra «Correr las pruebas»; el de la suite completa lo pone la corrida sin `--touched`
+de la salida de los revisores, y «Preparar el pull request» frena sin ella.
 
 **`marker.js complete-step run-tests` BLOQUEA si `checks.tests` está verde y no lo puso este gate.** O sea: NO cerrar
 el paso con un `run-check tests -- node --test <lista de archivos de la story>` a mano.
