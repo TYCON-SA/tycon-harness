@@ -489,3 +489,63 @@ test('cuerpoDeLaVentana: trae la huella de la ventana y su detalle', (t) => {
   const otra = od.cuerpoDeLaVentana([...args.slice(0, 4), '--reason', 'otro motivo'], { cwd: casa, sesion: SES, casa }, tipo);
   assert.notEqual(otra.fuente, c.fuente);
 });
+
+// tanda 5: las firmas sobre un archivo (marker.js sign-file) pasan por la decisión con código
+const { FIRMAS_DE_ARCHIVO } = require('../lib/signatures.js');
+
+test('tanda 5: cada firma sobre un archivo tiene su tipo, con el comando sign-file y su firma, menos las dos exenciones', () => {
+  assert.equal(FIRMAS_DE_ARCHIVO.length, 6);
+  // las dos exenciones del frontmatter esperan a que el pase dé la aprobación del cuadro
+  for (const f of ['dod_runtime_exempt', 'advisors_exempt']) assert.equal(od.TIPOS[`sign-file:${f}`], undefined, f);
+  for (const f of FIRMAS_DE_ARCHIVO.filter((x) => !['dod_runtime_exempt', 'advisors_exempt'].includes(x))) {
+    const t = od.TIPOS[`sign-file:${f}`];
+    assert.ok(t, `falta el tipo de ${f}`);
+    assert.equal(t.guion, 'marker.js');
+    assert.deepEqual(t.comando, ['sign-file', f]);
+    assert.equal(t.firma, `escape:${f}`);
+    assert.deepEqual([...t.firmas], [`escape:${f}`]);
+  }
+});
+
+test('tanda 5: el cuadro de sign-file nombra el archivo como la ventana, y otra firma u otro comando no entran', (t) => {
+  const casa = casaNueva(t);
+  const archivo = path.join(casa, 'story-9-9.md');
+  const args = ['sign-file', 'story-skill-bypass', archivo];
+  const r = od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.match(r.pregunta, /story-9-9\.md/);
+  const v = ow.cuadroPara({ firma: 'escape:story-skill-bypass', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.ok(r.pregunta.startsWith(v.texto.replace(/\s+/g, ' ').trim()), `${r.pregunta} / ${v.texto}`);
+  assert.match(r.cuadro.questions[0].options[0].preview || '', /story-9-9\.md/);
+  assert.match(od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args: ['sign-file', 'advisors_exempt', archivo], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /es el comando marker\.js sign-file story-skill-bypass/);
+  assert.equal(od.pedir({ casa, tipo: 'sign-file:story-skill-bypass', args: [...args, '--terminal'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).ok, false);
+});
+
+test('tanda 5: con el click, exigir firma sign-file por click y la constancia es la de siempre, que consume la escritura', (t) => {
+  const casa = casaNueva(t);
+  const archivo = path.join(casa, 'story-9-9.md');
+  const args = ['sign-file', 'cambiar-el-estado', archivo];
+  const r = od.pedir({ casa, tipo: 'sign-file:cambiar-el-estado', args, cwd: process.cwd(), sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  clickDelGancho(casa, r.pregunta);
+  const argv = [path.join(casa, 'marker.js'), ...args];
+  let resultado;
+  let otraFirma;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    // el pase de una firma sobre un archivo no vale para otra firma sobre el mismo archivo
+    otraFirma = od.paseDelGuion({ codigo: r.codigo, firma: 'escape:advisors_exempt', argv, casa, sesion: SES, cwd: process.cwd() });
+    resultado = ow.exigir({ firma: 'escape:cambiar-el-estado', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {}, avisar: () => {} });
+    if (resultado.codigo === 0) ow.firmarArchivo({ firma: 'cambiar-el-estado', via: resultado.via, sesion: resultado.sesion, archivo, casa });
+    return { ok: resultado.codigo === 0, status: resultado.codigo };
+  } });
+  assert.match(otraFirma.motivo, /es de sign-file:cambiar-el-estado, no de escape:advisors_exempt/);
+  assert.equal(resultado.codigo, 0, resultado.motivo);
+  assert.equal(resultado.via, 'click');
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  const c = ow.consumirArchivo({ firma: 'cambiar-el-estado', sesion: SES, archivo, casa });
+  assert.equal(c.ok, true, c.motivo);
+  // la forma de siempre: ningún campo nuevo que el freno de escrituras no conozca
+  for (const k of Object.keys(c.constancia)) assert.ok(['archivo', 'destino', 'firma', 'sesion', 'ts', 'via', 'aprobacion'].includes(k), k);
+  assert.equal(c.constancia.via, 'click');
+  assert.equal(ow.consumirArchivo({ firma: 'cambiar-el-estado', sesion: SES, archivo, casa }).ok, false);
+});

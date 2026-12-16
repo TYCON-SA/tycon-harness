@@ -54,6 +54,8 @@ const PLAZO_MS = 40 * 1000;
 // pasado este tope, una toma no tiene gancho ni guion vivos aunque su número de proceso exista: lo reusó otro programa
 const TOPE_TOMA_MS = 10 * 60 * 1000;
 
+// las firmas sobre un archivo cuya constancia el freno anota con la aprobación del cuadro (on-frontmatter-write.js)
+const SIN_APROBACION_DEL_PASE = new Set(['dod_runtime_exempt', 'advisors_exempt']);
 // `comando`: las primeras palabras del pedido; `firmas`: las que ese comando puede pedir a `exigir`; `cuerpo`: lo que dice
 // el cuadro, `{ texto }` o `{ problema }`; `plazo`: lo que puede tardar su guion, si no es PLAZO_MS
 const TIPOS = {
@@ -65,6 +67,17 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // tanda 5: las firmas sobre un archivo (`marker.js sign-file <firma> <archivo>`), un tipo por firma (`sign-file:<firma>`).
+  // El cuadro dice lo mismo que la ventana (la firma y el archivo); el guion deja la constancia de siempre, que consume
+  // la escritura siguiente de la sesión de la decisión sobre ese archivo. Las dos exenciones del frontmatter
+  // (dod_runtime_exempt, advisors_exempt) esperan: su constancia lleva la aprobación del cuadro, y el pase todavía no la da
+  ...Object.fromEntries(require('./signatures.js').FIRMAS_DE_ARCHIVO.filter((f) => !SIN_APROBACION_DEL_PASE.has(f)).map((f) => [`sign-file:${f}`, {
+    guion: 'marker.js',
+    comando: ['sign-file', f],
+    firma: `escape:${f}`,
+    firmas: new Set([`escape:${f}`]),
+    cuerpo: cuerpoDeLaVentana,
+  }])),
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
