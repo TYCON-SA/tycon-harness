@@ -13,6 +13,7 @@
  * T11 Pendientes_Comando_CrearListarCerrar
  * T18 a T21: tomar una ficha (T-956).
  * T27 a T32: soltar, pasar y anotar una ficha, y la oficina que no la toma por nombrarla (T-1014).
+ * T33 a T35: la ficha con las notas llenas no rechaza una nota: las más viejas pasan al historial de la máquina (T-1399).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -24,6 +25,7 @@ process.env.TYCON_TEST_RUN = '1';
 const ROOT = path.resolve(__dirname, '..', '..');
 const PD = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js'));
 const C = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js'));
+const SC = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'site-connector.js'));
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 /** Una máquina sin sitio: el tablero es el de su carpeta de estado. */
@@ -935,7 +937,7 @@ test('T28 Pendientes_PasarUnaFicha @T-1014: take con replace se la pasa a otra s
   assert.strictEqual((await PD.run('pending.take', { id, session: 'a', machine: 'b', replace: 'si' }, m)).reason, 'rechazado');
 });
 
-test('T29 Pendientes_NotaSobreUnaFicha @T-1014: cualquier sesión suma una nota fechada y firmada a una ficha abierta; el título, el detalle y la historia no cambian; las notas vuelven en orden; una que no entra o con « · » no se escribe', async () => {
+test('T29 Pendientes_NotaSobreUnaFicha @T-1014: cualquier sesión suma una nota fechada y firmada a una ficha abierta; el título, el detalle y la historia no cambian; las notas vuelven en orden; una con « · » no se escribe', async () => {
   const m = maquina();
   const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
   const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-8.236', title: 'Sin el click real', detail: 'renglón uno\nrenglón dos', story: '8.236' }, m);
@@ -957,13 +959,6 @@ test('T29 Pendientes_NotaSobreUnaFicha @T-1014: cualquier sesión suma una nota 
   await PD.run('pending.note', { id: b.value.id, session: 'Guanaco', text: 'hace falta un caso' }, { ...m, now: NOTA_AT });
   const q = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === b.value.id);
   assert.deepStrictEqual([q.detail, q.story, q.notas.length], [undefined, undefined, 1]);
-  // lo que no entra en el tope no se escribe, ni se corta
-  const antes = B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).nota;
-  const larga = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-llena', title: 'Llena', detail: 'x'.repeat(1990) }, m);
-  const llena = await PD.run('pending.note', { id: larga.value.id, session: 'Guanaco', text: 'no entra' }, { ...m, now: NOTA_AT });
-  assert.deepStrictEqual([llena.ok, llena.reason], [false, 'rechazado']);
-  assert.match(llena.detail, /no entra/);
-  assert.strictEqual(B.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).nota, antes);
   // el texto: un renglón, sin el separador; la ficha abierta y de la puerta
   for (const text of ['dos\nrenglones', 'con · separador', '', 'x'.repeat(501)]) assert.strictEqual((await PD.run('pending.note', { id, session: 'Guanaco', text }, m)).reason, 'rechazado', JSON.stringify(text.slice(0, 20)));
   assert.strictEqual((await PD.run('pending.note', { id, text: 'sin sesión' }, m)).reason, 'rechazado');
@@ -1069,10 +1064,101 @@ test('T32 Pendientes_SoltarYAnotar_EnElSitio @T-1014: con el tablero en el sitio
     await sitio.caido(true);
     const sinRed = await PD.run('pending.release', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, m);
     assert.strictEqual(sinRed.ok, false, JSON.stringify(sinRed));
+    // sin red la nota no llega a la ficha, pero no se pierde: queda en el historial de la máquina, y lo dice
+    const notaSinRed = await PD.run('pending.note', { id: 'T-1', session: 'Guanaco', text: 'decisión del dueño' }, { ...m, now: NOTA_AT });
+    assert.strictEqual(notaSinRed.ok, false, JSON.stringify(notaSinRed));
+    assert.match(notaSinRed.detail, /historial/);
+    assert.deepStrictEqual(SC.historial('T-1', m).map((e) => [e.autor, e.texto, e.motivo]), [['Guanaco', 'decisión del dueño', 'sin-subir']]);
     await sitio.caido(false);
     assert.match(BR.porElHijo(sdir, ['queue']).lines.join('\n'), /la cola está vacía/);
     const s = await PD.run('pending.release', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, m);
     assert.deepStrictEqual(s.value, { id: 'T-1', released: true, antes: 'Carpincho (maquina-a)' }, s.detail);
     assert.deepStrictEqual([delSitio().quien, delSitio().estado], [undefined, 'sin-empezar']);
   } finally { await sitio.cerrar(); }
+});
+
+// ── La ficha con las notas llenas (T-1399) ──────────────────────────────────────────────────────────────────────────
+
+/** Una ficha con su detalle y notas hasta casi el tope de 2000 letras de la nota del sitio. */
+async function fichaLlena(m, key = 'DEF-llena') {
+  const a = await PD.run('pending.create', { kind: 'deuda', key, title: 'Llena', detail: 'el detalle', story: '9.4' }, m);
+  const id = a.value.id;
+  for (let i = 1; i <= 4; i++) {
+    const n = await PD.run('pending.note', { id, session: `S-${i}`, text: `nota ${i} ${'x'.repeat(440)}` }, { ...m, now: NOTA_AT + i * 60000 });
+    assert.strictEqual(n.ok, true, n.detail);
+  }
+  return id;
+}
+const notaDe = (m, id) => require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js')).readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).nota;
+
+test('T33 Pendientes_NotasLlenas_LaNuevaEntraYLasViejasPasanAlHistorial @T-1399: la nota nueva entra siempre; las más viejas pasan al historial de la máquina, enteras; la ficha dice cuántas y cómo verlas; el detalle y la historia no cambian', async () => {
+  const m = maquina();
+  const id = await fichaLlena(m);
+  const decision = 'Dueño 16/12 11:35: diseño por aprobación en la plataforma, no constancia';
+  const n = await PD.run('pending.note', { id, session: 'MB-notas', text: decision }, { ...m, now: NOTA_AT + 10 * 60000 });
+  assert.deepStrictEqual(n.value, { id }, n.detail);
+  assert.ok(notaDe(m, id).length <= 2000, `la nota mide ${notaDe(m, id).length}`);
+  const p = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.deepStrictEqual([p.detail, p.story], ['el detalle', '9.4']);
+  // la primera es la que dice cuántas pasaron al historial; la última, la nueva
+  assert.strictEqual(p.notas[0].autor, 'historial');
+  assert.match(p.notas[0].texto, new RegExp(`^1 nota más vieja en el historial de .+: pending\\.js history --id ${id}$`));
+  assert.deepStrictEqual(p.notas.slice(1).map((x) => x.autor), ['S-2', 'S-3', 'S-4', 'MB-notas']);
+  assert.strictEqual(p.notas[p.notas.length - 1].texto, decision);
+  // la que salió está entera en el historial, con su fecha y su autor
+  const h = SC.historial(id, m);
+  assert.deepStrictEqual(h.map((e) => [e.cuando, e.autor, e.texto, e.motivo]), [['12/12 20:41', 'S-1', `nota 1 ${'x'.repeat(440)}`, 'llena']]);
+  // otra más: la cuenta del historial suma, y el renglón del historial no se duplica
+  await PD.run('pending.note', { id, session: 'MB-notas', text: `otra ${'y'.repeat(440)}` }, { ...m, now: NOTA_AT + 11 * 60000 });
+  const q = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.deepStrictEqual(q.notas.filter((x) => x.autor === 'historial').length, 1);
+  assert.match(q.notas[0].texto, /^2 notas más viejas en el historial de /);
+  assert.deepStrictEqual(SC.historial(id, m).map((e) => e.autor), ['S-1', 'S-2']);
+  assert.ok(notaDe(m, id).length <= 2000);
+});
+
+test('T34 Pendientes_NotasLlenas_ElPaseYLaSueltaDejanConstancia @T-1399: con la ficha llena, take --replace y release de la coordinadora dejan su nota; ya no avisan que no quedó anotado', async () => {
+  const m = conCoordinadora(maquina());
+  const id = await fichaLlena(m, 'DEF-llena-pase');
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Ortega-6', machine: 'macmini' }, m)).ok, true);
+  const c = await PD.run('pending.take', { id, session: 'MB-notas', machine: 'macbook', replace: true }, { ...m, env: quienCorre(COORD_SID), now: NOTA_AT + 20 * 60000 });
+  assert.strictEqual(c.ok, true, c.detail);
+  assert.strictEqual(c.aviso, undefined, c.aviso);
+  let p = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.strictEqual(p.notas[p.notas.length - 1].texto, 'pasó de Ortega-6 (macmini) a MB-notas (macbook)');
+  const s = await PD.run('pending.release', { id }, { ...m, env: quienCorre(COORD_SID), now: NOTA_AT + 21 * 60000 });
+  assert.strictEqual(s.ok, true, s.detail);
+  assert.strictEqual(s.aviso, undefined, s.aviso);
+  p = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.strictEqual(p.notas[p.notas.length - 1].texto, 'la soltó; la tenía MB-notas (macbook)');
+  assert.ok(notaDe(m, id).length <= 2000);
+});
+
+test('T35 Pendientes_NotasLlenas_SoloElDetalle_SeCortaYQuedaEnteroEnElHistorial @T-1399: si sin notas viejas igual no entra, el detalle se corta y queda entero en el historial; el comando history lo muestra', async () => {
+  // la carpeta de estado es la de su casa: así la encuentra el comando
+  const casa = tmp('casa-');
+  const m = { home: casa, stateDir: require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(casa), connector: 'site' };
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-detalle-largo', title: 'Larga', detail: `${'d'.repeat(1960)} fin`, story: '9.4' }, m);
+  const id = a.value.id;
+  const n = await PD.run('pending.note', { id, session: 'MB-notas', text: 'una decisión que tiene que entrar' }, { ...m, now: NOTA_AT });
+  assert.strictEqual(n.ok, true, n.detail);
+  assert.ok(notaDe(m, id).length <= 2000, `la nota mide ${notaDe(m, id).length}`);
+  const p = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.strictEqual(p.story, '9.4');
+  assert.match(p.detail, /… \(sigue en el historial\)$/);
+  assert.strictEqual(p.notas[p.notas.length - 1].texto, 'una decisión que tiene que entrar');
+  const h = SC.historial(id, m);
+  assert.deepStrictEqual(h.map((e) => [e.autor, e.texto, e.motivo]), [['detalle', `${'d'.repeat(1960)} fin`, 'llena']]);
+  // el comando lo muestra, y sin historial lo dice
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const cli = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const run = (...args) => require('child_process').spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', windowsHide: true });
+  const r = run('history', '--id', id);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /detalle/);
+  const vacio = run('history', '--id', 'T-9999');
+  assert.strictEqual(vacio.status, 0, vacio.stderr);
+  assert.match(vacio.stdout, /sin historial/);
+  assert.strictEqual(run('history').status, 2);
 });

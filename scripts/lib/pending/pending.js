@@ -33,7 +33,8 @@
  *   pending.release { id, session?, machine? }            → { id, released, antes? }   (la suelta la sesión que la tiene, o la coordinadora
  *                                                             o una persona; otra sesión oye `ajena`. released:false si ya estaba libre)
  *   pending.note    { id, session, text }                 → { id }   (una nota fechada y firmada, después del detalle: el título y el
- *                                                             detalle no cambian; al listar vuelven en `notas`)
+ *                                                             detalle no cambian; al listar vuelven en `notas`; nunca se rechaza
+ *                                                             por el tope: las más viejas pasan al historial de la máquina)
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
  *
