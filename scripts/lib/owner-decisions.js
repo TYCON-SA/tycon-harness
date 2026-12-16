@@ -65,6 +65,38 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // los salteos del pipeline (parte D, tanda 3): el cuadro dice lo mismo que la ventana de su firma. El de una sesión de
+  // fondo lo contesta la coordinadora confirmada (D2), sin --for-session: el guion corre con la sesión que lo pidió
+  'adversarial-skip': {
+    guion: 'marker.js',
+    comando: ['sign-adversarial-skip'],
+    firma: 'adversarial-skip',
+    firmas: new Set(['adversarial-skip']),
+    cuerpo: cuerpoDeLaVentana,
+  },
+  'atdd-skip': {
+    guion: 'marker.js',
+    comando: ['sign-atdd-skip'],
+    firma: 'atdd-skip',
+    firmas: new Set(['atdd-skip']),
+    cuerpo: cuerpoDeLaVentana,
+  },
+  'review-skip': {
+    guion: 'marker.js',
+    comando: ['review-answer'],
+    firma: 'review-skip',
+    firmas: new Set(['review-skip']),
+    // `review-answer` firma `review-skip` sólo con «skip» al pase del código y sin --by-profile (owner-window.js
+    // `firmaDeLlamado`): otra respuesta no es esta decisión. Las banderas se leen como el guion (`opcionesDe`: la primera,
+    // con espacio); la forma `--kind=code` el guion no la entiende, y no se pregunta
+    cuerpo: (args, donde, t) => {
+      const valor = (b) => { const i = args.indexOf(b); return i >= 0 ? args[i + 1] : undefined; };
+      if (valor('--kind') !== 'code' || valor('--choice') !== 'skip' || args.some((w) => w === '--by-profile' || /^--(kind|choice|by-profile)=/.test(w))) {
+        return { problema: 'la decisión review-skip es contestar «skip» al pase del código: review-answer --kind code --choice skip, sin --by-profile' };
+      }
+      return cuerpoDeLaVentana(args, donde, t);
+    },
+  },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
