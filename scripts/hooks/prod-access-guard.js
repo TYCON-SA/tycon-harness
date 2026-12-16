@@ -4247,6 +4247,12 @@ const PARALLEL_LARGAS_SIN_VALOR = new Set(['null', 'group', 'ungroup', 'keep-ord
   'no-notice', 'skip-first-line', 'retry-failed', 'resume', 'resume-failed', 'ctag', 'cr', 'exit', 'embed']);
 const parallelConValor = (w) => (/^--/.test(w) ? PARALLEL_LARGAS_CON_VALOR.has(w.slice(2)) : /^-.$/.test(w) && PARALLEL_CORTAS_CON_VALOR.has(w[1]));
 const parallelSinValor = (w) => (/^--/.test(w) ? PARALLEL_LARGAS_SIN_VALOR.has(w.slice(2)) : /^-.$/.test(w) && PARALLEL_CORTAS_SIN_VALOR.has(w[1]));
+/**
+ * La opción de `parallel` que pega los datos al comando (`-I%`, `-J%`, `-i`, `--replace=%`, también abreviada: `--re=%`,
+ * y junto a otras letras: `-kI%`, `-0I%`). Reconoce al menos lo que reconoce `juzgarXargs`, y ante la duda cuenta como
+ * marca: con ella el `parallel` se juzga además como siempre.
+ */
+const esMarcaDeDatos = (o) => /^-[^-]*[IJi]/.test(o) || (() => { const m = /^--([a-z]+)(?:=|$)/.exec(o); return !!m && 'replace'.startsWith(m[1]); })();
 const SEPARADOR_DE_PARALLEL = /^(?::::+\+?|::::\+?)$/;
 /**
  * Dónde está el comando de un `parallel` (`ws`: sus palabras ya sin comillas, sin el nombre del programa): una o más
@@ -4262,17 +4268,22 @@ function lecturasDeParallel(ws) {
     const w = ws[k];
     if (w === '--') { k++; break; }
     if (!/^-./.test(w)) break;
-    if (w === '-q' || w.slice(2) === 'quote') { quote = true; continue; }
+    if (w === '-q' || (/^--/.test(w) && w.slice(2) === 'quote')) { quote = true; continue; }
     if (/^--[^=]+=/.test(w)) continue;
     if (parallelConValor(w)) { k++; continue; }
     if (parallelSinValor(w)) continue;
-    // letras juntas (`-kj4`, `-j4`): si alguna lleva valor y es la última, el valor es la palabra siguiente
-    if (/^-[A-Za-z0-9]{2,}$/.test(w)) {
-      const letras = w.slice(1);
-      const conValor = [...letras].findIndex((l) => PARALLEL_CORTAS_CON_VALOR.has(l));
-      if (conValor < 0 || conValor > letras.indexOf('q')) { if (letras.includes('q')) quote = true; }
-      if (conValor === letras.length - 1) k++;
-      else if (conValor < 0 && [...letras].some((l) => !PARALLEL_CORTAS_SIN_VALOR.has(l)) && dudosa < 0) dudosa = k;
+    // letras juntas (`-kj4`, `-j50%`, `-d,`, `-qk`), como las lee getopt: cada letra sin valor es una opción; la primera
+    // que lleva valor se come el resto de la palabra o, si es la última, la palabra siguiente
+    if (/^-[^-]/.test(w)) {
+      let conocida = true;
+      for (let x = 1; x < w.length; x++) {
+        const l = w[x];
+        if (l === 'q') { quote = true; continue; }
+        if (PARALLEL_CORTAS_SIN_VALOR.has(l)) continue;
+        if (PARALLEL_CORTAS_CON_VALOR.has(l)) { if (x === w.length - 1) k++; break; }
+        conocida = false; break;
+      }
+      if (!conocida && dudosa < 0) dudosa = k;            // una letra que no conoce: puede llevar valor o no
       continue;
     }
     if (dudosa < 0) dudosa = k;                            // una opción que no conoce: puede llevar valor o no
@@ -5031,6 +5042,14 @@ function escrituraProtegida(cmd, payload) {
     }
     return out;
   };
+  /**
+   * Los campos de un texto que le llega a un `read` (un heredoc, un `<<<`), con sus variables: `$F` dentro del texto
+   * vale lo que la variable vale, y lo que la arma una sustitución también llega.
+   */
+  const ecos = (t) => [...ecosDeCampos(t), ...variablesUsedIn(String(t)).flatMap((n) => [
+    ...expandir(`"\${${n}}"`).patterns.map((x) => sp.patternToLiteral(x)).flatMap((x) => ecosDeCampos(x)),
+    ...conCampos(ctx.substitutionsOf[n] || []),
+  ])];
   /** El texto de un `<(…)` (una palabra o el destino de un `<`), o null. */
   const processSubstitutionText = (raw) => { const m = /^<\(([\s\S]*)\)$/.exec(String(raw)); return m ? m[1] : null; };
   /**
@@ -5044,7 +5063,7 @@ function escrituraProtegida(cmd, payload) {
       for (const red of pp.redirections) {
         if (red.target === null || red.dup) continue;
         if (red.op === '<<<') {
-          out.push(`echo ${red.target}`, ...variablesUsedIn(red.target).flatMap((n) => ctx.substitutionsOf[n] || []));
+          out.push(`echo ${red.target}`, ...ecos(pal(red.target)), ...variablesUsedIn(red.target).flatMap((n) => ctx.substitutionsOf[n] || []));
         } else if (red.op === '<') { const t = processSubstitutionText(red.target); if (t !== null) out.push(t); }
       }
     };
@@ -5247,6 +5266,41 @@ function escrituraProtegida(cmd, payload) {
     if (!partes.length) return null;
     return [...new Set([partes.map((s) => s[0]).join('\n'), partes.map((s) => s[s.length - 1]).join('\n')])];
   };
+  /**
+   * Lo que puede imprimir un texto de comando, entero: lo de cada `echo`/`printf` y el `<<<` de cada comando (`cat <<<
+   * x`), y lo mismo dentro de sus sustituciones. Un texto vacío, sin nada que imprima a la vista.
+   */
+  const impresoDe = (txt, n = 0) => {
+    const out = [];
+    for (const seg of sp.segmentos(String(txt), { keepSubst: true })) {
+      const pp = sp.parseSimpleCommand(seg.texto);
+      const i0 = programa(pp.words);
+      out.push(...(printedText(progDe(pp.words[i0]), pp.words.slice(i0 + 1)) || []));
+      for (const red of pp.redirections) if (red.op === '<<<' && red.target !== null) out.push(...expandir(red.target).patterns.map(sp.patternToLiteral));
+    }
+    // el cuerpo de un heredoc del texto también puede salir impreso (`< <(cat <<EOF …)`)
+    for (const h of sp.heredocs(String(txt))) out.push(String(h.cuerpo || ''));
+    if (n < MAX_NESTING) for (const sub of sp.substitutions(String(txt))) out.push(...impresoDe(sub, n + 1));
+    return out;
+  };
+  /**
+   * Cada texto de comando con los campos de lo que imprime (lo parte el IFS: `< <(echo x:<nombre>)` con `IFS=:`). Se
+   * calcula una vez, cuando la fuente aparece: no en cada `read` que la recibe.
+   */
+  const conCampos = (ts) => ts.flatMap((t) => [t, ...impresoDe(t).flatMap((x) => ecosDeCampos(x))]);
+  /**
+   * Los campos de un heredoc que todavía no se leyó, guardados por heredoc y por el valor de las variables que usa:
+   * muchos `read` antes del heredoc no lo vuelven a partir cada vez.
+   */
+  const camposDeHeredocs = new WeakMap();                // por heredoc: cada texto anidado tiene los suyos
+  const ecosDeHeredoc = (h, i) => {
+    const vars = variablesUsedIn(String(h.cuerpo));
+    const clave = vars.length ? `${i}\0${vars.map((n) => `${n}=${JSON.stringify(ctx.substitutionsOf[n] || [])}${JSON.stringify(expandir(`"\${${n}}"`).patterns)}`).join('\0')}` : String(i);
+    if (!camposDeHeredocs.has(h)) camposDeHeredocs.set(h, new Map());
+    const deEste = camposDeHeredocs.get(h);
+    if (!deEste.has(clave)) deEste.set(clave, ecos(h.cuerpo));
+    return deEste.get(clave);
+  };
   /** Las opciones de un shell: si trae `-c` (sola o junta: `-lc`, `-euo pipefail -c`), si lee la entrada (`-s`) y su operando. */
   const shellOptions = (args) => {
     let k = 0; let c = false; let s = false;
@@ -5412,9 +5466,26 @@ function escrituraProtegida(cmd, payload) {
     // como un texto de shell, y cada comando simple de ella con los datos de después del `:::`, como un `parallel` suelto
     if (prog === 'parallel') {
       const ws = args.map(pal);
+      // las opciones que ESCRIBEN un archivo (el registro de trabajos y la carpeta de resultados, también con `=` y con
+      // sus abreviaturas): su valor es un destino
+      const escribe = (n) => n === 'jl' || (n.length >= 4 && 'joblog'.startsWith(n)) || (n.length >= 3 && 'results'.startsWith(n));
+      for (let x = 0; x < ws.length && !SEPARADOR_DE_PARALLEL.test(ws[x]); x++) {
+        const m = /^--([a-z]+)(?:=(.*))?$/.exec(ws[x]);
+        if (!m || !escribe(m[1])) continue;
+        const destino = m[2] !== undefined ? m[2] : ws[x + 1];
+        if (destino === undefined || destino === '') continue;
+        const vj = juzgarXargs(['tee', destino], cwdSeg, [], pp, prof, prog); if (vj) return vj;
+      }
+      let sinComando = false;
+      // los comandos simples se juzgan de a uno hasta 64 entre todas las lecturas; los de más, como un texto sin leer
+      let quedan = 64;
       for (const l of lecturasDeParallel(ws)) {
         const cmd = ws.slice(l.ini, l.fin);
-        const textos = cmd.length ? [l.quote ? cmd.map((w) => citarParaShell(w)).join(' ') : cmd.join(' ')]
+        if (!cmd.length) sinComando = true;
+        // sin `-q` parallel junta las palabras con blancos; también se lee con cada palabra entera, como con `-q`
+        // (`parallel bash -c "cd dir; rm x"`), para no leer menos de lo que leía el camino de siempre
+        const citado = cmd.map((w) => citarParaShell(w)).join(' ');
+        const textos = cmd.length ? (l.quote || cmd.length < 2 ? [l.quote ? citado : cmd.join(' ')] : [cmd.join(' '), citado])
           : ws.slice(l.fin + 1).filter((d) => !SEPARADOR_DE_PARALLEL.test(d));
         for (const txt of textos) {
           const v = prof < MAX_NESTING ? texto(txt, cwdSeg, prof + 1).veredicto : unreadTextVerdict(txt, cwdSeg, NESTING_REASON);
@@ -5424,24 +5495,64 @@ function escrituraProtegida(cmd, payload) {
           // redirección) y también los de adentro de cada sustitución (`echo "$(rm {})"`: el `rm {}` es un comando propio)
           const cortes = (t2, n) => [...sp.segmentos(t2, { keepSubst: true }),
             ...(n < MAX_NESTING ? sp.substitutions(t2).flatMap((x) => cortes(x, n + 1)) : [])];
-          for (const s of cortes(txt, 0).slice(0, 64)) {
+          const simples = cortes(txt, 0);
+          // más comandos de los que se juzgan de a uno: el texto entero con sus datos, como un texto sin leer
+          if (simples.length > quedan) { const v4 = unreadTextVerdict([txt, ...ws.slice(l.fin)].join(' '), cwdSeg, 'un comando de parallel con demasiados comandos adentro'); if (v4) return v4; }
+          const juzgados = simples.slice(0, Math.max(0, quedan)); quedan -= juzgados.length;
+          // un `cd` del texto mueve la carpeta de los comandos que le siguen (`cd .tycon && rm {}`)
+          let cwdTexto = cwdSeg;
+          for (const s of juzgados) {
             const ppS = sp.parseSimpleCommand(s.texto);
+            // también `pushd`, `builtin cd` y `command cd`; la carpeta que no se sabe (`cd -`, una variable, un dato de
+            // parallel: `{}` o la marca de `-I`) deja el texto sin leer
+            const iS = programa(ppS.words); const pS = progDe(ppS.words[iS]);
+            if (CAMBIAN_CARPETA.has(pS)) {
+              const destinos = ppS.words.slice(iS + 1).map(pal);
+              const conMarca = ws.slice(0, l.ini).some(esMarcaDeDatos);
+              const nueva = cwdTexto && !conMarca && !destinos.some((d) => d.includes('{')) ? nuevaCarpeta(pS, ppS.words.slice(iS + 1), cwdTexto) : null;
+              if (nueva === null || !sp.patternIsLiteral(nueva)) {
+                const v5 = unreadTextVerdict([txt, ...ws.slice(l.fin)].join(' '), cwdSeg, 'un comando de parallel que cambia de carpeta'); if (v5) return v5;
+              } else cwdTexto = sp.patternToLiteral(nueva);
+              continue;
+            }
             // el destino de una escritura lo puede armar parallel con sus datos (`echo x > {}`, `f={}; … > "$f"`): se juzga
             // como lo que escribe un `tee` que recibe los datos
             const destinos = ppS.redirections.filter((r) => r.write && r.target !== null && !r.dup).map((r) => r.target);
             if (destinos.length) {
-              const v3 = juzgarXargs(['tee', ...destinos, ...args.slice(l.fin)], cwdSeg, tuberia, pp, prof, prog);
+              const v3 = juzgarXargs(['tee', ...destinos, ...args.slice(l.fin)], cwdTexto, tuberia, pp, prof, prog);
               if (v3) return v3;
             }
             const palabras = ppS.words;
             if (!palabras.length) continue;
-            const v2 = juzgarXargs([...palabras, ...args.slice(l.fin)], cwdSeg, tuberia, pp, prof, prog);
+            const v2 = juzgarXargs([...palabras, ...args.slice(l.fin)], cwdTexto, tuberia, pp, prof, prog);
             if (v2) return v2;
           }
         }
       }
-      // las lecturas cubren cada forma de leer sus opciones: el comando entre comillas no es un programa con ese nombre
-      return null;
+      // las lecturas cubren cada forma de leer sus opciones: el comando entre comillas no es un programa con ese nombre.
+      // Sin comando, cada dato es un comando, y con la marca de `-I` (`-I% rm dir/%`) los datos se pegan al comando:
+      // además se juzga como siempre (`parallel ::: $(… | sed 's/^/rm /')`)
+      const conMarcaDeDatos = ws.some(esMarcaDeDatos);
+      // otro separador de datos (una opción que empieza con `arg`): el freno no sabe dónde empiezan, se juzga además como siempre
+      const otroSeparador = ws.some((o) => /^--arg/.test(o));
+      if (!sinComando && !conMarcaDeDatos && !otroSeparador) return null;
+      // el camino de siempre no sabe saltar el valor de otras opciones (`-j 2 -I% rm dir/%`): también se le da cada
+      // comando con sólo la marca delante (`-kI%` como `-I%`), sin las opciones que el freno ya leyó
+      if (conMarcaDeDatos) {
+        for (const l of lecturasDeParallel(ws)) {
+          if (l.ini >= l.fin) continue;
+          const marcas = [];
+          for (let x = 0; x < l.ini; x++) {
+            const o = ws[x];
+            if (!esMarcaDeDatos(o)) continue;
+            const corta = /^-[^-]/.test(o) ? '-' + o.slice(o.search(/[IJi]/)) : o;
+            marcas.push(corta);
+            if ((corta === '-I' || corta === '-J') && x + 1 < l.ini) marcas.push(args[x + 1]);
+          }
+          const vm = juzgarXargs([...marcas, ...args.slice(l.ini)], cwdSeg, tuberia, pp, prof, prog);
+          if (vm) return vm;
+        }
+      }
     }
     if (prog === 'xargs' || prog === 'gxargs' || prog === 'parallel') return juzgarXargs(args, cwdSeg, tuberia, pp, prof, prog);
     if (prog === 'find') return juzgarFind(args, cwdSeg, prof, null);
@@ -5497,7 +5608,7 @@ function escrituraProtegida(cmd, payload) {
     let tuberia = [];
     let tuberiaTextos = [];
     let entradaViva = [];
-    const porExec = [];
+    let porExec = [];
     for (let k = 0; k < segs.length; k++) {
       const pp = parsed[k];
       // las marcas de heredoc no son palabras del comando: cada una es el cuerpo de un heredoc de este texto
@@ -5508,10 +5619,14 @@ function escrituraProtegida(cmd, payload) {
       // lo que corre adentro de una sustitución también es un comando, y sus escrituras se juzgan
       // (al tope de anidamiento no se lee: indecidible si nombra el alcance)
       const adentro = (t, c, d) => (prof < MAX_NESTING ? texto(t, c, prof + 1, d).veredicto : unreadTextVerdict(t, c, NESTING_REASON));
+      // los heredocs desde acá: los de este comando, también los de sus sustituciones (`read f < <(cat <<EOF …)`)
+      const sigAntes = doc.sig;
       for (const sub of sp.substitutions(segs[k].texto)) { const v = adentro(sub, cwd, doc); if (v) return { veredicto: v }; }
       // el cuerpo de un heredoc que corre un shell, acá y con esta carpeta
+      const cuerposAca = [];
       for (let x = 0; x < marcas; x++) {
         const h = doc.lista[doc.sig++];
+        if (h) cuerposAca.push(h.cuerpo);
         if (h && h.shell) { const v = adentro(h.cuerpo, carpetaDeSegmento(prog, args, cwd)); if (v) return { veredicto: v }; }
       }
       if (CAMBIAN_CARPETA.has(prog)) cwd = nuevaCarpeta(prog, args, cwd);
@@ -5539,9 +5654,12 @@ function escrituraProtegida(cmd, payload) {
       // o correr en otro shell (detrás de una tubería, en un grupo, en una función), y el partidor no deja ver cuál
       if (LEEN_LA_ENTRADA.has(prog)) {
         const nombres = variablesDeLectura(prog, args.map(pal));
-        const fuentes = [...new Set([...tuberiaTextos, ...entradaViva, ...porExec, ...entradasDeLectura(pp, segs, parsed, k)])].slice(0, 16);
+        // los heredocs de su segmento (con los de sus sustituciones) y los que todavía no se leyeron (el del `done` que
+        // cierra su lazo), campo por campo
+        const heredocs = doc.lista.slice(sigAntes).flatMap((h, x) => ecosDeHeredoc(h, sigAntes + x));
+        const fuentes = [...new Set([...tuberiaTextos, ...entradaViva, ...porExec, ...conCampos(entradasDeLectura(pp, segs, parsed, k)), ...heredocs])];
         for (const n of nombres) {
-          if (fuentes.length) ctx.substitutionsOf[n] = [...new Set([...(ctx.substitutionsOf[n] || []), ...fuentes])].slice(0, 16);
+          if (fuentes.length) ctx.substitutionsOf[n] = juntarFuentes([...new Set([...(ctx.substitutionsOf[n] || []), ...fuentes])], 64);
         }
       }
       // lo que el shell pisó seguro olvida también de qué sustitución salía (`F=$(…); F=/tmp/a; rm $F`); si no, la unión
@@ -5553,14 +5671,21 @@ function escrituraProtegida(cmd, payload) {
         else if (olvida) delete ctx.substitutionsOf[a.name];
       });
       tuberia = segs[k].sep === '|' ? [...tuberia, pipeEntry(pp, cwd)] : [];
-      tuberiaTextos = segs[k].sep === '|' ? [...tuberiaTextos, segs[k].texto] : [];
+      // lo que entra a la tubería: el comando, sus heredocs y, de un echo o un printf, cada campo de lo que imprime
+      tuberiaTextos = segs[k].sep === '|'
+        ? [...tuberiaTextos, ...conCampos([segs[k].texto]), ...cuerposAca.flatMap((t) => ecos(t))]
+        : [];
       if (segs[k].sep === '|') entradaViva = tuberiaTextos;
-      // `exec 3< <(…)` (o `exec < <(…)`) deja abierta esa entrada para lo que sigue: un `read` la puede leer (`read f <&3`)
+      // `exec 3< <(…)`, `exec 3<<< …` o un heredoc de `exec` dejan abierta esa entrada para lo que sigue: un `read` la puede
+      // leer (`read f <&3`)
       if (pp.words.length && pal(pp.words[0]) === 'exec') {
         for (const red of pp.redirections) {
-          if (red.target === null || red.dup || red.op !== '<') continue;
-          const t = processSubstitutionText(red.target); if (t !== null) porExec.push(t);
+          if (red.target === null || red.dup) continue;
+          if (red.op === '<<<') porExec.push(`echo ${red.target}`, ...ecos(pal(red.target)));
+          else if (red.op === '<') { const t = processSubstitutionText(red.target); if (t !== null) porExec.push(...conCampos([t])); }
         }
+        porExec.push(...cuerposAca.flatMap((t) => ecos(t)));
+        porExec = [...new Set(porExec)];
       }
     }
     // un heredoc de shell cuya marca no apareció (una forma rara del partidor): se juzga igual, con la carpeta del final
@@ -5762,6 +5887,34 @@ function listaDeGit(t) {
 }
 
 /** Los nombres de las variables que una palabra cruda usa (`$F`, `${F}`, `${F:-…}`). Por el lado seguro: no mira comillas. */
+/**
+ * Un texto que le llega a un `read` (un heredoc, un `<<<`), como un `echo` con cada campo que `read` puede separar: el
+ * separador lo elige IFS, que puede ser cualquier carácter (`IFS=@`, `IFS=x`). Los campos salen de partir en todo lo que
+ * no va en un nombre de archivo y, cada pedazo, en cada uno de sus caracteres. Un solo `echo` con todas las palabras: un
+ * tope de campos lo esquivaría quien ponga muchos campos antes del nombre.
+ */
+const MENCION_SIN_BORDES = new RegExp(MENCION_PROTEGIDA.source.replace(/^\(\?<!\[[^\]]*\]\)/, '').replace(/\(\?!\[[^\]]*\]\)$/, ''), 'gi');
+function ecosDeCampos(texto) {
+  const campos = new Set();
+  // un nombre protegido escrito en cualquier lugar del texto, aun pegado a otras letras, es un campo: lo corte el IFS que
+  // lo corte (`IFS=qz` con `xq.tycon/production.jsonz`)
+  for (const m of String(texto).matchAll(MENCION_SIN_BORDES)) campos.add(m[0]);
+  for (const pedazo of String(texto).split(/[^\w./-]+/)) {
+    if (!pedazo || campos.has(pedazo)) continue;
+    campos.add(pedazo);
+    for (const c of new Set(pedazo)) for (const x of pedazo.split(c)) if (x) campos.add(x);
+  }
+  return campos.size ? [`echo ${[...campos].map(citarParaShell).join(' ')}`] : [];
+}
+
+/**
+ * Las fuentes de una variable, con un tope de textos: las que pasan del tope no se pierden, van juntas en el último, un
+ * texto de shell con una por renglón. Un tope que descarta lo esquiva quien lee muchas veces antes de leer el nombre.
+ */
+function juntarFuentes(lista, tope) {
+  return lista.length <= tope ? lista : [...lista.slice(0, tope - 1), lista.slice(tope - 1).join('\n')];
+}
+
 // Los comandos que guardan en variables lo que les llega por la entrada.
 const LEEN_LA_ENTRADA = new Set(['read', 'mapfile', 'readarray']);
 /**
@@ -5769,16 +5922,27 @@ const LEEN_LA_ENTRADA = new Set(['read', 'mapfile', 'readarray']);
  * primera que no es opción, o MAPFILE). Las opciones con su valor aparte se saltean, como en shell-parse.
  */
 function variablesDeLectura(prog, args) {
-  const nombre = (w) => /^[A-Za-z_]\w*$/.test(w || '');
+  // `read a[0]` guarda en el arreglo `a`: cuenta su nombre, sin el índice
+  const base = (w) => { const m = /^([A-Za-z_]\w*)(?:\[[^\]]*\])?$/.exec(w || ''); return m ? m[1] : null; };
+  const nombre = (w) => base(w) !== null;
   const out = [];
+  let sinOpciones = false;                                   // después de `--` todo es un nombre
   for (let k = 0; k < args.length; k++) {
     const w = args[k];
-    if (prog === 'read') {
-      if (/^-[A-Za-z]*a$/.test(w) || w === '-A') { if (nombre(args[k + 1])) out.push(args[++k]); continue; }
-      if (/^-[A-Za-z]*[dinNptu]$/.test(w)) { k++; continue; }
-    } else if (/^-[A-Za-z]*[dnOsuCc]$/.test(w)) { k++; continue; }
-    if (/^-/.test(w)) continue;
-    if (nombre(w)) out.push(w);
+    if (w === '--' && !sinOpciones) { sinOpciones = true; continue; }
+    // las opciones como las lee getopt: la primera letra que lleva valor se come el resto de la palabra o, si es la
+    // última, la palabra siguiente (`-ra f`, `-ar f`, `-aarr`); el valor de `-a` es el arreglo que se llena
+    if (!sinOpciones && /^-./.test(w)) {
+      const conValor = prog === 'read' ? 'adinNptu' : 'dnOsuCc';
+      for (let x = 1; x < w.length; x++) {
+        if (!conValor.includes(w[x])) continue;
+        const valor = x < w.length - 1 ? w.slice(x + 1) : args[++k];
+        if (prog === 'read' && w[x] === 'a' && nombre(valor)) out.push(base(valor));
+        break;
+      }
+      continue;
+    }
+    if (nombre(w)) out.push(base(w));
     if (prog !== 'read') break;
   }
   if (prog !== 'read' && !out.length) out.push('MAPFILE');
