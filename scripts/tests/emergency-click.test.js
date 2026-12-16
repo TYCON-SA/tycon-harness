@@ -107,6 +107,9 @@ test('con el click de la persona deja el mismo permiso que la terminal, anotado 
   assert.equal(reg.renglones.length, 1);
   assert.deepEqual([reg.renglones[0].signature, reg.renglones[0].via, reg.renglones[0].target, reg.renglones[0].reason], ['emergency', 'click', 'rm -rf /tmp/x', MOTIVO]);
   assert.equal(hs.permisos(casa).length, 1);
+  const { click } = hs.permisos(casa)[0];
+  assert.equal(click.decision, r.codigo);
+  assert.match(String(click.aprobacion), /^[0-9a-f]{64}$/);
   assert.equal(hs.consumir({ casa, comando: 'rm -rf /tmp/x' }).ok, true);
   assert.equal(hs.consumir({ casa, comando: 'rm -rf /tmp/x' }), null);
 });

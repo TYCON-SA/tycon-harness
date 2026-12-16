@@ -338,12 +338,12 @@ function sign({ id, reason = '', request = null, commit = false, target = null, 
  * Lo que deja una emergencia ya firmada y anotada: gasta el número del pedido y deja el permiso que consume el freno.
  * `{ code, lines }`, como `sign`.
  */
-function dejarElPermiso({ casa, pedido, request, comando, motivo, firmante, commit, cwd, ahora, quien }) {
+function dejarElPermiso({ casa, pedido, request, comando, motivo, firmante, commit, cwd, ahora, quien, click = null }) {
   // el número se gasta antes de dejar el permiso: si otro ya lo usó, no hay dos permisos para un pedido
   if (pedido && !mover(pedido.archivo, 'usado', ahora)) return { code: 1, lines: [`${quien}: el pedido ${request} ya se usó: la firma quedó anotada, pero no deja otro permiso`] };
   try {
     const huella = sha256(comando);
-    escribir(path.join(carpeta(casa), `${huella}.json`), { comando, sha256: huella, motivo, firmante, repo: commit ? repoDe(cwd) : null, ts: new Date(ahora).toISOString() });
+    escribir(path.join(carpeta(casa), `${huella}.json`), { comando, sha256: huella, motivo, firmante, repo: commit ? repoDe(cwd) : null, ts: new Date(ahora).toISOString(), ...(click ? { click } : {}) });
   } catch (err) {
     return { code: 1, lines: [`${quien}: la firma quedó anotada, pero no pude dejar el permiso de la emergencia (${err.code || err.message}): el freno lo va a seguir parando`] };
   }
@@ -438,7 +438,9 @@ function porLaDecision({ argv = process.argv.slice(1), env = process.env, casa, 
     signature: EMERGENCIA, via: 'click', signer: firmante, orderedBy: firmante, target: comando, reason: p.motivo, source: `owner-decisions ${pase.codigo}`, home: deLaCuenta,
   });
   if (!r || r.ok !== true) return no(1, `emergency: el registro de firmas no escribió (${(r && r.error) || 'sin respuesta'}): la firma no vale`);
-  return dejarElPermiso({ casa: deLaCuenta, pedido, request: p.request, comando, motivo: p.motivo, firmante, commit: p.commit, cwd, ahora, quien: 'emergency' });
+  return dejarElPermiso({ casa: deLaCuenta, pedido, request: p.request, comando, motivo: p.motivo, firmante, commit: p.commit, cwd, ahora, quien: 'emergency',
+    // de qué decisión y de qué click de la persona salió el permiso (el id del click es el sha256 de su renglón)
+    click: { decision: pase.codigo, aprobacion: pase.aprobacion || null, ts: pase.aprobadaTs || null } });
 }
 
 /**
