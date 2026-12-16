@@ -190,6 +190,50 @@ ACs **including the ones without evidence**— or a `<id>-self-audit.md`, which 
 green with no real run behind it. It applies the same criterion as the local guard: a `.md` with the story's prefix that
 is not the matrix, the self-audit nor the manual test plan. Previous red verified in the selftest.
 
+## Moving stories from another repo
+
+**Why.** A product can move already closed stories from one repo to another (for example, from `backend/specs` to
+`project/specs/stories`), with the same text and their evidence. In the new repo each one shows up new in `done`, and
+the gate asks for everything a close needs: each exemption's record, the approvals record, the reviewers' folder, the
+authorship record. It already had them, in the source repo. Without a way out, moving about 60 stories asked for about
+40 signatures, and some were review exemptions for stories that were in fact reviewed.
+
+**The way out: a manifest and the pull request's approval.** The move's pull request brings a manifest,
+`.tycon/story-moves/<name>.json`, with the source repo and commit and the fingerprint (sha256) of each moved file. The
+code owner approves that pull request on the team's platform, like any control change, and that is the
+only signature. There is no record of its own. The destination server cannot read the source: the comparison with the
+source is done by the tool that builds the manifest, on the machine that has both repos.
+
+```bash
+# in the destination repo, with the move already copied (committed on the branch or staged)
+node scripts/tools/story-move-manifest.js --from ../backend --commit origin/main --to . \
+  --name part-2 --source-name backend [--base origin/main]
+```
+
+The tool looks up each file the destination adds in the source commit's tree, by its exact content. Identical ones go
+into the manifest; the others are listed apart and left out, and the gate checks them with the usual rules.
+
+**What the gate accepts, and what still blocks.** A story counts as moved, and the gate does not check its evidence,
+exemptions or reviewers, when all of these hold:
+
+- **this** pull request adds the manifest. One already in the base accepts nothing new;
+- each file in the manifest is new in the repo (neither there before nor a rename) and has that fingerprint. With a
+  single different one, the manifest accepts no story and blocks (`mudanza-no-coincide`). If it cannot be read, it also
+  blocks (`mudanza-ilegible`);
+- its story number (ignoring quotes, spaces and case) was not in the repo before the pull request and is not at the tip
+  of the base;
+- all the evidence of its key that the pull request adds or changes (`.advisors/dod-runtime/<key>*`,
+  `.advisors/pipeline-runs/<key>*/`) is in the manifest. If the pull request brings other evidence, the story goes back
+  to its rules, with a warning saying why (`mudanza-no-aplica`).
+
+The gate's output lists the moved stories with their source, and in `--json` they go in `mudanzas`. Their verification
+level is "recorded run", never "verified by the server": the server checks that what arrives matches the manifest; the
+pull request's approval vouches that the manifest tells the truth about the source.
+
+**What does not move this way.** `approvals.jsonl` files with manual lines are signed records: in the new repo they ask
+for their dialog (`constancia-sin-cuadro`), and no manifest covers that rule. A moved story does not need them, because
+the gate does not ask it for the approvals record: they stay in the source.
+
 ## Adoption — the two traps
 
 **(a) The `--base` has to be the PR's target, not an old point in history.** The gate judges ONE DIFF, not the repo.

@@ -785,8 +785,9 @@ test('A170_Piezas_SeCambianDondeLaSeccionLasCambia', () => {
   const efectos = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'install-effects.json'), 'utf8')).effects;
   const { SWITCHES } = TC;
   const variables = Object.values(SWITCHES).map((s) => s.variable);
-  for (const e of efectos.filter((x) => x.site_section === 'espera')) {
-    assert.match(String(e.switch), /^TYCON_WAIT_NOTICE=/, `${e.id}: el aviso de espera sólo cambia el aviso de espera`);
+  // la sección «Aviso de espera» sólo cambia los plazos: si el aviso corre lo decide la variable de cada máquina
+  for (const e of efectos.filter((x) => String(x.switch).startsWith('TYCON_WAIT_NOTICE='))) {
+    assert.strictEqual(e.site_section, undefined, `${e.id}: el sitio no prende ni apaga el aviso de espera`);
   }
   for (const e of efectos.filter((x) => x.site_section === 'interruptores')) {
     const v = String(e.switch).split('=')[0];

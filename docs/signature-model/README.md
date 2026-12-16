@@ -3,7 +3,9 @@
 El dueño pidió un modelo formal de cómo viaja una firma, para encontrar dónde se pierde un click. Los modelos están en
 esta carpeta, escritos en TLA+, y los revisa TLC, que recorre todos los órdenes posibles de los pasos. La primera
 versión (T-1278, 15/12) encontró siete fallas (T-1315 a T-1321), todas cerradas en main. Esta versión (16/12) pone el
-modelo al día con main y suma el carril y el turno pesado.
+modelo al día con main y suma el carril y el turno pesado. El quinto modelo (T-1341, 16/12) sale de las firmas: modela
+las sesiones de fondo y sus copias de trabajo. El sexto y el séptimo (T-1398, 16/12) modelan el relevo de la
+coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador.
 
 ## Lo que salió, en corto
 
@@ -16,7 +18,12 @@ modelo al día con main y suma el carril y el turno pesado.
   al dueño todo lo que pasa el tope. Mover sólo el orden del control no alcanza.
 - **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
   fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349). Con el «arrancá» en orden,
-  el pase siempre llega.
+  el pase siempre llega. Con el arreglo de T-1348 (#2931), el hueco del relevo ya no deja pasar nada.
+- **Relanzar una sesión parada no mira el tope ni el nombre** (T-1379, T-1378). Con el barrido borrando la copia de una
+  parada (T-1380), dos sesiones vivas terminan con el mismo nombre en la misma carpeta. `open` solo cumple todo.
+- **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
+  dio la fila. Lo que se pierde es lo que la vieja sabía: el aviso del cuidador sobre un pedido traspasado en rojo
+  (T-1402) y la tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entran con el #2949.
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -122,6 +129,7 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 | `AtMostTwo` y `NoRunBesidePass`, sin relevo | se cumplen | — |
 | `AtMostTwo`, con relevo: nunca más de dos | **no** (T1) | — |
 | `NoRunBesidePass`, con relevo: nada al lado de un pase | **no** (T1) | — |
+| Las dos de arriba, con el arreglo de T-1348 (#2931, `RelayTakes`) | se cumplen | — |
 | `NoRunBesidePass`, pase ágil de más de 90 min | **no** (T3) | — |
 | `GatesGetTurn`: ningún portón espera para siempre | **no** (T4) | — |
 | `PassGetsTurn`: el pase no espera para siempre | **no** (T2) | se cumple, también con relevo |
@@ -143,6 +151,96 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 - **Dos corridas con la memoria en 50 % o más** es lo que el diseño permite: el piso es 40 %, y se mide una sola vez, al
   dar el segundo lugar. El modelo lo cumple.
 
+## 5. Las sesiones y sus copias (`SessionFolders.tla`)
+
+`coordination.js open --repo` toma un nombre libre y abre la sesión en su copia `<principal>--wt-<nombre>`, en la rama
+`wt/<nombre>`, sólo debajo del tope. Libre quiere decir: ninguna sesión viva con ese nombre, y ni copia ni rama con él.
+Una sesión parada (`stop`, o cerrada por Claude Code por quieta) no deja archivo de sesión, y vuelve con `relaunch --id`.
+`close` cierra una quieta o parada con su rama en main, o viva con su pedido traspasado al cuidador. La copia no la
+borra `close`: la borra el barrido (`worktree-sweep.js`) cuando está limpia, con la punta en main, 4 horas sin uso y
+sin una sesión **viva** adentro.
+
+`RelaunchChecks` es el arreglo de `relaunch`: mirar el tope, el nombre, que la carpeta siga y que no se haya vuelto a
+crear después de abrirse la sesión, antes de lanzar. `SweepSparesStopped` es el del barrido: saltear la copia de una
+sesión parada en las últimas 72 horas. Pasado eso la parada queda vieja (`stale`): se puede retomar, pero el barrido ya
+no cuida su copia. Por eso `StoppedKeepsFolder` habla de la parada reciente, y `relaunch` tiene que mirar la carpeta:
+la de una vieja pudo borrarse y rehacerse para otra sesión con el mismo nombre. Sin ese último chequeo, TLC encuentra
+el caso. Los dos arreglos entraron con T-1378, T-1379 y T-1380 (16/12); en los `.cfg` «hoy» siguen en `FALSE`, para
+mostrar lo que pasaba antes.
+
+| Propiedad | hoy | con el arreglo |
+|---|---|---|
+| `UniqueLiveNames`: dos sesiones vivas nunca se llaman igual | **no** (S1) | se cumple |
+| `NoStartOverCap`: ninguna sesión arranca con la máquina en el tope | **no** (S2) | se cumple |
+| `StoppedKeepsFolder`: una sesión parada en las últimas 72 h conserva su copia | **no** (S3) | se cumple, con los dos arreglos |
+| `RelaunchKeepsFolder`: la relanzada vuelve a su copia, no a una borrada ni a la rehecha para otra | **no** (S3) | se cumple, con los dos arreglos |
+| `NoForeverOrphan`: una copia sin sesión termina borrada | **no** (S4, avisado) | igual |
+
+- **S1 (T-1378).** Pasos: `open a` → `stop a` → el barrido borra `--wt-a` y `wt/a` → `open` sin nombre toma «a» y
+  rehace la copia → `relaunch` de la vieja «a». Dos sesiones vivas llamadas «a», en la misma carpeta y la misma rama.
+  Con `claude respawn`, `relaunch` mira sólo que no haya una viva con su mismo id de fondo.
+- **S2 (T-1379).** Con tope 1: `open a` → `stop a` → `open b` → `relaunch a`. Quedan dos trabajando. `relaunch` no
+  llama a `capCheck`, y el freno del tope deja pasar `claude respawn`.
+- **S3 (T-1380).** `open a` → `stop a` → el barrido borra la copia. El barrido protege la carpeta de una sesión viva, y
+  una parada no lo es. La coordinadora igual la ofrece para `relaunch`.
+- **S4 (sin ficha).** Una copia cuyo pedido se cerró sin entrar a main no se borra nunca, y su nombre queda tomado para
+  siempre en `coordination.session_names`. El barrido la nombra una vez por día: está avisado, y la borra una persona.
+
+Lo que el modelo cumple hoy: `open` nunca repite un nombre vivo, nunca pasa el tope, y nunca pisa una copia que existe.
+
+## 6. El relevo de la coordinadora (`CoordinatorRelay.tla`)
+
+La designación se lee de `gates.log`: la última, la confirmada y las que siguen en pie. Vigente es la confirmada o, sin
+ella, la última. Nadie anota que una sesión se cerró: cada lector mira si su proceso vive. `designate-relay` por click,
+con el rol en el perfil, anota la designación y su confirmación juntas, y reemplaza a la confirmada sin retirarla. Una
+vigente cerrada se retira con `withdraw-relay --session`, que pide el click del dueño.
+
+Las firmas delegables llevan el id de la coordinadora confirmada y viva al anotarse. owner-next se las da sólo a ella.
+Si ya no es ella, o venció el plazo, pasan al dueño. La firma la decide el freno de la sesión que corre el comando: tiene
+que ser la vigente confirmada. La tarea con prioridad lleva el id de la sesión en cuya pestaña contestó el dueño. La abre
+o la descarta sólo la designada viva con ese id.
+
+`TaskFollows` es el arreglo posible de R1: al designar una nueva, las tareas en espera pasan a ella.
+
+| Propiedad | hoy | con `TaskFollows` |
+|---|---|---|
+| `OneSigner`: nunca firman dos sesiones por delegación | se cumple | — |
+| `SameCoordinator`: la que firma es la misma que da turnos y abre tareas | se cumple | — |
+| `SignedByCurrent`: una firma delegada la hace la coordinadora a la que se le dio la fila | se cumple | — |
+| `PriorityFollowsRelay`: la tarea que eligió el dueño la puede abrir la coordinadora de ahora | **no** (R1) | se cumple |
+
+- **R1 (T-1403).** Pasos: el dueño elige una tarea con prioridad en la pestaña de A → designa a B por click. La tarea
+  sigue atada a A. Para B es «de otra coordinadora»: no frena `open`, y B sólo la puede descartar. Vence a las 12 horas.
+  La guía lo dice, así que es una decisión para revisar: la elección del dueño se pierde en cada relevo.
+  El arreglo entra con el #2949, tal como lo modela `TaskFollows`.
+- **Las firmas a nombre de la vieja no pasan.** Una fila dada a A pasa al dueño si A se cierra o es reemplazada. El
+  freno de A ya no la acepta como delegada.
+
+## 7. La cola de pedidos y el cuidador (`PrQueue.tla`)
+
+La sesión traspasa su pedido al cuidador (`pr-keeper.js hand-off`) y termina. El traspaso mira sólo que el latido del
+cuidador esté fresco. El cuidador anota un aviso por problema nuevo, con la clave `<pedido>:<causa>@<punta>` en
+`sent.json`. Sale una sola vez mientras el problema siga igual. El turno de la coordinadora lo entrega y lo borra en el
+acto. Sin coordinadora confirmada y viva en tres vueltas seguidas, el cuidador termina. La coordinadora siguiente recibe
+la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se cayó de la cola) se calculan en cada turno.
+
+`ResendOnRelay` es el arreglo posible de Q1: al confirmar una coordinadora nueva, los avisos vigentes salen otra vez.
+
+| Propiedad | hoy | con `ResendOnRelay` |
+|---|---|---|
+| `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | **no** (Q1) | se cumple |
+| `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | **no** (Q1) | se cumple |
+| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple | — |
+
+- **Q1 (T-1402).** Pasos: traspaso → la CI se pone en rojo → el cuidador anota el aviso → el turno de A lo entrega y lo
+  borra → A se cierra → el dueño confirma a B. La clave sigue en `sent.json`, así que el aviso no vuelve. Ninguna línea
+  de la foto dice un rojo fuera de la cola, y la sesión que lo traspasó ya terminó. Pasa igual si A compacta su
+  conversación.
+  El arreglo entra con el #2949, tal como lo modela `ResendOnRelay`.
+- **El traspaso durante la cuenta del cuidador no pierde el pedido.** El cuidador puede aceptar un traspaso y terminar a
+  los pocos minutos por falta de coordinadora. El rojo que llega en ese hueco espera en `notices/`, o se anota cuando la
+  coordinadora nueva relanza el cuidador. El modelo lo cumple sin arreglo.
+
 ## Lo que este modelo no cubre
 
 - **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
@@ -155,14 +253,27 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
   sin turno: lo que «se cumple» del turno pesado vale sin él.
 - **Una sesión con «arrancá» que puede tomar el turno lo toma antes de que venza** (justicia fuerte en el modelo).
 - **Lo que la coordinadora decide.** El modelo le da al «arrancá» cualquier orden, porque el código lo permite.
+- **En las sesiones:** los puestos fijos (`--slot`), las sesiones abiertas con `--cwd` y las interactivas. El candado
+  de las aperturas es atómico en el modelo: se lo roba otra apertura sólo pasados 2 minutos, y una apertura tarda
+  menos. Las horas del barrido (4 horas sin uso, main que avanza) son pasos que pueden pasar o no.
+- **En el relevo:** las ventanas de milisegundos entre una guarda y su escritura (`grant`, `reserve`, el pase del relevo
+  que publica su lugar después de decidir), el proceso reusado que hace ver viva a una coordinadora cerrada, y la sesión
+  retomada con su mismo id, que vuelve a ser coordinadora. El «arrancá» de sesión, de hasta 8 horas, sobrevive al
+  relevo: es su diseño. El pase ágil del relevo no está en el modelo del turno pesado: lo frena su lugar publicado.
+- **En la cola:** los pedidos apilados sobre otra rama. En el repo del arnés la rama se borra al entrar y la plataforma pasa el
+  de arriba a main; no hubo ninguno. Tampoco están el cuidador designado en otra máquina, el reencolado de un intento
+  que falló ni la pausa por firma del dueño.
 
 ## Cómo correrlo
 
 TLC 1.8.0, de la página de versiones del proyecto TLA+ (tlaplus). Archivo `tla2tools.jar`, sha256
-`23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más.
+`23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más. La
+versión 1.8.0 se vuelve a publicar con el mismo nombre: el 16/12 bajó con sha256
+`b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7`, y con ella se corrieron los de `SessionFolders`. En un Mac con chip de
+Apple hace falta un Java para ese chip: uno para Intel no arranca sin Rosetta.
 
 ```bash
-docs/signature-model/run.sh            # los 43 chequeos, unos minutos
+docs/signature-model/run.sh            # los 64 chequeos, unos minutos
 docs/signature-model/run.sh HeavyTurn  # sólo los de un modelo
 ```
 

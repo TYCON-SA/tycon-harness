@@ -200,6 +200,50 @@ pondrían verde sin una corrida real detrás. Aplica el mismo criterio que el fr
 `.md` con el prefijo de la story que no sea la matriz, el self-audit ni el plan de prueba manual.
 Rojo previo verificado en el selftest.
 
+## La mudanza de historias de otro repo
+
+**Por qué.** Un producto puede pasar historias ya cerradas de un repo a otro (por ejemplo, de `backend/specs` a
+`project/specs/stories`), con su texto igual y su evidencia. En el repo nuevo cada una aparece nueva en `done`, y el
+portón le pide todo lo de un cierre: la constancia de cada exención, el registro de aprobaciones, la carpeta de
+revisores, el registro de autoría. Ya los tuvo, en el repo de origen. Sin una salida, la mudanza de unas 60 historias
+pedía unas 40 firmas, y algunas eran exenciones de revisión para historias que sí se revisaron.
+
+**La salida: un manifiesto y la aprobación del pedido.** El pedido de la mudanza trae un manifiesto,
+`.tycon/story-moves/<nombre>.json`, con el repo y el commit de origen y la huella (sha256) de cada archivo que se muda.
+El dueño del código aprueba ese pedido en la plataforma del equipo, como cualquier cambio de control, y ésa
+es la única firma. No hay constancia propia. El servidor de destino no puede leer el origen: la comparación con el
+origen la hace la herramienta que arma el manifiesto, en la máquina que tiene los dos repos.
+
+```bash
+# en el repo destino, con la mudanza ya copiada (commiteada en la rama o en el índice)
+node scripts/tools/story-move-manifest.js --from ../backend --commit origin/main --to . \
+  --name parte-2 --source-name backend [--base origin/main]
+```
+
+La herramienta busca cada archivo que el destino agrega en el árbol del commit de origen, por su contenido exacto. Los
+idénticos van al manifiesto; los que no, los lista aparte y no van, y el portón los revisa con las reglas de siempre.
+
+**Qué acepta el portón, y qué sigue frenando.** Una historia cuenta como mudada, y el portón no le revisa evidencia,
+exenciones ni revisores, si se cumplen todas estas condiciones:
+
+- el manifiesto lo agrega **este** pedido. Uno que ya estaba en la base no acepta nada nuevo;
+- cada archivo del manifiesto es nuevo en el repo (ni estaba antes ni es un renombre) y tiene esa huella. Con uno solo
+  distinto, el manifiesto no acepta ninguna historia y frena (`mudanza-no-coincide`). Si no se puede leer, también
+  frena (`mudanza-ilegible`);
+- su número de historia (sin contar comillas, espacios ni mayúsculas) no estaba en el repo antes del pedido ni está en la
+  punta de la base;
+- toda la evidencia de su clave que el pedido agrega o cambia (`.advisors/dod-runtime/<clave>*`,
+  `.advisors/pipeline-runs/<clave>*/`) está en el manifiesto. Si el pedido trae otra evidencia, la historia vuelve a sus
+  reglas, con un aviso que dice por qué (`mudanza-no-aplica`).
+
+La salida del portón lista las historias mudadas con su origen, y en `--json` van en `mudanzas`. Su nivel de
+verificación es «ejecución registrada», nunca «verificado por el servidor»: que lo que llega coincide con el manifiesto
+lo comprueba el servidor; que el manifiesto dice la verdad sobre el origen lo vale la aprobación del pedido.
+
+**Lo que no se muda así.** Los `approvals.jsonl` con líneas manuales son constancias firmadas: en el repo nuevo
+piden su cuadro (`constancia-sin-cuadro`), y esa regla no la tapa ningún manifiesto. Una historia mudada no los
+necesita, porque el portón no le pide el registro de aprobaciones: se quedan en el origen.
+
 ## Adopción — las dos trampas
 
 **(a) El `--base` tiene que ser el destino del PR, no un punto viejo de la historia.** El portón

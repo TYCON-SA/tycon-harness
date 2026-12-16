@@ -617,7 +617,8 @@ cierre seguro deja de funcionar. Cómo combinar los dos lo decide el dueño.
 Y cinco más, propios de leer los nombres como el shell:
 
 - **Un nombre que un programa calcula sin que su texto esté a la vista no se ve.** Por ejemplo
-  `rm $(cat lista)`, o un `while read` que borra lo que le llega por la tubería. La barrera ahí es que
+  `rm $(cat lista)`. Un `while read` que borra lo que le llega por la tubería sí se lee: el freno mira
+  lo que imprime el comando de la izquierda. La barrera en lo que no se ve es que
   producción es pegajosa: borrar el índice no baja ningún servidor de producción.
 - **Un guion escrito en un comando anterior y corrido después con un shell** (`bash /tmp/guion.sh`) se
   lee para buscar servidores, no escrituras. Cerrarlo queda para una story aparte.

@@ -181,7 +181,7 @@ corre `claude stop` con él. No borra nada, y la sesión se retoma con `coordina
 como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a lanzar con el modo de ella: con el
 mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación>` y las mismas
 opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando sólo `--permission-mode`, porque
-`respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Si su carpeta ya no existe, no la relanza y lo dice. Si su carpeta es un puesto, antes de lanzarla lo vuelve a tomar a su nombre: si lo había soltado, sigue trabajando ahí, y libre se lo darían a otra sesión. Si otra sesión ya lo tomó, no la relanza y dice quién lo tiene. La coordinadora no elige otro modo
+`respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Antes de lanzarla mira lo mismo que `open`: relanzada es una sesión más que trabaja, así que en el tope no la relanza, ni si otra sesión viva o recién abierta ya usa su nombre (T-1379, T-1378). Si su carpeta ya no existe, o se volvió a crear después de abrirse la sesión (es la copia de otra con el mismo nombre), no la relanza y lo dice (T-1380). El barrido de copias no borra la de una sesión parada en las últimas 72 horas (`TYCON_WORKTREE_SWEEP_STOPPED_HOURS` lo cambia en la máquina). Si su carpeta es un puesto, antes de lanzarla lo vuelve a tomar a su nombre: si lo había soltado, sigue trabajando ahí, y libre se lo darían a otra sesión. Si otra sesión ya lo tomó, no la relanza y dice quién lo tiene. La coordinadora no elige otro modo
 que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y
@@ -639,8 +639,9 @@ cuatro lugares:
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
   `coordination.js drop-mode-task <id> --why "<por qué>"`, que queda anotado. Cuentan sólo las tareas de la coordinadora
-  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. Las de otra
-  coordinadora no frenan; sin designada, ninguna frena y vencen solas.
+  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. La tarea sigue
+  al relevo: la que el dueño eligió en la pestaña de una coordinadora anterior es de la designada nueva, que la abre;
+  la anterior ya no. Sin designada, ninguna frena y vencen solas.
 - **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
   pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
   otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar. La hora corre sólo con el
@@ -875,8 +876,10 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de CodeQL en rojo (una alerta de seguridad o un hallazgo de calidad nuevo). Cada aviso dice qué hacer y sale una vez por pedido, causa
-  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
-  cola y los listos sin encolar siguen saliendo como antes.
+  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Mientras el
+  problema siga igual, el aviso se le dice una vez a cada coordinadora, y otra vez si compacta o limpia su conversación:
+  la que llega con un relevo sabe del rojo que oyó la anterior. Las caídas de la cola y los listos sin encolar siguen
+  saliendo como antes.
 - **Un pedido con la rama en otra máquina lo avisa la otra.** Si es de la misma persona y su rama no está en el clon de
   esta máquina, acá no se avisa ni se arregla (T-887). Si en dos horas sigue en la misma punta, se avisa acá y se aclara que la rama no
   está: pudo borrarse, o la otra máquina estar apagada. Sin poder saberlo, se avisa. Con un cuidador designado para la

@@ -3734,6 +3734,42 @@ test('8.281 T1b AvisoDelTurno_OtroProyecto_NoLaNombra @story-8.281 @ac-1: el avi
   } finally { restore(); }
 });
 
+// 🔴 Falla con: owner-wait anuncia (y con eso termina) el cuadro abierto de una sesión de fondo que no abrió la
+// coordinación, como la de otro proyecto que la persona abrió a mano (16/12, Mac mini: cuatro salidas en 40 minutos).
+// Esa pregunta la contesta la persona en su pestaña (T-807): no es trabajo de la coordinadora.
+test('T-1387 OwnerWait_CuadroDeUnaQueNoAbrioLaCoordinacion_NoDespierta @fix-T-1387: el cuadro de una de fondo abierta a mano no despierta; el de una lanzada sí, y sin registro ante la duda también', () => {
+  const { t, vuelta, restore } = ownerWaitLab();
+  try {
+    const cuadro = { kind: 'bg', status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: NOW, startedAt: NOW - 3600000 };
+    fs.mkdirSync(C.coordinationDir(t.home), { recursive: true });
+    fs.writeFileSync(path.join(C.coordinationDir(t.home), 'launched.json'), JSON.stringify([{ name: 'Lanzada', cwd: t.root, at: NOW - 3600000, por: 's-coord' }]));
+    session(t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+    session(t, 's-lanzada', 'Lanzada', { ...cuadro, jobId: 'job-lanzada' });
+    const lines = vuelta();
+    assert.ok(!lines.some((l) => /R-14/.test(l)), `la abierta a mano no despierta: ${lines.join(' | ')}`);
+    assert.ok(lines.some((l) => /Lanzada tiene un cuadro abierto/.test(l)), `la lanzada despierta: ${lines.join(' | ')}`);
+    // ni después, ni en el aviso de cada turno de la coordinadora
+    assert.deepStrictEqual(vuelta(30).filter((l) => /R-14/.test(l)), []);
+    const turno = JSON.stringify(C.capNotice({ ...t.opts, now: NOW + 5 * 60000, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } }));
+    assert.doesNotMatch(turno, /R-14/);
+    // sin el registro de las lanzadas no se sabe quién la abrió: ante la duda, despierta
+    const u = ownerWaitLab();
+    try {
+      session(u.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+      assert.ok(u.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'sin registro, despierta');
+    } finally { u.restore(); }
+    // con la marca de dueño ausente, la pregunta de la abierta a mano va a la coordinadora (T-807): despierta
+    const w = ownerWaitLab();
+    try {
+      fs.mkdirSync(C.coordinationDir(w.t.home), { recursive: true });
+      fs.writeFileSync(path.join(C.coordinationDir(w.t.home), 'launched.json'), JSON.stringify([]));
+      require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: w.t.state, quien: 'coordinadora', frase: 'me voy', ahora: NOW - 60000 });
+      session(w.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+      assert.ok(w.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'con el dueño ausente, despierta');
+    } finally { w.restore(); }
+  } finally { restore(); }
+});
+
 // Una sesión de fondo que Claude Code cerró: su renglón en el registro de fondo y su archivo de trabajo, con su carpeta.
 function retiredBg(t, short, name, cwd) {
   fs.appendFileSync(path.join(t.home, '.claude', 'daemon.log'), `[${new Date(NOW - 60000).toISOString()}] [bg] bg retire ${short}: idle-prompt, idle 27m [low memory]\n`);
@@ -5249,4 +5285,99 @@ test('T-987 T3 Open_Slot_ReusedSlot_LaunchFails_LeavesItAsItWas: si la apertura 
   assert.match(r.message, /queda como estaba, en la rama wt\/n1/);
   assert.strictEqual(branchIn(slotOf(repo, 1)), 'wt/n1', 'le sacó la rama al puesto de la sesión de antes');
   assert.notStrictEqual(gitToy(repo, 'branch', '--list', 'wt/n1'), '', 'la rama queda');
+});
+
+// ── T-1378, T-1379, T-1380: lo que relanzar mira antes de lanzar (modelo TLA+ SessionFolders, T-1341) ─────────────────
+
+// 🔴 Falla con (T-1378): relanzar sin mirar el nombre. La sesión parada «Relanzada» se retoma aunque otra viva ya se
+// llame igual (open la abrió de nuevo en la copia rehecha), y quedan dos vivas con el mismo nombre en la misma carpeta.
+test('T-1378 Relaunch_NameOfALiveSession_DoesNotLaunch: si otra sesión viva ya usa su nombre, no la relanza', () => {
+  const t = closeLab();
+  jobState(t, ID, { name: 'Relanzada', cwd: t.repo });
+  bg(t, 'Relanzada', t.repo, { jobId: 'aaaa0001' });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: t.repo }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /«Relanzada» ya lo usa otra sesión viva: no relancé nada/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // una apertura recién anotada con ese nombre también lo ocupa (todavía sin archivo de sesión)
+  const t2 = closeLab();
+  jobState(t2, ID, { name: 'Relanzada', cwd: t2.repo });
+  C.noteOpened({ home: t2.home, now: Date.now(), name: 'Relanzada', cwd: t2.repo });
+  assert.match(C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { cwd: t2.repo }) }).message, /ya lo usa otra sesión viva/);
+  assert.deepStrictEqual(closed(t2), []);
+  // el renglón de la apertura que creó su ficha es de ella misma: no la frena
+  const t3 = closeLab();
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  const f3 = path.join(t3.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(f3, JSON.stringify({ ...JSON.parse(fs.readFileSync(f3, 'utf8')), createdAt: new Date(Date.now() + 60000).toISOString() }));
+  C.noteOpened({ home: t3.home, now: Date.now() + 58000, name: 'Relanzada', cwd: t3.repo, bg: true });
+  const propia = C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) });
+  assert.strictEqual(propia.ok, true, propia.message);
+});
+
+// 🔴 Falla con (T-1379): relanzar sin contar el tope. Con tope 1 y otra trabajando, la parada vuelve igual y quedan dos.
+test('T-1379 Relaunch_AtCap_DoesNotLaunch: en el tope no la relanza; con lugar, sí, y ocupa el lugar hasta aparecer', () => {
+  const t = closeLab();
+  fs.writeFileSync(path.join(t.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t, ID, { name: 'Relanzada', cwd: t.repo });
+  session(t, 'sid-b', 'b', { status: 'busy', kind: 'bg', jobId: 'bbbb0001', cwd: t.repo });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: t.repo }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /Ya hay 1 trabajando y el tope es 1 \([^)]*\): no relancé nada, espera su turno/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // con lugar se relanza, y mientras aparece ocupa su lugar como una recién abierta
+  const t2 = closeLab();
+  fs.writeFileSync(path.join(t2.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t2, ID, { name: 'Relanzada', cwd: t2.repo });
+  const muda = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
+  assert.deepStrictEqual(closed(t2), [`respawn ${ID}`], muda.message);
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts }).atCap, true, 'la relanzada no ocupa su lugar mientras aparece');
+  // pasado el plazo del lanzador sigue contando mientras su ficha no diga que quedó parada (la ficha es vieja: su hora
+  // de creación no sirve para saber si arrancó)
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts, now: NOW + 60000 }).atCap, true, 'a los 45 s dejó de contar');
+  // reintentarla no la frena su propio renglón
+  const otraVez = C.relaunch({ ...t2.closeOpts, id: ID, waitMs: 300, launcher: relauncher(t2, { appear: false }) });
+  assert.doesNotMatch(otraVez.message, /ya lo usa otra sesión viva/, otraVez.message);
+  assert.deepStrictEqual(closed(t2), [`respawn ${ID}`, `respawn ${ID}`]);
+  // si la ficha sigue parada, el relanzamiento no prendió y el lugar se libera
+  const f2 = path.join(t2.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(f2, JSON.stringify({ ...JSON.parse(fs.readFileSync(f2, 'utf8')), state: 'stopped' }));
+  assert.strictEqual(C.capCheck({ ...t2.closeOpts, now: NOW + 60000 }).atCap, false, 'una que no prendió sigue ocupando el lugar');
+  // si el lanzador falla, el lugar queda libre
+  const t3 = closeLab();
+  fs.writeFileSync(path.join(t3.arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' }, coordination: { max_working: 1 } }));
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  assert.strictEqual(C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { fail: 'no existe ese id' }) }).ok, false);
+  assert.strictEqual(C.capCheck({ ...t3.closeOpts }).atCap, false, 'el lanzador falló y el lugar quedó ocupado');
+});
+
+// 🔴 Falla con (T-1380): relanzar en una carpeta que ya no está. claude respawn la retoma donde estaba su copia, que el
+// barrido borró (o que open rehízo para otra sesión con el mismo nombre).
+test('T-1380 Relaunch_FolderGone_DoesNotLaunch: si su carpeta ya no está, no la relanza', () => {
+  const t = closeLab();
+  const ida = path.join(t.root, 'repo--wt-ida');
+  jobState(t, ID, { name: 'Relanzada', cwd: ida });
+  const r = C.relaunch({ ...t.closeOpts, id: ID, launcher: relauncher(t, { cwd: ida }) });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /Su carpeta .*repo--wt-ida ya no está: no relancé nada/);
+  assert.deepStrictEqual(closed(t), [], 'llegó al lanzador');
+  // la carpeta se volvió a crear después de abrirse la sesión: es la copia de otra con el mismo nombre
+  const t2 = closeLab();
+  const rehecha = path.join(t2.root, 'repo--wt-rehecha');
+  fs.mkdirSync(rehecha);
+  jobState(t2, ID, { name: 'Relanzada', cwd: rehecha });
+  const ficha = path.join(t2.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(ficha, JSON.stringify({ ...JSON.parse(fs.readFileSync(ficha, 'utf8')), createdAt: new Date(Date.now() - 6 * 3600000).toISOString() }));
+  if (fs.statSync(rehecha).birthtimeMs > 0) {
+    const r2 = C.relaunch({ ...t2.closeOpts, id: ID, launcher: relauncher(t2, { cwd: rehecha }) });
+    assert.strictEqual(r2.ok, false, r2.message);
+    assert.match(r2.message, /se volvió a crear después de que se abrió la sesión/);
+    assert.deepStrictEqual(closed(t2), [], 'llegó al lanzador');
+  }
+  // la suya, creada antes que la sesión, se relanza
+  const t3 = closeLab();
+  jobState(t3, ID, { name: 'Relanzada', cwd: t3.repo });
+  const ficha3 = path.join(t3.home, '.claude', 'jobs', ID, 'state.json');
+  fs.writeFileSync(ficha3, JSON.stringify({ ...JSON.parse(fs.readFileSync(ficha3, 'utf8')), createdAt: new Date(Date.now() + 60000).toISOString() }));
+  assert.strictEqual(C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) }).ok, true);
 });

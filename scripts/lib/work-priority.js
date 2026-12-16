@@ -270,7 +270,9 @@ function ofChange(o = {}) {
 
 /**
  * Las tareas que esperan sesión: las fichas de `tareas/` de menos de 12 horas, cada una con `huerfana` (por qué no la
- * puede abrir esta coordinadora: es de otra, o ya no tiene su propuesta) o null.
+ * puede abrir esta coordinadora: no hay designada, o ya no tiene su propuesta) o null. La tarea sigue al relevo (T-1403):
+ * la que el dueño eligió en la pestaña de otra coordinadora es de la designada de ahora, `coordinadora`; su campo
+ * `coordinadora` dice sólo en qué pestaña se eligió.
  */
 function waitingTasks(o = {}) {
   const casa = casaDe(o);
@@ -278,9 +280,8 @@ function waitingTasks(o = {}) {
   const { fichas } = leerCarpeta(tareasDir(casa), CLAVES_TAREA);
   return fichas.filter((f) => vigente(Date.parse(f.desde), now)).map((f) => {
     let huerfana = null;
-    // `coordinadora: null` es «no hay designada»: ninguna tarea se puede abrir. Sin la clave, no se mira quién la propuso
+    // `coordinadora: null` es «no hay designada»: ninguna tarea se puede abrir
     if ('coordinadora' in o && !o.coordinadora) huerfana = 'no hay una coordinadora designada';
-    else if (o.coordinadora && f.coordinadora !== o.coordinadora) huerfana = `es de otra coordinadora (${f.coordinadora})`;
     else if (!fs.existsSync(path.join(propuestasDir(casa), `${f.id}.json`))) huerfana = 'ya no tiene su propuesta';
     return { id: f.id, encargo: f.encargo, ...resultado(f, Date.parse(f.desde)), coordinadora: f.coordinadora, huerfana };
   });

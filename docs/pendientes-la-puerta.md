@@ -54,8 +54,14 @@ await PD.run('pending.note',   { id, session, text }, opts);                 // 
   Límite: el nombre de la sesión dueña lo dice quien corre el comando, como en `take`.
 - `note` la puede sumar cualquier sesión, tenga o no la ficha. Va en la nota de la fila como «[nota dd/mm hh:mm,
   <sesión>] <texto>», después del detalle y antes de la historia: el sitio no tiene otro campo para eso. `list` la
-  devuelve aparte, en `notas: [{ cuando, autor, texto }]`, y el detalle queda como se anotó. Una nota que no entra en
-  el tope de la nota (2000 letras) no se escribe, ni se corta. El texto es un renglón sin « · », que separa las notas.
+  devuelve aparte, en `notas: [{ cuando, autor, texto }]`, y el detalle queda como se anotó. Una nota nunca se rechaza
+  por el tope de la nota (2000 letras, T-1399): si no entra, las notas más viejas pasan, enteras, al historial de la
+  máquina que anota (`pendientes-historial.jsonl` de su carpeta de estado), y la primera nota de la ficha dice cuántas
+  hay ahí y cómo verlas (`pending.js history --id`). Si sin notas viejas igual no entra, se corta el final del detalle
+  y el entero queda en el historial. Lo mismo vale para la nota de un pase o de una suelta. Sin red la nota no llega a
+  la ficha, pero queda en ese historial y la respuesta lo dice. El historial no va a un campo nuevo de la fila: las
+  máquinas sin actualizar rechazarían el tablero entero del sitio. Límite: el historial es de la máquina que movió las
+  notas; la ficha nombra cuál. El texto es un renglón sin « · », que separa las notas.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.

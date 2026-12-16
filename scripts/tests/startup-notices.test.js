@@ -75,9 +75,10 @@ test('T1 AvisoEnUnHilo_RecibeElEventoYSuSalidaLlegaPorCualquierVia', () => {
 test('T2 AvisoLento_SeNombraAlArrancarYSaleUnaVezConElProximoMensaje', async () => {
   const b = box({
     'rapido.js': `console.log('rápido listo');`,
-    'lento.js': `setTimeout(() => console.log('lento listo'), 1500);`,
+    'lento.js': `setTimeout(() => console.log('lento listo'), 6000);`,
   });
-  const r = start(b, { env: { TYCON_NOTICES_WAIT_MS: '300' } });
+  // Con la CI cargada, arrancar un node tarda más de 300 ms: la espera deja margen al rápido y el lento queda lejos.
+  const r = start(b, { env: { TYCON_NOTICES_WAIT_MS: '1500' } });
   assert.ok(r.all.includes('rápido listo'), r.stdout);
   assert.ok(!r.all.includes('lento listo'), r.stdout);
   assert.match(r.all, /siguen corriendo de fondo.*lento/);
@@ -85,7 +86,7 @@ test('T2 AvisoLento_SeNombraAlArrancarYSaleUnaVezConElProximoMensaje', async () 
   const p0 = prompt(b);
   assert.match(p0.all, /todavía corren de fondo: lento/);
   assert.strictEqual(prompt(b).stdout, '', 'que sigue corriendo se dice una sola vez');
-  for (let i = 0; i < 60 && !fs.existsSync(path.join(b.state, 'startup-notices', runsLeft(b)[0] || 'x', 'done', 'lento.js.json')); i++) await sleep(100);
+  for (let i = 0; i < 120 && !fs.existsSync(path.join(b.state, 'startup-notices', runsLeft(b)[0] || 'x', 'done', 'lento.js.json')); i++) await sleep(100);
   const p1 = prompt(b);
   assert.ok(p1.all.includes('lento listo'), p1.stdout);
   assert.ok(!p1.all.includes('rápido listo'), 'lo ya entregado al arrancar no se repite');

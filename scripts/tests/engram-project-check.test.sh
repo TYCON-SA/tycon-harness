@@ -159,4 +159,32 @@ r2="$(madre)"; mkdir -p "$r2/RepoA/.engram" "$r2/RepoB/.engram"; config "$r2/Rep
 LC_ALL=C bash "$SCRIPT" "$r1" >/dev/null 2>&1; LC_ALL=en_US.UTF-8 bash "$SCRIPT" "$r2" >/dev/null 2>&1
 check "mayúsculas: el mismo nombre con cualquier idioma" "$(proyecto_de "$r1")" "$(proyecto_de "$r2")"
 
+# 25-30. T-1248: el chequeo y los ganchos de commit leen los dos archivos con el mismo lector
+# (scripts/lib/engram-project-name.sh); un archivo de varios renglones da el mismo nombre en los dos lados.
+LECTOR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/engram-project-name.sh"
+r="$(nuevo_repo)"; printf '{\n  "project_name":\n    "totora"\n}\n' > "$r/.engram/config.json"; printf 'otro\n' > "$r/.engram-project"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "config.json en varios renglones: ve el desacuerdo" 1 "$rc"; contiene "config.json en varios renglones: nombra el valor" '"totora"' "$out"
+r="$(nuevo_repo)"; config "$r" foo; printf 'foo\n# nota\n' > "$r/.engram-project"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "nota debajo del nombre: no es parte del nombre" 0 "$rc"; check "nota debajo del nombre: sin aviso" "" "$out"
+r="$(nuevo_repo)"; config "$r" foo; printf '\n  foo  \n' > "$r/.engram-project"
+out="$(bash "$SCRIPT" --strict "$r" 2>&1)"; rc=$?
+check "renglón vacío al principio: no es VACÍO" 0 "$rc"; check "renglón vacío al principio: sin aviso" "" "$out"
+f="$(mktemp)"; printf '\n\nfoo\n# nota\n' > "$f"
+check "lector: primer renglón con texto" foo "$(. "$LECTOR"; engram_name_from_file "$f")"
+check "lector: archivo que no existe da vacío" "" "$(. "$LECTOR"; engram_name_from_file "$f.no")"
+printf '{\n "project_name": "a",\n "sub": { "project_name": "b" }\n}\n' > "$f"
+check "lector: vale el primer project_name" a "$(. "$LECTOR"; engram_name_from_config "$f")"
+printf 'ma\361ana\n' > "$f"
+check "lector: el mismo nombre con cualquier idioma" "$(. "$LECTOR"; LC_ALL=C engram_name_from_file "$f")" "$(. "$LECTOR"; LC_ALL=en_US.UTF-8 engram_name_from_file "$f")"
+check "lector: un byte fuera de UTF-8 no vacía el nombre" 7 "$(. "$LECTOR"; LC_ALL=en_US.UTF-8 engram_name_from_file "$f" | LC_ALL=C wc -c | tr -d ' ')"
+# los dos ganchos que exportan la memoria al commitear: los *pre-commit*.sh de scripts/hooks
+for gancho in "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"/hooks/*pre-commit*.sh; do
+  g="$(basename "$gancho")"
+  check "$g: lee el nombre con el lector compartido" 1 "$(grep -c 'engram_name_from_file' "$gancho")"
+  check "$g: no lee .engram-project por su cuenta" 0 "$(grep -c "tr -d '\[:space:\]' <" "$gancho")"
+  check "$g: sin el lector, el respaldo lee con la misma regla" 1 "$(grep -cF "$(grep -o "awk '{ gsub.*exit }'" "$LECTOR")" "$gancho")"
+done
+
 echo; if [ "$fallos" -eq 0 ]; then echo "engram-project-check: todo verde"; exit 0; else echo "engram-project-check: $fallos fallo(s)"; exit 1; fi
