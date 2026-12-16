@@ -587,8 +587,50 @@ function limpiar(casa, { ahora = Date.now(), s = sesiones(casa), huerfanos = nul
       }
     }
     if (quedan.length !== lista.length) escribir(casa, quedan);
+    if (huerfanos) huerfanos.push(...gastadosDeCerradas(casa, s, ahora));
     return lista.length - quedan.length;
   });
+}
+
+/**
+ * Los clicks de la persona ya gastados de sesiones que se cerraron, que nadie más va a decir (T-1344). Dos maneras: el
+ * pedido de la ventana que el freno escribió con el click y que ningún guion consumió (H5), y lo anotado en
+ * `perdidos/<sesión>.jsonl`, que el freno dice sólo en el próximo comando de esa sesión (H6). Cada uno se aparta al
+ * leerlo, así se dice una vez. Sólo con la sesión cerrada de seguro: sin dato de si vive, se espera. No tira.
+ */
+function gastadosDeCerradas(casa, s, ahora = Date.now()) {
+  const salen = [];
+  const cerrada = (sid) => SESION.test(String(sid || '')) && vive(s, sid) === false;
+  const w = ow();
+  const dir = w.carpeta(casa);
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir); } catch (_) { nombres = []; }
+  for (const n of nombres) {
+    if (!n.endsWith('.json') || !n.includes('--')) continue;
+    let reg;
+    try { reg = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch (_) { continue; }
+    // la sesión y la firma, del registro y no del nombre (una sesión con «--» lo parte mal); el nombre tiene que terminar
+    // con esa sesión, como lo lee `vencerPedidos`
+    if (!reg || !SESION.test(String(reg.sesion || '')) || !n.endsWith(`--${reg.sesion}.json`) || !cerrada(reg.sesion)) continue;
+    // sólo el que se escribió con el sí de una persona: los demás no gastaron nada
+    if (typeof reg.aprobacion !== 'string' || !/^[0-9a-f]{64}$/.test(reg.aprobacion)) continue;
+    // apartado sin devolver la aprobación: la sesión que lo iba a usar ya no está, y se le dice a la persona
+    try { fs.renameSync(path.join(dir, n), path.join(dir, `${n}.vencido-${ahora}`)); } catch (_) { continue; }
+    salen.push({ gastado: true, firma: typeof reg.firma === 'string' ? reg.firma : n.split('--')[0], destino: reg.sesion, ts: reg.ts || null });
+  }
+  const perdidos = path.join(dir, 'perdidos');
+  let anotados = [];
+  try { anotados = fs.readdirSync(perdidos).filter((n) => n.endsWith('.jsonl')); } catch (_) { anotados = []; }
+  for (const n of anotados) {
+    const sid = n.slice(0, -6);
+    if (!cerrada(sid)) continue;
+    const apartado = path.join(perdidos, `${n}.avisado-${ahora}`);
+    try { fs.renameSync(path.join(perdidos, n), apartado); } catch (_) { continue; }
+    let filas = [];
+    try { filas = fs.readFileSync(apartado, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean); } catch (_) { filas = []; }
+    for (const x of filas) salen.push({ gastado: true, firma: x.firma || null, destino: sid, ts: x.ts || null });
+  }
+  return salen;
 }
 
 // el sello con que termina la pregunta de un cuadro de firma (owner-approvals.js `cuadroDe`)
@@ -616,8 +658,14 @@ function clickSinUsar(casa, f, coord) {
 /** El aviso de los clicks que quedaron sin usar porque su sesión se cerró (`limpiar` con `huerfanos`), o null. */
 function textoDeHuerfanos(huerfanos) {
   if (!huerfanos || !huerfanos.length) return null;
-  const cuales = huerfanos.map((h) => `«${una(h.title || h.firma).slice(0, 80)}» de ${una(h.destino).slice(0, 12)}`).join('; ');
-  return `${huerfanos.length === 1 ? 'Un click de la persona quedó' : `${huerfanos.length} clicks de la persona quedaron`} sin usar porque su sesión se cerró antes de repetir el comando: ${cuales}. No firmaron nada. Decíselo a la persona en una línea; si todavía hace falta, que otra sesión lo pida de nuevo y salga un cuadro nuevo.`;
+  const cualesDe = (l) => l.map((h) => `«${una(h.title || h.firma || 'una firma').slice(0, 80)}» de ${una(h.destino).slice(0, 12)}`).join('; ');
+  const sinUsar = huerfanos.filter((h) => !h.gastado);
+  const gastados = huerfanos.filter((h) => h.gastado);
+  const partes = [];
+  if (sinUsar.length) partes.push(`${sinUsar.length === 1 ? 'Un click de la persona quedó' : `${sinUsar.length} clicks de la persona quedaron`} sin usar porque su sesión se cerró antes de repetir el comando: ${cualesDe(sinUsar)}. No firmaron nada.`);
+  // el click ya gastado de una sesión cerrada (T-1344): tampoco firmó nada, y ya no vuelve a valer
+  if (gastados.length) partes.push(`${gastados.length === 1 ? 'Un click de la persona se gastó' : `${gastados.length} clicks de la persona se gastaron`} sin firmar nada, y su sesión se cerró antes de que se lo dijeran: ${cualesDe(gastados)}.`);
+  return `${partes.join(' ')} Decíselo a la persona en una línea; si todavía hace falta, que otra sesión lo pida de nuevo y salga un cuadro nuevo.`;
 }
 
 /**
@@ -1055,4 +1103,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };

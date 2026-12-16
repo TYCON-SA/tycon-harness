@@ -900,6 +900,9 @@ function cmdAdhoc(sub, payloadJson) {
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
+      // pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
+      // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
+      if (firmaDelPedido === firmas.SOBRE_CUPO) return { codigo: 1, motivo: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' };
       // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
       // coordinadora designada por delegación; producción y lo demás, no
       const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(allowedFiles, riesgoDeLaLista) : null;

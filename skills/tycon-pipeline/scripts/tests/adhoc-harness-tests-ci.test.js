@@ -243,3 +243,44 @@ test('T6 ProductoDeclaradoPorLaMaquina_SigueFrenando @T-1239', (t) => {
   const g5 = guardar(viejo, 's6f', h5, arbolCon(t));
   assert.match(textoDe(g5), FALTAN, JSON.stringify(g5));
 });
+
+// 🔴 Falla con: el commit de una mezcla con main en el arnés que pide la corrida en verde, que sin ese commit no da verde
+// (T-1246, el círculo de Tarantini-8), o que pide repetir la corrida entera porque la anotada salió roja por suites
+// ajenas (T-1236). Un producto, con la misma mezcla, sigue pidiendo su corrida.
+test('T7 MezclaConMain_ElArnesGuardaSinCorrida_ElProductoNo @T-1246 @T-1236', (t) => {
+  const raiz = tmp(t, 't7-');
+  const h = tmp(t, 'casa-');
+  const arnes = arbolCon(t);
+  const id = ['-c', 'user.email=a@b', '-c', 'user.name=a'];
+  const mezclaConChoque = (dir) => {
+    const a = conCodigo(dir);
+    git(dir, ...id, 'commit', '-qm', 'arreglo');
+    git(dir, 'switch', '-q', 'main');
+    fs.mkdirSync(path.dirname(a), { recursive: true });
+    fs.writeFileSync(a, 'module.exports = "main";\n');
+    git(dir, 'add', '.');
+    git(dir, ...id, 'commit', '-qm', 'main avanza');
+    git(dir, 'switch', '-q', 'arreglo');
+    try { git(dir, ...id, 'merge', '-q', 'main'); } catch (_) { /* choca: se resuelve a mano */ }
+    assert.ok(fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD')), 'la mezcla quedó abierta, con el choque');
+    fs.writeFileSync(a, 'module.exports = "resuelto";\n');
+    git(dir, 'add', '.');
+    return a;
+  };
+  const conCorridaRoja = (sid) => {
+    const f = path.join(h, '.claude', '.tycon-pipeline', 'adhoc', `${sid}.json`);
+    const a = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fs.writeFileSync(f, JSON.stringify({ ...a, pruebas: { comando: 'node scripts/tools/test-changed.js --lane', codigo: 1, cuantas: 273, huella: 'vieja', at: new Date().toISOString() } }));
+  };
+  const delArnes = repo(raiz, 'arnes', { remoto: URL_ARNES });
+  const a = mezclaConChoque(delArnes);
+  conCarril(h, 's7', [delArnes], [a]);
+  conCorridaRoja('s7');
+  const g = guardar(delArnes, 's7', h, arnes);
+  assert.doesNotMatch(textoDe(g), FALTAN, JSON.stringify(g));
+  const producto = repo(raiz, 'producto');
+  const b = mezclaConChoque(producto);
+  conCarril(h, 's7p', [producto], [b]);
+  conCorridaRoja('s7p');
+  assert.match(textoDe(guardar(producto, 's7p', h, arnes)), FALTAN);
+});

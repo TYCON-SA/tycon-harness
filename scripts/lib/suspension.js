@@ -58,6 +58,9 @@ const SIGUEN_DEL_DUENO = Object.freeze([
   'designation-set', 'designation-withdraw', 'designation-confirm',
   // la llave misma: con la suspensión puesta, la coordinadora no se la alarga ni la pone en otro repo
   'owner-key',
+  // pasar el tope del camino corto: `adhoc set` lo abre sólo con el click o la terminal de la persona, y lo que el
+  // guion niega no se ofrece por delegación (T-1335)
+  'adhoc-lane:sobre-cupo',
 ]);
 
 const FORMA = /^(\d{4})-(\d{2})-(\d{2})$/;

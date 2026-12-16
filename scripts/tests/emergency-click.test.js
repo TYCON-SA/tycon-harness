@@ -144,6 +144,30 @@ test('con el click de la persona deja el mismo permiso que la terminal, anotado 
   assert.equal(hs.consumir({ casa, comando: 'rm -rf /tmp/x' }), null);
 });
 
+test('T-1346: con el gancho cortado después del permiso, la emergencia queda aplicada al salir con 0 y no se firma otra vez', (t) => {
+  const casa = casaNueva(t);
+  const reg = registro();
+  const args = argsDe(numeroDe(casa, 'rm -rf /tmp/y'));
+  const r = pedir(casa, args);
+  anotarClick(casa, r.pregunta);
+  const cuantos = process.listenerCount('exit');
+  // el guion deja el permiso, y el gancho se corta antes de marcarla aplicada
+  od.alClick({ casa, sesion: SES, salida: { answers: { [r.pregunta]: oa.APRUEBA } }, herramienta: HERRAMIENTA, correr: ({ d }) => {
+    const x = hs.porLaDecision({ argv: [GUION, ...d.args], env: { [od.PASE]: d.codigo, CLAUDE_CODE_SESSION_ID: d.sesion }, casa, cwd: d.cwd, append: reg.append, signer: 'el-dev' });
+    assert.equal(x.code, 0, x.lines.join('\n'));
+    return { ok: false, status: null, salida: 'el gancho se cortó' };
+  } });
+  assert.equal(hs.permisos(casa).length, 1);
+  assert.equal(process.listenerCount('exit'), cuantos + 1);
+  const alSalir = process.listeners('exit').pop();
+  process.removeListener('exit', alSalir);
+  alSalir(0);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  // y no se vuelve a preguntar: el pedido de la emergencia ya se usó, y la decisión ya no es «no sé si se aplicó»
+  assert.equal(pedir(casa, args).ok, false);
+  assert.equal(od.estado({ casa, codigo: r.codigo, vivo: () => false }).estado, 'aplicada');
+});
+
 test('la del commit, con el click, deja el permiso del próximo commit de ese repo', (t) => {
   const casa = casaNueva(t);
   const reg = registro();

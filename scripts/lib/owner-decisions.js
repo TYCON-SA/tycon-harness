@@ -23,7 +23,8 @@
  *   D2  el click en la pestaña de la coordinadora confirmada vale para la decisión de una sesión de fondo, si el sello
  *       nombra a la que la pidió. El guion corre con la sesión de la decisión, y el pase lee el click de la coordinadora.
  *   D3  «No» sólo cierra una decisión pendiente: sobre una tomada o aplicada no crea la marca y dice lo que pasó.
- *   D4  una decisión fallida se vuelve a preguntar con el mismo comando, y pide un click nuevo.
+ *   D4  una decisión fallida se vuelve a preguntar con el mismo comando, y pide un click nuevo. El guion que salió con 0
+ *       ya la dejó aplicada (`aplicadaAlSalir`): esa no se vuelve a preguntar, aunque su gancho haya muerto (T-1346).
  *
  * Las decisiones viven en `<estado>/owner-approvals/decisiones/`, que el freno de escrituras protege como el registro de
  * aprobaciones. Cada tipo de `TIPOS` dice su guion, su comando, las firmas que ese comando pide y lo que dice el cuadro.
@@ -340,6 +341,18 @@ function vencerToma(casa, codigo, { ahora = Date.now(), vivo = procesoVivo } = {
   return { vencida: true, estado: 'pendiente', aviso: `La decisión ${codigo} no se aplicó: el gancho del click se cortó antes de correr su guion. El click no aprobó nada; hace falta otro click en el cuadro.` };
 }
 
+/**
+ * T-1346: el guion que pasó el pase deja la decisión aplicada él mismo cuando sale con 0, sin esperar al gancho. Si el
+ * gancho muere entre el efecto y su marca, D1 vería «no sé si se aplicó», y D4 dejaría pedirla de nuevo y aplicarla dos
+ * veces. Con la marca del guion, la toma queda aplicada (`aplicada` pesa sobre `fallida` en `estadoDe`) y no se vuelve a
+ * preguntar. Sale distinto de 0, o lo matan, y no marca nada: sigue el camino de siempre. Lo llama `exigir`.
+ */
+function aplicadaAlSalir({ casa, codigo, proceso = process } = {}) {
+  if (!CODIGO.test(String(codigo || ''))) return false;
+  proceso.once('exit', (c) => { if (c === 0) marcar(casa, codigo, 'aplicada', { por: 'guion', pid: proceso.pid }); });
+  return true;
+}
+
 /** D4: una fallida vuelve a pendiente para preguntarse otra vez. Aparta la toma, sus guiones y la marca de fallida. */
 function reabrir(casa, codigo, ahora = Date.now()) {
   for (const g of guionesDe(casa, codigo)) apartar(casa, g.nombre, ahora);
@@ -501,4 +514,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { PASE, TIPOS, cuerpoDeLaVentana, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, procesoVivo, main };
+module.exports = { PASE, TIPOS, cuerpoDeLaVentana, TOPE_TOMA_MS, carpeta, huella, selloDeLaPregunta, pedir, cuadroDe, leer, estadoDe, vencerToma, reabrir, estado, alClick, correrElGuion, paseDelGuion, aplicadaAlSalir, procesoVivo, main };
