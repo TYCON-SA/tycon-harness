@@ -2378,7 +2378,21 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
   // un pase de una sesión cerrada o de más de una hora no ocupa el lugar, con el mismo criterio que el portón
   const pase = Boolean(passBlockingTurn({ home, env: opts.env || process.env, now }));
   const libre = turnIsFree({ home, env: opts.env || process.env, now, s, pase });
-  const queue = libre ? turnQueue(s, me, s.turnGrant) : [];
+  // con un turno de sesión vigente (T-1255), el otro lugar es de la fila (T-1326)
+  const anchas = libre ? null : widePlaceLeft({ home, env: opts.env || process.env, arnes: opts.arnes, now, s, pase, readMemory: opts.readMemory });
+  let queue = libre ? turnQueue(s, me, s.turnGrant) : [];
+  if (anchas) {
+    queue = turnQueue(s, me, s.turnGrant).filter((x) => !anchas.has(x.sid));
+    // un pase no va al lado de lo que corre: lo decide la coordinadora, y se le dice una vez
+    if (queue.length && (queue[0].pass || PARA_UN_PASE.test(String(queue[0].what || '')))) {
+      const clave = `pase@${queue[0].sid}@${queue[0].since}`;
+      if (a.turnoFallido !== clave) {
+        a.turnoFallido = clave;
+        lines.push(`Hay un turno de sesión vigente y ${queue[0].session}, la primera de la fila (desde las ${hhmm(queue[0].since)}), espera un pase: un pase no va al lado de ese turno, así que no se lo doy solo. Decidilo vos.`);
+      }
+      queue = [];
+    }
+  }
   if (queue.length) {
     const first = queue[0];
     const w = HT.readWait(home, first.sid, now, { keep: true });
@@ -2391,7 +2405,9 @@ function heavyTurnTurn(opts, a, lines, { home, me, now, s }) {
     const clave = `${first.sid}@${first.since}`;
     if (r.ok) {
       a.turnoFallido = null;
-      lines.push(r.como === 'reserva'
+      lines.push(anchas
+        ? `Con el turno de sesión vigente quedaba el otro lugar, y le di el «arrancá» a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que corra; si no lo toma en ${HT.GRANT_MS / 60000} min, vence y sigue la próxima.`
+        : r.como === 'reserva'
         ? `El turno de tarea pesada quedó libre y se lo reservé a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que lance su pase, sin take, y que al terminar lo suelte (heavy-turn.js release --reserve).`
         : `El turno de tarea pesada quedó libre y le di el «arrancá» a ${first.session}, la primera de la fila (desde las ${hhmm(first.since)}): avisale que corra; si no lo toma en ${HT.GRANT_MS / 60000} min, vence y sigue la próxima.`);
     } else if (a.turnoFallido !== clave) {
@@ -4248,6 +4264,31 @@ function turnIsFree({ home, env, now, s, pase }) {
   const enVuelo = pase === undefined ? Boolean(passBlockingTurn({ home, env, now })) : Boolean(pase);
   if (runs.length || (s.gates || []).length || enVuelo || s.turnReserve || (s.turnGrant && s.turnGrant.inForce)) return false;
   try { return !require('./heavy-turn.js').extrasInForce({ home, now }).length; } catch (e) { return false; }
+}
+
+/**
+ * El lugar que deja un turno de sesión (T-1255) para owner-wait (T-1326). Ese turno dura horas y ocupa uno de los dos
+ * lugares, corra una tanda o no: sin esto, el turno nunca quedaba libre y nadie de la fila recibía el otro lugar.
+ * Devuelve el conjunto de sesiones con turno de sesión vigente si es lo único que ocupa la máquina y hay memoria para
+ * el segundo lugar; si no, null. Con un «arrancá» de un uso vigente, un portón, un pase, una reserva o un pase extra,
+ * tampoco hay lugar, como en `turnIsFree`. No poder mirar algo no da el lugar.
+ */
+function widePlaceLeft({ home, env, arnes, now, s, pase, readMemory }) {
+  const vigentes = (Array.isArray(s.turnGrants) ? s.turnGrants : s.turnGrant ? [s.turnGrant] : []).filter((g) => g && g.inForce);
+  const anchas = vigentes.filter((g) => g.wide);
+  if (!anchas.length || vigentes.some((g) => !g.wide)) return null;
+  if ((s.gates || []).length || pase || s.turnReserve) return null;
+  try {
+    const HT = require('./heavy-turn.js');
+    if (HT.extrasInForce({ home, now }).length) return null;
+    // la tanda que corre una sesión con turno de sesión es su lugar: `wideHolders` no la cuenta dos veces
+    const real = HT.holders({ home, now });
+    if (real.length + HT.wideHolders({ home, now, running: real }).length !== 1) return null;
+    const floor = HT.secondTurnFloor({ home, env, arnes });
+    const mem = (readMemory || HT.freeMemory)() || { pct: null };
+    if (mem.pct == null || mem.pct < floor.value) return null;
+    return new Set(anchas.map((g) => g.to));
+  } catch (e) { return null; }
 }
 
 // El pase extra vigente de `sid` (heavy-turn.js extraPass), con el piso de espera: `{ ...extra, waitFloor }` o null; null

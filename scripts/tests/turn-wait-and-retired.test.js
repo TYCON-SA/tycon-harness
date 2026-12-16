@@ -450,6 +450,56 @@ test('T-580b OwnerWait_LaPrimeraDeLaFila_PaseConReserva_NoConElTurnoOcupado @T-5
   assert.match(text, /Reserva del turno: «pase adversarial \(Workflow\)» de Ana, desde las \d\d:\d\d \(vence a las \d\d:\d\d\)/);
   assert.match(text, /Esperando turno de suite o portón: Bea desde las \d\d:\d\d/);
 });
+// 🔴 mutación: con un turno de sesión vigente (T-1255), que owner-wait no dé el otro lugar a la fila (la coordinadora lo
+// tenía que dar a mano, T-1326); que se lo dé a la misma sesión del turno de sesión, a un pase, con poca memoria, o con
+// los dos lugares ocupados; o que dé otro «arrancá» con uno vigente.
+// stable-data: soltar el «arrancá» tomado usa el reloj real, sin fecha inyectable: esta prueba corre con la hora de ahora
+test('T-1326 OwnerWait_ConTurnoDeSesion_DaElOtroLugarALaFila @T-1326', () => {
+  const t = toy();
+  const AHORA = Date.now();
+  const antes = (n) => AHORA - n * 60000;
+  viva(t, 'ses-ana', 'Ana');
+  viva(t, 'ses-bea', 'Bea');
+  viva(t, 'ses-cami', 'Cami');
+  const ancho = HT.grant({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to: 'ses-ana', wide: true, now: AHORA, priorityHead: null, readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(ancho.ok, true, ancho.message);
+  espera(t, 'ses-ana', '120 suites de repo', antes(40));
+  espera(t, 'ses-bea', '120 suites de repo', antes(30));
+  espera(t, 'ses-cami', '80 suites de repo', antes(20));
+  const vuelta = (pct) => C.ownerWaitOnce({ ...turnOpts(t), now: AHORA, readMemory: () => ({ pct, why: null }) });
+  // con poca memoria, nadie recibe nada
+  assert.ok(!vuelta(5).lines.some((l) => /arrancá/.test(l)));
+  // con memoria, la primera de la fila que no es Ana recibe el otro lugar
+  const r = vuelta(90);
+  assert.ok(r.lines.some((l) => /turno de sesión vigente quedaba el otro lugar, y le di el «arrancá» a Bea, la primera de la fila/.test(l)), r.lines.join('\n'));
+  const grants = () => { const g = JSON.parse(fs.readFileSync(grantFile(t), 'utf8')); return g.grants || [g]; };
+  assert.deepStrictEqual(grants().map((g) => [g.to, Boolean(g.wide)]).sort(), [['ses-ana', true], ['ses-bea', false]]);
+  // con el «arrancá» de Bea vigente, no se da otro
+  assert.ok(!vuelta(90).lines.some((l) => /arrancá/.test(l)));
+  // Bea lo toma y corre: los dos lugares están ocupados, y Cami espera
+  const bea = HT.take({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: 'ses-bea', TYCON_SUITE_TURN: '1' }, pid: process.pid, what: '120 suites de repo', now: AHORA, readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(bea.taken, true, bea.message);
+  assert.ok(!vuelta(90).lines.some((l) => /arrancá/.test(l)));
+  // Bea termina: Cami recibe el otro lugar
+  HT.release({ home: t.home, pid: process.pid, now: AHORA });
+  const ultima = vuelta(90);
+  assert.ok(ultima.lines.some((l) => /le di el «arrancá» a Cami/.test(l)), ultima.lines.join('\n'));
+});
+
+test('T-1326 OwnerWait_ConTurnoDeSesion_UnPaseAlFrente_SeLoDiceUnaVezALaCoordinadora @T-1326', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Ana');
+  viva(t, 'ses-bea', 'Bea');
+  assert.strictEqual(HT.grant({ home: t.home, arnes: t.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, to: 'ses-ana', wide: true, now: NOW, priorityHead: null, readMemory: () => ({ pct: 90 }) }).ok, true);
+  espera(t, 'ses-bea', 'pase adversarial (Workflow)', mins(30));
+  const vuelta = () => C.ownerWaitOnce({ ...turnOpts(t), readMemory: () => ({ pct: 90, why: null }) });
+  const r = vuelta();
+  assert.ok(r.lines.some((l) => /Bea, la primera de la fila .*espera un pase: un pase no va al lado de ese turno.*Decidilo vos/.test(l)), r.lines.join('\n'));
+  assert.ok(!vuelta().lines.some((l) => /espera un pase/.test(l)), 'una sola vez');
+  assert.ok(!fs.existsSync(reserveFile(t)));
+  assert.strictEqual(JSON.parse(fs.readFileSync(grantFile(t), 'utf8')).to, 'ses-ana', 'sólo el turno de sesión');
+});
+
 // 🔴 mutación: que el aviso, con la reserva de otra sesión, diga «cuando se suelte» aunque haya lugar a su lado, ofrezca
 // el segundo lugar con poca memoria, o diga «hay lugar para una segunda» que la reserva no deja tomar (el 12/12, T-1015).
 test('T-1015 Aviso_ConReservaDeOtra_OfreceElSegundoLugar @T-1015', () => {
