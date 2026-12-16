@@ -2689,7 +2689,20 @@ test('Cuadro_CaminoCorto_NoCambiaAlCerrarLaCorrida_OtroPedidoSigueSiendoOtro (T-
   // una firma sobre la corrida sigue nombrando su historia
   fs.writeFileSync(marcador, JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
   const deLaCorrida = ow.cuadroPara({ firma: 'escape:cerrar-la-ejecucion', palabras: [MARKER, 'clear'], destino: 'ses-a', casa, sesion: 'ses-a' });
-  if (!deLaCorrida.error) assert.match(deLaCorrida.pregunta, /Historia 9\.99/, deLaCorrida.pregunta);
+  assert.ok(!deLaCorrida.error, deLaCorrida.error);
+  assert.match(deLaCorrida.pregunta, /Historia 9\.99/, deLaCorrida.pregunta);
+  // ninguna firma del camino corto nombra la corrida: las que se arman sin más estado que el marcador, todas
+  const { SIGNATURES } = require('../lib/signatures.js');
+  const delCarril = SIGNATURES.map((x) => x.id).filter((id) => id === 'adhoc-lane' || id.startsWith('adhoc-lane:'));
+  assert.ok(delCarril.length >= 5, delCarril.join(' '));
+  let armadas = 0;
+  for (const firma of delCarril) {
+    const q = ow.cuadroPara({ firma, palabras: pedido(JSON1), destino: 'ses-a', casa, sesion: 'ses-a' });
+    if (q.error) continue;
+    armadas += 1;
+    assert.doesNotMatch(q.pregunta, /Historia 9\.99/, `${firma}: ${q.pregunta}`);
+  }
+  assert.ok(armadas >= 2, `se armaron ${armadas} cuadros del camino corto`);
 });
 
 test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (t) => {
