@@ -619,6 +619,8 @@ test('T21 RestoreChained_SaysToRunItAlone — la carpeta sola pasa; encadenado f
     `GIT_DIR=${other}/.git git checkout HEAD -- src/other.js && git status`,
     'GIT_INDEX_FILE=/tmp/otro-indice git checkout -- src/other.js && git status',
     'cd src && git restore other.js',
+    // medido desde la sesión, `git restore .` repondría la copia entera (segunda revisión de Fable)
+    'cd src && git restore .',
   ]) assert.doesNotMatch(gate(command), SOLO, command);
   // lo preparado en el índice no vuelve a la base con un restore del índice: sin pista
   fs.writeFileSync(path.join(own, 'src', 'other.js'), 'staged\n');

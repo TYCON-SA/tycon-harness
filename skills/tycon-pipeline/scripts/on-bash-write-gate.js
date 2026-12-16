@@ -170,7 +170,10 @@ function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, GB }) {
     if (formaSimple || r.verdict.kind !== 'adhoc-out-of-list') return '';
     const propia = GB.raizDeTrabajo(baseCwd);
     if (!propia || GB.raizDeTrabajo(path.dirname(abs)) !== propia) return '';
-    const tramo = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim())
+    const tramos = String(cmd).split(/&&|\|\||[;|\n&]/).map((t) => t.trim());
+    // un `cd` del comando cambia desde dónde se lee el tramo: medido desde la sesión, `git restore .` repondría otro alcance
+    if (tramos.some((t) => /^(?:cd|pushd|popd)(?:\s|$)/.test(t))) return '';
+    const tramo = tramos
       .find((t) => formaSimpleDeReponer(t) && (GB.escriturasDeGitParaElFreno(t, baseCwd, logHookError).aLaBase || []).includes(abs));
     if (!tramo) return '';
     return `  Si sólo querés devolverlo al último commit, corré \`${tramo}\` solo, sin otros comandos en la misma línea:\n` +
