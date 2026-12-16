@@ -34,7 +34,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── EL CAMINO CORTO (`--lane`) ───────────────────────────────────────────────────────────────────────────────────
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
- * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
@@ -212,6 +212,17 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
   const tocados = new Set(files);
   const rel = (abs) => path.relative(repo, abs).split(path.sep).join('/');
   const out = [];
+  // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293)
+  let lanzan = null;
+  const tocaLanzamientos = () => {
+    if (lanzan === null) {
+      lanzan = files.some((f) => {
+        if (!/\.(c|m)?js$/.test(f)) return false;
+        try { return /child_process/.test(read(path.resolve(repo, f))); } catch (_) { return false; }
+      });
+    }
+    return lanzan;
+  };
   for (const ruta of rutas) {
     const e = porRuta.get(ruta);
     const abs = path.resolve(e && e.raiz === 'agent-skills' ? dirs.skillsDir : dirs.scriptsDir, ruta);
@@ -224,6 +235,7 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
       let texto = null;
       try { texto = read(a); } catch (_) { texto = null; }
       if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || laneCovers(texto).some((re) => re.test(f)))) { nombra = true; break; }
+      if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);
   }
@@ -244,6 +256,13 @@ function laneCovers(texto) {
   }
   return out;
 }
+
+/**
+ * La suite que revisa todos los lanzamientos de procesos del arnés (la ventana oculta en Windows) lo declara con un renglón
+ * `lane-covers-launches` en un comentario: el camino corto la elige si un archivo de código tocado carga `child_process`.
+ * Sin esto, un lanzamiento nuevo sin la opción salía recién en la CI (T-1293).
+ */
+const LANE_COVERS_LAUNCHES = /lane-covers-launches\b/;
 
 /** Lo tocado que cambia cómo corren las portables en la CI: con eso, la CI corre todas. */
 function touchesRunner(files) {

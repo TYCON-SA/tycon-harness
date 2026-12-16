@@ -575,6 +575,30 @@ test('TestChanged_Lane_LaneCoversEligeLaSuiteDeLaFamilia (T-1252)', () => {
   for (const m of modulos) assert.ok(tc.laneCovers(tope).some((r) => r.test(`skills/tycon-pipeline/scripts/lib/${m}`)), m);
 });
 
+// 🔴 Falla con: un cambio que agrega un lanzamiento de procesos no elige la suite que revisa todos los lanzamientos (la
+//    ventana oculta), y su rojo sale recién en la CI (T-1293).
+test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-1293)', () => {
+  const suites = { diarias: [{ raiz: 'arnes', ruta: 'tests/lanzamientos.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/ajena.test.js', requiere: [] }], semanales: [] };
+  const textos = {
+    '/r/scripts/tests/lanzamientos.test.js': '// lane-covers-launches: recorre todo el árbol\nconst x = 1;',
+    '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
+    '/r/scripts/lib/lanza.js': "const { spawnSync } = require('child_process');",
+    '/r/scripts/lib/quieto.js': 'module.exports = 1;',
+  };
+  const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const elegir = (files) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => abs in textos,
+  });
+  assert.deepStrictEqual(elegir(['scripts/lib/lanza.js']), ['tests/lanzamientos.test.js']);
+  assert.deepStrictEqual(elegir(['scripts/lib/quieto.js']), []);
+  // un archivo borrado (no se deja leer) no lanza nada
+  assert.deepStrictEqual(elegir(['scripts/lib/borrado.js']), []);
+  // la suite real de la ventana oculta lo declara
+  assert.match(fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'hidden-window.test.js'), 'utf8'), /lane-covers-launches/);
+});
+
 test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)', () => {
   const pedidas = [];
   const lane = (run) => (rutas, files) => { pedidas.push({ rutas, files }); return { run }; };

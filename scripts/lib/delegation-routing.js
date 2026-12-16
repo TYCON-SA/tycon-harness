@@ -144,7 +144,8 @@ function plazoMs({ casa, arnes, env } = {}) {
  * coordinadora; el camino corto no tiene desvío (no está en `RUTAS`): ése lo pregunta sólo owner-next.
  */
 function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloRiesgoBajo = undefined } = {}) {
-  if (firma === 'adhoc-lane') {
+  // pasar el tope (`adhoc-lane:sobre-cupo`) se mide igual, sin el tope: el riesgo alto tampoco lo abre la coordinadora (T-1287)
+  if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') {
     if (!palabras) return 'no pude leer el camino corto que se pide, y sin saber si es de riesgo alto lo abre una persona';
     const sinCarpeta = 'no sé desde qué carpeta se mide el camino corto, y sin ella no sé si es de riesgo alto: lo abre una persona';
     try {
@@ -168,8 +169,9 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
       if (!ow().carpetaDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null })) return sinCarpeta;
       // la que la coordinadora firma sólo de fábrica se le ofrece sólo con riesgo bajo, como lo mide el freno (T-1026): lo
       // dice la delegación que ya se consultó; sin ella, el perfil
-      const deFabrica = soloRiesgoBajo !== undefined ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });
-      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, soloRiesgoBajo: deFabrica });
+      // pasar el tope se mide como `adhoc set`: de fábrica es lo que diga `adhoc-lane`, no la delegación del sobre-cupo
+      const deFabrica = soloRiesgoBajo !== undefined && firma === 'adhoc-lane' ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });
+      return ow().adhocDeUnaPersona({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null, soloRiesgoBajo: deFabrica, sobreCupo: firma === 'adhoc-lane:sobre-cupo', porDelegacion: true });
     } catch (e) {
       return `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`;
     }

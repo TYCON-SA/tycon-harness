@@ -282,7 +282,8 @@ PY
   sed -i.bak "s#metrics/runs.js#metrics/$CORRIDAS.js#" "$H/Library/LaunchAgents/lab.legacy-names.loaded.plist"
   o3="$( ( fake_home_create "$H" && unset LAUNCHCTL_BIN && env PATH="$T/bin:$PATH" TYCON_LEGACY_NAMES_MAP="$T/renames.json" node "$LIB_JS" --migrate-machine --guides "$G" --skills "$S" ) 2>&1)"
   [ ! -s "$T/launchctl.log" ] && ok "T26 con una HOME que no es la real y sin launchctl de prueba, no llama a launchd" || mal "T26 llamó a launchctl: $(cat "$T/launchctl.log") / $o3"
-  # el instalador real la llama y suma RENAMED al reporte (HOME de juguete, arnés del repo, mapa de laboratorio)
+  # el instalador real la llama y suma RENAMED al reporte (HOME de juguete, arnés del repo, mapa de laboratorio). El aviso
+  # de rutas que faltan nace apagado: se prende para que el instalador tenga un hook canónico que no debe duplicar
   H2="$T/casa-inst"; mkdir -p "$H2/.claude"; ln -s "$SKILLS_REPO" "$H2/.claude/agent-skills"
   MISS="$RAIZ/scripts/hooks/missing-path-notice.js"
   mapa "$T/inst-map.json" "[{\"kind\":\"file\",\"old\":\"scripts/hooks/$CORRIDAS-lab.js\",\"new\":\"scripts/hooks/missing-path-notice.js\",\"batch\":\"lab\",\"callers\":[\"machine\"]}]"
@@ -290,7 +291,7 @@ PY
   inst="$( ( fake_home_create "$H2" --installer && env TYCON_LEGACY_NAMES_MAP="$T/inst-map.json" TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 \
       TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_GIT_HOOKS=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1 TYCON_NO_COLLECT_FINDINGS=1 \
       TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1 TYCON_THIRD_PARTY=0 \
-      TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$RAIZ/scripts/install-tycon-hooks.sh" ) 2>/dev/null)"
+      TYCON_MISSING_PATH_NOTICE=1 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 bash "$RAIZ/scripts/install-tycon-hooks.sh" ) 2>/dev/null)"
   n_old="$(grep -c "$CORRIDAS-lab.js" "$H2/.claude/settings.json")"; n_new="$(grep -c "\"$MISS\\\\\"" "$H2/.claude/settings.json")"
   if grep -q 'reescrib' <<<"$inst" && [ "$n_old" = 0 ] && [ "$n_new" = 1 ]; then ok "T26 el instalador real llama a la migración: la ruta vieja pasa a la nueva, sin duplicar el hook canónico"
   else mal "T26 instalador: viejas=$n_old nuevas=$n_new salida: $(grep -i 'renam\|reescrib' <<<"$inst" | head -3)"; fi
@@ -444,7 +445,7 @@ PY
   GH="$H/.claude/tycon-claude-guides"
   # TF_BUILD vacío: en Azure el reemplazo escribe el warning de la corrida en stderr, y T27 compara la salida del hook viejo
   # con la del nuevo (sin esto, daría rojo sólo en el nocturno). Una máquina del equipo no corre con TF_BUILD.
-  INST_ENV=(TF_BUILD= TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1
+  INST_ENV=(TF_BUILD= TYCON_MISSING_PATH_NOTICE=1 TYCON_PROFILE=0 TYCON_CODEX=0 TYCON_NO_CLAUDEMD_SYNC=1 TYCON_NO_COMMANDS_SYNC=1 TYCON_NO_SQLITE_CHECK=1 TYCON_NO_THREAD_RESCUE=1
     TYCON_NO_COLLECT_FINDINGS=1 TYCON_STAGE_METRICS=0 TYCON_BENCH_DAILY=0 TYCON_NO_CANONICAL_PATH=1
     TYCON_THIRD_PARTY=0 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9 TYCON_GIT_HOOKS_DIR="$H/.git-hooks" TYCON_GUIDES_DIR="$GH")
   en_casa() { ( fake_home_create "$H" --installer && unset TYCON_SKILLS_DIR && env "${INST_ENV[@]}" "$@" ); }
