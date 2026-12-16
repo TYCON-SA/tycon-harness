@@ -2034,7 +2034,12 @@ const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdr
   'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume']);
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
-const PLAZO_DEL_CHEQUEO = { save: 240000 };
+// la exención de los criterios calcula la matriz entera, y con la máquina cargada pasa los 12 s del resto: sin respuesta,
+// la firma se le mandaba a la coordinadora aunque el guion la iba a negar, y el click del dueño se perdía (T-1208). Lo
+// acota igual lo que le queda al freno (plazoDelChequeo)
+const PLAZO_DEL_CHEQUEO = { save: 240000, 'runtime-waiver': 30000 };
+// las firmas con un comando que sólo mira si pasaría: sin respuesta del chequeo, no se mandan a la coordinadora
+const CHEQUEO_APARTE = { 'runtime-waiver': 'check-runtime-waiver' };
 // el de las demás: menos que el reloj del freno entero, que antes calcula los criterios y después valida el click. Si el
 // guion no contesta a tiempo, la ventana se abre como siempre y el guion vuelve a comprobar todo al firmar
 const PLAZO_DEL_PRECHEQUEO_MS = 12000;
@@ -2710,6 +2715,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
           let c = null;
           try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+          // sin respuesta del chequeo, la que tiene su comando aparte no va a la lista: no se sabe si el click serviría (T-1208)
+          if (c && c.sinRespuesta && CHEQUEO_APARTE[firmaGuion]) {
+            const mirar = (can.palabras || []).map((p) => (p === firmaGuion ? CHEQUEO_APARTE[firmaGuion] : p)).join(' ');
+            return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` };
+          }
         }
         const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista, enSuPestana });
         // recién anotada, el motivo se lee con la firma en la lista: una sola vía también en la primera negativa (T-864)
