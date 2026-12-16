@@ -358,7 +358,7 @@ function passHolder({ home, env, now, sid }) {
   const notes = [];
   if (r.problems.length) notes.push(`no pude ver si hay un pase en vuelo: ${oneLine(r.problems.join(' · '))}`);
   if (unsure.length) notes.push(`no sé si vive la sesión del pase de ${unsure.map((p) => `la ${oneLine(p.storyId) || 'sin story'} (${oneLine(p.session)})`).join(' · ')}: no frena`);
-  if (!pass && stale.length) notes.push(`hay un pase adversarial anotado hace más de una hora (${stale.map((p) => `la ${oneLine(p.storyId) || 'sin story'}, ${oneLine(p.session)}`).join(' · ')}): puede estar terminado o colgado, así que no frena`);
+  if (!pass && stale.length) notes.push(`hay un pase adversarial anotado hace más de una hora (de tres, con su sesión viva) (${stale.map((p) => `la ${oneLine(p.storyId) || 'sin story'}, ${oneLine(p.session)}`).join(' · ')}): puede estar terminado o colgado, así que no frena`);
   return { pass, passes: r.passes, failed: null, note: notes.length ? notes.join('; ') : null };
 }
 
@@ -902,10 +902,16 @@ const grantLapsedUntaken = (g) => Boolean(g) && !g.inForce && Number.isFinite(g.
 // `--to`, vive con ella: lo que lanzó se cierra con su sesión.
 const reserveAlive = (home, r) => sessionAlive(home, r.sid) || Boolean(r.to && sessionAlive(home, r.to));
 
-/** La reserva vigente (`{ sid, session, what, at }`): menos de RESERVE_MS, y menos de GRANT_MS si sus sesiones ya no viven. */
+// Cuánto vale una reserva desde que se puso: RESERVE_MS; la de un pase ya lanzado, mientras viva la sesión del pase (la
+// dueña de la reserva, no la coordinadora que la puso), hasta TURN_MAX_MS. El turno no sabe si el pase sigue corriendo, sólo si su sesión vive: con el tope de 90 min, un pase
+// largo (de 967 pases medidos, 4 pasaron de 90 min) dejaba arrancar una ejecución grande a su lado (modelo HeavyTurn.tla,
+// T3). Uno colgado con la sesión abierta frena hasta ese tope, o hasta release --reserve
+const reserveSpan = (home, r) => (r.launchedAt && PARA_UN_PASE.test(String(r.what || '')) && sessionAlive(home, reserveOwner(r)) ? TURN_MAX_MS : RESERVE_MS);
+
+/** La reserva vigente (`{ sid, session, what, at }`): menos de `reserveSpan`, y menos de GRANT_MS si sus sesiones ya no viven. */
 function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
   const r = readTurn(reserveFile(home));
-  if (!r || !Number.isFinite(r.at) || now - r.at >= RESERVE_MS) return null;
+  if (!r || !Number.isFinite(r.at) || now - r.at >= reserveSpan(home, r)) return null;
   return now - r.at < GRANT_MS || reserveAlive(home, r) ? r : null;
 }
 
@@ -920,10 +926,10 @@ function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
   const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}`;
   if (r.inForce === false) {
-    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + RESERVE_MS)}` : 'porque se cerró su sesión';
+    const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + reserveSpan(home, r))}` : 'porque se cerró su sesión';
     return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;
   }
-  const until = r.at + (reserveAlive(home, r) ? RESERVE_MS : GRANT_MS);
+  const until = r.at + (reserveAlive(home, r) ? reserveSpan(home, r) : GRANT_MS);
   return `turno reservado para ${head}; vale hasta las ${hhmm(until)} o hasta release --reserve)`;
 }
 
@@ -936,8 +942,9 @@ function lastReserve({ home = require('os').homedir(), now = Date.now() } = {}) 
   const r = readTurn(reserveFile(home));
   if (!r || !Number.isFinite(r.at)) return null;
   const inForce = Boolean(reserveInForce({ home, now }));
-  const vencio = inForce ? null : now - r.at >= RESERVE_MS ? 'tiempo' : 'sesion';
-  return { ...r, inForce, venceAt: r.at + RESERVE_MS, vencio };
+  const span = reserveSpan(home, r);
+  const vencio = inForce ? null : now - r.at >= span ? 'tiempo' : 'sesion';
+  return { ...r, inForce, venceAt: r.at + span, vencio };
 }
 
 /**
@@ -1357,15 +1364,30 @@ function extrasInForce({ home = require('os').homedir(), now = Date.now(), probl
   for (const n of names) {
     const e = readTurn(path.join(extrasDir(home), n));
     if (!e || !e.to || !Number.isFinite(e.at)) { if (problems) problems.push(`el pase extra ${n} no se puede leer`); continue; }
-    if (now - e.at >= RESERVE_MS || (now - e.at >= GRANT_MS && !reserveAlive(home, e)) || extraUsed(home, e)) continue;
+    if (now - e.at >= extraSpan(home, e) || (now - e.at >= GRANT_MS && !reserveAlive(home, e)) || extraUsed(home, e)) continue;
     out.push({ ...e, extra: true });
   }
   return out.sort((a, b) => a.at - b.at);
 }
 
+// Cuánto vale un pase extra: como la reserva de un pase (`reserveSpan`), hasta TURN_MAX_MS ya lanzado y con la sesión del
+// pase viva; si no, RESERVE_MS
+const extraSpan = (home, e) => (e.launchedAt && sessionAlive(home, e.to) ? TURN_MAX_MS : RESERVE_MS);
+/** Anota que el pase del extra de `sid` se lanzó (el freno del pase ágil, al dejarlo pasar): desde ahí vale `extraSpan`. */
+function markExtraLaunched({ home = require('os').homedir(), sid, now = Date.now() } = {}) {
+  const file = extraFile(home, sid);
+  const r = underLock(file, () => {
+    const cur = readTurn(file);
+    if (!cur || reserveRelation(cur, sid) !== 'for' || cur.launchedAt) return false;
+    writeWhole(file, { ...cur, launchedAt: now });
+    return true;
+  });
+  return Boolean(r.value);
+}
+
 /** Un pase extra en palabras: de quién, quién lo dio, desde cuándo y hasta cuándo vale. */
 function describeExtra(home, e) {
-  const until = e.at + (reserveAlive(home, e) ? RESERVE_MS : GRANT_MS);
+  const until = e.at + (reserveAlive(home, e) ? extraSpan(home, e) : GRANT_MS);
   return `pase extra para «${oneLine(e.what) || 'pase adversarial'}» de ${oneLine(e.toSession) || sessionName(home, e.to)} (lo dio ${oneLine(e.session) || 'la coordinadora'}, desde las ${hhmm(e.at)}; vale hasta las ${hhmm(until)} o hasta release --extra-pass)`;
 }
 
@@ -2009,6 +2031,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
