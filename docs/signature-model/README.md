@@ -258,7 +258,7 @@ la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se 
   que publica su lugar después de decidir), el proceso reusado que hace ver viva a una coordinadora cerrada, y la sesión
   retomada con su mismo id, que vuelve a ser coordinadora. El «arrancá» de sesión, de hasta 8 horas, sobrevive al
   relevo: es su diseño. El pase ágil del relevo no está en el modelo del turno pesado: lo frena su lugar publicado.
-- **En la cola:** los pedidos apilados sobre otra rama. En `tycon-harness` la rama se borra al entrar y GitHub pasa el
+- **En la cola:** los pedidos apilados sobre otra rama. En el repo del arnés la rama se borra al entrar y la plataforma pasa el
   de arriba a main; no hubo ninguno. Tampoco están el cuidador designado en otra máquina, el reencolado de un intento
   que falló ni la pausa por firma del dueño.
 
