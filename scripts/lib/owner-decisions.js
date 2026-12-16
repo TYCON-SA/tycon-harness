@@ -67,6 +67,19 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // la emergencia (nivel 3), con el click de la persona: el mismo permiso que la firma en la terminal. Su guion es la
+  // biblioteca de la emergencia, no `harness.js sign`: el freno de seguridad frena todo `harness … sign` que corra un
+  // agente, también el pedido del cuadro. Nunca por delegación: el pase pide el click anotado por el gancho
+  emergency: {
+    guion: 'harness-sign.js',
+    ruta: path.join(ROOT, 'scripts', 'lib', 'harness-sign.js'),
+    comando: ['emergency'],
+    firma: 'emergency',
+    firmas: new Set(['emergency']),
+    cuerpo: (args, { cwd, casa } = {}) => require('./harness-sign.js').cuadroDeLaEmergencia(args, { cwd, casa }),
+    // lo que la firma en la terminal comprueba antes de preguntar (el motivo, el pedido vigente) ya lo comprueba el cuerpo
+    chequeo: () => ({ ok: true }),
+  },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
@@ -396,6 +409,7 @@ function main(argv) {
       '     node owner-decisions.js status <código>',
       `Los tipos: ${Object.entries(TIPOS).map(([k, t]) => `${k} (${t.guion} ${t.comando.join(' ')})`).join(', ')}. Por ejemplo:`,
       '  request adhoc-lane -- adhoc set \'{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":["<ruta>"]}\' [--for-session <id>] [--repo <carpeta>]',
+      '  request emergency -- emergency --reason "<por qué>" (--request <número del cartel del freno> | --commit)',
       '',
     ].join('\n'));
     return 2;
