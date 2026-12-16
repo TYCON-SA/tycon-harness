@@ -28,7 +28,8 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *   node suite-freshness.js state <repo>                    → JSON {git, state_hash, code_files}
  *   node suite-freshness.js check <repo> [tests-result.json] → veredicto por exit code:
  *       0 = FRESCO (el artefacto verde midió exactamente este código)
- *       5 = STALE  (hubo cambios de código desde la corrida → re-correr test-gate.sh)
+ *       5 = STALE  (hubo cambios de código desde la corrida, o la corrida fue con filtro → correr test-gate.sh sin
+ *                   --touched)
  *       6 = SIN DATOS (no hay artefacto, no era verde, o no registró code_state)
  *   Los exit codes no pisan los de test-gate.sh (0/2/3/4): un consumidor puede
  *   encadenarlos sin ambigüedad.
@@ -161,6 +162,27 @@ function compareSiblings(art) {
   return { stale, noData };
 }
 
+/** Qué corridas de la constancia fueron con filtro: `.` por la propia, el nombre de cada repo hermano filtrado. */
+function filteredRuns(art) {
+  const out = esFiltrada(art) ? ['.'] : [];
+  for (const c of Array.isArray(art.companions) ? art.companions : []) {
+    if (!c || !c.artifact) continue;
+    try {
+      if (esFiltrada(JSON.parse(fs.readFileSync(c.artifact, 'utf8')))) out.push(path.basename(c.root || c.artifact));
+    } catch (_e) { /* un hermano sin constancia legible lo mide compareSiblings */ }
+  }
+  return out;
+}
+/** Una constancia con filtro: la propia o la de alguna de sus partes (un total de partes). */
+function esFiltrada(art) {
+  if (!art) return false;
+  if (art.filtered_run) return true;
+  return (Array.isArray(art.parts) ? art.parts : []).some((x) => {
+    if (x && x.filtered) return true;
+    try { return Boolean(x && x.artifact && JSON.parse(fs.readFileSync(x.artifact, 'utf8')).filtered_run); } catch (_e) { return false; }
+  });
+}
+
 /**
  * Compara el estado actual contra el que registró la última corrida del gate. Con repos hermanos en la constancia
  * (`companions`), el verde que cuenta es el total (`all_green`) y se compara también la huella de cada hermano: un
@@ -173,6 +195,14 @@ function checkFreshness(repoDir, testsResultPath) {
   let art;
   try { art = JSON.parse(fs.readFileSync(artPath, 'utf8')); } catch (_e) {
     return { status: 'no-data', reason: `no se pudo leer ${artPath} — no hay corrida que validar` };
+  }
+  // Un verde con filtro («Correr las pruebas» con `--touched`) no es el de la suite completa: al salir de los revisores
+  // corre la completa una vez, aunque el código no haya cambiado. Vale igual si el filtrado es un repo hermano o una parte
+  // (un total de partes no registra code_state: se pregunta antes)
+  const filtrados = filteredRuns(art);
+  if (filtrados.length) {
+    return { status: 'stale', filtered: true,
+      reason: `la corrida de ${art.ts || 's/f'} fue con filtro (sólo lo tocado${filtrados.length > 1 || filtrados[0] !== '.' ? `: ${filtrados.join(', ')}` : ''}): falta la suite completa — correr test-gate.sh sin --touched` };
   }
   const rec = art.code_state;
   if (!rec || !rec.state_hash) {
@@ -209,7 +239,7 @@ function checkFreshness(repoDir, testsResultPath) {
   };
 }
 
-module.exports = { codeState, siblingStates, checkFreshness, CODE_RE, isCodeFile };
+module.exports = { codeState, siblingStates, checkFreshness, filteredRuns, CODE_RE, isCodeFile };
 
 if (require.main === module) {
   const [cmd, repoDir, artPath] = process.argv.slice(2);

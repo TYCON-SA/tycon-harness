@@ -317,13 +317,18 @@ test('HT5b Turno_PortonGrande_Sale75 — por el portón de verdad: con el turno 
   assert.ok(!fs.existsSync(path.join(repo, '.advisors', 'tests-result.json')), 'no queda un resultado que se lea como de esta corrida');
 });
 
-test('HT5c SuiteTurn_ClosedCoordinator_NoTurn_AndCliErrors — con la coordinadora cerrada no se pide; la línea de comandos dice lo que está mal', (t) => {
+test('HT5c SuiteTurn_ClosedCoordinator_StillTakes_AndCliErrors (T-1348) — con la coordinadora cerrada el turno se sigue pidiendo; la línea de comandos dice lo que está mal', (t) => {
   const m = toy();
   fs.writeFileSync(path.join(m.home, '.claude', 'sessions', `${COORD}.json`), JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, sessionId: COORD, name: 'Coordinadora', nameSource: 'user', status: 'idle', statusUpdatedAt: Date.now(), cwd: m.root }));
   const other = otherProcess(t);
   fs.mkdirSync(path.dirname(HT.turnFile(m.home)), { recursive: true });
   fs.writeFileSync(HT.turnFile(m.home), JSON.stringify({ pid: other, session: 'Uma', what: 'x', at: Date.now() }));
-  assert.deepStrictEqual(HT.take({ home: m.home, arnes: m.arnes, env: {}, pid: process.pid }), { ok: true, taken: false, message: null });
+  assert.strictEqual(HT.relayGap({ home: m.home, arnes: m.arnes, env: {} }), true);
+  // la segunda toma el otro lugar y lo publica: sin lugar publicado, la coordinadora nueva lo vería libre
+  const r = HT.take({ home: m.home, arnes: m.arnes, env: {}, pid: process.pid, readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(r.taken, true, r.message);
+  assert.deepStrictEqual(HT.holders({ home: m.home }).map((h) => h.pid).sort(), [other, process.pid].sort());
+  HT.release({ home: m.home, pid: process.pid });
   const cli = path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js');
   const run = (...a) => spawnSync(process.execPath, [cli, ...a], { env: machineEnv(m), encoding: 'utf8' });
   assert.strictEqual(run('take', '--process', 'abc').status, 2);
@@ -1144,9 +1149,71 @@ test('Turno_ConCoordinadora_EsperaElArranca (T10) @story-8.274 @ac-12 @ac-14', (
   fs.rmSync(HT.slotFiles(manual.home)[0]);
   assert.strictEqual(asSid(manual, 's-uma', { env: { CLAUDE_CODE_SESSION_ID: 's-uma', TYCON_SUITE_TURN: '1' } }).taken, true);
   HT.release({ home: manual.home, pid: process.pid });
-  // con la coordinadora cerrada, todo vuelve a lo de hoy: el portón en espera corre
+  // con la coordinadora cerrada (el hueco del relevo, T-1348) no hay fila ni «arrancá»: el portón en espera toma el
+  // turno libre y publica su lugar
   addSession(m, COORD, 'Coordinadora', deadPid());
-  assert.deepStrictEqual(asSid(m, 's-ana'), { ok: true, taken: false, message: null });
+  const enElHueco = asSid(m, 's-ana');
+  assert.strictEqual(enElHueco.taken, true, enElHueco.message);
+  assert.deepStrictEqual(HT.holders({ home: m.home }).map((h) => h.sid), ['s-ana']);
+  HT.release({ home: m.home, pid: process.pid });
+});
+
+// T-1348 (modelo HeavyTurn.tla, T1): en el hueco del relevo de la coordinadora (la vieja cerrada, la nueva sin designar)
+// `take` devolvía ok sin tomar ni publicar lugar. Contraejemplos de TLC: dos corriendo → relevo → arranca una tercera
+// (AtMostTwo); una corriendo → relevo → el pase arranca a su lado (NoRunBesidePass).
+// 🔴 mutación: volver a pedir la coordinadora viva en `coordinator` deja correr la tercera y no frena el pase.
+test('HT-T1348 Relevo_ElTurnoSeSiguePidiendo — en el hueco del relevo no corren más de dos ni una al lado del pase', (t) => {
+  const m = toy();
+  addSession(m, COORD, 'Coordinadora', deadPid());
+  const a = otherProcess(t);
+  const b = otherProcess(t);
+  slotOf(m, 0, a);
+  slotOf(m, 1, b);
+  // AtMostTwo: con dos corriendo, la tercera espera, también en el relevo
+  const tercera = asSid(m, 's-uma', { readMemory: () => ({ pct: 90 }) });
+  assert.strictEqual(tercera.ok, false, 'una tercera en el hueco del relevo');
+  assert.match(tercera.message, /Ya corren dos ejecuciones grandes/);
+  // sin fila: nadie podría dar el «arrancá»
+  assert.ok(!fs.existsSync(waitFile(m, 's-uma')), 'en el relevo nadie anota la fila');
+  // NoRunBesidePass, del lado del pase: con una corriendo, el turno del pase (pipeline) frena
+  fs.rmSync(HT.slotFiles(m.home)[1]);
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const turno = COORDJS.adversarialTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' } });
+  assert.ok(turno && turno.waiting_turn, 'el pase espera a la ejecución grande en el relevo');
+  assert.match(turno.turn, /relevo/);
+  // y del lado de la ejecución: con un pase en vuelo, en el relevo no arranca
+  fs.rmSync(HT.slotFiles(m.home)[0]);
+  assert.strictEqual(COORDJS.adversarialTurn({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' } }), null, 'sin nada corriendo, el pase sale');
+  addSession(m, 's-otra', 'Otra');
+  passMarker(m, 's-otra', '9.9', 5);
+  const alLado = asSid(m, 's-uma');
+  assert.strictEqual(alLado.ok, false, 'una ejecución al lado de un pase en el relevo');
+  assert.match(alLado.message, /pase adversarial en vuelo/);
+  // el pase ágil (sin proceso) que salió en el relevo publica su lugar: el take de otra sesión lo ve y espera
+  fs.rmSync(path.join(stateDir(m.home), 'active', 's-otra.json'));
+  assert.strictEqual(asSid(m, 's-uma').taken, true, 'sin pase, la ejecución toma su lugar');
+  HT.release({ home: m.home, pid: process.pid });
+  HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
+  const trasElAgil = asSid(m, 's-uma');
+  assert.strictEqual(trasElAgil.ok, false, 'una ejecución al lado del pase ágil del relevo');
+  assert.match(trasElAgil.message, /pase adversarial en vuelo/);
+  // uno por sesión: cada agente del abanico pisa el mismo lugar, no suma otro
+  HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
+  assert.deepStrictEqual(fs.readdirSync(path.join(stateDir(m.home), 'coordination', 'passes-running')), ['relay-s-otra.json']);
+  // con el archivo de la sesión del pase a medio escribir, en la duda cuenta: no se borra y la ejecución espera
+  fs.writeFileSync(path.join(m.home, '.claude', 'sessions', 's-otra.json'), '{"pid": ');
+  assert.strictEqual(asSid(m, 's-uma').ok, false, 'con la sesión del pase ilegible');
+  assert.ok(fs.existsSync(path.join(stateDir(m.home), 'coordination', 'passes-running', 'relay-s-otra.json')), 'el lugar sigue');
+  // con la sesión del pase cerrada, deja de contar: la ejecución toma su lugar
+  addSession(m, 's-otra', 'Otra', deadPid());
+  const trasElCierre = asSid(m, 's-uma');
+  assert.strictEqual(trasElCierre.taken, true, trasElCierre.message);
+  HT.release({ home: m.home, pid: process.pid });
+  // sin designación ninguna (la nube, la CI) sigue sin pedirse
+  const libre = toy({ designated: false });
+  slotOf(libre, 0, a);
+  slotOf(libre, 1, b);
+  assert.deepStrictEqual(HT.take({ home: libre.home, arnes: libre.arnes, env: {}, pid: process.pid }), { ok: true, taken: false, message: null });
 });
 
 // 🔴 mutación: una reserva como un lugar con proceso vence al instante (el de `reserve` termina enseguida).
@@ -1688,4 +1755,107 @@ test('HT-T1295 SuiteTurn_Suspended_RunsWithoutTurn — con el modo suspendido en
   const c = HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 'otra', ...ONE_TURN }, pid: process.pid, what: 'suites.json' });
   assert.strictEqual(c.ok, false);
   assert.ok(!fs.existsSync(path.join(stateDir(m.home), 'suspension')), 'la casa de prueba no anota nada');
+});
+
+// T-1349 (modelo HeavyTurn.tla, T2, PassGetsTurn): la reserva del pase sale sólo con el turno libre del todo. Si `grant`
+// no mira el orden de la fila, dos portones que llegaron después del pase y se turnan el «arrancá» lo dejan esperando
+// para siempre. Con el «arrancá» sólo para la primera de la fila, el pase siempre llega.
+// 🔴 mutación: sin `passAheadInQueue` en `grant`, el «arrancá» a quien llegó después del pase sale.
+test('HT-T1349 Grant_PaseEnLaFila_VaPrimero — con la primera de la fila esperando un pase, el «arrancá» a quien llegó después se niega salvo --replace', () => {
+  const m = toy();
+  addSession(m, 's-pase', 'Pase');
+  addSession(m, 's-ana', 'Ana');
+  const now = Date.now();
+  const coord = { CLAUDE_CODE_SESSION_ID: COORD };
+  HT.noteWait(m.home, 's-pase', 'pase adversarial de la 9.9', now - 10 * 60000);
+  HT.noteWait(m.home, 's-uma', '120 suites de repo', now - 5 * 60000);
+  const negado = grantAs(m, COORD, 's-uma', { priorityHead: null });
+  assert.strictEqual(negado.ok, false, 'el «arrancá» a quien llegó después del pase');
+  assert.strictEqual(negado.code, 2);
+  assert.match(negado.message, /primero espera Pase su pase/);
+  assert.match(negado.message, /--replace/);
+  assert.ok(!fs.existsSync(coordFile(m, 'suite-grant.json')), 'no se escribió el «arrancá»');
+  // el turno de sesión tampoco se le adelanta
+  assert.strictEqual(grantAs(m, COORD, 's-uma', { priorityHead: null, wide: true }).ok, false);
+  // pasarla es explícito
+  const pisado = grantAs(m, COORD, 's-uma', { priorityHead: null, replace: true });
+  assert.strictEqual(pisado.ok, true, pisado.message);
+  HT.releaseGrant({ home: m.home, arnes: m.arnes, env: coord, to: 's-uma' });
+  // quien llegó antes que el pase va en orden
+  HT.noteWait(m.home, 's-ana', '80 suites de repo', now - 20 * 60000);
+  const enOrden = grantAs(m, COORD, 's-ana', { priorityHead: null });
+  assert.strictEqual(enOrden.ok, true, enOrden.message);
+  HT.releaseGrant({ home: m.home, arnes: m.arnes, env: coord, to: 's-ana' });
+  HT.dropWait(m.home, 's-ana');
+  // sin espera anotada, quien pide el «arrancá» llegó último: va detrás del pase
+  assert.strictEqual(grantAs(m, COORD, 's-ana', { priorityHead: null }).ok, false, 'sin espera anotada');
+  // la primera de la fila, con su pase, recibe la reserva (owner-wait)
+  const reserva = HT.giveTurn({ home: m.home, arnes: m.arnes, env: coord, to: 's-pase', what: 'pase adversarial de la 9.9', priorityHead: null });
+  assert.strictEqual(reserva.ok, true, reserva.message);
+  assert.strictEqual(reserva.como, 'reserva');
+});
+
+// 🔴 mutación: mirar sólo la cabeza de la fila deja pasar el «arrancá» con un pase detrás de un portón; tomar la hora del
+// destino sólo de suite-waits/ le niega el «arrancá» a quien se anotó con la nota de espera de turno antes que el pase.
+test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un portón también va primero; la nota de espera cuenta la hora del destino', () => {
+  const m = toy();
+  addSession(m, 's-pase', 'Pase');
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const now = Date.now();
+  // fila: Ana (portón, hace 20 min), Pase (hace 10), Uma (portón, hace 5)
+  HT.noteWait(m.home, 's-ana', '80 suites de repo', now - 20 * 60000);
+  HT.noteWait(m.home, 's-pase', 'pase adversarial de la 9.9', now - 10 * 60000);
+  HT.noteWait(m.home, 's-uma', '120 suites de repo', now - 5 * 60000);
+  const negado = grantAs(m, COORD, 's-uma', { priorityHead: null });
+  assert.strictEqual(negado.ok, false, 'Uma llegó después del pase, aunque la cabeza sea un portón');
+  assert.match(negado.message, /primero espera Pase su pase/);
+  // Ana llegó antes que el pase: va en orden
+  const ana = grantAs(m, COORD, 's-ana', { priorityHead: null });
+  assert.strictEqual(ana.ok, true, ana.message);
+  // Bea se anotó sólo con la nota de espera de turno, antes que el pase: también va en orden
+  const doing = path.join(stateDir(m.home), 'doing');
+  fs.mkdirSync(doing, { recursive: true });
+  const hace15 = new Date(now - 15 * 60000).toISOString();
+  fs.writeFileSync(path.join(doing, 's-bea.json'), JSON.stringify({ at: hace15, waitingFor: 'turno de portón', waitingSince: hace15, waitingKind: 'turno' }));
+  const bea = grantAs(m, COORD, 's-bea', { priorityHead: null });
+  assert.strictEqual(bea.ok, true, bea.message);
+});
+
+// Modelo HeavyTurn.tla, T4 (GatesGetTurn): el portón con su «arrancá», una ejecución corriendo y la memoria debajo del piso
+// del segundo lugar no lo puede tomar. El «arrancá» vencía y lo sacaba de la fila; al pedir de nuevo quedaba atrás, y si la
+// memoria acompañaba en contra cada vez, no entraba nunca.
+// 🔴 mutación: no marcar el «arrancá» que frenó la memoria, o no mirar la marca en la fila de heavy-turn o en la de la
+// coordinadora, saca al portón de la fila o lo anota de nuevo atrás.
+test('Turno_ArrancaQueFrenoLaMemoria_AlVencerNoSacaDeLaFila', (t) => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  slotOf(m, 0, otherProcess(t));
+  const desde = Date.now() - 30 * 60000;
+  fs.mkdirSync(path.dirname(waitFile(m, 's-ana')), { recursive: true });
+  fs.writeFileSync(waitFile(m, 's-ana'), JSON.stringify({ sid: 's-ana', what: '120 suites de repo', at: desde }));
+  const dado = Date.now() - 60000;
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-ana', by: COORD, at: dado }));
+  const baja = asSid(m, 's-ana', { readMemory: () => ({ pct: 10 }) });
+  assert.deepStrictEqual([baja.ok, baja.taken], [false, false]);
+  assert.match(baja.message, /memoria libre/);
+  const marcado = JSON.parse(fs.readFileSync(coordFile(m, 'suite-grant.json'), 'utf8'));
+  assert.ok(Number.isFinite(marcado.memoryBlocked), 'el «arrancá» queda marcado como frenado por la memoria');
+  // vence: pasan los 10 minutos con la marca puesta
+  const vencido = Date.now() - 11 * 60000;
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ ...marcado, at: vencido }));
+  assert.deepStrictEqual(HT.queueAhead(m.home, 's-uma', Date.now()).map((w) => w.sid), ['s-ana'], 'sigue en la fila de heavy-turn');
+  // la fila de la coordinadora, con los «arrancá» como los pasa su estado (la marca tiene que llegar hasta ahí)
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const { turnGrants } = COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 10 }) });
+  const deAna = turnGrants.filter((g) => g.to === 's-ana');
+  assert.deepStrictEqual(deAna.map((g) => [g.inForce, Number.isFinite(g.memoryBlocked)]), [[false, true]]);
+  const fila = COORDJS.turnQueue({ suiteWaiting: [{ sid: 's-ana', since: desde, worked: false }], turnGrants }, COORD, null);
+  assert.deepStrictEqual(fila.map((x) => x.sid), ['s-ana'], 'sigue en la fila de la coordinadora');
+  // al pedir de nuevo, conserva su hora: no pasa atrás
+  asSid(m, 's-ana', { readMemory: () => ({ pct: 10 }) });
+  assert.strictEqual(JSON.parse(fs.readFileSync(waitFile(m, 's-ana'), 'utf8')).at, desde);
+  // el que venció sin que lo intentara sí la saca, como siempre (T-1044)
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-ana', by: COORD, at: vencido }));
+  assert.deepStrictEqual(HT.queueAhead(m.home, 's-uma', Date.now()).map((w) => w.sid), []);
 });

@@ -682,13 +682,13 @@ Antes de continuar a «Probar en vivo», correr (barato — ~50ms, no ejecuta ni
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/suite-freshness.js check <repo_path>
 ```
 
-- **exit 0 (FRESCO)** → el verde del cierre de «Correr las pruebas» midió exactamente el código actual →
-  continuar a «Probar en vivo». Es el caso común (1 sola iteración, sin fixes): cero corridas extra.
-- **exit 5 (STALE)** → hubo cambios de código desde ese verde: re-correr
-  `test-gate.sh <repo_path> <story_path>` **UNA vez** (anunciando "suite completa, ~90s") y
-  seguir con su resultado. Esta re-corrida ES la ejecución del pipeline de
-  `test-execution-discipline.md` regla 2, desplazada al código final — no una segunda: se paga
-  una sola vez al converger, NUNCA una por iteración.
+- **exit 0 (FRESCO)** → el verde de la suite completa midió exactamente el código actual → continuar a «Probar en
+  vivo». Pasa cuando «Correr las pruebas» no pudo filtrar y corrió entero, sin arreglos después.
+- **exit 5 (STALE)** → el verde fue con filtro («Correr las pruebas» con `--touched`: el caso común) o hubo cambios de
+  código desde ese verde: correr `test-gate.sh <repo_path> <story_path>` **sin `--touched`, UNA vez** (anunciando "suite
+  completa, ~90s") y seguir con su resultado. Ésta ES la ejecución de la suite completa del pipeline
+  (`test-execution-discipline.md` regla 2), con el código final: se paga una sola vez al converger, NUNCA una por
+  iteración. «Preparar el pull request» no cierra mientras la constancia siga siendo la filtrada.
 - **exit 6 (SIN DATOS)** → artefacto viejo (sin `code_state`), un freno, o repo sin git:
   avisar en una línea y continuar — el DoD checker («Probar en vivo») sigue de red, como hasta ahora.
 

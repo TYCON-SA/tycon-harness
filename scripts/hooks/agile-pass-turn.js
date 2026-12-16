@@ -139,6 +139,16 @@ function esPase(toolName, toolInput) {
 function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   if (!esPase(toolName, toolInput)) return { status: 'fuera', message: null };
   const coord = d.coordinadora();
+  // en el hueco del relevo (T-1348) no hay quién dé turno ni reserva: el pase arranca y deja su lugar publicado
+  // (`relevo`, que responder anota), salvo al lado de una ejecución grande, de otra sesión o de la propia, que el turno
+  // sigue contando
+  if (!coord && sid && d.relevo && d.relevo() && !d.tieneCorrida(sid)) {
+    const runs = d.corriendo ? d.corriendo() : [];
+    if (!runs.length) return { status: 'relevo', message: null };
+    const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
+    return { status: modo === 'block' ? 'freno' : 'aviso',
+      message: `Lanzás ${que}, pero corre ${runs.join(' y ')}, y la coordinadora se cerró (relevo): un pase no va al lado de una ejecución grande. Lanzalo cuando termine.${modo === 'block' ? '' : ' Hoy sólo se avisa.'}` };
+  }
   if (!coord || !sid || coord === sid || d.tieneCorrida(sid)) return { status: 'fuera', message: null };
   // el modo suspendido del perfil en el repo de la sesión (T-1304): el pase no pide turno ni reserva, ni entra a la fila;
   // el único límite es el piso de memoria del pase (heavy-turn.js suspendedPass)
@@ -248,10 +258,13 @@ function lectores(home, now, cwd, sid = null) {
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   return {
     coordinadora: () => {
-      if (!HT.coordinator({ home, env: process.env })) return null;
+      if (!HT.coordinator({ home, env: process.env }) || !HT.designatedAlive(home)) return null;
       const v = designacionVigente({ home });
       return v && !v.error && v.sesion ? v.sesion : null;
     },
+    // el hueco del relevo (T-1348): la coordinadora designada se cerró y no hay otra
+    relevo: () => HT.relayGap({ home, env: process.env }),
+    publicarPase: (s, que) => HT.relayPassStarted({ home, sid: s, what: que === 'Workflow' ? 'Workflow (pase)' : 'pase adversarial', now }),
     // un marcador que se lee como marcador: un archivo vacío o ilegible en su lugar no saca a la sesión del turno (T-1039)
     tieneCorrida: (sid) => {
       try {
@@ -335,6 +348,8 @@ function responder(ev, env, leer, modo = MODO) {
   if ((r.status === 'con-turno' || r.status === 'suspendido') && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
   // el pase que sale con la reserva no deja marcador: la reserva queda marcada como lanzada, y ya no da el segundo lugar
   if (r.status === 'con-turno' && r.via === 'reserve' && d && typeof d.markLaunched === 'function') { try { d.markLaunched(sid); } catch { /* sin marca, el segundo lugar puede darse */ } }
+  // el pase que sale en el hueco del relevo publica su lugar: el take de otra sesión lo ve como un pase en vuelo
+  if (r.status === 'relevo' && d && typeof d.publicarPase === 'function') { try { d.publicarPase(sid, toolName); } catch { /* sin lugar, la fila lo dice */ } }
   let salida = null;
   if (r.message && r.status === 'freno') salida = { systemMessage: `⛔ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.message } };
   else if (r.message) salida = { systemMessage: `⚠️ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.message } };

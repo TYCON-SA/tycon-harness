@@ -1265,7 +1265,8 @@ De fábrica, las dos opciones nuevas están en lo más seguro: la firma delegada
   quien mantiene.
 
 - **Aviso de espera**: cuántos minutos espera una ejecución a una persona antes de avisar. Los minutos llegan a todas las
-  máquinas. Si el aviso corre no se cambia acá: nace apagado y corre sólo en la máquina que puso `TYCON_WAIT_NOTICE=1`. Con una coordinadora designada y viva, al primer plazo la espera le
+  máquinas. El aviso nace apagado: corre sólo en la máquina que puso `TYCON_WAIT_NOTICE=1`, y el sitio no lo prende ni lo
+  apaga. Con una coordinadora designada y viva, al primer plazo la espera le
   llega a ella, en su próximo turno, y al dueño recién al segundo: los minutos desde que empezó la espera (30 de
   fábrica), si sigue sin resolver. Si la sesión espera a otra sesión (un turno que le pidió a la coordinadora), el dueño
   se entera a un plazo propio (120 minutos de fábrica). Sin coordinadora, el aviso va al dueño al primer plazo. Queda en
