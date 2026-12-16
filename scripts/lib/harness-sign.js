@@ -387,8 +387,8 @@ function leerElPedido(args) {
 
 /**
  * Lo que dice el cuadro de la emergencia (owner-decisions.js `cuerpo`): `{ texto, fuente, detalle }` o `{ problema }`.
- * Empieza diciendo que es una emergencia y qué suspende; el comando entero va al detalle, y `fuente` es la huella de lo
- * que la pregunta recorta. Con un pedido que ya no está (usado o vencido), no hay qué preguntar.
+ * Empieza diciendo que es una emergencia y qué suspende, con el comando y el motivo enteros; `fuente` es la huella de lo
+ * que se firma, que `porLaDecision` vuelve a mirar. Con un pedido que ya no está (usado o vencido), no hay qué preguntar.
  */
 function cuadroDeLaEmergencia(args, { casa, cwd, ahora = Date.now() } = {}) {
   const p = leerElPedido(args);
@@ -401,14 +401,24 @@ function cuadroDeLaEmergencia(args, { casa, cwd, ahora = Date.now() } = {}) {
   }
   const repo = p.commit ? repoDe(cwd || process.cwd()) : null;
   const vista = aLaVista(comando);
+  // la pregunta lleva el comando y el motivo enteros, como la terminal: el gancho sólo ve la pregunta, y lo que vaya al
+  // detalle de una opción lo arma la sesión. Lo que no entra entero no se pregunta: se firma en la terminal
+  if (vista.visto.length > TOPE_COMANDO) return { problema: `el comando tiene ${vista.visto.length} caracteres y en el cuadro entran enteros hasta ${TOPE_COMANDO}: esta emergencia se firma en la terminal de la persona` };
+  const motivo = una(p.motivo, Infinity);
+  if (motivo.length > TOPE_MOTIVO) return { problema: `el motivo tiene ${motivo.length} caracteres y en el cuadro entran enteros hasta ${TOPE_MOTIVO}: acortalo` };
   const raro = vista.raro ? ' ⚠️ El comando trae caracteres que no se ven, escritos como \\u{…}: aprobá sólo si sabés por qué están.' : '';
   const que = p.commit
     ? `suspende el control del catálogo de producción para el próximo commit en ${repo}`
-    : `suspende el freno de seguridad para este comando: ${una(vista.visto, 160)}`;
-  const texto = `⚠️ EMERGENCIA (nivel 3): ${que}, una sola vez y por ${VENCE_MIN} minutos. Motivo: «${una(p.motivo, 200)}».${raro}`;
+    : `suspende el freno de seguridad para este comando: ${vista.visto}`;
+  const texto = `⚠️ EMERGENCIA (nivel 3): ${que}, una sola vez y por ${VENCE_MIN} minutos. Motivo: «${motivo}».${raro}`;
   const detalle = p.commit ? [`Repo: ${repo}`, `Motivo: ${p.motivo}`] : ['Comando entero:', vista.visto, `Motivo: ${p.motivo}`];
-  return { texto, fuente: sha256(JSON.stringify({ comando, repo, motivo: p.motivo })).slice(0, 12), detalle };
+  return { texto, fuente: huellaDeLoFirmado({ comando, repo, motivo: p.motivo }), detalle };
 }
+// lo que entra entero en la pregunta del cuadro
+const TOPE_COMANDO = 600;
+const TOPE_MOTIVO = 300;
+// la huella de lo que se firma con el click: el comando, el repo del commit y el motivo
+const huellaDeLoFirmado = ({ comando, repo, motivo }) => sha256(JSON.stringify({ comando, repo, motivo })).slice(0, 12);
 
 /**
  * `emergency …`, lanzado por el gancho del click: firma la emergencia con el pase de la decisión. `{ code, lines }`: 0
@@ -429,6 +439,11 @@ function porLaDecision({ argv = process.argv.slice(1), env = process.env, casa, 
     if (!pedido.ok) return no(1, `emergency: ${pedido.error}`);
     comando = pedido.pedido.comando;
   }
+  // lo que se firma es lo que se leyó acá: tiene que ser lo que vio la persona (la huella guardada con la decisión). El
+  // pase vuelve a leer el pedido por su cuenta, y un archivo cambiado y vuelto entre las dos lecturas no pasa por acá
+  const vista = OD.leer(deLaCuenta, codigo);
+  if (!vista.ok) return no(1, `emergency: ${vista.motivo}`);
+  if (vista.d.fuente !== huellaDeLoFirmado({ comando, repo: p.commit ? repoDe(cwd) : null, motivo: p.motivo })) return no(1, `emergency: lo que se firmaría no es lo que mostró el cuadro de la decisión ${codigo}: pedila de nuevo`);
   // el pase gasta el click de la persona: vale sólo con la decisión tomada por el gancho y el mismo comando, y si lo que
   // dice el cuadro cambió desde la pregunta (otro pedido con ese número, otro repo), no firma
   const pase = OD.paseDelGuion({ codigo, firma: EMERGENCIA, argv, casa: deLaCuenta, sesion: env.CLAUDE_CODE_SESSION_ID, cwd });

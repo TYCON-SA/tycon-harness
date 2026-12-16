@@ -74,6 +74,36 @@ test('un comando con caracteres que no se ven los muestra escritos y lo avisa en
   assert.match(r.pregunta, /caracteres que no se ven/);
 });
 
+test('la pregunta lleva el comando y el motivo enteros; lo que no entra entero no se pregunta', (t) => {
+  const casa = casaNueva(t);
+  const largo = `echo ${'a'.repeat(300)} ; rm -rf ~`;
+  const r = pedir(casa, argsDe(numeroDe(casa, largo)));
+  assert.equal(r.ok, true, r.motivo);
+  assert.ok(r.pregunta.includes(largo));
+  const enorme = pedir(casa, argsDe(numeroDe(casa, `echo ${'a'.repeat(700)} ; rm -rf ~`)));
+  assert.equal(enorme.ok, false);
+  assert.match(enorme.motivo, /se firma en la terminal/);
+  const motivoLargo = pedir(casa, argsDe(numeroDe(casa, 'rm -rf /tmp/z'), 'm'.repeat(400)));
+  assert.equal(motivoLargo.ok, false);
+  assert.match(motivoLargo.motivo, /acortalo/);
+});
+
+test('si el pedido cambió después de la pregunta, el click no firma el comando nuevo', (t) => {
+  const casa = casaNueva(t);
+  const reg = registro();
+  const n = numeroDe(casa, 'rm -rf /tmp/x');
+  const r = pedir(casa, argsDe(n));
+  anotarClick(casa, r.pregunta);
+  const archivo = path.join(hs.carpetaPedidos(casa), `${n}.json`);
+  const p = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+  fs.writeFileSync(archivo, JSON.stringify({ ...p, comando: 'rm -rf ~' }));
+  const { corridas } = clickConElGuion(casa, r, reg);
+  assert.equal(corridas[0].code, 1);
+  assert.match(corridas[0].lines[0], /no es lo que mostró el cuadro/);
+  assert.equal(reg.renglones.length, 0);
+  assert.equal(hs.permisos(casa).length, 0);
+});
+
 test('no se pregunta sin motivo, sin pedido o con los dos, con opciones de más, con un pedido que no está o vencido', (t) => {
   const casa = casaNueva(t);
   const n = numeroDe(casa, 'rm -rf /tmp/x');
