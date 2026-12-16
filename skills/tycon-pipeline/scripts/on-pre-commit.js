@@ -74,14 +74,16 @@ if (require.main === module) {
 // ── fin de la red de arranque
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
-// El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (20 s,
+// El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (50 s,
 // TYCON_PRE_COMMIT_TIMEOUT_S, de 1 a 50), el commit no corre. Sin el reloj, la herramienta lo cortaría a los 600 s y el
-// commit correría. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+// commit correría. Si la biblioteca del reloj no carga, decide como antes, sin reloj. Con 20 s, en Windows una corrida
+// larga no llegaba a decidir: cada pregunta a git es un proceso que tarda unos 0,25 s, y el commit de cierre tardaba 11 s
+// o más y se cancelaba (T-1266). 50 s es el tope que ya tienen el freno de escrituras y los demás que preguntan mucho.
 if (require.main === module && require('worker_threads').isMainThread) {
   let reloj = null;
   try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
   if (reloj) {
-    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PRE_COMMIT_TIMEOUT_S),
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PRE_COMMIT_TIMEOUT_S, 50),
       nombre: 'on-pre-commit', que: 'el freno del commit', siCae: 'pasa' });
     return;
   }
