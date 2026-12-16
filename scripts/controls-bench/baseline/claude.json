@@ -1171,7 +1171,7 @@
     "dashboard-notice.js::fecha-futura-denuncia-sin-numeros": true,
     "dashboard-notice.js::fecha-apenas-adelantada-se-tolera": true,
     "dashboard-notice.js::maintainers-clone-stale-page-with-old-copy-is-unknown": true,
-    "correr.sh::pase-adversarial-lanzado-sin-resultado-frena-el-paso-8": true,
+    "correr.sh::pase-adversarial-lanzado-sin-resultado-no-traba-el-paso-8": true,
     "correr.sh::pase-adversarial-la-bandera-no-se-escribe-a-mano": true,
     "correr.sh::pase-adversarial-salteo-low-lo-anota-el-porton": true,
     "correr.sh::pase-adversarial-resultado-despues-del-lanzamiento-pasa": true,

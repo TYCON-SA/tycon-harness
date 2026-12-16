@@ -1822,7 +1822,8 @@ function aprobacionDelPedido(archivo) {
 
 /**
  * Una aprobación de la persona que no firmó nada vuelve a valer, una sola vez cada una: la marca se crea antes de
- * devolverla y es la misma de `devolverSiNoCorrio`. Sin poder dejar la marca, queda gastada. No tira.
+ * devolverla y es la misma de `devolverSiNoCorrio`. Sin poder dejar la marca (ya volvió una vez), queda gastada, y se
+ * anota como click perdido de la sesión (`anotarClickPerdido`): no se pierde en silencio (T-1315). No tira.
  */
 function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
   try {
@@ -1832,7 +1833,48 @@ function devolverLaAprobacion(casa, aprobacion, datos, aprobaciones) {
     fs.writeFileSync(path.join(marcas, aprobacion), `${JSON.stringify(datos)}\n`, { flag: 'wx' });
     oa.devolver(casa, { id: aprobacion });
     return true;
+  } catch (_) {
+    anotarClickPerdido(casa, datos && datos.sesion, { pedido: datos && datos.pedido, ts: datos && datos.ts });
+    return false;
+  }
+}
+
+// los clicks de la persona que se gastaron sin firmar nada, por sesión: los lee el próximo pedido de firma de esa sesión
+const carpetaDePerdidos = (casa) => path.join(carpeta(casa), 'perdidos');
+
+/** Anota un click perdido de `sesion`: el pedido que lo gastó (`<firma>--<destino>--<sesión>.json`) y la hora. No tira. */
+function anotarClickPerdido(casa, sesion, { pedido = null, ts = null } = {}) {
+  if (!SESION.test(String(sesion || ''))) return false;
+  try {
+    const dir = carpetaDePerdidos(casa);
+    fs.mkdirSync(dir, { recursive: true });
+    const firma = pedido ? String(pedido).split('--')[0] : null;
+    fs.appendFileSync(path.join(dir, `${sesion}.jsonl`), `${JSON.stringify({ ts: ts || new Date().toISOString(), firma })}\n`, { mode: 0o600 });
+    return true;
   } catch (_) { return false; }
+}
+
+/**
+ * El aviso de los clicks perdidos de `sesion`, una sola vez: lo lee y aparta el archivo. Sin ninguno, null. Lo dice el
+ * freno en su respuesta al próximo comando de firma de esa sesión, que es cuando hace falta el click nuevo.
+ */
+function avisoDeClicksPerdidos(casa, sesion, ahora = Date.now(), { paraLaPersona = false } = {}) {
+  if (!SESION.test(String(sesion || ''))) return null;
+  const f = path.join(carpetaDePerdidos(casa), `${sesion}.jsonl`);
+  const apartado = `${f}.avisado-${ahora}`;
+  try { fs.renameSync(f, apartado); } catch (_) { return null; }
+  let filas = [];
+  try { filas = fs.readFileSync(apartado, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean); } catch (_) { filas = []; }
+  if (!filas.length) return null;
+  const firmas = [...new Set(filas.map((x) => x.firma).filter(Boolean))];
+  const de = firmas.length ? ` (${firmas.map((x) => `«${x}»`).join(', ')})` : '';
+  // lo gastado es la aprobación de la persona: un click o un «aprobado» escrito
+  if (paraLaPersona) {
+    const tuyas = filas.length === 1 ? 'Una aprobación tuya se gastó' : `${filas.length} aprobaciones tuyas se gastaron`;
+    return `${tuyas} sin firmar nada${de}: su pedido quedó sin usar otra vez, y una aprobación vuelve a valer una sola vez. Para esa firma hace falta aprobar de nuevo.`;
+  }
+  const cuantos = filas.length === 1 ? 'Una aprobación de la persona se gastó' : `${filas.length} aprobaciones de la persona se gastaron`;
+  return `${cuantos} sin firmar nada${de}: su pedido quedó sin usar otra vez, y una aprobación vuelve a valer una sola vez. Decíselo a la persona en una línea: para esa firma hace falta aprobar de nuevo.`;
 }
 
 /**
@@ -3691,7 +3733,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 }
 
 module.exports = { constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
-  rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
+  anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
@@ -3710,6 +3752,10 @@ if (require.main === module) {
       // que no vence el comando de un agente, en `vencerPedidos`)
       vencerPorComando(evento);
       r = decidir({ evento, escapes });
+      // un click de la persona que se gastó sin firmar (T-1315): lo dice la respuesta a este pedido de firma
+      // un comando que no pide firma (`none`) no lo lee: queda para el próximo que sí
+      const perdidos = ['deny', 'ask'].includes(r.decision) ? avisoDeClicksPerdidos(casaDeLaCuenta(), evento && evento.session_id, Date.now(), { paraLaPersona: r.decision === 'ask' }) : null;
+      if (perdidos) r = r.decision === 'deny' ? { ...r, texto: `${r.texto} ${perdidos}` } : { ...r, aviso: r.aviso ? `${r.aviso} ${perdidos}` : perdidos };
       // en Windows, lo que anda en esta consola reemplaza la ventana, el cuadro y el «aprobado» del cartel (@story-8.319)
       if (r.decision === 'deny') { try { r.ofrece = ofreceTrasDecidir(r, { evento, escapes }); } catch (_) { r.ofrece = ''; } }
     } catch (e) { r = negarCon(`no pude decidir la firma (${e.message})`, escapes.filter((id) => firmaDe(id))); }

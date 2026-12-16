@@ -627,7 +627,7 @@ test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
   oa.anotar(c.casa, { id: 'click-1', ...click });
   const r = oa.buscar({ casa: c.casa, sesion: 'ses-a', cuadro: despues, ahora, validar: () => ({ ok: true }) });
   assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.motivo, 'lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(r.motivo, oa.LO_MOSTRADO_CAMBIO);
   // y para el mismo cuadro de antes, el click sí se encuentra
   assert.strictEqual(oa.buscar({ casa: c.casa, sesion: 'ses-a', cuadro: antes, ahora, validar: () => ({ ok: true }) }).ok, true);
   // ídem con el diff de un control: otro contenido en la punta, otro sello y la misma frase
@@ -639,7 +639,7 @@ test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
   const firmado = conFirma('control-change')(cc, cmd);
   assert.notStrictEqual(firmado.sello, visto.sello);
   oa.anotar(cc.casa, { id: 'click-2', tipo: 'click', sesion: 'ses-a', ts, tool_use_id: 'toolu_2', pregunta: visto.pregunta, respuesta: visto.opciones[0] });
-  assert.strictEqual(oa.buscar({ casa: cc.casa, sesion: 'ses-a', cuadro: firmado, ahora, validar: () => ({ ok: true }) }).motivo, 'lo que se mostró cambió: pedí el cuadro de nuevo');
+  assert.strictEqual(oa.buscar({ casa: cc.casa, sesion: 'ses-a', cuadro: firmado, ahora, validar: () => ({ ok: true }) }).motivo, oa.LO_MOSTRADO_CAMBIO);
 });
 
 // 🔴 Falla con: un corte que no se ve: una línea larga o una lista de archivos que se cae sin aviso.

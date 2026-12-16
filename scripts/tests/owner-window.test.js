@@ -5560,3 +5560,29 @@ test('T-816 ReviewAnswerPlan_CuartaVueltaPropia_PideLaVueltaExtra @fix-T-816', (
   const partes = require('../lib/signature-sources.js').partesDe({ firma: 'extra-round', palabras: ['marker', 'review-answer', '--kind', 'plan', '--choice', 'review'], marcador: null });
   assert.match(partes.queHace[0], /cuarta vuelta de la revisión del plan/);
 });
+
+test('OwnerWindow_ClickQueYaVolvio_SePierdeAvisado — @fix-T-1315', (t) => {
+  // un click vuelve a valer una sola vez: la segunda vez que su pedido vence sin usarse se gasta, y el próximo pedido de
+  // firma de esa sesión lo dice, una vez
+  const casa = casaNueva(t);
+  const dir = ow.carpeta(casa);
+  fs.mkdirSync(dir, { recursive: true });
+  const aprobacion = 'a'.repeat(64);
+  const pedido = (ms) => fs.writeFileSync(path.join(dir, 'manual-test--ses-a--ses-a.json'),
+    JSON.stringify({ firma: 'manual-test', destino: 'ses-a', sesion: 'ses-a', via: 'click', aprobacion, ts: new Date(AHORA + ms).toISOString() }));
+  pedido(0);
+  assert.strictEqual(ow.vencerPedidos(casa, 'ses-a', AHORA + 1000), 1);
+  assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-a', AHORA + 1500), null, 'la primera vez vuelve: no hay nada que avisar');
+  pedido(2000);
+  assert.strictEqual(ow.vencerPedidos(casa, 'ses-a', AHORA + 3000), 1);
+  const aviso = ow.avisoDeClicksPerdidos(casa, 'ses-a', AHORA + 3500);
+  assert.match(aviso, /^Una aprobación de la persona se gastó sin firmar nada \(«manual-test»\)/);
+  assert.match(aviso, /Decíselo a la persona en una línea: para esa firma hace falta aprobar de nuevo/);
+  // a la persona (la ventana que pregunta) se le dice a ella, no a la sesión
+  pedido(4000);
+  ow.vencerPedidos(casa, 'ses-a', AHORA + 5000);
+  assert.match(ow.avisoDeClicksPerdidos(casa, 'ses-a', AHORA + 5500, { paraLaPersona: true }), /^Una aprobación tuya se gastó sin firmar nada .* hace falta aprobar de nuevo\.$/);
+  assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-a', AHORA + 4000), null, 'se dice una vez');
+  assert.strictEqual(ow.avisoDeClicksPerdidos(casa, 'ses-b', AHORA + 4000), null, 'otra sesión no tiene nada');
+  assert.strictEqual(ow.anotarClickPerdido(casa, '../x', {}), false, 'una sesión con otra forma no se anota');
+});

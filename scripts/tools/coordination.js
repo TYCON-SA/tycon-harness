@@ -4172,6 +4172,9 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
   const marca = ausencia && (ausencia.away === true || (ausencia.away === undefined && ausencia.setAt)) ? ausencia : null;
   const lines = [];
   for (const p of r.problemas) lines.push(`Aviso: ${p}.`);
+  // el click que su sesión ya no va a usar: se cerró antes de repetir el comando (T-1318)
+  const huerfanos = signatureList.textoDeHuerfanos(r.huerfanos);
+  if (huerfanos) lines.push(`Aviso: ${huerfanos}`, '');
   for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
   // con un renglón para dar, los que no se arman desde aquí van debajo, como aviso; sin él, ya los dice el texto de la pasada
   const saltados = r.tipo !== 'nada' && Array.isArray(r.saltados) && r.saltados.length ? ['', `Aviso: ${signatureList.textoDeSaltados(r.saltados)}`] : [];

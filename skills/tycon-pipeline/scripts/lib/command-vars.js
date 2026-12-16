@@ -234,27 +234,38 @@ function sinEscapesDelShell(v) {
  * El comando con el cuerpo de cada heredoc en blanco (mismas posiciones; los saltos de línea quedan). Recorrido por
  * líneas, lineal: con muchas aperturas sin cierre una regex con `[\s\S]*?` es cuadrática. Un heredoc sin
  * cierre deja en blanco el resto del comando: lo que sigue es su cuerpo.
+ * `cuerpoAsigna`: el cuerpo de un heredoc sin comillas trae algo que asigna al expandirse (`$((SP=7))`, `${SP:=7}`,
+ * `$[SP=7]`). Con una orden interna (`echo`, `:`, `read`…) el shell lo expande en el shell actual y la asignación queda
+ * (T-1334); el lector no sabe qué orden es interna, así que cualquiera deja el comando sin leer.
  */
 function analizarHeredocs(cmd) {
   const lineas = String(cmd || '').split('\n');
-  const pendientes = [];          // delimitadores de los heredocs abiertos, en orden
+  const pendientes = [];          // los heredocs abiertos, en orden: `{ fin, expande }`
   let dudoso = false;
+  let cuerpos = '';               // los renglones de los cuerpos que se expanden (un `${a[` puede seguir abajo)
   for (let i = 0; i < lineas.length; i++) {
     if (pendientes.length) {
-      if (lineas[i].trim() === pendientes[0]) pendientes.shift();
-      else lineas[i] = ' '.repeat(lineas[i].length);
+      if (lineas[i].trim() === pendientes[0].fin) pendientes.shift();
+      else {
+        if (pendientes[0].expande) cuerpos += `${lineas[i]}\n`;
+        lineas[i] = ' '.repeat(lineas[i].length);
+      }
       continue;
     }
     const re = /<<-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\]+)\1/g;
+    // `<<\EOF` no lo lee esta búsqueda: su cuerpo quedaría leído como comandos (`SP=7` adentro). «No sé»
+    if (/<<-?[ \t]*\\/.test(lineas[i])) dudoso = true;
     const abiertos = aperturasQueAbren(lineas[i]);
     let m;
     while ((m = re.exec(lineas[i]))) {
-      pendientes.push(m[2]);
+      pendientes.push({ fin: m[2], expande: !m[1] });
       if (!abiertos.has(m.index)) dudoso = true;
     }
   }
+  // un `:` al final: el último renglón del cuerpo no es un `echo` del comando (aritmeticaQueAsigna lo dejaría pasar)
+  const cuerpoAsigna = cuerpos.includes('$') && (asignaEnLlaves(cuerpos) || aritmeticaQueAsigna(`${cuerpos}:`));
   // un heredoc sin cierre (o un `<<` que no era uno: entre comillas, `<<<`) deja el resto en blanco: «no sé»
-  return { texto: lineas.join('\n'), sinCierre: pendientes.length > 0 || dudoso };
+  return { texto: lineas.join('\n'), sinCierre: pendientes.length > 0 || dudoso, cuerpoAsigna };
 }
 function sinCuerposDeHeredoc(cmd) { return analizarHeredocs(cmd).texto; }
 
@@ -320,6 +331,62 @@ function ilegible(s) {
 // `\s*` que cruza saltos de línea vuelve cuadrática la búsqueda (medido: 11 s con 20000 líneas).
 const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v|source|unset|let|getopts|trap)(?=[\s;]|$)/;
 const PUNTO_COMO_SOURCE = /(^|[;&|(){}\n])[ \t]*\.[ \t]+\S/;
+// Lo que asigna al expandirse, aun entre comillas dobles (T-1334). Un `=` adentro de `${…}` (hasta su primer `}` o
+// salto de línea), salvo detrás de una lectura (`${v:-a=b}`, `${v%%=*}`, `${1#*=}`, `${a[0]%=*}`): `${v=…}`, `${v:=…}`,
+// `${v::=…}` de zsh (asigna siempre), los modificadores de zsh (`${=v::=…}`), una cuenta en el índice o en el corte de
+// bash (`${a[v=7]}`, `${v:n=9}`). Además: el nombre armado (`${${v}=…}`), cualquier `${(` de zsh con un `=` detrás (sus
+// banderas no tienen largo fijo), el subíndice sin llaves de zsh (`$a[v=7]`) y la cuenta vieja `$[v=7]` (bash y zsh).
+// Un recorrido con punteros que sólo avanzan: lineal aunque haya miles de `${` sin cerrar.
+const LECTURA_EN_LLAVES = /(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(?:\[[^\]=\n]{0,200}\])?:?[-+?#%\/^,}]/y;
+// El comando con lo de adentro de las comillas simples en blanco (no se expande); entre comillas dobles, `'` es letra
+function sinComillasSimples(s) {
+  let out = '';
+  let dobles = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') dobles = !dobles;
+    if (c === "'" && !dobles) {
+      const fin = s.indexOf("'", i + 1);
+      if (fin < 0) return s;
+      out += `'${' '.repeat(fin - i - 1)}'`;
+      i = fin;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+function asignaEnLlaves(s) {
+  if (s.includes('$[')) return true;
+  const zsh = s.indexOf('${(');
+  if (zsh >= 0 && s.indexOf('=', zsh) >= 0) return true;
+  // `$a[v=7]`: un `=` antes del `]` (o del salto de línea), con punteros que sólo avanzan
+  let cierre = -1;
+  let igualDelIndice = -1;
+  for (const m of s.matchAll(/\$[A-Za-z_][A-Za-z0-9_]*\[/g)) {
+    const desde = m.index + m[0].length;
+    if (cierre < desde) { cierre = desde; while (cierre < s.length && s[cierre] !== ']' && s[cierre] !== '\n') cierre++; }
+    if (igualDelIndice < desde) { const k = s.indexOf('=', desde); igualDelIndice = k < 0 ? s.length : k; }
+    if (igualDelIndice < cierre || s.slice(desde, cierre).includes('$')) return true;
+  }
+  let corte = -1;   // el próximo `}` o salto de línea
+  let igual = -1;   // el próximo `=`
+  for (let i = s.indexOf('${'); i >= 0; i = s.indexOf('${', i + 2)) {
+    if (corte < i + 2) { corte = i + 2; while (corte < s.length && s[corte] !== '}' && s[corte] !== '\n') corte++; }
+    if (igual < i + 2) { const k = s.indexOf('=', i + 2); igual = k < 0 ? s.length : k; }
+    const adentro = s.indexOf('${', i + 2);
+    // `${${v}=…}`: un `${` adentro y el `=` justo detrás de su cierre
+    if (adentro >= 0 && adentro < corte && s[corte] === '}' && /^:{0,2}=/.test(s.slice(corte + 1, corte + 4))) return true;
+    LECTURA_EN_LLAVES.lastIndex = i + 2;
+    const m = LECTURA_EN_LLAVES.exec(s);
+    const lectura = m ? i + 2 + m[0].length - 1 : -1;   // dónde termina la lectura (`${v:-`, `${a[i]%`, `${v}`)
+    if (lectura >= 0 && lectura <= Math.min(igual, corte)) continue;
+    // sin cerrar en el renglón (`${a[` + salto + `v=1]}`), con otra expansión adentro (`${a[${i}+(v=1)]}`, cuyo `=`
+    // queda detrás del primer `}`), o con un `=`: puede asignar
+    if (corte >= s.length || s[corte] !== '}' || igual < corte || s.slice(i + 2, corte).includes('$')) return true;
+  }
+  return false;
+}
 
 /**
  * El comando con lo que está ADENTRO de comillas en blanco (las comillas quedan). Las reglas de forma se miran sobre
@@ -451,7 +518,7 @@ function noSeLee(s, sinCierre = false) {
   if (/\\\n/.test(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
   const contadores = contadoresSeguros(s);
-  if (aritmeticaQueAsigna(s, contadores) || /\$\{[A-Za-z_][A-Za-z0-9_]*:?=/.test(s)) return true;
+  if (aritmeticaQueAsigna(s, contadores) || asignaEnLlaves(sinComillasSimples(s))) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
     || aritmeticaQueAsigna(f, contadores)                 // aritmética que asigna
@@ -472,11 +539,12 @@ function noSeLee(s, sinCierre = false) {
  * `cierta: false` = puede no haber quedado puesta (la variable pasa a «no sé» desde ahí). Una pasada, lineal.
  */
 function asignaciones(cmd) {
-  const s = sinCuerposDeHeredoc(cmd);
+  const h = analizarHeredocs(cmd);
+  const s = h.texto;
   const out = [];
   // Un comando que no se lee del todo o que define una función: ninguna de sus asignaciones es segura (y expandirRuta
   // ni siquiera mira el ambiente: una función puede cambiar la variable cuando se la llama).
-  const todasInciertas = noSeLee(s);
+  const todasInciertas = noSeLee(s, h.cuerpoAsigna);
   let i = 0;
   let subshell = 0;          // ( … ) que no es $( … )
   let bloque = 0;            // if/for/while/until/case … fi/done/esac
@@ -839,7 +907,7 @@ let ultimaLectura = null;
 function lecturaDe(cmd) {
   if (ultimaLectura && ultimaLectura.cmd === cmd) return ultimaLectura;
   const h = analizarHeredocs(cmd);
-  ultimaLectura = { cmd, h, sinLeer: noSeLee(h.texto, h.sinCierre) };
+  ultimaLectura = { cmd, h, sinLeer: noSeLee(h.texto, h.sinCierre || h.cuerpoAsigna) };
   return ultimaLectura;
 }
 
