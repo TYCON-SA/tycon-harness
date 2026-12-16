@@ -14,6 +14,9 @@
  * de T16.
  *
  * Correr: cd skills/tycon-pipeline/scripts/tests && HOME=$(mktemp -d) node --test bash-gate-split.test.js < /dev/null
+ *
+ * Lee los módulos con readdir, sin nombrarlos: para que la prueba de lo tocado la elija al cambiar cualquiera (T-1252),
+ * lane-covers: skills/tycon-pipeline/scripts/lib/bash-gate-*.js
  */
 
 const test = require('node:test');
