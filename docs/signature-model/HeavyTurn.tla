@@ -21,7 +21,8 @@ CONSTANTS Gates,      \* los portones (ejecuciones grandes) de las sesiones
           MaxPasses,  \* cuantas veces la sesion del pase lo pide
           AgilePass,  \* TRUE: el pase no deja marcador (lo frena solo la reserva lanzada)
           GrantInOrder, \* TRUE: el "arranca" se da solo a la primera de la fila (hoy grant no lo mira)
-          LongPass    \* TRUE: el pase puede durar mas que los topes (1 h el marcador, 90 min la reserva)
+          LongPass,   \* TRUE: el pase puede durar mas que los topes (1 h el marcador, 90 min la reserva)
+          RelayTakes  \* TRUE: el arreglo de T-1348 (#2931); en el hueco del relevo el turno se toma igual, sin fila
 
 P == "p"   \* la sesion que espera su pase
 
@@ -59,9 +60,14 @@ Init ==
 GateTry(g) ==
   /\ g \notin runs
   /\ IF coord = "gap"
-       THEN \* sin coordinadora designada y viva: corre sin turno y sin publicar lugar
-            /\ runs' = runs \cup {g}
-            /\ UNCHANGED <<tracked, q, granted>>
+       THEN IF RelayTakes
+              THEN \* con el arreglo: toma y publica su lugar, sin fila ni "arranca"; un "no" no la anota
+                   /\ ~PassBlocks /\ rsv # "inforce" /\ N < 2 /\ (N = 1 => mem = "ok")
+                   /\ runs' = runs \cup {g} /\ tracked' = tracked \cup {g}
+                   /\ granted' = granted \ {g} /\ q' = Drop(q, g)
+              ELSE \* sin coordinadora designada y viva: corre sin turno y sin publicar lugar
+                   /\ runs' = runs \cup {g}
+                   /\ UNCHANGED <<tracked, q, granted>>
        ELSE LET waited == InQ(g)
                 ok == /\ ~PassBlocks /\ rsv # "inforce" /\ N < 2 /\ (N = 1 => mem = "ok")
                       /\ (g \in granted \/ (~waited /\ q = << >>))
@@ -97,7 +103,10 @@ PassAsk ==
   /\ pass = "idle" /\ passes < MaxPasses /\ passes' = passes + 1
   /\ IF coord = "alive"
        THEN /\ pass' = "waiting" /\ q' = Append(q, P)
-       ELSE /\ pass' = "running" /\ UNCHANGED q
+       ELSE IF RelayTakes
+              THEN \* con el arreglo: el pase no va al lado de una ejecucion grande; espera que termine
+                   /\ pass' = (IF runs = {} THEN "running" ELSE "waiting") /\ UNCHANGED q
+              ELSE /\ pass' = "running" /\ UNCHANGED q
   /\ UNCHANGED <<runs, tracked, granted, long, rsv, mem, coord, relevos>>
 
 \* owner-wait (giveTurn): con el turno libre del todo y el pase primero en la fila, la reserva para el pase.
@@ -123,6 +132,12 @@ PassRetry ==
 \* el freno del pase lo deja pasar con su reserva, sin una ejecucion grande ajena que cuente
 PassLaunch ==
   /\ pass = "waiting" /\ rsv = "inforce" /\ N = 0
+  /\ pass' = "running"
+  /\ UNCHANGED <<runs, tracked, q, granted, long, rsv, mem, coord, relevos, passes>>
+
+\* con el arreglo, en el hueco: el pase que esperaba arranca cuando no corre ninguna ejecucion grande
+PassRelayLaunch ==
+  /\ RelayTakes /\ coord = "gap" /\ pass = "waiting" /\ runs = {}
   /\ pass' = "running"
   /\ UNCHANGED <<runs, tracked, q, granted, long, rsv, mem, coord, relevos, passes>>
 
@@ -165,7 +180,7 @@ MemMoves ==
 
 Next ==
   \/ \E g \in Gates : GateTry(g) \/ GateEnd(g) \/ Grant(g) \/ GrantLapse(g)
-  \/ PassAsk \/ PassRetry \/ GiveTurn \/ ReplaceLapsed \/ PassLaunch \/ PassEnd \/ ReleaseReserve \/ ReserveLapse \/ PassAges
+  \/ PassAsk \/ PassRelayLaunch \/ PassRetry \/ GiveTurn \/ ReplaceLapsed \/ PassLaunch \/ PassEnd \/ ReleaseReserve \/ ReserveLapse \/ PassAges
   \/ Relevo \/ Designate \/ MemMoves
 
 Spec == Init /\ [][Next]_vars
