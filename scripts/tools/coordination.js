@@ -4162,6 +4162,32 @@ function awayNoticeLine(r, aus = {}) {
 }
 
 /**
+ * Las decisiones del dueño con código (owner-decisions.js) tomadas por un «Sí» cuyo gancho murió, de sesiones que se
+ * cerraron (T-1345, N5 del modelo de firmas). Nadie más las mira: sin esto quedan tomadas para siempre, y la persona no
+ * se entera de que su «Sí» no aplicó nada, o de que no se sabe si aplicó. Las vence (D1) y devuelve un aviso por cada una,
+ * una sola vez: vencida, ya no está tomada. Con la sesión viva, o sin saber si vive, no toca nada: la mira su sesión.
+ * `vive(sid)`: true, false o null. No tira.
+ */
+function closedSessionDecisions({ home, vive, ahora = Date.now(), od = require('../lib/owner-decisions.js') } = {}) {
+  const avisos = [];
+  let nombres = [];
+  try { nombres = fs.readdirSync(od.carpeta(home)); } catch { return avisos; }
+  for (const n of nombres) {
+    const m = /^([0-9a-f]{12})\.tomada$/.exec(n);
+    if (!m) continue;
+    const l = od.leer(home, m[1]);
+    if (!l.ok || vive(l.d.sesion) !== false) continue;
+    let v;
+    try { v = od.vencerToma(home, m[1], { ahora }); } catch { continue; }
+    if (!v.vencida) continue;
+    const que = v.estado === 'fallida' ? 'no se sabe si su «Sí» la aplicó: mirá su efecto antes de pedirla de nuevo'
+      : 'su «Sí» no aplicó nada';
+    avisos.push(`La decisión ${m[1]} de la sesión ${l.d.sesion}, que se cerró, quedó sin terminar: ${que}. Decíselo a la persona en una línea; si todavía hace falta, que otra sesión la pida de nuevo.`);
+  }
+  return avisos;
+}
+
+/**
  * Lo que imprime `owner-next`: lo que hay que hacer con ese renglón, para el agente. `nota` es lo de «Tu firma» de la
  * oficina (`ownerWaitsNote`), que va debajo del texto o en su lugar. `ausencia` es lo que midió owner-away.js `status`
  * (`{ away, reason, maquina, remoto }`; la forma vieja, la marca `{ setAt }`, también vale): con el dueño ausente, una
@@ -4175,6 +4201,8 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
   // el click que su sesión ya no va a usar: se cerró antes de repetir el comando (T-1318)
   const huerfanos = signatureList.textoDeHuerfanos(r.huerfanos);
   if (huerfanos) lines.push(`Aviso: ${huerfanos}`, '');
+  // la decisión con código que tomó un «Sí» y quedó sin terminar porque su sesión se cerró (T-1345)
+  for (const d of r.decisionesCerradas || []) lines.push(`Aviso: ${d}`, '');
   for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
   // con un renglón para dar, los que no se arman desde aquí van debajo, como aviso; sin él, ya los dice el texto de la pasada
   const saltados = r.tipo !== 'nada' && Array.isArray(r.saltados) && r.saltados.length ? ['', `Aviso: ${signatureList.textoDeSaltados(r.saltados)}`] : [];
@@ -6495,6 +6523,11 @@ function main(argv) {
     }
     if (cmd === 'owner-next') {
       const r = signatureList.siguiente({ casa: home, sesion, after: f.after || null });
+      // las decisiones tomadas de sesiones cerradas, que nadie más va a mirar (T-1345)
+      try {
+        const s = signatureList.sesiones(home);
+        r.decisionesCerradas = closedSessionDecisions({ home, vive: (sid) => signatureList.vive(s, sid) });
+      } catch (e) { r.problemas = [...(r.problemas || []), `no pude mirar las decisiones de sesiones cerradas (${e.code || e.message})`]; }
       // sin un renglón para pasar, lo que «Tu firma» de la oficina tiene fuera de la lista
       let nota = ownerWaitsNote({ r, sesion, read: () => readOwnerWaits(), destinos: openSignatureSessions(home, {}, Date.now()), retained: () => retainedWaits({ home, env: process.env }, sesion) });
       // los planes que esperan su aprobación no tienen renglón en la lista: van siempre, debajo o en lugar de «no hay nada»
@@ -6601,7 +6634,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 
