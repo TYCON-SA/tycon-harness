@@ -318,6 +318,14 @@ test('SaveBrake_PaseConHallazgosDespuesDePreparar_PidePrepararDeNuevo @fix-T-132
   // escrito después del resultado y preparado después: este freno no habla
   fs.writeFileSync(hallazgos, '[]');
   assert.doesNotMatch(JSON.stringify(pedido() || {}), /hallazgo\(s\) confirmado\(s\)/);
+  // con dos carpetas de la historia, la que cuenta es la del marcador, como en «Preparar» (revisión de Fable): una más
+  // nueva con un findings.json fresco no tapa el viejo de la corrida
+  const vieja = path.join(d, '.advisors', 'pipeline-runs', '9.99-20991231110000');
+  fs.mkdirSync(vieja, { recursive: true });
+  fs.writeFileSync(path.join(vieja, 'findings.json'), '[]');
+  fs.utimesSync(path.join(vieja, 'findings.json'), new Date('2026-10-29T10:30:00.000Z'), new Date('2026-10-29T10:30:00.000Z'));
+  abrir(h, { ...con('2026-10-29T11:00:00.000Z'), runDir: vieja });
+  assert.match((pedido() || {}).texto || '', /findings\.json es de antes de ese resultado/);
   // sin hallazgos confirmados, tampoco
   abrir(h, con('2026-10-29T13:00:00.000Z', { confirmados: 0, diferidos: 0 }));
   assert.doesNotMatch(JSON.stringify(pedido() || {}), /hallazgo\(s\) confirmado\(s\)/);

@@ -1653,7 +1653,12 @@ function paseConHallazgosDespuesDePreparar(m) {
     const anotado = Date.parse(ultimo.ts);
     const pedir = 'Escribí sus hallazgos con pipeline.js write-findings y volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.';
     if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) {
-      const rd = require('./run-dir.js').resolveRunDir(path.resolve(m.repoPath || process.cwd()), String(m.storyId), false, m.storyPath ? path.resolve(m.storyPath) : undefined);
+      // un modo de trabajo sin «Hallazgos» no tiene findings.json ni ese freno: alcanza con haber vuelto a preparar
+      if (!require('./run-mode.js').has(m, 'findings')) return null;
+      // la carpeta de la corrida, como la elige «Preparar» (la del marcador, con la historia desde la carpeta del repo)
+      const repo = path.resolve(m.repoPath || process.cwd());
+      const story = m.storyPath ? path.resolve(repo, String(m.storyPath)) : undefined;
+      const rd = require('./run-dir.js').resolveRunDir(repo, String(m.storyId), false, story, { marker: m });
       let escrito = NaN;
       try { escrito = fs.statSync(path.join(rd, 'findings.json')).mtimeMs; } catch (_) { /* sin carpeta o sin archivo: no se sabe */ }
       if (Number.isFinite(escrito) && escrito >= anotado) return null;
