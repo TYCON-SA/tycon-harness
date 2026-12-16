@@ -457,6 +457,8 @@ const REGISTRY_DRIFT_TEXT = 'lo instalado no es igual a lo declarado';
 const REGISTRY_BLIND_TEXT = 'no pude comparar lo instalado con lo declarado';
 const REGISTRY_NOTICE_TAIL = new RegExp(`(?:^| · )(?:${REGISTRY_DRIFT_TEXT}|${REGISTRY_BLIND_TEXT})[^·]*(?= · |$)`, 'g');
 const REGISTRY_SHOWN = 3;
+// en qué difiere una pieza, según la acción del plan: la lista la trae y el registro no, al revés, o los dos con otro valor
+const REGISTRY_ACTION_TEXT = Object.freeze({ add: 'falta', remove: 'sobra', update: 'distinta' });
 
 /** ¿Toca mirar? Sin anotación (o ilegible, o con fecha del futuro), con una diferencia o un «no pude» anotados, o pasado un día. */
 function registryCheckDue(record, now) {
@@ -493,8 +495,11 @@ function registryNoticeOf(result) {
   const said = [];
   const n = (result.pending || []).length;
   if (n) {
-    const shown = result.pending.slice(0, REGISTRY_SHOWN).map((p) => plain(p.id)).join(', ');
-    said.push(`${REGISTRY_DRIFT_TEXT}: ${n} pieza(s) del registro siguen distintas después de aplicar (${shown}${n > REGISTRY_SHOWN ? ` y ${n - REGISTRY_SHOWN} más` : ''}), el registro del arranque (startup.log) las detalla`);
+    // cada pieza dice en qué difiere; la marca roja va después de los dos puntos: el arranque y la limpieza reconocen el
+    // aviso por su comienzo
+    const what = (a) => (Object.prototype.hasOwnProperty.call(REGISTRY_ACTION_TEXT, a) ? REGISTRY_ACTION_TEXT[a] : plain(a));
+    const shown = result.pending.slice(0, REGISTRY_SHOWN).map((p) => `${plain(p.id)} (${what(p.action)})`).join(', ');
+    said.push(`${REGISTRY_DRIFT_TEXT}: 🔴 ${n} pieza(s) del registro siguen distintas después de aplicar (${shown}${n > REGISTRY_SHOWN ? ` y ${n - REGISTRY_SHOWN} más` : ''}), el registro del arranque (startup.log) las detalla`);
   }
   if (result.problem) said.push(`${REGISTRY_BLIND_TEXT} (${plain(result.problem)}), el registro del arranque (startup.log) lo detalla`);
   return said.length ? said.join(' · ') : null;
