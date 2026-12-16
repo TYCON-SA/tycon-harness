@@ -1,104 +1,150 @@
-# El modelo de la máquina de firmas (T-1278, épica 11)
+# El modelo de la máquina de firmas (épica 11)
 
-Antes de la parte D, el dueño pidió un modelo formal de cómo viaja hoy una firma, para encontrar dónde se pierde un
-click. Este documento lo resume. Los modelos están en esta carpeta, escritos en TLA+, y los revisó TLC, que recorre
-todos los órdenes posibles de los pasos.
+El dueño pidió un modelo formal de cómo viaja una firma, para encontrar dónde se pierde un click. Los modelos están en
+esta carpeta, escritos en TLA+, y los revisa TLC, que recorre todos los órdenes posibles de los pasos. La primera
+versión (T-1278, 15/12) encontró siete fallas (T-1315 a T-1321), todas cerradas en main. Esta versión (16/12) pone el
+modelo al día con main y suma el carril y el turno pesado.
 
 ## Lo que salió, en corto
 
-- **Ningún camino aplica algo sin click, y ninguno aplica dos veces la misma firma.** Eso se cumple hoy y en el
-  diseño nuevo.
-- **Hoy un click se puede perder de cuatro maneras**, todas sin aviso: se gasta dos veces sin efecto, lo pisa un agente
-  de fondo, queda viejo porque cambió lo pedido, o la sesión se cerró antes de repetir el comando.
-- **El camino nuevo de la parte A ya arregla tres de esas cuatro**: no hay comando que repetir ni pedido que venza.
-  Pero trae tres maneras propias: el gancho muere a mitad de camino, el click se da en la pestaña de la coordinadora, o
-  un «No» llega después del «Sí».
-- **Con cuatro cambios en la parte D (D1 a D4, abajo), TLC no encuentra ningún contraejemplo**: ni click perdido en
-  silencio, ni aviso falso, y todo «Sí» termina aplicado o avisado.
+- **Ningún camino aplica algo sin click.** Se cumple en los cuatro modelos.
+- **Con la sesión viva, todo click perdido termina avisado**, en el camino viejo y en el nuevo. Los arreglos de main
+  avisan el click perdido en vez de impedirlo, y alcanza.
+- **Si la sesión se cierra a mitad de camino, quedan dos clicks sin aviso**, uno en cada camino (T-1344, T-1345). En el
+  camino nuevo, un «Sí» puede aplicarse dos veces si el gancho murió después del efecto, pero eso está avisado (T-1346).
+- **El carril encuentra T-1335 en tres pasos.** Lo arregla que owner-next mande al dueño todo lo que pasa el tope. Mover
+  sólo el orden del control no alcanza.
+- **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
+  fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349).
 
-## Cómo viaja hoy una firma
+## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
-1. El freno niega el comando y arma el cuadro con su sello (firma, sesión y huella del comando).
-2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**. No vence.
-3. La sesión repite el comando. El freno primero **vence** el pedido anterior sin usar y le devuelve su click, **una
-   sola vez**. Después gasta un click libre de la huella vigente y escribe el **pedido**.
+1. El freno niega el comando y arma el cuadro con su sello.
+2. El dueño contesta «Sí, aprobar». El gancho del click lo anota como **libre**.
+3. La sesión repite el comando. El freno **vence** el pedido anterior sin usar y le devuelve su click, una sola vez.
+   Después gasta un click libre de la huella vigente y escribe el **pedido**.
 4. El guion de la firma consume el pedido y escribe la constancia.
 
-Si el comando sale 126 o 127, otro gancho devuelve el click. Un agente de fondo comparte la sesión con la pestaña, y
-no vence un pedido de menos de un minuto.
+La constante `Notices` separa el 15/12 (`FALSE`) de main (`TRUE`). Con `TRUE`, el modelo hace lo de #2916:
 
-Modelo: `SignatureToday.tla`. Las acciones son las de arriba más cambiar lo pedido, cerrar la sesión y que el dueño se
-vaya o vuelva.
+- **H1 y H2 (T-1315, T-1316):** el click que se gasta por segunda vez queda anotado en `perdidos/<sesión>.jsonl`. El
+  freno lo dice en su próxima respuesta deny o ask a esa sesión. Un pedido pisado por un agente de fondo devuelve su
+  click.
+- **H3 (T-1317):** cuando la sesión repite con un click de una pregunta que cambió, el freno contesta «lo que se mostró
+  cambió», y la sesión se lo dice a la persona.
+- **H4 (T-1318):** owner-next, al borrar el renglón de una sesión cerrada, dice sus clicks **sin usar**.
 
-### Los contraejemplos de hoy
+| Propiedad | 15/12 | main |
+|---|---|---|
+| `NoApplyWithoutClick`: nada entra sin click | se cumple | se cumple |
+| `NoDoubleApply`: una firma no se aplica dos veces | se cumple | se cumple |
+| `LostClickRecorded`: un click gastado sin efecto queda anotado | — | se cumple |
+| `LostClickTold`, con la sesión viva: todo click perdido termina dicho a la persona | **no** (H3: cuadro → click → cambia lo pedido) | se cumple |
+| `LostClickTold`, la sesión se puede cerrar | **no** | **no** (H6) |
+| `ClosedSpentClickKnown`: el click gastado de una sesión cerrada queda dicho | **no** | **no** (H5) |
 
-| # | Lo que pasa | Pasos que encontró TLC | Propiedad |
-|---|---|---|---|
-| H1 | El click vuelve una sola vez. Si el pedido queda sin usar **dos veces**, el click se gasta sin efecto. Pasa cuando otro freno niega el comando dos veces, o cuando el guion no llega a consumir el pedido. | cuadro → click → repetir → repetir → otro comando | `NoSpentClickLost` |
-| H2 | Un agente de fondo repite el mismo comando firmado en menos de un minuto, con un segundo click. Al escribir su pedido, el viejo queda vencido **sin devolver su click**. | cuadro → click → click → repetir (pestaña) → repetir (fondo) | `NoSpentClickLost` |
-| H3 | Lo pedido cambia entre el cuadro y el click (la lista, el plan, el comando). El click queda libre para una pregunta que ya no existe. | cuadro → click → cambia lo pedido | `NoStaleClick` |
-| H4 | La sesión se cierra antes de repetir el comando. El click queda sin nadie que lo use. Por eso la lista de firmas no basta: el click vale sólo si la sesión que pidió repite. | cuadro → click → se cierra la sesión | `NoOrphanClick` |
+**Lo nuevo (T-1344):**
 
-Se cumplen: `NoApplyWithoutClick` (nada entra sin click) y `NoDoubleApply` (una firma no se aplica dos veces), con
-2 clicks y 2 cambios de lo pedido: 2.388 estados distintos, todos revisados.
+- **H5.** Pasos: cuadro → click → la sesión repite → se cierra. El freno ya gastó el click y escribió el pedido, pero
+  el guion no llegó a consumirlo. Pasa también si otro freno niega el comando y después la sesión se cierra. owner-next
+  busca sólo los clicks sin usar, y éste está gastado.
+- **H6.** El click perdido queda anotado, pero el aviso sale sólo en la próxima respuesta del freno a esa sesión. Si la
+  sesión se cierra antes, no sale nunca.
 
-**Dueño ausente.** Sin dueño no hay click: nada entra, y nada vence por tiempo. El modelo no encontró otra falla por
-eso. Lo que falla es lo de H3 y H4: mientras el dueño no está, lo pedido cambia o la sesión se cierra.
-
-**Una carrera que el modelo no confirma.** El gancho de «no corrió» deja su marca antes de cerrar el pedido, y
-`vencerPedidos` lo hace al revés. Mezclados, ninguno devuelve el click. Pero para eso la pestaña tendría que mandar
-otro comando en el medio, y es secuencial. Un agente de fondo sólo vence un pedido de más de un minuto, y un 126 o un
-127 sale al instante. Queda anotado como teórico, sin ficha.
-
-## El camino nuevo (parte A)
+## 2. El camino nuevo, con la parte D de main (`DecisionPath.tla`)
 
 `owner-decisions.js`: la sesión **pide** la decisión y el cuadro lleva su código. Al click, el gancho la marca
-**tomada** y corre el guion. El guion termina **aplicada** o **fallida**. Con «No», **negada**. Nadie repite el
-comando. Cada marca se crea una sola vez.
+**tomada** y corre el guion. El guion pasa el pase, hace su efecto, y el gancho la marca **aplicada**. Con «No»,
+**negada**. Nadie repite el comando.
 
-Modelo: `DecisionPath.tla`. La constante `PartD` prende los arreglos que siguen.
+`PartD = TRUE` es main. D2, D3 y D4 quedaron como las pidió el modelo. D1 cambió en dos cosas, y el modelo las sigue:
 
-### Los contraejemplos del camino nuevo, tal como está
+- La toma sin gancho vivo **vence cuando alguien la mira**: el pedido, `status` o el click siguiente. No vence sola.
+- Si el guion ya había pasado el pase, la decisión queda **fallida** con «no sé si se aplicó», y no vuelve a pendiente.
 
-| # | Lo que pasa | Pasos que encontró TLC | Propiedad |
+| Propiedad | antes de D | main |
+|---|---|---|
+| `NoApplyWithoutClick` | se cumple | se cumple |
+| `NoSilentLostClick`: un «Sí» nunca queda colgado en silencio | **no** (N1, N2) | se cumple |
+| `NoFalseNotice`: ningún aviso dice «no se aplicó» sobre algo aplicado | **no** (N3) | se cumple |
+| `ClickEndsResolved`, con la sesión viva: todo «Sí» termina aplicado o avisado | **no** (N1) | se cumple |
+| `ClickEndsResolved`, la sesión se puede cerrar | **no** | **no** (N5) |
+| `NoDoubleApply` | se cumple | **no** (N6, avisado) |
+
+**Lo nuevo:**
+
+- **N5 (T-1345).** El gancho muere y la sesión que pidió se cierra. Nadie mira la toma, y queda tomada para siempre: la
+  persona no recibe aviso de que su «Sí» no aplicó nada. Pasos: pedir → cambia el comando → «Sí» al cuadro viejo →
+  pedir el nuevo → se cierra la sesión → arranca el guion → muere el gancho.
+- **N6 (T-1346).** El guion hizo su efecto y el gancho muere antes de marcar «aplicada». La decisión queda fallida con
+  «no sé si se aplicó». Si se pide de nuevo (D4), un segundo «Sí» aplica otra vez. El aviso ya dice «mirá su efecto
+  antes de pedirla de nuevo»: falta decidir si alcanza.
+
+## 3. El carril (`SignatureLane.tla`)
+
+1. La sesión pide el carril (`marker.js adhoc set`). El freno lo niega y anota el renglón.
+2. owner-next lo da a la coordinadora como **delegable** («firmala vos»), o como **cuadro** al dueño.
+3. La coordinadora corre el comando con `--for-session`, o el dueño hace click.
+4. `exigir()` firma y **cierra el renglón**. Después, el guion declara el carril, salvo que su último control lo
+   niegue: «pasar el tope lo aprueba sólo el click de la persona, nunca la delegación».
+
+El modelo supone, como el perfil de hoy, que el perfil delega `adhoc-lane:sobre-cupo`. Hay dos arreglos posibles, que
+se prenden por separado: `FixRouting` (owner-next manda al dueño lo que el guion no acepta por delegación) y `FixOrder`
+(el control del guion corre antes de cerrar el renglón).
+
+| Propiedad | hoy | con `FixRouting` | sólo `FixOrder` |
 |---|---|---|---|
-| N1 | El gancho muere entre «tomada» y el final: se cierra la herramienta, la máquina se duerme, se pasa de su tope. La decisión queda tomada para siempre, sin aviso. Pedirla de nuevo contesta «ya está tomada». | pedir → click → muere el gancho | `NoSilentLostClick` y `ClickEndsResolved` |
-| N2 | La sesión corre de fondo y su cuadro lo contesta el dueño en la pestaña de la coordinadora. El gancho lo rechaza porque lo mostró otra sesión. El aviso le llega a la coordinadora, no a la que pidió, y la decisión queda pendiente. | pedir (de fondo) → click en la coordinadora | `NoSilentLostClick` |
-| N3 | El mismo cuadro se muestra dos veces y el dueño contesta «No» después del «Sí». El código crea la marca de negada igual. Si el guion corría, lo frena y termina fallida. Si ya se había aplicado, avisa «no se aplicó nada», y es falso. | pedir → click Sí → click No | `NoFalseNotice` |
-| N4 | (menor, con aviso) Una decisión fallida no se puede volver a pedir con el mismo comando: hay que cambiar algo para que cambie el código. | — | — |
+| `NoRowVanishes`: ningún renglón desaparece sin decisión | **no** (T-1335) | se cumple | se cumple |
+| `OwnerNextAgrees`: lo que owner-next da como delegable, el guion lo acepta | **no** | se cumple | — |
+| `OverCapOnlyByClick`: pasar el tope entra sólo por click | se cumple | se cumple | — |
+| `RowReachesOwner`: toda firma que el freno pide al dueño le llega como cuadro | — | se cumple | **no** |
 
-Se cumplen: nada entra sin click y nada se aplica dos veces.
+- **T-1335**, pasos: pedido sobre el tope → owner-next lo da como delegable → la coordinadora lo corre. `exigir()`
+  cierra el renglón y el guion no declara nada. owner-next mide el sobre cupo «sin el tope» (T-1287), y no mira que el
+  guion nunca acepta la delegación en esa firma.
+- **Sólo `FixOrder`**: el renglón queda, pero owner-next lo vuelve a dar como delegable. La coordinadora gira y la firma
+  nunca le llega al dueño.
+- **Que `exigir()` cierre el renglón antes del control del guion** vale para cualquier guion que niegue algo después:
+  T-1343.
 
-## Lo que cambia la parte D
+## 4. El turno pesado y su reserva (`HeavyTurn.tla`)
 
-La parte D pasa 10 decisiones a este camino. Así, cada una deja de depender de que la sesión repita el comando. Eso
-borra H1, H2 y H4, porque no hay pedido que vencer ni click que devolver. H3 queda como regla del diseño: la huella
-cambia con lo pedido, y una pregunta vieja no aplica lo nuevo. Hoy pasa en silencio; con D4 queda avisado.
+Hay dos lugares para las ejecuciones grandes de pruebas. El segundo se da con la memoria libre en el piso o arriba (40 %
+de fábrica). Con coordinadora viva, quien recibió un «no» queda en la fila y toma el turno sólo con el «arrancá». El pase
+va con la reserva, que owner-wait le da a la primera de la fila sólo con el turno libre del todo. `reserve` se niega
+mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un pase.
 
-Para que las propiedades se cumplan, la parte D tiene que sumar:
+| Propiedad | hoy | con el «arrancá» en orden |
+|---|---|---|
+| `AtMostTwo` y `NoRunBesidePass`, sin relevo | se cumplen | — |
+| `AtMostTwo`, con relevo: nunca más de dos | **no** (T1) | — |
+| `NoRunBesidePass`, con relevo: nada al lado de un pase | **no** (T1) | — |
+| `NoRunBesidePass`, pase ágil de más de 90 min | **no** (T3) | — |
+| `GatesGetTurn`: ningún portón espera para siempre | se cumple | se cumple |
+| `PassGetsTurn`: el pase no espera para siempre | **no** (T2) | se cumple, también con relevo |
 
-- **D1. La toma sin gancho vence y avisa.** Una decisión tomada cuyo gancho ya no vive vuelve a pendiente, y la
-  sesión que la pidió recibe el aviso. Lo que vence es la toma, no el click. Hay que mirar si el proceso del gancho
-  está vivo, no sólo el reloj. Con sólo el reloj, un gancho lento y uno nuevo pueden aplicar los dos: el modelo
-  supone que se ve si murió.
-- **D2. El click de la coordinadora vale para una sesión de fondo.** Vale con la coordinadora confirmada y con el
-  sello que nombra a la sesión que pidió. El guion corre con la sesión de la decisión, como hoy.
-- **D3. «No» sólo cierra una decisión pendiente.** Sobre una tomada o aplicada no crea la marca y no avisa nada falso.
-- **D4. Una fallida se puede volver a preguntar** con el mismo comando. Vuelve a pendiente y pide un click nuevo.
-
-Con `PartD = TRUE`, TLC revisó 1.528 estados distintos sin contraejemplo para las cinco propiedades. Una de ellas es
-que todo «Sí» termina aplicado o avisado, con el gancho muriendo a lo sumo una vez.
+- **T1 (T-1348).** En el hueco del relevo (la coordinadora vieja cerrada, la nueva sin designar), `take` deja correr
+  sin tomar ni publicar lugar. Pasos: dos portones corriendo → relevo → arranca un tercero. O: un portón corriendo →
+  relevo → el pase arranca a su lado. Lo que arrancó en el hueco no tiene lugar publicado, y la coordinadora nueva lo ve
+  libre.
+- **T2 (T-1349).** `grant` no mira el orden de la fila. Si la coordinadora sigue dando el «arrancá» a portones que
+  llegaron después, las ejecuciones se solapan y el turno nunca queda libre del todo. La reserva del pase nunca sale.
+  TLC lo encuentra con dos portones que se turnan.
+- **T3 (ficha en la cola de la máquina, clave `modelo-turno-pase-largo`).** La reserva vence a los 90 minutos y el
+  marcador del pase deja de frenar a la hora. Un pase ágil más largo que eso queda sin freno, y una ejecución grande
+  arranca a su lado. Son topes contra lo colgado: falta decidir si alcanzan.
+- **Dos corridas con la memoria en 50 % o más** es lo que el diseño permite: el piso es 40 %, y se mide una sola vez, al
+  dar el segundo lugar. El modelo lo cumple.
 
 ## Lo que este modelo no cubre
 
-- **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota y el agente no
-  llena el cuadro. Eso lo cuida `owner-approvals.js`, no el orden de los pasos.
-- **Los vecinos de la ficha:** el carril por sesión, el turno pesado con su reserva y que un carril no cierre otro en
-  silencio. Acá entran sólo como «algo cambió y el guion falla». Si el dueño los quiere, van en un modelo aparte.
-- **La delegación y la suspensión.** La coordinadora firmando por delegación queda afuera: no es un click.
-
-Cada contraejemplo tiene su ficha de deuda: H1 a H4 son T-1315 a T-1318, y N1 a N3 son T-1319 a T-1321. N4 va en
-la de N1. Cada una pide reproducir el caso en el código antes de arreglarlo.
+- **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
+  `owner-approvals.js`, no el orden de los pasos.
+- **El tiempo.** Los vencimientos (10 minutos, 1 hora, 90 minutos) son pasos que pueden pasar o no. Donde un
+  vencimiento no puede pasar en la realidad, el modelo no lo deja: una reserva no vence mientras el pase espera
+  lanzarse.
+- **El pase extra, el lugar guardado (`next`) y el turno de sesión** del turno pesado no están en el modelo.
+- **Lo que la coordinadora decide.** El modelo le da al «arrancá» cualquier orden, porque el código lo permite.
 
 ## Cómo correrlo
 
@@ -106,14 +152,11 @@ TLC 1.8.0, de la página de versiones del proyecto TLA+ (tlaplus). Archivo `tla2
 `23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más.
 
 ```bash
-cd docs/signature-model
-for c in *.cfg; do
-  m=${c%%-*}
-  java -cp ~/.tycon/tools/tla2tools.jar tlc2.TLC -noGenerateSpecTE -metadir "$(mktemp -d)" -config "$c" "$m.tla" > "${TMPDIR:-/tmp}/${c%.cfg}.out" 2>&1
-  echo "$c: $?"
-done
+docs/signature-model/run.sh            # los 43 chequeos, unos minutos
+docs/signature-model/run.sh HeavyTurn  # sólo los de un modelo
 ```
 
-Sale 0 sin contraejemplo, 12 con una propiedad rota y 13 con una de liveness rota. Cada `.cfg` revisa una sola
-propiedad. Los que terminan en `partD-FALSE`, `-noconsume`, `-twice` o no dicen parte son los del contraejemplo: tienen que
-salir 12 o 13, salvo `NoApplyWithoutClick` y `NoDoubleApply`, que salen 0.
+Cada `.cfg` revisa una sola propiedad, y su primera línea dice qué salida espera y por qué. TLC sale 0 sin
+contraejemplo, 12 con una propiedad rota y 13 con una de liveness rota. `run.sh` compara cada salida con la esperada y
+sale 0 si todas coinciden. Las salidas completas, con la traza de cada contraejemplo, quedan en
+`$TMPDIR/signature-model/`.
