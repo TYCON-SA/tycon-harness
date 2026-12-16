@@ -439,7 +439,14 @@ if [ ! -f "$REPO/.engram-project" ]; then
   exit 0
 fi
 
-PROJECT=$(tr -d '[:space:]' < "$REPO/.engram-project")
+# el nombre se lee con el mismo lector que el chequeo de engram (scripts/lib/engram-project-name.sh)
+LIB_NOMBRE="$SCRIPT_DIR/../lib/engram-project-name.sh"
+if ! { [ -f "$LIB_NOMBRE" ] && . "$LIB_NOMBRE" 2>/dev/null; }; then
+  echo "⚠️  tycon: no encontré el lector del nombre de proyecto de engram ($LIB_NOMBRE); no exporté la memoria. El commit sigue." >&2
+  log "falta $LIB_NOMBRE, exit 0"
+  exit 0
+fi
+PROJECT=$(engram_name_from_file "$REPO/.engram-project")
 if [ -z "$PROJECT" ]; then
   log ".engram-project empty, exit 0"
   exit 0

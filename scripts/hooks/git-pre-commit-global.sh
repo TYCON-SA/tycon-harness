@@ -322,7 +322,13 @@ if [ -f "$_CFG_JS" ] && command -v "$HNODE" >/dev/null 2>&1; then
   rm -f "$_AV"
 fi
 
-PROJECT="$(tr -d '[:space:]' < "$REPO_ROOT/.engram-project")"
+# el nombre se lee con el mismo lector que el chequeo de engram; como este archivo se instala copiado, se busca en el arnés
+_NOMBRE_SH="$_TCG_DIR/scripts/lib/engram-project-name.sh"
+if ! { [ -f "$_NOMBRE_SH" ] && . "$_NOMBRE_SH" 2>/dev/null; }; then
+  echo "engram: no encontré el lector del nombre de proyecto ($_NOMBRE_SH); no sincronicé la memoria. Reinstalá el arnés." >&2
+  exit 0
+fi
+PROJECT="$(engram_name_from_file "$REPO_ROOT/.engram-project")"
 [ -n "$PROJECT" ] || exit 0
 command -v engram >/dev/null 2>&1 || exit 0
 
