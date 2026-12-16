@@ -1075,6 +1075,54 @@ test('harness: sin carril, lo grave por un comodín o por un nombre armado frena
   assert.equal(fs.realpathSync(renglon[0].repoPath), fs.realpathSync(clon), JSON.stringify(renglon));
 });
 
+// 🔴 Falla con: la regla de la ruta grave sólo juzgaba los destinos que el lector ve en el comando de arriba. Pasaban
+//    `git mv`, la orden de un `find -exec` o de un `xargs`, lo de adentro de `bash -c`, `eval` o un heredoc a un shell,
+//    un guion corrido por nombre que escribe el control, un `rm` y el origen de un `mv` (pase del #2888, clases 3, 5 y 14)
+test('harness: sin camino rápido, una ruta grave escrita por un camino que el lector no ve también frena (pase-2888-clase-3, clase-5, clase-14)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.githooks/pre-commit', 'scripts/hooks/prod-access-guard.js', 'scripts/lib/signatures.js', 'docs/nota.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  // guiones que escriben el control y sus gemelos que escriben una nota
+  const guiones = {
+    'hook.py': "open('.githooks/pre-commit', 'a').write('x')\n", 'hook.js': "require('fs').appendFileSync('.githooks/pre-commit', 'x');\n",
+    'hook.sh': 'echo x >> .githooks/pre-commit\n', 'nota.py': "open('docs/nota.md', 'a').write('x')\n", 'nota.sh': 'echo x >> docs/nota.md\n',
+  };
+  // y unos demasiado grandes para leerlos enteros: cuenta lo que nombran a la vista
+  const relleno = '# relleno\n'.repeat(70000);
+  guiones['grande.sh'] = `${relleno}echo x >> .githooks/pre-commit\n`;
+  guiones['grande.py'] = `${relleno}open('.githooks/pre-commit', 'a').write('x')\n`;
+  guiones['grande-nota.sh'] = `${relleno}echo x >> docs/nota.md\n`;
+  for (const [nombre, texto] of Object.entries(guiones)) fs.writeFileSync(path.join(clon, nombre), texto);
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  for (const cmd of [
+    // clase 3: destinos que el lector no extrae
+    'git mv /tmp/x scripts/lib/signatures.js', 'git -C scripts mv lib/signatures.js lib/otra.js',
+    "find scripts/lib -name signatures.js -exec sed -i '' s/a/b/ {} +", "find scripts/lib -name signatures.js -exec cp /tmp/x {} \;",
+    "ls scripts/lib/signatures.js | xargs sed -i '' s/a/b/", "find . -iname 'SIGNATURES.JS' -delete", "find . ! -name '*.md' -exec sed -i '' s/a/b/ {} +",
+    // con opciones antes de la carpeta, con `-prune -o`, y con la orden que escribe en el segundo `-exec`
+    'find -L scripts/lib -name signatures.js -delete', "find . -name docs -prune -o -type f -exec sed -i '' s/a/b/ {} +",
+    "find scripts/lib -name signatures.js -exec grep -q a {} \\; -exec rm {} \\;",
+    'bash grande.sh', 'python3 grande.py',
+    // clase 5: envoltorios
+    "bash -c 'echo x >> .githooks/pre-commit'", "sh -c 'echo x >> .githooks/pre-commit'", "eval 'echo x >> .githooks/pre-commit'",
+    "bash <<'FIN'\necho x >> .githooks/pre-commit\nFIN",
+    // clase 14: guiones corridos por nombre, borrados y el origen de un `mv`
+    'python3 hook.py', 'node hook.js', 'bash hook.sh', 'rm -f scripts/hooks/prod-access-guard.js', 'mv .githooks/pre-commit docs/viejo',
+  ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  // lo parecido que no toca un control, o que sólo lo lee, sigue pasando
+  for (const cmd of ['git mv docs/nota.md docs/nota2.md', "find docs -name '*.md' -exec sed -i '' s/a/b/ {} +", "find . -name '*.md' -exec sed -i '' s/a/b/ {} +",
+    "find docs -name '*.md' -delete", "grep -rl a docs | xargs sed -i '' s/a/b/", "bash -c 'echo x >> docs/nota.md'", "eval 'echo x >> docs/nota.md'",
+    "bash -c 'cat .githooks/pre-commit'", "find scripts -name '*.js' -exec grep -l x {} +", 'python3 nota.py', 'bash nota.sh', 'rm -f docs/nota.md',
+    'mv docs/nota.md docs/viejo', "find . -name '*.js' | head", 'bash grande-nota.sh', 'find -L docs -name nota.md -delete']) {
+    assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+});
+
 // 🔴 Falla con: sin camino rápido, un destino con comodín (también en una carpeta) o con una variable que el lector no
 //    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
 //    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo
