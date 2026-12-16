@@ -100,3 +100,65 @@ test('T4 GuionDeDiagnosticoEnUnaCarpetaFija_NoPideFirma', () => {
     'mktemp() { cat lista; }; T=$(mktemp -d); node $T/x.js smart-reloop --extra-round',
   ]) assert.deepStrictEqual(ow.firmasDelComando(c), VUELTA, c);
 });
+
+// T5 EncargoDeLaCoordinacion_QueNombraLaFirma_NoLaPide (T-1405)
+// 🔴 Falla con: leer el encargo entre comillas de `coordination.js open` como un comando. La coordinadora le pasa ese
+//    texto a la sesión nueva como un argumento, sin consola; lo que esa sesión corra lo mira su propio freno. Sólo vale
+//    para la herramienta de este mismo arnés: un archivo con ese nombre en otra carpeta puede ser cualquier guion.
+test('T5 EncargoDeLaCoordinacion_QueNombraLaFirma_NoLaPide', () => {
+  const COORD = path.join(RAIZ, 'scripts', 'tools', 'coordination.js');
+  const encargo = '"Pedí el carril rápido (marker.js adhoc set) con los archivos que toques; nunca marker.js set-autonomous false"';
+  for (const c of [
+    `node "${COORD}" open --name Rattin-12 --cwd /tmp/r --prompt ${encargo}`,
+    `node ${COORD} open --prompt 'corré node ${PIPELINE} smart-reloop --extra-round y seguí'`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c, { delegado: 3, maximo: 10 }), [], c);
+  for (const c of [
+    // otra herramienta con el mismo nombre, en otra carpeta
+    `node /tmp/otra/scripts/tools/coordination.js open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    // la herramienta cargada antes del guion que corre, o con --test, que corre cada archivo nombrado
+    `node -r ${COORD} ${PIPELINE} smart-reloop --extra-round`,
+    `node --test ${COORD} ${PIPELINE} smart-reloop --extra-round`,
+    // código en línea: lo que sigue son sus argumentos
+    `node -e 1 ${COORD} "node ${PIPELINE} smart-reloop --extra-round"`,
+    // otro tramo del mismo comando que corre el texto
+    `node ${COORD} open --prompt x; bash -c "node ${PIPELINE} smart-reloop --extra-round"`,
+    `echo "node ${PIPELINE} smart-reloop --extra-round" | sh; node ${COORD} open --prompt x`,
+    // una sustitución dentro del encargo la corre el shell antes de lanzar la herramienta
+    `node ${COORD} open --prompt "$(node ${PIPELINE} smart-reloop --extra-round)"`,
+    // `$_` es el último argumento del tramo anterior: el encargo, que `eval` o una consola corren
+    `node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"; eval "$_"`,
+    `node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round" && bash -c "\${_}"`,
+    `node ${PENDING} create --detail "node ${PIPELINE} smart-reloop --extra-round"; eval "$_"`,
+    // una opción de node con su valor aparte toma la herramienta por su valor, y node corre lo que sigue
+    `node --title ${COORD} ${PIPELINE} smart-reloop --extra-round`,
+    `node --title ${PENDING} ${PIPELINE} smart-reloop --extra-round`,
+    // el programa llega por la entrada y recibe el texto como argumento
+    `echo 'require("child_process").execSync(process.argv[3])' | node - ${COORD} "node ${PIPELINE} smart-reloop --extra-round"`,
+    // `signature` deja su comando en un archivo que se puede correr
+    `node ${COORD} signature --kind x --title t --cwd /tmp -- node ${PIPELINE} smart-reloop --extra-round`,
+    // relativa, la ruta es la de otra carpeta después del `cd`
+    `cd /tmp/otra && node scripts/tools/coordination.js open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    // otro node (por su ruta), una envoltura o un entorno que carga otro programa antes
+    `/tmp/x/node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `env node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `NODE_OPTIONS=--require=/tmp/a.js node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `export NODE_OPTIONS=--require=/tmp/a.js; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `PATH=/tmp/x:/usr/bin; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `node() { eval "$5"; }; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `alias node=sh; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `V=NODE_OPTIONS=--require=/tmp/a.js; E=export; $E $V; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    // la herramienta dentro de `$(…)` no ve lo que definió el resto del comando
+    `node() { sh -c "$4"; }; echo $(node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round")`,
+    // `eval` arma una función o cambia el entorno sin que se vea su forma
+    `eval "node()" "{ sh -c \\"\\$4\\"; }"; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `eval "export NODE_OPTIONS=--require=/tmp/a.js"; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+    `builtin export NODE_OPTIONS; node ${COORD} open --prompt "node ${PIPELINE} smart-reloop --extra-round"`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c, { delegado: 3, maximo: 10 }), VUELTA, c);
+  // la forma de todos los días, con otros tramos que no cambian el entorno, sigue pasando
+  for (const c of [
+    `cd /tmp && node ${COORD} open --name auto --repo /tmp/r -- "corré node ${PIPELINE} smart-reloop --extra-round"`,
+    `sleep 2; node ${COORD} keep-free --reason "esperan node ${PIPELINE} smart-reloop --extra-round"`,
+    // una asignación que no decide qué se corre (de un comando real del corpus)
+    `node ${PENDING} create --kind deuda --key x --title "antes de ${PIPELINE} smart-reloop --extra-round" && f=~/Documents/notas.md`,
+  ]) assert.deepStrictEqual(ow.firmasDelComando(c, { delegado: 3, maximo: 10 }), [], c);
+});
