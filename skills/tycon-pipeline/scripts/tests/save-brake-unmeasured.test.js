@@ -122,7 +122,7 @@ function preparada(a, extra = {}) {
   const so = require(SO_LIB);
   const m = corrida(a, {
     stepsCompleted: HASTA_EL_11, stepsPending: [], checks: { tests: 'green' }, checksProvenance: { tests: 'test-gate' },
-    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES } },
+    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES }, 'prepare-commit': { completedAt: ANTES } },
     adversarialSkip: { motivo: 'LOW', at: ANTES }, ...extra,
   });
   return 'prepareCommitHuellas' in extra ? m : { ...m, prepareCommitHuellas: so.huellas(so.reposDeLaCorrida({ marker: m })) };
@@ -287,4 +287,31 @@ test('SaveBrake_PaseSinResultado_ElPedidoLoEspera @fix-T-1297', (t) => {
   // un registro que no se lee, tampoco
   abrir(h, preparada(d, { ...lanzado, adversarialPasses: 'x' }));
   assert.match((pedido() || {}).texto || '', /el pase adversarial no tiene resultado \(registro-ilegible/);
+});
+
+// 🔴 Falla con: el pedido que sale con hallazgos del pase anotados después del último cierre de «Preparar»: con todos
+// diferidos el código no cambia y la foto sigue igual, y el freno de críticos abiertos o diferidos, que corre en
+// «Preparar», nunca los vio (T-1327).
+test('SaveBrake_PaseConHallazgosDespuesDePreparar_PidePrepararDeNuevo @fix-T-1327', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  const pedido = () => brake().decidir({ command: 'gh pr create --title x --body y', cwd: d, sid: SID, home: h });
+  const PREPARADO = '2026-10-29T12:00:00.000Z';
+  const con = (ts, pase, tiempos = { 'prepare-commit': { completedAt: PREPARADO } }) => preparada(d, {
+    adversarialSkip: undefined, adversarial: { runId: 'wf_P', launchedAt: ANTES },
+    adversarialPasses: [{ ts, tipo: '5b', confirmados: 2, pruebas: 0, propias: 0, diferidos: 2, motivo: 'a otra historia', ...pase }],
+    stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES }, ...tiempos },
+  });
+  // anotado después de «Preparar»: frena y pide prepararlo de nuevo
+  abrir(h, con('2026-10-29T13:00:00.000Z'));
+  assert.match((pedido() || {}).texto || '', /el pase adversarial anotó 2 hallazgo\(s\) confirmado\(s\), 2 diferido\(s\) después del último cierre de «Preparar el pull request»: el freno de críticos abiertos o diferidos no los vio\. Volvé a prepararlo/);
+  // anotado antes del último cierre de «Preparar»: ese cierre lo vio, y este freno no habla
+  abrir(h, con('2026-10-29T11:00:00.000Z'));
+  assert.doesNotMatch(JSON.stringify(pedido() || {}), /hallazgo\(s\) confirmado\(s\)/);
+  // sin hallazgos confirmados, tampoco
+  abrir(h, con('2026-10-29T13:00:00.000Z', { confirmados: 0, diferidos: 0 }));
+  assert.doesNotMatch(JSON.stringify(pedido() || {}), /hallazgo\(s\) confirmado\(s\)/);
+  // sin la hora del cierre de «Preparar», no se sabe qué vio: frena
+  abrir(h, con('2026-10-29T11:00:00.000Z', {}, {}));
+  assert.match((pedido() || {}).texto || '', /y no sé a qué hora se cerró «Preparar el pull request»/);
 });

@@ -1556,7 +1556,7 @@ function preparado(m, salientes = [], home) {
   const suspendido = preparadoPorLaSuspension(m, home);
   if (suspendido) return suspendido;
   if (!pasoPreparado(m)) return { texto: textoSinPreparar() };
-  const pase = paseSinResultado(m);
+  const pase = paseSinResultado(m) || paseConHallazgosDespuesDePreparar(m);
   if (pase) return { texto: pase };
   const fotos = m.prepareCommitHuellas;
   // una foto vacía es la de una toma que falló al cerrar el paso: falta, no «no hay nada»
@@ -1631,6 +1631,30 @@ function paseSinResultado(m) {
     return `🔒 el pase adversarial no tiene resultado (${v.motivo}${v.runId ? `, ${v.runId}` : ''}): el pedido y el empuje lo esperan; ${como}.`;
   } catch (e) {
     return `🔒 no pude leer el resultado del pase adversarial (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
+  }
+}
+
+/**
+ * El pase adversarial que anotó hallazgos confirmados después del último cierre de «Preparar» (T-1327). Con el pase
+ * abierto, «Preparar» sigue (T-1297), y su freno de críticos abiertos o diferidos no vio esos hallazgos. Si todos se
+ * difieren, el código no cambia y la foto sigue igual: el pedido salía sin ese freno. Lo que sale espera a que se vuelva a
+ * preparar. El texto del freno, o null. Sin la hora del cierre de «Preparar» no se sabe qué vio: frena.
+ */
+function paseConHallazgosDespuesDePreparar(m) {
+  try {
+    if (!require('./run-mode.js').has(m, 'adversarial-pass')) return null;
+    const pases = (Array.isArray(m.adversarialPasses) ? m.adversarialPasses : []).filter((p) => p && p.tipo === '5b');
+    const ultimo = pases[pases.length - 1];
+    if (!ultimo || !(Number(ultimo.confirmados) > 0)) return null;
+    const tiempos = m.stepTimings || {};
+    const cierre = Date.parse((tiempos[PASO_PREPARAR] || tiempos['8'] || {}).completedAt);
+    const anotado = Date.parse(ultimo.ts);
+    if (Number.isFinite(cierre) && Number.isFinite(anotado) && anotado <= cierre) return null;
+    const diferidos = Number(ultimo.diferidos) > 0 ? `, ${ultimo.diferidos} diferido(s)` : '';
+    const cuando = Number.isFinite(cierre) ? 'después del último cierre de «Preparar el pull request»' : 'y no sé a qué hora se cerró «Preparar el pull request»';
+    return `🔒 el pase adversarial anotó ${ultimo.confirmados} hallazgo(s) confirmado(s)${diferidos} ${cuando}: el freno de críticos abiertos o diferidos no los vio. Volvé a prepararlo (marker.js complete-step prepare-commit) antes de abrir el pedido o empujar.`;
+  } catch (e) {
+    return `🔒 no pude ver si el pase adversarial anotó hallazgos después de «Preparar el pull request» (${String(e && e.message || e).split('\n')[0]}): el pedido y el empuje lo esperan.`;
   }
 }
 
