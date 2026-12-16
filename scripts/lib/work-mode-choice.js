@@ -901,12 +901,15 @@ function proposeModes(o = {}) {
 
 /**
  * La propuesta de la tarea y el click del dev en su pregunta (sin usar). Vale 30 minutos; 12 horas si la tarea espera
- * con su ficha de prioridad (la ventana la deja `openChoice` en la pendiente: `ventana_min`).
+ * con su ficha de prioridad (la ventana la deja `openChoice` en la pendiente: `ventana_min`). La propuesta es de la
+ * coordinadora que abre, o de otra si la tarea espera con su ficha y quien abre es la designada de ahora (`heredada`):
+ * la tarea sigue al relevo (T-1403). El click se busca siempre en la pestaña donde el dev contestó.
  */
 function propuestaElegida(casa, pendiente, ahora) {
   if (!pendiente || !/^[0-9a-f]{12}$/.test(String(pendiente.tarea || ''))) return { ok: false, motivo: NO_TAREA };
   const propuesta = leerJson(path.join(estadoModos(casa), 'proposals', `${pendiente.tarea}.json`));
-  if (!propuesta || propuesta.sesion !== pendiente.coordinadora) return { ok: false, motivo: NO_TAREA };
+  const deQuienAbre = propuesta && (propuesta.sesion === pendiente.coordinadora || (pendiente.heredada === true && pendiente.ventana_min === VENCE_TAREA_MIN));
+  if (!deQuienAbre) return { ok: false, motivo: NO_TAREA };
   const ventana = pendiente.ventana_min === VENCE_TAREA_MIN ? VENCE_TAREA_MIN : VENCE_MIN;
   const click = clickDe(casa, propuesta.sesion, propuesta.pregunta, ahora, ventana);
   return click ? { ok: true, propuesta, click } : { ok: false, motivo: NO_TAREA };
@@ -914,7 +917,9 @@ function propuestaElegida(casa, pendiente, ahora) {
 
 /**
  * `coordination.js open --mode-choice <tarea>`: deja en el estado de la máquina la elección pendiente de la sesión que
- * se abre en `cwd`, si el dev contestó el cuadro de esa tarea. La consume la primera entrada de esa sesión.
+ * se abre en `cwd`, si el dev contestó el cuadro de esa tarea. La consume la primera entrada de esa sesión. Con
+ * `designada: true` (quien abre es la coordinadora designada de ahora, lo mira `open`), también la de una tarea con
+ * ficha que el dev eligió en la pestaña de otra coordinadora.
  */
 function openChoice(o = {}) {
   if (!on(o)) return { ok: false, motivo: APAGADO };
@@ -924,11 +929,12 @@ function openChoice(o = {}) {
   // una tarea que espera con su ficha de prioridad no vence a los 30 minutos: la ficha vale 12 horas. La ficha no se borra
   // acá (esto corre antes de lanzar): la borra `open` cuando la sesión arrancó
   const ventana = tareaConFicha(casa, o.tarea) ? VENCE_TAREA_MIN : VENCE_MIN;
-  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana }, ahora);
+  const heredada = o.designada === true;
+  const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana, heredada }, ahora);
   if (!p.ok) return p;
   const f = pendientePath(casa, o.cwd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString(), ventana_min: ventana })}\n`);
+  fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString(), ventana_min: ventana, ...(heredada ? { heredada } : {}) })}\n`);
   return { ok: true, pendiente: f };
 }
 

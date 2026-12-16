@@ -1897,7 +1897,7 @@
   {
    "id": "FX3",
    "block": 2,
-   "form": "`while read` (límite, AC 22)",
+   "form": "`while read` (era límite de AC 22; lo cierra T-1302)",
    "cmd": "ls <P>/production-* | while read f; do rm -f \"$f\"; done",
    "words": null,
    "pre": "",
@@ -1909,9 +1909,9 @@
     "NM"
    ],
    "touchesSource": "shell-ejecuta",
-   "expect": "pass",
+   "expect": "block",
    "today": "pass",
-   "limit": true
+   "limit": false
   },
   {
    "id": "AN1",

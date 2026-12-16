@@ -2076,7 +2076,7 @@ test('8.141 T8 OwnerWindow_AdhocSet_PideLaVentana', (t) => {
   const r = pedir(casa, ADHOC);
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.deepStrictEqual(r.firmas, ['adhoc-lane']);
-  assert.match(r.texto, /Firma del dueño: ¿Abrir el arreglo rápido de una sesión, sin historia\? Historia 9\.99 \(sin título en su archivo\), sesión ses-a\./);
+  assert.match(r.texto, /Firma del dueño: ¿Abrir el arreglo rápido de una sesión, sin historia\? Sesión ses-a\./); // sin la corrida abierta (T-1404)
   assert.match(r.texto, /Qué hace: Abre un arreglo rápido sin historia, con hasta 3 archivos de implementación.*Cita de la sesión: «arreglo del sp»/);
   for (const sub of ['adhoc get', 'adhoc clear', 'adhoc clear-orphan ses-b']) {
     assert.strictEqual(pedir(casaNueva(t), `node ${MARKER} ${sub}`).decision, 'none', sub);
@@ -2279,7 +2279,7 @@ test('aprobador T5 OwnerWindow_RepoDeProducto_LoAprobasVos', (t) => {
   const vistas = [];
   const r = pedir(casaNueva(t), ADHOC, { evento: { cwd: '/repos/producto' }, aprobador: (cwd) => { vistas.push(cwd); return APPROVERS.dev; } });
   assert.strictEqual(r.decision, 'ask', r.texto);
-  assert.match(r.texto, /^Lo aprobás vos: ¿Abrir el arreglo rápido de una sesión, sin historia\? Historia 9\.99 \(sin título en su archivo\), sesión ses-a\./);
+  assert.match(r.texto, /^Lo aprobás vos: ¿Abrir el arreglo rápido de una sesión, sin historia\? Sesión ses-a\./); // sin la corrida abierta (T-1404)
   assert.doesNotMatch(r.texto, /dueño/);
   assert.doesNotMatch(r.texto, /terminal/);
   assert.deepStrictEqual(vistas, ['/repos/producto'], 'decide con la carpeta del evento');
@@ -2659,6 +2659,52 @@ test('ControlChange_EntriesQueNoSonLaPunta_SinCuadro (T-976)', (t) => {
   assert.ok(bien.cuadro && bien.texto.includes(bien.cuadro.pregunta), bien.texto);
 });
 
+// T-1404: el dueño aprobó juntos cerrar la corrida y el camino corto; la sesión cerró primero y el click del carril quedó
+// viejo, porque la pregunta nombraba la historia de la corrida abierta. El camino corto es sin historia: su pregunta no
+// depende de la corrida, y el sello sigue atado al pedido y a sus archivos
+test('Cuadro_CaminoCorto_NoCambiaAlCerrarLaCorrida_OtroPedidoSigueSiendoOtro (T-1404)', (t) => {
+  const casa = casaNueva(t);
+  const marcador = path.join(casa, '.claude', '.tycon-pipeline', 'active', 'ses-a.json');
+  const pedido = (json) => [MARKER, 'adhoc', 'set', json];
+  const JSON1 = '{"reason":"arreglar el aviso del carril","maxFiles":3}';
+  for (const firma of ['adhoc-lane', 'adhoc-lane:sobre-cupo']) {
+    fs.writeFileSync(marcador, JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+    const conCorrida = ow.cuadroPara({ firma, palabras: pedido(JSON1), destino: 'ses-a', casa, sesion: 'ses-a' });
+    assert.ok(!conCorrida.error, conCorrida.error);
+    assert.doesNotMatch(conCorrida.pregunta, /Historia 9\.99/, `${firma}: el camino corto no nombra la corrida abierta`);
+    const otroConCorrida = ow.cuadroPara({ firma, palabras: pedido('{"reason":"otra cosa distinta","maxFiles":3}'), destino: 'ses-a', casa, sesion: 'ses-a' });
+    // cerrar la corrida deja el marcador sin historia: la pregunta y el sello son los mismos
+    fs.writeFileSync(marcador, JSON.stringify({ sessionId: 'ses-a' }));
+    const sinCorrida = ow.cuadroPara({ firma, palabras: pedido(JSON1), destino: 'ses-a', casa, sesion: 'ses-a' });
+    assert.strictEqual(sinCorrida.pregunta, conCorrida.pregunta, firma);
+    assert.strictEqual(sinCorrida.sello, conCorrida.sello, firma);
+    // otro pedido, con o sin corrida, sigue siendo otra pregunta y otro sello
+    assert.notStrictEqual(otroConCorrida.sello, sinCorrida.sello, `${firma}: otro pedido es otra aprobación`);
+    assert.notStrictEqual(otroConCorrida.pregunta, sinCorrida.pregunta, firma);
+  }
+  // otros archivos: otro sello aunque el motivo sea el mismo
+  fs.mkdirSync(path.join(casa, 'trabajo', 'scripts'), { recursive: true });
+  const conArchivos = (lista) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: pedido(JSON.stringify({ reason: 'arreglar el aviso del carril', datos: 'sin-cambio', allowedFiles: lista })), cwd: path.join(casa, 'trabajo'), destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.notStrictEqual(conArchivos(['scripts/a.js']).sello, conArchivos(['scripts/b.js']).sello, 'otros archivos son otra aprobación');
+  // una firma sobre la corrida sigue nombrando su historia
+  fs.writeFileSync(marcador, JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const deLaCorrida = ow.cuadroPara({ firma: 'escape:cerrar-la-ejecucion', palabras: [MARKER, 'clear'], destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.ok(!deLaCorrida.error, deLaCorrida.error);
+  assert.match(deLaCorrida.pregunta, /Historia 9\.99/, deLaCorrida.pregunta);
+  // ninguna firma del camino corto nombra la corrida: las que se arman sin más estado que el marcador, todas
+  const { SIGNATURES } = require('../lib/signatures.js');
+  const delCarril = SIGNATURES.map((x) => x.id).filter((id) => id === 'adhoc-lane' || id.startsWith('adhoc-lane:'));
+  assert.ok(delCarril.length >= 5, delCarril.join(' '));
+  let armadas = 0;
+  for (const firma of delCarril) {
+    const q = ow.cuadroPara({ firma, palabras: pedido(JSON1), destino: 'ses-a', casa, sesion: 'ses-a' });
+    if (q.error) continue;
+    armadas += 1;
+    assert.doesNotMatch(q.pregunta, /Historia 9\.99/, `${firma}: ${q.pregunta}`);
+  }
+  assert.ok(armadas >= 2, `se armaron ${armadas} cuadros del camino corto`);
+});
+
 test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (t) => {
   const casa = casaNueva(t);
   const JSON1 = '{"reason":"arreglar el aviso","maxFiles":3}';
@@ -2811,7 +2857,10 @@ test('Adhoc_PestanaSinPermisos_PideMasQueElCupo_NoSeHaceAvisado', (t) => {
   const r = pedirSinVentana(casa, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":7}'`, { evento: { session_id: 'ses-a' } });
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.match(r.texto, /supera los 5 archivos/);
-  const chico = pedirSinVentana(casaNueva(t), `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}'`, { evento: { session_id: 'ses-a' } });
+  // la carpeta del pedido es la de la casa, fuera de todo repo: sin ella sería la del proceso, el clon que corre la suite,
+  // y el riesgo mediría lo que su rama ya cambió (T-1279) y daría otro veredicto en cada rama
+  const casaChica = casaNueva(t);
+  const chico = pedirSinVentana(casaChica, `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}'`, { evento: { session_id: 'ses-a', cwd: path.join(casaChica, 'trabajo') } });
   assert.deepStrictEqual([chico.decision, chico.via], ['allow', 'avisado'], chico.texto);
 });
 

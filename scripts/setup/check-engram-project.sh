@@ -43,16 +43,15 @@ if command -v git >/dev/null 2>&1; then
   [[ -n "$top" ]] && REPO="$top"
 fi
 
-leer_config() {
-  local cfg="${1:-$REPO}/.engram/config.json"
-  [[ -f "$cfg" ]] || return 0
-  # Sin depender de node/jq: el campo es un string simple.
-  sed -n 's/.*"project_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -1
-}
-leer_archivo() {
-  [[ -f "$REPO/.engram-project" ]] || return 0
-  head -1 "$REPO/.engram-project" | tr -d '[:space:]'
-}
+# Los dos archivos se leen con el mismo lector que los ganchos de commit: si el chequeo leyera a su modo, un archivo de
+# varios renglones daría acá un nombre y en el commit otro.
+_LECTOR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/engram-project-name.sh"
+if ! { [[ -f "$_LECTOR" ]] && . "$_LECTOR" 2>/dev/null; }; then
+  echo "⚠ engram: no encontré el lector del nombre de proyecto ($_LECTOR); no revisé $REPO. Reinstalá el arnés." >&2
+  exit 0
+fi
+leer_config() { engram_name_from_config "${1:-$REPO}/.engram/config.json"; }
+leer_archivo() { engram_name_from_file "$REPO/.engram-project"; }
 
 # ── Carpeta madre: la sesión corre en una carpeta que no es un repo y agrupa varios ─────────────
 # engram no sabe en qué proyecto anotar ("ambiguous project: multiple git repos found in cwd") y
