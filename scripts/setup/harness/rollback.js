@@ -316,6 +316,36 @@ function dropMissingLauncher(home, say) {
   try { writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`)); say(`saqué el lanzador del freno de publicación de ${n} línea(s): esta versión no lo trae`); } catch (e) { say(`no pude sacar el lanzador del freno de publicación (${e.message}): reinstalá el arnés`); }
 }
 
+// la entrada única de los frenos de consola (historia 10.27): `<…> "<…>/pre-bash.js" --member "<freno>" "<matcher>" …`
+const PRE_BASH_ENTRY = /[\\/]pre-bash\.js"\s+--member\s/;
+/**
+ * Volver a una versión que no trae la entrada única de los frenos de consola (`scripts/hooks/pre-bash.js`): se saca
+ * antes de su aplicador, que registra los frenos sueltos como siempre. Sin esto, el aplicador de esa versión la toma por
+ * el gancho de su primer freno (namesFile) y en Windows no la reconoce (invokesRepoPath): cada freno quedaría dos veces,
+ * y el remove.js de esa versión, que tampoco la conoce, la dejaría como «texto agregado».
+ */
+function dropPreBashEntry(home, tree, say) {
+  if (tree && fs.existsSync(path.join(tree, 'scripts', 'hooks', 'pre-bash.js'))) return;
+  const file = path.join(home, '.claude', 'settings.json');
+  let s;
+  try { s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); } catch (_) { return; }
+  let n = 0;
+  for (const bucket of Object.values((s && s.hooks) || {})) {
+    if (!Array.isArray(bucket)) continue;
+    for (const entry of bucket) {
+      if (!entry || !Array.isArray(entry.hooks)) continue;
+      const before = entry.hooks.length;
+      entry.hooks = entry.hooks.filter((hk) => !(hk && typeof hk.command === 'string' && PRE_BASH_ENTRY.test(hk.command)));
+      n += before - entry.hooks.length;
+    }
+  }
+  if (!n) return;
+  for (const [event, bucket] of Object.entries(s.hooks)) {
+    if (Array.isArray(bucket)) s.hooks[event] = bucket.filter((entry) => !entry || !Array.isArray(entry.hooks) || entry.hooks.length);
+  }
+  try { writeBytesAtomic(file, Buffer.from(`${JSON.stringify(s, null, 2)}\n`)); say(`saqué la entrada única de los frenos de consola: esta versión no la trae y registra cada freno suelto`); } catch (e) { say(`no pude sacar la entrada única de los frenos de consola (${e.message}): reinstalá el arnés`); }
+}
+
 function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = null, filesOnly = false, snapshotDir = null, isOwnPiece = null, beforeTrees = null, afterTrees = null } = {}) {
   const home = (ctx && ctx.home) || os.homedir();
   const env = (ctx && ctx.env) || process.env;
@@ -398,6 +428,7 @@ function restore(ctx, state, copy, { why = 'rollback', runApplier = null, log = 
   // el lanzador del freno de publicación: una versión de antes no lo trae, y su aplicador no reescribe una línea que lo
   // nombra (la toma por el mismo gancho). Sin el archivo, bash sale 127 y el freno no corre: se saca de la línea
   dropMissingLauncher(home, say);
+  dropPreBashEntry(home, tree, say);
 
   // (3) el aplicador de ese árbol, con el reporte de lo que dejó
   if (typeof runApplier !== 'function') { result.ok = false; say('sin aplicador para correr: no quito piezas ni toco el registro'); return result; }
@@ -523,4 +554,4 @@ function dropUnreported(state, applied, { home = os.homedir(), env = process.env
   return result;
 }
 
-module.exports = { dropMissingLauncher, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece, restoreFiles };
+module.exports = { dropMissingLauncher, dropPreBashEntry, pickTarget, restore, dropUnreported, newestFirst, defaultIsOwnPiece, restoreFiles };

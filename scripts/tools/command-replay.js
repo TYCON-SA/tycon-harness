@@ -18,6 +18,12 @@
  *                        casa de juguete (una carpeta temporal como HOME, sin las variables de la sesión) que se borra al
  *                        terminar y que sabe dónde está instalado el arnés, como la de why-blocked.js check. Un gancho que además hace trabajo (correr controles al commitear, exportar memoria) no
  *                        se acepta: al ver un commit lo ejecutaría.
+ *   deciders:<raíz>      los frenos que sólo deciden, todos, cada uno suelto como hook: (la raíz es la de un clon del
+ *                        arnés: de ahí salen sus archivos, por la lista de ganchos). Frena si alguno frena, pregunta si
+ *                        alguno pregunta; si uno no pudo decidir, el comando queda «sin decidir» con su nombre.
+ *   group:<raíz>         la entrada única de los frenos de consola (scripts/hooks/pre-bash.js) con esos mismos frenos,
+ *                        como la escribe el instalador. Con deciders: del otro lado, dice si el grupo decide lo mismo que
+ *                        los frenos sueltos.
  * Informa tres grupos: el nuevo frena donde el de hoy no; el nuevo deja pasar donde el de hoy frenaba; los dos igual.
  * «Pregunta» cuenta entre «pasa» y «frena». Si uno de los dos no pudo decidir (un error, un plazo vencido), el comando
  * va aparte: no se lo cuenta como igual. Cada diferencia sale con su comando, tapado lo que parezca un secreto (los
@@ -75,7 +81,7 @@ const SAID_MAX = 300;
 
 function usage(msg) {
   if (msg) process.stderr.write(`command-replay.js: ${msg}\n`);
-  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion> --new <module:…|hook:…> [--corpus <archivo>] [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
+  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion|deciders:raíz|group:raíz> --new <…> [--corpus <archivo>] [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
   return 2;
 }
 
@@ -183,12 +189,12 @@ function toyEnv(home, env = process.env) {
  * deja un reloj de fondo de 50 s por consulta, y en un corpus entero se juntan hasta agotar los procesos de la máquina.
  * En Windows no hay grupos: ahí esos relojes terminan solos. La salida se guarda hasta un tope.
  */
-function runHook(script, payload, cwd, env, timeoutMs) {
+function runHook(script, payload, cwd, env, timeoutMs, args = []) {
   return new Promise((resolve) => {
     const interpreter = script.endsWith('.sh') ? 'bash' : process.execPath;
     const ownGroup = process.platform !== 'win32';
     let child;
-    try { child = spawn(interpreter, [script], { cwd, env, detached: ownGroup, windowsHide: true }); } catch (error) { resolve({ status: null, stdout: '', stderr: '', error }); return; }
+    try { child = spawn(interpreter, [script, ...args], { cwd, env, detached: ownGroup, windowsHide: true }); } catch (error) { resolve({ status: null, stdout: '', stderr: '', error }); return; }
     let stdout = '';
     let stderr = '';
     let done = false;
@@ -234,10 +240,11 @@ function withTimeout(promise, timeoutMs) {
  * Tira con un motivo en castellano si no se puede usar.
  */
 function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs = DECIDE_TIMEOUT_MS } = {}) {
-  const m = /^(module|hook):(.+)$/.exec(String(spec || ''));
-  if (!m) throw new Error(`«${spec}» no es un freno: va module:<archivo.js> o hook:<guion>`);
+  const m = /^(module|hook|deciders|group):(.+)$/.exec(String(spec || ''));
+  if (!m) throw new Error(`«${spec}» no es un freno: va module:<archivo.js>, hook:<guion>, deciders:<raíz> o group:<raíz>`);
   const file = path.resolve(m[2]);
   if (!fs.existsSync(file)) throw new Error(`no existe ${file}`);
+  if (m[1] === 'deciders' || m[1] === 'group') return loadSet(m[1], file, env, home, timeoutMs);
   if (m[1] === 'module') {
     let mod;
     try { mod = require(file); } catch (e) { throw new Error(`no pude cargar ${file} (${e.code || e.message})`); }
@@ -264,16 +271,69 @@ function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs =
   const toyRun = toyEnv(toy, env);
   return {
     name: `${WHY.DECIDERS[base]} (${file})`,
-    async decide(entry) {
-      let cwd = toy;
-      try { if (entry.cwd && fs.statSync(entry.cwd).isDirectory()) cwd = entry.cwd; } catch { /* la carpeta ya no existe */ }
-      const payload = JSON.stringify({
-        session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
-        tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
-      });
-      return hookVerdict(await runHook(file, payload, cwd, toyRun, timeoutMs));
-    },
+    decide: (entry) => askHook(file, entry, toy, toyRun, timeoutMs),
     close() { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } },
+  };
+}
+
+/** Le pregunta al guion de un freno por un comando del corpus, con el evento que la herramienta le pasa antes de correrlo. */
+async function askHook(file, entry, toy, toyRun, timeoutMs, args = []) {
+  let cwd = toy;
+  try { if (entry.cwd && fs.statSync(entry.cwd).isDirectory()) cwd = entry.cwd; } catch { /* la carpeta ya no existe */ }
+  const payload = JSON.stringify({
+    session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
+    tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
+  });
+  return hookVerdict(await runHook(file, payload, cwd, toyRun, timeoutMs, args));
+}
+
+/**
+ * Los frenos que sólo deciden (`DECIDERS` de why-blocked.js) en un clon del arnés: su archivo y el matcher con que la
+ * lista de ganchos los registra para la consola. Tira si falta alguno: comparar con un freno de menos no compara.
+ */
+function decidersIn(root) {
+  let list;
+  try { list = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'setup', 'hooks-list.json'), 'utf8')); } catch (e) {
+    throw new Error(`no pude leer la lista de ganchos de ${root} (${e.code || e.message})`);
+  }
+  const forBash = (h) => { try { return new RegExp(`^(?:${h.matcher || '.*'})$`).test('Bash'); } catch { return false; } };
+  return Object.keys(WHY.DECIDERS).map((base) => {
+    const h = (list.hooks || []).find((x) => x.event === 'PreToolUse' && forBash(x)
+      && path.basename(String(x.spec || '').replace(/^@tcg:/, '')) === base);
+    if (!h) throw new Error(`${base} no está registrado para la consola en la lista de ganchos de ${root}`);
+    const file = h.spec.startsWith('@tcg:') ? path.join(root, 'scripts', 'hooks', h.spec.slice(5)) : path.join(root, 'skills', h.spec);
+    if (!fs.existsSync(file)) throw new Error(`no existe ${file}`);
+    return { base, file, matcher: h.matcher };
+  });
+}
+
+/**
+ * deciders: los frenos que sólo deciden, cada uno suelto (el más fuerte gana, como al juntar la herramienta sus
+ * respuestas); group: la entrada única de los frenos de consola con esos mismos, como la escribe el instalador.
+ */
+function loadSet(kind, root, env, home, timeoutMs) {
+  const members = decidersIn(root);
+  const group = path.join(root, 'scripts', 'hooks', 'pre-bash.js');
+  if (kind === 'group' && !fs.existsSync(group)) throw new Error(`no existe ${group}: ese clon no trae la entrada única`);
+  const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
+  const toyRun = toyEnv(toy, env);
+  // la misma casa de juguete que la de un freno suelto: sabe dónde está instalado el arnés
+  try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
+  const close = () => { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } };
+  if (kind === 'group') {
+    const args = members.flatMap((d) => ['--member', d.file, d.matcher]);
+    return { name: `la entrada única con los ${members.length} frenos que sólo deciden (${group})`, decide: (entry) => askHook(group, entry, toy, toyRun, timeoutMs, args), close };
+  }
+  return {
+    name: `los ${members.length} frenos que sólo deciden, sueltos (${root})`,
+    async decide(entry) {
+      const each = [];
+      for (const d of members) each.push(await askHook(d.file, entry, toy, toyRun, timeoutMs));
+      const lost = each.findIndex((v) => v.verdict === 'no-pude');
+      if (lost >= 0) return { ...each[lost], problem: `${members[lost].base}: ${each[lost].problem}` };
+      return each.reduce((top, v) => (RANK[v.verdict] > RANK[top.verdict] ? v : top));
+    },
+    close,
   };
 }
 

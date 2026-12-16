@@ -75,7 +75,8 @@ function archivoQueNoEsElInstalado() {
 // Con respaldo, como en dispatch.js y on-write-collision.js: sin la lib (un skill instalado a medias) el portón no puede
 // morir al cargar —saldría 1, que no frena, y sin dejar constancia—: resuelve las rutas como antes.
 let nativePath = (p) => p;
-try { ({ nativePath } = require('./path-shape.js')); } catch (e) { logHookError(e); /* sin normalización de rutas: conducta previa */ }
+let guionEnDisco = null;
+try { ({ nativePath, guionEnDisco } = require('./path-shape.js')); } catch (e) { logHookError(e); /* sin normalización de rutas: conducta previa */ }
 
 // ── extracción de targets de escritura ────────────────────────────────────────────────────────────
 
@@ -709,6 +710,8 @@ const sinGrupo = (w) => {
 };
 
 function rutaRealDelGuion(valor, base) {
+  const real = (c) => { try { return fs.realpathSync.native(c); } catch { return null; } };
+  if (guionEnDisco) return guionEnDisco(valor, base, real);   // en Windows, también los montajes de Git Bash (T-1167)
   const v = /^[\\/]/.test(valor) ? nativePath(valor) : valor;
   const crudo = valor.startsWith('~/') ? os.homedir() + valor.slice(1) : v !== valor || path.isAbsolute(v) ? v : `${base}${path.sep}${valor}`;
   try { return fs.realpathSync.native(crudo); } catch { return null; }

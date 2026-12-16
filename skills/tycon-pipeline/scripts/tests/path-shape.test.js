@@ -192,3 +192,47 @@ test('sin la lib de rutas el portón de la terminal sigue cargando (y resuelve c
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con (T-1167): leer `/tmp/a.js` como `\tmp\a.js` de la unidad actual, que no es lo que abre el bash de Git (la
+// carpeta temporal de la persona; `/home` y `/usr`, en la instalación de Git), o armar `\\c\…` (una ruta de red) desde
+// la raíz de Git Bash. Mutación: devolver sólo `[nativePath(escrita)]` en formasDelGuion.
+test('formasDelGuion: los montajes de Git Bash, en el orden de la consola del comando', () => {
+  const os = require('os');
+  const fs = require('fs');
+  const { formasDelGuion, montajeDeGitBash, usarConsola } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+  const { tmpdir } = os;
+  const TEMP = 'C:\\Users\\x\\AppData\\Local\\Temp';
+  const git = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'montajes-git-')));
+  fs.mkdirSync(path.join(git, 'bin'));
+  fs.writeFileSync(path.join(git, 'bin', 'bash.exe'), '');
+  const antes = process.env.CLAUDE_CODE_GIT_BASH_PATH;
+  os.tmpdir = () => TEMP;
+  process.env.CLAUDE_CODE_GIT_BASH_PATH = path.join(git, 'bin', 'bash.exe');
+  try {
+    const f = (v, b, consola) => { usarConsola(consola); try { return formasDelGuion(v, b, 'win32'); } finally { usarConsola('Bash'); } };
+    assert.deepStrictEqual(f('/tmp/a.js', 'C:\\repo'), [`${TEMP}\\a.js`, '\\tmp\\a.js'], 'Bash: primero la temporal');
+    assert.deepStrictEqual(f('/tmp/a.js', 'C:\\repo', 'PowerShell'), ['\\tmp\\a.js', `${TEMP}\\a.js`], 'PowerShell: primero la unidad');
+    assert.deepStrictEqual(f('/TMP/x/../a.js', 'C:\\repo')[0], `${TEMP}\\a.js`, 'sin distinguir mayúsculas y con `..`');
+    assert.deepStrictEqual(f('a.js', '\\tmp')[0], `${TEMP}\\a.js`, 'parado en `/tmp`');
+    assert.deepStrictEqual(f('c/x/a.js', '\\'), ['C:\\x\\a.js'], 'parado en la raíz de Git Bash, la letra es la unidad');
+    assert.deepStrictEqual(f('/c/x/a.js', 'C:\\repo'), ['C:\\x\\a.js'], 'una unidad no tiene montaje');
+    assert.deepStrictEqual(f('C:/x/a.js', '\\tmp'), ['C:/x/a.js'], 'con la letra del disco, desde `/tmp` también');
+    assert.deepStrictEqual(f('\\tmp\\a.js', 'C:\\repo'), ['\\tmp\\a.js'], 'escrita con `\\`, bash no la traduce');
+    assert.strictEqual(montajeDeGitBash('/home/u/a.js', 'win32'), path.win32.join(git, 'home', 'u', 'a.js'));
+    assert.strictEqual(montajeDeGitBash('/bin/a.js', 'win32'), path.win32.join(git, 'usr', 'bin', 'a.js'), '`/bin` es `/usr/bin`');
+    assert.strictEqual(montajeDeGitBash('//tmp/a.js', 'win32'), null, 'una carpeta de la red');
+    assert.strictEqual(montajeDeGitBash('/tmp/a.js', 'linux'), null, 'fuera de Windows');
+    assert.deepStrictEqual(formasDelGuion('/tmp/a.js', '/repo', 'linux'), ['/tmp/a.js'], 'fuera de Windows, la ruta de siempre');
+    assert.deepStrictEqual(f('s/a.js', 'C:\\repo'), [`C:\\repo${path.sep}s/a.js`], 'una relativa común, como antes (con el separador de la máquina)');
+    // T-1324: `/proc/self/root` es la raíz de Git Bash, para nativePath y para los montajes por igual. Mutación: sacar
+    // el recorte de `/proc/self/root` de montajeDeGitBash
+    assert.deepStrictEqual(f('/proc/self/root/tmp/a.js', 'C:\\repo'), f('/tmp/a.js', 'C:\\repo'), '`/proc/self/root/tmp` es `/tmp`');
+    assert.deepStrictEqual(f('/proc/1/root/proc/self/root/tmp/a.js', 'C:\\repo')[0], `${TEMP}\\a.js`, 'varios prefijos seguidos');
+    assert.strictEqual(montajeDeGitBash('/proc/self/root/home/u/a.js', 'win32'), path.win32.join(git, 'home', 'u', 'a.js'));
+    assert.deepStrictEqual(f('/proc/self/root/c/x/a.js', 'C:\\repo'), ['C:\\x\\a.js'], 'una unidad sigue sin montaje');
+  } finally {
+    os.tmpdir = tmpdir;
+    if (antes === undefined) delete process.env.CLAUDE_CODE_GIT_BASH_PATH; else process.env.CLAUDE_CODE_GIT_BASH_PATH = antes;
+    fs.rmSync(git, { recursive: true, force: true });
+  }
+});

@@ -245,4 +245,21 @@ function stalled({ sessions, stateDir, now = Date.now(), tasksRoot = defaultRoot
   return out;
 }
 
-module.exports = { stalled, signature, consoles, openTasks, processes, centesimas, defaultRoot, STALL_MS, SAMPLE_AFTER_MS };
+/**
+ * Si la sesión corre ahora un comando de fondo que se mueve: uno abierto que escribió hace menos de `STALL_MS`, o uno
+ * abierto con la actividad de sus consolas (la firma que guarda `stalled`, tomada hace menos de `STALL_MS`) cambiada
+ * hace menos de `STALL_MS`. Un archivo abierto sin salida nueva y sin consola viva es el de una tarea que se cortó sin
+ * su renglón de cierre: no cuenta. Sólo lee.
+ */
+function movingTask({ sid, cwd, stateDir, now = Date.now(), tasksRoot = defaultRoot() }) {
+  if (!tasksRoot) return false;
+  const tasks = openTasks(String(sid), tasksRoot, cwd);
+  if (!tasks.length) return false;
+  if (now - Math.max(...tasks.map((t) => t.mtimeMs)) < STALL_MS) return true;
+  let e = null;
+  try { e = (JSON.parse(fs.readFileSync(path.join(stateDir, ESTADO), 'utf8')) || {})[String(sid)]; } catch (_) { e = null; }
+  return Boolean(e && !e.sinConsola && Number.isFinite(e.at) && Number.isFinite(e.seen)
+    && now - e.seen < STALL_MS && now - e.at < STALL_MS);
+}
+
+module.exports = { stalled, movingTask, signature, consoles, openTasks, processes, centesimas, defaultRoot, STALL_MS, SAMPLE_AFTER_MS };

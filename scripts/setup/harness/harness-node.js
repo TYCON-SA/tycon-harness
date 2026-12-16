@@ -475,6 +475,10 @@ function install({ tree, env, platform, list, entry, pk, p, log, rec, firstRunMs
 
 // ── doctor ───────────────────────────────────────────────────────────────────────────────────
 const HOOK_JS = /"([^"]+\.js)"\s*$/;
+// los frenos de consola en un solo proceso (historia 10.27): detrás de `pre-bash.js` van sus frenos, `--member "<ruta>"
+// "<matcher>"`; el gancho que cuenta es pre-bash.js, que corre con el intérprete de la entrada
+const PRE_BASH_MEMBERS = /(?:\s+--member\s+"[^"]*"\s+"[^"]*")+\s*$/;
+const PRE_BASH_REL = 'scripts/hooks/pre-bash.js';
 /**
  * Las rutas en su repo de los guiones `.js` de hooks-list.json y de los manifiestos de integrations/
  * (`scripts/hooks/x.js`, `integrations/<n>/x.js`, `skills/…/y.js`), o null.
@@ -483,6 +487,8 @@ function listedHookPaths(tree = DEFAULT_TREE, problems = null) {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
     const specs = (j.hooks || []).map((h) => String(h.spec || ''));
+    // con frenos agrupados, el aplicador registra además la entrada única pre-bash.js
+    if ((j.hooks || []).some((h) => h && h.group === 'pre-bash')) specs.push(`@tcg:${path.posix.basename(PRE_BASH_REL)}`);
     const lib = path.join(tree, 'scripts', 'lib', 'integrations.js');
     // un manifiesto roto o la biblioteca que no carga se dicen en `problems`; un árbol sin la biblioteca, callado
     if (fs.existsSync(lib)) {
@@ -514,8 +520,11 @@ function countHooks(settingsFile, interp, listed = null) {
   for (const bucket of Object.values((s && s.hooks) || {})) {
     for (const entry of Array.isArray(bucket) ? bucket : []) {
       for (const hk of (entry && Array.isArray(entry.hooks)) ? entry.hooks : []) {
-        const cmd = String((hk && hk.command) || '').trim();
+        const raw = String((hk && hk.command) || '').trim();
+        const cmd = raw.replace(PRE_BASH_MEMBERS, '');
         const m = HOOK_JS.exec(cmd);
+        // sólo la entrada de pre-bash.js lleva frenos detrás: otro comando con esa cola no es del aplicador
+        if (m && cmd !== raw && !fwd(m[1]).endsWith(`/${PRE_BASH_REL}`)) continue;
         if (!m) continue;
         const script = fwd(m[1]);
         if (/bootstrap\.js$/.test(script) || /codegraph/i.test(script)) continue;

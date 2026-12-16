@@ -405,6 +405,9 @@ function isStartupLine(cmd) { return /\bgit\s+(?:-C\s+\S+\s+)?pull\b|\.tycon-pip
 function scriptName(command) {
   // con el lanzador del freno de publicación delante, el nombre es el del guion que lanza
   command = String(command).replace(/^\s*bash\s+"[^"]*node-missing-launcher\.sh"\s+/, '');
+  // la entrada única de los frenos de consola: el nombre es pre-bash.js, no el de un freno de sus argumentos
+  // (`--member "<ruta>" "<matcher>"`); un freno de más o de menos sale como cambio del comando
+  command = command.replace(/(?:\s+--member\s+"[^"]*"\s+"[^"]*")+\s*$/, '');
   const s = /agent-skills\/skills\/([\w./-]+\.(?:js|sh|ps1|py|command))\b/.exec(command);
   if (s) return s[1];
   const i = /\/integrations\/([\w./-]+\.(?:js|sh|ps1|py|command))\b/.exec(command);

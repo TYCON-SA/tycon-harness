@@ -566,6 +566,12 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(2);
     }
     const antesDeFirmar = (via, registro) => noPisa(via) || (reemplaza ? soloLaPersona(via, registro) : null) || antesDelPlan(via, registro);
+    // la decisión con código (owner-decisions.js): firma por el click de la persona sin pasar por `antes`. Las reglas del
+    // plan corren igual, como con su click en el cuadro de la ventana, antes de gastar el pase (`PASE` de las decisiones)
+    if (!autoRevision && process.env.TYCON_OWNER_DECISION) {
+      const n = antesDeFirmar('click', { via: 'click' });
+      if (n && n.codigo) { console.error(`🔒 marker.js: ${n.motivo}`); process.exit(n.codigo); }
+    }
     const firmaPlan = autoRevision ? porLaPropia() : firmaDelDueno('plan-approval', `plan de ${marker.storyId}${approved ? `: ${approved}` : ''}`, { antes: antesDeFirmar });
     // lo comprobó el control previo; si igual llegara otra vía sin persona, lo de la persona no se reescribe
     if (loDeLaPersona.length && !conPersona(firmaPlan.via)) {

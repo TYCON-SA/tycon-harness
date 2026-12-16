@@ -3150,6 +3150,16 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-false-stops.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-nested-script.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
@@ -5047,6 +5057,12 @@
       "requiere": []
     },
     {
+      "__nota": "la emergencia con un click (owner-decisions.js, tipo emergency, y la biblioteca de la emergencia): la pregunta empieza diciendo que es una emergencia y qué suspende, el click deja el mismo permiso que la terminal, y sin la decisión tomada, sin el click o con el pedido usado no firma. Registro de mentira, sin red, milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/emergency-click.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.141 (tanda B): el aviso de arranque cuenta los arreglos rápidos de los últimos 7 días por cómo se firmaron, sólo cuando hay alguno nuevo, y --report da la misma cuenta.",
       "raiz": "arnes",
       "ruta": "tests/lane-llm-notice.test.js",
@@ -6734,6 +6750,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1275: la llave del dueño (scripts/lib/suspension.js y skills/tycon-pipeline/scripts/owner-key.js): la suspensión puesta en esta máquina con el click del dueño, sin pedido al perfil; delPerfil y la delegación la leen, y la firma owner-key es sólo del dueño. Con casas y repos temporales; sin red ni avisos reales.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-key.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "informe de unificación, punto 6: una sola puerta para pedir o mirar el turno de tarea pesada. take, grant, besidePass, el gancho del pase sin pipeline y el estado de la coordinadora leen el turno con turnView y reparten la reserva con reserveRelation (heavy-turn.js), y la misma reserva vista por cada puerta y cada sesión da lo de siempre. Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-door.test.js",
@@ -6758,6 +6780,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-1183, T-1214, T-1204, T-1208: dos «arrancá» a la vez sin que el segundo pise al primero; el pase por consola (workflow-lite.js) anotado con su proceso como pase en vuelo; lo sin commitear que la marca o la lista firmada del arreglo rápido explican no se vuelve a preguntar; la exención sin respuesta de su chequeo no va a la coordinadora. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-coordination-fixes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1217, T-1247, T-1255: la reserva de un pase que no arrancó cuenta como una ejecución grande y deja el segundo lugar; el freno del pase espera la ejecución grande de otra sesión y, con el turno libre, unos segundos la reserva de owner-wait; el turno de sesión cubre todas las tandas de una sesión, ocupa un lugar, vence a su hora y se suelta con release --grant. Con HOME de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/turn-pass-reserve-wide.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1176: la regla del segundo turno, una sola para el aviso de la coordinadora y heavy-turn.js (un pase no va al lado de una ejecución grande: grant no da ese «arrancá»), y la fila al liberarse el turno (take y next no se adelantan a la que espera; la coordinadora no frena; la espera declarada con la nota también es fila). Con HOME de juguete.",
       "raiz": "arnes",
       "ruta": "tests/heavy-turn-second-rule.test.js",
@@ -6767,6 +6801,18 @@
       "__nota": "story 8.17, tandas W3 y W4 (T33-T37 y los casos del pase adversarial): el aplicador de la lista única de hooks (scripts/setup/apply-hooks.js) — qué decide con cada integración, perfil y opt-in, que deja el mismo settings.json que el instalador de antes, las dos reglas de identidad (Mac/Linux por archivo, Windows por la ruta del repo), la marca de codificación, los permisos, los matchers repetidos, la sección de rutas que no se pueden registrar y la desinstalación de un bash entre comillas y de los enlaces duros anotados. Con HOME y settings.json de prueba; no usa bash ni pwsh.",
       "raiz": "arnes",
       "ruta": "tests/apply-hooks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.27 (T1-T7, T11-T17, T22, T26): los frenos de consola en un solo proceso — la entrada única (scripts/hooks/pre-bash.js), el grupo que corre cada freno en su hilo (scripts/lib/pre-bash-group.js) y su envoltorio; con frenos de juguete en carpetas temporales: quién corre con cada herramienta, que corran todos aunque uno frene, cómo se juntan las respuestas, el respaldo cuando el grupo o un freno falla, el plazo, el lanzador sin Node; y lo que escribe el instalador (una sola entrada, los mismos frenos, sin repetidos al actualizar, la vuelta atrás, la salud, los lectores de settings.json). Usa git sólo para leer el instalador de antes (sin el commit en el clon, esa prueba se saltea).",
+      "raiz": "arnes",
+      "ruta": "tests/pre-bash-group.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.27 (T9, T23): cada freno de consola decide lo mismo dentro del grupo que solo, con cinco comandos y una casa temporal nueva en cada vuelta; y la lectura como texto de los frenos y lo que cargan, que frena una forma de entrada o salida que el envoltorio no atiende.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-bash-parity.test.js",
       "requiere": []
     },
     {

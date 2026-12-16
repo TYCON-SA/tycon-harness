@@ -461,7 +461,8 @@ And one that blocks nothing but saves the day: **the one that looks at the disk,
 *(`missing-path-notice.js`)*. It warns when a read command named a path that does not exist —
 so an empty listing is not read as *"there is nothing here"*. Faced with a command it cannot
 interpret with certainty, **it stays quiet and loses the case**: speaking up when in doubt is how these
-controls die.
+controls die. It starts turned off, because it almost never had anything to say:
+`TYCON_MISSING_PATH_NOTICE=1` turns it on.
 
 **How it is told**: *"I cannot touch code without saying what I am doing, and I cannot write the
 code before the test."*

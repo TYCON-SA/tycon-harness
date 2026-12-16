@@ -285,3 +285,32 @@ test('OwnerWindowGiveBack_BrakeEntriesUseTheCommandRule — «gate» y «sweep»
   }
   assert.ok(!/vencerPedidos\(/.test(entries), 'ninguna entrada llama al vencimiento por sesión');
 });
+
+test('OwnerWindowGiveBack_OverwrittenByBackgroundAgent_ReturnsTheClickOnce — el pedido de la pestaña que pisa el de un agente de fondo devuelve su click, una vez @T-1316', () => {
+  // 🔴 rojo si: la pestaña repite el comando firmado (pedido con el click A), un agente de fondo lo repite en menos de un
+  // minuto con otro click (B): el freno no vence el pedido recién escrito y, al escribir el del agente, el de A queda
+  // vencido sin devolver A (contraejemplo H2 del modelo de firmas)
+  const otro = 'b'.repeat(64);
+  const t = armar();
+  const pedido = (aprobacion) => ({ firma: 'escape:controles', sesion: SESION, destino: SESION, tool_use_id: 'toolu_fondo', herramienta: HERRAMIENTA,
+    comando: 'run-base-controls.sh approve --expect abc', ts: '2026-11-27T10:00:30.000Z', via: 'click', aprobacion });
+  fs.unlinkSync(path.join(ow.carpeta(t.casa), t.pedidos().find((f) => f.endsWith('.json'))));
+  ow.escribirRegistro(t.casa, pedido(APROBACION));
+  ow.escribirRegistro(t.casa, pedido(otro));
+  assert.strictEqual(t.usada(), false, 'el click del pedido pisado vuelve a valer');
+  assert.deepStrictEqual(returnMarks(t.casa), [APROBACION]);
+  assert.strictEqual(t.pedidos().filter((f) => f.endsWith('.json')).length, 1, 'queda un solo pedido vivo, el del agente');
+  // el mismo click, gastado otra vez por un pedido que también se pisa: ya no vuelve
+  t.gastar();
+  ow.escribirRegistro(t.casa, pedido(APROBACION));
+  ow.escribirRegistro(t.casa, { ...pedido(otro), ts: '2026-11-27T10:00:40.000Z' });
+  assert.strictEqual(t.usada(), true, 'una sola vez');
+  // un pedido sin el «sí» de la persona que se pisa no devuelve nada
+  const sin = armar();
+  fs.unlinkSync(path.join(ow.carpeta(sin.casa), sin.pedidos().find((f) => f.endsWith('.json'))));
+  const { via, aprobacion, ...sinSi } = pedido(APROBACION);
+  ow.escribirRegistro(sin.casa, sinSi);
+  ow.escribirRegistro(sin.casa, pedido(otro));
+  assert.deepStrictEqual(returnMarks(sin.casa), []);
+  assert.strictEqual(sin.usada(), true);
+});

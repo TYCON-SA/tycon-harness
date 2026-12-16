@@ -438,9 +438,10 @@ test('T6 BrakeClock_ToolGivesMoreThanTheClock — la herramienta le da a cada fr
   const clock = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js'));
   assert.strictEqual(clock.segundosDelFrenoDeEscrituras({}), LONGEST_FACTORY_CLOCK_S);
   assert.strictEqual(clockOf('tycon-pipeline/scripts/on-bash-write-gate.js'), LONGEST_FACTORY_CLOCK_S * 1000);
-  // el pre-commit y el de auto-completar: el reloj de fábrica de la biblioteca (20 s), el mismo en la tabla
+  // el de auto-completar: el reloj de fábrica de la biblioteca (20 s), el mismo en la tabla; el pre-commit, el más largo
+  // (50 s desde T-1266: en Windows el commit del cierre de una corrida larga no llegaba a decidir en 20)
   // 🔴 rojo si: la tabla los da sin reloj (decía null) o con otro que el del código
-  assert.strictEqual(clockOf('tycon-pipeline/scripts/on-pre-commit.js'), clock.segundosDelReloj(undefined) * 1000);
+  assert.strictEqual(clockOf('tycon-pipeline/scripts/on-pre-commit.js'), LONGEST_FACTORY_CLOCK_S * 1000);
   assert.strictEqual(clockOf('@tcg:pr-auto-complete-guard.js'), clock.segundosDelReloj(undefined) * 1000);
   assert.ok(clock.segundosDelReloj(undefined) <= LONGEST_FACTORY_CLOCK_S);
 });

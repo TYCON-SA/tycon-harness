@@ -62,6 +62,12 @@ El installer detecta el `=0` explícito y **remueve el hook**:
 
 **Re-activarlo después**: quitá la línea del `.zshrc` (o seteala a `1`), `source`, y corré el installer. Vuelve a instalarlo.
 
+**Con la entrada única de los frenos de consola** (en Claude Code, `scripts/hooks/pre-bash.js`), este freno y los otros
+de consola no tienen una entrada propia en `settings.json`: van nombrados en la línea de esa entrada, uno por cada
+`--member`. Se apagan igual, con su variable y el instalador: el instalador vuelve a escribir la línea sin ese freno, y
+los demás siguen corriendo. Para ver qué frenos tiene la línea, `node scripts/tools/why-blocked.js check -- <comando>`
+los nombra uno por uno.
+
 ## Denylist v1 — qué bloquea
 
 Cada regla tiene un rule ID estable (citado en el mensaje de bloqueo).
@@ -150,7 +156,7 @@ comando no corre ([producción con permiso](production-with-permission.md)).
 
 | Freno | Reloj propio | Si se traba |
 |---|---|---|
-| `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
+| `on-pre-commit.js` | 50 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `pr-one-per-repo-guard.js` | 50 s (`TYCON_PR_ONE_PER_REPO_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar. Sus consultas a la plataforma tienen el 80 % de ese tiempo entre todas: lo que no alcanza a mirar lo nombra y no frena por eso. Con un reloj de pocos segundos no llega a mirar nada: pasa siempre y lo dice |
 | `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `session-cap-guard.js` | 50 s (`TYCON_SESSION_CAP_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
