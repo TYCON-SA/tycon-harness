@@ -893,3 +893,42 @@ test('owner-key: la llave se pide desde el cuadro con lo que dice su guion, y el
   assert.match(otra.motivo, /es de owner-key, no de emergency/);
   assert.equal(pase.ok, true, pase.motivo);
 });
+
+test('T-1345 (N5): owner-next vence la toma sin gancho de una sesión cerrada y le avisa a la persona una vez', (t) => {
+  const C = require('../tools/coordination.js');
+  const casa = casaNueva(t);
+  const cerrada = (sid) => (sid === SES ? false : true);
+  // «Sí» al cuadro, el gancho murió antes de correr el guion, y la sesión se cerró: nadie más la mira
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  let avisos = C.closedSessionDecisions({ home: casa, vive: cerrada, ahora: AHORA });
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], new RegExp(`decisión ${r.codigo} de la sesión ${SES}, que se cerró`));
+  assert.match(avisos[0], /su «Sí» no aplicó nada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+  assert.deepEqual(C.closedSessionDecisions({ home: casa, vive: cerrada, ahora: AHORA }), [], 'se dice una vez');
+  // con un guion que arrancó y murió: no se sabe si aplicó
+  const casa2 = casaNueva(t);
+  const r2 = pedir(casa2);
+  tomaHuerfana(casa2, r2.codigo, { guion: 999998 });
+  avisos = C.closedSessionDecisions({ home: casa2, vive: cerrada, ahora: AHORA });
+  assert.match(avisos[0], /no se sabe si su «Sí» la aplicó/);
+  assert.equal(od.estadoDe(casa2, r2.codigo), 'fallida');
+  // la toma de una sesión viva, o de una que no se sabe si vive, no se toca: la mira su sesión
+  const casa3 = casaNueva(t);
+  const r3 = pedir(casa3);
+  tomaHuerfana(casa3, r3.codigo);
+  assert.deepEqual(C.closedSessionDecisions({ home: casa3, vive: () => true, ahora: AHORA }), []);
+  assert.deepEqual(C.closedSessionDecisions({ home: casa3, vive: () => null, ahora: AHORA }), []);
+  assert.equal(od.estadoDe(casa3, r3.codigo), 'tomada');
+  // y el texto de owner-next lo dice como aviso
+  const texto = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [], huerfanos: [], decisionesCerradas: avisos }, 'ses-coord');
+  assert.match(texto, /Aviso: La decisión .* que se cerró, quedó sin terminar/);
+  // una toma que no se lee se dice como problema, no se saltea callada
+  const casa4 = casaNueva(t);
+  fs.mkdirSync(od.carpeta(casa4), { recursive: true });
+  fs.writeFileSync(path.join(od.carpeta(casa4), 'abcdef012345.tomada'), '{}\n');
+  const problemas = [];
+  assert.deepEqual(C.closedSessionDecisions({ home: casa4, vive: cerrada, ahora: AHORA, problemas }), []);
+  assert.match(problemas.join(' '), /una decisión tomada no se lee/);
+});
