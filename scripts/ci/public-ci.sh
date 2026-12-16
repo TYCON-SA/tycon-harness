@@ -270,7 +270,8 @@ run_step() {
   if [ "${rc}" -eq 0 ]; then
     echo "✅ public-ci: ${name} ($((SECONDS - t0))s)"
     # lo que avisa la revisión desde la base se ve también en verde: lo que se suma a las reglas, la alarma, la constancia
-    [ "${name}" != repo-lint ] || grep -E '^(⚠️ base-controls|✅ base-controls: cambio de control aprobado|base-controls: reglas que cambia|   [^ ]|      [-+~] )' "${log}" | ci_neutral | sed 's/^/     /'
+    # o la aprobación en la plataforma
+    [ "${name}" != repo-lint ] || grep -E '^(⚠️ base-controls|✅ base-controls: cambio de control (aprobado|sin constancia)|base-controls: reglas que cambia|   [^ ]|      [-+~] )' "${log}" | ci_neutral | sed 's/^/     /'
     # el banco de la base en verde dice si no aplicó, o qué aflojamiento quedó firmado
     [ "${name}" != controls-bench-base ] || grep -E '^(controls-bench-base:|✅ con la constancia del dueño)' "${log}" | ci_neutral | sed 's/^/     /'
     # el banco del pedido en verde dice si no corrió porque el pedido no toca lo que lee

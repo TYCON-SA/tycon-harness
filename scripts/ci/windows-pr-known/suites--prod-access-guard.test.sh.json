@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:prod-access-guard.test.sh",
+  "task": "T-1104",
+  "why": "el freno no reconoce una carpeta protegida escrita en la forma de Windows, o la suite tarda más que su tope (T-1149)",
+  "match": "^\\S+ \\((?:exit \\d+\\)|se agotó el tope de \\d+s)"
+}

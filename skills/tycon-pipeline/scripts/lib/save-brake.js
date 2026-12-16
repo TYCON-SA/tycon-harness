@@ -1552,7 +1552,9 @@ const pasoPreparado = (m) => (Array.isArray(m.stepsCompleted) && m.stepsComplete
  * antes de preparar, sin commitear todavía) o tener su mismo árbol (lo preparado, commiteado). Otra rama, o un commit
  * que el disco ya no muestra, no es lo preparado aunque el disco lo sea.
  */
-function preparado(m, salientes = []) {
+function preparado(m, salientes = [], home) {
+  const suspendido = preparadoPorLaSuspension(m, home);
+  if (suspendido) return suspendido;
   if (!pasoPreparado(m)) return { texto: textoSinPreparar() };
   const fotos = m.prepareCommitHuellas;
   // una foto vacía es la de una toma que falló al cerrar el paso: falta, no «no hay nada»
@@ -1607,6 +1609,25 @@ function preparado(m, salientes = []) {
     }
   }
   return { ok: true, repos: fotos.map((f) => f.repo) };
+}
+
+/**
+ * El modo suspendido del perfil (scripts/lib/suspension.js, T-1295): si rige en todos los repos de la corrida, lo que
+ * sale no pide «Preparar el pull request» ni su matriz de cierre; queda la CI del pedido. `{ ok, repos, suspendido }`, o
+ * null si no rige (un repo fuera de la lista, o sin poder ubicar los repos): entonces se mide como siempre. Lo dice en una
+ * línea y lo anota para la medición del dueño.
+ */
+function preparadoPorLaSuspension(m, home) {
+  let repos;
+  try { repos = reposDe(m); } catch (_) { return null; }
+  const susp = suspensionDelCarril(repos);
+  if (!susp) return null;
+  process.stderr.write(`save-brake: modo suspendido hasta el ${susp.hasta}: sale sin «Preparar el pull request» ni su matriz; la CI del pedido es el portón (approvals.suspended_until del perfil del equipo)\n`);
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    for (const r of repos) S.anotarSalteado({ freno: 'preparar', cwd: r, home, detalle: m.storyId });
+  } catch (_) { /* no poder anotar no frena */ }
+  return { ok: true, repos, suspendido: susp.hasta };
 }
 
 // Lo que el mismo comando cambia antes de guardar (`escritos` del lector), sin el papeleo: un archivo de la historia, del
@@ -1739,7 +1760,7 @@ function decidir({ command, cwd, sid, home, arnes }) {
     ...(c.tipo === 'pr' && !empuja ? [{ dir: c.dir, remoto: true, ...(sinEmpujar(c) ? {} : { crear: true }) }] : []),
   ]);
   let prep = null;
-  const prepDe = () => { prep = prep || preparado(m, salientes); return prep; };
+  const prepDe = () => { prep = prep || preparado(m, salientes, home); return prep; };
   if (dudas.length || cs.some((c) => c.opaco)) {
     if (!pasoCerrado) return { pregunta: preguntaNoLeo(m.storyId) };
     const p = prepDe();
@@ -2126,9 +2147,9 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
     let r;
     try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
-    // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles sale sin carril, y queda
-    // anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
-    const susp = r.repo && r.archivo && r.regla === 'controles' && vaAOrigin(c, r.repo) ? suspensionDelCarril([r.repo]) : null;
+    // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
+    // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
+    const susp = r.repo && r.archivo && cubreLaSuspension(r.regla, r.archivos) && vaAOrigin(c, r.repo) ? suspensionDelCarril([r.repo]) : null;
     if (susp) {
       try {
         const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
@@ -2213,7 +2234,7 @@ function riesgoQueSale(c, guardaAntes = {}) {
   const archivos = listas.flat();
   if (!archivos.length) return null;
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
-  return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule } : null;
+  return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
 // los nombres de una salida de git con `-z`, o null si git no la dio
 const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
@@ -2413,10 +2434,12 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   for (const [repo, r] of Object.entries(m.porRepo || {})) {
     // un renombre cambia las dos rutas: la vieja se borra, y también tiene que estar en la lista (y no ser sensible)
     const rels = new Set([...(r.cambios || []).flatMap((c) => [c.ruta, c.vieja]), ...(sinSeguir ? (r.sinSeguir || []) : []), ...(r.anotados || [])].filter(Boolean));
+    // con el modo suspendido en el repo, lo sensible del instalador (la lista de ganchos) lo guarda también el delegado
+    const instaladorSuspendido = delegado && suspensionDelCarril([repo]) ? (rel) => require('./risk-paths.js').RE_PORTON.test(rel) && cubreLaSuspension('porton-instalador-migracion', [rel]) : () => false;
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || esSensible(rel))) sensibles.push(abs);
+      if (delegado && (!esSensible || esSensible(rel)) && !instaladorSuspendido(rel)) sensibles.push(abs);
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
     }
   }
@@ -2919,6 +2942,13 @@ function suspensionDelCarril(repos) {
   return repos.every(rige) ? { hasta: susp.hasta } : null;
 }
 /**
+ * ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos` (suspension.js, `cubreElRiesgo`)? Sin poder cargar la
+ * biblioteca, no: el riesgo alto pide sus revisores y su pase como siempre.
+ */
+function cubreLaSuspension(regla, archivos) {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')).cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
+}
+/**
  * ¿Lo que sale va al `origin` del repo, el que nombra la suspensión? El pedido, sí; el empuje, si nombra `origin`, o si
  * sin nombrarlo su destino (`@{push}`) es de `origin`. Otro remoto, una dirección o lo que git no contesta: no.
  */
@@ -2987,12 +3017,13 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
       if (registrar) io.writeAdhoc(dir, sid, a);
       return null;
     }
-    // el modo suspendido del perfil (T-1257): en sus repos, el riesgo alto de los controles (firmas, frenos, perfil)
-    // guarda sin revisores ni pase. Producción, rutas sensibles y lo demás siguen pidiéndolos: lo quiere controlado
-    // el dueño. Cada repo se mide entero (la primera regla que da es la más fuerte: `controles` va última)
-    const soloControles = (!marca || marca.regla === 'controles') && Object.keys(porRepo).every((repo) => {
+    // el modo suspendido del perfil (T-1257): en sus repos, el riesgo alto de los controles (firmas, frenos, perfil) y
+    // del instalador (el portón, los ganchos que instala y sus migraciones) guarda sin revisores ni pase. Producción
+    // (también el freno de producción, entre los controles), rutas sensibles y lo demás siguen pidiéndolos: lo quiere
+    // controlado el dueño. Cada repo se mide entero (la primera regla que da es la más fuerte: `controles` va última)
+    const soloControles = (!marca || cubreLaSuspension(marca.regla, [marca.archivo])) && Object.keys(porRepo).every((repo) => {
       const r = require('./risk-paths.js').riesgoDeArchivos(porRepo[repo], { repo, carril: 'corto' });
-      return !r.value || r.rule === 'controles';
+      return !r.value || cubreLaSuspension(r.rule, porRepo[repo]);
     });
     const susp = (marca || nueva) && !m.fallas.length && soloControles ? suspensionDelCarril(Object.keys(porRepo)) : null;
     if (susp) {
