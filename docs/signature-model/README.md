@@ -102,7 +102,7 @@ la de N1. Cada una pide reproducir el caso en el código antes de arreglarlo.
 
 ## Cómo correrlo
 
-TLC 1.8.0, de github.com/tlaplus/tlaplus/releases. Archivo `tla2tools.jar`, sha256
+TLC 1.8.0, de la página de versiones del proyecto TLA+ (tlaplus). Archivo `tla2tools.jar`, sha256
 `23fd7a13617b05a86f2ed3de0d86776968fa1f4096bbff2f5db98190728d091d`, en `~/.tycon/tools/`. Pide Java 11 o más.
 
 ```bash
