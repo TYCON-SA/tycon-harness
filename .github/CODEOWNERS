@@ -546,6 +546,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-no-repo.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-once.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js @TYCON-SA/harness-owners
