@@ -57,6 +57,9 @@ const NIEGA = 'No';
 // cuadro después de actualizar el arnés, o un texto alterado). No se reconoce el formato viejo: hace falta otro click
 const PREGUNTA_CAMBIADA = 'la pregunta cambió con el mismo código (puede ser el formato nuevo del arnés, después de actualizar): hace falta un click nuevo';
 // las opciones se comparan letra por letra: «Sí, aprobar» con la marca de la opción recomendada («(Recommended)») ya es otra
+// el click a esta firma y sesión con otro código: lo que se pide cambió después de que la persona lo vio. Ese click no
+// firma nada y la persona cree que sí: la sesión se lo dice antes del cuadro nuevo (T-1317)
+const LO_MOSTRADO_CAMBIO = 'lo que se mostró cambió: pedí el cuadro de nuevo, y antes decile a la persona en una línea que su click a esta firma fue sobre una pregunta que cambió y no firmó nada: hace falta uno nuevo';
 const OPCIONES_CAMBIADAS = 'las opciones del cuadro no son las que armó el guion: mostralas tal cual, «Sí, aprobar» sin agregados como «(Recommended)»';
 // lo que llega como prompt sin que lo haya escrito la persona: mensajes de otra sesión, de un canal, avisos de tareas
 const ENVUELTO = /<(?:cross-session-message|channel|task-notification|teammate-message|system-reminder|local-command|command-name)\b/i;
@@ -1575,7 +1578,7 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
   const cambio = candidatas.some((a) => a.tipo === 'click' && a.respuesta === APRUEBA && typeof a.pregunta === 'string'
     && String(selloAlFinal(a.pregunta) || '').startsWith(`${mismaFirma}código `) && selloAlFinal(a.pregunta) !== cuadro.sello);
   // no, si hay uno con el sello de esta firma: se valida, y su motivo dice por qué no vale
-  if (cambio && !candidatas.some((a) => a.pregunta === cuadro.pregunta || deEstaFirma(a))) return { ok: false, motivo: 'lo que se mostró cambió: pedí el cuadro de nuevo' };
+  if (cambio && !candidatas.some((a) => a.pregunta === cuadro.pregunta || deEstaFirma(a))) return { ok: false, motivo: LO_MOSTRADO_CAMBIO };
   const check = validar || ((a, ctx) => validarEnClaude(a, ctx));
   let leido = arbol;
   // el motivo que se muestra es el de esta firma: el de un click a otra firma confunde al buscar la causa
@@ -1622,7 +1625,7 @@ function buscar({ casa, sesion, destino = sesion, cuadro, coordinadora = null, a
   const deOtras = clicks === 1 ? 'no hay un click para esta firma: el click reciente es de otra firma'
     : `no hay un click para esta firma: los ${clicks} clicks recientes son de otras firmas`;
   // sin clicks, sólo constancias de Codex de otras firmas: su motivo, como hasta ahora
-  const motivo = propio || (candidatas.some(deOtroCodigo) ? 'lo que se mostró cambió: pedí el cuadro de nuevo' : null) || sinPregunta
+  const motivo = propio || (candidatas.some(deOtroCodigo) ? LO_MOSTRADO_CAMBIO : null) || sinPregunta
     || (clicks ? deOtras : ajeno);
   // el motivo propio de esta firma (un click suyo que no valió) va primero: el de la lista no lo tapa
   return { ok: false, motivo: `la aprobación no vale: ${(descartados && !propio ? VA_POR_LA_COORDINADORA : motivo) || 'no se pudo confirmar'}`, ...(noLeida ? { noLeida: true } : {}) };
@@ -1710,6 +1713,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
-  anotar, leerSesion, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
+  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };
