@@ -235,3 +235,161 @@ test('repetir un pedido ya negado o aplicado no vuelve a mostrar el cuadro (revi
   assert.equal(otra.ok, false);
   assert.match(otra.motivo, /ya está negada/);
 });
+
+// --- los arreglos del modelo de firmas (docs/signature-model, D1-D4; T-1319, T-1320, T-1321) ---------------------------
+
+const AHORA = Date.parse('2026-12-15T16:00:00.000Z');
+const MUERTO = () => false;
+const VIVO = () => true;
+// una toma que dejó un gancho que se cortó: la marca existe y no hay aplicada ni fallida
+function tomaHuerfana(casa, codigo, { ts = new Date(AHORA).toISOString(), gancho = 999999, guion = null } = {}) {
+  fs.writeFileSync(path.join(od.carpeta(casa), `${codigo}.tomada`), `${JSON.stringify({ ts, herramienta: HERRAMIENTA, gancho, clickDe: SES })}\n`);
+  if (guion) fs.writeFileSync(path.join(od.carpeta(casa), `${codigo}.guion-${guion}`), `${JSON.stringify({ ts, pid: guion })}\n`);
+}
+
+test('D1 (N1): una toma sin gancho vivo y sin guion arrancado vuelve a pendiente al pedirla, con aviso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  // con el gancho vivo, se está aplicando: no se vuelve a preguntar
+  const vivo = pedir(casa, { vivo: VIVO, ahora: AHORA });
+  assert.equal(vivo.ok, false);
+  assert.match(vivo.motivo, /se está aplicando/);
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, true, otra.motivo);
+  assert.match(otra.aviso, /se cortó antes de correr su guion/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+});
+
+test('D1 (N1): el click siguiente toma de nuevo una toma sin gancho vivo y la aplica una vez', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  clickDelGancho(casa, r.pregunta);
+  let corridas = 0;
+  const avisos = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, vivo: MUERTO, correr: () => { corridas += 1; return { ok: true, status: 0 }; } });
+  assert.equal(corridas, 1);
+  assert.match(avisos.join(' '), /aplicada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
+test('D1: un número de proceso vivo no sostiene una toma pasado el tope (lo reusó otro programa)', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { ts: new Date(AHORA - od.TOPE_TOMA_MS - 1000).toISOString() });
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: VIVO }).vencida, true);
+});
+
+test('D1: con un guion que pasó el pase y ya no vive, queda fallida con «no sé si se aplicó», nunca pendiente', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  // el guion todavía vivo sostiene la toma aunque el gancho haya muerto
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: (pid) => pid === 999998 }).vencida, false);
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'fallida');
+  assert.match(e.motivo, /no sé si se aplicó/);
+  assert.doesNotMatch(e.aviso, /no se aplicó/);
+  // el pedido siguiente, ya avisado, la vuelve a preguntar (D4)
+  assert.equal(pedir(casa).ok, true);
+});
+
+test('D1: el pedido que encuentra la toma «no sé si se aplicó» avisa y no pregunta en el mismo paso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, false);
+  assert.match(otra.motivo, /no sé si se aplicó/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+});
+
+test('D4 (N4): una fallida se vuelve a preguntar con el mismo comando y pide un click nuevo', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta);
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => ({ ok: false, status: 1, salida: 'otro carril abierto' }) });
+  assert.equal(od.estadoDe(casa, r.codigo), 'fallida');
+  const otra = pedir(casa);
+  assert.equal(otra.ok, true, otra.motivo);
+  assert.equal(otra.codigo, r.codigo);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+  // el guion no corre sin otro click: el pase busca un click sin usar
+  clickDelGancho(casa, r.pregunta);
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv: ['marker.js', ...ARGS], casa, sesion: SES, cwd: casa, pid: 4321 });
+    return { ok: true, status: 0 };
+  } });
+  assert.equal(pase.ok, true, pase.motivo);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
+test('D2 (N2): el click de la coordinadora confirmada aplica la decisión de una sesión de fondo, y el pase lee su click', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  const COORD = 'ses-coord-1';
+  oa.anotar(casa, { tipo: 'click', sesion: COORD, ts: '2026-12-15T16:00:00.000Z', tool_use_id: 't9', pregunta: r.pregunta, respuesta: oa.APRUEBA, herramienta: HERRAMIENTA });
+  const argv = ['marker.js', ...ARGS];
+  let pase;
+  let sinCoordinadora;
+  const avisos = od.alClick({ casa, sesion: COORD, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, coordinadora: () => COORD, correr: ({ d }) => {
+    assert.equal(d.sesion, SES);
+    sinCoordinadora = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => null });
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'adhoc-lane', argv, casa, sesion: SES, cwd: casa, coordinadora: () => COORD });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(sinCoordinadora.motivo, /no es la coordinadora confirmada/);
+  assert.equal(pase.ok, true, pase.motivo);
+  assert.equal(pase.sesion, SES);
+  assert.equal(pase.clickDe, COORD);
+  assert.match(avisos[0], /aplicada/);
+  assert.match(avisos[0], new RegExp(`Es de la sesión ${SES}`));
+});
+
+test('D2: el click de otra sesión que no es la coordinadora confirmada no aplica nada', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  const avisos = od.alClick({ casa, sesion: 'ses-cualquiera', salida: salida(r.pregunta, oa.APRUEBA), coordinadora: () => 'ses-coord-1', correr: () => assert.fail('no tenía que correr') });
+  assert.match(avisos[0], /no es la coordinadora confirmada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+});
+
+test('D3 (N3): un «No» después del «Sí» no crea la marca ni avisa «no se aplicó nada» sobre algo aplicado', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  clickDelGancho(casa, r.pregunta);
+  let enCurso;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    // el «No» llega mientras el guion corre: no lo frena
+    enCurso = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.NIEGA), vivo: VIVO, correr: () => assert.fail('no tenía que correr') });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(enCurso[0], /no la frena/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  const despues = od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.NIEGA), correr: () => assert.fail('no tenía que correr') });
+  assert.match(despues[0], /ya estaba aplicada/);
+  assert.doesNotMatch(despues.join(' '), /no se aplicó nada/);
+  assert.equal(fs.existsSync(path.join(od.carpeta(casa), `${r.codigo}.negada`)), false);
+});
+
+test('status: dice el estado y destraba una toma sin gancho vivo', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  assert.equal(od.estado({ casa, codigo: r.codigo }).estado, 'pendiente');
+  tomaHuerfana(casa, r.codigo);
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'pendiente');
+  assert.match(e.aviso, /hace falta otro click/);
+  assert.equal(od.estado({ casa, codigo: 'abcdefabcdef' }).ok, false);
+});
+
+test('D1 (revisión de Fable): con la decisión ya aplicada o fallida no hay toma que vencer ni aviso', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  fs.writeFileSync(path.join(od.carpeta(casa), `${r.codigo}.aplicada`), '{}\n');
+  assert.equal(od.vencerToma(casa, r.codigo, { ahora: AHORA, vivo: MUERTO }).vencida, false);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
