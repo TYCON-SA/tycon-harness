@@ -316,7 +316,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
+        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4, controls-bench]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

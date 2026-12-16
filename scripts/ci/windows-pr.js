@@ -29,6 +29,8 @@
  *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común, escrituras,
  *                     seguridad, producción, guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh)
  *                     y el bash de Git
+ *   controls-bench    el banco de controles entero (scripts/controls-bench/runner.js, las dos herramientas), una corrida
+ *                     por gancho y de a cuatro a la vez; avisa y no frena (T-1467)
  *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
@@ -75,7 +77,9 @@ const BRAKE_SUITES = /^(shell-parse|bash-write|bash-gate|safety-guard|safety-esc
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const BRAKE_PARTS = 4;
 const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i) => `brake-suites-${i + 1}-of-${BRAKE_PARTS}`));
-const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', ...BRAKE_SCENARIOS]);
+// el banco de controles entero en Windows (T-1467)
+const BENCH_SCENARIO = 'controls-bench';
+const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', ...BRAKE_SCENARIOS, BENCH_SCENARIO]);
 const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...SUITE_SCENARIOS]);
 /** ¿Es una parte de las suites? `{ i, n }`, o null. */
 function suitePart(scenario) {
@@ -116,7 +120,8 @@ const MODES = Object.freeze(['warn', 'block']);
 // Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
 // de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Pasan a frenar cuando lleguen a 0: esta
 // lista queda vacía en el pedido que arregla la última
-const WARN_UNTIL_GREEN = BRAKE_SCENARIOS;
+// El banco de controles (T-1467) también avisa: primero se mide cuánto pasa en una Windows de verdad.
+const WARN_UNTIL_GREEN = Object.freeze([...BRAKE_SCENARIOS, BENCH_SCENARIO]);
 /** El modo que vale para un escenario: el del ci.yml, salvo los de WARN_UNTIL_GREEN, que avisan. */
 const modeFor = (scenario, mode) => (WARN_UNTIL_GREEN.includes(scenario) ? 'warn' : mode);
 const IS_WIN = process.platform === 'win32';
@@ -290,7 +295,10 @@ const STEP_IDS = Object.freeze({
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
   edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'git-in-workdir'],
   // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
-  ...Object.fromEntries([...BRAKE_SCENARIOS, ...SUITE_SCENARIOS].map((sc) => [sc, ['portable-suites']])),
+  ...Object.fromEntries(BRAKE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
+  // el banco: la corrida; cada caso rojo es además su propio paso, `bench:<gancho>::<id>`
+  [BENCH_SCENARIO]: ['controls-bench'],
+  ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
 });
 // Una suite que falla en Windows se anota en el escenario `suites` (vale para la parte que la corra: el reparto cambia
 // con los pesos) y en el paso `suite:<nombre>`, el de su archivo, que tiene que estar en suites.json
@@ -1043,6 +1051,112 @@ async function stepGitWorkdir(report, work) {
   return step(report, 'git-in-workdir', v.status, v.detail, Date.now() - t0);
 }
 
+// ── el banco de controles (T-1467) ─────────────────────────────────────────────────────────────────────────────
+// El banco entero de los frenos (scripts/controls-bench/runner.js, las dos herramientas) en una Windows de verdad. En
+// Linux tarda unos 5 minutos; en Windows, de un tirón, no entra en el tope del trabajo: se corre una vez por gancho
+// (`--only <gancho>::`), de a BENCH_PARALLEL a la vez, y se juntan los reportes por caso.
+const BENCH_RUNNER = path.join(ROOT, 'scripts', 'controls-bench', 'runner.js');
+const BENCH_PARALLEL = 4;
+const BENCH_GROUP_CAP_S = 20 * 60;
+
+/** Las claves de la lista del banco (`<gancho>::<id>`), de la salida de `runner.js --list`. */
+function benchKeys(listOut) {
+  return String(listOut || '').replace(/\r/g, '').split('\n').map((l) => /^(.+?::.+?) \[[a-z-]+\] tools=/.exec(l)).filter(Boolean).map((m) => m[1]);
+}
+
+/** El texto de `--only` de cada gancho de la lista (`<gancho>::`), el que más casos tiene primero. */
+function benchGroups(keys) {
+  const count = new Map();
+  for (const k of keys) { const g = k.slice(0, k.indexOf('::') + 2); count.set(g, (count.get(g) || 0) + 1); }
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([g]) => g);
+}
+
+/**
+ * Los reportes del banco juntos: un veredicto por caso y por herramienta. Un caso que salió en dos corridas (el nombre
+ * de un gancho que es el final del de otro) cuenta una vez. `missing`: los casos de la lista que no están en ningún reporte.
+ */
+function benchTotals(docs, keys) {
+  const seen = new Map();
+  for (const d of docs) {
+    for (const [key, r] of Object.entries((d && d.results) || {})) {
+      for (const [tool, v] of Object.entries((r && r.tools) || {})) seen.set(`${key}\t${tool}`, v || {});
+    }
+  }
+  const t = { green: 0, known: 0, skipped: 0, red: [], notMeasured: [], missing: [] };
+  for (const [id, v] of seen) {
+    const [key, tool] = id.split('\t');
+    const why = String((v.failures || [])[0] || 'sin motivo').replace(/\s+/g, ' ').slice(0, 400);
+    if (v.skipped) t.skipped++;
+    else if (v.nomedido) t.notMeasured.push({ key, tool, why });
+    else if (v.pass) t.green++;
+    else if (v.known_gap) t.known++;
+    else t.red.push({ key, tool, why });
+  }
+  const have = new Set([...seen.keys()].map((id) => id.split('\t')[0]));
+  t.missing = keys.filter((k) => !have.has(k));
+  return t;
+}
+
+async function scenarioBench(report, work) {
+  if (IS_WIN && !gitBash()) return blocked(report, 'no encontré el bash de Git');
+  const env = Object.assign({}, process.env);
+  let nodeExe = process.execPath;
+  if (IS_WIN) {
+    const node = await harnessNode(work);
+    if (node.error) return blocked(report, `no pude bajar el Node del arnés: ${node.error}`);
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    env[key] = `${node.dir};${env[key] || ''}`;
+    nodeExe = path.join(node.dir, 'node.exe');
+    report.suites_node = node.version;
+    try { env.TEMP = env.TMP = fs.realpathSync.native(os.tmpdir()); } catch (e) { /* queda la que trae la máquina */ }
+  }
+  const list = run(nodeExe, [BENCH_RUNNER, '--list'], { cwd: ROOT, env, capS: CAP.tests });
+  const keys = benchKeys(list.out);
+  if (list.code !== 0 || !keys.length) return blocked(report, `no pude leer la lista de casos del banco (salió ${list.code}):\n${tail(list.out)}`);
+  const groups = benchGroups(keys);
+  const out = path.join(work, 'bench-out');
+  fs.mkdirSync(out, { recursive: true });
+  const t0 = Date.now();
+  const docs = [];
+  const broken = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < groups.length) {
+      const n = next++;
+      const g = groups[n];
+      const file = path.join(out, `bench-${n}.json`);
+      let r;
+      try { r = await runTree(nodeExe, [BENCH_RUNNER, '--tool', 'both', '--only', g, '--json', file], { cwd: ROOT, env, capS: BENCH_GROUP_CAP_S }); } catch (e) { broken.push(`${g} ${e.message}`); continue; }
+      let doc = null;
+      try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { /* sin reporte: sus casos quedan sin correr */ }
+      if (doc) docs.push(doc);
+      // 0 verde, 1 con rojos, 3 todos salteados acá: con reporte. Otra cosa (2 no medido, cortado) se dice
+      if (!doc || ![0, 1, 3].includes(r.code)) broken.push(`${g} salió ${r.timedOut ? 'cortado por su tope' : r.code}: ${tail(r.out, 3).replace(/\n/g, ' · ')}`);
+      console.log(`bench-group\t${g}\t${r.code}\t${Math.round(r.ms / 1000)} s`);
+    }
+  };
+  await Promise.all(Array.from({ length: BENCH_PARALLEL }, worker));
+  const t = benchTotals(docs, keys);
+  const ms = Date.now() - t0;
+  report.bench = { listed: keys.length, groups: groups.length, green: t.green, red: t.red.length, known: t.known, not_measured: t.notMeasured.length, skipped: t.skipped, missing: t.missing.length, broken, wall_ms: ms };
+  // el detalle entero a la salida del trabajo: la máquina se borra
+  for (const x of t.red) console.log(`bench-red\t${x.key}\t${x.tool}\t${x.why}`);
+  for (const x of t.notMeasured) console.log(`bench-not-measured\t${x.key}\t${x.tool}\t${x.why}`);
+  for (const k of t.missing) console.log(`bench-missing\t${k}`);
+  for (const b of broken) console.log(`bench-broken\t${b}`);
+  const summary = `${keys.length} casos en la lista · ${t.green} verdes · ${t.red.length} rojos · ${t.known} rojos conocidos · ${t.notMeasured.length} no medidos · ${t.skipped} salteados acá · ${t.missing.length} casos sin correr`;
+  console.log(`bench-summary\t${summary}`);
+  if (!t.green && !t.red.length) return blocked(report, `el banco no midió ningún caso: ${summary}${broken.length ? `\n${broken.slice(0, 5).join('\n')}` : ''}`);
+  // un hallazgo por caso rojo (una vez, con las herramientas en que falla), y uno por lo que no llegó a medirse
+  const byKey = new Map();
+  for (const x of t.red) byKey.set(x.key, { tools: [...((byKey.get(x.key) || {}).tools || []), x.tool], why: x.why });
+  for (const [key, x] of byKey) step(report, `bench:${key}`, 'finding', `rojo en Windows (${x.tools.join(', ')}): ${x.why}`);
+  if (t.notMeasured.length || t.missing.length || broken.length) {
+    step(report, 'controls-bench', 'finding', `${summary}\n${[...broken, ...t.notMeasured.slice(0, 20).map((x) => `no medido: ${x.key} [${x.tool}] ${x.why}`), ...t.missing.slice(0, 20).map((k) => `sin correr: ${k}`)].join('\n')}`, ms);
+  } else if (!t.red.length) step(report, 'controls-bench', 'ok', summary, ms);
+  else step(report, 'controls-bench', 'finding', summary, ms);
+}
+
 // ── el reporte ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
@@ -1207,6 +1321,10 @@ function renderMarkdown(report, v) {
     out.push('', `### Suites · ${report.suites.brakes ? 'las de los frenos, ' : ''}parte ${report.suites.part}${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
     for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
   }
+  if (report.bench) {
+    const b = report.bench;
+    out.push('', `### Banco de controles${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(b.wall_ms / 1000 / 60).toFixed(1)} min`, '', '| en la lista | verdes | rojos | rojos conocidos | no medidos | salteados acá | sin correr |', '|---|---|---|---|---|---|---|', `| ${b.listed} | ${b.green} | ${b.red} | ${b.known} | ${b.not_measured} | ${b.skipped} | ${b.missing} |`);
+  }
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
     for (const e of [...h.each].sort((a, b) => b.ms - a.ms)) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.timed_out ? 'tope' : e.code} |`);
@@ -1254,6 +1372,7 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
+    else if (scenario === BENCH_SCENARIO) await scenarioBench(report, dir);
     else if (brakePart(scenario)) await scenarioSuites(report, dir, { ...brakePart(scenario), only: brakeSuites(brakePart(scenario)) }, list.known || []);
     else if (suitePart(scenario)) await scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
@@ -1287,4 +1406,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { BENCH_SCENARIO, benchKeys, benchGroups, benchTotals, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
