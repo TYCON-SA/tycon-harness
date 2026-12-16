@@ -239,6 +239,77 @@ for caso in roto vacia numero; do
     || no "R12 ($caso): rc=$rc · $(cat "$TMP/rep.json" 2>/dev/null)"
 done
 
+# ── R13–R18. la cuarentena del nocturno ──────────────────────────────────────────────────────────
+# Con treinta suites rojas de hace días, una roja nueva no se ve. `--quarantine <archivo>` lee la lista de las rojas
+# conocidas (suite, desde cuándo, dueño, vencimiento): la roja con entrada vigente va a `quarantined` y no cuenta para el
+# rojo de la noche; la vencida sigue roja (`quarantineExpired`); la entrada sin dueño o sin fechas no excusa nada y va a
+# `quarantineProblems`. El aviso de arranque nombra sólo las rojas fuera de cuarentena y lista aparte las de adentro.
+mkdir -p "$TMP/r13"
+printf '❌ lab-vieja: lleva días roja\n' > "$TMP/r13/lab-vieja.test.js.txt"
+printf '❌ lab-nueva: se rompió anoche\n' > "$TMP/r13/lab-nueva.test.js.txt"
+printf '❌ lab-vencida: sigue rota\n' > "$TMP/r13/lab-vencida.test.js.txt"
+printf '❌ lab-sindueno: sigue rota\n' > "$TMP/r13/lab-sindueno.test.js.txt"
+cat > "$TMP/r13-q.json" <<'Q'
+{ "entries": [
+  { "suite": "lab-vieja.test.js", "since": "2026-12-04", "owner": "lab-dueña", "expires": "2999-12-31" },
+  { "suite": "lab-vencida.test.js", "since": "2026-12-01", "owner": "lab-dueña", "expires": "2000-01-01" },
+  { "suite": "lab-sindueno.test.js", "since": "2026-12-01", "expires": "2999-12-31" }
+] }
+Q
+node "$SCRIPT" --rep "$TMP/rep.json" --build 1020 --runs 4 --failures "lab-vieja.test.js lab-nueva.test.js lab-vencida.test.js lab-sindueno.test.js" \
+  --detail "$TMP/r13" --quarantine "$TMP/r13-q.json" 2>/dev/null; rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(campo 'Object.keys(r.quarantined||{}).join()')" = "lab-vieja.test.js" ] \
+  && [ "$(campo 'r.quarantined["lab-vieja.test.js"].owner')" = "lab-dueña" ] \
+  && [ "$(campo 'r.failures.length')" = 4 ]; } \
+  && ok "R13 Cuarentena_RojaVigenteNoPintaLaNoche @story-10.7 @ac-1: la roja con entrada vigente va a quarantined, con su dueño, y failures queda igual" \
+  || no "R13: rc=$rc · $(cat "$TMP/rep.json" 2>/dev/null)"
+{ [ "$(campo 'Object.keys(r.quarantineExpired||{}).join()')" = "lab-vencida.test.js" ] \
+  && campo '(r.quarantineProblems||[]).join(" | ")' | grep 'lab-sindueno.test.js' >/dev/null \
+  && [ "$(campo '"lab-sindueno.test.js" in (r.quarantined||{})')" = false ]; } \
+  && ok "R14 Cuarentena_VencidaOSinDuenoSigueRoja @story-10.7 @ac-3: la vencida va a quarantineExpired y la sin dueño a quarantineProblems; ninguna excusa" \
+  || no "R14: $(cat "$TMP/rep.json" 2>/dev/null)"
+cp "$TMP/rep.json" "$TMP/r13-rep.json"
+salida=$(cd "$TMP" && echo '{"source":"startup"}' | HOME="$TMP/h" TYCON_NIGHTLY=1 TYCON_SUITES_REPORT="$TMP/r13-rep.json" node "$NOTICE" 2>&1)
+linea=$(printf '%s\n' "$salida" | grep 'suites de prueba nocturnas' | head -1)
+roja=${linea%%en cuarentena*}
+{ printf '%s' "$linea" | grep -E '3 rojo\(s\) nuevo\(s\)' >/dev/null && printf '%s' "$roja" | grep 'lab-nueva.test.js' >/dev/null \
+  && printf '%s' "$roja" | grep 'lab-vencida.test.js' >/dev/null && ! printf '%s' "$roja" | grep 'lab-vieja.test.js' >/dev/null \
+  && printf '%s' "$linea" | grep -E 'en cuarentena.*lab-vieja\.test\.js \([0-9]+ día\(s\), dueño lab-dueña\)' >/dev/null; } \
+  && ok "R15 Cuarentena_AvisoSoloRojosNuevos @story-10.7 @ac-1 @ac-2: el aviso cuenta y nombra las rojas fuera de cuarentena, y lista aparte la de adentro con edad y dueño" \
+  || no "R15: «${salida}»"
+# R16 · todas en cuarentena y la noche completa: no hay rojo
+node "$SCRIPT" --rep "$TMP/rep.json" --build 1021 --runs 4 --failures "lab-vieja.test.js" --detail "$TMP/r13" --quarantine "$TMP/r13-q.json" 2>/dev/null
+salida=$(cd "$TMP" && echo '{"source":"startup"}' | HOME="$TMP/h" TYCON_NIGHTLY=1 TYCON_SUITES_REPORT="$TMP/rep.json" node "$NOTICE" 2>&1)
+linea=$(printf '%s\n' "$salida" | grep 'suites de prueba nocturnas' | head -1)
+{ printf '%s' "$linea" | grep 'ningún rojo nuevo' >/dev/null && ! printf '%s' "$linea" | grep '🔴' >/dev/null \
+  && printf '%s' "$linea" | grep 'lab-vieja.test.js' >/dev/null; } \
+  && ok "R16 Cuarentena_TodasAdentroSinRojo @story-10.7 @ac-1: con todas las rojas en cuarentena el aviso dice «ningún rojo nuevo» y las lista aparte" \
+  || no "R16: «${salida}»"
+# R17 · la noche incompleta o que no corrió dice «no medido», nunca «sin rojos»
+node "$SCRIPT" --rep "$TMP/rep.json" --build 1022 --runs 4 --failures "lab-vieja.test.js lab-otra.test.js(no-medida)" --detail "$TMP/r13" --quarantine "$TMP/r13-q.json" 2>/dev/null
+inc=$(cd "$TMP" && echo '{"source":"startup"}' | HOME="$TMP/h" TYCON_NIGHTLY=1 TYCON_SUITES_REPORT="$TMP/rep.json" node "$NOTICE" 2>&1 | grep 'suites de prueba nocturnas')
+node -e 'const fs=require("fs"); const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); r.ts="2026-01-01T03:00:00Z"; fs.writeFileSync(process.argv[2], JSON.stringify(r));' "$TMP/rep.json" "$TMP/r17-vieja.json"
+vieja=$(cd "$TMP" && echo '{"source":"startup"}' | HOME="$TMP/h" TYCON_NIGHTLY=1 TYCON_SUITES_REPORT="$TMP/r17-vieja.json" node "$NOTICE" 2>&1 | grep 'suites de prueba')
+{ printf '%s' "$inc" | grep 'no medido' >/dev/null && ! printf '%s' "$inc" | grep 'ningún rojo nuevo' >/dev/null \
+  && printf '%s' "$vieja" | grep 'no medido' >/dev/null; } \
+  && ok "R17 Cuarentena_NocheIncompletaNoMedido @story-10.7 @ac-4: incompleta o sin correr, el aviso dice «no medido»" \
+  || no "R17: incompleta «${inc}» · vieja «${vieja}»"
+# R17b · todas las rojas en cuarentena y una suite de la foto anterior que hoy no corrió: tampoco es verde
+node -e 'const fs=require("fs"); const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); r.ts=new Date().toISOString(); r.failures=["lab-vieja.test.js"]; r.unmeasured=[]; r.complete=true; r.ran=["lab-vieja.test.js"]; r.disappeared=["lab-ida.test.js"]; fs.writeFileSync(process.argv[2], JSON.stringify(r));' "$TMP/rep.json" "$TMP/r17b.json"
+idas=$(cd "$TMP" && echo '{"source":"startup"}' | HOME="$TMP/h" TYCON_NIGHTLY=1 TYCON_SUITES_REPORT="$TMP/r17b.json" node "$NOTICE" 2>&1 | grep 'suites de prueba nocturnas')
+{ printf '%s' "$idas" | grep 'no medido' >/dev/null && ! printf '%s' "$idas" | grep '✅' >/dev/null; } \
+  && ok "R17b Cuarentena_SuiteQueNoCorrioNoEsVerde @ac-4: con las rojas en cuarentena y una suite ida, el aviso dice «no medido», no ✅" \
+  || no "R17b: «${idas}»"
+# R18 · la prueba del archivo de cuarentena: una entrada sin dueño o sin vencimiento la pone en rojo
+node "$SCRIPT" --check-quarantine "$TMP/r13-q.json" >/dev/null 2>&1; rc_mal=$?
+printf '{ "entries": [ { "suite": "lab-vieja.test.js", "since": "2026-12-04", "owner": "lab-dueña", "expires": "2999-12-31" } ] }\n' > "$TMP/r18-bien.json"
+node "$SCRIPT" --check-quarantine "$TMP/r18-bien.json" >/dev/null 2>&1; rc_bien=$?
+printf '{ "entries": [ { "suite": "lab-vieja.test.js", "since": "2026-12-04", "owner": "lab-dueña" } ] }\n' > "$TMP/r18-sinvence.json"
+node "$SCRIPT" --check-quarantine "$TMP/r18-sinvence.json" >/dev/null 2>&1; rc_sinvence=$?
+{ [ "$rc_mal" -eq 1 ] && [ "$rc_bien" -eq 0 ] && [ "$rc_sinvence" -eq 1 ]; } \
+  && ok "R18 Cuarentena_ArchivoMalFormadoDaRojo @story-10.7 @ac-3: --check-quarantine sale 1 con una entrada sin dueño o sin vencimiento, 0 con todas bien" \
+  || no "R18: mal=$rc_mal bien=$rc_bien sin-vencimiento=$rc_sinvence"
+
 echo
 total=$((pasaron + fallos))
 [ "$fallos" -eq 0 ] && { echo "✅ reporte-suites: $pasaron/$total"; exit 0; } \

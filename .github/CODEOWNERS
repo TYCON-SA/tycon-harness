@@ -502,6 +502,7 @@
 /scripts/tools/pr-keeper.js @TYCON-SA/harness-owners
 /scripts/tools/rules-distill.js @TYCON-SA/harness-owners
 /scripts/tools/story-index.js @TYCON-SA/harness-owners
+/scripts/tools/story-move-manifest.js @TYCON-SA/harness-owners
 /scripts/tools/suite-times.js @TYCON-SA/harness-owners
 /scripts/tools/test-changed.js @TYCON-SA/harness-owners
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
@@ -552,6 +553,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-no-repo.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-once.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js @TYCON-SA/harness-owners
@@ -600,6 +602,7 @@
 /skills/tycon-pipeline/scripts/lib/deprecated.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/discard-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/e2e-evidence.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/edit-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-config.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-key.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js @TYCON-SA/harness-owners

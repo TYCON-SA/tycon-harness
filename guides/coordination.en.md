@@ -641,8 +641,9 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
 - **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
   says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
   `coordination.js drop-mode-task <id> --why "<why>"`, which is logged. Only the tasks of the coordinator designated
-  now count, and only she opens or drops them: no other session opens anything while one waits. Tasks of another
-  coordinator do not hold anyone back; with no designated coordinator, none does and they expire on their own.
+  now count, and only she opens or drops them: no other session opens anything while one waits. The task follows the
+  relay: one the owner chose in an earlier coordinator's tab belongs to the newly designated one, who opens it; the
+  earlier one no longer does. With no designated coordinator, none holds anyone back and they expire on their own.
 - **The heavy turn.** The «arrancá» and the reservation only go to the oldest session with priority in the queue; so
   does the adversarial pass turn. A session with priority that owes its pass and has been idle for an hour gives up the
   turn, like the other waits: it keeps its priority, and when it moves again it gets first place back. The hour only
@@ -893,8 +894,10 @@ and what it sees on each request.
   the platform's query quota is one per account (T-600).
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
   whose CodeQL analysis is red (a security alert or a new code quality finding). Each notice says what to do and is reported once per request, cause
-  and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
-  requests nobody queued are reported as before.
+  and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. While the problem stays
+  the same, the notice is told once to each coordinator, and again if she compacts or clears her conversation: the one
+  who arrives with a relay knows about the red the earlier one heard. Queue drops and ready requests nobody queued are
+  reported as before.
 - **A request whose branch is on another machine is reported by that machine.** If it belongs to the same person and its
   branch is not in this machine's clone, it is neither reported nor fixed here (T-887). If two hours later its head has not moved, it is reported here, saying
   that the branch is not on this machine: it may have been deleted, or the other machine may be off. When that cannot be known, it is

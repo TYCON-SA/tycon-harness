@@ -639,8 +639,9 @@ cuatro lugares:
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
   `coordination.js drop-mode-task <id> --why "<por qué>"`, que queda anotado. Cuentan sólo las tareas de la coordinadora
-  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. Las de otra
-  coordinadora no frenan; sin designada, ninguna frena y vencen solas.
+  designada de ahora, y sólo ella las abre o las descarta: otra sesión no abre nada mientras una espera. La tarea sigue
+  al relevo: la que el dueño eligió en la pestaña de una coordinadora anterior es de la designada nueva, que la abre;
+  la anterior ya no. Sin designada, ninguna frena y vencen solas.
 - **El turno pesado.** El «arrancá» y la reserva sólo van para la sesión con prioridad más vieja de la fila; el turno del
   pase adversarial también. Una sesión con prioridad que debe su pase y lleva una hora quieta cede el turno, como las
   otras esperas: no pierde la prioridad, y cuando vuelve a moverse recupera el primer lugar. La hora corre sólo con el
@@ -875,8 +876,10 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   el cupo de consultas a la plataforma es uno por cuenta (T-600).
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de CodeQL en rojo (una alerta de seguridad o un hallazgo de calidad nuevo). Cada aviso dice qué hacer y sale una vez por pedido, causa
-  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
-  cola y los listos sin encolar siguen saliendo como antes.
+  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Mientras el
+  problema siga igual, el aviso se le dice una vez a cada coordinadora, y otra vez si compacta o limpia su conversación:
+  la que llega con un relevo sabe del rojo que oyó la anterior. Las caídas de la cola y los listos sin encolar siguen
+  saliendo como antes.
 - **Un pedido con la rama en otra máquina lo avisa la otra.** Si es de la misma persona y su rama no está en el clon de
   esta máquina, acá no se avisa ni se arregla (T-887). Si en dos horas sigue en la misma punta, se avisa acá y se aclara que la rama no
   está: pudo borrarse, o la otra máquina estar apagada. Sin poder saberlo, se avisa. Con un cuidador designado para la

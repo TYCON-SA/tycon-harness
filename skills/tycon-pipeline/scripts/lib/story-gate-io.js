@@ -224,6 +224,449 @@ function recordAdhocFile(stateDir, sessionId, filePath) {
 }
 
 /**
+ * La regla del camino corto para una ruta, cuando no hay camino rápido ni historia: en el repo del arnés, lo que da de
+ * riesgo alto no se escribe sin camino rápido (lib/story-gate.js, `controlGrave`; T-1205). Lo barato primero: la raíz se
+ * busca subiendo por cada `.git`, sin git, y la regla se mira con cada una (la ruta escrita y la real); sólo si da riesgo
+ * alto se le pregunta a git si el repo es del arnés. La superficie compartida no entra: es de las historias de un
+ * producto, y leerla carga pipeline.js en cada escritura. Devuelve la regla o null. Una falla, si es el arnés, frena.
+ */
+/**
+ * Los archivos que hay adentro de `abs` si es una carpeta (relativos a ella, a cualquier hondura, sin `.git` ni
+ * `node_modules`), o null si no lo es. El repo entero del arnés se recorre en unos 20 ms; más allá de un tope tira, y
+ * quien llama lo toma como «no pude saber». Los enlaces simbólicos de adentro (a un archivo o a una carpeta) se suman
+ * también a `enlaces`, si se pasa.
+ */
+function archivosDeLaCarpeta(abs, tope = 20000, enlaces = null) {
+  try { if (!fs.statSync(abs).isDirectory()) return null; } catch (_) { return null; }
+  const out = [];
+  const pendientes = [''];
+  while (pendientes.length) {
+    const rel = pendientes.pop();
+    for (const e of fs.readdirSync(path.join(abs, rel), { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) pendientes.push(r); else out.push(r);
+      if (enlaces && e.isSymbolicLink()) enlaces.push(r);
+      if (out.length + pendientes.length > tope) throw new Error(`la carpeta ${abs} tiene más de ${tope} archivos`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Lo que cae en una carpeta por una copia del comando (`cp`, `mv`, `install`, `ln` y un `rsync` simple): por cada
+ * destino tal como lo escribe el lector (sin comillas), los nombres que llegan adentro (`cp /tmp/x/nota.txt .` →
+ * `nota.txt`), o null si no se sabe. Ante cualquier duda, el mapa vuelve vacío y cuenta la carpeta entera (T-1305):
+ * - el comando tiene una variable, una sustitución, un comodín o llaves, o algo que no es una copia ni un programa que
+ *   no escribe adentro de una carpeta (un `cd`, un intérprete, un envoltorio, `tar`, `git`, `xargs`, `find`…);
+ * - una opción cambia los nombres o lo que cae: `--parents`, `-T`, `--no-target-directory`, el respaldo (`-b`,
+ *   `--backup`, `-S`, `--suffix`), o cualquier opción de `rsync` fuera de unas pocas;
+ * - un origen no es un nombre fijo (`x/`, `x/.`: copia lo de adentro);
+ * - el destino aparece en el comando más veces que como destino de copias.
+ * Un destino que no está en el mapa tampoco se sabe.
+ */
+// una sola copia por comando: otra (o un `ln`, un `mv`) puede cambiar antes lo que mira el disco (crear un enlace con el
+// nombre que llega, cambiar un origen por una carpeta). Lo demás tiene que ser de los que no cambian archivos
+const PROGRAMAS_DE_COPIA_CONOCIDOS = new Set(['cp', 'mv', 'install', 'ln', 'rsync']);
+const PROGRAMAS_QUE_NO_CAMBIAN_ARCHIVOS = new Set(['echo', 'printf', 'true', 'false', 'ls', 'pwd', 'cat']);
+const PREFIJOS_QUE_CORREN_LO_DE_AL_LADO = new Set(['sudo', 'env', 'command', 'time', 'nohup', 'then', 'do', 'else', 'if', 'while', 'until', '!', '{', '}', 'fi', 'done']);
+function nombresQueLleganDelComando(cmd, cwd = process.cwd()) {
+  const out = new Map();
+  const texto = String(cmd || '');
+  if (/[$`*?[\]{}\\#]|<</.test(texto)) return out;
+  if (/(^|\s)(?:--parents|--no-target-directory|--backup\S*|--suffix\S*|-[A-Za-z]*[TbS][A-Za-z]*)(?=\s|=|$)/.test(texto)) return out;
+  // sin comillas: `scrip""ts` es `scripts` para el shell
+  const plano = texto.replace(/['"]/g, '');
+  let copias = 0;
+  for (const tramo of plano.split(/[;&|\n()]+/)) {
+    const pal = tramo.trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    while (i < pal.length && (PREFIJOS_QUE_CORREN_LO_DE_AL_LADO.has(pal[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(pal[i]) || (i > 0 && pal[i - 1] === 'env' && /^-/.test(pal[i])))) i++;
+    if (i >= pal.length) continue;
+    if (PROGRAMAS_DE_COPIA_CONOCIDOS.has(pal[i])) copias++;
+    else if (!PROGRAMAS_QUE_NO_CAMBIAN_ARCHIVOS.has(pal[i])) return out;
+  }
+  if (copias !== 1) return out;
+  // un origen cuenta por su nombre sólo si es un archivo que existe: una carpeta trae lo de adentro (`cp -R x/lib scripts`
+  // escribe scripts/lib/<lo de x/lib>), y uno que no existe o es de otra máquina (`host:x`) no se sabe qué es
+  const fijo = (crudo, nombre) => {
+    if (typeof nombre !== 'string' || /(^|\/)\.{0,2}$/.test(nombre)) return null;
+    // sin seguir enlaces: un origen que es un enlace lo copia como enlace (`cp -R`, `-P`, `-a`) y lo que sigue escribe a través de él
+    try { if (!fs.lstatSync(path.resolve(cwd, nombre.replace(/^~(?=\/|$)/, os.homedir()))).isFile()) return null; } catch (_) { return null; }
+    return path.posix.basename(nombre);
+  };
+  const sumar = (destino, nombres) => {
+    if (!destino) return;
+    const antes = out.has(destino) ? out.get(destino) : [];
+    // dos orígenes con el mismo nombre: el segundo escribe sobre lo que dejó el primero
+    const todos = antes && nombres && nombres.every(Boolean) ? [...antes, ...nombres] : null;
+    out.set(destino, todos && new Set(todos).size === todos.length ? todos : null);
+  };
+  const veces = new Map();
+  const p = require('./bash-gate-expansions.js').partidorComun();
+  const r = p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
+  for (const c of r.copias || []) {
+    if (!c.hasta) continue;
+    if (c.adentro || !['cp', 'mv', 'install', 'ln'].includes(c.como)) { sumar(c.hasta.nombre, [null]); continue; }
+    sumar(c.hasta.nombre, (c.desde || []).map((d) => fijo(d.crudo, d.nombre)));
+    veces.set(c.hasta.nombre, (veces.get(c.hasta.nombre) || 0) + 1);
+  }
+  // `rsync` con opciones que no cambian los nombres que llegan
+  for (const tramo of plano.split(/[;&|\n()]+/)) {
+    const pal = tramo.trim().split(/\s+/).filter(Boolean);
+    const k = pal.indexOf('rsync');
+    if (k < 0) continue;
+    const sueltas = pal.slice(k + 1).filter((w) => !/^-[avrlptgoDzhPucqi]+$|^--(?:archive|verbose|recursive|progress|checksum|update|delete|dry-run|quiet)$/.test(w));
+    if (sueltas.length < 2 || sueltas.some((w) => /^-|[<>]/.test(w))) return new Map();
+    sumar(sueltas[sueltas.length - 1], sueltas.slice(0, -1).map((w) => fijo(w, w)));
+    veces.set(sueltas[sueltas.length - 1], (veces.get(sueltas[sueltas.length - 1]) || 0) + 1);
+  }
+  // cada destino, tantas veces como palabra del comando (también con `./` delante o `/` detrás) como destino de copias
+  const norma = (w) => String(w).replace(/^(?:\.\/)+/, '').replace(/\/+$/, '') || '.';
+  const palabras = plano.split(/[\s;&|()<>]+/).filter(Boolean).map(norma);
+  const vecesNorma = new Map();
+  for (const [d, n] of veces) vecesNorma.set(norma(d), (vecesNorma.get(norma(d)) || 0) + n);
+  for (const [destino] of out) if (palabras.filter((w) => w === norma(destino)).length !== (vecesNorma.get(norma(destino)) || 0)) out.set(destino, null);
+  return out;
+}
+
+/**
+ * Para el freno de consola: anota en `lleganA` (abs de la carpeta → nombres, o null) lo que cae en cada carpeta destino
+ * de una copia, para que `primeraGraveSinCarril` cuente sólo eso y no todos sus archivos (T-1305). `destinos`: los del
+ * lector (`{ raw, abs }`); `otros`, rutas que escribe otra cosa (no se sabe qué cae). Un mismo abs con un destino que
+ * no se sabe queda en null. Una carpeta donde un destino relativo puede caer por un `cd` que no se sigue no se anota:
+ * ahí cuenta la carpeta entera.
+ */
+function anotarLlegadas(lleganA, cmd, cwd, destinos, otros) {
+  const llegan = nombresQueLleganDelComando(cmd, cwd);
+  const anotar = (a, n) => { const v = lleganA.has(a) ? lleganA.get(a) : []; lleganA.set(a, v && n ? [...new Set([...v, ...n])] : null); };
+  for (const d of destinos) anotar(d.abs, llegan.get(d.raw) || null);
+  for (const a of otros) anotar(a, null);
+}
+
+/**
+ * La ruta con las mayúsculas que guarda el disco: en macOS y Windows, `scripts/Hooks/x.js` es `scripts/hooks/x.js`, y
+ * las reglas comparan el texto. La parte que existe la da el sistema; lo que falta se agrega tal cual. En un disco que
+ * distingue mayúsculas, otra grafía no existe y la ruta queda como vino.
+ */
+function conMayusculasDelDisco(abs) {
+  const faltan = [];
+  for (let d = abs; ;) {
+    try { const r = fs.realpathSync.native(d); return faltan.length ? path.join(r, ...faltan.reverse()) : r; } catch (_) { /* sube */ }
+    const arriba = path.dirname(d);
+    if (arriba === d) return abs;
+    faltan.push(path.basename(d));
+    d = arriba;
+  }
+}
+
+function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
+
+/**
+ * Como `controlGraveSinCarril`, para varias rutas a la vez: la primera de riesgo alto del repo del arnés, con su regla,
+ * o null. Las rutas de una misma raíz se juzgan en una sola cuenta del riesgo: con miles de destinos (cada uno en cada
+ * carpeta donde puede caer), una cuenta por ruta pasaba el plazo del freno. Sólo si la cuenta de la raíz da riesgo se
+ * busca cuál fue.
+ */
+function primeraGraveSinCarril(rutasEscritas, { llegan = null } = {}) {
+  // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
+  // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
+  // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
+  const raicesDe = (ruta, esCarpeta) => {
+    const out = [];
+    for (let d = esCarpeta ? ruta : path.dirname(ruta), i = 0; i < 64; i++) {
+      if (fs.existsSync(path.join(d, '.git'))) out.push(d);
+      const arriba = path.dirname(d);
+      if (arriba === d) break;
+      d = arriba;
+    }
+    return out;
+  };
+  // por raíz, lo que se le pregunta: `[{ abs, ruta, rutas }]`, con `ruta` la escrita o la real y `rutas` lo que cuenta
+  const porRaiz = new Map();
+  const sumar = (base, item) => { if (!porRaiz.has(base)) porRaiz.set(base, []); porRaiz.get(base).push(item); };
+  // una ruta que no se pudo mirar frena si es del arnés (o si no se sabe), y si no, se saltea: no apaga la regla para
+  // las otras rutas del mismo lote
+  const esDelArnes = (a) => { try { return !!a && isHarnessRepo(a); } catch (_) { return true; } };
+  const noPude = (abs, raiz, e) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})`, raiz, abs, file: path.relative(raiz, abs).split(path.sep).join('/') });
+  // la lista crece con los enlaces de adentro de una carpeta escrita: lo que cae en `carpeta/enlace` escribe adonde
+  // apunta (`cp /tmp/enlace docs/` con docs/enlace → .githooks/pre-commit), y cada uno se juzga por su ruta real
+  const cola = [...rutasEscritas];
+  const enCola = new Set();
+  const realDe = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  for (const p of cola) enCola.add(realDe(p));
+  for (let k = 0; k < cola.length; k++) {
+    const abs = cola[k];
+    let real = null;
+    try {
+      real = installedTree.realPath(abs);
+      // una carpeta (`cp x carpeta/`, `rsync -a a/ carpeta`): lo que cae adentro puede pisar cualquiera de sus
+      // archivos, así que cuentan todos los de adentro. Si se sabe qué nombres llegan (`llegan`, de
+      // `nombresQueLleganDelComando`), sólo carpeta/<nombre> y, si es una carpeta, lo de adentro (T-1305)
+      const enlaces = [];
+      const adentro = archivosDeLaCarpeta(abs, 20000, enlaces);
+      // un enlace de adentro escribe adonde apunta: su ruta real va a la cola y se juzga aparte
+      for (const rel of enlaces) {
+        const e = path.join(abs, rel);
+        const r = realDe(e);
+        if (!enCola.has(r) && cola.length < 2000) { enCola.add(r); cola.push(e); }
+      }
+      // un nombre que ya es un enlace en la carpeta (simbólico, o duro: otro nombre del mismo archivo) lleva la copia a
+      // otro archivo: entonces cuenta la carpeta entera
+      const esEnlace = (n) => {
+        try { const st = fs.lstatSync(path.join(abs, n)); return st.isSymbolicLink() || (!st.isDirectory() && st.nlink > 1); } catch (_) { return false; }
+      };
+      const dichos = adentro && llegan && Array.isArray(llegan.get(abs)) && llegan.get(abs).length ? llegan.get(abs) : null;
+      const nombres = dichos && !dichos.some(esEnlace) ? dichos : null;
+      // cada nombre con las mayúsculas del disco, si ya existe (`PROD-ACCESS-GUARD.JS` pisa `prod-access-guard.js` en macOS)
+      const delDisco = (n) => { const b = path.basename(conMayusculasDelDisco(path.join(abs, n))); return b.toLowerCase() === n.toLowerCase() ? b : n; };
+      const cuentan = nombres ? nombres.map(delDisco).flatMap((n) => [n, ...(archivosDeLaCarpeta(path.join(abs, n)) || []).map((rel) => path.join(n, rel))]) : adentro;
+      const con = (ruta) => ({ abs, real, ruta, carpeta: !!adentro && !nombres, rutas: adentro ? [...(nombres ? [] : [ruta]), ...cuentan.map((rel) => path.join(ruta, rel))] : [ruta] });
+      // en macOS y Windows, otra grafía de mayúsculas es el mismo archivo: cuenta también la que guarda el disco
+      const conDisco = real ? conMayusculasDelDisco(real) : null;
+      for (const cand of raicesDe(abs, !!adentro)) {
+        sumar(cand, con(abs));
+        let candReal = cand;
+        try { candReal = fs.realpathSync(cand); } catch (_) { /* la escrita */ }
+        if (real) sumar(candReal, con(real));
+      }
+      if (real && real !== abs) for (const cand of raicesDe(real, !!adentro)) sumar(cand, con(real));
+      if (conDisco && conDisco !== real && conDisco !== abs) for (const cand of raicesDe(conDisco, !!adentro)) sumar(cand, con(conDisco));
+    } catch (e) {
+      const raices = raicesDe(abs, false);
+      if (raices.length && (esDelArnes(abs) || esDelArnes(real))) return noPude(abs, raices[0], e);
+    }
+  }
+  const rp = require('./risk-paths.js');
+  const riesgo = (rutas, base) => rp.riesgoDeArchivos(rutas, { repo: base, carril: 'corto', superficie: () => null });
+  for (const [base, items] of porRaiz) {
+    try {
+      if (!riesgo(items.flatMap((x) => x.rutas), base).value) continue;
+      for (const it of items) {
+        const r = riesgo(it.rutas, base);
+        if (!r.value || !(esDelArnes(it.abs) || esDelArnes(it.real))) continue;
+        // la raíz y la ruta relativa a ella, para el comando del cartel (`adhoc set` resuelve la lista desde `--repo`)
+        // (hacia una carpeta, también la carpeta: el cartel pide cada archivo que cae en ella, no uno de al lado)
+        const rel = path.relative(base, it.ruta).split(path.sep).join('/');
+        // (la raíz del repo es la carpeta `.`: con la ruta vacía el cartel la perdía y pedía un control de adentro, T-1309)
+        return { ...r, raiz: base, abs: it.abs, file: r.file || rel, ...(it.carpeta ? { carpeta: rel || '.' } : {}) };
+      }
+    } catch (e) {
+      const it = items.find((x) => esDelArnes(x.abs) || esDelArnes(x.real));
+      if (it) return noPude(it.abs, base, e);
+    }
+  }
+  return null;
+}
+
+/**
+ * Las rutas que existen donde puede caer un destino con comodines del shell (`*`, `?`, `[…]`, `**`) o con una variable
+ * que el lector no resuelve (`$d/x.js`, `"$f"`, `${F[0]}`, `$(…)`). Sin esto la regla del camino corto juzgaba el texto
+ * crudo, y `echo x >> .git*\/pre-commit` o `for d in scripts/lib; do sed -i … $d/signatures.js; done` pasaban. El comodín
+ * se expande contra el disco, como el shell; una variable vale cualquier cosa, barras incluidas. Cuentan los archivos y
+ * las carpetas que calzan (lo que cae en una carpeta puede pisar lo de adentro) y, si el destino no lleva variables en
+ * sus carpetas, el archivo nuevo que el comodín sin coincidencias crea con su nombre literal en cada carpeta que calza.
+ * Se recorre la raíz del repo donde cae; una que no se puede recorrer entera vuelve ella misma, y la regla la juzga como
+ * «no pude saber». `carpetas`: donde cae un destino relativo. null si el destino no tiene comodines ni variables.
+ */
+function rutasDondePuedeCaer(destino, carpetas) {
+  try {
+    // las llaves primero, como el shell: `scripts/li{b,x}/sig*` es `scripts/lib/sig*` y `scripts/lix/sig*`
+    const alternativas = [String(destino)];
+    for (let k = 0; k < alternativas.length && alternativas.length < 64; k++) {
+      const m = /\{([^{}]*,[^{}]*)\}/.exec(alternativas[k]);
+      if (!m) continue;
+      const [a] = alternativas.splice(k--, 1);
+      for (const op of m[1].split(',')) alternativas.push(a.slice(0, m.index) + op + a.slice(m.index + m[0].length));
+    }
+    const listas = alternativas.map((a) => rutasDelPatron(a, carpetas));
+    return listas.every((l) => l === null) ? null : [...new Set(listas.flatMap((l) => l || []))];
+  } catch (_) {
+    // un patrón que no se pudo leer puede caer en cualquier lado: cuenta la raíz del repo de cada carpeta (ante la duda,
+    // frena; el freno falla abierto si esto tira)
+    const out = new Set();
+    for (const c of carpetas) { const r = raizConGit(c); if (r) out.add(r); }
+    return [...out];
+  }
+}
+
+function raizConGit(d) {
+  for (let x = d, i = 0; i < 64; i++) {
+    if (fs.existsSync(path.join(x, '.git'))) return x;
+    const arriba = path.dirname(x);
+    if (arriba === x) return null;
+    x = arriba;
+  }
+  return null;
+}
+
+function rutasDelPatron(s, carpetas) {
+  const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // en macOS y Windows el disco no distingue mayúsculas: `scripts/LIB/sig*` cae en `scripts/lib`
+  const banderas = process.platform === 'darwin' || process.platform === 'win32' ? 'i' : '';
+  let hayPatron = false;
+  // por tramo (entre `/`): su expresión, su texto literal (una variable da `nuevo`), si lleva una variable o un comodín,
+  // y si es sólo una variable (puede valer `.` o varias carpetas)
+  let tramos = [{ re: '', lit: '', variable: false, comodin: false }];
+  const t = () => tramos[tramos.length - 1];
+  const poner = (r, lit, { variable = false, comodin = false } = {}) => {
+    t().re += r; t().lit += lit;
+    if (variable) t().variable = true;
+    if (variable || comodin) { t().comodin = true; hayPatron = true; }
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"' || c === "'") continue;
+    if (c === '\\' && i + 1 < s.length) { i++; poner(escapar(s[i]), s[i]); continue; }
+    if (c === '/') { tramos.push({ re: '', lit: '', variable: false, comodin: false }); continue; }
+    if (c === '$' || c === '`') {
+      // hasta el cierre de lo que abre: `${…}`, `$(…)`, `` `…` ``, o un nombre o un carácter especial
+      let j = i + 1;
+      if (c === '`') { j = s.indexOf('`', j); j = j < 0 ? s.length : j + 1; } else if (s[j] === '{' || s[j] === '(') {
+        const abre = s[j];
+        const cierra = abre === '{' ? '}' : ')';
+        for (let hondo = 0; j < s.length; j++) { if (s[j] === abre) hondo++; else if (s[j] === cierra && --hondo === 0) { j++; break; } }
+      } else if (/[A-Za-z_]/.test(s[j] || '')) { while (j < s.length && /\w/.test(s[j])) j++; } else if (j < s.length) j++;
+      poner('.*', 'nuevo', { variable: true });
+      i = j - 1;
+      continue;
+    }
+    // los patrones de extglob y de zsh (`@(a|b)`, `!(x)`, `+(…)`): cualquier nombre del tramo
+    if (/[@!+*?]/.test(c) && s[i + 1] === '(') {
+      let k = i + 2;
+      for (let hondo = 1; k < s.length && hondo; k++) { if (s[k] === '(') hondo++; else if (s[k] === ')') hondo--; }
+      k--;
+      if (s[k] === ')' && !s.slice(i + 2, k).includes('/')) { poner('[^/]*', s.slice(i, k + 1), { comodin: true }); i = k; continue; }
+    }
+    if (c === '*') { if (s[i + 1] === '*') { poner('.*', '**', { variable: true }); i++; } else poner('[^/]*', '*', { comodin: true }); continue; }
+    if (c === '?') { poner('[^/]', '?', { comodin: true }); continue; }
+    if (c === '[') {
+      // el cierre, salteando una clase con nombre (`[[:lower:]]`) y un `]` del principio
+      let j = i + 1;
+      if (s[j] === '!' || s[j] === '^') j++;
+      if (s[j] === ']') j++;
+      while (j < s.length && s[j] !== ']' && s[j] !== '/') {
+        const fin = s[j] === '[' && s[j + 1] === ':' ? s.indexOf(':]', j + 2) : -1;
+        j = fin > 0 ? fin + 2 : j + 1;
+      }
+      if (j < s.length && s[j] === ']') {
+        const cuerpo = s.slice(i + 1, j);
+        // una clase con nombre o que no se puede leer (`[z-a]`): cualquier carácter del tramo
+        let clase = '[^/]';
+        if (!cuerpo.includes('[:') && !/[$`]/.test(cuerpo)) {
+          const js = `[${/^[!^]/.test(cuerpo) ? `^${cuerpo.slice(1)}` : cuerpo}]`;
+          try { new RegExp(js, banderas); clase = js; } catch (_) { /* cualquier carácter */ }
+        }
+        poner(clase, s.slice(i, j + 1), { comodin: true });
+        i = j;
+        continue;
+      }
+    }
+    poner(escapar(c), c);
+  }
+  if (!hayPatron) return null;
+  // la ruta normalizada, como la ve el disco: sin `.`, sin tramos vacíos (`//`, la barra del final) y con `..` aplicado
+  // (después de una variable o un comodín, `..` deja la carpeta sin saber: cualquiera)
+  if (tramos[0].lit === '~+' && !tramos[0].comodin) tramos[0] = { re: '', lit: '.', variable: false, comodin: false };
+  const enCasa = tramos[0].lit === '~' && !tramos[0].comodin;
+  const absoluto = enCasa || (tramos.length > 1 && tramos[0].lit === '' && !tramos[0].comodin);
+  const resto = absoluto ? tramos.slice(1) : tramos;
+  const norm = [];
+  let subir = 0;
+  for (const tr of resto) {
+    if (!tr.comodin && (tr.lit === '' || tr.lit === '.')) continue;
+    if (!tr.comodin && tr.lit === '..') {
+      const ant = norm[norm.length - 1];
+      if (!ant) subir++;
+      else if (ant.comodin) norm[norm.length - 1] = { re: '.*', lit: 'nuevo', variable: true, comodin: true };
+      else norm.pop();
+      continue;
+    }
+    norm.push(tr);
+  }
+  tramos = norm;
+  if (!tramos.length) tramos = [{ re: '', lit: '', variable: false, comodin: false }];
+  const conVariableAlPrincipio = !absoluto && tramos[0].variable && tramos[0].re.startsWith('.*');
+  // las carpetas de partida: la raíz del disco, la casa o cada carpeta donde cae (con `..` del principio, la de arriba);
+  // con una variable al principio, cualquiera (la expresión no se ancla)
+  const partida = absoluto ? [enCasa ? os.homedir() : path.parse(process.cwd()).root] : carpetas;
+  const bases = conVariableAlPrincipio ? [null] : partida.map((b) => { let x = path.resolve(b); for (let k = 0; k < subir; k++) x = path.dirname(x); return x; });
+  // un tramo que es sólo una variable puede valer `.` o varias carpetas: entre barras, opcional
+  const unir = (trs) => trs.map((tr, k) => (tr.variable && tr.re === '.*' ? (k ? '(?:/.*)?' : '.*') : `${k ? '/' : ''}${tr.re}`)).join('');
+  const anclar = (trs) => bases.map((b) => new RegExp(`^${b === null ? '' : `${escapar(b.split(path.sep).join('/').replace(/\/$/, ''))}/`}${unir(trs)}$`, banderas));
+  const todo = anclar(tramos);
+  // el archivo nuevo con el nombre literal, en cada carpeta que calza con el resto: sin variables en las carpetas (con
+  // una, la carpeta puede ser cualquiera y un nombre nuevo no se juzga)
+  const conNuevo = tramos.length > 1 && !tramos.slice(0, -1).some((tr) => tr.variable);
+  const deCarpetas = conNuevo ? anclar(tramos.slice(0, -1)) : [];
+  // las raíces a recorrer: las carpetas que existen donde caen los tramos de arriba hasta la primera variable, como las
+  // expande el shell tramo a tramo (un comodín puede salir del repo: `../clo*/scripts/…`), y la raíz del repo de cada
+  // una; con una variable al principio, la de cada carpeta
+  const raices = new Set();
+  const hastaVariable = [];
+  for (const tr of tramos.slice(0, -1)) { if (tr.variable) break; hastaVariable.push(tr); }
+  if (tramos.slice(0, -1).some((tr) => tr.variable)) for (const c of carpetas) { const r = raizConGit(c); if (r) raices.add(r); }
+  for (const b of bases) {
+    let dirs = b === null ? [...carpetas] : [b];
+    for (const tr of b === null ? [] : hastaVariable) {
+      const sig = [];
+      const re = new RegExp(`^${tr.re}$`, banderas);
+      for (const d of dirs) {
+        if (!tr.comodin) { const p = path.join(d, tr.lit); if (fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()) sig.push(p); continue; }
+        let nombres = [];
+        try { nombres = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { /* sin leer, nada */ }
+        for (const e of nombres) if (re.test(e.name) && fs.statSync(path.join(d, e.name), { throwIfNoEntry: false })?.isDirectory()) sig.push(path.join(d, e.name));
+      }
+      dirs = sig.slice(0, 2000);
+    }
+    // fuera de todo repo no hay controles: no se recorre (`/tmp/x*.md`)
+    for (const d of dirs) { const r = raizConGit(d); if (r) raices.add(r); }
+  }
+  const out = new Set();
+  const calza = (lista, abs) => lista.some((r) => r.test(abs.split(path.sep).join('/')));
+  for (const raiz of raices) {
+    // la raíz entera (`"$f"`): como carpeta ya cuenta todo lo de adentro
+    if (calza(todo, raiz)) { out.add(raiz); continue; }
+    let entradas;
+    try { entradas = recorrerConCarpetas(raiz); } catch (_) { out.add(raiz); continue; }
+    for (const { rel, carpeta } of [{ rel: '', carpeta: true }, ...entradas]) {
+      const abs = rel ? path.join(raiz, rel) : raiz;
+      if (rel && calza(todo, abs)) out.add(abs);
+      if (carpeta && conNuevo && calza(deCarpetas, abs)) out.add(path.join(abs, t().lit));
+    }
+  }
+  return [...out];
+}
+
+// Los archivos y las carpetas de adentro de `raiz` (`{ rel, carpeta }`, sin `.git` ni `node_modules`), por raíz una vez
+// por proceso: un comando con muchos destinos con comodín recorre el repo una sola vez. Más allá de un tope tira
+const recorridos = new Map();
+function recorrerConCarpetas(raiz, tope = 40000) {
+  if (recorridos.has(raiz)) return recorridos.get(raiz);
+  const out = [];
+  // cada carpeta pendiente con las carpetas reales de su camino: un enlace a una carpeta (`docs/ganchos` → .githooks) se
+  // recorre por su nombre, salvo que vuelva a una de arriba (`ln -s . d/a`), que daría vueltas sin fin
+  const pendientes = [{ rel: '', camino: [fs.realpathSync(raiz)] }];
+  while (pendientes.length) {
+    const { rel, camino } = pendientes.pop();
+    for (const e of fs.readdirSync(path.join(raiz, rel), { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      let real = e.isDirectory() ? path.join(camino[camino.length - 1], e.name) : null;
+      if (e.isSymbolicLink()) {
+        try { if (fs.statSync(path.join(raiz, r)).isDirectory()) real = fs.realpathSync(path.join(raiz, r)); } catch (_) { /* colgado */ }
+      }
+      const carpeta = !!real && !camino.includes(real);
+      out.push({ rel: r, carpeta });
+      if (carpeta) pendientes.push({ rel: r, camino: [...camino, real] });
+      if (out.length > tope) throw new Error(`la carpeta ${raiz} tiene más de ${tope} entradas`);
+    }
+  }
+  recorridos.set(raiz, out);
+  return out;
+}
+
+/**
  * El riesgo de una ruta y de su ruta real (detrás de un enlace, o con una carpeta enlazada como /tmp → /private/tmp),
  * cada una relativa a su raíz: la primera que da riesgo alto decide. Sin raíz: una ruta fuera de todo repo (la carpeta
  * temporal de la sesión) no es de riesgo alto (las reglas se prueban sobre la ruta del repo, no sobre las carpetas de
@@ -780,24 +1223,29 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
       if (require('./steps.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
     } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
   }
+  // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)
+  const controlGrave = !adhoc && !(marker && marker.storyId) ? controlGraveSinCarril(abs) : null;
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
+    extraActionStop, controlGrave, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
   if (pre.action === 'block' && pre.kind !== 'state-dir' && pre.kind !== 'installed-tree' && pre.kind !== 'control-approvals' && pre.kind !== 'git-config' && isHarnessRepo(abs)) { esDelArnes = true; pre = hipotetico(true); }
   // Si con un repo "hipotéticamente bajo el arnés" ya pasa, pasa (no-código, harness, marker OK, ad-hoc OK).
-  // Si bloquea por state-dir, installed-tree o plan, bloquea sin mirar el repo. Sólo no-lane / adhoc-cap dependen del repo.
+  // Si bloquea por state-dir, installed-tree o plan, bloquea sin mirar el repo. Sólo no-lane, no-lane-high-risk y
+  // adhoc-cap dependen del repo: el interruptor commiteado del repo (`story_gate: false`) los apaga, y el registro
+  // queda con la raíz del repo
   let repo = { repoRoot: null, repoHasTycon: false, repoHasStories: false, discoveryPartial: false };
   let verdict = pre;
-  if (pre.action === 'block' && (pre.kind === 'no-lane' || pre.kind === 'adhoc-cap')) {
+  if (pre.action === 'block' && (pre.kind === 'no-lane' || pre.kind === 'no-lane-high-risk' || pre.kind === 'adhoc-cap')) {
     repo = contextoDelRepo(abs);
-    // el tope en un repo del arnés se reevalúa como tal: con `isHarness: false`, un clon sin `.tycon/` dejaría pasar
+    // el tope en un repo del arnés se reevalúa como tal: con `isHarness: false`, un clon sin `.tycon/` dejaría pasar.
+    // La regla del camino corto viaja igual: sin ella, la segunda cuenta caería en la regla de código y pasaría
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
-      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop,
+      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave,
       gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }
@@ -835,8 +1283,9 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const noLeidos = [];
   const otherMarkers = verdict.kind === 'no-lane' ? listOtherMarkers(stateDir, sessionId, abs, noLeidos) : [];
   // repoPath: namespace por repo — misma key que marker.js. La regla del grupo ya dejó su renglón
+  // (lo grave sin carril no pasa por contextoDelRepo: su raíz la trae el veredicto, T-1313)
   if (verdict.kind !== 'story-out-of-group') appendLog(stateDir, 'gates.log', sessionId, {
-    repoPath: repo.repoRoot || null,
+    repoPath: repo.repoRoot || (verdict.kind === 'no-lane-high-risk' ? verdict.repo : null) || null,
     name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null,
     story: marker ? marker.storyId : null, reason: verdict.reason, ...(adhocSinFirma ? { adhocSinFirma } : {}),
   });
@@ -848,7 +1297,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   if (noLeidos.length) {
     message += `\n\n  ⚠️ No pude leer ${noLeidos.join(' · ')}: puede haber otra ejecución en este repo que no veo para retomar.`;
   }
-  if (adhocSinFirma && verdict.kind === 'no-lane') {
+  if (adhocSinFirma && (verdict.kind === 'no-lane' || verdict.kind === 'no-lane-high-risk')) {
     message += `\n\n  ⚠️ Hay una declaración del arreglo rápido para esta sesión, pero sin su firma: ${adhocSinFirma}. No abre el\n`
       + '     portón. Si la persona quiere el arreglo rápido, se vuelve a declarar con `marker.js adhoc set`, que ella aprueba en la ventana.';
   }
@@ -859,5 +1308,5 @@ module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
-  listaDelPlanDelegado, constanciaDelMismoArchivo,
+  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
 };

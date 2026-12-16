@@ -133,3 +133,41 @@ test('T12 PiecesCard_NamesInstalledTree', () => {
   assert.match(card, /En Codex frena su sandbox/, 'lo medido de Codex (AC 10) está en la ficha');
   assert.match(card, /con acceso total escribe/, 'y lo que pasa con acceso total');
 });
+
+// 🔴 Falla con: la ruta real de una ruta que no existe, pedida carpeta por carpeta. El freno de escrituras la pide por cada
+//    palabra de un guion largo, y eran miles de consultas al disco: un comando legítimo pasaba el plazo del freno con la
+//    máquina cargada (T-1213). Lo que existe se resuelve de una vez y lo que falta se agrega tal cual; el resultado es el
+//    mismo que parte por parte, también con enlaces, con un enlace roto (se sigue hasta su destino) y con `..`
+test('T13 RealPath_LoQueFalta_PocasConsultas_YElMismoResultado', () => {
+  const b = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'it-real-')));
+  try {
+    fs.mkdirSync(path.join(b, 'd', 'e'), { recursive: true });
+    fs.writeFileSync(path.join(b, 'd', 'f.txt'), 'x');
+    fs.symlinkSync(path.join(b, 'd'), path.join(b, 'L'));
+    fs.symlinkSync(path.join(b, 'nada', 'x'), path.join(b, 'roto'));
+    fs.symlinkSync(path.join('..', 'e'), path.join(b, 'd', 'e', 'arriba'));
+    const lejos = path.join(b, 'a', 'b', 'c', 'd', 'e', 'f', 'x.txt');
+    const orig = fs.lstatSync;
+    let n = 0;
+    fs.lstatSync = function () { n++; return orig.apply(this, arguments); };
+    let r;
+    try { r = tree.realPath(lejos); } finally { fs.lstatSync = orig; }
+    assert.strictEqual(r, lejos);
+    assert.ok(n <= 2, `lo que falta se agrega sin consultar cada carpeta: ${n} consultas`);
+    const casos = {
+      'd/f.txt': path.join(b, 'd', 'f.txt'),
+      'd/f.txt/z': path.join(b, 'd', 'f.txt', 'z'),
+      'L/e/no/existe': path.join(b, 'd', 'e', 'no', 'existe'),
+      'roto/a': path.join(b, 'nada', 'x', 'a'),
+      'L/../d/e': path.join(b, 'd', 'e'),
+      'd/e/arriba/../f.txt': path.join(b, 'd', 'f.txt'),
+      'L/./e': path.join(b, 'd', 'e'),
+    };
+    // (sin path.join, que se comería el `..` y el `.` antes de llegar)
+    for (const [rel, esperado] of Object.entries(casos)) assert.strictEqual(tree.realPath(b + path.sep + rel.split('/').join(path.sep)), esperado, rel);
+    // la forma escrita sin normalizar (`./`, la barra del final) sigue parte por parte, como antes
+    assert.strictEqual(tree.realPath(`${path.join(b, 'L')}${path.sep}.${path.sep}e`), path.join(b, 'd', 'e'));
+  } finally {
+    fs.rmSync(b, { recursive: true, force: true });
+  }
+});

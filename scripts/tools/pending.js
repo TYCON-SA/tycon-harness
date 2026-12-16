@@ -13,6 +13,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node pending.js take   --id <id> --session <nombre> [--replace] [--json]
  *   node pending.js release --id <id> [--session <nombre>] [--json]
  *   node pending.js note   --id <id> --session <nombre> --text <nota> [--json]
+ *   node pending.js history --id <id> [--json]
  *
  * `--short`: el pendiente en castellano llano, hasta 70 letras; es el que lee el dueño en su tabla. Sin él va el título, si
  * entra; si no, el tablero no lo anota y lo dice.
@@ -26,7 +27,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `release`: la ficha queda sin dueño. La suelta la sesión que la tiene (`--session`, con esta máquina) o, sin ser la
  * dueña, la coordinadora o una persona en su terminal: entonces una nota dice quién la tenía. Otra sesión sale 1.
  * `note`: suma una nota fechada y con el nombre de `--session` a una ficha abierta, la tenga o no; el título y el
- * detalle no cambian. `list --json` la devuelve en `notas`, y `list` en texto dice cuántas tiene.
+ * detalle no cambian. `list --json` la devuelve en `notas`, y `list` en texto dice cuántas tiene. Una nota nunca se
+ * rechaza por el tope de la ficha: las más viejas pasan al historial de esta máquina, y la ficha dice cuántas hay ahí.
+ * `history`: lo que salió de la ficha en esta máquina (notas viejas, un detalle cortado, una nota que no subió sin red).
  * take, release y note: sólo con los pendientes en el tablero.
  * Con `--json` imprime la respuesta de la puerta tal cual (`{ ok, value }` o `{ ok: false, reason, detail }`).
  * Salida: 0 hecho · 1 la puerta no pudo (no_medido, sin_plataforma, ocupada, ajena, rechazado por el conector…) · 2 uso.
@@ -38,9 +41,9 @@ const PD = require(path.join(__dirname, '..', 'lib', 'pending', 'pending.js'));
 const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> [--short <corto>] '
   + '[--detail <texto> | --detail-file <archivo>] [--story <id>] [--json] · close --id <id> --outcome hecho|descartado --reason <texto> [--json] '
   + '· take --id <id> --session <nombre> [--replace] [--json] · release --id <id> [--session <nombre>] [--json] '
-  + '· note --id <id> --session <nombre> --text <nota> [--json]';
+  + '· note --id <id> --session <nombre> --text <nota> [--json] · history --id <id> [--json]';
 const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason', '--session', '--text']);
-const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note'];
+const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note', 'history'];
 
 /** Los argumentos: `{ cmd, o, json }` o `{ error }`. */
 function leer(argv) {
@@ -66,6 +69,7 @@ const maquina = (n) => String(n || '').replace(/[()]/g, '').trim() || 'esta máq
 function pedido(cmd, o) {
   if (cmd === 'list') return { op: 'pending.list', args: o.kind ? { kind: o.kind } : {} };
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
+  if (cmd === 'history') return o.id ? { historial: o.id } : { error: 'history pide --id' };
   if (o.replace && cmd !== 'take') return { error: '--replace va sólo con take' };
   const estaMaquina = () => maquina(require('./coordination.js').machineName());
   if (cmd === 'take') {
@@ -111,11 +115,30 @@ function texto(cmd, r, o, ajenas) {
   return r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}${p.story ? `  (historia ${p.story})` : ''}${p.quien ? ` · la tiene ${p.quien}` : ''}${p.notas && p.notas.length ? ` · ${p.notas.length} nota${p.notas.length === 1 ? '' : 's'}` : ''}`).join('\n') + aviso;
 }
 
+/** Lo que salió de una ficha en esta máquina: lo lee del historial, sin pasar por el tablero. */
+function historial(id, json) {
+  const SC = require(path.join(__dirname, '..', 'lib', 'pending', 'site-connector.js'));
+  let h;
+  try { h = SC.historial(id, { home: require('os').homedir() }); } catch (e) {
+    const r = { ok: false, reason: 'no_medido', detail: `no pude leer el historial (${e.code || e.message})` };
+    if (json) process.stdout.write(`${JSON.stringify(r)}\n`); else console.error(`⛔ pendientes: ${r.reason}: ${r.detail}`);
+    return 1;
+  }
+  if (json) process.stdout.write(`${JSON.stringify({ ok: true, value: h })}\n`);
+  else if (!h.length) console.log(`${id}: sin historial en esta máquina`);
+  else {
+    const por = { llena: 'salió de la ficha llena', 'sin-subir': 'no subió: el tablero no la anotó' };
+    console.log(h.map((e) => `[${e.cuando}, ${e.autor}] ${e.texto}  (${por[e.motivo] || e.motivo})`).join('\n'));
+  }
+  return 0;
+}
+
 async function main(argv = process.argv.slice(2)) {
   const a = leer(argv);
   if (a.error) { console.error(`pending.js: ${a.error}\n${USO}`); return 2; }
   const p = pedido(a.cmd, a.o);
   if (p.error) { console.error(`pending.js: ${p.error}\n${USO}`); return 2; }
+  if (p.historial) return historial(p.historial, a.json);
   let r = await PD.run(p.op, p.args, { home: require('os').homedir() });
   if (r.ok && a.cmd === 'list' && a.o.story) r = { ...r, value: PD.deLaHistoria(r.value, a.o.story) };
   if (a.json) process.stdout.write(`${JSON.stringify(r)}\n`);

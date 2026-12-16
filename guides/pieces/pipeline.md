@@ -225,3 +225,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 **Guía:** [extra-actions](../extra-actions.md)
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibextra-actionsjs--acciones-extra-antes-y-después-de-un-paso)
+
+## skills/tycon-pipeline/scripts/lib/edit-check.js — el chequeo de después de cada edición
+
+**Qué es:** Después de editar un archivo de un repo del arnés, mira si carga (`node --check`, `bash -n`) y, con las herramientas de lint en la máquina, si suma un hallazgo que la línea de base no tiene. Avisa sólo a la sesión, con las pruebas que nombran el archivo; si está bien, calla.
+
+**Por qué existe:** Un error de sintaxis se descubría una hora después, en la CI. Así llega en el mismo turno, en menos de un segundo.
+
+**Quién la usa:** El despachador de después de editar, justo después de `on-edit`.
+
+**Dónde se prueba:** `edit-check.test.js` del pipeline, T27 y T28 de `scripts/tests/lint-baseline.test.js` y un caso del banco

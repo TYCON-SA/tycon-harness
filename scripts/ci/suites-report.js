@@ -53,11 +53,18 @@
  * Un registro ilegible, o una declaración vacía o que no es texto, no reclasifica nada: el reporte trae
  * `measuredElsewhereProblem` con el motivo — «no pude leer la declaración» nunca es «está declarada».
  *
+ * 🔴 La cuarentena (`--quarantine`): las suites rojas conocidas, con desde cuándo, su dueño y su vencimiento. Una roja
+ * con entrada vigente va a `quarantined` y no pinta de rojo la noche; una vencida va a `quarantineExpired` y sigue roja;
+ * una entrada sin dueño o sin fechas no excusa nada y va a `quarantineProblems`. Con treinta rojas viejas en la lista, una
+ * nueva no se ve: el aviso de arranque nombra sólo las de afuera y lista aparte las de adentro, con su edad y su dueño.
+ *
  * Uso (desde pipelines/azure-pipelines-banco.yml y pipelines/azure-pipelines-maintainers-pr.yml):
  *   node scripts/ci/suites-report.js --rep <ultimo-suites.json> --build <id> --runs <N>
  *     --failures "<nombres separados por espacio>" --detail <dir con <nombre>.txt de cada roja> [--retries <json>]
  *     [--ran <archivo con un nombre de suite por línea>] [--previous <foto anterior>] [--not-run <nombre<TAB>motivo por línea>]
- *     [--registry <suites.json>]… [--public-notices]
+ *     [--registry <suites.json>]… [--public-notices] [--quarantine <nightly-known-red.json>]
+ *   node scripts/ci/suites-report.js --check-quarantine <nightly-known-red.json>   (la prueba del archivo: sale 1 si una
+ *     entrada no trae suite, dueño, desde cuándo o vencimiento)
  *   (--runs, --failures, --detail y --retries tienen también su nombre en castellano; los
  *   viejos siguen andando hasta el retiro. Las claves del reporte —`corridas`, `failures`…— no cambian.)
  * Red: scripts/tests/suites-report.test.sh · scripts/tests/legacy-names-c3.test.js (T42)
@@ -143,6 +150,54 @@ function medidasEnOtroLado(rutas) {
   return { declaradas };
 }
 
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+/** Una fecha AAAA-MM-DD que existe en el calendario. */
+function fechaValida(s) {
+  if (typeof s !== 'string' || !DIA.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/**
+ * La cuarentena del nocturno: las suites rojas conocidas, cada una con desde cuándo (`since`), su dueño (`owner`) y su
+ * vencimiento (`expires`, inclusive). Devuelve `{ vigentes, vencidas, problemas }`: `vigentes` y `vencidas` son
+ * {suite: {since, owner, expires}}; una entrada sin dueño o sin alguna de las dos fechas no entra en ninguna de las dos y
+ * va a `problemas`. Así una entrada a medias nunca excusa un rojo: queda como cualquier roja nueva.
+ */
+function leerCuarentena(datos, hoy) {
+  const vigentes = {};
+  const vencidas = {};
+  const problemas = [];
+  const lista = datos && typeof datos === 'object' && Array.isArray(datos.entries) ? datos.entries : null;
+  if (!lista) return { vigentes, vencidas, problemas: ['la cuarentena no trae la lista «entries»: ninguna suite queda en cuarentena'] };
+  const vistas = new Set();
+  lista.forEach((e, i) => {
+    const nombre = e && typeof e.suite === 'string' && e.suite.trim() ? e.suite.trim() : null;
+    const faltan = [];
+    if (!nombre) faltan.push('la suite');
+    if (!e || typeof e.owner !== 'string' || !e.owner.trim()) faltan.push('el dueño (owner)');
+    if (!e || !fechaValida(e.since)) faltan.push('desde cuándo (since, AAAA-MM-DD)');
+    if (!e || !fechaValida(e.expires)) faltan.push('el vencimiento (expires, AAAA-MM-DD)');
+    if (faltan.length) { problemas.push(`${nombre || `la entrada ${i + 1}`}: le falta ${faltan.join(', ')} — no entra en cuarentena`); return; }
+    if (vistas.has(nombre)) { problemas.push(`${nombre}: está dos veces en la cuarentena — vale la primera`); return; }
+    vistas.add(nombre);
+    const entrada = { since: e.since, owner: e.owner.trim(), expires: e.expires };
+    if (e.expires < hoy) vencidas[nombre] = entrada; else vigentes[nombre] = entrada;
+  });
+  return { vigentes, vencidas, problemas };
+}
+
+/** El archivo de la cuarentena leído, o `{ problemas: [por qué no se pudo] }` con las dos listas vacías. */
+function cuarentenaDelArchivo(ruta, hoy) {
+  let datos;
+  try { datos = JSON.parse(fs.readFileSync(ruta, 'utf8')); }
+  catch (e) {
+    const porque = e.code === 'ENOENT' ? 'no está' : e instanceof SyntaxError ? 'no es JSON válido' : (e.code || e.name || 'error');
+    return { vigentes: {}, vencidas: {}, problemas: [`no pude leer la cuarentena ${path.basename(ruta)} (${porque}): ninguna suite queda en cuarentena`] };
+  }
+  return leerCuarentena(datos, hoy);
+}
+
 function motivoDe(nombre, detalleDir) {
   if (/\(ausente\)$/.test(nombre)) return 'la suite no está en el clon: no se midió';
   let txt;
@@ -199,6 +254,18 @@ function main() {
   catch (e) {
     if (!(e instanceof LegacyOptionsError)) throw e;
     console.error(`suites-report: ${e.message}`); process.exit(2);
+  }
+  const hoy = new Date().toISOString().slice(0, 10);
+  // La prueba del archivo de cuarentena: sale 1 si alguna entrada no se deja leer entera. Una vencida sólo se avisa: la
+  // noche ya la cuenta como roja.
+  const aRevisar = arg('--check-quarantine');
+  if (aRevisar) {
+    const q = cuarentenaDelArchivo(aRevisar, hoy);
+    for (const p of q.problemas) console.error(`❌ cuarentena: ${p}`);
+    for (const [s, e] of Object.entries(q.vencidas)) console.error(`⚠️  cuarentena: ${s} venció el ${e.expires} (dueño ${e.owner}): la noche la cuenta como roja`);
+    if (q.problemas.length) process.exit(1);
+    console.log(`✅ cuarentena: ${Object.keys(q.vigentes).length} vigente(s), ${Object.keys(q.vencidas).length} vencida(s)`);
+    return;
   }
   const rep = arg('--rep');
   if (!rep) { console.error('uso: suites-report.js --rep <archivo> --build <id> --runs <N> --failures "<nombres>" --detail <dir> [--retries <json>] [--ran <archivo>] [--previous <foto>]'); process.exit(2); }
@@ -282,6 +349,18 @@ function main() {
     measuredElsewhere,
   };
   if (otroLado.problema) reporte.measuredElsewhereProblem = otroLado.problema;
+  // 🔴 La cuarentena. Las rojas conocidas no tapan a la nueva: la que tiene entrada vigente va a `quarantined` y no cuenta
+  // para el rojo de la noche; la vencida va a `quarantineExpired` y sigue roja. `failures` no cambia: el control de cada
+  // cambio compara por esa lista. Sin `--quarantine` no hay campos: ninguna roja está excusada.
+  const rutaCuarentena = arg('--quarantine');
+  if (rutaCuarentena) {
+    const q = cuarentenaDelArchivo(rutaCuarentena, hoy);
+    const rojas = failures.filter((f) => !UNMEASURED.test(f));
+    reporte.quarantined = Object.fromEntries(rojas.filter((f) => q.vigentes[f]).map((f) => [f, q.vigentes[f]]));
+    reporte.quarantineExpired = Object.fromEntries(rojas.filter((f) => q.vencidas[f]).map((f) => [f, q.vencidas[f]]));
+    reporte.quarantineProblems = q.problemas;
+    for (const p of q.problemas) console.error(`⚠️  suites-report: ${p}`);
+  }
   if (notRun) reporte.notRun = notRun;
   if (ran) {
     reporte.ran = ran;
@@ -306,4 +385,6 @@ function main() {
   fs.writeFileSync(rep, JSON.stringify(reporte, null, 2) + '\n');
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { leerCuarentena, cuarentenaDelArchivo };

@@ -3734,6 +3734,42 @@ test('8.281 T1b AvisoDelTurno_OtroProyecto_NoLaNombra @story-8.281 @ac-1: el avi
   } finally { restore(); }
 });
 
+// 🔴 Falla con: owner-wait anuncia (y con eso termina) el cuadro abierto de una sesión de fondo que no abrió la
+// coordinación, como la de otro proyecto que la persona abrió a mano (16/12, Mac mini: cuatro salidas en 40 minutos).
+// Esa pregunta la contesta la persona en su pestaña (T-807): no es trabajo de la coordinadora.
+test('T-1387 OwnerWait_CuadroDeUnaQueNoAbrioLaCoordinacion_NoDespierta @fix-T-1387: el cuadro de una de fondo abierta a mano no despierta; el de una lanzada sí, y sin registro ante la duda también', () => {
+  const { t, vuelta, restore } = ownerWaitLab();
+  try {
+    const cuadro = { kind: 'bg', status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: NOW, startedAt: NOW - 3600000 };
+    fs.mkdirSync(C.coordinationDir(t.home), { recursive: true });
+    fs.writeFileSync(path.join(C.coordinationDir(t.home), 'launched.json'), JSON.stringify([{ name: 'Lanzada', cwd: t.root, at: NOW - 3600000, por: 's-coord' }]));
+    session(t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+    session(t, 's-lanzada', 'Lanzada', { ...cuadro, jobId: 'job-lanzada' });
+    const lines = vuelta();
+    assert.ok(!lines.some((l) => /R-14/.test(l)), `la abierta a mano no despierta: ${lines.join(' | ')}`);
+    assert.ok(lines.some((l) => /Lanzada tiene un cuadro abierto/.test(l)), `la lanzada despierta: ${lines.join(' | ')}`);
+    // ni después, ni en el aviso de cada turno de la coordinadora
+    assert.deepStrictEqual(vuelta(30).filter((l) => /R-14/.test(l)), []);
+    const turno = JSON.stringify(C.capNotice({ ...t.opts, now: NOW + 5 * 60000, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } }));
+    assert.doesNotMatch(turno, /R-14/);
+    // sin el registro de las lanzadas no se sabe quién la abrió: ante la duda, despierta
+    const u = ownerWaitLab();
+    try {
+      session(u.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+      assert.ok(u.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'sin registro, despierta');
+    } finally { u.restore(); }
+    // con la marca de dueño ausente, la pregunta de la abierta a mano va a la coordinadora (T-807): despierta
+    const w = ownerWaitLab();
+    try {
+      fs.mkdirSync(C.coordinationDir(w.t.home), { recursive: true });
+      fs.writeFileSync(path.join(C.coordinationDir(w.t.home), 'launched.json'), JSON.stringify([]));
+      require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: w.t.state, quien: 'coordinadora', frase: 'me voy', ahora: NOW - 60000 });
+      session(w.t, 's-amano', 'R-14 formato de aviso (fork)', { ...cuadro, jobId: 'job-amano' });
+      assert.ok(w.vuelta().some((l) => /R-14 formato de aviso \(fork\) tiene un cuadro abierto/.test(l)), 'con el dueño ausente, despierta');
+    } finally { w.restore(); }
+  } finally { restore(); }
+});
+
 // Una sesión de fondo que Claude Code cerró: su renglón en el registro de fondo y su archivo de trabajo, con su carpeta.
 function retiredBg(t, short, name, cwd) {
   fs.appendFileSync(path.join(t.home, '.claude', 'daemon.log'), `[${new Date(NOW - 60000).toISOString()}] [bg] bg retire ${short}: idle-prompt, idle 27m [low memory]\n`);
