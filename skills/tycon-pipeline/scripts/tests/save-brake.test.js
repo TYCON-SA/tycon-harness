@@ -1389,7 +1389,7 @@ function preparada(a, extra = {}) {
   const so = require(SO_LIB);
   const m = corrida(a, {
     stepsCompleted: HASTA_EL_11, stepsPending: [], checks: { tests: 'green' }, checksProvenance: { tests: 'test-gate' },
-    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES } },
+    iterations: { 1: { ts: ANTES } }, stepTimings: { reviewers: { startedAt: ANTES, completedAt: ANTES }, 'prepare-commit': { completedAt: ANTES } },
     adversarialSkip: { motivo: 'LOW', at: ANTES }, ...extra,
   });
   return 'prepareCommitHuellas' in extra ? m : { ...m, prepareCommitHuellas: so.huellas(so.reposDeLaCorrida({ marker: m })) };
