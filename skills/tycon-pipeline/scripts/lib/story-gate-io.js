@@ -251,6 +251,99 @@ function archivosDeLaCarpeta(abs, tope = 20000) {
   return out;
 }
 
+/**
+ * Lo que cae en una carpeta por una copia del comando (`cp`, `mv`, `install`, `ln` y un `rsync` simple): por cada
+ * destino tal como lo escribe el lector (sin comillas), los nombres que llegan adentro (`cp /tmp/x/nota.txt .` →
+ * `nota.txt`), o null si no se sabe. Ante cualquier duda, el mapa vuelve vacío y cuenta la carpeta entera (T-1305):
+ * - el comando tiene una variable, una sustitución, un comodín o llaves, o algo que no es una copia ni un programa que
+ *   no escribe adentro de una carpeta (un `cd`, un intérprete, un envoltorio, `tar`, `git`, `xargs`, `find`…);
+ * - una opción cambia los nombres o lo que cae: `--parents`, `-T`, `--no-target-directory`, el respaldo (`-b`,
+ *   `--backup`, `-S`, `--suffix`), o cualquier opción de `rsync` fuera de unas pocas;
+ * - un origen no es un nombre fijo (`x/`, `x/.`: copia lo de adentro);
+ * - el destino aparece en el comando más veces que como destino de copias.
+ * Un destino que no está en el mapa tampoco se sabe.
+ */
+// una sola copia por comando: otra (o un `ln`, un `mv`) puede cambiar antes lo que mira el disco (crear un enlace con el
+// nombre que llega, cambiar un origen por una carpeta). Lo demás tiene que ser de los que no cambian archivos
+const PROGRAMAS_DE_COPIA_CONOCIDOS = new Set(['cp', 'mv', 'install', 'ln', 'rsync']);
+const PROGRAMAS_QUE_NO_CAMBIAN_ARCHIVOS = new Set(['echo', 'printf', 'true', 'false', 'ls', 'pwd', 'cat']);
+const PREFIJOS_QUE_CORREN_LO_DE_AL_LADO = new Set(['sudo', 'env', 'command', 'time', 'nohup', 'then', 'do', 'else', 'if', 'while', 'until', '!', '{', '}', 'fi', 'done']);
+function nombresQueLleganDelComando(cmd, cwd = process.cwd()) {
+  const out = new Map();
+  const texto = String(cmd || '');
+  if (/[$`*?[\]{}\\#]|<</.test(texto)) return out;
+  if (/(^|\s)(?:--parents|--no-target-directory|--backup\S*|--suffix\S*|-[A-Za-z]*[TbS][A-Za-z]*)(?=\s|=|$)/.test(texto)) return out;
+  // sin comillas: `scrip""ts` es `scripts` para el shell
+  const plano = texto.replace(/['"]/g, '');
+  let copias = 0;
+  for (const tramo of plano.split(/[;&|\n()]+/)) {
+    const pal = tramo.trim().split(/\s+/).filter(Boolean);
+    let i = 0;
+    while (i < pal.length && (PREFIJOS_QUE_CORREN_LO_DE_AL_LADO.has(pal[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(pal[i]) || (i > 0 && pal[i - 1] === 'env' && /^-/.test(pal[i])))) i++;
+    if (i >= pal.length) continue;
+    if (PROGRAMAS_DE_COPIA_CONOCIDOS.has(pal[i])) copias++;
+    else if (!PROGRAMAS_QUE_NO_CAMBIAN_ARCHIVOS.has(pal[i])) return out;
+  }
+  if (copias !== 1) return out;
+  // un origen cuenta por su nombre sólo si es un archivo que existe: una carpeta trae lo de adentro (`cp -R x/lib scripts`
+  // escribe scripts/lib/<lo de x/lib>), y uno que no existe o es de otra máquina (`host:x`) no se sabe qué es
+  const fijo = (crudo, nombre) => {
+    if (typeof nombre !== 'string' || /(^|\/)\.{0,2}$/.test(nombre)) return null;
+    // sin seguir enlaces: un origen que es un enlace lo copia como enlace (`cp -R`, `-P`, `-a`) y lo que sigue escribe a través de él
+    try { if (!fs.lstatSync(path.resolve(cwd, nombre.replace(/^~(?=\/|$)/, os.homedir()))).isFile()) return null; } catch (_) { return null; }
+    return path.posix.basename(nombre);
+  };
+  const sumar = (destino, nombres) => {
+    if (!destino) return;
+    const antes = out.has(destino) ? out.get(destino) : [];
+    // dos orígenes con el mismo nombre: el segundo escribe sobre lo que dejó el primero
+    const todos = antes && nombres && nombres.every(Boolean) ? [...antes, ...nombres] : null;
+    out.set(destino, todos && new Set(todos).size === todos.length ? todos : null);
+  };
+  const veces = new Map();
+  const p = require('./bash-gate-expansions.js').partidorComun();
+  const r = p.leerComando(texto, { cwd: null, home: os.homedir(), env: {}, seguirLoEscrito: false });
+  for (const c of r.copias || []) {
+    if (!c.hasta) continue;
+    if (c.adentro || !['cp', 'mv', 'install', 'ln'].includes(c.como)) { sumar(c.hasta.nombre, [null]); continue; }
+    sumar(c.hasta.nombre, (c.desde || []).map((d) => fijo(d.crudo, d.nombre)));
+    veces.set(c.hasta.nombre, (veces.get(c.hasta.nombre) || 0) + 1);
+  }
+  // `rsync` con opciones que no cambian los nombres que llegan
+  for (const tramo of plano.split(/[;&|\n()]+/)) {
+    const pal = tramo.trim().split(/\s+/).filter(Boolean);
+    const k = pal.indexOf('rsync');
+    if (k < 0) continue;
+    const sueltas = pal.slice(k + 1).filter((w) => !/^-[avrlptgoDzhPucqi]+$|^--(?:archive|verbose|recursive|progress|checksum|update|delete|dry-run|quiet)$/.test(w));
+    if (sueltas.length < 2 || sueltas.some((w) => /^-|[<>]/.test(w))) return new Map();
+    sumar(sueltas[sueltas.length - 1], sueltas.slice(0, -1).map((w) => fijo(w, w)));
+    veces.set(sueltas[sueltas.length - 1], (veces.get(sueltas[sueltas.length - 1]) || 0) + 1);
+  }
+  // cada destino, tantas veces como palabra del comando (también con `./` delante o `/` detrás) como destino de copias
+  const norma = (w) => String(w).replace(/^(?:\.\/)+/, '').replace(/\/+$/, '') || '.';
+  const palabras = plano.split(/[\s;&|()<>]+/).filter(Boolean).map(norma);
+  const vecesNorma = new Map();
+  for (const [d, n] of veces) vecesNorma.set(norma(d), (vecesNorma.get(norma(d)) || 0) + n);
+  for (const [destino] of out) if (palabras.filter((w) => w === norma(destino)).length !== (vecesNorma.get(norma(destino)) || 0)) out.set(destino, null);
+  return out;
+}
+
+/**
+ * La ruta con las mayúsculas que guarda el disco: en macOS y Windows, `scripts/Hooks/x.js` es `scripts/hooks/x.js`, y
+ * las reglas comparan el texto. La parte que existe la da el sistema; lo que falta se agrega tal cual. En un disco que
+ * distingue mayúsculas, otra grafía no existe y la ruta queda como vino.
+ */
+function conMayusculasDelDisco(abs) {
+  const faltan = [];
+  for (let d = abs; ;) {
+    try { const r = fs.realpathSync.native(d); return faltan.length ? path.join(r, ...faltan.reverse()) : r; } catch (_) { /* sube */ }
+    const arriba = path.dirname(d);
+    if (arriba === d) return abs;
+    faltan.push(path.basename(d));
+    d = arriba;
+  }
+}
+
 function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
 
 /**
@@ -259,7 +352,7 @@ function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
  * carpeta donde puede caer), una cuenta por ruta pasaba el plazo del freno. Sólo si la cuenta de la raíz da riesgo se
  * busca cuál fue.
  */
-function primeraGraveSinCarril(rutasEscritas) {
+function primeraGraveSinCarril(rutasEscritas, { llegan = null } = {}) {
   // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
   // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
   // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
@@ -285,9 +378,22 @@ function primeraGraveSinCarril(rutasEscritas) {
     try {
       real = installedTree.realPath(abs);
       // una carpeta (`cp x carpeta/`, `rsync -a a/ carpeta`): lo que cae adentro puede pisar cualquiera de sus
-      // archivos, así que cuentan todos los de adentro
+      // archivos, así que cuentan todos los de adentro. Si se sabe qué nombres llegan (`llegan`, de
+      // `nombresQueLleganDelComando`), sólo carpeta/<nombre> y, si es una carpeta, lo de adentro (T-1305)
       const adentro = archivosDeLaCarpeta(abs);
-      const con = (ruta) => ({ abs, real, ruta, carpeta: !!adentro, rutas: adentro ? [ruta, ...adentro.map((rel) => path.join(ruta, rel))] : [ruta] });
+      // un nombre que ya es un enlace en la carpeta (simbólico, o duro: otro nombre del mismo archivo) lleva la copia a
+      // otro archivo: entonces cuenta la carpeta entera
+      const esEnlace = (n) => {
+        try { const st = fs.lstatSync(path.join(abs, n)); return st.isSymbolicLink() || (!st.isDirectory() && st.nlink > 1); } catch (_) { return false; }
+      };
+      const dichos = adentro && llegan && Array.isArray(llegan.get(abs)) && llegan.get(abs).length ? llegan.get(abs) : null;
+      const nombres = dichos && !dichos.some(esEnlace) ? dichos : null;
+      // cada nombre con las mayúsculas del disco, si ya existe (`PROD-ACCESS-GUARD.JS` pisa `prod-access-guard.js` en macOS)
+      const delDisco = (n) => { const b = path.basename(conMayusculasDelDisco(path.join(abs, n))); return b.toLowerCase() === n.toLowerCase() ? b : n; };
+      const cuentan = nombres ? nombres.map(delDisco).flatMap((n) => [n, ...(archivosDeLaCarpeta(path.join(abs, n)) || []).map((rel) => path.join(n, rel))]) : adentro;
+      const con = (ruta) => ({ abs, real, ruta, carpeta: !!adentro && !nombres, rutas: adentro ? [...(nombres ? [] : [ruta]), ...cuentan.map((rel) => path.join(ruta, rel))] : [ruta] });
+      // en macOS y Windows, otra grafía de mayúsculas es el mismo archivo: cuenta también la que guarda el disco
+      const conDisco = real ? conMayusculasDelDisco(real) : null;
       for (const cand of raicesDe(abs, !!adentro)) {
         sumar(cand, con(abs));
         let candReal = cand;
@@ -295,6 +401,7 @@ function primeraGraveSinCarril(rutasEscritas) {
         if (real) sumar(candReal, con(real));
       }
       if (real && real !== abs) for (const cand of raicesDe(real, !!adentro)) sumar(cand, con(real));
+      if (conDisco && conDisco !== real && conDisco !== abs) for (const cand of raicesDe(conDisco, !!adentro)) sumar(cand, con(conDisco));
     } catch (e) {
       const raices = raicesDe(abs, false);
       if (raices.length && (esDelArnes(abs) || esDelArnes(real))) return noPude(abs, raices[0], e);
@@ -889,15 +996,18 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   let esDelArnes = false;
   if (pre.action === 'block' && pre.kind !== 'state-dir' && pre.kind !== 'installed-tree' && pre.kind !== 'control-approvals' && pre.kind !== 'git-config' && isHarnessRepo(abs)) { esDelArnes = true; pre = hipotetico(true); }
   // Si con un repo "hipotéticamente bajo el arnés" ya pasa, pasa (no-código, harness, marker OK, ad-hoc OK).
-  // Si bloquea por state-dir, installed-tree o plan, bloquea sin mirar el repo. Sólo no-lane / adhoc-cap dependen del repo.
+  // Si bloquea por state-dir, installed-tree o plan, bloquea sin mirar el repo. Sólo no-lane, no-lane-high-risk y
+  // adhoc-cap dependen del repo: el interruptor commiteado del repo (`story_gate: false`) los apaga, y el registro
+  // queda con la raíz del repo
   let repo = { repoRoot: null, repoHasTycon: false, repoHasStories: false, discoveryPartial: false };
   let verdict = pre;
-  if (pre.action === 'block' && (pre.kind === 'no-lane' || pre.kind === 'adhoc-cap')) {
+  if (pre.action === 'block' && (pre.kind === 'no-lane' || pre.kind === 'no-lane-high-risk' || pre.kind === 'adhoc-cap')) {
     repo = contextoDelRepo(abs);
-    // el tope en un repo del arnés se reevalúa como tal: con `isHarness: false`, un clon sin `.tycon/` dejaría pasar
+    // el tope en un repo del arnés se reevalúa como tal: con `isHarness: false`, un clon sin `.tycon/` dejaría pasar.
+    // La regla del camino corto viaja igual: sin ella, la segunda cuenta caería en la regla de código y pasaría
     verdict = gate.computeStoryGate({
       filePath: abs, stateDir, homeDir: os.homedir(), ...repo, marker, adhoc, isHarness: esDelArnes,
-      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop,
+      realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, listGateEnabled, batchList, grupo, extraActionStop, controlGrave,
       gateEnabled: gateEnabledForRepo(repo.repoRoot),
     });
   }
@@ -959,5 +1069,5 @@ module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
-  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril,
+  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, nombresQueLleganDelComando, conMayusculasDelDisco,
 };

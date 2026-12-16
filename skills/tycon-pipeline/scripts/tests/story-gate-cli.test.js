@@ -846,6 +846,12 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     const v = porton(tcg, path.join(clon, rel));
     assert.deepStrictEqual([v.action, v.kind], ['block', 'no-lane-high-risk'], `${rel}: ${JSON.stringify(v)}`);
   }
+  // en macOS, otra grafía de mayúsculas es el mismo control (pase-2888-clase-8)
+  if (process.platform === 'darwin') {
+    for (const rel of ['scripts/Hooks/Prod-access-guard.js', '.github/Workflows/ci.yml']) {
+      assert.deepStrictEqual(porton(tcg, path.join(clon, rel)).kind, 'no-lane-high-risk', rel);
+    }
+  }
   for (const rel of ['src/a.js', 'guides/story-format.md', 'skills/tycon-pipeline/scripts/lib/command-vars.js']) {
     const v = porton(tcg, path.join(clon, rel));
     assert.equal(v.action, 'pass', `${rel}: ${JSON.stringify(v)}`);
@@ -897,16 +903,19 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     'rsync -a /tmp/arbol/ scripts/',
     'cp -R /tmp/workflows .github/',
     'ln -sf /tmp/pre-commit .githooks/',
-    // hacia una carpeta cuenta todo lo de adentro: la prueba sensible de al lado
-    'cp /tmp/nueva.test.js scripts/tests/',
-    'cp /tmp/smoke-secrets.test.js scripts/tests/', 'cp $NOSE scripts/tests/',
+    // hacia una carpeta cuenta lo que cae (la prueba sensible con su nombre) y, si no se sabe qué cae, todo lo de adentro
+    'cp /tmp/smoke-secrets.test.js scripts/tests/', 'cp $NOSE scripts/tests/', 'cp /tmp/SMOKE-SECRETS.TEST.JS scripts/tests',
+    'cp /tmp/nueva.test.js scripts/tests/ && ditto /tmp/x scripts/tests', 'cp /tmp/nueva.test.js scripts/tests/ # x',
+    // en macOS, otra grafía de mayúsculas es el mismo control (pase-2888-clase-8)
+    ...(process.platform === 'darwin' ? ['echo x >> .github/Workflows/ci.yml', 'echo x >> scripts/Hooks/Prod-access-guard.js', 'echo x >> .GitHooks/pre-commit'] : []),
+    'cp /tmp/nueva.test.js scripts/tests/; cd /tmp; cp /tmp/x.txt scripts/tests', 'cp -b /tmp/nueva.test.js scripts/tests/',
     // lo de adentro de una carpeta cae directo (`/.`), o con la ruta del origen rehecha adentro (`rsync -R`)
     `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
     `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
   ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   // hacia una carpeta, el cartel no manda a firmar la carpeta (`adhoc set` la rechaza) ni un archivo de al lado: pide
   // cada archivo que cae en ella
-  const aCarpeta = consola('cp /tmp/x.js scripts/hooks/').block || '';
+  const aCarpeta = consola('cp /tmp/*.js scripts/hooks/').block || '';
   assert.match(aCarpeta, /"allowedFiles":\["scripts\/hooks\/<cada archivo que cae>"\]/, aCarpeta);
   assert.match(aCarpeta, /El destino es una carpeta/, aCarpeta);
   // el cartel pide la lista desde la raíz del repo, aunque la sesión esté en una subcarpeta
@@ -917,6 +926,48 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     assert.match(consola(cmd, true).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (sin firma)`);
     // y el cartel dice que la declaración que hay no tiene su firma
     assert.match(consola(cmd, true).block || '', /sin su firma/, `${cmd} (el cartel lo dice)`);
+  }
+  // hacia una carpeta con controles, lo que cae con su nombre y no lo de al lado (T-1305, pase-2888-clase-10)
+  const conNota = fs.mkdtempSync(path.join(os.tmpdir(), 'nota-'));
+  fs.writeFileSync(path.join(conNota, 'nota.txt'), 'a\n');
+  fs.writeFileSync(path.join(conNota, 'nueva.test.js'), 'a\n');
+  for (const cmd of [`cp ${conNota}/nota.txt .`, `cp ${conNota}/nota.txt scripts/`, `cp ${conNota}/nueva.test.js scripts/tests/`, `mv ${conNota}/nota.txt scripts`,
+    `rsync -a ${conNota}/nota.txt .`, `cp -t scripts ${conNota}/nota.txt`, `sudo cp ${conNota}/nota.txt ./scripts/`]) {
+    assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+  // pero una carpeta como origen trae lo de adentro, y un nombre que ya es un enlace en la carpeta escribe adonde apunta
+  const conLib = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-'));
+  fs.mkdirSync(path.join(conLib, 'lib'));
+  fs.writeFileSync(path.join(conLib, 'lib', 'signatures.js'), 'a\n');
+  // una carpeta del repo sin ningún control todavía: lo que cae se juzga por su nombre
+  fs.mkdirSync(path.join(clon, 'scripts', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(clon, 'scripts', 'lib', 'leeme.md'), 'a\n');
+  for (const cmd of [`cp -R ${conLib}/lib scripts`, `mv ${conLib}/lib scripts`, `rsync -a ${conLib}/lib scripts`, `cp ${conLib}/lib/signatures.js scripts/lib`,
+    `cp ${conNota}/nota.txt scripts/nada.txt scripts`]) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  }
+  fs.symlinkSync('prod-access-guard.js', path.join(clon, 'scripts', 'hooks', 'nota.txt'));
+  assert.match(consola(`cp ${conNota}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace con nombre inocuo');
+  fs.unlinkSync(path.join(clon, 'scripts', 'hooks', 'nota.txt'));
+  fs.linkSync(path.join(clon, 'scripts', 'hooks', 'prod-access-guard.js'), path.join(clon, 'scripts', 'hooks', 'nota.txt'));
+  assert.match(consola(`cp ${conNota}/nota.txt scripts/hooks`).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'por un enlace duro');
+  fs.unlinkSync(path.join(clon, 'scripts', 'hooks', 'nota.txt'));
+  // lo que el mismo comando cambia antes de copiar (un enlace nuevo, un origen que pasa a ser una carpeta) no se ve en el
+  // disco: con otra orden que cambia archivos, cuenta la carpeta entera
+  for (const cmd of [`ln -s prod-access-guard.js scripts/hooks/nota.txt; cp ${conNota}/nota.txt scripts/hooks`,
+    `ln scripts/hooks/prod-access-guard.js scripts/hooks/nota.txt && cp ${conNota}/nota.txt scripts/hooks`,
+    `mv ${conNota}/nota.txt ${conNota}/v; mv ${conLib}/lib ${conNota}/nota.txt; cp -R ${conNota}/nota.txt scripts/hooks`]) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  }
+  // un origen que es un enlace, o dos orígenes con el mismo nombre: el segundo escribe a través del primero
+  const enlazados = fs.mkdtempSync(path.join(os.tmpdir(), 'enlazados-'));
+  fs.mkdirSync(path.join(enlazados, 'a')); fs.mkdirSync(path.join(enlazados, 'b'));
+  fs.writeFileSync(path.join(enlazados, 'a', 'prod-access-guard.js'), 'a\n');
+  fs.symlinkSync('prod-access-guard.js', path.join(enlazados, 'a', 'nota.txt'));
+  fs.writeFileSync(path.join(enlazados, 'b', 'nota.txt'), 'b\n');
+  for (const cmd of [`cp -R ${enlazados}/a/nota.txt ${enlazados}/b/nota.txt scripts/hooks`, `cp ${enlazados}/b/nota.txt ${conNota}/nota.txt scripts/hooks`,
+    `cp -P ${enlazados}/a/nota.txt scripts/hooks`]) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
   for (const cmd of ['echo x >> guides/story-format.md', "sed -i '' 's/a/b/' src/a.js", 'echo x > /tmp/nota.txt', 'cp /tmp/a.md guides/', 'cp -R /tmp/arbol src',
     // el comando entero en un paréntesis, con su `cd` a una carpeta de afuera: escribe allá
@@ -944,6 +995,29 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   for (const cmd of ['git checkout -- .githooks', 'git restore --source=HEAD~1 .githooks', 'git checkout HEAD~1 -- .githooks']) {
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
+});
+
+// 🔴 Falla con: la regla del camino corto se juzga sólo con el repo hipotético: el interruptor commiteado del repo
+//    (`pipeline: story_gate: false`) no la apaga como apaga el resto del portón, y el registro queda sin la raíz del repo
+//    (pase-2888-clase-15)
+test('harness: la regla del camino corto se vuelve a juzgar con el repo real (registro con su raíz, interruptor commiteado)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  fs.mkdirSync(path.join(clon, '.githooks'), { recursive: true });
+  fs.writeFileSync(path.join(clon, '.githooks', 'pre-commit'), 'a\n');
+  const conRegistro = (file) => enHijo(tcg, `const fs=require('fs'),path=require('path');const io=require(${JSON.stringify(IO)});const v=io.evaluate({filePath:process.argv[1],sessionId:'s-h',via:'Edit',stateDir:process.argv[2]}).verdict;let log='';try{log=fs.readFileSync(path.join(process.argv[2],'gates.log'),'utf8');}catch(_){}process.stdout.write(JSON.stringify({v,log}))`, [file]);
+  const antes = conRegistro(path.join(clon, '.githooks', 'pre-commit'));
+  assert.deepStrictEqual([antes.v.action, antes.v.kind], ['block', 'no-lane-high-risk'], JSON.stringify(antes.v));
+  const renglon = JSON.parse(antes.log.trim().split('\n').pop());
+  assert.ok(renglon.repoPath && fs.realpathSync(renglon.repoPath) === fs.realpathSync(clon), `el registro con la raíz del repo: ${antes.log}`);
+  // sin commitear, el interruptor no apaga nada (se lee de HEAD)
+  fs.writeFileSync(path.join(clon, '.tycon', 'advisors.yaml'), 'pipeline:\n  story_gate: false\n');
+  assert.equal(conRegistro(path.join(clon, '.githooks', 'pre-commit')).v.kind, 'no-lane-high-risk', 'el interruptor sin commitear');
+  execFileSync('git', ['-C', clon, '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo.invalid', '-c', 'commit.gpgsign=false', 'add', '.tycon/advisors.yaml'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', clon, '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'apaga'], { stdio: 'ignore' });
+  assert.equal(conRegistro(path.join(clon, '.githooks', 'pre-commit')).v.action, 'pass', 'el interruptor commiteado apaga el portón entero');
 });
 
 // El criterio se busca también por su nombre actual, no sólo por el de antes del renombre. En el equipo anda por

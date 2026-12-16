@@ -407,3 +407,15 @@ test('T10 CdSinResolverConEditorEnElLugar_PuedeTenerHistorias — la carpeta que
   assert.match(b, /la carpeta de `cd \$NADIE_DEFINIDA`, que no sé resolver: puede tener historias/, b);
   assert.equal(freno(sh`echo hola; cd src; sed -i 's/a/b/' ${notas}`), '', 'una carpeta que se sabe y no tiene historias pasa');
 });
+
+// 🔴 Falla con (pase-2888-cuenta-sin-nombres): una cuenta sin nombres que falla (`$((1/0))`, `$((08))`) no cortaba lo
+// asignado después en su renglón: el shell deja el valor de antes y el lector leía el de después.
+test('T14 CuentaSinNombresQueFalla_CortaLoQueSigue — lo asignado después de una cuenta que puede fallar queda en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$d/x', { env: {} });
+  for (const cuenta of ['$((1/0))', '$((08))', '$((7%0))']) {
+    assert.ok(v(`d=/prod; echo ${cuenta}; d=/safe\ncat > $d/x`).sinResolver.length, `«no sé» tras ${cuenta}`);
+  }
+  // una cuenta que no puede fallar no corta, y la del `echo` del final no tiene nada después
+  assert.deepEqual(v('d=/prod; echo $((1+2)); d=/safe\ncat > $d/x'), { valor: '/safe/x', sinResolver: [] });
+  assert.deepEqual(v('d=/safe; echo $((1/0))'), { valor: '/safe/x', sinResolver: [] });
+});

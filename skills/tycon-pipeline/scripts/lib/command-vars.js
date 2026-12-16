@@ -353,7 +353,16 @@ function aritmeticaQueAsigna(s, leidas = null) {
     let cuenta = cruda;
     for (let antes = null; antes !== cuenta;) { antes = cuenta; cuenta = cuenta.replace(/\$\([^()]*\)/g, '0'); }
     const asigna = /[()]/.test(cuenta) || /(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cuenta) || (/[A-Za-z_]/.test(cuenta) && i < desdeLaCola);
-    if (!asigna) continue;
+    if (!asigna) {
+      // una cuenta sin nombres que puede fallar (`$((1/0))`, `$((08))`) no asigna, pero corta el resto de su renglón: lo
+      // que se asigna después puede no haber corrido. Va a `leidas` para que `conCuentasLeidas` corte; sin `leidas`,
+      // «no sé». En el `echo` final no hay nada después que cortar
+      if (i >= desdeLaCola || CUENTA_QUE_NO_FALLA.test(cuenta)) continue;
+      const leida = leidas ? cuentaLeida(cuenta) : null;
+      if (!leida) return true;
+      leidas.set(i, { pos: i, ...leida });
+      continue;
+    }
     const leida = leidas ? cuentaLeida(cruda) : null;
     if (!leida) return true;
     leidas.set(i, { pos: i, ...leida });

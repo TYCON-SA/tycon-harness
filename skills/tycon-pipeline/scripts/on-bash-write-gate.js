@@ -882,15 +882,20 @@ function handleCarrilEHistoria(event, opts = {}) {
   // la primera ruta grave de la lista, o null: las que no se vieron, en una sola cuenta del riesgo por raíz (con miles
   // de destinos, una por ruta pasaba el plazo del freno)
   const gravesVistos = new Map();
+  // lo que cae en cada carpeta destino de una copia (abs → nombres, o null): sin él cuentan todos sus archivos (T-1305)
+  const lleganA = new Map();
+  const graveArchivo = new Map();
   const primeraGrave = (lista) => {
     const vista = lista.find((a) => gravesVistos.get(a) === true);
     if (vista) return vista;
     const nuevas = [...new Set(lista.filter((a) => !gravesVistos.has(a)))];
     if (!nuevas.length) return null;
     let g;
-    try { g = io.primeraGraveSinCarril(nuevas); } catch (e) { logHookError(e); g = { abs: nuevas[0] }; }
+    try { g = io.primeraGraveSinCarril(nuevas, { llegan: lleganA }); } catch (e) { logHookError(e); g = { abs: nuevas[0] }; }
     if (!g) { for (const a of nuevas) gravesVistos.set(a, false); return null; }
     gravesVistos.set(g.abs, true);
+    // por lo que cae en una carpeta: el archivo grave, que es lo que se juzga (la carpeta sola no lo nombra)
+    if (g.raiz && g.file && !g.carpeta) graveArchivo.set(g.abs, path.join(g.raiz, g.file));
     return g.abs;
   };
   // el comando entero en un paréntesis corre como sin él: su `cd` del principio (`(cd /otra && …)`) se sigue igual
@@ -1000,6 +1005,12 @@ function handleCarrilEHistoria(event, opts = {}) {
       }
     }
   } catch (e) { logHookError(e); }
+  try {
+    const llegan = io.nombresQueLleganDelComando(cmdDestinos, cwd);
+    const anotar = (a, n) => { const v = lleganA.has(a) ? lleganA.get(a) : []; lleganA.set(a, v && n ? [...new Set([...v, ...n])] : null); };
+    for (const d of resueltos) for (const a of relativosConCdSinSeguir.has(d.abs) ? dondeCae(expandirRuta(cmdDestinos, d.raw).valor) : [d.abs]) anotar(a, llegan.get(d.raw) || null);
+    for (const a of [...enOtras, ...armadosAbs, ...deGit.destinos]) anotar(a, null);
+  } catch (e) { logHookError(e); lleganA.clear(); }
   // Antes de decidir y aunque los frenos estén apagados: dónde escribió la consola es un dato de la
   // corrida, no una decisión del freno.
   anotarEscriturasConsola(stateDir, sessionId, absTargets);
@@ -1055,8 +1066,9 @@ function handleCarrilEHistoria(event, opts = {}) {
       const grave = sinCarrilAhora() ? (relativosConCdSinSeguir.has(abs)
         ? graveDondeCaiga(expandirRuta(cmdDestinos, relativosConCdSinSeguir.get(abs).raw).valor) : graveDondeCaiga(abs, cwd)) : null;
       // la grave de otra carpeta se pregunta aparte: la de la carpeta de partida se sigue juzgando como siempre
-      if (grave && grave !== abs) {
-        const rg = io.evaluate({ filePath: grave, sessionId, cwd, via, stateDir, installedRoots });
+      const deLaCarpeta = grave && graveArchivo.get(grave);
+      if (grave && (grave !== abs || (deLaCarpeta && deLaCarpeta !== abs))) {
+        const rg = io.evaluate({ filePath: deLaCarpeta || grave, sessionId, cwd, via, stateDir, installedRoots });
         if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
       }
       if (!quizasCodigo && !enProtegido && !delegado && grave !== abs) continue;
