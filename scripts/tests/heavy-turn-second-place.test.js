@@ -140,6 +140,9 @@ test('HTS2 BesideReserve_LowMemory_OneAtATime @T-1015 — debajo del piso, o sin
   assert.strictEqual(late.ok, false);
   assert.match(late.message, /el segundo lugar que te dio la coordinadora ya no está: la memoria libre está en 30 %/);
   assert.deepStrictEqual(HT.holders({ home: m.home }), []);
+  // el «arrancá» que la memoria no dejó tomar queda marcado: al vencer no la saca de la fila (modelo HeavyTurn.tla, T4)
+  const marked = HT.grantsWritten({ home: m.home }).filter((g) => g.to === 's-ana');
+  assert.deepStrictEqual(marked.map((g) => Number.isFinite(g.memoryBlocked)), [true]);
 });
 
 // 🔴 mutación: dar una ejecución grande al lado de una reserva para un pase (T-853), lanzar un pase con el «arrancá» de
