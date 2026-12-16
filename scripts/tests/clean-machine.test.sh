@@ -354,7 +354,8 @@ IMG_CORE="tycon-clean-machine:${RUN_ID}-core"; IMG_UNION="tycon-clean-machine:${
 IMG_NOPYTHON="tycon-clean-machine:${RUN_ID}-nopython"; IMG_NONODE="tycon-clean-machine:${RUN_ID}-nonode"
 IMG_UNIFIED="tycon-clean-machine:${RUN_ID}-unified"   # el núcleo más un clon del repo unido interno
 KEEP_NAME="tycon-clean-machine-keep"; KEEP_IMAGE="tycon-clean-machine:keep"
-FROM_RE='^FROM ([^[:space:]]+@sha256:[0-9a-f]{64})( AS [A-Za-z0-9_-]+)?$'
+# con el registro escrito (`host.con.punto/…`): un nombre corto baja del registro de origen, que corta sin cuenta (429)
+FROM_RE='^FROM ([a-z0-9-]+(\.[a-z0-9-]+)+/[^[:space:]]+@sha256:[0-9a-f]{64})( AS [A-Za-z0-9_-]+)?$'
 
 # docker_cleanup — al salir: los contenedores de ESTA corrida (por su etiqueta) y sus imágenes. Las bases quedan (son
 # las que tardan en bajar), y lo que dejó --keep también: su contenedor no lleva la etiqueta, y su imagen tiene otro nombre.
@@ -434,8 +435,8 @@ t24_static() {
     done < <(grep -E '^FROM[[:space:]]' "${LAB}/${f}")
     [ "${n}" -gt 0 ] || bad="${bad} ${f} (ningún FROM con digest)"
   done
-  if [ -z "${bad}" ]; then ok "T24 los dos Dockerfile fijan su base por digest (FROM <imagen>@sha256:<64 hex>)"
-  else no "T24 un FROM sin digest, o un Dockerfile que falta:${bad}"; fi
+  if [ -z "${bad}" ]; then ok "T24 los dos Dockerfile fijan su base por digest y con su registro escrito (FROM <registro>/<imagen>@sha256:<64 hex>)"
+  else no "T24 un FROM sin digest o sin su registro (un nombre corto baja del registro de origen, con límite sin cuenta), o un Dockerfile que falta:${bad}"; fi
   if ! node "${CAPPED}" buildx-probe 20 -- docker buildx version > /dev/null 2>&1; then
     skip "T24 el digest es el de un índice con linux/amd64 y linux/arm64: docker buildx no está en esta máquina"; return
   fi

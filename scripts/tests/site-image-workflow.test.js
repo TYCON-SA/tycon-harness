@@ -159,7 +159,8 @@ test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', 
   assert.match(t, /docker save "\$\{IMAGEN\}:\$\{VERSION\}" -o/);
   // la base, por etiqueta y huella, con los paquetes al día y sin las herramientas de paquetes de Node
   const docker = fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile'), 'utf8');
-  assert.match(docker, /^FROM node:\d+\.\d+\.\d+-alpine\d+\.\d+@sha256:[0-9a-f]{64}$/m, 'la base fijada por huella');
+  assert.match(docker, /^FROM public\.ecr\.aws\/docker\/library\/node:\d+\.\d+\.\d+-alpine\d+\.\d+@sha256:[0-9a-f]{64}$/m, 'la base fijada por huella, del espejo público');
+  assert.equal((docker.match(/^FROM .*$/gm) || []).length, 1, 'un solo FROM: ninguna otra base baja de otro registro');
   assert.match(docker, /apk upgrade --no-cache/);
   for (const x of ['/usr/local/lib/node_modules/npm', '/usr/local/lib/node_modules/corepack', '/usr/local/bin/npx', '/usr/local/bin/yarn']) assert.ok(docker.includes(x), `la imagen saca ${x}`);
 });
