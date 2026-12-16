@@ -545,3 +545,21 @@ test('T24 PrePushRules_GuardLibsStale_Stops — la copia del freno de producció
   assert.strictEqual(alDia.code, 0, alDia.err);
   assert.ok(alDia.err.includes('1 de 1 en verde'), alDia.err);
 });
+
+// 🔴 Falla con: un tope fijo de 60 s, que con la máquina cargada (carga 54) frenaba empujes sanos (T-1328); o un tope
+//    que crece sin techo y deja colgado el empuje.
+test('T26 PrePushRules_CapGrowsWithLoad — el tope crece con la carga por núcleo, hasta 4 veces, y la variable lo fija (T-1328)', () => {
+  const { capFor, topeDicho, BASE_CAP_MS, MAX_LOAD_FACTOR } = require(GUION);
+  assert.strictEqual(BASE_CAP_MS, 60000);
+  const holgada = capFor({ env: {}, carga: 3, nucleos: 10 });
+  assert.strictEqual(holgada.ms, 60000, 'con la máquina holgada, 60 s');
+  assert.strictEqual(topeDicho(holgada), '60 s', 'sin crecer, no nombra la carga');
+  assert.strictEqual(capFor({ env: {}, carga: 10, nucleos: 10 }).ms, 60000, 'una carga igual a los núcleos no lo cambia');
+  const cargada = capFor({ env: {}, carga: 25, nucleos: 10 });
+  assert.strictEqual(cargada.ms, 150000, 'carga 2,5 por núcleo: 2,5 veces');
+  assert.strictEqual(topeDicho(cargada), '150 s (carga 25 con 10 núcleos)');
+  assert.strictEqual(capFor({ env: {}, carga: 54, nucleos: 10 }).ms, BASE_CAP_MS * MAX_LOAD_FACTOR, 'con techo: algo colgado no espera para siempre');
+  assert.strictEqual(capFor({ env: {}, carga: NaN, nucleos: 10 }).ms, 60000, 'sin carga medida, el tope de siempre');
+  assert.strictEqual(capFor({ env: {}, carga: 30, nucleos: 0 }).ms, 60000, 'sin núcleos medidos, el tope de siempre');
+  assert.strictEqual(capFor({ env: { TYCON_PRE_PUSH_RULES_CAP_MS: '1500' }, carga: 54, nucleos: 10 }).ms, 1500, 'la variable de las pruebas lo fija tal cual');
+});
