@@ -468,8 +468,13 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // `echo y\<salto>done` no cierra el bucle), y escapada (`\\<salto>`) el salto corta la sentencia. El lector no cuenta
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
+  // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete) en cualquier
+  // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
+  // seguro: ninguna asignación del comando es segura
+  if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[[\s\S]*\]\+?=/.test(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
-  if (aritmeticaQueAsigna(s, leidas) || /\$\{[A-Za-z_][A-Za-z0-9_]*:?=/.test(s)) return true;
+  // `${D:=…}` y `${D[0]:=…}` (con subíndice también asigna a `$D`)
+  if (aritmeticaQueAsigna(s, leidas) || /\$\{[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:?=/.test(s)) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
     || aritmeticaQueAsigna(f, leidas && new Map())        // aritmética que asigna
@@ -558,7 +563,12 @@ function asignacionesDelTexto(cmd) {
       const grupo = [];
       let j = i;
       for (;;) {
-        const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(s.slice(j, j + 256));
+        // con subíndice (`D[0]=…`, `D[0 ]=…`, `D[a[0]]=…`, con un salto o de cualquier largo adentro) también asigna: en
+        // bash, `D[0]` es `$D`. El subíndice no se lee: una sentencia que empieza con `NOMBRE[` deja la variable en «no
+        // sé», asigne o no, y lo que sigue se lee como comando
+        const conCorchete = /^([A-Za-z_][A-Za-z0-9_]*)\[/.exec(s.slice(j, j + 256));
+        if (conCorchete) { grupo.push({ nombre: conCorchete[1], valor: '', pos: j, incierta: true }); break; }
+        const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?)=/.exec(s.slice(j, j + 256));
         if (!m) break;
         let k = j + m[0].length;
         let q = null;
@@ -574,7 +584,7 @@ function asignacionesDelTexto(cmd) {
           if (ch === ')' && prof > 0) { prof--; continue; }
           if (prof === 0 && /[\s;&|)]/.test(ch)) break;
         }
-        grupo.push({ nombre: m[1], valor: s.slice(j + m[0].length, k), pos: j });
+        grupo.push({ nombre: m[1], valor: s.slice(j + m[0].length, k), pos: j, ...(m[2] ? { incierta: true } : {}) });
         j = k;
         while (j < n && (s[j] === ' ' || s[j] === '\t')) j++;
       }
@@ -588,7 +598,11 @@ function asignacionesDelTexto(cmd) {
         // `x && D=… && cat > $D/f`: la escritura corre sólo si la asignación corrió, así que en su cadena vale. Más allá
         // de la cadena vale también (es el mismo shell), pero como condicional: si no corrió, la variable queda vacía
         const deCadena = !cierta && trasY && !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0;
-        for (const a of grupo) { const x = { ...a, cierta, ...(deCadena ? { condicional: true } : {}) }; out.push(x); if (deCadena) enCadena.push(x); }
+        for (const { incierta, ...a } of grupo) {
+          const x = { ...a, cierta: cierta && !incierta, ...(deCadena && !incierta ? { condicional: true } : {}) };
+          out.push(x);
+          if (deCadena && !incierta) enCadena.push(x);
+        }
         i = j;
         continue;
       }

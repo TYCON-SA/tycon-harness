@@ -419,3 +419,21 @@ test('T14 CuentaSinNombresQueFalla_CortaLoQueSigue — lo asignado después de u
   assert.deepEqual(v('d=/prod; echo $((1+2)); d=/safe\ncat > $d/x'), { valor: '/safe/x', sinResolver: [] });
   assert.deepEqual(v('d=/safe; echo $((1/0))'), { valor: '/safe/x', sinResolver: [] });
 });
+
+// 🔴 Falla con (freno-escrituras-subindice-con-blancos): `D[0 ]=/etc` (y `D[0]=/etc`) cambian `$D` en bash, y el lector
+// los tomaba por un comando: seguía leyendo el valor de antes.
+test('T15 AsignacionConSubindice_DejaLaVariableSinLeer — con o sin blancos en el corchete, la variable queda en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} });
+  for (const asigna of ['D[0 ]=/etc', 'D[0]=/etc', 'D[ 0 ]=/etc', 'D[0]+=/etc', 'a=(0); D[a[0]]=/etc', 'a=(0); D[${a[0]}]=/etc', 'D[0\n]=/etc',
+    `D[${'1'.repeat(300)}-${'1'.repeat(300)}]=/etc`]) {
+    assert.deepEqual(v(`D=/tmp/x; ${asigna}; cat > $D/a.cs`).sinResolver, ['D'], asigna);
+  }
+  // lo que se asigna después en la misma sentencia tampoco se lee: con un subíndice en el comando, nada es seguro
+  for (const cmd of ['D=/tmp/x; E[0]=1 D=/etc; cat > $D/a.cs', 'D=/tmp/x; true && E[0]=1 D=/etc && cat > $D/a.cs',
+    'D=/tmp/x; export E[0]=1 D=/etc; cat > $D/a.cs', 'D=/etc; E[0 ;D=/tmp/x; 0]=1; cat > $D/a.cs', 'D=/tmp/x; : ${D[0]:=/etc}; cat > $D/a.cs',
+    'D=/tmp/x; : ${D[0]=/etc}; cat > $D/a.cs']) {
+    assert.deepEqual(v(cmd).sinResolver, ['D'], cmd);
+  }
+  // sin subíndice que asigne, se sigue leyendo (un `grep` con corchetes no es una asignación)
+  assert.deepEqual(v('D=/tmp/x; grep a[0-9] f; cat > $D/a.cs'), { valor: '/tmp/x/a.cs', sinResolver: [] });
+});
