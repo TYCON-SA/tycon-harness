@@ -1202,6 +1202,10 @@ function parsear(raw, ctx, asignacion, subst) {
   // 🔴 la profundidad tiene tope: llaves o paréntesis anidados a 1.500 niveles (unos 6 KB) desbordaban la pila, y la
   // excepción salía del expansor como una falla cualquiera (8.14 #26). Ningún nombre de verdad anida tanto: es indecidible.
   let nesting = 0; let forks = 0;
+  // lo recorrido buscando el cierre de una clase en este texto crudo (ver cierreDeClase)
+  const cierresCrudos = { memo: new Map(), sinCierre: {} };
+  const cierresCrudosZsh = { memo: new Map(), sinCierre: {} };
+  const cierresCrudosLlanos = { memo: new Map(), sinCierre: {} };
   // desde s[j]: el último índice de lo que saltea (escape, comillas, sustitución, `${…}`), o -1 si s[j] no abre nada
   const skipQuoted = (j) => {
     const c = s[j];
@@ -1210,6 +1214,16 @@ function parsear(raw, ctx, asignacion, subst) {
     if (c === '`' || (c === '$' && s[j + 1] === '(')) return finDeSustitucion(s, j) - 1;
     if (c === '$' && s[j + 1] === '{') { const k = cierreDe(s, j + 1); return k < 0 ? s.length : k; }
     return -1;
+  };
+  // lo que empieza en j y no cierra una clase, sólo si cierra: una construcción sin cerrar no se salta (se tragaría el
+  // resto de la palabra, con la ruta que sigue)
+  const saltarCerrado = (j) => {
+    const sj = skipQuoted(j);
+    if (sj < 0) return -1;
+    const c = s[j];
+    if (c === '\\') return sj;
+    const esperado = c === '$' ? ({ '(': ')', '{': '}', "'": "'" })[s[j + 1]] : c;
+    return sj > j && sj < s.length && s[sj] === esperado ? sj : -1;
   };
   // desde la `{` en s[i]: dónde la cierra bash (una `}` de primer nivel después de una coma de primer nivel), o -1, sin
   // recorrer la palabra por cada llave. 🔴 Recorrer hasta el final por cada `{` crecía con el cuadrado del largo: 8 mil
@@ -1348,9 +1362,57 @@ function parsear(raw, ctx, asignacion, subst) {
       if (c === '*') { while (s[i + 1] === '*' && i + 1 < fin) i++; dst.push(lit('*')); continue; }   // `**` = `*`
       if (c === '?') { dst.push(lit('?')); continue; }
       if (c === '[') {
-        let k = i + 1; if (s[k] === '!' || s[k] === '^') k++; if (s[k] === ']') k++;
-        const cierre = s.indexOf(']', k);
-        if (cierre > 0 && cierre < fin) { dst.push(lit(s.slice(i, cierre + 1).replace(/\\(?=[\s\S])/g, ''))); i = cierre; continue; }
+        // en el texto crudo, un `]` entre comillas o dentro de una expansión no cierra la clase
+        let k0 = i + 1; if (s[k0] === '!' || s[k0] === '^') k0++; if (s[k0] === ']') k0++;
+        const cierre = cierreDeClase(s, k0, saltarCerrado, cierresCrudos);
+        // zsh no lee `[.x.]` ni `[=x=]`: para él la clase cierra en el primer `]` (`[p[.]roduction` casa con production),
+        // y bash salta hasta el `.]`. Si cierran distinto, las dos lecturas, cada una hasta el cierre más lejano
+        const llano = cierreDeClase(s, k0, saltarCerrado, cierresCrudosLlanos, false, true);
+        const vale = (x) => x > 0 && x < fin;
+        // el `.]` se busca en el texto crudo: si entre los dos cierres hay una expansión, comillas o un escape, puede caer
+        // adentro de ellos (`${x+.]}`), y esa lectura no vale: queda la del `[` como letra
+        const lejos = vale(cierre) && cierre > llano && /[$`'"\\]/.test(s.slice(llano + 1, cierre + 1)) ? -1 : cierre;
+        if (vale(llano) && llano !== lejos) {
+          if (++forks > MAX_FORKS) throw new Indecidible('demasiadas clases que zsh y bash leen distinto');
+          const hasta = vale(lejos) ? Math.max(lejos, llano) : llano;
+          // lo de adentro se recorre igual que abajo, para anotar sus sustituciones
+          const clase = (x) => {
+            const d = s.slice(i + 1, x);
+            if (/[$`]/.test(d)) { try { secuencia(i + 1, x, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; } }
+            return lit(/\\|\[[:=.]|[$`'"]/.test(d) ? '?' : s.slice(i, x + 1));
+          };
+          const lecturas = [];
+          for (const x of [llano, lejos]) {
+            const una = [];
+            try {
+              if (vale(x)) { una.push(clase(x)); if (x < hasta) secuencia(x + 1, hasta + 1, una); } else { una.push(lit('\\[')); secuencia(i + 1, hasta + 1, una); }
+              lecturas.push(una);
+            } catch (e) { if (!(e instanceof Indecidible)) throw e; }
+          }
+          if (!lecturas.length) throw new Indecidible('una clase que no se lee');
+          if (lecturas.length === 1) dst.push(...lecturas[0]); else dst.push(alt(lecturas));
+          i = hasta; continue;
+        }
+        if (cierre > 0 && cierre < fin) {
+          const dentro = s.slice(i + 1, cierre);
+          // con un escape, una clase de POSIX, una expansión o comillas (`[\!p]`, `[[:alpha:]]`, `[$X]`, `["p"]`), cualquier
+          // letra: sacarle el escape cambia lo que significa (`[\!p]` pasa a negar), el valor de la expansión no se lee, y el
+          // lado seguro es casar de más. Lo de adentro se recorre igual, para anotar sus sustituciones
+          if (/[$`]/.test(dentro)) { try { secuencia(i + 1, cierre, []); } catch (e) { if (!(e instanceof Indecidible)) throw e; } }
+          dst.push(lit(/\\|\[[:=.]|[$`'"]/.test(dentro) ? '?' : s.slice(i, cierre + 1))); i = cierre; continue;
+        }
+        // zsh cierra la clase aunque tenga una barra adentro (`.tyco[n/]` es `.tycon`); bash no (el `[` es una letra).
+        // Las dos lecturas: la de bash sigue letra por letra hasta ese cierre, la de zsh es cualquier letra
+        const cierreZsh = cierre > 0 ? -1 : cierreDeClase(s, k0, saltarCerrado, cierresCrudosZsh, true);
+        if (cierreZsh > 0 && cierreZsh < fin) {
+          // cada clase así lee el resto dos veces: como con las llaves, pasado el tope la palabra no se lee
+          if (++forks > MAX_FORKS) throw new Indecidible('demasiadas clases que zsh y bash leen distinto');
+          // si la lectura de bash del tramo sale ilegible, queda la de zsh: la de bash tiene el `[` como letra
+          const deBash = [lit('\\[')];
+          let bashSeLee = true;
+          try { secuencia(i + 1, cierreZsh + 1, deBash); } catch (e) { if (!(e instanceof Indecidible)) throw e; bashSeLee = false; }
+          dst.push(bashSeLee ? alt([deBash, [lit('?')]]) : lit('?')); i = cierreZsh; continue;
+        }
         dst.push(lit('\\[')); continue;
       }
       if (c === '^' || c === '#' || c === '~') { dst.push(lit(EXTENDIDO)); continue; }   // glob extendido de zsh
@@ -1455,10 +1517,149 @@ function terminar(p, home) {
  *   destino de `<<<` (ni llaves ni comodines: `<<< a{b,c}` y `<<< x*` llegan tal cual, en zsh y en bash)
  * @returns {{patterns:string[], unknown:boolean, glob:boolean, undecidable:boolean, exhausted:boolean, reason:string|null, substitutions:string[]}}
  */
+// El salto de lo que no es una letra suelta del texto crudo desde `s[j]`: un escape, comillas, `$(…)`, `${…}` o la comilla
+// invertida. Devuelve el índice de su última letra, o -1 si en `s[j]` no empieza nada de eso.
+function saltoCrudo(s, j) {
+  const c = s[j];
+  if (c === '\\') return j + 1;
+  if (c === "'" || c === '"' || (c === '$' && s[j + 1] === "'")) return finDeComillas(s, j) - 1;
+  if (c === '`' || (c === '$' && s[j + 1] === '(')) return finDeSustitucion(s, j) - 1;
+  if (c === '$' && s[j + 1] === '{') { const k = cierreDe(s, j + 1); return k < 0 ? s.length - 1 : k; }
+  return -1;
+}
+
+// El shell expande las llaves ANTES de leer los corchetes: en `.tyco[n{a],b]}` la clase cierra distinto en cada
+// alternativa (`.tyco[na]`, `.tyco[nb]`), y en `.tyco{[n,y}]` una alternativa arma la clase `[n]`. Leída de izquierda
+// a derecha, la clase cierra en otro lado. Con una `{` y un `[` sin comillas en la palabra, devuelve la posición del
+// primero de los dos; si no, -1.
+function llaveEnClase(s) {
+  let corchete = -1; let llave = -1;
+  for (let j = 0; j < s.length; j++) {
+    const sj = saltoCrudo(s, j);
+    if (sj >= 0) { j = sj; continue; }
+    if (s[j] === '[' && corchete < 0) corchete = j;
+    else if (s[j] === '{' && llave < 0) llave = j;
+    if (corchete >= 0 && llave >= 0) return Math.min(corchete, llave);
+  }
+  return -1;
+}
+
+const TOPE_LLAVES_TEXTO = 64;    // palabras que salen de expandir las llaves como texto
+const TOPE_GRUPOS_TEXTO = 128;   // grupos de llaves recorridos para expandirlas
+const TOPE_LETRAS_TEXTO = 1 << 19; // letras de todos los textos armados al expandirlas: cada uno se lee entero
+// Las llaves de `s` expandidas como texto, como hace el shell antes de leer la palabra: una lista con comas o un rango.
+// Un valor de un rango entra escapado letra por letra, para que no se vuelva a leer. Devuelve null si pasa los topes o
+// si hay una llave que bash 3.2 cierra distinto (`{x},y}`): esa palabra no se puede leer.
+function expandirLlavesTexto(s) {
+  const out = []; let grupos = 0; let letras = 0;
+  const escapar = (v) => v.replace(/[\s\S]/g, '\\$&');
+  const paso = (t, desde) => {
+    if (out.length > TOPE_LLAVES_TEXTO || ++grupos > TOPE_GRUPOS_TEXTO || (letras += t.length) > TOPE_LETRAS_TEXTO) return false;
+    // la última coma antes de la última `}`: hay una coma seguida de una `}` después de k si y sólo si cae después de k
+    const comaFinal = t.lastIndexOf(',', t.lastIndexOf('}'));
+    // la próxima coma desde a (la última búsqueda vale para las consultas que caen entre donde empezó y la coma)
+    let coma = null;
+    const proximaComa = (a) => {
+      if (!(coma && coma.desde <= a && (coma.en < 0 || coma.en >= a))) coma = { desde: a, en: t.indexOf(',', a) };
+      return coma.en;
+    };
+    for (let j = desde; j < t.length; j++) {
+      const sj = saltoCrudo(t, j);
+      if (sj >= 0) { j = sj; continue; }
+      if (t[j] !== '{') continue;
+      const k = cierreDe(t, j);
+      if (k < 0) continue;
+      // sin una coma adentro no hay lista, y un rango es corto: no se copia el contenido de cada llave anidada
+      const c = proximaComa(j);
+      if (c >= 0 && c < k && (letras += k - j) > TOPE_LETRAS_TEXTO) return false;
+      const partes = c >= 0 && c < k ? partirPrimerNivel(t.slice(j + 1, k), ',') : [];
+      let alternativas = null;
+      if (partes.length >= 2) alternativas = partes;
+      else if (k - j > 64) { if (t.slice(j + 1, j + 65).includes('..')) return false; }
+      else {
+        const contenido = t.slice(j + 1, k);
+        const r = !/["'$`\\]/.test(contenido) ? rango(contenido) : null;
+        if (r) {
+          if (r.cuenta > TOPE_LLAVES_TEXTO) return false;
+          alternativas = r.gen().map((v) => escapar(String(v).replace(/\\([\s\S])/g, '$1')));
+        }
+      }
+      if (!alternativas) {
+        // bash 3.2 cierra `{x}` en la próxima `}` después de una coma: dos lecturas que no se expanden como texto
+        if (comaFinal > k) return false;
+        continue;
+      }
+      for (const a of alternativas) if (!paso(t.slice(0, j) + a + t.slice(k + 1), j)) return false;
+      return true;
+    }
+    out.push(t);
+    return out.length <= TOPE_LLAVES_TEXTO;
+  };
+  try { return paso(s, 0) ? out : null; } catch (e) { if (e instanceof RangeError) return null; throw e; }
+}
+
+// Desde `pos`, cada corchete, llave, coma, comillas, expansión o escape como `*`; las barras y las letras quedan. Cubre
+// lo que puede armar cada carpeta de la palabra cuando sus llaves no se pueden expandir.
+function comodinDesde(s, pos) {
+  let out = s.slice(0, pos);
+  for (let j = pos; j < s.length; j++) {
+    const c = s[j];
+    const sj = saltoCrudo(s, j);
+    if (sj >= 0) { out += '*'; j = sj; continue; }
+    if (c === '[') { const k = s.indexOf(']', j + 1); const b = s.indexOf('/', j + 1); out += '*'; if (k >= 0 && (b < 0 || k < b)) j = k; continue; }
+    out += /[{}\],$`()|*?]/.test(c) ? '*' : c;
+  }
+  return out.replace(/\*+/g, '*');
+}
+
+// La palabra con llaves y corchetes: la lectura de siempre (con lo que ve escrito, como una carpeta después de un `..`
+// o una variable pegada a una llave, que zsh expande antes que las llaves) y cada palabra que sale de expandir las llaves,
+// leída aparte. Si no se pueden expandir, en su lugar la palabra con cada parte rara como `*` (comodinDesde).
+function expandirConLlavesEnClase(raw, ctx, opts, pos) {
+  const o = { ...(opts || {}), llavesExpandidas: true };
+  const palabras = expandirLlavesTexto(raw);
+  const res = { patterns: [], unknown: false, glob: false, undecidable: false, exhausted: false, reason: null, substitutions: [] };
+  const sumar = (r) => {
+    for (const p of r.patterns) if (!res.patterns.includes(p)) res.patterns.push(p);
+    res.unknown = res.unknown || r.unknown; res.undecidable = res.undecidable || r.undecidable;
+    res.exhausted = res.exhausted || r.exhausted; res.reason = res.reason || r.reason;
+    res.substitutions.push(...r.substitutions);
+  };
+  sumar(expandWord(raw, ctx, o));
+  if (palabras) for (const p of palabras) sumar(expandWord(p, ctx, o));
+  else {
+    // una carpeta que queda en `*` puede salir vacía (`{,}`): también sin ella
+    const comodin = comodinDesde(raw, pos);
+    sumar(expandWord(comodin, ctx, o));
+    const sinVacias = comodin.replace(/\/\*(?=\/)/g, '');
+    if (sinVacias !== comodin) sumar(expandWord(sinVacias, ctx, o));
+    // una barra dentro de unas llaves puede no salir en la alternativa que arma el shell, y con un `..` después cambia
+    // qué carpeta cancela: también la palabra con esas barras como `*`
+    const marcas = new Int32Array(raw.length + 1);
+    for (let j = pos; j < raw.length; j++) {
+      const sj = saltoCrudo(raw, j);
+      if (sj >= 0) { j = sj; continue; }
+      if (raw[j] !== '{') continue;
+      const k = cierreDe(raw, j);
+      if (k > j) { marcas[j + 1]++; marcas[k]--; }
+    }
+    let dentro = 0; let sinBarras = '';
+    for (let j = 0; j < raw.length; j++) { dentro += marcas[j]; sinBarras += dentro > 0 && raw[j] === '/' ? '*' : raw[j]; }
+    if (sinBarras !== raw) sumar(expandWord(comodinDesde(sinBarras, pos), ctx, o));
+    res.reason = res.reason || 'llaves y corchetes que no se pueden expandir';
+  }
+  res.glob = res.patterns.some((p) => !patternIsLiteral(p));
+  return res;
+}
+
 function expandWord(raw, ctx, opts) {
   ctx = ctx || {};
   const home = ctx.home || os.homedir();
   const asignacion = opts && opts.hereString ? 'literal' : !!(opts && opts.assignment);
+  if (!asignacion && !(opts && opts.llavesExpandidas) && raw.includes('{') && raw.includes('[')) {
+    const pos = llaveEnClase(String(raw));
+    if (pos >= 0) return expandirConLlavesEnClase(String(raw), ctx, opts, pos);
+  }
   const subst = [];
   const res = { patterns: [], unknown: false, glob: false, undecidable: false, exhausted: false, reason: null, substitutions: subst };
   let seq;
@@ -1505,6 +1706,70 @@ function expandWord(raw, ctx, opts) {
   return res;
 }
 
+/**
+ * Dónde cierra la clase que abre el `[` del patrón `p[i]` (un patrón ya leído: sus comillas y sus `$` son letras),
+ * como lo lee el shell: un `!` o un `^` al principio niega, un `]` justo después es una letra de la clase, un escape
+ * no la cierra y `[:alpha:]` (también `[=a=]` y `[.a.]`) va entero. -1 si no cierra: entonces el `[` es una letra.
+ * El texto crudo de un comando lo lee el parser, que además salta comillas y expansiones.
+ */
+function globClassEnd(p, i) {
+  let k = i + 1;
+  if (p[k] === '!' || p[k] === '^') k++;
+  if (p[k] === ']') k++;
+  return cierreDeClase(p, k, (j) => (p[j] === '\\' ? j + 1 : -1));
+}
+/**
+ * El cierre de una clase recorriendo `p` desde `k0`: `saltar(j)` dice dónde termina lo que empieza en `j` y no cierra
+ * (un escape, unas comillas), o -1. Lo recorrido se guarda por texto: buscar el cierre letra por letra en cada `[` de
+ * una palabra larga tarda el cuadrado o el cubo del largo, y el freno se pasa de su reloj (con el reloj vencido, el
+ * registro deja pasar el comando). El cierre de un `[:` se busca una sola vez por tramo.
+ */
+let cierresGuardados = { texto: null, saltar: null, memo: null, sinCierre: null };
+function cierreDeClase(p, k0, saltar, guardado, cruzaBarra, llano) {
+  let g = guardado;
+  if (!g) {
+    if (cierresGuardados.texto !== p || cierresGuardados.saltar !== String(saltar)) {
+      cierresGuardados = { texto: p, saltar: String(saltar), memo: new Map(), sinCierre: {} };
+    }
+    g = cierresGuardados;
+  }
+  // la próxima barra desde a (la última búsqueda vale para las consultas que caen entre donde empezó y la barra)
+  const barra = (a) => {
+    const u = g.barra;
+    if (u && u.desde <= a && (u.en < 0 || u.en >= a)) return u.en;
+    const en = p.indexOf('/', a); g.barra = { desde: a, en }; return en;
+  };
+  const camino = [];
+  let k = k0; let r = -1;
+  while (k < p.length) {
+    if (g.memo.has(k)) { r = g.memo.get(k); break; }
+    camino.push(k);
+    const s = saltar(k);
+    if (s >= 0) {
+      // una barra escapada o entre comillas sigue siendo una barra; la de una expansión puede no salir en su valor
+      const b = barra(k);
+      if (!cruzaBarra && !((p[k] === '$' && (p[k + 1] === '(' || p[k + 1] === '{')) || p[k] === '`') && b >= 0 && b <= s) break;
+      k = s + 1; continue;
+    }
+    const c = p[k];
+    // bash nunca deja que una clase cruce una barra: `x[]/y]` son dos carpetas, y el `[` es una letra. zsh sí la deja
+    // adentro de la clase (`us[r/]` casa con `usr`): esa lectura la pide quien pasa `cruzaBarra`
+    if (c === '/' && !cruzaBarra) break;
+    if (c === ']') { r = k; break; }
+    // zsh lee `[:alpha:]` como bash, pero no `[.x.]` ni `[=x=]`: la lectura `llano` sólo salta los primeros
+    if (c === '[' && (llano ? p[k + 1] === ':' : /[:=.]/.test(p[k + 1] || ''))) {
+      const d = p[k + 1] + ']';
+      // la última búsqueda de cada cierre vale para las consultas que caen entre donde empezó y donde lo encontró
+      const u = g.sinCierre[d];
+      const f = u && u.desde <= k + 2 && (u.en < 0 || u.en >= k + 2) ? u.en : p.indexOf(d, k + 2);
+      g.sinCierre[d] = u && u.en === f && u.desde <= k + 2 ? u : { desde: k + 2, en: f };
+      if (f >= 0) { const b = barra(k); if (!cruzaBarra && b >= 0 && b < f + 2) break; k = f + 2; continue; }
+    }
+    k++;
+  }
+  for (const x of camino) g.memo.set(x, r);
+  return r;
+}
 /** ¿El patrón no tiene comodines sin escapar? */
 function patternIsLiteral(p) {
   for (let i = 0; i < p.length; i++) { if (p[i] === '\\') { i++; continue; } if ('*?['.includes(p[i])) return false; }
@@ -1521,8 +1786,17 @@ function patternToRegExp(p, opciones) {
     if (c === '*') { re += '[^/]*'; continue; }
     if (c === '?') { re += '[^/]'; continue; }
     if (c === '[') {
-      const k = p.indexOf(']', i + 2);
-      if (k > 0) { let clase = p.slice(i + 1, k); if (/^[!^]/.test(clase)) clase = '^' + clase.slice(1); re += '[' + clase.replace(/\\/g, '\\\\') + ']'; i = k; continue; }
+      const k = globClassEnd(p, i);
+      if (k > 0) {
+        let clase = p.slice(i + 1, k);
+        const niega = /^[!^]/.test(clase);
+        if (niega) clase = clase.slice(1);
+        // con un escape o una clase de POSIX, cualquier letra: el lado seguro es casar de más. Lo mismo una negación sin
+        // distinguir mayúsculas: `/[^P]/i` no casa con `p`, y el shell sí (`[!P]roduction`)
+        const floja = /\\|\[[:=.]/.test(clase) || (niega && opciones && opciones.nocase);
+        re += floja ? '[^/]' : '[' + (niega ? '^' : '') + clase.replace(/[\\\]^]/g, '\\$&') + ']';
+        i = k; continue;
+      }
     }
     re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   }
@@ -4458,7 +4732,7 @@ module.exports = {
   // story 8.14
   lex, lexWords, splitWords, parseSimpleCommand, substitutions, decodeAnsiC, decodeAnsiCZsh,
   expandWord, ExpansionBudget, EXPANSION_LIMIT, applyAssignments, commandVariables, changesShellOptions,
-  patternIsLiteral, patternToLiteral, patternToRegExp,
+  patternIsLiteral, patternToLiteral, patternToRegExp, globClassEnd,
   // U1b: la lectura del comando entero, y los dos lectores que se juntaron acá (sus nombres viejos reenvían)
   leerComando, rutaCanonica, nombreDePrograma,
   fichasDePlataforma, fichas: fichasDePlataforma.fichas,
