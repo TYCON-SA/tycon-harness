@@ -1601,6 +1601,52 @@ test('Lista_FirmaDelFreno_SeCierraConSignatureDone (T-877) — un renglón de fi
   assert.ok(crudas(toy).some((x) => x.id === 'fuera'));
 });
 
+test('Lista_SesionCerradaConClickGastado_LaPasadaLoAvisa — @fix-T-1344 (H5, H6)', (t) => {
+  const ow = require('../lib/owner-window.js');
+  const pasada = (toy) => { const huerfanos = []; sl.limpiar(toy.casa, { ahora: AHORA, huerfanos }); return huerfanos; };
+  const pedido = (toy, sid, { aprobacion = 'a'.repeat(64) } = {}) => {
+    const dir = ow.carpeta(toy.casa);
+    fs.mkdirSync(dir, { recursive: true });
+    const n = `manual-test--${sid}--${sid}.json`;
+    fs.writeFileSync(path.join(dir, n), JSON.stringify({ ts: new Date(antes(3)).toISOString(), via: 'click', firma: 'manual-test', sesion: sid, destino: sid, ...(aprobacion ? { aprobacion } : {}) }));
+    return path.join(dir, n);
+  };
+
+  // H5: el freno gastó el click y escribió el pedido; la sesión se cerró antes de que el guion lo usara
+  let toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a', { viva: false });
+  const archivo = pedido(toy, 'ses-a');
+  let h = pasada(toy);
+  assert.deepStrictEqual(h.map((x) => [x.gastado, x.firma, x.destino]), [[true, 'manual-test', 'ses-a']]);
+  assert.ok(!fs.existsSync(archivo), 'el pedido se aparta: ningún guion lo va a usar');
+  assert.deepStrictEqual(pasada(toy), [], 'se dice una vez');
+  const texto = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [], huerfanos: h }, 'ses-coord');
+  assert.match(texto, /Un click de la persona se gastó sin firmar nada, y su sesión se cerró/);
+  assert.match(texto, /Decíselo a la persona en una línea/);
+
+  // H6: el click perdido anotado para la sesión que se cerró, que el freno ya no le va a decir
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-b', { viva: false });
+  assert.ok(ow.anotarClickPerdido(toy.casa, 'ses-b', { pedido: 'critical-waiver--ses-b--ses-b.json' }));
+  h = pasada(toy);
+  assert.deepStrictEqual(h.map((x) => [x.gastado, x.firma, x.destino]), [[true, 'critical-waiver', 'ses-b']]);
+  assert.deepStrictEqual(pasada(toy), [], 'se dice una vez');
+
+  // con la sesión viva no se toca: el freno se lo dice a ella. Un pedido sin el sí de la persona no gastó nada
+  toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  sesion(toy.casa, 'ses-c', { viva: false });
+  const vivo = pedido(toy, 'ses-a');
+  ow.anotarClickPerdido(toy.casa, 'ses-a', { pedido: 'manual-test--ses-a--ses-a.json' });
+  const sinSi = pedido(toy, 'ses-c', { aprobacion: null });
+  assert.deepStrictEqual(pasada(toy), []);
+  assert.ok(fs.existsSync(vivo) && fs.existsSync(sinSi));
+  assert.match(ow.avisoDeClicksPerdidos(toy.casa, 'ses-a'), /se gastó/);
+  // los dos juntos, en un solo aviso
+  assert.match(sl.textoDeHuerfanos([{ firma: 'manual-test', destino: 'ses-a' }, { gastado: true, firma: 'critical-waiver', destino: 'ses-b' }]),
+    /quedó sin usar .* No firmaron nada\. Un click de la persona se gastó/);
+});
+
 test('Lista_SesionCerradaConClickSinUsar_LaPasadaLoAvisa — @fix-T-1318', (t) => {
   // la persona aprobó la fila en el cuadro y la sesión se cerró antes de repetir el comando: el click no firmó nada, y la
   // pasada que borra la fila lo dice una vez

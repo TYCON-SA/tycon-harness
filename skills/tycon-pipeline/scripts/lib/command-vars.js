@@ -411,7 +411,7 @@ function fueraDeComillas(s) {
  * Una variable adentro (`$((e))`, `$(( N0 ))`) se evalúa como cuenta: si vale `D=0`, asigna. Sólo se la deja pasar en
  * el `echo` o `printf` final del comando, sin redirección: lo que asigne ahí ya no cambia ningún destino.
  */
-function aritmeticaQueAsigna(s) {
+function aritmeticaQueAsigna(s, contadores = new Set()) {
   const f = fueraDeComillas(s);
   const corte = Math.max(f.lastIndexOf(';'), f.lastIndexOf('&'), f.lastIndexOf('|'), f.lastIndexOf('\n'));
   const cola = f.slice(corte + 1);
@@ -422,11 +422,91 @@ function aritmeticaQueAsigna(s) {
     for (; k < s.length; k++) { if (s[k] === '(') prof++; else if (s[k] === ')' && --prof === 0) break; }
     if (k >= s.length) return true;
     let cuenta = s.slice(i + 3, k - 1);
+    const contador = CUENTA_CONTADOR.exec(cuenta);
+    if (contador && contadores.has(contador[1] || contador[2])) continue;
     for (let antes = null; antes !== cuenta;) { antes = cuenta; cuenta = cuenta.replace(/\$\([^()]*\)/g, '0'); }
     if (/[()]/.test(cuenta) || /(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cuenta)) return true;
     if (/[A-Za-z_]/.test(cuenta) && i < desdeLaCola) return true;
   }
   return false;
+}
+
+// Una cuenta que sólo suma o resta uno a una variable: `++n`, `n++`, `--n`, `n--`.
+const CUENTA_CONTADOR = /^[ \t]*(?:(?:\+\+|--)[ \t]*([a-z][a-z0-9]*)|([a-z][a-z0-9]*)[ \t]*(?:\+\+|--))[ \t]*$/;
+// Variables de zsh en minúscula que el shell lee o cambia por su cuenta: no valen como contador.
+const ESPECIALES_DE_ZSH = new Set(['argv', 'status', 'pipestatus', 'path', 'cdpath', 'fpath', 'manpath', 'mailpath',
+  'module_path', 'psvar', 'fignore', 'watch', 'prompt', 'match', 'mbegin', 'mend', 'reply', 'signals', 'options', 'parameters', 'histchars']);
+// Las únicas órdenes con las que un contador se acepta: ninguna cambia una variable del shell.
+const ORDEN_DE_LA_LISTA = /^(?:echo|cat|mkdir|touch)(?=[ \t]|$)/;
+
+/**
+ * Los contadores que se pueden dejar pasar (T-1195): `n=0; …; echo "paso $((++n))"; cat > $SP/a <<EOF`. Una cuenta que
+ * asigna deja el comando sin leer porque su variable puede valer otra cuenta (`n='SP=7'` asigna SP al evaluarse) y hay
+ * muchas formas de cambiarla sin `n=` (`printf -vn`, `n[0]=`, `\export n=`, `${n::=…}`). Por eso se acepta sólo si el
+ * comando entero es una lista cerrada: sentencias separadas por `;` o salto de línea, cada una una asignación sola o una
+ * de las órdenes de ORDEN_DE_LA_LISTA (un heredoc, sólo en `cat`: en una orden interna su cuerpo se expande en el shell),
+ * sin `$(…)`, comillas invertidas, `&`, `|`, ni `${…}` con `=` o `(`. Y el contador: en minúscula, puesto con
+ * `n=<número>` antes de la primera cuenta, toda asignación suya es un número, y no se lo lee con `$n` ni `${n}`.
+ * Cualquier otra cosa: el conjunto vacío, y el comando sigue sin leerse.
+ */
+function contadoresSeguros(s) {
+  const nada = new Set();
+  if (!s.includes('$((')) return nada;
+  if (/`|\$\{[^}]*[=(]|\$\{\(/.test(s)) return nada;
+  const f = fueraDeComillas(s);
+  if (/[&|`]/.test(f) || /\$\((?!\()/.test(f.replace(/\$\(\([^()]*\)\)/g, '0'))) return nada;
+  const asignados = new Map(); // nombre → posición de la primera asignación con número
+  const noNumericos = new Set();
+  const cierres = [];         // las palabras que cierran los heredocs abiertos: su renglón queda en el texto sin cuerpo
+  let pos = 0;
+  for (const crudo of f.split(/[;\n]/)) {
+    const inicio = pos + (crudo.length - crudo.trimStart().length);
+    const desde = pos;
+    const crudoReal = s.slice(pos, pos + crudo.length);
+    const real = crudoReal.trim();
+    pos += crudo.length + 1;
+    const st = crudo.trim();
+    if (!st) continue;
+    // con un heredoc abierto, lo único que puede quedar es su renglón de cierre, y tiene que ser el renglón entero y
+    // exacto, como lo pide el shell (con `<<-`, sólo tabs adelante). Si no, este lector y el de heredocs no cerraron en
+    // el mismo lugar: lo que sigue podría ser cuerpo
+    if (cierres.length) {
+      const [palabra, conGuion] = cierres[0];
+      const renglonEntero = (desde === 0 || s[desde - 1] === '\n') && (pos - 1 >= s.length || s[pos - 1] === '\n');
+      const exacto = conGuion ? new RegExp(`^\\t*${palabra}$`).test(crudoReal) : crudoReal === palabra;
+      if (!renglonEntero || !exacto) return nada;
+      cierres.shift();
+      continue;
+    }
+    const asig = /^([A-Za-z_][A-Za-z0-9_]*)=((?:"[^"]*"|'[^']*'|[^\s"'])*)$/.exec(st);
+    if (asig) {
+      if (/^[0-9]+$/.test(asig[2])) { if (!asignados.has(asig[1])) asignados.set(asig[1], inicio); } else noNumericos.add(asig[1]);
+      continue;
+    }
+    if (!ORDEN_DE_LA_LISTA.test(st)) return nada;
+    if (!st.includes('<<')) continue;
+    if (!/^cat(?=[ \t]|$)/.test(st)) return nada;
+    // un delimitador que no es una palabra limpia (`<<n=0`) no se saltea: su renglón de cierre se leería como asignación
+    const delims = [...real.matchAll(/<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[\s;>]|$)/g)];
+    if (delims.length !== (real.match(/<</g) || []).length) return nada;
+    for (const m of delims) cierres.push([m[3], m[1] === '-']);
+  }
+  if (cierres.length) return nada;
+  const out = new Set();
+  for (let i = s.indexOf('$(('); i >= 0; i = s.indexOf('$((', i + 3)) {
+    const fin = s.indexOf('))', i + 3);
+    if (fin < 0) return nada;
+    const m = CUENTA_CONTADOR.exec(s.slice(i + 3, fin));
+    if (!m) continue;
+    const n = m[1] || m[2];
+    if (ESPECIALES_DE_ZSH.has(n) || noNumericos.has(n) || !asignados.has(n) || asignados.get(n) > i) return nada;
+    if (new RegExp(`\\$\\{?${n}(?![A-Za-z0-9_])`).test(s)) return nada;
+    // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`, `watch`/`WATCH`):
+    // asignar el par cambia el contador sin `n=`
+    if (new RegExp(`(?<![A-Za-z0-9_])${n.toUpperCase()}(?![A-Za-z0-9_])`).test(s)) return nada;
+    out.add(n);
+  }
+  return out;
 }
 
 /** ¿El lector no puede decir nada seguro de las variables de este comando? */
@@ -437,10 +517,11 @@ function noSeLee(s, sinCierre = false) {
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
-  if (aritmeticaQueAsigna(s) || asignaEnLlaves(sinComillasSimples(s))) return true;
+  const contadores = contadoresSeguros(s);
+  if (aritmeticaQueAsigna(s, contadores) || asignaEnLlaves(sinComillasSimples(s))) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
-    || aritmeticaQueAsigna(f)                             // aritmética que asigna
+    || aritmeticaQueAsigna(f, contadores)                 // aritmética que asigna
     || /(^|[\s;&|(])[{}](?=\s|;|$)/.test(f)              // llaves: bloque o cuerpo de función
     || /\b[A-Za-z_][A-Za-z0-9_]*[ \t]*\([ \t]*\)/.test(f) // definición de función
     || /(^|[\s;&|(])function\s+[A-Za-z_]/.test(f)
