@@ -600,6 +600,7 @@
 /skills/tycon-pipeline/scripts/lib/deprecated.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/discard-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/e2e-evidence.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/edit-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-config.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-key.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js @TYCON-SA/harness-owners
