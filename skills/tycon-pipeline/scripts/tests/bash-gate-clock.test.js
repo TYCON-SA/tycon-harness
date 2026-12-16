@@ -435,7 +435,8 @@ test('T7c BashGateClock_CommitGate_SlowStepIsNamed @T-899 — el freno del commi
   for (const [carril, pieza, paso] of [[false, 'batch-scope.js', 'mirando las piezas de la ejecución'],
     [true, 'risk-paths.js', 'el freno de guardar']]) {
     const c = corral(t);
-    const r = frenoDelCommit(t, c, { carril })({ JUMP_ON: pieza, JUMP_MS: '12500' });
+    // con el reloj de 20 s, para que 12,5 s cuenten como lentos (la mitad del tope); de fábrica son 50 (T-1266)
+    const r = frenoDelCommit(t, c, { carril })({ JUMP_ON: pieza, JUMP_MS: '12500', TYCON_PRE_COMMIT_TIMEOUT_S: '20' });
     assert.strictEqual(r.status, 0, `${pieza}: ${r.stderr}`);
     assert.match(c.registro(), lento(paso), pieza);
   }
