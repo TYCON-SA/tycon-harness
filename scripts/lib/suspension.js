@@ -33,6 +33,11 @@
  *   node scripts/lib/suspension.js report [--since AAAA-MM-DD] [--output <archivo>]
  *
  * Sin `--output`, el informe queda en `<estado>/suspension/informe.md`, que lee la coordinadora.
+ *
+ * El riesgo alto que suspende (`REGLAS_SUSPENDIDAS`, `cubreElRiesgo`): el de los controles y el del portón, el instalador
+ * y sus migraciones. En esos repos guardarlo no pide revisores ni pase, el empuje sale sin carril y el camino corto lo
+ * abre la coordinadora designada por delegación. Lo de producción que vive entre ellos (el freno de producción y su
+ * registro, `sigueConPase`) sigue con revisores y pase.
  */
 
 const fs = require('fs');
@@ -131,6 +136,29 @@ const FRENOS_SALTEADOS = Object.freeze({
   'turno-pesado': 'correr pruebas no pide el turno pesado de la coordinadora',
   'preparar': 'empujar no pide «Preparar el pull request» ni su matriz de cierre (ni el banco que ella pide)',
 });
+
+/**
+ * Las reglas de riesgo alto (risk-paths.js) que la suspensión deja pasar en sus repos: los controles (T-1257) y el portón,
+ * el instalador y sus migraciones (la CI prueba el instalador en Linux y Windows en cada pedido). Guardar no pide
+ * revisores ni pase, el empuje sale sin carril y la coordinadora designada abre el camino corto por delegación.
+ * Producción, seguridad y las demás reglas siguen como siempre.
+ */
+const REGLAS_SUSPENDIDAS = Object.freeze(['controles', 'porton-instalador-migracion']);
+// lo de producción que vive entre los controles o el instalador (el freno de producción, sus copias y su registro): sigue
+// con revisores y pase aun suspendido. Sus pruebas no
+const RE_SIGUE_CON_PASE = Object.freeze([/(^|\/)prod-[^/]*$/i, /(^|\/)guard-record\.js$/i]);
+const RE_PRUEBA = /(^|\/)(tests?|__tests__)\//i;
+
+/** ¿El archivo `f` (ruta relativa o absoluta) es de producción, y sigue con pase aun suspendido? */
+function sigueConPase(f) {
+  const r = String((f && f.rel) || f || '').replace(/\\/g, '/');
+  return !RE_PRUEBA.test(r) && RE_SIGUE_CON_PASE.some((re) => re.test(r));
+}
+
+/** ¿La suspensión cubre el riesgo de regla `regla` sobre `archivos`? Una regla de la lista y ningún archivo de producción. */
+function cubreElRiesgo(regla, archivos = []) {
+  return REGLAS_SUSPENDIDAS.includes(regla) && !(archivos || []).some(sigueConPase);
+}
 
 /** ¿La suspensión del perfil rige en la carpeta `cwd`? `{ hasta }` o null; nunca tira. */
 function rigeAqui({ cwd = process.cwd(), env, home, arnes, ahora } = {}) {
@@ -329,6 +357,6 @@ function main(argv) {
   return leido.faltas.length ? 3 : 0;
 }
 
-module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, FRENOS_SALTEADOS, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
+module.exports = { MAX_DIAS, SIGUEN_DEL_DUENO, FRENOS_SALTEADOS, REGLAS_SUSPENDIDAS, sigueConPase, cubreElRiesgo, motivo, vigente, nombreDelRepo, rigeEn, delPerfil, rigeAqui, carpeta, anotarSalteado, leerSalteados, frenoDelTrabajo, armarInforme };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

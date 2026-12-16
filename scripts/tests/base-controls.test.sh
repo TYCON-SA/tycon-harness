@@ -6,7 +6,8 @@
 # intenta saltearlo. Sin red y sin nada instalado.
 #
 # La suite va en tres archivos con el mismo juguete y los mismos ayudantes (scripts/tests/lib/base-controls-lab.sh):
-# éste (T1-T18), base-controls-approvals.test.sh (las constancias del dueño, T19-T127) y
+# éste (T1-T18, más PLATAFORMA y CODE-OWNERS: quién aprueba un cambio de control y el CODEOWNERS de los controles),
+# base-controls-approvals.test.sh (las constancias del dueño, T19-T127) y
 # base-controls-signed-rules.test.sh (lo que firma siempre: catálogos, lo sensible, lo declarado, la pausa). Entera
 # tardaba de 6 a 11 min en una Mac, y con la máquina cargada pasaba el tope de 900 s del corredor (T-1244).
 #
@@ -888,6 +889,87 @@ has "T18 …y lo dice" "${T}/t18e.out" "no pude leer la punta"
 bash "${SCRIPT}" approve --root "${R}" --file scripts/ci/toy-rules.json --rev main --terminal < /dev/null > "${T}/t18f.out" 2>&1
 lacks "T18 approve --file --rev no choca con el chequeo de la punta" "${T}/t18f.out" "no coinciden con la punta"
 has "T18 …y pide la terminal como siempre" "${T}/t18f.out" "pide una terminal"
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# PLATAFORMA · «control_change_approval»: "platform" del inventario de la base deja la aprobación de un cambio de control
+# al dueño del código en la plataforma: la constancia no se pide, lo aprobado se mide igual que con la pausa y el cambio
+# queda listado. La del pedido no cuenta. 🔴 Falla con: un pedido que prende el modo y entra sin constancia, o un
+# aflojamiento que pide la constancia con el modo prendido en la base.
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+platform_case() { # platform_case <carpeta> <valor JSON de la clave en la base>
+  local r="$1"; make_base "${r}"
+  inv "${r}" "j.control_change_approval = $2"; commit "${r}" "el modo en la base"
+  pr "${r}"
+  printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${r}/scripts/ci/toy-rules.json"
+  printf 'PROHIBIDO\n' > "${r}/docs/malo.txt"; commit "${r}"
+}
+R="${T}/plataforma"; platform_case "${R}" '"platform"'
+run "${R}" "${T}/plataforma.out"
+is "PLATAFORMA el aflojamiento entra sin constancia" "0" "${RC}"
+has "PLATAFORMA dice que lo aprueba el dueño del código" "${T}/plataforma.out" "un cambio de control no pide la constancia del dueño: lo aprueba el dueño del código en la plataforma"
+has "PLATAFORMA el verde lista lo que cambia" "${T}/plataforma.out" "cambio de control sin constancia, lo aprueba el dueño del código en la plataforma: scripts/ci/toy-rules.json"
+R="${T}/plataforma-constancia"; platform_case "${R}" '"constancia"'
+run "${R}" "${T}/plataforma-constancia.out"
+is "PLATAFORMA con «constancia»: el aflojamiento sin constancia es rojo" "1" "${RC}"
+has "PLATAFORMA con «constancia»: pide la constancia" "${T}/plataforma-constancia.out" "afloja un control sin la constancia del dueño"
+R="${T}/plataforma-mala"; platform_case "${R}" '"github"'
+run "${R}" "${T}/plataforma-mala.out"
+is "PLATAFORMA mal escrita: no pude correr" "9" "${RC}"
+has "PLATAFORMA mal escrita: dice qué va" "${T}/plataforma-mala.out" "«control_change_approval» del inventario de la base no se entiende"
+# la del pedido no cuenta: el pedido que la prende y afloja algo pide la constancia
+R="${T}/plataforma-pedido"; make_base "${R}"; pr "${R}"
+inv "${R}" 'j.control_change_approval = "platform"'
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
+printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; commit "${R}"
+run "${R}" "${T}/plataforma-pedido.out"
+is "PLATAFORMA que trae el pedido: no apaga nada, rojo" "1" "${RC}"
+lacks "PLATAFORMA que trae el pedido: no dice que lo aprueba la plataforma" "${T}/plataforma-pedido.out" "lo aprueba el dueño del código"
+# lo que firma en cada cambio (el inventario con «sign_on_change») tampoco pide la constancia con el modo en la base
+R="${T}/plataforma-firma"; make_base "${R}"
+inv "${R}" 'j.control_change_approval = "platform"; j.controls.find((c) => c.name === "base-controls").rules = [{ path: "scripts/ci/controls-from-base.json", sign_on_change: true }]'
+commit "${R}" "el modo en la base"; pr "${R}"; inv "${R}" 'j.content = ["docs/"]'; commit "${R}"
+run "${R}" "${T}/plataforma-firma.out"
+is "PLATAFORMA lo que firma en cada cambio entra sin constancia" "0" "${RC}"
+REALPLATFORM="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.control_change_approval==="platform"&&Array.isArray(j.code_owners)&&j.code_owners.length>0?"ok":JSON.stringify([j.control_change_approval,j.code_owners]))' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "PLATAFORMA el inventario real deja la aprobación a la plataforma y nombra a sus dueños" "ok" "${REALPLATFORM}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# CODE-OWNERS · el CODEOWNERS de los controles sale del mismo cálculo que la revisión, con los dueños de «code_owners».
+# 🔴 Falla con: un control, su regla, su código, un workflow o las constancias sin nombrar; o el del repo viejo.
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+bash "${SCRIPT}" code-owners --root "${ROOT}" --check .github/CODEOWNERS > "${T}/co-real.out" 2>&1; RC=$?
+is "CODE-OWNERS el del repo cuadra con los controles del árbol de trabajo" "0" "${RC}"
+R="${T}/co"; make_base "${R}"
+inv "${R}" 'j.code_owners = ["@dueno-de-prueba"]'
+mkdir -p "${R}/scripts/lib"
+printf '%s\n' '{ "sensitive": [{ "why": "prueba", "paths": ["scripts/lib/signatures.js", "scripts/production/**"] }], "requires_sensitive": [] }' > "${R}/scripts/lib/sensitive-paths.json"
+commit "${R}" "los dueños"
+bash "${SCRIPT}" code-owners --root "${R}" --ref HEAD > "${T}/co.out" 2>&1; RC=$?
+is "CODE-OWNERS escribe el archivo" "0" "${RC}"
+for P in .githooks/pre-commit-checks scripts/ci/controls-from-base.json scripts/ci/toy-check.sh scripts/ci/toy-rules.json scripts/ci/toy-names.json scripts/ci/run-base-controls.sh .github/workflows/ci.yml .tycon/control-changes.jsonl 'scripts/lib/signatures.js' 'scripts/production/**' .github/CODEOWNERS; do
+  if grep -qxF -- "/${P} @dueno-de-prueba" "${T}/co.out"; then ok "CODE-OWNERS nombra ${P}"; else no "CODE-OWNERS nombra ${P} — falta en $(tr '\n' ' ' < "${T}/co.out")"; fi
+done
+lacks "CODE-OWNERS no nombra lo que no es control" "${T}/co.out" "docs/leeme.txt"
+# sin --ref mide el árbol de trabajo: una regla nueva sin commitear cuenta
+inv "${R}" 'j.controls.find((c) => c.name === "toy").rules.push("scripts/ci/toy-new.json")'
+printf '{}\n' > "${R}/scripts/ci/toy-new.json"
+bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-arbol.out" 2>&1
+if grep -qxF -- "/scripts/ci/toy-new.json @dueno-de-prueba" "${T}/co-arbol.out"; then ok "CODE-OWNERS sin --ref cuenta lo que no se commiteó"; else no "CODE-OWNERS sin --ref cuenta lo que no se commiteó — $(tail -n 3 "${T}/co-arbol.out" | tr '\n' ' ')"; fi
+# --check con el archivo viejo: sale 1 y da el comando que lo escribe
+mkdir -p "${R}/.github"; printf '/scripts/ci/toy-check.sh @dueno-de-prueba\n' > "${R}/.github/CODEOWNERS"
+bash "${SCRIPT}" code-owners --root "${R}" --check .github/CODEOWNERS > "${T}/co-viejo.out" 2>&1; RC=$?
+is "CODE-OWNERS --check con un archivo viejo sale 1" "1" "${RC}"
+has "CODE-OWNERS --check da el comando que lo escribe" "${T}/co-viejo.out" "run-base-controls.sh code-owners --root . > .github/CODEOWNERS"
+# sin dueños, o con uno mal escrito, no corre
+R="${T}/co-sin"; make_base "${R}"
+bash "${SCRIPT}" code-owners --root "${R}" --ref HEAD > "${T}/co-sin.out" 2>&1; RC=$?
+is "CODE-OWNERS sin «code_owners»: no pude correr" "9" "${RC}"
+has "CODE-OWNERS sin «code_owners»: dice qué va" "${T}/co-sin.out" "«code_owners» del inventario va con una lista de dueños"
+inv "${R}" 'j.code_owners = ["@bien", "sin arroba"]'
+bash "${SCRIPT}" code-owners --root "${R}" > "${T}/co-mal.out" 2>&1; RC=$?
+is "CODE-OWNERS con un dueño mal escrito: no pude correr" "9" "${RC}"
+
 
 
 echo
