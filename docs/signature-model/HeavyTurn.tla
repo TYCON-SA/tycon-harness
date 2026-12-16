@@ -171,10 +171,12 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* Todos terminan lo que corren y vuelven a pedir; la coordinadora da el "arranca" a cada una de la fila y la reserva
-\* cuando owner-wait se la propone; la nueva coordinadora llega. Lo que no es justo: el orden en que da los "arranca".
+\* cuando owner-wait se la propone; la nueva coordinadora llega. Una sesion que puede tomar el turno lo intenta antes de
+\* que su "arranca" venza (justicia fuerte: si se habilita una y otra vez, pasa). Lo que no es justo: el orden en que la
+\* coordinadora da los "arranca".
 FairSpec ==
   /\ Spec
-  /\ \A g \in Gates : WF_vars(GateTry(g)) /\ WF_vars(GateEnd(g)) /\ WF_vars(Grant(g)) /\ WF_vars(GrantLapse(g))
+  /\ \A g \in Gates : SF_vars(GateTry(g)) /\ WF_vars(GateEnd(g)) /\ WF_vars(Grant(g)) /\ WF_vars(GrantLapse(g))
   /\ WF_vars(PassRetry) /\ WF_vars(GiveTurn) /\ WF_vars(ReplaceLapsed) /\ WF_vars(PassLaunch) /\ WF_vars(PassEnd)
   /\ WF_vars(ReleaseReserve) /\ WF_vars(Designate)
 
@@ -187,5 +189,5 @@ NoRunBesidePass == pass = "running" => runs = {}
 
 \* Liveness (con FairSpec): ningun pedido de turno espera para siempre
 PassGetsTurn == (pass = "waiting") ~> (pass = "running")
-GatesGetTurn == \A g \in Gates : InQ(g) ~> (g \in runs \/ ~InQ(g))
+GatesGetTurn == \A g \in Gates : InQ(g) ~> (g \in runs)
 =============================================================================

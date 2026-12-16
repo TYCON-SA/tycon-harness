@@ -16,7 +16,8 @@
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS ProfileDelegatesOverCap, \* el perfil le delega a la coordinadora `adhoc-lane:sobre-cupo`
+CONSTANTS Suspended,   \* rige el modo suspendido del perfil: el freno consulta la delegacion aun en las firmas de
+                       \* solo click del dueno (owner-window.js `clickDelegable`); sin el, `adhoc-lane:sobre-cupo` no se delega
           FixRouting,  \* owner-next manda al dueno lo que el guion no acepta por delegacion (pasar el tope)
           FixOrder,    \* el ultimo control del guion corre antes de que exigir() cierre el renglon
           MaxTries     \* cuantas veces la coordinadora corre el comando delegado
@@ -43,8 +44,9 @@ Init ==
   /\ row = "none" /\ route = "none" /\ shownTo = FALSE /\ lane = "none" /\ via = "none"
   /\ decided = FALSE /\ tries = 0
 
-\* el perfil delega la firma de este pedido: el carril comun se delega (riesgo bajo); pasar el tope, si el perfil lo dice
-ProfileDelegates == IF over THEN ProfileDelegatesOverCap ELSE TRUE
+\* la delegacion acepta la firma de este pedido: el carril comun se delega (riesgo bajo); pasar el tope, solo con el
+\* modo suspendido
+ProfileDelegates == IF over THEN Suspended ELSE TRUE
 
 \* lo que acepta el guion por delegacion: nunca pasar el tope (marker-adhoc.js, tras exigir)
 ScriptAcceptsDelegation == ~over

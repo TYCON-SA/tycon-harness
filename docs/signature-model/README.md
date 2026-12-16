@@ -12,10 +12,11 @@ modelo al día con main y suma el carril y el turno pesado.
   avisan el click perdido en vez de impedirlo, y alcanza.
 - **Si la sesión se cierra a mitad de camino, quedan dos clicks sin aviso**, uno en cada camino (T-1344, T-1345). En el
   camino nuevo, un «Sí» puede aplicarse dos veces si el gancho murió después del efecto, pero eso está avisado (T-1346).
-- **El carril encuentra T-1335 en tres pasos.** Lo arregla que owner-next mande al dueño todo lo que pasa el tope. Mover
-  sólo el orden del control no alcanza.
+- **El carril encuentra T-1335 en tres pasos**, con el modo suspendido que rige hoy. Lo arregla que owner-next mande
+  al dueño todo lo que pasa el tope. Mover sólo el orden del control no alcanza.
 - **El turno pesado nunca pasa de lo permitido sin relevo.** En el hueco del relevo, sí (T-1348). Además, un pase en la
-  fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349).
+  fila puede esperar para siempre, porque el «arrancá» no sigue el orden de la fila (T-1349). Con el «arrancá» en orden,
+  el pase siempre llega.
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -65,7 +66,7 @@ La constante `Notices` separa el 15/12 (`FALSE`) de main (`TRUE`). Con `TRUE`, e
 | Propiedad | antes de D | main |
 |---|---|---|
 | `NoApplyWithoutClick` | se cumple | se cumple |
-| `NoSilentLostClick`: un «Sí» nunca queda colgado en silencio | **no** (N1, N2) | se cumple |
+| `NoSilentLostClick`: un «Sí» nunca queda colgado en silencio | **no** (N1, N2) | se cumple, contando la toma sin gancho como «por vencer»: si nadie la mira, no (N5) |
 | `NoFalseNotice`: ningún aviso dice «no se aplicó» sobre algo aplicado | **no** (N3) | se cumple |
 | `ClickEndsResolved`, con la sesión viva: todo «Sí» termina aplicado o avisado | **no** (N1) | se cumple |
 | `ClickEndsResolved`, la sesión se puede cerrar | **no** | **no** (N5) |
@@ -74,8 +75,9 @@ La constante `Notices` separa el 15/12 (`FALSE`) de main (`TRUE`). Con `TRUE`, e
 **Lo nuevo:**
 
 - **N5 (T-1345).** El gancho muere y la sesión que pidió se cierra. Nadie mira la toma, y queda tomada para siempre: la
-  persona no recibe aviso de que su «Sí» no aplicó nada. Pasos: pedir → cambia el comando → «Sí» al cuadro viejo →
-  pedir el nuevo → se cierra la sesión → arranca el guion → muere el gancho.
+  persona no recibe aviso de que su «Sí» no aplicó nada. Pasos: pedir → «Sí» → muere el gancho → se cierra la sesión.
+  El click siguiente al mismo cuadro también vencería la toma, pero el cuadro ya está contestado: el modelo no cuenta
+  con él.
 - **N6 (T-1346).** El guion hizo su efecto y el gancho muere antes de marcar «aplicada». La decisión queda fallida con
   «no sé si se aplicó». Si se pide de nuevo (D4), un segundo «Sí» aplica otra vez. El aviso ya dice «mirá su efecto
   antes de pedirla de nuevo»: falta decidir si alcanza.
@@ -88,8 +90,9 @@ La constante `Notices` separa el 15/12 (`FALSE`) de main (`TRUE`). Con `TRUE`, e
 4. `exigir()` firma y **cierra el renglón**. Después, el guion declara el carril, salvo que su último control lo
    niegue: «pasar el tope lo aprueba sólo el click de la persona, nunca la delegación».
 
-El modelo supone, como el perfil de hoy, que el perfil delega `adhoc-lane:sobre-cupo`. Hay dos arreglos posibles, que
-se prenden por separado: `FixRouting` (owner-next manda al dueño lo que el guion no acepta por delegación) y `FixOrder`
+`adhoc-lane:sobre-cupo` es una firma de sólo click del dueño, y la delegación no la acepta. Con el **modo suspendido**
+(`Suspended`, el que rige hoy), el freno consulta la delegación también para ésas, y la acepta: así pasó T-1335. Sin el
+modo suspendido no pasa. Hay dos arreglos posibles, que se prenden por separado: `FixRouting` (owner-next manda al dueño lo que el guion no acepta por delegación) y `FixOrder`
 (el control del guion corre antes de cerrar el renglón).
 
 | Propiedad | hoy | con `FixRouting` | sólo `FixOrder` |
@@ -120,7 +123,7 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 | `AtMostTwo`, con relevo: nunca más de dos | **no** (T1) | — |
 | `NoRunBesidePass`, con relevo: nada al lado de un pase | **no** (T1) | — |
 | `NoRunBesidePass`, pase ágil de más de 90 min | **no** (T3) | — |
-| `GatesGetTurn`: ningún portón espera para siempre | se cumple | se cumple |
+| `GatesGetTurn`: ningún portón espera para siempre | **no** (T4) | — |
 | `PassGetsTurn`: el pase no espera para siempre | **no** (T2) | se cumple, también con relevo |
 
 - **T1 (T-1348).** En el hueco del relevo (la coordinadora vieja cerrada, la nueva sin designar), `take` deja correr
@@ -130,9 +133,13 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 - **T2 (T-1349).** `grant` no mira el orden de la fila. Si la coordinadora sigue dando el «arrancá» a portones que
   llegaron después, las ejecuciones se solapan y el turno nunca queda libre del todo. La reserva del pase nunca sale.
   TLC lo encuentra con dos portones que se turnan.
-- **T3 (ficha en la cola de la máquina, clave `modelo-turno-pase-largo`).** La reserva vence a los 90 minutos y el
-  marcador del pase deja de frenar a la hora. Un pase ágil más largo que eso queda sin freno, y una ejecución grande
-  arranca a su lado. Son topes contra lo colgado: falta decidir si alcanzan.
+- **T3 (ficha en la cola de la máquina, clave `modelo-turno-pase-largo`).** La reserva vence a los 90 minutos de puesta,
+  no de lanzado el pase. El marcador del pase deja de frenar a la hora. Un pase ágil que termina más de 90 minutos
+  después de su reserva queda sin freno, y una ejecución grande arranca a su lado. Son topes contra lo colgado: falta
+  decidir si alcanzan.
+- **T4 (ficha en la cola de la máquina, clave `modelo-turno-porton-sin-turno`).** Un portón con «arrancá» puede no
+  tomarlo porque la memoria bajó del piso. Su «arrancá» vence, sale de la fila y vuelve atrás. Si la memoria sube y baja
+  justo así, el portón espera para siempre. Es menor: hace falta que la memoria acompañe en contra todas las veces.
 - **Dos corridas con la memoria en 50 % o más** es lo que el diseño permite: el piso es 40 %, y se mide una sola vez, al
   dar el segundo lugar. El modelo lo cumple.
 
@@ -143,7 +150,10 @@ mientras corre una ejecución grande. Ninguna ejecución grande va al lado de un
 - **El tiempo.** Los vencimientos (10 minutos, 1 hora, 90 minutos) son pasos que pueden pasar o no. Donde un
   vencimiento no puede pasar en la realidad, el modelo no lo deja: una reserva no vence mientras el pase espera
   lanzarse.
-- **El pase extra, el lugar guardado (`next`) y el turno de sesión** del turno pesado no están en el modelo.
+- **El pase extra, el lugar guardado (`next`), el turno de sesión y el segundo lugar al lado de una reserva sin
+  lanzar** del turno pesado no están en el modelo. Tampoco el modo suspendido, en el que las pruebas y el pase corren
+  sin turno: lo que «se cumple» del turno pesado vale sin él.
+- **Una sesión con «arrancá» que puede tomar el turno lo toma antes de que venza** (justicia fuerte en el modelo).
 - **Lo que la coordinadora decide.** El modelo le da al «arrancá» cualquier orden, porque el código lo permite.
 
 ## Cómo correrlo

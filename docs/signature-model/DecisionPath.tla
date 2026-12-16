@@ -138,13 +138,14 @@ HookDies ==
   /\ UNCHANGED <<ver, dec, yes, shown, where, blocked, applied, told, lies, alive, bg, started, done, takes>>
 
 \* D1 como quedo en main (vencerToma): la toma sin gancho vivo vence cuando alguien la mira: el pedido o `status` de
-\* la sesion que la pidio (viva), o el click siguiente sobre el mismo cuadro. Sin guion arrancado vuelve a pendiente
+\* la sesion que la pidio (viva). El click siguiente tambien la mira, pero pide otro click al cuadro ya contestado: el
+\* modelo no lo cuenta (con WF supondria que siempre llega). Sin guion arrancado vuelve a pendiente
 \* ("el click no aprobo nada"); con guion arrancado queda fallida ("no se si se aplico"). Las dos con aviso.
 Reap ==
   /\ PartD
   /\ \E c \in Codes :
        /\ dec[c] = "tomada" /\ running # c
-       /\ alive \/ shown = c
+       /\ alive
        /\ dec' = [dec EXCEPT ![c] = IF c \in started THEN "fallida" ELSE "pendiente"]
        /\ told' = told \cup {c}
        /\ yes' = yes \ {c}
