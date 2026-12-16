@@ -58,12 +58,12 @@
  *                        terminar al instante), y en la cola y en el push a main corren enteros. `coverage-main` lleva
  *                        la opuesta: corre SÓLO en el push a main de la cola (sube la cobertura de main).
  *                        `quality` lleva la suya (`QUALITY_IF`): espera a `checks`, se saltea donde ella y corre
- *                        también si sale rojo. `coverage-xml` y `windows-pr` no llevan ninguna: esperan sólo a `checks` y se saltean donde
- *                        ella se saltea
+ *                        también si sale rojo. `coverage-xml` no lleva ninguna: espera sólo a `checks` y se saltea donde
+ *                        ella se saltea. `windows-pr` lleva la de `checks` y no la espera: arranca a la par
  *   windows              el ensayo de Windows de la cola: los escenarios de windows-rehearsal.js, sólo en la cola
  *   windows-pr           Windows en cada pedido (T-712): los escenarios de windows-pr.js en windows-latest, con el modo
- *                        que decidió el dueño (`WINDOWS_PR_MODE`), después de `checks` (corre donde ella corre: en
- *                        cada pedido que no es borrador), y el veredicto lo exige en verde
+ *                        que decidió el dueño (`WINDOWS_PR_MODE`), con la condición de `checks` y sin esperarla (corre
+ *                        donde ella corre, a la par: en cada pedido que no es borrador), y el veredicto lo exige en verde
  *   quality              la calidad del pedido (T-862): un trabajo que corre el guion del conector
  *                        (`pr-quality-gate.js`) sacado de la BASE con `git show`, nunca el del pedido, con su paso tal cual
  *                        (`QUALITY_STEP`), en un pedido y en la cola, y el veredicto lo exige en verde: sin él, un hallazgo
@@ -104,10 +104,14 @@
  * EL QUINTO (`--code-scanning`): `code-scanning.yml`, el análisis de CodeQL, que corre también en los pedidos desde un
  * fork. Es el único que sube resultados (`security-events: write`) y corre sobre código de afuera: su forma exacta
  * (`SCANNING_SHAPE`), las reglas de cualquier workflow público y cuatro propias (`scanning-trigger`,
- * `scanning-permissions`, `scanning-checkout`, `scanning-languages`). `WORKFLOWS` son los únicos cinco archivos que puede
- * haber en `.github/workflows/`.
+ * `scanning-permissions`, `scanning-checkout`, `scanning-languages`).
  *
- * USO:  node scripts/ci/check-public-workflow.js [--tagger|--publisher|--code-scanning] <archivo>
+ * EL SEXTO (`--windows-nightly`): `windows-nightly.yml`, todas las suites portables en Windows cada noche (T-1101), en
+ * las partes de scripts/ci/windows-pr.js. Sólo lee: su forma exacta (`NIGHTLY_SHAPE`), las reglas de cualquier workflow
+ * público y tres propias (`nightly-trigger`, `nightly-permissions`, `nightly-parts`). `WORKFLOWS` son los únicos seis
+ * archivos que puede haber en `.github/workflows/`.
+ *
+ * USO:  node scripts/ci/check-public-workflow.js [--tagger|--publisher|--code-scanning|--windows-nightly] <archivo>
  *   0 = cumple todo · 1 = alguna regla rota (una línea `❌ check-public-workflow: <regla> — <qué>` por regla) ·
  *   2 = no pude leer el archivo (no es un verde)
  * Lo corre scripts/tests/public-ci.test.sh sobre el `ci.yml` real y sobre copias alteradas: una por regla y una por cada
@@ -139,14 +143,14 @@ const JOB_IF = `${NOT_DRAFT} && (${AFTER_QUEUE})`;
  */
 const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
 /**
- * Windows en cada pedido (T-712, scripts/ci/windows-pr.js): sin `if:` propio, espera a `checks` y corre donde ella corre
- * —en cada pedido que no es borrador, en la cola y en el push a main que no hizo la cola— y el veredicto no acepta que
- * se saltee en un pedido (si `checks` falla, el pedido ya está rojo). Sus escenarios son
+ * Windows en cada pedido (T-712, scripts/ci/windows-pr.js): con la condición de `checks` y sin esperarla (arranca a la
+ * par: esperarla sumaba de 11 a 17 minutos, decisión del dueño del 15/12) corre donde ella corre —en cada pedido que no
+ * es borrador, en la cola y en el push a main que no hizo la cola— y el veredicto no acepta que se saltee en un pedido. Sus escenarios son
  * los del guion, y el modo lo decidió el dueño el 8/12: `block` (lo nuevo frena; lo que main ya tenía se anota con su
- * tarea en scripts/ci/windows-pr-known.json). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
+ * tarea en scripts/ci/windows-pr-known/, un archivo por falla). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
  */
-// T-1053: más las suites portables de los frenos en Windows, en dos partes (BRAKE_SUITES de windows-pr.js; todas van de noche)
-const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites-1-of-2', 'brake-suites-2-of-2'];
+// T-1053: más las suites portables de los frenos en Windows, en cuatro partes (BRAKE_SUITES de windows-pr.js; todas van de noche)
+const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4'];
 const WINDOWS_PR_MODE = 'block';
 // la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
 // escribe otra vez en el núcleo
@@ -401,7 +405,7 @@ const SHAPE = [
   '          exit $LASTEXITCODE',
   '  windows-pr:',
   '    name: Windows en cada pedido · ${{ matrix.scenario }}',
-  '    needs: [checks]',
+  `    if: ${JOB_IF}`,
   '    runs-on: windows-latest',
   '    timeout-minutes: 50',
   ...READ_RUNS_PERMISSIONS,
@@ -800,7 +804,48 @@ const SCANNING_SHAPE = [
  *  CodeQL. Otro archivo en `.github/workflows/` es rojo (lo mira scripts/tests/version-by-merge.test.js). */
 // `site-image.yml` publica la imagen del sitio; su control (sus reglas propias y dos de las de acá) vive en
 // scripts/tests/site-image-workflow.test.js
-const WORKFLOWS = ['ci.yml', 'version-tag.yml', 'npm-publish.yml', 'site-image.yml', 'code-scanning.yml'];
+const WORKFLOWS = ['ci.yml', 'version-tag.yml', 'npm-publish.yml', 'site-image.yml', 'code-scanning.yml', 'windows-nightly.yml'];
+
+/**
+ * LA FORMA de `windows-nightly.yml` (`--windows-nightly`): todas las suites portables en Windows, cada noche (T-1101).
+ * Corre a la hora fija y a mano, nunca en un pedido; sólo lee el repo, sin secretos y sin dejar la credencial guardada.
+ * Una máquina por parte de scripts/ci/windows-pr.js (`SUITE_SCENARIOS`), todas a la vez, y avisa sin frenar (`warn`):
+ * rojo es no haber podido correr la parte.
+ */
+const NIGHTLY_SHAPE = [
+  'name: windows-nightly',
+  'on:',
+  '  schedule:',
+  "    - cron: '17 6 * * *'",
+  '  workflow_dispatch:',
+  'concurrency:',
+  '  group: windows-nightly',
+  '  cancel-in-progress: false',
+  'permissions:',
+  '  contents: read',
+  'jobs:',
+  '  suites:',
+  '    name: Windows de noche · ${{ matrix.scenario }}',
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 45',
+  '    strategy:',
+  '      fail-fast: false',
+  '      matrix:',
+  // las partes de windows-pr.js (SUITE_SCENARIOS), escritas: la regla `nightly-parts` las compara con el guion
+  `        scenario: [${Array.from({ length: 14 }, (_, i) => `suites-${i + 1}-of-14`).join(', ')}]`,
+  '    steps:',
+  pinned('      - uses: ', 'actions/checkout'),
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  '      - name: Una parte de las suites portables en Windows',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-pr',
+  '        run: |',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn',
+  '          exit $LASTEXITCODE',
+];
 
 /**
  * Un `\r` que no va seguido de `\n`, un tabulador o un carácter de control: los de C0 menos `\n` y `\r`, DEL, y los tres
@@ -1190,9 +1235,8 @@ const RULES = [
       const bad = jobs.filter((job) => {
         const id = unquote(job.body.replace(/\s*:.*$/, ''));
         const cond = childrenOf(blockOf(lines, lines.indexOf(job))).find((l) => /^if\s*:/.test(l.body));
-        // `coverage-xml` y `windows-pr` no llevan `if:`: esperan sólo a `checks` y heredan su salteo (el implícito «si
-        // terminó bien»)
-        if (id === 'coverage-xml' || id === 'windows-pr') {
+        // `coverage-xml` no lleva `if:`: espera sólo a `checks` y hereda su salteo (el implícito «si terminó bien»)
+        if (id === 'coverage-xml') {
           const kids = childrenOf(blockOf(lines, lines.indexOf(job)));
           const needs = kids.find((l) => /^needs\s*:/.test(l.body));
           return Boolean(cond) || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks';
@@ -1201,7 +1245,7 @@ const RULES = [
           : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : id === 'quality' ? QUALITY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;
       });
-      return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`; \`quality\`, \`if: ${QUALITY_IF}\`; \`coverage-xml\` y \`windows-pr\`, ninguno y \`needs: [checks]\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
+      return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`; \`quality\`, \`if: ${QUALITY_IF}\`; \`coverage-xml\`, ninguno y \`needs: [checks]\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
     },
   },
   {
@@ -1244,11 +1288,11 @@ const RULES = [
       if (call < 0 || !job[call + 1] || job[call + 1].body !== 'exit $LASTEXITCODE') return 'el job `windows-pr` corre `node scripts/ci/windows-pr.js` con el escenario de la matriz y el modo, y sale con su código';
       const mode = job.filter((l) => /^TYCON_WINDOWS_PR_MODE\s*:/.test(l.body));
       if (mode.length !== 1 || valueOf(mode[0].body) !== WINDOWS_PR_MODE) return `el modo de \`windows-pr\` es \`${WINDOWS_PR_MODE}\`, el que decidió el dueño (cambiarlo es cambiar \`WINDOWS_PR_MODE\` acá, con su firma)${mode.length ? ` (línea ${at(mode)})` : ''}`;
-      // corre en un pedido: sin `if:` propio, espera sólo a `checks` y corre donde ella corre (la regla after-queue lo
-      // mira también), y ningún paso lo esquiva
+      // corre en un pedido: con la condición de `checks` (la regla after-queue la mira también) y sin esperar a nadie:
+      // arranca a la par de Linux. Ningún paso lo esquiva
       const cond = childrenOf(job).find((l) => /^if\s*:/.test(l.body));
       const needs = childrenOf(job).find((l) => /^needs\s*:/.test(l.body));
-      if (cond || !needs || listAt(lines, lines.indexOf(needs)).join(',') !== 'checks') return 'el job `windows-pr` no lleva `if:` y espera sólo a `checks` (`needs: [checks]`): corre donde ella corre, en cada pedido que no es borrador, en la cola y en el push a main';
+      if (!cond || valueOf(cond.body) !== JOB_IF || needs) return `el job \`windows-pr\` lleva \`if: ${JOB_IF}\`, la de \`checks\`, y no espera a ningún trabajo (sin \`needs:\`): arranca a la par de Linux y corre donde ella corre, en cada pedido que no es borrador, en la cola y en el push a main`;
       const evento = job.filter((l) => /_EVENT_NAME\b|\.event_name\b/.test(l.body) && !/^if\s*:/.test(l.body));
       if (evento.length) return `un paso del job \`windows-pr\` mira el evento (línea ${at(evento)}): corre entero donde corre`;
       // el veredicto: en un pedido acepta «salteado» de otros, nunca de éste
@@ -1481,18 +1525,65 @@ const SCANNING_RULES = [
   },
 ];
 
+/**
+ * Las reglas de Windows de noche: las de cualquier workflow público, tres que dicen POR QUÉ algo está mal (cuándo corre,
+ * qué permisos pide, qué partes corre) y su forma exacta.
+ */
+const NIGHTLY_RULES = [
+  ...RULES.filter((r) => ['pull-request-target', 'secrets', 'uses-by-sha'].includes(r.id)),
+  {
+    id: 'nightly-trigger',
+    check(lines) {
+      const i = topLevel(lines, 'on');
+      const have = i < 0 ? [] : blockOf(lines, i).map((l) => l.raw);
+      const want = ['  schedule:', "    - cron: '17 6 * * *'", '  workflow_dispatch:'];
+      return have.join('\n') === want.join('\n') ? null : 'corre a la hora fija (`schedule`) y a mano (`workflow_dispatch`), y en nada más: en un pedido correría el código de afuera, y todas las suites no entran en un pedido';
+    },
+  },
+  {
+    id: 'nightly-permissions',
+    check(lines) {
+      const all = lines.filter((l) => l.code && /^(?:-\s+)?["']?permissions["']?\s*:/.test(l.body));
+      const code = lines.filter((l) => l.code).map((l) => l.raw).join('\n');
+      const k = lines.filter((l) => l.code).findIndex((l) => /^- uses: actions\/checkout@/.test(l.body));
+      const tras = lines.filter((l) => l.code).slice(k + 1, k + 4).map((l) => l.raw);
+      if (all.length !== 1 || !/^permissions:\n {2}contents: read\njobs:/m.test(code)) return 'un solo bloque `permissions`, arriba de todo, con `contents: read` y nada más: sólo lee el repo';
+      if (k < 0 || tras[0] !== '        with:' || !tras.includes('          persist-credentials: false')) return 'el checkout va con `persist-credentials: false`';
+      return null;
+    },
+  },
+  {
+    id: 'nightly-parts',
+    check(lines) {
+      const want = require('./windows-pr.js').SUITE_SCENARIOS;
+      const decl = lines.filter((l) => l.code && /^scenario\s*:/.test(l.body));
+      const have = decl.length === 1 ? listAt(lines, lines.indexOf(decl[0])) : [];
+      if (have.join(',') !== want.join(',')) return `corre las ${want.length} partes de las suites de scripts/ci/windows-pr.js, todas y una vez (una que falta deja suites sin correr), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
+      if (!lines.some((l) => l.code && l.body === 'node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn')) return 'corre `node scripts/ci/windows-pr.js` con la parte de la matriz y `--mode warn`: avisa y no frena';
+      return null;
+    },
+  },
+  {
+    id: 'shape',
+    check(_lines, text) {
+      const problem = shapeProblem(text, NIGHTLY_SHAPE);
+      return problem ? `${problem}. El archivo no tiene la forma exacta que este control lleva adentro: si el cambio es a propósito, cambiá \`NIGHTLY_SHAPE\` en scripts/ci/check-public-workflow.js en el mismo commit` : null;
+    },
+  },
+];
+
 /** Lo que hay en `.github/workflows/` y no es uno de los workflows conocidos (`WORKFLOWS`). */
 function strayWorkflows(names) { return (names || []).filter((n) => !WORKFLOWS.includes(n)).sort(); }
 
-/** Las reglas de un modo: las de `ci.yml`, las del que etiqueta, las del que publica o las del análisis. */
-const rulesOf = ({ tagger = false, publisher = false, scanning = false } = {}) =>
-  (scanning ? SCANNING_RULES : publisher ? PUBLISHER_RULES : tagger ? TAGGER_RULES : RULES);
+/** Las reglas de un modo: las de `ci.yml`, las del que etiqueta, las del que publica, las del análisis o las de la noche. */
+const rulesOf = ({ tagger = false, publisher = false, scanning = false, nightly = false } = {}) =>
+  (nightly ? NIGHTLY_RULES : scanning ? SCANNING_RULES : publisher ? PUBLISHER_RULES : tagger ? TAGGER_RULES : RULES);
 
-/** @returns {{rule: string, detail: string}[]} las reglas rotas, en el orden de RULES (o de TAGGER_RULES / PUBLISHER_RULES / SCANNING_RULES) */
-function check(text, { tagger = false, publisher = false, scanning = false } = {}) {
+/** @returns {{rule: string, detail: string}[]} las reglas rotas, en el orden de RULES (o de TAGGER_RULES / PUBLISHER_RULES / SCANNING_RULES / NIGHTLY_RULES) */
+function check(text, { tagger = false, publisher = false, scanning = false, nightly = false } = {}) {
   const lines = read(text);
   const broken = [];
-  for (const rule of rulesOf({ tagger, publisher, scanning })) {
+  for (const rule of rulesOf({ tagger, publisher, scanning, nightly })) {
     let detail = null;
     try { detail = rule.check(lines, text); } catch (e) { detail = `no pude evaluarla (${e.message})`; }
     if (detail) broken.push({ rule: rule.id, detail });
@@ -1504,10 +1595,11 @@ function main(argv) {
   const tagger = argv[0] === '--tagger';
   const publisher = argv[0] === '--publisher';
   const scanning = argv[0] === '--code-scanning';
-  const args = tagger || publisher || scanning ? argv.slice(1) : argv;
+  const nightly = argv[0] === '--windows-nightly';
+  const args = tagger || publisher || scanning || nightly ? argv.slice(1) : argv;
   const file = args[0];
   if (!file || args.length !== 1) {
-    process.stderr.write('uso: node scripts/ci/check-public-workflow.js [--tagger|--publisher|--code-scanning] <archivo>\n');
+    process.stderr.write('uso: node scripts/ci/check-public-workflow.js [--tagger|--publisher|--code-scanning|--windows-nightly] <archivo>\n');
     return 2;
   }
   let text = '';
@@ -1519,8 +1611,8 @@ function main(argv) {
     process.stderr.write(`⛔ check-public-workflow: ${file} está vacío\n`);
     return 2;
   }
-  const broken = check(text, { tagger, publisher, scanning });
-  const total = rulesOf({ tagger, publisher, scanning }).length;
+  const broken = check(text, { tagger, publisher, scanning, nightly });
+  const total = rulesOf({ tagger, publisher, scanning, nightly }).length;
   for (const b of broken) console.log(`❌ check-public-workflow: ${b.rule} — ${b.detail}`);
   if (broken.length) {
     console.log(`❌ check-public-workflow: ${file}: ${broken.length} de ${total} reglas rotas`);
@@ -1532,4 +1624,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { check, RULES, SHAPE, TAGGER_RULES, TAGGER_SHAPE, PUBLISHER_RULES, PUBLISHER_SHAPE, SCANNING_RULES, SCANNING_SHAPE, NPM_PINNED, WORKFLOWS, strayWorkflows };
+module.exports = { check, RULES, SHAPE, TAGGER_RULES, TAGGER_SHAPE, PUBLISHER_RULES, PUBLISHER_SHAPE, SCANNING_RULES, SCANNING_SHAPE, NIGHTLY_RULES, NIGHTLY_SHAPE, NPM_PINNED, WORKFLOWS, strayWorkflows };

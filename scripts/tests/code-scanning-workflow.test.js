@@ -15,7 +15,7 @@
  *          bloque arriba de todo; no lee secretos.
  *   · T5 — cada `uses:` va fijado por el sha completo, con el tag como comentario.
  *   · T6 — los mismos tres lenguajes que analizaba la configuración de fábrica, sin compilar, con su categoría.
- *   · T7 — los únicos workflows del repo público son cinco, y `.github/workflows/` no tiene otros.
+ *   · T7 — los únicos workflows del repo público son seis, y `.github/workflows/` no tiene otros.
  *   · T8 — las formas de evasión que ve la forma exacta, y el checkout sin la credencial guardada.
  *   · T9 — los workflows públicos que no son `ci.yml` piden la constancia del dueño al cambiar (el inventario de la base).
  *
@@ -105,9 +105,14 @@ test('T9 Workflows_PublicOnesSignOnChange @story-8.331 @ac-11', () => {
   assert.ok(forma, 'el inventario de la base tiene el control workflow-shape');
   const firmados = (forma.rules || []).filter((r) => r && r.sign_on_change).map((r) => r.path).sort();
   // más los guiones que esos workflows corren desde el pedido (el aviso de calidad nueva de code-scanning.yml), desde
-  // T-512 el guion del control mismo y, desde T-712, el guion de Windows en cada pedido y su lista de fallas conocidas
-  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js', 'scripts/ci/windows-pr-known.json'].sort();
+  // T-512 el guion del control mismo y, desde T-712, el guion de Windows en cada pedido
+  const publicos = [...WF.WORKFLOWS.filter((w) => w !== 'ci.yml').map((w) => `.github/workflows/${w}`), 'scripts/ci/new-quality-findings.js', 'scripts/ci/check-public-workflow.js', 'scripts/ci/windows-pr.js'].sort();
   assert.deepStrictEqual(firmados, publicos, 'cada workflow público que no es ci.yml pide la constancia al cambiar');
+  // su lista de fallas conocidas es una carpeta, un archivo por falla (T-1146): una regla nombra archivos, así que la
+  // constancia en cada cambio, también al sumar un archivo, la pide la lista de lo sensible (scripts/ci/**)
+  const sens = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'sensitive-paths.json'), 'utf8'));
+  const patrones = sens.sensitive.flatMap((g) => g.paths);
+  assert.ok(patrones.includes('scripts/ci/**'), 'la carpeta de fallas conocidas de Windows pide la constancia del dueño en cada cambio');
   // ci.yml no es regla (la pasada de la base lo juzga en su versión del pedido): firma por su entrada de «workflows»
   const ci = (inv.workflows || []).find((w) => w && w.path === '.github/workflows/ci.yml');
   assert.strictEqual(ci && ci.sign_on_change, true, 'ci.yml pide la constancia en cada cambio (T-512)');
@@ -134,8 +139,8 @@ test('T8 CodeScanning_Shape_Evasions @story-8.331 @ac-5 @ac-6', () => {
 });
 
 // 🔴 Falla con: un workflow que no está en la lista que controla `check-public-workflow.js`.
-test('T7 Workflows_OnlyTheFive @story-8.331 @ac-5', () => {
-  assert.deepStrictEqual([...WF.WORKFLOWS].sort(), ['ci.yml', 'code-scanning.yml', 'npm-publish.yml', 'site-image.yml', 'version-tag.yml']);
+test('T7 Workflows_OnlyTheSix @story-8.331 @ac-5 @fix-T-1101', () => {
+  assert.deepStrictEqual([...WF.WORKFLOWS].sort(), ['ci.yml', 'code-scanning.yml', 'npm-publish.yml', 'site-image.yml', 'version-tag.yml', 'windows-nightly.yml']);
   const hay = fs.readdirSync(path.join(ROOT, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f));
   assert.deepStrictEqual(hay.filter((f) => !WF.WORKFLOWS.includes(f)), [], 'un workflow fuera de la lista');
 });

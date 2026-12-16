@@ -300,9 +300,10 @@ reparar --apply
 # muestra que arma esta prueba. La muestra se escribe con la forma que escribe engram —JSON con sangría de 2, sin
 # salto final, campos en ese orden, autores con acentos— y con fechas en orden, como las deja un índice que creció
 # commit a commit. Con la muestra, T12 cuida que el serializador conserve esa forma; con un índice de verdad, además,
-# que engram no la haya cambiado.
+# que engram no la haya cambiado. El del clon cuenta sólo si el clon guarda memoria (trae `.engram-project` en git): una carpeta
+# `.engram/` suelta, sin versionar, en una copia del público no es un índice de verdad.
 REAL="${MANIFEST_ENGRAM_REAL:-$AQUI/.engram/manifest.json}"
-if [ -z "${MANIFEST_ENGRAM_REAL:-}" ] && [ ! -f "$REAL" ]; then
+if [ -z "${MANIFEST_ENGRAM_REAL:-}" ] && { [ ! -f "$REAL" ] || ! git -C "$AQUI" ls-files --error-unmatch .engram-project >/dev/null 2>&1; }; then
   REAL="$TMP/indice-de-muestra.json"
   node -e '
 const autores = ["ana", "José Ñandú", "dev-mac", "R|D", "Zoë"];
@@ -950,14 +951,15 @@ git -C "$R" merge-tree --write-tree rama-a rama-b >/dev/null 2>&1; RC=$?
 
 # ---------------------------------------------------------------- 8.131 T17. PrivateRepo_IndexIgnoredAndUntracked
 # Sobre el árbol del privado (con el público debajo): el índice ignorado y fuera de git, los chunks adentro. En el
-# público solo no hay memoria: no aplica, y se dice.
-if [ -d "$AQUI/.engram/chunks" ]; then
+# público solo no hay memoria: no aplica, y se dice. El privado se reconoce por `.engram-project` en git, no por la carpeta: una
+# `.engram/` suelta en una copia del público (la deja engram, y el público la ignora) no lo vuelve el privado.
+if git -C "$AQUI" ls-files --error-unmatch .engram-project >/dev/null 2>&1; then
   git -C "$AQUI" check-ignore -q .engram/manifest.json && ! git -C "$AQUI" ls-files --error-unmatch .engram/manifest.json >/dev/null 2>&1 \
     && [ -n "$(git -C "$AQUI" ls-files .engram/chunks | head -1)" ] \
     && ok "8.131 T17 PrivateRepo_IndexIgnoredAndUntracked: el índice del privado está ignorado y fuera de git; los chunks, adentro" \
     || no "8.131 T17 PrivateRepo_IndexIgnoredAndUntracked: el índice del privado sigue en git o no está ignorado"
 else
-  ok "8.131 T17 PrivateRepo_IndexIgnoredAndUntracked: no aplica en este árbol (sin .engram/: es el público solo)"
+  ok "8.131 T17 PrivateRepo_IndexIgnoredAndUntracked: no aplica en este árbol (sin .engram-project: es el público solo)"
 fi
 
 # ---------------------------------------------------------------- 8.131 T32. EngramGuide_LocalIndexTransition

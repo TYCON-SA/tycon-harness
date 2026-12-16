@@ -265,26 +265,19 @@ test('Prepare_ConOkDeLaPersona_InstalaEnElRepo @story-8.67 @ac-3', () => {
   assert.ok(gate.declared.includes('@playwright/test'), dg.stdout);
 });
 
-test('Prepare_CitaAjena_NoPreparaNada @story-8.67 @ac-3', () => {
+test('Prepare_SinVentana_PreparaIgual @story-8.67 @ac-3', () => {
+  // preparar la prueba con navegador ya no es una firma: lo decide la historia, sin la ventana de permiso
   const home = tmp('bt-home-');
   const { bin, log } = binariosSimulados();
   const { repo, story } = tienda();
-  // la cita ya no firma, aunque la persona la haya escrito: la preparación la aprueba en la ventana de permiso
-  conversacion(home, 's-ajena', { persona: ['sí, preparala'] });
-  const args = ['prepare', '--repo', repo, '--story', story, '--approved-by', 'Dev'];
-  const r = setup(home, 's-ajena', repo, [...args, '--ok', 'sí, preparala'], bin);
-  assert.equal(r.status, 2, r.stdout);
-  assert.match(r.stderr, /la cita o el reenvío ya no firman/);
-  const rel = setup(home, 's-ajena', repo, [...args, '--relayed-by', 'otra'], bin);
-  assert.equal(rel.status, 2);
-  assert.match(rel.stderr, /la cita o el reenvío ya no firman/);
-  // sin la ventana (el guion no lo lanzó la consola de la herramienta), no prepara
-  const sinVentana = setup(home, 's-ajena', repo, args, bin, {}, { ventana: false });
-  assert.equal(sinVentana.status, 2, sinVentana.stdout);
-  assert.match(sinVentana.stderr, /no pasó por la ventana/);
-  assert.equal(fs.existsSync(log), false);
-  assert.equal(fs.existsSync(path.join(repo, 'playwright.config.ts')), false);
-  assert.equal(fs.existsSync(path.join(repo, '.tycon')), false);
+  const r = setup(home, 's-sola', repo, ['prepare', '--repo', repo, '--story', story, '--approved-by', 'Dev'], bin, {}, { ventana: false });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(fs.readFileSync(log, 'utf8'), /^install --save-dev @playwright\/test$/m);
+  assert.equal(bt.repoReady(repo).ready, true);
+  const lineas = gatesDe(home).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(lineas.some((g) => g.name === 'browser-test-decided' && g.via === 'historia'), gatesDe(home));
+  assert.ok(!lineas.some((g) => g.name === 'browser-test-signed'), 'no hay firma');
+  assert.match(gatesDe(home), /"name":"browser-test-prepared"[^\n]*"via":"historia"/);
 });
 
 test('Prepare_Windows_LlamaPorLaConsola @story-8.67 @ac-3', () => {
@@ -424,7 +417,7 @@ test('Defer_FirmadoEnLaTerminalSinSesion_QuedaDeclarado (pase adversarial)', (t)
 // el evento de la coordinadora, y el guion lo verifica de verdad con el árbol de procesos de la prueba.
 test('Defer_ForSession_SeAnotaParaLaSesionDestino @story-8.142 @ac-2 @ac-3', () => {
   const ow = require(path.join(HARNESS, 'scripts', 'lib', 'owner-window.js'));
-  const { arbolDelFreno, arbolDelGuion } = require(path.join(HARNESS, 'scripts', 'tests', 'lib', 'window-passed.js'));
+  const { arbolDelFreno } = require(path.join(HARNESS, 'scripts', 'tests', 'lib', 'window-passed.js'));
   const home = tmp('bt-home-');
   const { bin } = binariosSimulados();
   // stable-data: el pedido se registra con esta hora y el guion lo verifica un minuto después
@@ -433,59 +426,45 @@ test('Defer_ForSession_SeAnotaParaLaSesionDestino @story-8.142 @ac-2 @ac-3', () 
   hasta3(home, 's-dest', c.repo, c.story);
   conversacion(home, 's-dest');
   puertaBash(home, 's-dest', c.repo, cierre3);
-  const pedirYCorrer = (args, { pedir = true, sesion = 's-coord' } = {}) => {
+  // decirle que no ya no es una firma: la ventana no se abre y el guion corre solo
+  const pedirYCorrer = (args, { sesion = 's-coord' } = {}) => {
     const argv = [path.join(SCRIPTS, 'e2e-setup.js'), ...args];
     const cmd = `node ${argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
-    if (pedir) {
-      const p = ow.decidir({ evento: { session_id: 's-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
-        escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
-      assert.equal(p.decision, 'ask', p.texto);
-    }
+    const p = ow.decidir({ evento: { session_id: 's-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmd } },
+      escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
+    assert.notEqual(p.decision, 'ask', p.texto);
     return spawnSync('node', argv, { cwd: c.repo, encoding: 'utf8',
-      env: conVentana({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sesion, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
-        { arbol: { arbol: arbolDelGuion(home, cmd), pid: 301, ahora: ahora + 60000 } }) });
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sesion, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
   };
   // una sesión sin ejecución abierta: sale 2 antes de la firma, sin tocar la historia
   const sinMarcador = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-z'], { pedir: false });
   assert.equal(sinMarcador.status, 2, sinMarcador.stdout + sinMarcador.stderr);
   assert.match(sinMarcador.stderr, /s-z/);
   assert.doesNotMatch(fs.readFileSync(c.story, 'utf8'), /browser_test/);
-  // `undo` no es una firma: para otra sesión sale 2
-  assert.equal(pedirYCorrer(['undo', '--repo', c.repo, '--for-session', 's-dest'], { pedir: false }).status, 2);
-  // sin variable de sesión y sin --terminal: sale 2 sin pasar por la firma
-  const sinSesion = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-dest'], { pedir: false, sesion: '' });
-  assert.equal(sinSesion.status, 2, sinSesion.stdout + sinSesion.stderr);
-  assert.match(sinSesion.stderr, /--terminal/);
-  // en la terminal del dueño, --for-session nombra la sesión de su agente: no se le exige una ejecución abierta
-  const enTerminal = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--terminal', '--for-session', 's-z'], { pedir: false, sesion: '' });
-  assert.doesNotMatch(enTerminal.stderr, /no tiene una ejecución abierta/);
-  // la corrida de la sesión destino es de otra historia: la ventana no se abre, y el guion sale 2 igual
+  // `undo` no es una decisión de la historia: para otra sesión sale 2
+  assert.equal(pedirYCorrer(['undo', '--repo', c.repo, '--for-session', 's-dest']).status, 2);
+  // la corrida de la sesión destino es de otra historia: el guion sale 2
   fs.writeFileSync(path.join(stateOf(home), 'active', 's-otra.json'), JSON.stringify({ storyId: '7.7', sessionId: 's-otra', startedAt: new Date(ahora).toISOString() }));
   const argvAjena = ['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-otra'];
-  const cmdAjena = `node ${[path.join(SCRIPTS, 'e2e-setup.js'), ...argvAjena].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
-  const negada = ow.decidir({ evento: { session_id: 's-coord', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: cmdAjena }, cwd: c.repo },
-    escapes: [], arbol: arbolDelFreno(), pid: 201, casa: home, ahora, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null });
-  assert.equal(negada.decision, 'deny', negada.texto);
-  assert.match(negada.texto, /7\.7/);
-  const pedidos = fs.existsSync(ow.carpeta(home)) ? fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')) : [];
-  assert.deepEqual(pedidos, [], 'la ventana no dejó registro');
-  const ajena = pedirYCorrer(argvAjena, { pedir: false });
+  const ajena = pedirYCorrer(argvAjena);
   assert.equal(ajena.status, 2, ajena.stdout + ajena.stderr);
   assert.match(ajena.stderr, /7\.7/);
   // un marcador que no se puede leer no es «sin ejecución abierta»
   fs.writeFileSync(path.join(stateOf(home), 'active', 's-rota.json'), '{ no es json');
-  const rota = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-rota'], { pedir: false });
+  const rota = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-rota']);
   assert.equal(rota.status, 2, rota.stdout + rota.stderr);
   assert.match(rota.stderr, /no pude leer/);
   assert.doesNotMatch(fs.readFileSync(c.story, 'utf8'), /browser_test/);
-  // el «no» firmado en la ventana de la coordinadora queda para la sesión destino, con quién lo pidió
+  // el «no» que corre la coordinadora queda para la sesión destino, con quién lo pidió
   const r = pedirYCorrer(['defer', '--repo', c.repo, '--story', c.story, '--no', 'no, por ahora no', '--for-session', 's-dest']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(fs.readFileSync(c.story, 'utf8'), /^browser_test: deferred$/m);
   const lineas = gatesDe(home).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const anotado = lineas.find((g) => g.name === bt.DEFERRED);
-  assert.deepEqual([anotado.sessionId, anotado.por, anotado.via], ['s-dest', 's-coord', 'ventana']);
-  assert.ok(lineas.some((g) => g.name === 'browser-test-signed' && g.sesion === 's-coord' && g.destino === 's-dest'));
+  assert.deepEqual([anotado.sessionId, anotado.via], ['s-dest', 'historia']);
+  assert.ok(lineas.some((g) => g.name === 'browser-test-decided' && g.destino === 's-dest'));
+  assert.ok(!lineas.some((g) => g.name === 'browser-test-signed'), 'no hay firma');
+  assert.ok(!fs.existsSync(ow.carpeta(home)) || fs.readdirSync(ow.carpeta(home)).filter((f) => f.endsWith('.json')).length === 0, 'la ventana no dejó registro');
   assert.ok(!fs.existsSync(path.join(stateOf(home), 'active', 's-coord.json')), 'no le nació marcador a la coordinadora');
 });
 
@@ -498,15 +477,14 @@ test('Defer_ConElNoDespuesDeLaOferta_DeudaConNombre @story-8.67 @ac-5', () => {
   const sinOferta = setup(home, 's-sinof', a.repo, ['defer', '--repo', a.repo, '--story', a.story, '--approved-by', 'Dev', '--no', 'no, por ahora no'], bin);
   assert.equal(sinOferta.status, 2);
   assert.match(sinOferta.stderr, /sin la oferta, el «no» no vale/);
-  // con la oferta mostrada pero sin la ventana de permiso: el no no se anota
+  // con la oferta mostrada y sin la ventana de permiso: el no se anota igual, lo decide la historia
   const b = tienda();
   hasta3(home, 's-antes', b.repo, b.story);
   conversacion(home, 's-antes');
   puertaBash(home, 's-antes', b.repo, cierre3);
   const antes = setup(home, 's-antes', b.repo, ['defer', '--repo', b.repo, '--story', b.story, '--approved-by', 'Dev', '--no', 'no, por ahora no'], bin, {}, { ventana: false });
-  assert.equal(antes.status, 2);
-  assert.match(antes.stderr, /no pasó por la ventana/);
-  assert.doesNotMatch(fs.readFileSync(b.story, 'utf8'), /browser_test/);
+  assert.equal(antes.status, 0, antes.stderr);
+  assert.match(fs.readFileSync(b.story, 'utf8'), /^browser_test: deferred$/m);
   // la respuesta de la persona después de la oferta: la historia lleva el no con nombre
   const c = tienda();
   const r = ofertaYNo(home, 's-def', bin, c);
@@ -581,26 +559,17 @@ test('Cierre_SinElOkDeLaPersona_Frena @story-8.67 @ac-7', () => {
   assert.equal(bt.debtDeclared({ stateDir, storyPath: b.story, home }).declared, false);
   hasta3(home, 's-marca', b.repo, b.story);
   assert.match(markerCli(home, 's-marca', b.repo, ['complete-step', '8', '--out-of-order']).stderr, /story de UI sin el gate `dod`/);
-  // la marca y la constancia, pero sin la línea de la firma en la ventana: la constancia sola no alcanza
+  // la marca y la constancia, sin ninguna firma: alcanza, lo decide la historia
   const c = tienda();
   assert.equal(ofertaYNo(home, 's-borrada', bin, c).status, 0);
   const log = path.join(stateDir, 'gates.log');
-  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').split('\n').filter((l) => !/"name":"browser-test-signed"[^\n]*"destino":"s-borrada"/.test(l)).join('\n'));
-  const sinOk = bt.debtDeclared({ stateDir, storyPath: c.story, home });
-  assert.equal(sinOk.declared, false);
-  assert.match(sinOk.motivo, /en la ventana de permiso o en su terminal/);
-  assert.match(markerCli(home, 's-borrada', c.repo, ['complete-step', '8', '--out-of-order']).stderr, /en la ventana de permiso o en su terminal/);
-  // firmado en la ventana, la conversación ya no hace falta (otra máquina): vale
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /"name":"browser-test-signed"/);
+  assert.equal(bt.debtDeclared({ stateDir, storyPath: c.story, home }).declared, true);
+  // la conversación ya no hace falta (otra máquina): vale
   const d = tienda();
   assert.equal(ofertaYNo(home, 's-otra-maquina', bin, d).status, 0);
   fs.rmSync(path.join(home, '.claude', 'projects', '-tienda', 's-otra-maquina.jsonl'));
   assert.equal(bt.debtDeclared({ stateDir, storyPath: d.story, home }).declared, true);
-  // firmado con el click o el «aprobado» de la persona, donde la ventana no llega: vale igual
-  const g = tienda();
-  assert.equal(ofertaYNo(home, 's-mensaje', bin, g).status, 0);
-  fs.writeFileSync(log, fs.readFileSync(log, 'utf8').split('\n').map((l) => (/"s-mensaje"/.test(l) ? l.replace('"via":"ventana"', '"via":"mensaje"') : l)).join('\n'));
-  assert.ok(fs.readFileSync(log, 'utf8').includes('"via":"mensaje"'), 'la prueba cambió la vía de la constancia');
-  assert.equal(bt.debtDeclared({ stateDir, storyPath: g.story, home }).declared, true);
   // la marca con otra cita que la de la constancia: no vale
   const e = tienda();
   assert.equal(ofertaYNo(home, 's-cita', bin, e).status, 0);

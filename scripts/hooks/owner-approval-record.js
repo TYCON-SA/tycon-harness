@@ -7,6 +7,8 @@
  *   PostToolUse sobre AskUserQuestion → anota un click por cada pregunta del cuadro cuya respuesta aprueba, y la opción
  *                                       elegida en un cuadro de modo de trabajo de la sesión (no aprueba nada); si es el
  *                                       cuadro de un permiso que ya no espera, le dice a la coordinadora que no aprobó nada
+ *                                       Si la pregunta trae el sello de una decisión con código, la aplica en el momento
+ *                                       (scripts/lib/owner-decisions.js `alClick`): la sesión no repite ningún comando
  *   PostToolUseFailure de un comando  → si salió 126 o 127 sin llegar a correr, el click que gastó vuelve a valer, una
  *                                       vez (owner-window.js `devolverSiNoCorrio`)
  *
@@ -208,7 +210,7 @@ function conElProceso(r, herramienta, casa, oa = require(path.join(LIB, 'owner-a
  * ambiente con las marcas de la herramienta, `leerProcesos` la lectura de respaldo y `escribir` la salida del gancho:
  * las pruebas los cambian para no tocar la casa real.
  */
-function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')).casaDeLaCuenta(), env = process.env, leerProcesos, escribir = (t) => fs.writeSync(1, t) } = {}) {
+function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')).casaDeLaCuenta(), env = process.env, leerProcesos, escribir = (t) => fs.writeSync(1, t), correrDecision } = {}) {
   const quien = (casa, oa) => quienLoLanzo(casa, oa, { env, leerProcesos });
   if (evento && evento.hook_event_name === 'PostToolUseFailure') {
     // primero lo barato (corre en cada comando que falla): el código de salida y si hay un pedido con click de ese comando
@@ -259,8 +261,18 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
   let deTareas;
   try { deTareas = fichasDeTareas(casa, anotados).problemas; } catch (e) { deTareas = [`no pude dejar la ficha de prioridad de las tareas contestadas (${String((e && e.message) || e).slice(0, 120)})`]; }
   for (const aviso of deTareas) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
+  // la decisión con código del cuadro (owner-decisions.js): con el click ya anotado, este gancho la aplica en el momento.
+  // Lo que no se aplica se dice en el mismo evento: callado, la persona cree que aprobó
+  let deDecisiones = [];
+  if (cuadro) {
+    try { deDecisiones = require(path.join(LIB, 'owner-decisions.js')).alClick({ casa, sesion: String(evento.session_id || ''), salida: evento.tool_response, herramienta: h.herramienta, ...(correrDecision ? { correr: correrDecision } : {}) }); } catch (e) {
+      const aviso = `No pude aplicar la decisión del cuadro (${String((e && e.message) || e).slice(0, 160)}): el click no aprobó nada más; si todavía hace falta, la sesión la pide de nuevo.`;
+      anotarFalla(casa, aviso);
+      deDecisiones = [aviso];
+    }
+  }
   const tarde = clickTardio(casa, rs);
-  const avisos = [...sinEscribir, ...(tarde ? [tarde] : [])];
+  const avisos = [...sinEscribir, ...deDecisiones, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
   if (avisos.length) escribir(salidaDelClick(avisos.join('\n\n')));
 }

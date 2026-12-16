@@ -4,9 +4,7 @@
  *
  * Responsabilidad: los comandos dentro de otros: los `sed` y las zonas que tocan, las carpetas de los `cd` y lo que borra un comando.
  *
- * El código viene de on-bash-write-gate.js tal cual, salvo dos reescrituras mecánicas: los `require` locales van
- * relativos a esta carpeta, y las rutas que salían de la carpeta de los guiones suben un nivel más. Cada parte carga
- * sólo las de abajo (la red primero; el despachador, todas).
+ * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
@@ -1027,7 +1025,7 @@ function guionesDeShellEscritos(cmd, bases) {
   const resolver = (raw, base) => resolveTarget(expandirRuta(cmd, raw).valor, base, process.platform, { homeVariable: true });
   const out = [];
   for (const tramo of [String(cmd), ...anidadosHasta(cmd).leidos].flatMap((t) => tramosConSustituciones(t))) {
-    const words = palabras(sinPalabrasDelShell(tramo)).filter((w) => w !== '');
+    const words = require('./bash-gate-shell-test.js').sinElCierre(tramo, palabras(sinPalabrasDelShell(tramo)).filter((w) => w !== ''), cmd);
     const c = words[0] === '.' || words[0] === 'source' ? 'source' : nombreDeComando(words[0]);
     if (!['source', 'sh', 'bash', 'zsh', 'dash', 'ksh'].includes(c)) continue;
     const opciones = words.slice(1).filter((w) => w.startsWith('-'));
@@ -1088,7 +1086,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
       } finally { fs.closeSync(fd); }
     } catch (_) { texto = ''; }
     const sin = st.size > tope || !comentarios ? texto : require('./bash-gate-heredoc-shell.js').sinComentariosDeGuion(texto);
-    out.push({ archivo, texto: base && !dadas.includes(base) && st.size <= tope ? `${require('./bash-gate-cd-parts.js').cdDeLaCarpeta(base, dadas[0])}\n${sin}` : sin, grande: st.size > tope, argv });
+    out.push({ archivo, texto: base && !dadas.includes(base) && st.size <= tope ? `${require('./bash-gate-shell-test.js').cdDesde(base, dadas[0])}\n${sin}` : sin, grande: st.size > tope, argv });
   };
   const textos = [String(cmd), ...anidadosHasta(cmd).leidos];
   const dadas = bases;
@@ -1097,6 +1095,7 @@ function guionesDeShellEnDisco(cmd, bases, instalados = [], tope = 256 * 1024, t
     // la entrada desde un archivo (`sh < g.sh`), antes de sacar las redirecciones
     const entrada = /(?<![<\d])<(?![<(&])\s*((?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|<>()])+)/.exec(tramo);
     let words = palabras(sinPalabrasDelShell(String(tramo).replace(/(?<![^\s;&|(])\d*(?:<<<|<<-?|&>>?|[<>]{1,2}&?)[ \t]*(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|()<>]+)?/g, ' '))).filter((w) => w !== '');
+    words = require('./bash-gate-shell-test.js').sinElCierre(tramo, words, cmd);
     // las asignaciones y los envoltorios de delante, con sus opciones
     for (let k = 0; k < 8 && words.length; k++) {
       if (/^[A-Za-z_]\w*=/.test(words[0])) { words = words.slice(1); continue; }

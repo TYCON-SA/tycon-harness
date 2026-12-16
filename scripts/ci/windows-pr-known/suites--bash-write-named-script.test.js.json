@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:bash-write-named-script.test.js",
+  "task": "T-1109",
+  "why": "la prueba arma rutas de Windows (C:\\…) que el bash de Git no lee así, o compara con la forma de Unix; el freno ya mira el guion sin bit de ejecución (T-1107)",
+  "match": "^\\S+ \\(exit \\d+\\)"
+}

@@ -78,7 +78,12 @@ function commitAntesDe(r, b) {
   assert.match(String(b.commit_antes), /^[0-9a-f]{40}$/, `${b.archivo}: commit_antes es un commit entero`);
   return b.commit_antes;
 }
-const esAncestro = (commit) => git('merge-base', '--is-ancestor', commit, 'HEAD').status === 0;
+/**
+ * Las puntas de la historia de la copia: HEAD y, con una mezcla a medio commitear, lo que se está mezclando (MERGE_HEAD).
+ * En esa mezcla los archivos de main ya están en la copia y sus commits todavía no están detrás de HEAD.
+ */
+const puntas = () => (git('rev-parse', '-q', '--verify', 'MERGE_HEAD').status === 0 ? ['HEAD', 'MERGE_HEAD'] : ['HEAD']);
+const esAncestro = (commit) => puntas().some((p) => git('merge-base', '--is-ancestor', commit, p).status === 0);
 
 /** Los casos de una suite: los nombres de `test(`/`it(`/`describe(` en node:test; en bash, sus `T<n>` y lo que nombra `corre`. */
 function casos(archivo, texto) {
@@ -125,7 +130,7 @@ function archivosDeLaSuite(b) {
  * tiene y la parte trae. Vacío si la parte no nació de la suite (o no se encuentra el commit que la creó).
  */
 function movidosAlCrearla(suite, parte) {
-  const creada = git('log', '--diff-filter=A', '--format=%H', '--', parte).stdout.trim().split('\n').filter(Boolean).pop();
+  const creada = git('log', '--diff-filter=A', '--format=%H', ...puntas(), '--', parte).stdout.trim().split('\n').filter(Boolean).pop();
   if (!creada) return [];
   const antes = enCommit(`${creada}^`, suite);
   const despues = enCommit(creada, suite);

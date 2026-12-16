@@ -22,6 +22,9 @@
  * (`heavy-turn.js noteWait`, @T-580): cuando el turno se libera, owner-wait le reserva el turno a la primera de la fila y
  * la coordinadora le avisa. La que lanza con turno (su «arrancá», su reserva o su turno propio) sale de la fila. Cada freno o lanzamiento con turno queda en
  * gates.log (`agile-pass-turn`: la herramienta, la sesión y el resultado, sin el pedido).
+ * En un repo con el modo suspendido del perfil (scripts/lib/suspension.js, T-1304) el pase no pide turno ni entra a la
+ * fila: lanza, salvo con la memoria libre debajo del piso del pase (heavy-turn.js suspendedPass), y lo anota como freno
+ * salteado.
  * Codex no tiene estas herramientas (adapters/codex/hooks.json). Off: TYCON_AGILE_PASS_TURN=0 (el freno de mano no
  * deja apagarlo desde el arranque de la consola: scripts/lib/env-switches.json).
  *
@@ -129,6 +132,13 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   if (!esPase(toolName, toolInput)) return { status: 'fuera', message: null };
   const coord = d.coordinadora();
   if (!coord || !sid || coord === sid || d.tieneCorrida(sid)) return { status: 'fuera', message: null };
+  // el modo suspendido del perfil en el repo de la sesión (T-1304): el pase no pide turno ni reserva, ni entra a la fila;
+  // el único límite es el piso de memoria del pase (heavy-turn.js suspendedPass)
+  const sp = d.suspension ? d.suspension() : null;
+  if (sp) {
+    if (sp.ok) return { status: 'suspendido', message: null };
+    return { status: modo === 'block' ? 'freno' : 'aviso', message: sp.message + (modo === 'block' ? '' : ' Hoy sólo se avisa.') };
+  }
   const g = d.arranca();
   const r = d.reserva();
   const que = toolName === 'Workflow' ? 'un Workflow (un abanico de agentes)' : 'un pase adversarial';
@@ -202,7 +212,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
 const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
 
 /** Lo que se lee de la máquina, para `decidir`: el turno sale de una sola lectura (heavy-turn.js turnView). */
-function lectores(home, now) {
+function lectores(home, now, cwd) {
   const HT = turnModule();
   let vista = null;
   const turno = () => { if (!vista) vista = HT.turnView({ home, now }); return vista; };
@@ -224,6 +234,7 @@ function lectores(home, now) {
         return Boolean(m) && typeof m === 'object' && !Array.isArray(m);
       } catch (_) { return false; }
     },
+    suspension: () => HT.suspendedPass({ home, now, ...(cwd ? { cwd } : {}) }),
     arranca: () => turno().grant,
     reserva: () => turno().reserve,
     extras: () => turno().extras,
@@ -272,7 +283,7 @@ function responder(ev, env, leer, modo = MODO) {
   if (r.status === 'fuera') return null;
   // con turno, la sesión ya no espera: sale de la fila, o owner-wait le daría el turno otra vez cuando se libere (@T-580).
   // No poder sacarla no cambia la decisión
-  if (r.status === 'con-turno' && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
+  if ((r.status === 'con-turno' || r.status === 'suspendido') && d && typeof d.salirDeLaFila === 'function') { try { d.salirDeLaFila(sid); } catch { /* queda en la fila */ } }
   let salida = null;
   if (r.message && r.status === 'freno') salida = { systemMessage: `⛔ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.message } };
   else if (r.message) salida = { systemMessage: `⚠️ ${r.message}`, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: r.message } };
@@ -283,7 +294,7 @@ function main() {
   let ev;
   try { ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return; }
   const home = os.homedir();
-  const r = responder(ev, process.env, () => lectores(home, Date.now()));
+  const r = responder(ev, process.env, () => lectores(home, Date.now(), typeof ev.cwd === 'string' && ev.cwd ? ev.cwd : undefined));
   if (!r) return;
   anotar(home, r.fila);
   if (r.salida) process.stdout.write(`${JSON.stringify(r.salida)}\n`);

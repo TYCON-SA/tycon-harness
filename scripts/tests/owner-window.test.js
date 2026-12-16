@@ -123,8 +123,6 @@ const GUIONES = [
   ['lost-run', `node ${MARKER} clear-session ses-a --lost`, [MARKER, 'clear-session', 'ses-a', '--lost']],
   ['lost-run', `node ${MARKER} restore ses-b`, [MARKER, 'restore', 'ses-b']],
   ['extra-round', `node ${PIPELINE} smart-reloop --iter 3 --extra-round`, [PIPELINE, 'smart-reloop', '--iter', '3', '--extra-round']],
-  ['browser-test', `node ${E2E} prepare --repo /r --story s.md`, [E2E, 'prepare', '--repo', '/r', '--story', 's.md']],
-  ['browser-test', `node ${E2E} defer --repo /r --story s.md --no "no, después"`, [E2E, 'defer', '--repo', '/r', '--story', 's.md', '--no', 'no, después']],
   ['control-change', `bash ${CONTROLES} approve`, [CONTROLES, 'approve']],
 ];
 
@@ -428,9 +426,9 @@ test('OwnerWindow_Terminal_FirmaYSinTtySaleDos (T15)', (t) => {
   assert.strictEqual(gates(casa).find((g) => g.name === 'critical-waiver-signed').via, 'terminal');
   r = ow.porTerminal({ firma: 'critical-waiver', destino: 'ses-a', casa, ahora: AHORA, tty: { windows: true, hay: () => true, confirmarFrase: () => false } });
   assert.strictEqual(r.codigo, 1);
-  // cada firma del catálogo con comando tiene su forma de terminal
+  // cada firma del catálogo con comando tiene su forma de terminal; la prueba con navegador ya no se firma
   for (const s of require('../lib/signatures.js').SIGNATURES) {
-    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver') assert.match(s.terminal, /--terminal/, s.id);
+    if (s.kind === 'guion' && s.otherSession !== 'pending' && s.id !== 'runtime-waiver' && !s.noLongerAsked) assert.match(s.terminal, /--terminal/, s.id);
   }
 });
 
@@ -1032,7 +1030,7 @@ test('OwnerWindow_FormaQueElGuionNiega_NoPideVentana (pase adversarial)', (t) =>
   const casa = casaNueva(t);
   for (const cmd of [`node ${PIPELINE} smart-reloop --iter 3 --extra-round --approved-by x --quote "dale"`,
     `node ${MARKER} waive-critical --rule SEC-C1 --reason "x" --quote "dale"`, `node ${MARKER} mark-tested --acs 1 --relayed-by coord`,
-    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`, `node ${E2E} prepare --repo /r --story s.md --ok "dale"`]) {
+    `node ${MARKER} runtime-waiver ${HISTORIA.story} --acs 1 --quote "dale"`]) {
     const r = pedir(casa, cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /ya no firma/);
@@ -1142,7 +1140,7 @@ test('OwnerWindow_FirmaNombradaEnUnTexto_NoSePide', () => {
   for (const c of [`git commit -m 'run-base-controls.sh approve --relayed-by: la firma'`, `git commit -m 'node e2e-setup.js prepare'`, `echo "bash ${CONTROLES} approve"`]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [], c);
   }
-  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`sh -lc 'node e2e-setup.js prepare'`, 'browser-test'],
+  for (const [c, id] of [[`bash -c 'bash ${CONTROLES} approve'`, 'control-change'],
     [`env bash -c 'bash ${CONTROLES} approve'`, 'control-change'], [`eval 'bash ${CONTROLES} approve'`, 'control-change']]) {
     assert.deepStrictEqual(ow.firmasDelComando(c), [id], c);
   }
@@ -1667,8 +1665,9 @@ test('FirmasDelComando_BanderaConCDeOtroPrograma_NoEsUnaConsola (pase adversaria
   assert.deepStrictEqual([...ow.firmasDelComando("grep -rc 'bash /h/scripts/ci/run-base-controls.sh approve' .")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("rg -ic 'node /h/e2e-setup.js defer --no x' .")], []);
   // una consola de verdad sigue contando, también detrás de env o con su ruta
-  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
-  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], ['browser-test']);
+  assert.deepStrictEqual([...ow.firmasDelComando("env bash -c 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
+  // preparar la prueba con navegador ya no es una firma, tampoco dentro de una consola
+  assert.deepStrictEqual([...ow.firmasDelComando("bash -c 'node /h/e2e-setup.js prepare --repo /r --story s.md'")], []);
   assert.deepStrictEqual([...ow.firmasDelComando("/bin/zsh -lc 'bash /h/scripts/ci/run-base-controls.sh approve'")], ['control-change']);
 });
 
@@ -1783,7 +1782,7 @@ function laboratorioWindows(t) {
 
 test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   if (process.platform === 'win32') return;   // en Windows de verdad se abriría: eso lo mide el ensayo de Windows
-  const { home, repo, story } = laboratorioWindows(t);
+  const { home, repo } = laboratorioWindows(t);
   // Windows simulado, sin cmd.exe y en la terminal del dueño (sin variable de sesión): cada firma intenta abrir la ventana
   // (la vuelta extra pide una corrida con el tope ya avisado; llega a la misma `exigir` que las de acá)
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', TYCON_WAIVER_PLATFORM: 'win32', TYCON_WAIVER_IN_WINDOW: '', TYCON_LANE_LLM: '0' };
@@ -1792,8 +1791,6 @@ test('OwnerWindow_CadaFirmaPorTerminal_AbreLaVentanaEnWindows', (t) => {
   const casos = [
     ['plan-approval', process.execPath, [MARKER, 'complete-step', 'approve-plan', '--terminal', '--for-session', 'ses-w']],
     ['lost-run', process.execPath, [MARKER, 'clear-session', 'ses-w', '--lost', '--terminal', '--for-session', 'ses-w']],
-    // con la dirección de la app: lo que prepare comprueba va antes de la firma
-    ['browser-test', process.execPath, [E2E, 'prepare', '--repo', repo, '--story', story, '--url', 'http://localhost:4173', '--terminal', '--for-session', 'ses-w']],
     ['control-change', 'bash', [CONTROLES, 'approve', '--root', repo, '--file', 'specs/story-9.97-ventana.md', '--terminal']],
   ];
   for (const [firma, prog, args] of casos) {
@@ -2467,7 +2464,7 @@ test('Precheck_AprobarElPlan_FueraDeOrdenNiegaYEnOrdenNoEscribe', (t) => {
 // Las otras firmas de guion con requisitos propios pasan por el mismo chequeo. Quedan sin chequeo el carril, que no
 // tiene requisitos antes de la firma, y las cuatro firmas sobre un archivo.
 const CON_REQUISITOS = ['plan-approval', 'extra-round', 'save', 'atdd-skip', 'control-change', 'refresh-after-main', 'critical-waiver', 'runtime-waiver',
-  'manual-test', 'browser-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
+  'manual-test', 'lost-run', 'adversarial-skip', 'review-skip', 'escape:force-manual', 'escape:trust-ran', 'adhoc-lane', 'adhoc-lane:sobre-cupo',
   'designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', 'autonomy-resume', 'lost-run:particion', 'escape:no-mutation',
   'escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous'];
 
