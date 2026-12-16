@@ -5999,9 +5999,9 @@ function relaunchPlace(opts, id, nada) {
     // la carpeta rehecha después de abrirse la sesión es otra copia con el mismo nombre (el barrido borró la suya y
     // `open` la volvió a crear para otra sesión): retomada ahí, trabajaría sobre la rama de la otra. Sin la hora de
     // creación de la carpeta (un disco que no la guarda da 0) o de la ficha, no se sabe, y se relanza
-    // Un sistema que no guarda la hora de creación da la del último cambio (ctime), que en una copia en uso es reciente:
-    // igual a ctime, no se sabe
-    if (st.birthtimeMs > 0 && st.birthtimeMs !== st.ctimeMs && Number.isFinite(creada) && st.birthtimeMs > creada + LAUNCHED_LATE_MS) {
+    // Node da 0 donde el disco no guarda la hora de creación (Linux sin statx): ahí no se sabe. Igual a la del último
+    // cambio no quiere decir que falte: en Linux una carpeta recién creada tiene las dos iguales
+    if (st.birthtimeMs > 0 && Number.isFinite(creada) && st.birthtimeMs > creada + LAUNCHED_LATE_MS) {
       return { error: `Su carpeta ${cwd} se volvió a crear después de que se abrió la sesión: es la copia de otra sesión con el mismo nombre, ${nada} Si hay que seguir ese trabajo, abrí una sesión nueva.` };
     }
   }
