@@ -904,6 +904,33 @@ test('Delicado_ConRevisionAprobada_EsperaAlDev (T11) @story-1.29 @ac-9', (t) => 
     assert.strictEqual(click.r.status, 0, `${click.r.stdout}${click.r.stderr}`);
     assert.match(click.pa.text, /rechazo vencido por decisión de la persona, con su click en el cuadro/, click.pa.text);
     assert.match(click.pa.text, /rechazado/, click.pa.text);
+    // la decisión con código (owner-decisions.js, parte D tanda 4): exigir firma por el click sin pasar por el control
+    // previo; el guion corre las reglas del plan antes, y el rechazo vencido queda dicho igual que con el click
+    {
+      const l = laboratorio(t, { sensible: 'seguridad' });
+      l.revisar(RECHAZADO);
+      const sustituto = path.join(l.base, 'decision-pasada.js');
+      fs.writeFileSync(sustituto, [
+        "const Module = require('module');",
+        'const cargar = Module._load;',
+        'Module._load = function (p) {',
+        '  const e = cargar.apply(this, arguments);',
+        "  if (/owner-window/.test(String(p)) && e && e.exigir && !e.exigir.deLaDecision) {",
+        '    const f = (o = {}) => {',
+        "      e.firmar({ firma: o.firma, via: 'click', sesion: o.propia, destino: o.propia, resumen: o.resumen || '', casa: require('os').homedir(), anotar: o.anotar, extra: o.extra });",
+        "      return { codigo: 0, via: 'click', destino: o.propia, sesion: o.propia, registro: { via: 'click', decision: process.env.TYCON_OWNER_DECISION } };",
+        '    };',
+        '    f.deLaDecision = true;',
+        '    e.exigir = f;',
+        '  }',
+        '  return e;',
+        '};',
+      ].join('\n'));
+      const r = l.marker(DESTINO, ['complete-step', 'approve-plan', '--approved', 'aprobado'], null, { NODE_OPTIONS: `--require ${sustituto}`, TYCON_OWNER_DECISION: 'abcdefabcdef' });
+      assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+      const pa = JSON.parse(l.leer(DESTINO)).planApproval;
+      assert.match(pa.text, /rechazo vencido por decisión de la persona, con su click en el cuadro/, pa.text);
+    }
     for (const via of ['delegacion', 'mensaje', 'ventana']) {
       const o = porVia(via);
       assert.notStrictEqual(o.r.status, 0, `${via}: ${o.r.stdout}${o.r.stderr}`);

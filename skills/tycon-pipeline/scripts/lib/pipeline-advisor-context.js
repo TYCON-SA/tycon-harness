@@ -625,7 +625,7 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // El tope de vueltas de revisores (lib/review-rounds.js): null si la vuelta `iter` puede servirse, o el mensaje llano de
 // por qué no. Al tope con algo abierto, un crítico de seguridad o de datos lo decide el dueño (una vuelta extra con su
 // firma, que se anota en gates.log, o eximirlo); lo demás queda como deuda visible y el recorrido sigue sin otra vuelta.
-// La vuelta extra no es firma de trámite ni la firma la coordinadora por delegación.
+// La vuelta extra no es firma de trámite; la coordinadora la firma por delegación sólo con el dueño ausente.
 // La vuelta extra, paso por paso y con los comandos armados. Decir sólo «el mismo comando con --extra-round» dejaba
 // afuera la nota de repensar, que desde la tercera vuelta frena el pedido recién después de la aprobación. El pedido es el
 // mismo que dio este cartel (sus argumentos), con --extra-round; la nota, si todavía no está escrita. El pedido va con la
@@ -776,6 +776,11 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
       const why = leida.reason === 'no existe' || leida.reason === 'no hay carpeta de corrida' ? null : leida.reason;
       return { codigo: 3, motivo: rt.blockMessage({ iter, runDir, repeated: rt.repeatedFindings(runDir), why }).trim() };
     };
+    // la decisión con código (owner-decisions.js, su `PASE`) firma sin pasar por `antes`: la nota de repensar se pide igual, antes
+    if (process.env.TYCON_OWNER_DECISION) {
+      const n = antes();
+      if (n) return `🛑 No se autorizó la vuelta extra ${iter}: ${n.motivo}.\n`;
+    }
     const ow = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
     const r = ow.exigir({ firma: 'extra-round', argv: process.argv.slice(1), resumen: `vuelta extra ${iter} de revisores de la story ${storyId}`,
       propia: PROPIA, anotar: (g) => anotar(g), antes });
@@ -803,7 +808,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   if (bloquean.length) {
     renglones.push(`   Quedó abierto algo de seguridad o de datos (${bloquean.length}): lo decide una persona. Mostrale esto y preguntale qué hace:`);
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
-    renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite ni la firma la coordinadora por delegación):');
+    renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite; la coordinadora la firma sólo con el dueño ausente):');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`       ${p}`);
     // la forma de la terminal de la persona trae la sesión de la corrida (2.8 del reporte de fricción): sin ella, en su
     // terminal sale «no hay marker activo». La sesión: la que dio el gancho, la pedida con --for-session o la propia

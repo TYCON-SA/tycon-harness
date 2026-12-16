@@ -496,3 +496,37 @@ test('cuerpoDeLaVentana: trae la huella de la ventana y su detalle', (t) => {
   const otra = od.cuerpoDeLaVentana([...args.slice(0, 4), '--reason', 'otro motivo'], { cwd: casa, sesion: SES, casa }, tipo);
   assert.notEqual(otra.fuente, c.fuente);
 });
+
+// la tanda 4 (parte D): aprobar el plan y la vuelta extra de revisores, con lo que dice su ventana
+test('tanda 4: el plan y la vuelta extra son decisiones de su guion, con la pregunta de su ventana', (t) => {
+  const casa = casaNueva(t);
+  const plan = od.TIPOS['plan-approval'];
+  const vuelta = od.TIPOS['extra-round'];
+  assert.deepStrictEqual([plan.guion, plan.comando, [...plan.firmas]], ['marker.js', ['complete-step', 'approve-plan'], ['plan-approval']]);
+  assert.deepStrictEqual([vuelta.guion, vuelta.comando, [...vuelta.firmas]], ['pipeline.js', ['smart-reloop'], ['extra-round']]);
+  // el gancho tiene su tope de 60 s: el plazo del guion queda debajo
+  assert.ok(plan.plazo < 60000 && vuelta.plazo < 60000);
+  const argsPlan = ['complete-step', 'approve-plan', '--approved', 'dale, aprobado'];
+  const argsVuelta = ['smart-reloop', '--story', 's.md', '--iter', '4', '--files', 'a.js', '--extra-round'];
+  // sin --extra-round no hay vuelta extra que aprobar; otro paso no es el plan
+  assert.match(od.pedir({ casa, tipo: 'extra-round', args: argsVuelta.slice(0, -1), cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /con --extra-round/);
+  assert.match(od.pedir({ casa, tipo: 'plan-approval', args: ['complete-step', 'prepare-commit'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /marker\.js complete-step approve-plan/);
+  for (const [tipo, args, firma] of [['plan-approval', argsPlan, 'plan-approval'], ['extra-round', argsVuelta, 'extra-round']]) {
+    const t1 = od.TIPOS[tipo];
+    const v = ow.cuadroPara({ firma, comando: 'x', palabras: [path.join('/x', t1.guion), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+    const r = od.pedir({ casa, tipo, args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+    assert.equal(r.ok, true, r.motivo);
+    assert.ok(r.pregunta.startsWith(v.texto.replace(/\s+/g, ' ').trim()), `${tipo}: ${r.pregunta}`);
+    clickDelGancho(casa, r.pregunta);
+    let ajena;
+    let pase;
+    od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+      // el pase de una no firma la otra
+      ajena = od.paseDelGuion({ codigo: r.codigo, firma: firma === 'plan-approval' ? 'extra-round' : 'plan-approval', argv: [`/x/${t1.guion}`, ...args], casa, sesion: SES, cwd: casa });
+      pase = od.paseDelGuion({ codigo: r.codigo, firma, argv: [`/x/${t1.guion}`, ...args], casa, sesion: SES, cwd: casa });
+      return { ok: true, status: 0 };
+    } });
+    assert.match(ajena.motivo, new RegExp(`es de ${tipo}`));
+    assert.equal(pase.ok, true, `${tipo}: ${pase.motivo}`);
+  }
+});

@@ -65,6 +65,26 @@ const TIPOS = {
     firmas: new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo']),
     cuerpo: cuerpoDelArreglo,
   },
+  // aprobar el plan: la pregunta de la ventana, con el plan. Las reglas del plan (la historia delicada, el veredicto de la
+  // revisión automática, haberlo visto) las corre su guion antes de firmar, igual que con la ventana
+  'plan-approval': {
+    guion: 'marker.js',
+    comando: ['complete-step', 'approve-plan'],
+    firma: 'plan-approval',
+    firmas: new Set(['plan-approval']),
+    cuerpo: cuerpoDeLaVentana,
+    plazo: 50 * 1000,
+  },
+  // una vuelta más de revisores pasado el tope: el mismo pedido del set con --extra-round. La nota de repensar la pide su
+  // guion antes de firmar, igual que con la ventana
+  'extra-round': {
+    guion: 'pipeline.js',
+    comando: ['smart-reloop'],
+    firma: 'extra-round',
+    firmas: new Set(['extra-round']),
+    cuerpo: (args, o, t) => (args.includes('--extra-round') ? cuerpoDeLaVentana(args, o, t) : { problema: 'la vuelta extra se pide con --extra-round' }),
+    plazo: 50 * 1000,
+  },
 };
 const conSuForma = (t, args) => t.comando.every((w, i) => args[i] === w);
 
