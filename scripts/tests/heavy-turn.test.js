@@ -1197,6 +1197,14 @@ test('HT-T1348 Relevo_ElTurnoSeSiguePidiendo — en el hueco del relevo no corre
   const trasElAgil = asSid(m, 's-uma');
   assert.strictEqual(trasElAgil.ok, false, 'una ejecución al lado del pase ágil del relevo');
   assert.match(trasElAgil.message, /pase adversarial en vuelo/);
+  // uno por sesión: cada agente del abanico pisa el mismo lugar, no suma otro
+  HT.relayPassStarted({ home: m.home, sid: 's-otra', what: 'Workflow (pase)' });
+  assert.deepStrictEqual(fs.readdirSync(path.join(stateDir(m.home), 'coordination', 'passes-running')), ['relay-s-otra.json']);
+  // con la sesión del pase cerrada, deja de contar: la ejecución toma su lugar
+  addSession(m, 's-otra', 'Otra', deadPid());
+  const trasElCierre = asSid(m, 's-uma');
+  assert.strictEqual(trasElCierre.taken, true, trasElCierre.message);
+  HT.release({ home: m.home, pid: process.pid });
   // sin designación ninguna (la nube, la CI) sigue sin pedirse
   const libre = toy({ designated: false });
   slotOf(libre, 0, a);

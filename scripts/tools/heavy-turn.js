@@ -1478,12 +1478,15 @@ function passStarted({ home = require('os').homedir(), env = process.env, arnes,
 }
 /**
  * El pase sin proceso propio (una herramienta Agent o Workflow) que arranca en el hueco del relevo (T-1348): no hay
- * coordinadora que le dé reserva, así que deja su lugar en `passes-running/` como un lugar guardado (`hold`) por una hora,
- * lo que cuenta un pase en vuelo. Así el `take` de otra sesión lo ve y no arranca a su lado. `{ file, error }`.
+ * coordinadora que le dé reserva, así que deja su lugar en `passes-running/relay-<sesión>.json` como un lugar guardado
+ * (`hold`) por una hora, lo que cuenta un pase en vuelo. Así el `take` de otra sesión lo ve y no arranca a su lado. Es
+ * uno por sesión (cada agente del abanico lo pisa) y deja de contar al cerrarse la sesión (`passesRunning`). `{ file, error }`.
  */
 const RELAY_PASS_MS = 60 * 60000;
+const relayPassFile = (home, sid) => path.join(passRunDir(home), `relay-${safeSid(sid)}.json`);
 function relayPassStarted({ home = require('os').homedir(), sid, what, now = Date.now() } = {}) {
-  const file = path.join(passRunDir(home), `${now}.json`);
+  if (!sid) return { file: null, error: 'sin sesión' };
+  const file = relayPassFile(home, sid);
   try {
     writeWhole(file, { pid: 0, sid, session: sessionName(home, sid), what: oneLine(what) || 'pase adversarial', at: now, hold: true, until: now + RELAY_PASS_MS });
     return { file, error: null };
@@ -1500,14 +1503,16 @@ function passEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
 function passesRunning({ home = require('os').homedir(), now = Date.now(), problems = null } = {}) {
   const dir = passRunDir(home);
   let names;
-  try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch (e) {
+  try { names = fs.readdirSync(dir).filter((n) => /^(\d+|relay-[^/\\]+)\.json$/.test(n)); } catch (e) {
     if (e.code !== 'ENOENT' && problems) problems.push(`los pases por consola (${dir}) no se pueden leer (${e.code || oneLine(e.message)})`);
     return [];
   }
   const out = [];
   for (const n of names) {
     const t = readTurn(path.join(dir, n));
-    if (inForce(t, now)) out.push(t);
+    // el del pase del relevo no tiene proceso: vale mientras viva su sesión
+    const relay = n.startsWith('relay-');
+    if (inForce(t, now) && (!relay || sessionAlive(home, t.sid))) out.push(t);
     else if (!t && alive(Number(n.split('.')[0]))) continue;
     else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
   }
@@ -1533,7 +1538,9 @@ function gatesRunning({ home = require('os').homedir(), now = Date.now(), proble
   const out = [];
   for (const n of names) {
     const t = readTurn(path.join(dir, n));
-    if (inForce(t, now)) out.push(t);
+    // el del pase del relevo no tiene proceso: vale mientras viva su sesión
+    const relay = n.startsWith('relay-');
+    if (inForce(t, now) && (!relay || sessionAlive(home, t.sid))) out.push(t);
     // una que no se pudo leer de un proceso vivo puede estar a medio publicar: se deja, y la próxima lectura la ve
     else if (!t && alive(Number(n.split('.')[0]))) continue;
     else { try { fs.unlinkSync(path.join(dir, n)); } catch { /* otro lo borró */ } }
