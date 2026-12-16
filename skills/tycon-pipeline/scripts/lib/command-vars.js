@@ -677,7 +677,10 @@ function nombreQueNoEsPrintf(t, palabra) {
   if (/IFS|\bprint\b/.test(t)) return false;
   // la ruta: letras simples y variables, con un `/` escrito antes de la primera expansión (el primer campo empieza
   // con lo escrito, que no se parte). Sin llaves, escapes, comillas ni comodines: `{pr\intf,-vD,/etc}` es `printf`
-  if (/^[A-Za-z0-9_.\/+-]*\/[A-Za-z0-9_.\/+-]*(?:\$(?:#|[A-Za-z_]\w*)[A-Za-z0-9_.\/+-]*)+$/.test(palabra)) return true;
+  // (en dos pasos lineales: con una sola expresión, `$A0$A0…` la volvía exponencial)
+  const primeraExpansion = palabra.indexOf('$');
+  if (primeraExpansion > 0 && palabra.slice(0, primeraExpansion).includes('/')
+    && /^[A-Za-z0-9_.\/-]*$/.test(palabra.replace(/\$(?:#|[A-Za-z_]\w*)/g, ''))) return true;
   const v = /^\$([A-Za-z_]\w*)$/.exec(palabra);
   if (!v) return false;
   const nombre = v[1];
