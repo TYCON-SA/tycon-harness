@@ -4162,7 +4162,7 @@ test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSi
   assert.strictEqual(renglones(casa)[0].firma, 'extra-round');
   // la lista sólo suma la vuelta extra
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('extra-round'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
   // y una firma que no está en la lista no consulta al guion antes del cuadro, aunque el guion la negaría
   casa = casaDeLista(t);
   let consultado = false;
@@ -4185,7 +4185,9 @@ test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18'
   assert.strictEqual(renglones(casa).length, 0, 'sin renglón en la lista del dueño');
   // la lista suma el camino corto; las firmas de hoy que no son de camino corto siguen afuera
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('adhoc-lane'));
-  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'runtime-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
+  // la exención de la prueba en vivo se suma (T-1256): con criterios sin correr, el guion la niega después del click
+  assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('runtime-waiver'));
 });
 
 test('T2 OwnerWindow_AdhocSetAccepted_SameFingerprint + OwnerWindow_AdhocPrecheckTimeout_BoxAsToday @story-8.276 @ac-2 @ac-3', (t) => {
