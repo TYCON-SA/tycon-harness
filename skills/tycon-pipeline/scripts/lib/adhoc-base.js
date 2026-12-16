@@ -8,6 +8,7 @@
  *                             momento, leído aparte del `fetch` (null: no tenía). Nunca lee el `origin/main` local, que puede
  *                             estar movido o atrasado: lee lo que trajo (FETCH_HEAD).
  *   conBase(adhoc, repo)      el carril con la base de ese repo anotada, si todavía no la tenía (el primer toque).
+ *   loQueLaRamaYaGuardo(repo) los archivos de los commits de la rama desde su base: el pedido del carril los nombra.
  *   conBasesAlDia(adhoc)      el carril con `main` traído otra vez en cada repo cuyo `origin` es el de su base: lo que el freno
  *                             hace antes de frenar.
  *   mismoOrigen(a, b)         ¿dos formas de escribir la misma remota?
@@ -389,6 +390,26 @@ function laBase(repo, adhoc, nacido) {
   return { sha: nacido ? puntoDeSalida(repo, shaAnotado) : null, de: 'anotada' };
 }
 
+/**
+ * Lo que la rama ya guardó contra su base (la misma de `laBase`, sin carril): los archivos de los commits desde ahí hasta
+ * HEAD, con la ruta vieja de un movimiento, sin lo de la copia de trabajo. Es lo que el freno cuenta al empujar: el pedido
+ * del carril lo pide en la lista y en el cupo antes de la firma, o el empuje pide otra sobre cupo y otra por la lista
+ * (T-1340). `{ rutas: [abs…] }`; `{ rutas: [], falla }` si git no contesta o la base no se puede medir.
+ */
+function loQueLaRamaYaGuardo(repo) {
+  try {
+    if (!sigueElRepo(repo)) return { rutas: [] };
+    try { git(repo, ['rev-parse', '--verify', '-q', 'HEAD']); } catch (e) { if (e.status === 1) return { rutas: [] }; throw e; }
+    const base = laBase(repo, null, true);
+    if (base.falla) return { rutas: [], falla: base.falla };
+    if (!base.sha || base.de === 'sin-base') return { rutas: [] };
+    const rels = cambiosDeGit(repo, [base.sha, 'HEAD', '--']).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean);
+    return { rutas: [...new Set(rels)].map((rel) => path.join(repo, rel)) };
+  } catch (e) {
+    return { rutas: [], falla: `git no contestó en ${repo} (${primeraLinea(e)})` };
+  }
+}
+
 // ── la punta con constancia ─────────────────────────────────────────────────────────────────────────────────────────
 
 // Las constancias viven en la carpeta de estado del arnés, la de `gates.log`, que el portón de edición no deja escribir a
@@ -715,13 +736,84 @@ function traeDeIntegracion(repo) {
   });
 }
 
+// cuántos merges de la rama se miran buscando una rama con pedido abierto traída (los más nuevos)
+const INTEGRACIONES_MAX = 10;
+
+/** Si `sha` ya está en `main` o en `dev` del remoto: eso ya es integración por la regla de siempre. */
+function enRamaDeIntegracion(repo, sha) {
+  return [RAMA, RAMA_DE_TRABAJO].some((rama) => {
+    try { git(repo, ['merge-base', '--is-ancestor', sha, `origin/${rama}`]); return true; } catch (e) {
+      if (e.status === 1 || /not a valid object name/i.test(String(e.stderr || e.message))) return false;
+      throw e;
+    }
+  });
+}
+
+/** La plataforma del repo, por defecto: ¿`sha` es la punta exacta de un pedido abierto de alguna de esas ramas? */
+const consultarPedido = (q) => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pr-open-tip.js')).puntaDePedidoAbierto(q);
+
+/**
+ * Las ramas con pedido abierto en el mismo repo que la rama del carril trajo (T-1285, decisión del dueño del 15/12): el
+ * merge en curso y los merges de la rama desde la base, cuya rama traída no está en `main` ni en `dev` y es la punta
+ * EXACTA de un pedido abierto (la plataforma lo dice; `pedidoAbierto` lo reemplaza en las pruebas). `[{ sha, pedido, rama }]`.
+ * Lo que la plataforma no contesta no es un pedido abierto: los archivos cuentan como propios, como antes.
+ */
+function integracionesConPedido(repo, baseSha, { pedidoAbierto = consultarPedido } = {}) {
+  const candidatos = [];
+  let merge = null;
+  try { merge = fs.readFileSync(path.resolve(repo, git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD'])), 'utf8').split('\n').filter(Boolean); } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  if (merge && merge.length === 1) candidatos.push(merge[0].trim());
+  if (baseSha) {
+    const lineas = git(repo, ['rev-list', '--merges', '--parents', `--max-count=${INTEGRACIONES_MAX}`, `${baseSha}..HEAD`]).split('\n').filter(Boolean);
+    for (const l of lineas) { const padres = l.split(' ').slice(1); if (padres.length === 2) candidatos.push(padres[1]); }
+  }
+  // la rama del carril y la que sigue no son «otro pedido»: traer la propia del remoto no saca nada de la cuenta
+  const propias = new Set();
+  try { propias.add(git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim()); } catch (_e) { /* HEAD suelto */ }
+  try { propias.add(git(repo, ['rev-parse', '--abbrev-ref', '@{upstream}']).trim().replace(/^origin\//, '')); } catch (_e) { /* sin rama seguida */ }
+  const out = [];
+  for (const sha of [...new Set(candidatos)].filter((x) => ES_SHA.test(x))) {
+    if (enRamaDeIntegracion(repo, sha)) continue;
+    const ramas = git(repo, ['for-each-ref', '--points-at', sha, '--format=%(refname:lstrip=3)', 'refs/remotes/origin']).split('\n')
+      .map((r) => r.trim()).filter((r) => r && r !== 'HEAD' && r !== RAMA && r !== RAMA_DE_TRABAJO && !propias.has(r));
+    if (!ramas.length) continue;
+    const r = deLaDecision(null, `pedido\0${repo}\0${sha}`, () => pedidoAbierto({ sha, ramas, cwd: repo }));
+    if (r && r.pedido) out.push({ sha, pedido: r.pedido, rama: r.rama });
+  }
+  return out;
+}
+
+/**
+ * Saca de `cambios` lo que trajo una rama con pedido abierto: lo que esa rama cambió desde donde se separó de la base y
+ * en la carpeta quedó igual que en su punta. Lo que la sesión cambió encima de lo traído sigue siendo propio.
+ */
+function sinLoIntegrado(repo, baseSha, cambios, integraciones) {
+  for (const { sha } of integraciones) {
+    const desde = git(repo, ['merge-base', baseSha || 'HEAD', sha]);
+    const traidos = new Set(cambiosDeGit(repo, [desde, sha]).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
+    // distinto de la punta en la carpeta, en lo preparado o (con el merge ya commiteado) en lo commiteado: cualquiera de
+    // los tres es propio. Con el merge en curso, HEAD todavía no tiene la rama: lo commiteado no se compara
+    let commiteado = true;
+    try { git(repo, ['merge-base', '--is-ancestor', sha, 'HEAD']); } catch (e) { if (e.status !== 1) throw e; commiteado = false; }
+    const comparaciones = [[sha, '--'], ['--cached', sha, '--'], ...(commiteado ? [[sha, 'HEAD', '--']] : [])];
+    const distintos = new Set(comparaciones.flatMap((args) => cambiosDeGit(repo, args)).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
+    for (const [ruta, c] of [...cambios]) {
+      const deLaRama = traidos.has(ruta) && !distintos.has(ruta) && !(c.vieja && (distintos.has(c.vieja) || !traidos.has(c.vieja)));
+      if (deLaRama) cambios.delete(ruta);
+    }
+  }
+}
+
 /**
  * La medida de lo propio del carril: lo que git sabe, sin decidir qué le importa a cada uno.
  * `{ porRepo: { <repo>: { base: { sha, de }, cambios: [{ ruta, vieja }], sinSeguir: [rel], anotados: [rel] } }, avisos,
  * fallas, sinMedir: [repo] }`:
  *  - `cambios`: el diff contra la base y lo preparado; `vieja` sólo en un movimiento. En un repo sin commits, también lo
  *    que está en `git add -N`. Con un merge en curso de una rama de integración, lo que queda igual a esa rama es lo que el
- *    merge trae, y no está.
+ *    merge trae, y no está. Lo mismo con una rama con pedido abierto en el mismo repo, traída en curso o ya commiteada
+ *    (`integracionesConPedido`): lo suyo que quedó igual a su punta no está, y la medida lo dice en `integradas`.
  *  - `sinSeguir`: lo que git no sigue en el repo, sea de quien sea.
  *  - `anotados`: lo anotado que git no puede comparar: ignorado, con bandera del índice, o en un repo sin base. Lo anotado
  *    que git sigue y es igual a la base no está (una edición restaurada, o que ya entró de `main`).
@@ -734,7 +826,7 @@ function medirLoPropio(adhoc, opciones = {}) {
     return { porRepo: {}, avisos: [f], fallas: [f], sinMedir: [] };
   }
 }
-function medirCadaRepo(adhoc, { repos: extra = [] } = {}) {
+function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto } = {}) {
   const porRepo = {};
   const avisos = [];
   const fallas = [];
@@ -770,6 +862,9 @@ function medirCadaRepo(adhoc, { repos: extra = [] } = {}) {
         const distintos = new Set(cambiosDeGit(repo, ['MERGE_HEAD', '--']).flatMap((c) => [c.ruta, c.vieja]).filter(Boolean));
         for (const [ruta, c] of [...cambios]) if (!distintos.has(ruta) && !(c.vieja && distintos.has(c.vieja))) cambios.delete(ruta);
       }
+      // una rama con pedido abierto traída a la rama del carril es integración, no trabajo propio (T-1285)
+      const integradas = nacido ? integracionesConPedido(repo, base.sha, pedidoAbierto ? { pedidoAbierto } : {}) : [];
+      if (integradas.length) sinLoIntegrado(repo, base.sha, cambios, integradas);
       const sinSeguir = rutasDeGit(repo, ['ls-files', '--others', '--exclude-standard']);
       const yaVistas = new Set([...cambios.keys(), ...[...cambios.values()].map((c) => c.vieja).filter(Boolean), ...sinSeguir]);
       const propias = anotadas.map((f) => relDe(repo, f)).filter((rel) => rel && !yaVistas.has(rel));
@@ -787,7 +882,8 @@ function medirCadaRepo(adhoc, { repos: extra = [] } = {}) {
           if (etiquetas.has(rel)) { if (CON_BANDERA.test(etiquetas.get(rel)) || (base.de === 'sin-base' && enDisco)) anotados.push(rel); } else if (enDisco) anotados.push(rel);
         }
       }
-      porRepo[repo] = { base: { sha: base.sha, de: base.de }, cambios: [...cambios.values()], sinSeguir, anotados };
+      porRepo[repo] = { base: { sha: base.sha, de: base.de }, cambios: [...cambios.values()], sinSeguir, anotados,
+        ...(integradas.length ? { integradas } : {}) };
     } catch (e) {
       fallas.push(`camino corto: git no contestó en ${repo} (${primeraLinea(e)})`);
       sinMedir.push(repo);
@@ -1276,7 +1372,7 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 /** ¿La huella sirve para una constancia? Una incompleta, no. */
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
-module.exports = { traerBase, conBase, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
+module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
   anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

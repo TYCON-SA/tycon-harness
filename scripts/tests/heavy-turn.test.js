@@ -1821,3 +1821,41 @@ test('HT-T1349b Grant_PaseNoCabeza_YDestinoConNota — el pase detrás de un por
   const bea = grantAs(m, COORD, 's-bea', { priorityHead: null });
   assert.strictEqual(bea.ok, true, bea.message);
 });
+
+// Modelo HeavyTurn.tla, T4 (GatesGetTurn): el portón con su «arrancá», una ejecución corriendo y la memoria debajo del piso
+// del segundo lugar no lo puede tomar. El «arrancá» vencía y lo sacaba de la fila; al pedir de nuevo quedaba atrás, y si la
+// memoria acompañaba en contra cada vez, no entraba nunca.
+// 🔴 mutación: no marcar el «arrancá» que frenó la memoria, o no mirar la marca en la fila de heavy-turn o en la de la
+// coordinadora, saca al portón de la fila o lo anota de nuevo atrás.
+test('Turno_ArrancaQueFrenoLaMemoria_AlVencerNoSacaDeLaFila', (t) => {
+  const m = toy();
+  addSession(m, 's-ana', 'Ana');
+  slotOf(m, 0, otherProcess(t));
+  const desde = Date.now() - 30 * 60000;
+  fs.mkdirSync(path.dirname(waitFile(m, 's-ana')), { recursive: true });
+  fs.writeFileSync(waitFile(m, 's-ana'), JSON.stringify({ sid: 's-ana', what: '120 suites de repo', at: desde }));
+  const dado = Date.now() - 60000;
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-ana', by: COORD, at: dado }));
+  const baja = asSid(m, 's-ana', { readMemory: () => ({ pct: 10 }) });
+  assert.deepStrictEqual([baja.ok, baja.taken], [false, false]);
+  assert.match(baja.message, /memoria libre/);
+  const marcado = JSON.parse(fs.readFileSync(coordFile(m, 'suite-grant.json'), 'utf8'));
+  assert.ok(Number.isFinite(marcado.memoryBlocked), 'el «arrancá» queda marcado como frenado por la memoria');
+  // vence: pasan los 10 minutos con la marca puesta
+  const vencido = Date.now() - 11 * 60000;
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ ...marcado, at: vencido }));
+  assert.deepStrictEqual(HT.queueAhead(m.home, 's-uma', Date.now()).map((w) => w.sid), ['s-ana'], 'sigue en la fila de heavy-turn');
+  // la fila de la coordinadora, con los «arrancá» como los pasa su estado (la marca tiene que llegar hasta ahí)
+  const COORDJS = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const { turnGrants } = COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 10 }) });
+  const deAna = turnGrants.filter((g) => g.to === 's-ana');
+  assert.deepStrictEqual(deAna.map((g) => [g.inForce, Number.isFinite(g.memoryBlocked)]), [[false, true]]);
+  const fila = COORDJS.turnQueue({ suiteWaiting: [{ sid: 's-ana', since: desde, worked: false }], turnGrants }, COORD, null);
+  assert.deepStrictEqual(fila.map((x) => x.sid), ['s-ana'], 'sigue en la fila de la coordinadora');
+  // al pedir de nuevo, conserva su hora: no pasa atrás
+  asSid(m, 's-ana', { readMemory: () => ({ pct: 10 }) });
+  assert.strictEqual(JSON.parse(fs.readFileSync(waitFile(m, 's-ana'), 'utf8')).at, desde);
+  // el que venció sin que lo intentara sí la saca, como siempre (T-1044)
+  fs.writeFileSync(coordFile(m, 'suite-grant.json'), JSON.stringify({ to: 's-ana', by: COORD, at: vencido }));
+  assert.deepStrictEqual(HT.queueAhead(m.home, 's-uma', Date.now()).map((w) => w.sid), []);
+});

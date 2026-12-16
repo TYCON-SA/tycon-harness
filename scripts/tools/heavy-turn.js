@@ -457,7 +457,7 @@ function queueAhead(home, sid, now, { includeSelf = false } = {}) {
   for (const w of found.values()) {
     if (running.has(w.sid) || !sessionAlive(home, w.sid)) continue;
     const g = written.find((x) => grantRelation(x, w.sid) === 'for');
-    if (g && !g.inForce && Number.isFinite(g.at) && w.last <= g.at) continue;
+    if (grantLapsedUntaken(g) && w.last <= g.at) continue;
     out.push({ sid: w.sid, what: w.what, at: w.at, session: sessionName(home, w.sid) });
   }
   return out.sort((a, b) => a.at - b.at);
@@ -672,6 +672,8 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
     // al lado de la reserva, la reserva ocupa un lugar: se mira de nuevo, con lo que corre ahora, si queda el otro
     if (besideRsv) {
       const b = besideReserve({ home, env, arnes, now, reserve: reserved, readMemory, running });
+      // la memoria debajo del piso (o sin medir) no la dejó: el «arrancá» queda marcado, como en el segundo lugar de abajo
+      if (!b.open && mineGrant && lined && b.mem && (b.mem.pct == null || b.mem.pct < b.floor.value)) markGrantMemoryBlocked(home, sid, now);
       if (!b.open) return refuse({ ok: false, taken: false, note, holder: { kind: 'reserve', ...reserved }, message: `El turno de tarea pesada está ${describeReserve(home, reserved)}, y el segundo lugar que te dio la ${role} ya no está: ${b.why}. ${wait.replace('que termine', 'que se suelte la reserva')}.` });
       // la memoria ya se midió: la ejecución de la dueña, si corre, no la vuelve a medir
       floor = b.floor;
@@ -711,8 +713,11 @@ function take({ home = require('os').homedir(), env = process.env, arnes, pid = 
       if (!mem) {
         try { mem = readMemory() || { pct: null, why: 'sin motivo' }; } catch (e) { mem = { pct: null, why: oneLine(e.message) }; }
       }
-      if (mem.pct == null) return second(`La segunda no arranca: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da el segundo turno`);
-      if (mem.pct < floor.value) return second(`La segunda corre con la memoria libre en el piso o arriba, y está en ${mem.pct} % (${floorText(floor)})`);
+      if (mem.pct == null || mem.pct < floor.value) {
+        if (mineGrant && lined) markGrantMemoryBlocked(home, sid, now);
+        if (mem.pct == null) return second(`La segunda no arranca: no pude medir la memoria libre: ${oneLine(mem.why) || 'sin motivo'}; sin medirla no se da el segundo turno`);
+        return second(`La segunda corre con la memoria libre en el piso o arriba, y está en ${mem.pct} % (${floorText(floor)})`);
+      }
       if (notYours || queued) return refuse({ ok: false, taken: false, note, holder: t, holders: running, message: `${head} Hay lugar para una segunda, pero: ${notYours || queued}` });
       evict(other.file, now);
       if (publish(other.file, mine)) {
@@ -784,7 +789,7 @@ function dropWait(home, sid) {
 function renoteAfterLapsedGrant({ home, sid, what, now, enqueue }) {
   const old = readWait(home, sid, now);
   const g = old ? lastGrant({ home, now, sid }) : null;
-  if (!g || g.inForce || grantRelation(g, sid) !== 'for' || !Number.isFinite(g.at) || old.at > g.at) return;
+  if (!grantLapsedUntaken(g) || grantRelation(g, sid) !== 'for' || old.at > g.at) return;
   dropWait(home, sid);
   if (enqueue) noteWait(home, sid, what, now);
 }
@@ -880,6 +885,17 @@ function dropGrant(home, sid) {
     process.stderr.write(`heavy-turn: ${oneLine(e.message)}\n`);
   }
 }
+// El «arrancá» de `sid` que la memoria no dejó tomar queda marcado (`memoryBlocked`, la hora del primer intento): al
+// vencer no la saca de la fila, porque no lo dejó vencer ella. Si la memoria sube y baja cada vez que se lo dan, sacarla y
+// anotarla atrás la dejaría esperando para siempre (modelo HeavyTurn.tla, T4)
+function markGrantMemoryBlocked(home, sid, now) {
+  if (!readGrants(home).some((g) => grantRelation(g, sid) === 'for' && !g.wide && !g.memoryBlocked)) return;
+  try { writeGrants(home, now, (list) => list.map((g) => (grantRelation(g, sid) === 'for' && !g.wide && !g.memoryBlocked ? { ...g, memoryBlocked: now } : g))); } catch (e) {
+    process.stderr.write(`heavy-turn: ${oneLine(e.message)}\n`);
+  }
+}
+/** ¿El «arrancá» escrito `g` venció sin tomarse por su sesión? Ésos la sacan de la fila; el que frenó la memoria, no. */
+const grantLapsedUntaken = (g) => Boolean(g) && !g.inForce && Number.isFinite(g.at) && !g.memoryBlocked;
 
 // ¿Vive alguna sesión de la reserva? La que la puso o la sesión para la que es (`--to`): la de un pase vive con quien lo
 // lanzó, aunque la coordinadora que la puso se cierre en un relevo (T-854). La que la coordinadora puso para lo suyo, sin
@@ -1993,6 +2009,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
