@@ -170,6 +170,13 @@ test('exigir con el pase: firma por click, sin ventana ni huella, y el segundo i
   assert.equal(resultado.sesion, SES);
   assert.equal(renglones[0].name, 'adhoc-lane-signed');
   assert.equal(renglones[0].via, 'click');
+  // la constancia guarda el cuadro del dueño: el id del click y su hora (revisión de Fable, tanda 2)
+  const click = oa.leerSesion(casa, SES).find((x) => x.tipo === 'click' && x.pregunta === r.pregunta);
+  const ap = require('../lib/signed-record-approval.js').aprobacionDe(resultado, 'adhoc-lane');
+  assert.ok(ap, 'sin el cuadro del dueño el freno de lo firmado niega la constancia');
+  assert.equal(ap.aprobacion, click.id);
+  assert.equal(ap.via, 'click');
+  assert.equal(ap.aprobada_en, '2026-12-15T16:00:00.000Z');
   const otra = ow.exigir({ firma: 'adhoc-lane', argv, casa, propia: SES, env: { [od.PASE]: r.codigo }, anotar: () => {} });
   assert.notEqual(otra.codigo, 0);
 });
@@ -393,3 +400,99 @@ test('D1 (revisión de Fable): con la decisión ya aplicada o fallida no hay tom
   assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
 });
 
+
+// la generalización (parte D, tanda 2): cada tipo dice su guion, su comando y lo que dice su cuadro
+function conTipo(t, nombre, tipo) {
+  od.TIPOS[nombre] = tipo;
+  t.after(() => { delete od.TIPOS[nombre]; });
+}
+
+test('generalización: el tipo dice su guion; el chequeo lo recibe y el pase niega el comando de otro guion', (t) => {
+  const casa = casaNueva(t);
+  let texto = 'Lo que se aprueba, tal cual.';
+  conTipo(t, 'prueba-pipeline', { guion: 'pipeline.js', comando: ['hacer', 'algo'], firma: 'prueba', firmas: new Set(['prueba']), cuerpo: () => ({ texto }) });
+  const vistos = [];
+  const args = ['hacer', 'algo', '--reason', 'probar'];
+  assert.match(od.pedir({ casa, tipo: 'prueba-pipeline', args: ['hacer', 'otra'], cwd: casa, sesion: SES, comprobar: SIEMPRE }).motivo, /es el comando pipeline\.js hacer algo/);
+  const r = od.pedir({ casa, tipo: 'prueba-pipeline', args, cwd: casa, sesion: SES, comprobar: (o) => { vistos.push(o); return { ok: true }; } });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(vistos[0].guion, 'pipeline.js');
+  assert.ok(r.pregunta.startsWith(texto));
+  clickDelGancho(casa, r.pregunta);
+  let conOtro;
+  let cambiado;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    conOtro = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    // lo que dice el cuadro cambió después de la pregunta: el click no lo vio, y no se gasta
+    texto = 'Otra cosa que la persona no vio.';
+    cambiado = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/pipeline.js', ...args], casa, sesion: SES, cwd: casa });
+    texto = 'Lo que se aprueba, tal cual.';
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/pipeline.js', ...args], casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(conOtro.motivo, /no es el de la decisión/);
+  assert.match(cambiado.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('generalización: correrElGuion lanza el guion del tipo, y con su plazo', (t) => {
+  const casa = casaNueva(t);
+  conTipo(t, 'prueba-plazo', { guion: 'pipeline.js', comando: ['x'], firma: 'prueba', firmas: new Set(['prueba']), cuerpo: () => ({ texto: 'x' }), plazo: 1 });
+  const r = od.correrElGuion({ casa, d: { tipo: 'prueba-plazo', sesion: SES, codigo: 'abcdefabcdef', cwd: casa, args: ['--help'] } });
+  assert.equal(r.ok, false);
+  assert.match(String(r.status), /por tiempo \(0\.001 s\)/);
+});
+
+test('cuerpoDeLaVentana: dice lo mismo que la ventana de su firma, sin el sello de la ventana', (t) => {
+  const casa = casaNueva(t);
+  const tipo = { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver' };
+  const args = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+  const c = od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, tipo);
+  assert.ok(c.texto, c.problema);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.equal(c.texto, v.texto.replace(/\s+/g, ' ').trim());
+  assert.ok(!c.texto.includes('código'), c.texto);
+  assert.match(c.texto, /falso positivo del lector/);
+  assert.match(od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, { ...tipo, firma: 'no-es-una-firma' }).problema, /no es una firma/);
+});
+
+test('revisión de Fable: lo recortado de la pregunta cuenta; otra fuente con el mismo texto no firma, y el detalle se ve', (t) => {
+  const casa = casaNueva(t);
+  let fuente = 'aaaa1111';
+  conTipo(t, 'prueba-fuente', { guion: 'marker.js', comando: ['hacer'], firma: 'prueba', firmas: new Set(['prueba']),
+    cuerpo: () => ({ texto: 'Eximir 4 criterios, y 2 más en el detalle.', fuente, detalle: ['AC 3: lo cubre la prueba X'] }) });
+  const args = ['hacer', '--acs', '1,2,3,4'];
+  const r = od.pedir({ casa, tipo: 'prueba-fuente', args, cwd: casa, sesion: SES, comprobar: SIEMPRE });
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.cuadro.questions[0].options[0].preview, 'AC 3: lo cubre la prueba X');
+  assert.equal(r.cuadro.questions[0].options[1].preview, undefined);
+  // la misma pregunta con otra fuente es otra decisión
+  fuente = 'bbbb2222';
+  assert.notEqual(od.pedir({ casa, tipo: 'prueba-fuente', args, cwd: casa, sesion: SES, comprobar: SIEMPRE }).codigo, r.codigo);
+  fuente = 'aaaa1111';
+  clickDelGancho(casa, r.pregunta);
+  let cambiada;
+  let pase;
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    fuente = 'cccc3333';
+    cambiada = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    fuente = 'aaaa1111';
+    pase = od.paseDelGuion({ codigo: r.codigo, firma: 'prueba', argv: ['/x/marker.js', ...args], casa, sesion: SES, cwd: casa });
+    return { ok: true, status: 0 };
+  } });
+  assert.match(cambiada.motivo, /cambió desde que se preguntó/);
+  assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('cuerpoDeLaVentana: trae la huella de la ventana y su detalle', (t) => {
+  const casa = casaNueva(t);
+  const tipo = { guion: 'marker.js', comando: ['waive-critical'], firma: 'critical-waiver' };
+  const args = ['waive-critical', '--rule', 'SEC-1', '--reason', 'falso positivo del lector'];
+  const c = od.cuerpoDeLaVentana(args, { cwd: casa, sesion: SES, casa }, tipo);
+  const v = ow.cuadroPara({ firma: 'critical-waiver', comando: 'x', palabras: [path.join('/x', 'marker.js'), ...args], destino: SES, cwd: casa, casa, sesion: SES });
+  assert.ok(v.sello.endsWith(`código ${c.fuente}`), `${v.sello} / ${c.fuente}`);
+  assert.ok(Array.isArray(c.detalle));
+  const otra = od.cuerpoDeLaVentana([...args.slice(0, 4), '--reason', 'otro motivo'], { cwd: casa, sesion: SES, casa }, tipo);
+  assert.notEqual(otra.fuente, c.fuente);
+});

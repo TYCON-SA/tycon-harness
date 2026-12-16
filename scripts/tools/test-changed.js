@@ -14,7 +14,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
  *   1. Lo tocado: el rango `<base>...HEAD` más lo que el árbol tiene sin commitear (también lo nuevo sin seguimiento),
- *      con los dos nombres de un renombrado. La base es `origin/main` si no se pasa otra.
+ *      con los dos nombres de un renombrado. La base es `origin/main` si no se pasa otra. Con un merge a medias (hay un
+ *      MERGE_HEAD), el árbol contra la base común de la base y lo que quedará mezclado: lo que trae main no es del cambio.
  *   2. Las suites: el selector de la CI (scripts/ci/suites-for-change.js) con los mismos argumentos que un pedido de la
  *      CI pública (`pr_skips` de scripts/ci/public-ci.sh), y las mismas reglas para pasar de su plan a las portables. Si
  *      el cambio toca cómo se eligen o corren las pruebas, o el plan no deja ninguna portable, la CI corre todas: lo dice.
@@ -106,15 +107,49 @@ function git(repo, args, env) {
 }
 const lineas = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
-/** Lo tocado: el rango contra la base más lo que el árbol tiene sin commitear. `{ files }` o `{ error }`. */
+/**
+ * Los commits que mezcla un merge a medias (`git merge --no-commit`, o uno parado por un choque), de su MERGE_HEAD: `[]`
+ * sin merge, o `{ error }` si git no dice dónde está ese archivo o no se puede leer.
+ */
+function mergeHeads(repo, env) {
+  const r = git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD'], env);
+  if (r.status !== 0) return { error: `git no dice si hay un merge a medias: ${lineas(r.stderr).pop() || `salió ${r.status}`}` };
+  const file = path.resolve(repo, lineas(r.stdout)[0] || 'MERGE_HEAD');
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    return { error: `no pude leer el merge a medias (${e.code || e.message})` };
+  }
+  return lineas(text).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
+}
+
+/**
+ * Lo tocado: el rango contra la base más lo que el árbol tiene sin commitear. `{ files }` o `{ error }`. Con un merge a
+ * medias, lo que trae la otra rama ya está en el índice y no es del cambio: se compara el árbol contra la base de merge
+ * entre la base y lo que quedará mezclado (HEAD más lo que se mezcla), lo que va a cambiar el pedido contra main.
+ */
 function changedFiles({ repo, base, env }) {
   const v = git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], env);
   if (v.status !== 0) return { error: `la base ${base} no resuelve a un commit (¿falta un git fetch?)` };
-  const pedidos = [
-    ['diff', '--name-only', '--no-renames', `${base}...HEAD`],
-    ['diff', '--name-only', '--no-renames', 'HEAD'],
-    ['ls-files', '--others', '--exclude-standard'],
-  ];
+  const heads = mergeHeads(repo, env);
+  if (heads.error) return { error: heads.error };
+  let pedidos;
+  if (heads.length) {
+    // `merge-base A B C`: la base común de A con un merge de B y C, el que va a quedar al commitear
+    const mb = git(repo, ['merge-base', base, 'HEAD', ...heads], env);
+    const desde = mb.status === 0 ? lineas(mb.stdout)[0] : null;
+    if (!desde) return { error: `hay un merge a medias y no encontré la base común con ${base}: ${lineas(mb.stderr).pop() || `salió ${mb.status}`}` };
+    pedidos = [
+      ['diff', '--name-only', '--no-renames', desde],
+      ['ls-files', '--others', '--exclude-standard'],
+    ];
+  } else {
+    pedidos = [
+      ['diff', '--name-only', '--no-renames', `${base}...HEAD`],
+      ['diff', '--name-only', '--no-renames', 'HEAD'],
+      ['ls-files', '--others', '--exclude-standard'],
+    ];
+  }
   const files = new Set();
   for (const args of pedidos) {
     const r = git(repo, args, env);
