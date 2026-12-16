@@ -2566,6 +2566,10 @@ test('SaveBrake_RiesgoAlto_ConElModoSuspendido_GuardaSinRevisores (T-1257)', (t)
   marca.regla = 'controles';
   assert.strictEqual(decidirRiesgo(), null);
   assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /modo suspendido hasta el 2026-12-22/);
+  // el riesgo del instalador también guarda sin revisores ni pase
+  conRegla('porton-instalador-migracion');
+  marca.regla = 'porton-instalador-migracion';
+  assert.strictEqual(decidirRiesgo(), null, 'el instalador con la suspensión');
   // producción y las rutas sensibles siguen pidiendo revisores y pase, con la suspensión (T-1281: lo quiere el dueño)
   for (const regla of ['produccion', 'rutas-sensibles']) {
     conRegla(regla);
@@ -2573,6 +2577,17 @@ test('SaveBrake_RiesgoAlto_ConElModoSuspendido_GuardaSinRevisores (T-1257)', (t)
     const v = decidirRiesgo();
     assert.ok(v && v.faltanRevisores, `${regla}: pide revisores con la suspensión (${JSON.stringify(v)})`);
   }
+  // el freno de producción, aunque su regla sea la de los controles, sigue pidiéndolos
+  const guardia = path.join(d, 'scripts', 'hooks', 'prod-access-guard.js');
+  escribir(d, 'scripts/hooks/prod-access-guard.js', 'module.exports = 1;\n');
+  conRegla('controles');
+  marca.regla = 'controles';
+  marca.archivo = guardia;
+  carril(h, { maxFiles: 8, files: [archivo, guardia], rutas: [archivo, guardia], riesgoAlto: marca });
+  const a = JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), 'utf8'));
+  const base = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const v = base.conMemoria(() => brake().frenoDelRiesgo(a, SID, h, [], { medida: base.medirLoPropio(a), registrar: true }));
+  assert.ok(v && v.faltanRevisores, `el freno de producción pide revisores con la suspensión (${JSON.stringify(v)})`);
 });
 
 // 🔴 Falla con: el empuje sin carril de una ruta de riesgo alto (T-1102) que frena con el modo suspendido del perfil
@@ -2602,7 +2617,10 @@ test('SaveBrake_SinCarril_RiesgoAlto_ConElModoSuspendido_Sale (T-1281)', (t) => 
   // con la suspensión vigente en el repo, producción no sale igual (T-1281)
   conSuspension(true);
   assert.match((empujar() || {}).texto || '', /NO SALE/, 'producción con la suspensión');
-  // lo de los controles sale (pregunta como cualquier empuje) y queda anotado
+  // lo de los controles y del instalador sale (pregunta como cualquier empuje) y queda anotado
+  conRegla('porton-instalador-migracion');
+  const vi = empujar();
+  assert.ok(!vi || !vi.texto, `el instalador sale con la suspensión: ${JSON.stringify(vi)}`);
   conRegla('controles');
   const v = empujar();
   assert.ok(!v || !v.texto, `sale con la suspensión: ${JSON.stringify(v)}`);

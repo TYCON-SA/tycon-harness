@@ -413,6 +413,23 @@ function riesgoDeLaLista(lista) {
   return null;
 }
 
+/**
+ * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
+ * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
+ * `{ hasta }` o null: entonces el camino corto de riesgo alto lo abre la coordinadora designada por delegación. Nunca tira.
+ */
+function suspensionCubreLaLista(lista, riesgo) {
+  if (!riesgo || !Array.isArray(lista) || !lista.length) return null;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
+    const raices = [...new Set(lista.map(raizDe))];
+    if (raices.some((r) => !r)) return null;
+    const susp = S.delPerfil();
+    return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
+  } catch (_) { return null; }
+}
+
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
 // agente. Un `.txt` no entra: también son `requirements.txt`, `constraints.txt` o `CMakeLists.txt`
 const RE_DOCUMENTACION = /\.(md|markdown|rst|adoc)$/i;
@@ -745,5 +762,5 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
