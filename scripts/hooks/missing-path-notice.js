@@ -27,7 +27,7 @@
  * pegado entre llamadas— es exclusivo de Claude Code y se cierra aparte, con la variable canónica
  * CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR (Codex ya arranca cada comando en la raíz).
  *
- * Nunca bloquea: exit 0 siempre. Off: TYCON_MISSING_PATH_NOTICE=0
+ * Nunca bloquea: exit 0 siempre. Nace apagado: TYCON_MISSING_PATH_NOTICE=1 lo prende (el instalador lo registra sólo así).
  * Modo medición (no es un hook): `node missing-path-notice.js --measure <archivo.jsonl>…`
  */
 'use strict';

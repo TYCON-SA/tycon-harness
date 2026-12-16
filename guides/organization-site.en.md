@@ -1291,8 +1291,8 @@ By default, both new options are at the safest setting: delegated signing off an
   operations repo. A maintainer reviews it.
 
 - **Waiting notice**: whether the notice runs and how many minutes a run waits for a person before
-  giving notice. It reaches every machine. Empty, it runs, as by default; "Off for every machine" turns it off, except
-  on a machine that set `TYCON_WAIT_NOTICE` (the variable wins). With a coordinator designated and alive, at the first
+  giving notice. The minutes reach every machine. The notice starts turned off: it runs only on a machine that set
+  `TYCON_WAIT_NOTICE=1`, and there the variable wins over "Off for every machine". With a coordinator designated and alive, at the first
   deadline the wait reaches her, on her next turn, and the owner only at the second one: the minutes since the wait
   started (30 by default), if it is still unresolved. When the session waits for another session (a turn it asked the
   coordinator for), the owner hears about it at a deadline of its own (120 minutes by default). With no coordinator,

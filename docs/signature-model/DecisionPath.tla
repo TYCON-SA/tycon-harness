@@ -19,7 +19,7 @@
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS MaxVer, PartD, MaxDeaths, BgInit   \* BgInit: los valores posibles de "corre de fondo" al empezar
+CONSTANTS MaxVer, PartD, MaxDeaths, BgInit, CanClose   \* CanClose: la sesion que pidio se puede cerrar   \* BgInit: los valores posibles de "corre de fondo" al empezar
 
 Codes == 1..MaxVer
 States == {"none", "pendiente", "tomada", "aplicada", "fallida", "negada"}
@@ -35,20 +35,25 @@ VARIABLES ver,       \* la huella vigente de lo pedido (cambia el comando: otro 
           told,      \* los codigos sobre los que la sesion que pidio recibio un aviso de que no se aplico
           lies,      \* avisos falsos: "no se aplico nada" sobre una decision aplicada
           alive, bg, \* la sesion vive; corre de fondo (su cuadro va a la coordinadora)
-          deaths     \* cuantas veces murio el gancho (acotado: un gancho que muere siempre no es un caso)
+          deaths,    \* cuantas veces murio el gancho (acotado: un gancho que muere siempre no es un caso)
+          started,   \* los codigos cuyo guion paso el pase (dejo su marca de guion)
+          done,      \* los codigos cuyo guion ya hizo su efecto, sin que el gancho marque "aplicada" todavia
+          takes      \* cuantas veces un "Si" tomo cada codigo
 
-vars == <<ver, dec, yes, shown, where, running, blocked, applied, told, lies, alive, bg, deaths>>
+vars == <<ver, dec, yes, shown, where, running, blocked, applied, told, lies, alive, bg, deaths, started, done, takes>>
 
 TypeOK ==
   /\ ver \in Codes /\ dec \in [Codes -> States] /\ yes \subseteq Codes
   /\ shown \in 0..MaxVer /\ where \in {"propia", "coord"} /\ running \in 0..MaxVer
   /\ blocked \in BOOLEAN /\ applied \in [Codes -> 0..3] /\ told \subseteq Codes
   /\ lies \in BOOLEAN /\ alive \in BOOLEAN /\ bg \in BOOLEAN /\ deaths \in 0..MaxDeaths
+  /\ started \subseteq Codes /\ done \subseteq Codes /\ takes \in [Codes -> 0..3]
 
 Init ==
   /\ ver = 1 /\ dec = [c \in Codes |-> "none"] /\ yes = {} /\ shown = 0 /\ where = "propia"
   /\ running = 0 /\ blocked = FALSE /\ applied = [c \in Codes |-> 0] /\ told = {} /\ lies = FALSE
   /\ alive = TRUE /\ bg \in BgInit /\ deaths = 0
+  /\ started = {} /\ done = {} /\ takes = [c \in Codes |-> 0]
 
 \* pedir: con el chequeo previo en si, guarda la decision (wx) y muestra el cuadro. La misma decision ya
 \* usada no se vuelve a preguntar (salvo D4 para la fallida)
@@ -60,11 +65,14 @@ Ask ==
   /\ shown' = ver
   /\ where' = IF bg THEN "coord" ELSE "propia"
   /\ told' = told \ {ver}
-  /\ UNCHANGED <<ver, yes, running, blocked, applied, lies, alive, bg, deaths>>
+  \* D4 (reabrir): aparta la toma, sus guiones y la marca de fallida
+  /\ started' = started \ {ver} /\ done' = done \ {ver}
+  /\ UNCHANGED <<ver, yes, running, blocked, applied, lies, alive, bg, deaths, takes>>
 
 \* alClick con "Si, aprobar" sobre el cuadro a la vista
 ClickYes ==
   /\ shown > 0 /\ running = 0
+  /\ takes[shown] < 3   \* acotado: a lo sumo tres "Si" por codigo
   /\ LET c == shown IN
      IF where = "coord" /\ ~PartD
        THEN \* el cuadro lo mostro otra sesion: el aviso le llega a la coordinadora, no a la que pidio
@@ -77,7 +85,8 @@ ClickYes ==
             /\ running' = c
             /\ yes' = yes \cup {c}
             /\ UNCHANGED told
-  /\ UNCHANGED <<ver, shown, where, blocked, applied, lies, alive, bg, deaths>>
+  /\ takes' = IF where = "coord" /\ ~PartD THEN takes ELSE IF dec[shown] = "pendiente" THEN [takes EXCEPT ![shown] = @ + 1] ELSE takes
+  /\ UNCHANGED <<ver, shown, where, blocked, applied, lies, alive, bg, deaths, started, done>>
 
 \* alClick con "No"
 ClickNo ==
@@ -88,60 +97,80 @@ ClickNo ==
      /\ dec' = [dec EXCEPT ![c] = IF dec[c] \in {"aplicada", "fallida"} THEN dec[c] ELSE "negada"]
      /\ lies' = (lies \/ dec[c] = "aplicada" \/ running = c)
      /\ yes' = yes \ {c}
-  /\ UNCHANGED <<ver, shown, where, running, blocked, applied, told, alive, bg, deaths>>
+  /\ UNCHANGED <<ver, shown, where, running, blocked, applied, told, alive, bg, deaths, started, done, takes>>
 
-\* el guion de la decision termina (el pase exige el estado "tomada": una marca .negada lo rechaza)
-Run ==
-  /\ running > 0
+\* el guion de la decision, en tres pasos como en main: pasa el pase (deja su marca), hace su efecto, y el gancho marca
+\* "aplicada". El pase exige "tomada": una marca .negada lo rechaza.
+Start ==
+  /\ running > 0 /\ running \notin started
   /\ LET c == running IN
      IF dec[c] = "tomada" /\ ~blocked
-       THEN /\ dec' = [dec EXCEPT ![c] = "aplicada"]
-            /\ applied' = [applied EXCEPT ![c] = @ + 1]
-            /\ yes' = yes \ {c}
-            /\ UNCHANGED told
+       THEN /\ started' = started \cup {c}
+            /\ UNCHANGED <<dec, yes, told, running>>
        ELSE /\ dec' = [dec EXCEPT ![c] = IF dec[c] = "negada" THEN "negada" ELSE "fallida"]
-            /\ yes' = yes \ {c}
-            /\ told' = told \cup {c}
-            /\ UNCHANGED applied
+            /\ yes' = yes \ {c} /\ told' = told \cup {c} /\ running' = 0
+            /\ UNCHANGED started
+  /\ UNCHANGED <<ver, shown, where, blocked, applied, lies, alive, bg, deaths, done, takes>>
+
+Effect ==
+  /\ running > 0 /\ running \in started /\ running \notin done
+  /\ LET c == running IN
+     IF ~blocked
+       THEN /\ applied' = [applied EXCEPT ![c] = @ + 1] /\ done' = done \cup {c}
+            /\ UNCHANGED <<dec, yes, told, running>>
+       ELSE /\ dec' = [dec EXCEPT ![c] = "fallida"] /\ yes' = yes \ {c} /\ told' = told \cup {c} /\ running' = 0
+            /\ UNCHANGED <<applied, done>>
+  /\ UNCHANGED <<ver, shown, where, blocked, lies, alive, bg, deaths, started, takes>>
+
+Mark ==
+  /\ running > 0 /\ running \in done
+  /\ LET c == running IN
+     /\ dec' = [dec EXCEPT ![c] = "aplicada"] /\ yes' = yes \ {c}
   /\ running' = 0
-  /\ UNCHANGED <<ver, shown, where, blocked, lies, alive, bg, deaths>>
+  /\ UNCHANGED <<ver, shown, where, blocked, applied, told, lies, alive, bg, deaths, started, done, takes>>
+
+Run == Start \/ Effect \/ Mark
 
 \* el gancho muere entre "tomada" y el final (su tope de 60 s, la maquina se duerme, se cierra la herramienta)
 HookDies ==
   /\ running > 0 /\ running' = 0
   /\ deaths < MaxDeaths /\ deaths' = deaths + 1
-  /\ UNCHANGED <<ver, dec, yes, shown, where, blocked, applied, told, lies, alive, bg>>
+  /\ UNCHANGED <<ver, dec, yes, shown, where, blocked, applied, told, lies, alive, bg, started, done, takes>>
 
-\* D1: la toma sin gancho vivo vence y vuelve a pendiente, con aviso
+\* D1 como quedo en main (vencerToma): la toma sin gancho vivo vence cuando alguien la mira: el pedido o `status` de
+\* la sesion que la pidio (viva). El click siguiente tambien la mira, pero pide otro click al cuadro ya contestado: el
+\* modelo no lo cuenta (con WF supondria que siempre llega). Sin guion arrancado vuelve a pendiente
+\* ("el click no aprobo nada"); con guion arrancado queda fallida ("no se si se aplico"). Las dos con aviso.
 Reap ==
   /\ PartD
   /\ \E c \in Codes :
        /\ dec[c] = "tomada" /\ running # c
-       /\ dec' = [dec EXCEPT ![c] = "pendiente"]
+       /\ alive
+       /\ dec' = [dec EXCEPT ![c] = IF c \in started THEN "fallida" ELSE "pendiente"]
        /\ told' = told \cup {c}
        /\ yes' = yes \ {c}
-  /\ UNCHANGED <<ver, shown, where, running, blocked, applied, lies, alive, bg, deaths>>
+  /\ UNCHANGED <<ver, shown, where, running, blocked, applied, lies, alive, bg, deaths, started, done, takes>>
 
 ChangeCommand ==
   /\ ver < MaxVer /\ ver' = ver + 1
-  /\ UNCHANGED <<dec, yes, shown, where, running, blocked, applied, told, lies, alive, bg, deaths>>
+  /\ UNCHANGED <<dec, yes, shown, where, running, blocked, applied, told, lies, alive, bg, deaths, started, done, takes>>
 
 ToggleBlocked ==
   /\ blocked' = ~blocked
-  /\ UNCHANGED <<ver, dec, yes, shown, where, running, applied, told, lies, alive, bg, deaths>>
+  /\ UNCHANGED <<ver, dec, yes, shown, where, running, applied, told, lies, alive, bg, deaths, started, done, takes>>
 
 Close ==
-  /\ alive /\ alive' = FALSE
-  /\ UNCHANGED <<ver, dec, yes, shown, where, running, blocked, applied, told, lies, bg, deaths>>
+  /\ CanClose /\ alive /\ alive' = FALSE
+  /\ UNCHANGED <<ver, dec, yes, shown, where, running, blocked, applied, told, lies, bg, deaths, started, done, takes>>
 
 Next == Ask \/ ClickYes \/ ClickNo \/ Run \/ HookDies \/ Reap \/ ChangeCommand \/ ToggleBlocked \/ Close
 
 Spec == Init /\ [][Next]_vars
-FairSpec == Spec /\ WF_vars(Run) /\ WF_vars(Reap)
+FairSpec == Spec /\ WF_vars(Start) /\ WF_vars(Effect) /\ WF_vars(Mark) /\ WF_vars(Reap)
 
 -----------------------------------------------------------------------------
-\* Nada entra sin click: lo aplicado paso por "tomada", que solo pone el click
-NoApplyWithoutClick == \A c \in Codes : applied[c] > 0 => dec[c] = "aplicada"
+\* Nada entra sin click: cada efecto tiene su toma, y la toma solo la pone un "Si"
+NoApplyWithoutClick == \A c \in Codes : applied[c] <= takes[c]
 
 \* Una decision no se aplica dos veces
 NoDoubleApply == \A c \in Codes : applied[c] <= 1
