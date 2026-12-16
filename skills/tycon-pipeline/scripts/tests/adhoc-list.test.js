@@ -5,6 +5,7 @@
  *
  *   T27 la lista se guarda normalizada y la firma la muestra
  *   T28 una lista inválida se niega antes de pedir la firma; más código que el tope es pasar el tope
+ *   T28d pasar el tope por delegación se niega antes de firmar: el renglón de la lista no se cierra (T-1347)
  *   T29 el motivo con un salto de línea se niega antes de pedir nada
  *   T30 un motivo con varios temas no lo abre la coordinadora ni una pestaña sin permisos
  *   T31 un motivo vago, tampoco
@@ -163,6 +164,28 @@ test('T28 Lista_Invalida_SeNiega — @story-8.174 @ac-25 @ac-26 @ac-27', () => {
   // sobre cupo con el motivo en dos renglones se niega antes del cuadro
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has(firmas.SOBRE_CUPO));
+});
+
+test('T28d SobreCupo_PorDelegacion_NoFirmaNiCierraElRenglon — T-1347: el control del tope corre antes de la firma', () => {
+  // pasar el tope lo elige sólo el click de la persona. Antes, la delegación firmaba (cerraba el renglón de la lista de
+  // firmas) y recién después el guion lo negaba: el renglón desaparecía sin decisión. Ahora se niega antes de firmar
+  const raiz = tmp('t28d-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  const nueve = Array.from({ length: 9 }, (_, i) => `src/f${i}.js`);
+  const r = marker(h, 's28d', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, delegadaPor: 'coord' });
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /pasar el tope lo aprueba s[oó]lo el click/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's28d.json')));
+  const gates = path.join(estado(h), 'gates.log');
+  const firmado = fs.existsSync(gates) ? fs.readFileSync(gates, 'utf8') : '';
+  assert.doesNotMatch(firmado, /adhoc-lane:sobre-cupo-signed/, 'la delegación no firma lo que el guion niega después');
+  // con «hecho y avisado» (pestaña sin permisos), tampoco
+  const h2 = tmp('home-');
+  const av = marker(h2, 's28e', ['adhoc', 'set', pedido({ allowedFiles: nueve })], { cwd: dir, via: 'avisado' });
+  assert.notEqual(av.status, 0, av.stderr);
+  const g2 = path.join(estado(h2), 'gates.log');
+  assert.doesNotMatch(fs.existsSync(g2) ? fs.readFileSync(g2, 'utf8') : '', /adhoc-lane:sobre-cupo-signed/);
 });
 
 test('T29 Motivo_ConSaltoDeLinea_SeNiegaAntes — @story-8.174 @ac-27', () => {
