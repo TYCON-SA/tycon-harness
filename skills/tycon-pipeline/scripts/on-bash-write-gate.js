@@ -784,7 +784,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     };
     const texto = String(cmd);
     // sin `$` ni comillas invertidas no hay destino sin resolver: no se vuelve a leer el comando (leerlo cuesta)
-    for (const t of /[$`]/.test(texto) ? [...extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }), ...trasCdSinResolver(cmd)] : []) {
+    for (const t of (/[$`]/).test(texto) ? [...extractWriteTargets(cmd, { keep: () => true, cuentas: event?.tool_name === 'Bash' }), ...trasCdSinResolver(cmd)] : []) {
       if (!/[$`]/.test(t)) continue;
       const ex = expandirRuta(cmd, t);
       const palabras = [];
@@ -871,7 +871,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // archivo del estado o del árbol instalado. Sin mirar el disco: si el comodín puede llegar adentro de una zona, frena
   // las llaves antes que las variables, como el shell: `{<estado>,$NOSE}` tiene una alternativa que se resuelve
   for (const d of resueltos) {
-    for (const alt of /\{[^{}]*,[^{}]*\}/.test(String(d.raw)) ? expandirLlaves(String(d.raw)) : []) {
+    for (const alt of (/\{[^{}]*,[^{}]*\}/).test(String(d.raw)) ? expandirLlaves(String(d.raw)) : []) {
       const ex = expandirRuta(cmdDestinos, alt);
       if (ex.sinResolver.length) continue;
       const x = resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true });
