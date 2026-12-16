@@ -120,6 +120,28 @@ test('LecturaPorOtroPrograma_SegundaLecturaConElComentario_SigueFrenando', (t) =
   assert.ok(r && r.block, `el borrado de la historia frena: ${r && r.block}`);
 });
 
+test('UnaVezPorLectura_LoRecordadoQueApagoUnComentario_LoVuelveADecir', () => {
+  const { unaVezPorLectura } = require(path.join(__dirname, '..', 'lib', 'bash-gate-once.js'));
+  const { modoDeLectura } = require(path.join(__dirname, '..', 'lib', 'bash-gate-targets.js'));
+  const { unaDecision } = require(path.join(__dirname, '..', 'lib', 'bash-gate-decision-memo.js'));
+  const antes = modoDeLectura().apagoAlgo;
+  try {
+    unaDecision(() => {
+      let lecturas = 0;
+      const leer = () => { lecturas++; modoDeLectura({ apagoAlgo: true }); return ['a']; };
+      modoDeLectura({ apagoAlgo: false });
+      unaVezPorLectura('prueba', 'x', leer);
+      // una lectura de adentro (el guion que corre otro guion) empieza con la marca apagada y recibe lo recordado
+      modoDeLectura({ apagoAlgo: false });
+      assert.deepStrictEqual(unaVezPorLectura('prueba', 'x', leer), ['a']);
+      assert.strictEqual(lecturas, 1, 'se leyó una vez');
+      assert.strictEqual(modoDeLectura().apagoAlgo, true, 'lo recordado vuelve a decir que apagó un comentario: si no, no hay segunda lectura');
+    });
+  } finally {
+    modoDeLectura({ apagoAlgo: antes });
+  }
+});
+
 // ── si el repo tiene historias, una vez por comando (T-1175) ─────────────────────────────────────────────────────────
 
 const descubridor = require(path.join(__dirname, '..', 'lib', 'story-discovery.js'));

@@ -828,9 +828,6 @@ test('harness: el portón le cree al criterio del arnés, no a la carpeta — en
   assert.notEqual(frenoDeStory(tcg, path.join(producto, 'specs', '9-9.md')).kind, 'harness');
 });
 
-// El criterio se busca también por su nombre actual, no sólo por el de antes del renombre. En el equipo anda por
-// el reemplazo que deja el renombre; en una copia sin reemplazos el portón caería al nombre de carpeta sin decirlo.
-// Con un arnés que trae sólo `harness-repo.js`, el clon tiene que ser del arnés (si decidiera la carpeta daría `no-lane`).
 // 🔴 Falla con: en el repo del arnés, sin camino rápido ni historia, cualquier escritura pasa, también la de un freno de
 //    producción o la de la CI (T-1205: un guion de python reescribió un control grave sin que nadie lo aprobara antes).
 //    Lo grave por la regla del camino corto frena y dice cómo pedir el camino rápido; lo demás del arnés sigue pasando
@@ -841,7 +838,7 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
   fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
   // lo que se edita ya existe, como en el repo de verdad
-  for (const rel of ['.github/workflows/ci.yml', '.githooks/pre-commit', 'scripts/hooks/prod-access-guard.js', 'src/a.js', 'guides/story-format.md']) {
+  for (const rel of ['.github/workflows/ci.yml', '.githooks/pre-commit', 'scripts/hooks/prod-access-guard.js', 'src/a.js', 'guides/story-format.md', 'scripts/tests/smoke-secrets.test.js']) {
     fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
     fs.writeFileSync(path.join(clon, rel), 'a\n');
   }
@@ -857,9 +854,33 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   const m = gate.blockMessage({ kind: 'no-lane-high-risk', regla: 'produccion', archivo: 'scripts/hooks/prod-access-guard.js' }, { filePath: path.join(clon, 'scripts/hooks/prod-access-guard.js') });
   assert.match(m, /adhoc set '\{"reason":"<qué y por qué>","datos":"sin-cambio","allowedFiles":\["scripts\/hooks\/prod-access-guard\.js"\]\}'/, 'el cartel da el comando del camino rápido');
   assert.match(m, /regla: produccion/);
+  // una comilla o un `$` en el nombre van escapados: el comando que se firma es el que se lee
+  const raro = gate.blockMessage({ kind: 'no-lane-high-risk', regla: 'controles', archivo: "scripts/hooks/a'b.js", repo: '/r/$x"y' }, { filePath: '/r/x' });
+  assert.ok(raro.includes(`"allowedFiles":["scripts/hooks/a'\\''b.js"]}' --repo "/r/\\$x\\"y"`), raro);
+  // un `.git` vacío adentro del repo no saca de la regla lo que está debajo
+  fs.mkdirSync(path.join(clon, '.github', 'workflows', '.git'));
+  assert.deepStrictEqual(porton(tcg, path.join(clon, '.github/workflows/ci.yml')).kind, 'no-lane-high-risk', 'con un .git de mentira en su carpeta');
+  fs.rmdirSync(path.join(clon, '.github', 'workflows', '.git'));
+  // por un enlace que vive fuera de todo repo, a la carpeta o al archivo grave: cuenta adonde llega
+  const afuera = fs.mkdtempSync(path.join(os.tmpdir(), 'enlace-'));
+  fs.symlinkSync(path.join(clon, 'scripts', 'hooks'), path.join(afuera, 'ganchos'));
+  fs.symlinkSync(path.join(clon, '.githooks', 'pre-commit'), path.join(afuera, 'pc'));
+  for (const rel of ['ganchos/prod-access-guard.js', 'pc']) {
+    assert.deepStrictEqual(porton(tcg, path.join(afuera, rel)).kind, 'no-lane-high-risk', `por el enlace ${rel}`);
+  }
   // por la consola, igual: también el programa de un intérprete que arma la ruta en una variable suya
   // `declarado`: un carril escrito sin su firma, que no abre el portón ni la consola
   const consola = (command, declarado) => enHijo(tcg, `const fs=require('fs'),path=require('path');if(process.env.UNSIGNED_LANE){const f=require(${JSON.stringify(IO)}).adhocPath(process.argv[3],'s-h');fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,JSON.stringify({reason:'sin firma'}));}const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command], declarado ? { UNSIGNED_LANE: '1' } : {});
+  // una carpeta de afuera con una prueba sensible adentro
+  const peligrosa = fs.mkdtempSync(path.join(os.tmpdir(), 'peligrosa-'));
+  fs.writeFileSync(path.join(peligrosa, 'smoke-secrets.test.js'), 'a\n');
+  // una carpeta de afuera que no se puede leer: no apaga la regla para lo demás del comando
+  const bloqueada = fs.mkdtempSync(path.join(os.tmpdir(), 'bloqueada-'));
+  fs.chmodSync(bloqueada, 0o000);
+  // y una con `workflows/ci.yml`: grave sólo si cae en `.github/workflows/`, no un nivel más abajo
+  const flujos = fs.mkdtempSync(path.join(os.tmpdir(), 'flujos-'));
+  fs.mkdirSync(path.join(flujos, 'workflows'));
+  fs.writeFileSync(path.join(flujos, 'workflows', 'ci.yml'), 'a\n');
   for (const cmd of [
     "python3 - <<'EOF'\np = 'scripts/hooks/prod-access-guard.js'\nopen(p, 'w').write('x')\nEOF",
     "sed -i '' 's/a/b/' .github/workflows/ci.yml",
@@ -868,19 +889,66 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     '(cd .githooks && echo x >> pre-commit)',
     'pushd .githooks; echo x >> pre-commit; popd',
     'cd scripts; cd hooks; echo x >> prod-access-guard.js',
+    // hacia la carpeta de un control grave: lo que cae adentro puede pisarlo
+    'cp /tmp/prod-access-guard.js scripts/hooks/',
+    'cp /tmp/prod-access-guard.js scripts/hooks',
+    'mv /tmp/pre-commit .githooks',
+    'install -m 755 /tmp/pre-commit .githooks/',
+    'rsync -a /tmp/arbol/ scripts/',
+    'cp -R /tmp/workflows .github/',
+    'ln -sf /tmp/pre-commit .githooks/',
+    // hacia una carpeta cuenta todo lo de adentro: la prueba sensible de al lado
+    'cp /tmp/nueva.test.js scripts/tests/',
+    'cp /tmp/smoke-secrets.test.js scripts/tests/', 'cp $NOSE scripts/tests/',
+    // lo de adentro de una carpeta cae directo (`/.`), o con la ruta del origen rehecha adentro (`rsync -R`)
+    `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
+    `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
   ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  // hacia una carpeta, el cartel no manda a firmar la carpeta (`adhoc set` la rechaza) ni un archivo de al lado: pide
+  // cada archivo que cae en ella
+  const aCarpeta = consola('cp /tmp/x.js scripts/hooks/').block || '';
+  assert.match(aCarpeta, /"allowedFiles":\["scripts\/hooks\/<cada archivo que cae>"\]/, aCarpeta);
+  assert.match(aCarpeta, /El destino es una carpeta/, aCarpeta);
   // el cartel pide la lista desde la raíz del repo, aunque la sesión esté en una subcarpeta
   const desdeSub = enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:'echo x >> ../.githooks/pre-commit'}},{stateDir:process.argv[2]});process.stdout.write(JSON.stringify({block:String(r&&r.block)}))`, [path.join(clon, 'src')]);
   assert.match(desdeSub.block, /"allowedFiles":\["\.githooks\/pre-commit"\]\}' --repo "[^"]*ES-ARNES[\\/]clon"/, desdeSub.block);
   // un carril escrito sin su firma no es un camino rápido: tampoco por la consola
   for (const cmd of ['echo x >> .githooks/pre-commit', "sed -i '' 's/a/b/' .github/workflows/ci.yml"]) {
     assert.match(consola(cmd, true).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (sin firma)`);
+    // y el cartel dice que la declaración que hay no tiene su firma
+    assert.match(consola(cmd, true).block || '', /sin su firma/, `${cmd} (el cartel lo dice)`);
   }
-  for (const cmd of ['echo x >> guides/story-format.md', "sed -i '' 's/a/b/' src/a.js", 'echo x > /tmp/nota.txt']) {
+  for (const cmd of ['echo x >> guides/story-format.md', "sed -i '' 's/a/b/' src/a.js", 'echo x > /tmp/nota.txt', 'cp /tmp/a.md guides/', 'cp -R /tmp/arbol src',
+    // el comando entero en un paréntesis, con su `cd` a una carpeta de afuera: escribe allá
+    '(cd /tmp/prueba && echo x > .githooks/pre-commit)']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
+  }
+  // corrido como proceso, como lo corre la sesión (no sólo con `require`): la copia a una carpeta común pasa
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'home-p-'));
+  const proc = spawnSync('node', [path.join(SCRIPTS, 'on-bash-write-gate.js')], {
+    cwd: clon, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', session_id: 's-p', cwd: clon, hook_event_name: 'PreToolUse', tool_input: { command: 'cp /tmp/a.md guides/' } }),
+    env: { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: tcg, TCG: '' },
+  });
+  assert.ok(proc.status === 0 && !/RUTA DE RIESGO ALTO/.test(proc.stdout + proc.stderr), `como proceso: ${proc.stdout}${proc.stderr}`);
+  // muchas notas con un `cd` que no se sigue: el riesgo se cuenta en tandas, no una vez por nota y por carpeta (con
+  // cientos de destinos pasaba el plazo del freno)
+  const RP = path.join(SCRIPTS, 'lib', 'risk-paths.js');
+  const notas = `pushd guides; ${Array.from({ length: 150 }, (_, i) => `echo x > n${i}.md`).join('; ')}; popd`;
+  const cuentas = enHijo(tcg, `const rp=require(${JSON.stringify(RP)});const orig=rp.riesgoDeArchivos;let n=0;rp.riesgoDeArchivos=(...a)=>{n++;return orig(...a);};const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify({n,pasa:!(r&&r.block)}))`, [clon, notas]);
+  assert.ok(cuentas.pasa && cuentas.n < 20, `150 notas: ${JSON.stringify(cuentas)}`);
+  // git repone archivo por archivo lo que cambia en una carpeta: cada uno se juzga como cualquier destino
+  const git = (...a) => execFileSync('git', ['-C', clon, '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo.invalid', '-c', 'commit.gpgsign=false', ...a], { stdio: 'ignore' });
+  git('add', '-A'); git('commit', '-q', '--no-verify', '-m', 'uno');
+  fs.writeFileSync(path.join(clon, '.githooks', 'pre-commit'), 'b\n'); git('commit', '-q', '--no-verify', '-am', 'dos');
+  fs.writeFileSync(path.join(clon, '.githooks', 'pre-commit'), 'c\n');
+  for (const cmd of ['git checkout -- .githooks', 'git restore --source=HEAD~1 .githooks', 'git checkout HEAD~1 -- .githooks']) {
+    assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
   }
 });
 
+// El criterio se busca también por su nombre actual, no sólo por el de antes del renombre. En el equipo anda por
+// el reemplazo que deja el renombre; en una copia sin reemplazos el portón caería al nombre de carpeta sin decirlo.
+// Con un arnés que trae sólo `harness-repo.js`, el clon tiene que ser del arnés (si decidiera la carpeta daría `no-lane`).
 test('harness: el criterio del arnés se encuentra por su nombre de hoy, sin el reemplazo del nombre de antes', () => {
   const tcg = tcgDeMentira('harness-repo.js');
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'porton-'));

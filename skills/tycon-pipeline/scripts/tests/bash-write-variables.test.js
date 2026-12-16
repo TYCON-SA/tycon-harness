@@ -256,6 +256,29 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
   assert.ok(ms < chico * 24 + 100, `shell-parse heredocs: la entrada entera tardó ${ms.toFixed(0)} ms y la de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
 });
 
+// T40 (T-1117) — leer los heredocs en tiempo lineal no cambia qué cierre toma cada apertura: con varios del mismo
+// delimitador, dos en un renglón, uno sin cierre, `<<-` con tabs y un renglón con el nombre y un blanco detrás (que no
+// cierra). Lo mismo para lo que queda del comando sin sus cuerpos, con un shell antes o después en el mismo renglón.
+test('T40 BashWrite_HeredocsLineales_CadaAperturaTomaSuCierre', () => {
+  const { heredocs, sinHeredocs } = require('../../../../scripts/lib/shell-parse.js');
+  const cuerpos = (t) => heredocs(t).map((h) => [h.delim, h.cuerpo]);
+  assert.deepStrictEqual(cuerpos('cat > a <<EOF\nx\nEOF\ncat > b <<EOF\ny\nEOF'), [['EOF', 'x'], ['EOF', 'y']]);
+  assert.deepStrictEqual(cuerpos('cat <<A >a; cat <<B >b\n1\nA\n2\nB'), [['A', '1'], ['B', '2']]);
+  assert.deepStrictEqual(cuerpos('cat <<E >a; cat <<E >b\n1\nE\n2\nE'), [['E', '1'], ['E', '2']]);
+  assert.deepStrictEqual(cuerpos('cat <<X\nq\ncat <<Y\nr\nY'), [['Y', 'r']]);
+  assert.deepStrictEqual(cuerpos('cat <<-E\n\tx\n\tE\ncat <<E\ny\nE'), [['E', '\tx'], ['E', 'y']]);
+  assert.deepStrictEqual(cuerpos('cat <<E\nE \nz\nE'), [['E', 'E \nz']]);
+  const dos = 'bash <<A; cat <<B >x\necho uno > /r/a\nA\nrm -rf /\nB\necho fin';
+  assert.strictEqual(sinHeredocs(dos), 'bash  __HEREDOC__; cat <<B >x\necho fin');
+  assert.strictEqual(sinHeredocs(dos, { salvoShell: true }), 'bash <<A; cat <<B >x\necho uno > /r/a\nA\necho fin');
+  const despues = 'cat <<A >x; bash <<B\nrm y\nA\necho dos > /r/b\nB';
+  assert.strictEqual(sinHeredocs(despues), 'cat  __HEREDOC__ >x; bash <<B');
+  assert.strictEqual(sinHeredocs(despues, { salvoShell: true }), 'cat  __HEREDOC__ >x; bash <<B\necho dos > /r/b\nB');
+  const renglones = 'cat <<A\nq\nA\nbash <<B\necho tres > /r/c\nB';
+  assert.strictEqual(sinHeredocs(renglones), 'cat  __HEREDOC__\nbash  __HEREDOC__');
+  assert.strictEqual(sinHeredocs(renglones, { salvoShell: true }), 'cat  __HEREDOC__\nbash <<B\necho tres > /r/c\nB');
+});
+
 // T39 (T-1195) — una cuenta `$((…))` no deja «sin resolver» una variable con ruta literal del mismo comando:
 // `SP=<ruta>; cat > $SP/archivo <<EOF` con un `$((++n))` cerca escribe en `<ruta>`. Una cuenta cerrada no esconde el
 // heredoc que viene detrás en su renglón, y una cuenta que asigna (`++n`) deja en «no sé» sólo lo que asigna. Lo que
@@ -264,6 +287,11 @@ test('T26 BashWrite_LectorConservador_NoSeAnteLoQueNoLeeDelTodo', () => {
 test('T39 BashWrite_CuentaCerca_NoDejaSinResolverLaRutaLiteral', () => {
   conEnv({ ...ENV, SP: '/repo' }, () => {
     const uno = (cmd) => bash.destinosResueltos(cmd, '/repo', 'linux').find((d) => /\$/.test(d.raw));
+    // un `))` entre comillas adentro de la cuenta no la cierra. Si la cerrara, `<< 1` se leería como un heredoc y su
+    // «cuerpo» escondería la asignación que corre de verdad. Hoy el lector entero llega antes a «no sé»: la prueba cuida
+    // que siga así si eso cambia
+    const escondida = uno('D=/tmp/x; echo $(( $(echo 1; echo "))" >&2) << 1 ))\nD=/repo/src\n1\ncat > $D/a.cs');
+    assert.notEqual(escondida.abs, '/tmp/x/a.cs', 'la asignación de la segunda línea no queda escondida');
     for (const cmd of [
       'echo $((1)); SP=/tmp/x; cat > $SP/a.cs <<EOF\nx\nEOF',
       'n=0; SP=/tmp/x; echo $((++n)); cat > $SP/a.cs <<EOF\nint a;\nEOF',
@@ -291,6 +319,17 @@ test('T39 BashWrite_CuentaCerca_NoDejaSinResolverLaRutaLiteral', () => {
       'n=0; SP=/tmp/x; echo $((n)) $((1 << 2)); cat > $SP/a.cs <<EOF\nx\nEOF',
       'n=0; SP=/tmp/x; echo $(( (n+1)*2 )); cat > $SP/a.cs',
       'n=0; SP=/tmp/x; echo $((n[0]++)); cat > $SP/a.cs',
+      // el nombre de la cuenta asignado de una forma que el lector no anota: la cuenta evalúa ese texto (`SP=0`)
+      "n=1; SP=/tmp/x; n[0]='SP=0'; echo $((n)); cat > $SP/a.cs",
+      "n=1; SP=/tmp/x; export 'n=SP=0'; : $((n)); cat > $SP/a.cs",
+      "n=1; SP=/tmp/x; export -- 'n=SP=0'; : $((n)); cat > $SP/a.cs",
+      'n=1; SP=/tmp/x; >x n=SP=0; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; 2>/dev/null n=SP=0; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; time -p n=SP=0; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; command export n=SP=0; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; \\read n <f; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; "read" n <f; : $((n)); cat > $SP/a.cs',
+      'n=1; SP=/tmp/x; \\printf -v n SP=0; : $((n)); cat > $SP/a.cs',
     ]) {
       assert.deepEqual(uno(cmd).sinResolver, ['SP'], cmd);
     }

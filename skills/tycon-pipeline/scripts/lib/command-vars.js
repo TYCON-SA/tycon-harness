@@ -262,19 +262,20 @@ function sinCuerposDeHeredoc(cmd) { return analizarHeredocs(cmd).texto; }
 const RESTO_DE_APERTURA = /<<(?!<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\1(?=[\s;&|()<>]|$)/y;
 
 /**
- * Dónde empieza cada `<<` de una línea que el shell abre como heredoc: no entre comillas, no en `<<<`, no detrás de un
- * `$((` de la misma línea, y con la palabra sin pegarse a una comilla. Lee lo mismo que
- * `/(?<=(?:^|\n)(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*)(?<!\$\(\([^\n]*)(?<!<)<<(?!<)…/g`, pero esas miradas hacia atrás
- * recorren la línea desde el principio por cada `<<`: con miles en una línea tardan el cuadrado. Acá la línea se recorre
- * una vez, llevando si se está entre comillas y si ya pasó un `$((`.
+ * Dónde empieza cada `<<` de una línea que el shell abre como heredoc: no entre comillas, no en `<<<`, no adentro de una
+ * cuenta `$(( … ))` (ahí es un desplazamiento), y con la palabra sin pegarse a una comilla. La línea se recorre una vez,
+ * llevando si se está entre comillas y cuántos paréntesis de la cuenta siguen abiertos: una cuenta ya cerrada
+ * (`echo $((n+1)); cat > $SP/a <<EOF`) no esconde el heredoc que sigue (T-1195). Una cuenta sin cierre en la línea
+ * esconde el resto, del lado seguro.
  */
 function aperturasQueAbren(linea) {
   const out = new Set();
   let comilla = null;
-  let trasCuenta = false;
+  let cuenta = 0;              // los paréntesis abiertos de la cuenta `$((` en curso; 0 es fuera de una cuenta
+  let comillaDeLaCuenta = null;
   for (let j = 0; j < linea.length; j++) {
     const c = linea[j];
-    if (c === '<' && linea[j + 1] === '<' && linea[j - 1] !== '<' && !comilla && !trasCuenta) {
+    if (c === '<' && linea[j + 1] === '<' && linea[j - 1] !== '<' && !comilla && !cuenta) {
       RESTO_DE_APERTURA.lastIndex = j;
       const m = RESTO_DE_APERTURA.exec(linea);
       if (m) {
@@ -285,7 +286,9 @@ function aperturasQueAbren(linea) {
       }
     }
     if (comilla) { if (c === comilla) comilla = null; } else if (c === '"' || c === "'") comilla = c;
-    if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') trasCuenta = true;
+    // un paréntesis entre comillas adentro de la cuenta (`echo "))"` en un `$(…)` suyo) no abre ni cierra: se cuentan
+    // sólo los que están como la cuenta, entre las mismas comillas que su `$((` (ninguna, o las dobles de `"$((…))"`)
+    if (cuenta) { if (comilla === comillaDeLaCuenta) { if (c === '(') cuenta++; else if (c === ')') cuenta--; } } else if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') { cuenta = 2; comillaDeLaCuenta = comilla; j += 2; }
   }
   return out;
 }
@@ -333,8 +336,10 @@ function fueraDeComillas(s) {
  * Un desplazamiento (`1 << 2`) también cuenta como «no sé»: el lector de heredocs lo confunde con una apertura.
  * Una variable adentro (`$((e))`, `$(( N0 ))`) se evalúa como cuenta: si vale `D=0`, asigna. Sólo se la deja pasar en
  * el `echo` o `printf` final del comando, sin redirección: lo que asigne ahí ya no cambia ningún destino.
+ * Con `leidas`, una cuenta que se lee entera (`cuentaLeida`) no cuenta acá: va a `leidas`, y `asignaciones` decide si
+ * cambia sólo los nombres que asigna a la vista (T-1195).
  */
-function aritmeticaQueAsigna(s) {
+function aritmeticaQueAsigna(s, leidas = null) {
   const f = fueraDeComillas(s);
   const corte = Math.max(f.lastIndexOf(';'), f.lastIndexOf('&'), f.lastIndexOf('|'), f.lastIndexOf('\n'));
   const cola = f.slice(corte + 1);
@@ -344,26 +349,107 @@ function aritmeticaQueAsigna(s) {
     let k = i + 1;
     for (; k < s.length; k++) { if (s[k] === '(') prof++; else if (s[k] === ')' && --prof === 0) break; }
     if (k >= s.length) return true;
-    let cuenta = s.slice(i + 3, k - 1);
+    const cruda = s.slice(i + 3, k - 1);
+    let cuenta = cruda;
     for (let antes = null; antes !== cuenta;) { antes = cuenta; cuenta = cuenta.replace(/\$\([^()]*\)/g, '0'); }
-    if (/[()]/.test(cuenta) || /(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cuenta)) return true;
-    if (/[A-Za-z_]/.test(cuenta) && i < desdeLaCola) return true;
+    const asigna = /[()]/.test(cuenta) || /(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cuenta) || (/[A-Za-z_]/.test(cuenta) && i < desdeLaCola);
+    if (!asigna) continue;
+    const leida = leidas ? cuentaLeida(cruda) : null;
+    if (!leida) return true;
+    leidas.set(i, { pos: i, ...leida });
   }
   return false;
 }
 
-/** ¿El lector no puede decir nada seguro de las variables de este comando? */
-function noSeLee(s, sinCierre = false) {
+// lo que asigna a la vista una cuenta: `++n`, `--n`, `n++`, `n--`, `n = …`, `n += …` (y los demás `op=`)
+const ASIGNA_EN_CUENTA = /(?:\+\+|--)[ \t]*([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:\+\+|--|[-+*/%&|^]?=(?!=))/g;
+/**
+ * Una cuenta de sólo nombres, números y operadores, sin paréntesis, `$`, comillas, corchetes ni desplazamientos:
+ * `{ asigna, usa }`, los nombres que asigna a la vista y todos los que nombra. Cualquier otra forma, `null` («no sé»).
+ * Que no asigne nada más depende de lo que valen los que usa: si uno vale un texto (`e='D=0'`), la cuenta lo evalúa y
+ * asigna. Eso lo mira `asignaciones`, que sabe qué vale cada uno.
+ */
+function cuentaLeida(cuenta) {
+  if (/[^A-Za-z0-9_ \t+\-*/%&|^!~<>=?:,]/.test(cuenta) || /<<|>>/.test(cuenta)) return null;
+  const asigna = [];
+  const resto = cuenta.replace(ASIGNA_EN_CUENTA, (m, antes, despues) => { asigna.push(antes || despues); return ' 0 '; });
+  if (/(^|[^=!<>])=(?!=)|\+\+|--/.test(resto)) return null;
+  return { asigna, usa: [...new Set(cuenta.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])] };
+}
+
+/** El texto con cada cuenta `$(( … ))` en blancos del mismo largo: las posiciones de lo demás no cambian. */
+function sinCuentas(s) {
+  let out = '';
+  let desde = 0;
+  for (let i = s.indexOf('$(('); i >= 0; i = s.indexOf('$((', desde)) {
+    let prof = 0;
+    let k = i + 1;
+    for (; k < s.length; k++) { if (s[k] === '(') prof++; else if (s[k] === ')' && --prof === 0) break; }
+    out += s.slice(desde, i) + ' '.repeat(Math.min(k, s.length - 1) - i + 1);
+    desde = k + 1;
+  }
+  return out + s.slice(desde);
+}
+
+/**
+ * Las cuentas leídas (`cuentaLeida`) cambian sólo los nombres que asignan si cada nombre que usan vale un entero: su
+ * primera asignación del comando está antes de la cuenta, quedó puesta y es un número, y todas las demás son números o
+ * una cuenta (`n=$((n+1))`). Entonces los que asignan quedan en «no sé» desde la cuenta, y lo demás se sigue leyendo.
+ * Si no, como antes: el comando no se lee (la lista vuelve con `noSe`, y `lecturaDe` no mira ni el ambiente). Devuelve la
+ * lista nueva.
+ */
+function conCuentasLeidas(out, leidas, s) {
+  if (!leidas.size) return out;
+  // cada vez que un nombre que usan aparece suelto en el comando (fuera de las cuentas, sin `$` ni `{` delante) tiene que
+  // ser una asignación que el lector anotó: `n[0]=…`, `export 'n=…'`, `read n`, `printf -v n`, `>x n=…` le ponen un
+  // texto que la cuenta evalúa, y el lector no lo ve
+  const fuera = sinCuentas(s);
+  const anotadas = new Set(out.map((a) => `${a.nombre}\0${a.pos}`));
+  const sueltoSinAnotar = (nombre) => {
+    const re = new RegExp(`(?<![\\w$\\{])${nombre}(?!\\w)`, 'g');
+    for (let m; (m = re.exec(fuera));) if (!anotadas.has(`${nombre}\0${m.index}`)) return true;
+    return false;
+  };
+  const entera = (a) => /^[+-]?[0-9]+$/.test(a.valor) || /^\$\(\([^()$`'"]*\)\)$/.test(a.valor);
+  // por nombre, una sola pasada: su primera asignación y si todas valen un entero (con un recorrido por cuenta, la
+  // lectura crecía al cubo con un contador en cada renglón)
+  const porNombre = new Map();
+  for (const a of out) {
+    const p = porNombre.get(a.nombre);
+    if (!p) porNombre.set(a.nombre, { primera: a, enteras: entera(a) });
+    else { if (a.pos < p.primera.pos) p.primera = a; if (!entera(a)) p.enteras = false; }
+  }
+  const valen = [...leidas.values()].every((c) => c.usa.every((nombre) => {
+    const p = porNombre.get(nombre);
+    return !!p && p.enteras && p.primera.pos < c.pos && p.primera.cierta && /^[+-]?[0-9]+$/.test(p.primera.valor) && !sueltoSinAnotar(nombre);
+  }));
+  if (!valen) {
+    const todas = out.map(({ nombre, valor, pos }) => ({ nombre, valor, pos, cierta: false }));
+    todas.bucles = out.bucles;
+    todas.noSe = true;
+    return todas;
+  }
+  const mas = [...leidas.values()].flatMap((c) => c.asigna.map((nombre) => ({ nombre, valor: '', pos: c.pos, cierta: false })));
+  const juntas = [...out, ...mas].sort((a, b) => a.pos - b.pos);
+  juntas.bucles = out.bucles;
+  return juntas;
+}
+
+/**
+ * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
+ * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
+ */
+function noSeLee(s, sinCierre = false, leidas = null) {
   if (sinCierre || ilegible(s)) return true;
   // una barra invertida pegada a un salto de línea: como continuación junta palabras (`D\<salto>=src` es `D=src`,
   // `echo y\<salto>done` no cierra el bucle), y escapada (`\\<salto>`) el salto corta la sentencia. El lector no cuenta
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
   // sobre el texto CRUDO: estas dos asignan en el shell actual aunque vayan entre comillas dobles
-  if (aritmeticaQueAsigna(s) || /\$\{[A-Za-z_][A-Za-z0-9_]*:?=/.test(s)) return true;
+  if (aritmeticaQueAsigna(s, leidas) || /\$\{[A-Za-z_][A-Za-z0-9_]*:?=/.test(s)) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
-    || aritmeticaQueAsigna(f)                             // aritmética que asigna
+    || aritmeticaQueAsigna(f, leidas && new Map())        // aritmética que asigna
     || /(^|[\s;&|(])[{}](?=\s|;|$)/.test(f)              // llaves: bloque o cuerpo de función
     || /\b[A-Za-z_][A-Za-z0-9_]*[ \t]*\([ \t]*\)/.test(f) // definición de función
     || /(^|[\s;&|(])function\s+[A-Za-z_]/.test(f)
@@ -380,12 +466,25 @@ function noSeLee(s, sinCierre = false) {
  * Las asignaciones que el shell deja puestas, en orden: `[{ nombre, valor, pos, cierta }]`.
  * `cierta: false` = puede no haber quedado puesta (la variable pasa a «no sé» desde ahí). Una pasada, lineal.
  */
+// Las del último comando: el freno las pide una vez por destino, y con un contador por renglón leerlas cada vez crecía con
+// el cuadrado del largo. Dependen sólo del texto; quien las recibe se lleva una copia, que puede cambiar
+let ultimasAsignaciones = null;
 function asignaciones(cmd) {
+  if (!ultimasAsignaciones || ultimasAsignaciones.cmd !== cmd) ultimasAsignaciones = { cmd, out: asignacionesDelTexto(cmd) };
+  const o = ultimasAsignaciones.out;
+  const copia = o.map((a) => ({ ...a }));
+  copia.bucles = o.bucles;
+  if (o.noSe) copia.noSe = true;
+  return copia;
+}
+
+function asignacionesDelTexto(cmd) {
   const s = sinCuerposDeHeredoc(cmd);
   const out = [];
   // Un comando que no se lee del todo o que define una función: ninguna de sus asignaciones es segura (y expandirRuta
   // ni siquiera mira el ambiente: una función puede cambiar la variable cuando se la llama).
-  const todasInciertas = noSeLee(s);
+  const leidas = new Map();
+  const todasInciertas = noSeLee(s, false, leidas);
   let i = 0;
   let subshell = 0;          // ( … ) que no es $( … )
   let bloque = 0;            // if/for/while/until/case … fi/done/esac
@@ -444,8 +543,11 @@ function asignaciones(cmd) {
         for (; k < n; k++) {
           const ch = s[k];
           if (q) { if (ch === q) q = null; continue; }
+          // lo escapado (`\(`, `\;`) es texto: ni abre ni corta. Un blanco escapado sigue cortando: ese valor no se lee
+          if (ch === '\\' && !/\s/.test(s[k + 1] || '')) { k++; continue; }
           if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
           if (ch === '$' && s[k + 1] === '(') { prof++; k++; continue; }
+          if (ch === '(' && prof > 0) { prof++; continue; }   // el segundo paréntesis de `$((`
           if (ch === ')' && prof > 0) { prof--; continue; }
           if (prof === 0 && /[\s;&|)]/.test(ch)) break;
         }
@@ -504,7 +606,7 @@ function asignaciones(cmd) {
   // un `do` sin su `done` (el comando se cortó, o el lector no lo vio): el cuerpo llega hasta el final
   for (const ini of abiertos) bucles.push([ini, n]);
   out.bucles = bucles;
-  return out;
+  return todasInciertas ? out : conCuentasLeidas(out, leidas, s);
 }
 
 /**
@@ -748,7 +850,10 @@ let ultimaLectura = null;
 function lecturaDe(cmd) {
   if (ultimaLectura && ultimaLectura.cmd === cmd) return ultimaLectura;
   const h = analizarHeredocs(cmd);
-  ultimaLectura = { cmd, h, sinLeer: noSeLee(h.texto, h.sinCierre) };
+  const leidas = new Map();
+  // una cuenta que asigna y no se lee del todo (`conCuentasLeidas`): el comando no se lee, como cualquier otra forma
+  const sinLeer = noSeLee(h.texto, h.sinCierre, leidas) || (leidas.size > 0 && asignaciones(cmd).noSe === true);
+  ultimaLectura = { cmd, h, sinLeer };
   return ultimaLectura;
 }
 
