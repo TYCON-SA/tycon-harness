@@ -103,7 +103,8 @@ function on(argv, { home = os.homedir(), exigir, propia, aviso = avisar } = {}) 
     if (['delegacion', 'revision', 'avisado', 'automatica'].includes(via)) return { codigo: 1, motivo: `la llave la pone sólo una persona, con su click o su terminal (no por ${via})` };
     return null;
   };
-  if (p.problema && !process.env.TYCON_SIGN_PRECHECK) { console.error(`🔒 owner-key on: ${p.problema}`); return 2; }
+  // un pedido que no vale no llega a la firma, tampoco en el chequeo previo: el guion lo niega antes de preguntar
+  if (p.problema) { console.error(`🔒 owner-key on: ${p.problema}`); return 2; }
   const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const r = (exigir || ow.exigir)({ firma: FIRMA, argv: process.argv.slice(1), resumen: p.valor ? resumenDe(p.valor) : '', propia, antes });
   if (r.codigo !== 0) { console.error(`🔒 owner-key on: la llave no se puso — ${r.motivo}`); return r.codigo === 2 ? 2 : 1; }
