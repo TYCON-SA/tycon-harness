@@ -958,8 +958,9 @@ Lo que no se delega (ni lo abre «hecho y avisado» una pestaña sin permisos), 
 - un camino rápido que toca una ruta de riesgo alto.
 
 El límite de la consola: el portón de edición ve las herramientas de edición y lo que lee de la consola; lo que no ve
-(un archivo movido o generado por un programa) lo frena el freno de guardar, que compara todo lo que cambió contra la
-lista y nombra lo que sobra. Un carril delegado, además, no guarda nada de lo sensible.
+(un archivo movido o generado por un programa, o escrito por un guion) lo frena el freno de guardar, que compara todo lo
+que cambió contra la lista y nombra lo que sobra: un commit con un archivo fuera de la lista no pasa, en el repo del
+carril y también en uno que el carril no mide. Un carril delegado, además, no guarda nada de lo sensible.
 
 **Apilar sobre otro pedido.** Traer a la rama del carril otra rama del mismo repo que tiene su pedido abierto (un arreglo
 que depende de otro que todavía no entró a main) es integración, no trabajo propio: lo que esa rama trajo y quedó igual

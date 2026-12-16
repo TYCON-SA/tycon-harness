@@ -1974,6 +1974,10 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
   // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
   // siempre con el carril abierto (abajo)
+  // un commit en un repo que el carril no mide, con archivos fuera de la lista (escritos por un guion: el portón de edición
+  // no los vio), tampoco pasa (T-1234)
+  const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz) : null;
+  if (enOtro) return enOtro;
   if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return f && f.pregunta ? { pregunta: f.pregunta } : null; }
   const { pantalla, datos } = v;
   const de = `del camino rápido «${String(a.reason).slice(0, 160)}»`;
@@ -2450,6 +2454,43 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   }
   if (!fuera.length) return null;
   if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
+  const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+}
+
+/**
+ * Un carril con lista tampoco commitea en un repo que no mide (T-1234, decisión del dueño del 15/12): el portón de edición
+ * frena escribir ahí, pero no ve lo que escribe un guion o un intérprete. Lo preparado y lo cambiado con seguimiento de
+ * ese repo pasa por la misma comparación que una edición (el laboratorio de un cazador pasa, como al editar). Lo que
+ * git no contesta no pasa. `{ texto }` o null; sin lista, null.
+ */
+function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
+  if (!a || !Array.isArray(a.allowedFiles) || !commits.length) return null;
+  const LISTA = require('./adhoc-list.js');
+  const io = require('./story-gate-io.js');
+  const gate = require('./story-gate.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  const delegado = a.via === 'delegacion' || a.via === 'avisado';
+  const fuera = [];
+  const vistos = new Set();
+  for (const c of commits) {
+    let r = null;
+    try { r = raiz(c.dir); } catch (_) { r = null; }
+    if (!r || repos.includes(r) || vistos.has(r)) continue;
+    vistos.add(r);
+    const preparados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '-z']);
+    const cambiados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '-z']);
+    if (preparados === null || cambiados === null) {
+      io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: no pude medir el commit en otro repo (${r})` });
+      return { texto: `🔒 GUARDAR: no pude medir qué guarda este commit en ${r}, un repo que el camino corto no mide. Sin medir no guarda: arreglá eso y repetí el comando.` };
+    }
+    for (const rel of new Set([...preparados.split('\0'), ...cambiados.split('\0')].filter(Boolean))) {
+      const abs = path.join(r, rel);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+    }
+  }
+  if (!fuera.length) return null;
+  io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista en otro repo`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
   return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
 }
