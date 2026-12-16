@@ -377,14 +377,14 @@ function reviewersRound(marker, { aunConHallazgos = false, textosConVueltaChica 
 }
 
 /**
- * La hora del sello de la última vuelta de revisores que sus revisores vieron entera (review-rounds.js
+ * La hora del sello de la última vuelta de revisores que sus revisores vieron entera (round-seen.js
  * `rondaVistaEntera`: su foto con los sellos de esa vuelta y cada revisor esperado lanzado después de sellarla), en
  * milisegundos, o null. Se busca con la sesión del marcador; ante cualquier duda, null.
  */
 function selloDeLaUltimaVistaEntera(marker) {
   try {
     if (!marker || !marker.sessionId) return null;
-    const rr = require('./review-rounds.js');
+    const rr = require('./round-seen.js');
     const ft = require('./frozen-tree.js');
     const stateDir = require('./state-dir.js').stateDir(require('os').homedir());
     const sid = String(marker.sessionId).replace(/[/\\]/g, '_');
