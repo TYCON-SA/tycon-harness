@@ -332,6 +332,59 @@ test('D4 (N4): una fallida se vuelve a preguntar con el mismo comando y pide un 
   assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
 });
 
+test('T-1346 (N6): el guion que sale con 0 la deja aplicada aunque su gancho muera, y D4 no la aplica otra vez', (t) => {
+  const { EventEmitter } = require('events');
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  // el gancho la tomó, el guion pasó el pase e hizo su efecto, y el gancho murió antes de marcarla aplicada
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const guion = Object.assign(new EventEmitter(), { pid: 999998 });
+  assert.equal(od.aplicadaAlSalir({ casa, codigo: r.codigo, proceso: guion }), true);
+  guion.emit('exit', 0);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+  // quien la mira con el gancho y el guion muertos no la vence a «no sé si se aplicó»
+  const e = od.estado({ casa, codigo: r.codigo, vivo: MUERTO });
+  assert.equal(e.estado, 'aplicada');
+  assert.equal(e.aviso, undefined);
+  // y pedirla de nuevo con el mismo comando no saca otro cuadro (antes: fallida → D4 → otro «Sí» → aplicada dos veces)
+  const otra = pedir(casa, { vivo: MUERTO });
+  assert.equal(otra.ok, false);
+  assert.match(otra.motivo, /ya está aplicada/);
+});
+
+test('T-1346: el guion que sale distinto de 0 no marca nada, y la toma sigue el camino de siempre', (t) => {
+  const { EventEmitter } = require('events');
+  const casa = casaNueva(t);
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo, { guion: 999998 });
+  const guion = Object.assign(new EventEmitter(), { pid: 999998 });
+  od.aplicadaAlSalir({ casa, codigo: r.codigo, proceso: guion });
+  guion.emit('exit', 1);
+  assert.equal(od.estadoDe(casa, r.codigo), 'tomada');
+  assert.equal(od.estado({ casa, codigo: r.codigo, vivo: MUERTO }).estado, 'fallida');
+  // un código que no se lee no registra nada
+  assert.equal(od.aplicadaAlSalir({ casa, codigo: '../x', proceso: guion }), false);
+});
+
+test('T-1346: exigir con el pase deja la decisión aplicada al salir el guion con 0', (t) => {
+  const casa = casaNueva(t);
+  const r = pedir(casa, { cwd: process.cwd() });
+  clickDelGancho(casa, r.pregunta);
+  const cuantos = process.listenerCount('exit');
+  od.alClick({ casa, sesion: SES, salida: salida(r.pregunta, oa.APRUEBA), herramienta: HERRAMIENTA, correr: () => {
+    const v = ow.exigir({ firma: 'adhoc-lane', argv: [path.join(casa, 'marker.js'), ...ARGS], casa, propia: SES, anotar: () => {}, notificar: () => {},
+      env: { [od.PASE]: r.codigo } });
+    assert.equal(v.codigo, 0, v.motivo);
+    return { ok: false, status: null, salida: 'el gancho se cortó' };
+  } });
+  // el guion registró su marca para la salida; la prueba la corre sin salir del proceso
+  assert.equal(process.listenerCount('exit'), cuantos + 1);
+  const alSalir = process.listeners('exit').pop();
+  process.removeListener('exit', alSalir);
+  alSalir(0);
+  assert.equal(od.estadoDe(casa, r.codigo), 'aplicada');
+});
+
 test('D2 (N2): el click de la coordinadora confirmada aplica la decisión de una sesión de fondo, y el pase lee su click', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa);
@@ -839,4 +892,43 @@ test('owner-key: la llave se pide desde el cuadro con lo que dice su guion, y el
   } });
   assert.match(otra.motivo, /es de owner-key, no de emergency/);
   assert.equal(pase.ok, true, pase.motivo);
+});
+
+test('T-1345 (N5): owner-next vence la toma sin gancho de una sesión cerrada y le avisa a la persona una vez', (t) => {
+  const C = require('../tools/coordination.js');
+  const casa = casaNueva(t);
+  const cerrada = (sid) => (sid === SES ? false : true);
+  // «Sí» al cuadro, el gancho murió antes de correr el guion, y la sesión se cerró: nadie más la mira
+  const r = pedir(casa);
+  tomaHuerfana(casa, r.codigo);
+  let avisos = C.closedSessionDecisions({ home: casa, vive: cerrada, ahora: AHORA });
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], new RegExp(`decisión ${r.codigo} de la sesión ${SES}, que se cerró`));
+  assert.match(avisos[0], /su «Sí» no aplicó nada/);
+  assert.equal(od.estadoDe(casa, r.codigo), 'pendiente');
+  assert.deepEqual(C.closedSessionDecisions({ home: casa, vive: cerrada, ahora: AHORA }), [], 'se dice una vez');
+  // con un guion que arrancó y murió: no se sabe si aplicó
+  const casa2 = casaNueva(t);
+  const r2 = pedir(casa2);
+  tomaHuerfana(casa2, r2.codigo, { guion: 999998 });
+  avisos = C.closedSessionDecisions({ home: casa2, vive: cerrada, ahora: AHORA });
+  assert.match(avisos[0], /no se sabe si su «Sí» la aplicó/);
+  assert.equal(od.estadoDe(casa2, r2.codigo), 'fallida');
+  // la toma de una sesión viva, o de una que no se sabe si vive, no se toca: la mira su sesión
+  const casa3 = casaNueva(t);
+  const r3 = pedir(casa3);
+  tomaHuerfana(casa3, r3.codigo);
+  assert.deepEqual(C.closedSessionDecisions({ home: casa3, vive: () => true, ahora: AHORA }), []);
+  assert.deepEqual(C.closedSessionDecisions({ home: casa3, vive: () => null, ahora: AHORA }), []);
+  assert.equal(od.estadoDe(casa3, r3.codigo), 'tomada');
+  // y el texto de owner-next lo dice como aviso
+  const texto = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [], huerfanos: [], decisionesCerradas: avisos }, 'ses-coord');
+  assert.match(texto, /Aviso: La decisión .* que se cerró, quedó sin terminar/);
+  // una toma que no se lee se dice como problema, no se saltea callada
+  const casa4 = casaNueva(t);
+  fs.mkdirSync(od.carpeta(casa4), { recursive: true });
+  fs.writeFileSync(path.join(od.carpeta(casa4), 'abcdef012345.tomada'), '{}\n');
+  const problemas = [];
+  assert.deepEqual(C.closedSessionDecisions({ home: casa4, vive: cerrada, ahora: AHORA, problemas }), []);
+  assert.match(problemas.join(' '), /una decisión tomada no se lee/);
 });

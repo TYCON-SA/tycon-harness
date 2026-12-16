@@ -241,6 +241,7 @@
 /scripts/lib/platform/work-items-config.js @TYCON-SA/harness-owners
 /scripts/lib/pr-keeper-pause.js @TYCON-SA/harness-owners
 /scripts/lib/pr-messages.js @TYCON-SA/harness-owners
+/scripts/lib/pr-open-tip.js @TYCON-SA/harness-owners
 /scripts/lib/pre-bash-group.js @TYCON-SA/harness-owners
 /scripts/lib/pre-bash-member.js @TYCON-SA/harness-owners
 /scripts/lib/private-inventory.js @TYCON-SA/harness-owners

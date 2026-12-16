@@ -1042,6 +1042,8 @@ test('harness: sin carril, lo grave por un comodín o por un nombre armado frena
     "sed -i '' 's/a/b/' .gith*/workflows/ci.yml", 'echo x >> .github/*/ci.yml', "sed -i '' 's/a/b/' scripts/hooks/*.js",
     'echo x >> scripts/hooks/prod-*', 'echo x >> scripts/hooks/pr?d-access-guard.js', 'echo x >> scripts/*/prod-access-guard.js',
     "perl -pi -e 's/a/b/' scripts/hooks/*.js", 'echo x >> scripts/hoo[k]s/prod-access-guard.js',
+    // los de zsh que este lector no expande (pase adversarial de #2939): cuenta la carpeta de antes entera
+    'echo x >> **/prod-access-guard.js', 'echo x >> scripts/**/prod-access-guard.js', 'echo x >> scripts/hooks/prod-access-guard.(js|x)',
   ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
   // T-1311: la carpeta se sabe y el nombre no: puede ser cualquier archivo de adentro
   for (const cmd of [
@@ -1050,7 +1052,8 @@ test('harness: sin carril, lo grave por un comodín o por un nombre armado frena
     'echo x >> .githooks/"$(echo pre-commit)"',
   ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
   // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave
-  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md']) {
+  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md',
+    'echo x >> src/**/a.js', 'echo x >> src/a.(js|ts)']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
   // T-1309: hacia la raíz del repo, el cartel dice que el destino es una carpeta y no manda a firmar un control de adentro
