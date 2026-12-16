@@ -4727,8 +4727,10 @@ test('OwnerWindow_Prechequeo_PlazoPropioMenorQueElDelFreno', (t) => {
   ow.comprobarConElGuion({ firma: 'runtime-waiver', palabras: [MARKER, 'runtime-waiver', '/r/specs/story-9.99.md'], cwd: os.tmpdir(), sesion: 'ses-a' });
   ow.comprobarConElGuion({ firma: 'save', palabras: [MARKER, 'approve-save'], cwd: os.tmpdir(), sesion: 'ses-a' });
   cp.spawnSync = original;
-  // el freno tiene 20 s para todo: el chequeo del guion espera menos, y el ok de guardar conserva el suyo
-  assert.strictEqual(plazos['runtime-waiver'], ow.PLAZO_DEL_PRECHEQUEO_MS);
+  // el chequeo del guion espera menos que el reloj del freno, y el ok de guardar conserva el suyo. La exención calcula la
+  // matriz entera y tiene su plazo propio, que igual acota lo que le queda al freno (T-1208)
+  assert.strictEqual(plazos['runtime-waiver'], 30000);
+  assert.ok(plazos['runtime-waiver'] < 50000, 'la exención espera menos que el reloj entero del freno');
   assert.ok(ow.PLAZO_DEL_PRECHEQUEO_MS <= 12000, `el chequeo del guion espera ${ow.PLAZO_DEL_PRECHEQUEO_MS} ms`);
   assert.strictEqual(plazos['approve-save'], 240000);
 });
