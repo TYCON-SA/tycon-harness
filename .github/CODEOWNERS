@@ -14,6 +14,7 @@
 /.github/workflows/npm-publish.yml @TYCON-SA/harness-owners
 /.github/workflows/site-image.yml @TYCON-SA/harness-owners
 /.github/workflows/version-tag.yml @TYCON-SA/harness-owners
+/.github/workflows/windows-nightly.yml @TYCON-SA/harness-owners
 /.test-gate.yaml @TYCON-SA/harness-owners
 /.tycon/control-changes.jsonl @TYCON-SA/harness-owners
 /.tycon/control-changes/ @TYCON-SA/harness-owners
@@ -95,7 +96,6 @@
 /scripts/ci/version-tag.js @TYCON-SA/harness-owners
 /scripts/ci/vocabulary.js @TYCON-SA/harness-owners
 /scripts/ci/vocabulary.json @TYCON-SA/harness-owners
-/scripts/ci/windows-pr-known.json @TYCON-SA/harness-owners
 /scripts/ci/windows-pr.js @TYCON-SA/harness-owners
 /scripts/ci/windows-rehearsal.js @TYCON-SA/harness-owners
 /scripts/controls-bench/advisor-runner.js @TYCON-SA/harness-owners
@@ -220,6 +220,7 @@
 /scripts/lib/owner-approval.js @TYCON-SA/harness-owners
 /scripts/lib/owner-approvals.js @TYCON-SA/harness-owners
 /scripts/lib/owner-away.js @TYCON-SA/harness-owners
+/scripts/lib/owner-decisions.js @TYCON-SA/harness-owners
 /scripts/lib/owner-presence.js @TYCON-SA/harness-owners
 /scripts/lib/owner-wait-card.js @TYCON-SA/harness-owners
 /scripts/lib/owner-window.js @TYCON-SA/harness-owners
