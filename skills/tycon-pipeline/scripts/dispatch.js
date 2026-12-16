@@ -246,6 +246,9 @@ const CHAINS = {
   'post-edit': [
     // antes de esta tabla van las entradas de la integración de horas elegida (integrationEntries)
     { name: 'on-edit', path: path.join(PIPELINE_SCRIPTS, 'on-edit.js'), steps: ['all'], effect: 'records', failMode: 'open' },
+    // Lo editado en un repo del arnés que no carga (`node --check`, `bash -n`) o que suma un hallazgo de lint: se le dice
+    // a la sesión en el mismo turno, y calla si está bien. Tope de 3 s; lo que no pudo mirar queda en el registro de fallas
+    { name: 'edit-check', path: path.join(PIPELINE_SCRIPTS, 'lib', 'edit-check.js'), steps: ['all'], effect: 'warns', failMode: 'open' },
     // Lint de la config del repo: `.tycon/advisors.yaml` es la única
     // superficie que puede apagar frenos y NO dispara revisores (un commit que sólo la toca se
     // clasifica como docs). Determinístico, sin modelo, avisa y nunca bloquea.

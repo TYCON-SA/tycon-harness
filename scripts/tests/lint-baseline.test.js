@@ -27,6 +27,8 @@
  *   T24 Lint_RenamedFile_KeepsItsBaseline — un archivo movido se lleva su entrada de la línea de base
  *   T25 Lint_InlineComments_DoNotSilence — un `eslint-disable` o un `global` dentro del archivo no apaga una regla
  *   T26 Lint_NodeTooOld_NotMeasured — un Node que ESLint no acepta es «no medido»
+ *   T27 Lint_File_OneFileAgainstBaseline — `--file`: un archivo del árbol contra la línea de base, con la marca
+ *   T28 Lint_File_NoTools_Exit4NoInstall — `--file` sin herramientas sale 4 y no instala
  *   (T17 vive en public-ci.test.sh)
  *
  * 🔴 Falla con: un hallazgo nuevo que pasa, uno viejo que frena, una línea de base que sube sin decirlo, una instalación
@@ -486,4 +488,47 @@ test('@story-10.4 @ac-18 T26 Lint_NodeTooOld_NotMeasured — un Node que ESLint 
   const { nodeFitsEslint } = lib();
   for (const ok of ['20.19.0', '22.13.1', '24.0.0', '26.1.0']) assert.equal(nodeFitsEslint(ok), true, ok);
   for (const no of ['20.18.3', '21.7.0', '22.12.0', '23.11.0', '18.20.0']) assert.equal(nodeFitsEslint(no), false, no);
+});
+
+test('@story-10.5 @ac-4 T27 Lint_File_OneFileAgainstBaseline — un archivo del árbol: lo nuevo, con la marca; sin rastrear marca todo', (t) => {
+  const tools = needsEslint(t); if (!tools) return;
+  const d = toyRepo(t, { baseline: { 'scripts/lib/a.js': { 'no-undef': 1 } }, files: { 'scripts/lib/a.js': "'use strict';\nmodule.exports = () => fooA;\n" } });
+  put(d, 'scripts/lib/a.js', "'use strict';\nmodule.exports = () => fooA;\nmodule.exports.b = () => fooB;\n");
+  // otro archivo con hallazgos que no se mira: sólo el pedido
+  put(d, 'scripts/lib/otro.js', "'use strict';\nmodule.exports = () => fooOtro;\n");
+  const r = run(['check', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d, tools });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /scripts\/lib\/a\.js · no-undef: 2 \(la línea de base tiene 1\)/);
+  assert.match(r.out, /a\.js:3:\d+ +no-undef .*← renglón del cambio/);
+  assert.doesNotMatch(r.out, /a\.js:2:\d+ +no-undef .*← renglón del cambio/);
+  assert.doesNotMatch(r.out, /otro\.js/);
+  const nuevo = run(['check', '--file', 'scripts/lib/otro.js', '--root', d], { cwd: d, tools });
+  assert.equal(nuevo.code, 1, nuevo.out);
+  assert.match(nuevo.out, /otro\.js:2:\d+ +no-undef .*← renglón del cambio/, 'sin rastrear: todos sus renglones cuentan como cambiados');
+  // lo que la línea de base tiene de más no se dice acá: es del commit
+  put(d, 'scripts/lib/a.js', "'use strict';\nmodule.exports = 1;\n");
+  const limpio = run(['check', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d, tools });
+  assert.equal(limpio.code, 0, limpio.out);
+  assert.doesNotMatch(limpio.out, /más alta/);
+  // fuera del alcance: no mira nada
+  assert.equal(run(['check', '--file', 'scripts/tests/x.test.js', '--root', d], { cwd: d, tools }).code, 0);
+  // un archivo movido desde el último commit se lleva su entrada: lo viejo no sale como nuevo
+  put(d, 'scripts/lib/a.js', "'use strict';\nmodule.exports = () => fooA;\n");
+  git(d, 'mv', 'scripts/lib/a.js', 'scripts/lib/movido.js');
+  const movido = run(['check', '--file', 'scripts/lib/movido.js', '--root', d], { cwd: d, tools });
+  assert.equal(movido.code, 0, movido.out);
+});
+
+test('@story-10.5 @ac-10 T28 Lint_File_NoTools_Exit4NoInstall — sin herramientas sale 4 y no llama a npm', (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.js': "'use strict';\nmodule.exports = 1;\n" } });
+  const bin = tmp(t, 'lint-npm-');
+  const marca = path.join(bin, 'llamado');
+  fs.writeFileSync(path.join(bin, WIN ? 'npm.cmd' : 'npm'), WIN ? `@echo llamado>> "${marca}"\r\n` : `#!/bin/sh\necho llamado >> "${marca}"\n`, { mode: 0o755 });
+  const r = run(['check', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d, env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  assert.equal(r.code, lib().NO_TOOLS, r.out);
+  assert.match(r.out, /no medido/);
+  assert.equal(fs.existsSync(marca), false, 'no instaló');
+  // --file no va con --staged ni con otro comando
+  assert.equal(run(['check', '--staged', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d }).code, 2);
+  assert.equal(run(['update', '--file', 'scripts/lib/a.js', '--root', d], { cwd: d }).code, 2);
 });

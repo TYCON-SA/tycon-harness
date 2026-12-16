@@ -2456,6 +2456,12 @@
       "requiere": []
     },
     {
+      "__nota": "el chequeo de después de cada edición (lib/edit-check.js): sintaxis, lint contra la línea de base y la línea de las pruebas. Repos de juguete en la casa de prueba; el lint usa el ESLint de la máquina, sin él sale NO MEDIDO.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/edit-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el aviso temprano al escribir un archivo del arnés (on-publish-write.js): índice aparte, --preview, el código que avisa y los que callan. Controles de mentira y HOME de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/publish-write.test.js",
