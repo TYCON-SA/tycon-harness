@@ -58,10 +58,10 @@ cat > "$T/check.js" <<'JS'
 const fs = require('fs');
 const [file, foreign] = process.argv.slice(2);
 const WANT = {
-  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'push-phantom-ref-notice.js', 'pr-one-per-repo-guard.js',
+  // los avisos que nacen apagados (empuje con archivos fantasma, ruta inexistente, consulta vacía) no se instalan
+  PreToolUse: ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'pr-one-per-repo-guard.js',
     'pr-auto-complete-guard.js', 'tycon-pipeline/scripts/on-pre-commit.js', 'tycon-pipeline/scripts/on-bash-write-gate.js'],
-  PostToolUse: ['retro-pending.js', 'unpushed-work-notice.js', 'missing-path-notice.js', 'failed-query-notice.js',
-    'rebuild-before-verify.js'],
+  PostToolUse: ['retro-pending.js', 'unpushed-work-notice.js', 'rebuild-before-verify.js'],
 };
 const norm = (m) => String(m || '').split('|').map((x) => x.trim()).filter(Boolean).sort().join('|');
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
