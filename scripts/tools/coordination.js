@@ -1795,9 +1795,10 @@ const sessionOf = (opts) => opts.sessionId || (opts.env || process.env).CLAUDE_C
 const WPL = () => require(path.join(__dirname, '..', 'lib', 'work-priority.js'));
 const taskName = (t) => `«${label(t.encargo || t.id, 120)}»`;
 /**
- * Las tareas con prioridad que esperan sesión para la coordinadora `coord`: `head`, la que va primero (la de la elección
- * más vieja que esta coordinadora puede abrir), y `orphans`, las que ya no puede abrir (de otra coordinadora, o sin su
- * propuesta): ésas no frenan nada, se nombran para descartarlas. Sin fichas, `{ head: null, orphans: [] }`.
+ * Las tareas con prioridad que esperan sesión para la coordinadora designada: `head`, la que va primero (la de la elección
+ * más vieja), y `orphans`, las que ya no se pueden abrir (sin designada viva, o sin su propuesta): ésas no frenan nada, se
+ * nombran para descartarlas. La elegida en la pestaña de una coordinadora anterior es de la de ahora (T-1403). Sin fichas,
+ * `{ head: null, orphans: [] }`.
  */
 function priorityTaskFor(opts, problems = [], designada = null) {
   const home = opts.home || require('os').homedir();
@@ -1966,7 +1967,8 @@ function keeperLines(opts, problems) {
     const tree = opts.arnes || require(path.join(__dirname, '..', 'lib', 'platform', 'platform.js')).teamTree({ env: opts.env || process.env, home });
     const K = require('./pr-keeper.js');
     const avisos = K.peekNotices({ home });
-    const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
+    // los vigentes ya entregados salen también: el turno los dice una vez a cada coordinadora (T-1402)
+    const lines = [...new Set([...avisos.lines, ...K.currentNotices({ home })])].map((l) => `Coordinación: ${l}`);
     // con el cuidador designado en otra máquina (coordination.pr_keeper_machine, T-600), ésta no lanza el suyo. Se
     // pregunta sólo cuando la línea saldría: saber qué máquina es ésta puede lanzar `scutil` en macOS, y el aviso corre
     // en cada turno. El perfil es el del árbol del aviso
@@ -5320,7 +5322,7 @@ function openNow(opts) {
       : `${task}${heavyRule}`;
   // la elección pendiente de la sesión nueva, antes de lanzarla: su primera entrada la consume
   if (WMC && opts.modeChoice != null) {
-    const mc = WMC.openChoice({ live: WMC.LIVE, casa: home, tarea: opts.modeChoice, coordinadora: sessionOf({ ...opts, env }), name, cwd: where, ahora: now });
+    const mc = WMC.openChoice({ live: WMC.LIVE, casa: home, tarea: opts.modeChoice, coordinadora: sessionOf({ ...opts, env }), designada: esLaDesignada, name, cwd: where, ahora: now });
     if (!mc.ok) return fail(`--mode-choice: ${mc.motivo}: no la abrí.`);
     pendienteAbierta = mc.pendiente || null;
   }

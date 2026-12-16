@@ -2574,14 +2574,14 @@ test('T8 Coordination_Open_PrioridadPrimero @story-9.12 @ac-8 @ac-17: con una ta
   const r2 = C.open({ ...t2.openOpts, name: 'n1', task: 'la nueva', modeChoice: nueva });
   assert.strictEqual(r2.ok, false);
   assert.match(r2.message, new RegExp(`«la vieja» .*--mode-choice ${vieja}`));
-  // huérfanas: de otra coordinadora, o sin su propuesta; no frenan, open abre y las nombra
+  // huérfana: sin su propuesta; no frena, open abre y la nombra. La elegida en la pestaña de otra coordinadora ya no es
+  // huérfana: sigue al relevo (T-1403)
   const t3 = openToy();
-  const ajena = task(t3, 'coord-otra', 'de la otra', 'Urgencia', mins(50));
   const sinPropuesta = task(t3, COORD, 'sin propuesta', 'Urgencia', mins(45));
   fs.rmSync(path.join(stateDir(t3.home), 'work-mode-choices', 'proposals', `${sinPropuesta}.json`));
   const r3 = C.open({ ...t3.openOpts, name: 'n1', task: 'lo pedido' });
   assert.strictEqual(r3.ok, true, r3.message);
-  assert.match(r3.message, new RegExp(`la tarea «de la otra» con prioridad ya no se puede abrir \\(es de otra coordinadora \\(coord-otra\\)\\): descartala con drop-mode-task ${ajena} --why "…"`));
+  assert.doesNotMatch(r3.message, /otra coordinadora/);
   assert.match(r3.message, new RegExp(`la tarea «sin propuesta» con prioridad ya no se puede abrir \\(ya no tiene su propuesta\\): descartala con drop-mode-task ${sinPropuesta} --why "…"`));
 });
 
@@ -3193,4 +3193,70 @@ test('T1017 UnaFicha_TraspasoAnteriorAlRelanzamiento_NoMandaCerrar @T-1017', () 
   session(sinRenglon, 's-busy', 'Busy', { status: 'busy', statusUpdatedAt: mins(1), startedAt: mins(2) });
   handedOffTo(sinRenglon, 's-busy', 2601, 'Busy');
   assert.doesNotMatch(C.capNotice(sinRenglon.opts) || '', /cerrala ya/);
+});
+
+// El relevo y los avisos del cuidador (T-1402, modelo PrQueue.tla de T-1398, invariante CurrentKnows): el turno de la
+// coordinadora entrega el aviso y lo borra; si después se cierra, limpia o compacta su conversación, la que sigue no sabe
+// que el pedido traspasado está en rojo, y el cuidador no lo vuelve a decir mientras la falla siga igual.
+function avisoDelCuidador(t, key, line) {
+  const dir = path.join(t.state, 'pr-keeper');
+  fs.mkdirSync(path.join(dir, 'notices'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(dir, 'sent.json'), JSON.stringify({ [key]: new Date(NOW).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'notices', `${String(NOW).padStart(15, '0')}-0000-x.json`), JSON.stringify({ key, line }));
+}
+const keeperLinesOf = (n) => (n || '').split('\n').filter((l) => /pedido 2701/.test(l));
+
+// 🔴 Falla con: la coordinadora nueva no oye el rojo vigente que el cuidador le dijo a la anterior, o la misma lo oye en
+//    cada turno, o después de compactar no lo vuelve a oír, o sigue oyéndolo cuando el rojo ya se fue.
+test('T1402 Relevo_AvisoVigenteDelCuidador_LaNuevaLoOye @T-1402', () => {
+  const t = toy();
+  const key = 'acme/harness#2701:ci-red@abc';
+  const line = 'pedido 2701 (harness) está en rojo: mirá el motivo · wt/x';
+  avisoDelCuidador(t, key, line);
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(t.opts)), [`Coordinación: ${line}`], 'la de ahora lo oye');
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(t.opts)), [], 'una sola vez a la misma');
+  // compacta su conversación: lo vuelve a oír, una vez
+  C.forgetSaidLines(t.opts);
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(t.opts)), [`Coordinación: ${line}`], 'después de compactar');
+  // el dueño designa a otra: la nueva lo oye en su primer turno
+  const B = 'coord-sid-2';
+  session(t, B, 'Nueva', { status: 'busy', statusUpdatedAt: mins(0) });
+  fs.appendFileSync(path.join(t.state, 'gates.log'), `${JSON.stringify({ ts: new Date(NOW + 1000).toISOString(), name: 'relay-designation', status: 'ok', sesion: B, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' })}\n`);
+  const deB = { ...t.opts, sessionId: B };
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(deB)), [`Coordinación: ${line}`], 'la coordinadora nueva');
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(deB)), [], 'una sola vez a la nueva');
+  // el rojo se fue (el cuidador olvidó la clave): no se dice más, ni a una coordinadora que llega después
+  fs.writeFileSync(path.join(t.state, 'pr-keeper', 'sent.json'), '{}');
+  C.forgetSaidLines(deB);
+  assert.deepStrictEqual(keeperLinesOf(C.capNotice(deB)), [], 'sin rojo vigente no se dice');
+});
+
+// El relevo y la tarea con prioridad (T-1403, modelo CoordinatorRelay.tla de T-1398, invariante PriorityFollowsRelay): la
+// tarea que el dueño eligió en la pestaña de la coordinadora A quedaba atada a A; con B designada, B sólo podía
+// descartarla y la elección del dueño se perdía en cada relevo.
+// 🔴 Falla con: la designada nueva no puede abrir la tarea que eligió el dueño, open la deja pasar como huérfana, o la
+//    coordinadora relevada (todavía viva) la sigue pudiendo abrir.
+test('T1403 Relevo_TareaConPrioridad_PasaALaDesignadaNueva @T-1403', () => {
+  const t = openToy();
+  const urgente = task(t, COORD, 'arreglar el cobro', 'Urgencia', mins(50));
+  // el dueño designa a B; A sigue viva
+  const B = 'coord-sid-2';
+  session(t, B, 'Nueva', { status: 'busy', statusUpdatedAt: mins(0) });
+  const dir = path.join(claudeDir(t.home), 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'));
+  fs.writeFileSync(path.join(dir, `${B}.jsonl`), `${JSON.stringify({ type: 'user', permissionMode: 'bypassPermissions', message: { content: 'hola' } })}\n`);
+  fs.appendFileSync(path.join(t.state, 'gates.log'), `${JSON.stringify({ ts: new Date(NOW + 1000).toISOString(), name: 'relay-designation', status: 'ok', sesion: B, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' })}\n`);
+  const deB = { ...t.openOpts, sessionId: B, env: { ...t.openOpts.env, CLAUDE_CODE_SESSION_ID: B } };
+  // para B, la tarea va primero: no la deja pasar como huérfana
+  const sin = C.open({ ...deB, name: 'n1', task: 'otra cosa' });
+  assert.strictEqual(sin.ok, false, sin.message);
+  assert.match(sin.message, new RegExp(`«arreglar el cobro» .*abrila primero con --mode-choice ${urgente}`));
+  // A, relevada, ya no la abre
+  const deA = C.open({ ...t.openOpts, name: 'n2', task: 'el cobro', modeChoice: urgente });
+  assert.strictEqual(deA.ok, false, deA.message);
+  assert.match(deA.message, /la abre la coordinadora designada \(Nueva\)/);
+  // B la abre con la elección del dueño
+  const abre = C.open({ ...deB, name: 'n3', task: 'el cobro', modeChoice: urgente });
+  assert.strictEqual(abre.ok, true, abre.message);
+  assert.ok(!fs.existsSync(tareaFile(t, urgente)), 'abierta, su ficha no está');
 });

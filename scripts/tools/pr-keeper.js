@@ -103,6 +103,8 @@ const prsDe = (home) => path.join(dirDe(home), 'prs');
 const avisosDe = (home) => path.join(dirDe(home), 'notices');
 const arreglosDe = (home) => path.join(dirDe(home), 'fixes.json');
 const enviadosDe = (home) => path.join(dirDe(home), 'sent.json');
+// los avisos ya entregados mientras su clave siga en sent.json: la coordinadora que llega después los oye (T-1402)
+const entregadosDe = (home) => path.join(dirDe(home), 'delivered.json');
 const puestoDe = (home) => path.join(dirDe(home), 'keeper.lock');
 const fotoDe = (home) => path.join(stateDir(home), 'stuck-prs-photo.json');
 
@@ -356,6 +358,7 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
     }
     // lo enviado que ya no está vigente se olvida: si vuelve, es otra noticia
     try { escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => vigentes.has(k)))); } catch (e) { problems.push(`no pude guardar los avisos enviados (${e.code || e.message})`); }
+    try { podarEntregados(home, vigentes); } catch (e) { problems.push(`no pude guardar los avisos entregados (${e.code || e.message})`); }
     return { ok: problems.length === 0, problems, notices: nuevos, ...r };
   };
   const inicio = Date.now();
@@ -480,23 +483,57 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
   return cerrar({ open: abiertos, closed: cerrados });
 }
 
+/** Los avisos entregados: `{ <clave>: renglón }`. */
+function leerEntregados(home) {
+  const x = leerJson(entregadosDe(home));
+  return x && typeof x === 'object' && !Array.isArray(x) ? x : {};
+}
+/** Deja en los entregados sólo las claves vigentes. */
+function podarEntregados(home, vigentes) {
+  const antes = leerEntregados(home);
+  const quedan = Object.fromEntries(Object.entries(antes).filter(([k]) => vigentes.has(k)));
+  if (Object.keys(quedan).length !== Object.keys(antes).length) escribirJson(entregadosDe(home), quedan);
+}
+
 /**
  * Los avisos que esperan a la coordinadora, los más viejos primero y de a 20, sin borrarlos: `{ lines, ack }`. `ack()`
- * borra esos mismos, y se llama recién con los renglones ya puestos en el turno. Si quedan más, un renglón lo dice y
- * salen en el turno siguiente.
+ * los saca de `notices/` y los guarda entre los entregados, y se llama recién con los renglones ya puestos en el turno.
+ * Si quedan más, un renglón lo dice y salen en el turno siguiente.
  */
 function peekNotices({ home = os.homedir() } = {}) {
   let nombres = [];
   try { nombres = fs.readdirSync(avisosDe(home)).filter((f) => f.endsWith('.json')).sort(); } catch { return { lines: [], ack: () => {} }; }
   const tomados = nombres.slice(0, POR_TURNO);
   const lines = [];
+  const entregar = {};
   for (const f of tomados) {
     const x = leerJson(path.join(avisosDe(home), f));
-    if (x && typeof x.line === 'string' && x.line) lines.push(x.line);
+    if (x && typeof x.line === 'string' && x.line) {
+      lines.push(x.line);
+      if (typeof x.key === 'string' && x.key) entregar[x.key] = x.line;
+    }
   }
   const quedan = nombres.length - tomados.length;
   if (quedan > 0) lines.push(`(+${quedan} avisos más del cuidador: salen en el próximo turno)`);
-  return { lines, ack: () => { for (const f of tomados) fs.rmSync(path.join(avisosDe(home), f), { force: true }); } };
+  return {
+    lines,
+    ack: () => {
+      // primero se guardan, después se borran: un corte entre medio repite el aviso, nunca lo pierde
+      if (Object.keys(entregar).length) escribirJson(entregadosDe(home), { ...leerEntregados(home), ...entregar });
+      for (const f of tomados) fs.rmSync(path.join(avisosDe(home), f), { force: true });
+    },
+  };
+}
+
+/**
+ * Los avisos ya entregados que siguen vigentes (su clave sigue en sent.json: el problema no cambió): `[renglón]`. El turno
+ * de la coordinadora los dice una vez a cada coordinadora, y otra vez después de compactar o limpiar su conversación: la
+ * que llega con un relevo sabe del rojo que oyó la anterior (T-1402).
+ */
+function currentNotices({ home = os.homedir() } = {}) {
+  const enviados = leerJson(enviadosDe(home));
+  if (!enviados || typeof enviados !== 'object' || Array.isArray(enviados)) return [];
+  return Object.entries(leerEntregados(home)).filter(([k, l]) => enviados[k] && typeof l === 'string' && l).map(([, l]) => l);
 }
 
 /** `peekNotices` y su confirmación juntos, para quien entrega en el mismo paso: `[renglón]`. */
@@ -758,5 +795,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, handoff, handoffs, INTERVALO_S };
+module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, currentNotices, prState, run, status, statusText, dirDe, archivoDe, handoff, handoffs, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

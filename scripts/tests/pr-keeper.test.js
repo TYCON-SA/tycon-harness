@@ -343,7 +343,13 @@ test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
   assert.match(l1[0], /^Coordinación: pedido 16 \(harness\) choca con su destino/);
   assert.match(l1[1], /^Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node ".*pr-keeper\.js" run$/);
   cuidadorVivo(w);
-  assert.deepStrictEqual(C.keeperLines({ home: w.home, arnes: w.tree }, problemas), [], 'ya avisado y el cuidador corre');
+  // el aviso vigente sigue en los renglones: decirlo una vez a cada coordinadora lo cuida su turno (T-1402)
+  assert.deepStrictEqual(C.keeperLines({ home: w.home, arnes: w.tree }, problemas), [l1[0]], 'el cuidador corre: sin la línea de lanzarlo');
+  assert.deepStrictEqual(K.peekNotices({ home: w.home }).lines, [], 'entregado: ya no espera en notices/');
+  // el choque se fue: el aviso deja de ser vigente
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16)]), readOne: sinLeer });
+  assert.deepStrictEqual(K.currentNotices({ home: w.home }), []);
+  assert.deepStrictEqual(C.keeperLines({ home: w.home, arnes: w.tree }, problemas), []);
 });
 
 test('PrKeeper_RequeueRule_NeverForAPrThatNeverAskedToEnter', () => {
