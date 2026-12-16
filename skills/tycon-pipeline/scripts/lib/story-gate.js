@@ -329,6 +329,7 @@ function computeStoryGate({
   filePath, stateDir, homeDir, repoRoot, repoHasTycon, repoHasStories, gateEnabled = true, marker, adhoc,
   isHarness, realFilePath = null, installedRoots = [], realStateDir = null, sensitiveCheck = null,
   adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null, extraActionStop = null,
+  controlGrave = null,
 }) {
   if (!filePath) return { action: 'pass', reason: 'sin file_path' };
   // la ruta real (por los enlaces) la resuelve el borde; sin ella, la escrita
@@ -482,6 +483,16 @@ function computeStoryGate({
       };
     }
   }
+  // En el repo del arnés, sin camino rápido ni historia, una ruta de riesgo alto por la regla del camino corto
+  // (lib/risk-paths.js: los ganchos de git, producción, la CI, lo sensible y lo grave de los controles), sea código o no,
+  // no se escribe: su edición pide antes el camino rápido, con el sí del dueño. El resto del arnés sigue sin carril. La
+  // regla la calcula el borde y llega en `controlGrave` sólo en ese caso (T-1205)
+  if (controlGrave && controlGrave.value && !(adhoc && adhoc.reason) && !(marker && marker.storyId)) {
+    return {
+      action: 'block', kind: 'no-lane-high-risk', regla: controlGrave.rule, archivo: controlGrave.file || filePath, repo: controlGrave.raiz || null, carpeta: controlGrave.carpeta || null,
+      reason: `sin camino rápido ni historia, ${filePath} es de riesgo alto (${controlGrave.reason})`,
+    };
+  }
   if (!isCodeFile(filePath)) return { action: 'pass', reason: 'no es código' };
   // `isHarness` booleano = el borde ya leyó el remoto; sin él decide la carpeta (respaldo).
   const harness = typeof isHarness === 'boolean' ? isHarness : isHarnessPath(filePath);
@@ -617,6 +628,25 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
   const maximo = topes && Number.isInteger(topes.maximo) ? topes.maximo : DEFAULT_ADHOC_MAX_FILES;
   const f = norm(filePath);
   const viaLine = via ? `  (detectado en ${via})\n` : '';
+  if (r.kind === 'no-lane-high-risk') {
+    // la lista va relativa al repo (la ruta entera la rechaza `adhoc set`), con `--repo` para que se lea desde su raíz
+    // y no desde la carpeta donde se pide, y con `datos`, que pide un carril nuevo
+    // la ruta y la raíz son nombres de archivo: van escapadas, para que una comilla o un `$` no cambien el comando
+    const json = JSON.stringify({ reason: '<qué y por qué>', datos: 'sin-cambio', allowedFiles: [r.carpeta ? `${r.carpeta === '.' ? '' : `${norm(r.carpeta)}/`}<cada archivo que cae>` : norm(r.archivo || filePath)] }).replace(/'/g, "'\\''");
+    const repo = r.repo ? ` --repo "${norm(r.repo).replace(/["$`\\]/g, '\\$&')}"` : '';
+    const pedido = `${signatureCommand(MARKER_REL)} adhoc set '${json}'${repo}`;
+    return [
+      '⛔ sin camino rápido — RUTA DE RIESGO ALTO DEL ARNÉS',
+      viaLine.replace(/\n$/, ''),
+      `  ${f} es de riesgo alto (regla: ${r.regla || 'riesgo alto'}). En el repo del arnés, sin camino rápido ni historia,`,
+      '  se escribe todo salvo esto: su edición la aprueba antes una persona, no recién al guardar.',
+      '  Cómo seguir: pedí el camino rápido con la lista de los archivos que vas a tocar, corriendo este comando solo y en',
+      '  su forma exacta (trae el cuadro, y una persona lo firma con su sí):',
+      `   ${pedido}`,
+      r.carpeta ? `  El destino es una carpeta${r.carpeta === '.' ? ' (la raíz del repo)' : ''}: la lista lleva cada archivo que cae en ella (${r.carpeta === '.' ? '' : `${norm(r.carpeta)}/`}<nombre>), no la carpeta.` : '',
+      '  Si trabajás con una coordinadora, pedíselo a ella: ella le lleva el cuadro a una persona. O seguí con una historia.',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'adhoc-high-risk') {
     // los dos perfiles: en un producto el camino rápido lo abre el dev con su sí; en el arnés, una persona y no la
     // delegación. Un producto no nombra las piezas de la capa de mantenimiento.

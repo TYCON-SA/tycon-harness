@@ -224,6 +224,105 @@ function recordAdhocFile(stateDir, sessionId, filePath) {
 }
 
 /**
+ * La regla del camino corto para una ruta, cuando no hay camino rápido ni historia: en el repo del arnés, lo que da de
+ * riesgo alto no se escribe sin camino rápido (lib/story-gate.js, `controlGrave`; T-1205). Lo barato primero: la raíz se
+ * busca subiendo por cada `.git`, sin git, y la regla se mira con cada una (la ruta escrita y la real); sólo si da riesgo
+ * alto se le pregunta a git si el repo es del arnés. La superficie compartida no entra: es de las historias de un
+ * producto, y leerla carga pipeline.js en cada escritura. Devuelve la regla o null. Una falla, si es el arnés, frena.
+ */
+/**
+ * Los archivos que hay adentro de `abs` si es una carpeta (relativos a ella, a cualquier hondura, sin `.git` ni
+ * `node_modules`), o null si no lo es. El repo entero del arnés se recorre en unos 20 ms; más allá de un tope tira, y
+ * quien llama lo toma como «no pude saber».
+ */
+function archivosDeLaCarpeta(abs, tope = 20000) {
+  try { if (!fs.statSync(abs).isDirectory()) return null; } catch (_) { return null; }
+  const out = [];
+  const pendientes = [''];
+  while (pendientes.length) {
+    const rel = pendientes.pop();
+    for (const e of fs.readdirSync(path.join(abs, rel), { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === 'node_modules') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) pendientes.push(r); else out.push(r);
+      if (out.length + pendientes.length > tope) throw new Error(`la carpeta ${abs} tiene más de ${tope} archivos`);
+    }
+  }
+  return out;
+}
+
+function controlGraveSinCarril(abs) { return primeraGraveSinCarril([abs]); }
+
+/**
+ * Como `controlGraveSinCarril`, para varias rutas a la vez: la primera de riesgo alto del repo del arnés, con su regla,
+ * o null. Las rutas de una misma raíz se juzgan en una sola cuenta del riesgo: con miles de destinos (cada uno en cada
+ * carpeta donde puede caer), una cuenta por ruta pasaba el plazo del freno. Sólo si la cuenta de la raíz da riesgo se
+ * busca cuál fue.
+ */
+function primeraGraveSinCarril(rutasEscritas) {
+  // cada carpeta de arriba con un `.git`, no sólo la primera: un `.git` vacío dentro del repo (`mkdir scripts/lib/.git`)
+  // no saca de la regla lo que está debajo. Las de arriba de la ruta escrita y las de arriba de su ruta real: por un
+  // enlace que vive fuera de todo repo se llega igual al control. Una carpeta empieza por ella misma
+  const raicesDe = (ruta, esCarpeta) => {
+    const out = [];
+    for (let d = esCarpeta ? ruta : path.dirname(ruta), i = 0; i < 64; i++) {
+      if (fs.existsSync(path.join(d, '.git'))) out.push(d);
+      const arriba = path.dirname(d);
+      if (arriba === d) break;
+      d = arriba;
+    }
+    return out;
+  };
+  // por raíz, lo que se le pregunta: `[{ abs, ruta, rutas }]`, con `ruta` la escrita o la real y `rutas` lo que cuenta
+  const porRaiz = new Map();
+  const sumar = (base, item) => { if (!porRaiz.has(base)) porRaiz.set(base, []); porRaiz.get(base).push(item); };
+  // una ruta que no se pudo mirar frena si es del arnés (o si no se sabe), y si no, se saltea: no apaga la regla para
+  // las otras rutas del mismo lote
+  const esDelArnes = (a) => { try { return !!a && isHarnessRepo(a); } catch (_) { return true; } };
+  const noPude = (abs, raiz, e) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})`, raiz, abs, file: path.relative(raiz, abs).split(path.sep).join('/') });
+  for (const abs of rutasEscritas) {
+    let real = null;
+    try {
+      real = installedTree.realPath(abs);
+      // una carpeta (`cp x carpeta/`, `rsync -a a/ carpeta`): lo que cae adentro puede pisar cualquiera de sus
+      // archivos, así que cuentan todos los de adentro
+      const adentro = archivosDeLaCarpeta(abs);
+      const con = (ruta) => ({ abs, real, ruta, carpeta: !!adentro, rutas: adentro ? [ruta, ...adentro.map((rel) => path.join(ruta, rel))] : [ruta] });
+      for (const cand of raicesDe(abs, !!adentro)) {
+        sumar(cand, con(abs));
+        let candReal = cand;
+        try { candReal = fs.realpathSync(cand); } catch (_) { /* la escrita */ }
+        if (real) sumar(candReal, con(real));
+      }
+      if (real && real !== abs) for (const cand of raicesDe(real, !!adentro)) sumar(cand, con(real));
+    } catch (e) {
+      const raices = raicesDe(abs, false);
+      if (raices.length && (esDelArnes(abs) || esDelArnes(real))) return noPude(abs, raices[0], e);
+    }
+  }
+  const rp = require('./risk-paths.js');
+  const riesgo = (rutas, base) => rp.riesgoDeArchivos(rutas, { repo: base, carril: 'corto', superficie: () => null });
+  for (const [base, items] of porRaiz) {
+    try {
+      if (!riesgo(items.flatMap((x) => x.rutas), base).value) continue;
+      for (const it of items) {
+        const r = riesgo(it.rutas, base);
+        if (!r.value || !(esDelArnes(it.abs) || esDelArnes(it.real))) continue;
+        // la raíz y la ruta relativa a ella, para el comando del cartel (`adhoc set` resuelve la lista desde `--repo`)
+        // (hacia una carpeta, también la carpeta: el cartel pide cada archivo que cae en ella, no uno de al lado)
+        const rel = path.relative(base, it.ruta).split(path.sep).join('/');
+        // (la raíz del repo es la carpeta `.`: con la ruta vacía el cartel la perdía y pedía un control de adentro, T-1309)
+        return { ...r, raiz: base, abs: it.abs, file: r.file || rel, ...(it.carpeta ? { carpeta: rel || '.' } : {}) };
+      }
+    } catch (e) {
+      const it = items.find((x) => esDelArnes(x.abs) || esDelArnes(x.real));
+      if (it) return noPude(it.abs, base, e);
+    }
+  }
+  return null;
+}
+
+/**
  * El riesgo de una ruta y de su ruta real (detrás de un enlace, o con una carpeta enlazada como /tmp → /private/tmp),
  * cada una relativa a su raíz: la primera que da riesgo alto decide. Sin raíz: una ruta fuera de todo repo (la carpeta
  * temporal de la sesión) no es de riesgo alto (las reglas se prueban sobre la ruta del repo, no sobre las carpetas de
@@ -780,10 +879,12 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
       if (require('./steps.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
     } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
   }
+  // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)
+  const controlGrave = !adhoc && !(marker && marker.storyId) ? controlGraveSinCarril(abs) : null;
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
+    extraActionStop, controlGrave, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -835,8 +936,9 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const noLeidos = [];
   const otherMarkers = verdict.kind === 'no-lane' ? listOtherMarkers(stateDir, sessionId, abs, noLeidos) : [];
   // repoPath: namespace por repo — misma key que marker.js. La regla del grupo ya dejó su renglón
+  // (lo grave sin carril no pasa por contextoDelRepo: su raíz la trae el veredicto, T-1313)
   if (verdict.kind !== 'story-out-of-group') appendLog(stateDir, 'gates.log', sessionId, {
-    repoPath: repo.repoRoot || null,
+    repoPath: repo.repoRoot || (verdict.kind === 'no-lane-high-risk' ? verdict.repo : null) || null,
     name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null,
     story: marker ? marker.storyId : null, reason: verdict.reason, ...(adhocSinFirma ? { adhocSinFirma } : {}),
   });
@@ -848,7 +950,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   if (noLeidos.length) {
     message += `\n\n  ⚠️ No pude leer ${noLeidos.join(' · ')}: puede haber otra ejecución en este repo que no veo para retomar.`;
   }
-  if (adhocSinFirma && verdict.kind === 'no-lane') {
+  if (adhocSinFirma && (verdict.kind === 'no-lane' || verdict.kind === 'no-lane-high-risk')) {
     message += `\n\n  ⚠️ Hay una declaración del arreglo rápido para esta sesión, pero sin su firma: ${adhocSinFirma}. No abre el\n`
       + '     portón. Si la persona quiere el arreglo rápido, se vuelve a declarar con `marker.js adhoc set`, que ella aprueba en la ventana.';
   }
@@ -859,5 +961,5 @@ module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
-  listaDelPlanDelegado, constanciaDelMismoArchivo,
+  listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril,
 };
