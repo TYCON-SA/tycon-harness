@@ -364,6 +364,20 @@ test('Cap_SecurityCritical_AsksThePerson @story-7.37 @ac-5', () => {
   assert.ok(gates(lab).some((g) => g.name === 'extra-round' && g.iter === 3), 'la vuelta extra queda anotada');
 });
 
+// 🔴 Falla con: la decisión con código (owner-decisions.js) que firma la vuelta extra sin la nota de repensar: su pase no
+// pasa por el control previo del guion, y la nota se pide antes de gastarlo (parte D, tanda 4).
+test('Cap_ExtraRound_DecisionPass_StillAsksTheRethinkNote', () => {
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
+  assert.equal(lab.reloop(3).status, 3);
+  const r = lab.reloop(3, ['--extra-round'], { TYCON_OWNER_DECISION: 'abcdefabcdef' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /No se autorizó la vuelta extra 3:/);
+  assert.match(r.stderr, /repensar/);
+  // la nota se pidió antes del pase: no llegó a buscar la decisión
+  assert.doesNotMatch(r.stderr, /decisión abcdefabcdef/);
+  assert.ok(!gates(lab).some((g) => g.name === 'extra-round'), 'no se anota una vuelta que no se sirvió');
+});
+
 // 🔴 Falla con: --delegated que todavía sirve la vuelta extra por la frase del dueño, o un aviso del tope que lo ofrece.
 test('Cap_ExtraRoundDelegated_YaNoAutoriza', () => {
   // Sin el perfil del equipo, la vuelta extra la aprueba una persona. El perfil se lee del árbol del arnés que corre, y
@@ -385,8 +399,8 @@ test('Cap_ExtraRoundDelegated_YaNoAutoriza', () => {
   assert.ok(!gates(lab).some((g) => g.name === 'extra-round'), 'no se anota una vuelta que no se sirvió');
 });
 
-// Pasado el tope, la vuelta extra la firma el dueño. Ya no es firma de trámite ni la
-// firma la coordinadora por delegación, aunque el perfil del equipo la liste en approvals.delegated_signing.
+// Pasado el tope, la vuelta extra la firma el dueño. Ya no es firma de trámite, y la coordinadora la firma por delegación
+// sólo con el dueño ausente (T-1296, delegated-signing-confirm.test.js), aunque el perfil la liste en delegated_signing.
 // 🔴 Falla con: el cartel que dice «firma de trámite» o que ofrece la delegación sin ventana con el perfil que la lista, o
 //    el catálogo que la deja delegar.
 test('Cap_VueltaExtra_LaFirmaElDueno: con el perfil que la lista, ni trámite ni delegación', () => {
