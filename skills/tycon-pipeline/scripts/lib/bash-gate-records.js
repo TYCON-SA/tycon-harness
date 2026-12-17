@@ -823,8 +823,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       // `expandirComodin` corta en 200 por tramo: con un tramo recortado no se sabe si quedó una carpeta afuera
       if (aviso.recortado) cdSinResolver.push(`cd ${c.texto} (más de 200 carpetas)`);
       (seds ? bases : carpetasDeCd).push(...halladas);
-      // con comodín, también la carpeta literal: una lectura puede nombrar algo que bash no usó
-      previas = c.comodin ? [...new Set([...halladas, ...previas.map((b) => absoluta(c.valor, b))])] : halladas.slice(0, previas.length);
+      previas = c.comodin ? (halladas.length ? halladas : previas.map((b) => absoluta(c.valor, b))) : halladas.slice(0, previas.length);
     }
   }
   for (const tramo of tramos(cmd)) {
