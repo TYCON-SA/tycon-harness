@@ -159,6 +159,29 @@ test('GuionTemporal_PorParallel — el comando entero entre comillas se lee igua
   ], 2);
 });
 
+test('GuionTemporal_PorEnvoltorioDeParallel — sem, env_parallel y parset corren el guion como parallel (T-1497)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `sem "bash ${m.w}/n.md"`,
+    `sem -j2 bash ${m.w}/n.md`,
+    `env_parallel "bash ${m.w}/n.md {}" ::: a`,
+    `env_parallel.bash bash ${m.w}/n.md ::: a`,
+    `echo a | env_parallel "bash ${m.w}/n.md {}"`,
+    // de un parset, la primera palabra es el nombre de su variable, no el comando
+    `parset salida "bash ${m.w}/n.md {}" ::: a`,
+    `parset salida bash ${m.w}/n.md ::: a`,
+    `env_parset salida "bash ${m.w}/n.md {}" ::: a`,
+  ], 2);
+});
+
+test('GuionTemporal_PorEnvoltorioDeParallelSano — los datos de un envoltorio no son el comando, y pasa (T-1497)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `env_parallel echo ::: "bash ${m.w}/n.md"`,
+    `parset salida "echo {}" ::: "bash ${m.w}/n.md"`,
+  ], 0);
+});
+
 test('GuionTemporal_PorParallelSano — los datos de después de ::: no son el comando, y pasa', (t) => {
   const m = mundo(t);
   todos(m, [
