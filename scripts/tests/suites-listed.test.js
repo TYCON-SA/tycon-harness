@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * suites-listed.test.js — todo archivo de prueba del arnés corre por la lista, o está excluido con su motivo.
  *

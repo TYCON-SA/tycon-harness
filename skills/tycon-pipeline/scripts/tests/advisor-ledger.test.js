@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * advisor-ledger.test.js — el registro de corridas de revisores.

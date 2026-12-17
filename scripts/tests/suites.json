@@ -2239,6 +2239,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1542: la carpeta temporal propia de un archivo de prueba, que se borra al salir el proceso.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-tmp.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
       "raiz": "arnes",
       "ruta": "tests/pipeline-cut-notice.test.js",

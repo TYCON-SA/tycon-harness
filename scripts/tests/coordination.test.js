@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // coordination.test.js — the coordinator's recipe: the guide, /coordinate, the machine status, the signature files and
 // opening sessions. Nothing here reads the real HOME: every case builds its own HOME, profile and toy launcher.
 
