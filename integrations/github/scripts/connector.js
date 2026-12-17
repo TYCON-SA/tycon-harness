@@ -21,7 +21,8 @@ function leerDespliegues(args, ctx) {
 }
 
 const OPERACIONES = { ...require('./work-items.js'), ...require('./pending.js'), ...require('./change-requests.js'), ...require('./ci-queue.js'), ...require('./security-alerts.js'), ...require('./pr-fixes.js'), 'deployments.read': leerDespliegues,
-  'repos.list': require('./repos.js')['repos.list'], 'repos.clone': require('./repos.js')['repos.clone'] };
+  'repos.list': require('./repos.js')['repos.list'], 'repos.clone': require('./repos.js')['repos.clone'],
+  'branch-rules.read': require('./branch-rules.js')['branch-rules.read'] };
 
 /**
  * La credencial de la fuente (`args.credential`, la que pasa la noche del tablero para un repo de una fuente) manda
