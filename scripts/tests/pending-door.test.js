@@ -1174,3 +1174,198 @@ test('T35 Pendientes_NotasLlenas_SoloElDetalle_SeCortaYQuedaEnteroEnElHistorial 
   assert.match(vacio.stdout, /sin historial/);
   assert.strictEqual(run('history').status, 2);
 });
+
+// ── T36 a T41: el tablero no pisa lo que escribió otra máquina, dice qué regla rompe y avisa una ficha parecida ─────
+
+/** El sitio de prueba con un tablero de dos fichas y dos máquinas que ya lo leyeron. */
+async function sitioConDosMaquinas() {
+  const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+  const BR = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-remote.js'));
+  const sitio = await sitioEnHilo();
+  const b = path.join(sitio.dataDir, 'board');
+  fs.mkdirSync(b, { recursive: true });
+  const fila = (n) => ({ id: `T-${n}`, titulo: `DEF-${n} · Deuda ${n}`, corto: `Deuda ${n}`, tema: 'pendiente/deuda', estado: 'sin-empezar', grupo: 'Más adelante', alta: '2026-12-01' });
+  fs.writeFileSync(path.join(b, 'tablero.json'), JSON.stringify({ pendientes: [fila(1), fila(2)] }));
+  fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: 2, dados: { 'T-1': 'DEF-1 · Deuda 1', 'T-2': 'DEF-2 · Deuda 2' } }));
+  fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: 2, hora: Date.now() - 60000 }));
+  const maquinas = [];
+  for (const nombre of ['maquina-a', 'maquina-b']) {
+    const sdir = tmp('maquina-');
+    const k = SL.ensureKey(sdir);
+    SL.writeLinkState(sdir, 'aprobada');
+    await sitio.registrar(k, { persona: `${nombre}@acme.example`, maquina: nombre });
+    assert.strictEqual(await BR.run(['check', '--state-dir', sdir], { site: sitio.base, out: () => {}, err: () => {}, pausa: async () => {} }), 0);
+    maquinas.push({ stateDir: sdir, home: tmp('casa-'), connector: 'site' });
+  }
+  const delSitio = () => JSON.parse(fs.readFileSync(path.join(b, 'tablero.json'), 'utf8')).pendientes;
+  return { sitio, b, BR, maquinas, delSitio };
+}
+
+test('T36 Pendientes_LoQueSeLeyoViajaConElCambio @T-1536: lo que otra máquina escribe entre la lectura y la escritura no se pisa: una toma no le gana a otra, ni reabre una cerrada, ni una nota pisa otra', async () => {
+  const { sitio, BR, maquinas: [a, bm], delSitio } = await sitioConDosMaquinas();
+  try {
+    const Real = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+    // B escribe la fila justo antes de que A escriba la suya, con la lectura de A ya hecha
+    const enElMedio = (argv) => ({ ...Real, set: (sdir, i, pares, o) => { BR.porElHijo(bm.stateDir, argv(i)); return Real.set(sdir, i, pares, o); } });
+    // dos tomas a la vez: la segunda no le gana a la primera
+    const dos = await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, { ...a, board: enElMedio((i) => ['set', i, 'quien=Guanaco (maquina-b)', 'estado=curso']) });
+    assert.deepStrictEqual([dos.ok, dos.reason], [false, 'ocupada'], JSON.stringify(dos));
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-1').quien, 'Guanaco (maquina-b)', 'el sitio sigue diciendo B');
+    // una cerrada en el medio no se vuelve a abrir
+    const cerrada = await PD.run('pending.take', { id: 'T-2', session: 'Carpincho', machine: 'maquina-a' }, { ...a, board: enElMedio((i) => ['close', i]) });
+    assert.strictEqual(cerrada.ok, false, JSON.stringify(cerrada));
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-2').estado, 'hecho', 'la ficha cerrada sigue cerrada');
+    // una nota de B en el medio no se pierde: la de A no la pisa
+    const nota = await PD.run('pending.note', { id: 'T-1', session: 'Carpincho', text: 'de A' }, { ...a, board: enElMedio((i) => ['set', i, 'nota=[nota 17/12 10:00, Guanaco] de B']) });
+    assert.strictEqual(nota.ok, false, JSON.stringify(nota));
+    assert.match(delSitio().find((r) => r.id === 'T-1').nota, /de B/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T37 Pendientes_CerrarSinRed_NoDiceCerrado @T-1537: sin red el cierre no queda en la cola ni contesta cerrado; con la red de vuelta la ficha sigue abierta y se cierra', async () => {
+  const { sitio, BR, maquinas: [a], delSitio } = await sitioConDosMaquinas();
+  try {
+    await sitio.caido(true);
+    const sinRed = await PD.run('pending.close', { id: 'T-1', outcome: 'hecho', reason: 'listo' }, a);
+    const descartada = await PD.run('pending.close', { id: 'T-2', outcome: 'descartado', reason: 'no va' }, a);
+    await sitio.caido(false);
+    assert.strictEqual(sinRed.ok, false, JSON.stringify(sinRed));
+    assert.strictEqual(descartada.ok, false, JSON.stringify(descartada));
+    assert.match(BR.porElHijo(a.stateDir, ['queue']).lines.join('\n'), /la cola está vacía/);
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-1').estado, 'sin-empezar');
+    const conRed = await PD.run('pending.close', { id: 'T-1', outcome: 'hecho', reason: 'listo' }, a);
+    assert.strictEqual(conRed.ok, true, conRed.detail);
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-1').estado, 'hecho');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T38 Pendientes_DosAltasDeLaMismaClave_UnaSolaFicha @T-1532: el sitio no suma otra ficha abierta de la misma clave y tema: contesta el número de la que está; una de otro tema o ya cerrada no cuenta', async () => {
+  const { sitio, BR, maquinas: [a, bm], delSitio } = await sitioConDosMaquinas();
+  try {
+    const alta = (m, tema = 'pendiente/deuda') => BR.porElHijo(m.stateDir, ['add', 'titulo=DEF-9 · Desde una', 'corto=Desde una', `tema=${tema}`, 'estado=sin-empezar', 'grupo=Más adelante']);
+    const r1 = alta(a);
+    assert.strictEqual(r1.code, 0, r1.lines.join('\n'));
+    const r2 = alta(bm);
+    assert.strictEqual(r2.code, 0, r2.lines.join('\n'));
+    assert.match(r2.lines.join('\n'), /T-3: ya estaba abierta con esa clave/);
+    assert.strictEqual(delSitio().filter((r) => /^DEF-9 · /.test(r.titulo)).length, 1);
+    // la puerta, al recibir eso, contesta el número de la que está y que no la creó
+    const otra = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9', title: 'Desde la otra' }, bm);
+    assert.deepStrictEqual(otra.value, { id: 'T-3', created: false });
+    // de otro tema es otra fila
+    assert.strictEqual(alta(a, 'pendiente/propuesta-guia').code, 0);
+    assert.strictEqual(delSitio().filter((r) => /^DEF-9 · /.test(r.titulo)).length, 2);
+    // cerrada la ficha, la misma clave vuelve a darse de alta
+    assert.strictEqual((await PD.run('pending.close', { id: 'T-3', outcome: 'hecho', reason: 'listo' }, a)).ok, true);
+    const nueva = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-9', title: 'Otra vez' }, a);
+    assert.strictEqual(nueva.value.created, true, JSON.stringify(nueva));
+    assert.notStrictEqual(nueva.value.id, 'T-3');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T39 Pendientes_ReglaRota_SeDiceCual @T-1541: cuando el tablero rechaza un cambio por una regla, la puerta dice cuál, en texto y en --json', async () => {
+  const m = maquina();
+  const Real = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-regla', title: 'Una regla' }, m);
+  const rechaza = () => ({ code: 2, lines: ['⛔ el cambio rompe una regla del tablero: no escribí nada', '   · T-5: corto va con hasta 70 letras', '   · T-6: una sola fila abierta por historia'] });
+  const r = await PD.run('pending.close', { id: a.value.id, outcome: 'descartado', reason: 'no va' }, { ...m, board: { ...Real, drop: rechaza, close: rechaza } });
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado'], JSON.stringify(r));
+  assert.match(r.detail, /rompe una regla del tablero: no escribí nada \(T-5: corto va con hasta 70 letras; T-6: una sola fila abierta por historia\)/);
+  // sin reglas, el primer renglón solo
+  const sola = await PD.run('pending.close', { id: a.value.id, outcome: 'hecho', reason: 'listo' }, { ...m, board: { ...Real, close: () => ({ code: 2, lines: ['⛔ otra cosa'] }) } });
+  assert.match(sola.detail, /el tablero no lo cerró: ⛔ otra cosa$/);
+});
+
+test('T40 Pendientes_SitioSinTablero_SeDiceLaCaida @T-1533: una máquina que trabajaba con el tablero del sitio pasa a su tablero local cuando el sitio dice que no tiene tablero, y la respuesta de la puerta lo dice en vez de callarlo', async () => {
+  const { sitio, b, BR, maquinas: [a, otra] } = await sitioConDosMaquinas();
+  try {
+    fs.rmSync(b, { recursive: true, force: true });
+    const r = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-local', title: 'Va al local' }, a);
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.match(r.aviso || '', /el tablero dejó de ir al sitio \(el sitio no tiene tablero todavía[^)]*\): desde ahora es el de esta máquina/);
+    assert.strictEqual(BR.sharedMode(a.stateDir), false, 'como decidió la historia 8.341: el tablero pasa al local');
+    // la caída se dice una vez: la lectura siguiente ya es la del local
+    const l = await PD.run('pending.list', {}, a);
+    assert.strictEqual(l.aviso, undefined, JSON.stringify(l.aviso));
+    // si la primera lectura que la ve es un cierre que falla, la caída va en su detalle
+    // (la otra máquina todavía no leyó el sitio sin tablero)
+    const c = await PD.run('pending.close', { id: 'T-1', outcome: 'hecho', reason: 'listo' }, otra);
+    assert.strictEqual(c.ok, false);
+    assert.match(c.detail, /el tablero dejó de ir al sitio/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T41 Pendientes_FichasParecidas @T-1547: una ficha que dice casi lo mismo con otra clave se avisa al anotarla y la lista related; dos que comparten pocas palabras no', async () => {
+  const fichas = [
+    { id: 'T-1', kind: 'deuda', key: 'banco-windows-rojo-pre-bash', title: 'Posible hueco en Windows: 29 casos del banco de controles de pre-bash.js salen en rojo' },
+    { id: 'T-2', kind: 'deuda', key: 'banco-windows-rojo-on-pre-commit', title: 'Posible hueco en Windows: 27 casos del banco de controles de on-pre-commit.js salen en rojo' },
+    { id: 'T-3', kind: 'deuda', key: 'tablero-dos-altas', title: 'Dos altas de la misma clave dejan dos fichas abiertas en el tablero' },
+  ];
+  assert.deepStrictEqual(PD.similarTo(fichas[0], fichas).map((p) => p.id), ['T-2']);
+  assert.deepStrictEqual(PD.similarTo(fichas[2], fichas), []);
+  assert.deepStrictEqual(PD.similarTo({ ...fichas[0], id: undefined }, fichas).map((p) => p.id), ['T-2'], 'la de la misma clave no cuenta como parecida');
+  // al anotar: el alta queda y avisa
+  const m = maquina();
+  const uno = await PD.run('pending.create', { kind: 'deuda', key: fichas[0].key, title: fichas[0].title }, m);
+  const dos = await PD.run('pending.create', { kind: 'deuda', key: fichas[1].key, title: fichas[1].title }, m);
+  assert.strictEqual(dos.value.created, true);
+  assert.match(dos.aviso || '', new RegExp(`se parece a ${uno.value.id} `));
+  const tres = await PD.run('pending.create', { kind: 'deuda', key: fichas[2].key, title: fichas[2].title }, m);
+  assert.strictEqual(tres.aviso, undefined, 'una que no se parece no avisa');
+  // related, para el pedido
+  const CLI = require(path.join(ROOT, 'scripts', 'tools', 'pending.js'));
+  assert.deepStrictEqual(CLI.pedido('related', { id: '12, t-13' }), { parecidas: ['T-12', 'T-13'] });
+  assert.ok(CLI.pedido('related', {}).error);
+  const rel = await CLI.parecidas([uno.value.id, 'T-999'], m);
+  assert.deepStrictEqual(rel.value.map((p) => [p.id, p.like]), [[dos.value.id, uno.value.id]]);
+  assert.match(rel.aviso, /T-999 no está abierta/);
+  assert.match(CLI.textoParecidas(rel, [uno.value.id]), /se parece a[\s\S]*«Cierra:»/);
+  // el comando entero, en una máquina sin sitio con su casa de prueba
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_HOME: path.join(casa, '.tycon') };
+  const cli = (...x) => require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'pending.js'), ...x], { env, encoding: 'utf8', windowsHide: true });
+  const c1 = JSON.parse(cli('create', '--kind', 'deuda', '--key', fichas[0].key, '--title', fichas[0].title, '--json').stdout);
+  const c2 = JSON.parse(cli('create', '--kind', 'deuda', '--key', fichas[1].key, '--title', fichas[1].title, '--json').stdout);
+  const j = cli('related', '--id', c1.value.id, '--json');
+  assert.strictEqual(j.status, 0, j.stderr);
+  assert.deepStrictEqual(JSON.parse(j.stdout).value.map((p) => p.id), [c2.value.id]);
+  const t = cli('related', '--id', c1.value.id);
+  assert.match(t.stdout, new RegExp(`${c2.value.id}[^\\n]*se parece a ${c1.value.id}`));
+  assert.strictEqual(cli('related').status, 2);
+});
+
+test('T42 Pendientes_CarrerasConElSitio @T-1532 @T-1536 @T-1537 @T-1547: un alta que otra máquina gana en el medio contesta la que está; con el sitio, el alta parecida avisa; una suelta no le quita la ficha a quien la tomó en el medio; tomar y soltar sin red no quedan en la cola', async () => {
+  const { sitio, BR, maquinas: [a, bm], delSitio } = await sitioConDosMaquinas();
+  try {
+    const Real = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+    // B da de alta la misma clave después de la lectura de A y antes de su alta
+    const ganaB = { ...Real, add: (sdir, pares, o) => { BR.porElHijo(bm.stateDir, ['add', 'titulo=DEF-7 · Desde B', 'corto=Desde B', 'tema=pendiente/deuda', 'estado=sin-empezar', 'grupo=Más adelante']); return Real.add(sdir, pares, o); } };
+    const alta = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-7', title: 'Desde A' }, { ...a, board: ganaB });
+    assert.strictEqual(alta.ok, true, alta.detail);
+    assert.strictEqual(alta.value.created, false, JSON.stringify(alta));
+    assert.strictEqual(delSitio().filter((r) => /^DEF-7 · /.test(r.titulo)).length, 1);
+    // con el sitio, una que dice casi lo mismo con otra clave avisa y queda
+    const t1 = 'Posible hueco en Windows: 29 casos del banco de controles de pre-bash.js salen en rojo';
+    const t2 = 'Posible hueco en Windows: 27 casos del banco de controles de on-pre-commit.js salen en rojo';
+    const p1 = await PD.run('pending.create', { kind: 'deuda', key: 'banco-rojo-pre-bash', title: t1 }, a);
+    const p2 = await PD.run('pending.create', { kind: 'deuda', key: 'banco-rojo-on-pre-commit', title: t2 }, bm);
+    assert.strictEqual(p2.value.created, true, JSON.stringify(p2));
+    assert.match(p2.aviso || '', new RegExp(`se parece a ${p1.value.id} `));
+    // A la tiene; B la toma justo antes de que A la suelte: la suelta no se la saca
+    assert.strictEqual((await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, a)).ok, true);
+    const enElMedio = { ...Real, set: (sdir, i, pares, o) => { BR.porElHijo(bm.stateDir, ['set', i, 'quien=Guanaco (maquina-b)', 'estado=curso']); return Real.set(sdir, i, pares, o); } };
+    const suelta = await PD.run('pending.release', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, { ...a, board: enElMedio });
+    assert.deepStrictEqual([suelta.ok, suelta.reason], [false, 'ocupada'], JSON.stringify(suelta));
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-1').quien, 'Guanaco (maquina-b)');
+    // sin red, ni la toma ni la suelta quedan en la cola para después
+    assert.strictEqual((await PD.run('pending.take', { id: 'T-2', session: 'Carpincho', machine: 'maquina-a' }, a)).ok, true);
+    await sitio.caido(true);
+    const toma = await PD.run('pending.take', { id: 'T-1', session: 'Carpincho', machine: 'maquina-a' }, a);
+    const soltar = await PD.run('pending.release', { id: 'T-2', session: 'Carpincho', machine: 'maquina-a' }, a);
+    await sitio.caido(false);
+    assert.strictEqual(toma.ok, false, JSON.stringify(toma));
+    assert.strictEqual(soltar.ok, false, JSON.stringify(soltar));
+    assert.match(BR.porElHijo(a.stateDir, ['queue']).lines.join('\n'), /la cola está vacía/);
+    assert.strictEqual(delSitio().find((r) => r.id === 'T-2').quien, 'Carpincho (maquina-a)');
+  } finally { await sitio.cerrar(); }
+});
