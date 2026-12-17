@@ -58,6 +58,7 @@
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/check-bash32-quoting.sh @TYCON-SA/harness-owners
+/scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
 /scripts/ci/check-frozen-pending.js @TYCON-SA/harness-owners
@@ -250,6 +251,7 @@
 /scripts/lib/provider-secret-shapes.js @TYCON-SA/harness-owners
 /scripts/lib/quick-suite-run.js @TYCON-SA/harness-owners
 /scripts/lib/ran-with.js @TYCON-SA/harness-owners
+/scripts/lib/ready-to-queue.js @TYCON-SA/harness-owners
 /scripts/lib/real-home.js @TYCON-SA/harness-owners
 /scripts/lib/refresh-after-main.js @TYCON-SA/harness-owners
 /scripts/lib/renames.json @TYCON-SA/harness-owners
@@ -500,6 +502,7 @@
 /scripts/tools/office/topics.js @TYCON-SA/harness-owners
 /scripts/tools/pending.js @TYCON-SA/harness-owners
 /scripts/tools/pr-keeper.js @TYCON-SA/harness-owners
+/scripts/tools/ready-to-queue.js @TYCON-SA/harness-owners
 /scripts/tools/rules-distill.js @TYCON-SA/harness-owners
 /scripts/tools/story-index.js @TYCON-SA/harness-owners
 /scripts/tools/story-move-manifest.js @TYCON-SA/harness-owners

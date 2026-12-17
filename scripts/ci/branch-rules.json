@@ -1,0 +1,7 @@
+{
+  "_doc": "Lo que la rama principal del repo del arnés (el de rol `public` de team-repos.json) tiene que exigir para que un pedido entre. Lo compara con la regla de verdad scripts/ci/check-branch-rules.js, una vez por día, en la lectura de fondo del aviso de arranque: si la regla deja de exigir algo de esta lista, el arranque lo dice en rojo. Exigir más de lo declarado no es rojo. La lista dice qué tiene que estar, no cómo lo guarda la plataforma. Cambiar la regla de la rama es del dueño; esta lista la sigue (historia 10.9, decisión del dueño del 16/12: las tres reglas de ese día, sin cambiar ninguna).",
+  "branch": "main",
+  "requiredChecks": ["public-ci"],
+  "codeScanningTools": ["CodeQL"],
+  "mergeQueue": true
+}
