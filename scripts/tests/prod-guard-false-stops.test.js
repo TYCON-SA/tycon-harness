@@ -572,3 +572,103 @@ test('PruebasQueFaltaban — gemelos y bordes de read y parallel (T-1384)', (t) 
     porEntrada('node -', `let a = [4]; let x = a[0] / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
   ], 0);
 });
+
+test('ParallelReemplazoPropio — un reemplazo que el freno no sabe calcular deja el comando sin leer', (t) => {
+  const m = mundo(t);
+  const SIN_EXT = '.tycon/production';
+  todos(m, [
+    // el reemplazo escrito en perl arma el nombre del catálogo con un dato que no lo trae entero
+    `parallel ${LL}rpl '{x} s/$/.json/' rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}rpl='{x} s/$/.json/' rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}rp '{x} s/$/.json/' rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}rpl '%% s/$/.json/' rm %% ::: ${SIN_EXT}`,
+    // la carpeta la pone el reemplazo, la carpeta de los trabajos o la carpeta de antes
+    `parallel ${LL}rpl '{x} s/^/.tycon\\//' rm {x} ::: production.json`,
+    `parallel ${LL}wd .tycon ${LL}rpl '{x} s/$/.json/' rm {x} ::: production`,
+    `cd .tycon && parallel ${LL}rpl '{x} s/$/.json/' rm {x} ::: production`,
+    // el mismo reemplazo escrito en el comando, y con otros delimitadores
+    `parallel rm '{= $_.=".json" =}' ::: ${SIN_EXT}`,
+    `parallel "rm {= s/txt/json/ =}" ::: ${SIN_EXT}.txt`,
+    `parallel rm {= s/txt/json/ =} ::: ${SIN_EXT}.txt`,
+    `parallel ${LL}parens ,,,, rm ',, $_.=".json" ,,' ::: ${SIN_EXT}`,
+    // los reemplazos de la opción que suma los que cambian el dato
+    `parallel ${LL}plus rm {/txt/json} ::: ${SIN_EXT}.txt`,
+    `parallel ${LL}plus rm {..}.json ::: ${SIN_EXT}.a.b`,
+    // el dato llega por la tubería
+    `echo ${SIN_EXT} | parallel ${LL}rpl '{x} s/$/.json/' rm {x}`,
+    `printf '%s\\n' ${SIN_EXT} | parallel rm '{= $_.=".json" =}'`,
+    // …o por una redirección o un heredoc
+    `parallel ${LL}rpl '{x} s/$/.json/' rm {x} <<< ${SIN_EXT}`,
+    nl(`parallel ${LL}rpl '{x} s/$/.json/' rm {x} <<EOF`, SIN_EXT, 'EOF'),
+    // las opciones llegan por la variable de parallel, o de un perfil que el freno no lee
+    `PARALLEL="${LL}rpl '{x} s/\\$/.json/'" parallel rm {x} ::: ${SIN_EXT}`,
+    `export PARALLEL="${LL}rpl '{x} s/\\$/.json/'"; parallel rm {x} ::: ${SIN_EXT}`,
+    `parallel -J perfil rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}profile perfil rm {x} ::: ${SIN_EXT}`,
+    `env PARALLEL="${LL}rpl '{x} s/\\$/.json/'" parallel rm {x} ::: ${SIN_EXT}`,
+    `PARALLEL="-J perfil" parallel rm {x} ::: ${SIN_EXT}`,
+    `parallel -kJ perfil rm {x} ::: ${SIN_EXT}`,
+    `parallel -Jperfil rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}prof perfil rm {x} ::: ${SIN_EXT}`,
+    // las abreviaturas y la forma con `=`
+    `parallel ${LL}pa ,,,, rm ',, $_.=".json" ,,' ::: ${SIN_EXT}`,
+    `parallel ${LL}parens=,,,, rm ',, $_.=".json" ,,' ::: ${SIN_EXT}`,
+    // con otro separador de datos, lo de después del separador de siempre todavía es el comando
+    `parallel ${LL}arg-sep @@ rm ::: '{= $_.=".json" =}' @@ ${SIN_EXT}`,
+    // el dato solo no nombra la carpeta: la pone la variable de parallel detrás de un envoltorio
+    `env PARALLEL="${LL}rpl '{x} s/^/.tycon\\//'" parallel rm {x} ::: datos.json`,
+    // el separador de siempre es el valor de una opción: las opciones de después siguen siendo opciones
+    `parallel ${LL}plu rm {..}.json ::: ${SIN_EXT}.a.b`,
+    // las opciones largas se leen sin mirar mayúsculas
+    `parallel ${LL}RPL '{x} s/$/.json/' rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}Plus rm {..}.json ::: ${SIN_EXT}.a.b`,
+    `parallel ${LL}PARENS ,,,, rm ',, $_.=".json" ,,' ::: ${SIN_EXT}`,
+    `parallel ${LL}PROFILE perfil rm {x} ::: ${SIN_EXT}`,
+    `parallel ${LL}colsep ::: ${LL}plus 'echo hi > {..}' ::: ${CATALOGO}.a.b`,
+    `parallel -C ::: ${LL}plus 'echo hi > {..}' ::: ${CATALOGO}.a.b`,
+    // la variable de parallel delante de un shell o de un envoltorio que lo corre, o con un valor calculado
+    `PARALLEL=${LL}plus sh -c "parallel 'echo x > {..}' ::: ${CATALOGO}.x.y"`,
+    `env PARALLEL=${LL}plus bash -c "parallel 'echo x > {..}' ::: ${CATALOGO}.x.y"`,
+    `PARALLEL=$(echo ${LL}plus) parallel 'echo x > {..}' ::: ${CATALOGO}.x.y`,
+    `sudo PARALLEL=${LL}plus parallel 'echo x > {..}' ::: ${CATALOGO}.x.y`,
+    `env PARAL""LEL=${LL}plus parallel 'echo x > {..}' ::: ${CATALOGO}.x.y`,
+    // el valor entre comillas, con blancos, detrás de un envoltorio que no es env
+    `sudo PARALLEL='${LL}rpl {x} s/a/b/' parallel tee {x} ::: ${CATALOGO}`,
+    `nice -n 5 PARALLEL='${LL}rpl {x} s/^/.tycon\\//' parallel tee {x} ::: datos.json`,
+    `nohup PARALLEL='${LL}rpl {x} s/$/.json/' parallel tee {x} ::: ${SIN_EXT}`,
+    // el nombre de la variable partido en dos renglones con una barra
+    nl('PARA\\', `LLEL='${LL}rpl "{x} s/^/.tycon\\//"' parallel tee {x} ::: production.json`),
+    `read -r PARALLEL <<< ${LL}plus; export PARALLEL; parallel 'echo x > {..}' ::: ${CATALOGO}.x.y`,
+  ], 2);
+  todos(m, [
+    // gemelos: el mismo reemplazo sin nada del catálogo a la vista
+    `parallel ${LL}rpl '{x} s/$/.md/' wc -l {x} ::: guides/a`,
+    `parallel ${LL}rpl '{x} s/$/.md/' rm {x} ::: guides/a`,
+    `parallel rm '{= $_.=".md" =}' ::: guides/a`,
+    `parallel ${LL}plus rm {..}.md ::: guides/a.b.c`,
+    `echo guides/a | parallel ${LL}rpl '{x} s/$/.md/' rm {x}`,
+    `parallel ${LL}rpl '{x} s/$/.md/' rm {x} <<< guides/a`,
+    `parallel -J perfil rm {} ::: guides/a.md`,
+    `PARALLEL="-j 2" parallel rm {} ::: guides/a.md`,
+    `export PARALLEL="-j 2"; parallel rm {} ::: guides/a.md`,
+    `env PARALLEL="-j 2" parallel rm {} ::: guides/a.md`,
+    `sudo PARALLEL="-j 2" parallel rm {} ::: guides/a.md`,
+    // otra variable con un nombre parecido, o la de parallel sólo leída
+    'PARALLEL_HOME=/tmp/x parallel rm {} ::: guides/a.md',
+    'parallel rm {} ::: guides/a.md; echo $PARALLEL',
+    // el perl sin cerrar no es un reemplazo
+    "parallel echo '{=' ::: guides/a",
+    `parallel ${LL}profile perfil rm {} ::: guides/a.md`,
+    nl(`parallel ${LL}rpl '{x} s/$/.md/' rm {x} <<EOF`, 'guides/a', 'EOF'),
+    `parallel ${LL}parens ,,,, rm ',, $_.=".md" ,,' ::: guides/a`,
+    'parallel rm {= s/a/b/ =} ::: guides/a',
+    // los números del trabajo no son un reemplazo que cambie el dato; sin la opción, un nombre entre llaves tampoco
+    `parallel ${LL}plus rm {#}.bak {%} ::: guides/a.md`,
+    'parallel rm {x} ::: guides/a',
+    // lo de después del separador son datos, no opciones
+    `parallel echo {} ::: -J ${LL}rpl '{= x =}'`,
+    // con la opción que suma reemplazos, los de siempre se leen como siempre
+    `parallel ${LL}plus wc -l {} ::: ${CATALOGO}`,
+    `parallel ${LL}plus rm {.}.bak ::: guides/a.md`,
+  ], 0);
+});
