@@ -273,7 +273,15 @@ function firmarSalteo({ story: dada, motivo, argv = [], sesion = null, casa, use
   if (!casa && casaDistinta(c)) return { codigo: 2, motivo: 'HOME apunta a otra casa que la de la cuenta: la firma se lee de la casa de la cuenta' };
   let m;
   try { m = ultimaMuestra({ story, casa: c }); } catch (e) { return { codigo: 2, motivo: `${e.message}: no se firma sin poder ver la muestra` }; }
-  if (!m) return { codigo: 1, motivo: `no hay una muestra del pedido para la story ${story}: corré primero el pedido (el portón, start, set-size o mark-adversarial-skipped)` };
+  if (!m) {
+    // el camino corto anota la muestra con los ocho primeros caracteres de la sesión: pedida con el id entero no aparece,
+    // y se dice con qué nombre sí está (T-1526)
+    const corta = /^(camino-corto-[^\s]{8})[^\s]+$/.exec(String(story));
+    let conEseNombre = null;
+    try { conEseNombre = corta && ultimaMuestra({ story: corta[1], casa: c }) ? corta[1] : null; } catch (_) { conEseNombre = null; }
+    if (conEseNombre) return { codigo: 1, motivo: `no hay una muestra del pedido para la story ${story}, y sí para ${conEseNombre}: pedí la firma con --story ${conEseNombre} (el nombre que imprimió el pedido)` };
+    return { codigo: 1, motivo: `no hay una muestra del pedido para la story ${story}: corré primero el pedido (el portón, start, set-size o mark-adversarial-skipped)` };
+  }
   const previas = leer(m.carpeta);
   if (previas.error || previas.ilegibles) return { codigo: 1, motivo: `${FILE} de la ejecución no se lee (${previas.error || `${previas.ilegibles} línea(s) ilegible(s)`}): no se firma sobre un archivo roto` };
   let via = argv.includes('--terminal') ? 'terminal' : 'ventana';
