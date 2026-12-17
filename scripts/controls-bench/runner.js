@@ -223,13 +223,11 @@ const missingGitBash = (shell) => new NotMeasured(`NO MEDIDO: falta Git for Wind
 // trabajo), el gancho colgaba de ella: la ventana la encontraba y el mismo caso pedía la ventana o daba otro cartel. Así
 // salían 19 casos de firmas rojos en una Mac y verdes en la CI, sin un defecto detrás. Un proceso intermedio deja al
 // gancho huérfano y se va; el gancho espera a que se haya ido (así ya cuelga del sistema cuando mira para arriba) y deja
-// su salida, su error y su código en archivos. Usa sólo lo que trae `sh`: el PATH de un caso puede ser una carpeta de
-// enlaces sin `sleep` ni `mv`. En Windows un huérfano no cambia de padre, y el gancho se lanza como siempre.
+// su salida, su error y su código en archivos. Lo hace `detach-hook.js` con el mismo node que corre el banco y sin
+// shell: el PATH de un caso puede ser una carpeta de enlaces sin `sleep` ni `mv`, y ninguna ruta del caso pasa por un
+// intérprete de comandos. En Windows un huérfano no cambia de padre, y el gancho se lanza como siempre.
 // Red: bench-portable.test.js, Bench_FueraDelArbol.
-const DESPRENDER = [
-  'e="$1"; o="$2"; r="$3"; c="$4"; shift 4; p=$$',
-  '( while kill -0 "$p" 2>/dev/null; do :; done; "$@" <"$e" >"$o" 2>"$r"; printf "%s\\n" "$?" >"$c" ) </dev/null >/dev/null 2>&1 &',
-].join('\n');
+const DESPRENDER = path.join(__dirname, 'detach-hook.js');
 
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -254,7 +252,7 @@ function lanzarGancho(bin, args, opciones, ctx) {
   const [e, o, r, c] = ['entrada', 'salida', 'error', 'codigo'].map((n) => path.join(dir, n));
   try {
     fs.writeFileSync(e, opciones.input == null ? '' : opciones.input);
-    const madre = spawnSync('/bin/sh', ['-c', DESPRENDER, 'banco', e, o, r, c, bin, ...args],
+    const madre = spawnSync(process.execPath, [DESPRENDER, 'madre', e, o, r, c, bin, ...args],
       { cwd: opciones.cwd, env: opciones.env, stdio: 'ignore', detached: true, timeout: 10000 });
     if (madre.error) return sinLanzar(madre.error.code || 'EIO', madre.error.message);
     const hasta = Date.now() + (opciones.timeout || 20000);
