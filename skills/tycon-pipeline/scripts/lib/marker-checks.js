@@ -565,6 +565,10 @@ function cmdSetCheck(name, status, flag) {
   process.stdout.write(`check ${name}: ${status} (${prov})\n`);
 }
 
+/**
+ * La cola de una corrida en rojo para `gates.log`, saneada. `crudo` es el texto de la salida, o las dos salidas por
+ * separado: `{ salida, errores }` (la normal y la de errores), que es lo que le pasa `cmdRunCheck`.
+ */
 function colaParaElRegistro(crudo) {
   try {
     const { dir: guias, aviso } = require('./harness-path.js').rutaArnesHook();   // La variable o el enlace, nunca una carpeta escrita a mano
@@ -573,10 +577,32 @@ function colaParaElRegistro(crudo) {
     if (typeof digest.colaDeSalida !== 'function') {
       return { cola_motivo: 'tokens-digest.js no tiene colaDeSalida (arnés atrasado): la salida no se guardó sin sanear' };
     }
-    return { cola: digest.colaDeSalida(crudo) };
+    if (!crudo || typeof crudo !== 'object') return { cola: digest.colaDeSalida(crudo) };
+    return { cola: colaDeLasDosSalidas(digest, crudo.salida, crudo.errores) };
   } catch (e) {
     return { cola_motivo: `no pude cargar tokens-digest.js para sanear la salida (${e.code || 'error'}): no se guardó` };
   }
+}
+
+/**
+ * Junta el final de la salida normal y el final de la salida de errores en una cola del largo de siempre, la normal
+ * primero. Las dos son tuberías distintas y el orden en que llegan no es el orden en que el comando escribió: en la
+ * Windows de la CI la línea de error llegaba antes que el final de la salida normal y quedaba fuera de la cola (el caso
+ * rojo-guarda-la-cola-saneada-y-el-exit-real del banco, rojo de una corrida a otra). Por eso no se usa el orden de
+ * llegada: cada salida tiene asegurada la mitad del largo, y lo que una no usa lo toma la otra. El largo se mide ya
+ * saneado: el saneado cambia el largo del texto. La consola sigue mostrando las dos salidas como llegaron.
+ */
+function colaDeLasDosSalidas(digest, salida, errores) {
+  const normal = digest.colaDeSalida(salida);
+  const deErrores = digest.colaDeSalida(errores);
+  if (!deErrores) return normal;
+  if (!normal) return deErrores;
+  const lugar = (Number.isInteger(digest.LARGO_MENSAJE) ? digest.LARGO_MENSAJE : 700) - 1;   // menos el salto que las separa
+  if (normal.length + deErrores.length <= lugar) return `${normal}\n${deErrores}`;
+  const mitad = Math.floor(lugar / 2);
+  const largoErrores = Math.max(Math.min(deErrores.length, mitad), lugar - normal.length);
+  const final = (texto, largo) => (texto.length <= largo ? texto : `…${texto.slice(-(largo - 1))}`);
+  return `${final(normal, lugar - largoErrores)}\n${final(deErrores, largoErrores)}`;
 }
 
 /** El candado de `name` en el repo de la carpeta actual: la ruta real de la raíz de git (sin git, la carpeta). */
@@ -658,14 +684,23 @@ function cmdRunCheck(argv) {
   }
   const t0 = Date.now();
   // Sin shell, como antes. La salida se copia a la consola a medida que llega (el dev/LLM la ve igual)
-  // y se retienen los últimos COLA_BYTES_RETENIDOS para la cola del registro.
-  const trozos = [];
-  let retenidos = 0;
-  const retener = (b) => {
-    trozos.push(b);
-    retenidos += b.length;
-    while (trozos.length > 1 && retenidos - trozos[0].length >= COLA_BYTES_RETENIDOS) retenidos -= trozos.shift().length;
+  // y se retienen los últimos COLA_BYTES_RETENIDOS de cada salida, por separado, para la cola del registro: juntas en
+  // el orden de llegada, en Windows la línea de error podía quedar fuera de la cola (ver `colaDeLasDosSalidas`).
+  const retenedor = () => {
+    const trozos = [];
+    let retenidos = 0;
+    return {
+      retener(b) {
+        trozos.push(b);
+        retenidos += b.length;
+        while (trozos.length > 1 && retenidos - trozos[0].length >= COLA_BYTES_RETENIDOS) retenidos -= trozos.shift().length;
+      },
+      texto: () => Buffer.concat(trozos).toString('utf8'),
+    };
   };
+  const normal = retenedor();
+  const errores = retenedor();
+  const retener = (b) => errores.retener(b);   // lo que escribe run-check mismo (no se pudo lanzar) es un error
   let terminado = false;
   const terminar = (exitCode) => {
     if (terminado) return;
@@ -677,7 +712,7 @@ function cmdRunCheck(argv) {
       else if (esSinTurno(name, cmdArgv, exitCode)) registrarSinTurno(name, cmdArgv, marker, exitCode, Date.now() - t0);
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
-        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, Buffer.concat(trozos).toString('utf8'));
+        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, { salida: normal.texto(), errores: errores.texto() });
         // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
         if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
         // la corrida de un repo hermano es parte de la corrida que la lanzó: un renglón aparte, con el mismo comando, le
@@ -708,8 +743,8 @@ function cmdRunCheck(argv) {
   }
   // el pid del hijo, para que el candado siga puesto si run-check muere (SIGKILL) y la suite sigue
   if (tomado && hijo.pid !== undefined) lock.writeExtra(lockDir, { ...duenio, childPid: hijo.pid });
-  hijo.stdout.on('data', (b) => { process.stdout.write(b); retener(b); });
-  hijo.stderr.on('data', (b) => { process.stderr.write(b); retener(b); });
+  hijo.stdout.on('data', (b) => { process.stdout.write(b); normal.retener(b); });
+  hijo.stderr.on('data', (b) => { process.stderr.write(b); errores.retener(b); });
   // No se pudo lanzar (ENOENT, permiso): antes execFileSync lo daba como exit 1.
   hijo.on('error', (err) => { retener(Buffer.from(`${err.message}\n`)); if (hijo.pid === undefined) terminar(1); });
   hijo.on('close', (code) => {
