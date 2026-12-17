@@ -335,6 +335,41 @@ test('T15b Glob_EscapedBracket_BothWindowsReadings', () => {
   assert.deepStrictEqual(expandirComodin('specs/story-[2\\]].1.md', c.dir, null, win), [], 'una clase sin el 1 no la nombra');
   // las dos lecturas no repiten la misma ruta
   assert.deepStrictEqual(expandirComodin('specs/st\\ory-*.md', c.dir, null, win), [historia]);
+  // para bash `\/` separa carpetas, en Windows y fuera
+  for (const o of [win, {}]) assert.deepStrictEqual(expandirComodin('sp*\\/story-[1\\]].1.md', c.dir, null, o), [historia], `\\/ (${o.plataforma || 'acá'})`);
+  // un comodín que empieza con un escape sigue siendo relativo a la carpeta de partida
+  assert.deepStrictEqual(expandirComodin('\\specs/story-*.md', c.dir, null, win), [historia], 'un \\ al comienzo no lo vuelve absoluto');
+});
+
+// T15c Glob_EscapedSlash_Blocks
+// 🔴 Falla con: partir el comodín sólo por `/` y dejar `\/` pegado al tramo: para bash es una barra, `sp*\/story-[1\]].1.md`
+//    nombra la historia y el comando la borra sin frenar.
+//    También con resolver los `..` antes de partir (`.\/..` borraba la carpeta equivocada), con leer `\/` al comienzo
+//    como relativo (para bash es la raíz) y con leer como bash la carpeta de partida (una que termina en `\`).
+test('T15c Glob_EscapedSlash_Blocks', (t) => {
+  const c = corral();
+  for (const cmd of [`rm sp*\\/story-[1\\]].1.md`, `sed -i '' 's/a/b/' sp*\\/story-*.md`, `rm specs/.\\/../specs/story-*.1.md`,
+    `rm specs/..\\/specs/story-[1\\]].1.md`, `rm \\${c.dir}/specs/story-*.md`, `rm nada*/../specs/story-*.md`]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);
+    assert.match(r.stderr, HISTORIA, cmd);
+  }
+  const { expandirComodin } = require('../lib/bash-gate-expansions.js');
+  const historia = path.join(c.dir, 'specs', 'story-1.1.md');
+  // `/c/…` del bash de Git es la unidad C:, también con su barra escapada
+  for (const g of ['/c/x/story-*.md', '/c\\/x/story-*.md', '\\/c/x/story-*.md']) assert.deepStrictEqual(expandirComodin(g, c.dir, null, { plataforma: 'win32' }), [], `${g}: sin unidad C: acá, no nombra nada ni se cae`);
+  if (process.platform === 'win32') return t.diagnostic('NO MEDIDO en Windows: una carpeta cuyo nombre termina en «\\»');
+  // un `..` tras un comodín se resuelve también antes de recorrer: 210 carpetas hermanas no llenan el tope de 200
+  for (let i = 0; i < 210; i++) fs.mkdirSync(path.join(c.dir, 'aaa', `d${String(i).padStart(4, '0')}`), { recursive: true });
+  fs.mkdirSync(path.join(c.dir, 'specs', 'zz'));
+  assert.deepStrictEqual(expandirComodin('*/*/../story-*.1.md', c.dir), [historia], 'el tope no deja afuera la historia');
+  // una carpeta de partida con `\` en el nombre es una ruta, no un escape
+  for (const nombre of ['raro\\', 'ra\\ro']) {
+    const rara = path.join(path.dirname(c.dir), nombre);
+    fs.mkdirSync(path.join(rara, 'specs'), { recursive: true });
+    fs.copyFileSync(historia, path.join(rara, 'specs', 'story-1.1.md'));
+    assert.deepStrictEqual(expandirComodin('sp*\\/story-*.md', rara), [path.join(rara, 'specs', 'story-1.1.md')], nombre);
+  }
 });
 
 // T16 Glob_PosixClass_Blocks
