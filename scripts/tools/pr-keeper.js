@@ -627,7 +627,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   const seguirSin = 'no lo traspasé: seguí vos con tu pedido hasta que quede en verde o encolado';
   if (!pedida || !pedida.includes('/')) return { code: 2, text: `--repo va con la clave del repo como la muestra pr-keeper.js status (<org>/<repo>, o <org>/<proyecto>/<repo>): ${seguirSin}` };
   if (!Number.isInteger(n) || n <= 0) return { code: 2, text: `--number va con el número del pedido: ${seguirSin}` };
-  const carpeta = path.resolve(String(folder));
+  let carpeta = path.resolve(String(folder));
   if (!fs.existsSync(carpeta)) return { code: 2, text: `la carpeta ${carpeta} no existe: ${seguirSin}` };
   const seguirCon = (k) => `${seguirSin} (la CI, de fondo: node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo "${k}" --number ${n} --ci)`;
   let seguir = seguirCon(pedida);
@@ -659,14 +659,25 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   if (x.value.state === 'merged' || x.value.state === 'closed') return { code: 0, text: `el pedido ${n} ya está ${x.value.state === 'merged' ? 'adentro' : 'cerrado'}: no hay nada que traspasar; terminá` };
   if (x.value.state !== 'open') return { code: 1, text: `no sé si el pedido ${n} de ${clave} está abierto: ${seguir}` };
   if (x.value.draft === true) return { code: 1, text: `el pedido ${n} es borrador y el cuidador no mira borradores: ${seguir}` };
+  // la carpeta que se anota es la copia del pedido: si la sesión traspasa desde otra copia del mismo repo (la suya, con
+  // otra rama), se busca la que tiene la rama del pedido. Sin eso, el aviso de un rojo mandaba la sesión nueva a una
+  // carpeta que no tiene el pedido (T-1545)
+  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
+  const desde = carpeta;
+  let enCarpeta = ramaDeLaCarpeta(carpeta);
+  if (delPedido && enCarpeta !== delPedido) {
+    const suya = copiaConLaRama(carpeta, delPedido);
+    if (suya) { carpeta = suya; enCarpeta = delPedido; }
+  }
   // el repo principal de la carpeta: si la carpeta cambia de rama (un puesto que se soltó), el aviso ofrece una copia nueva
   let principal = null;
   try { principal = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).mainOf(carpeta) || null; } catch { principal = null; }
   // la rama de la carpeta al traspasar: con ella, `coordination.js close` deja cerrar la sesión aunque la rama no haya
   // entrado a main, porque la sigue el cuidador (T-1127). Sólo si es la rama del pedido: otra no la sigue nadie
-  const enCarpeta = ramaDeLaCarpeta(carpeta);
-  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
   const rama = enCarpeta && (!delPedido || delPedido === enCarpeta) ? enCarpeta : null;
+  // la sesión traspasó desde otra carpeta: se dice cuál quedó, y si no hay copia con la rama del pedido, que no la hay
+  const donde = carpeta !== desde ? ` Quedó anotada ${limpio(carpeta, 300)}, la copia que tiene la rama ${limpio(delPedido, 200)} del pedido, no la carpeta desde la que lo traspasaste.`
+    : delPedido && enCarpeta !== delPedido ? ` Esta carpeta no está en la rama ${limpio(delPedido, 200)} del pedido y ninguna copia de este repo la tiene: el arreglo iría a una copia nueva de esa rama. Si el pedido salió de otra carpeta, repetí el traspaso con --folder <esa carpeta>.` : '';
   escribirJson(traspasoArchivo(home, clave, n), {
     repo: clave, number: n, folder: carpeta, main: principal, branch: rama ? limpio(rama, 200) : null, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
     task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
@@ -682,7 +693,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
     // y lo entregado de antes no sale al lado del aviso nuevo
     podarEntregados(home, (k) => k.startsWith(pre));
   } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
-  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo. Avisale el número a la coordinadora y terminá.` };
+  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo.${donde} Avisale el número a la coordinadora y terminá.` };
 }
 
 /** El traspaso anotado de un pedido, o null. */
@@ -703,6 +714,23 @@ function handoffs({ home = os.homedir(), now = Date.now() } = {}) {
     out.push(t);
   }
   return out;
+}
+
+/**
+ * La carpeta de la copia de trabajo del repo de `carpeta` que tiene `rama`, o null: ninguna la tiene, la que la tiene ya
+ * no está en el disco, o git no contestó.
+ */
+function copiaConLaRama(carpeta, rama) {
+  try {
+    const r = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).gitIn(carpeta, ['worktree', 'list', '--porcelain']);
+    if (r.code !== 0 || !r.out) return null;
+    for (const bloque of String(r.out).split(/\n\n+/)) {
+      const c = /^worktree (.+)$/m.exec(bloque);
+      const b = /^branch refs\/heads\/(.+)$/m.exec(bloque);
+      if (c && b && b[1].trim() === rama && fs.existsSync(c[1].trim())) return path.resolve(c[1].trim());
+    }
+  } catch { /* sin copia que ofrecer */ }
+  return null;
 }
 
 /** La rama en que está ahora una carpeta, o null. */

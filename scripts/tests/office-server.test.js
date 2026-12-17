@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // office-server.test.js — the live office: the local process that watches the harness folders and pushes each change to
 // the page over WebSocket. Every test runs with a toy HOME and kills the processes it starts.
 // stable-data: every date comes from the process clock; the waits are bounded and short.
@@ -255,6 +256,24 @@ test('T96 Live_StatusChange_PushesPhoto @story-2.81 @ac-51: una sesión que se p
   fs.writeFileSync(path.join(m.sdir, 'parked', 's1.json'), JSON.stringify({ story: '7.1', kind: 'queue', until: null, at: new Date().toISOString(), by: 'x' }));
   await until((f) => f.data.agents.find((a) => a.nombre === 'Alfa').marca === 'En fila para pruebas');
   p.close();
+});
+
+test('T-1503 Oficina_SinPaginas_DescansaEntreFotos_YNoMiraLoPropioDeLaCoordinadora @T-1503', () => {
+  // 🔴 mutación: photoGap que devuelve siempre el mínimo, o ignoredChange sin COORDINATOR_OWN
+  const { photoGap, QUIET_GAP_MAX_MS, ignoredChange } = require(path.join(ROOT, 'scripts', 'tools', 'office', 'server.js'));
+  const min = photoGap({ pageOpen: true, lastPhotoMs: 5000 });
+  assert.strictEqual(min, 250, 'con una página abierta, como siempre');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 0 }), min, 'antes de la primera foto no hay qué descansar');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 40 }), min, 'una foto rápida no baja del mínimo');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 1500 }), 6000, 'sin páginas descansa cuatro veces lo que tardó');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 60000 }), QUIET_GAP_MAX_MS, 'con tope');
+  for (const own of ['outside-notice-sesion-de-prueba-1.json', 'cap-notice-sesion_2.json', 'owner-wait.json', 'owner-wait.pid', 'owner-wait-woke.json', 'close-hold.json', 'designation-memo.json']) {
+    assert.strictEqual(ignoredChange(own), true, own);
+  }
+  // lo que la foto sí lee de esa carpeta, y un nombre que no se sabe, siguen siendo novedad
+  for (const news of ['tablero.json', 'tablero-sitio.json', 'signatures.json', 'suite-turn.json', 'launched.json', 'notice.json', null]) {
+    assert.strictEqual(ignoredChange(news), false, String(news));
+  }
 });
 
 // 🔴 mutación: mandar la foto que sólo cambia la carga en cada lectura, o no mandarla nunca.

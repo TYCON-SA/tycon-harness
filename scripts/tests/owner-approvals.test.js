@@ -1883,6 +1883,8 @@ test('T13 OwnerApprovals_OldFormatClick_NotSigned_RowStays @story-8.275 @ac-16 @
     assert.strictEqual(r.ok, false, nombre);
     assert.strictEqual(r.motivo, `la aprobación no vale: ${oa.PREGUNTA_CAMBIADA}`, nombre);
     assert.match(oa.PREGUNTA_CAMBIADA, /la pregunta cambió con el mismo código \(puede ser el formato nuevo del arnés, después de actualizar\): hace falta un click nuevo/);
+    // la persona cree que firmó: el motivo pide decírselo antes del cuadro nuevo (T-1531)
+    assert.match(oa.PREGUNTA_CAMBIADA, /decile a la persona en una línea que su click fue sobre una pregunta que cambió y no firmó nada/);
     // no se consumió: con el cuadro que la persona vio, el mismo click todavía vale (y nada lo marcó usado)
     const visto = { ...CUADRO, pregunta: vista };
     assert.strictEqual(oa.buscar({ casa, sesion: 'ses-a', cuadro: visto, ahora: AHORA }).ok, true, nombre);
