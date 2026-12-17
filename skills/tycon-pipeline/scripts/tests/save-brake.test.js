@@ -1638,6 +1638,33 @@ test('8.242-Pedido_FotoQueNoSeMide_Frena (T9) @story-8.242 @ac-7', (t) => {
   assert.match(d.texto, /no está en la foto/);
 });
 
+// 🔴 Falla con: un pedido preparado que frena con «no está en la foto» porque la foto nombra el repo escrito de otra
+// forma que la corrida (en Windows, `D:/a/…` contra `D:\a\…`; acá, con la barra final), aunque es el mismo repo (T-1481).
+test('T-1481 Pedido_FotoConElRepoEscritoDeOtraForma_Pregunta', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  escribir(a, 'nuevo.js', 'module.exports = 1;\n');
+  const so = require(SO_LIB);
+  const fotos = so.huellas([a]).map((f) => ({ ...f, repo: f.repo + path.sep }));
+  abrir(h, preparada(a, { prepareCommitHuellas: fotos }));
+  // un empuje se mide por su commit, no por la rama remota: lo único que lo frenaría es no reconocer el repo de la foto
+  const d = decide(h, 'git push origin HEAD:main', a);
+  assert.ok(d, 'decide algo');
+  assert.ok(!d.texto, `no frena: ${d.texto}`);
+  assert.ok(d.pregunta, JSON.stringify(d));
+  // la rama del pedido, leída en el remoto, se compara con la foto de su repo aunque esté escrito de otra forma: con lo
+  // empujado de antes, frena (antes, sin reconocer el repo, se salteaba la rama remota y preguntaba)
+  const b = repoConOrigin(t, 'empujado');
+  escribir(b, 'nuevo.txt', 'lo preparado\n');
+  sh(b, 'add', 'nuevo.txt');
+  sh(b, 'commit', '-q', '-m', 'lo preparado');
+  const fotosB = so.huellas([b]).map((f) => ({ ...f, repo: f.repo + path.sep }));
+  abrir(h, preparada(b, { prepareCommitHuellas: fotosB }));
+  for (const cmd of ['gh pr ready 12', 'gh pr create --fill']) {
+    assert.match((decide(h, cmd, b) || {}).texto || '', /lo empujado a la rama no es lo preparado/, cmd);
+  }
+});
+
 // 🔴 Falla con: un empuje a una rama compartida (escrita, por `@{push}`, todas, un borrado o un destino que no se lee)
 // que sale sin preparar o sin preguntar.
 test('8.242-EmpujeRamaCompartida_ComoUnPedido (T10) @story-8.242 @ac-5', (t) => {
