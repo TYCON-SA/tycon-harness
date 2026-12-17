@@ -341,20 +341,29 @@ test('T35b NpxInstaller_HttpsProxy_SpeaksTls', async (t) => {
         if (method === 'CONNECT') {
           const [h, p] = where.split(':');
           const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(sock); sock.pipe(up); });
-          return up.on('error', () => sock.destroy());
+          return up.on('error', (e) => { lines.push(`up ${e.code}`); sock.destroy(); });
         }
         const u = new URL(where);
         const up = net.connect(Number(u.port), u.hostname, () => { up.write(`${method} ${u.pathname} HTTP/1.1\r\n${head.slice(head.indexOf('\r\n') + 2)}`); up.pipe(sock); sock.pipe(up); });
-        up.on('error', () => sock.destroy());
+        up.on('error', (e) => { lines.push(`up ${e.code}`); sock.destroy(); });
       });
     });
     const [tp, pp, hp] = [await listen(target), await listen(proxy), await listen(plain)];
     const probe = "const I=require(process.argv[1]);I.get(process.argv[2],{env:process.env,accept:'*/*'}).then((r)=>console.log(`${r.status} ${r.body}`),(e)=>{console.log(`ERR ${e.message}`);process.exit(1)})";
-    const run = (url) => new Promise((res) => {
+    const once = (url) => new Promise((res) => {
       const c = require('child_process').spawn(process.execPath, ['-e', probe, INDEX, url], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert, HTTPS_PROXY: `https://127.0.0.1:${pp}`, HTTP_PROXY: `https://127.0.0.1:${pp}` }, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
       c.on('close', (code) => res({ code, out: out.trim() }));
     });
+    // un corte de la conexión por 127.0.0.1 (ECONNRESET), de a ratos en la cola de Linux cargada, se reintenta UNA vez:
+    // tiraba pedidos que no tocan el instalador (T-1552; en la Mac, 0 de 200 corridas). Cualquier otra salida, o un
+    // segundo corte, es rojo; el reintento queda anotado en la salida de la prueba
+    const run = async (url) => {
+      const r = await once(url);
+      if (!/^ERR sin red: .*\(ECONNRESET\)/.test(r.out)) return r;
+      t.diagnostic(`reintento: el primer intento a ${url} se cortó (${r.out}); el proxy vio: ${lines.join(', ')}`);
+      return once(url);
+    };
     try {
       const a = await run(`https://127.0.0.1:${tp}/tunel`);
       assert.strictEqual(a.out, '200 seguro /tunel', a.out);

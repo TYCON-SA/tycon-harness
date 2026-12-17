@@ -216,7 +216,13 @@ const SHFMT_STEP = [
   '          SHFMT_VERSION: v3.10.0',
   '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
   '        run: |',
-  '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
+  // tres intentos: un corte de sum.golang.org (la base de sumas, un minuto sin contestar) tiraba el pedido de la cola
+  // (T-1555); la suma fijada se compara igual después
+  '          for intento in 1 2 3; do',
+  '            GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break',
+  '            if [ "${intento}" = 3 ]; then exit 1; fi',
+  '            sleep $((intento * 20))',
+  '          done',
   '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
   '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
 ];
