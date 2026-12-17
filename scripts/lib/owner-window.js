@@ -2129,9 +2129,10 @@ const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approv
 // la sesión los agregaría después del click, el cuadro cambiaría y la firma vencería. El camino corto también: sin
 // «datos», con una lista inválida o un cupo menor que lo tocado, `adhoc set` lo niega después del click. Cerrar una
 // ejecución reemplazada por una partición: con la bandera mal puesta, el guion la niega igual. La exención de la prueba
-// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256)
+// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256). El salteo del pase adversarial
+// también: pedido con una historia que no tiene su muestra anotada, el guion lo niega después del click (T-1526)
 const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', SOBRE_CUPO, 'extra-round',
-  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver']);
+  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver', 'adversarial-skip']);
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
 // la exención de los criterios calcula la matriz entera, y con la máquina cargada pasa los 12 s del resto: sin respuesta,
