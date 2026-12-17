@@ -2233,6 +2233,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1540: el consumo por paso corta también en el pase adversarial, la prueba en vivo y el cierre de la historia, que se cierran con una bandera.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-step-flags.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
       "raiz": "arnes",
       "ruta": "tests/pipeline-cut-notice.test.js",

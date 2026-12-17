@@ -506,6 +506,42 @@ function cortesDePaso(stepTimings) {
 }
 
 /**
+ * Los tiempos de los pasos de un volcado, con la hora de cierre de los tres pasos que se cierran con una bandera y no
+ * con `complete-step`: el pase adversarial (`mark-adversarial-result` o `mark-adversarial-skipped`), la prueba en vivo
+ * (`mark-dod-runtime-checked`, o `run-check dod` en una historia de UI) y el cierre de la historia (`marker.js clear`).
+ * Ninguno deja `completedAt`, y sin él su consumo caía en el paso siguiente (el pase en «Hallazgos», la prueba en
+ * «Preparar el pull request») o en `fuera_de_ventana` (el cierre). Un paso que ya trae `completedAt` queda como está.
+ * El cierre corta en la hora del archivo, y sólo con «Preparar el pull request» cerrado: lo que va de ahí al archivo es
+ * cerrar la historia.
+ */
+function conHoraDeBandera(dump) {
+  const marker = (dump && dump.marker) || {};
+  const tiempos = { ...(marker.stepTimings && typeof marker.stepTimings === 'object' ? marker.stepTimings : {}) };
+  const nuevo = marker.stepScheme === 2;
+  const nombre = nuevo
+    ? { pase: 'adversarial-pass', vivo: 'live-check', pr: 'prepare-commit', cierre: 'close-work-item' }
+    : { pase: '5b', vivo: '7c', pr: '8', cierre: '9' };
+  const ultima = (horas) => {
+    const vale = horas.filter((t) => t !== null);
+    return vale.length ? Math.max(...vale) : null;
+  };
+  const anotar = (paso, t) => {
+    const previo = tiempos[paso] && typeof tiempos[paso] === 'object' ? tiempos[paso] : {};
+    if (t === null || ms(previo.completedAt) !== null) return;
+    tiempos[paso] = { ...previo, completedAt: new Date(t).toISOString(), hora_de: 'bandera' };
+  };
+  const pases = (Array.isArray(marker.adversarialPasses) ? marker.adversarialPasses : [])
+    .filter((p) => p && String(p.tipo || '5b').toLowerCase() === '5b');
+  anotar(nombre.pase, ultima([...pases.map((p) => ms(p.ts)), ms(marker.adversarialSkip && marker.adversarialSkip.at)]));
+  const pruebasDod = (Array.isArray(dump && dump.gates) ? dump.gates : []).filter((g) => g && g.name === 'dod');
+  anotar(nombre.vivo, ultima([ms(marker.dodRuntime && marker.dodRuntime.timestamp), ...pruebasDod.map((g) => ms(g.ts))]));
+  const pr = ms((tiempos[nombre.pr] || {}).completedAt);
+  const archivo = ms(dump && dump.archivedAt);
+  if (pr !== null && archivo !== null && archivo > pr) anotar(nombre.cierre, archivo);
+  return tiempos;
+}
+
+/**
  * El consumo de una transcripción ya parseada.
  * `lineas` son objetos; `cortes` viene de cortesDePaso().
  */
@@ -1244,7 +1280,7 @@ function rescatarCorrida(volcado, opciones) {
   if (!ubiClaude || !ubiClaude.ruta) {
     // Sin conversación de Claude Code: una sesión de Codex se busca en sus sesiones. Una que se sabe de Codex y no está
     // sale `no_medido` (el barrido la reintenta), nunca `borrada`.
-    const codex = medirCodex(sessionId, codexDir, marker.stepTimings, { proveedor, ahora, precios, sabida: !ubiClaude, env: opciones.env || process.env, home });
+    const codex = medirCodex(sessionId, codexDir, conHoraDeBandera(dump), { proveedor, ahora, precios, sabida: !ubiClaude, env: opciones.env || process.env, home });
     if (codex) {
       if (codex.bloque.estado !== 'medido' && dump.consumo && dump.consumo.estado === 'medido') {
         dump.consumo.conversacion = { estado: codex.bloque.estado, motivo: codex.bloque.motivo, desde: new Date().toISOString() };
@@ -1320,7 +1356,7 @@ function rescatarCorrida(volcado, opciones) {
   // cada una cargaba el consumo de las demás y el tablero lo contaba varias veces.
   const ventana = ventanaDelHilo(dump);
   const delTramo = linesInWindow(leido.lineas, ventana);
-  const cortes = cortesDePaso(marker.stepTimings);
+  const cortes = cortesDePaso(conHoraDeBandera(dump));
   let c = consumo(delTramo.lineas, cortes);
   // Un tramo sin ninguna respuesta no es «consumió cero»: la conversación no tiene nada de esta corrida (se partió en
   // otra sesión, o las respuestas no traen hora). Sale sin la clave `tokens`, con su motivo.
@@ -1604,7 +1640,7 @@ function resumenBarrido(s) {
 }
 
 module.exports = {
-  esRojo, normalizar, sanear, colaDeSalida, mensajesDeSalida, LARGO_MENSAJE, cortesDePaso, consumo, hilo, mensajesDeError,
+  esRojo, normalizar, sanear, colaDeSalida, mensajesDeSalida, LARGO_MENSAJE, cortesDePaso, conHoraDeBandera, consumo, hilo, mensajesDeError,
   ventanaDelHilo, recortarAVentana, wholeSessionDuplicates, ubicarTranscripcion, carpetasDeConversaciones, leerTranscripcion, costo, leerPrecios, precioEn, indexarComandos, procesarCorrida, rescatarCorrida, encadenarMedidor, estaPendiente,
   esNotificacionEncolada, reducirErrorDeHook, CATEGORIAS_HOOK, TIPOS_DESCARTADOS,
 };
