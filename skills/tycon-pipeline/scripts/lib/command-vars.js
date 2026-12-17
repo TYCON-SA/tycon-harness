@@ -536,9 +536,14 @@ function conCuentasLeidas(out, leidas, s) {
   // tiene que ser un entero que la cuenta acepte: `08` es un octal inválido y la cuenta falla
   // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`): si el par aparece en el
   // comando, asignarlo cambia el nombre de la cuenta sin que el lector lo vea (lo mismo pide contadoresSeguros)
+  // (recordado por nombre, como sueltoSinAnotar: buscarlo en todo el comando por cada cuenta crecía con el cuadrado, T-1450)
+  const gemelos = new Map();
   const conGemelo = (nombre) => {
+    if (gemelos.has(nombre)) return gemelos.get(nombre);
     const otro = nombre === nombre.toLowerCase() ? nombre.toUpperCase() : nombre.toLowerCase();
-    return otro !== nombre && new RegExp(`(?<![A-Za-z0-9_])${otro}(?![A-Za-z0-9_])`).test(s);
+    const hay = otro !== nombre && new RegExp(`(?<![A-Za-z0-9_])${otro}(?![A-Za-z0-9_])`).test(s);
+    gemelos.set(nombre, hay);
+    return hay;
   };
   const valen = [...leidas.values()].every((c) => c.usa.every((nombre) => {
     const p = porNombre.get(nombre);
@@ -799,9 +804,12 @@ function noSeLee(s, sinCierre = false, leidas = null) {
 // Las del último comando: el freno las pide una vez por destino, y con un contador por renglón leerlas cada vez crecía con
 // el cuadrado del largo. Dependen sólo del texto; quien las recibe se lleva una copia, que puede cambiar
 let ultimasAsignaciones = null;
-function asignaciones(cmd) {
+function asignacionesLeidas(cmd) {
   if (!ultimasAsignaciones || ultimasAsignaciones.cmd !== cmd) ultimasAsignaciones = { cmd, out: asignacionesDelTexto(cmd) };
-  const o = ultimasAsignaciones.out;
+  return ultimasAsignaciones;
+}
+function asignaciones(cmd) {
+  const o = asignacionesLeidas(cmd).out;
   const copia = o.map((a) => ({ ...a }));
   copia.bucles = o.bucles;
   if (o.noSe) copia.noSe = true;
@@ -965,17 +973,6 @@ const LOS_PONE_EL_SHELL = new Set(['_', 'BASH_REMATCH', 'match', 'MATCH', 'mbegi
   'EPOCHREALTIME', 'EPOCHSECONDS', 'SRANDOM', 'HISTCMD', 'GROUPS', 'FUNCNAME', 'BASH_LINENO', 'BASH_SOURCE', 'BASH_SUBSHELL', 'BASH_ARGV0']);
 const DEL_SHELL = new Set(['PWD', 'OLDPWD', 'RANDOM', 'SECONDS', 'LINENO', 'PPID', 'BASHPID', 'DIRSTACK', 'PIPESTATUS', 'REPLY', 'OPTARG', 'OPTIND']);
 
-/** ¿La posición `pos` del comando cae adentro de unas comillas simples del shell? (adentro de "…", una ' es literal) */
-function enComillasSimples(s, pos) {
-  let q = null;
-  for (let i = 0; i < pos && i < s.length; i++) {
-    const c = s[i];
-    if (q) { if (c === q) q = null; continue; }
-    if (c === "'" || c === '"' || c === '`') q = c;
-  }
-  return q === "'";
-}
-
 /**
  * ¿La comilla doble de la posición `pos` abre unas comillas del shell? Se lee lo anterior con sus comillas, sus escapes,
  * sus comentarios y sus `$(…)` (también adentro de comillas dobles: `"$(cat > "$X/m.js")"`). El texto llega con los
@@ -1032,13 +1029,13 @@ const absolutaConBarras = (v) => {
  * o el `TMPDIR` del ambiente es relativo, no se sabe. Un molde relativo queda relativo: cae en la carpeta del comando,
  * como lo deja el shell.
  */
-function carpetaDeMktemp(crudo, pos, asigs, env) {
+function carpetaDeMktemp(crudo, pos, ctx, env) {
   // entre comillas dobles el shell corre el `$(…)` igual; entre simples es texto (no llega acá: no coincide la forma)
   const t = String(crudo).trim();
   const m = /^\$\(\s*mktemp((?:\s+[A-Za-z0-9_./+@%:,-]+)*)\s*\)$/.exec(/^"[^"]*"$/.test(t) ? t.slice(1, -1) : t);
   if (!m) return null;
   // un `PATH` asignado antes en el comando puede hacer de `mktemp` otro programa: no se sabe qué devuelve
-  if (asigs.some((x) => x.nombre === 'PATH' && x.pos < pos)) return null;
+  if (ctx.deNombre('PATH').some((x) => x.pos < pos)) return null;
   const w = m[1].trim() ? m[1].trim().split(/\s+/) : [];
   let molde = null;
   let prefijo = null;
@@ -1057,7 +1054,7 @@ function carpetaDeMktemp(crudo, pos, asigs, env) {
     molde = p;
   }
   const tmpdir = () => {
-    if (asigs.some((x) => x.nombre === 'TMPDIR' && x.pos < pos)) return null;
+    if (ctx.deNombre('TMPDIR').some((x) => x.pos < pos)) return null;
     const v = Object.prototype.hasOwnProperty.call(env, 'TMPDIR') ? String(env.TMPDIR || '') : '';
     // un TMPDIR relativo mktemp lo usa relativo (cae en la carpeta del comando): no se sabe
     const abs = v ? absolutaConBarras(v) : '/tmp';
@@ -1070,7 +1067,7 @@ function carpetaDeMktemp(crudo, pos, asigs, env) {
   return b ? `${b}/tmp.XXXXXXXXXX` : null;
 }
 
-function expandirEn(t, pos, asigs, env, home, prof = 0, alternativas = false) {
+function expandirEn(t, pos, ctx, env, home, prof = 0, alternativas = false) {
   // una `${` sin cerrar, o sin un nombre adentro (`${}`, `${ x}`), es «bad substitution» para bash: corta la línea y deja
   // el valor anterior. «No sé». Mirarlo antes mantiene lineal lo que sigue (cada `${` sin cierre se buscaría hasta el final)
   const texto = String(t);
@@ -1098,39 +1095,40 @@ function expandirEn(t, pos, asigs, env, home, prof = 0, alternativas = false) {
     let a = null;
     // adentro de un bucle, una asignación que viene DESPUÉS en el mismo cuerpo vale desde la segunda vuelta
     // (`D=docs; for i in 1 2; do cp a $D/x; D=../src; done`): «no sé»
-    const enBucle = (asigs.bucles || []).filter(([ini, fin]) => pos > ini && pos < fin);
-    if (enBucle.some(([ini, fin]) => asigs.some((x) => x.nombre === nombre && x.pos > pos && x.pos < fin && x.pos > ini))) return NO_SE;
-    for (const x of asigs) { if (x.nombre === nombre && x.pos < pos) a = x; }
+    const suyas = ctx.deNombre(nombre);
+    const enBucle = (ctx.bucles || []).filter(([ini, fin]) => pos > ini && pos < fin);
+    if (enBucle.some(([ini, fin]) => suyas.some((x) => x.pos > pos && x.pos < fin && x.pos > ini))) return NO_SE;
+    a = ctx.ultimaAntes(suyas, pos);
     if (a) {
       // una asignación que puede no haber corrido: «no sé». Salvo la de una cadena `&&` en el nivel de arriba: en su
       // cadena vale, y después también, como condicional (si no corrió, la variable queda vacía). Si antes tenía otro
       // valor (otra asignación o el ambiente), después de la cadena no se sabe cuál de los dos quedó
       const enSuCadena = Number.isFinite(a.cadenaY) && pos > a.pos && pos < a.cadenaY;
-      if (!a.cierta && !enSuCadena) {
+      if (!(ctx.posibles || a.cierta) && !enSuCadena) {
         // sólo quien juzga también la otra rama (destinosResueltos, con `alternativas`) lo toma como condicional
         if (!a.condicional || !alternativas) return NO_SE;
         // una que el shell define solo (SECONDS, RANDOM…) tampoco queda vacía si la asignación no corrió
-        const previa = DEL_SHELL.has(nombre) || asigs.some((x) => x.nombre === nombre && x.pos < a.pos) || Object.prototype.hasOwnProperty.call(env, nombre);
+        const previa = DEL_SHELL.has(nombre) || suyas.some((x) => x.pos < a.pos) || Object.prototype.hasOwnProperty.call(env, nombre);
         if (previa) return NO_SE;
         vacias.add(nombre);
       }
-      if (a.resuelto === undefined) {
-        {
-          const crudo = String(a.valor);
-          // `D=$(mktemp -d …)`: una carpeta temporal, que se sabe dónde queda aunque no su nombre
-          const temporal = carpetaDeMktemp(crudo, a.pos, asigs, env);
-          if (temporal !== null) { a.resuelto = temporal; a.temporal = true; } else {
-            // entre comillas simples el shell no expande nada; si trae un `$`, la ruta final tendría un `$` de verdad y
-            // otra pieza (resolveTarget) lo expandiría: sinEscapesDelShell da «no sé»
-            const literal = sinEscapesDelShell(crudo);
-            const r = literal === null ? { valor: null } : expandirEn(literal, a.pos, asigs, env, home, prof + 1);
-            a.resuelto = r.valor === null ? NO_SE : r.valor;
-            if (r.temporal) a.temporal = true;
-          }
+      let hecho = ctx.memo.get(a);
+      if (hecho === undefined) {
+        const crudo = String(a.valor);
+        // `D=$(mktemp -d …)`: una carpeta temporal, que se sabe dónde queda aunque no su nombre
+        const temporal = carpetaDeMktemp(crudo, a.pos, ctx, env);
+        if (temporal !== null) hecho = { resuelto: temporal, temporal: true };
+        else {
+          // entre comillas simples el shell no expande nada; si trae un `$`, la ruta final tendría un `$` de verdad y
+          // otra pieza (resolveTarget) lo expandiría: sinEscapesDelShell da «no sé»
+          const literal = sinEscapesDelShell(crudo);
+          const r = literal === null ? { valor: null } : expandirEn(literal, a.pos, ctx, env, home, prof + 1);
+          hecho = { resuelto: r.valor === null ? NO_SE : r.valor, temporal: !!r.temporal };
         }
+        ctx.memo.set(a, hecho);
       }
-      if (a.temporal && a.resuelto !== NO_SE) temporal = true;
-      return a.resuelto;
+      if (hecho.temporal && hecho.resuelto !== NO_SE) temporal = true;
+      return hecho.resuelto;
     }
     if (nombre === 'HOME') return home;
     if (DEL_SHELL.has(nombre)) return NO_SE;   // las mantiene el shell, no el ambiente del freno
@@ -1179,11 +1177,12 @@ function expandirRuta(cmd, raw, opts = {}) {
     return { valor: raw, sinResolver: nombres.length ? nombres : ['$(…)'] };
   };
   try {
-    const { h, sinLeer } = lecturaDe(cmd);
-    if (sinLeer) return todas();
-    const r = expandirRutaSinRed(cmd, raw, opts);
+    const lectura = lecturaDe(cmd);
+    if (lectura.sinLeer) return todas();
+    const { h } = lectura;
+    const r = expandirRutaSinRed(cmd, lectura, raw, opts);
     // un destino escrito entre comillas simples (a nivel del shell) es literal: no se expande nada
-    if ((!r.sinResolver.length || r.parcial !== undefined) && posicionesDe(h.texto, raw).some((p) => p < h.texto.length && enComillasSimples(h.texto, p))) return todas();
+    if ((!r.sinResolver.length || r.parcial !== undefined) && posicionesEn(lectura, raw).some((p) => p < h.texto.length && comillasDe(lectura)[p] === SIMPLE)) return todas();
     return r;
   } catch { return todas(); }
 }
@@ -1202,26 +1201,115 @@ function lecturaDe(cmd) {
   return ultimaLectura;
 }
 
-function posicionesDe(s, raw) {
+// Qué posiciones del texto sin cuerpos de heredoc caen adentro de unas comillas simples del shell (adentro de "…" o de
+// `…`, una ' es literal), leídas una vez por comando: preguntarlo por cada destino desde el principio crecía con el
+// cuadrado del largo (T-1450)
+const SIMPLE = 1;
+function comillasDe(lectura) {
+  if (!lectura.comillas) {
+    const s = lectura.h.texto;
+    const out = new Uint8Array(s.length + 1);
+    let q = null;
+    for (let i = 0; i < s.length; i++) {
+      if (q === "'") out[i] = SIMPLE;
+      const c = s[i];
+      if (q) { if (c === q) q = null; continue; }
+      if (c === "'" || c === '"' || c === '`') q = c;
+    }
+    if (q === "'") out[s.length] = SIMPLE;
+    lectura.comillas = out;
+  }
+  return lectura.comillas;
+}
+
+// Dónde aparece `raw` en el texto sin cuerpos de heredoc (todas, también las que se pisan, en orden), recordado por
+// comando: expandirRuta lo pregunta dos veces por destino. En un texto largo no se recorre entero por cada destino (con un
+// destino por renglón crecía con el cuadrado del largo, T-1450): un índice de los pedazos de cuatro letras, armado una vez,
+// da los lugares candidatos del pedazo más raro del destino, y cada uno se confirma comparando el texto
+const GRAMA = 4;
+const CUBETAS = 1 << 16;
+const LARGO_CON_INDICE = 8192;
+const gramaEn = (s, i) => (((((s.charCodeAt(i) * 31 + s.charCodeAt(i + 1)) * 31 + s.charCodeAt(i + 2)) * 31 + s.charCodeAt(i + 3)) >>> 0) & (CUBETAS - 1));
+function indiceDeGramas(s) {
+  const n = s.length - GRAMA + 1;
+  const inicio = new Int32Array(CUBETAS + 1);
+  for (let i = 0; i < n; i++) inicio[gramaEn(s, i) + 1]++;
+  for (let b = 0; b < CUBETAS; b++) inicio[b + 1] += inicio[b];
+  const cursor = inicio.slice(0, CUBETAS);
+  const lugares = new Int32Array(n);
+  for (let i = 0; i < n; i++) lugares[cursor[gramaEn(s, i)]++] = i;
+  return { inicio, lugares };
+}
+function posicionesEn(lectura, raw) {
+  if (!lectura.posiciones) lectura.posiciones = new Map();
+  if (lectura.posiciones.has(raw)) return lectura.posiciones.get(raw);
+  const s = lectura.h.texto;
   const out = [];
-  for (let p = s.indexOf(raw); p >= 0; p = s.indexOf(raw, p + 1)) out.push(p);
+  if (s.length < LARGO_CON_INDICE || raw.length < GRAMA) {
+    for (let p = s.indexOf(raw); p >= 0; p = s.indexOf(raw, p + 1)) out.push(p);
+  } else {
+    if (!lectura.gramas) lectura.gramas = indiceDeGramas(s);
+    const { inicio, lugares } = lectura.gramas;
+    let corrida = 0;
+    let desde = 0;
+    let hasta = Infinity;
+    for (let j = 0; j + GRAMA <= raw.length; j++) {
+      const b = gramaEn(raw, j);
+      if (inicio[b + 1] - inicio[b] < hasta - desde) { corrida = j; desde = inicio[b]; hasta = inicio[b + 1]; }
+    }
+    for (let k = desde; k < hasta; k++) { const p = lugares[k] - corrida; if (p >= 0 && s.startsWith(raw, p)) out.push(p); }
+  }
+  lectura.posiciones.set(raw, out);
   return out;
 }
 
-function expandirRutaSinRed(cmd, raw, opts) {
+/**
+ * Lo que expandirEn necesita de las asignaciones del comando, sin copiarlas por cada destino (con un contador por renglón,
+ * copiarlas y recorrerlas enteras por cada destino crecía con el cuadrado del largo, T-1450): la lista leída una vez, las
+ * de cada nombre en su orden, y lo que se resuelve de cada una, recordado sólo en esta expansión (`memo`: depende del
+ * ambiente y de la casa de quien pregunta). Con `posibles`, toda asignación cuenta como puesta.
+ */
+function contextoDe(cmd, posibles) {
+  const leidas = asignacionesLeidas(cmd);
+  if (!leidas.porNombre) {
+    const porNombre = new Map();
+    for (const a of leidas.out) {
+      let l = porNombre.get(a.nombre);
+      if (!l) { l = []; l.ordenada = true; porNombre.set(a.nombre, l); }
+      if (l.length && l[l.length - 1].pos > a.pos) l.ordenada = false;
+      l.push(a);
+    }
+    leidas.porNombre = porNombre;
+  }
+  const porNombre = leidas.porNombre;
+  const ninguna = [];
+  return {
+    bucles: leidas.out.bucles,
+    posibles,
+    memo: new Map(),
+    deNombre: (nombre) => porNombre.get(nombre) || ninguna,
+    // la última de la lista (en su orden) que está antes de `pos`; en orden de posición, por bisección
+    ultimaAntes: (lista, pos) => {
+      if (!lista.ordenada) { let a = null; for (const x of lista) if (x.pos < pos) a = x; return a; }
+      let lo = 0;
+      let hi = lista.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (lista[m].pos < pos) lo = m + 1; else hi = m; }
+      return lo ? lista[lo - 1] : null;
+    },
+  };
+}
+
+function expandirRutaSinRed(cmd, lectura, raw, opts) {
   const env = opts.env || process.env;
   const home = opts.home || os.homedir();
   // con `posibles`, una asignación que puede no haber quedado puesta (`cd x && f=a.md`) cuenta como puesta: lo que
   // valdría si corrió. Sirve a un freno que suma destinos posibles, nunca a uno que deja pasar lo resuelto
-  const crudas = asignaciones(cmd);
-  const asigs = crudas.map((a) => (opts.posibles ? { ...a, cierta: true } : a));
-  asigs.bucles = crudas.bucles;
-  // Todos los lugares donde aparece el texto del destino (fuera de los cuerpos de heredoc); si no aparece, el final.
-  const s = sinCuerposDeHeredoc(cmd);
-  const posiciones = [];
-  for (let p = s.indexOf(raw); p >= 0; p = s.indexOf(raw, p + 1)) posiciones.push(p);
-  if (!posiciones.length) posiciones.push(s.length);
-  const resultados = posiciones.map((p) => expandirEn(raw, p, asigs, env, home, 0, opts.alternativas === true));
+  const ctx = contextoDe(cmd, opts.posibles === true);
+  // Todos los lugares donde aparece el texto del destino (fuera de los cuerpos de heredoc: el comando con esos cuerpos en
+  // blanco, leído una vez por comando); si no aparece, el final.
+  const encontradas = posicionesEn(lectura, raw);
+  const posiciones = encontradas.length ? encontradas : [lectura.h.texto.length];
+  const resultados = posiciones.map((p) => expandirEn(raw, p, ctx, env, home, 0, opts.alternativas === true));
   const nombres = [...String(raw).matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((x) => x[1]);
   const fallidos = resultados.filter((r) => r.valor === null);
   if (fallidos.length) {
