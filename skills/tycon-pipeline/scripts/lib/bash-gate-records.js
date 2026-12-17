@@ -242,23 +242,30 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     }
     return false;
   };
-  // una variable del destino que el mismo comando apunta a la carpeta de los informes de los revisores, aunque esa
-  // asignación no se pueda dar por cierta (un `printf` con un `$` deja el comando sin leer y `$R` sin resolver): el
-  // informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`
+  // un destino con variables que el mismo comando asigna y que, puestas, caen en la carpeta de los informes de los
+  // revisores, aunque esas asignaciones no se puedan dar por ciertas (un `printf` con un `$` deja el comando sin leer y
+  // `$R` sin resolver): el informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`, con `R` en la carpeta de
+  // los informes o más arriba (`$RUN/step-05-advisor-reports/$a.md`), con el valor entre comillas o no
   const { asignaciones } = require('./command-vars.js');
-  // la ruta con esa variable puesta (la primera asignación que apunta ahí), o null
-  // las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un `$`
+  const INFORMES = /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i;
+  const sinComillas = (v) => String(v || '').replace(/^["']|["']$/g, '');
+  const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => sinComillas(a.valor));
+  // la ruta con las variables puestas, o null: cada asignación sola (cualquiera de un mismo nombre) y, después, la primera
+  // de cada nombre juntas, para el destino armado con varias. Las asignaciones se leen una vez por llamada, y sólo si
+  // algún destino lleva un `$`
   let asigs = null;
   const informeArmado = (raw) => {
-    if (!/\$/.test(String(raw))) return null;
+    const texto = String(raw);
+    if (!/\$/.test(texto)) return null;
     if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = []; } }
-    const alli = (v) => /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i.test(String(v || ''));
     for (const a of asigs) {
-      if (!alli(a.valor)) continue;
-      const re = new RegExp(`\\$(?:\\{${a.nombre}\\}|${a.nombre}(?![A-Za-z0-9_]))`);
-      if (re.test(String(raw))) return String(raw).replace(re, () => String(a.valor).replace(/^["']|["']$/g, ''));
+      const puesta = poner(texto, a);
+      if (puesta !== texto && INFORMES.test(puesta)) return puesta;
     }
-    return null;
+    const vistos = new Set();
+    let juntas = texto;
+    for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); juntas = poner(juntas, a); }
+    return juntas !== texto && INFORMES.test(juntas) ? juntas : null;
   };
   const aInformes = (raw) => informeArmado(raw) !== null;
   const es = (raw) => isControlApproval(String(raw)) || isControlApproval(abs(raw)) || comodinDeExenciones(raw) || armada(raw) || aInformes(raw)

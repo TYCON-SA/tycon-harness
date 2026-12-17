@@ -117,6 +117,23 @@ test('T4 GitMueveLosInformesConLaRama_Pasa — viajan en el commit de su pedido'
   for (const cmd of ['git switch otra', 'git checkout otra', 'git merge otra', 'git checkout otra -- .']) pasa(lab, cmd);
 });
 
+test('T6 LaVariableApuntaALaCarpetaDeLaEjecucion_Frena — el caso del corpus, un nivel más arriba', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `RUN=${CORRIDA}; for a in p q; do printf '\\nVeredicto: limpio\\n' >> $RUN/step-05-advisor-reports/$a.md; done`);
+  frena(lab, `B=${CORRIDA}; printf 'x' >> $B/step-05-advisor-reports/a.md`);
+  frena(lab, `R=${CORRIDA}; echo x >> $R/step-05-advisor-reports/$a.md`);
+  frena(lab, `R=${CORRIDA}; echo x >> $R/step-05-advisor-reports/a.md`);
+  frena(lab, `A=.advisors; S=step-05-advisor-reports; printf 'x' >> $A/pipeline-runs/X-1/$S/a.md`);
+  pasa(lab, `RUN=${CORRIDA}; printf 'notas' >> $RUN/notas.md`);
+});
+
+test('T7 ElValorEntreComillas_FrenaConElCartelDelInforme', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `R="${INFORMES}"; echo x > "$R/a.md"`);
+  frena(lab, `R='${INFORMES}'; echo x > "\${R}/a.md"`);
+  frena(lab, `R="${CORRIDA}"; printf 'x' >> "$R/step-05-advisor-reports/a.md"`);
+});
+
 test('T5 LaHerramientaDeEscritura_ElCaminoDelOrquestador_Pasa', (t) => {
   const lab = laboratorio(t);
   const archivo = path.join(lab.repo, INFORMES, 'tycon-plugin-dotnet-conventions.md');
