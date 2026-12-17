@@ -625,6 +625,13 @@ test('T19c @fix-T-1544 una roja sin anotar se corre otra vez, sola, antes de fre
   await W.scenarioSuites(tree, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return calls === 1 ? result(crashOnly, 1) : result(['✅ bash-gate-crash.test.js (3s)', ...summary([])].join('\n'), 0); } });
   const treeVerdict = W.verdict(tree, { known, isWin: true });
   assert.deepStrictEqual([treeVerdict.code, treeVerdict.findings.map((f) => f.id), tree.suites.flaky.length], [1, ['portable-suites'], 1]);
+  // tampoco lo tapa una roja anotada sola, sin nada que correr otra vez (revisión de Opus)
+  const treeKnown = W.newReport(brake, 'warn', { newBlocks: true });
+  calls = 0;
+  const nestedOnly = ['✅ safety-guard-fine.test.js (2s)', ...summary(['tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49']), '❌ suites-portables: una suite cambió skills/…', '   · apareció: /x/skills/y.txt'].join('\n');
+  await W.scenarioSuites(treeKnown, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return result(nestedOnly, 1); } });
+  const treeKnownVerdict = W.verdict(treeKnown, { known, isWin: true });
+  assert.deepStrictEqual([calls, treeKnownVerdict.code, treeKnownVerdict.findings.map((f) => f.id)], [1, 1, ['portable-suites']]);
   // una roja que no es de esta parte no se puede correr sola: queda roja, sin segunda ejecución
   const other = W.newReport(brake, 'warn', { newBlocks: true });
   calls = 0;

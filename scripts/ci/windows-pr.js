@@ -1251,11 +1251,11 @@ async function scenarioSuites(report, work, { i, n, only }, known = [], { run = 
   // una suite anotada como falla conocida que corrió verde es un paso `ok`: así el veredicto ve que la anotación sobra
   const annotated = new Set(known.filter((k) => k.scenario === 'suites').map((k) => k.step));
   for (const name of o.green || []) if (annotated.has(`suite:${name}`)) step(report, `suite:${name}`, 'ok', `${name} dio verde`);
-  // salió rojo sin ninguna suite roja: lo que controla el corredor al final (una suite cambió el árbol)
-  // y si alguna roja pasó sola, el control del final de la PRIMERA ejecución sigue contando: con rojas en la lista nadie lo
-  // miraba, y la perdonada dejaría pasar un árbol cambiado
+  // el control del final del corredor (una suite cambió el árbol) cuenta aunque haya rojas en la lista, anotadas o
+  // perdonadas: su renglón «❌ suites-portables:» es sólo suyo, una suite roja no lo imprime
   const runnerRed = /^❌ suites-portables: /m.test(String(r.stdout || '').replace(/\r/g, ''));
-  if (r.code !== 0 && (report.suites.flaky || []).length && runnerRed) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
+  if (r.code !== 0 && runnerRed) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
+  // salió rojo sin ninguna suite roja ni renglón propio del corredor: tampoco es verde
   if (r.code !== 0 && !o.red.length) return step(report, 'portable-suites', 'finding', `${o.summary}\n${tail(r.out)}`, r.ms);
   // las que el corredor no midió (las de agent-skills sin su árbol) no son verdes: el paso no midió
   const unmeasured = Number((/(\d+) no medidas/.exec(o.summary) || [])[1] || 0);
