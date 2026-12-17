@@ -205,6 +205,16 @@ const FAST_PATH_BETWEEN = {
   checks: [[
     '      - name: Las herramientas de lint, con las versiones fijas',
     '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
+  ], [
+    '      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas',
+    '        shell: bash',
+    '        env:',
+    '          SHFMT_VERSION: v3.10.0',
+    '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
+    '        run: |',
+    '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
+    '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
+    '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
   ]],
 };
 const QUALITY_JOB_NAME = 'Calidad del pedido';
@@ -297,6 +307,16 @@ const SHAPE = [
   ...FAST_PATH_STEP(FAST_PATH_JOBS.checks, FAST_PATH_IF_CHECKS),
   '      - name: Las herramientas de lint, con las versiones fijas',
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
+  // el parser de referencia de la prueba diferencial de los lectores de comandos: versión y suma del módulo fijas
+  '      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas',
+  '        shell: bash',
+  '        env:',
+  '          SHFMT_VERSION: v3.10.0',
+  '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
+  '        run: |',
+  '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
+  '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
+  '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
   FAST_PATH_ENV,
@@ -1339,8 +1359,9 @@ const RULES = [
         const permitido = id === 'checks' ? ['- uses: actions/checkout', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
         if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
         // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
-        // Entre los dos sólo puede ir, en `checks`, la instalación de las herramientas de lint (sin token, con el lock y
-        // sin correr código al instalarse): la forma exacta de ese paso la fija SHAPE
+        // Entre los dos sólo pueden ir, en `checks`, la instalación de las herramientas de lint (sin token, con el lock y
+        // sin correr código al instalarse) y la instalación del parser de referencia (sin token, con versión y suma fijas): la
+        // forma exacta de esos pasos la fija SHAPE
         let k = steps.indexOf(step[0]) + 1;
         const entero = (st) => [st.raw, ...blockOf(lines, lines.indexOf(st)).map((l) => l.raw)].join('\n');
         const entre = (FAST_PATH_BETWEEN[id] || []).map((p) => p.join('\n'));

@@ -139,6 +139,18 @@ jobs:
       # Las usan el paso lint de public-ci.sh (parte checks) y la suite del lint (en las partes de las portables)
       - name: Las herramientas de lint, con las versiones fijas
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
+      # el parser de referencia contra el que la prueba diferencial compara los lectores de comandos: sólo lo usan las
+      # pruebas. Versión fija; Go verifica el módulo con su base de sumas, y el paso compara además la suma fijada acá:
+      # si no coincide, falla y no se usa
+      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas
+        shell: bash
+        env:
+          SHFMT_VERSION: v3.10.0
+          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
+        run: |
+          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
+          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
+          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
       - name: Los pasos de la CI pública que le tocan a esta parte
         env:
           INHERIT: ${{ steps.heredar.outputs.hereda }}
