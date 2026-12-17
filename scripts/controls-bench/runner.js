@@ -448,13 +448,43 @@ function missingOnPath(ctx) {
  * dice); uno que sale VERDE, o que ya no tiene caso que lo mida, es una lista vieja, y también es un rojo: el hueco
  * se saca.
  *
+ * Un hueco INTERMITENTE (`"intermittent": true`) es un caso que en la Windows de la CI falla en unas ejecuciones y
+ * pasa en otras sin que nada cambie: cuando falla por su motivo es un rojo conocido, y cuando sale verde no es una
+ * lista vieja (se dice, y no pone roja la ejecución). Sin esto, el mismo renglón ponía en rojo la cola de cada pedido
+ * con el caso en verde, y sacarlo, con el caso en rojo. Sigue pidiendo lo que lo cierra: la ficha que busca la causa.
+ * Y vence, igual que un paso intermitente de la medición de Windows: lleva la fecha hasta la que vale
+ * (`"until": "AAAA-MM-DD"`, inclusive, en UTC, a 90 días como mucho). Los últimos 7 días el banco avisa que está por
+ * vencer, sin frenar; pasada la fecha deja de tapar la falla (si el caso falla es un rojo nuevo; si pasa, no frena), y
+ * lo dice. Sin fecha, con una que no es una fecha o con una a más de 90 días, el hueco está mal declarado y no tapa
+ * nada: una marca sin vencimiento taparía para siempre a un gancho que pasara a escribir en cada ejecución.
+ *
  * Un hueco sin tanda, sin `match` o con un `match` que no es una expresión válida no tapa nada (`invalid`); una lista
  * ilegible, tampoco (`problem`). Fuera de Windows no se mira: la lista es de lo que no anda en Windows.
  */
 // lo que cierra un hueco: una tanda de la medición de Windows (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>)
 const GAP_CLOSES = /^(W[1-8]|T-\d+|\d+\.\d+)$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// cuántos días antes de vencer avisa un hueco intermitente, y a cuántos días como mucho puede estar su fecha
+const INTERMITTENT_WARN_DAYS = 7;
+const INTERMITTENT_MAX_DAYS = 90;
+/**
+ * En qué está la marca de intermitente de un hueco a una hora dada (en milisegundos): `active`, `soon` (vence en 7
+ * días o menos), `expired` (pasó su fecha) o `invalid` (sin fecha, con una que no existe o con una a más de 90 días).
+ * Vale hasta el fin del día de `until`, en UTC.
+ */
+function intermittentState(until, nowMs) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof until === 'string' ? until : '');
+  if (!m) return 'invalid';
+  const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  // un día que el mes no tiene (un 31 de febrero) no es el que el calendario devuelve
+  if (new Date(start).toISOString().slice(0, 10) !== m[0]) return 'invalid';
+  const end = start + DAY_MS;
+  if (nowMs >= end) return 'expired';
+  if (end - nowMs > (INTERMITTENT_MAX_DAYS + 1) * DAY_MS) return 'invalid';
+  return end - nowMs <= INTERMITTENT_WARN_DAYS * DAY_MS ? 'soon' : 'active';
+}
 function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
-  const none = { gaps: new Map(), fire: new Map(), invalid: [], problem: null };
+  const none = { gaps: new Map(), fire: new Map(), invalid: [], expired: [], problem: null };
   if (platformOf(ctx) !== 'win32' || !file) return none;
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? none : { ...none, problem: e.message }; }
@@ -462,6 +492,9 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
   try { doc = JSON.parse(text); } catch (e) { return { ...none, problem: e.message }; }
   if (!doc || !Array.isArray(doc.gaps)) return { ...none, problem: 'no trae «gaps»' };
   const gaps = new Map();
+  // la hora contra la que vence un intermitente: la del reloj, o la que trae el contexto
+  const now = ctx && typeof ctx.now === 'number' ? ctx.now : Date.now();
+  const expired = [];
   // `fire:<consola>:<gancho>`: un freno que, lanzado por esa consola, no frena (o no se puede medir) por un motivo dicho
   const fire = new Map();
   const invalid = [];
@@ -478,10 +511,16 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
     if (!m) continue;   // un hueco de otro paso de la medición: no es del banco
     let match = null;
     try { match = typeof g.match === 'string' && g.match ? new RegExp(g.match) : null; } catch (_) { match = null; }
-    if (match && declared) gaps.set(m[1], { closes: g.closes, note: String(g.note), match });
+    // la marca de intermitente vale sólo escrita `true` y con su fecha; vencida, el hueco ya no tapa nada y se dice
+    const flaky = g.intermittent === true ? intermittentState(g.until, now) : null;
+    if (match && declared && flaky === 'expired') { expired.push({ key: m[1], closes: g.closes, until: g.until }); continue; }
+    const mark = flaky ? { intermittent: true, until: g.until, ...(flaky === 'soon' ? { soon: true } : {}) } : {};
+    // una marca escrita con algo que no es true ni false (un texto, un número) está mal declarada: no pasa por hueco común
+    const badMark = g.intermittent !== undefined && typeof g.intermittent !== 'boolean';
+    if (match && declared && flaky !== 'invalid' && !badMark) gaps.set(m[1], { closes: g.closes, note: String(g.note), match, ...mark });
     else invalid.push(m[1]);
   }
-  return { gaps, fire, invalid, problem: null };
+  return { gaps, fire, invalid, expired, problem: null };
 }
 
 /**
@@ -762,16 +801,43 @@ function runCase(tool, hookDef, caseDef, ctx) {
 }
 
 /**
- * Lo que salió, cuando el caso buscaba un texto en una salida y no estaba: los primeros 200 caracteres de esa salida, en
- * un renglón. Va aparte del motivo del fallo, que queda igual (la lista de rojos conocidos lo reconoce por su texto).
- * Null si ningún fallo es de un texto que no apareció.
+ * Lo que salió, cuando el caso buscaba un texto en una salida y no estaba, o no lo quería y estaba (un gancho que debía
+ * callar y escribió): los primeros 200 caracteres de esa salida, en un renglón. Va aparte del motivo del fallo, que
+ * queda igual (la lista de rojos conocidos lo reconoce por su texto). Null si ningún fallo es de un texto.
  */
+/**
+ * Un texto sin lo que no puede salir a un registro: una llave privada con todo lo que le sigue, las claves con forma de
+ * proveedor y el usuario y la clave de una dirección (hasta la última arroba antes de la ruta). El banco también corre
+ * copiado a un árbol que no trae la pieza de las formas de las claves: ahí no se muestra nada, y se dice.
+ */
+const SIN_MOSTRAR = '(no se muestra: falta la pieza que tapa las claves)';
+const SIN_CLAVES_MAX = 4000;
+function sinClaves(text) {
+  let redactShapes;
+  try { ({ redactShapes } = require(path.join(__dirname, '..', 'lib', 'provider-secret-shapes.js'))); } catch (_) { return SIN_MOSTRAR; }
+  if (typeof redactShapes !== 'function') return SIN_MOSTRAR;
+  // Sólo el principio: de la muestra se ven 200 caracteres, y buscar una dirección en un texto de un mega tarda minutos.
+  // Los blancos se juntan antes de cortar, así lo que se ve queda siempre lejos del tope; y la palabra que el tope parte
+  // por la mitad (una clave, la credencial de una dirección) se descarta: sin su forma entera no se taparía.
+  const whole = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const head = whole.length > SIN_CLAVES_MAX ? whole.slice(0, SIN_CLAVES_MAX).replace(/\S+$/, '') : whole;
+  return redactShapes(head.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*/, '***'))
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1***@');
+}
 function muestraDeLaSalida(failures, res) {
   if (!res) return null;
-  const corta = (t) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, 200) : '(vacía)'; };
+  // las claves se tapan sobre el texto entero, antes de cortar: una clave partida por el corte ya no tiene su forma y
+  // saldría a la vista, y la muestra llega al resumen del pedido
+  const corta = (t) => {
+    const s = sinClaves(t).trim();
+    if (s) return s.slice(0, 200);
+    return String(t || '').trim() ? '(no se muestra: empieza con una palabra más larga que el tope)' : '(vacía)';
+  };
   const m = {};
-  if (failures.some((f) => String(f).startsWith('stdout no matchea /'))) m.stdout = corta(res.stdout);
-  if (failures.some((f) => String(f).startsWith('stderr no matchea /'))) m.stderr = corta(res.stderr);
+  const deTexto = (salida) => failures.some((f) => String(f).startsWith(`${salida} no matchea /`)
+    || (String(f).startsWith(`${salida} matchea /`) && String(f).endsWith(' y no debía')));
+  if (deTexto('stdout')) m.stdout = corta(res.stdout);
+  if (deTexto('stderr')) m.stderr = corta(res.stderr);
   return Object.keys(m).length ? m : null;
 }
 
@@ -878,7 +944,7 @@ function main(ctx) {
   const cartelesContados = new Set();
   const declared = knownGaps(ctx);
   if (declared.problem) console.log(`⚠️ known-gaps.json no se pudo leer (${declared.problem}): ningún rojo cuenta como conocido.`);
-  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note) o sin el texto con que falla (match)— no tapan nada: ${declared.invalid.join(', ')}`);
+  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note), sin el texto con que falla (match) o intermitente sin su fecha (until: AAAA-MM-DD) o con la marca mal escrita (intermittent: true)— no tapan nada: ${declared.invalid.join(', ')}`);
   const debt = wayForwardDebt();
   if (debt.problem) console.log(`⚠️ way-forward-debt.json no se pudo leer (${debt.problem}): ningún freno sin salida cuenta como deuda.`);
 
@@ -934,7 +1000,7 @@ function main(ctx) {
         const listed = !r.pass && !r.nomedido ? declared.gaps.get(key) : null;
         const gap = listed && r.failures.length && r.failures.every((f) => listed.match.test(String(f))) ? listed : null;
         if (r.nomedido) nomedido++;
-        else if (gap) { known++; r.known_gap = { closes: gap.closes, note: gap.note }; }
+        else if (gap) { known++; r.known_gap = { closes: gap.closes, note: gap.note, ...(gap.intermittent ? { intermittent: true } : {}) }; }
         else if (!r.pass) failed++;
         const mark = r.nomedido ? '🟡' : (r.pass ? '✅' : (gap ? '🟠' : '❌'));
         const why = gap ? `ROJO CONOCIDO (lo cierra ${gap.closes}: ${gap.note}) | `
@@ -961,11 +1027,20 @@ function main(ctx) {
     else if (measured.length && measured.every((r) => r.cartel !== 'callejon')) why = 'ya dice cómo seguir';
     if (why) { staleDebt++; console.log(`🔻 DEUDA VIEJA: ${key} ${why} — sacalo de way-forward-debt.json`); }
   }
+  // un intermitente vencido ya no tapa nada: se avisa, y lo que pone rojo es su caso si falla
+  for (const e of declared.expired) {
+    if (!recortado(e.key)) console.log(`⚠️ HUECO INTERMITENTE VENCIDO: ${e.key} valía hasta el ${e.until} (lo cierra ${e.closes}) — ya no tapa su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+  }
   for (const [key, gap] of declared.gaps) {
     if (recortado(key)) continue;
     const all = Object.values((results[key] && results[key].tools) || {});
     const ranHere = all.filter((r) => r && !r.skipped && !r.nomedido);
-    if (ranHere.length && ranHere.every((r) => r.pass)) {
+    // el vencimiento de la marca se avisa y no frena: lo que pone rojo es el caso, no la fecha
+    if (gap.soon) console.log(`⚠️ HUECO INTERMITENTE POR VENCER: ${key} vale hasta el ${gap.until} (lo cierra ${gap.closes}) — después deja de tapar su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+    if (ranHere.length && ranHere.every((r) => r.pass) && gap.intermittent) {
+      // un intermitente en verde no es una lista vieja: esta vez pasó
+      console.log(`🟡 HUECO INTERMITENTE: ${key} (lo cierra ${gap.closes}) salió verde esta vez — sigue declarado en known-gaps.json`);
+    } else if (ranHere.length && ranHere.every((r) => r.pass)) {
       staleGaps++;
       console.log(`🔻 HUECO QUE YA NO SE REPRODUCE: ${key} (lo cerraba ${gap.closes}) salió verde — ya no falla: sacalo de known-gaps.json`);
     } else if (!listedCases.has(key) || (all.length && all.every((r) => r && r.skipped))) {
@@ -1097,7 +1172,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps };
+module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso
