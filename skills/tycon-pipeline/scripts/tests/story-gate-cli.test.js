@@ -1165,7 +1165,9 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
     // python: la carpeta sale de un condicional, y de un desempaquetado de los argumentos
     'cond.py': "import os, sys\nroot = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()\np = os.path.join(root, 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n",
     'unpack.py': "import os, sys\n_, root = sys.argv\np = os.path.join(root, 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n",
-    'ternary.js':"const fs = require('fs');\nconst path = require('path');\nconst root = process.argv[2] ? process.argv[2] : process.cwd();\nfs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
+    // nombres con `$`, de la variable y de la función propia: se buscan en el guion tal cual
+    'dollar.js': "const fs = require('fs');\nconst path = require('path');\nconst $root = process.cwd();\nconst $edit = ($rel) => fs.writeFileSync(path.join($root, $rel), '{}');\n$edit('scripts/setup/hooks-list.json');\n",
+    'ternary.js': "const fs = require('fs');\nconst path = require('path');\nconst root = process.argv[2] ? process.argv[2] : process.cwd();\nfs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
     'unpack.js': "const fs = require('fs');\nconst path = require('path');\nconst [, , root] = process.argv;\nfs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
     'args.js': "const fs = require('fs');\nconst path = require('path');\nfor (const root of process.argv.slice(2)) fs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
     'slash.js': "const fs = require('fs');\nconst path = require('path');\nconst root = process.cwd();\nfs.writeFileSync(path.join(root, '/scripts/setup/hooks-list.json'), '{}');\n",
@@ -1187,7 +1189,7 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
   for (const cmd of [
     `python3 ${work}/call.py "$PWD"`, `python3 ${work}/paren.py`, `python3 ${work}/joinpath.py`, `python3 ${work}/tight.py`,
     `node ${work}/ternary.js "$PWD"`, `node ${work}/ternary.js`, `node ${work}/unpack.js "$PWD"`, `node ${work}/args.js "$PWD"`, `node ${work}/slash.js`,
-    `python3 ${work}/cond.py`, `python3 ${work}/unpack.py "$PWD"`, 'python3 tools/own.py',
+    `node ${work}/dollar.js`, `python3 ${work}/cond.py`, `python3 ${work}/unpack.py "$PWD"`, 'python3 tools/own.py',
     `node ${work}/each.js`, `python3 ${work}/join.py`, `python3 ${work}/pathlib.py`, 'node tools/own.js',
     `node ${work}/annotate.js "$PWD"`, `node ${work}/ed4.js "$PWD"`, `node ${work}/annotate.js .`, `node ${work}/annotate.js ${clon}`,
     `node ${work}/cwd.js`, `node ${work}/list.js "$PWD"`, `node ${work}/pieces.js "$PWD"`, `node ${work}/helper.js "$PWD"`, `node ${work}/helper.js`,

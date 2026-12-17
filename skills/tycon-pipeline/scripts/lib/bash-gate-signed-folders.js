@@ -663,7 +663,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const deUnNombre = (e, nivel, viendo) => {
     const dentro = new Set([...viendo, e]);
     const mas = (x) => valores(x, nivel + 1, dentro);
-    const n = e.replace(/\$/g, '\\$');
+    const n = escRe(e);
     const hallados = [];
     // cada `nombre = …` del guion (también con `const`, `let`, `var`). El que se nombra a sí mismo
     // (`d = path.join(d, 'scripts')`) se lee después, con lo que el nombre ya valía
@@ -698,7 +698,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     for (const f of funcionesDelGuion) {
       const k = f[2].split(',').map((x) => x.trim().replace(/[ \t]*[=:][\s\S]*$/, '')).indexOf(e);
       if (k < 0) continue;
-      for (const c of texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${f[1].replace(/\$/g, '\\$')}[ \\t]*\\(`, 'g'))) {
+      for (const c of texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${escRe(f[1])}[ \\t]*\\(`, 'g'))) {
         const args = W.argumentosDeLlamada(texto, c.index + c[0].length);
         if (args && args[k] != null) hallados.push(mas(args[k]));
       }
