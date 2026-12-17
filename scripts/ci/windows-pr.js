@@ -1226,7 +1226,37 @@ const BENCH = path.join(ROOT, 'scripts', 'controls-bench', 'runner.js');
 function benchReds(rep) {
   return Object.entries((rep && rep.results) || {})
     .filter(([, r]) => Object.values(r.tools || {}).some((t) => t && !t.skipped && !t.pass && !t.nomedido && !t.known_gap))
-    .map(([k, r]) => `${k}: ${Object.values(r.tools).map((t) => (t.failures || []).join(' | ')).filter(Boolean).join(' · ').slice(0, 300)}`);
+    .map(([k, r]) => `${k}: ${benchWhy(r)}`);
+}
+/** Por qué falló un caso, y lo que escribió si falló por un texto (`muestra`, del banco): «… · salió: stderr «…»». */
+function benchWhy(r) {
+  const tools = Object.values((r && r.tools) || {}).filter(Boolean);
+  const why = tools.map((t) => (t.failures || []).join(' | ')).filter(Boolean).join(' · ').slice(0, 300);
+  const sample = [...new Set(tools.flatMap((t) => Object.entries(t.muestra || {})).map(([k, v]) => `${k} «${safeSample(v)}»`))];
+  return sample.length ? `${why} · salió: ${sample.join(' · ')}` : why;
+}
+/**
+ * Lo que escribió un caso, para el resumen del pedido, que es público: sin las claves con forma de proveedor, sin el
+ * usuario y la clave de una dirección, y sin lo que el resumen leería como formato o como una mención.
+ */
+function safeSample(text, max = 200) {
+  const { redactShapes } = require(path.join(__dirname, '..', 'lib', 'provider-secret-shapes.js'));
+  // el banco ya tapó las claves sobre el texto entero; acá se tapa otra vez, por un reporte que no venga de él
+  // los blancos se juntan antes de cortar, y la palabra que el tope parte por la mitad se descarta: una clave sin su
+  // forma entera no se taparía
+  const whole = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const head = whole.length > 4000 ? whole.slice(0, 4000).replace(/\S+$/, '') : whole;
+  return redactShapes(head.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*/, '***'))
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1***@')
+    .replace(/[`<>[\]@]/g, ' ')
+    .slice(0, max);
+}
+/** Los huecos intermitentes que esta vez fallaron, con lo que escribieron: no ponen rojo el paso, y se muestran. */
+function benchIntermittent(rep) {
+  const flaky = (t) => t && !t.skipped && !t.pass && !t.nomedido && t.known_gap && t.known_gap.intermittent;
+  return Object.entries((rep && rep.results) || {})
+    .filter(([, r]) => Object.values(r.tools || {}).some(flaky))
+    .map(([k, r]) => `intermitente, esta vez rojo (lo cierra ${Object.values(r.tools).find(flaky).known_gap.closes}) — ${k}: ${benchWhy(r)}`);
 }
 /**
  * Lo que dice una corrida del banco, como un paso: `{ status, detail }`. El banco sale 0 (verde), 1 (rojos nuevos, o un
@@ -1249,7 +1279,11 @@ function benchOutcome({ code, rep, out, what }) {
   }
   // un caso que se agotó sin medir no dice nada del freno: con alguno, la parte no es verde
   if (rep.nomedido || rep.ran - (rep.nomedido || 0) <= 0) return { status: 'not_measured', detail: `${what}: ${rep.nomedido || 0} caso(s) sin medir (${counts})\n${(String(out || '').match(/^🟡[^\n]*/gm) || []).slice(0, 10).join('\n')}` };
-  return { status: 'ok', detail: `${what}: ${counts}${guardLine ? `; ${guardLine}` : ''}` };
+  // los intermitentes que esta vez fallaron, y los que el banco avisa que están por vencer o vencieron: se muestran, no frenan
+  // (el aviso es un renglón propio del banco: lo que un caso escriba con ese texto en medio de su salida no entra)
+  const notices = (String(out || '').match(/^⚠️ HUECO INTERMITENTE (?:POR VENCER|VENCIDO): [^\n]*/gm) || []).map((l) => safeSample(l, 300));
+  const flaky = [...benchIntermittent(rep), ...notices];
+  return { status: 'ok', detail: `${what}: ${counts}${guardLine ? `; ${guardLine}` : ''}${flaky.length ? `\n${flaky.map((l) => `- ${l}`).join('\n')}` : ''}` };
 }
 /** Corre el banco con esos argumentos y su reporte en `<work>/<name>.json`: `{ code, rep, out, ms }`. */
 async function runBench(work, name, args, capS) {
@@ -1391,4 +1425,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { shfmtOnPath, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { shfmtOnPath, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
