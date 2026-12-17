@@ -6684,6 +6684,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.9 (T10 a T13): «¿listo para encolar?» (scripts/lib/ready-to-queue.js y scripts/tools/ready-to-queue.js): el veredicto con sus motivos en orden, «no medido» nunca es «sí», y el re-encolado de fondo que usa el mismo veredicto. Lecturas de mentira; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/ready-to-queue.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.9 (T6 a T9 y T16): la regla de la rama principal del repo del arnés contra lo declarado (scripts/ci/check-branch-rules.js): verde con todo o más, rojo nombrando lo que falta, «no medido» si no se lee, callado sin nada que mirar, la comparación una vez por día en la lectura de fondo y la lectura de GitHub que junta las reglas y la protección clásica. Lecturas de mentira y carpetas temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/check-branch-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 10.4 (T1 a T23 menos T17): el lint de corrección (scripts/ci/lint-baseline.js) contra su línea de base: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, la instalación de las herramientas una vez por máquina (atómica, con tope, y en sólo lectura no instala), no medido nunca es verde, las reglas de la base mandan con --config-from, y el tramo del pre-commit. Repos de juguete y un npm de mentira; sin red. Las que necesitan ESLint lo toman de build/lint/node_modules (lo instala el workflow) o de la carpeta compartida de la máquina; sin ninguno salen NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/lint-baseline.test.js",

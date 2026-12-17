@@ -10,7 +10,16 @@
  * QUÉ HACE. Lo corre .github/workflows/code-scanning.yml en un pull request, después de analizar JavaScript: lee el
  * resultado del conjunto de calidad (SARIF) y se queda con los hallazgos que caen en renglones que el pedido agrega o
  * cambia (`git diff -U0 <base> HEAD`). Cada uno sale como anotación de aviso y en el resumen del trabajo. Un hallazgo en
- * un renglón que el pedido no tocó es de antes y no se avisa.
+ * un renglón que el pedido no tocó es de antes y no se avisa, salvo que lo cause el pedido (abajo).
+ *
+ * LO QUE EL PEDIDO CAUSA EN UN RENGLÓN QUE NO TOCÓ (historia 10.9). Un pedido que borra el renglón que leía una variable
+ * deja la declaración sin tocar y sin uso: el hallazgo cae en un renglón de antes, y mirar sólo los renglones del pedido
+ * lo dejaba entrar a main (el caso de un pedido del 16/12). Por eso, además, analiza los archivos de JavaScript que el
+ * pedido modifica dos veces, con el mismo conjunto de consultas: como estaban en la base y como quedan en la punta (cada
+ * vez una base de datos de CodeQL hecha sólo con esos archivos). Cuenta los hallazgos por archivo, regla y mensaje; lo
+ * que la punta tiene de más es del pedido y se avisa en su renglón, con el mismo título. Un archivo movido se compara
+ * con su nombre de la base; uno nuevo no se compara (todos sus renglones son del pedido). CodeQL lo da el workflow
+ * (`CODEQL`); sin él, con un análisis que falla o que pasa el tope de 10 minutos, dice «NO MEDIDA».
  *
  * QUIÉN LO LEE: el trabajo `quality` de la CI del pedido (integrations/github/scripts/pr-quality-gate.js), que sale en
  * rojo con un hallazgo, y el aviso de pedidos. Cuando pudo medir lo dice con una anotación propia (TITULO_MEDIDA): sin
@@ -39,6 +48,13 @@ const TOPE_DEL_FETCH = 120000;
 const TITULO_DE_CALIDAD = 'CodeQL calidad (';
 const TITULO_MEDIDA = 'Calidad de CodeQL medida';
 const TITULO_NO_MEDIDA = 'Calidad de CodeQL NO MEDIDA';
+// el conjunto de consultas de calidad: el mismo que corre el workflow sobre la base de datos entera
+const SUITE_DE_CALIDAD = 'codeql/javascript-queries:codeql-suites/javascript-code-quality.qls';
+// el tope de los dos análisis parciales juntos (la base y la punta)
+const TOPE_PARCIAL_MS = 600000;
+const DE_JAVASCRIPT = /\.(?:[cm]?[jt]sx?)$/i;
+// lo que CodeQL no extrae (minificado o de terceros): compararlo daría una base de datos vacía y un «no medido» falso
+const NO_SE_ANALIZA = /(?:^|\/)(?:node_modules|vendor)\/|\.min\.[cm]?js$/i;
 
 /** La ruta de un `+++ b/...` sin el prefijo ni las comillas de git; `null` para `/dev/null`. */
 function rutaDelDiff(raw) {
@@ -89,20 +105,128 @@ function rutaDelResultado(uri, root) {
   return u.replace(/^\.\//, '');
 }
 
-/** Los hallazgos del SARIF que caen en renglones del pedido: `[{ file, line, rule, message }]`. */
-function newFindings(sarif, changed, { root = '' } = {}) {
+/** Los hallazgos de un SARIF: `[{ file, line, rule, message }]`, con la ruta relativa a `root`. */
+function resultados(sarif, { root = '' } = {}) {
   const out = [];
   for (const run of (sarif && sarif.runs) || []) {
     for (const r of run.results || []) {
       const loc = r.locations && r.locations[0] && r.locations[0].physicalLocation;
       if (!loc || !loc.artifactLocation || !loc.region) continue;
-      const file = rutaDelResultado(loc.artifactLocation.uri, root);
-      const line = loc.region.startLine;
-      if (!changed.has(file) || !changed.get(file).has(line)) continue;
-      out.push({ file, line, rule: r.ruleId || (r.rule && r.rule.id) || '(sin regla)', message: (r.message && r.message.text) || '' });
+      out.push({ file: rutaDelResultado(loc.artifactLocation.uri, root), line: loc.region.startLine, rule: r.ruleId || (r.rule && r.rule.id) || '(sin regla)', message: (r.message && r.message.text) || '' });
     }
   }
-  return out.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+  return out;
+}
+
+const enOrden = (xs) => xs.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));
+
+/** Los hallazgos del SARIF que caen en renglones del pedido: `[{ file, line, rule, message }]`. */
+function newFindings(sarif, changed, { root = '' } = {}) {
+  return enOrden(resultados(sarif, { root }).filter((f) => changed.has(f.file) && changed.get(f.file).has(f.line)));
+}
+
+/**
+ * Los archivos de JavaScript que el pedido modifica: `[{ antes, ahora }]` (el nombre en la base y en la punta). Los
+ * nuevos, los copiados y los borrados no: no hay con qué compararlos, o no queda nada que avisar.
+ */
+function modificados(root, base) {
+  const salida = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '--name-status', '--find-renames', '-z', '--no-ext-diff', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const t = salida.split('\0');
+  const out = [];
+  for (let i = 0; i < t.length && t[i];) {
+    const estado = t[i];
+    if (/^[RC]/.test(estado)) {
+      if (estado[0] === 'R' && DE_JAVASCRIPT.test(t[i + 2]) && !NO_SE_ANALIZA.test(t[i + 2])) out.push({ antes: t[i + 1], ahora: t[i + 2] });
+      i += 3;
+    } else {
+      if (estado === 'M' && DE_JAVASCRIPT.test(t[i + 1]) && !NO_SE_ANALIZA.test(t[i + 1])) out.push({ antes: t[i + 1], ahora: t[i + 1] });
+      i += 2;
+    }
+  }
+  return out;
+}
+
+/** Corre CodeQL (`CODEQL`; un `.js` se corre con node, para las pruebas) con lo que queda del tope. */
+function correrCodeql(codeql, args, ms) {
+  const [bin, pre] = /\.js$/.test(codeql) ? [process.execPath, [codeql]] : [codeql, []];
+  execFileSync(bin, [...pre, ...args], { stdio: ['ignore', 'ignore', 'pipe'], timeout: Math.max(1, ms), maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+}
+
+/** El motivo de un análisis parcial que falló, en una línea. */
+function motivoDeCodeql(e, que) {
+  if (e && e.code === 'ETIMEDOUT') return `el análisis de ${que} pasó el tope de ${Math.round(TOPE_PARCIAL_MS / 60000)} minutos`;
+  if (e && e.code === 'ENOENT') return `no está CodeQL para analizar ${que}`;
+  return `el análisis de ${que} falló: ${String((e && (e.stderr || e.message)) || e).trim().split('\n').filter(Boolean).pop() || 'sin motivo'}`.slice(0, 300);
+}
+
+/**
+ * Analiza `archivos` como están en `rev`, en una base de datos de CodeQL hecha sólo con ellos, dentro de `dir`:
+ * `{ hallazgos }` (rutas relativas al repo) o `{ problema }`.
+ */
+function analizarParcial({ codeql, root, rev, archivos, dir, fin, que }) {
+  const src = path.join(dir, 'src');
+  try {
+    for (const f of archivos) {
+      const destino = path.join(src, f);
+      const rel = path.relative(src, destino);
+      if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { problema: `una ruta del pedido sale de la carpeta (${f.slice(0, 80)})` };
+      fs.mkdirSync(path.dirname(destino), { recursive: true });
+      fs.writeFileSync(destino, execFileSync('git', ['-C', root, 'show', `${rev}:${f}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
+    }
+  } catch (e) { return { problema: `no pude sacar los archivos de ${que}: ${String(e.stderr || e.message).trim().split('\n')[0]}` }; }
+  const db = path.join(dir, 'db');
+  const salida = path.join(dir, 'calidad.sarif');
+  try {
+    correrCodeql(codeql, ['database', 'create', db, '--language=javascript', '--build-mode=none', `--source-root=${src}`, '--overwrite'], fin - Date.now());
+    correrCodeql(codeql, ['database', 'analyze', db, SUITE_DE_CALIDAD, '--format=sarif-latest', `--output=${salida}`, '--threads=0'], fin - Date.now());
+  } catch (e) { return { problema: motivoDeCodeql(e, que) }; }
+  let sarif;
+  try { sarif = JSON.parse(fs.readFileSync(salida, 'utf8')); } catch (e) { return { problema: `el análisis de ${que} no dejó un resultado que se lea (${e.code || e.message})` }; }
+  if (!sarif || !Array.isArray(sarif.runs) || !sarif.runs.length) return { problema: `el análisis de ${que} vino vacío` };
+  return { hallazgos: resultados(sarif, { root: src }) };
+}
+
+/**
+ * Lo que el pedido causa en los archivos que modifica, aunque no toque el renglón: `{ hallazgos }` o `{ problema }`.
+ * Cuenta por archivo (el nombre de la punta), regla y mensaje: lo que la punta tiene de más es nuevo, y se anotan los
+ * hallazgos de la punta con esa clave. `codeql` y `tope` se pasan en las pruebas.
+ */
+function causadosPorElPedido(root, base, { codeql, tope = TOPE_PARCIAL_MS, changed = new Map() } = {}) {
+  let pares;
+  try { pares = modificados(root, base); } catch (e) { return { problema: `no pude ver qué archivos modifica el pedido: ${String(e.stderr || e.message).trim().split('\n')[0]}` }; }
+  if (!pares.length) return { hallazgos: [] };
+  if (!codeql) return { problema: 'no está CodeQL (CODEQL) para comparar los archivos que el pedido modifica con la base' };
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'calidad-parcial-'));
+  try {
+    const fin = Date.now() + tope;
+    const b = analizarParcial({ codeql, root, rev: base, archivos: pares.map((x) => x.antes), dir: path.join(dir, 'base'), fin, que: 'la base' });
+    if (b.problema) return b;
+    const p = analizarParcial({ codeql, root, rev: 'HEAD', archivos: pares.map((x) => x.ahora), dir: path.join(dir, 'punta'), fin, que: 'la punta' });
+    if (p.problema) return p;
+    const ahoraDe = new Map(pares.map((x) => [x.antes, x.ahora]));
+    const clave = (file, f) => JSON.stringify([file, f.rule, f.message]);
+    const enLaBase = new Map();
+    for (const f of b.hallazgos) {
+      if (!ahoraDe.has(f.file)) continue;
+      const k = clave(ahoraDe.get(f.file), f);
+      enLaBase.set(k, (enLaBase.get(k) || 0) + 1);
+    }
+    const enLaPunta = new Map();
+    for (const f of p.hallazgos) {
+      const k = clave(f.file, f);
+      if (!enLaPunta.has(k)) enLaPunta.set(k, []);
+      enLaPunta.get(k).push(f);
+    }
+    const out = [];
+    // de cada clave se anotan sólo los que sobran: primero los de renglones que el pedido tocó (los avisa también el
+    // otro camino), y después los de renglones de antes, en orden
+    const tocado = (f) => (changed.has(f.file) && changed.get(f.file).has(f.line) ? 0 : 1);
+    for (const [k, xs] of enLaPunta) {
+      const sobran = xs.length - (enLaBase.get(k) || 0);
+      if (sobran > 0) out.push(...xs.slice().sort((a, b) => tocado(a) - tocado(b) || a.line - b.line).slice(0, sobran));
+    }
+    return { hallazgos: enOrden(out) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 // los comandos de anotación de GitHub: en el texto se escapan `%`, `\r` y `\n`; en las propiedades, además `:` y `,`
@@ -182,14 +306,22 @@ function main(argv, { env = process.env, ...opciones } = {}) {
   try {
     diff = execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', '--no-textconv', base, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   } catch (e) { noMedida(`no puedo comparar con la base ${String(base).slice(0, 12)}: ${String(e.stderr || e.message).trim().split('\n')[0]}`); return; }
-  const nuevos = newFindings(sarif, changedLines(diff), { root });
-  console.log(`::notice title=${TITULO_MEDIDA}::${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido`);
-  if (!nuevos.length) { resumen('### Calidad de CodeQL\n\nSin hallazgos de calidad nuevos en los renglones del pedido.'); return; }
+  const cambiados = changedLines(diff);
+  const tocados = newFindings(sarif, cambiados, { root });
+  // lo que el pedido causa en renglones que no tocó (historia 10.9): sin poder medirlo, no medido
+  const causados = causadosPorElPedido(root, base, { codeql: opciones.codeql !== undefined ? opciones.codeql : env.CODEQL, tope: opciones.tope, changed: cambiados });
+  if (causados.problema) { noMedida(causados.problema); return; }
+  const vistos = new Set(tocados.map((f) => `${f.file}\n${f.line}\n${f.rule}`));
+  const fuera = causados.hallazgos.filter((f) => !vistos.has(`${f.file}\n${f.line}\n${f.rule}`)).map((f) => ({ ...f, fuera: true }));
+  const nuevos = enOrden([...tocados, ...fuera]);
+  console.log(`::notice title=${TITULO_MEDIDA}::${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido o causados por él`);
+  if (!nuevos.length) { resumen('### Calidad de CodeQL\n\nSin hallazgos de calidad nuevos en los renglones del pedido ni causados por él.'); return; }
+  const texto = (f) => (f.fuera ? `${f.message} (en un renglón que el pedido no tocó: lo causa su cambio)` : f.message);
   for (const f of nuevos.slice(0, TOPE_DE_ANOTACIONES)) {
-    console.log(`::warning file=${propiedad(f.file)},line=${f.line},title=${propiedad(`${TITULO_DE_CALIDAD}${f.rule})`)}::${dato(f.message)}`);
+    console.log(`::warning file=${propiedad(f.file)},line=${f.line},title=${propiedad(`${TITULO_DE_CALIDAD}${f.rule})`)}::${dato(texto(f))}`);
   }
-  const filas = nuevos.map((f) => `- \`${f.file}:${f.line}\` · ${f.rule} · ${f.message.replace(/\s+/g, ' ')}`);
-  resumen(`### Calidad de CodeQL\n\n${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido (con uno, el pedido no entra):\n\n${filas.join('\n')}`);
+  const filas = nuevos.map((f) => `- \`${f.file}:${f.line}\` · ${f.rule} · ${texto(f).replace(/\s+/g, ' ')}`);
+  resumen(`### Calidad de CodeQL\n\n${nuevos.length} hallazgo(s) de calidad nuevo(s) en los renglones del pedido o causados por él (con uno, el pedido no entra):\n\n${filas.join('\n')}`);
 }
 
 if (require.main === module) {
@@ -197,4 +329,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { changedLines, newFindings, rutaDelResultado, traerBase, main, TITULO_DE_CALIDAD, TITULO_MEDIDA, TITULO_NO_MEDIDA };
+module.exports = { changedLines, newFindings, modificados, causadosPorElPedido, rutaDelResultado, traerBase, main, TITULO_DE_CALIDAD, TITULO_MEDIDA, TITULO_NO_MEDIDA };
