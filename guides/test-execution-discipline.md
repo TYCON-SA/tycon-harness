@@ -342,6 +342,19 @@ olvidaba de otra cosa.
   suites les da a todas una carpeta de repos vacía y una configuración de git propia, y a las portables una HOME
   vacía. Corrida suelta, fuera del lanzador, no tiene esa red: ahí manda esta regla.
 
+## La carpeta temporal de una prueba
+
+Una prueba que arma sus laboratorios con `mkdtemp` en la carpeta temporal del sistema y no los borra los deja ahí. Por
+el portón o por el corredor portable no queda nada: cada suite recibe su TMPDIR y se borra al final. Lanzada sola
+(`node --test <archivo>`, las reglas del commit y del empuje), quedan de a miles por día, y cada carpeta le da trabajo
+al vigilante de archivos del sistema (fseventsd en macOS) con la máquina cargada.
+
+- Una prueba de `node --test` que crea carpetas temporales carga, en su primera línea después de `'use strict'`,
+  `skills/tycon-pipeline/scripts/tests/lib/own-tmp.js`. Le da al proceso su propia carpeta temporal (también a los
+  hijos que heredan el ambiente) y la borra al salir. Va antes de cualquier `require` que lea `os.tmpdir()` al cargar.
+- Un proceso que muere por una señal no llega a borrarla: queda una carpeta y no cientos, y la levanta el barrido del
+  arranque (`scripts/hooks/temp-sweep.js`).
+
 ## Una prueba no depende de un sha ni de una hora
 
 Una prueba que sale roja de a ratos casi nunca tiene un error en lo que mide: tiene un dato que cambia en cada
