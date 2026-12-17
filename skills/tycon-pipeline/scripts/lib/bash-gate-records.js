@@ -157,10 +157,11 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     return enlazadas.get(p);
   };
   const isControlApproval = (p) => signedRecordKind(p) !== null || esRegistro(p) || enlazada(p);
-  // los comandos de git no miran el registro de aprobaciones de una ejecución: cada ejecución lo cambia y viaja en el
-  // commit de su pedido, así que cambiar de rama o traer main lo mueve todos los días. Lo que llega así lo mira la CI
-  const { isRunApprovalsRecord } = require('./story-gate.js');
-  const constanciaDeGit = (p) => isControlApproval(p) && !isRunApprovalsRecord(p);
+  // los comandos de git no miran el registro de aprobaciones de una ejecución ni los informes de sus revisores: cada
+  // ejecución los cambia y viajan en el commit de su pedido, así que cambiar de rama o traer main los mueve todos los
+  // días. Lo que llega así lo mira la CI
+  const { isRunApprovalsRecord, isAdvisorReportRecord } = require('./story-gate.js');
+  const constanciaDeGit = (p) => isControlApproval(p) && !isRunApprovalsRecord(p) && !isAdvisorReportRecord(p);
   // una carpeta donde vive una constancia del salteo: la del estado, o la de una ejecución (`pipeline-runs/<carpeta>`)
   const carpetaDeFirma = (d) => {
     const comoSon = [...new Set([path.resolve(String(d)), rutaReal(path.resolve(String(d)))].filter(Boolean))];
@@ -241,7 +242,26 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     }
     return false;
   };
-  const es = (raw) => isControlApproval(String(raw)) || isControlApproval(abs(raw)) || comodinDeExenciones(raw) || armada(raw)
+  // una variable del destino que el mismo comando apunta a la carpeta de los informes de los revisores, aunque esa
+  // asignación no se pueda dar por cierta (un `printf` con un `$` deja el comando sin leer y `$R` sin resolver): el
+  // informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`
+  const { asignaciones } = require('./command-vars.js');
+  // la ruta con esa variable puesta (la primera asignación que apunta ahí), o null
+  // las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un `$`
+  let asigs = null;
+  const informeArmado = (raw) => {
+    if (!/\$/.test(String(raw))) return null;
+    if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = []; } }
+    const alli = (v) => /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i.test(String(v || ''));
+    for (const a of asigs) {
+      if (!alli(a.valor)) continue;
+      const re = new RegExp(`\\$(?:\\{${a.nombre}\\}|${a.nombre}(?![A-Za-z0-9_]))`);
+      if (re.test(String(raw))) return String(raw).replace(re, () => String(a.valor).replace(/^["']|["']$/g, ''));
+    }
+    return null;
+  };
+  const aInformes = (raw) => informeArmado(raw) !== null;
+  const es = (raw) => isControlApproval(String(raw)) || isControlApproval(abs(raw)) || comodinDeExenciones(raw) || armada(raw) || aInformes(raw)
     || (cdSinResolver && !path.isAbsolute(String(raw)) && /control-changes|exemptions/i.test(String(raw)));
   // una vez por ruta: una copia con miles de orígenes a un mismo destino preguntaba por su ruta real una vez por origen
   const rutasVistas = new Map();
@@ -701,7 +721,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
     }
   }
-  return [...new Set(out)];
+  // el destino que llegó a la carpeta de los informes por su variable va con esa variable puesta: el cartel es el suyo
+  return [...new Set(out.map((p) => (!isControlApproval(p) && informeArmado(p)) || p))];
 }
 
 // mientras se lee el comando con la carpeta escrita (abajo): esa lectura no abre otra

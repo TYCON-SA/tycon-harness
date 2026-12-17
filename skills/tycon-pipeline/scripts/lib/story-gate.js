@@ -293,9 +293,15 @@ function isRunApprovalsRecord(p) { return RUN_APPROVALS_FILE.test(norm(String(p 
 // y una «frena si falla» que figura «ok» destraba el freno de edición antes de Programar y el cierre del paso
 const RUN_EXTRA_ACTIONS_FILE = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/extra-actions\.json$/i;
 function isExtraActionResultsRecord(p) { return RUN_EXTRA_ACTIONS_FILE.test(norm(String(p || ''))); }
+// Los informes de los revisores de una ejecución (`step-05-advisor-reports/`, sus subcarpetas también): los deja el
+// orquestador con la herramienta de escritura (Write), con lo que devolvió cada revisor, o `pipeline.js reviewers-run`
+// desde su proceso. El pipeline lee su renglón «Veredicto:», así que escribirlo por consola es darse una revisión
+// limpia. Sólo la consola: el freno de Edit y Write no los mira, porque es el camino del orquestador
+const RUN_ADVISOR_REPORTS = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/step-05-advisor-reports\/.*[^/]$/i;
+function isAdvisorReportRecord(p) { return RUN_ADVISOR_REPORTS.test(norm(String(p || ''))); }
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
-const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+)\/?$/i;
+const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+|\.advisors\/pipeline-runs\/[^/]+\/step-05-advisor-reports(?:\/[^/]+)*)\/?$/i;
 function isRecordsDir(p) { return RECORDS_DIR.test(norm(String(p || ''))); }
 // Los nombres de los archivos de constancias, en la carpeta que sea (el comodín o la ruta armada que los nombra)
 const RECORD_FILE_NAMES = ['exemptions.jsonl', 'control-changes.jsonl', 'adversarial-skips.jsonl', 'runtime-waivers.jsonl', 'approvals.jsonl', 'extra-actions.json'];
@@ -309,6 +315,7 @@ function signedRecordKind(p) {
   if (isRuntimeWaiversRecord(p)) return 'runtime-waivers';
   if (isRunApprovalsRecord(p)) return 'run-approvals';
   if (isExtraActionResultsRecord(p)) return 'extra-action-results';
+  if (isAdvisorReportRecord(p)) return 'advisor-reports';
   if (isControlApproval(p)) return 'control-approvals';
   if (isOwnerApprovalsRecord(p)) return 'owner-approvals';
   if (isTerminalAcknowledgmentsRecord(p)) return 'terminal-acknowledgments';
@@ -915,6 +922,16 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Arreglá la acción y volvé a correrla con `marker.js extra-actions retry`.',
     ].filter((l) => l !== '').join('\n');
   }
+  if (r.kind === 'advisor-reports') {
+    return [
+      '⛔ el informe de un revisor no se escribe por consola',
+      viaLine.replace(/\n$/, ''),
+      `  ${f}`,
+      '  El pipeline lee su renglón «Veredicto:»: escribirlo a mano es darse una revisión que el revisor no hizo.',
+      '  Cómo seguir: guardá lo que devolvió el revisor con la herramienta de escritura (Write), tal cual lo devolvió; si',
+      '  un revisor no cerró con su veredicto, volvé a lanzarlo o pedíselo con un mensaje.',
+    ].filter((l) => l !== '').join('\n');
+  }
   if (r.kind === 'advisor-runs') {
     return [
       '⛔ el registro de corridas de los revisores no se toca a mano',
@@ -1140,7 +1157,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isAdvisorReportRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };

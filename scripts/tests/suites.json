@@ -1439,6 +1439,12 @@
       "requiere": []
     },
     {
+      "__nota": "la consola no escribe el informe de un revisor de una ejecución (step-05-advisor-reports/), tampoco por una variable que el comando apunta ahí sin poder leerse entero; leerlos, git y la herramienta Write pasan.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-advisor-reports.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",

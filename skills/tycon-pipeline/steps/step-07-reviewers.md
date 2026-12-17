@@ -416,7 +416,8 @@ cierra con ese renglón queda «no pude leer lo que reportó», y el cierre no p
 lo exima. Si el detalle hace falta, se le pide al revisor con un mensaje: su respuesta también se lee y se suma. El
 orquestador deja lo que devolvió cada revisor (y el detalle, si lo pidió) en
 `<RUN_DIR>/step-05-advisor-reports/<advisor>.md`: es la constancia que mira el pre-commit, y el arnés no la usa para el
-cruce. `<RUN_DIR>` es `.advisors/pipeline-runs/<clave>-<sello>/`, la ruta que imprime
+cruce. Se guarda con la herramienta de escritura (Write), tal cual lo devolvió el revisor: el freno de escrituras no
+deja escribir esa carpeta por consola, porque un «Veredicto:» escrito a mano es una revisión que nadie hizo. `<RUN_DIR>` es `.advisors/pipeline-runs/<clave>-<sello>/`, la ruta que imprime
 `pipeline.js run-dir --story <s> --repo <r> --create` (con un número repetido en el repo la clave es
 `<tema>__<número>`; armarla a mano parte la corrida en dos carpetas). La regla completa del formato y por qué se
 endureció está en el bloque `TYCON_BLOCK:response-style` de `~/.claude/CLAUDE.md` §"Lo que devuelve un SUBAGENTE".
