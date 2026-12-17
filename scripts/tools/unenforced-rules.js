@@ -335,7 +335,8 @@ function censoDeComentarios(root) {
         if (!t) { cerrar(); return; }
         const original = originales[i] || '';
         const antes = original.slice(0, Math.max(0, original.lastIndexOf(t)));
-        const alFinal = antes.replace(/\/\/|\/\*|\*|#|<!--|\s/g, '') !== '';
+        // el comentario va al final del renglón si antes hay algo que no son marcas de comentario ni blancos
+        const alFinal = !/^(?:\/\/|\/\*|\*|#|<!--|\s)*$/.test(antes);
         if (alFinal) cerrar();
         if (actual) {
           actual.tramos.push({ linea: i + 1, desde: actual.texto.length + 1 });

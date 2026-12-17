@@ -232,7 +232,7 @@ test('MonthlyReport_RegistroAusente_DiceNoMedido', (t) => {
       dueno: { noMedido: 'sin --repo: el costo del dueño se mide por pedido' },
     },
   });
-  for (const que of ['Arreglos', 'Consumo de las corridas', 'Costo del dueño']) assert.match(r.md, new RegExp(`- \\*\\*${que}: no medido\\*\\* \\(`), que);
+  for (const que of ['Arreglos', 'Consumo de las ejecuciones', 'Costo del dueño']) assert.match(r.md, new RegExp(`- \\*\\*${que}: no medido\\*\\* \\(`), que);
   for (let n = 1; n <= 6; n++) {
     assert.match(numero(r.md, n), /no medido/, `el número ${n}`);
     assert.doesNotMatch(numero(r.md, n), /\b0\b/, `el número ${n} no dice cero`);
@@ -422,7 +422,7 @@ test('MonthlyReport_Termometro_ConsumoPorClase', (t) => {
     tokens: { crear: 400, verificar: 300, tramite: 200, sinClase: 100 },
     porcentajes: { crear: 40, verificar: 30, tramite: 20, sinClase: 10 },
   });
-  assert.match(informeDe(casa).md, /- \*\*Consumo de las corridas: crear 40 %, verificar 30 %, trámite 20 %\*\* \(1 corrida\(s\), 0,0 M de tokens sin las lecturas del caché; sin clase, 10 %; 1 corrida\(s\) sin su consumo, aparte; 1 ilegible\(s\), aparte\)/);
+  assert.match(informeDe(casa).md, /- \*\*Consumo de las ejecuciones: crear 40 %, verificar 30 %, trámite 20 %\*\* \(1 ejecución\(es\), 0,0 M de tokens sin las lecturas del caché; sin clase, 10 %; 1 ejecución\(es\) sin su consumo, aparte; 1 ilegible\(s\), aparte\)/);
 
   assert.strictEqual(mr.claseDelPaso('plan'), 'crear');
   assert.strictEqual(mr.claseDelPaso('0'), 'tramite');
@@ -436,7 +436,7 @@ test('MonthlyReport_Termometro_ConsumoPorClase', (t) => {
   // ninguna corrida del mes con su consumo: no es «0 %»
   const vacia = casaNueva(t);
   fs.mkdirSync(path.join(vacia.estado, 'timing-history'));
-  assert.match(informeDe(vacia.casa).md, /- \*\*Consumo de las corridas: ninguna corrida del mes trae su consumo por paso\*\*\./);
+  assert.match(informeDe(vacia.casa).md, /- \*\*Consumo de las ejecuciones: ninguna ejecución del mes trae su consumo por paso\*\*\./);
 });
 
 // 🔴 Falla con: --repo que no se repite (sólo cuenta el último) o que acepta ir sin valor.

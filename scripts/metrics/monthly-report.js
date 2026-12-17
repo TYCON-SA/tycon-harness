@@ -382,14 +382,14 @@ function lineasDelTermometro(tm) {
   }
 
   const c = tm.consumo;
-  if (c.noMedido) l.push(`- **Consumo de las corridas: ${NO_MEDIDO}** (${c.noMedido}).`);
+  if (c.noMedido) l.push(`- **Consumo de las ejecuciones: ${NO_MEDIDO}** (${c.noMedido}).`);
   else {
-    const aparteC = `${c.sinConsumo ? `; ${c.sinConsumo} corrida(s) sin su consumo, aparte` : ''}${c.ilegibles ? `; ${c.ilegibles} ilegible(s), aparte` : ''}`;
-    if (!c.total) l.push(`- **Consumo de las corridas: ninguna corrida del mes trae su consumo por paso**${aparteC ? ` (${aparteC.slice(2)})` : ''}.`);
+    const aparteC = `${c.sinConsumo ? `; ${c.sinConsumo} ejecución(es) sin su consumo, aparte` : ''}${c.ilegibles ? `; ${c.ilegibles} ilegible(s), aparte` : ''}`;
+    if (!c.total) l.push(`- **Consumo de las ejecuciones: ninguna ejecución del mes trae su consumo por paso**${aparteC ? ` (${aparteC.slice(2)})` : ''}.`);
     else {
       const p = c.porcentajes;
-      l.push(`- **Consumo de las corridas: crear ${cifra(p.crear)}, verificar ${cifra(p.verificar)}, trámite ${cifra(p.tramite)}**`
-        + ` (${c.corridas} corrida(s), ${millones(c.total)} de tokens sin las lecturas del caché${c.tokens.sinClase ? `; sin clase, ${cifra(p.sinClase)}` : ''}${aparteC}).`
+      l.push(`- **Consumo de las ejecuciones: crear ${cifra(p.crear)}, verificar ${cifra(p.verificar)}, trámite ${cifra(p.tramite)}**`
+        + ` (${c.corridas} ejecución(es), ${millones(c.total)} de tokens sin las lecturas del caché${c.tokens.sinClase ? `; sin clase, ${cifra(p.sinClase)}` : ''}${aparteC}).`
         + ' Crear: armar el plan e implementar. Verificar: validar la historia, aprobar el plan, las pruebas, los revisores y los hallazgos, con el pase adversarial adentro.'
         + ' Trámite: el arranque y preparar el pedido, con la prueba en vivo adentro cuando corre: esos dos pasos no tienen su corte. Cerrar la historia queda fuera de la cuenta.');
     }
