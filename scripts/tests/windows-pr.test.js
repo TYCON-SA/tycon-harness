@@ -599,7 +599,7 @@ test('T19c @fix-T-1544 una roja sin anotar se corre otra vez, sola, antes de fre
   assert.deepStrictEqual(r.suites.flaky.map((x) => x.name), ['bash-gate-crash.test.js']);
   const v = W.verdict(r, { known, isWin: true });
   assert.deepStrictEqual([v.code, v.findings.filter((f) => !/tope/.test(f.detail)).map((f) => f.id)], [1, ['suite:prod-guard-broken.test.js']]);
-  assert.match(W.renderMarkdown(r, v), /⚠️ intermitente: bash-gate-crash\.test\.js falló y, corrida otra vez sola, pasó/);
+  assert.match(W.renderMarkdown(r, v), /⚠️ intermitente: bash-gate-crash\.test\.js falló y, ejecutada otra vez sola, pasó/);
   // si la que quedaba también pasa sola, el trabajo sale verde y las dos quedan dichas
   const both = W.newReport(brake, 'warn', { newBlocks: true });
   let calls = 0;

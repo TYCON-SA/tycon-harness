@@ -1378,7 +1378,7 @@ function renderMarkdown(report, v) {
     out.push('', '### No corren en Windows, por diseño', '');
     for (const d of report.declared) out.push(`- ${d.suite}: ${d.why}`);
   }
-  for (const x of (report.suites && report.suites.flaky) || []) out.push('', `⚠️ intermitente: ${x.name} falló y, corrida otra vez sola, pasó. No frena; si se repite, abrí su ficha. Falló así: ${x.line}`);
+  for (const x of (report.suites && report.suites.flaky) || []) out.push('', `⚠️ intermitente: ${x.name} falló y, ejecutada otra vez sola, pasó. No frena; si se repite, abrí su ficha. Falló así: ${x.line}`);
   if (report.suites && report.suites.slowest.length) {
     out.push('', `### Suites · ${report.suites.brakes ? 'las de los frenos, ' : ''}parte ${report.suites.part}${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
     for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
@@ -1466,7 +1466,7 @@ function finish(report, dir, list) {
   for (const k of v.staleBlocks) console.log(`::${report.mode === 'block' ? 'error' : 'warning'}::${scenario} · ${k.step} ya no falla: borrá su anotación, ${knownPath(k)} (${k.task})`);
   for (const k of v.expiring) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) vence el ${k.until}: firmá una fecha nueva o sacá la anotación`);
   for (const k of v.expired) console.log(`::warning::${scenario} · la revisión de ${k.step} (intermitente, ${k.task}) venció el ${k.until} y ya no tapa su falla: firmá una fecha nueva o sacá la anotación`);
-  for (const x of (report.suites && report.suites.flaky) || []) console.log(`::warning::${scenario} · ${x.name} falló y, corrida otra vez sola, pasó (intermitente): ${x.line}`);
+  for (const x of (report.suites && report.suites.flaky) || []) console.log(`::warning::${scenario} · ${x.name} falló y, ejecutada otra vez sola, pasó (intermitente): ${x.line}`);
   for (const f of v.knownFindings) console.log(`::warning::${scenario} · ${f.id} (ya falla en main, ${f.task}): ${f.detail.split('\n')[0]}`);
   if (report.blocked) console.log(`::error::${scenario}: no pude ensayar — ${report.blocked.split('\n')[0]}`);
   return v.code;
