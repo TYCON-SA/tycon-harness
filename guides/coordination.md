@@ -243,7 +243,7 @@ vuelve a quedar libre. Al cerrar, un puesto se suelta, no se borra. Nada crea pu
 ## Cerrar una sesión
 
 La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`. Antes de
-cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
+cerrar mira cinco cosas, y si falta una no cierra y dice cuál:
 
 1. Que esté quieta: una con un comando corriendo tampoco se cierra.
 2. Que en su carpeta no quede nada sin commitear ni sin empujar.
@@ -256,6 +256,13 @@ cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
    abrirlo»): la rama del pedido no tiene que haber entrado, porque la sigue el cuidador. Vale si el cuidador está vivo,
    si el traspaso anotó esa rama desde esta misma carpeta y si la rama está empujada. El cierre lo dice.
 4. Que no tenga una corrida ni un arreglo rápido abiertos.
+5. Que no haya guardado trabajo a un costado: una carpeta limpia no lo muestra. Cuenta una entrada suya en la pila de
+   stash (la que lleva su marca `[sesión <id corto>]`, o la que guardó desde que arrancó sobre una de sus ramas) y un
+   parche (`.patch` o `.diff`) en su carpeta de fondo que se puede aplicar en su carpeta de trabajo: cerrarla borra esa
+   carpeta de fondo. Se resuelve aplicándolo y commiteándolo, o borrándolo si ya no hace falta. El parche que ya está
+   aplicado no cuenta. El que no se puede comparar (el de otro repo, uno viejo) no frena: el cierre lo copia a
+   `closed-backups/` de la carpeta del estado y dice dónde. No mira los commits sin
+   rama que nadie nombra: el arnés deja de ésos en cada commit y no se pueden atribuir.
 
 Cuando `close` no cierra, su «no» queda anotado para el aviso de cada turno: mientras la sesión no se mueva, el aviso no
 vuelve a pedir que la cierres, y dice por qué no se puede.

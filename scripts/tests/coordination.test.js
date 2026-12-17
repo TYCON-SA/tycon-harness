@@ -1378,6 +1378,125 @@ test('Close_Uncommitted_SaysWhat: con cambios sin commitear no cierra y dice cu�
   assert.deepStrictEqual(closed(t), []);
 });
 
+// A session's working branch with one edit set aside in the stash stack: the folder ends up clean.
+function stashedLab(name, extra = {}) {
+  const t = closeLab();
+  git(t.repo, 'checkout', '-q', '-b', `wt/${name}`);
+  git(t.repo, 'push', '-q', 'origin', `wt/${name}`);
+  git(t.repo, 'checkout', '-q', 'main');
+  bg(t, name, t.repo, { startedAt: 1000, ...extra });
+  return t;
+}
+const setAside = (t, text, ...how) => {
+  fs.writeFileSync(path.join(t.repo, 'a.txt'), text);
+  git(t.repo, 'stash', 'push', '-q', ...how);
+};
+
+// 🔴 Falla con: «quedó limpia, sin nada pendiente» y la sesión borrada, con su arreglo sin commitear en la pila de stash.
+test('Close_StashOnItsBranch_DoesNotClose @T-1449: con un arreglo suyo en la pila de stash no cierra, y lo dice', () => {
+  const t = closeLab();
+  bg(t, 'guarda', t.repo);
+  setAside(t, 'arreglo a medias\n', '-m', 'el arreglo');
+  const r = closeIt(t, 'guarda');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /falta: 1 entrada\(s\) suyas en la pila de stash \(«On main: el arreglo»\)/);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+test('Close_StashWithItsMark_DoesNotClose @T-1449: una entrada con su marca es suya aunque sea de otra rama', () => {
+  const t = stashedLab('marcada');
+  git(t.repo, 'checkout', '-q', 'wt/marcada');
+  setAside(t, 'otro arreglo\n', '-m', '[sesión sid-marc] a un costado');
+  git(t.repo, 'checkout', '-q', 'main');
+  // la rama no figura entre las que dejó (el registro de la carpeta es de antes): la reconoce por la marca
+  const r = closeIt(t, 'marcada', { now: NOW });
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /1 entrada\(s\) suyas en la pila de stash/);
+});
+
+test('Close_StashOfAnother_Closes @T-1449: lo que otra guardó en otra rama, o antes de que arrancara, no es suyo', () => {
+  const t = closeLab();
+  // otra sesión, en otra copia del mismo repo y en su rama: la pila es de todas las copias
+  const other = path.join(t.root, 'otra-copia');
+  git(t.repo, 'worktree', 'add', '-q', other, '-b', 'wt/ajena');
+  fs.writeFileSync(path.join(other, 'a.txt'), 'de otra\n');
+  git(other, 'stash', 'push', '-q', '-m', 'de otra sesión');
+  bg(t, 'en-main', t.repo);
+  const r = closeIt(t, 'en-main');
+  assert.strictEqual(r.closed, true, r.message);
+  // en su rama, pero de antes de que arrancara
+  const u = closeLab();
+  setAside(u, 'viejo\n', '-m', 'de antes');
+  bg(u, 'nueva', u.repo, { startedAt: Date.parse('2100-01-01T00:00:00.000Z') });
+  const v = closeIt(u, 'nueva');
+  assert.strictEqual(v.closed, true, v.message);
+});
+
+// 🔴 Falla con: la sesión cerrada y su parche borrado con su carpeta de fondo (lo que le pasó a Rattin-12 con T-1405).
+test('Close_PatchInJobFolder_DoesNotClose @T-1449: con un parche sin aplicar en su carpeta de fondo no cierra', () => {
+  const t = closeLab();
+  bg(t, 'parche', t.repo);
+  fs.writeFileSync(path.join(t.repo, 'a.txt'), 'arreglo probado\n');
+  const tmp = path.join(claudeDir(t.home), 'jobs', 'job-parche', 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'respaldo.patch'), spawnSync('git', ['-C', t.repo, 'diff'], { encoding: 'utf8', windowsHide: true }).stdout);
+  git(t.repo, 'checkout', '-q', '--', 'a.txt');
+  const r = closeIt(t, 'parche');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /falta: 1 respaldo\(s\) sin aplicar en su carpeta de fondo .*\(tmp[\\/]respaldo\.patch\): se pueden aplicar en .* y cerrarla los borra/);
+  assert.deepStrictEqual(closed(t), []);
+  // aplicado, commiteado y empujado, el mismo parche ya no es trabajo pendiente
+  fs.writeFileSync(path.join(t.repo, 'a.txt'), 'arreglo probado\n');
+  git(t.repo, 'commit', '-qam', 'el arreglo');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  const ya = closeIt(t, 'parche');
+  assert.strictEqual(ya.closed, true, ya.message);
+});
+
+// 🔴 Falla con: «No cierro» para siempre por el diff de otro repo que la sesión volcó para revisar, o cerrarla y perderlo.
+test('Close_PatchItCannotCompare_ClosesAndKeepsIt @T-1449: el parche que ni entra ni sale no frena el cierre y queda guardado afuera', () => {
+  const t = closeLab();
+  bg(t, 'revisora', path.join(t.repo));
+  const tmp = path.join(claudeDir(t.home), 'jobs', 'job-revisora', 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const foreign = 'diff --git a/de-otro-repo.txt b/de-otro-repo.txt\n--- a/de-otro-repo.txt\n+++ b/de-otro-repo.txt\n@@ -1 +1 @@\n-uno\n+dos\n';
+  fs.writeFileSync(path.join(tmp, 'cambio.diff'), foreign);
+  const r = closeIt(t, 'revisora');
+  assert.strictEqual(r.closed, true, r.message);
+  const kept = path.join(t.state, 'closed-backups', 'revisora-job-revisora', '1-cambio.diff');
+  assert.match(r.message, /Guardé en .*closed-backups.* 1 parche\(s\) de su carpeta de fondo/);
+  assert.strictEqual(fs.readFileSync(kept, 'utf8'), foreign);
+});
+
+test('Close_PatchFromSubfolder_StillCounts @T-1449: desde una subcarpeta del repo, el parche sin aplicar también frena', () => {
+  const t = closeLab();
+  fs.mkdirSync(path.join(t.repo, 'sub'));
+  fs.writeFileSync(path.join(t.repo, 'sub', 'x.txt'), 'x\n');
+  git(t.repo, 'add', '.');
+  git(t.repo, 'commit', '-qm', 'sub');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  bg(t, 'adentro', path.join(t.repo, 'sub'));
+  fs.writeFileSync(path.join(t.repo, 'a.txt'), 'arreglo probado\n');
+  const tmp = path.join(claudeDir(t.home), 'jobs', 'job-adentro');
+  fs.mkdirSync(tmp, { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'respaldo.patch'), spawnSync('git', ['-C', t.repo, 'diff'], { encoding: 'utf8', windowsHide: true }).stdout);
+  git(t.repo, 'checkout', '-q', '--', 'a.txt');
+  const r = closeIt(t, 'adentro');
+  assert.strictEqual(r.closed, false, r.message);
+  assert.match(r.message, /1 respaldo\(s\) sin aplicar/);
+});
+
+test('Close_JobFolderNoise_Closes @T-1449: un parche vacío, o el de un repo copiado en su carpeta de fondo, no frena', () => {
+  const t = closeLab();
+  bg(t, 'ruido', t.repo);
+  const tmp = path.join(claudeDir(t.home), 'jobs', 'job-ruido', 'tmp');
+  fs.mkdirSync(path.join(tmp, 'copia', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'copia', 'de-otro.patch'), 'diff --git a/x b/x\n');
+  fs.writeFileSync(path.join(tmp, 'vacio.diff'), '');
+  const r = closeIt(t, 'ruido');
+  assert.strictEqual(r.closed, true, r.message);
+});
+
 test('Close_Unpushed_SaysWhat: con commits sin empujar no cierra', () => {
   const t = closeLab();
   commitIn(t.repo);

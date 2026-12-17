@@ -5700,6 +5700,8 @@ function folderGaps(dir, opts) {
   let before = 0;
   // la rama del pedido traspasado que sigue el cuidador, si es la de ahora y no entró (T-1127)
   let followed = null;
+  // sus ramas en esta carpeta, la de ahora y las que dejó: lo que guardó en la pila de stash sobre ellas es suyo (T-1449)
+  const ramas = new Set();
   // `answersOne`: los comandos cuyo código 1 es una respuesta («no está en una rama», «no entró»), no una falla
   const git = (args, what, answersOne = false) => {
     const r = gitIn(dir, args);
@@ -5732,8 +5734,9 @@ function folderGaps(dir, opts) {
   const own = compartido ? [] : missing;
   const done = () => {
     if (own.length && own !== missing) unknown.push(`no puedo separar lo suyo de lo de ${opts.heir.name || 'la otra sesión'}, que también está en el puesto, y el registro no muestra que lo soltara: ${own.join('; ')}`);
-    return { missing, unknown, before, followed };
+    return { missing, unknown, before, followed, ramas };
   };
+  if (onBranch && !heredado) ramas.add(branch.out);
   if (!heredado) {
     // con todos los archivos sin seguir, aunque la configuración del repo los esconda
     const status = gitRaw(dir, ['status', '--porcelain', '-z', '--untracked-files=all']);
@@ -5800,6 +5803,7 @@ function folderGaps(dir, opts) {
   // y una suelta en el mismo segundo dejan su movimiento antes de la hora de la toma
   for (const b of opts.ramasSuyas || []) left.add(b);
   for (const b of left) {
+    ramas.add(b);
     if (b === branch.out && !heredado) continue;
     // el código 1 es «ya no existe»; otro es que no se pudo mirar
     const ref = git(['show-ref', '--verify', '--quiet', `refs/heads/${b}`], `si la rama ${b} sigue`, true);
@@ -5820,6 +5824,112 @@ function folderGaps(dir, opts) {
     } else if (entered.code === 1) own.push(`la rama local ${b} de ${dir} no entró a main`);
   }
   return done();
+}
+
+// Un respaldo es un parche o una diferencia guardados en un archivo
+const BACKUP_FILE_RE = /\.(?:patch|diff)$/i;
+// hasta dónde se mira la carpeta de fondo de la sesión: más allá es «no sé»
+const BACKUP_WALK_MAX = 20000;
+// una carpeta así es un repo, sus dependencias o lo que se construye: no un respaldo, y lo de adentro no se mira
+const BACKUP_SKIP_RE = /^(?:\.git|node_modules|\.venv|venv|__pycache__|dist|build|target)$/;
+const STASH_ENTRY_RE = /^(?:refs\/)?stash@\{(\d+)\} (.*)$/;
+const STASH_BRANCH_RE = /^(?:WIP on|On) ([^:]+):/;
+
+// Los parches y diferencias con contenido que hay en `root`: `{ files, problem }`. Sin la carpeta, ninguno.
+function backupFiles(root) {
+  const files = [];
+  let seen = 0;
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
+      return e.code === 'ENOENT' ? null : `no pude leer ${dir} (${e.code || e.message})`;
+    }
+    // una copia de un repo (con su `.git`) trae sus propios parches: son del repo, no un respaldo
+    if (depth > 0 && entries.some((e) => e.name === '.git')) return null;
+    for (const e of entries) {
+      seen += 1;
+      if (seen > BACKUP_WALK_MAX) return `${root} tiene más de ${BACKUP_WALK_MAX} archivos`;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (BACKUP_SKIP_RE.test(e.name)) continue;
+        const problem = walk(p, depth + 1);
+        if (problem) return problem;
+      } else if (e.isFile() && BACKUP_FILE_RE.test(e.name)) {
+        try { if (fs.statSync(p).size > 0) files.push(p); } catch (err) { return `no pude leer ${p} (${err.code || err.message})`; }
+      }
+    }
+    return null;
+  };
+  const problem = walk(root, 0);
+  return { files, problem };
+}
+
+/**
+ * Lo que la sesión guardó a un costado y no está ni en un commit ni en su carpeta (T-1449): `{ missing, unknown }`. Una
+ * carpeta limpia no dice que no quede trabajo: un arreglo sin commitear puede estar en la pila de stash, que comparten
+ * todas las copias del repo, o en un parche en la carpeta de fondo de la sesión, que `claude rm` borra al cerrarla.
+ *
+ * Una entrada de stash es suya si lleva su marca (`[sesión <id corto>]`), o si se guardó desde que arrancó sobre una de
+ * sus ramas (`ramas`: la de ahora y las que dejó). Un parche es trabajo pendiente si se puede aplicar en su carpeta: git
+ * lo dice probándolo. El que ya está aplicado (se puede sacar) no cuenta. El que ni entra ni sale (el de otro repo, uno
+ * que se volcó para revisar y después cambió) no frena el cierre, pero tampoco se pierde: va a `keep`, y `close` lo copia
+ * afuera antes de borrar la carpeta de fondo. Sin carpeta donde probar, todos van a `keep`.
+ */
+function backupGaps({ home, sid, s, ramas }) {
+  const missing = [];
+  const unknown = [];
+  const keep = [];
+  // desde la raíz del repo: desde una subcarpeta, git prueba sólo los archivos de ahí y da por bueno el resto
+  const top = s.cwd && fs.existsSync(s.cwd) ? gitIn(s.cwd, ['rev-parse', '--show-toplevel']) : null;
+  const dir = top && top.code === 0 && top.out ? top.out : null;
+  if (dir) {
+    const has = gitIn(dir, ['show-ref', '--verify', '--quiet', 'refs/stash']);
+    // el código 1 es «no hay pila»
+    if (has.code !== 0 && has.code !== 1) unknown.push(`no pude mirar la pila de stash en ${dir} (${has.err || `salió con código ${has.code}`})`);
+    const log = has.code === 0 ? gitIn(dir, ['reflog', 'show', '--date=unix', '--format=%gd %gs', 'refs/stash']) : null;
+    if (log && log.code !== 0) unknown.push(`no pude leer la pila de stash en ${dir} (${log.err || `salió con código ${log.code}`})`);
+    const mark = `[sesión ${String(sid).slice(0, 8)}]`;
+    const suyas = [];
+    for (const l of log && log.code === 0 && log.out ? log.out.split('\n') : []) {
+      const m = STASH_ENTRY_RE.exec(l);
+      if (!m) { unknown.push(`no pude leer una entrada de la pila de stash en ${dir}`); break; }
+      const rama = (STASH_BRANCH_RE.exec(m[2]) || [])[1];
+      const desdeQueArranco = !Number.isFinite(s.startedAt) || Number(m[1]) * 1000 >= s.startedAt;
+      if (m[2].includes(mark) || (rama && ramas.has(rama) && desdeQueArranco)) suyas.push(label(m[2], 80));
+    }
+    if (suyas.length) missing.push(`${suyas.length} entrada(s) suyas en la pila de stash («${suyas[0]}»${suyas.length > 1 ? ` y ${suyas.length - 1} más` : ''}): aplicalas y commitealas, o tiralas si ya no hacen falta`);
+  }
+  if (/^(bg|background)$/.test(String(s.kind)) && JOB_ID_RE.test(String(s.jobId || ''))) {
+    const root = path.join(claudeDir(home), 'jobs', String(s.jobId));
+    const found = backupFiles(root);
+    if (found.problem) unknown.push(`no pude mirar entera su carpeta de fondo (${found.problem}): no sé si guardó ahí un respaldo`);
+    const sueltos = [];
+    for (const f of found.files) {
+      // el que ya está aplicado en su carpeta no es trabajo pendiente: sacarlo de ahí anda
+      if (dir && gitIn(dir, ['apply', '--reverse', '--check', f]).code === 0) continue;
+      // el que entra es un arreglo sin aplicar; el que ni entra ni sale se guarda afuera
+      if (dir && gitIn(dir, ['apply', '--check', f]).code === 0) sueltos.push(f); else keep.push(f);
+    }
+    if (sueltos.length) {
+      const nombres = sueltos.slice(0, 3).map((f) => path.relative(root, f)).join(', ');
+      missing.push(`${sueltos.length} respaldo(s) sin aplicar en su carpeta de fondo ${root} (${nombres}${sueltos.length > 3 ? ` y ${sueltos.length - 3} más` : ''}): se pueden aplicar en ${dir} y cerrarla los borra. Aplicalos y commitealos, o borralos si ya no hacen falta`);
+    }
+  }
+  return { missing, unknown, keep };
+}
+
+/**
+ * Copia afuera los parches de la carpeta de fondo que `close` no pudo comparar con la carpeta de la sesión, antes de que
+ * `claude rm` la borre: `{ dir, count }`, o `{ problem }` sin haber copiado todo. Cada uno con un número delante, porque
+ * dos pueden llamarse igual en carpetas distintas.
+ */
+function keepBackups(home, name, jobId, files) {
+  const dir = path.join(stateDir(home), 'closed-backups', `${String(name).replace(/[^\w.-]/g, '_')}-${jobId}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    files.forEach((f, i) => fs.copyFileSync(f, path.join(dir, `${i + 1}-${path.basename(f)}`)));
+  } catch (e) { return { problem: e.code || e.message }; }
+  return { dir, count: files.length };
 }
 
 // La ejecución de la sesión: `{ missing, unknown }`. Un marcador sin pasos pendientes es de una corrida terminada, y un
@@ -5943,8 +6053,8 @@ const RELAUNCH_ID_RE = /^[0-9a-f]{8}$/;
 const LIST_REF_RE = /^[0-9a-f]{6}$/i;
 
 /**
- * Cierra una sesión de fondo sólo si quedó limpia: nada sin commitear ni sin empujar, su worktree sin rama pendiente y su
- * ejecución cerrada. Si falta algo no cierra y dice qué; lo que no pudo mirar es «no sé», y tampoco cierra. A una sesión
+ * Cierra una sesión de fondo sólo si quedó limpia: nada sin commitear ni sin empujar, su worktree sin rama pendiente, su
+ * ejecución cerrada y ningún respaldo suyo a un costado (una entrada de stash, un parche en su carpeta de fondo). Si falta algo no cierra y dice qué; lo que no pudo mirar es «no sé», y tampoco cierra. A una sesión
  * interactiva la verifica y avisa: esa pestaña la cierra la persona. `{ ok, closed, message }`.
  */
 function close(opts = {}) {
@@ -5979,6 +6089,7 @@ function close(opts = {}) {
   const nota = sinCarpeta ? ` Su carpeta ${s.cwd} ya no estaba: no pude mirar si dejó commits sin empujar en su rama.` : '';
   // los puestos que tomó lejos de su carpeta de arranque se miran igual, desde que los tomó: lo de antes no es suyo, y lo
   // de otra que llegó después lo separa lo anotado. Un puesto que ya no está no tiene nada que dejar
+  const ramasSuyas = new Set(folder.ramas || []);
   const tomados = slotsTaken(home, { sid, name: s.name }, s.startedAt);
   if (tomados.problem) folder.unknown.push(`no pude leer qué puestos tomó (${tomados.problem})`);
   for (const t of tomados.slots || []) {
@@ -5988,10 +6099,13 @@ function close(opts = {}) {
     if (g.followed && !folder.followed) folder.followed = g.followed;
     folder.missing.push(...g.missing);
     folder.unknown.push(...g.unknown);
+    for (const b of g.ramas || []) ramasSuyas.add(b);
   }
   const run = runGaps(sid, home);
-  missing.push(...folder.missing, ...run.missing);
-  unknown.push(...folder.unknown, ...run.unknown);
+  // lo que guardó a un costado (T-1449): la carpeta limpia no lo muestra, y su carpeta de fondo se borra al cerrarla
+  const aparte = backupGaps({ home, sid, s, ramas: ramasSuyas });
+  missing.push(...folder.missing, ...run.missing, ...aparte.missing);
+  unknown.push(...folder.unknown, ...run.unknown, ...aparte.unknown);
   if (missing.length || unknown.length) {
     const parts = [missing.length ? `falta: ${missing.join('; ')}` : '', unknown.length ? `no sé: ${unknown.join('; ')}` : ''].filter(Boolean);
     // con archivos de antes, cómo pararla a mano si no son suyos: con su id de fondo, porque con el nombre no se la
@@ -6010,6 +6124,13 @@ function close(opts = {}) {
   if (!JOB_ID_RE.test(String(s.jobId || ''))) return no(`«${name}» quedó limpia, pero no anotó un id de fondo válido: no sé cómo cerrarla. Mirá el id con claude agents.`);
   const job = jobVerbs(opts, s.jobId, 'no la cerré');
   if (job.error) return no(`«${name}» quedó limpia, pero ${job.error}`);
+  // los parches de su carpeta de fondo que no se pudieron comparar con su carpeta se copian afuera antes de borrarla
+  let guardados = '';
+  if (aparte.keep.length) {
+    const k = keepBackups(home, name, s.jobId, aparte.keep);
+    if (k.problem) return no(`«${name}» quedó limpia, pero no pude guardar ${aparte.keep.length} parche(s) de su carpeta de fondo antes de borrarla (${k.problem}): no la cerré.`);
+    guardados = ` Guardé en ${k.dir} ${k.count} parche(s) de su carpeta de fondo que no pude comparar con su carpeta.`;
+  }
   if (s.alive) {
     const stopFailed = job.run('stop');
     if (stopFailed) return no(`«${name}» quedó limpia, pero no la pude parar (${stopFailed}): no la cerré.${job.note}`);
@@ -6024,12 +6145,12 @@ function close(opts = {}) {
   const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, sid, opts)], now);
   if (sacada.problema || sacada.ok === false) {
     const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
-    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
+    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}${guardados}`) };
   }
   // la rama que sigue el cuidador se dice: no entró a main, y no es un olvido
   const sigue = folder.followed ? ` Su rama ${folder.followed} no entró a main: la sigue el cuidador con el ${handoffText(traspaso)}.` : '';
-  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${unlaunched}`) };
-  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}` };
+  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${unlaunched}${guardados}`) };
+  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}${guardados}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${guardados}` };
 }
 
 /**

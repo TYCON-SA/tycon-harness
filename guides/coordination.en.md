@@ -252,7 +252,7 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 ## Closing a session
 
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`. Before
-closing it checks four things, and if one is missing it does not close and says which:
+closing it checks five things, and if one is missing it does not close and says which:
 
 1. That it is idle: one running a command is not closed either.
 2. That its folder has nothing uncommitted or unpushed.
@@ -266,6 +266,13 @@ closing it checks four things, and if one is missing it does not close and says 
    It holds if the keeper is alive, if the handoff recorded that branch from this same folder and if the branch is
    pushed. The close says so.
 4. That it has no open run and no open quick fix.
+5. That it set no work aside: a clean folder does not show it. It counts a stash entry of its own (one carrying its mark
+   `[sesión <short id>]`, or one saved since it started on one of its branches) and a patch (`.patch` or `.diff`) in
+   its background folder that can be applied in its working folder: closing it removes that background folder. It is
+   solved by applying and committing it, or by deleting it if it is no longer needed. A patch that is already applied
+   does not count. One that cannot be compared (from another repo, an old one) does not stop it: closing copies it to
+   `closed-backups/` in the state folder and says where. It does not look at commits
+   without a branch that nothing names: the harness leaves some on every commit and they cannot be attributed.
 
 When `close` does not close, its «no» is recorded for the turn notice: while the session does not move, the notice
 does not ask you to close it again, and says why it cannot be closed.

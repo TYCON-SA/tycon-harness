@@ -4277,6 +4277,31 @@ const parallelSinValor = (w) => (/^--/.test(w) ? PARALLEL_LARGAS_SIN_VALOR.has(w
  */
 const esMarcaDeDatos = (o) => /^-[^-]*[IJi]/.test(o) || (() => { const m = /^--([a-z]+)(?:=|$)/.exec(o); return !!m && 'replace'.startsWith(m[1]); })();
 const SEPARADOR_DE_PARALLEL = /^(?::::+\+?|::::\+?)$/;
+// los reemplazos de `parallel` que el freno sabe calcular: el dato, su columna, y sin extensión, sin carpeta o sólo la carpeta
+const REEMPLAZO_CONOCIDO = /^(\d+)?(\.|\/|\/\/|\/\.)?$/;
+/**
+ * ¿Este `parallel` (`ws`: sus palabras sin comillas) arma sus trabajos con un reemplazo que el freno no sabe calcular? Uno
+ * propio escrito en perl (`--rpl`, `{= … =}` en el comando, `--parens` con otros delimitadores) o uno de los que suma
+ * `--plus` (`{..}`, `{/txt/json}`): con ellos el nombre que recibe el comando no está escrito ni en el comando ni en el dato.
+ */
+function conReemplazoPropio(ws) {
+  // Se miran todas las palabras, también las de después del separador de datos: el separador puede ser otro (una opción
+  // que empieza con `arg`) o el `:::` puede ser el valor de una opción (`--colsep :::`). Un dato que parece una opción
+  // cuenta de más, del lado seguro.
+  const antes = ws;
+  // parallel lee sus opciones largas sin mirar mayúsculas (`--RPL` es `--rpl`)
+  const larga = (w) => { const m = /^--([a-z]+)(?:=|$)/i.exec(w); return m ? m[1].toLowerCase() : ''; };
+  // el perl del comando puede venir en una palabra o en varias (`{= s/a/b/ =}` sin comillas)
+  const junto = antes.join(' ');
+  const abre = junto.indexOf('{=');
+  if (abre >= 0 && junto.indexOf('=}', abre + 2) >= 0) return true;
+  if (antes.some((w) => { const n = larga(w); return n === 'rp' || n === 'rpl' || (n.length >= 2 && 'parens'.startsWith(n)); })) return true;
+  // un perfil (`-J`, `--profile`) trae opciones de un archivo que el freno no lee: puede definir un reemplazo
+  if (antes.some((w) => /^-[^-]*J/.test(w) || (larga(w).length >= 3 && 'profile'.startsWith(larga(w))))) return true;
+  if (!antes.some((w) => { const n = larga(w); return n.length >= 3 && 'plus'.startsWith(n); })) return false;
+  // con `--plus`, sólo si el comando usa un reemplazo que no es de los de siempre (`{#}` y `{%}` son números)
+  return antes.some((w) => [...w.matchAll(/\{([^{}\s]*)\}/g)].some((m) => !REEMPLAZO_CONOCIDO.test(m[1]) && m[1] !== '#' && m[1] !== '%'));
+}
 /**
  * Dónde está el comando de un `parallel` (`ws`: sus palabras ya sin comillas, sin el nombre del programa): una o más
  * lecturas `{ ini, fin, quote }`, con `fin` en el primer `:::`/`::::` (lo de después son datos, no el comando). GNU
@@ -5537,6 +5562,19 @@ function escrituraProtegida(cmd, payload) {
         const destinos = dePlantilla(m[1]) && partes.length > 1 ? partes.map((_, x) => partes.slice(x).join('=')).slice(1).filter(Boolean) : [valor];
         const vj = juzgarXargs(['tee', ...destinos], cwdSeg, [], pp, prof, prog); if (vj) return vj;
       }
+      // un reemplazo que el freno no sabe calcular (`--rpl`, `{= … =}`, `--parens`, los de `--plus`) arma un nombre que no
+      // está escrito: el comando entero, con sus datos y lo que le llega por la tubería, es un texto sin leer
+      // Las opciones también le llegan por la variable PARALLEL: delante del comando, de una asignación anterior, detrás de
+      // un envoltorio, de un shell de afuera o con un valor calculado. Si el comando entero la nombra, el freno no sabe
+      // qué opciones trae. El texto sin leer es el comando entero (con sus heredocs y redirecciones), más las palabras
+      // ya sin comillas y lo que le llega por la tubería.
+      // (sin comillas, barras ni renglones continuados: `PARAL""LEL=…` y el nombre partido con una barra al final del
+      // renglón son la misma variable)
+      if (conReemplazoPropio(ws) || /(?<![\w$])PARALLEL(?!\w)/.test(cmd.replace(/\\\r?\n/g, '').replace(/['"\\]/g, ''))) {
+        const porTuberia = tuberia.flatMap((e) => e.crudos.map((c) => pal(c.raw)));
+        const v6 = unreadTextVerdict([cmd, ...ws, ...porTuberia].join(' '), cwdSeg, 'un reemplazo de parallel que el freno no sabe calcular');
+        if (v6) return v6;
+      }
       let sinComando = false;
       // los comandos simples se juzgan de a uno hasta 64 entre todas las lecturas; los de más, como un texto sin leer
       let quedan = 64;
@@ -5738,7 +5776,7 @@ function escrituraProtegida(cmd, payload) {
     const reemplazo = (cuerpo, t) => {
       const cols = t.length > 1 ? t : partir(t[0]);
       const todo = t.join(' ');
-      const m = /^(\d+)?(\.|\/|\/\/|\/\.)?$/.exec(cuerpo);
+      const m = REEMPLAZO_CONOCIDO.exec(cuerpo);
       if (!m) return todo;
       const v = m[1] ? (cols[Number(m[1]) - 1] !== undefined ? cols[Number(m[1]) - 1] : '') : todo;
       return m[2] === '.' ? sinExt(v) : m[2] === '/' ? base(v) : m[2] === '//' ? dir(v) : m[2] === '/.' ? sinExt(base(v)) : v;
@@ -5970,8 +6008,17 @@ function escrituraProtegida(cmd, payload) {
     return { veredicto: null, cwd };
   };
 
-  const r0 = texto(cmd, escPatron(conBarras(path.resolve(String((payload && payload.cwd) || process.cwd())))), 0);
-  return r0.veredicto || programaPorHeredoc(cmd, sp) || null;
+  const cwd0 = escPatron(conBarras(path.resolve(String((payload && payload.cwd) || process.cwd()))));
+  const r0 = texto(cmd, cwd0, 0);
+  if (r0.veredicto) return r0.veredicto;
+  // La variable PARALLEL le da opciones a `parallel` desde cualquier lugar del comando (delante, detrás de `sudo`, `nice`
+  // o `nohup`, entre comillas, en un shell de afuera): si el comando nombra las dos cosas, el freno no sabe qué reemplazos
+  // trae, y el comando entero es un texto sin leer.
+  const sinAdornos = cmd.replace(/\\\r?\n/g, '').replace(/['"\\]/g, '');
+  if (/(?<![\w$])PARALLEL(?!\w)/.test(sinAdornos) && /(?<![\w.-])parallel(?![\w-])/.test(sinAdornos)) {
+    const vP = unreadTextVerdict(cmd, cwd0, 'las opciones de parallel que llegan por su variable'); if (vP) return vP;
+  }
+  return programaPorHeredoc(cmd, sp) || null;
 }
 
 /**
