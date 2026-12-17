@@ -132,6 +132,18 @@ _(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
 
 **Dónde se prueba:** `scripts/tests/command-corpus.test.js`, `command-replay.test.js`
 
+## scripts/tests/fixtures/shell-corpus.jsonl
+
+_(scripts/tests/fixtures/shell-corpus.jsonl + scripts/tests/fixtures/shell-readers.json + scripts/tests/lib/shell-readers.js)_
+
+**Qué es:** El corpus común de los lectores de comandos: unos 400 comandos con su partición correcta, también con rutas de Windows. Cada lector lo parte con su código, y la prueba exige que coincida, que diga «ilegible» o que la diferencia esté en las excepciones con su motivo. El corpus se compara además con `shfmt`, que instala sólo la CI (Linux y Windows).
+
+**Por qué existe:** Un arreglo de lectura en un freno no llegaba a los otros: el corpus une la verdad esperada, no el código.
+
+**Quién la usa:** Quien arregla o muda un lector: suma el comando y la prueba dice en qué lectores difiere.
+
+**Dónde se prueba:** `scripts/tests/shell-readers-differential.test.js`
+
 ## scripts/metrics/sdlc-stage-metrics.js
 
 _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_
