@@ -1745,6 +1745,27 @@ function healSplitFixedCopy(ctx, state, log) {
   return true;
 }
 /**
+ * La copia fija con la lista de archivos de ESTA versión. La arma el programa que actualiza, que es el de la versión
+ * anterior, con su lista: un archivo que suma la versión nueva no entra, y la copia va siempre una lista atrás (T-1530).
+ * El arranque corre con el programa nuevo y la pone al día, sólo con la salud en verde para esta versión (la versión
+ * bajada: `last_health_version`; un clon: la copia ya es de este commit) y sólo si lo que le falta son archivos que no
+ * tiene. Un archivo con otro contenido no se toca: la copia se refresca a propósito tras una salud. Devuelve si copió.
+ */
+function catchUpFixedCopy(ctx, state, { tree, version, log = null }) {
+  if (!tree || !version || state.mode === 'developer') return false;
+  if (state.failed && state.failed.pending === 'health') return false;
+  const healthy = mod('state').isRelease(state)
+    ? state.last_health_version === version
+    : Boolean(state.bootstrap) && state.bootstrap.version === version;
+  if (!healthy) return false;
+  const st = bootstrapStatus(ctx, tree, state);
+  if (st.split || !st.vsTree.length) return false;
+  if (st.vsTree.some((id) => fs.existsSync(path.join(st.dir, id)))) return false;
+  copyBootstrap(ctx, tree, state, { version });
+  if (log) log(`la copia fija no traía ${st.vsTree.join(', ')} (la armó el programa de la versión anterior con su lista): la puse al día`);
+  return true;
+}
+/**
  * ¿La línea de arranque de settings.json llama a la copia fija de la carpeta del estado en uso, y ahí no está? Devuelve
  * esa ruta, o null. Es la máquina partida a la que el arranque ya le movió la línea: no arranca más (T-710).
  */
@@ -2140,8 +2161,8 @@ function importNotice(e) {
 function releaseHelpers(ctx) {
   const S = mod('state');
   return {
-    takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
-    healSplitFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
+    takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, preloadRecovery, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
+    healSplitFixedCopy, catchUpFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, engramClaudeInstall, engramClaudeLaunch, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
     harnessNodeNotice, packRetiredLine, registryCheckNotice,
     engramSync: (c) => {
@@ -3503,6 +3524,12 @@ function cmdStartup(ctx) {
       if (u.status === 'failed') { notice = state.notice; line = u.lines[0]; }
       log(`startup: salud pendiente: ${u.lines.join(' · ')}`);
     }
+
+    // 0c. la copia fija con la lista de esta versión: la armó el programa de la anterior (T-1530)
+    try {
+      const head = mod('sources').head(tree, { env: ctx.env });
+      if (head && catchUpFixedCopy(ctx, state, { tree, version: sha7(head), log: (l) => log(`startup: ${l}`) })) S.write(ctx.home, state);
+    } catch (e) { if (e && e.code === L.LOCK_LOST) throw e; log(`startup: no pude poner al día la copia fija: ${e.message}`); }
 
     // 1. engram, sólo con la integración prendida. Si la memoria del equipo no entró, la persona lo lee en la línea del
     // arranque: se suma al final, así no lo pisa lo que diga la actualización
