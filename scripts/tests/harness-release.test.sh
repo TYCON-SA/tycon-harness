@@ -563,7 +563,7 @@ if corre CF; then
   autor_cambia '
 const fs = require("fs"), p = require("path"), a = process.argv[1];
 const f = p.join(a, "scripts/setup/harness.js");
-const ancla = "out.push({ id: `${PROGRAM_DIR}/harness/team-skill-extras.json`, src: path.join(setup, \"harness\", \"team-skill-extras.json\") });";
+const ancla = "out.push({ id: `${PROGRAM_DIR}/harness/team-skill-extras.json`, src: path.join(setup, \x27harness\x27, \x27team-skill-extras.json\x27) });";
 const s = fs.readFileSync(f, "utf8");
 if (!s.includes(ancla)) { console.error("no encontré el ancla de fixedCopyFiles"); process.exit(1); }
 fs.writeFileSync(f, s.replace(ancla, ancla + "\n  out.push({ id: `${PROGRAM_DIR}/harness/lab-extra.json`, src: path.join(setup, \"harness\", \"lab-extra.json\") });"));
