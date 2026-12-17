@@ -59,9 +59,12 @@ function palabras(s) {
     const c = s[i];
     if (comilla) {
       if (c === comilla) comilla = null;
-      else if (c === '\\' && comilla === '"' && i + 1 < s.length) cur += s[++i];
+      // en comillas dobles la barra sólo escapa $ " \ ` y el salto de línea; cualquier otra queda literal ("C:\Users")
+      else if (c === '\\' && comilla === '"' && s[i + 1] === '\n') i++;   // barra y salto: la consola saca los dos
+      else if (c === '\\' && comilla === '"' && i + 1 < s.length && '$"\\`'.includes(s[i + 1])) cur += s[++i];
       else cur += c;
     } else if (c === '"' || c === "'") { comilla = c; cur = cur || ''; }
+    else if (c === '\\' && s[i + 1] === '\n') i++;   // la línea sigue en la de abajo: no es una letra
     else if (c === '\\' && i + 1 < s.length) cur = (cur || '') + s[++i];
     else if (/\s/.test(c)) { if (cur !== null) out.push(cur); cur = null; }
     else cur = (cur || '') + c;
@@ -105,6 +108,8 @@ function leerStash(st) {
     else if (sub === 'pop' || sub === 'drop' || sub === 'apply') ref = ref || a;
   }
   if (sub === 'pop' || sub === 'drop') ref = ref ? (/^\d+$/.test(ref) ? `stash@{${ref}}` : ref) : 'stash@{0}';
+  // `git stash save` no lleva rutas: lo que sigue (también tras un `--`) es el mensaje, y se lleva todo
+  if (sub === 'save') paths.length = 0;
   return { sub, flags, paths, ref };
 }
 
@@ -137,13 +142,17 @@ function quienReclama(f, ajenos) {
 }
 
 /** Los archivos que se llevaría un guardado, relativos a la raíz. `{ files }` o `{ error }`. */
-function seLlevaria(raiz, { flags, paths }) {
-  const cambiados = git(raiz, ['diff', '--name-only', '-z', 'HEAD']);
+function seLlevaria(raiz, { flags, paths }, dir = raiz) {
+  // las rutas del pedido las resuelve git, desde la carpeta del comando, como el stash: con sus comodines y sus
+  // escapes (`mi\ archivo.md`, `app/\[id\]`) y, en Windows, con `C:\Users\…`. Compararlas a mano erraba en los dos lados
+  const filtro = paths.length ? ['--', ...paths] : [];
+  const cambiados = git(dir, ['diff', '--no-relative', '--name-only', '-z', 'HEAD', ...filtro]);
   if (cambiados.code !== 0) return { error: cambiados.err || `git salió con código ${cambiados.code}` };
   const lista = nombres(cambiados.out);
   const todos = flags.has('-a') || flags.has('--all');
   if (todos || flags.has('-u') || flags.has('--include-untracked')) {
-    const otros = git(raiz, ['ls-files', '--others', '-z', ...(todos ? [] : ['--exclude-standard'])]);
+    // sin rutas, `:/` es el repo entero: ls-files, a diferencia de diff, sólo mira debajo de la carpeta en la que corre
+    const otros = git(dir, ['ls-files', '--others', '--full-name', '-z', ...(todos ? [] : ['--exclude-standard']), ...(filtro.length ? filtro : ['--', ':/'])]);
     if (otros.code !== 0) return { error: otros.err || `git salió con código ${otros.code}` };
     lista.push(...nombres(otros.out));
   }
@@ -222,11 +231,9 @@ function evaluar({ cmd, cwd, sessionId, stateDir, home = os.homedir(), avisar = 
     };
 
     if (guarda) {
-      const calc = seLlevaria(raiz, pedido);
+      const calc = seLlevaria(raiz, pedido, d.dir);
       if (calc.error) { const v = noCalcula(calc.error); if (v) return v; continue; }
-      const dirComando = d.dir;
-      const filtros = pedido.paths.map((p) => real(path.resolve(dirComando, p)));
-      const archivos = calc.files.map((f) => real(path.join(raiz, f))).filter((f) => !filtros.length || filtros.some((p) => debajo(f, p)));
+      const archivos = calc.files.map((f) => real(path.join(raiz, f)));
       const malos = archivos.map((f) => [f, ajeno(f)]).filter(([, dd]) => dd);
       if (!malos.length) continue;
       const propios = archivos.filter((f) => esPropio(f)).map((f) => path.relative(rraiz, f));
