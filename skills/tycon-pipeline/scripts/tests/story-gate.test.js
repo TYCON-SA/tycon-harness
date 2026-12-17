@@ -2819,3 +2819,23 @@ test('CdSinSeguir_ComandoLargo_SinDemora @T-1054', () => {
   assert.ok(ms < 1500, `${cmd.length} caracteres en ${ms.toFixed(0)} ms`);
   assert.ok(frena(`git status; ${cmd.replace('cd $S', `cd ${tree}`)}`), 'y lo que escribe en el arnés sigue frenando');
 });
+
+// 🔴 Falla con: lanzar el pase no renovaba el carril: con más de 6 horas desde la última edición y sin una espera
+//    anotada, el carril vencía en medio del pase y el portón decía «sin camino rápido» (T-1562)
+test('PaseLanzado_RenuevaElCarril @T-1562', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pase-renueva-'));
+  const sid = 'sid-pase-renueva';
+  const hace5h = new Date(Date.now() - 5 * 3600 * 1000).toISOString();
+  io.writeAdhoc(dir, sid, { reason: 'arreglo', declaredAt: hace5h, lastTouch: hace5h });
+  const ahora = new Date().toISOString();
+  io.anotarPaseLanzado(dir, sid, 'huella-1', ahora);
+  const a = io.readAdhoc(dir, sid);
+  assert.strictEqual(a.lastTouch, ahora, 'el pase lanzado renueva el último toque');
+  // y uno ya vencido no revive: lanzar el pase no abre un carril que venció
+  const viejo = 'sid-pase-vencido';
+  const hace7h = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
+  io.writeAdhoc(dir, viejo, { reason: 'arreglo', declaredAt: hace7h, lastTouch: hace7h });
+  assert.strictEqual(io.anotarPaseLanzado(dir, viejo, 'huella-1', ahora), null);
+  assert.strictEqual(io.readAdhoc(dir, viejo), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
