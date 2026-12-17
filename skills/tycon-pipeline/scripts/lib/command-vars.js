@@ -448,17 +448,50 @@ function asignaEnLlaves(s) {
 /**
  * El comando con lo que está ADENTRO de comillas en blanco (las comillas quedan). Las reglas de forma se miran sobre
  * esto: un `f.close()` dentro de un `python3 -c "…"` no es una función de shell (y la regla de funciones lo frenaría).
+ * Con `expansiones`, el `$` de adentro de unas comillas dobles queda: ahí el shell expande, y quien lee el resultado
+ * sabe que la palabra no se lee tal cual (`curl -d "$X" D[0]=…`).
  */
-function fueraDeComillas(s) {
+function fueraDeComillas(s, expansiones = false) {
   let out = '';
   let q = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (q) { if (c === q) { q = null; out += c; } else out += c === '\n' ? '\n' : ' '; continue; }
+    if (q) { if (c === q) { q = null; out += c; } else out += c === '\n' ? '\n' : (expansiones && q === '"' && c === '$' ? '$' : ' '); continue; }
     if (c === '"' || c === "'" || c === '`') q = c;
     out += c;
   }
   return out;
+}
+
+/**
+ * ¿`fueraDeComillas` sigue al shell en este comando? No, si un tramo entre comillas tiene un `$(` o comillas invertidas
+ * y, en el mismo tramo, otra comilla o un paréntesis sin cerrar: adentro de un `$(…)` las comillas empiezan de nuevo
+ * (`X="$(echo 'a"b')"`), y el blanqueo corta el tramo en el lugar equivocado. Una pasada.
+ */
+function comillasQueSeLeen(s) {
+  let q = null;
+  let sub = false;
+  let abiertos = 0;
+  let otra = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (!q) {
+      if (c === '"' || c === "'" || c === '`') { q = c; sub = c === '`'; abiertos = 0; otra = false; }
+      continue;
+    }
+    if (c === q) {
+      if (sub && (otra || abiertos !== 0)) return false;
+      q = null;
+      continue;
+    }
+    if (q === "'") continue;
+    if (c === '$' && s[i + 1] === '(') sub = true;
+    else if (c === '`') sub = true;
+    else if (c === '(') abiertos++;
+    else if (c === ')') abiertos--;
+    else if (c === '"' || c === "'") otra = true;
+  }
+  return !(q && sub);
 }
 
 /**
@@ -810,6 +843,12 @@ function nombreQueNoEsPrintf(t, palabra) {
   return !PROGRAMAS_QUE_ASIGNAN.has(programa.split('/').pop());
 }
 
+// las redirecciones de una sentencia con su destino (`> $D/f`, `2>>"$L"`, `>|x`), sin las sustituciones de proceso
+const REDIRECCION_CON_DESTINO = /\d*(?:>>?\|?|<>|<(?!<))(?!\()[ \t]*[^\s;&|<>()]+/g;
+function sinRedirecciones(sentencia) {
+  return String(sentencia).replace(REDIRECCION_CON_DESTINO, ' ');
+}
+
 function juzgarArmado(t) {
   if (!/[$`{\\'"<>?*[]/.test(t)) return false;
   // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
@@ -845,7 +884,9 @@ function juzgarArmado(t) {
     }
   }
   if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
-  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
+  // el destino de una redirección (`printf x > $D/f`) no es un argumento: el shell no lo parte en palabras ni lo pasa a
+  // `printf`. Se saca sólo la redirección con su destino; lo que sigue detrás sigue siendo argumento
+  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(sinRedirecciones(m[0]))) return true;
   return false;
 }
 
@@ -911,8 +952,14 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
   // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete): el lector no
-  // sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Ninguna asignación del comando es segura
-  if (subindiceQueAsigna(s)) return true;
+  // sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Ninguna asignación del comando es segura. Se mira
+  // fuera de las comillas: adentro de unas comillas no hay una sentencia del shell actual (el código de un
+  // `python3 -c "d['k']='v'"` no asigna nada), y lo que corre entre comillas invertidas va en un subshell. Las comillas
+  // escapadas o sin cerrar ya las frenó `ilegible`. El `eval` o el `declare` que asignan un texto los mira
+  // `ORDENES_QUE_ASIGNAN`, y los `${…=…}`, `asignaEnLlaves`, sobre el texto crudo. Si unas comillas tienen adentro un
+  // `$(…)` o comillas invertidas con otras comillas o sin cerrar (`X="$(echo 'a"b')"`), el blanqueo de las comillas no
+  // sigue al shell: se mira el texto crudo
+  if (subindiceQueAsigna(comillasQueSeLeen(s) ? fueraDeComillas(s, true) : s)) return true;
   // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
   // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;

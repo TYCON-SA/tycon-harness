@@ -11,12 +11,14 @@
  * barrera contra otro usuario de la máquina, porque `Host` y `Origin` los fija cualquier programa que no sea un
  * navegador. El WebSocket de `/live` revisa además `Origin`, así otra página abierta en el mismo navegador no se conecta.
  *
- * Una lectura al arrancar y después sólo cuando cambia algo en las carpetas vigiladas (`fs.watch`, sin consultar cada N
- * segundos): los cambios de 250 ms se juntan, se recalcula la foto y se manda sólo si cambió. Los pedidos de git, Azure
+ * Una lectura al arrancar y después sólo cuando cambia algo en las carpetas vigiladas (`fs.watch`): los cambios de 250 ms
+ * se juntan, se recalcula la foto y se manda sólo si cambió. Los pedidos de git, Azure
  * DevOps y GitHub se preguntan a lo sumo una vez por minuto. La lectura de los pedidos abiertos, que deja
  * stuck-pr-notice.js, se renueva cada 3 minutos si nadie lo hizo antes, y sólo con una página conectada: son cinco listados
  * en unos 3 s. Con el cuidador de pedidos vivo en la máquina no la renueva: la deja él. El canal de vuelta está cerrado: un mensaje de la página
- * cierra esa conexión sin leerlo. Se apaga solo a los 2 min sin páginas (el reloj arranca con el proceso) y a las 8 h.
+ * cierra esa conexión sin leerlo. Cada 5 s repasa los nombres, fechas y tamaños de lo vigilado, sin abrir archivos ni armar
+ * una foto: con la máquina cargada el aviso del sistema llega tarde o no llega, y el cambio que quedó sin aviso se sirve
+ * desde ahí (T-1461). Se apaga solo a los 2 min sin páginas (el reloj arranca con el proceso) y a las 8 h.
  *
  * `/conversacion?s=<nombre>` contesta los últimos mensajes de una persona de la oficina, y se lee sólo cuando alguien la
  * toca. Ese texto no entra en la foto: lo que se conecte a la foto no lo recibe.
@@ -124,7 +126,21 @@ function watchedDirs(home, sdir) {
 const BOARD_OWN = /^(tablero\.lock|tablero-cola\.lock|tablero-(numeros|hechos|huella|cola-nombres)\.json(\.bak)?)$|\.tmp$/;
 // cada cuánto el proceso de la oficina intenta mandar la cola del tablero sin red (historia 8.341)
 const BOARD_QUEUE_MS = 60 * 1000;
-const ignoredChange = (name) => name != null && BOARD_OWN.test(String(name));
+// Lo que la coordinadora anota para sí misma en `coordination/` en cada turno y en cada vuelta de owner-wait (lo que ya
+// dijo, su latido, sus cuentas guardadas) tampoco es novedad: la foto no lo lee, y con quince sesiones abiertas disparaba
+// una foto tras otra (T-1503: el proceso al 75 % de CPU sin nadie mirando)
+const COORDINATOR_OWN = /^([a-z]+-)+notice-[\w-]+\.json$|^owner-wait(-woke)?\.(json|pid)$|^(close-hold|designation-memo|second-turn-dip)\.json$/;
+const ignoredChange = (name) => name != null && (BOARD_OWN.test(String(name)) || COORDINATOR_OWN.test(String(name)));
+// Sin ninguna página abierta la foto va sólo al sitio: entre una y la siguiente se descansa QUIET_REST veces lo que tardó
+// la anterior, hasta QUIET_GAP_MAX_MS. Así el proceso no pasa de una quinta parte del tiempo armando fotos que nadie
+// mira en esta máquina, por más que las carpetas se muevan (T-1503). Con una página abierta, como siempre.
+const QUIET_REST = 4;
+const QUIET_GAP_MAX_MS = 30 * 1000;
+/** Cuánto esperar desde el fin de la última foto para armar otra: `{ pageOpen, lastPhotoMs }` → milisegundos. */
+function photoGap({ pageOpen, lastPhotoMs }) {
+  if (pageOpen || !(lastPhotoMs > 0)) return DEBOUNCE_MS;
+  return Math.max(DEBOUNCE_MS, Math.min(QUIET_GAP_MAX_MS, Math.round(lastPhotoMs * QUIET_REST)));
+}
 
 // Lo que decide si una foto es nueva sin mirar la carga de la máquina (`meta.maquina`), que cambia en cada lectura.
 const photoKey = (d) => JSON.stringify(d && d.meta && d.meta.maquina ? { ...d, meta: { ...d.meta, maquina: undefined } } : d);
@@ -141,15 +157,69 @@ function photoDue({ json, lastJson, data, last, now, lastSentAt, everyMs }) {
   return loadOf(data) !== loadOf(last) && now - lastSentAt >= everyMs - Math.min(1000, everyMs / 10);
 }
 
+// cada cuánto se repasa lo vigilado por si el aviso del sistema no llegó (T-1461)
+const WATCH_PROBE_MS = 5000;
+// cuánto se le espera a un aviso atrasado de un cambio que el repaso ya vio
+const LATE_NOTICE_MS = 60 * 1000;
+
+/**
+ * Cómo está lo vigilado, sin abrir ningún archivo: de una carpeta, cada nombre con su fecha y su tamaño (sin lo que
+ * board.js escribe para sí mismo, que no es novedad); de un archivo, lo mismo de él. Lo que cambia adentro de una
+ * subcarpeta no es un cambio de ésta, como para el aviso del sistema. `{ print, newest, names, own }`: `newest` es la
+ * fecha del último cambio de un nombre de ahí (la de su cambio de lugar cuenta: una escritura que termina en un renombre
+ * deja la del contenido atrás), y `own` la de la carpeta misma, que es lo único que cambia cuando un nombre se borra. La
+ * de la carpeta no entra en `newest`: también la mueve lo que board.js escribe para sí mismo.
+ */
+function folderState(target) {
+  let st;
+  try { st = fs.statSync(target); } catch { return { print: 'no está', newest: 0, names: [], own: 0 }; }
+  const own = Math.max(st.mtimeMs, st.ctimeMs);
+  if (!st.isDirectory()) return { print: `${st.ino}:${st.mtimeMs}:${st.size}`, newest: own, names: [], own };
+  let listed;
+  try { listed = fs.readdirSync(target); } catch (e) { return { print: `no se lee (${e.code || e.message})`, newest: own, names: [], own }; }
+  const parts = [String(st.ino)];
+  const names = [];
+  let newest = 0;
+  for (const name of listed.sort()) {
+    if (ignoredChange(name)) continue;
+    try {
+      const s = fs.lstatSync(path.join(target, name));
+      parts.push(s.isDirectory() ? `${name}:${s.ino}` : `${name}:${s.ino}:${s.mtimeMs}:${s.size}`);
+      names.push(name);
+      newest = Math.max(newest, s.ctimeMs, s.isDirectory() ? 0 : s.mtimeMs);
+    } catch { /* se fue entre el listado y la lectura: el repaso que sigue lo ve */ }
+  }
+  return { print: parts.join('\n'), newest, names, own };
+}
+const folderPrint = (target) => folderState(target).print;
+
 /**
  * Vigila cada carpeta; la que todavía no existe se espera desde la de arriba, y la que no se puede vigilar se anota en
  * `notes`. Una ruta que se borra o se reemplaza por renombre (la escritura atómica de `gates.log`) deja al vigilante
  * sobre lo que ya no está, sin error: ante un `rename` que cambió lo que hay en la ruta, se la vuelve a vigilar, o se la
  * espera desde la de arriba. Devuelve una función que deja de vigilar.
+ *
+ * El repaso (T-1461): con la máquina cargada, el servicio del sistema que avisa los cambios se satura y un aviso llega
+ * muchos segundos tarde o no llega. Cada `probeMs` se mira cómo está cada ruta (`folderState`); si cambió y lo último
+ * que cambió ahí es posterior al último aviso de esa ruta, se avisa acá y se cuenta en `stats.rescues`. Con el aviso
+ * llegado, el repaso no hace nada: no hay dos lecturas por un cambio. El aviso atrasado de un cambio que el repaso ya sirvió tampoco dispara otra. `probeMs` en 0 lo apaga.
  */
-function watchAll(dirs, onChange, notes) {
+function watchAll(dirs, onChange, notes, { probeMs = 0, stats = null, onRescue = null } = {}) {
   const watchers = new Set();
   let stopped = false;
+  // cuándo llegó el último aviso de cada ruta, y las que el repaso sirvió sin aviso (con cómo estaban y cuándo)
+  const heard = new Map();
+  const served = new Map();
+  const waiting = new Map();
+  // el aviso de una ruta: si es el atrasado de un cambio que el repaso ya sirvió, no es novedad
+  const told = (dir) => {
+    heard.set(dir, Date.now());
+    const s = served.get(dir);
+    if (!s) return true;
+    if (Date.now() - s.at < LATE_NOTICE_MS && folderPrint(dir) === s.print) return false;
+    served.delete(dir);
+    return true;
+  };
   const failOn = process.env.TYCON_OFFICE_TEST === '1' ? process.env.TYCON_OFFICE_WATCH_FAIL : null;
   const note = (dir, e) => notes.push(`no se vigila ${dir}: ${e.message || e}; los cambios ahí llegan al reabrir`);
   const inodeOf = (p) => { try { return fs.statSync(p).ino; } catch { return null; } };
@@ -162,10 +232,12 @@ function watchAll(dirs, onChange, notes) {
         if (ev === 'rename' && inodeOf(dir) !== ino) {
           drop(w);
           if (!stopped) arm(dir);
+          heard.set(dir, Date.now());
+          served.delete(dir);
           onChange();
           return;
         }
-        if (!ignoredChange(name)) onChange();
+        if (!ignoredChange(name) && told(dir)) onChange();
       });
       w.on('error', (e) => { note(dir, e); drop(w); onChange(); });
       watchers.add(w);
@@ -179,15 +251,57 @@ function watchAll(dirs, onChange, notes) {
         if (name && name !== path.basename(dir)) return;
         if (!fs.existsSync(dir)) return;
         drop(w);
+        waiting.delete(dir);
         watchDir(dir);
+        heard.set(dir, Date.now());
         onChange();
       });
       w.on('error', (e) => { note(dir, e); onChange(); });
       watchers.add(w);
+      waiting.set(dir, w);
     } catch (e) { note(dir, e); }
   }
   for (const dir of dirs) arm(dir);
-  return () => { stopped = true; for (const w of watchers) { try { w.close(); } catch { /* ya cerrado */ } } watchers.clear(); };
+  let probe = null;
+  if (probeMs > 0) {
+    const states = new Map(dirs.map((dir) => [dir, folderState(dir)]));
+    let lastLook = Date.now();
+    const look = () => {
+      if (stopped) return;
+      if (stats) stats.probes = (stats.probes || 0) + 1;
+      let rescued = false;
+      for (const dir of dirs) {
+        const now = folderState(dir);
+        const before = states.get(dir);
+        const { print } = now;
+        // la carpeta que se esperaba apareció sin que el aviso llegara: se la empieza a vigilar
+        const w = waiting.get(dir);
+        if (w && fs.existsSync(dir)) { drop(w); waiting.delete(dir); watchDir(dir); }
+        if (print === before.print) continue;
+        states.set(dir, now);
+        // un nombre que se borró no deja fecha propia: vale la de la carpeta
+        const gone = before.names.some((n) => !now.names.includes(n));
+        const newest = gone ? Math.max(now.newest, now.own) : now.newest;
+        // el aviso llegó después de lo último que cambió: ya se sirvió (la fecha del archivo trae fracciones de
+        // milisegundo y el reloj del aviso no). Una ruta que se fue no tiene fecha: vale el aviso que llegó desde el
+        // repaso anterior
+        if (heard.has(dir) && (newest ? Math.floor(newest) <= heard.get(dir) : heard.get(dir) >= lastLook)) continue;
+        served.set(dir, { print, at: Date.now() });
+        rescued = true;
+      }
+      lastLook = Date.now();
+      if (rescued) {
+        if (stats) stats.rescues = (stats.rescues || 0) + 1;
+        if (onRescue) onRescue();
+        onChange();
+      }
+      probe = setTimeout(look, probeMs);
+      probe.unref();
+    };
+    probe = setTimeout(look, probeMs);
+    probe.unref();
+  }
+  return () => { stopped = true; clearTimeout(probe); for (const w of watchers) { try { w.close(); } catch { /* ya cerrado */ } } watchers.clear(); };
 }
 
 const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -316,7 +430,9 @@ async function serve() {
   const { sessionsBySid } = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
   const testing = process.env.TYCON_OFFICE_TEST === '1';
   const token = crypto.randomBytes(16).toString('hex');
-  const counters = { reads: 0, sends: 0, intervals: 0, prRefreshes: 0, topicRuns: 0, projectReads: 0, assignedReads: 0 };
+  const counters = { reads: 0, sends: 0, intervals: 0, prRefreshes: 0, topicRuns: 0, projectReads: 0, assignedReads: 0, probes: 0, rescues: 0 };
+  // cada cuánto se repasa lo vigilado por si el aviso del sistema no llegó; TYCON_OFFICE_WATCH_PROBE_MS lo cambia, y 0 lo apaga
+  const probeMs = process.env.TYCON_OFFICE_WATCH_PROBE_MS === '0' ? 0 : numEnv('TYCON_OFFICE_WATCH_PROBE_MS', WATCH_PROBE_MS);
   // en las pruebas, cada reloj que repite queda contado: el proceso no consulta cada tanto
   if (testing) {
     const every = global.setInterval;
@@ -417,10 +533,17 @@ async function serve() {
   let pending = null;
   let running = false;
   let again = false;
+  // lo que tardó la última foto y cuándo terminó: de ahí sale el descanso sin páginas (photoGap)
+  let lastPhotoMs = 0;
+  let lastPhotoEndedAt = 0;
+  // hay una foto pedida que espera ese descanso: la primera página que se abre la adelanta
+  let resting = false;
   const machineEveryMs = numEnv('TYCON_OFFICE_MACHINE_PHOTO_MS', MACHINE_PHOTO_MS);
   const recompute = async () => {
     if (running) { again = true; return; }
     running = true;
+    resting = false;
+    const startedPhotoAt = Date.now();
     try {
       const turn = linkTurn;
       const readAt = Date.now();
@@ -444,12 +567,19 @@ async function serve() {
       }
     } finally {
       running = false;
+      lastPhotoEndedAt = Date.now();
+      lastPhotoMs = lastPhotoEndedAt - startedPhotoAt;
       if (lockLost()) shutdown();
       if (again && !done) { again = false; schedule(); }
       if (link && !done) reviewLife();
     }
   };
-  const schedule = () => { clearTimeout(pending); pending = setTimeout(recompute, DEBOUNCE_MS); };
+  const schedule = () => {
+    clearTimeout(pending);
+    const rest = lastPhotoEndedAt + photoGap({ pageOpen: clients.size > 0, lastPhotoMs }) - Date.now();
+    resting = rest > DEBOUNCE_MS;
+    pending = setTimeout(recompute, Math.max(DEBOUNCE_MS, rest));
+  };
   const noteOnce = (text) => { if (!notes.includes(text)) notes.push(text); schedule(); };
 
   // la lectura de los pedidos abiertos, al día mientras alguien mira: en las pruebas sólo corre el guion que ellas le den
@@ -790,6 +920,8 @@ async function serve() {
       // una conexión que termina de llegar durante el apagado se cierra igual que las demás
       if (done) { ws.close(1001, 'la oficina se cerró'); return; }
       clients.add(ws);
+      // una foto que esperaba el descanso sin páginas sale ya: ahora hay quien la mire
+      if (clients.size === 1 && resting) schedule();
       // la oficina se abre: lo asignado se lee enseguida
       if (clients.size === 1) readAssigned();
       reviewLife();
@@ -828,7 +960,14 @@ async function serve() {
   // lo que quedó vencido en el buzón mientras la oficina estaba cerrada no se entrega
   messages.sweep();
 
-  const unwatch = testing && process.env.TYCON_OFFICE_NO_WATCH === '1' ? () => {} : watchAll(watchedDirs(home, sdir), schedule, notes);
+  // el repaso de lo vigilado (T-1461): la primera vez que sirve un cambio sin aviso del sistema queda dicho en el registro
+  let rescueSaid = false;
+  const onRescue = () => {
+    if (rescueSaid) return;
+    rescueSaid = true;
+    appendLog(sdir, `un cambio en las carpetas vigiladas llegó sin el aviso del sistema (con la máquina cargada llega tarde o no llega): lo vio el repaso de cada ${Math.round(probeMs / 1000)} s`);
+  };
+  const unwatch = testing && process.env.TYCON_OFFICE_NO_WATCH === '1' ? () => {} : watchAll(watchedDirs(home, sdir), schedule, notes, { probeMs, stats: counters, onRescue });
 
   // el apagado, los dos relojes y las señales se arman antes de la primera foto: una foto que se cuelga no deja el
   // proceso vivo para siempre, y una señal mientras se arma borra el candado igual
@@ -970,4 +1109,4 @@ else if (require.main === module) {
   });
 }
 
-module.exports = { photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };
+module.exports = { photoGap, QUIET_GAP_MAX_MS, photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };

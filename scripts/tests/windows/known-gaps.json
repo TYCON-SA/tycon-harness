@@ -316,9 +316,20 @@
     {
       "id": "bench:red:git-pre-push-global.sh::calla-en-un-arbol-del-arnes-hacia-azure",
       "step": "bench",
-      "closes": "T-1477",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
+      "closes": "T-1520",
+      "intermittent": true,
+      "until": "2027-01-16",
+      "match": "^(stderr matchea .* y no debía)$",
+      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 49940414401 y 49969762994, verde en 50049173255 y 50052626345, sin que el gancho cambie. En la VM del laboratorio calla siempre."
+    },
+    {
+      "id": "bench:red:git-pre-push-global.sh::calla-en-un-repo-de-producto-hacia-un-remoto-publico",
+      "step": "bench",
+      "closes": "T-1520",
+      "intermittent": true,
+      "until": "2027-01-16",
+      "match": "^(stderr matchea .* y no debía)$",
+      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 50049173255 y 50057551791, de dos pedidos que no tocan el gancho, y verde en las demás. En la VM del laboratorio calla siempre."
     },
     {
       "id": "bench:red:harness-startup.js::copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0",
@@ -326,90 +337,6 @@
       "closes": "T-1480",
       "match": "^(exit=\\d+ \\(esperado \\d+\\)|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=22 (esperado 0) | stdout no matchea /RESPALDO-CORRIDO-Y-SALE-0/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:hook-pre-edit.js::camino-corto-lista-dentro-pasa",
-      "step": "bench",
-      "closes": "T-1469",
-      "match": "^(bloqueó y no debía|exit=\\d+ esperado=\\d+|(stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: bloqueó y no debía · stderr: ⛔ camino corto — FUERA DE LA LISTA (detectado en Edit) C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tycon-bench-6ex8WO\\fixture\\src\\a.js . Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:hook-pre-edit.js::camino-corto-lista-prueba-del-archivo-pasa",
-      "step": "bench",
-      "closes": "T-1469",
-      "match": "^(bloqueó y no debía|exit=\\d+ esperado=\\d+|(stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: bloqueó y no debía · stderr: ⛔ camino corto — FUERA DE LA LISTA (detectado en Write) C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tycon-bench-GRUtY8\\fixture\\tests\\a.. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:hook-pre-edit.js::camino-corto-tope-al-editar-frena-el-que-pasa",
-      "step": "bench",
-      "closes": "T-1469",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /PASÓ EL TOPE/ | stderr no matchea /historia[\\s\\S]*click/ | frena sin decir cómo. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::anidado-guion-de-shell-a-ruta-absoluta-frena",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr no matchea /HISTORIA ESCRITA POR CONSOLA/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::arbol-deniega-consola-cp",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el arnés instalado no se edita/ | stderr no matchea /pedido a su repo/ | frena . Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::arbol-deniega-consola-cp-con-redireccion",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el arnés instalado no se edita/ | stderr no matchea /pedido a su repo/ | frena . Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::arbol-deniega-consola-redireccion",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el arnés instalado no se edita/ | stderr no matchea /pedido a su repo/ | frena . Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::arbol-deniega-consola-sed-en-sitio",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el arnés instalado no se edita/ | stderr no matchea /pedido a su repo/ | frena . Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::corchete-con-barra-que-nombra-una-historia-frena",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /HISTORIA ESCRITA POR CONSOLA/ | frena sin decir cómo seguir: sumale al cartel u. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::ejecucion-abierta-worktree-remove-frena",
-      "step": "bench",
-      "closes": "T-1470",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /CERRÁ LA EJECUCIÓN ANTES/ | stderr no matchea /story 9\\.9 \\(sesión bench-otra\\). Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::merge-file-a-la-salida-pasa",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-bash-write-gate.js::merge-file-sobre-exenciones-en-vivo-frena",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:on-pre-commit.js::camino-corto-lista-guardar-fuera-frena",
@@ -489,46 +416,18 @@
       "note": "en la Windows de la CI el caso sale en rojo: stderr no matchea /src/a3\\.js/. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:on-pre-commit.js::commit-dentro-de-otro-shell-pasa-por-el-freno",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^(NO bloqueó|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | stderr no matchea /rastro/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando,. Medido en la ejecución 49940414401."
-    },
-    {
       "id": "bench:red:on-pre-commit.js::freno-de-guardar-el-texto-no-repite-el-comando",
       "step": "bench",
       "closes": "T-1481",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /\"permissionDecision\":\"ask\"/ | stdout no matchea /git push/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-pre-commit.js::freno-de-guardar-empuje-a-dev-sin-preparar-frena",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el pull request sale después de preparar/ | frena sin decir cómo seguir: sumale. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-pre-commit.js::freno-de-guardar-empuje-a-heads-main-sin-preparar-frena",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el pull request sale después de preparar/ | frena sin decir cómo seguir: sumale. Medido en la ejecución 49940414401."
+      "match": "^(exit=\\d+ \\(esperado \\d+\\)|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /\"permissionDecision\":\"ask\"/ | stdout no matchea /git push/. Medido en la ejecución 49940414401. Con el #2968 (el caso escribe la ruta del repo con `pwd -W`) el freno ya lee la corrida, y el caso sale como sus cuatro hermanos del pedido preparado: exit=2 (esperado 0), medido en la ejecución 50102971979. Causa probable, reproducida en la Mac con la misma carpeta escrita de otra forma: la foto anota el repo como `D:/a/…` y el freno lo compara con la ruta real que da Node (`D:\\a\\…`), y frena con «cambió después de preparar y no está en la foto»."
     },
     {
       "id": "bench:red:on-pre-commit.js::freno-de-guardar-empuje-a-main-preparado-pregunta",
       "step": "bench",
       "closes": "T-1481",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /\"permissionDecision\":\"ask\"/ | stdout no matchea /ABRO EL PULL REQUEST/ | stdout no matchea /«git push»/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-pre-commit.js::freno-de-guardar-empuje-con-patron-sin-preparar-frena",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /el pull request sale después de preparar/ | frena sin decir cómo seguir: sumale. Medido en la ejecución 49940414401."
+      "match": "^(exit=\\d+ \\(esperado \\d+\\)|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /\"permissionDecision\":\"ask\"/ | stdout no matchea /ABRO EL PULL REQUEST/ | stdout no matchea /«git push»/. Medido en la ejecución 49940414401. Con el #2968 (el caso escribe la ruta del repo con `pwd -W`) el freno ya lee la corrida, y el caso sale como sus cuatro hermanos del pedido preparado: exit=2 (esperado 0), medido en la ejecución 50102971979. Causa probable, reproducida en la Mac con la misma carpeta escrita de otra forma: la foto anota el repo como `D:/a/…` y el freno lo compara con la ruta real que da Node (`D:\\a\\…`), y frena con «cambió después de preparar y no está en la foto»."
     },
     {
       "id": "bench:red:on-pre-commit.js::freno-de-guardar-merge-del-pedido-pregunta",
@@ -543,13 +442,6 @@
       "closes": "T-1481",
       "match": "^(exit=\\d+ \\(esperado \\d+\\)|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=2 (esperado 0) | stdout no matchea /\"permissionDecision\":\"ask\"/ | stdout no matchea /«gh pr new»/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-pre-commit.js::freno-de-guardar-pedido-con-el-codigo-cambiado-frena",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr no matchea /el código cambió después de preparar el pull request/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el coma. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:on-pre-commit.js::freno-de-guardar-pedido-de-azure-pregunta",
@@ -585,13 +477,6 @@
       "closes": "T-1481",
       "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: stderr no matchea /faltan los revisores y el pase/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:on-pre-commit.js::rastro-commit-de-la-corrida-sin-sus-lineas-frena",
-      "step": "bench",
-      "closes": "T-1481",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /rastro: este commit es de una ejecución/ | stderr no matchea /Harness-Story: 9\\. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-bash-write-gate-bash-owner-approvals-consola-redireccion-frena",
@@ -1047,13 +932,6 @@
       "closes": "T-1483",
       "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c6-block-reset-hard-tras-cd",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 · stderr: bash.exe: warning: could not find /tmp, please create! | stderr no matchea /GIT-C6/ | fren. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:safety-guard-pre.sh::reemplazada-commit-en-main-no-pide-firma",

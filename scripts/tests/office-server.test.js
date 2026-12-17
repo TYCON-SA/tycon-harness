@@ -257,6 +257,24 @@ test('T96 Live_StatusChange_PushesPhoto @story-2.81 @ac-51: una sesión que se p
   p.close();
 });
 
+test('T-1503 Oficina_SinPaginas_DescansaEntreFotos_YNoMiraLoPropioDeLaCoordinadora @T-1503', () => {
+  // 🔴 mutación: photoGap que devuelve siempre el mínimo, o ignoredChange sin COORDINATOR_OWN
+  const { photoGap, QUIET_GAP_MAX_MS, ignoredChange } = require(path.join(ROOT, 'scripts', 'tools', 'office', 'server.js'));
+  const min = photoGap({ pageOpen: true, lastPhotoMs: 5000 });
+  assert.strictEqual(min, 250, 'con una página abierta, como siempre');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 0 }), min, 'antes de la primera foto no hay qué descansar');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 40 }), min, 'una foto rápida no baja del mínimo');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 1500 }), 6000, 'sin páginas descansa cuatro veces lo que tardó');
+  assert.strictEqual(photoGap({ pageOpen: false, lastPhotoMs: 60000 }), QUIET_GAP_MAX_MS, 'con tope');
+  for (const own of ['outside-notice-sesion-de-prueba-1.json', 'cap-notice-sesion_2.json', 'owner-wait.json', 'owner-wait.pid', 'owner-wait-woke.json', 'close-hold.json', 'designation-memo.json']) {
+    assert.strictEqual(ignoredChange(own), true, own);
+  }
+  // lo que la foto sí lee de esa carpeta, y un nombre que no se sabe, siguen siendo novedad
+  for (const news of ['tablero.json', 'tablero-sitio.json', 'signatures.json', 'suite-turn.json', 'launched.json', 'notice.json', null]) {
+    assert.strictEqual(ignoredChange(news), false, String(news));
+  }
+});
+
 // 🔴 mutación: mandar la foto que sólo cambia la carga en cada lectura, o no mandarla nunca.
 test('T7b PhotoDue_MachineOnly_AtMostEvery30s @story-8.301 @ac-7: lo de la oficina sale ya; la carga sola, cada 30 s', () => {
   const { photoDue, MACHINE_PHOTO_MS } = require(path.join(ROOT, 'scripts', 'tools', 'office', 'server.js'));
@@ -875,6 +893,99 @@ test('Watch_ReplacedByRename_KeepsWatching @DEF-2.81-B-vigilancia-muda', async (
     stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The system's folder notices, replaced by ones the test sends by hand: `fire` delivers one, and none arrives alone.
+function manualNotices() {
+  const real = fs.watch;
+  const listeners = new Map();
+  fs.watch = (target, options, listener) => {
+    const w = new (require('events').EventEmitter)();
+    listeners.set(target, typeof options === 'function' ? options : listener);
+    w.close = () => { listeners.delete(target); };
+    return w;
+  };
+  return { fire: (target, event, name) => listeners.get(target)(event, name), restore: () => { fs.watch = real; } };
+}
+function probeLab() {
+  const { watchAll } = require(SERVER);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-probe-'));
+  const sub = path.join(dir, 'doing');
+  fs.mkdirSync(sub);
+  const lab = { dir, sub, n: 0, stats: {}, notices: manualNotices() };
+  lab.start = (probeMs, dirs = [sub]) => { lab.stop = watchAll(dirs, () => { lab.n += 1; }, [], { probeMs, stats: lab.stats }); };
+  lab.end = () => { if (lab.stop) lab.stop(); lab.notices.restore(); fs.rmSync(dir, { recursive: true, force: true }); };
+  return lab;
+}
+
+// 🔴 Falla con: la oficina sin enterarse de un cambio hasta el aviso del sistema, que con la máquina cargada tarda 18 s o
+//    no llega (T-1461).
+test('Watch_NoticeNeverArrives_ProbeServesIt @T-1461: sin el aviso del sistema, el repaso ve el cambio y lo sirve una vez', async () => {
+  const lab = probeLab();
+  try {
+    lab.start(40);
+    fs.writeFileSync(path.join(lab.sub, 's1.json'), '{}');
+    assert.ok(await until(() => lab.n > 0, PLAZO), 'el cambio llega por el repaso');
+    await sleep(250);
+    assert.strictEqual(lab.n, 1, 'un cambio, un aviso: los repasos que siguen no ven nada nuevo');
+    assert.strictEqual(lab.stats.rescues, 1);
+    // el aviso atrasado de ese mismo cambio no dispara otra lectura; el de un cambio nuevo, sí
+    lab.notices.fire(lab.sub, 'change', 's1.json');
+    assert.strictEqual(lab.n, 1, 'el aviso atrasado de lo ya servido no es novedad');
+    fs.writeFileSync(path.join(lab.sub, 's2.json'), '{}');
+    lab.notices.fire(lab.sub, 'rename', 's2.json');
+    assert.strictEqual(lab.n, 2, 'el aviso de un cambio nuevo llega');
+  } finally { lab.end(); }
+});
+
+test('Watch_NoticeArrives_ProbeStaysQuiet @T-1461: con el aviso llegado, el repaso no dispara una segunda lectura', async () => {
+  const lab = probeLab();
+  try {
+    lab.start(40);
+    fs.writeFileSync(path.join(lab.sub, 's1.json'), '{}');
+    lab.notices.fire(lab.sub, 'rename', 's1.json');
+    await until(() => lab.stats.probes >= 4, PLAZO);
+    assert.strictEqual(lab.n, 1);
+    assert.strictEqual(lab.stats.rescues || 0, 0);
+    // lo que board.js escribe para sí mismo tampoco es novedad para el repaso, ni solo ni pegado a un cambio con aviso:
+    // el candado del tablero mueve la fecha de la carpeta después del aviso
+    fs.writeFileSync(path.join(lab.sub, 's2.json'), '{}');
+    lab.notices.fire(lab.sub, 'rename', 's2.json');
+    await sleep(15);
+    fs.mkdirSync(path.join(lab.sub, 'tablero.lock'));
+    fs.rmdirSync(path.join(lab.sub, 'tablero.lock'));
+    const seen = lab.stats.probes;
+    await until(() => lab.stats.probes >= seen + 3, PLAZO);
+    assert.strictEqual(lab.n, 2);
+    assert.strictEqual(lab.stats.rescues || 0, 0, 'ninguna lectura de más');
+    // un nombre que se borra sin aviso sí lo ve el repaso
+    fs.rmSync(path.join(lab.sub, 's2.json'));
+    assert.ok(await until(() => lab.n === 3, PLAZO), 'el borrado sin aviso llega por el repaso');
+  } finally { lab.end(); }
+});
+
+test('Watch_FolderAppearsUnnoticed_ProbeWatchesIt @T-1461: la carpeta que se esperaba y apareció sin aviso se sirve y se vigila', async () => {
+  const lab = probeLab();
+  const late = path.join(lab.dir, 'adhoc');
+  try {
+    lab.start(40, [late]);
+    fs.mkdirSync(late);
+    assert.ok(await until(() => lab.n > 0, PLAZO), 'la carpeta nueva llega por el repaso');
+    fs.writeFileSync(path.join(late, 's1.json'), '{}');
+    lab.notices.fire(late, 'rename', 's1.json');
+    assert.strictEqual(lab.n, 2, 'ya se la vigila: su aviso llega');
+  } finally { lab.end(); }
+});
+
+test('Watch_ProbeOff_OnlyNotices @T-1461: con el repaso apagado, sólo llega lo que avisa el sistema', async () => {
+  const lab = probeLab();
+  try {
+    lab.start(0);
+    fs.writeFileSync(path.join(lab.sub, 's1.json'), '{}');
+    await sleep(300);
+    assert.strictEqual(lab.n, 0);
+    assert.strictEqual(lab.stats.probes, undefined);
+  } finally { lab.end(); }
 });
 
 // server.log junta los arranques: si el proceso nuevo muere sin escribir, la apertura cita su código de salida, no la

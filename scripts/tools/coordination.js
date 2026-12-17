@@ -437,6 +437,44 @@ const PASS_WAIT = /pase|adversarial/i;
 // cuánto se deja libre a la que espera su propio pedido: una CI y una cola llevan menos; más, y se la mira como a las demás
 const PROPIO_MAX_MS = 2 * 3600000;
 const OUTSIDE_WAIT = /(?<![\p{L}\p{N}])(ci|colas?|pedidos?|merges?|entr(?:e|en|a|ar|ó|o)|firmas?|dueñ[oa]s?|validaci[oó]n(?:es)?)(?![\p{L}\p{N}])/iu;
+// Una nota de espera que suena a hecho («aviso: el pedido #2953 entró a main») se lee como si el pedido ya hubiera entrado:
+// el 16/12 la coordinadora lo creyó dos veces y mandó a retomar trabajo que dependía de ese merge (T-1434).
+const SOUNDS_DONE = /(?<![\p{L}\p{N}])(entr[oó]|entraron|merge[oó]|mergead[oa]s?|fusionad[oa]s?|adentro)(?![\p{L}\p{N}])/iu;
+/**
+ * Para una nota así que nombra pedidos por número: lo que el cuidador de pedidos sabe de cada uno, sin salir a la red,
+ * como texto para poner detrás de la espera; '' si la nota no suena a hecho o no nombra ninguno. Lo que el cuidador no
+ * mira, o mira en dos repos con estados distintos, se dice como no confirmado: nunca se da por entrado.
+ */
+function waitClaim(home, what, now) {
+  const text = String(what || '');
+  if (!SOUNDS_DONE.test(text)) return '';
+  const numbers = [...new Set([...text.matchAll(/#(\d{1,7})(?!\d)/g)].map((m) => Number(m[1])))].slice(0, 3);
+  if (!numbers.length) return '';
+  let K = null;
+  let names = [];
+  try {
+    K = require('./pr-keeper.js');
+    names = fs.readdirSync(path.dirname(K.archivoDe(home, 'x', 1)));
+  } catch { names = []; }
+  const stateOf = (n) => {
+    const tail = `#${n}.json`;
+    const states = new Set();
+    for (const name of names.filter((x) => x.endsWith(tail))) {
+      let st = null;
+      try { st = K.prState({ home, repo: decodeURIComponent(name.slice(0, -tail.length)), number: n, now }); } catch { st = null; }
+      states.add(st && typeof st.state === 'string' ? st.state : 'sin dato');
+    }
+    return states.size === 1 ? [...states][0] : 'sin dato';
+  };
+  const said = numbers.map((n) => {
+    const st = stateOf(n);
+    if (st === 'merged') return `el #${n} ya entró, según el cuidador de pedidos`;
+    if (st === 'open') return `el cuidador de pedidos ve el #${n} abierto: no entró`;
+    if (st === 'closed') return `el cuidador de pedidos ve el #${n} cerrado sin entrar`;
+    return `nadie confirmó acá que el #${n} entró: miralo en la plataforma antes de avisarle`;
+  });
+  return ` (es lo que anotó que espera, no un hecho: ${said.join('; ')})`;
+}
 function outsideWaitOf(home, sid, now) {
   if (!hasFreshDoing(home, sid, now)) return null;
   const note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null);
@@ -448,7 +486,8 @@ function outsideWaitOf(home, sid, now) {
   // `--kind pedido`: espera que entre su propio pedido; queda libre para cerrar su historia apenas entre. Con tope: pasado
   // PROPIO_MAX_MS desde que empezó a esperar (renovar la nota no lo renueva), vuelve a ser una espera de afuera como las demás
   const propio = note.waitingKind === 'pedido' && Number.isFinite(since) && now - since < PROPIO_MAX_MS;
-  return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null, ...(propio ? { propio: true } : {}) };
+  const claim = waitClaim(home, what, now);
+  return { waitingFor: label(what, 160), since: Number.isFinite(since) ? since : null, ...(propio ? { propio: true } : {}), ...(claim ? { claim } : {}) };
 }
 
 // ── Una ficha por sesión (T-970) ──
@@ -732,7 +771,7 @@ const runText = (x) => `${x.session || 'una sesión sin nombre'} (${x.what}, des
  * (secondTurnFloor de heavy-turn.js, la misma lectura que usa `take`); la memoria, sólo con exactamente una corriendo, sin
  * pase en vuelo y con los dos lugares legibles. `closedBy` dice qué lo cierra sin medir: `pase` o `ilegible`.
  */
-function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unreadable, problems }) {
+function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unreadable, problems, now = Date.now() }) {
   let HT;
   try { HT = require('./heavy-turn.js'); } catch (e) {
     problems.push(`el segundo turno (${e.message})`);
@@ -750,11 +789,17 @@ function secondTurnOf({ home, env, arnes, readMemory, running, passInFlight, unr
     mem = { pct: null };
   }
   if (mem.pct == null) return out;
+  // con la memoria en el piso o arriba, una baja de hace poco lo cierra igual: sube y baja con lo que corre, y el «arrancá»
+  // que se ofrece ahora sale 77 cuando la sesión lo toma (T-1507)
+  let dip = null;
+  if (mem.pct >= floor.value) { try { dip = HT.recentMemoryDip(home, now); } catch { dip = null; } }
+  if (dip) return { ...out, freePct: mem.pct, open: false, closedBy: 'oscila', dip };
   return { ...out, freePct: mem.pct, open: mem.pct >= floor.value };
 }
 
 // Por qué la segunda no entra, para el texto: la medida y el piso, o lo que la cierra sin medir. Nunca un porcentaje vacío.
 function closedText(st) {
+  if (st && st.closedBy === 'oscila' && st.dip) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %, pero a las ${hhmm(st.dip.at)} bajó a ${st.dip.pct} %: se ofrece cuando lleve 5 min sin bajar del piso, a las ${hhmm(st.dip.until)}`;
   if (st && st.freePct != null) return `memoria libre ${st.freePct} %, piso ${st.minFreePct} %`;
   if (st && st.closedBy === 'pase') return 'hay un pase adversarial en vuelo';
   if (st && st.closedBy === 'ilegible') return 'el otro lugar del turno no se puede leer';
@@ -1216,6 +1261,57 @@ function modeMismatchLines(opts, sid, problems) {
   return [...out, `Coordinación: estás en modo «${mode}» y ${one ? 'una sesión de fondo corre' : `${r.mismatched.length} sesiones de fondo corren`} en otro: ${list}. Claude Code retiene los mensajes entre modos distintos: lo que les mandes no les llega, y figuran «espera un permiso». Volvé a su modo (Shift+Tab en tu pestaña y mandá un mensaje), o paralas y relanzalas con el tuyo: coordination.js stop --name ${first.name} y después coordination.js relaunch --id ${first.jobId}${one ? '' : ', y así con cada una'}.`];
 }
 
+/**
+ * Las sesiones de fondo que arrancaron con la lista de agentes a medias (T-1510, scripts/lib/agents-loaded.js): un renglón
+ * por sesión, una vez por lo que le falta, con el comando que lo arregla. Cuenta como faltante sólo el agente instalado
+ * que otra sesión viva sí cargó: uno que no cargó ninguna (su archivo no sirve) no es una falla de esa sesión. La lectura
+ * de cada conversación sigue desde donde quedó la anterior, anotada en `agents-loaded/<sesión>.json` de la carpeta de estado.
+ */
+function shortAgentLines(opts, sid, problems) {
+  const home = opts.home || require('os').homedir();
+  const dir = claudeDir(home);
+  const A = require('../lib/agents-loaded.js');
+  const installed = A.installedAgents(dir);
+  if (!installed.length) return [];
+  const sessions = sessionsBySid(path.join(dir, 'sessions'), [], null);
+  const memo = path.join(stateDir(home), 'agents-loaded');
+  const measured = [];
+  const alive = new Set();
+  // lo que se lee de todas las conversaciones en un turno: una coordinadora recién llegada se pone al día en varios
+  let budget = 2 * A.MAX_BYTES_PER_CALL;
+  for (const [id, s] of sessions) {
+    if (!s || !s.alive || s.internal || !SAFE_SID.test(String(id))) continue;
+    alive.add(`${id}.json`);
+    const file = path.join(memo, `${id}.json`);
+    let prev = null;
+    try { prev = readJson(file, null); } catch { prev = null; }
+    const r = A.missingAgents({ claudeDir: dir, cwd: s.cwd, sid: id, prev, installed, maxBytes: budget });
+    if (r.state && Number.isInteger(r.state.offset)) budget = Math.max(0, budget - Math.max(0, r.state.offset - (prev && prev.file === r.state.file && Number.isInteger(prev.offset) ? prev.offset : 0)));
+    if (r.state && !(prev && prev.offset === r.state.offset && prev.file === r.state.file)) {
+      try { writeJson(file, r.state); } catch (e) { problems.push(`la lectura guardada de los agentes de ${label(s.name || String(id).slice(0, 8))} (${e.code || e.message})`); }
+    }
+    if (r.measured) measured.push({ sid: String(id), s, loaded: new Set(r.state.types), missing: r.missing });
+  }
+  // lo anotado de una sesión que ya no vive no se vuelve a leer
+  try { for (const name of fs.readdirSync(memo)) if (!alive.has(name)) fs.rmSync(path.join(memo, name), { force: true }); } catch { /* sin carpeta todavía */ }
+  const somewhere = new Set();
+  for (const m of measured) for (const t of m.loaded) somewhere.add(t);
+  const short = measured
+    .filter((m) => m.sid !== String(sid) && /^(bg|background)$/.test(String(m.s.kind)))
+    .map((m) => ({ ...m, missing: m.missing.filter((n) => somewhere.has(n)) }))
+    .filter((m) => m.missing.length)
+    .sort((a, b) => a.sid.localeCompare(b.sid));
+  const key = short.map((m) => `${m.sid}:${m.missing.join(',')}`).join('|');
+  if (!noteSaid(opts, sid, 'agentes', key, problems)) return [];
+  return short.map((m) => {
+    const name = label(m.s.name || m.sid.slice(0, 8));
+    const shown = m.missing.slice(0, 3).join(', ');
+    const more = m.missing.length > 3 ? ` y ${m.missing.length - 3} más` : '';
+    const id = m.s.jobId || m.sid.slice(0, 8);
+    return `Coordinación: ${name} arrancó con la lista de agentes a medias: le faltan ${m.missing.length} de los ${installed.length} instalados (${shown}${more}). No puede lanzar esos revisores, y no se completa sola: antes de su tanda de revisores o de su pase, parala y relanzala (coordination.js stop --name ${name} y después coordination.js relaunch --id ${id}).`;
+  });
+}
+
 // La línea de una sesión trabada para la coordinadora, y la de una que cerró Claude Code. Con el modo de la coordinadora,
 // la que tiene retenido un mensaje de otra sesión lo dice así, no como un permiso.
 // la que Claude Code no deja hablar porque arrancó con otra cuenta (T-1137): la destraba la persona eligiendo la cuenta
@@ -1248,6 +1344,18 @@ const agentSilentLine = (a) => `${a.session} espera a su agente ${String(a.agent
 // una sesión que dice que trabaja, pero no escribe hace rato y no corre nada (lib/agent-silence.js)
 const busySilentLine = (b) => `${b.session} dice que trabaja, pero no escribe hace ${b.minutos} min y no corre nada${b.herramienta ? ` (su último paso: ${quoted(b.herramienta, 40)})` : ''}: ¿trabada?`;
 const retiredLine = (x) => `${x.session}: la cerró Claude Code a las ${hhmm(x.at)} por ${x.reason}, quieta ${x.idleMin} min${retiredWaited(x)}. Para levantarla: coordination.js relaunch --id ${x.short}`;
+
+// Un registro de fondo que existe y no se entiende deja sin aviso a toda sesión que Claude Code cierre (T-1517): el renglón
+// que lo dice, una vez por motivo, y otra cuando vuelve a leerse; null si no hay nada nuevo. Anota lo dicho en `a`
+// (readAnnounced); lo guarda quien llama.
+function unreadRetiredLine(s, a) {
+  const why = s.retiredMeasured === false && !/^no hay registro/.test(String(s.retiredWhy)) ? oneLine(s.retiredWhy).slice(0, 160) : null;
+  if ((a.retirosSinLeer || null) === why) return null;
+  a.retirosSinLeer = why;
+  return why
+    ? `no puedo leer qué sesiones cerró Claude Code (${why}): si cierra una, no te voy a avisar. Mirá vos la lista de sesiones de fondo, y anotá la falla del arnés.`
+    : 'ya puedo leer de nuevo qué sesiones cerró Claude Code.';
+}
 
 /** El estado de la máquina, como datos. `noTranscripts`: sin abrir las conversaciones (el aviso de cada turno). */
 function status(opts = {}) {
@@ -1460,7 +1568,7 @@ function status(opts = {}) {
   // `suite` sigue siendo la más vieja: lo leen los que ya lo leían
   const suiteRow = suiteRows[0] || null;
   const secondTurn = secondTurnOf({ home, env, arnes: opts.arnes, readMemory: opts.readMemory, running: suites.length,
-    passInFlight: flights.some((a) => !passIsStale(a.since, now, passAlive(a))), unreadable: turnProblems.length > 0, problems });
+    passInFlight: flights.some((a) => !passIsStale(a.since, now, passAlive(a))), unreadable: turnProblems.length > 0, problems, now });
   const gates = gatesOf(home, now, problems).map((g) => ({ session: g.session ? label(g.session) : null, sid: g.sid || null, what: label(g.what), suites: require('./heavy-turn.js').suitesOf(g), since: g.at }));
   // un solo turno de tarea pesada por máquina: lo tiene la ejecución grande o el pase más viejo en vuelo
   const firstPass = [...adversarial].sort((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
@@ -1717,7 +1825,7 @@ function statusText(s) {
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
-  if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`).join(' · ')}`);
+  if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}${w.claim || ''}`).join(' · ')}`);
   if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
   lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min${q.turno ? ` (${q.turno})` : ''}`).join(' · ') : 'ninguna'}`);
   if (s.agentSilent && s.agentSilent.length) lines.push(`Esperan a un agente callado: ${s.agentSilent.map(agentSilentLine).join(' · ')}`);
@@ -2043,6 +2151,8 @@ function readAnnounced(home) {
     // la última reserva del turno vista (@T-580): si ya se avisó que venció, y el último turno libre que no se pudo dar
     reserva: a && a.reserva && typeof a.reserva === 'object' && Number.isFinite(a.reserva.at) ? a.reserva : null,
     turnoFallido: a && typeof a.turnoFallido === 'string' ? a.turnoFallido : null,
+    // el motivo por el que los retiros de Claude Code no se pudieron leer, ya dicho (T-1517)
+    retirosSinLeer: a && typeof a.retirosSinLeer === 'string' ? a.retirosSinLeer : null,
     // lo que no pidió nada y espera la próxima novedad para salir con ella
     guardadas: Array.isArray(a && a.guardadas) ? a.guardadas.filter((l) => typeof l === 'string').slice(-OWNER_WAIT_KEPT_MAX) : [],
   };
@@ -2410,6 +2520,8 @@ function ownerWaitOnce(opts = {}) {
     lines.push(retiredLine(x));
     a.retired[key] = true;
   }
+  const sinLeer = unreadRetiredLine(s, a);
+  if (sinLeer) lines.push(sinLeer);
   // la que espera a su agente callado: una vez por agente; si el agente vuelve a escribir o termina, se olvida
   const callados = new Set();
   for (const x of (s.agentSilent || []).filter((y) => y.sid !== me)) {
@@ -2655,6 +2767,8 @@ function ownerWaitLines(opts, sid, s) {
     a.retired[`${x.short}@${x.at}`] = true;
     said = true;
   }
+  const sinLeer = unreadRetiredLine(s, a);
+  if (sinLeer) { out.push(`Coordinación: ${sinLeer}`); said = true; }
   if (said) writeJson(ownerWaitFile(home), a);
   return out;
 }
@@ -3409,7 +3523,7 @@ function outsideWaitLines(opts, sid, s, working, cap, getBoard, problems) {
   if (b.listProblem) problems.push(b.listProblem);
   const light = b.light.slice(0, 3);
   const lines = waiting.map((w) => {
-    const head = `Coordinación: ${w.session} ${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)}${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}`;
+    const head = `Coordinación: ${w.session} ${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)}${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}${w.claim || ''}`;
     // la que traspasó su pedido al cuidador se cierra ya (T-980), aunque haya anotado que espera su propio pedido
     const t = s.handedOff && s.handedOff.get(String(w.sid));
     // con cambios sin commitear o un «no» de close, no se manda cerrar (T-1127)
@@ -3530,6 +3644,10 @@ function capNotice(opts = {}) {
   if (!who) return null;
   const s = status({ ...opts, noTranscripts: true });
   const problems = who.problem ? [who.problem, ...s.problems] : [...s.problems];
+  // la memoria que este turno midió debajo del piso del segundo lugar queda anotada (T-1507): `status` sólo lee
+  if (s.secondTurn && s.secondTurn.freePct != null && s.secondTurn.freePct < s.secondTurn.minFreePct) {
+    try { require('./heavy-turn.js').noteMemoryDip(opts.home || require('os').homedir(), s.now, s.secondTurn.freePct, s.secondTurn.minFreePct); } catch (e) { problems.push(`la baja de la memoria del segundo turno (${oneLine(e.message)})`); }
+  }
   // las que dejaron su ficha en un pedido (T-970): no reciben otra, ni de lo liviano
   s.left = leftInPr(opts.home || require('os').homedir(), [...s.working, ...s.waiting], s.now, problems);
   // las que traspasaron su pedido al cuidador (T-980): se cierran ya
@@ -3737,6 +3855,7 @@ function capNotice(opts = {}) {
   lines.push(...slowGateLines(opts, s, problems));
   try { lines.push(...unaVez(ownerWaitLines(opts, sid, s))); } catch (e) { problems.push(`lo de owner-wait (${e.code || e.message})`); }
   try { lines.push(...modeMismatchLines(opts, sid, problems)); } catch (e) { problems.push(`los modos de las sesiones de fondo (${e.code || e.message})`); }
+  try { lines.push(...shortAgentLines(opts, sid, problems)); } catch (e) { problems.push(`los agentes que cargó cada sesión de fondo (${e.code || e.message})`); }
   try { lines.push(...reviewAskLines(opts, sid, opts.now == null ? Date.now() : Number(opts.now), problems)); } catch (e) { problems.push(`las preguntas de revisar (${e.code || e.message})`); }
   try { lines.push(...stalePlanReviewLines(opts, sid, problems)); } catch (e) { problems.push(`las revisiones del plan preparadas (${e.code || e.message})`); }
   try { lines.push(...askingLines(opts, sid, s, problems)); } catch (e) { problems.push(`las preguntas directas (${e.code || e.message})`); }
@@ -4050,7 +4169,7 @@ function idleCheck(opts = {}) {
   const quietas = s.quiet.filter((q) => q.sid !== sid && !inPr(q.sid) && q.minutes >= IDLE_GATE_MIN).map((q) => ({ sid: q.sid, session: q.session, what: `quieta hace ${q.minutes} min` }));
   // la que espera su propio pedido (`--kind pedido`, hasta PROPIO_MAX_MS) no cuenta: queda libre para cerrar su historia
   const esperan = (s.outsideWaiting || []).filter((w) => w.sid !== sid && !w.propio && !inPr(w.sid) && w.since != null && now - w.since >= IDLE_GATE_MIN * 60000)
-    .map((w) => ({ sid: w.sid, session: w.session, what: `${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)} desde las ${hhmm(w.since)}` }));
+    .map((w) => ({ sid: w.sid, session: w.session, what: `${require('../lib/owner-wait-card.js').waitPhrase(w.waitingFor)} desde las ${hhmm(w.since)}${w.claim || ''}` }));
   const seen = new Set();
   out.idle = [...quietas, ...esperan].filter((x) => (seen.has(x.sid) ? false : seen.add(x.sid)));
   if (!out.idle.length) return { ...out, why: 'nadie-quieto' };
@@ -5581,6 +5700,8 @@ function folderGaps(dir, opts) {
   let before = 0;
   // la rama del pedido traspasado que sigue el cuidador, si es la de ahora y no entró (T-1127)
   let followed = null;
+  // sus ramas en esta carpeta, la de ahora y las que dejó: lo que guardó en la pila de stash sobre ellas es suyo (T-1449)
+  const ramas = new Set();
   // `answersOne`: los comandos cuyo código 1 es una respuesta («no está en una rama», «no entró»), no una falla
   const git = (args, what, answersOne = false) => {
     const r = gitIn(dir, args);
@@ -5613,8 +5734,9 @@ function folderGaps(dir, opts) {
   const own = compartido ? [] : missing;
   const done = () => {
     if (own.length && own !== missing) unknown.push(`no puedo separar lo suyo de lo de ${opts.heir.name || 'la otra sesión'}, que también está en el puesto, y el registro no muestra que lo soltara: ${own.join('; ')}`);
-    return { missing, unknown, before, followed };
+    return { missing, unknown, before, followed, ramas };
   };
+  if (onBranch && !heredado) ramas.add(branch.out);
   if (!heredado) {
     // con todos los archivos sin seguir, aunque la configuración del repo los esconda
     const status = gitRaw(dir, ['status', '--porcelain', '-z', '--untracked-files=all']);
@@ -5681,6 +5803,7 @@ function folderGaps(dir, opts) {
   // y una suelta en el mismo segundo dejan su movimiento antes de la hora de la toma
   for (const b of opts.ramasSuyas || []) left.add(b);
   for (const b of left) {
+    ramas.add(b);
     if (b === branch.out && !heredado) continue;
     // el código 1 es «ya no existe»; otro es que no se pudo mirar
     const ref = git(['show-ref', '--verify', '--quiet', `refs/heads/${b}`], `si la rama ${b} sigue`, true);
@@ -5701,6 +5824,112 @@ function folderGaps(dir, opts) {
     } else if (entered.code === 1) own.push(`la rama local ${b} de ${dir} no entró a main`);
   }
   return done();
+}
+
+// Un respaldo es un parche o una diferencia guardados en un archivo
+const BACKUP_FILE_RE = /\.(?:patch|diff)$/i;
+// hasta dónde se mira la carpeta de fondo de la sesión: más allá es «no sé»
+const BACKUP_WALK_MAX = 20000;
+// una carpeta así es un repo, sus dependencias o lo que se construye: no un respaldo, y lo de adentro no se mira
+const BACKUP_SKIP_RE = /^(?:\.git|node_modules|\.venv|venv|__pycache__|dist|build|target)$/;
+const STASH_ENTRY_RE = /^(?:refs\/)?stash@\{(\d+)\} (.*)$/;
+const STASH_BRANCH_RE = /^(?:WIP on|On) ([^:]+):/;
+
+// Los parches y diferencias con contenido que hay en `root`: `{ files, problem }`. Sin la carpeta, ninguno.
+function backupFiles(root) {
+  const files = [];
+  let seen = 0;
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
+      return e.code === 'ENOENT' ? null : `no pude leer ${dir} (${e.code || e.message})`;
+    }
+    // una copia de un repo (con su `.git`) trae sus propios parches: son del repo, no un respaldo
+    if (depth > 0 && entries.some((e) => e.name === '.git')) return null;
+    for (const e of entries) {
+      seen += 1;
+      if (seen > BACKUP_WALK_MAX) return `${root} tiene más de ${BACKUP_WALK_MAX} archivos`;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (BACKUP_SKIP_RE.test(e.name)) continue;
+        const problem = walk(p, depth + 1);
+        if (problem) return problem;
+      } else if (e.isFile() && BACKUP_FILE_RE.test(e.name)) {
+        try { if (fs.statSync(p).size > 0) files.push(p); } catch (err) { return `no pude leer ${p} (${err.code || err.message})`; }
+      }
+    }
+    return null;
+  };
+  const problem = walk(root, 0);
+  return { files, problem };
+}
+
+/**
+ * Lo que la sesión guardó a un costado y no está ni en un commit ni en su carpeta (T-1449): `{ missing, unknown }`. Una
+ * carpeta limpia no dice que no quede trabajo: un arreglo sin commitear puede estar en la pila de stash, que comparten
+ * todas las copias del repo, o en un parche en la carpeta de fondo de la sesión, que `claude rm` borra al cerrarla.
+ *
+ * Una entrada de stash es suya si lleva su marca (`[sesión <id corto>]`), o si se guardó desde que arrancó sobre una de
+ * sus ramas (`ramas`: la de ahora y las que dejó). Un parche es trabajo pendiente si se puede aplicar en su carpeta: git
+ * lo dice probándolo. El que ya está aplicado (se puede sacar) no cuenta. El que ni entra ni sale (el de otro repo, uno
+ * que se volcó para revisar y después cambió) no frena el cierre, pero tampoco se pierde: va a `keep`, y `close` lo copia
+ * afuera antes de borrar la carpeta de fondo. Sin carpeta donde probar, todos van a `keep`.
+ */
+function backupGaps({ home, sid, s, ramas }) {
+  const missing = [];
+  const unknown = [];
+  const keep = [];
+  // desde la raíz del repo: desde una subcarpeta, git prueba sólo los archivos de ahí y da por bueno el resto
+  const top = s.cwd && fs.existsSync(s.cwd) ? gitIn(s.cwd, ['rev-parse', '--show-toplevel']) : null;
+  const dir = top && top.code === 0 && top.out ? top.out : null;
+  if (dir) {
+    const has = gitIn(dir, ['show-ref', '--verify', '--quiet', 'refs/stash']);
+    // el código 1 es «no hay pila»
+    if (has.code !== 0 && has.code !== 1) unknown.push(`no pude mirar la pila de stash en ${dir} (${has.err || `salió con código ${has.code}`})`);
+    const log = has.code === 0 ? gitIn(dir, ['reflog', 'show', '--date=unix', '--format=%gd %gs', 'refs/stash']) : null;
+    if (log && log.code !== 0) unknown.push(`no pude leer la pila de stash en ${dir} (${log.err || `salió con código ${log.code}`})`);
+    const mark = `[sesión ${String(sid).slice(0, 8)}]`;
+    const suyas = [];
+    for (const l of log && log.code === 0 && log.out ? log.out.split('\n') : []) {
+      const m = STASH_ENTRY_RE.exec(l);
+      if (!m) { unknown.push(`no pude leer una entrada de la pila de stash en ${dir}`); break; }
+      const rama = (STASH_BRANCH_RE.exec(m[2]) || [])[1];
+      const desdeQueArranco = !Number.isFinite(s.startedAt) || Number(m[1]) * 1000 >= s.startedAt;
+      if (m[2].includes(mark) || (rama && ramas.has(rama) && desdeQueArranco)) suyas.push(label(m[2], 80));
+    }
+    if (suyas.length) missing.push(`${suyas.length} entrada(s) suyas en la pila de stash («${suyas[0]}»${suyas.length > 1 ? ` y ${suyas.length - 1} más` : ''}): aplicalas y commitealas, o tiralas si ya no hacen falta`);
+  }
+  if (/^(bg|background)$/.test(String(s.kind)) && JOB_ID_RE.test(String(s.jobId || ''))) {
+    const root = path.join(claudeDir(home), 'jobs', String(s.jobId));
+    const found = backupFiles(root);
+    if (found.problem) unknown.push(`no pude mirar entera su carpeta de fondo (${found.problem}): no sé si guardó ahí un respaldo`);
+    const sueltos = [];
+    for (const f of found.files) {
+      // el que ya está aplicado en su carpeta no es trabajo pendiente: sacarlo de ahí anda
+      if (dir && gitIn(dir, ['apply', '--reverse', '--check', f]).code === 0) continue;
+      // el que entra es un arreglo sin aplicar; el que ni entra ni sale se guarda afuera
+      if (dir && gitIn(dir, ['apply', '--check', f]).code === 0) sueltos.push(f); else keep.push(f);
+    }
+    if (sueltos.length) {
+      const nombres = sueltos.slice(0, 3).map((f) => path.relative(root, f)).join(', ');
+      missing.push(`${sueltos.length} respaldo(s) sin aplicar en su carpeta de fondo ${root} (${nombres}${sueltos.length > 3 ? ` y ${sueltos.length - 3} más` : ''}): se pueden aplicar en ${dir} y cerrarla los borra. Aplicalos y commitealos, o borralos si ya no hacen falta`);
+    }
+  }
+  return { missing, unknown, keep };
+}
+
+/**
+ * Copia afuera los parches de la carpeta de fondo que `close` no pudo comparar con la carpeta de la sesión, antes de que
+ * `claude rm` la borre: `{ dir, count }`, o `{ problem }` sin haber copiado todo. Cada uno con un número delante, porque
+ * dos pueden llamarse igual en carpetas distintas.
+ */
+function keepBackups(home, name, jobId, files) {
+  const dir = path.join(stateDir(home), 'closed-backups', `${String(name).replace(/[^\w.-]/g, '_')}-${jobId}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    files.forEach((f, i) => fs.copyFileSync(f, path.join(dir, `${i + 1}-${path.basename(f)}`)));
+  } catch (e) { return { problem: e.code || e.message }; }
+  return { dir, count: files.length };
 }
 
 // La ejecución de la sesión: `{ missing, unknown }`. Un marcador sin pasos pendientes es de una corrida terminada, y un
@@ -5824,8 +6053,8 @@ const RELAUNCH_ID_RE = /^[0-9a-f]{8}$/;
 const LIST_REF_RE = /^[0-9a-f]{6}$/i;
 
 /**
- * Cierra una sesión de fondo sólo si quedó limpia: nada sin commitear ni sin empujar, su worktree sin rama pendiente y su
- * ejecución cerrada. Si falta algo no cierra y dice qué; lo que no pudo mirar es «no sé», y tampoco cierra. A una sesión
+ * Cierra una sesión de fondo sólo si quedó limpia: nada sin commitear ni sin empujar, su worktree sin rama pendiente, su
+ * ejecución cerrada y ningún respaldo suyo a un costado (una entrada de stash, un parche en su carpeta de fondo). Si falta algo no cierra y dice qué; lo que no pudo mirar es «no sé», y tampoco cierra. A una sesión
  * interactiva la verifica y avisa: esa pestaña la cierra la persona. `{ ok, closed, message }`.
  */
 function close(opts = {}) {
@@ -5860,6 +6089,7 @@ function close(opts = {}) {
   const nota = sinCarpeta ? ` Su carpeta ${s.cwd} ya no estaba: no pude mirar si dejó commits sin empujar en su rama.` : '';
   // los puestos que tomó lejos de su carpeta de arranque se miran igual, desde que los tomó: lo de antes no es suyo, y lo
   // de otra que llegó después lo separa lo anotado. Un puesto que ya no está no tiene nada que dejar
+  const ramasSuyas = new Set(folder.ramas || []);
   const tomados = slotsTaken(home, { sid, name: s.name }, s.startedAt);
   if (tomados.problem) folder.unknown.push(`no pude leer qué puestos tomó (${tomados.problem})`);
   for (const t of tomados.slots || []) {
@@ -5869,10 +6099,13 @@ function close(opts = {}) {
     if (g.followed && !folder.followed) folder.followed = g.followed;
     folder.missing.push(...g.missing);
     folder.unknown.push(...g.unknown);
+    for (const b of g.ramas || []) ramasSuyas.add(b);
   }
   const run = runGaps(sid, home);
-  missing.push(...folder.missing, ...run.missing);
-  unknown.push(...folder.unknown, ...run.unknown);
+  // lo que guardó a un costado (T-1449): la carpeta limpia no lo muestra, y su carpeta de fondo se borra al cerrarla
+  const aparte = backupGaps({ home, sid, s, ramas: ramasSuyas });
+  missing.push(...folder.missing, ...run.missing, ...aparte.missing);
+  unknown.push(...folder.unknown, ...run.unknown, ...aparte.unknown);
   if (missing.length || unknown.length) {
     const parts = [missing.length ? `falta: ${missing.join('; ')}` : '', unknown.length ? `no sé: ${unknown.join('; ')}` : ''].filter(Boolean);
     // con archivos de antes, cómo pararla a mano si no son suyos: con su id de fondo, porque con el nombre no se la
@@ -5891,6 +6124,13 @@ function close(opts = {}) {
   if (!JOB_ID_RE.test(String(s.jobId || ''))) return no(`«${name}» quedó limpia, pero no anotó un id de fondo válido: no sé cómo cerrarla. Mirá el id con claude agents.`);
   const job = jobVerbs(opts, s.jobId, 'no la cerré');
   if (job.error) return no(`«${name}» quedó limpia, pero ${job.error}`);
+  // los parches de su carpeta de fondo que no se pudieron comparar con su carpeta se copian afuera antes de borrarla
+  let guardados = '';
+  if (aparte.keep.length) {
+    const k = keepBackups(home, name, s.jobId, aparte.keep);
+    if (k.problem) return no(`«${name}» quedó limpia, pero no pude guardar ${aparte.keep.length} parche(s) de su carpeta de fondo antes de borrarla (${k.problem}): no la cerré.`);
+    guardados = ` Guardé en ${k.dir} ${k.count} parche(s) de su carpeta de fondo que no pude comparar con su carpeta.`;
+  }
   if (s.alive) {
     const stopFailed = job.run('stop');
     if (stopFailed) return no(`«${name}» quedó limpia, pero no la pude parar (${stopFailed}): no la cerré.${job.note}`);
@@ -5905,12 +6145,12 @@ function close(opts = {}) {
   const sacada = sacarDeLasAbiertas(home, [name, s.name, fullSessionName(home, sid, opts)], now);
   if (sacada.problema || sacada.ok === false) {
     const que = sacada.leer ? 'leer las abiertas' : 'sacarla de las abiertas';
-    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}`) };
+    return { ok: true, closed: true, message: oneLine(`Cerré «${name}». Pero no pude ${que} (${sacada.problema || sacada.message}): sigue contando para el tope hasta que venza.${unlaunched}${guardados}`) };
   }
   // la rama que sigue el cuidador se dice: no entró a main, y no es un olvido
   const sigue = folder.followed ? ` Su rama ${folder.followed} no entró a main: la sigue el cuidador con el ${handoffText(traspaso)}.` : '';
-  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${unlaunched}`) };
-  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}` };
+  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${unlaunched}${guardados}`) };
+  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}${guardados}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${guardados}` };
 }
 
 /**
@@ -6761,7 +7001,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
+module.exports = { shortAgentLines, saidLineKey, forgetSaidLines, extraPassTurn, turnIsFree, turnQueue, priorityHead, priorityTaskFor, dropModeTask, jobInfo, modeMismatched, retainedWaits, modeMismatchLines, coordinatorMode, relaunchMode, launcherStarts, skippedNote, LAUNCHER_PROBE_TIMEOUT_MS, proposeModes, ciCompartida, confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, taskOf, openArgs, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, configDelAviso, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, closedSessionDecisions, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, freeRows, boardRows, claudeLauncher, resolveLauncher, launchArgv, launchEnv, ORIGIN, reviewVerdict, withOpenLock, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
 

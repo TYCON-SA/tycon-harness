@@ -214,7 +214,8 @@ function porLaTerminal({ cmd, cwd, destinos, sessionId, stateDir, via, soloAvisa
   return avisos.length ? { aviso: avisos.join('\n\n') } : null;
 }
 
-module.exports = { handle, decidir, porLaTerminal };
+// `comandos` y `palabras` se exportan para la prueba diferencial de los lectores de comandos (Casos: scripts/tests/shell-readers-differential.test.js)
+module.exports = { handle, decidir, porLaTerminal, comandos, palabras };
 
 if (require.main === module) {
   let event = null;

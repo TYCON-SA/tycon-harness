@@ -346,6 +346,22 @@ test('T12b @fix-T-1118 windows-launch: las pruebas de los lanzamientos corren to
   assert.strictEqual((src.match(/^test\('[^']*@windows-launch/gm) || []).length, 3);
 });
 
+// 🔴 Falla con: el Windows del pedido no corre la prueba del freno de empujes con las rutas del bash de Git (`cd /c/… &&`,
+//    `git -C /c/…`), o cuenta como verde una salteada: el caso de T-1466 sólo se ve en un Windows de verdad.
+test('T12c @fix-T-1466 push-repo: la prueba del freno de empujes con rutas del bash de Git corre en Windows, y salteada no es verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('push-repo'), 'el paso es del escenario edges');
+  assert.strictEqual(W.WINDOWS_PUSH_REPO, '@windows-push-repo');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(1), 0).status, 'ok');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(0, 0, 1), 0).status, 'not_measured', 'salteada no es verde');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(0, 1), 1).status, 'finding');
+  assert.ok(W.windowsPushRepoVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el filtro encuentra la prueba en la suite de verdad, y el paso corre con los demás del escenario
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'save-brake-push-cd-repo.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@windows-push-repo/gm) || []).length, 1);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'ci', 'windows-pr.js'), 'utf8'), /if \(!report\.blocked\) stepPushRepo\(report\);/);
+});
+
 test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
   assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
   assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');
@@ -405,6 +421,15 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
   assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
   assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
+  // la diferencial de los lectores de comandos contra su corpus también corre en Windows, con shfmt instalado por la CI
+  assert.ok(brakes.some((r) => /shell-readers-differential\.test\.js$/.test(r)), 'la diferencial de los lectores');
+  // y en Windows, sin shfmt en el PATH las suites de los frenos no se ensayan: el paso que lo instala no llegó
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shfmt-pr-'));
+  try {
+    assert.strictEqual(W.shfmtOnPath({ PATH: dir }, true), null);
+    fs.writeFileSync(path.join(dir, 'shfmt.exe'), '');
+    assert.strictEqual(W.shfmtOnPath({ PATH: `C:\\nada;${dir}` }, true), path.join(dir, 'shfmt.exe'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   W.SUITE_SCENARIOS.forEach((sc, k) => assert.deepStrictEqual(W.suitePart(sc), { i: k + 1, n: W.SUITE_PARTS }));
   for (const no of ['edges', `suites-0-of-${W.SUITE_PARTS}`, `suites-${W.SUITE_PARTS + 1}-of-${W.SUITE_PARTS}`, 'suites-1-of-99', 'suites-1-of-8x']) assert.strictEqual(W.suitePart(no), null, no);
   // lo que no corre en Windows por diseño lleva su motivo, y es una suite declarada
@@ -676,6 +701,62 @@ test('T8 WindowsPr_Banco_RojoNuevoEsHallazgo @story-10.25 @ac-4 @ac-13', () => {
   const r = report('bench-2-of-6', 'block', []);
   W.step(r, 'bench', red.status, red.detail);
   assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+});
+
+// 🔴 Falla con: la CI dice «stderr matchea /./ y no debía» y no lo que el caso escribió, y un hueco intermitente que
+//    esta vez falló pasa sin que nadie vea por qué: la causa no se puede leer en ninguna ejecución (17/12, T-1520).
+test('T8b @fix-T-1520 WindowsPr_Banco_DiceLoQueElCasoEscribio — el rojo y el intermitente traen lo que salió', () => {
+  const rep = benchRep({ failed: 1 });
+  rep.results['h.sh::debia-callar'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: 'bash.exe: warning: could not find /tmp' } } } };
+  const red = W.benchOutcome({ code: 1, rep, out: '', what: 'el banco, parte 5 de 6' });
+  assert.strictEqual(red.status, 'finding');
+  assert.match(red.detail, /h\.sh::debia-callar: stderr matchea \/\.\/ y no debía · salió: stderr «bash\.exe: warning: could not find \/tmp»/);
+  // el resumen del pedido es público: la muestra sale sin claves, sin la credencial de una dirección y sin formato
+  const key = ['gh', 'p_', 'a'.repeat(36)].join('');
+  const dirty = `fatal: https://user:${key}@example.invalid/x.git <b> [x](y) \`z\` @alguien ${key}`;
+  const clean = W.safeSample(dirty);
+  assert.doesNotMatch(clean, /ghp_|user:|[`<>[\]@]/);
+  assert.match(clean, /fatal: https:\/\/\*\*\* example\.invalid\/x\.git/);
+  assert.strictEqual(W.safeSample('x'.repeat(300)).length, 200);
+  // una clave con arroba adentro se tapa hasta la última arroba antes de la ruta, y de una llave privada no queda el cuerpo
+  assert.doesNotMatch(W.safeSample('https://user:p@ss@example.invalid/x'), /ss|user/);
+  assert.doesNotMatch(W.safeSample(`antes ${['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ')}\nMIIEcuerpo\n`), /MIIE|PRIVATE/);
+  assert.strictEqual(W.safeSample(undefined), '');
+  // una salida enorme no lo deja buscando minutos, y la clave que el tope parte por la mitad no se muestra
+  assert.strictEqual(W.safeSample('ab '.repeat(400000)).length, 200);
+  assert.strictEqual(W.safeSample('a'.repeat(1000000)), '');
+  for (const pad of [' '.repeat(3990), `x${' '.repeat(3979)}`, 'x '.repeat(1990)]) assert.doesNotMatch(W.safeSample(`inicio${pad}${key} fin`), /ghp_|aaaa/);
+  assert.doesNotMatch(W.safeSample(`https://${'c'.repeat(3950)}@example.invalid/x ${key} fin`), /ghp_|aaaa|cccc/);
+  const leaky = benchRep({ failed: 1 });
+  leaky.results['h.sh::debia-callar'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: dirty } } } };
+  assert.doesNotMatch(W.benchOutcome({ code: 1, rep: leaky, out: '', what: 'el banco' }).detail, /ghp_|user:/);
+  // un rojo sin muestra queda como siempre
+  assert.deepStrictEqual(W.benchReds({ results: { 'a.js::b': { tools: { claude: { pass: false, failures: ['exit=2 esperado=0'] } } } } }), ['a.js::b: exit=2 esperado=0']);
+  // un intermitente que esta vez falló: el paso sigue verde y lo muestra, con su ficha y lo que escribió
+  const flaky = benchRep();
+  flaky.results['h.sh::a-veces'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: 'algo' }, known_gap: { closes: 'T-1520', note: 'n', intermittent: true } } } };
+  const ok = W.benchOutcome({ code: 0, rep: flaky, out: '', what: 'el banco, parte 5 de 6' });
+  assert.strictEqual(ok.status, 'ok');
+  assert.match(ok.detail, /- intermitente, esta vez rojo \(lo cierra T-1520\) — h\.sh::a-veces: stderr matchea \/\.\/ y no debía · salió: stderr «algo»/);
+  // un hueco conocido que no es intermitente no se lista, y uno intermitente en verde tampoco
+  assert.doesNotMatch(ok.detail, /g\.js::conocido/);
+  flaky.results['h.sh::a-veces'].tools.claude = { pass: true };
+  assert.deepStrictEqual(W.benchIntermittent(flaky), []);
+  // uno salteado o sin medir no «falló esta vez»
+  for (const extra of [{ skipped: true }, { nomedido: true }]) {
+    flaky.results['h.sh::a-veces'].tools.claude = { pass: false, failures: ['x'], known_gap: { closes: 'T-1520', intermittent: true }, ...extra };
+    assert.deepStrictEqual(W.benchIntermittent(flaky), [], JSON.stringify(extra));
+  }
+  // el aviso del banco de que una marca está por vencer, o venció, llega al paso verde: se ve y no frena
+  const soon = W.benchOutcome({ code: 0, rep: benchRep(), out: 'x\n⚠️ HUECO INTERMITENTE POR VENCER: h.sh::a-veces vale hasta el 2026-12-20 (lo cierra T-1520) — después\n⚠️ HUECO INTERMITENTE VENCIDO: h.sh::otro valía hasta el 2026-12-01 (lo cierra T-9)\n', what: 'el banco' });
+  assert.strictEqual(soon.status, 'ok');
+  assert.match(soon.detail, /- ⚠️ HUECO INTERMITENTE POR VENCER: h\.sh::a-veces vale hasta el 2026-12-20 \(lo cierra T-1520\)/);
+  assert.match(soon.detail, /- ⚠️ HUECO INTERMITENTE VENCIDO: h\.sh::otro/);
+  // sólo el renglón propio del banco: el mismo texto en medio de la salida de un caso no entra, y el aviso sale saneado
+  const forged = W.benchOutcome({ code: 0, rep: benchRep(), out: `✅ caso · salió: stderr «⚠️ HUECO INTERMITENTE VENCIDO: x ${key}»\n⚠️ HUECO INTERMITENTE VENCIDO: h.sh::otro ${key} <b>\n`, what: 'el banco' });
+  assert.doesNotMatch(forged.detail, /ghp_|<b>|salió/);
+  assert.strictEqual((forged.detail.match(/HUECO INTERMITENTE/g) || []).length, 1);
+  assert.doesNotMatch(W.benchOutcome({ code: 0, rep: benchRep(), out: '🟡 HUECO INTERMITENTE: h.sh::a-veces (lo cierra T-1520) salió verde esta vez', what: 'el banco' }).detail, /HUECO INTERMITENTE/, 'el que pasó sin estar por vencer no suma ruido');
 });
 
 test('T9 WindowsPr_Banco_NoMidio_NoEsVerde @story-10.25 @ac-12', () => {
