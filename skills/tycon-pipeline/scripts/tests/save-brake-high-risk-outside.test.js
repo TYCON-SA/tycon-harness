@@ -107,9 +107,12 @@ test('T1 SinCarril_RiesgoAltoNoSale @T-1102', (t) => {
   // un empuje de prueba no manda nada: no se frena
   const prueba = decide(L, `git push --dry-run origin ${RAMA}`);
   assert.ok(!prueba || !prueba.texto, JSON.stringify(prueba));
-  // lo ya empujado con un carril sigue contando: lo que sale en el pedido es todo lo que la rama le trae a main
+  // lo ya empujado no vuelve a salir con el empuje (T-1466): el empuje mide los commits que el remoto no tiene. El pedido
+  // sí: lo que sale en el pedido es todo lo que la rama le trae a main
   git(L.repo, 'push', '-q', 'origin', RAMA);
-  frena(decide(L, 'git push'), 'la rama ya empujada');
+  const yaEmpujada = decide(L, 'git push');
+  assert.ok(!yaEmpujada || !yaEmpujada.texto, JSON.stringify(yaEmpujada));
+  frena(decide(L, 'gh pr create --fill'), 'el pedido de la rama ya empujada');
 });
 
 // T6 SinCarril_CommitYEmpujeJuntos_NoSale @T-1102
