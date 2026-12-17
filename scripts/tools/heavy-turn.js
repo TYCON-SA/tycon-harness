@@ -26,6 +26,10 @@
  *                                               la espera de la sesión que lo llama, si quedó
  *   release --reserve                           suelta la reserva (la coordinadora, la sesión que la puso o la sesión
  *                                               para la que es)
+ *   ask --for "<qué>"                           la sesión se anota en la fila del turno sin correr nada: es como se pide
+ *                                               el turno (un pedido que sólo va en un mensaje no queda en la fila, T-1458)
+ *   ask --to <sesión> --for "<qué>"             la coordinadora anota en la fila a la sesión que le pidió el turno por
+ *                                               mensaje (2 = no se puede, y dice por qué)
  *   drop-wait [--session <sesión>]              saca de la fila la espera propia; la de otra sesión, sólo la coordinadora
  *   next --for "<qué>"                          la sesión que corre con turno guarda su lugar para su paso siguiente: al
  *                                               soltarlo queda suyo 10 min (2 = no se puede, y dice por qué; T-1123)
@@ -813,6 +817,52 @@ function leaveQueue({ home = require('os').homedir(), env = process.env, arnes, 
   if (!sid) return { ok: false, code: 2, message: 'drop-wait: no sé de qué sesión es la espera: pasá --session <sesión>' };
   const name = sessionName(home, sid);
   return { ok: true, code: 0, message: dropWait(home, sid) ? `espera de ${name} borrada de la fila` : `${name} no estaba en la fila` };
+}
+
+/**
+ * Anotarse en la fila del turno sin correr nada (T-1458): la sesión que lo va a pedir (`ask`), o la coordinadora por la
+ * sesión que se lo pidió por mensaje (`ask --to`). Un pedido que sólo va en un mensaje no deja nada en la fila, y al
+ * liberarse el turno nadie se lo da. La espera queda en `suite-waits/`, como la de un `take` frenado: la fila de la
+ * coordinadora la lee y el turno libre le llega con el «arrancá». Una espera ya anotada conserva su hora.
+ * `{ ok, code, message }` (code 2 = no se puede).
+ */
+function joinQueue({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now() } = {}) {
+  const me = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  const cmd = 'ask';
+  const label = oneLine(what);
+  if (!label) return { ok: false, code: 2, message: `${cmd}: falta --for "<qué va a correr>"` };
+  let sid = me;
+  if (to !== undefined) {
+    const found = resolveSession(home, to);
+    if (found.error) return { ok: false, code: 2, message: `ask: ${found.error}` };
+    sid = found.sid;
+    if (sid !== me) {
+      const { why } = coordinatorSession({ home, env, arnes, sid: me });
+      if (why) return { ok: false, code: 2, message: `ask: sólo la coordinadora anota en la fila a otra sesión (${why})` };
+    }
+  }
+  if (!sid) return { ok: false, code: 2, message: `${cmd}: no sé de qué sesión es el pedido (falta la sesión en el entorno)` };
+  const role = coordinator({ home, env, arnes });
+  // sin coordinadora designada y viva no hay fila ni quien dé el «arrancá»: el turno se toma al correr
+  if (!role || !designatedAlive(home)) return { ok: true, code: 0, queued: false, message: `${cmd}: en esta máquina no hay una coordinadora viva que dé el turno: no hay fila; lo pesado toma su turno al correr` };
+  const name = sessionName(home, sid);
+  let running = new Set();
+  try { running = runningSids({ state: stateDir(home), now }); } catch { /* sin el registro, se anota igual */ }
+  if (running.has(String(sid))) return { ok: true, code: 0, queued: false, message: `${cmd}: ${name} ya corre una ejecución grande: no espera el turno` };
+  const g = grantInForce({ home, now, sid });
+  if (g && grantRelation(g, sid) === 'for') return { ok: true, code: 0, queued: false, message: `${cmd}: ${name} ya tiene el «arrancá» de la ${role}: el turno es suyo, no hace falta anotarse` };
+  const rv = reserveInForce({ home, now });
+  if (rv && reserveRelation(rv, sid) === 'for') return { ok: true, code: 0, queued: false, message: `${cmd}: ${name} ya tiene el turno reservado a su nombre («${oneLine(rv.what)}»): no hace falta anotarse` };
+  renoteAfterLapsedGrant({ home, sid, what: label, now, enqueue: true });
+  noteWait(home, sid, label, now);
+  const mine = readWait(home, sid, now, { keep: true });
+  if (!mine) return { ok: false, code: 2, message: `${cmd}: no pude anotar a ${name} en la fila del turno` };
+  let ahead = [];
+  try { ahead = queueAhead(home, sid, now).filter((w) => w.at <= mine.at); } catch { /* sin la fila, se dice sólo la propia */ }
+  const where = ahead.length ? `detrás de ${ahead.map((w) => `${oneLine(w.session)} (desde las ${hhmm(w.at)})`).join(', ')}` : 'primera';
+  const next = sid === me ? `Cuando el turno quede libre, la ${role} te da el «arrancá»; si ya no lo vas a usar, salí con heavy-turn.js drop-wait.`
+    : `Cuando el turno quede libre, le llega con el «arrancá» (heavy-turn.js grant --to ${sid}).`;
+  return { ok: true, code: 0, queued: true, message: `${name} en la fila del turno desde las ${hhmm(mine.at)} («${oneLine(mine.what)}»), ${where}. ${next}` };
 }
 
 // Los «arrancá» escritos, uno por sesión (`{ grants: [{ to, by, at, second? }] }`): con dos turnos a la vez, la
@@ -1995,6 +2045,13 @@ function main(argv) {
     (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
     return r.code;
   }
+  // anotarse en la fila sin correr nada (T-1458): la propia sesión (`ask`), o la coordinadora por otra (`ask --to`)
+  if (cmd === 'ask') {
+    const to = rest.includes('--to') ? (/^--/.test(val('--to') || '--') ? '' : val('--to')) : undefined;
+    const r = joinQueue({ to, what: /^--/.test(val('--for') || '--') ? '' : val('--for') });
+    (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
+    return r.code;
+  }
   if (cmd === 'drop-wait') {
     const r = leaveQueue({ session: rest.includes('--session') ? (/^--/.test(val('--session') || '--') ? '' : val('--session')) : undefined });
     (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
@@ -2025,12 +2082,12 @@ function main(argv) {
     process.stdout.write(`${lines.length ? lines.join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --held | release --reserve | drop-wait [--session <sesión>] | next --for "<qué>" | grant --to <sesión> [--replace] [--session-wide [--hours N]] | release --grant [--to <sesión>] | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --held | release --reserve | ask --for "<qué>" [--to <sesión>] | drop-wait [--session <sesión>] | next --for "<qué>" | grant --to <sesión> [--replace] [--session-wide [--hours N]] | release --grant [--to <sesión>] | reserve --for "<qué>" [--to <sesión>] [--replace] | extra-pass --to <sesión> [--for "<qué>"] | release --extra-pass [--to <sesión>] | passes [--json] | holder [--json] | holders [--json]\n');
   return 2;
 }
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

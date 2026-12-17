@@ -630,3 +630,30 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   const crecio = promedio(heap.slice(-quinto)) - promedio(heap.slice(quinto, 2 * quinto));
   assert.ok(crecio < 8, `la memoria de JavaScript creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
 });
+
+// T-1458: una sesión nombró el turno en su espera con palabras sueltas (o lo pidió sólo por mensaje): no estaba en la
+// fila, la espera la callaba como quieta, y con el turno libre nadie se lo dio en 139 minutos.
+// 🔴 mutación: sin el aviso, la coordinadora no se entera de que esa sesión cree haber pedido el turno.
+test('T-1458 TurnWait_NombraElTurnoSinDeclararlo_LaCoordinadoraLoLeeUnaVez', () => {
+  const t = toy();
+  const ses = (sid, name) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', kind: 'bg', status: 'idle', statusUpdatedAt: mins(20), cwd: t.root }));
+  ses('ses-suelta', 'Suelta');
+  ses('ses-fila', 'Fila');
+  ses('ses-pase', 'Pase');
+  ses('ses-empuje', 'Empuje');
+  note(t, 'ses-suelta', { text: '10.25: espera', at: recien(), waitingFor: 'el turno de la coordinadora para el portón', waitingSince: recien() });
+  note(t, 'ses-fila', { text: '10.26: espera', at: recien(), waitingFor: 'el turno del portón', waitingSince: recien(), waitingKind: 'turno' });
+  note(t, 'ses-pase', { text: '10.27: espera', at: recien(), waitingFor: 'el turno para su pase adversarial', waitingSince: recien() });
+  note(t, 'ses-empuje', { text: '10.28: espera', at: recien(), waitingFor: 'su turno de empuje', waitingSince: recien() });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual((s.turnOutsideQueue || []).map((x) => x.sid), ['ses-suelta']);
+  assert.ok(s.suiteWaiting.some((x) => x.sid === 'ses-fila'), 'la declarada está en la fila');
+  assert.match(C.statusText(s), /Nombran un turno en su espera y no están en la fila: Suelta \(«el turno de la coordinadora para el portón», desde las \d\d:\d\d\)/);
+  const aviso = C.capNotice(t.opts) || '';
+  assert.match(aviso, /Coordinación: Suelta anotó a las \d\d:\d\d que espera «el turno de la coordinadora para el portón» y no está en la fila del turno: si pide el turno pesado, anotala \(heavy-turn\.js ask --to ses-suelta --for "<qué corre>"\)/);
+  assert.doesNotMatch(aviso, /Fila anotó|Pase anotó|Empuje anotó/);
+  assert.doesNotMatch(C.capNotice(t.opts) || '', /Suelta anotó/, 'una vez por espera');
+  // sin ninguna, el estado no trae el campo
+  const limpio = toy();
+  assert.ok(!('turnOutsideQueue' in C.status(limpio.opts)));
+});
