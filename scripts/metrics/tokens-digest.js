@@ -517,7 +517,9 @@ function cortesDePaso(stepTimings) {
 function conHoraDeBandera(dump) {
   const marker = (dump && dump.marker) || {};
   const tiempos = { ...(marker.stepTimings && typeof marker.stepTimings === 'object' ? marker.stepTimings : {}) };
-  const nuevo = marker.stepScheme === 2;
+  // el esquema nuevo lo dice `stepScheme`; un volcado que no lo trae, por sus pasos con nombre (los viejos son números)
+  const pasosDelVolcado = [...Object.keys(tiempos), ...(Array.isArray(marker.stepsCompleted) ? marker.stepsCompleted : [])];
+  const nuevo = marker.stepScheme === 2 || (marker.stepScheme === undefined && pasosDelVolcado.some((k) => /^[a-z]/i.test(String(k))));
   const nombre = nuevo
     ? { pase: 'adversarial-pass', vivo: 'live-check', pr: 'prepare-commit', cierre: 'close-work-item' }
     : { pase: '5b', vivo: '7c', pr: '8', cierre: '9' };
@@ -533,7 +535,8 @@ function conHoraDeBandera(dump) {
   const pases = (Array.isArray(marker.adversarialPasses) ? marker.adversarialPasses : [])
     .filter((p) => p && String(p.tipo || '5b').toLowerCase() === '5b');
   anotar(nombre.pase, ultima([...pases.map((p) => ms(p.ts)), ms(marker.adversarialSkip && marker.adversarialSkip.at)]));
-  const pruebasDod = (Array.isArray(dump && dump.gates) ? dump.gates : []).filter((g) => g && g.name === 'dod');
+  // la de una historia de UI: el `run-check dod` en verde (su línea del registro lleva `check`, no `name`)
+  const pruebasDod = (Array.isArray(dump && dump.gates) ? dump.gates : []).filter((g) => g && g.check === 'dod' && g.status === 'green');
   anotar(nombre.vivo, ultima([ms(marker.dodRuntime && marker.dodRuntime.timestamp), ...pruebasDod.map((g) => ms(g.ts))]));
   const pr = ms((tiempos[nombre.pr] || {}).completedAt);
   const archivo = ms(dump && dump.archivedAt);

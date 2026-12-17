@@ -75,14 +75,25 @@ test('T3 MarcadorViejo_ConSusNombres', () => {
   assert.strictEqual(t['7c'].completedAt, h('10:40'));
   assert.strictEqual(t['9'].completedAt, h('11:00'));
   assert.strictEqual(t['adversarial-pass'], undefined);
+
+  // sin `stepScheme` pero con pasos con nombre: es del esquema nuevo
+  const sinEsquema = volcadoNuevo();
+  delete sinEsquema.marker.stepScheme;
+  const n = TD.conHoraDeBandera(sinEsquema);
+  assert.strictEqual(n['adversarial-pass'].completedAt, h('10:20'));
+  assert.strictEqual(n['5b'], undefined);
 });
 
 // 🔴 Falla con: una historia de UI (que cierra la prueba en vivo con `run-check dod`) no corta, o el cierre corta sin PR.
 test('T4 PruebaDeUI_YCierreSinPR', () => {
   const v = volcadoNuevo();
   delete v.marker.dodRuntime;
-  v.gates = [{ name: 'dod', status: 'fail', ts: h('10:38') }, { name: 'dod', status: 'ok', ts: h('10:42') }, { name: 'tests', ts: h('10:47') }];
+  // como las escribe `run-check`: `check` y `status` green|red. Una en rojo no cierra la prueba en vivo
+  v.gates = [{ check: 'dod', status: 'red', ts: h('10:38') }, { check: 'dod', status: 'green', ts: h('10:42') },
+    { check: 'dod', status: 'red', ts: h('10:44') }, { check: 'tests', status: 'green', ts: h('10:47') }, { name: 'dod', ts: h('10:48') }];
   assert.strictEqual(TD.conHoraDeBandera(v)['live-check'].completedAt, h('10:42'));
+  v.gates = [{ check: 'dod', status: 'red', ts: h('10:38') }];
+  assert.strictEqual(TD.conHoraDeBandera(v)['live-check'], undefined, 'sólo en rojo: la prueba en vivo no se cerró');
 
   const sinPr = volcadoNuevo();
   delete sinPr.marker.stepTimings['prepare-commit'];
