@@ -6261,6 +6261,12 @@
       "requiere": []
     },
     {
+      "__nota": "los lectores de comandos contra un mismo corpus (scripts/tests/fixtures/shell-corpus.jsonl): cada uno coincide, dice ilegible, o la diferencia está en las excepciones de scripts/tests/fixtures/shell-readers.json con su motivo; y el corpus contra shfmt, el parser de referencia (sin shfmt en el PATH, esa parte sale NO MEDIDO).",
+      "raiz": "arnes",
+      "ruta": "tests/shell-readers-differential.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
       "raiz": "arnes",
       "ruta": "tests/bash-version-language.test.js",

@@ -262,4 +262,5 @@ function evaluar({ cmd, cwd, sessionId, stateDir, home = os.homedir(), avisar = 
   return null;
 }
 
-module.exports = { evaluar, leerStash };
+// `palabras` se exporta para la prueba diferencial de los lectores de comandos (Casos: scripts/tests/shell-readers-differential.test.js)
+module.exports = { evaluar, leerStash, palabras };
