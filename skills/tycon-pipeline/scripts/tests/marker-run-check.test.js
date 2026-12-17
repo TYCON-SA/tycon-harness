@@ -371,7 +371,9 @@ test('T20 RunCheck_CompanionRun_MarkedInGatesLog @story-8.297 @ac-10 — la corr
 // error del final puede llegar antes que lo último de la salida normal. Acá llega antes a propósito (se escribe primero
 // y la salida normal espera), que es lo que Windows hace a veces.
 // 🔴 Falla con: la cola armada sólo con las dos salidas en orden de llegada (la línea de error queda a más de 700
-// caracteres del final y no entra), o el final de errores agregado aunque ya esté al final (sale dos veces).
+// caracteres del final y no entra); el final de errores agregado aunque ya esté en la cola (sale dos veces); recortado
+// antes de sanearlo (el nombre de la carpeta del cliente queda a la vista); o agregado aunque haya llegado mucho antes
+// del final (un aviso al arrancar le quita lugar a la salida normal).
 test('T23 RunCheck_StderrArrivesEarly_KeptInCola — la línea de error que llega antes que el final entra igual en la cola', () => {
   const home = casa(); const d = repo();
   markerFalso(home, 'rc23', d);
@@ -394,6 +396,21 @@ test('T23 RunCheck_StderrArrivesEarly_KeptInCola — la línea de error que lleg
   assert.equal(correr(home, d, 'tests', ['node', '-e', inOrder], { sid: 'rc23', extra }).status, 3);
   const second = lastRow();
   assert.equal((second.cola.match(/FALLA en/g) || []).length, 1, `la línea de error salió repetida: ${second.cola}`);
+
+  // una línea de error larga: los últimos 300 caracteres crudos empiezan en el medio de la ruta del cliente
+  const longLine = "'FALLA ' + 'y'.repeat(400) + ' /Users/fulano/SourceCode/ClienteSecretoSA/' + 'z'.repeat(280) + '.cs\\n'";
+  const longEarly = `process.stderr.write(${longLine}); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 300);`;
+  assert.equal(correr(home, d, 'tests', ['node', '-e', longEarly], { sid: 'rc23', extra }).status, 3);
+  const third = lastRow();
+  assert.match(third.cola, /VEREDICTO-ROJO-4471/);
+  assert.doesNotMatch(third.cola, /ClienteSecretoSA/, `lo agregado se recortó antes de sanearlo: ${third.cola}`);
+
+  // un aviso al arrancar, mucho antes del final: no se agrega y la cola es el final de la salida normal
+  const warningFirst = `process.stderr.write('AVISO-AL-ARRANCAR\\n'); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 3000);`;
+  assert.equal(correr(home, d, 'tests', ['node', '-e', warningFirst], { sid: 'rc23', extra }).status, 3);
+  const fourth = lastRow();
+  assert.doesNotMatch(fourth.cola, /AVISO-AL-ARRANCAR/, `el aviso del arranque le quitó lugar a la salida normal: ${fourth.cola}`);
+  assert.match(fourth.cola, /linea-1960/, 'la cola guarda los últimos 700 caracteres de la salida normal');
 });
 
 test('T20 RunCheck_Signal_SlowChild_HeldUntilItCloses @story-8.124 @ac-10 — con la señal, el candado sigue hasta que el hijo cierra', { skip: process.platform === 'win32' && 'Windows no tiene señales POSIX: SIGTERM mata a run-check sin reenviarla al hijo (no hay 143)' }, async () => {

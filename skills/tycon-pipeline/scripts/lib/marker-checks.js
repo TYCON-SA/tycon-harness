@@ -567,37 +567,51 @@ function cmdSetCheck(name, status, flag) {
 
 /**
  * La salida que va a la cola del registro: las dos salidas del comando juntas, en el orden en que llegaron, y al final
- * lo último de la salida de errores si quedó lejos del final. Las dos llegan por caños distintos y el orden de llegada
- * no es el de escritura: en Windows, la línea de error que un comando escribe al terminar puede llegar antes que lo
- * último de su salida normal, y la cola guarda sólo los últimos 700 caracteres (`colaDeSalida`). Si la última línea de
- * errores está a menos de STDERR_NEAR_END caracteres del final, la salida queda igual; si no, se le agregan los
- * últimos STDERR_TAIL_KEPT caracteres de la salida de errores, que entran en la cola junto con el veredicto.
+ * lo último de la salida de errores cuando quedó fuera de la cola. Las dos llegan por caños distintos y el orden de
+ * llegada no es el de escritura: en Windows, la línea de error que un comando escribe al terminar puede llegar antes
+ * que lo último de su salida normal, y la cola guarda sólo los últimos 700 caracteres (`colaDeSalida`).
+ *
+ * Se agrega sólo si la salida de errores llegó en los últimos STDERR_LATE_MS antes de que el comando cerrara
+ * (`late`): un aviso que el comando escribe al arrancar no le quita lugar al final de la salida normal. Se agrega sólo
+ * si su última línea, ya saneada, no está en la cola que se guardaría: así no sale dos veces. Y se sanea antes de
+ * recortar: un recorte en el medio de una ruta o de una credencial dejaría pasar lo que el saneado tapa entero.
+ * Lo agregado son a lo sumo STDERR_TAIL_KEPT caracteres, desde el principio de un renglón cuando lo hay.
  */
 const STDERR_TAIL_BYTES = 4096;
-const STDERR_NEAR_END = 350;
 const STDERR_TAIL_KEPT = 300;
-function withStderrTail(merged, stderr) {
-  const tail = String(stderr || '').trimEnd();
+const STDERR_LATE_MS = 2000;
+function withStderrTail(merged, stderr, late) {
+  if (!late) return merged;
+  const { digest } = outputDigest();
+  if (!digest) return merged;
+  const tail = digest.colaDeSalida(stderr);
   if (!tail) return merged;
   const lastLine = tail.slice(tail.lastIndexOf('\n') + 1);
-  const end = String(merged || '').trimEnd();
-  const at = end.lastIndexOf(lastLine);
-  if (at !== -1 && end.length - (at + lastLine.length) <= STDERR_NEAR_END) return merged;
-  return `${end}\n${tail.slice(-STDERR_TAIL_KEPT)}\n`;
+  if (digest.colaDeSalida(merged).includes(lastLine)) return merged;
+  let kept = tail.slice(-STDERR_TAIL_KEPT);
+  const lineStart = kept.indexOf('\n');
+  if (kept.length < tail.length && lineStart !== -1) kept = kept.slice(lineStart + 1);
+  return `${String(merged || '').trimEnd()}\n${kept}\n`;
+}
+
+/** El saneador de la salida (`tokens-digest.js` del arnés), o el motivo por el que no se pudo cargar. */
+function outputDigest() {
+  try {
+    const { dir: guias, aviso } = require('./harness-path.js').rutaArnesHook();   // La variable o el enlace, nunca una carpeta escrita a mano
+    if (!guias) return { motivo: `${aviso} — la salida no se guardó sin sanear` };
+    const digest = require(path.join(guias, 'scripts', 'metrics', 'tokens-digest.js'));
+    if (typeof digest.colaDeSalida !== 'function') {
+      return { motivo: 'tokens-digest.js no tiene colaDeSalida (arnés atrasado): la salida no se guardó sin sanear' };
+    }
+    return { digest };
+  } catch (e) {
+    return { motivo: `no pude cargar tokens-digest.js para sanear la salida (${e.code || 'error'}): no se guardó` };
+  }
 }
 
 function colaParaElRegistro(crudo) {
-  try {
-    const { dir: guias, aviso } = require('./harness-path.js').rutaArnesHook();   // La variable o el enlace, nunca una carpeta escrita a mano
-    if (!guias) return { cola_motivo: `${aviso} — la salida no se guardó sin sanear` };
-    const digest = require(path.join(guias, 'scripts', 'metrics', 'tokens-digest.js'));
-    if (typeof digest.colaDeSalida !== 'function') {
-      return { cola_motivo: 'tokens-digest.js no tiene colaDeSalida (arnés atrasado): la salida no se guardó sin sanear' };
-    }
-    return { cola: digest.colaDeSalida(crudo) };
-  } catch (e) {
-    return { cola_motivo: `no pude cargar tokens-digest.js para sanear la salida (${e.code || 'error'}): no se guardó` };
-  }
+  const { digest, motivo } = outputDigest();
+  return digest ? { cola: digest.colaDeSalida(crudo) } : { cola_motivo: motivo };
 }
 
 /** El candado de `name` en el repo de la carpeta actual: la ruta real de la raíz de git (sin git, la carpeta). */
@@ -690,7 +704,9 @@ function cmdRunCheck(argv) {
   // El final de la salida de errores, aparte: ver `withStderrTail`.
   const stderrChunks = [];
   let stderrBytes = 0;
+  let lastStderrAt = 0;
   const keepStderr = (b) => {
+    lastStderrAt = Date.now();
     stderrChunks.push(b);
     stderrBytes += b.length;
     while (stderrChunks.length > 1 && stderrBytes - stderrChunks[0].length >= STDERR_TAIL_BYTES) stderrBytes -= stderrChunks.shift().length;
@@ -707,7 +723,8 @@ function cmdRunCheck(argv) {
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
         registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0,
-          withStderrTail(Buffer.concat(trozos).toString('utf8'), Buffer.concat(stderrChunks).toString('utf8')));
+          withStderrTail(Buffer.concat(trozos).toString('utf8'), Buffer.concat(stderrChunks).toString('utf8'),
+            lastStderrAt > 0 && Date.now() - lastStderrAt <= STDERR_LATE_MS));
         // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
         if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
         // la corrida de un repo hermano es parte de la corrida que la lanzó: un renglón aparte, con el mismo comando, le
