@@ -69,9 +69,9 @@ test('T1 FirmaConSedYNotaConPrintf_NoNombraHistoriasAjenas — las tres formas d
   fs.writeFileSync(path.join(coord, 'firma-a.txt'), 'expect aaaa\n');
   fs.writeFileSync(path.join(coord, 'firma-b.txt'), 'expect bbbb\n');
   const comandos = [
-    `C=${coord}; sed -i '' 's/aaaa/cccc/' $C/firma-a.txt; sed -i '' 's/bbbb/dddd/' $C/firma-b.txt; grep -c cccc $C/firma-a.txt; grep -c dddd $C/firma-b.txt; printf '%s\\n' '- 30/11 (MB-a5): arreglado y empujado (en borrador): sigue como crítico. Firmas nuevas: #2060/#2111 (archivos actualizados).' >> $C/resultado.md`,
-    `C=${coord}; sed -i '' 's/cccc/eeee/' $C/firma-a.txt; grep -c eeee $C/firma-a.txt; printf '%s\\n' '- 30/11 (MB-a5): ajustes empujados (sigue en borrador): el vencimiento avisa. Hash nuevo eeee (firma-a actualizado).' >> $C/resultado.md`,
-    `C=${coord}; sed -i '' 's/dddd/ffff/' $C/firma-b.txt; grep -c ffff $C/firma-b.txt; printf '%s\\n' "- 1/12 $(date +%H:%M) (MB-a5): arreglos empujados: sin leer los repos dice «no medido». Hash nuevo ffff." >> $C/resultado.md`,
+    `C=${coord}; sed -i.bak 's/aaaa/cccc/' $C/firma-a.txt; sed -i.bak 's/bbbb/dddd/' $C/firma-b.txt; grep -c cccc $C/firma-a.txt; grep -c dddd $C/firma-b.txt; printf '%s\\n' '- 30/11 (MB-a5): arreglado y empujado (en borrador): sigue como crítico. Firmas nuevas: #2060/#2111 (archivos actualizados).' >> $C/resultado.md`,
+    `C=${coord}; sed -i.bak 's/cccc/eeee/' $C/firma-a.txt; grep -c eeee $C/firma-a.txt; printf '%s\\n' '- 30/11 (MB-a5): ajustes empujados (sigue en borrador): el vencimiento avisa. Hash nuevo eeee (firma-a actualizado).' >> $C/resultado.md`,
+    `C=${coord}; sed -i.bak 's/dddd/ffff/' $C/firma-b.txt; grep -c ffff $C/firma-b.txt; printf '%s\\n' "- 1/12 $(date +%H:%M) (MB-a5): arreglos empujados: sin leer los repos dice «no medido». Hash nuevo ffff." >> $C/resultado.md`,
   ];
   for (const c of comandos) assert.equal(freno(c, repo), '', c.slice(0, 80));
 });
