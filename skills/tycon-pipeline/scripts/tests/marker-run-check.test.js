@@ -383,7 +383,7 @@ test('T23 RunCheck_StderrArrivesEarly_KeptInCola — la línea de error que lleg
   const errorLine = "'FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@ejemplo.invalid\\n'";
   const manyLines = "for (let i = 1; i <= 2000; i++) process.stdout.write('linea-' + i + '\\n'); process.stdout.write('VEREDICTO-ROJO-4471\\n');";
 
-  const early = `process.stderr.write(${errorLine}); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 300);`;
+  const early = `process.stderr.write(${errorLine}); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 50);`;
   assert.equal(correr(home, d, 'tests', ['node', '-e', early], { sid: 'rc23', extra }).status, 3);
   const first = lastRow();
   assert.equal(first.exit, 3);
@@ -399,7 +399,7 @@ test('T23 RunCheck_StderrArrivesEarly_KeptInCola — la línea de error que lleg
 
   // una línea de error larga: los últimos 300 caracteres crudos empiezan en el medio de la ruta del cliente
   const longLine = "'FALLA ' + 'y'.repeat(400) + ' /Users/fulano/SourceCode/ClienteSecretoSA/' + 'z'.repeat(280) + '.cs\\n'";
-  const longEarly = `process.stderr.write(${longLine}); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 300);`;
+  const longEarly = `process.stderr.write(${longLine}); setTimeout(() => { ${manyLines} process.exitCode = 3; }, 50);`;
   assert.equal(correr(home, d, 'tests', ['node', '-e', longEarly], { sid: 'rc23', extra }).status, 3);
   const third = lastRow();
   assert.match(third.cola, /VEREDICTO-ROJO-4471/);

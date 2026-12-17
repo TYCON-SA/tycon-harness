@@ -584,14 +584,19 @@ function withStderrTail(merged, stderr, late) {
   if (!late) return merged;
   const { digest } = outputDigest();
   if (!digest) return merged;
-  const tail = digest.colaDeSalida(stderr);
-  if (!tail) return merged;
-  const lastLine = tail.slice(tail.lastIndexOf('\n') + 1);
-  if (digest.colaDeSalida(merged).includes(lastLine)) return merged;
-  let kept = tail.slice(-STDERR_TAIL_KEPT);
-  const lineStart = kept.indexOf('\n');
-  if (kept.length < tail.length && lineStart !== -1) kept = kept.slice(lineStart + 1);
-  return `${String(merged || '').trimEnd()}\n${kept}\n`;
+  try {
+    const tail = digest.colaDeSalida(stderr);
+    if (!tail) return merged;
+    // la última línea, sin el «…» que pone el recorte de colaDeSalida, y a lo sumo sus últimos 200 caracteres
+    const lastLine = tail.slice(tail.lastIndexOf('\n') + 1).replace(/^…/, '').slice(-200);
+    if (digest.colaDeSalida(merged).includes(lastLine)) return merged;
+    let kept = tail.slice(-STDERR_TAIL_KEPT);
+    const lineStart = kept.indexOf('\n');
+    if (kept.length < tail.length && lineStart !== -1) kept = kept.slice(lineStart + 1);
+    return `${String(merged || '').trimEnd()}\n${kept}\n`;
+  } catch (_) {
+    return merged;   // el saneador falló: la cola sale como siempre, y colaParaElRegistro anota el motivo
+  }
 }
 
 /** El saneador de la salida (`tokens-digest.js` del arnés), o el motivo por el que no se pudo cargar. */
@@ -611,7 +616,12 @@ function outputDigest() {
 
 function colaParaElRegistro(crudo) {
   const { digest, motivo } = outputDigest();
-  return digest ? { cola: digest.colaDeSalida(crudo) } : { cola_motivo: motivo };
+  if (!digest) return { cola_motivo: motivo };
+  try {
+    return { cola: digest.colaDeSalida(crudo) };
+  } catch (e) {
+    return { cola_motivo: `no pude sanear la salida con tokens-digest.js (${e.code || 'error'}): no se guardó` };
+  }
 }
 
 /** El candado de `name` en el repo de la carpeta actual: la ruta real de la raíz de git (sin git, la carpeta). */
@@ -706,7 +716,7 @@ function cmdRunCheck(argv) {
   let stderrBytes = 0;
   let lastStderrAt = 0;
   const keepStderr = (b) => {
-    lastStderrAt = Date.now();
+    lastStderrAt = performance.now();   // reloj monótono: un salto del reloj de la máquina no corre la ventana
     stderrChunks.push(b);
     stderrBytes += b.length;
     while (stderrChunks.length > 1 && stderrBytes - stderrChunks[0].length >= STDERR_TAIL_BYTES) stderrBytes -= stderrChunks.shift().length;
@@ -722,9 +732,10 @@ function cmdRunCheck(argv) {
       else if (esSinTurno(name, cmdArgv, exitCode)) registrarSinTurno(name, cmdArgv, marker, exitCode, Date.now() - t0);
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
-        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0,
-          withStderrTail(Buffer.concat(trozos).toString('utf8'), Buffer.concat(stderrChunks).toString('utf8'),
-            lastStderrAt > 0 && Date.now() - lastStderrAt <= STDERR_LATE_MS));
+        // la cola se guarda sólo en rojo: en verde la salida va tal cual y el saneador no se carga
+        const merged = Buffer.concat(trozos).toString('utf8');
+        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, exitCode === 0 ? merged
+          : withStderrTail(merged, Buffer.concat(stderrChunks).toString('utf8'), lastStderrAt > 0 && performance.now() - lastStderrAt <= STDERR_LATE_MS));
         // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
         if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
         // la corrida de un repo hermano es parte de la corrida que la lanzó: un renglón aparte, con el mismo comando, le
