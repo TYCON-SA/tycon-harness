@@ -256,7 +256,8 @@ function verdict(report, gapsDoc) {
   const declared = new Map((gaps || []).map((g) => [g.id, g]));
   for (const g of gaps || []) {
     if (!g || !g.id) { v.invalid_gaps.push('un hueco sin id'); continue; }
-    if (!BATCHES.includes(g.closes)) v.invalid_gaps.push(`${g.id}: no dice qué tanda lo cierra (closes: ${BATCHES.join(' | ')})`);
+    // lo que lo cierra: una tanda (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>), como lo lee el banco
+    if (!BATCHES.includes(g.closes) && !/^(T-\d+|\d+\.\d+)$/.test(String(g.closes || ''))) v.invalid_gaps.push(`${g.id}: no dice qué lo cierra (closes: ${BATCHES.join(' | ')}, T-<número> o <épica>.<número>)`);
     // un hueco «ya no se reproduce» sólo si su paso midió: de un paso que no corrió no se sabe
     const step = steps.find((s) => s && s.name === g.step);
     if (!found.has(g.id) && step && step.status === L.STATUS.measured) v.stale_gaps.push(`${g.id} (lo cerraba ${g.closes}): ya no se reproduce — borrarlo de known-gaps.json`);

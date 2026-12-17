@@ -587,7 +587,8 @@ test('Probe_Verdict_EmptyReportRed_NewFindingRed_StaleGapRed_CappedStepRed', () 
   // la lista versionada nace vacía y sin línea de base: se escribe desde la primera corrida
   const shipped = JSON.parse(fs.readFileSync(path.join(DIR, 'known-gaps.json'), 'utf8'));
   assert.ok(Array.isArray(shipped.gaps) && Object.prototype.hasOwnProperty.call(shipped, 'baseline'));
-  for (const g of shipped.gaps) assert.ok(g.id && g.step && run.BATCHES.includes(g.closes), `${g.id}: cada hueco dice su paso y su tanda`);
+  // lo que lo cierra: una tanda (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>)
+  for (const g of shipped.gaps) assert.ok(g.id && g.step && (run.BATCHES.includes(g.closes) || /^(T-\d+|\d+\.\d+)$/.test(String(g.closes))), `${g.id}: cada hueco dice su paso y lo que lo cierra`);
   // sin línea de base, los únicos huecos escritos son los del banco (`bench:red:…`): los lee además
   // scripts/controls-bench/runner.js y cada uno trae el motivo con que falla su caso, medido en una corrida
   if (shipped.baseline === null) for (const g of shipped.gaps) assert.ok(g.step === 'bench' && /^bench:red:/.test(g.id) && g.match && /ejecución \d+/.test(g.note || ''), `${g.id}: sin línea de base sólo hay huecos del banco, con su motivo y su ejecución`);

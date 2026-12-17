@@ -32,7 +32,9 @@
  *     la huella y pide volver a firmar, y la firma es del dueño: avisa con el comando que la pide;
  *   · sus comprobaciones en rojo: lee por qué en el registro de la CI (`ci.why`). Si falta la constancia del dueño, avisa
  *     con el comando que la pide. Si ningún trabajo en rojo dice por qué (un rojo por azar: la máquina, un corte, la red)
- *     relanza lo que falló (`ci.rerun`), una vez por punta; si vuelve a salir en rojo, avisa que lo mire una persona. Un
+ *     relanza lo que falló (`ci.rerun`), una vez por punta; antes trae main a su rama si no lleva constancia (traerlo
+ *     corre la CI de nuevo y entonces no relanza; ya al día, relanza; si no lo pudo traer, avisa y no relanza:
+ *     `traerAntesDeRelanzar`); si vuelve a salir en rojo, avisa que lo mire una persona. Un
  *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
  *   Sólo toca los pedidos de la persona de esta máquina (los que la misma lectura deja en own-prs.json): el de otra
  *   persona, el de afuera o uno que no se sabe de quién es, lo avisa y no lo toca. Una ejecución cancelada no se relanza.
@@ -246,6 +248,32 @@ function opsDe(tree) {
 
 const detalleDe = (x) => limpio((x && (x.detail || x.reason)) || 'sin respuesta', 160);
 
+// lo que contesta la plataforma al traer el destino a una rama que ya lo tiene: no es un error, se relanza
+const YA_AL_DIA = /no new commits|already up.to.date|is up to date/i;
+
+/**
+ * Trae main a la rama de un pedido antes de relanzar su CI (historia 10.9). `{ trajo: true }` si lo trajo (la CI corre de
+ * nuevo); `{}` si hay que relanzar como siempre (ya estaba al día, lleva constancia —traerlo pide volver a firmar—, no se
+ * pudo ver si la lleva, la plataforma no sabe traerlo, o ya se intentó con esta punta); `{ linea }` si traerlo falló por
+ * otra cosa: entonces no se relanza, porque relanzar mediría lo mismo, y se dice qué hacer.
+ */
+async function traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias }) {
+  // ya falló con esta punta: sigue sin relanzar hasta que alguien traiga main (relanzar mediría lo mismo)
+  if (reg.antesFallo === e.head) return { linea: 'y no pude traer main antes de relanzarlo: traelo a mano y empujá' };
+  if (reg.antes === e.head || !constancias) return {};
+  let archivos;
+  try { archivos = await ops.files(repo, { number: e.number }); } catch (err) { archivos = { ok: false, detail: err.message }; }
+  if (!archivos || !archivos.ok || !Array.isArray(archivos.value)) return {};
+  if (archivos.value.some((f) => constancias.some((c) => (c.endsWith('/') ? String(f).startsWith(c) : String(f) === c)))) return {};
+  anotar('antes');
+  let r;
+  try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+  if (r && r.ok) { reg.updated = e.head; return { trajo: true }; }
+  if (!r || r.reason === 'no_soportado' || YA_AL_DIA.test(String(r.detail || ''))) return {};
+  reg.antesFallo = e.head;
+  return { linea: `y no pude traer main antes de relanzarlo (${detalleDe(r)}): traelo a mano y empujá` };
+}
+
 /**
  * Los arreglos de un pedido abierto en esta vuelta: devuelve `{ lineas: { <causa>: renglón }, extras: [[clave, renglón]] }`
  * para los avisos, y anota cada intento en `arreglos` antes de hacerlo. `cupo` es `{ quedan }`, compartido en la vuelta.
@@ -262,6 +290,8 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
   const anotar = (que) => { reg[que] = e.head; reg[`${que}At`] = new Date(now).toISOString(); cupo.quedan -= 1; };
   // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
   if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
+  // traer main dejó la CI en verde: un rojo que venga después es otro, y vuelve a contar como azar
+  if (reg.rojoTraido && String(p.ciState || '').toUpperCase() === 'SUCCESS') reg.rojoTraido = null;
   // sólo los pedidos de la persona de esta máquina: el de otra persona o de afuera se avisa y no se toca
   if (esMio !== true) {
     const porQue = esMio === false ? 'no es de la persona de esta máquina, no lo toco' : 'no sé si es de la persona de esta máquina (su lista no es de esta vuelta), no lo toco';
@@ -302,12 +332,32 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
     } else if (v && v.kind === 'azar' && atrasado) {
       lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}); no lo relanzo porque le falta lo último de su destino o choca · ${rama}`;
     } else if (v && v.kind === 'azar') {
-      if (reg.rerunRunning === e.head) {
+      // ya trajo main por un rojo de azar y la punta nueva volvió a salir en rojo: tampoco es azar (historia 10.9)
+      if (reg.rojoTraido && reg.rojoTraido !== e.head && reg.rerun !== e.head) {
+        extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de traer main por un rojo que la CI no explicaba: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
+        reg.rerun = e.head;
+        reg.rojoTraido = null;
+        lineas['ci-red'] = null;
+      } else if (reg.rerunRunning === e.head) {
         extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de relanzarlo: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
         lineas['ci-red'] = null;
       } else if (reg.rerun === e.head) {
         lineas['ci-red'] = null;
       } else if (puede('rerun')) {
+        // antes de relanzar, trae main (historia 10.9): un rojo de azar con main de hace horas vuelve a medir lo viejo, y
+        // la cola lo mide con main igual. Traerlo corre la CI de nuevo, y entonces no se relanza además
+        const traido = await traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias });
+        if (traido.linea) { lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) ${traido.linea} · ${rama}`; return { lineas, extras }; }
+        if (traido.trajo) {
+          // cuenta como el relanzamiento de esta punta, con su tope horario
+          reg.rerun = e.head;
+          reg.rerunAt = new Date(now).toISOString();
+          reg.rojoTraido = e.head;
+          lineas['ci-red'] = `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): traje main a su rama antes de relanzar (lo hizo el cuidador; corre su CI de nuevo) · ${rama}`;
+          return { lineas, extras };
+        }
+        // intentar traerlo gastó el último arreglo de la vuelta: relanza en la próxima (ya no intenta traerlo)
+        if (cupo.quedan <= 0) return { lineas, extras };
         anotar('rerun');
         let r;
         try { r = await ops.rerun(repo, { commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
