@@ -442,12 +442,13 @@ test('T19d3 Bench_Portable_KnownGaps — en Windows un rojo declarado en known-g
     assert.match(r.stdout, /4 corridos · 2 rojos · 0 NO MEDIDOS/, 'la línea de resumen de siempre, sin la lista');
     assert.doesNotMatch(r.stdout, /🟠|rojos conocidos/);
   }
-  // 6 · la lista real: cada hueco nombra un caso que existe y dice su tanda
+  // 6 · la lista real: cada hueco nombra un caso que existe y dice lo que lo cierra (una tanda, una ficha o una historia)
   const real = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts', 'tests', 'windows', 'known-gaps.json'), 'utf8'));
-  const keys = new Set(runner.loadCaseFiles().flatMap((h) => h.cases.map((c) => `bench:red:${path.basename(String(c.script || h.script || h.hook))}::${c.id}`)));
+  // la clave con que el banco reporta un caso es la del gancho (`h.script`), también cuando el caso lo lanza con su propio guion
+  const keys = new Set(runner.loadCaseFiles().flatMap((h) => h.cases.flatMap((c) => [c.script || h.script || h.hook, h.script || h.hook].map((s) => `bench:red:${path.basename(String(s))}::${c.id}`))));
   for (const g of real.gaps.filter((x) => x.step === 'bench')) {
     assert.ok(keys.has(g.id), `${g.id}: no es un caso del banco`);
-    assert.match(String(g.closes), /^W[1-8]$/, `${g.id}: dice qué tanda lo cierra`);
+    assert.match(String(g.closes), /^(W[1-8]|T-\d+|\d+\.\d+)$/, `${g.id}: dice qué lo cierra`);
     assert.ok(String(g.note || '').length > 40, `${g.id}: dice por qué`);
     assert.ok(typeof g.match === 'string' && g.match.length > 8, `${g.id}: declara el motivo con que falla (match)`);
     assert.doesNotThrow(() => new RegExp(g.match), `${g.id}: su match es una expresión válida`);
@@ -795,4 +796,19 @@ test('Bench_SandboxCleanup_RestoresPermissions — el banco devuelve los permiso
 
 test.after(() => {
   for (const d of temporaries) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* un temporal que no se pudo borrar no cambia el veredicto */ } }
+});
+
+test('T12 Banco_SinOpcionesNuevas_IgualQueHoy @story-10.25 @ac-16 @ac-17 @ac-18', () => {
+  // sin --part, --launch ni --one-per-guard la lista de casos es la de siempre: todas las partes juntas son esa lista
+  const list = (args) => spawnSync(process.execPath, [RUNNER, '--list', ...args], { encoding: 'utf8' });
+  const all = list([]);
+  assert.strictEqual(all.status, 0, all.stderr);
+  const keys = (out) => out.split('\n').filter((l) => /::/.test(l)).map((l) => l.split(' ')[0]).sort();
+  const whole = keys(all.stdout);
+  assert.ok(whole.length > 100, 'el banco real trae sus casos');
+  // los casos del freno de producción siguen declarados sólo para macOS: no corren en Windows y no son huecos
+  const B = require(RUNNER);
+  const prod = B.loadCaseFiles().filter((h) => /^(40-prod-access-guard|41-production-notice)\.json$/.test(h.__file));
+  assert.ok(prod.length >= 2, 'los casos del freno de producción están');
+  for (const h of prod) for (const c of h.cases) assert.deepStrictEqual(c.so || h.so, ['darwin'], `${h.__file} · ${c.id}`);
 });

@@ -25,6 +25,19 @@ function plazoDeEspera(env = process.env) {
   return env.TYCON_OFFICE_TEST_WAIT_MS && Number.isFinite(n) && n > 0 ? n : 8000;
 }
 const PLAZO = plazoDeEspera();
+// Quién avisa los cambios de una carpeta. En la máquina de quien desarrolla, un sustituto que mira la carpeta cada pocos
+// milisegundos: con la máquina cargada el servicio del sistema se satura y sus avisos llegan muchos segundos tarde o no
+// llegan, y los casos que esperan una foto caían sin que la oficina tuviera nada roto (T-1456). En la CI, el del sistema.
+// TYCON_OFFICE_TEST_REAL_WATCH=1 lo fuerza en cualquier máquina, y =0 fuerza el sustituto. Lo que la oficina hace con
+// cada aviso es su código de siempre en los dos casos.
+const STEADY_WATCH = path.join(__dirname, 'lib', 'steady-folder-watch.js');
+function avisaElSistema(env = process.env) {
+  if (env.TYCON_OFFICE_TEST_REAL_WATCH === '1') return true;
+  if (env.TYCON_OFFICE_TEST_REAL_WATCH === '0') return false;
+  return Boolean(env.CI) && !['0', 'false'].includes(String(env.CI).toLowerCase());
+}
+const REAL_WATCH = avisaElSistema();
+if (!REAL_WATCH) require(STEADY_WATCH);
 
 const started = new Set();
 // cada caso apaga los procesos que arrancó al terminar: no quedan decenas vivos, con su hilo de la foto, mientras corren
@@ -45,7 +58,14 @@ function toy({ withAdhoc = true } = {}) {
   return { home, sdir, sessions };
 }
 
-const envOf = (home, more = {}) => ({ ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_LINK: '0', ...more });
+// el proceso de la oficina carga el sustituto antes que nada, delante de lo que cada caso le pida cargar
+const withWatch = (options) => (REAL_WATCH ? options : [`--require ${JSON.stringify(STEADY_WATCH)}`, options].filter(Boolean).join(' '));
+const envOf = (home, more = {}) => {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_LINK: '0', ...more };
+  const options = withWatch(env.NODE_OPTIONS);
+  if (options) env.NODE_OPTIONS = options;
+  return env;
+};
 const lockOf = (m) => path.join(m.sdir, 'office', 'server.json');
 const readLock = (m) => { try { return JSON.parse(fs.readFileSync(lockOf(m), 'utf8')); } catch { return null; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -96,7 +116,7 @@ function page(lock, { token = lock.token, origin = `http://127.0.0.1:${lock.port
   ws.rejected = new Promise((resolve) => ws.on('unexpected-response', (req, res) => resolve(res.statusCode)));
   ws.on('error', () => { /* lo dicen closed y rejected */ });
   ws.fotos = fotos;
-  ws.next = (ms = 3000) => new Promise((resolve, reject) => {
+  ws.next = (ms = PLAZO) => new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`no llegó una foto en ${ms} ms`)), ms);
     waiters.push((msg) => { clearTimeout(t); resolve(msg); });
   });
@@ -576,7 +596,7 @@ test('Regresion_ElClasificadorSeCae_SeDiceYNoSeRepite @story-8.184 @ac-21: si el
   openSync(m, { TYCON_OFFICE_TOPICS_RUN: script, TYCON_OFFICE_TOPICS_MS: '200' });
   const p = page(readLock(m));
   await p.next();
-  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /los temas no se pudieron clasificar/.test(u))), 6000), 'llega la foto con el aviso');
+  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /los temas no se pudieron clasificar/.test(u))), PLAZO), 'llega la foto con el aviso');
   await sleep(800);
   assert.strictEqual(fs.readFileSync(`${script}.log`, 'utf8').trim().split('\n').length, 1, 'no se relanza enseguida');
   p.close();
@@ -683,13 +703,13 @@ test('T10 Shutdown_NoPageForTwoMinutes_Exits: sin páginas sale solo, aunque nin
   const p = page(lock);
   await p.next();
   p.close();
-  assert.ok(await exited(lock.pid, 4000), 'salió');
+  assert.ok(await exited(lock.pid, PLAZO), 'salió');
   assert.strictEqual(readLock(m), null, 'borró su candado');
   // uno al que nunca se conecta nadie
   const n = toy();
   openSync(n, { TYCON_OFFICE_IDLE_MS: '600' });
   const lone = readLock(n);
-  assert.ok(await exited(lone.pid, 4000), 'el que nunca tuvo página también sale');
+  assert.ok(await exited(lone.pid, PLAZO), 'el que nunca tuvo página también sale');
   assert.strictEqual(readLock(n), null);
 });
 
@@ -715,15 +735,15 @@ test('T12 Shutdown_EightHourCap_AndSignals: el tope y las señales lo cierran; u
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
-  assert.strictEqual(typeof await Promise.race([p.closed, sleep(4000).then(() => 'no')]), 'number', 'la página ve el cierre');
-  assert.ok(await exited(lock.pid, 4000));
+  assert.strictEqual(typeof await Promise.race([p.closed, sleep(PLAZO).then(() => 'no')]), 'number', 'la página ve el cierre');
+  assert.ok(await exited(lock.pid, PLAZO));
   assert.strictEqual(readLock(m), null);
   // SIGTERM
   const n = toy();
   openSync(n);
   const l2 = readLock(n);
   process.kill(l2.pid, 'SIGTERM');
-  assert.ok(await exited(l2.pid, 4000));
+  assert.ok(await exited(l2.pid, PLAZO));
   assert.strictEqual(readLock(n), null);
   // un candado que dice otro pid no se borra
   const o = toy();
@@ -731,7 +751,7 @@ test('T12 Shutdown_EightHourCap_AndSignals: el tope y las señales lo cierran; u
   const l3 = readLock(o);
   fs.writeFileSync(lockOf(o), JSON.stringify({ ...l3, pid: process.pid }));
   process.kill(l3.pid, 'SIGTERM');
-  assert.ok(await exited(l3.pid, 4000));
+  assert.ok(await exited(l3.pid, PLAZO));
   assert.strictEqual(readLock(o).pid, process.pid);
 });
 
@@ -778,7 +798,7 @@ if (!wt.isMainThread && wt.workerData && wt.workerData.officePhoto) wt.parentPor
   await p.next();
   fs.writeFileSync(flag, '');
   marker(m, 's1', '7.1', 'La oficina viva');
-  for (let i = 0; i < 60 && !fs.existsSync(`${flag}.on`); i += 1) await sleep(50);
+  await until(() => fs.existsSync(`${flag}.on`), PLAZO);
   assert.ok(fs.existsSync(`${flag}.on`), 'la foto lenta arrancó');
   process.kill(lock.pid, 'SIGTERM');
   // la foto lenta dura el triple del plazo: cerrar dentro del plazo es no haberla esperado
@@ -813,8 +833,9 @@ test('T14 Watch_MissingFolder_AndWatchError: una carpeta que aparece después se
   assert.ok(first.data.unreadable.some((u) => /no se vigila .*doing/.test(u)), first.data.unreadable.join(' | '));
   fs.mkdirSync(path.join(m.sdir, 'adhoc'));
   fs.writeFileSync(path.join(m.sdir, 'adhoc', 's1.json'), JSON.stringify({ reason: 'arreglo de la oficina', declaredAt: new Date().toISOString() }));
-  const foto = await p.next(3000);
-  assert.ok(foto.data.agents.some((a) => /arreglo de la oficina/.test(a.titulo || '')), JSON.stringify(foto.data.agents));
+  // se espera el hecho: la carpeta nueva puede dar una foto antes de que la sesión tenga su trabajo
+  const conElTrabajo = (f) => f.data.agents.some((a) => /arreglo de la oficina/.test(a.titulo || ''));
+  assert.ok(await until(() => p.fotos.some(conElTrabajo), PLAZO), JSON.stringify(p.fotos[p.fotos.length - 1].data.agents));
   assert.strictEqual((await counters(lock)).intervals, 0, 'sin consultas periódicas');
   p.close();
 });
@@ -831,7 +852,7 @@ test('Watch_ReplacedByRename_KeepsWatching @DEF-2.81-B-vigilancia-muda', async (
   let n = 0;
   const notes = [];
   const stop = watchAll([file, sub], () => { n += 1; }, notes);
-  const llega = async () => { for (let i = 0; i < 40 && n === 0; i += 1) await sleep(50); return n; };
+  const llega = async () => { await until(() => n > 0, PLAZO); return n; };
   try {
     await sleep(150);
     fs.writeFileSync(`${file}.tmp`, 'b\n');
@@ -977,7 +998,7 @@ test('T59 FirstPhoto_ChangeDuringIt_NotLost: un cambio mientras se arma la prime
   const r = await opening;
   assert.strictEqual(r.status, 0, r.stderr);
   const p = page(readLock(m));
-  assert.ok(await until(() => p.fotos.some((f) => JSON.stringify(f.data).includes('Nueva')), 6000), 'la sesión nueva llega sin otro cambio');
+  assert.ok(await until(() => p.fotos.some((f) => JSON.stringify(f.data).includes('Nueva')), PLAZO), 'la sesión nueva llega sin otro cambio');
   p.close();
 });
 
@@ -1060,7 +1081,7 @@ test('T64 Recompute_Fails_PageTold: si una foto nueva no se puede armar, la pág
   const p = page(readLock(m));
   await p.next();
   for (let i = 0; i < 3; i += 1) { fs.writeFileSync(path.join(m.sdir, 'doing', `n${i}.json`), '{}'); await sleep(500); }
-  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /no se pudo recalcular/.test(u))), 4000), 'llega la foto con el aviso');
+  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /no se pudo recalcular/.test(u))), PLAZO), 'llega la foto con el aviso');
   const last = p.fotos[p.fotos.length - 1].data.unreadable.filter((u) => /no se pudo recalcular/.test(u));
   assert.strictEqual(last.length, 1, 'el aviso no se repite');
   p.close();
@@ -1122,9 +1143,9 @@ test('T66 Photo_ThreadDies_PageToldAndNextPhotoWorks: si el hilo de la foto se c
   const p = page(readLock(m));
   await p.next();
   fs.writeFileSync(path.join(m.sdir, 'doing', 'n0.json'), '{}');
-  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /no se pudo recalcular: el hilo de la foto se cerró/.test(u))), 6000), 'llega el aviso');
+  assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /no se pudo recalcular: el hilo de la foto se cerró/.test(u))), PLAZO), 'llega el aviso');
   fs.writeFileSync(path.join(m.sessions, 's2.json'), JSON.stringify({ pid: process.pid, sessionId: 's2', name: 'Nueva', status: 'busy', statusUpdatedAt: Date.now() }));
-  assert.ok(await until(() => { const d = p.fotos[p.fotos.length - 1].data; return JSON.stringify(d).includes('Nueva') && !d.unreadable.some((u) => /no se pudo recalcular/.test(u)); }, 6000), 'otro hilo armó la foto, y el aviso se fue');
+  assert.ok(await until(() => { const d = p.fotos[p.fotos.length - 1].data; return JSON.stringify(d).includes('Nueva') && !d.unreadable.some((u) => /no se pudo recalcular/.test(u)); }, PLAZO), 'otro hilo armó la foto, y el aviso se fue');
   p.close();
 });
 
@@ -1168,7 +1189,7 @@ test('T68 Halfway_OtherChange_NotRead: otro cambio arma la foto sin volver a lee
   const before = (await counters(lock)).reads;
   fs.writeFileSync(path.join(repo, 'b.js'), 'x');
   fs.writeFileSync(path.join(m.sessions, 's2.json'), JSON.stringify({ pid: process.pid, sessionId: 's2', name: 'Nueva', status: 'busy', statusUpdatedAt: Date.now() }));
-  assert.ok(await until(() => JSON.stringify(lastFoto(p).data).includes('Nueva'), 6000), 'la sesión nueva llegó en vivo');
+  assert.ok(await until(() => JSON.stringify(lastFoto(p).data).includes('Nueva'), PLAZO), 'la sesión nueva llegó en vivo');
   assert.ok((await counters(lock)).reads > before);
   assert.strictEqual(halfOf(lastFoto(p)), halfOf(first), 'A medio camino espera su revisión');
   p.close();
@@ -1186,7 +1207,7 @@ test('T69 Halfway_PageOpened_Read: al abrir la oficina otra vez se revisa', asyn
   await sleep(600);
   const again = page(lock);
   await again.next();
-  assert.ok(await until(() => halfOf(lastFoto(again)) !== halfOf(first), 6000), 'la página nueva ve el archivo nuevo');
+  assert.ok(await until(() => halfOf(lastFoto(again)) !== halfOf(first), PLAZO), 'la página nueva ve el archivo nuevo');
   again.close();
 });
 
@@ -1199,7 +1220,7 @@ test('T61 Signatures_Change_PushesPhoto: una firma pedida o resuelta llega sola 
   await p.next();
   fs.mkdirSync(path.join(m.sdir, 'coordination'), { recursive: true });
   fs.writeFileSync(path.join(m.sdir, 'coordination', 'signatures.json'), JSON.stringify([{ title: 'firma de prueba', sid: 's1', at: Date.now() }]));
-  assert.ok(await until(() => p.fotos.length >= 2, 4000), 'llega una foto nueva sin tocar otra carpeta');
+  assert.ok(await until(() => p.fotos.length >= 2, PLAZO), 'llega una foto nueva sin tocar otra carpeta');
   p.close();
 });
 
@@ -1226,11 +1247,9 @@ test('T30 Envelope_InPhoto_NoText; Conversation_OnlyWithToken: el sobre dice qui
   toyTranscript(m, 's1', [peerLine('Beta', 'el secreto del mensaje', 'id-1')]);
   // la foto se renueva cuando cambia algo que la oficina vigila
   fs.writeFileSync(path.join(m.sessions, 's2.json'), JSON.stringify({ pid: process.pid, sessionId: 's2', name: 'Beta', status: 'idle', statusUpdatedAt: Date.now() }));
-  let foto = null;
-  for (let i = 0; i < 40 && !foto; i += 1) {
-    await sleep(100);
-    foto = ws.fotos.map((f) => f.data).find((d) => d && (d.sobres || []).length);
-  }
+  const conSobre = () => ws.fotos.map((f) => f.data).find((d) => d && (d.sobres || []).length);
+  await until(() => conSobre(), PLAZO);
+  const foto = conSobre();
   assert.ok(foto, 'llegó una foto con el sobre');
   assert.deepStrictEqual(foto.sobres.map((s) => [s.id, s.de, s.a]), [['id-1', 'Beta', 'Alfa']]);
   assert.ok(!JSON.stringify(ws.fotos).includes('el secreto del mensaje'), 'el texto nunca viaja en la foto');
@@ -1653,6 +1672,80 @@ test('OfficeServer_PlazoPorVariable @story-8.230 @ac-13: el plazo para esperar a
   assert.ok(Date.now() - t0 < 2000, '(c) falla con su plazo, sin colgarse');
   p.close();
   await new Promise((r) => mudo.close(r));
+});
+
+// 🔴 mutación: el sustituto que no avisa un archivo nuevo, o uno cambiado en el lugar → los casos (a) y (b); que siga
+// avisando después de cerrado → el (e); la CI con el sustituto, o la máquina de quien desarrolla con el del sistema → el (g).
+test('OfficeServer_AvisosDeCarpetaEstables @T-1456: lejos de la CI los cambios de carpeta los avisa un sustituto que no depende de la carga, con los mismos avisos que da el sistema', async () => {
+  const systemBefore = fs.watch;
+  const { steadyWatch, SCAN_MS } = require(STEADY_WATCH);
+  // con el del sistema elegido, cargar el sustituto para probarlo no lo deja puesto
+  if (REAL_WATCH) fs.watch = systemBefore;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-steady-'));
+  const sub = path.join(dir, 'vigilada');
+  fs.mkdirSync(path.join(sub, 'adentro'), { recursive: true });
+  fs.writeFileSync(path.join(sub, 'estaba.json'), '{}');
+  const said = [];
+  const w = steadyWatch(sub, (event, name) => said.push(`${event} ${name}`));
+  const opened = [w];
+  const dice = async (text) => { const ok = await until(() => said.includes(text), PLAZO); const all = said.splice(0).join(' | '); return ok ? true : all || 'nada'; };
+  try {
+    fs.writeFileSync(path.join(sub, 'nuevo.json'), '{}');
+    assert.strictEqual(await dice('rename nuevo.json'), true, '(a) un archivo nuevo');
+    fs.writeFileSync(path.join(sub, 'estaba.json'), '{"otra":"cosa"}');
+    assert.strictEqual(await dice('change estaba.json'), true, '(b) uno que cambia en el lugar');
+    fs.writeFileSync(path.join(sub, 'estaba.json.tmp'), '{"otra":"cosa"}');
+    fs.renameSync(path.join(sub, 'estaba.json.tmp'), path.join(sub, 'estaba.json'));
+    assert.strictEqual(await dice('rename estaba.json'), true, '(c) uno reemplazado por renombre, aunque diga lo mismo');
+    fs.rmSync(path.join(sub, 'nuevo.json'));
+    assert.strictEqual(await dice('rename nuevo.json'), true, '(c) uno que se borra');
+    // lo de adentro de una subcarpeta no es de esta: después de escribirlo, lo próximo que se avisa es el testigo
+    fs.writeFileSync(path.join(sub, 'adentro', 'x.json'), '{}');
+    fs.writeFileSync(path.join(sub, 'testigo.json'), '{}');
+    // (un archivo recién escrito puede dar dos avisos, el de aparecer y el de llenarse: se mira de quién son, no cuántos)
+    await until(() => said.includes('rename testigo.json'), PLAZO);
+    const names = [...new Set(said.splice(0).map((line) => line.split(' ')[1]))];
+    assert.ok(names.includes('testigo.json') && !names.includes('adentro') && !names.includes('x.json'), `(d) una subcarpeta no avisa por lo que cambia adentro: ${names.join(', ')}`);
+    fs.rmSync(sub, { recursive: true });
+    assert.strictEqual(await dice('rename vigilada'), true, '(d) la carpeta misma, borrada');
+    // la carpeta vuelve con un archivo mientras el primero sigue vigilando: lo avisa, y eso prueba que cerrado calla
+    fs.mkdirSync(sub);
+    fs.writeFileSync(path.join(sub, 'tarde.json'), '{}');
+    assert.strictEqual(await dice('rename tarde.json'), true, '(e) la carpeta que vuelve se sigue mirando');
+    w.close();
+    said.length = 0;
+    // un vigilante nuevo ve el archivo siguiente; el cerrado, en varias vueltas más, no dice nada
+    const seen = [];
+    const again = steadyWatch(sub, (event, name) => seen.push(name));
+    opened.push(again);
+    fs.writeFileSync(path.join(sub, 'ultimo.json'), '{}');
+    await until(() => seen.includes('ultimo.json'), PLAZO);
+    await sleep(SCAN_MS * 5);
+    again.close();
+    assert.deepStrictEqual([...new Set(seen)], ['ultimo.json'], '(e) el nuevo avisa sólo lo que pasó desde que vigila');
+    assert.deepStrictEqual(said, [], '(e) cerrado, no avisa más');
+    // (f) un archivo suelto y una ruta que no está quedan con el sistema: su vigilante, y su error
+    const file = path.join(dir, 'gates.log');
+    fs.writeFileSync(file, 'a\n');
+    const single = steadyWatch(file, () => {});
+    opened.push(single);
+    assert.strictEqual(single.constructor.name, 'FSWatcher', '(f) el vigilante de un archivo es el del sistema');
+    assert.throws(() => steadyWatch(path.join(dir, 'no-esta'), () => {}), /ENOENT/, '(f) lo que no existe falla como con el sistema');
+  } finally {
+    for (const one of opened) one.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // (g) quién avisa: en la CI el sistema, fuera de ella el sustituto, y la variable manda en los dos sentidos
+  assert.strictEqual(avisaElSistema({}), false, '(g) fuera de la CI, el sustituto');
+  assert.strictEqual(avisaElSistema({ CI: 'true' }), true, '(g) en la CI, el sistema');
+  for (const off of ['', '0', 'false']) assert.strictEqual(avisaElSistema({ CI: off }), false, `(g) CI=«${off}» no es la CI`);
+  assert.strictEqual(avisaElSistema({ TYCON_OFFICE_TEST_REAL_WATCH: '1' }), true, '(g) la variable pide el del sistema');
+  assert.strictEqual(avisaElSistema({ CI: 'true', TYCON_OFFICE_TEST_REAL_WATCH: '0' }), false, '(g) y el sustituto en la CI');
+  // (h) el proceso de la oficina lo carga delante de lo que el caso le pida cargar, y sólo cuando toca
+  const options = envOf(dir, { NODE_OPTIONS: '--require /otro.js' }).NODE_OPTIONS;
+  if (REAL_WATCH) assert.strictEqual(options, '--require /otro.js', '(h) con el del sistema no se carga nada de más');
+  else assert.strictEqual(options, `--require ${JSON.stringify(STEADY_WATCH)} --require /otro.js`, '(h) el sustituto va primero');
+  assert.strictEqual(fs.watch === steadyWatch, !REAL_WATCH, '(h) en la prueba misma queda puesto sólo si toca');
 });
 
 test('T47 Office_LaMarcaDeAusenteSeVe @story-8.221 @ac-36: con la marca puesta, la oficina dice desde qué hora y quién la puso', () => {

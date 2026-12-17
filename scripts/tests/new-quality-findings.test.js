@@ -29,6 +29,41 @@ const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'new-quality-findings.js');
 const Q = require(SCRIPT);
 const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 
+// un CodeQL de mentira para los análisis parciales (historia 10.9): `database create` anota la carpeta de los archivos,
+// `database analyze` aplica las reglas de FAKE_SCANNER_RULES a cada renglón (`line`, salvo que el archivo entero tenga
+// `unless`) y escribe el SARIF. FAKE_SCANNER_FAIL=<create|analyze> falla ese paso; FAKE_SCANNER_SLEEP espera antes de
+// analizar; FAKE_SCANNER_LOG anota cada llamada. Todas las pruebas de este archivo corren con él (sin reglas, no halla
+// nada): sin CodeQL, el paso dice «no medida» apenas el pedido modifica un archivo de JavaScript.
+const FAKE_SCANNER = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codeql-falso-'))), 'codeql.js');
+fs.writeFileSync(FAKE_SCANNER, `'use strict';
+const fs = require('fs'); const path = require('path');
+const a = process.argv.slice(2);
+const opt = (p) => { const x = a.find((v) => v.startsWith(p)); return x ? x.slice(p.length) : undefined; };
+if (process.env.FAKE_SCANNER_LOG) fs.appendFileSync(process.env.FAKE_SCANNER_LOG, a[1] + '\\n');
+if (process.env.FAKE_SCANNER_FAIL === a[1] && (!process.env.FAKE_SCANNER_FAIL_IN || String(opt('--source-root=') || a[2]).includes(process.env.FAKE_SCANNER_FAIL_IN))) { process.stderr.write('codeql: falló a propósito\\n'); process.exit(2); }
+if (a[1] === 'create') { fs.mkdirSync(a[2], { recursive: true }); fs.writeFileSync(path.join(a[2], 'src.txt'), opt('--source-root=')); process.exit(0); }
+if (a[1] !== 'analyze') process.exit(3);
+if (process.env.FAKE_SCANNER_SLEEP) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SCANNER_SLEEP));
+const src = fs.readFileSync(path.join(a[2], 'src.txt'), 'utf8');
+const reglas = JSON.parse(process.env.FAKE_SCANNER_RULES || '[]');
+const results = [];
+const recorrer = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+  const f = path.join(d, e.name);
+  if (e.isDirectory()) { recorrer(f); continue; }
+  const rel = path.relative(src, f).split(path.sep).join('/');
+  const t = fs.readFileSync(f, 'utf8');
+  for (const r of reglas) {
+    if (r.unless && new RegExp(r.unless).test(t)) continue;
+    t.split('\\n').forEach((l, i) => { if (new RegExp(r.line).test(l)) results.push({ ruleId: r.rule, message: { text: r.message }, locations: [{ physicalLocation: { artifactLocation: { uri: rel }, region: { startLine: i + 1 } } }] }); });
+  }
+} };
+recorrer(src);
+fs.writeFileSync(opt('--output='), JSON.stringify({ version: '2.1.0', runs: [{ tool: { driver: { name: 'CodeQL' } }, results }] }));
+`);
+// la variable con que el workflow le pasa CodeQL al paso
+const SCANNER_VAR = 'CODEQL';
+process.env[SCANNER_VAR] = FAKE_SCANNER;
+
 const tmp = (t) => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'calidad-')));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
@@ -246,4 +281,119 @@ test('T6 QualityNew_FetchRetries_ThenGivesUp — reintenta tras cada espera y re
   assert.equal(Q.traerBase('/repo', sha, { git, esperar: (ms) => sinOrigen.esperas.push(ms) }), false);
   assert.equal(sinOrigen.fetches, 0);
   assert.deepEqual(sinOrigen.esperas, []);
+});
+
+// ── historia 10.9: lo que el pedido causa en un renglón que no tocó ──
+
+// un repo con la base y la punta que se piden (`{ archivo: texto }`; `null` borra; `mover: [de, a]` lo mueve en la punta)
+function pedido(t, antes, despues, { mover } = {}) {
+  const d = tmp(t);
+  const g = (...a) => execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...a], { cwd: d, encoding: 'utf8' });
+  const escribir = (x) => { for (const [f, txt] of Object.entries(x)) { if (txt === null) fs.rmSync(path.join(d, f)); else { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), txt); } } };
+  g('init', '-q', '-b', 'main');
+  escribir(antes);
+  g('add', '-A');
+  g('commit', '-q', '-m', 'base');
+  const base = g('rev-parse', 'HEAD').trim();
+  if (mover) { fs.mkdirSync(path.dirname(path.join(d, mover[1])), { recursive: true }); g('mv', mover[0], mover[1]); }
+  escribir(despues);
+  g('add', '-A');
+  g('commit', '-q', '-m', 'pedido');
+  return { d, base };
+}
+// corre el paso con las reglas del CodeQL de mentira y un SARIF del análisis entero con `enteros`
+function paso(d, base, reglas, enteros = [], extra = {}) {
+  const f = path.join(d, 'q.sarif');
+  fs.writeFileSync(f, JSON.stringify(sarif(enteros)));
+  const log = path.join(d, 'codeql.log');
+  const summary = path.join(d, 'resumen.md');
+  const r = spawnSync(process.execPath, [SCRIPT, '--sarif', f, '--base', base], { cwd: d, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary, FAKE_SCANNER_RULES: JSON.stringify(reglas), FAKE_SCANNER_LOG: log, ...extra } });
+  return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}`, llamadas: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
+}
+const SIN_USO = { rule: 'js/unused-local-variable', line: 'const B =', unless: 'usar\\(B\\)', message: 'Unused variable B.' };
+const avisos = (out) => out.split('\n').filter((l) => l.startsWith('::warning'));
+
+test('QualityNew_UntouchedLine_Case2947 (10.9 T1) — borrar el renglón que leía la variable deja la declaración en rojo @story-10.9 @ac-1 @ac-2', (t) => {
+  // 🔴 mutación: mirar sólo los renglones del pedido (el paso de antes): la declaración no se toca y el hallazgo no sale
+  const { d, base } = pedido(t, { 'scripts/x.test.js': 'const A = 1;\nconst B = 2;\nusar(A);\nusar(B);\n' }, { 'scripts/x.test.js': 'const A = 1;\nconst B = 2;\nusar(A);\n' });
+  const r = paso(d, base, [SIN_USO], [resultado('scripts/x.test.js', 2, SIN_USO.rule, SIN_USO.message)]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^::warning file=scripts\/x\.test\.js,line=2,title=CodeQL calidad \(js\/unused-local-variable\)::Unused variable B\. \(en un renglón que el pedido no tocó: lo causa su cambio\)$/m);
+  assert.match(r.out, /^::notice title=Calidad de CodeQL medida::1 hallazgo/m);
+  assert.deepEqual(r.llamadas, ['create', 'analyze', 'create', 'analyze'], 'la base y la punta, cada una con su análisis');
+});
+
+test('QualityNew_SameCountInBase_NotNew (10.9 T2) — el mismo hallazgo en la base, corrido de renglón, no es nuevo @story-10.9 @ac-3', (t) => {
+  const regla = { rule: 'js/unused-local-variable', line: 'const viejo =', message: 'Unused variable viejo.' };
+  const { d, base } = pedido(t, { 'a.js': 'const viejo = 1;\n' }, { 'a.js': '// arriba\n// otro\nconst viejo = 1;\n' });
+  const r = paso(d, base, [regla], [resultado('a.js', 3, regla.rule, regla.message)]);
+  assert.equal(avisos(r.out).length, 0, r.out);
+  assert.match(r.out, /medida::0 hallazgo/);
+});
+
+test('QualityNew_RenamedFile_ComparedWithBaseName (10.9 T3) — un archivo movido se compara con su nombre de la base @story-10.9 @ac-2', (t) => {
+  const regla = { rule: 'js/unused-local-variable', line: 'const viejo =', message: 'Unused variable viejo.' };
+  const { d, base } = pedido(t, { 'viejo/a.js': 'const viejo = 1;\nconst otro = 2;\nconst mas = 3;\n' }, { 'nuevo/a.js': 'const viejo = 1;\nconst otro = 2;\nconst mas = 3;\n// uno\n' }, { mover: ['viejo/a.js', 'nuevo/a.js'] });
+  assert.deepEqual(Q.modificados(d, base), [{ antes: 'viejo/a.js', ahora: 'nuevo/a.js' }]);
+  const r = paso(d, base, [regla]);
+  assert.equal(avisos(r.out).length, 0, r.out);
+  assert.match(r.out, /medida::0 hallazgo/);
+  // un archivo nuevo no se compara: no hay con qué, y no llama a CodeQL
+  const nuevo = pedido(t, { 'a.js': 'const a = 1;\n' }, { 'b.js': 'const viejo = 1;\n' });
+  assert.deepEqual(Q.modificados(nuevo.d, nuevo.base), []);
+  assert.deepEqual(paso(nuevo.d, nuevo.base, [regla]).llamadas, []);
+});
+
+test('QualityNew_BothPaths_AnnotatedOnce (10.9 T4) — un hallazgo de un renglón tocado que también sale por la cuenta se anota una vez @story-10.9 @ac-4', (t) => {
+  const regla = { rule: 'js/unused-local-variable', line: 'const nuevo =', message: 'Unused variable nuevo.' };
+  const { d, base } = pedido(t, { 'a.js': 'const a = 1;\n' }, { 'a.js': 'const a = 1;\nconst nuevo = 2;\n' });
+  const r = paso(d, base, [regla], [resultado('a.js', 2, regla.rule, regla.message)]);
+  assert.deepEqual(avisos(r.out), ['::warning file=a.js,line=2,title=CodeQL calidad (js/unused-local-variable)::Unused variable nuevo.']);
+});
+
+test('QualityNew_PartialAnalysisFails_NotMeasured (10.9 T5) — sin CodeQL, si falla o si pasa el tope: no medida, y sale 0 @story-10.9 @ac-5', (t) => {
+  const { d, base } = pedido(t, { 'a.js': 'const a = 1;\nusar(a);\n' }, { 'a.js': 'const a = 1;\n' });
+  const sin = paso(d, base, [], [], { [SCANNER_VAR]: '' });
+  assert.equal(sin.code, 0);
+  assert.match(sin.out, /^::warning title=Calidad de CodeQL NO MEDIDA::.*no está CodeQL/m);
+  assert.doesNotMatch(sin.out, /CodeQL medida/);
+  for (const paso_ of ['create', 'analyze']) {
+    const falla = paso(d, base, [], [], { FAKE_SCANNER_FAIL: paso_ });
+    assert.equal(falla.code, 0);
+    assert.match(falla.out, /NO MEDIDA::.*el análisis de la base falló: codeql: falló a propósito/, falla.out);
+  }
+  // la punta también: la base sale bien y falla el análisis de la punta
+  const punta = paso(d, base, [], [], { FAKE_SCANNER_FAIL: 'create', FAKE_SCANNER_FAIL_IN: `${path.sep}punta${path.sep}` });
+  assert.match(punta.out, /NO MEDIDA::.*el análisis de la punta falló/, punta.out);
+  // una base que git leería como opción no se usa
+  assert.match(paso(d, '--output=x', []).out, /NO MEDIDA::.*la base no es un commit/);
+  // el tope: dentro del proceso, con un tope corto
+  const salida = [];
+  t.mock.method(console, 'log', (x) => salida.push(String(x)));
+  process.env.FAKE_SCANNER_SLEEP = '3000';
+  try {
+    Q.main(['--sarif', path.join(d, 'q.sarif'), '--base', base, '--root', d], { env: { ...process.env, GITHUB_STEP_SUMMARY: '' }, tope: 400 });
+  } finally { delete process.env.FAKE_SCANNER_SLEEP; }
+  assert.match(salida.join('\n'), /NO MEDIDA::.*pasó el tope de 10 minutos/);
+});
+
+test('QualityNew_AnyQualityQuery_Blocks (10.9 T17) — cualquier consulta de calidad frena en un renglón no tocado @story-10.9 @ac-6', (t) => {
+  const regla = { rule: 'js/useless-assignment-to-local', line: 'x = 2;', unless: 'usar\\(x\\)', message: 'The value assigned to x here is unused.' };
+  const { d, base } = pedido(t, { 'a.js': 'let x = 1;\nx = 2;\nusar(x)\n' }, { 'a.js': 'let x = 1;\nx = 2;\n' });
+  const r = paso(d, base, [regla]);
+  assert.match(r.out, /^::warning file=a\.js,line=2,title=CodeQL calidad \(js\/useless-assignment-to-local\)::/m, r.out);
+});
+
+test('QualityNew_OnlyTheExtraOnes_Annotated (10.9) — de una clave que sube, sólo lo que sobra; y rutas raras o minificados no dan no medida @story-10.9 @ac-2 @ac-3', (t) => {
+  // uno nuevo en un renglón tocado y otro igual de antes: una sola anotación, la del tocado
+  const regla = { rule: 'js/unused-local-variable', line: 'const x =', message: 'Unused variable x.' };
+  const { d, base } = pedido(t, { 'a.js': 'const x = 1;\n' }, { 'a.js': 'const x = 1;\nconst x = 2;\n' });
+  const r = paso(d, base, [regla], [resultado('a.js', 2, regla.rule, regla.message)]);
+  assert.deepEqual(avisos(r.out), ['::warning file=a.js,line=2,title=CodeQL calidad (js/unused-local-variable)::Unused variable x.']);
+  // un archivo que se llama `..x.js` se mide
+  const raro = pedido(t, { '..x.js': 'const a = 1;\n' }, { '..x.js': 'const a = 2;\n' });
+  assert.match(paso(raro.d, raro.base, []).out, /medida::0 hallazgo/);
+  // un minificado o de terceros no se compara: CodeQL no lo extrae
+  const min = pedido(t, { 'vendor/three.module.min.js': 'a=1\n', 'x/y.min.js': 'b=1\n' }, { 'vendor/three.module.min.js': 'a=2\n', 'x/y.min.js': 'b=2\n' });
+  assert.deepEqual(Q.modificados(min.d, min.base), []);
 });

@@ -280,3 +280,57 @@ test('SF5 MergeToMain_NoStashOptionWithOtherSession_GuideSaysIt @story-8.292 @ac
   assert.match(recuadro, /stash que se llevaría archivos de otra sesión/);
   assert.match(recuadro, /TYCON_STASH_GUARD_OK=1/);
 });
+
+// Las rutas de Windows entre comillas (T-1495): dentro de comillas dobles la consola sólo toma la barra invertida como
+// escape delante de `$`, `"`, `\`, `` ` `` y el salto de línea; cualquier otra queda como está. Entre comillas simples,
+// ninguna escapa. Un lector que se la come lee `"C:\Users"` como `C:Users`, y la ruta del stash no coincide con nada.
+test('SF9 Stash_WindowsPathsInQuotes_KeepTheirBackslashes @T-1495', () => {
+  // 🔴 mutación: volver a tragar toda barra dentro de comillas dobles: `C:\Users\a.md` sale `C:Usersa.md`
+  const { leerStash } = require(path.join(SCRIPTS, 'lib', 'stash-guard.js'));
+  const rutas = (cmd) => leerStash(cmd).paths;
+  assert.deepStrictEqual(rutas('git stash push -- "C:\\Users\\dev\\a.md"'), ['C:\\Users\\dev\\a.md'], 'comillas dobles');
+  assert.deepStrictEqual(rutas("git stash push -- 'C:\\Users\\dev\\a.md'"), ['C:\\Users\\dev\\a.md'], 'comillas simples');
+  assert.deepStrictEqual(rutas('git stash push -- "C:\\Program Files\\x y\\b.md"'), ['C:\\Program Files\\x y\\b.md'], 'con blancos');
+  assert.deepStrictEqual(rutas('git stash push -m "wip C:\\tmp" -- "D:\\repo\\c.md"'), ['D:\\repo\\c.md'], 'el mensaje con barra no se lleva la ruta');
+  // las que sí escapan dentro de comillas dobles siguen escapando
+  assert.deepStrictEqual(rutas('git stash push -- "C:\\\\Users\\\\a.md"'), ['C:\\Users\\a.md'], 'barra doble es una');
+  assert.deepStrictEqual(rutas('git stash push -- "a\\"b.md" "\\$x.md" "\\`y.md"'), ['a"b.md', '$x.md', '`y.md'], 'comilla, pesos y comilla invertida');
+  assert.deepStrictEqual(rutas('git stash push -- "a\\\nb.md"'), ['ab.md'], 'barra y salto: la consola saca los dos');
+  // fuera de comillas la barra escapa cualquier letra, como en la consola
+  assert.deepStrictEqual(rutas('git stash push -- C:\\Users\\a.md'), ['C:Usersa.md'], 'sin comillas, como la consola');
+  // 🔴 mutación: tomar el mensaje de `save` por rutas: el filtro no coincide con nada y el stash de todo pasa
+  assert.deepStrictEqual(rutas('git stash save -- "C:\\tmp\\b.md"'), [], 'save no lleva rutas: es el mensaje');
+});
+
+// Las rutas del pedido las resuelve git (T-1495, revisión de Fable): git toma la barra de una ruta como escape de
+// comodín, así que `"mi\ archivo.md"` se lleva `mi archivo.md`, y `'*.md'` se lleva todos. Compararlas a mano dejaba
+// pasar los dos stash de lo ajeno.
+test('SF10 Stash_PathspecWithEscapesOrGlobs_IsResolvedByGit @T-1495', () => {
+  // 🔴 mutación: volver a filtrar las rutas a mano: `mi\ archivo.md` y `*.md` no coinciden con nada y el stash pasa
+  const L = laboratorio();
+  const suyo = 'mi archivo.md';
+  fs.mkdirSync(path.join(L.repo, 'sub'));
+  for (const f of [suyo, 'sub/e.md']) fs.writeFileSync(path.join(L.repo, f), 'x\n');
+  git(L.home, L.repo, 'add', '-A');
+  git(L.home, L.repo, 'commit', '-q', '-m', 'con espacio');
+  marcador(L, OTRA, { storyId: '9.9', filesTouched: [path.join(L.repo, suyo), path.join(L.repo, 'sub', 'e.md')] });
+  marcador(L, MIA, { storyId: '8.8', filesTouched: [path.join(L.repo, 'b.md')] });
+  cambiar(L, suyo, 'b.md', 'sub/e.md');
+  for (const cmd of ['git stash push -- "mi\\ archivo.md"', "git stash push -- '*.md'", 'git stash push -- "mi?archivo.md"']) {
+    const r = gate(L, cmd);
+    assert.strictEqual(r.status, 2, `${cmd}: ${r.stderr}`);
+    assert.match(r.stderr, /mi archivo\.md.*aaaa1111/, cmd);
+  }
+  // desde una subcarpeta, la ruta es relativa a ella, como para git
+  const sub = gate(L, 'git stash push -- e.md', { cwd: path.join(L.repo, 'sub') });
+  assert.strictEqual(sub.status, 2, sub.stderr);
+  assert.match(sub.stderr, /e\.md.*aaaa1111/);
+  assert.strictEqual(gate(L, 'git stash push -- b.md').status, 0, 'sólo lo propio pasa');
+  // 🔴 mutación: sin rutas, ls-files desde una subcarpeta sólo ve lo de abajo: lo sin trackear ajeno de la raíz pasa
+  git(L.home, L.repo, 'checkout', '-q', '--', '.');
+  fs.writeFileSync(path.join(L.repo, 'nuevo-ajeno.md'), 'x\n');
+  marcador(L, OTRA, { storyId: '9.9', filesTouched: [path.join(L.repo, 'nuevo-ajeno.md')] });
+  const u = gate(L, 'git stash -u', { cwd: path.join(L.repo, 'sub') });
+  assert.strictEqual(u.status, 2, u.stderr);
+  assert.match(u.stderr, /nuevo-ajeno\.md.*aaaa1111/);
+});
