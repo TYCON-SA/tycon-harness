@@ -405,6 +405,15 @@ test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y
   for (const r of brakes) assert.ok(W.BRAKE_SUITES.test(path.posix.basename(r)), r);
   assert.ok(brakes.some((r) => /safety-escape/.test(r)) && brakes.some((r) => /bash-write/.test(r)) && brakes.some((r) => /shell-parse/.test(r)));
   assert.ok(!brakes.some((r) => /windows-pr\.test\.js$/.test(r)));
+  // la diferencial de los lectores de comandos contra su corpus también corre en Windows, con shfmt instalado por la CI
+  assert.ok(brakes.some((r) => /shell-readers-differential\.test\.js$/.test(r)), 'la diferencial de los lectores');
+  // y en Windows, sin shfmt en el PATH las suites de los frenos no se ensayan: el paso que lo instala no llegó
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shfmt-pr-'));
+  try {
+    assert.strictEqual(W.shfmtOnPath({ PATH: dir }, true), null);
+    fs.writeFileSync(path.join(dir, 'shfmt.exe'), '');
+    assert.strictEqual(W.shfmtOnPath({ PATH: `C:\\nada;${dir}` }, true), path.join(dir, 'shfmt.exe'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   W.SUITE_SCENARIOS.forEach((sc, k) => assert.deepStrictEqual(W.suitePart(sc), { i: k + 1, n: W.SUITE_PARTS }));
   for (const no of ['edges', `suites-0-of-${W.SUITE_PARTS}`, `suites-${W.SUITE_PARTS + 1}-of-${W.SUITE_PARTS}`, 'suites-1-of-99', 'suites-1-of-8x']) assert.strictEqual(W.suitePart(no), null, no);
   // lo que no corre en Windows por diseño lleva su motivo, y es una suite declarada

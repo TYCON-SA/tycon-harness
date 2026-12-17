@@ -208,6 +208,60 @@ test('T10 Referencia_SoloLaCarganPruebas @story-10.12 @ac-8', () => {
   assert.deepStrictEqual(hallados, [], 'un freno o una biblioteca nombra el parser de referencia');
 });
 
+test('T25 Corpus_FormasDeWindows @story-10.12 @ac-23', () => {
+  const formas = new Set(CORPUS.map((c) => c.forma));
+  const pedidas = ['win-ruta-gitbash', 'win-ruta-unidad', 'win-barras-invertidas', 'win-cd-delante', 'win-pushd', 'win-git-C', 'win-cmd'];
+  assert.deepStrictEqual(pedidas.filter((f) => !formas.has(f)), [], 'formas de Windows que el corpus no trae');
+  // y cada una con lo que la nombra: una forma no cubre cualquier renglón
+  const de = (f) => CORPUS.filter((c) => c.forma === f).map((c) => c.cmd);
+  assert.ok(de('win-ruta-gitbash').every((c) => /(^|\s)\/[a-z]\//.test(c)), 'una ruta de Git Bash (/c/…) en cada renglón');
+  assert.ok(de('win-ruta-unidad').every((c) => /\b[A-Z]:/.test(c)), 'una unidad (C:) en cada renglón');
+  assert.ok(de('win-barras-invertidas').every((c) => /[A-Z]:\\/.test(c)), 'una ruta con barras invertidas en cada renglón');
+  assert.ok(de('win-pushd').every((c) => /^pushd /.test(c)) && de('win-git-C').every((c) => /git -C /.test(c)));
+  assert.ok(de('win-cd-delante').every((c) => /^cd \S/.test(c)) && de('win-cmd').every((c) => /^cmd(\.exe)? /.test(c)));
+  // una barra citada se compara tal cual: un lector que la saca dentro de comillas difiere
+  const citada = { segmentos: [{ palabras: ['rm', 'C:\\Users\\x'] }] };
+  assert.ok(L.comparar(citada, { segmentos: [{ palabras: ['rm', 'C:Usersx'] }] }), 'se comió la barra citada');
+  assert.strictEqual(L.comparar(citada, { segmentos: [{ palabras: ['rm', 'C:\\Users\\x'] }] }), null);
+  // donde el shell ya la sacó (sin comillas), se tolera que un lector la deje
+  assert.strictEqual(L.comparar({ segmentos: [{ palabras: ['rm', 'C:Usersx'] }] }, { segmentos: [{ palabras: ['rm', 'C:\\Users\\x'] }] }), null);
+});
+
+test('T26 CI_WindowsInstalaShfmt @story-10.12 @ac-24', () => {
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const ini = ci.indexOf('\n  windows-pr:');
+  assert.ok(ini > 0, 'no encuentro el trabajo windows-pr');
+  const fin = ci.indexOf('\n  quality:', ini);
+  const job = ci.slice(ini, fin > 0 ? fin : undefined);
+  const paso = job.indexOf('El parser de referencia de los lectores de comandos');
+  assert.ok(paso > 0 && paso < job.indexOf('El escenario de Windows de este pedido'), 'shfmt se instala antes del escenario');
+  assert.match(job, /SHFMT_VERSION: v\d+\.\d+\.\d+/);
+  assert.match(job, /SHFMT_SUM: h1:[A-Za-z0-9+/]{43}=/);
+  assert.match(job, /grep -qxF "\$\{SHFMT_SUM\}"/, 'compara la suma antes de usarlo');
+  // la diferencial es una de las suites de los frenos que corre la Windows del pedido
+  const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
+  assert.ok(W.BRAKE_SUITES.test('shell-readers-differential.test.js'));
+});
+
+test('T27 Shfmt_NoEsRequisitoFueraDeLaCI @story-10.12 @ac-22', () => {
+  // ni el instalador ni sus guiones lo nombran: no es requisito de ninguna máquina
+  const hallados = [];
+  const mirar = (p) => { if (/\bshfmt\b|mvdan\.cc\/sh/.test(fs.readFileSync(p, 'utf8'))) hallados.push(path.relative(ROOT, p)); };
+  const recorrer = (d) => {
+    if (!fs.existsSync(d)) return;
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (!['tests', 'node_modules'].includes(e.name)) recorrer(p); continue; }
+      if (/\.(js|cjs|mjs|sh|ps1|json)$/.test(e.name)) mirar(p);
+    }
+  };
+  for (const d of ['scripts/setup', 'npm', 'install']) recorrer(path.join(ROOT, d));
+  for (const f of fs.readdirSync(ROOT)) if (/^install.*\.(sh|ps1|js)$/.test(f)) mirar(path.join(ROOT, f));
+  assert.deepStrictEqual(hallados, [], 'el instalador nombra shfmt');
+  // y sin shfmt, la comparación dice «no medido» (T8 y T9), nunca rojo
+  assert.strictEqual(L.buscarShfmt({ PATH: path.join(ROOT, 'scripts', 'tests', 'fixtures', 'no-hay-nada-aca') }), null);
+});
+
 test('T23 CI_ShfmtConVersionYSuma @story-10.12 @ac-10', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /SHFMT_VERSION: v\d+\.\d+\.\d+/, 'el paso de shfmt no fija la versión');

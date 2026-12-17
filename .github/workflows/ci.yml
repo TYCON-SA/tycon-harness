@@ -351,6 +351,16 @@ jobs:
           MOSTRAR="${DECISION:-corre entera, el guion no contestó}"
           echo "${MOSTRAR//[#:]/ }"
           if [ "${SALIO}" = 0 ] && [ "${DECISION%% *}" = "hereda" ]; then echo "hereda=si" >> "${GITHUB_OUTPUT}"; fi
+      # el parser de referencia de la diferencial de los lectores de comandos, como en Linux: sólo en la CI
+      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas
+        shell: bash
+        env:
+          SHFMT_VERSION: v3.10.0
+          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
+        run: |
+          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
+          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
+          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
       - name: El escenario de Windows de este pedido
         env:
           INHERIT: ${{ steps.heredar.outputs.hereda }}

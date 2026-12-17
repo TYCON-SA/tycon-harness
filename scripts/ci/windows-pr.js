@@ -26,7 +26,7 @@
  *                     de los lanzamientos de Windows (`@windows-launch`: un .cmd de verdad por el ayudante común, un
  *                     comando `node <ruta>` copiado en el bash de Git y el número del portón visto desde Node; T-1118,
  *                     T-1116 y T-1119)
- *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común, escrituras,
+ *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común y su corpus, escrituras,
  *                     seguridad, producción, guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh)
  *                     y el bash de Git
  *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
@@ -71,7 +71,7 @@ const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i)
 // los 900 s de fábrica del corredor, y la parte entera no terminó en su tope (T-1108). Con 600 s una colgada se corta
 // antes y deja lugar a las demás.
 const BRAKE_SUITE_CAP_S = 600;
-const BRAKE_SUITES = /^(shell-parse|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
+const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const BRAKE_PARTS = 4;
 const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i) => `brake-suites-${i + 1}-of-${BRAKE_PARTS}`));
@@ -230,6 +230,18 @@ function newReport(scenario, mode) {
 function step(report, id, status, detail, ms = null) { report.steps.push({ id, status, detail: String(detail || '').trim(), ms }); }
 // no se pudo ensayar: el primer motivo queda, los pasos que siguen no corren
 function blocked(report, why) { if (!report.blocked) report.blocked = why; }
+
+/**
+ * ¿Está el parser de referencia de los lectores de comandos en el PATH? La diferencial lo usa si está y, si no, dice «no
+ * medido» sin ponerse roja: en la Windows del pedido, donde el paso anterior de ci.yml lo instala, que falte es que esa
+ * instalación no llegó, y eso es rojo. Se busca recorriendo el PATH (`shfmt.exe` o `shfmt`).
+ */
+function shfmtOnPath(env = process.env, isWin = IS_WIN) {
+  const dirs = String(env.PATH || env.Path || '').split(isWin ? ';' : ':').filter(Boolean);
+  const names = isWin ? ['shfmt.exe', 'shfmt'] : ['shfmt'];
+  for (const d of dirs) for (const n of names) { try { if (fs.statSync(path.join(d, n)).isFile()) return path.join(d, n); } catch (_) { /* no está acá */ } }
+  return null;
+}
 
 /**
  * El veredicto: `{ code, findings, notMeasured }`. Rojo (1) si no se pudo ensayar, si en Windows un paso no midió, o si
@@ -1126,6 +1138,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
   if (only && !only.length) return blocked(report, 'no encontré ninguna suite de los frenos en suites.json');
   const bash = IS_WIN ? gitBash() : 'bash';
   if (!bash) return blocked(report, 'no encontré el bash de Git');
+  if (only && IS_WIN && !shfmtOnPath()) return blocked(report, 'falta shfmt en el PATH: el paso de ci.yml que lo instala no llegó, y la diferencial de los lectores saldría «no medido»');
   const skip = Object.keys(NOT_ON_WINDOWS);
   report.declared = skip.map((ruta) => ({ suite: ruta, why: NOT_ON_WINDOWS[ruta] }));
   const out = path.join(work, 'suites-out');
@@ -1287,4 +1300,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { shfmtOnPath, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

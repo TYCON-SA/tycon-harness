@@ -46,8 +46,6 @@ function proyectarPalabras(palabras) {
   for (; i < palabras.length; i++) {
     let w = palabras[i];
     if (typeof w !== 'string') continue;
-    // la barra fuera de comillas: unos lectores la sacan y otros la dejan para quien llama; se compara sin ella
-    w = w.replace(/\\(.)/gs, '$1');
     if (ASIGNACION_CORTADA.test(w)) continue;
     if (w === '#' || /^#/.test(w)) break; // un comentario termina el comando
     if (REDIRECCION_SOLA.test(w)) { i++; continue; } // el operador y su destino
@@ -55,7 +53,8 @@ function proyectarPalabras(palabras) {
     if (MARCA_DE_HEREDOC.test(w)) continue;
     // los signos de un grupo pegados a una palabra (`(cd`, `ls)`, `a;`): un lector que no los separa los deja pegados
     while (/^[({]/.test(w) && w.length > 1 && !/^\(\(/.test(w)) w = w.slice(1);
-    while (/[)};]$/.test(w) && w.length > 1 && !/\$\(|`|\$\{|\(/.test(w)) w = w.slice(0, -1);
+    // un signo escapado (`\\;` de `find -exec`) es una palabra, no un grupo
+    while (/[)};]$/.test(w) && !/\\[)};]$/.test(w) && w.length > 1 && !/\$\(|`|\$\{|\(/.test(w)) w = w.slice(0, -1);
     if (GRUPO.has(w)) continue;
     if (EXPANDE.test(w)) continue;
     if (w === '') continue;
@@ -71,7 +70,14 @@ function proyectar(lectura) {
     .filter((s) => s.palabras.length > 0);
 }
 
-const igual = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const sinBarraSuelta = (w) => w.replace(/\\(.)/gs, '$1');
+/**
+ * Una palabra leída contra la esperada. Lo esperado trae las barras como las deja el shell: una barra que queda es una
+ * citada (`'C:\x'`) y tiene que estar igual. Donde el shell ya las sacó (`C:\x` sin comillas da `C:x`), unos lectores
+ * la sacan y otros la dejan para quien llama: ahí se tolera que la dejen.
+ */
+const palabraIgual = (esperada, leida) => esperada === leida || (!esperada.includes('\\') && sinBarraSuelta(leida) === esperada);
+const igual = (a, b) => a.length === b.length && a.every((x, i) => palabraIgual(x, b[i]));
 
 /**
  * Compara una lectura con lo esperado. Devuelve null si coinciden, o el motivo. Los segmentos `anidado` de lo esperado
@@ -94,7 +100,7 @@ function comparar(esperado, obtenido, { estricto = false } = {}) {
     anidados.splice(k, 1);
     return false;
   });
-  if (quedan.length === arriba.length && quedan.every((p, i) => igual(p, arriba[i]))) return null;
+  if (quedan.length === arriba.length && quedan.every((p, i) => igual(arriba[i], p))) return null;
   return { esperado: arriba, obtenido: quedan };
 }
 
@@ -188,8 +194,6 @@ function buscarShfmt(env = process.env) {
   }
   return null;
 }
-
-const OPERADORES = { 10: '&&', 11: '||', 12: '|', 13: '|&' };
 
 // shfmt deja el texto de un literal como está escrito: las barras se sacan acá, como las saca el shell
 const sinBarras = (s) => s.replace(/\\\n/g, '').replace(/\\(.)/gs, '$1');

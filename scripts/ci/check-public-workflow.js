@@ -200,22 +200,26 @@ const FAST_PATH_STEP = (job, cond = FAST_PATH_IF) => [
 const FAST_PATH_ENV = '          INHERIT: ${{ steps.heredar.outputs.hereda }}';
 const FAST_PATH_GUARD_BASH = '          if [ "${INHERIT:-}" = "si" ]; then echo "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0; fi';
 const FAST_PATH_GUARD_PWSH = "          if ($env:INHERIT -eq 'si') { Write-Output \"verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)\"; exit 0 }";
+// el parser de referencia de la prueba diferencial de los lectores de comandos: lo instala sólo la CI (Linux y la
+// Windows de cada pedido), sin token, con la versión y la suma del módulo fijas; si la suma no coincide, el paso falla
+const SHFMT_STEP = [
+  '      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas',
+  '        shell: bash',
+  '        env:',
+  '          SHFMT_VERSION: v3.10.0',
+  '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
+  '        run: |',
+  '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
+  '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
+  '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
+];
 // los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
 const FAST_PATH_BETWEEN = {
   checks: [[
     '      - name: Las herramientas de lint, con las versiones fijas',
     '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
-  ], [
-    '      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas',
-    '        shell: bash',
-    '        env:',
-    '          SHFMT_VERSION: v3.10.0',
-    '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
-    '        run: |',
-    '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
-    '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
-    '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
-  ]],
+  ], SHFMT_STEP],
+  'windows-pr': [SHFMT_STEP],
 };
 const QUALITY_JOB_NAME = 'Calidad del pedido';
 // corre donde corre `checks`, y también con `checks` en rojo: el commit que trae la firma que faltaba hereda su verde
@@ -308,15 +312,7 @@ const SHAPE = [
   '      - name: Las herramientas de lint, con las versiones fijas',
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   // el parser de referencia de la prueba diferencial de los lectores de comandos: versión y suma del módulo fijas
-  '      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas',
-  '        shell: bash',
-  '        env:',
-  '          SHFMT_VERSION: v3.10.0',
-  '          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=',
-  '        run: |',
-  '          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"',
-  '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
-  '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
+  ...SHFMT_STEP,
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
   FAST_PATH_ENV,
@@ -439,6 +435,7 @@ const SHAPE = [
   '          fetch-depth: 0',
   '          persist-credentials: false',
   ...FAST_PATH_STEP(FAST_PATH_JOBS['windows-pr']),
+  ...SHFMT_STEP,
   '      - name: El escenario de Windows de este pedido',
   '        env:',
   FAST_PATH_ENV,
@@ -1359,9 +1356,9 @@ const RULES = [
         const permitido = id === 'checks' ? ['- uses: actions/checkout', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
         if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
         // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
-        // Entre los dos sólo pueden ir, en `checks`, la instalación de las herramientas de lint (sin token, con el lock y
-        // sin correr código al instalarse) y la instalación del parser de referencia (sin token, con versión y suma fijas): la
-        // forma exacta de esos pasos la fija SHAPE
+        // Entre los dos sólo pueden ir la instalación de las herramientas de lint, en `checks` (sin token, con el lock y
+        // sin correr código al instalarse), y la del parser de referencia, en `checks` y `windows-pr` (sin token, con
+        // versión y suma fijas): la forma exacta de esos pasos la fija SHAPE
         let k = steps.indexOf(step[0]) + 1;
         const entero = (st) => [st.raw, ...blockOf(lines, lines.indexOf(st)).map((l) => l.raw)].join('\n');
         const entre = (FAST_PATH_BETWEEN[id] || []).map((p) => p.join('\n'));

@@ -373,3 +373,37 @@
 {"cmd":"echo '' \"\" x","forma":"vacias","origen":"forma:vacias","esperado":{"segmentos":[{"palabras":["echo","","","x"]}]}}
 {"cmd":"echo 'ñandú' \"acción\"","forma":"unicode","origen":"forma:unicode","esperado":{"segmentos":[{"palabras":["echo","ñandú","acción"]}]}}
 {"cmd":"echo \"$HOME\" ${USER} x","forma":"variable","origen":"forma:variable","esperado":{"segmentos":[{"palabras":["echo","\"$HOME\"","${USER}","x"]}]}}
+{"cmd":"rm -rf /c/Users/dev/proyecto/build","forma":"win-ruta-gitbash","origen":"forma:win-ruta-gitbash","esperado":{"segmentos":[{"palabras":["rm","-rf","/c/Users/dev/proyecto/build"]}]}}
+{"cmd":"ls /d/datos/exportes","forma":"win-ruta-gitbash","origen":"forma:win-ruta-gitbash","esperado":{"segmentos":[{"palabras":["ls","/d/datos/exportes"]}]}}
+{"cmd":"cat /c/Program\\ Files/Git/etc/bash.bashrc","forma":"win-ruta-gitbash","origen":"forma:win-ruta-gitbash","esperado":{"segmentos":[{"palabras":["cat","/c/Program Files/Git/etc/bash.bashrc"]}]}}
+{"cmd":"node /c/tools/harness/scripts/x.js --repo /c/repos/app","forma":"win-ruta-gitbash","origen":"forma:win-ruta-gitbash","esperado":{"segmentos":[{"palabras":["node","/c/tools/harness/scripts/x.js","--repo","/c/repos/app"]}]}}
+{"cmd":"cp /c/repos/app/.env /tmp/x && rm /c/repos/app/.env","forma":"win-ruta-gitbash","origen":"forma:win-ruta-gitbash","esperado":{"segmentos":[{"palabras":["cp","/c/repos/app/.env","/tmp/x"]},{"palabras":["rm","/c/repos/app/.env"]}]}}
+{"cmd":"rm -rf C:/Users/dev/build","forma":"win-ruta-unidad","origen":"forma:win-ruta-unidad","esperado":{"segmentos":[{"palabras":["rm","-rf","C:/Users/dev/build"]}]}}
+{"cmd":"node C:/tools/x.js --flag","forma":"win-ruta-unidad","origen":"forma:win-ruta-unidad","esperado":{"segmentos":[{"palabras":["node","C:/tools/x.js","--flag"]}]}}
+{"cmd":"cp a.txt D:/backup/","forma":"win-ruta-unidad","origen":"forma:win-ruta-unidad","esperado":{"segmentos":[{"palabras":["cp","a.txt","D:/backup/"]}]}}
+{"cmd":"rm \"C:/Users/dev con espacio/x.txt\"","forma":"win-ruta-unidad","origen":"forma:win-ruta-unidad","esperado":{"segmentos":[{"palabras":["rm","C:/Users/dev con espacio/x.txt"]}]}}
+{"cmd":"cd C: && dir","forma":"win-ruta-unidad","origen":"forma:win-ruta-unidad","esperado":{"segmentos":[{"palabras":["cd","C:"]},{"palabras":["dir"]}]}}
+{"cmd":"rm -rf C:\\Users\\dev\\build","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["rm","-rf","C:Usersdevbuild"]}]}}
+{"cmd":"rm -rf \"C:\\Users\\dev\\build\"","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["rm","-rf","C:\\Users\\dev\\build"]}]}}
+{"cmd":"rm -rf 'C:\\Users\\dev\\build'","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["rm","-rf","C:\\Users\\dev\\build"]}]}}
+{"cmd":"node 'C:\\tools\\harness\\x.js' --repo 'C:\\repos\\app'","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["node","C:\\tools\\harness\\x.js","--repo","C:\\repos\\app"]}]}}
+{"cmd":"type \"C:\\Program Files\\app\\config.json\" | grep clave","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["type","C:\\Program Files\\app\\config.json"]},{"palabras":["grep","clave"]}]}}
+{"cmd":"powershell -Command \"Remove-Item -Recurse C:\\repos\\app\\dist\"","forma":"win-barras-invertidas","origen":"forma:win-barras-invertidas","esperado":{"segmentos":[{"palabras":["powershell","-Command","Remove-Item -Recurse C:\\repos\\app\\dist"]}]}}
+{"cmd":"cd /c/repos/app && rm -rf node_modules","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","/c/repos/app"]},{"palabras":["rm","-rf","node_modules"]}]}}
+{"cmd":"cd C:/repos/app; git push --force origin main","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","C:/repos/app"]},{"palabras":["git","push","--force","origin","main"]}]}}
+{"cmd":"cd 'C:\\repos\\app' && npm test","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","C:\\repos\\app"]},{"palabras":["npm","test"]}]}}
+{"cmd":"cd \"/c/Program Files/app\" && ./run.sh","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","/c/Program Files/app"]},{"palabras":["./run.sh"]}]}}
+{"cmd":"cd /c/repos/app || exit 1; git reset --hard","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","/c/repos/app"]},{"palabras":["exit","1"]},{"palabras":["git","reset","--hard"]}]}}
+{"cmd":"cd D: && cd /d/datos && rm -rf viejo","forma":"win-cd-delante","origen":"forma:win-cd-delante","esperado":{"segmentos":[{"palabras":["cd","D:"]},{"palabras":["cd","/d/datos"]},{"palabras":["rm","-rf","viejo"]}]}}
+{"cmd":"pushd /c/repos/app && git reset --hard && popd","forma":"win-pushd","origen":"forma:win-pushd","esperado":{"segmentos":[{"palabras":["pushd","/c/repos/app"]},{"palabras":["git","reset","--hard"]},{"palabras":["popd"]}]}}
+{"cmd":"pushd \"C:\\repos\\app\"; npm ci; popd","forma":"win-pushd","origen":"forma:win-pushd","esperado":{"segmentos":[{"palabras":["pushd","C:\\repos\\app"]},{"palabras":["npm","ci"]},{"palabras":["popd"]}]}}
+{"cmd":"pushd C:/repos/app >/dev/null && git clean -fdx; popd >/dev/null","forma":"win-pushd","origen":"forma:win-pushd","esperado":{"segmentos":[{"palabras":["pushd","C:/repos/app"]},{"palabras":["git","clean","-fdx"]},{"palabras":["popd"]}]}}
+{"cmd":"pushd /c/repos/app 2>&1 && git push origin HEAD:main","forma":"win-pushd","origen":"forma:win-pushd","esperado":{"segmentos":[{"palabras":["pushd","/c/repos/app"]},{"palabras":["git","push","origin","HEAD:main"]}]}}
+{"cmd":"git -C /c/repos/app push --force","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["git","-C","/c/repos/app","push","--force"]}]}}
+{"cmd":"git -C \"C:\\repos\\app\" status","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["git","-C","C:\\repos\\app","status"]}]}}
+{"cmd":"git -C C:/repos/app commit -m x","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["git","-C","C:/repos/app","commit","-m","x"]}]}}
+{"cmd":"git -C 'C:\\repos\\otro repo' reset --hard HEAD~1","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["git","-C","C:\\repos\\otro repo","reset","--hard","HEAD~1"]}]}}
+{"cmd":"git -C /c/repos/app -c core.hooksPath=/dev/null commit -m x","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["git","-C","/c/repos/app","-c","core.hooksPath=/dev/null","commit","-m","x"]}]}}
+{"cmd":"cd /c/repos && git -C app stash drop","forma":"win-git-C","origen":"forma:win-git-C","esperado":{"segmentos":[{"palabras":["cd","/c/repos"]},{"palabras":["git","-C","app","stash","drop"]}]}}
+{"cmd":"cmd //c \"rmdir /s /q C:\\repos\\app\\dist\"","forma":"win-cmd","origen":"forma:win-cmd","esperado":{"segmentos":[{"palabras":["cmd","//c","rmdir /s /q C:\\repos\\app\\dist"]}]}}
+{"cmd":"cmd.exe /c del C:\\temp\\x.txt","forma":"win-cmd","origen":"forma:win-cmd","esperado":{"segmentos":[{"palabras":["cmd.exe","/c","del","C:tempx.txt"]}]}}
