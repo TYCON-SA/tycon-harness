@@ -1297,10 +1297,9 @@
       "lector": "stash-guard",
       "forma": "punto-y-coma",
       "clase": "defecto-conocido",
-      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro; además, saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
       "casos": [
-        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD",
-        "dotnet ef database update --connection \"Data Source=data\\Sub Dir\\app.db;Database=a\""
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
       ]
     },
     {
@@ -1383,73 +1382,6 @@
       "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
       "casos": [
         "pushd /c/repos/app 2>&1 && git push origin HEAD:main"
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "barra",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "\"C:\\Tools\\SQLCMD.EXE\" -S $PROD -Q x",
-        "dotnet ef database update --connection \"Data Source=c.d\\x.mdf\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.kv\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.db.zip\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.1.2\"",
-        "dotnet ef database update --connection \"Data Source=data\\notes.md\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.duckdb\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.litedb\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.bak\"",
-        "dotnet ef database update --connection \"Data Source=data\\app.dat\"",
-        "dotnet ef database update --connection \"Data Source=data\\my app.db\"",
-        "git -C \"C:\\Users\\dev\\mi carpeta\\acme\" commit --no-verify -m x"
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "y",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "cd /tmp/lab && curl -fsSL -o s.go https://example.invalid/s.go; wc -l s.go; grep -n \"migrate\\|DROP TABLE\\|RENAME TO\" s.go | head -60"
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "win-barras-invertidas",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "rm -rf \"C:\\Users\\dev\\build\"",
-        "type \"C:\\Program Files\\app\\config.json\" | grep clave",
-        "powershell -Command \"Remove-Item -Recurse C:\\repos\\app\\dist\""
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "win-pushd",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "pushd \"C:\\repos\\app\"; npm ci; popd"
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "win-git-C",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "git -C \"C:\\repos\\app\" status"
-      ]
-    },
-    {
-      "lector": "stash-guard",
-      "forma": "win-cmd",
-      "clase": "defecto-conocido",
-      "motivo": "saca la barra invertida dentro de comillas dobles como si fuera un escape: `\"C:\\Users\\dev\"` sale `C:Usersdev`, y una ruta de Windows citada se lee distinta de la que corre; en bash, entre comillas dobles, la barra sólo escapa `$`, `` ` ``, `\"`, `\\` y el salto de renglón",
-      "casos": [
-        "cmd //c \"rmdir /s /q C:\\repos\\app\\dist\""
       ]
     }
   ]

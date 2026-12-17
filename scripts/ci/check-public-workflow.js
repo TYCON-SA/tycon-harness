@@ -141,7 +141,7 @@ const JOB_IF = `${NOT_DRAFT} && (${AFTER_QUEUE})`;
  * que no hizo la cola; el veredicto acepta «salteado» sólo para ellos y sólo en un pedido. Un pedido nunca es borrador
  * acá: la condición ya lo deja afuera.
  */
-const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
+const QUEUE_ONLY_JOBS = ['installer-floor', 'windows', 'windows-bench'];
 /**
  * Windows en cada pedido (T-712, scripts/ci/windows-pr.js): con la condición de `checks` y sin esperarla (arranca a la
  * par: esperarla sumaba de 11 a 17 minutos, decisión del dueño del 15/12) corre donde ella corre —en cada pedido que no
@@ -150,8 +150,15 @@ const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
  * tarea en scripts/ci/windows-pr-known/, un archivo por falla). Cambiar el modo es cambiar esta línea y la del ci.yml, con su firma.
  */
 // T-1053: más las suites portables de los frenos en Windows, en cuatro partes (BRAKE_SUITES de windows-pr.js; todas van de noche)
-const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4'];
+// y cada freno del banco lanzado por PowerShell y por el bash de Git (`brakes-by-shell`)
+const WINDOWS_PR_SCENARIOS = ['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brakes-by-shell', 'brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4'];
 const WINDOWS_PR_MODE = 'block';
+/**
+ * El banco de controles entero en Windows (`windows-bench`): las partes `bench-<i>-of-<n>` de scripts/ci/windows-pr.js, una
+ * máquina por parte, con la condición de `windows` (no pide máquina en un pedido; corre en la cola y en el push a main) y
+ * el modo de `windows-pr`. En un pedido el veredicto lo acepta salteado, como a `windows`.
+ */
+const WINDOWS_BENCH_SCENARIOS = Array.from({ length: 6 }, (_, k) => `bench-${k + 1}-of-6`);
 // la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
 // escribe otra vez en el núcleo
 const EVENT_NAME = AFTER_QUEUE.split(' ')[0];
@@ -446,6 +453,28 @@ const SHAPE = [
   FAST_PATH_GUARD_PWSH,
   '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"',
   '          exit $LASTEXITCODE',
+  '  windows-bench:',
+  '    name: Windows · banco · ${{ matrix.scenario }}',
+  `    if: ${QUEUE_ONLY_IF}`,
+  '    runs-on: windows-latest',
+  '    timeout-minutes: 50',
+  '    strategy:',
+  '      fail-fast: false',
+  '      matrix:',
+  `        scenario: [${WINDOWS_BENCH_SCENARIOS.join(', ')}]`,
+  '    steps:',
+  pinned('      - uses: ', 'actions/checkout'),
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  '      - name: Una parte del banco de controles en Windows',
+  '        env:',
+  '          SCENARIO: ${{ matrix.scenario }}',
+  '          WORK: ${{ runner.temp }}\\windows-bench',
+  `          TYCON_WINDOWS_PR_MODE: ${WINDOWS_PR_MODE}`,
+  '        run: |',
+  '          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"',
+  '          exit $LASTEXITCODE',
   '  quality:',
   `    name: ${QUALITY_JOB_NAME}`,
   `    if: ${QUALITY_IF}`,
@@ -506,7 +535,7 @@ const SHAPE = [
   '          if-no-files-found: ignore',
   '  public-ci:',
   `    if: always() && (${AFTER_QUEUE})`,
-  '    needs: [checks, installer-floor, windows, windows-pr, quality, coverage-xml]',
+  '    needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 10',
   '    permissions:',
@@ -1316,6 +1345,29 @@ const RULES = [
       const verdict = jobBlock(lines, 'public-ci').map((l) => l.body);
       // sin el job del veredicto lo dice aggregate-job
       if (verdict.length && (!verdict.includes('WINDOWS_PR: ${{ needs.windows-pr.result }}') || !verdict.includes('[ "${WINDOWS_PR}" = "success" ] || exit 1'))) return 'el veredicto (`public-ci`) no exige `windows-pr` en verde en un pedido: salteado pasaría como aprobado';
+      return null;
+    },
+  },
+  {
+    // el banco de controles entero en Windows: una máquina por parte de scripts/ci/windows-pr.js, sólo en la cola y el
+    // push a main, con el modo de `windows-pr`; el veredicto lo espera
+    id: 'windows-bench',
+    check(lines) {
+      const job = jobBlock(lines, 'windows-bench');
+      if (!job.length) return 'falta el job `windows-bench`: el banco de controles no correría en Windows antes de entrar a main';
+      if (!job.some((l) => l.body === 'runs-on: windows-latest')) return 'el job `windows-bench` corre en `windows-latest`';
+      const decl = job.filter((l) => /^scenario\s*:/.test(l.body));
+      const want = require('./windows-pr.js').BENCH_SCENARIOS;
+      const have = decl.length === 1 ? listAt(lines, lines.indexOf(decl[0])) : [];
+      if (want.join(',') !== WINDOWS_BENCH_SCENARIOS.join(',') || have.join(',') !== want.join(',')) return `el job \`windows-bench\` corre las partes ${want.join(', ')}, todas y una vez (una que falta deja casos sin correr), y dice: ${have.join(', ') || 'nada'}${decl.length ? ` (línea ${at(decl)})` : ''}`;
+      const call = job.findIndex((l) => /^node scripts\/ci\/windows-pr\.js --scenario "\$env:SCENARIO" .*--mode "\$env:TYCON_WINDOWS_PR_MODE"$/.test(l.body));
+      if (call < 0 || !job[call + 1] || job[call + 1].body !== 'exit $LASTEXITCODE') return 'el job `windows-bench` corre `node scripts/ci/windows-pr.js` con la parte de la matriz y el modo, y sale con su código';
+      const mode = job.filter((l) => /^TYCON_WINDOWS_PR_MODE\s*:/.test(l.body));
+      if (mode.length !== 1 || valueOf(mode[0].body) !== WINDOWS_PR_MODE) return `el modo de \`windows-bench\` es el de \`windows-pr\`, \`${WINDOWS_PR_MODE}\`${mode.length ? ` (línea ${at(mode)})` : ''}`;
+      const cond = childrenOf(job).find((l) => /^if\s*:/.test(l.body));
+      if (!cond || valueOf(cond.body) !== QUEUE_ONLY_IF) return `el job \`windows-bench\` lleva \`if: ${QUEUE_ONLY_IF}\`: no pide máquina en un pedido, y corre entero en la cola y en el push a main`;
+      const evento = job.filter((l) => /_EVENT_NAME\b|\.event_name\b/.test(l.body) && !/^if\s*:/.test(l.body));
+      if (evento.length) return `un paso del job \`windows-bench\` mira el evento (línea ${at(evento)}): corre entero donde corre`;
       return null;
     },
   },

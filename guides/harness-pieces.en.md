@@ -121,6 +121,8 @@ In [pieces/ci.en.md](pieces/ci.en.md):
 - [scripts/ci/check-tests-without-ci.js](pieces/ci.en.md#scriptscicheck-tests-without-cijs)
 - [scripts/tests/hidden-window.test.js](pieces/ci.en.md#scriptstestshidden-windowtestjs)
 - [scripts/tools/test-changed.js](pieces/ci.en.md#scriptstoolstest-changedjs)
+- [scripts/tools/ready-to-queue.js](pieces/ci.en.md#scriptstoolsready-to-queuejs)
+- [scripts/ci/check-branch-rules.js](pieces/ci.en.md#scriptscicheck-branch-rulesjs)
 
 ## Pipeline libraries
 

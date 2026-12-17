@@ -120,6 +120,8 @@ En [pieces/ci.md](pieces/ci.md):
 - [scripts/ci/check-tests-without-ci.js](pieces/ci.md#scriptscicheck-tests-without-cijs)
 - [scripts/tests/hidden-window.test.js](pieces/ci.md#scriptstestshidden-windowtestjs)
 - [scripts/tools/test-changed.js](pieces/ci.md#scriptstoolstest-changedjs)
+- [scripts/tools/ready-to-queue.js](pieces/ci.md#scriptstoolsready-to-queuejs)
+- [scripts/ci/check-branch-rules.js](pieces/ci.md#scriptscicheck-branch-rulesjs)
 
 ## Las bibliotecas del pipeline
 
