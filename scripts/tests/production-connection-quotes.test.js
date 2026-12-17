@@ -321,14 +321,28 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
   };
   // el menor de tres: una demora suelta de la máquina sólo puede alargar una medición, nunca acortarla
   const menor = (cmd) => Math.min(...[0, 1, 2].map(() => medir(cmd).ms));
+  // El reloj del freno es de pared (5 s): con la máquina cargada se vence esperando, no calculando (en la cola de la CI,
+  // 5,4 s de reloj con el procesador del freno igual que el de main). Si se venció con el freno usando menos de 3 s de
+  // procesador, fue la máquina y se mide otra vez; falla si se venció calculando o si se venció en las tres mediciones
+  const RELOJ_FRENO_MS = 5000;
+  const medirJuzgando = (cmd) => {
+    let r;
+    for (let intento = 1; intento <= 3; intento++) {
+      r = medir(cmd);
+      if (!/sin tiempo/.test(r.err)) return r;
+      assert.ok(r.ms < RELOJ_FRENO_MS * 0.6,
+        `frenó porque se le acabó el reloj calculando (${Math.round(r.ms)} ms de procesador, ${Math.round(r.reloj)} de reloj): ${primeras(r.err)}`);
+      t.diagnostic(`intento ${intento}: el reloj se venció con ${Math.round(r.ms)} ms de procesador (${Math.round(r.reloj)} de reloj): la máquina estaba cargada`);
+    }
+    assert.fail(`frenó porque se le acabó el reloj, sin juzgar, en las tres mediciones (${Math.round(r.reloj)} ms): ${primeras(r.err)}`);
+  };
   const arranque = menor('echo hola');
   for (const armar of comandos) {
     const corto = armar(1 / 4);
     const largo = armar(1);
     assert.ok(largo.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${largo.length})`);
-    const r = medir(largo);
+    const r = medirJuzgando(largo);
     assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
-    assert.ok(!/sin tiempo/.test(r.err), `frenó porque se le acabó el reloj, sin juzgar (${Math.round(r.reloj)} ms): ${primeras(r.err)}`);
     // sin lo que cuesta arrancar, y nunca menos de 50 ms en el corto: en Windows el tiempo de procesador avanza de a
     // ~15 ms (Fable), y con un corto de pocos milisegundos un error de un paso duplica la proporción. Lo cuadrático
     // no se esconde detrás del piso: el largo pasa los 4 s
