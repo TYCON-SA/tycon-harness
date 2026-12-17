@@ -666,3 +666,69 @@ test('T18 @fix-T-1104 installed-tree: un caso que pasa y tenía que frenar, o al
   assert.match(mal.detail, /Write · el repo: frenó y tenía que pasar \(hook-pre-edit\.js\)/);
   assert.strictEqual(W.installedTreeVerdict([]).status, 'finding', 'sin casos no midió');
 });
+
+// ── el banco de controles en Windows ────────────────────────────────────────────────────────────────────────────────
+
+const benchRep = (over = {}) => Object.assign({ ran: 10, failed: 0, skippedOs: 3, nomedido: 0, knownGaps: 1, results: {
+  'g.js::verde': { tools: { claude: { pass: true } } },
+  'g.js::conocido': { tools: { claude: { pass: false, failures: ['x'], known_gap: { closes: 'W1' } } } },
+} }, over);
+
+test('T8 WindowsPr_Banco_RojoNuevoEsHallazgo @story-10.25 @ac-4 @ac-13', () => {
+  const ok = W.benchOutcome({ code: 0, rep: benchRep(), out: '', what: 'el banco, parte 1 de 6' });
+  assert.strictEqual(ok.status, 'ok');
+  assert.match(ok.detail, /10 casos corridos · 3 salteados por sistema · 0 no medidos · 1 rojos conocidos/);
+  const rep = benchRep({ failed: 1 });
+  rep.results['h.js::nuevo'] = { tools: { claude: { pass: false, failures: ['NO bloqueó (exit=0, sin decision:block)'] } } };
+  const red = W.benchOutcome({ code: 1, rep, out: '', what: 'el banco, parte 2 de 6' });
+  assert.strictEqual(red.status, 'finding');
+  assert.match(red.detail, /h\.js::nuevo: NO bloqueó/);
+  assert.doesNotMatch(red.detail, /g\.js::conocido/, 'un hueco conocido no es un rojo nuevo');
+  // un hueco que ya no se reproduce también es rojo, y se nombra
+  const stale = W.benchOutcome({ code: 1, rep: benchRep(), out: '🔻 HUECO QUE YA NO SE REPRODUCE: g.js::x (lo cerraba W1) salió verde', what: 'el banco' });
+  assert.strictEqual(stale.status, 'finding');
+  assert.match(stale.detail, /HUECO QUE YA NO SE REPRODUCE: g\.js::x/);
+  // en block, el paso rojo pone roja la parte
+  const r = report('bench-2-of-6', 'block', []);
+  W.step(r, 'bench', red.status, red.detail);
+  assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
+});
+
+test('T9 WindowsPr_Banco_NoMidio_NoEsVerde @story-10.25 @ac-12', () => {
+  for (const [code, rep] of [[2, null], [3, benchRep({ ran: 0 })], [null, null], [0, null], [0, benchRep({ ran: 0 })]]) {
+    const o = W.benchOutcome({ code, rep, out: 'NO MEDIDO: falta Git for Windows', what: 'el banco' });
+    assert.strictEqual(o.status, 'not_measured', `salió ${code}`);
+    const r = report('bench-1-of-6', 'block', []);
+    W.step(r, 'bench', o.status, o.detail);
+    assert.strictEqual(W.verdict(r, { isWin: true }).code, 1, 'en Windows, no medido es rojo');
+  }
+});
+
+test('T10 WindowsPr_FrenosPorConsola_CuentaYNombra @story-10.25 @ac-7 @ac-8', () => {
+  const guards = { total: 4, measured: ['a.js', 'b.js'], declaredOut: [{ hook: 'prod.js', so: ['darwin'] }], knownGaps: [], unmeasured: [{ hook: 'c.js', case: 'c.js::frena', why: ['NO bloqueó'] }] };
+  const o = W.benchOutcome({ code: 1, rep: benchRep({ guards }), out: '', what: 'los frenos por pwsh' });
+  assert.strictEqual(o.status, 'finding');
+  assert.match(o.detail, /frenos con un caso medido: 2 de 4/);
+  assert.match(o.detail, /freno sin medir: c\.js/);
+  // con su hueco declarado, el mismo freno no es hallazgo
+  const conHueco = Object.assign({}, guards, { unmeasured: [], knownGaps: [{ hook: 'c.js', closes: 'T-712', note: 'PowerShell no pasa el 2' }] });
+  assert.strictEqual(W.benchOutcome({ code: 0, rep: benchRep({ guards: conHueco }), out: '', what: 'los frenos por pwsh' }).status, 'ok');
+  // el reporte nombra lo que no midió, por consola
+  const r = report('brakes-by-shell', 'block', [['brakes-pwsh', 'finding'], ['brakes-gitbash', 'ok']]);
+  r.guards = { pwsh: Object.assign({ wall_ms: 60000 }, guards) };
+  const md = W.renderMarkdown(r, W.verdict(r, { isWin: true }));
+  assert.match(md, /Frenos por pwsh: 2 de 4 con un caso medido en Windows/);
+  assert.match(md, /❌ c\.js: sin medir/);
+  assert.match(md, /⏭ prod\.js: declarado sólo para darwin/);
+  // los dos pasos, uno por consola
+  assert.deepStrictEqual(W.STEP_IDS['brakes-by-shell'], ['brakes-pwsh', 'brakes-gitbash']);
+  assert.deepStrictEqual(W.benchPart('bench-6-of-6'), { i: 6, n: 6 });
+  assert.ok(!W.SCENARIOS.some((s) => s.startsWith('bench-')), 'el banco entero no va en el pedido');
+});
+
+test('T13 WindowsPr_NucleoDeSuites_NoCambia @story-10.25 @ac-16', () => {
+  // las suites de los frenos siguen en cuatro partes, en cada pedido, y avisan hasta llegar a 0 rojas
+  assert.deepStrictEqual([...W.BRAKE_SCENARIOS], ['brake-suites-1-of-4', 'brake-suites-2-of-4', 'brake-suites-3-of-4', 'brake-suites-4-of-4']);
+  for (const sc of W.BRAKE_SCENARIOS) assert.ok(W.SCENARIOS.includes(sc), `${sc} va en el pedido`);
+  assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
+});
