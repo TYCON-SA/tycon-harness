@@ -254,7 +254,8 @@ test('ConstanciasTocadas_LaRutaRealDeCadaRutaUnaVez (T-1213)', (t) => {
   const { constanciasTocadas } = require(path.join(__dirname, '..', 'lib', 'bash-gate-records.js'));
   const orig = arbol.realPath;
   let n = 0;
-  arbol.realPath = function (p) { if (String(p) === '/dev/null') n++; return orig.apply(this, arguments); };
+  // en Windows la ruta llega resuelta, con la unidad y barras invertidas (`D:\dev\null`)
+  arbol.realPath = function (p) { if (/^(?:[A-Za-z]:)?[\\/]dev[\\/]null$/.test(String(p))) n++; return orig.apply(this, arguments); };
   let out;
   try {
     out = constanciasTocadas(Array.from({ length: 200 }, (_, i) => `echo ${i} > /dev/null`).join('\n'), dir, path.join(dir, 'estado'));

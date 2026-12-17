@@ -80,6 +80,8 @@ const DE_WINDOWS = process.platform === 'win32';
 const w = (p) => (DE_WINDOWS ? p : `C:${p.split('/').join('\\')}`);
 /** La misma, con `/`: como la escribe quien corre el comando en el bash de Git. */
 const b = (p) => w(p).split('\\').join('/');
+/** Una ruta de esta máquina como va escrita en un comando: en Windows con `/`, en el resto tal cual. */
+const sh = (p) => (DE_WINDOWS ? p.split('\\').join('/') : p);
 /** El entorno del freno con la casa y la temporal dadas, y el simulador cargado fuera de Windows. */
 function entornoDeWindows(t, env, casa, temporal = fs.realpathSync(os.tmpdir())) {
   // casa-de-prueba: la casa ya es la del mundo de prueba; acá sólo se reescribe como la ve Windows (letra y `\`)
@@ -200,7 +202,9 @@ test('ComodinEnCarpetaProtegida_SigueFrenando @fix-T-1067', (t) => {
 // estado (`*-index.json`) borraban el índice de producción sin que el freno lo viera (T-1069)
 test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
   const m = mundo(t);
-  const e = m.estado;
+  // en el comando, las rutas van como las escribe quien lo corre en el bash de Git: con `/`. Con las barras invertidas
+  // de Windows sin comillas el shell las lee como escapes: la ruta deja de ser la del estado y el comodín pasa, con razón
+  const e = sh(m.estado);
   for (const [cmd, cwd] of [
     [`rm ${e}/[p]roduction-index.json`],
     [`rm ${e}/produc[ct]ion-index.json`],
@@ -211,7 +215,7 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm ${e}/*.json`],
     [`rm ${e}/*-memory.*`],
     [`cd ${e} && rm [p]roduction-index.json`],
-    [`rm *-firewall.json`, e],
+    [`rm *-firewall.json`, m.estado],
     [`echo x > ${e}/[p]roduction-index.json`],
     [`rm "$(ls ${e}/[p]roduction-*)"`],
     [`rm "$(ls ${e}/*-index.json)"`],
@@ -237,7 +241,7 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`X=p[r${'A'.repeat(600)}]oduction-index.json; rm ${e}/$X`],
     [`rm -rf .tyco[n${'A'.repeat(600)}]`, m.casa],
     // un patrón guardado en una variable tiene sus comillas como letras: no unen dos clases
-    [`X=[p\\"]roduction-index.jso[n\\"]; rm ${m.pipeline}/$X`],
+    [`X=[p\\"]roduction-index.jso[n\\"]; rm ${sh(m.pipeline)}/$X`],
     [`X=[p\\"]roduction-index.jso[n\\"]; rm ${e}/$X`],
     [`X=[p\\$\\(]roduction-index.jso[n\\)]; rm ${e}/$X`],
     // con una expansión o comillas adentro, la clase es cualquier letra y la lectura sigue: ve las barras de una variable
@@ -287,7 +291,7 @@ test('NombreProtegidoDeletreadoConComodines_Frena @fix-T-1069', (t) => {
     [`rm ${'[[:alpha:]]'.repeat(7)}ion-index.json`],
     // fuera de la carpeta del estado cuenta el nombre, como el literal
     [`rm [p]roduction-index.json`],
-    [`rm ${m.repo}/produc[ct]ion-memory.json`],
+    [`rm ${sh(m.repo)}/produc[ct]ion-memory.json`],
     [`rm "$(ls [p]roduction-*)"`],
   ]) {
     const r = decide(m, cmd, cwd);

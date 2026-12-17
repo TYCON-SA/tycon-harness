@@ -306,6 +306,62 @@ test('Probe_Inventory_AbsentToolIsAFact_FailedLookupIsAnError', () => {
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: una sola pregunta de 20 s al buscador. En una máquina de la CI recién prendida `where` no contestó a
+// tiempo por git, node ni pwsh, y el ensayo de Windows salió rojo («no pude medir») sin haber medido nada
+test('Probe_Inventory_FinderThatTimesOut_IsAskedOnceMoreWithMoreTime @fix-T-1546', () => {
+  const asked = [];
+  const slowFirst = (bin, args, opts) => {
+    asked.push([bin, args.join(' '), opts.timeoutMs]);
+    return asked.length === 1 ? { exit: null, stdout: '', stderr: '', error: 'ETIMEDOUT', timed_out: true } : { exit: 0, stdout: 'C:\\Git\\cmd\\git.exe\r\n', stderr: '', error: null, timed_out: false };
+  };
+  const where = inventory.locate('git', { platform: 'win32', env: {}, finder: (name, o) => inventory.systemFinder(name, Object.assign({ run: slowFirst }, o)) });
+  assert.deepStrictEqual([where.state, where.locations], ['present', ['C:\\Git\\cmd\\git.exe']]);
+  const waits = [...inventory.FINDER_TIMEOUTS_MS];
+  assert.deepStrictEqual(asked, [['where.exe', 'git', waits[0]], ['where.exe', 'git', waits[1]]]);
+  assert.ok(waits.length >= 3 && waits.every((ms, i) => i === 0 || ms === waits[i - 1] * 2), `cada pregunta espera el doble que la anterior: ${waits}`);
+  // el que contesta a la primera no se pregunta dos veces, tampoco cuando contesta «no está»
+  const once = [];
+  const absent = inventory.locate('jq', { platform: 'win32', env: {}, finder: (name, o) => inventory.systemFinder(name, Object.assign({ run: (bin, args) => { once.push(args[0]); return { exit: 1, stdout: '', stderr: 'INFO: no se encontró', error: null, timed_out: false }; } }, o)) });
+  assert.deepStrictEqual([absent.state, once], ['absent', ['jq']]);
+  // el que no contesta nunca sigue siendo «no pude preguntar», nunca «no está», y no se le pregunta sin fin
+  let times = 0;
+  const never = inventory.locate('git', { platform: 'win32', env: {}, finder: (name, o) => inventory.systemFinder(name, Object.assign({ run: () => { times += 1; return { exit: null, stdout: '', stderr: '', error: 'ETIMEDOUT', timed_out: true }; } }, o)) });
+  assert.deepStrictEqual([never.state, times], ['error', waits.length]);
+  assert.match(never.reason, /no pude preguntar dónde está git: ETIMEDOUT/);
+});
+
+// 🔴 Falla con: 10 s fijos de espera al archivo de puertos. En una máquina de la CI recién prendida el servidor de juguete
+// no llegó a escribirlo, el ensayo salió rojo («no pude ensayar») y sacó de la cola un pedido sano. Y con una espera fija
+// más larga: un servidor que murió al arrancar se esperaría entera
+test('ToyServer_SlowStart_IsWaitedWhileAlive_DeadOneIsToldAtOnce @fix-T-1546', (t) => {
+  const TL = require(path.join(DIR, 'toy-lab.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toy-server-slow-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const elapsed = (fn) => { const t0 = process.hrtime.bigint(); const out = fn(); return [out, Number(process.hrtime.bigint() - t0) / 1e6]; };
+  // un servidor que tarda en arrancar (un módulo cargado antes lo frena 2,5 s, más que una mirada a si sigue vivo) se
+  // espera, y contesta dónde escucha
+  const slow = path.join(dir, 'slow.js');
+  fs.writeFileSync(slow, "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500);\n");
+  const env = Object.assign({}, process.env, { NODE_OPTIONS: `--require ${JSON.stringify(slow.split(path.sep).join('/'))}` });
+  const started = TL.startAzure({ dir: path.join(dir, 'slow'), bare: path.join(dir, 'no-such.git'), env, pat: 'x' });
+  t.after(() => { if (started.stop) started.stop(); });
+  assert.ok(!started.problem, started.problem);
+  assert.match(started.url, /^http:\/\/127\.0\.0\.1:\d+/);
+  // el que murió al arrancar se dice a los pocos segundos, con el techo de fábrica (minutos) y lo que dijo al caerse
+  assert.ok(TL.PORTS_WAIT_MS >= 3 * 60 * 1000, `el techo cubre una máquina lenta: ${TL.PORTS_WAIT_MS} ms`);
+  const broken = Object.assign({}, process.env, { NODE_OPTIONS: '--require ./no-such-module.js' });
+  const [dead, ms] = elapsed(() => TL.startAzure({ dir: path.join(dir, 'dead'), bare: path.join(dir, 'no-such.git'), env: broken, pat: 'x' }));
+  assert.match(dead.problem || '', /el Azure DevOps de juguete no dejó su archivo de puertos: terminó a los \d+ s sin escribirlo .*lo que dijo: .*no-such-module/);
+  assert.ok(ms < 20000, `no esperó el techo: ${Math.round(ms)} ms`);
+  // el que sigue vivo y no lo escribe llega al techo que le den, y se dice que seguía vivo
+  const short = TL.startAzure({ dir: path.join(dir, 'short'), bare: path.join(dir, 'no-such.git'), env, pat: 'x', waitMs: 300 });
+  assert.match(short.problem || '', /el Azure DevOps de juguete no dejó su archivo de puertos: seguía vivo a los \d+ s .* y no dijo nada/);
+  // quién dice que murió: en Windows el sistema, por el pid; en el resto, el estado que da `ps`
+  assert.strictEqual(TL.serverGone(process.pid), false, 'este proceso está vivo');
+  assert.deepStrictEqual(['Z+', 'S', ''].map((stat) => TL.serverGone(1, { platform: 'linux', run: () => ({ exit: stat ? 0 : 1, stdout: `${stat}\n`, error: null }) })), [true, false, true]);
+  assert.strictEqual(TL.serverGone(1, { platform: 'linux', run: () => ({ exit: null, stdout: '', error: 'ENOENT' }) }), false, 'sin `ps` no se sabe: sigue la espera, con su techo');
+});
+
 // ═══ T3 ════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 test('Probe_CountHooks_NamesMissingDuplicatedMisplacedAndDangling', () => {
