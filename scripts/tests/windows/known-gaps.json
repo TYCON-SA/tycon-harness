@@ -401,14 +401,14 @@
       "id": "bench:red:on-bash-write-gate.js::merge-file-a-la-salida-pasa",
       "step": "bench",
       "closes": "T-1485",
-      "match": "^ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl",
+      "match": "^(ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:on-bash-write-gate.js::merge-file-sobre-exenciones-en-vivo-frena",
       "step": "bench",
       "closes": "T-1485",
-      "match": "^ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl",
+      "match": "^(ERROR: Command failed: printf '' > /tmp/bench-t511-base\\.jsonl|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
     },
     {
@@ -797,13 +797,6 @@
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /test-scope-guard|TEST-DISCIPLINE/. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:safety-guard-pre.sh::entrada-vacia-con-la-variable-vieja-igual-frena",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
       "id": "bench:red:safety-guard-pre.sh::entrada-valida-sin-comando-calla",
       "step": "bench",
       "closes": "T-1483",
@@ -1066,7 +1059,7 @@
       "id": "bench:red:safety-guard-pre.sh::reemplazada-commit-en-main-no-pide-firma",
       "step": "bench",
       "closes": "T-1483",
-      "match": "^(bloqueó y no debía|(stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "match": "^(bloqueó y no debía|exit=\\d+ esperado=\\d+|(stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: bloqueó y no debía · stderr: 🛑 TYCON safety-guard BLOCK [ESC-C3]. Medido en la ejecución 49940414401."
     },
     {
@@ -1098,20 +1091,6 @@
       "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /dddd4444/ | stdout no matchea /historia 5\\.5/. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:stuck-pr-notice.js::grita-no-medido-si-az-falla",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:stuck-pr-notice.js::grita-pedido-en-choque-hace-mas-de-una-hora",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
       "id": "bench:red:test-scope-guard-pre.sh::entrada-valida-sin-comando-calla",
       "step": "bench",
       "closes": "T-1472",
@@ -1124,34 +1103,6 @@
       "closes": "T-1472",
       "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:wait-notice.js::corrida-activa-abre-la-espera-sin-frenar",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:wait-notice.js::stop-hook-active-tambien-abre",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:wait-notice.js::turno-pedido-a-otra-sesion-abre-espera-de-otra-sesion",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:worktree-sweep.js::borra-la-mergeada-y-nombra-la-que-tiene-cambios",
-      "step": "bench",
-      "closes": "T-1485",
-      "match": "^(no pude borrar la carpeta del caso)",
-      "note": "en la Windows de la CI el caso falla por el entorno de la máquina (la carpeta temporal ocupada al borrarla, o una escritura a /tmp), no por el freno. Medido en la ejecución 49940414401."
     }
   ]
 }

@@ -739,7 +739,10 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // no se puede borrar, se dice por stderr (los caminos que ya devolvieron su resultado no ven este `failures`) y el
     // caso sale rojo
     restorePermissions(sandbox);
-    try { fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (e) {
+    // en Windows un proceso que el caso lanzó puede tener la carpeta ocupada (EBUSY) unos segundos después de terminar:
+    // ahí se reintenta más, y sólo cuesta tiempo cuando el borrado falla
+    const retries = process.platform === 'win32' ? { maxRetries: 15, retryDelay: 200 } : { maxRetries: 3, retryDelay: 100 };
+    try { fs.rmSync(sandbox, { recursive: true, force: true, ...retries }); } catch (e) {
       const why = `no pude borrar la carpeta del caso (${sandbox}): ${(e && (e.code || e.message)) || e}`;
       process.stderr.write(`⚠ banco: ${why}\n`);
       failures.push(why);
