@@ -291,9 +291,20 @@
     {
       "id": "bench:red:git-pre-push-global.sh::calla-en-un-arbol-del-arnes-hacia-azure",
       "step": "bench",
-      "closes": "T-1477",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
+      "closes": "T-1520",
+      "intermittent": true,
+      "until": "2027-01-16",
+      "match": "^(stderr matchea .* y no debía)$",
+      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 49940414401 y 49969762994, verde en 50049173255 y 50052626345, sin que el gancho cambie. En la VM del laboratorio calla siempre."
+    },
+    {
+      "id": "bench:red:git-pre-push-global.sh::calla-en-un-repo-de-producto-hacia-un-remoto-publico",
+      "step": "bench",
+      "closes": "T-1520",
+      "intermittent": true,
+      "until": "2027-01-16",
+      "match": "^(stderr matchea .* y no debía)$",
+      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 50049173255 y 50057551791, de dos pedidos que no tocan el gancho, y verde en las demás. En la VM del laboratorio calla siempre."
     },
     {
       "id": "bench:red:harness-startup.js::copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0",
