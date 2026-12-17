@@ -872,7 +872,7 @@ function cmdAdhoc(sub, payloadJson) {
         const conLosDos = [...allowedFiles, ...delControl.faltan].sort();
         console.error([
           `marker.js adhoc set: la lista nombra ${delControl.controles.length === 1 ? 'un control nuevo' : `${delControl.controles.length} controles nuevos`} (${delControl.controles.slice(0, 5).map(rel).join(', ')}${delControl.controles.length > 5 ? ', …' : ''}) y no nombra ${delControl.faltan.map(rel).join(' ni ')}: no pedí la firma.`,
-          '  Un control nuevo se clasifica en el inventario de controles y entra al archivo de los dueños del código, que se vuelve a generar; las pruebas del arnés lo piden después, y sumarlos entonces es otra firma.',
+          '  Un control nuevo se clasifica en el inventario de controles y entra al archivo que dice quién aprueba cada control, que se vuelve a generar; las pruebas del arnés lo piden después, y sumarlos entonces es otra firma.',
           `  Pedilo una sola vez con ellos: "allowedFiles": ${JSON.stringify(conLosDos.map(rel))}`,
           '  Si al final no hace falta tocarlos, no pasa nada: la lista es un tope, no una obligación.',
         ].join('\n'));
