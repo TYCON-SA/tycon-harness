@@ -33,5 +33,5 @@ if (papel === 'madre') {
   vigia(Number(resto[0]), resto.slice(1));
 } else {
   process.stderr.write('uso: detach-hook.js madre|vigia …\n');
-  process.exit(2);
+  process.exitCode = 2;
 }
