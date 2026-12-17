@@ -1661,6 +1661,12 @@
       "requiere": []
     },
     {
+      "__nota": "el lector de variables del freno de escrituras no pierde las variables por el destino de la redirección de un printf ni por un subíndice entre comillas (seis frenos de más del corpus de comandos reales)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1504.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/replace-section.test.js",
       "requiere": []
