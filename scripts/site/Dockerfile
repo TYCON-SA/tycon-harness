@@ -16,7 +16,9 @@
 # 🔴 Poné SITE_DATA_DIR en un VOLUMEN: `docker run -v sitio-datos:/data -e SITE_DATA_DIR=/data …`. Ahí quedan el espejo
 # del buzón, el clon de operaciones y el último bueno de la configuración. Sin volumen, cada reinicio vuelve a bajar
 # el buzón entero, y la pestaña Corridas dice «no medido» hasta que termina.
-FROM node:24.22.0-alpine3.24@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+# Baja del espejo público de las imágenes oficiales, no del registro de origen: la misma imagen con la misma huella, sin
+# el límite de bajadas sin cuenta, que corta con «429 Too Many Requests» en una máquina compartida de CI.
+FROM public.ecr.aws/docker/library/node:24.22.0-alpine3.24@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
 
 # los paquetes del sistema al día (la base trae los de su fecha), git para leer los repos, y fuera lo que el sitio no
 # usa: npm, npx, yarn y corepack traen sus propios módulos (tar, glob…) y con ellos sus vulnerabilidades
