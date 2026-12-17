@@ -515,7 +515,8 @@ EN_EL_SERVIDOR=""
 if [ "$DECLARADAS" = "__no-se-pudo-leer__" ]; then
   echo "   no pude leer las opciones que declara el plugin.json del paquete: no comparo"
 elif [ "$(codigo "$CFG")" != "200" ] \
-  || ! EN_EL_SERVIDOR=$(cuerpo "$CFG" | jq -r 'if type == "array" then [.[] | .key | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))] | unique | .[] else error("no es una lista") end' 2>/dev/null); then
+  || ! EN_EL_SERVIDOR=$(cuerpo "$CFG" | jq -r 'if type == "array" then [.[] | .key | select(type == "string" and length > 0 and (test("[[:cntrl:]]") | not))] | unique | .[] else error("no es una lista") end' 2>/dev/null) \
+  || ! ILEGIBLES=$(cuerpo "$CFG" | jq -r '[.[] | select((.key | type) != "string" or (.key | length) == 0 or (.key | test("[[:cntrl:]]")))] | length' 2>/dev/null); then
   echo "   no pude leer qué opciones tiene el servidor para esta versión (HTTP $(codigo "$CFG")): no comparo"
 else
   NO_DECLARADAS=""
@@ -523,9 +524,11 @@ else
     [ -n "$k" ] || continue
     printf '%s\n' "$DECLARADAS" | grep -qxF -- "$k" || NO_DECLARADAS="${NO_DECLARADAS:+$NO_DECLARADAS, }$(una_linea "$k")"
   done <<< "$EN_EL_SERVIDOR"
+  # una clave que no se pudo leer no se compara, y se dice: no es «declarada»
+  [ "${ILEGIBLES:-0}" = "0" ] || aviso "el servidor ($ENTORNO) tiene $ILEGIBLES opción(es) de $NOMBRE_PLUGIN con un nombre que no se puede leer (vacío, que no es texto o con caracteres de control): no las comparé con plugin.json.example"
   if [ -n "$NO_DECLARADAS" ]; then
     aviso "el servidor ($ENTORNO) tiene opciones de $NOMBRE_PLUGIN que plugin.json.example no declara: $NO_DECLARADAS — sumalas a defaultSettings del .example, con valor vacío o uno que no sea secreto: un servidor nuevo no las crea"
-  else
+  elif [ "${ILEGIBLES:-0}" = "0" ]; then
     echo "   ninguna: el plugin.json.example declara todas las que tiene el servidor"
   fi
 fi
