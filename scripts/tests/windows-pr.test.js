@@ -694,6 +694,62 @@ test('T8 WindowsPr_Banco_RojoNuevoEsHallazgo @story-10.25 @ac-4 @ac-13', () => {
   assert.strictEqual(W.verdict(r, { isWin: true }).code, 1);
 });
 
+// 🔴 Falla con: la CI dice «stderr matchea /./ y no debía» y no lo que el caso escribió, y un hueco intermitente que
+//    esta vez falló pasa sin que nadie vea por qué: la causa no se puede leer en ninguna ejecución (17/12, T-1520).
+test('T8b @fix-T-1520 WindowsPr_Banco_DiceLoQueElCasoEscribio — el rojo y el intermitente traen lo que salió', () => {
+  const rep = benchRep({ failed: 1 });
+  rep.results['h.sh::debia-callar'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: 'bash.exe: warning: could not find /tmp' } } } };
+  const red = W.benchOutcome({ code: 1, rep, out: '', what: 'el banco, parte 5 de 6' });
+  assert.strictEqual(red.status, 'finding');
+  assert.match(red.detail, /h\.sh::debia-callar: stderr matchea \/\.\/ y no debía · salió: stderr «bash\.exe: warning: could not find \/tmp»/);
+  // el resumen del pedido es público: la muestra sale sin claves, sin la credencial de una dirección y sin formato
+  const key = ['gh', 'p_', 'a'.repeat(36)].join('');
+  const dirty = `fatal: https://user:${key}@example.invalid/x.git <b> [x](y) \`z\` @alguien ${key}`;
+  const clean = W.safeSample(dirty);
+  assert.doesNotMatch(clean, /ghp_|user:|[`<>[\]@]/);
+  assert.match(clean, /fatal: https:\/\/\*\*\* example\.invalid\/x\.git/);
+  assert.strictEqual(W.safeSample('x'.repeat(300)).length, 200);
+  // una clave con arroba adentro se tapa hasta la última arroba antes de la ruta, y de una llave privada no queda el cuerpo
+  assert.doesNotMatch(W.safeSample('https://user:p@ss@example.invalid/x'), /ss|user/);
+  assert.doesNotMatch(W.safeSample(`antes ${['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ')}\nMIIEcuerpo\n`), /MIIE|PRIVATE/);
+  assert.strictEqual(W.safeSample(undefined), '');
+  // una salida enorme no lo deja buscando minutos, y la clave que el tope parte por la mitad no se muestra
+  assert.strictEqual(W.safeSample('ab '.repeat(400000)).length, 200);
+  assert.strictEqual(W.safeSample('a'.repeat(1000000)), '');
+  for (const pad of [' '.repeat(3990), `x${' '.repeat(3979)}`, 'x '.repeat(1990)]) assert.doesNotMatch(W.safeSample(`inicio${pad}${key} fin`), /ghp_|aaaa/);
+  assert.doesNotMatch(W.safeSample(`https://${'c'.repeat(3950)}@example.invalid/x ${key} fin`), /ghp_|aaaa|cccc/);
+  const leaky = benchRep({ failed: 1 });
+  leaky.results['h.sh::debia-callar'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: dirty } } } };
+  assert.doesNotMatch(W.benchOutcome({ code: 1, rep: leaky, out: '', what: 'el banco' }).detail, /ghp_|user:/);
+  // un rojo sin muestra queda como siempre
+  assert.deepStrictEqual(W.benchReds({ results: { 'a.js::b': { tools: { claude: { pass: false, failures: ['exit=2 esperado=0'] } } } } }), ['a.js::b: exit=2 esperado=0']);
+  // un intermitente que esta vez falló: el paso sigue verde y lo muestra, con su ficha y lo que escribió
+  const flaky = benchRep();
+  flaky.results['h.sh::a-veces'] = { tools: { claude: { pass: false, failures: ['stderr matchea /./ y no debía'], muestra: { stderr: 'algo' }, known_gap: { closes: 'T-1520', note: 'n', intermittent: true } } } };
+  const ok = W.benchOutcome({ code: 0, rep: flaky, out: '', what: 'el banco, parte 5 de 6' });
+  assert.strictEqual(ok.status, 'ok');
+  assert.match(ok.detail, /- intermitente, esta vez rojo \(lo cierra T-1520\) — h\.sh::a-veces: stderr matchea \/\.\/ y no debía · salió: stderr «algo»/);
+  // un hueco conocido que no es intermitente no se lista, y uno intermitente en verde tampoco
+  assert.doesNotMatch(ok.detail, /g\.js::conocido/);
+  flaky.results['h.sh::a-veces'].tools.claude = { pass: true };
+  assert.deepStrictEqual(W.benchIntermittent(flaky), []);
+  // uno salteado o sin medir no «falló esta vez»
+  for (const extra of [{ skipped: true }, { nomedido: true }]) {
+    flaky.results['h.sh::a-veces'].tools.claude = { pass: false, failures: ['x'], known_gap: { closes: 'T-1520', intermittent: true }, ...extra };
+    assert.deepStrictEqual(W.benchIntermittent(flaky), [], JSON.stringify(extra));
+  }
+  // el aviso del banco de que una marca está por vencer, o venció, llega al paso verde: se ve y no frena
+  const soon = W.benchOutcome({ code: 0, rep: benchRep(), out: 'x\n⚠️ HUECO INTERMITENTE POR VENCER: h.sh::a-veces vale hasta el 2026-12-20 (lo cierra T-1520) — después\n⚠️ HUECO INTERMITENTE VENCIDO: h.sh::otro valía hasta el 2026-12-01 (lo cierra T-9)\n', what: 'el banco' });
+  assert.strictEqual(soon.status, 'ok');
+  assert.match(soon.detail, /- ⚠️ HUECO INTERMITENTE POR VENCER: h\.sh::a-veces vale hasta el 2026-12-20 \(lo cierra T-1520\)/);
+  assert.match(soon.detail, /- ⚠️ HUECO INTERMITENTE VENCIDO: h\.sh::otro/);
+  // sólo el renglón propio del banco: el mismo texto en medio de la salida de un caso no entra, y el aviso sale saneado
+  const forged = W.benchOutcome({ code: 0, rep: benchRep(), out: `✅ caso · salió: stderr «⚠️ HUECO INTERMITENTE VENCIDO: x ${key}»\n⚠️ HUECO INTERMITENTE VENCIDO: h.sh::otro ${key} <b>\n`, what: 'el banco' });
+  assert.doesNotMatch(forged.detail, /ghp_|<b>|salió/);
+  assert.strictEqual((forged.detail.match(/HUECO INTERMITENTE/g) || []).length, 1);
+  assert.doesNotMatch(W.benchOutcome({ code: 0, rep: benchRep(), out: '🟡 HUECO INTERMITENTE: h.sh::a-veces (lo cierra T-1520) salió verde esta vez', what: 'el banco' }).detail, /HUECO INTERMITENTE/, 'el que pasó sin estar por vencer no suma ruido');
+});
+
 test('T9 WindowsPr_Banco_NoMidio_NoEsVerde @story-10.25 @ac-12', () => {
   for (const [code, rep] of [[2, null], [3, benchRep({ ran: 0 })], [null, null], [0, null], [0, benchRep({ ran: 0 })]]) {
     const o = W.benchOutcome({ code, rep, out: 'NO MEDIDO: falta Git for Windows', what: 'el banco' });
