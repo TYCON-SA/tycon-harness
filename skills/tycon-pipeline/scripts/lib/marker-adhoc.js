@@ -795,6 +795,15 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(pedidaLista.problema, { harness: enElArnes() })}`);
       process.exit(2);
     }
+    // entradas que nombran otro repo de la máquina que no está al lado: antes de pedir la firma, que si no firma rutas
+    // que nadie edita (T-1519)
+    const avisosDeLaRaiz = [];
+    const deOtroRepo = LISTA.deOtroRepo(pedidaLista.sinCarpeta, { avisos: avisosDeLaRaiz });
+    for (const aviso of avisosDeLaRaiz) console.error(`⚠️  marker.js adhoc set: ${aviso}.`);
+    if (deOtroRepo.length) {
+      console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(LISTA.textoDeOtroRepo(deOtroRepo, { cwd: carpetaDeLaLista }), { harness: enElArnes() })}`);
+      process.exit(2);
+    }
     const allowedFiles = pedidaLista.lista;
     // una lista fuera de todo repo casi siempre es un pedido desde otra carpeta: cada edición real va a frenar
     if (pedidaLista.sinRepo && pedidaLista.sinRepo.length) {

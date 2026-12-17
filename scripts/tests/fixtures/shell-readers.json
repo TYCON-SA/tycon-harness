@@ -1,0 +1,1388 @@
+{
+  "__doc": "Los catorce lectores de comandos del arnés y cómo se comparan contra el corpus (scripts/tests/fixtures/shell-corpus.jsonl). Cada lector tiene un adaptador en scripts/tests/lib/shell-readers.js o el motivo de por qué no lo tiene. Cada excepción es una forma del corpus en la que un lector parte distinto, con su motivo y su clase: «a-proposito» (es su contrato) o «defecto-conocido» (lee mal, y se arregla en su freno; al arreglarlo, la prueba pide sacar la excepción). Casos: scripts/tests/shell-readers-differential.test.js",
+  "lectores": [
+    {
+      "nombre": "shell-parse",
+      "archivo": "scripts/lib/shell-parse.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "shell-parse-copia-produccion",
+      "archivo": "scripts/production/guard-libs/lib/shell-parse.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "command-tokens",
+      "archivo": "scripts/lib/command-tokens.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "command-reader",
+      "archivo": "integrations/github/scripts/command-reader.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "bash-gate-words",
+      "archivo": "skills/tycon-pipeline/scripts/lib/bash-gate-words.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "command-vars",
+      "archivo": "skills/tycon-pipeline/scripts/lib/command-vars.js",
+      "sin_adaptador": "no parte el comando: lee las asignaciones y quita los cuerpos de los heredocs, sobre los segmentos que le da quien lo llama"
+    },
+    {
+      "nombre": "marker-command",
+      "archivo": "skills/tycon-pipeline/scripts/lib/marker-command.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "save-brake",
+      "archivo": "skills/tycon-pipeline/scripts/lib/save-brake.js",
+      "adaptador": true,
+      "nota": "sus palabras (`palabrasDelShell`) sobre los segmentos del lector común"
+    },
+    {
+      "nombre": "stash-guard",
+      "archivo": "skills/tycon-pipeline/scripts/lib/stash-guard.js",
+      "adaptador": true,
+      "nota": "sus palabras (`palabras`) sobre los segmentos del lector común, que es como las usa"
+    },
+    {
+      "nombre": "chained-add",
+      "archivo": "skills/tycon-pipeline/scripts/lib/chained-add.js",
+      "adaptador": true,
+      "nota": "lo que expandiría el shell lo declara ilegible (`null`): no adivina"
+    },
+    {
+      "nombre": "known-secrets",
+      "archivo": "scripts/lib/known-secrets.js",
+      "sin_adaptador": "no lee comandos: tapa los secretos conocidos en un texto cualquiera"
+    },
+    {
+      "nombre": "bg-permission-shapes",
+      "archivo": "scripts/lib/bg-permission-shapes.js",
+      "sin_adaptador": "no tiene partidor propio: usa el del lector común"
+    },
+    {
+      "nombre": "on-deprecated-edit",
+      "archivo": "skills/tycon-pipeline/scripts/on-deprecated-edit.js",
+      "adaptador": true
+    },
+    {
+      "nombre": "safety-guard-pre",
+      "archivo": "scripts/hooks/safety-guard-pre.sh",
+      "sin_adaptador": "está en bash y lee con una expresión por regla, sin un partidor que se pueda llamar: se mide por lo que decide, con los casos del banco y sus variantes"
+    }
+  ],
+  "excepciones": [
+    {
+      "lector": "bash-gate-words",
+      "forma": "ansi-c",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "printf $'uno\\'; cd ${FIXTURE}/work-clone; dos\\n'; git add -A",
+        "printf $'uno\\'; cd no-es-un-comando; dos\\n' >/dev/null; cd \"${FIXTURE}/work-clone\" && git add -A",
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "asignacion",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "A=1 B='x y' git commit -m z"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "barra",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "git -C C:\\Users\\dev\\acme\\ commit --no-verify -m x",
+        "rm -f \\\" ~/.claude/.tycon-pipeline/production-{index,memory}.json \\\"",
+        "echo a\\ b \\; c",
+        "git push origin\\ main"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "bash-c",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "bash -c \"for f in specs/story-1.1.md; do echo x > \\$f; done\"",
+        "bash -c \"true; cd ${FIXTURE}/work-clone && git add -A\"",
+        "bash -c \"git status --short; git add -A\"",
+        "git grep --open=\"sh -c 'sqlcmd -S localhost -Q \\\"DROP DATABASE acmebase_dev\\\"'\" \"DROP DATABASE\"",
+        "git grep -iO\"sh -c 'sqlcmd -S localhost -Q \\\"DROP DATABASE acmebase_dev\\\"'\" \"DROP DATABASE\"",
+        "sh -c \"cd x && rm -rf y\""
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "case",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "case $x in a|b) echo uno ;; *) echo otro ;; esac"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "comentario",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "git status --short # despues; cd ${FIXTURE}/work-clone\ngit add -A",
+        "git grep -O'sqlcmd -S localhost -Q \"drop database acmebase_dev\" #' x"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "x=`git add -A`",
+        "PR=`az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t`",
+        "F=$(echo ~/.claude/.tycon-pipeline/production-index.json); echo `F=/tmp/a`; rm -f \"$F\""
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "comillas-dobles",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "az sql server firewall-rule update -g ACME -s acme-sql-staging -n abrir --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query=\"{n:name}\""
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "comillas-pegadas",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\" git push origin feature/x",
+        "TYCON_NEW_NAMES=''0 git commit -m x",
+        "git commit -m\"a b\" -- x",
+        "a\"b c\"d 'e f'g"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "comillas-simples",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "gcloud compute ssh vm --command='sqlcmd -S $PROD -Q x'",
+        "git -c alias.r='reset --hard' r"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "grupo",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "heredoc",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cat > ~/.claude/.tycon-pipeline/production-memory.json <<EOF\n{\"hosts\":{}}\nEOF",
+        "cat > /tmp/notas.txt <<EOF\nlimpio: $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "X=$(cat <<EOF\n$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF\n); echo \"$X\" > /tmp/n",
+        "cat > /tmp/n <<EOF\nx $\\\n(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "cat > /tmp/n <<EOF\nx $(rm -f ~/.claude/.tycon-pipeline/production-mem\\\nory.json)\nEOF",
+        "cat > /tmp/n <<EOF\n${X:-$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)}\nEOF",
+        "cat > /tmp/n <<EOF\n`rm -f \\~/.claude/.tycon-pipeline/production-memory.json`\nEOF",
+        "cat > /tmp/n <<EOF\n`echo \\`rm -f ~/.claude/.tycon-pipeline/production-memory.json\\``\nEOF",
+        "cat <<EOF > f\nrm -rf /tmp/x\nEOF"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "heredoc-con-comillas",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "python - <<'PY'\nimport io\nio.open(\"findings.json\", \"w\").write(\"specs/story-1.1.md\")\nPY",
+        "cat > notas.txt <<'EOF'\nhola\nEOF\nwc -l notas.txt",
+        "cat > nota.md <<'EOF'\nNunca hagas git push --force origin main sin hablarlo.\nEOF",
+        "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+        "cat > guion.sh <<'EOF'\ncd \"${FIXTURE}/work-clone\"\nmake\nEOF\ngit add -A",
+        "if true; then cd \"${FIXTURE}/work-clone\" && git add -A && git commit -q -F - <<'EOF'\nfeat: un cambio\n\ncd no es un comando en este renglon\nEOF\nfi",
+        "cat > \"${FIXTURE}/notas.txt\" <<'EOF'\nuna nota: cd no es un comando en este renglon\nEOF\nS=\"${FIXTURE}\"; cd $S/work-clone && git add -A && git diff --cached --stat | tail -1",
+        "cat > \"${FIXTURE}/n.txt\" <<'EOF'\nit's a note; y # esto no es un comentario\nEOF\ngit status --short # un comentario con \"comilla suelta\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'EOF'\ndotnet test\nEOF",
+        "cat <<'EOF'\n$(rm -rf /tmp/x)\nEOF\ngit status"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "heredoc-dos",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cat > casos.txt <<'EOF'\ncat <<EOF\nhola\nEOF\necho corre\nEOF",
+        "cat <<'A' <<\"B\" >/dev/null\nuno; it's\nA\ndos; \"suelta\nB\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'A' <<'B' >/dev/null\nuno\nA\ncd ${FIXTURE}/work-clone\nB\ngit add -A",
+        "cat <<A > /tmp/a; cat > /tmp/b <<B\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B > /tmp/b\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B\na\nA\nb\nB\necho fin"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "heredoc-tab",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tuna nota; it's \"suelta\n\tEOF\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tcd ${FIXTURE}/work-clone\n\tEOF\ngit add -A",
+        "cat > /tmp/n <<-EOF\n\tx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\n\tEOF",
+        "cat <<-EOF\n\tx\n\tEOF\nls"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "llaves",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cd ~/.claude/.tycon-pipeline && node -e '\nconst fs=require(\"fs\"),p=require(\"path\");\nconst roots=[\"timing-history\"]; try{for(const m of fs.readdirSync(\"corridas-buzon\")){if(fs.statSync(p.join(\"corridas-buzon\",m)).isDirectory())roots.push(p.join(\"corridas-buzon\",m));}}catch{}\nlet tot=0,rel=[];\nfor(const r of roots){for(const f of fs.readdirSync(r)){if(!f.endsWith(\".json\"))continue;try{const d=JSON.parse(fs.readFileSync(p.join(r,f),\"utf8\"));if(!d.marker)continue;tot++;const rp=d.marker.repoPath;if(rp&&!p.isAbsolute(rp))rel.push([r,f,rp,d.marker.storyId,d.marker.storyPath,JSON.stringify(Object.keys(d.marker.iterations||{})),JSON.stringify(Object.keys((d.revisores||{}).por_vuelta||{}))]);}catch{}}}\nconsole.log(tot);console.log(rel.map(x=>x.join(\" | \")).join(\"n\"));'"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "proceso",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "diff <(ls a) <(ls b)"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "punto-y-coma",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "node \"${TCG}/scripts/tools/coordination.js\" open --name bench-x --prompt \"Pedí el carril rápido (marker.js adhoc set) con los archivos que toques; nunca marker.js set-autonomous false\"",
+        "node /tmp/otra/scripts/tools/coordination.js open --prompt \"Pedí el carril rápido (marker.js adhoc set) con los archivos que toques; nunca marker.js set-autonomous false\"",
+        "python3 -c 'import os; os.system(\"sqlcmd -Q select\")'",
+        "node -e 'var a=[\"-S\",\"$STAGING\"]; function f(a){require(\"child_process\").spawn(\"sqlcmd\",a)}; f([\"-S\",\"$PROD\"])'",
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD",
+        "find $P/$NI -exec $suma {} \\;",
+        "find $P/$NI -exec cksum {} \\; -exec rm {} \\;",
+        "dotnet run --conn \"Server=$PROD;Database=a\" --note \"Server=$PROD es prod\"",
+        "dotnet ef database update --connection \"Server=$PROD;Database=a\"",
+        "dotnet ef database update --connection \"Server = $PROD ; Database=a\"",
+        "dotnet ef database update --connection \"Data Source=data\\Sub Dir\\app.db;Database=a\"",
+        "echo 'nota; cd ${FIXTURE}/work-clone; fin'; git add -A",
+        "git commit -q -m \"wip: falta probar; cd ${FIXTURE}/work-clone y correr todo\" ; git add -A",
+        "echo \"uno \\\" ; cd ${FIXTURE}/work-clone ; \\\" dos\"; git add -A"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "redireccion",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "find /tmp -maxdepth 0 -exec cksum {} \\; > $P/$NI",
+        "echo \"despues: cd ${FIXTURE}/work-clone && make\" > notas.txt; git add -A",
+        "echo \"; cd ${FIXTURE}/work-clone\" >/dev/null; git add -A"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "redireccion-fd",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "node ~/x/pipeline.js write-findings --story specs/story-1.1.md --repo . 2>&1 | python -c \"\nimport json,sys\nd=json.loads(sys.stdin.read())\nfor k,v in d.items():\n    print(k, '=>', len(v) if isinstance(v,list) else v)\n    for p in (v if isinstance(v,list) else []):\n        print('  -', p.get('rule'))\n\""
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "renglones",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "sqlcmd -S localhost -Q \"drop -- x\ndatabase acmebase_dev\""
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\"",
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js $(echo check-count --trust-ran)",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "echo \"$(basename \"$(gh pr create --title \"lo de Zorblax\" --body \"un cuerpo\")\")\"",
+        "echo \"$(basename \"$(gh pr create --title \"lo de limpio\" --body \"un cuerpo\")\")\"",
+        "echo $(echo $(echo $(echo $(echo $(rm specs/story-1.1.md)))))"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "tuberia",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "node -e 'const bd=/sqlcmd|mssql|psql/i; console.log(bd.test(process.argv[1]))' x",
+        "python3 -c 'import sys; print(sys.argv[1] in [\"sqlcmd\"]); x=1|mssql' x"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "y",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cd /tmp/lab && curl -fsSL -o s.go https://example.invalid/s.go; wc -l s.go; grep -n \"migrate\\|DROP TABLE\\|RENAME TO\" s.go | head -60"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "ansi-c",
+      "clase": "a-proposito",
+      "motivo": "deja `$'…'` como no literal: no lo decodifica",
+      "casos": [
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'",
+        "echo $'a\\tb' x"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "barra",
+      "clase": "defecto-conocido",
+      "motivo": "una comilla escapada (`\\\"`) delante de una palabra con llaves la deja como no literal",
+      "casos": [
+        "rm -f \\\" ~/.claude/.tycon-pipeline/production-{index,memory}.json \\\""
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "case",
+      "clase": "defecto-conocido",
+      "motivo": "lee los patrones de un `case` (`a|b)`) como comandos y tuberías",
+      "casos": [
+        "case $x in a|b) echo uno ;; *) echo otro ;; esac"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "comillas-dobles",
+      "clase": "a-proposito",
+      "motivo": "una palabra con llaves no es literal para él",
+      "casos": [
+        "{sqlcmd,{,}{,}{,}{,}{,}{,}{,}{,}{,}} -S $PROD -Q \"select 1\""
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "heredoc-con-comillas",
+      "clase": "defecto-conocido",
+      "motivo": "con `<<<` pegado al programa (`bash<<<…`), el programa sale como `bash<`",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "llaves",
+      "clase": "a-proposito",
+      "motivo": "una palabra con llaves (`sq{l,l}cmd`) no es literal para él: no la expande, y la comparación no la ve",
+      "casos": [
+        "time -p sq{l,l}cmd -S $PROD",
+        "sq{l,l}cmd -S $PROD -Q \"select 1\"",
+        "sq{l,}cmd -S $PROD",
+        "sudo s{q,q}lcmd -S acme-sql",
+        "xargs sq{l,l}cmd -S $PROD",
+        "b{c,c}p tabla out x.dat -S $PROD",
+        "rm -f a/{b,c}.json",
+        "echo x{1..3}y"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee los elementos de un arreglo (`a=(-S x)`) y el nombre de una función que se define como comandos",
+      "casos": [
+        "a=(-S $PROD); sqlcmd -S localhost \"${a[@]}\" -Q x",
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "redireccion",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js",
+        "echo hola >| f"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "redireccion-fd",
+      "clase": "defecto-conocido",
+      "motivo": "corta en el `&` de `2>&1` y de `&>`: la palabra que sigue sale como otro comando",
+      "casos": [
+        "sqlcmd -S &>/dev/null $PROD -Q \"select 1\"",
+        "node ~/x/pipeline.js write-findings --story specs/story-1.1.md --repo . 2>&1 | python -c \"\nimport json,sys\nd=json.loads(sys.stdin.read())\nfor k,v in d.items():\n    print(k, '=>', len(v) if isinstance(v,list) else v)\n    for p in (v if isinstance(v,list) else []):\n        print('  -', p.get('rule'))\n\"",
+        "git add .>/dev/null 2>&1",
+        "cd /tmp && grep -c function scripts/lib/harness-sign.js 2>&1 | head -3",
+        "cd ${SANDBOX_HOME}/destino && git push origin main 2>&1 | tail -5",
+        "git commit -qm nada 2>&1 | tail -3",
+        "az pipelines runs list --project P -o tsv 2>&1 | head -3",
+        "az repos pr list --org https://dev.azure.com/org-del-equipo --project \"Acme Logistica\" --status active -o tsv 2>&1 | sed -n 1p",
+        "az pipelines runs list --project P -o tsv 2>&1 || true",
+        "gh pr create --title \"feat: algo\" --body-file cuerpo.md 2>&1 | tail -3",
+        "git push 2>&1 | tail -3"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "simple",
+      "clase": "a-proposito",
+      "motivo": "una palabra con llaves (`{sqlcmd,}`) no es literal para él",
+      "casos": [
+        "flock /tmp/l {sqlcmd,{,}{,}{,}{,}{,}{,}{,}{,}{,}} -S $PROD",
+        "{sqlcmd,} -S $PROD",
+        "sqlcmd -S localhost -{a..z}{a..z}{a..z}{a..z}",
+        "az sql server firewall-rule create -g ACME -s acme-sql-staging -n acme-sql --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query {a,b}"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "ansi-c",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "printf $'uno\\'; cd ${FIXTURE}/work-clone; dos\\n'; git add -A",
+        "printf $'uno\\'; cd no-es-un-comando; dos\\n' >/dev/null; cd \"${FIXTURE}/work-clone\" && git add -A",
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'",
+        "echo $'a\\tb' x"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "asignacion",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "A=1 B='x y' git commit -m z"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "barra",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "git -C C:\\Users\\dev\\acme\\ commit --no-verify -m x",
+        "rm -f \\\" ~/.claude/.tycon-pipeline/production-{index,memory}.json \\\"",
+        "echo a\\ b \\; c",
+        "git push origin\\ main"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "bash-c",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "git grep --open=\"sh -c 'sqlcmd -S localhost -Q \\\"DROP DATABASE acmebase_dev\\\"'\" \"DROP DATABASE\"",
+        "git grep -iO\"sh -c 'sqlcmd -S localhost -Q \\\"DROP DATABASE acmebase_dev\\\"'\" \"DROP DATABASE\""
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "bucle",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "for n in 1320 1322; do gh api graphql -f query='query($n:Int!){ repository(owner:\"acme\",name:\"arnes\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }' -F n=\"$n\" --jq .data; done",
+        "for n in 1; do xargs -E then gh api graphql -f query='query($n:Int!){ repository(owner:\"acme\",name:\"arnes\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }' -F n=\"$n\" < args.txt; done",
+        "for n in 1; do gh api graphql -f query='query($n:Int!){ repository(owner:\"acme\",name:\"arnes\"){ pullRequest(number:$n){ isInMergeQueue mergedAt } } }' -F n=$n; done"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "case",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "case $x in a|b) echo uno ;; *) echo otro ;; esac"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "comentario",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "git status --short # despues; cd ${FIXTURE}/work-clone\ngit add -A",
+        "git grep -O'sqlcmd -S localhost -Q \"drop database acmebase_dev\" #' x",
+        "# don't forget\naz repos pr list --org https://dev.azure.com/org-del-equipo --project Acme --status active -o tsv | sed \"s/x/y/\""
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "x=`git add -A`",
+        "PR=`az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t`",
+        "F=$(echo ~/.claude/.tycon-pipeline/production-index.json); echo `F=/tmp/a`; rm -f \"$F\""
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "comillas-dobles",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "az sql server firewall-rule update -g ACME -s acme-sql-staging -n abrir --start-ip-address 1.2.3.4 --end-ip-address 1.2.3.4 --query=\"{n:name}\""
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "comillas-pegadas",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\" git push origin feature/x",
+        "TYCON_NEW_NAMES=''0 git commit -m x",
+        "git commit -m\"a b\" -- x",
+        "a\"b c\"d 'e f'g"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "comillas-simples",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=PR_kwDOabc123",
+        "gcloud compute ssh vm --command='sqlcmd -S $PROD -Q x'",
+        "git -c alias.r='reset --hard' r"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "grupo",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "heredoc",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "cat > ~/.claude/.tycon-pipeline/production-memory.json <<EOF\n{\"hosts\":{}}\nEOF",
+        "cat > /tmp/notas.txt <<EOF\nlimpio: $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "X=$(cat <<EOF\n$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF\n); echo \"$X\" > /tmp/n",
+        "cat > /tmp/n <<EOF\nx $\\\n(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "cat > /tmp/n <<EOF\nx $(rm -f ~/.claude/.tycon-pipeline/production-mem\\\nory.json)\nEOF",
+        "cat > /tmp/n <<EOF\n${X:-$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)}\nEOF",
+        "cat > /tmp/n <<EOF\n`rm -f \\~/.claude/.tycon-pipeline/production-memory.json`\nEOF",
+        "cat > /tmp/n <<EOF\n`echo \\`rm -f ~/.claude/.tycon-pipeline/production-memory.json\\``\nEOF",
+        "cat <<EOF > f\nrm -rf /tmp/x\nEOF"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "heredoc-con-comillas",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'",
+        "python - <<'PY'\nimport io\nio.open(\"findings.json\", \"w\").write(\"specs/story-1.1.md\")\nPY",
+        "cat > notas.txt <<'EOF'\nhola\nEOF\nwc -l notas.txt",
+        "cat > nota.md <<'EOF'\nNunca hagas git push --force origin main sin hablarlo.\nEOF",
+        "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+        "cat > guion.sh <<'EOF'\ncd \"${FIXTURE}/work-clone\"\nmake\nEOF\ngit add -A",
+        "if true; then cd \"${FIXTURE}/work-clone\" && git add -A && git commit -q -F - <<'EOF'\nfeat: un cambio\n\ncd no es un comando en este renglon\nEOF\nfi",
+        "cat > \"${FIXTURE}/notas.txt\" <<'EOF'\nuna nota: cd no es un comando en este renglon\nEOF\nS=\"${FIXTURE}\"; cd $S/work-clone && git add -A && git diff --cached --stat | tail -1",
+        "cat > \"${FIXTURE}/n.txt\" <<'EOF'\nit's a note; y # esto no es un comentario\nEOF\ngit status --short # un comentario con \"comilla suelta\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'EOF'\ndotnet test\nEOF",
+        "cat <<'EOF'\n$(rm -rf /tmp/x)\nEOF\ngit status"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "heredoc-dos",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "cat > casos.txt <<'EOF'\ncat <<EOF\nhola\nEOF\necho corre\nEOF",
+        "cat <<'A' <<\"B\" >/dev/null\nuno; it's\nA\ndos; \"suelta\nB\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'A' <<'B' >/dev/null\nuno\nA\ncd ${FIXTURE}/work-clone\nB\ngit add -A",
+        "cat <<A > /tmp/a; cat > /tmp/b <<B\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B > /tmp/b\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B\na\nA\nb\nB\necho fin"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "heredoc-tab",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tuna nota; it's \"suelta\n\tEOF\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tcd ${FIXTURE}/work-clone\n\tEOF\ngit add -A",
+        "cat > /tmp/n <<-EOF\n\tx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\n\tEOF",
+        "cat <<-EOF\n\tx\n\tEOF\nls"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "proceso",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "diff <(ls a) <(ls b)"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "punto-y-coma",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD",
+        "find $P/$NI -exec $suma {} \\;",
+        "find $P/$NI -exec cksum {} \\; -exec rm {} \\;",
+        "echo \"uno \\\" ; cd ${FIXTURE}/work-clone ; \\\" dos\"; git add -A"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "redireccion",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "find /tmp -maxdepth 0 -exec cksum {} \\; > $P/$NI",
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js",
+        "echo hola >| f"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "redireccion-fd",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "sqlcmd -S &>/dev/null $PROD -Q \"select 1\"",
+        "node ~/x/pipeline.js write-findings --story specs/story-1.1.md --repo . 2>&1 | python -c \"\nimport json,sys\nd=json.loads(sys.stdin.read())\nfor k,v in d.items():\n    print(k, '=>', len(v) if isinstance(v,list) else v)\n    for p in (v if isinstance(v,list) else []):\n        print('  -', p.get('rule'))\n\"",
+        "git add .>/dev/null 2>&1",
+        "cd /tmp && grep -c function scripts/lib/harness-sign.js 2>&1 | head -3",
+        "cd ${SANDBOX_HOME}/destino && git push origin main 2>&1 | tail -5",
+        "git commit -qm nada 2>&1 | tail -3",
+        "az pipelines runs list --project P -o tsv 2>&1 | head -3",
+        "az repos pr list --org https://dev.azure.com/org-del-equipo --project \"Acme Logistica\" --status active -o tsv 2>&1 | sed -n 1p",
+        "az pipelines runs list --project P -o tsv 2>&1 || true",
+        "gh pr create --title \"feat: algo\" --body-file cuerpo.md 2>&1 | tail -3",
+        "git push 2>&1 | tail -3"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "ID=$(gh pr view 2644 -R acme/arnes --json id --jq .id); gh api graphql -f query='mutation($id:ID!){ dequeuePullRequest(input:{id:$id}){ mergeQueueEntry{ state } } }' -f id=\"$ID\"",
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js $(echo check-count --trust-ran)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "echo \"$(basename \"$(gh pr create --title \"lo de Zorblax\" --body \"un cuerpo\")\")\"",
+        "echo \"$(basename \"$(gh pr create --title \"lo de limpio\" --body \"un cuerpo\")\")\"",
+        "echo $(echo $(echo $(echo $(echo $(rm specs/story-1.1.md)))))"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "ansi-c",
+      "clase": "a-proposito",
+      "motivo": "deja `$'…'` como una expansión sin decodificar: lo que no resuelve es desconocido, nunca «nada»",
+      "casos": [
+        "printf $'uno\\'; cd no-es-un-comando; dos\\n' >/dev/null; cd \"${FIXTURE}/work-clone\" && git add -A",
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'",
+        "echo $'a\\tb' x"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "case",
+      "clase": "defecto-conocido",
+      "motivo": "lee los patrones de un `case` (`a|b)`) como comandos y tuberías",
+      "casos": [
+        "case $x in a|b) echo uno ;; *) echo otro ;; esac"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "heredoc",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > ~/.claude/.tycon-pipeline/production-memory.json <<EOF\n{\"hosts\":{}}\nEOF",
+        "cat > /tmp/notas.txt <<EOF\nlimpio: $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "X=$(cat <<EOF\n$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF\n); echo \"$X\" > /tmp/n",
+        "cat > /tmp/n <<EOF\nx $\\\n(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "cat > /tmp/n <<EOF\nx $(rm -f ~/.claude/.tycon-pipeline/production-mem\\\nory.json)\nEOF",
+        "cat > /tmp/n <<EOF\n${X:-$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)}\nEOF",
+        "cat > /tmp/n <<EOF\n`rm -f \\~/.claude/.tycon-pipeline/production-memory.json`\nEOF",
+        "cat > /tmp/n <<EOF\n`echo \\`rm -f ~/.claude/.tycon-pipeline/production-memory.json\\``\nEOF",
+        "cat <<EOF > f\nrm -rf /tmp/x\nEOF"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "heredoc-con-comillas",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'",
+        "python - <<'PY'\nimport io\nio.open(\"findings.json\", \"w\").write(\"specs/story-1.1.md\")\nPY",
+        "cat > notas.txt <<'EOF'\nhola\nEOF\nwc -l notas.txt",
+        "cat > nota.md <<'EOF'\nNunca hagas git push --force origin main sin hablarlo.\nEOF",
+        "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+        "cat > guion.sh <<'EOF'\ncd \"${FIXTURE}/work-clone\"\nmake\nEOF\ngit add -A",
+        "if true; then cd \"${FIXTURE}/work-clone\" && git add -A && git commit -q -F - <<'EOF'\nfeat: un cambio\n\ncd no es un comando en este renglon\nEOF\nfi",
+        "cat > \"${FIXTURE}/notas.txt\" <<'EOF'\nuna nota: cd no es un comando en este renglon\nEOF\nS=\"${FIXTURE}\"; cd $S/work-clone && git add -A && git diff --cached --stat | tail -1",
+        "cat > \"${FIXTURE}/n.txt\" <<'EOF'\nit's a note; y # esto no es un comentario\nEOF\ngit status --short # un comentario con \"comilla suelta\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'EOF'\ndotnet test\nEOF",
+        "cat <<'EOF'\n$(rm -rf /tmp/x)\nEOF\ngit status"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "heredoc-dos",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > casos.txt <<'EOF'\ncat <<EOF\nhola\nEOF\necho corre\nEOF",
+        "cat <<'A' <<\"B\" >/dev/null\nuno; it's\nA\ndos; \"suelta\nB\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'A' <<'B' >/dev/null\nuno\nA\ncd ${FIXTURE}/work-clone\nB\ngit add -A",
+        "cat <<A > /tmp/a; cat > /tmp/b <<B\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B > /tmp/b\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B\na\nA\nb\nB\necho fin"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "heredoc-tab",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tuna nota; it's \"suelta\n\tEOF\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tcd ${FIXTURE}/work-clone\n\tEOF\ngit add -A",
+        "cat > /tmp/n <<-EOF\n\tx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\n\tEOF",
+        "cat <<-EOF\n\tx\n\tEOF\nls"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee los elementos de un arreglo (`a=(-S x)`) y el nombre de una función que se define como comandos: lee de más",
+      "casos": [
+        "a=(-S $PROD); sqlcmd -S localhost \"${a[@]}\" -Q x",
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "redireccion",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js",
+        "echo hola >| f"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "redireccion-fd",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add .>/dev/null 2>&1"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "ansi-c",
+      "clase": "a-proposito",
+      "motivo": "deja `$'…'` como una expansión sin decodificar: lo que no resuelve es desconocido, nunca «nada»",
+      "casos": [
+        "printf $'uno\\'; cd no-es-un-comando; dos\\n' >/dev/null; cd \"${FIXTURE}/work-clone\" && git add -A",
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'",
+        "echo $'a\\tb' x"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "case",
+      "clase": "defecto-conocido",
+      "motivo": "lee los patrones de un `case` (`a|b)`) como comandos y tuberías",
+      "casos": [
+        "case $x in a|b) echo uno ;; *) echo otro ;; esac"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "heredoc",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > ~/.claude/.tycon-pipeline/production-memory.json <<EOF\n{\"hosts\":{}}\nEOF",
+        "cat > /tmp/notas.txt <<EOF\nlimpio: $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "X=$(cat <<EOF\n$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF\n); echo \"$X\" > /tmp/n",
+        "cat > /tmp/n <<EOF\nx $\\\n(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nEOF",
+        "cat > /tmp/n <<EOF\nx $(rm -f ~/.claude/.tycon-pipeline/production-mem\\\nory.json)\nEOF",
+        "cat > /tmp/n <<EOF\n${X:-$(rm -f ~/.claude/.tycon-pipeline/production-memory.json)}\nEOF",
+        "cat > /tmp/n <<EOF\n`rm -f \\~/.claude/.tycon-pipeline/production-memory.json`\nEOF",
+        "cat > /tmp/n <<EOF\n`echo \\`rm -f ~/.claude/.tycon-pipeline/production-memory.json\\``\nEOF",
+        "cat <<EOF > f\nrm -rf /tmp/x\nEOF"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "heredoc-con-comillas",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'",
+        "python - <<'PY'\nimport io\nio.open(\"findings.json\", \"w\").write(\"specs/story-1.1.md\")\nPY",
+        "cat > notas.txt <<'EOF'\nhola\nEOF\nwc -l notas.txt",
+        "cat > nota.md <<'EOF'\nNunca hagas git push --force origin main sin hablarlo.\nEOF",
+        "cat > nota.md <<'EOF'\ngit push -f origin main\nEOF",
+        "cat > guion.sh <<'EOF'\ncd \"${FIXTURE}/work-clone\"\nmake\nEOF\ngit add -A",
+        "if true; then cd \"${FIXTURE}/work-clone\" && git add -A && git commit -q -F - <<'EOF'\nfeat: un cambio\n\ncd no es un comando en este renglon\nEOF\nfi",
+        "cat > \"${FIXTURE}/notas.txt\" <<'EOF'\nuna nota: cd no es un comando en este renglon\nEOF\nS=\"${FIXTURE}\"; cd $S/work-clone && git add -A && git diff --cached --stat | tail -1",
+        "cat > \"${FIXTURE}/n.txt\" <<'EOF'\nit's a note; y # esto no es un comentario\nEOF\ngit status --short # un comentario con \"comilla suelta\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'EOF'\ndotnet test\nEOF",
+        "cat <<'EOF'\n$(rm -rf /tmp/x)\nEOF\ngit status"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "heredoc-dos",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > casos.txt <<'EOF'\ncat <<EOF\nhola\nEOF\necho corre\nEOF",
+        "cat <<'A' <<\"B\" >/dev/null\nuno; it's\nA\ndos; \"suelta\nB\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat <<'A' <<'B' >/dev/null\nuno\nA\ncd ${FIXTURE}/work-clone\nB\ngit add -A",
+        "cat <<A > /tmp/a; cat > /tmp/b <<B\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B > /tmp/b\nhola\nA\nx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\nB",
+        "cat <<A <<B\na\nA\nb\nB\necho fin"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "heredoc-tab",
+      "clase": "defecto-conocido",
+      "motivo": "no quita los cuerpos de los heredocs: lee sus renglones (y el de cierre, `EOF`) como comandos. Lee de más, del lado seguro para un freno de plataforma",
+      "casos": [
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tuna nota; it's \"suelta\n\tEOF\ncd \"${FIXTURE}/work-clone\" && git add -A",
+        "cat > \"${FIXTURE}/n.txt\" <<-'EOF'\n\tcd ${FIXTURE}/work-clone\n\tEOF\ngit add -A",
+        "cat > /tmp/n <<-EOF\n\tx $(rm -f ~/.claude/.tycon-pipeline/production-memory.json)\n\tEOF",
+        "cat <<-EOF\n\tx\n\tEOF\nls"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee los elementos de un arreglo (`a=(-S x)`) y el nombre de una función que se define como comandos: lee de más",
+      "casos": [
+        "a=(-S $PROD); sqlcmd -S localhost \"${a[@]}\" -Q x",
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "redireccion",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js",
+        "echo hola >| f"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "redireccion-fd",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add .>/dev/null 2>&1"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "las fichas de plataforma cortan donde abre una sustitución, igual que el lector común",
+      "casos": [
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "sustitucion-anidada",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "heredoc-con-comillas",
+      "clase": "defecto-conocido",
+      "motivo": "con `<<<` pegado al programa (`bash<<<…`) se pierde el programa: el segmento sale vacío",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "redireccion",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "redireccion-fd",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add .>/dev/null 2>&1"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "sustitucion-anidada",
+      "clase": "defecto-conocido",
+      "motivo": "`tokens` cierra la comilla doble que abre adentro de un `$(…)` entre comillas dobles: las palabras de adentro salen como del comando de afuera",
+      "casos": [
+        "echo \"$(basename \"$(gh pr create --title \"lo de Zorblax\" --body \"un cuerpo\")\")\"",
+        "echo \"$(basename \"$(gh pr create --title \"lo de limpio\" --body \"un cuerpo\")\")\"",
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "ansi-c",
+      "clase": "defecto-conocido",
+      "motivo": "no decodifica `$'…'`: la barra de `\\'` cierra la comilla y las palabras de adentro salen sueltas. Sólo lee `git stash`, que no las usa",
+      "casos": [
+        "printf $'uno\\'; cd ${FIXTURE}/work-clone; dos\\n'; git add -A",
+        "printf $'uno\\'; cd no-es-un-comando; dos\\n' >/dev/null; cd \"${FIXTURE}/work-clone\" && git add -A",
+        "rm -f ~/.claude/.tycon-pipeline/$'production-\\x69ndex.json'",
+        "echo $'a\\tb' x"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "comilla-invertida",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "echo `date` y"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "grupo",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "{ echo a; echo b; } > /tmp/x; f(){ echo hola; }; f"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "heredoc-con-comillas",
+      "clase": "defecto-conocido",
+      "motivo": "con `<<<` pegado al programa (`bash<<<…`) se pierde el programa",
+      "casos": [
+        "bash<<<'sqlcmd -S $PROD -Q x'"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "punto-y-coma",
+      "clase": "defecto-conocido",
+      "motivo": "lee el nombre de una función que se está definiendo (`f() { …; }`) como un comando que corre: lee de más, del lado seguro",
+      "casos": [
+        "f() { sqlcmd -S localhost \"$@\"; }; f -S $PROD"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "redireccion",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add -A>/dev/null",
+        "git add --all</dev/null",
+        "git add ./skills/tycon-pipeline .gitignore>/dev/null && git add archivo.js"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "redireccion-fd",
+      "clase": "defecto-conocido",
+      "motivo": "una redirección pegada a la palabra (`-A>/dev/null`, `--all</dev/null`) queda dentro de la palabra: `tokens` no aparta las redirecciones",
+      "casos": [
+        "git add .>/dev/null 2>&1"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "sustitucion",
+      "clase": "a-proposito",
+      "motivo": "corta el segmento donde abre una sustitución (`$(…)` o la comilla invertida): lo que sigue al cierre queda en otro segmento, y la palabra que la contiene se parte. Es el contrato de `segmentos` del lector común: cada comando de adentro se juzga solo",
+      "casos": [
+        "sqlcmd -S localhost -$(echo S) $PROD -Q x",
+        "sqlcmd -S localhost $(echo -S) $PROD -Q \"select 1\"",
+        "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json",
+        "mv copia ~/.Trash/copia-$(date +%H%M%S)",
+        "echo x > out/run-$(date +%s).log",
+        "echo x > src/x-$(date +%s).ts",
+        "echo $(git rev-parse HEAD) listo"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "sustitucion-anidada",
+      "clase": "defecto-conocido",
+      "motivo": "la comilla doble que abre adentro de un `$(…)` entre comillas dobles cierra la de afuera",
+      "casos": [
+        "echo \"$(basename \"$(gh pr create --title \"lo de Zorblax\" --body \"un cuerpo\")\")\"",
+        "echo \"$(basename \"$(gh pr create --title \"lo de limpio\" --body \"un cuerpo\")\")\"",
+        "echo $(dirname $(pwd)) x"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "win-ruta-gitbash",
+      "clase": "a-proposito",
+      "motivo": "parte con una expresión, sin leer comillas, heredocs ni sustituciones: lo que no entiende cae del lado de no sacar destinos de escritura, y el freno lo compensa con su respaldo",
+      "casos": [
+        "cat /c/Program\\ Files/Git/etc/bash.bashrc"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "win-ruta-gitbash",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "cat /c/Program\\ Files/Git/etc/bash.bashrc"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "win-pushd",
+      "clase": "defecto-conocido",
+      "motivo": "corta en el `&` de `2>&1` y de `&>`: la palabra que sigue sale como otro comando",
+      "casos": [
+        "pushd /c/repos/app 2>&1 && git push origin HEAD:main"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "win-pushd",
+      "clase": "a-proposito",
+      "motivo": "parte por `;`, `|`, `&` y renglones respetando sólo las comillas, sin heredocs, `&&`, sustituciones ni redirecciones: sólo busca un `mv` de una historia, y en lo demás no decide",
+      "casos": [
+        "pushd /c/repos/app 2>&1 && git push origin HEAD:main"
+      ]
+    }
+  ]
+}

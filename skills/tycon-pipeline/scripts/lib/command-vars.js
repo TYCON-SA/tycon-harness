@@ -700,6 +700,12 @@ function nombreQueNoEsPrintf(t, palabra) {
   return !PROGRAMAS_QUE_ASIGNAN.has(programa.split('/').pop());
 }
 
+// las redirecciones de una sentencia con su destino (`> $D/f`, `2>>"$L"`, `>|x`), sin las sustituciones de proceso
+const REDIRECCION_CON_DESTINO = /\d*(?:>>?\|?|<>|<(?!<))(?!\()[ \t]*[^\s;&|<>()]+/g;
+function sinRedirecciones(sentencia) {
+  return String(sentencia).replace(REDIRECCION_CON_DESTINO, ' ');
+}
+
 function juzgarArmado(t) {
   if (!/[$`{\\'"<>?*[]/.test(t)) return false;
   // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
@@ -735,7 +741,9 @@ function juzgarArmado(t) {
     }
   }
   if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
-  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
+  // el destino de una redirección (`printf x > $D/f`) no es un argumento: el shell no lo parte en palabras ni lo pasa a
+  // `printf`. Se saca sólo la redirección con su destino; lo que sigue detrás sigue siendo argumento
+  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(sinRedirecciones(m[0]))) return true;
   return false;
 }
 
@@ -750,12 +758,16 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
   // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete) en cualquier
-  // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
-  // seguro: ninguna asignación del comando es segura
+  // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Del lado seguro: ninguna
+  // asignación del comando es segura. Se mira fuera de las comillas: adentro de unas comillas no hay una
+  // sentencia del shell actual (el código de un `python3 -c "d['k']='v'"` no asigna nada), y lo que corre en un `$(…)` o
+  // entre comillas invertidas va en un subshell. El `eval` o el `declare` que asignan un texto los mira
+  // `ORDENES_QUE_ASIGNAN`, y los `${…=…}`, `asignaEnLlaves`, sobre el texto crudo
   // (en dos búsquedas lineales: el primer `NOMBRE[` y un `]=` después; con una sola expresión, muchos corchetes la
   // volvían cuadrática)
-  const primerSubindice = s.search(/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[/);
-  if (primerSubindice >= 0 && /\]\+?=/.test(s.slice(primerSubindice))) return true;
+  const sinTextos = fueraDeComillas(s);
+  const primerSubindice = sinTextos.search(/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[/);
+  if (primerSubindice >= 0 && /\]\+?=/.test(sinTextos.slice(primerSubindice))) return true;
   // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
   // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;

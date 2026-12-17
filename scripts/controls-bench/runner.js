@@ -679,9 +679,11 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // el nombre del lugar del arnés, de place.js: los casos gemelos con el nombre público lo usan como
   // `${PLACE_NAME}` y nunca lo escriben (el nombre del repo público vive sólo en public-repos.json)
   if (PLACE_NAME) vars.PLACE_NAME = PLACE_NAME;
-  // La misma carpeta del caso, escrita de las tres formas en que puede llegar una ruta en Windows (fuera de Windows,
-  // las tres son la de siempre): las usan los casos de los portones que deciden por ruta.
+  // La misma carpeta del caso, y la de usuario, escritas de las tres formas en que puede llegar una ruta en Windows (fuera
+  // de Windows, las tres son la de siempre): las usan los casos de los portones que deciden por ruta, y los que escriben
+  // la ruta dentro de un comando de bash, donde la nativa no sirve (su `\` es un escape: `${FIXTURE_SLASH}`).
   for (const [shape, value] of Object.entries(pathShapes(FIXTURE, platformOf(ctx)))) vars[`FIXTURE_${shape}`] = value;
+  for (const [shape, value] of Object.entries(pathShapes(SANDBOX_HOME, platformOf(ctx)))) vars[`SANDBOX_HOME_${shape}`] = value;
   const failures = [];
   let leftover = null;   // la carpeta del caso que quedó ocupada en Windows (ver el borrado, al final)
   let res = { status: null, stdout: '', stderr: '' };
