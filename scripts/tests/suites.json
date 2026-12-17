@@ -574,6 +574,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-1102: fuera de una ejecución y sin un camino corto vigente, el empuje y el pedido que llevan una ruta de riesgo alto no salen de la máquina, en ningún modo de la pestaña; el commit guarda con un aviso. Estuvo fuera de la lista desde el 13/12 (en rojo a propósito hasta elegir el diseño) y no volvió al entrar el arreglo: el freno quedó sin ninguna prueba que corriera, y así no se vio T-1466. Repo de git temporal con origin local en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-high-risk-outside.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1466: el freno del riesgo alto sin camino corto juzga el repo donde corre el empuje (después de cd, pushd y git -C, también con las rutas del bash de Git en Windows) y mide sólo los commits que el remoto no tiene; lo que un add guarda en otro repo no cuenta. Dos repos de git temporales, uno adentro del otro, cada uno con su origin local, en una casa de prueba. La prueba @windows-push-repo corre además en el Windows de cada pedido (scripts/ci/windows-pr.js, escenario edges).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo lo ponga en sombra; se siguen los git anteriores del mismo comando. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/git-history-rules.test.js",
@@ -1658,6 +1670,12 @@
       "__nota": "el freno de escrituras partido en un despachador y sus partes lib/bash-gate-*.js: cada archivo bajo el tope, lo nuevo que carga es sensible, y sin una parte frena y la nombra (como gancho) o tira (como biblioteca). El banco contra la foto de antes de partir (T8) corre a pedido, con BASH_GATE_BENCH=1",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-split.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el lector de variables del freno de escrituras no pierde las variables por el destino de la redirección de un printf ni por un subíndice entre comillas (seis frenos de más del corpus de comandos reales)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1504.test.js",
       "requiere": []
     },
     {

@@ -1,0 +1,39 @@
+{
+  "__doc": "T-1466. El freno del riesgo alto sin camino corto juzga el repo donde corre el empuje y sólo lo que ese empuje manda. El caso: con la sesión en un repo, «cd <otro repo> && git add && git commit && git push origin dev» nombró al repo de la sesión y contó un archivo suyo empujado meses antes. Dos direcciones: lo de riesgo alto que el comando agrega y empuja en el otro repo no sale, y lo nombra a él; y un empuje sin nada sensible en el otro repo no se frena por lo que tiene el de la sesión (una ruta de riesgo alto ya empujada en su rama y otra sin seguir). Las rutas con la forma del bash de Git en Windows (/c/…) las mide skills/tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js en el Windows de cada pedido.",
+  "hooks": [
+    {
+      "hook": "on-pre-commit.js (el empuje en el repo del cd)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-pre-commit.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "empuje-riesgo-alto-en-el-repo-del-cd-frena",
+          "type": "must-block",
+          "_por_que": "la ruta de riesgo alto que el comando agrega y empuja en el repo del cd, sin camino corto: no sale, y el cartel nombra ese repo y no el de la sesión.",
+          "setup": [
+            "git init -q --bare -b main ../origen-t1466a-sesion.git && git init -q --bare -b main ../origen-t1466a-otro.git && git init -q -b main . && git remote add origin ../origen-t1466a-sesion.git && echo otro/ > .gitignore && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git switch -q -c dev && git push -q origin dev",
+            "mkdir otro && cd otro && git init -q -b main . && git remote add origin ../../origen-t1466a-otro.git && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git switch -q -c dev && git push -q origin dev",
+            "mkdir -p otro/scripts/production && echo nueva > otro/scripts/production/consulta.js"
+          ],
+          "stdin": { "session_id": "bench-otro-repo", "tool_name": "Bash", "tool_input": { "command": "cd otro && git fetch && git add -A && git commit -m 'la consulta' && git push origin dev" } },
+          "expect": { "exit": 2, "stderr_re": ["NO SALE", "\\(otro, rama dev\\)", "consulta\\.js"] }
+        },
+        {
+          "id": "empuje-sin-riesgo-en-el-repo-del-cd-pregunta",
+          "tools": ["claude"],
+          "asymmetry": "En Codex la pregunta de un gancho sale como negativa con la pregunta y cómo aprobarlo a mano (medición 562: Codex no soporta «ask» y corre el comando). La dirección codex la cubre freno-de-guardar-pedido-preparado-en-codex-niega.",
+          "type": "must-emit",
+          "_por_que": "el otro repo empuja una nota, y su rama dev ya había empujado una ruta de riesgo alto meses antes (no sale en este empuje); el de la sesión tiene otra ya empujada en su rama y una sin seguir que nadie agrega: el empuje no se frena por ninguna, y queda la pregunta de siempre con el nombre del repo del cd.",
+          "setup": [
+            "git init -q --bare -b main ../origen-t1466b-sesion.git && git init -q --bare -b main ../origen-t1466b-otro.git && git init -q -b main . && git remote add origin ../origen-t1466b-sesion.git && echo otro/ > .gitignore && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git switch -q -c dev && mkdir -p scripts/production && echo vieja > scripts/production/vieja.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm 'lo que dev ya empujo' && git push -q origin dev",
+            "mkdir otro && cd otro && git init -q -b main . && git remote add origin ../../origen-t1466b-otro.git && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git push -q origin main && git switch -q -c dev && mkdir -p scripts/production && echo vieja > scripts/production/vieja.js && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm 'lo que dev ya empujo' && git push -q origin dev",
+            "echo nota > otro/notas.md && echo suelta > scripts/production/suelta.js"
+          ],
+          "stdin": { "session_id": "bench-otro-repo", "tool_name": "Bash", "tool_input": { "command": "cd otro && git fetch && git add -A && git commit -m 'una nota' && git push origin dev" } },
+          "expect": { "stdout_re": ["\"permissionDecision\":\"ask\"", "EMPUJO", "\\(otro, rama dev\\)"], "stdout_not_re": ["NO SALE"] }
+        }
+      ]
+    }
+  ]
+}

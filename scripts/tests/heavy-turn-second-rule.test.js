@@ -81,6 +81,92 @@ test('HTS1 Grant_NoSecondPlaceForAPass @T-1176 — el «arrancá» al lado de un
   assert.strictEqual(HT.secondTurnBlocked({ what: 'test-changed: 40 suite(s)' }), null);
 });
 
+// 🔴 mutación: no anotar la baja en take, o dar el «arrancá» del segundo lugar sin mirarla
+test('T-1507 SegundoLugar_TrasUnaBajaDeLaMemoria_NoSeDaHastaQueSeSostenga @T-1507', (t) => {
+  const m = toy();
+  assert.strictEqual(takeAs(m, 's-uma', proc(t), 90).taken, true, 'Uma corre');
+  wait(m, 's-ana', 'test-changed: 40 suite(s)');
+  assert.strictEqual(grantTo(m, 's-ana').code, 0, 'el primero se da como siempre');
+  assert.strictEqual(HT.recentMemoryDip(m.home), null);
+  // al tomarlo, la memoria ya bajó: sale el «esperá» y la baja queda anotada
+  const no = takeAs(m, 's-ana', proc(t), 32);
+  assert.strictEqual(no.taken, false);
+  assert.match(no.message, /está en 32 %/);
+  const dip = HT.recentMemoryDip(m.home);
+  assert.deepStrictEqual([dip.pct, dip.floor, dip.until - dip.at], [32, 40, HT.MEMORY_SETTLE_MS]);
+  // el segundo «arrancá» seguido no sale, aunque ahora la memoria alcance
+  const again = grantTo(m, 's-ana');
+  assert.strictEqual(again.code, 2, again.message);
+  assert.match(again.message, /^No doy el «arrancá»: corre Uma .*a las \d\d:\d\d la memoria libre no alcanzó para la segunda \(32 %, piso 40 %\).*cuando lleve 5 min sin bajar del piso \(a las \d\d:\d\d\) o cuando termine la que corre; para darlo igual, repetí con --replace\.$/);
+  // pasado el plazo sin otra baja, vuelve a darse; y la coordinadora lo puede dar igual
+  assert.strictEqual(HT.recentMemoryDip(m.home, Date.now() + HT.MEMORY_SETTLE_MS), null);
+  assert.strictEqual(HT.grant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-ana', priorityHead: null, readMemory: memory(62), replace: true }).code, 0);
+  // una anotación rota o con la hora adelantada no cierra nada
+  fs.writeFileSync(path.join(m.state, 'coordination', 'second-turn-dip.json'), JSON.stringify({ at: Date.now() + 3600000, pct: 10, floor: 40 }));
+  assert.strictEqual(HT.recentMemoryDip(m.home), null);
+  fs.writeFileSync(path.join(m.state, 'coordination', 'second-turn-dip.json'), '{roto');
+  assert.strictEqual(HT.recentMemoryDip(m.home), null);
+  // la memoria en el piso o arriba no es una baja
+  HT.noteMemoryDip(m.home, Date.now(), 40, 40);
+  assert.strictEqual(HT.recentMemoryDip(m.home), null);
+});
+
+// 🔴 mutación: que la espera termine sin el «arrancá», o que no termine cuando llega
+test('T-1498 WaitGrant_LaQueEsperaSeEnteraSolaDelArranca @T-1498', (t) => {
+  const m = toy();
+  const look = (sid) => HT.grantWaitLook({ home: m.home, arnes: m.arnes, env: envOf(sid) });
+  assert.deepStrictEqual([look('s-ana').done, look('s-ana').code], [true, 2], 'fuera de la fila nadie le va a dar el turno');
+  assert.match(look('s-ana').message, /^No estás en la fila del turno pesado/);
+  assert.strictEqual(takeAs(m, 's-uma', proc(t), 90).taken, true, 'Uma corre');
+  // sin poder medir la memoria no hay segundo lugar: su «esperá» la anota en la fila, sin baja medida
+  assert.strictEqual(takeAs(m, 's-ana', proc(t), null).taken, false, 'Ana queda en la fila');
+  assert.strictEqual(look('s-ana').done, false);
+  // sin «arrancá», pasa el plazo y lo dice
+  let clock = Date.now();
+  const late = HT.waitGrant({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), minutes: 1, pollMs: 20000, clock: () => clock, sleep: (ms) => { clock += ms; } });
+  assert.strictEqual(late.code, 77);
+  assert.match(late.message, /^Pasaron 1 min y seguís en la fila sin «arrancá»/);
+  // la coordinadora se lo da mientras espera: termina con 0 y dice qué hacer
+  let pauses = 0;
+  const got = HT.waitGrant({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), pollMs: 1, sleep: () => { pauses += 1; if (pauses === 2) assert.strictEqual(grantTo(m, 's-ana').code, 0); } });
+  assert.strictEqual(got.code, 0, got.message);
+  assert.strictEqual(pauses, 2, 'termina en la primera mirada con el «arrancá» dado');
+  assert.match(got.message, /^Tenés el «arrancá» de la coordinadora hasta las \d\d:\d\d: corré ahora lo que esperabas\./);
+  // la reserva a su nombre también la termina, con su propio texto
+  assert.strictEqual(HT.releaseGrant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-ana' }).ok, true);
+  assert.strictEqual(HT.grantWaitLook({ home: m.home, arnes: m.arnes, env: {} }).code, 2, 'sin sesión no hay a quién esperar');
+  assert.strictEqual(HT.waitGrant({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), minutes: 0 }).code, 2);
+  assert.strictEqual(HT.waitGrant({ home: m.home, arnes: m.arnes, env: envOf('s-ana'), minutes: 999 }).code, 2);
+});
+
+// 🔴 mutación: dejar reservar a cualquier sesión, o dejarla reservar para otra o encima de otra
+test('T-1498 Reserve_ConTurnoDeSesion_LaSesionReservaParaLoSuyo @T-1498', (t) => {
+  const m = toy();
+  const reserveAs = (sid, extra = {}) => HT.reserve({ home: m.home, arnes: m.arnes, env: envOf(sid), what: 'revisores', priorityHead: null, ...extra });
+  const none = reserveAs('s-ana');
+  assert.strictEqual(none.code, 2);
+  assert.match(none.message, /sólo la coordinadora da el «arrancá» o reserva el turno/);
+  const wide = HT.grant({ home: m.home, arnes: m.arnes, env: envOf(COORD), to: 's-ana', wide: true, hours: 1, priorityHead: null, readMemory: memory(62) });
+  assert.strictEqual(wide.code, 0, wide.message);
+  for (const extra of [{ to: 's-uma' }, { replace: true }, { to: 's-ana' }]) {
+    const r = reserveAs('s-ana', extra);
+    assert.strictEqual(r.code, 2, JSON.stringify(extra));
+    assert.match(r.message, /^Con tu turno de sesión reservás sólo para lo tuyo, sin --to ni --replace/);
+  }
+  const ok = reserveAs('s-ana');
+  assert.strictEqual(ok.code, 0, ok.message);
+  assert.match(ok.message, /^turno reservado para «revisores» de Ana hasta release --reserve/);
+  const written = JSON.parse(fs.readFileSync(path.join(m.state, 'coordination', 'suite-reserve.json'), 'utf8'));
+  assert.deepStrictEqual([written.sid, written.to, written.what], ['s-ana', 's-ana', 'revisores']);
+  assert.strictEqual(reserveAs('s-uma').code, 2, 'la que no tiene el turno de sesión sigue sin reservar');
+  // con una ejecución grande corriendo no reserva, como la coordinadora
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: envOf('s-ana') }), true);
+  assert.strictEqual(takeAs(m, 's-ana', proc(t), 90).taken, true, 'su tanda corre con el turno de sesión');
+  const busy = reserveAs('s-ana');
+  assert.strictEqual(busy.code, 77, busy.message);
+  assert.match(busy.message, /^No reservo: ya corre Ana/);
+});
+
 test('HTS2 Take_FreeTurn_RespectsTheQueue @T-1176 — quien no está en la fila no se adelanta a la que espera', (t) => {
   const m = toy();
   wait(m, 's-ana', 'pase adversarial (Workflow)');

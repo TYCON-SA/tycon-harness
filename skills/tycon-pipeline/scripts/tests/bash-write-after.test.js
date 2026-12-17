@@ -1344,3 +1344,28 @@ test('T38 · WriteAfter_HarnessScriptOutputToATempFile_Recognized @story-8.320 @
     assert.match(historiaDe(), /status: review/, `una redirección a ${destino} se reconoció`);
   }
 });
+
+// 🔴 Falla con: renovarle la hora a cada copia en cada foto (un aviso de cambio de archivo por copia y por comando, que
+//    con muchas sesiones satura al sistema), o no renovarla nunca (la limpieza de los 7 días borraría una copia en uso).
+test('T39 · WriteAfter_CopyTimeRenewedAtMostOncePerDay @story-8.320 @ac-8', () => {
+  const l = lab();
+  const { takePhoto } = require(path.resolve(__dirname, '..', 'lib', 'protected-photo.js'));
+  const blobs = path.join(l.estado, 'write-photos', 'blobs');
+  const shoot = () => takePhoto({ roots: [l.repo], stateDir: l.estado });
+  shoot();
+  const copies = fs.readdirSync(blobs).map((n) => path.join(blobs, n));
+  assert.ok(copies.length >= 3, `la foto guardó una copia por archivo protegido (${copies.length})`);
+  const hoursAgo = (n) => new Date(new Date().getTime() - n * 60 * 60 * 1000); // stable-data: las edades se cuentan desde ahora
+  const [recent, old] = copies;
+  fs.utimesSync(recent, hoursAgo(2), hoursAgo(2));
+  fs.utimesSync(old, hoursAgo(30), hoursAgo(30));
+  const recentBefore = fs.statSync(recent).mtimeMs;
+  shoot();
+  assert.strictEqual(fs.statSync(recent).mtimeMs, recentBefore, 'la copia usada hace dos horas no cambia de hora');
+  assert.ok(new Date().getTime() - fs.statSync(old).mtimeMs < 60 * 1000, 'la de más de un día se renueva: la limpieza no la borra'); // stable-data: la hora recién puesta
+  // una copia que falta se vuelve a guardar, con su contenido
+  const content = fs.readFileSync(recent);
+  fs.rmSync(recent);
+  shoot();
+  assert.deepStrictEqual(fs.readFileSync(recent), content, 'la copia que faltaba volvió');
+});

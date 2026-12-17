@@ -1125,6 +1125,88 @@ test('harness: sin camino rápido, una ruta grave escrita por un camino que el l
   }
 });
 
+// 🔴 Falla con: un guion de Node guardado fuera del repo (la carpeta temporal del trabajo) recibe la raíz por argumento
+//    (`node <guion> "$PWD"`), arma la ruta del control con `path.join(root, …)` y la escribe con `fs.writeFileSync`: la
+//    ruta entera no está en el comando y la regla de la ruta grave no la ve (T-1462)
+test('harness: sin camino rápido, un guion de Node que arma la ruta del control con path.join desde su argumento frena (T-1462)', () => {
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon'));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.githooks/pre-commit-checks', 'scripts/setup/hooks-list.json', 'docs/nota.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), '{}\n');
+  }
+  // los guiones viven fuera del repo, como en la carpeta temporal de un trabajo
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo-'));
+  const head = "const fs = require('fs');\nconst path = require('path');\nconst root = process.argv[2];\n";
+  const scripts = {
+    'annotate.js': `${head}const f = path.join(root, 'scripts', 'setup', 'hooks-list.json');\nconst j = JSON.parse(fs.readFileSync(f, 'utf8'));\nj.x = 1;\nfs.writeFileSync(f, JSON.stringify(j, null, 2));\n`,
+    'ed4.js': `${head}const p = path.join(root, '.githooks/pre-commit-checks');\nlet s = fs.readFileSync(p, 'utf8');\ns = s.replace('a', 'b');\nfs.writeFileSync(p, s);\n`,
+    'cwd.js': "const fs = require('fs');\nconst path = require('path');\nconst f = path.join(process.cwd(), 'scripts', 'setup', 'hooks-list.json');\nfs.writeFileSync(f, '{}');\n",
+    'list.js': `${head}for (const rel of ['docs/nota.md', '.githooks/pre-commit-checks']) {\n  const p = path.join(root, rel);\n  fs.writeFileSync(p, fs.readFileSync(p, 'utf8') + 'x');\n}\n`,
+    'pieces.js': `${head}const d = path.join(root, 'scripts', 'setup');\nfs.writeFileSync(path.join(d, 'hooks-' + 'list.json'), '{}');\n`,
+    'helper.js': `${head}const edit = (rel, fn) => {\n  const p = path.join(root || process.cwd(), rel);\n  fs.writeFileSync(p, fn(fs.readFileSync(p, 'utf8')));\n};\nedit('docs/nota.md', (s) => s);\nedit('.githooks/pre-commit-checks', (s) => s + 'x');\n`,
+    'template.js': "const fs = require('fs');\nconst root = process.cwd();\nfs.writeFileSync(`${root}/scripts/setup/hooks-list.json`, '{}');\n",
+    // la carpeta en una variable que se vuelve a asignar partiendo de sí misma
+    'again.js': "const fs = require('fs');\nconst path = require('path');\nlet d = process.cwd();\nd = path.join(d, 'scripts', 'setup');\nfs.writeFileSync(path.join(d, 'hooks-list.json'), '{}');\n",
+    // la variable se llama como su carpeta: no es una asignación que parte de sí misma
+    'named.js': "const fs = require('fs');\nconst path = require('path');\nconst setup = path.join(process.cwd(), 'scripts', 'setup');\nfs.writeFileSync(path.join(setup, 'hooks-list.json'), '{}');\n",
+    // una lista recorrida con forEach, y la carpeta con `??`
+    'each.js': "const fs = require('fs');\nconst path = require('path');\nconst root = process.argv[2] ?? process.cwd();\n['docs/nota.md', 'scripts/setup/hooks-list.json'].forEach((rel) => {\n  fs.writeFileSync(path.join(root, rel), '{}');\n});\n",
+    // python: os.path.join desde la carpeta de trabajo, y pathlib con su barra y write_text
+    'join.py': "import os\np = os.path.join(os.getcwd(), 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n",
+    'pathlib.py': "from pathlib import Path\np = Path.cwd() / '.githooks' / 'pre-commit-checks'\np.write_text('x')\n",
+    'note.py': "import os\np = os.path.join(os.getcwd(), 'docs', 'nota.md')\nwith open(p, 'w') as f:\n    f.write('x')\n",
+    // lo que confirmó el pase: el receptor de write_text es una llamada o un paréntesis, la carpeta sale de un
+    // ternario, de un desempaquetado o de un bucle sobre los argumentos, y un pedazo de path.join empieza con barra
+    'call.py': "import sys\nfrom pathlib import Path\nPath(sys.argv[1], 'scripts', 'setup', 'hooks-list.json').write_text('{}')\n",
+    'paren.py': "from pathlib import Path\nroot = Path.cwd()\n(root / 'scripts' / 'setup' / 'hooks-list.json').write_text('{}')\n",
+    'joinpath.py': "from pathlib import Path\nroot = Path.cwd()\nroot.joinpath('.githooks', 'pre-commit-checks').write_text('x')\n",
+    'tight.py': "from pathlib import Path\np = Path.cwd()/'scripts'/'setup'/'hooks-list.json'\np.write_text('{}')\n",
+    // python: la carpeta sale de un condicional, y de un desempaquetado de los argumentos
+    'cond.py': "import os, sys\nroot = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()\np = os.path.join(root, 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n",
+    'unpack.py': "import os, sys\n_, root = sys.argv\np = os.path.join(root, 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n",
+    // nombres con `$`, de la variable y de la función propia: se buscan en el guion tal cual
+    'dollar.js': "const fs = require('fs');\nconst path = require('path');\nconst $root = process.cwd();\nconst $edit = ($rel) => fs.writeFileSync(path.join($root, $rel), '{}');\n$edit('scripts/setup/hooks-list.json');\n",
+    'ternary.js': "const fs = require('fs');\nconst path = require('path');\nconst root = process.argv[2] ? process.argv[2] : process.cwd();\nfs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
+    'unpack.js': "const fs = require('fs');\nconst path = require('path');\nconst [, , root] = process.argv;\nfs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
+    'args.js': "const fs = require('fs');\nconst path = require('path');\nfor (const root of process.argv.slice(2)) fs.writeFileSync(path.join(root, 'scripts/setup/hooks-list.json'), '{}');\n",
+    'slash.js': "const fs = require('fs');\nconst path = require('path');\nconst root = process.cwd();\nfs.writeFileSync(path.join(root, '/scripts/setup/hooks-list.json'), '{}');\n",
+    'named-template.js': "const fs = require('fs');\nconst path = require('path');\nconst setup = `${process.cwd()}/scripts/setup`;\nfs.writeFileSync(path.join(setup, 'hooks-list.json'), '{}');\n",
+    'note.js': "const fs = require('fs');\nconst path = require('path');\nconst f = path.join(process.cwd(), 'docs', 'nota.md');\nfs.writeFileSync(f, 'x');\n",
+    // una plantilla con comillas adentro, y un texto largo sin blancos (un archivo embebido): se leen sin fallar ni tardar
+    'quotes.js': "const fs = require('fs');\nconst sub = 'docs';\nfs.writeFileSync(`${\"\" + sub}/nota.md`, 'x');\n",
+    'blob.js': `const fs = require('fs');\nconst path = require('path');\nconst blob = '${'A'.repeat(300000)}';\nconst f = path.join(process.cwd(), 'docs', 'nota.md');\nfs.writeFileSync(f, blob);\n`,
+    'temp.js': "const fs = require('fs');\nconst os = require('os');\nconst path = require('path');\nconst d = fs.mkdtempSync(path.join(os.tmpdir(), 'x-'));\nfs.writeFileSync(path.join(d, '.githooks', 'pre-commit-checks'), 'x');\n",
+    'reads.js': `${head}console.log(fs.readFileSync(path.join(root, 'scripts', 'setup', 'hooks-list.json'), 'utf8').length);\n`,
+  };
+  for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(work, name), text);
+  // y uno adentro del repo, sin commitear, que parte de su propia carpeta
+  fs.mkdirSync(path.join(clon, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(clon, 'tools', 'own.py'), "import os\nhere = os.path.dirname(os.path.abspath(__file__))\np = os.path.join(here, '..', 'scripts', 'setup', 'hooks-list.json')\nwith open(p, 'w') as f:\n    f.write('{}')\n");
+  fs.writeFileSync(path.join(clon, 'tools', 'own.js'),"const fs = require('fs');\nconst path = require('path');\nfs.writeFileSync(path.join(__dirname, '..', 'scripts', 'setup', 'hooks-list.json'), '{}');\n");
+  const consola = (command) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`, [clon, command]);
+  const result = {};
+  for (const cmd of [
+    `python3 ${work}/call.py "$PWD"`, `python3 ${work}/paren.py`, `python3 ${work}/joinpath.py`, `python3 ${work}/tight.py`,
+    `node ${work}/ternary.js "$PWD"`, `node ${work}/ternary.js`, `node ${work}/unpack.js "$PWD"`, `node ${work}/args.js "$PWD"`, `node ${work}/slash.js`,
+    `node ${work}/dollar.js`, `python3 ${work}/cond.py`, `python3 ${work}/unpack.py "$PWD"`, 'python3 tools/own.py',
+    `node ${work}/each.js`, `python3 ${work}/join.py`, `python3 ${work}/pathlib.py`, 'node tools/own.js',
+    `node ${work}/annotate.js "$PWD"`, `node ${work}/ed4.js "$PWD"`, `node ${work}/annotate.js .`, `node ${work}/annotate.js ${clon}`,
+    `node ${work}/cwd.js`, `node ${work}/list.js "$PWD"`, `node ${work}/pieces.js "$PWD"`, `node ${work}/helper.js "$PWD"`, `node ${work}/helper.js`,
+    `node ${work}/template.js`, `node ${work}/again.js`, `node ${work}/named.js`, `node ${work}/named-template.js`, `node ${work}/annotate.js "$(pwd)"`, `node ${work}/annotate.js "$(git rev-parse --show-toplevel)"`,
+    // el guion y su ejecución en el mismo comando: todavía no está en el disco
+    `cat > ${work}/fresh.js <<'FIN'\n${scripts['annotate.js']}FIN\nnode ${work}/fresh.js "$PWD"`,
+  ]) result[cmd.replace(work, 'W').replace(clon, 'CLON').slice(0, 60)] = /RUTA DE RIESGO ALTO DEL ARNÉS/.test(consola(cmd).block || '') ? 'frena' : 'PASA';
+  // los gemelos siguen pasando: el que escribe una nota, el que sólo lee el control y el que escribe en una carpeta temporal
+  const start = performance.now();
+  assert.deepStrictEqual(consola(`node ${work}/blob.js`), { pasa: true });
+  assert.ok(performance.now() - start < 15000, 'un guion con un texto largo sin blancos se lee en segundos');
+  for (const cmd of [`node ${work}/note.js`, `node ${work}/reads.js "$PWD"`, `node ${work}/temp.js`, `node ${work}/quotes.js`, `python3 ${work}/note.py`]) result[cmd.replace(work, 'W')] = consola(cmd).pasa ? 'pasa' : 'FRENA';
+  assert.deepStrictEqual(Object.entries(result).filter(([, v]) => v === 'PASA' || v === 'FRENA'), [], JSON.stringify(result, null, 1));
+});
+
 // 🔴 Falla con: sin camino rápido, un destino con comodín (también en una carpeta) o con una variable que el lector no
 //    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
 //    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo

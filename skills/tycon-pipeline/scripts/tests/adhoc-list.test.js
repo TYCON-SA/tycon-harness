@@ -91,8 +91,11 @@ function markerDelegado() {
   }
   return path.join(copiaConPerfil, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 }
+let emptyRoot = null;
+const emptyReposRoot = () => emptyRoot || (emptyRoot = tmp('sin-repos-'));
 function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = false } = {}) {
-  const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid };
+  // la raíz de los repos, una carpeta vacía salvo que el caso ponga la suya: los repos de la máquina no cuentan acá
+  const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: process.env.TYCON_REPOS_ROOT || emptyReposRoot() };
   delete env.NODE_OPTIONS;
   const e = ventana || delegadaPor || via ? conVentana(env, delegadaPor ? { delegadaPor } : via ? { via } : {}) : env;
   const guion = delegadaPor && !deFabrica ? markerDelegado() : MARKER;
@@ -1596,4 +1599,134 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   git(dir, 'checkout', '-q', 'main');
   const enMain = marker(h2, 's69b', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
   assert.equal(enMain.status, 0, enMain.stderr);
+});
+
+// ── T70-T73: la lista deja de frenar de más (T-1521, T-1447, T-1519) ────────────────────────────────────────────────
+
+// 🔴 Falla con: tomar un puesto (otra copia del mismo repo, al lado del checkout principal) por un repo de al lado: el
+// freno decía «no vale como hermano» y «ampliar la lista no alcanza» de un archivo del propio repo (T-1521).
+test('T70 Porton_OtraCopiaDelMismoRepo_NoEsUnRepoDeAlLado (T-1521)', () => {
+  const c = tresRepos('t70-316', { grupo: false });
+  const slot = path.join(c.raiz, 'R--slot-1');
+  git(c.R, 'worktree', 'add', '-q', '-b', 'puesto', slot);
+  const h = tmp('home-');
+  for (const cwd of [slot, c.R]) {
+    const state = conCarril(h, 's70', { allowedFiles: [path.join(slot, 'src/a.js')], cwd });
+    const v = ev(state, 's70', path.join(slot, 'src/otro.js'), slot);
+    assert.equal(v.verdict.kind, 'adhoc-out-of-list', JSON.stringify(v.verdict));
+    assert.doesNotMatch(v.message, /no vale como hermano|ampliar la lista no alcanza/, `desde ${cwd}`);
+    // un repo de al lado que no vale como hermano lo sigue diciendo
+    const vb = ev(state, 's70', path.join(c.B, 'src/z.js'), c.B);
+    assert.match(vb.message, /Ese archivo es de el repo B, que no vale como hermano de R .*ampliar la lista no alcanza/, `desde ${cwd}`);
+  }
+});
+
+// 🔴 Falla con: pedir en la lista el archivo de diferencias de la maqueta anotada: el freno de guardar manda a declarar
+// ahí las diferencias «sin firma», y el portón de edición lo negaba por no estar en la lista (T-1521).
+test('T71 Lista_DiferenciasDeLaMaquetaAnotada_Pasan (T-1521)', () => {
+  const raiz = tmp('t71-');
+  const R = repo(raiz, 'R');
+  const h = tmp('home-');
+  const mockupFile = escribir(R, 'docs/maqueta.html', '<html></html>\n');
+  const differences = path.join(R, 'docs/maqueta-diferencias.md');
+  const base = { allowedFiles: [path.join(R, 'src/a.tsx')], cwd: R };
+  const state = conCarril(h, 's71', { ...base, mockup: { file: mockupFile } });
+  assert.equal(ev(state, 's71', differences, R).verdict.action, 'pass', 'las diferencias de la maqueta anotada pasan');
+  // otro archivo con ese final, o el de otra maqueta, sigue la lista
+  for (const rel of ['docs/otra-diferencias.md', 'maqueta-diferencias.md', 'docs/maqueta-diferencias.md.js']) {
+    assert.equal(ev(state, 's71', path.join(R, rel), R).verdict.kind, 'adhoc-out-of-list', rel);
+  }
+  // un enlace con ese nombre no es ese archivo: lleva a otro
+  if (process.platform !== 'win32') {
+    const destino = escribir(R, 'src/b.tsx');
+    fs.symlinkSync(destino, differences);
+    assert.equal(ev(state, 's71', differences, R).verdict.kind, 'adhoc-out-of-list', 'un enlace con el nombre de las diferencias');
+    fs.rmSync(differences);
+  }
+  // sin maqueta anotada, el archivo es uno más
+  conCarril(h, 's71', base);
+  assert.equal(ev(state, 's71', differences, R).verdict.kind, 'adhoc-out-of-list', 'sin maqueta anotada');
+  // al guardar tampoco cuenta como fuera de la lista
+  const L = lista();
+  const args = { lista: base.allowedFiles, filePath: differences, real: differences, repoRoot: R };
+  assert.equal(L.fueraDeLaLista({ ...args, maqueta: mockupFile }), null);
+  assert.ok(L.fueraDeLaLista(args));
+  assert.ok(L.fueraDeLaLista({ ...args, maqueta: 'docs/maqueta.html' }), 'una maqueta sin su ruta entera no exime nada');
+});
+
+// 🔴 Falla con: frenar la historia del arreglo por estar en otro repo (el de las historias) que no vale como hermano: con
+// el camino corto abierto en el repo del código no se podía corregir la historia, y ampliar la lista no alcanzaba (T-1447).
+test('T72 Lista_HistoriaDeOtroRepo_Pasa (T-1447)', () => {
+  const c = tresRepos('t72-316', { grupo: false });
+  const h = tmp('home-');
+  const STORY = '---\nstory: "10.9"\nepic: "10"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n';
+  const story = escribir(c.B, 'historias/story-10.9.md', STORY);
+  const note = escribir(c.B, 'historias/notas.md', '# notas\n');
+  const code = escribir(c.B, 'src/z.js');
+  const own = escribir(c.R, 'specs/story-1.1.md', STORY);
+  git(c.B, 'add', '.');
+  commitear(c.B, 'la historia');
+  const loose = escribir(c.B, 'historias/story-suelta.md', STORY);
+  for (const via of [undefined, 'delegacion']) {
+    const state = conCarril(h, 's72', { allowedFiles: [path.join(c.R, 'src/a.js')], cwd: c.R, ...(via ? { via } : {}) });
+    assert.equal(ev(state, 's72', story, c.B).verdict.action, 'pass', `la historia de otro repo pasa (${via || 'persona'})`);
+    for (const [f, cwd, que] of [[note, c.B, 'un texto que no es una historia'], [code, c.B, 'código de otro repo'],
+      [path.join(c.B, 'historias/story-nueva.md'), c.B, 'una historia que todavía no existe'], [loose, c.B, 'una historia que su repo no tiene guardada'], [own, c.R, 'una historia del repo de la lista']]) {
+      const v = ev(state, 's72', f, cwd);
+      assert.equal(v.verdict.action, 'block', `${que} (${via || 'persona'})`);
+      assert.equal(v.verdict.kind, 'adhoc-out-of-list', `${que} (${via || 'persona'})`);
+    }
+  }
+  // otra copia de un repo de la lista es ese repo: su historia sigue la lista
+  const copy = path.join(c.raiz, 'R--wt-x');
+  git(c.R, 'worktree', 'add', '-q', '-b', 'copia', copy);
+  const inCopy = escribir(copy, 'specs/story-1.2.md', STORY);
+  const L = lista();
+  assert.ok(L.fueraDeLaLista({ lista: [path.join(c.R, 'src/a.js')], filePath: inCopy, real: inCopy, repoRoot: copy }));
+  assert.equal(L.fueraDeLaLista({ lista: [path.join(c.R, 'src/a.js')], filePath: story, real: story, repoRoot: c.B }), null);
+  // una lista que no cae en ningún repo no exime la historia de nadie
+  assert.ok(L.fueraDeLaLista({ lista: [path.join(tmp('suelta-'), 'a.js')], filePath: story, real: story, repoRoot: c.B }));
+  // un enlace con nombre de historia no pasa por historia
+  if (process.platform !== 'win32') {
+    const link = path.join(c.B, 'historias/story-enlace.md');
+    fs.symlinkSync(code, link);
+    assert.ok(L.fueraDeLaLista({ lista: [path.join(c.R, 'src/a.js')], filePath: link, real: code, repoRoot: c.B }));
+  }
+});
+
+// 🔴 Falla con: tomar en silencio `<OtroRepo>/<ruta>` por una carpeta nueva del repo cuando ese repo no está al lado: la
+// firma del dueño salía con rutas que no existen y la sesión quedaba sin poder editar ni guardar (T-1519).
+test('T73 Lista_PrimerTramoEsOtroRepoDeLaMaquina_SeNiegaAntesDeLaFirma (T-1519)', () => {
+  const raiz = tmp('t73-');
+  const R = repo(raiz, 'R');
+  fs.mkdirSync(path.join(raiz, 'grupo'));
+  const other = repo(path.join(raiz, 'grupo'), 'Otro--wt-x');
+  const h = tmp('home-');
+  const L = lista();
+  const loose = [{ entrada: 'Otro--wt-x/azure-pipelines.yml', carpeta: 'Otro--wt-x' }, { entrada: 'specs/h.md', carpeta: 'specs' }];
+  assert.deepStrictEqual(L.deOtroRepo(loose, { raiz }), [{ ...loose[0], repo: other }]);
+  assert.deepStrictEqual(L.deOtroRepo(loose, { raiz: null }), [], 'sin raíz de repos no se niega nada');
+  // una raíz que no se puede leer no niega nada, y lo dice
+  const notices = [];
+  assert.deepStrictEqual(L.deOtroRepo(loose, { raiz: path.join(raiz, 'no-existe'), avisos: notices }), []);
+  assert.match(notices.join('\n'), /no pude leer la raíz de los repos .*no-existe/);
+  assert.deepStrictEqual(L.normalizar(['Otro--wt-x/azure-pipelines.yml', 'README.md'], { cwd: R }).sinCarpeta, [loose[0]]);
+  const before = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = raiz;
+  try {
+    const r = marker(h, 's73', ['adhoc', 'set', pedido({ allowedFiles: ['Otro--wt-x/azure-pipelines.yml', 'src/a.js'] })], { cwd: R, via: 'click' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /«Otro--wt-x\/azure-pipelines\.yml»: no existe en .*nombre de otro repo .*no está al lado de éste.*sesión parada en ese repo/s);
+    assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's73.json')), 'no abre ni firma nada');
+    // una carpeta nueva de verdad sigue como siempre
+    const fresh = marker(h, 's73', ['adhoc', 'set', pedido({ allowedFiles: ['specs/h.md', 'src/a.js'] })], { cwd: R, via: 'click' });
+    assert.equal(fresh.status, 0, fresh.stderr);
+    // y con la carpeta creada en el repo, la entrada es de este repo
+    fs.mkdirSync(path.join(R, 'Otro--wt-x'));
+    const h2 = tmp('home-');
+    const made = marker(h2, 's73b', ['adhoc', 'set', pedido({ allowedFiles: ['Otro--wt-x/azure-pipelines.yml', 'src/a.js'] })], { cwd: R, via: 'click' });
+    assert.equal(made.status, 0, made.stderr);
+  } finally {
+    if (before === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = before;
+  }
 });
