@@ -363,3 +363,23 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 **Where it is tested:** `scripts/tests/test-changed.test.js`; the push, in `scripts/tests/pre-push-repo-rules.test.js`
 
 **Guide:** [test-execution-discipline](../test-execution-discipline.en.md)
+
+## scripts/tools/ready-to-queue.js
+
+**What it is:** "Ready to queue?": it says yes or no for an open pull request and, with no, each reason with its code, in the order to fix them. The decision lives in a single function, `scripts/lib/ready-to-queue.js`, with no network.
+
+**Why it exists:** Each session decided by hand whether a pull request was ready, and one got in with a red nobody had looked at. Not knowing is never "yes": it exits 3, "not measured".
+
+**Who uses it:** Whoever is about to queue a pull request, by hand; the startup notice's background read, which re-queues only with a yes.
+
+**Where it is tested:** `scripts/tests/ready-to-queue.test.js`
+
+## scripts/ci/check-branch-rules.js
+
+**What it is:** It compares the rule of the harness repo's main branch with what `scripts/ci/branch-rules.json` declares: the merge queue, the required checks and the code scanning tools. Requiring more is not red; requiring less is, and it names what is missing.
+
+**Why it exists:** The queue lets in what the rule requires and nothing more: if someone drops a check from the rule, pull requests get in without that check looking at them, and nobody notices. Changing the rule is the owner's call; this list follows it.
+
+**Who uses it:** The startup notice's background read, once a day; the next startup says the red or the "not measured". By hand: `node scripts/ci/check-branch-rules.js`.
+
+**Where it is tested:** `scripts/tests/check-branch-rules.test.js`

@@ -2434,6 +2434,68 @@ function rojoPropio({ pedidas, comando, can, casa, env }) {
   return !require('./delegated-signing.js').soloDelDueno(CI_ROJO, { home: casa, env });
 }
 
+/**
+ * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Sin poder leerlo,
+ * sí para las dos de los controles: así no se dan sin una persona.
+ */
+function pideCuadroDe(pendientes) {
+  try { return pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { return pendientes.length === 1 && [REFIRMA, 'control-change'].includes(pendientes[0]); }
+}
+
+/**
+ * La delegación del freno: ¿la sesión `sesion` firma sin persona `pendientes`, pedidas para `destino`? La única regla.
+ * La usan el freno (`decidir`, cuando la coordinadora corre el comando) y owner-next (signature-list.js `viaQueAnda`,
+ * antes de darle la firma a la coordinadora como suya): lo que la lista le da es lo que el freno le deja firmar, y no
+ * pueden contradecirse (T-1452). Devuelve `{ delegada, sinDelegar, soloClick, clickDelDueno }`: `delegada`, lo que
+ * contestó la delegación del perfil (o null); `sinDelegar`, el motivo para decir cuando el perfil la delega y no salió.
+ * Tira si la delegación no se pudo consultar. `firmaGuion`: la firma del guion (para el tope y el camino corto);
+ * `palabras` y `cwd`, las del comando que corre quien firma; `repo`, la carpeta donde se mira el modo suspendido (sin él,
+ * la de la sesión que trabaja: la propia, o la de destino).
+ */
+function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, casa, palabras = null, cwd = null, topes = null, delegacion, enWindows = false, repo } = {}) {
+  if (delegacion === undefined) delegacion = (o) => require('./delegated-signing.js').delegaSinVentana(o);
+  // en Windows no se delega: sólo firman el click y el «aprobado»
+  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; se delega sólo si es una excepción de
+  // trámite que el perfil nombra (pasar el tope del camino corto), pedida por la coordinadora para otra sesión
+  const soloClick = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).soloClick;
+  // lo que aprueba sólo el click del dueño tampoco va a la ventana; su click vale también en la coordinadora, y se
+  // delega con la misma condición (el guardado ajeno; el freno de los datos, nunca: delegated-signing.js)
+  const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
+  let delegada = null;
+  let sinDelegar = null;
+  // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
+  // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
+  // en el modo suspendido (suspension.js) toda firma le pregunta a la delegación, que dice cuáles siguen del dueño; lo que
+  // pide el cuadro del dueño en la CI sigue sin delegarse
+  // rige sólo en los repos que nombra, mirados en la carpeta de la sesión que trabaja (la propia, o la de destino)
+  let repoDelPedido = repo === undefined ? null : repo;
+  if (repo === undefined) {
+    try {
+      repoDelPedido = destino === sesion ? cwd : ((require('./signature-list.js').sesiones(casa).mapa.get(destino) || {}).cwd || null);
+    } catch (_) { repoDelPedido = null; }
+  }
+  let suspendido = false;
+  try { const SUS = require('./suspension.js'); suspendido = SUS.rigeEn(SUS.delPerfil({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
+  const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadroDe(pendientes);
+  if (!enWindows && clickDelegable) {
+    const estado = stateDir(casa);
+    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, ...(repoDelPedido ? { repo: repoDelPedido } : {}) }));
+    if (rs.every((r) => r && r.ok)) delegada = rs[0];
+    // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
+    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
+    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !require('./delegated-signing.js').callarSinCoordinadora(r) && r.motivo)
+      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
+  }
+  // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
+  // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
+  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
+  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
+    : delegada && firmaGuion === 'adhoc-lane'
+      ? adhocDeUnaPersona({ palabras, cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
+  if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
+  return { delegada, sinDelegar, soloClick, clickDelDueno };
+}
+
 function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.pid, casa, ahora = Date.now(), delegacion, tramite, huellaDeLaMaquina, clasificar = clasificarConElGuion, comprobar = comprobarConElGuion, userInfo, aprobador = approverOf, aprobaciones, plataforma = process.platform, gitBash = buscarGitBash, lista, topes, sinAviso = [], env = process.env } = {}) {
   const arranque = Date.now();
   if (!sinAviso.length) { const p = periodoDeAviso(arguments[0] || {}); if (p) return p; }
@@ -2641,8 +2703,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // la constancia de esta firma la revisa la CI con el cuadro del dueño (signed-record-approval.js, con la regla en freno):
   // sin una persona (el trámite, la delegación, el desvío a la coordinadora) saldría sin cuadro, el portón la rechazaría y
   // repetir el comando caería otra vez en lo mismo. Va a la persona, con su cuadro; sin poder saberlo, también
-  let pideCuadro = false;
-  try { pideCuadro = pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { pideCuadro = pendientes.length === 1 && [REFIRMA, 'control-change'].includes(pendientes[0]); }
+  const pideCuadro = pideCuadroDe(pendientes);
   if (automatica.ok && pideCuadro) automatica = { ok: false, motivo: 'la CI pide el cuadro del dueño en esta constancia, y la firma de trámite no lo trae' };
   // un click o un «aprobado» de la persona a ESTE pedido (el cuadro de este comando, con su sello) gana a la firma de
   // trámite: si la persona aprobó, la firma es suya y queda con su vía. Acá sólo se mira; se gasta más abajo, donde se
@@ -2682,45 +2743,14 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   } else if (automatica.ok) automatica = { ok: false, motivo: null };
   const sinAutomatica = automatica.motivo ? `No salió como firma de trámite: ${una(automatica.motivo, 200)}` : null;
   if (saltoElArbol) { const n = arbolNiega(); if (n) return n; }
-  // la delegación: cada firma con todas las llaves del perfil corre sin ventana (AC 22-25)
-  let delegada = null;
-  let sinDelegar = null;
-  if (delegacion === undefined) delegacion = (o) => require('./delegated-signing.js').delegaSinVentana(o);
-  // en Windows no se delega: sólo firman el click y el «aprobado»
-  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; se delega sólo si es una excepción de
-  // trámite que el perfil nombra (pasar el tope del camino corto), pedida por la coordinadora para otra sesión
-  const soloClick = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).soloClick;
-  // lo que aprueba sólo el click del dueño tampoco va a la ventana; su click vale también en la coordinadora, y se
-  // delega con la misma condición (el guardado ajeno; el freno de los datos, nunca: delegated-signing.js)
-  const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
-  // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
-  // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
-  // en el modo suspendido (suspension.js) toda firma le pregunta a la delegación, que dice cuáles siguen del dueño; lo que
-  // pide el cuadro del dueño en la CI sigue sin delegarse
-  // rige sólo en los repos que nombra, mirados en la carpeta de la sesión que trabaja (la propia, o la de destino)
-  let repoDelPedido = null;
+  // la delegación: cada firma con todas las llaves del perfil corre sin ventana (AC 22-25). owner-next le hace la misma
+  // pregunta antes de darle una firma a la coordinadora (`delegacionDelFreno`)
+  let dl;
   try {
-    repoDelPedido = destino === sesion ? donde.cwd : ((require('./signature-list.js').sesiones(casa).mapa.get(destino) || {}).cwd || null);
-  } catch (_) { repoDelPedido = null; }
-  let suspendido = false;
-  try { const SUS = require('./suspension.js'); suspendido = SUS.rigeEn(SUS.delPerfil({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
-  const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadro;
-  if (!enWindows && clickDelegable) try {
-    const estado = stateDir(casa);
-    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, ...(repoDelPedido ? { repo: repoDelPedido } : {}) }));
-    if (rs.every((r) => r && r.ok)) delegada = rs[0];
-    // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
-    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !require('./delegated-signing.js').callarSinCoordinadora(r) && r.motivo)
-      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
+    dl = delegacionDelFreno({ pendientes, firmaGuion, sesion, destino, casa, palabras: can && can.palabras, cwd: donde.cwd, topes, delegacion, enWindows });
   } catch (e) { return negar(`no se pudo consultar la delegación del perfil (${e.message})`, pendientes); }
-  // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
-  // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
-  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
-    : delegada && firmaGuion === 'adhoc-lane'
-      ? adhocDeUnaPersona({ palabras: can && can.palabras, cwd: donde.cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
-  if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
+  let { delegada } = dl;
+  const { sinDelegar, soloClick, clickDelDueno } = dl;
   // un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil
   if (destino !== sesion && soloClick && !delegada) {
     return negar(`«${firmaDe(pendientes[0]).approves}» se pide para otra sesión sólo por la delegación del perfil${sinDelegar ? ` (${una(sinDelegar, 200)})` : ''}: la aprueba la persona con un click en la pestaña de esa sesión`, pendientes);
@@ -3739,7 +3769,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

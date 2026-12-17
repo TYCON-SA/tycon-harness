@@ -4913,6 +4913,12 @@
       "requiere": []
     },
     {
+      "__nota": "owner-next le da a la coordinadora como suya sólo lo que el freno le deja firmar: los dos le preguntan a la misma regla (owner-window.js delegacionDelFreno). La constancia de un cambio de control, que la CI pide con el cuadro del dueño, no va como delegada (T-1452).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-same-decider.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la firma delegable que pide la sesión que trabaja va sola a la coordinadora (scripts/lib/delegation-routing.js): el freno de verdad con la delegación inyectada, la lista de firmas, owner-next, el respaldo al dueño y el cruce con la conversación. Sin red, segundos.",
       "raiz": "arnes",
       "ruta": "tests/delegation-routing.test.js",
@@ -6562,6 +6568,12 @@
       "requiere": []
     },
     {
+      "__nota": "el banco de controles en la CI de Windows: --part reparte los casos sin repetir ni perder ninguno, --launch arma el lanzamiento por PowerShell 7 y por el bash de Git como lo hace el asistente, --one-per-guard corre un caso por freno y cuenta los frenos medidos, un caso que frena en Linux y no en Windows da rojo, y un hueco de Windows tapa sólo con su motivo y lo que lo cierra. Windows se inyecta: corre en cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-windows-ci.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T23): scripts/setup/windows-support.json, la lista declarada de lo que el arnés promete en Windows — estados cerrados, agent-measured sólo con una corrida de un agente, supported sólo con una máquina real, recommended: native sólo con supported, y cada excluido y cada no medido con su motivo. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/windows-support.test.js",
@@ -6693,6 +6705,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/new-quality-findings.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.9 (T10 a T13): «¿listo para encolar?» (scripts/lib/ready-to-queue.js y scripts/tools/ready-to-queue.js): el veredicto con sus motivos en orden, «no medido» nunca es «sí», y el re-encolado de fondo que usa el mismo veredicto. Lecturas de mentira; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/ready-to-queue.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.9 (T6 a T9 y T16): la regla de la rama principal del repo del arnés contra lo declarado (scripts/ci/check-branch-rules.js): verde con todo o más, rojo nombrando lo que falta, «no medido» si no se lee, callado sin nada que mirar, la comparación una vez por día en la lectura de fondo y la lectura de GitHub que junta las reglas y la protección clásica. Lecturas de mentira y carpetas temporales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/check-branch-rules.test.js",
       "requiere": []
     },
     {

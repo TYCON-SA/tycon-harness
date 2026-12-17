@@ -890,16 +890,27 @@ function carpetaDelRepo(dir, cwd, casa) {
  * La vía que anda para la firma de la fila `f`, de otra sesión, cuando el cuadro en la pestaña de la coordinadora `sesion`
  * no es el camino: `{ texto, delegada }`, o null si va el cuadro de siempre. Si el perfil se la delega y su comando se
  * corre para otra sesión, la firma ella con ese comando (`delegada`); si es de sólo click, el click va en la pestaña de
- * la sesión que la pidió, o en la terminal de la persona. `delegacion`: la de verdad o la de las pruebas.
+ * la sesión que la pidió, o en la terminal de la persona. `delegacion`: la de verdad o la de las pruebas. `plataforma`: la de
+ * la máquina (en Windows el freno no delega); se pasa en las pruebas.
  */
-function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) {
+function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, plataforma = process.platform }) {
   const s = require('./signatures.js').SIGNATURES.find((x) => x.id === f.firma);
   if (!s) return null;
   const otra = f.destino !== sesion;
   let d = null;
   if (otra) try {
-    // la carpeta de la fila es la de la sesión que la pidió: con ella la delegación sabe si rige el modo suspendido
-    d = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)))({ firma: f.firma, sesion, destino: f.destino, home: casa, estado: stateDir(casa), ...(f.cwd ? { repo: f.cwd } : {}), ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
+    // la misma pregunta que le hace el freno cuando la coordinadora corre el comando (owner-window.js
+    // `delegacionDelFreno`): lo que la lista le da como suyo es lo que el freno le deja firmar. Con una regla propia, la
+    // lista delegaba lo que el freno después negaba (la constancia de un cambio de control, que la CI pide con el cuadro
+    // del dueño: T-1452). Las palabras y la carpeta son las del comando que corre ella; el modo suspendido se mira en la
+    // carpeta de la sesión que la pidió, como lo mira el freno
+    const listo = comandoDelegado(f, casa);
+    const can = ow().canonicaDe(listo || f.comando);
+    let cwdCoord = null;
+    try { cwdCoord = (sesiones(casa).mapa.get(sesion) || {}).cwd || null; } catch (_) { cwdCoord = null; }
+    const base = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)));
+    const conPerfil = (o) => base({ ...o, ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
+    d = ow().delegacionDelFreno({ pendientes: [f.firma], firmaGuion: f.firma, sesion, destino: f.destino, casa, palabras: can ? can.palabras : null, cwd: cwdCoord, delegacion: conPerfil, enWindows: plataforma === 'win32' }).delegada;
   } catch (_) { d = null; }
   // el plan de una historia delicada, o el camino corto que el freno no deja abrir por delegación (T-813), lo da una
   // persona aunque el perfil lo delegue: le llega su cuadro, como siempre
