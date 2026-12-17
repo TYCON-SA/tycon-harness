@@ -314,13 +314,6 @@
       "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:git-pre-push-global.sh::calla-en-un-arbol-del-arnes-hacia-azure",
-      "step": "bench",
-      "closes": "T-1477",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
       "id": "bench:red:harness-startup.js::copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0",
       "step": "bench",
       "closes": "T-1480",
