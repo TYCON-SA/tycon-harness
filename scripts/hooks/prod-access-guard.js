@@ -2342,7 +2342,7 @@ function comandosQuePasaAOtroPrograma(t) {
       let i = 1;
       while (i < r.length && /^-/.test(String(r[i]))) { if (String(r[i]) === '--') { i++; break; } i += String(r[i]) === '-i' ? 2 : 1; }
       for (const w of r.slice(i)) out.push(String(w).split('\\r').join(' ').split('\\n').join(' '));
-    } else if (LANZADORES_DE_TEXTO.has(prog)) {
+    } else if (LANZADORES_DE_TEXTO.has(prog) || ENVOLTORIO_DE_PARALLEL.test(prog)) {
       for (const w of r.slice(1)) if (/\s/.test(String(w))) out.push(String(w));
     } else if (prog === 'wsl') {
       let i = 1;
@@ -2421,8 +2421,10 @@ function comandoDeConfiguracionDeGit(clave, valor) {
  * que recibe (`-I {}`, `--replace`; en parallel, un `{}` escrito) y si lee de un archivo (`-a`) en lugar de la entrada.
  * @returns {{ resto: string[], reemplaza: boolean, archivo: boolean }}
  */
-function loQueCorreXargs(t, i) {
+function loQueCorreXargs(t, i, valoresDeParallel = false) {
   const prog = nombreDePrograma(t[i]);
+  // de un `parset`, la primera palabra es el nombre de su variable, no lo que corre; sus opciones van antes o después (T-1497)
+  if (ENVOLTORIO_DE_PARALLEL.test(prog)) t = [...t.slice(0, i + 1), ...sinVariableDeParset(prog, t.slice(i + 1).map(String))];
   let reemplaza = false;
   let marcador = '{}';
   let archivo = false;
@@ -2444,10 +2446,10 @@ function loQueCorreXargs(t, i) {
       k += largas.length === 1 && XARGS_LARGAS[largas[0]] && pegado === undefined ? 2 : 1;
       continue;
     }
-    k += XARGS_CON_ARGUMENTO.test(w) ? 2 : 1;
+    k += XARGS_CON_ARGUMENTO.test(w) || (valoresDeParallel && parallelConValor(w)) ? 2 : 1;
   }
   const resto = t.slice(k).map(String);
-  if (prog === 'parallel' && resto.some((w) => /\{[^\s{}]*\}/.test(w))) reemplaza = true;
+  if (esParallel(prog) && resto.some((w) => /\{[^\s{}]*\}/.test(w))) reemplaza = true;
   return { resto, reemplaza, marcador, archivo };
 }
 
@@ -2710,10 +2712,11 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (!local) continue;
       // el shell que corre `xargs`, `parallel` o `find -exec` (`xargs -I{} bash -c '…'`) es de esta máquina: sus guiones
       // se leen
-      const lanzador = nombreDePrograma(t[0]);
+      // (un envoltorio de parallel —`sem`, `env_parallel`, `parset`— se lee como parallel, T-1497)
+      const lanzador = esParallel(nombreDePrograma(t[0])) ? 'parallel' : nombreDePrograma(t[0]);
       // `parallel` le da a un shell de esta máquina su comando, también entero en una palabra entre comillas (T-1307): se
       // lee como el texto de un `bash -c`
-      if (lanzador === 'parallel') for (const c of comandosDeParallel(t.slice(1).map(String))) { agregar(c, true); agregarSinBarras(c); }
+      if (lanzador === 'parallel') for (const c of comandosDeParallel(sinVariableDeParset(nombreDePrograma(t[0]), t.slice(1).map(String)))) { agregar(c, true); agregarSinBarras(c); }
       if (/^(?:g?xargs|parallel|g?find)$/.test(lanzador)) {
         const desde = /find$/.test(lanzador) ? t.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(String(w))) : 0;
         const p = desde < 0 ? -1 : t.findIndex((w, n) => n > desde && SHELLS_CON_C.has(nombreDePrograma(w)));
@@ -4205,13 +4208,33 @@ const ESCRIBE_EN_UN_PROGRAMA = new RegExp([
 // del freno no conoce y los que corren uno (`npx tsx`, `uv run python`). Es una lista aparte a propósito:
 // INTERPRETE_DE_PROGRAMA también afloja (en juzgarPalabra, lo que un intérprete recibe sin resolver es un dato), y esta
 // sólo aprieta. Los shells los juzga la regla de shell.
+// Los envoltorios de GNU parallel (T-1497): `sem` es `parallel --semaphore`; `env_parallel` (también con el shell en el
+// nombre: `env_parallel.bash`) es parallel con el entorno del shell; `parset` y `env_parset` llevan delante el nombre de
+// la variable que recibe las salidas. Lo que el freno lee de parallel se lee también de ellos.
+const NOMBRES_DE_PARALLEL = 'parallel|sem|env_parallel(?:\\.[a-z]+)?|(?:env_)?parset(?:\\.[a-z]+)?';
+const ENVOLTORIO_DE_PARALLEL = /^(?:sem|env_parallel(?:\.[a-z]+)?|(?:env_)?parset(?:\.[a-z]+)?)$/;
+const esParallel = (nombre) => nombre === 'parallel' || ENVOLTORIO_DE_PARALLEL.test(nombre);
+/**
+ * Las palabras de un `parset` sin el nombre de su variable: la primera que no es una opción ni el valor de una opción de
+ * parallel que lo lleva aparte (`parset -j 4 salida …`). Las de los demás, tal cual.
+ */
+function sinVariableDeParset(nombre, palabras, leer = String) {
+  if (!/parset/.test(nombre)) return palabras;
+  let k = 0;
+  for (; k < palabras.length; k++) {
+    const w = leer(palabras[k]);
+    if (!/^-/.test(w)) break;
+    if (parallelConValor(w)) k++;
+  }
+  return k >= palabras.length ? palabras : [...palabras.slice(0, k), ...palabras.slice(k + 1)];
+}
 const POR_XARGS = ['python(?:\\d+(?:\\.\\d+)*)?', 'node', 'perl', 'ruby', 'php', 'bun', 'bunx', 'deno', 'awk', 'gawk', 'mawk', 'nawk',
   'osascript', 'tsx', 'ts-node', 'lua', 'luajit', 'rscript', 'pwsh', 'powershell', 'tclsh', 'julia', 'ipython', 'irb', 'nodejs',
   'pypy\\d*', 'npx', 'pnpx', 'npm', 'pnpm', 'yarn', 'uv', 'uvx', 'poetry', 'pipenv', 'pipx', 'pyenv', 'mise', 'conda'];
 const INTERPRETE_POR_XARGS = new RegExp(`^(?:${POR_XARGS.join('|')})$`, 'i');
 // un `xargs` o un `parallel` con uno de esos programas después, en cualquier parte del comando (también dentro de un
 // `bash -c '…'` o de una función)
-const XARGS_CON_INTERPRETE = new RegExp(`(?<![\\w.-])(g?xargs|parallel)(?![\\w.-])[\\s\\S]*?(?<![\\w-])(?:${POR_XARGS.join('|')})(?![\\w.-])`, 'i');
+const XARGS_CON_INTERPRETE = new RegExp(`(?<![\\w.-])(g?xargs|${NOMBRES_DE_PARALLEL})(?![\\w.-])[\\s\\S]*?(?<![\\w-])(?:${POR_XARGS.join('|')})(?![\\w.-])`, 'i');
 // `sed` sin `-i`/`-I`/`--in-place` sólo LEE sus archivos; su programa (`-e`, `--expression`, o el primer argumento) sí se
 // juzga: `sed -n 'w <archivo>'` escribe (revisión de la tanda A, T30: freno falso con `sed` sobre una variable del `for`).
 const SED_EN_SITIO = /^(?:-[^-]*[iI]|--in-place(?:=|$))/;
@@ -5510,6 +5533,11 @@ function escrituraProtegida(cmd, payload) {
 
   /** Lo que hace el programa de un comando simple (ya juzgadas las redirecciones y la palabra de comando). */
   function judgeProgram(pp, i0, prog, args, cwdSeg, tuberia, prof) {
+    // un envoltorio de GNU parallel (`sem`, `env_parallel`, `parset`) se juzga además como un parallel, el `parset` sin
+    // el nombre de su variable (T-1497); después sigue como el programa que es, como antes
+    if (ENVOLTORIO_DE_PARALLEL.test(prog)) {
+      const vE = judgeProgram(pp, i0, 'parallel', sinVariableDeParset(prog, args, pal), cwdSeg, tuberia, prof); if (vE) return vE;
+    }
     // `for x in <palabras>` no escribe sus palabras: se las da a la variable del bucle, y se juzgan donde se usan
     // (`rm "$x"`). Por eso la variable se lleva sus valores y las sustituciones que los arman; lo que no se resuelve ya
     // queda desconocido (shell-parse, al aplicar las asignaciones)
@@ -5629,7 +5657,7 @@ function escrituraProtegida(cmd, payload) {
         }
       }
       // con los datos escritos, cada trabajo armado como lo arma parallel (T-1382, T-1385)
-      const vC = juzgarParallelConcreto(args, ws, cwdSeg, prof); if (vC) return vC;
+      const vC = juzgarParallelConcreto(args, ws, cwdSeg, prof, tuberia, pp); if (vC) return vC;
       // los datos de un archivo que es una sustitución (`-a <(…)`, `:::: <(…)`): lo que imprime le llega a cada comando
       // como por una tubería (T-1385)
       const deArchivo = args.flatMap((raw) => { const t = processSubstitutionText(raw); return t === null ? [] : pipeEntriesOf(t, cwdSeg); });
@@ -5714,16 +5742,81 @@ function escrituraProtegida(cmd, payload) {
    * además de lo de siempre: sólo puede frenar más. Un reemplazo que no conoce (`{= … =}`, `--rpl`, `{1.}`) se lee con el
    * dato entero. Datos que no se saben (`::::`, `-a`, una sustitución) o más de 64 trabajos: no arma nada.
    */
-  const juzgarParallelConcreto = (args, ws, cwd, prof) => {
-    const sep = ws.findIndex((w) => SEPARADOR_DE_PARALLEL.test(w));
-    if (sep < 0 || prof >= MAX_NESTING) return null;
+  const juzgarParallelConcreto = (args, ws, cwd, prof, tuberia = [], pp = null) => {
+    const conSeparador = ws.findIndex((w) => SEPARADOR_DE_PARALLEL.test(w));
+    if (prof >= MAX_NESTING) return null;
+    // hasta dónde llegan las opciones y el comando: el primer separador, o todas las palabras
+    const sep = conSeparador < 0 ? ws.length : conSeparador;
     // las fuentes de datos: cada `:::` abre una, `:::+` se une a la anterior; `::::` es un archivo que no se lee
     const fuentes = [];
+    // Sin separador, los datos llegan por la entrada (T-1509): un renglón por trabajo, si están escritos en el comando
+    // (el `echo` o el `printf` de justo delante en la tubería, o un `<<<`). De otra entrada no se arma nada.
+    if (conSeparador < 0) {
+      const previo = tuberia.length ? tuberia[tuberia.length - 1] : null;
+      const impresos = previo ? (printedText(previo.prog, previo.args) || []) : [];
+      for (const red of (pp ? pp.redirections : [])) {
+        if (red.op !== '<<<' || red.target === null || red.dup) continue;
+        const e = expandir(red.target, { hereString: true });
+        if (e && e.patterns && e.patterns.length && e.patterns.every((q) => sp.patternIsLiteral(q))) impresos.push(...e.patterns.map((q) => sp.patternToLiteral(q)));
+      }
+      // un heredoc del comando, directo o por un `cat` de delante: cualquiera puede ser la entrada (cuenta de más)
+      for (const h of sp.heredocs(cmd)) if (h.cuerpo) impresos.push(String(h.cuerpo));
+      // cada texto impreso es una lectura posible de la entrada (con los escapes leídos y sin leer): una fuente por lectura
+      // Los renglones de más no se descartan: van en tandas de 60 (entran grupos de a 2, 3, 4, 5 y 6), hasta 16 lecturas
+      // y 600 renglones por lectura.
+      // Con otro separador de datos (`-d ,`, `-d' '`, la larga que empieza con `del`), cada pedazo es un dato: la entrada
+      // se lee también partida por él, además de por renglones.
+      const separadores = [];
+      const conEscapesLeidos = (s) => String(s).replace(/\\([tnr0\\])/g, (_, c) => ({ t: '\t', n: '\n', r: '\r', 0: '\0', '\\': '\\' }[c]));
+      // cada palabra se lee como la lee el shell y también sin sus comillas, con las barras (`-d '\t'`)
+      const sinComillasConBarras = (raw) => String(raw === undefined ? '' : raw).replace(/\$?['"]/g, '');
+      for (const palabras of [ws.slice(0, sep), args.slice(0, sep).map(sinComillasConBarras)]) {
+        for (let x = 0; x < palabras.length; x++) {
+          const o = palabras[x];
+          const larga = /^--([a-z-]+)(?:=([\s\S]*))?$/i.exec(o);
+          let valor;
+          if (larga) { if (larga[1].length >= 3 && 'delimiter'.startsWith(larga[1].toLowerCase())) valor = larga[2] !== undefined ? larga[2] : palabras[x + 1]; }
+          else if (/^-[^-]/.test(o)) {
+            for (let j = 1; j < o.length; j++) {
+              if (o[j] === 'd') { valor = j + 1 < o.length ? o.slice(j + 1) : palabras[x + 1]; break; }
+              if (PARALLEL_CORTAS_CON_VALOR.has(o[j])) break;
+            }
+          }
+          if (valor === undefined || valor === '') continue;
+          // el separador y el texto, tal cual y con sus escapes leídos (`-d '\t'` con un `printf 'a\tb'`)
+          separadores.push(String(valor), conEscapesLeidos(valor));
+        }
+      }
+      const partidos = [];
+      for (const txt of new Set(impresos.flatMap((t) => [String(t), conEscapesLeidos(t)]))) {
+        for (const s of new Set(separadores)) if (s && txt.includes(s)) partidos.push(txt.split(s).map((p) => p.replace(/^[\r\n]+|[\r\n]+$/g, '')).join('\n'));
+      }
+      impresos.push(...partidos);
+      for (const txt of [...new Set(impresos)].slice(0, 16)) {
+        const todos = String(txt).split(/[\n\0]/).map((r) => r.replace(/\r$/, '')).filter(Boolean).slice(0, 600);
+        for (let d = 0; d < todos.length; d += 60) {
+          // sin tiempo no se arma más: el freno, antes de dejar pasar, frena lo que nombra algo protegido
+          if (vencido()) return null;
+          const vals = todos.slice(d, d + 60);
+          const v = juzgarParallelConcreto([...args, ':::', ...vals.map((r) => citarParaShell(r))], [...ws, ':::', ...vals], cwd, prof);
+          if (v) return v;
+        }
+      }
+      return null;
+    }
     for (let x = sep; x < ws.length;) {
       const s0 = ws[x];
-      if (!SEPARADOR_DE_PARALLEL.test(s0) || s0.startsWith('::::')) return null;
+      if (!SEPARADOR_DE_PARALLEL.test(s0)) return null;
       const vals = [];
       let y = x + 1;
+      // de un archivo de datos (`::::`) no se sabe qué trae: cada archivo es una fuente con un dato que no nombra nada,
+      // para que las otras fuentes se sigan armando en su posición
+      if (s0.startsWith('::::')) {
+        for (; y < ws.length && !SEPARADOR_DE_PARALLEL.test(ws[y]); y++) fuentes.push({ vals: ['dato-de-archivo'], unida: false });
+        if (y === x + 1) return null;
+        x = y;
+        continue;
+      }
       for (; y < ws.length && !SEPARADOR_DE_PARALLEL.test(ws[y]); y++) {
         const e = expandir(args[y]);
         const pats = e && e.patterns ? e.patterns : [];
@@ -5781,29 +5874,81 @@ function escrituraProtegida(cmd, payload) {
       const v = m[1] ? (cols[Number(m[1]) - 1] !== undefined ? cols[Number(m[1]) - 1] : '') : todo;
       return m[2] === '.' ? sinExt(v) : m[2] === '/' ? base(v) : m[2] === '//' ? dir(v) : m[2] === '/.' ? sinExt(base(v)) : v;
     };
-    const RE = /\{(=[\s\S]*?=|[^{}\s]*)\}/g;
-    const veredictos = [];
-    for (const l of lecturasDeParallel(ws)) {
-      const cmd = ws.slice(l.ini, l.fin);
-      if (!cmd.length) continue;
-      for (const t of trabajos) {
-        // con la marca de -I sólo cuenta la marca; sin ella, los reemplazos de `{…}`; sin ninguno, el dato va al final
-        const pon = (w, citar) => {
-          const c = (x) => (citar ? citarParaShell(x) : x);
-          if (marca !== null && marca !== '{}') return w.split(marca).join(c(t.join(' ')));
-          return w.replace(RE, (_, cuerpo) => c(reemplazo(cuerpo, t)));
-        };
-        const hay = cmd.some((w) => (marca !== null && marca !== '{}' ? w.includes(marca) : RE.test(w)));
-        RE.lastIndex = 0;
-        const cola = hay ? '' : ' ' + t.map((v) => citarParaShell(v)).join(' ');
-        const enWd = wd ? `cd ${citarParaShell(pon(wd, false))} && ` : '';
-        // sin -q parallel junta las palabras con blancos; también se lee con cada palabra entera, como con -q
-        const textos = l.quote ? [cmd.map((w) => citarParaShell(pon(w, false))).join(' ')]
-          : [cmd.map((w) => pon(w, true)).join(' '), cmd.map((w) => citarParaShell(pon(w, false))).join(' ')];
-        for (const txt of new Set(textos)) veredictos.push(enWd + txt + cola);
+    // Lo mismo, contando como cuenta parallel (T-1509): las columnas de todas las fuentes en fila, la posición negativa
+    // desde el final (`{-1}` es la última) y, sin posición, cada dato como una palabra aparte
+    const POSICION = /^(-?\d+)?(\.|\/|\/\/|\/\.)?$/;
+    const reemplazoPorPosicion = (cuerpo, t, c) => {
+      const cols = colsep === null || colsep === undefined ? t : t.flatMap(partir);
+      const m = POSICION.exec(cuerpo);
+      if (!m) return cols.map(c).join(' ');
+      const mod = (v) => (m[2] === '.' ? sinExt(v) : m[2] === '/' ? base(v) : m[2] === '//' ? dir(v) : m[2] === '/.' ? sinExt(base(v)) : v);
+      if (!m[1]) return cols.map((v) => c(mod(v))).join(' ');
+      const n = Number(m[1]);
+      const v = n > 0 ? cols[n - 1] : n < 0 ? cols[cols.length + n] : undefined;
+      return c(mod(v === undefined ? '' : v));
+    };
+    // Los datos agrupados de a varios por trabajo (`-N2`, `-n 2`, `-L2`, `-l2`, las largas que empiezan con `max-`): cada
+    // grupo es un trabajo con sus datos en fila. Con `-X`, `-m` o `--xargs`, todos los datos en un solo trabajo.
+    const tamanos = new Set(); let todosJuntos = false;
+    const grupoDe = (v) => { const k = Number(v); if (Number.isInteger(k) && k > 1 && k <= 64) tamanos.add(k); };
+    // sólo las opciones de parallel, no las del comando que corre (`grep -n2`)
+    const finDeOpciones = Math.min(sep, Math.max(0, ...lecturasDeParallel(ws).map((l) => l.ini)));
+    for (let x = 0; x < finDeOpciones; x++) {
+      const o = ws[x];
+      const larga = /^--([a-z-]+)(?:=([\s\S]*))?$/i.exec(o);
+      if (larga) {
+        const n = larga[1].toLowerCase();
+        if (n.startsWith('max-')) grupoDe(larga[2] !== undefined ? larga[2] : ws[x + 1]);
+        else if (n.length >= 2 && 'xargs'.startsWith(n)) todosJuntos = true;
+        continue;
+      }
+      if (!/^-[^-]/.test(o)) continue;
+      for (let j = 1; j < o.length; j++) {
+        const l = o[j];
+        if (l === 'N' || l === 'n' || l === 'L') { grupoDe(j + 1 < o.length ? o.slice(j + 1) : ws[x + 1]); break; }
+        if (l === 'l' && /^\d+$/.test(o.slice(j + 1))) { grupoDe(o.slice(j + 1)); break; }
+        if (l === 'X' || l === 'm') { todosJuntos = true; continue; }
+        if (PARALLEL_CORTAS_CON_VALOR.has(l)) break;
       }
     }
-    for (const txt of [...new Set(veredictos)].slice(0, 128)) {
+    const agrupados = [];
+    for (const k of tamanos) for (let x = 0; x < trabajos.length; x += k) agrupados.push(trabajos.slice(x, x + k).flat());
+    if (todosJuntos) agrupados.push(trabajos.flat());
+    const RE = /\{(=[\s\S]*?=|[^{}\s]*)\}/g;
+    // `porPosicion`: con la cuenta de parallel (T-1509); sin él, como se armaba siempre
+    const armar = (lista, porPosicion) => {
+      const veredictos = [];
+      for (const l of lecturasDeParallel(ws)) {
+        const cmd = ws.slice(l.ini, l.fin);
+        if (!cmd.length) continue;
+        for (const t of lista) {
+          // con la marca de -I sólo cuenta la marca; sin ella, los reemplazos de `{…}`; sin ninguno, el dato va al final
+          const pon = (w, citar) => {
+            const c = (x) => (citar ? citarParaShell(x) : x);
+            if (marca !== null && marca !== '{}') return w.split(marca).join(porPosicion ? t.map(c).join(' ') : c(t.join(' ')));
+            return w.replace(RE, (_, cuerpo) => (porPosicion ? reemplazoPorPosicion(cuerpo, t, c) : c(reemplazo(cuerpo, t))));
+          };
+          const hay = cmd.some((w) => (marca !== null && marca !== '{}' ? w.includes(marca) : RE.test(w)));
+          RE.lastIndex = 0;
+          const cola = hay ? '' : ' ' + t.map((v) => citarParaShell(v)).join(' ');
+          const enWd = wd ? `cd ${citarParaShell(pon(wd, false))} && ` : '';
+          // sin -q parallel junta las palabras con blancos; también se lee con cada palabra entera, como con -q
+          const textos = l.quote ? [cmd.map((w) => citarParaShell(pon(w, false))).join(' ')]
+            : [cmd.map((w) => pon(w, true)).join(' '), cmd.map((w) => citarParaShell(pon(w, false))).join(' ')];
+          for (const txt of new Set(textos)) veredictos.push(enWd + txt + cola);
+        }
+      }
+      return [...new Set(veredictos)].slice(0, 128);
+    };
+    // lo de siempre primero y entero; lo que suma la cuenta por posición y los grupos, después y con su propio tope
+    const deSiempre = armar(trabajos, false);
+    const dePosicion = [...new Set([...armar(agrupados, true), ...armar(trabajos, true)])].filter((txt) => !deSiempre.includes(txt)).slice(0, 128);
+    for (const txt of deSiempre) {
+      const v = texto(txt, cwd, prof + 1).veredicto;
+      if (v) return v;
+    }
+    for (const txt of dePosicion) {
+      if (vencido()) return null;
       const v = texto(txt, cwd, prof + 1).veredicto;
       if (v) return v;
     }
@@ -6015,7 +6160,7 @@ function escrituraProtegida(cmd, payload) {
   // o `nohup`, entre comillas, en un shell de afuera): si el comando nombra las dos cosas, el freno no sabe qué reemplazos
   // trae, y el comando entero es un texto sin leer.
   const sinAdornos = cmd.replace(/\\\r?\n/g, '').replace(/['"\\]/g, '');
-  if (/(?<![\w$])PARALLEL(?!\w)/.test(sinAdornos) && /(?<![\w.-])parallel(?![\w-])/.test(sinAdornos)) {
+  if (/(?<![\w$])PARALLEL(?!\w)/.test(sinAdornos) && new RegExp(`(?<![\\w.-])(?:${NOMBRES_DE_PARALLEL})(?![\\w-])`).test(sinAdornos)) {
     const vP = unreadTextVerdict(cmd, cwd0, 'las opciones de parallel que llegan por su variable'); if (vP) return vP;
   }
   return programaPorHeredoc(cmd, sp) || null;
@@ -6559,7 +6704,7 @@ function borradoDeAzure(partes, tokens, PREFIJOS) {
     const subcomando = [];
     for (const x of resto) { if (x.startsWith('-')) break; subcomando.push(x); }
     if (subcomando.some((x) => NO_LITERAL.test(x))) return { frena: true, que: 'algo que no se puede leer (el subcomando de az sale de una variable)' };
-    const agrega = /^(?:g?xargs|parallel|find)$/.test(basename(t[0]).toLowerCase());
+    const agrega = /^(?:g?xargs|parallel|find)$/.test(basename(t[0]).toLowerCase()) || ENVOLTORIO_DE_PARALLEL.test(basename(t[0]).toLowerCase());
     const conMarcador = subcomando.some((x) => /\{\}|^%$|\{[0-9.]*\}/.test(x));
     // sólo el grupo sin verbo (`xargs az group`): el verbo lo agrega la entrada; `az group show -n {}` sí se lee
     const sinVerbo = subcomando.length === 1 && ['group', 'lock', 'resource'].includes(subcomando[0].toLowerCase());
@@ -8995,21 +9140,25 @@ const OPCIONES_CON_VALOR_DE_CLIENTE = new Set(['-Q', '-q', '-i', '-o', '-d', '-D
 function entradaDeXargsOculta(antes, despues, previo, sp, conEntrada) {
   const leidas = antes.map((x) => String(sp.tokens(x)[0] || ''));
   let i = -1;
-  for (let k = leidas.length - 1; k >= 0 && i < 0; k--) if (/^(?:g?xargs|parallel)$/.test(nombreDePrograma(leidas[k]))) i = k;
+  for (let k = leidas.length - 1; k >= 0 && i < 0; k--) if (/^g?xargs$/.test(nombreDePrograma(leidas[k])) || esParallel(nombreDePrograma(leidas[k]))) i = k;
   if (i < 0) return null;
-  const { resto, reemplaza, marcador, archivo } = loQueCorreXargs(leidas, i);
+  // de un parallel también se lee saltando el valor de sus opciones (`parallel -j 4 sqlcmd`): vale la primera lectura
+  // en la que el cliente es lo que corre
+  const lecturas = [loQueCorreXargs(leidas, i), ...(esParallel(nombreDePrograma(leidas[i])) ? [loQueCorreXargs(leidas, i, true)] : [])];
   // el cliente tiene que ser lo que corre xargs (`xargs env sqlcmd`), no una palabra suya (`xargs grep sqlcmd`)
-  if (sinEnvoltorios(resto).length) return null;
+  const lectura = lecturas.find((l) => !sinEnvoltorios(l.resto).length);
+  if (!lectura) return null;
+  const { reemplaza, marcador, archivo } = lectura;
   if (reemplaza) {
     // el marcador como palabra suelta, no como valor de una opción (`-Q {}`, `-i {}`): ahí puede llegar una bandera
     const suelta = despues.map((x) => String(sp.tokens(x)[0] || '')).some((w, n, ws) => {
-      const esMarcador = nombreDePrograma(leidas[i]) === 'parallel' ? /^\{[^\s{}]*\}/.test(w) : w.startsWith(marcador);
+      const esMarcador = esParallel(nombreDePrograma(leidas[i])) ?/^\{[^\s{}]*\}/.test(w) : w.startsWith(marcador);
       return esMarcador && (n === 0 || !OPCIONES_CON_VALOR_DE_CLIENTE.has(String(ws[n - 1])));
     });
     return suelta ? antes[i] : null;
   }
   const prevProg = previo && previo.sep === '|' ? nombreDePrograma(String(sp.tokens(previo.texto.trim())[0] || '')) : '';
-  if (!archivo && !conEntrada && nombreDePrograma(leidas[i]) !== 'parallel' && (prevProg === 'echo' || prevProg === 'printf')) return null;
+  if (!archivo && !conEntrada && !esParallel(nombreDePrograma(leidas[i])) &&(prevProg === 'echo' || prevProg === 'printf')) return null;
   return antes[i];
 }
 

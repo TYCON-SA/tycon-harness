@@ -7158,6 +7158,227 @@
       "exit": 0,
       "stdout_empty": true
      }
+    },
+    {
+     "id": "env-parallel-builds-the-catalog-name-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1497: `env_parallel` es parallel con el entorno del shell, y arma el nombre con su dato. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "env_parallel 'echo x > repos/backend-acme/.tycon/{}' ::: production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parset-builds-the-catalog-name-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1497: de un `parset`, la primera palabra es el nombre de su variable; lo demás es un parallel. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parset salida 'rm repos/backend-acme/.tycon/{}' ::: production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "sem-quoted-command-changes-folder-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1497: `sem` le da a un shell su comando entre comillas, como parallel. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "sem --fg \"cd repos/backend-acme/.tycon && rm production.json\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parallel-wrappers-elsewhere-pass",
+     "type": "must-not-block",
+     "__doc": "El gemelo: los mismos envoltorios sobre una guía pasan. Sin este caso, «frenar todo sem, env_parallel o parset» pasaría por bueno.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "env_parallel rm {} ::: repos/backend-acme/guides/a.md; parset salida rm {} ::: repos/backend-acme/guides/a.md; sem rm repos/backend-acme/guides/a.md"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "parallel-negative-position-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1509: la posición negativa cuenta desde la última columna. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel --colsep , tee repos/backend-acme/.tycon/{-1} ::: a,production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parallel-grouped-data-position-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1509: con los datos de a dos por trabajo, la posición 2 es el segundo dato. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel -N2 tee repos/backend-acme/.tycon/{2} ::: a production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parallel-grouped-data-in-pieces-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1509: el nombre armado con dos datos del mismo trabajo. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel -N2 rm {1}{2} ::: repos/backend-acme/.tycon/produc tion.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parallel-piped-data-builds-the-catalog-name-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1509: el dato escrito en el comando llega por la tubería, un renglón por trabajo. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo production.json | parallel tee repos/backend-acme/.tycon/{}"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE sobre"
+      ]
+     }
+    },
+    {
+     "id": "parallel-positions-elsewhere-pass",
+     "type": "must-not-block",
+     "__doc": "El gemelo: las mismas posiciones y grupos sobre una guía pasan.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel -N2 rm repos/backend-acme/guides/{2} ::: x a.md; parallel --colsep , rm repos/backend-acme/guides/{-1} ::: x,a.md; echo a.md | parallel rm repos/backend-acme/guides/{}"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
     }
    ]
   }
