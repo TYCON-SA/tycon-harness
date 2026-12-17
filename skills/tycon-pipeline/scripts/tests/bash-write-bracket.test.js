@@ -288,8 +288,8 @@ test('T14 Glob_LongClosedClass_StillBlocks', () => {
 // T15 Glob_EscapedBracketInClass_Blocks
 // 🔴 Falla con: leer `\]` como el cierre del corchete: la clase termina antes, sobra un `]` y el comodín no nombra la
 //    historia que el shell sí expande.
-test('T15 Glob_EscapedBracketInClass_Blocks', (t) => {
-  if (process.platform === 'win32') return t.skip('en Windows la barra invertida separa carpetas');
+// En Windows también: el bash de Git lee la barra como en los demás.
+test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   const c = corral();
   for (const g of ['[1\\]]', '[\\]1]', '[!\\]x]', '[1\\\\]']) {
     for (const cmd of [`sed -i '' 's/a/b/' specs/story-${g}.1.md`, `echo x > specs/story-${g}.1.md`, `rm specs/story-${g}.1.md`]) {
@@ -317,6 +317,24 @@ test('T15 Glob_EscapedBracketInClass_Blocks', (t) => {
   // la clase sigue siendo una clase: la que no tiene el carácter no nombra la historia
   const r = correr(c, `sed -i '' 's/a/b/' specs/story-[2\\]].1.md`);
   assert.doesNotMatch(r.stderr, HISTORIA, 'esa clase no nombra story-1.1.md');
+});
+
+// T15b Glob_EscapedBracket_BothWindowsReadings
+// 🔴 Falla con: en Windows, leer la barra invertida sólo como separador de carpetas (la lectura de PowerShell): para el
+//    bash de Git `[1\]]` es la clase de `1` y `]`, nombra la historia del corral, y el comando la escribe sin frenar.
+//    También con dejar de mirar la lectura de PowerShell, donde la misma barra separa carpetas.
+test('T15b Glob_EscapedBracket_BothWindowsReadings', () => {
+  const { expandirComodin } = require('../lib/bash-gate-expansions.js');
+  const c = corral();
+  const historia = path.join(c.dir, 'specs', 'story-1.1.md');
+  const win = { plataforma: 'win32' };
+  assert.deepStrictEqual(expandirComodin('specs/story-[1\\]].1.md', c.dir, null, win), [historia], 'la lectura de bash nombra la historia');
+  assert.deepStrictEqual(expandirComodin('specs/story-[1\\]].1.md', c.dir, null), [historia], 'fuera de Windows, como siempre');
+  // la de PowerShell: la barra separa carpetas, y `specs\story-*.md` nombra la historia
+  assert.deepStrictEqual(expandirComodin('specs\\story-*.md', c.dir, null, win), [historia], 'la lectura de PowerShell sigue');
+  assert.deepStrictEqual(expandirComodin('specs/story-[2\\]].1.md', c.dir, null, win), [], 'una clase sin el 1 no la nombra');
+  // las dos lecturas no repiten la misma ruta
+  assert.deepStrictEqual(expandirComodin('specs/st\\ory-*.md', c.dir, null, win), [historia]);
 });
 
 // T16 Glob_PosixClass_Blocks

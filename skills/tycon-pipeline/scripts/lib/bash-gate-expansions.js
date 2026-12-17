@@ -880,7 +880,7 @@ function comodinDelShell(glob) {
   const ultimoCierre = g.lastIndexOf(']');
   for (let i = 0; i < g.length; i++) {
     const c = g[i];
-    // la barra escapa el carácter que sigue (en Windows ya no llega: separa carpetas)
+    // la barra escapa el carácter que sigue (en Windows, en la lectura de PowerShell ya no llega: separa carpetas)
     if (c === '\\' && i + 1 < g.length) { const x = g[++i]; partes.push((y) => y === x); continue; }
     if (c === '*') { if (partes[partes.length - 1] !== ESTRELLA) partes.push(ESTRELLA); continue; }
     if (c === '?') { partes.push(() => true); continue; }
@@ -911,12 +911,28 @@ function comodinDelShell(glob) {
 
 /**
  * Las rutas que un comodín (`specs/*.md`, `specs/story-2.?`) nombra en el disco, desde `base` (hasta 200 en cada
- * tramo). Si se le pasa `aviso`, `aviso.recortado` queda en true cuando algún tramo pasó de 200.
+ * tramo). Si se le pasa `aviso`, `aviso.recortado` queda en true cuando algún tramo pasó de 200. `plataforma`: la de la
+ * máquina; otra, para las pruebas.
+ *
+ * Fuera de Windows la barra invertida escapa el carácter que sigue: `[1\]]` es un solo tramo, la clase de `1` y `]`. En
+ * Windows el mismo texto puede ir a PowerShell (Codex llega como `Bash` y corre PowerShell), donde la barra invertida
+ * separa carpetas, o al bash de Git (Claude), donde escapa como en los demás. Se miran las dos lecturas y se juntan: lo
+ * que nombra cualquiera de las dos puede ser lo que el comando escribe. Con una sola, la de PowerShell, `[1\]]` no
+ * nombra la historia que bash sí expande, y el comando la escribe sin frenar.
  */
-function expandirComodin(patron, base, aviso, { ocultos = false } = {}) {
+function expandirComodin(patron, base, aviso, { ocultos = false, plataforma = process.platform } = {}) {
+  const enWindows = plataforma === 'win32';
   const absoluto = path.isAbsolute(patron) ? patron : path.join(base, patron);
-  // la barra invertida separa carpetas sólo en Windows: en los demás, `[1\]]` es un solo tramo
-  const partes = absoluto.split(process.platform === 'win32' ? /[\\/]+/ : /\/+/);
+  const separa = tramosDelComodin(absoluto.split(enWindows ? /[\\/]+/ : /\/+/), aviso, ocultos);
+  if (!enWindows || !String(patron).includes('\\')) return separa;
+  // la lectura de bash: la carpeta de partida se parte como siempre; el comodín, sólo por `/`, con sus escapes
+  const desde = path.isAbsolute(patron) ? [] : String(base).split(/[\\/]+/);
+  const escapa = tramosDelComodin([...desde, ...String(patron).split(/\/+/)], aviso, ocultos);
+  return [...new Set([...separa, ...escapa])];
+}
+
+/** Las rutas que nombran los tramos de un comodín (el primero, la raíz o la unidad), hasta 200 en cada tramo. */
+function tramosDelComodin(partes, aviso, ocultos) {
   let actuales = [partes[0] === '' ? path.sep : `${partes[0]}${path.sep}`];
   for (const parte of partes.slice(1)) {
     if (!parte) continue;
