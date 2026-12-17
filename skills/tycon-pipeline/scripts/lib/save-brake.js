@@ -2567,7 +2567,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
       if (delegado && (!esSensible || esSensible(rel)) && !instaladorSuspendido(rel)) sensibles.push(abs);
-      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
   const nombres = (fs_) => fs_.slice(0, gate.TOPE_DE_NOMBRES).map((f) => `   · ${f}`).join('\n');
@@ -2578,7 +2578,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   if (!fuera.length) return null;
   if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
-  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera, copia: a.cwd }) };
 }
 
 /**
@@ -2609,13 +2609,13 @@ function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
     }
     for (const rel of new Set([...preparados.split('\0'), ...cambiados.split('\0')].filter(Boolean))) {
       const abs = path.join(r, rel);
-      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
   if (!fuera.length) return null;
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista en otro repo`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
-  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera, copia: a.cwd }) };
 }
 
 // ── las pruebas y la rama del camino corto ──────────────────────────────────────────────────────────────────────────
@@ -2868,7 +2868,22 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
 }
 
 /** El freno de la lista al guardar, en los dos perfiles: en un producto aprueba el dev, y no nombra la delegación. */
-function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
+function textoFueraDeLaLista({ harness = true, archivos = [], copia = null } = {}) {
+  // lo de otra carpeta que la de la sesión: ahí `git restore` sin firma no pasa (borraría lo que otra sesión no guardó),
+  // y decirlo como salida mandaba a un comando que frena (T-1519)
+  const deOtraCopia = (() => {
+    if (!copia) return [];
+    try {
+      const LISTA = require('./adhoc-list.js');
+      const propia = LISTA.raizDe(LISTA.sinEnlaces(copia));
+      return propia ? [...new Set(archivos.map((f) => LISTA.raizDe(f)).filter((r) => r && r !== propia))] : [];
+    } catch (_) { return []; }
+  })();
+  const ajenos = deOtraCopia.length
+    ? `\n  Los de ${deOtraCopia.slice(0, 3).join(', ')} están en otra carpeta que la de esta sesión: ahí el \`git restore\` sin firma no vale.\n` +
+      '  Si son de otro repo, su arreglo se pide desde una sesión parada en ese repo (o en la lista como <Nombre>/<ruta>, si es un\n' +
+      '  repo hermano); si no son de este arreglo, los devuelve quien los cambió, desde su carpeta.'
+    : '';
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;
   const nombres = archivos.slice(0, tope).map((f) => `   · ${f}`).join('\n');
   const salida = harness
@@ -2880,7 +2895,7 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
     '  corrido solo, sin otros comandos en la línea. El camino corto deja volver al último commit aunque no esté en la lista,\n' +
     '  sin otra firma. Si lo preparaste con `git add`, `git restore --staged --worktree -- <ruta>`. Un archivo nuevo (sin\n' +
     '  seguir por git, o preparado sin estar en el último commit) no tiene a dónde volver: se borra o se mueve fuera de la copia.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}${ajenos}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────

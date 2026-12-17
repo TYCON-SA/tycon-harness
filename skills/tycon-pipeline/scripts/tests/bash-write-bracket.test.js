@@ -92,7 +92,10 @@ test('T1 Bracket_InlineScriptThatWritesStory_Blocks', () => {
 // 🔴 Falla con: lo mismo, por una constancia de cambio de control.
 test('T2 Bracket_InlineScriptThatWritesRecord_Blocks', () => {
   const c = corral();
-  const r = correr(c, `node -e "require('fs').writeFileSync('.tycon/control-changes/c.json','x'); console.log('control-changes|(.:^|[')"`);
+  // la ruta de la constancia se arma de sus piezas: escrita entera, el freno que lee esta suite cuando alguien la cambia
+  // toma el caso por una escritura de verdad y no la deja correr sola (T-1499; lo mide bash-write-reviewed-copy T16)
+  const record = ['.tycon', 'control-changes', 'c.json'].join('/');
+  const r = correr(c, `node -e "require('fs').writeFileSync('${record}','x'); console.log('control-changes|(.:^|[')"`);
   assert.strictEqual(r.salida, 2, 'el corchete no esconde la escritura de la constancia');
   assert.match(r.stderr, CONSTANCIA);
   assert.doesNotMatch(r.log, /SyntaxError/);
