@@ -324,7 +324,39 @@ function lineasDeAlertas(repos, dir, ahora) {
     lineas.push(`⚠️ main de ${nombre}: ${n >= 100 ? '100 o más' : n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'} — el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)} en ${lugar}`
       + `${Number.isFinite(desde) ? ` (hace ${haceDe(ahora - desde)})` : ''}${n > 1 ? ` y ${n - 1} más` : ''}. El chequeo de antes de encolar no ${n > 1 ? 'los' : 'lo'} vio: se arregla con un pedido`);
   }
+  const reglas = lineaDeReglas(dir, ahora);
+  if (reglas) lineas.push(reglas);
   return { vieja: false, lineas };
+}
+
+// LAS REGLAS DE LA RAMA (historia 10.9): una vez por día la lectura de fondo compara la regla de la rama principal del
+// repo del arnés con lo declarado (scripts/ci/check-branch-rules.js) y deja la foto en `branch-rules-check.json`. El
+// arranque dice el rojo o el «no medido»; con todo lo declarado calla. Una foto de más de dos días es «no medido»: la
+// comparación dejó de correr. Sin foto todavía, calla: la primera lectura de fondo la deja.
+const reglasDe = (dir) => path.join(dir, 'branch-rules-check.json');
+const REGLAS_CADA_MS = 24 * HORA_MS;
+
+/** El renglón de las reglas de la rama, de la foto, o null. */
+function lineaDeReglas(dir, ahora) {
+  const foto = leerJson(reglasDe(dir));
+  if (!foto || !foto.r) return null;
+  const edad = ahora - Date.parse(foto.at);
+  if (!(edad >= 0)) return 'reglas de la rama: no medido (la última comparación no dice cuándo fue)';
+  if (edad > 2 * REGLAS_CADA_MS) return `reglas de la rama: no medido (la última comparación es de hace ${haceDe(edad)})`;
+  try { return require(path.join(ROOT, 'scripts', 'ci', 'check-branch-rules.js')).linea(foto.r); } catch (e) { return `reglas de la rama: no medido (${limpio(e.message, 120)})`; }
+}
+
+/** Compara las reglas de la rama si la foto tiene más de un día, y la guarda. `run` y `ahora` se pasan en las pruebas. */
+async function compararReglas(dir, publico, tree, { ahora = Date.now(), run } = {}) {
+  const foto = leerJson(reglasDe(dir));
+  const edad = foto ? ahora - Date.parse(foto.at) : NaN;
+  if (edad >= 0 && edad < REGLAS_CADA_MS) return foto;
+  const correr = run || ((op, args, repo) => require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).run(op, args, { env: process.env, repo, tree }));
+  let r;
+  try { r = await require(path.join(ROOT, 'scripts', 'ci', 'check-branch-rules.js')).comparar({ publico, run: correr }); } catch (e) { r = { resultado: 'no-medido', faltan: [], motivo: limpio(e.message, 160) }; }
+  const nueva = { at: new Date(ahora).toISOString(), r };
+  escribirJson(reglasDe(dir), nueva);
+  return nueva;
 }
 
 /** La foto de lo de afuera del repo público: `{ at, repo, medicion }`. */
@@ -440,6 +472,11 @@ async function refrescar(tree, home = os.homedir()) {
     if (declarados.publico) escribirJson(afueraDe(dir), leerAfuera(declarados.publico, tree, ahora));
     const alertas = await leerAlertas(declarados.repos, tree, ahora);
     escribirJson(alertasDe(dir), alertas);
+    // las reglas de la rama del repo del arnés, una vez por día (historia 10.9); una falla no corta lo demás
+    try { await compararReglas(dir, declarados.repos.find((r) => r && `${r.org}/${r.repo}` === declarados.publico) || null, tree, { ahora }); } catch (e) {
+      // sin foto, el arranque callaría: se deja una que dice «no medido» con el motivo
+      try { escribirJson(reglasDe(dir), { at: new Date(ahora).toISOString(), r: { resultado: 'no-medido', faltan: [], motivo: limpio(e && e.message, 160) } }); } catch { /* la carpeta del estado no se escribe: lo dicen los demás avisos */ }
+    }
     // la calidad de main recién leída: con un hallazgo abierto, o sin saberlo, no se re-encola (T-1002)
     reencolarLosListos(dir, declarados.repos, leidas, ahora, { home, calidad: alertas.calidad });
   } finally {
@@ -551,13 +588,12 @@ const esperaAlDePrioridad = (ret) => `esperá: primero el pedido ${Number(ret.nu
 /**
  * Por qué el análisis de seguridad de un pedido no deja darlo por listo, o null. Lo trae el conector de la plataforma
  * (`codeScanning`: `{ estado, motivo }`); una plataforma que no lo trae, o un repo sin análisis (`no-aplica`), no cambia
- * nada. Cualquier otro estado que no sea `verde` —en rojo, corriendo, sin correr o sin poder leerse— no es listo.
+ * nada. Cualquier otro estado que no sea `verde` —en rojo, corriendo, sin correr o sin poder leerse— no es listo. La decide
+ * el veredicto único de «¿listo para encolar?» (scripts/lib/ready-to-queue.js).
  */
-function analisisNoVerde(p) {
-  const a = p && p.codeScanning;
-  if (!a || a.estado === 'verde' || a.estado === 'no-aplica') return null;
-  return limpio(a.motivo || `el análisis de seguridad está ${a.estado}`, 120);
-}
+const analisisNoVerde = (p) => RTQ().analisisNoVerde(p);
+// el veredicto único de «¿listo para encolar?»: lo usan el re-encolado y scripts/tools/ready-to-queue.js
+function RTQ() { return require(path.join(__dirname, '..', 'lib', 'ready-to-queue.js')); }
 
 /**
  * Los repos cuyo análisis de seguridad la regla de la rama no exige: la cola deja entrar un pedido con él en rojo o sin
@@ -784,18 +820,18 @@ function lineaDeCaida(repo, p, ahora, motivos = {}) {
 /** Los pedidos de una lectura por número: el orden de la respuesta de la plataforma no decide el del aviso. */
 const porNumero = (lista) => [...lista].sort((a, b) => Number(a.number) - Number(b.number));
 
-/** Por qué no se re-encola uno que quedó fuera de la cola después del empuje, o null si se puede. */
+// lo que el re-encolado ya filtró antes de preguntar (borrador, en la cola) o dice en su propio renglón (el choque sale
+// como «no está limpio»), y la calidad de main, que mira aparte después de los intentos
+const YA_FILTRADO = new Set(['borrador', 'en-cola', 'choque']);
+
+/**
+ * Por qué no se re-encola uno que quedó fuera de la cola después del empuje, o null si se puede: el primer motivo del
+ * veredicto único (scripts/lib/ready-to-queue.js), sin la calidad de main. Sólo aprobado o sin revisión exigida, limpio,
+ * con la CI y el análisis en verde y con su identificador.
+ */
 function motivoParaNo(p) {
-  // sólo aprobado, o sin revisión exigida (null); cualquier otra decisión, conocida o no, no se re-encola
-  if (p.reviewDecision === 'CHANGES_REQUESTED') return 'le pidieron cambios';
-  if (p.reviewDecision === 'REVIEW_REQUIRED') return 'le falta la aprobación';
-  if (p.reviewDecision != null && p.reviewDecision !== 'APPROVED') return `la revisión dice ${limpio(p.reviewDecision, 30)}`;
-  if (p.mergeStatus !== 'CLEAN') return `no está limpio (${limpio(p.mergeStatus || 'sin estado', 20)})`;
-  if (p.ciState !== 'SUCCESS') return `sus comprobaciones no están en verde (${limpio(p.ciState || 'sin leer', 20)})`;
-  const sinAnalisis = analisisNoVerde(p);
-  if (sinAnalisis) return `su análisis de seguridad no está en verde (${sinAnalisis})`;
-  if (!ID_PEDIDO.test(String(p.nodeId || ''))) return 'GitHub no dio su identificador: sin identificador no se puede encolar';
-  return null;
+  const m = RTQ().veredicto(p).motivos.find((x) => !YA_FILTRADO.has(x.codigo));
+  return m ? m.texto : null;
 }
 
 /**
@@ -832,14 +868,8 @@ function bloqueoDeCalidad(calidad, repo) {
   if (!calidad || typeof calidad !== 'object') return noSe('no hay una lectura de hoy');
   const x = calidad[claveDe(repo)];
   if (!x) return noSe('la lectura no trajo este repo');
-  if (x.reason === 'no_soportado') return null;
-  if (!x.ok) return noSe(motivoBreve(x));
-  if (!Array.isArray(x.value)) return noSe('la lectura no trajo una lista');
-  if (!x.value.length) return null;
-  const [h] = x.value.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.number - a.number);
-  const n = x.value.length;
-  return `main de ${nombre} tiene ${n >= 100 ? '100 o más' : n} ${n > 1 ? 'hallazgos de calidad abiertos' : 'hallazgo de calidad abierto'}`
-    + ` (el más nuevo, #${Number(h.number)} ${limpio(h.rule, 80)}): se arregla con un pedido antes de encolar el siguiente`;
+  // lo demás lo decide el veredicto único, con el mismo texto que da scripts/tools/ready-to-queue.js
+  return RTQ().calidadDeMain(x, nombre);
 }
 
 /**
@@ -1216,7 +1246,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { ramaDeEstaMaquina, raizDeLosRepos, leerEsperas, esperarAProposito, retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { compararReglas, lineaDeReglas, ramaDeEstaMaquina, raizDeLosRepos, leerEsperas, esperarAProposito, retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--hold' || process.argv[2] === '--unhold') {
   // la espera a propósito: `--hold <org/repo> <número> --reason "<motivo>" --hours <h>` · `--unhold <org/repo> <número>`
   const a = process.argv.slice(3);
