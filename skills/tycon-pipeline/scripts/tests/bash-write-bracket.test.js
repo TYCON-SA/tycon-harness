@@ -291,8 +291,8 @@ test('T14 Glob_LongClosedClass_StillBlocks', () => {
 // T15 Glob_EscapedBracketInClass_Blocks
 // 🔴 Falla con: leer `\]` como el cierre del corchete: la clase termina antes, sobra un `]` y el comodín no nombra la
 //    historia que el shell sí expande.
-test('T15 Glob_EscapedBracketInClass_Blocks', (t) => {
-  if (process.platform === 'win32') return t.skip('en Windows la barra invertida separa carpetas');
+// En Windows también: el bash de Git lee la barra como en los demás.
+test('T15 Glob_EscapedBracketInClass_Blocks', () => {
   const c = corral();
   for (const g of ['[1\\]]', '[\\]1]', '[!\\]x]', '[1\\\\]']) {
     for (const cmd of [`sed -i '' 's/a/b/' specs/story-${g}.1.md`, `echo x > specs/story-${g}.1.md`, `rm specs/story-${g}.1.md`]) {
@@ -320,6 +320,58 @@ test('T15 Glob_EscapedBracketInClass_Blocks', (t) => {
   // la clase sigue siendo una clase: la que no tiene el carácter no nombra la historia
   const r = correr(c, `sed -i '' 's/a/b/' specs/story-[2\\]].1.md`);
   assert.doesNotMatch(r.stderr, HISTORIA, 'esa clase no nombra story-1.1.md');
+});
+
+// T15b Glob_EscapedBracket_BothWindowsReadings
+// 🔴 Falla con: en Windows, leer la barra invertida sólo como separador de carpetas (la lectura de PowerShell): para el
+//    bash de Git `[1\]]` es la clase de `1` y `]`, nombra la historia del corral, y el comando la escribe sin frenar.
+//    También con dejar de mirar la lectura de PowerShell, donde la misma barra separa carpetas.
+test('T15b Glob_EscapedBracket_BothWindowsReadings', () => {
+  const { expandirComodin } = require('../lib/bash-gate-expansions.js');
+  const c = corral();
+  const historia = path.join(c.dir, 'specs', 'story-1.1.md');
+  const win = { plataforma: 'win32' };
+  assert.deepStrictEqual(expandirComodin('specs/story-[1\\]].1.md', c.dir, null, win), [historia], 'la lectura de bash nombra la historia');
+  assert.deepStrictEqual(expandirComodin('specs/story-[1\\]].1.md', c.dir, null), [historia], 'fuera de Windows, como siempre');
+  // la de PowerShell: la barra separa carpetas, y `specs\story-*.md` nombra la historia
+  assert.deepStrictEqual(expandirComodin('specs\\story-*.md', c.dir, null, win), [historia], 'la lectura de PowerShell sigue');
+  assert.deepStrictEqual(expandirComodin('specs/story-[2\\]].1.md', c.dir, null, win), [], 'una clase sin el 1 no la nombra');
+  // las dos lecturas no repiten la misma ruta
+  assert.deepStrictEqual(expandirComodin('specs/st\\ory-*.md', c.dir, null, win), [historia]);
+  // para el bash de Git `\/` separa carpetas
+  assert.deepStrictEqual(expandirComodin('sp*\\/story-[1\\]].1.md', c.dir, null, win), [historia], '\\/');
+  // un comodín que empieza con un escape sigue siendo relativo a la carpeta de partida
+  assert.deepStrictEqual(expandirComodin('\\specs/story-*.md', c.dir, null, win), [historia], 'un \\ al comienzo no lo vuelve absoluto');
+});
+
+// T15c Glob_EscapedSlash_WindowsBashReading
+// 🔴 Falla con: en la lectura del bash de Git de Windows, partir el comodín sólo por `/` y dejar `\/` pegado al tramo:
+//    `sp*\/story-[1\]].1.md` nombra la historia y no se ve. También con resolver los `..` antes de partir (`.\/..`), con
+//    leer `\/` al comienzo como relativo (para bash es la raíz), o con dejar de sumar la lectura de siempre (`nada*/../`,
+//    el tope de 200 en un tramo con `..` después). Y con leer como bash fuera de Windows: ahí el comodín va como siempre.
+test('T15c Glob_EscapedSlash_WindowsBashReading', () => {
+  const c = corral();
+  const { expandirComodin } = require('../lib/bash-gate-expansions.js');
+  const historia = path.join(c.dir, 'specs', 'story-1.1.md');
+  const win = { plataforma: 'win32' };
+  for (const g of ['sp*\\/story-[1\\]].1.md', 'specs/.\\/../specs/story-*.1.md', 'specs/..\\/specs/story-[1\\]].1.md',
+    'nada*/../specs/story-*.md']) assert.deepStrictEqual(expandirComodin(g, c.dir, null, win), [historia], g);
+  // `/c/…` del bash de Git es la unidad C:, también con su barra escapada
+  for (const g of ['/c/x/story-*.md', '/c\\/x/story-*.md', '\\/c/x/story-*.md']) assert.deepStrictEqual(expandirComodin(g, c.dir, null, win), [], `${g}: sin unidad C: acá, no nombra nada ni se cae`);
+  if (process.platform !== 'win32') {
+    // una ruta absoluta de acá escrita `\/…`: para bash, la raíz
+    assert.deepStrictEqual(expandirComodin(`\\${c.dir}/specs/story-*.md`, c.dir, null, win), [historia], '\\/ al comienzo');
+    // fuera de Windows, igual que siempre: sin lectura de bash
+    assert.deepStrictEqual(expandirComodin('sp*\\/story-*.md', c.dir), [], 'fuera de Windows no hay lectura de bash');
+  }
+  // el freno: un `..` tras un comodín que no nombra nada se resuelve antes, en todas las plataformas
+  const r = correr(c, 'rm nada*/../specs/story-*.md');
+  assert.strictEqual(r.salida, 2, r.stderr);
+  assert.match(r.stderr, HISTORIA);
+  // 210 carpetas hermanas no llenan el tope de 200 antes del `..`
+  for (let i = 0; i < 210; i++) fs.mkdirSync(path.join(c.dir, 'aaa', `d${String(i).padStart(4, '0')}`), { recursive: true });
+  fs.mkdirSync(path.join(c.dir, 'specs', 'zz'));
+  for (const o of [win, {}]) assert.deepStrictEqual(expandirComodin('*/*/../story-*.1.md', c.dir, null, o), [historia], `el tope no deja afuera la historia (${o.plataforma || 'acá'})`);
 });
 
 // T16 Glob_PosixClass_Blocks
