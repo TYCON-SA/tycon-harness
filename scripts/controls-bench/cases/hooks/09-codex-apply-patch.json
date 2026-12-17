@@ -234,7 +234,7 @@
       "file_contains": [
        {
         "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/file-events/bench-relpath.jsonl",
-        "re": "test/slugify\\.test\\.js"
+        "re": "test[\\\\/]+slugify\\.test\\.js"
        }
       ]
      },

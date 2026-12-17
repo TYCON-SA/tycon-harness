@@ -446,12 +446,32 @@ function heredocQueSoloSeEscribe(tr) {
 // El destino, si ya existe, es un archivo común con un solo nombre: un `a.md` que es un enlace (`ln -s run.sh a.md`)
 // escribe en otro archivo, que se puede correr. Sólo letras, números, `.`, `_`, `-` y `/`: con cualquier otro signo el
 // shell puede leer otra ruta (`li[n]k.md` es `link.md`, `~` es la casa); con `..`, dudosa: frena
-function destinoComun(destino) {
+function destinoComun(destino, ctx) {
   const fs = require('fs');
   if (!/^[A-Za-z0-9._/-]+$/.test(destino) || /(^|\/)\.\.(\/|$)/.test(destino)) return false;
+  const mirar = rutaQueVeNode(destino, ctx);
+  if (!mirar) return false;
   let st;
-  try { st = fs.lstatSync(destino); } catch (e) { return e && e.code === 'ENOENT'; }
+  try { st = fs.lstatSync(mirar); } catch (e) { return e && e.code === 'ENOENT'; }
   return st.isFile() && st.nlink === 1;
+}
+
+// La ruta del destino como la puede mirar Node, o null si no se sabe cuál es. Fuera de Windows, la misma. En Windows el
+// comando corre en el bash de Git y su ruta absoluta (`/c/Users/x/a.md`, `/tmp/a.md`) no es la que abre Node: mirada tal
+// cual nunca existe, y un `b.md` que es otro nombre de un guion pasaba por archivo nuevo (T-1451). Se traduce sólo la de
+// una unidad (`/c/…` es `C:\…`), que es exacta. Cualquier otra (`/tmp/…`, `/usr/…`) la ubica el bash según su
+// instalación y la carpeta temporal con que arrancó, que puede no ser la de este proceso: no se adivina, y frena. Si la
+// carpeta donde iría el archivo no está, la traducción no sirvió: tampoco se sabe.
+function rutaQueVeNode(destino, ctx) {
+  const plataforma = (ctx && ctx.platform) || process.platform;
+  if (plataforma !== 'win32') return destino;
+  const fs = require('fs');
+  const win = require('path').win32;
+  const unidad = /^\/([A-Za-z])\/(.+)$/.exec(destino);
+  const ruta = unidad ? `${unidad[1].toUpperCase()}:\\${unidad[2].replace(/\//g, '\\')}` : null;
+  if (!ruta) return null;
+  try { if (!fs.statSync(win.dirname(ruta)).isDirectory()) return null; } catch (_) { return null; }
+  return ruta;
 }
 
 /**
@@ -1125,7 +1145,7 @@ function detalleDeLaLlamada(llamada) {
   return detalleDelRojoEsperado(control, pruebas.split(','), fecha);
 }
 
-module.exports = { llamadas, escapeDe, lectorDeBanderas, salidaPerdida, tramos, detalleDelRojoEsperado, detalleDeLaLlamada, leerFirma, sinTextosQueSeEscriben, PIPELINE_LEE, PIPELINE_LISTA };
+module.exports = { llamadas, escapeDe, lectorDeBanderas, salidaPerdida, tramos, detalleDelRojoEsperado, detalleDeLaLlamada, leerFirma, sinTextosQueSeEscriben, destinoComun, PIPELINE_LEE, PIPELINE_LISTA };
 
 // El freno de seguridad pregunta por acá, con el comando en la entrada. Sin respuesta clara, ese freno frena.
 if (require.main === module && process.argv[2] === '--sign-gate') {

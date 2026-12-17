@@ -81,7 +81,9 @@ frena "cat \"$LIB.js"
 # casos de abajo, que frenan)
 FIRMA="harness.js"" sign"
 pasa $'cat > /tmp/encargo.md <<\'EOF\'\nAl volver, la persona corre node '"$FIRMA"$' emergency en su terminal.\nNo uses scripts/lib/'"$LIB"$'.js.\nEOF'
-pasa $'cat >>/tmp/encargo.md <<\'EOF\'\nnode scripts/lib/'"$LIB"$'.js\nEOF\ngrep -n x /tmp/encargo.md 2>/dev/null | head -3'
+# en Windows la ruta `/tmp/…` es del bash de Git y el lector no la puede mirar: ahí el texto no se quita, y frena (T-1451)
+case "$(uname -s)" in MINGW*|MSYS*) texto_en_tmp=frena ;; *) texto_en_tmp=pasa ;; esac
+"$texto_en_tmp" $'cat >>/tmp/encargo.md <<\'EOF\'\nnode scripts/lib/'"$LIB"$'.js\nEOF\ngrep -n x /tmp/encargo.md 2>/dev/null | head -3'
 frena $'cat > /tmp/notas.txt <<\'EOF\'\nThe owner can sign it or reject it: the '"$FIRMA"$' of the harness.\nEOF'
 frena $'cat > encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
 frena $'python3 - <<\'EOF\'\np=\'scripts/ci/controls-from-base.json\'\ns=open(p).read()\ns=s.replace(\'a\', \'"scripts/lib/'"$LIB"$'.js", "scripts/lib/approver.js"\')\nopen(p,\'w\').write(s)\nimport json; json.load(open(p))\nEOF\nwc -l scripts/tests/base-controls.test.sh'
@@ -98,7 +100,12 @@ frena $'python3 - <<\'EOF\'\nｅｘｅｃ("import os; os.system(\'node '"$FIRMA"
 frena $'cat > /tmp/x.sh <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
 # un `.md` que es un enlace (`ln -s run.sh a.md`, en otro comando) escribe el guion; tras un `cd`, el destino es otro
 mkdir -p "$RAIZ/enlace" && : > "$RAIZ/enlace/run.sh" && ln -s "$RAIZ/enlace/run.sh" "$RAIZ/enlace/a.md"
-frena $'cat > '"$RAIZ/enlace/a.md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+# el bash de Git en Windows no enlaza con `ln -s`: copia, y `a.md` queda como un texto suelto que no escribe el guion
+if [ -L "$RAIZ/enlace/a.md" ]; then
+  frena $'cat > '"$RAIZ/enlace/a.md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
+else
+  echo "⏭️ safety-guard-sign: acá \`ln -s\` copia el archivo: no hay enlace que escribir (el otro nombre, abajo, sí se mide)"
+fi
 ln "$RAIZ/enlace/run.sh" "$RAIZ/enlace/b.md"
 frena $'cat > '"$RAIZ/enlace/b.md"$' <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
 frena $'cd '"$RAIZ/enlace"$' && cat > c.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'

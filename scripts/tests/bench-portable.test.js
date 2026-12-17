@@ -151,12 +151,14 @@ test('T19b Bench_Portable_WindowsEnv — con Windows inyectado, la carpeta de us
   assert.deepStrictEqual(runner.setupEnv(vars, ctx), {
     GIT_CONFIG_NOSYSTEM: '1', HOME: 'C:/lab/s/home', USERPROFILE: 'C:/lab/s/home', TCG: 'C:/repo', SKILLS: 'C:/skills',
     FIXTURE: 'C:/lab/s/fixture', SANDBOX_HOME: 'C:/lab/s/home',
-    APPDATA: 'C:/lab/s/home/AppData/Roaming', LOCALAPPDATA: 'C:/lab/s/home/AppData/Local', TEMP: 'C:/lab/s', TMP: 'C:/lab/s',
-  }, 'la preparación no hereda de la máquina ninguna carpeta de usuario ni el temporal, y ninguna ruta trae una barra invertida');
+    APPDATA: 'C:/lab/s/home/AppData/Roaming', LOCALAPPDATA: 'C:/lab/s/home/AppData/Local', TEMP: 'C:\\lab\\s', TMP: 'C:\\lab\\s',
+  }, 'la preparación no hereda de la máquina ninguna carpeta de usuario ni el temporal; TEMP y TMP, que lee Windows para ubicar /tmp, van como Windows las da (T-1485)');
   // lo mismo para un hook que es un guion de bash: sus variables de ruta, con barras hacia adelante; las de la máquina
   // (el PATH, SystemRoot) y las de un hook de Node, como Windows las da
   const toShell = runner.forBash(env, ctx);
-  for (const k of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'TCG', 'SKILLS', 'FIXTURE', 'SANDBOX_HOME', 'TYCON_GUIDES_DIR', ENV_VAR]) {
+  assert.strictEqual(toShell.TEMP, 'C:\\lab\\s', 'TEMP no la lee el guion: la lee Windows para ubicar /tmp');
+  assert.strictEqual(toShell.TMP, 'C:\\lab\\s');
+  for (const k of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TMPDIR', 'TCG', 'SKILLS', 'FIXTURE', 'SANDBOX_HOME', 'TYCON_GUIDES_DIR', ENV_VAR]) {
     assert.ok(toShell[k] && !toShell[k].includes('\\'), `${k} va a bash sin barras invertidas: ${toShell[k]}`);
   }
   assert.strictEqual(toShell.FIXTURE, 'C:/lab/s/fixture');
@@ -574,6 +576,24 @@ test('T19d4 Bench_Portable_KnownGapOnlyForItsReason — un rojo conocido lo es s
   r = run('--only', 'fails-for-its-reason', '--baseline', 'check');
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.doesNotMatch(r.stdout, /REGRESIÓN vs baseline/);
+});
+
+test('T19d5 Bench_Portable_DenyWithExitZeroIsABlockOnWindows @fix-T-1482 — en Windows, el «deny» con salida 0 de la entrada única se mira como el freno de siempre', () => {
+  const cartel = '⛔ FRENADO: así no';
+  const deny = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: cartel } })}\n`;
+  const win = { platform: 'win32' };
+  const visto = runner.deniedAsExitTwo({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, win);
+  assert.strictEqual(visto.status, 2);
+  assert.strictEqual(visto.stderr, cartel, 'el motivo es lo que el caso busca en la salida de error');
+  assert.strictEqual(visto.stdout, deny, 'la salida real no se toca');
+  // lo que NO es ese freno queda como salió: sin «deny», con «ask», con el motivo vacío de forma, con otra salida, sin pedir salida 2
+  const igual = (res, expect, ctx, por) => assert.strictEqual(runner.deniedAsExitTwo(res, expect, ctx), res, por);
+  igual({ status: 0, stdout: '', stderr: '' }, { exit: 2 }, win, 'no frenó: sigue en rojo');
+  igual({ status: 0, stdout: deny.replace('"deny"', '"ask"'), stderr: '' }, { exit: 2 }, win, 'preguntar no es frenar');
+  igual({ status: 0, stdout: 'el texto nombra "permissionDecision":"deny" sin ser la respuesta\n', stderr: '' }, { exit: 2 }, win, 'nombrarlo no es contestarlo');
+  igual({ status: 1, stdout: deny, stderr: '' }, { exit: 2 }, win, 'una salida que no es 0 no se cambia');
+  igual({ status: 0, stdout: deny, stderr: '' }, {}, win, 'el caso no pide salida 2');
+  igual({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, { platform: 'linux' }, 'fuera de Windows la entrada única sale 2: un 0 es rojo');
 });
 
 test('T19e Bench_Portable_BaselineSame — la línea de base se escribe y se compara como siempre, y un verde que se pone rojo se ve', () => {

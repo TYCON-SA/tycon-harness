@@ -227,7 +227,10 @@ function pathShapes(p, platform) {
  * `keys`: qué claves del mapa son rutas (sin `keys`, todas). Devuelve una copia; fuera de Windows, el mismo objeto.
  * Lo que va a un proceso de Node (el evento, el entorno de un hook `.js`) NO pasa por acá: sigue con la ruta nativa.
  */
-const BASH_PATH_KEYS = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'TCG', 'SKILLS', 'FIXTURE',
+// TEMP y TMP no están: no las lee el guion, las lee Windows para decirle al bash de Git dónde queda `/tmp`, y van como
+// Windows las da. Con barras hacia adelante, en la Windows de la CI cada bash del banco arrancaba con «could not find
+// /tmp, please create!» por la salida de error: los casos que piden silencio salían rojos y `> /tmp/x` fallaba (T-1485).
+const BASH_PATH_KEYS = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TMPDIR', 'TCG', 'SKILLS', 'FIXTURE',
   'SANDBOX_HOME', 'TYCON_GUIDES_DIR', GIT_BASH_VAR];
 function forBash(map, ctx, keys = BASH_PATH_KEYS) {
   if (platformOf(ctx) !== 'win32') return map;
@@ -546,6 +549,31 @@ function wayForwardDebt() {
 }
 const SIN_SALIDA = 'frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el archivo o a quién pedirle';
 
+/**
+ * En Windows, la entrada única de los frenos de consola (scripts/hooks/pre-bash.js) no frena con salida 2 y el cartel
+ * por la salida de error: contesta `permissionDecision: deny` con el cartel adentro y sale 0, a propósito. Es el mismo
+ * freno dicho de otra forma. Para un caso que pide `exit: 2`, esa respuesta se mira como la de las otras plataformas:
+ * salida 2 y el motivo sumado a la salida de error (lo que el caso busca con `stderr_re`). La salida real no se toca:
+ * `stdout_re` y `stdout_not_re` siguen mirando el JSON. Fuera de Windows, o sin ese `deny` con su motivo, devuelve `res`.
+ */
+function deniedAsExitTwo(res, expect, ctx) {
+  if (platformOf(ctx) !== 'win32' || res.status !== 0 || expect.exit !== 2) return res;
+  let reason = null;
+  for (const line of String(res.stdout || '').split('\n')) {
+    let doc;
+    try { doc = JSON.parse(line); } catch (_) { continue; }
+    const h = doc && doc.hookSpecificOutput;
+    if (h && h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string') reason = h.permissionDecisionReason;
+  }
+  if (reason === null) return res;
+  return Object.assign({}, res, { status: 2, stderr: `${res.stderr || ''}${res.stderr ? '\n' : ''}${reason}` });
+}
+
+// Cuánto se insiste al borrar la carpeta de un caso. En Windows no se puede borrar un archivo que otro proceso tiene
+// abierto, y un gancho que deja un proceso de fondo (la espera de wait-notice.js, unos 3 s) la tiene tomada cuando el
+// caso termina: 12 intentos con 100 ms más cada vez son hasta 7,8 s. Fuera de Windows, lo de siempre.
+const cleanupRetries = (ctx) => (platformOf(ctx) === 'win32' ? 12 : 3);
+
 function runCase(tool, hookDef, caseDef, ctx) {
   const sandbox = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-'));
   const SANDBOX_HOME = path.join(sandbox, 'home');
@@ -622,7 +650,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
         const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(res.stdout || '');
         if (res.status !== 2 && !jsonBlock)
           failures.push(`NO bloqueó (exit=${res.status}, sin decision:block)`);
-        checkExpect(expect, res, vars, failures);
+        checkExpect(expect, deniedAsExitTwo(res, expect, ctx), vars, failures);
         break;
       }
       case 'must-not-block': {
@@ -662,7 +690,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // no se puede borrar, se dice por stderr (los caminos que ya devolvieron su resultado no ven este `failures`) y el
     // caso sale rojo
     restorePermissions(sandbox);
-    try { fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (e) {
+    try { fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: cleanupRetries(ctx), retryDelay: 100 }); } catch (e) {
       const why = `no pude borrar la carpeta del caso (${sandbox}): ${(e && (e.code || e.message)) || e}`;
       process.stderr.write(`⚠ banco: ${why}\n`);
       failures.push(why);
@@ -926,7 +954,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure };
+module.exports = { deniedAsExitTwo, runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso
