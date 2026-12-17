@@ -437,6 +437,7 @@ function computeStoryGate({
     if (delegado || listGateEnabled !== false || adhoc.ciRojo) {
       const fuera = require('./adhoc-list.js').fueraDeLaLista({
         lista: adhoc.allowedFiles, filePath, real, repoRoot: adhocRepoRoot, home: homeDir, delegado, estricta: Boolean(adhoc.ciRojo),
+        maqueta: adhoc.mockup && adhoc.mockup.file,
       });
       if (fuera) {
         // el archivo de un repo al lado que no vale como hermano: el texto dice por qué no se puede sumar a la lista

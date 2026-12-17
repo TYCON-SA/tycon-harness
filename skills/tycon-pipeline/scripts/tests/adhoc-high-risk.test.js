@@ -1753,3 +1753,54 @@ test('T53 MemoriaDeLaDecision_NoTapaUnaComparacionNueva (T-1115)', () => {
   const d = c.guardar();
   assert.ok(d && d.texto, `un cambio propio sin revisar se guardó: ${JSON.stringify(d)}`);
 });
+
+// ── T-1522: un arreglo de dos repos, y otra sesión que commitea lo revisado en el segundo ───────────────────────────
+
+// El caso medido (T-1453, 17/12): el arreglo tocaba el perfil y la copia de otro repo; con los revisores y el pase hechos
+// sobre lo que estaba sin commitear, otra sesión commiteó en esa copia los mismos archivos, con los mismos bytes.
+// 🔴 Falla con: vencer las constancias porque el segundo repo cambió de commit sin cambiar de contenido (la huella cambia:
+// lo propio de ese repo ya no se mide desde la misma base; lo que decide es el sello, que compara lo que hay en el disco).
+test('T77 OtraSesionCommiteaLoRevisadoEnElSegundoRepo_NoVenceLasConstancias (T-1522)', () => {
+  const raiz = tmp('t51-');
+  const home = tmp('home-');
+  const dir = repoConOrigen(raiz, 'perfil');
+  const second = repoConOrigen(raiz, 'producto');
+  for (const d of [dir, second]) {
+    escribir(d, 'src/auth/x.ts', DIEZ);
+    git(d, 'add', '.');
+    commitear(d, 'base');
+    git(d, 'push', '-q', 'origin', 'main');
+    git(d, 'switch', '-qc', 'rama');
+  }
+  const own = path.join(dir, 'src/auth/x.ts');
+  fs.writeFileSync(own, DIEZ.replace('const v0 = 0;', 'const v0 = 100;'));
+  git(dir, 'add', '.');
+  commitear(dir, 'lo propio');
+  // en el segundo repo, lo del arreglo queda sin commitear al revisar
+  const inSecond = path.join(second, 'src/auth/x.ts');
+  fs.writeFileSync(inSecond, DIEZ.replace('const v1 = 1;', 'const v1 = 111;'));
+  const carril = { rutas: [own, inSecond], bases: { [dir]: adhocBase.traerBase(dir), [second]: adhocBase.traerBase(second) }, riesgoAlto: marcaDe(own) };
+  const constancia = adhocBase.constanciaDelCarril(carril);
+  assert.ok(constancia.sello && constancia.sello[dir] && constancia.sello[second], 'el sello lleva los dos repos');
+  const state = conCarril(home, 's51', { ...carril, revisores: constancia, pase: { ...constancia, confirmados: 0 } });
+  const save = () => guardar(dir, 's51', home);
+  assert.ok(guarda(save()), 'recién revisado, guarda');
+  // otra sesión commitea en el segundo repo exactamente lo revisado
+  git(second, 'add', '.');
+  commitear(second, 'lo commitea otra sesión');
+  const d1 = save();
+  assert.ok(guarda(d1), JSON.stringify(d1));
+  // y lo sube a la rama principal: lo propio de ese repo ya no se mide desde la misma base
+  git(second, 'push', '-q', 'origin', 'HEAD:main');
+  git(second, 'fetch', '-q', 'origin');
+  const d2 = save();
+  assert.ok(guarda(d2), JSON.stringify(d2));
+  const a = leerCarril(state, 's51');
+  assert.strictEqual(adhocBase.constanciaVigente(a.revisores, a), true);
+  assert.strictEqual(adhocBase.constanciaVigente(a.pase, a), true);
+  // si esa sesión cambia lo revisado, sí vencen
+  fs.writeFileSync(inSecond, DIEZ.replace('const v1 = 1;', 'const v1 = 999;'));
+  git(second, 'add', '.');
+  commitear(second, 'otro contenido');
+  assert.ok(vence(save()), 'otro contenido en el segundo repo vence');
+});

@@ -252,7 +252,7 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 ## Closing a session
 
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`. Before
-closing it checks four things, and if one is missing it does not close and says which:
+closing it checks five things, and if one is missing it does not close and says which:
 
 1. That it is idle: one running a command is not closed either.
 2. That its folder has nothing uncommitted or unpushed.
@@ -266,6 +266,13 @@ closing it checks four things, and if one is missing it does not close and says 
    It holds if the keeper is alive, if the handoff recorded that branch from this same folder and if the branch is
    pushed. The close says so.
 4. That it has no open run and no open quick fix.
+5. That it set no work aside: a clean folder does not show it. It counts a stash entry of its own (one carrying its mark
+   `[sesión <short id>]`, or one saved since it started on one of its branches) and a patch (`.patch` or `.diff`) in
+   its background folder that can be applied in its working folder: closing it removes that background folder. It is
+   solved by applying and committing it, or by deleting it if it is no longer needed. A patch that is already applied
+   does not count. One that cannot be compared (from another repo, an old one) does not stop it: closing copies it to
+   `closed-backups/` in the state folder and says where. It does not look at commits
+   without a branch that nothing names: the harness leaves some on every commit and they cannot be attributed.
 
 When `close` does not close, its «no» is recorded for the turn notice: while the session does not move, the notice
 does not ask you to close it again, and says why it cannot be closed.
@@ -1026,6 +1033,13 @@ owner, and a repo that is not in the group gets in by no route. The box starts w
 one has. Tests go per repo, each in its folder:
 `marker.js adhoc test --repo <Name> -- <command>`. When saving, every repo that changed code needs its green run.
 
+**A repo that is not next to this one does not get into the list.** If the first segment of an entry is the name of
+another repo on the machine that is not next to this one, `adhoc set` rejects it before asking for the signature: its fix
+is requested from a session standing in that repo. One exception: the story of the fix. A story that already exists, in a
+repo the list does not name (the stories repo), is edited and saved without naming it; a new one, another text or that
+repo's code follow the list. And returning a file to the last commit with no signature (`git restore`) only works in the
+session's folder.
+
 **Declaring it again keeps everything.** With another quota or another reason, the lane keeps its list, its high-risk mark
 and its records, which hold while what they measured does not change. A new task goes to a new session (above, «One task per
 session»); if it still goes in the same one, on a new branch from `main`: on the previous task's branch, its commits
@@ -1160,7 +1174,8 @@ through is decided as outside the lane: the commit passes and the push asks.
 text of the mockup is not in the fix's screens or in the other screens of its repos, it does not save. A text that already
 exists in another screen passes, even if the fix did not build it. A difference is declared in `<mockup>-diferencias.md`,
 with `- «<text>» — differs: <why>`, or `mockup-compare: no — <reason>` if it cannot be compared. The agent declares it,
-with no signature: it stays visible in the save question and in `gates.log`.
+with no signature: it stays visible in the save question and in `gates.log`. That file, the one of the recorded mockup,
+does not need to be named in the list.
 
 **If the fix touches a screen, it does not save without three things.** What a screen is comes from the pipeline's own
 criterion (`lib/ui-signal.js`, with the organization's `screen_test` rule), file by file. A test does not count.
