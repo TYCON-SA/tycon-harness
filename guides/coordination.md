@@ -1005,6 +1005,12 @@ cuántos archivos de cada uno. Las pruebas van por repo, cada una en su
 carpeta: `marker.js adhoc test --repo <Nombre> -- <comando>`. Al guardar, cada repo que cambió código pide sus pruebas en
 verde.
 
+**Un repo que no está al lado no entra en la lista.** Si el primer tramo de una entrada es el nombre de otro repo de la
+máquina que no está al lado de este, `adhoc set` la rechaza antes de pedir la firma: su arreglo se pide desde una sesión
+parada en ese repo. Una excepción: la historia del arreglo. Una historia que ya existe, en un repo que la lista no
+nombra (el de las historias), se edita y se guarda sin nombrarla; una nueva, otro texto o el código de ese repo siguen
+la lista. Y devolver un archivo al último commit sin firma (`git restore`) vale sólo en la carpeta de la sesión.
+
 **Declararlo de nuevo conserva todo.** Con otro cupo o con otro motivo, el carril sigue con su lista, su marca de riesgo
 y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva va en una sesión nueva (arriba, «Una
 ficha por sesión»); si igual va en la misma, en una rama nueva desde `main`: en la rama de la anterior, sus commits
@@ -1145,7 +1151,8 @@ del carril: el commit pasa y el empuje pregunta.
 maqueta no está en las pantallas del carril ni en las demás de sus repos, no guarda. Un texto que ya existe en otra pantalla
 pasa, aunque el arreglo no lo haya construido. Una diferencia se declara en `<maqueta>-diferencias.md`, con
 `- «<texto>» — differs: <por qué>`, o `mockup-compare: no — <motivo>` si no se puede comparar. Lo declara el agente, sin
-firma: queda a la vista en la pregunta de guardar y en `gates.log`.
+firma: queda a la vista en la pregunta de guardar y en `gates.log`. Ese archivo, el de la maqueta anotada, no hace falta
+nombrarlo en la lista.
 
 **Si el arreglo toca una pantalla, no guarda sin tres cosas.** Qué es una pantalla lo dice el mismo criterio del pipeline
 (`lib/ui-signal.js`, con la regla `screen_test` de la organización), archivo por archivo. Una prueba no cuenta.
