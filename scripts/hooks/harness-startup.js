@@ -36,15 +36,10 @@ function stateDir() {
   try { return require(path.join(TREE, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(os.homedir()); } catch (_) { return null; }
 }
 
-/**
- * Lanza un comando desprendido de la sesión (doble salida: no muere cuando la sesión cierra) y no lo espera.
- * En Windows no va con `detached`: sin consola, pwsh no llega a correr el guion (medido en la Windows de la CI, T-1480:
- * desprendido no dejó su marca ni esperándolo 8 s, y sin desprender sí). Con la ventana oculta tiene su propia consola,
- * y Windows no cierra un proceso porque termine el que lo lanzó.
- */
+/** Lanza un comando desprendido de la sesión (doble salida: no muere cuando la sesión cierra) y no lo espera. */
 function detach(bin, args) {
   try {
-    const child = spawn(bin, args, { detached: process.platform !== 'win32', stdio: 'ignore', env: process.env, windowsHide: true });
+    const child = spawn(bin, args, { detached: true, stdio: 'ignore', env: process.env, windowsHide: true });
     child.on('error', () => { /* sin el binario: no hay mantenimiento esta vez */ });
     child.unref();
   } catch (_) { /* nunca frena el arranque */ }

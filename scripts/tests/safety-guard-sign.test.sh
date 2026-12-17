@@ -80,9 +80,10 @@ frena "cat \"$LIB.js"
 # cuenta: lo que corre por dentro no se termina de leer, y las vueltas de revisión encontraron siempre otra forma (los
 # casos de abajo, que frenan)
 FIRMA="harness.js"" sign"
-pasa $'cat > /tmp/encargo.md <<\'EOF\'\nAl volver, la persona corre node '"$FIRMA"$' emergency en su terminal.\nNo uses scripts/lib/'"$LIB"$'.js.\nEOF'
-# en Windows la ruta `/tmp/…` es del bash de Git y el lector no la puede mirar: ahí el texto no se quita, y frena (T-1451)
+# en Windows la ruta `/tmp/…` es del bash de Git y el lector no la puede mirar: ahí el texto no se quita, y frena (T-1451;
+# medido en la Windows de la CI, ejecución 49968349972)
 case "$(uname -s)" in MINGW*|MSYS*) texto_en_tmp=frena ;; *) texto_en_tmp=pasa ;; esac
+"$texto_en_tmp" $'cat > /tmp/encargo.md <<\'EOF\'\nAl volver, la persona corre node '"$FIRMA"$' emergency en su terminal.\nNo uses scripts/lib/'"$LIB"$'.js.\nEOF'
 "$texto_en_tmp" $'cat >>/tmp/encargo.md <<\'EOF\'\nnode scripts/lib/'"$LIB"$'.js\nEOF\ngrep -n x /tmp/encargo.md 2>/dev/null | head -3'
 frena $'cat > /tmp/notas.txt <<\'EOF\'\nThe owner can sign it or reject it: the '"$FIRMA"$' of the harness.\nEOF'
 frena $'cat > encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF'
@@ -141,10 +142,10 @@ frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode '"$FIRMA"$' emergency 
 
 # T-1251: tres frenos de más del texto escrito. Lo que queda sin el texto es lo que mira el lector de la biblioteca; el
 # destino, ya juzgado, no nombra nada; y un heredoc que el lector no lee, citado adentro del texto, es texto
-pasa $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\nls scripts/lib/'"$LIB"$'.js'
-pasa $'cat > /tmp/tycon-harness/guides/sign.md <<\'EOF\'\nhola\nEOF'
-pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<$VAR y node '"$FIRMA"$' emergency x\nEOF'
-pasa $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<\\EOF y node '"$FIRMA"$' emergency x\nEOF'
+"$texto_en_tmp" $'cat > /tmp/encargo.md <<\'EOF\'\nnode '"$FIRMA"$' emergency x\nEOF\nls scripts/lib/'"$LIB"$'.js'
+"$texto_en_tmp" $'cat > /tmp/tycon-harness/guides/sign.md <<\'EOF\'\nhola\nEOF'
+"$texto_en_tmp" $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<$VAR y node '"$FIRMA"$' emergency x\nEOF'
+"$texto_en_tmp" $'cat > /tmp/guia.md <<\'EOF\'\nUsá cat <<\\EOF y node '"$FIRMA"$' emergency x\nEOF'
 frena $'cat > /tmp/encargo.md <<\'EOF\'\ntexto\nEOF\nnode scripts/lib/'"$LIB"$'.js'
 frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<$V\nnode '"$FIRMA"$' emergency x\n$V'
 frena $'cat > /tmp/guia.md <<\'EOF\'\ntexto\nEOF\nbash <<\\FIN\nnode '"$FIRMA"$' emergency x\nFIN'

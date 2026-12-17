@@ -6574,6 +6574,12 @@
       "requiere": []
     },
     {
+      "__nota": "el banco de controles en la CI de Windows: --part reparte los casos sin repetir ni perder ninguno, --launch arma el lanzamiento por PowerShell 7 y por el bash de Git como lo hace el asistente, --one-per-guard corre un caso por freno y cuenta los frenos medidos, un caso que frena en Linux y no en Windows da rojo, y un hueco de Windows tapa sólo con su motivo y lo que lo cierra. Windows se inyecta: corre en cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-windows-ci.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T23): scripts/setup/windows-support.json, la lista declarada de lo que el arnés promete en Windows — estados cerrados, agent-measured sólo con una corrida de un agente, supported sólo con una máquina real, recommended: native sólo con supported, y cada excluido y cada no medido con su motivo. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/windows-support.test.js",

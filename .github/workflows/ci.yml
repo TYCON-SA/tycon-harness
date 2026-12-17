@@ -316,7 +316,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [install-pwsh, install-gitbash, update-published, edges, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
+        scenario: [install-pwsh, install-gitbash, update-published, edges, brakes-by-shell, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -347,6 +347,36 @@ jobs:
           TYCON_WINDOWS_PR_MODE: block
         run: |
           if ($env:INHERIT -eq 'si') { Write-Output "verde heredado de la ejecución de la punta anterior: este commit sólo suma una constancia (T-737)"; exit 0 }
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
+          exit $LASTEXITCODE
+
+  # El banco de controles entero en Windows (scripts/ci/windows-pr.js, escenarios `bench-<i>-of-6`): todos los casos que no
+  # declaran otro sistema, repartidos en seis máquinas por la clave de cada caso, con los huecos de Windows declarados en
+  # scripts/tests/windows/known-gaps.json (cada uno con su motivo y lo que lo cierra). Un caso que falla en Windows y no
+  # está ahí deja el pedido afuera. Como el ensayo `windows`, no pide máquina en un pedido (su `if:`): corre en la cola y
+  # en el push a main que no hizo la cola, así nada entra sin él y un empuje a un pedido no suma máquinas. En cada pedido
+  # ya corre cada freno por PowerShell y por el bash de Git (`brakes-by-shell`, arriba). El modo es el de `windows-pr`.
+  # Obligatorio: el chequeo `public-ci` lo espera, y en un pedido lo acepta salteado.
+  windows-bench:
+    name: Windows · banco · ${{ matrix.scenario }}
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una parte del banco de controles en Windows
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-bench
+          TYCON_WINDOWS_PR_MODE: block
+        run: |
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
 
@@ -482,7 +512,7 @@ jobs:
   # acción de subida lo detecta y no sube; en la cola tampoco sube nada: main la recibe de `coverage-main`.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
-    needs: [checks, installer-floor, windows, windows-pr, quality, coverage-xml]
+    needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
