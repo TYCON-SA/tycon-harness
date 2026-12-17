@@ -2744,7 +2744,7 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-real-commands.test.js",
-      "requiere": []
+      "requiere": ["hilos"]
     },
     {
       "raiz": "agent-skills",
