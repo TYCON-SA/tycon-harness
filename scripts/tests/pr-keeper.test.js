@@ -445,9 +445,12 @@ test('PrKeeper_Behind_FilesUnreadable_DoesNotBringIt', async () => {
   assert.match(K.takeNotices({ home: w.home })[0], /no lo traigo solo porque no pude ver si lleva constancia \(sin red\)/);
 });
 
+// lo que contesta GitHub al traer main a una rama que ya lo tiene (historia 10.9: antes de relanzar, el cuidador lo intenta)
+const YA_AL_DIA = { ok: false, reason: 'rechazado', detail: 'gh: There are no new commits on the base branch. (HTTP 422)' };
+
 test('PrKeeper_FlakyRed_RerunOnceThenNotices', async () => {
   const w = mundo();
-  const { llamadas, ops } = opsDePrueba();
+  const { llamadas, ops } = opsDePrueba({ update: YA_AL_DIA });
   const rojo = [pr(43, { ciState: 'FAILURE' })];
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, rojo), readOne: sinLeer });
   // relanza sólo la ejecución cuyo rojo clasificó
@@ -578,7 +581,7 @@ test('T1070 PrKeeper_QualityFindingInTheLog_IsTheRedOfThePr @T-1070 — un halla
   const chance = await P.run('ci.why', { commit: head }, opts);
   assert.strictEqual(chance.value.kind, 'azar', JSON.stringify(chance));
   const w2 = mundo();
-  const unexplained = opsDePrueba({ why: chance });
+  const unexplained = opsDePrueba({ why: chance, update: YA_AL_DIA });
   await pasar({ home: w2.home, tree: w2.tree, ops: unexplained.ops, refresh: conFoto(w2, [pr(48, { ciState: 'FAILURE' })]), readOne: sinLeer });
   assert.deepStrictEqual(unexplained.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${head}","runs":[41]}`]);
 });
@@ -743,12 +746,13 @@ test('PrKeeper_ControlRecord_UsesTheControlsList', async () => {
 
 test('PrKeeper_HourlyCap_IsPerKindOfFix', async () => {
   const w = mundo();
-  const { llamadas, ops } = opsDePrueba();
+  const { llamadas, ops } = opsDePrueba({ update: YA_AL_DIA });
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(66, { ciState: 'FAILURE' })]), readOne: sinLeer });
   assert.strictEqual(llamadas.filter((l) => l.startsWith('rerun')).length, 1);
   // dentro de la hora, una punta nueva que quedó atrás: traer el destino es otro arreglo, con su propio tope
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(66, { mergeStatus: 'BEHIND', sourceCommit: 'd'.repeat(40) })]), readOne: sinLeer });
-  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 1);
+  // el primero es el intento de traer main antes de relanzar (historia 10.9): no gasta el tope de traer el destino
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 2);
 });
 
 test('PrFixes_Cancelled_NotFlakyAndNotRerun', async () => {
@@ -1050,4 +1054,72 @@ test('T980b PrKeeper_HandedOffPr_NoticeSaysWhereToFixAndForgetsItWhenMerged @T-9
   // entró: el traspaso se olvida
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40) } }) });
   assert.deepStrictEqual(K.handoffs({ home: w.home }), []);
+});
+
+// ── historia 10.9: antes de relanzar la CI por un rojo de azar, el cuidador trae main ──
+
+test('T14 Keeper_RandomRed_UpdatesBeforeRerun — trae main antes de relanzar; al día relanza; si no puede, avisa @story-10.9 @ac-15 @ac-18', async () => {
+  // traer main sale bien: corre la CI de nuevo, así que no relanza además
+  const w = mundo();
+  const a = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.deepStrictEqual(a.llamadas.filter((l) => !l.startsWith('why')), ['files {"number":90}', `update {"number":90,"expectedHead":"${'a'.repeat(40)}"}`]);
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 90 \(harness\) tenía un rojo que la CI no explica .*: traje main a su rama antes de relanzar \(lo hizo el cuidador; corre su CI de nuevo\)/);
+  // ya estaba al día: relanza como siempre
+  const w2 = mundo();
+  const b = opsDePrueba({ update: YA_AL_DIA });
+  await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(91, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.deepStrictEqual(b.llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}","runs":[11]}`]);
+  assert.match(K.takeNotices({ home: w2.home })[0], /relancé lo que falló/);
+  // traer main falla por otra cosa: no relanza y dice qué hacer
+  const w3 = mundo();
+  const c = opsDePrueba({ update: { ok: false, reason: 'rechazado', detail: 'gh: merge conflict between base and head (HTTP 422)' } });
+  await pasar({ home: w3.home, tree: w3.tree, ops: c.ops, refresh: conFoto(w3, [pr(92, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!c.llamadas.some((l) => l.startsWith('rerun')), c.llamadas.join('\n'));
+  assert.match(K.takeNotices({ home: w3.home })[0], /pedido 92 \(harness\) tiene un rojo que la CI no explica .* y no pude traer main antes de relanzarlo \(gh: merge conflict.*\): traelo a mano y empujá/);
+});
+
+test('T15 Keeper_RandomRed_WithApproval_NoUpdate — con constancia no trae main y relanza @story-10.9 @ac-16', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ files: { ok: true, value: ['.github/control-changes/2026-12-16-x.json', 'scripts/a.js'] } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(93, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => l.startsWith('update')), 'con constancia no trae main');
+  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')).length, 1);
+  // sin poder ver los archivos tampoco lo trae: relanza
+  const w2 = mundo();
+  const b = opsDePrueba({ files: { ok: false, reason: 'red', detail: 'sin red' } });
+  await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(94, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!b.llamadas.some((l) => l.startsWith('update')));
+  assert.strictEqual(b.llamadas.filter((l) => l.startsWith('rerun')).length, 1);
+});
+
+test('Keeper_RandomRed_BringMainOnce_ThenNotices (10.9) — trae main una vez; si la punta nueva vuelve en rojo, avisa @story-10.9 @ac-15 @ac-18', async () => {
+  // 🔴 mutación: traer main sin contarlo como el relanzamiento (traía main en cada vuelta y nunca avisaba)
+  const w = mundo();
+  const a = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops: a.ops, refresh: conFoto(w, [pr(95, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  K.takeNotices({ home: w.home });
+  await pasar({ home: w.home, tree: w.tree, ops: a.ops, refresh: conFoto(w, [pr(95, { ciState: 'FAILURE', sourceCommit: 'e'.repeat(40) })]), readOne: sinLeer });
+  assert.strictEqual(a.llamadas.filter((l) => l.startsWith('update')).length, 1, a.llamadas.join('\n'));
+  assert.ok(!a.llamadas.some((l) => l.startsWith('rerun')));
+  assert.ok(K.takeNotices({ home: w.home }).some((x) => /pedido 95 \(harness\) volvió a salir en rojo después de traer main.*no es azar, miralo/.test(x)));
+  // traer main falló: en la vuelta siguiente, con la misma punta, tampoco relanza
+  const w2 = mundo();
+  const b = opsDePrueba({ update: { ok: false, reason: 'red', detail: 'ECONNRESET' } });
+  for (let i = 0; i < 2; i++) await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(96, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!b.llamadas.some((l) => l.startsWith('rerun')), b.llamadas.join('\n'));
+});
+
+test('Keeper_RandomRed_GreenAfterBring_NextRedIsNew (10.9) — si traer main dejó la CI en verde, un rojo de azar posterior vuelve a contar como azar @story-10.9 @ac-17', async () => {
+  const w = mundo();
+  const a = opsDePrueba();
+  const t0 = Date.now();
+  await pasar({ home: w.home, tree: w.tree, now: t0, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'FAILURE', sourceCommit: 'a'.repeat(40) })]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, now: t0 + 3600e3, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'SUCCESS', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer });
+  K.takeNotices({ home: w.home });
+  a.llamadas.length = 0;
+  await pasar({ home: w.home, tree: w.tree, now: t0 + 3 * 86400e3, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'FAILURE', sourceCommit: 'c'.repeat(40) })]), readOne: sinLeer });
+  const avisos = JSON.stringify(K.takeNotices({ home: w.home }));
+  assert.doesNotMatch(avisos, /no es azar/, avisos);
+  assert.ok(a.llamadas.some((l) => l.startsWith('update') || l.startsWith('rerun')), a.llamadas.join('\n'));
 });

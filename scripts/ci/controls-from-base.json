@@ -84,6 +84,7 @@
     "onboarding/mini-class/i18n/en.json",
     "scripts/controls-bench/ultimo-banco.json",
     "scripts/controls-bench/ultimo-constancias.json",
+    "scripts/ci/branch-rules.json",
     "scripts/controls-bench/ultimo-examen.json",
     "scripts/controls-bench/ultimo-guias.json",
     "scripts/controls-bench/ultimo-suites.json",
