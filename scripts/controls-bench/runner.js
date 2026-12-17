@@ -644,6 +644,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // las tres son la de siempre): las usan los casos de los portones que deciden por ruta.
   for (const [shape, value] of Object.entries(pathShapes(FIXTURE, platformOf(ctx)))) vars[`FIXTURE_${shape}`] = value;
   const failures = [];
+  let leftover = null;   // la carpeta del caso que quedó ocupada en Windows (ver el borrado, al final)
   let res = { status: null, stdout: '', stderr: '' };
   try {
     mkFixture(caseDef, vars, ctx);
@@ -735,23 +736,29 @@ function runCase(tool, hookDef, caseDef, ctx) {
     failures.push(`ERROR: ${e.message}`);
   } finally {
     // un caso que arma su situación con `chmod 000` deja carpetas a las que no se puede entrar: sin devolverles los
-    // permisos el borrado falla y la carpeta del caso queda. Un archivo todavía abierto (Windows) se reintenta. Si igual
-    // no se puede borrar, se dice por stderr (los caminos que ya devolvieron su resultado no ven este `failures`) y el
-    // caso sale rojo
+    // permisos el borrado falla y la carpeta del caso queda. Un archivo todavía abierto se reintenta. Si igual no se puede
+    // borrar, se dice por stderr (los caminos que ya devolvieron su resultado no ven este `failures`) y el caso sale rojo,
+    // salvo en Windows con la carpeta ocupada: ahí un proceso que lanzó el caso la retiene después de terminar, eso no dice
+    // nada del freno, y la carpeta (temporal, en una máquina descartable) se deja con un aviso
     restorePermissions(sandbox);
-    // en Windows un proceso que el caso lanzó puede tener la carpeta ocupada (EBUSY) unos segundos después de terminar:
-    // ahí se reintenta más, y sólo cuesta tiempo cuando el borrado falla
-    const retries = process.platform === 'win32' ? { maxRetries: 15, retryDelay: 200 } : { maxRetries: 3, retryDelay: 100 };
+    const win = platformOf(ctx) === 'win32';
+    const retries = process.platform === 'win32' ? { maxRetries: 5, retryDelay: 200 } : { maxRetries: 3, retryDelay: 100 };
     try { fs.rmSync(sandbox, { recursive: true, force: true, ...retries }); } catch (e) {
-      const why = `no pude borrar la carpeta del caso (${sandbox}): ${(e && (e.code || e.message)) || e}`;
-      process.stderr.write(`⚠ banco: ${why}\n`);
-      failures.push(why);
+      const code = e && e.code;
+      const why = `no pude borrar la carpeta del caso (${sandbox}): ${code || (e && e.message) || e}`;
+      if (win && ['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(code)) {
+        process.stderr.write(`⚠ banco: ${why} — queda ocupada en Windows; el caso vale por lo que dio el freno\n`);
+        leftover = why;
+      } else {
+        process.stderr.write(`⚠ banco: ${why}\n`);
+        failures.push(why);
+      }
     }
   }
   // cómo frena el cartel de un caso que frena: se mide, no se juzga
   const cartel = caseDef.type === 'must-block' && res ? clasificarCartel(`${res.stderr || ''}\n${res.stdout || ''}`) : undefined;
   const muestra = muestraDeLaSalida(failures, res);
-  return { pass: failures.length === 0, failures, exit: res.status, ...(cartel ? { cartel } : {}), ...(muestra ? { muestra } : {}) };
+  return { pass: failures.length === 0, failures, exit: res.status, ...(cartel ? { cartel } : {}), ...(muestra ? { muestra } : {}), ...(leftover ? { leftover } : {}) };
 }
 
 /**

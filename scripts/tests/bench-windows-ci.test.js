@@ -223,3 +223,22 @@ test('T17 Banco_HuecoNulo_NoRompe @story-10.25 @ac-10', (t) => {
   assert.strictEqual(r.problem, null);
   assert.ok(r.fire.has('pwsh:x.js'));
 });
+
+test('T18 Banco_CarpetaOcupadaEnWindows_AvisaYNoEsRojo @story-10.25 @ac-12', (t) => {
+  // en Windows un proceso del caso puede retener la carpeta: el caso vale por lo que dio el freno, con un aviso;
+  // otro error al borrar, o cualquiera fuera de Windows, sigue siendo rojo
+  const dir = temporal(t);
+  const hook = { hook: 'g.js', script: gancho(dir, 'g.js'), event: 'PreToolUse', matcher: 'Bash' };
+  const caso = { id: 'frena', type: 'must-block', stdin: { tool_name: 'Bash', tool_input: { command: 'x' } } };
+  const win = { platform: 'win32', env: { ...process.env, TYCON_GIT_BASH: '/bin/sh' }, exists: () => true };
+  const conBorrado = (code, ctx) => {
+    const prev = fs.rmSync;
+    fs.rmSync = () => { throw Object.assign(new Error(`${code}: la carpeta`), { code }); };
+    try { return B.runCase('claude', hook, caso, ctx); } finally { fs.rmSync = prev; }
+  };
+  const ocupada = conBorrado('EBUSY', win);
+  assert.strictEqual(ocupada.pass, true, JSON.stringify(ocupada.failures));
+  assert.match(String(ocupada.leftover), /no pude borrar la carpeta del caso.*EBUSY/);
+  assert.strictEqual(conBorrado('EACCES', win).pass, false, 'otro error al borrar sigue siendo rojo');
+  assert.strictEqual(conBorrado('EBUSY', { platform: 'linux' }).pass, false, 'fuera de Windows, también');
+});
