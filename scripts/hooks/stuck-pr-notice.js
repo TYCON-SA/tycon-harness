@@ -341,7 +341,7 @@ function lineaDeReglas(dir, ahora) {
   const foto = leerJson(reglasDe(dir));
   if (!foto || !foto.r) return null;
   const edad = ahora - Date.parse(foto.at);
-  if (!(edad >= 0)) return null;
+  if (!(edad >= 0)) return 'reglas de la rama: no medido (la última comparación no dice cuándo fue)';
   if (edad > 2 * REGLAS_CADA_MS) return `reglas de la rama: no medido (la última comparación es de hace ${haceDe(edad)})`;
   try { return require(path.join(ROOT, 'scripts', 'ci', 'check-branch-rules.js')).linea(foto.r); } catch (e) { return `reglas de la rama: no medido (${limpio(e.message, 120)})`; }
 }
@@ -473,7 +473,10 @@ async function refrescar(tree, home = os.homedir()) {
     const alertas = await leerAlertas(declarados.repos, tree, ahora);
     escribirJson(alertasDe(dir), alertas);
     // las reglas de la rama del repo del arnés, una vez por día (historia 10.9); una falla no corta lo demás
-    try { await compararReglas(dir, declarados.repos.find((r) => r && `${r.org}/${r.repo}` === declarados.publico) || null, tree, { ahora }); } catch { /* lo dice el arranque como foto vieja */ }
+    try { await compararReglas(dir, declarados.repos.find((r) => r && `${r.org}/${r.repo}` === declarados.publico) || null, tree, { ahora }); } catch (e) {
+      // sin foto, el arranque callaría: se deja una que dice «no medido» con el motivo
+      try { escribirJson(reglasDe(dir), { at: new Date(ahora).toISOString(), r: { resultado: 'no-medido', faltan: [], motivo: limpio(e && e.message, 160) } }); } catch { /* la carpeta del estado no se escribe: lo dicen los demás avisos */ }
+    }
     // la calidad de main recién leída: con un hallazgo abierto, o sin saberlo, no se re-encola (T-1002)
     reencolarLosListos(dir, declarados.repos, leidas, ahora, { home, calidad: alertas.calidad });
   } finally {

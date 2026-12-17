@@ -59,6 +59,8 @@ test('T11 ReadyToQueue_EachReason_NoAndNamed — cada motivo da «no» y se nomb
     ['analisis', { codeScanning: { estado: 'rojo', motivo: '1 alerta(s) del análisis de seguridad abierta(s)' } }],
     ['analisis', { codeScanning: { estado: 'rojo', motivo: '1 hallazgo(s) de calidad nuevo(s) del análisis, el primero js/unused-local-variable en a.js:3' } }],
     ['analisis', { codeScanning: { estado: 'corriendo', motivo: 'el análisis de seguridad todavía corre' } }],
+    ['analisis', { codeScanning: { estado: 'no-se-pudo' } }],
+    ['analisis', { codeScanning: { estado: 'sin-mirar', motivo: 'la calidad del pedido no se midió' } }],
     ['sin-id', { nodeId: '' }],
   ];
   for (const [codigo, cambio] of casos) {
@@ -94,6 +96,8 @@ test('T12 ReadyToQueue_Unreadable_NotMeasured — una lectura que falla nunca es
   assert.equal(otroRepo.code, 3);
   const calidadFalla = await CLI.main(['--repo', 'acme/harness', '--number', '7', '--json'], { repos: [ghRepo], run: correr({ 'change-request.list': { ok: true, value: [listo()] }, 'quality-findings.list': { ok: false, reason: 'no_medido', detail: '403' } }) });
   assert.equal(calidadFalla.code, 3, 'sin la calidad de main es «no medido», no «no»');
+  const sinPlataforma = await CLI.main(['--repo', 'acme/harness', '--number', '7'], { repos: [ghRepo], run: correr({ 'change-request.list': { ok: true, value: [listo()] }, 'quality-findings.list': { ok: false, reason: 'sin_plataforma', detail: 'sin capa' } }) });
+  assert.equal(sinPlataforma.code, 3, 'sin plataforma tampoco se sabe la calidad de main');
   const j = JSON.parse(calidadFalla.out);
   assert.equal(j.listo, false);
   assert.equal(j.motivos[0].codigo, 'calidad-main');

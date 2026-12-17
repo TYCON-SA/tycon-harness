@@ -290,6 +290,8 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
   const anotar = (que) => { reg[que] = e.head; reg[`${que}At`] = new Date(now).toISOString(); cupo.quedan -= 1; };
   // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
   if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
+  // traer main dejó la CI en verde: un rojo que venga después es otro, y vuelve a contar como azar
+  if (reg.rojoTraido && String(p.ciState || '').toUpperCase() === 'SUCCESS') reg.rojoTraido = null;
   // sólo los pedidos de la persona de esta máquina: el de otra persona o de afuera se avisa y no se toca
   if (esMio !== true) {
     const porQue = esMio === false ? 'no es de la persona de esta máquina, no lo toco' : 'no sé si es de la persona de esta máquina (su lista no es de esta vuelta), no lo toco';

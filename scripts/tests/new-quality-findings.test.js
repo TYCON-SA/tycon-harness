@@ -40,7 +40,7 @@ const fs = require('fs'); const path = require('path');
 const a = process.argv.slice(2);
 const opt = (p) => { const x = a.find((v) => v.startsWith(p)); return x ? x.slice(p.length) : undefined; };
 if (process.env.FAKE_SCANNER_LOG) fs.appendFileSync(process.env.FAKE_SCANNER_LOG, a[1] + '\\n');
-if (process.env.FAKE_SCANNER_FAIL === a[1]) { process.stderr.write('codeql: falló a propósito\\n'); process.exit(2); }
+if (process.env.FAKE_SCANNER_FAIL === a[1] && (!process.env.FAKE_SCANNER_FAIL_IN || String(opt('--source-root=') || a[2]).includes(process.env.FAKE_SCANNER_FAIL_IN))) { process.stderr.write('codeql: falló a propósito\\n'); process.exit(2); }
 if (a[1] === 'create') { fs.mkdirSync(a[2], { recursive: true }); fs.writeFileSync(path.join(a[2], 'src.txt'), opt('--source-root=')); process.exit(0); }
 if (a[1] !== 'analyze') process.exit(3);
 if (process.env.FAKE_SCANNER_SLEEP) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SCANNER_SLEEP));
@@ -362,6 +362,11 @@ test('QualityNew_PartialAnalysisFails_NotMeasured (10.9 T5) — sin CodeQL, si f
     assert.equal(falla.code, 0);
     assert.match(falla.out, /NO MEDIDA::.*el análisis de la base falló: codeql: falló a propósito/, falla.out);
   }
+  // la punta también: la base sale bien y falla el análisis de la punta
+  const punta = paso(d, base, [], [], { FAKE_SCANNER_FAIL: 'create', FAKE_SCANNER_FAIL_IN: `${path.sep}punta${path.sep}` });
+  assert.match(punta.out, /NO MEDIDA::.*el análisis de la punta falló/, punta.out);
+  // una base que git leería como opción no se usa
+  assert.match(paso(d, '--output=x', []).out, /NO MEDIDA::.*la base no es un commit/);
   // el tope: dentro del proceso, con un tope corto
   const salida = [];
   t.mock.method(console, 'log', (x) => salida.push(String(x)));

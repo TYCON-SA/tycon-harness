@@ -38,7 +38,7 @@ test('T7 BranchRules_MissingCheck_RedNamesIt — sin el control, sin la herramie
   }
 });
 
-test('T8 BranchRules_Unreadable_NotMeasured — la lectura falla: 3 con el motivo; otra plataforma o sin lista: calla @story-10.9 @ac-8 @ac-10', async () => {
+test('T8 BranchRules_Unreadable_NotMeasured — la lectura falla: 3 con el motivo; otra plataforma: calla; sin lista: no medido @story-10.9 @ac-8 @ac-10', async () => {
   const r = await CBR.main([], { run: async () => ({ ok: false, reason: 'sin_credencial', detail: 'gh no tiene sesión' }), publico: PUBLICO });
   assert.strictEqual(r.code, 3, r.out);
   assert.match(r.out, /^reglas de la rama: no medido en acme\/harness \(gh no tiene sesión\)/);
@@ -50,9 +50,9 @@ test('T8 BranchRules_Unreadable_NotMeasured — la lectura falla: 3 con el motiv
   assert.deepStrictEqual([otra.code, JSON.parse(otra.out).resultado], [0, 'nada']);
   assert.strictEqual(CBR.linea(await CBR.comparar({ publico: null, run: async () => ({}) })), null);
   let llamada = false;
-  // sin lista en el árbol: nada que mirar
+  // sin lista en el árbol: el control se apagó, no medido y sin preguntarle a la plataforma
   const sinLista = await CBR.comparar({ publico: PUBLICO, run: async () => { llamada = true; return {}; }, archivo: path.join(tmp('cbr-'), 'no-esta.json') });
-  assert.deepStrictEqual([sinLista.resultado, llamada], ['nada', false]);
+  assert.deepStrictEqual([sinLista.resultado, sinLista.motivo, llamada], ['no-medido', 'falta no-esta.json', false]);
   // una lista rota sí es «no medido»
   const rota = path.join(tmp('cbr-'), 'branch-rules.json');
   fs.writeFileSync(rota, '{"branch":"main"}');
@@ -85,6 +85,9 @@ test('T9 BranchRules_StartupLine_DailyAndRed — compara una vez por día y el a
   assert.match(SPN.lineaDeReglas(falla, ahora), /^reglas de la rama: no medido en acme\/harness \(sin red\)/);
   // una foto de más de dos días: la comparación dejó de correr
   assert.match(SPN.lineaDeReglas(dir, ahora + 80 * HORA), /^reglas de la rama: no medido \(la última comparación es de hace/);
+  // una foto que no dice cuándo: no medido
+  fs.writeFileSync(path.join(falla, 'branch-rules-check.json'), JSON.stringify({ at: 'x', r: { resultado: 'verde', faltan: [] } }));
+  assert.match(SPN.lineaDeReglas(falla, ahora), /no medido \(la última comparación no dice cuándo fue\)/);
   // sin foto todavía: calla
   assert.strictEqual(SPN.lineaDeReglas(tmp('cbr-estado-'), ahora), null);
 });

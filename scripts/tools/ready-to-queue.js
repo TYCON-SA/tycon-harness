@@ -21,7 +21,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const RTQ = require(path.join(ROOT, 'scripts', 'lib', 'ready-to-queue.js'));
 const claveDe = (repo) => [repo.org, repo.project, repo.repo].filter((v) => v != null && v !== '').join('/');
-const limpio = (t, n) => String(t || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
+const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
 // lo que se espera la lista de pedidos: la del aviso de arranque, sin apuro
 const TOPE_MS = 90 * 1000;
 
@@ -68,7 +68,7 @@ async function decidir({ repo: pedida, number, repos, run }) {
     else if (por && por.ok && por.value && por.value.text) ci.texto = `sus comprobaciones están en rojo: ${limpio(por.value.text, 200)}`;
   }
   // sin poder leer la calidad de main el veredicto es «no medido» (sale 3), aunque diga sus motivos: nunca «sí»
-  const sinCalidad = !(calidad && (calidad.ok || calidad.reason === 'no_soportado' || calidad.reason === 'sin_plataforma'));
+  const sinCalidad = !(calidad && (calidad.ok || calidad.reason === 'no_soportado'));
   return { code: v.listo ? 0 : sinCalidad ? 3 : 1, listo: v.listo, motivos: v.motivos };
 }
 

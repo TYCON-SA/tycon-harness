@@ -297,6 +297,8 @@ function main(argv, { env = process.env, ...opciones } = {}) {
   if (!sarif || !Array.isArray(sarif.runs) || !sarif.runs.length) { noMedida('el resultado del análisis viene vacío'); return; }
   // la base se busca recién con un resultado que leer: sin él, traerla sería esperar para nada
   const base = arg('--base') || baseDelCommit(root, env, opciones);
+  // la base es un commit: algo que git leería como opción no se le pasa
+  if (base && String(base).startsWith('-')) { noMedida(`la base no es un commit (${String(base).slice(0, 40)})`); return; }
   if (!base) { noMedida(env.GITHUB_SHA ? `falta --base y no pude traer el padre de ${String(env.GITHUB_SHA).slice(0, 12)}` : 'falta --base'); return; }
   // una base que no está se trae por su sha antes de rendirse; si igual falta, el diff de abajo dice por qué
   traerBase(root, base, opciones);

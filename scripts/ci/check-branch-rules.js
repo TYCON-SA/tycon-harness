@@ -22,7 +22,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const LISTA = path.join(ROOT, 'scripts', 'ci', 'branch-rules.json');
-const limpio = (t, n) => String(t || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
+const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
 
 /** La lista declarada: `{ value }` o `{ problema }`. Sin el archivo, `{ value: null }` (nada que mirar). */
 function leerLista(archivo = LISTA) {
@@ -60,7 +60,8 @@ async function comparar({ publico, run, archivo = LISTA }) {
   if (!publico) return { resultado: 'nada' };
   const lista = leerLista(archivo);
   if (lista.problema) return { resultado: 'no-medido', faltan: [], motivo: lista.problema };
-  if (!lista.value) return { resultado: 'nada' };
+  // la lista viaja con el arnés: si falta, el control se apagó sin que nadie lo diga
+  if (!lista.value) return { resultado: 'no-medido', faltan: [], motivo: `falta ${path.basename(archivo)}` };
   let leida;
   try { leida = await run('branch-rules.read', { checks: true, branch: lista.value.branch }, publico); } catch (e) { leida = { ok: false, detail: e.message }; }
   // una plataforma que no dice los controles que exige la rama: nada que mirar

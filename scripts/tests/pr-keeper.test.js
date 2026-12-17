@@ -1109,3 +1109,17 @@ test('Keeper_RandomRed_BringMainOnce_ThenNotices (10.9) — trae main una vez; s
   for (let i = 0; i < 2; i++) await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(96, { ciState: 'FAILURE' })]), readOne: sinLeer });
   assert.ok(!b.llamadas.some((l) => l.startsWith('rerun')), b.llamadas.join('\n'));
 });
+
+test('Keeper_RandomRed_GreenAfterBring_NextRedIsNew (10.9) — si traer main dejó la CI en verde, un rojo de azar posterior vuelve a contar como azar @story-10.9 @ac-17', async () => {
+  const w = mundo();
+  const a = opsDePrueba();
+  const t0 = Date.now();
+  await pasar({ home: w.home, tree: w.tree, now: t0, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'FAILURE', sourceCommit: 'a'.repeat(40) })]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, now: t0 + 3600e3, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'SUCCESS', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer });
+  K.takeNotices({ home: w.home });
+  a.llamadas.length = 0;
+  await pasar({ home: w.home, tree: w.tree, now: t0 + 3 * 86400e3, ops: a.ops, refresh: conFoto(w, [pr(90, { ciState: 'FAILURE', sourceCommit: 'c'.repeat(40) })]), readOne: sinLeer });
+  const avisos = JSON.stringify(K.takeNotices({ home: w.home }));
+  assert.doesNotMatch(avisos, /no es azar/, avisos);
+  assert.ok(a.llamadas.some((l) => l.startsWith('update') || l.startsWith('rerun')), a.llamadas.join('\n'));
+});
