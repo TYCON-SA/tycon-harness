@@ -45,9 +45,9 @@ function mundo(t) {
   return { raiz, env: c.env };
 }
 
-function decide(m, command, antes = []) {
+function decide(m, command, antes = [], masEnv = {}) {
   const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'comillas' });
-  const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0' };
+  const env = { ...m.env, TYCON_PROD_SESSION_SINCE: '0', ...masEnv };
   const r = spawnSync(process.execPath, [...antes, GUARD], { input: ev, env, encoding: 'utf8', timeout: 20000 });
   return { frena: r.status === 2, status: r.status, err: r.stderr || '' };
 }
@@ -311,13 +311,17 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
   // doble de lo medido con el freno sano; también falla un freno que sólo en parte crece con el cuadrado (Fable: 600 ms
   // que crecen con el largo y 2000 que crecen con su cuadrado dan 9,5)
   const TOPE_PROPORCION = 8;
+  // La sonda va por NODE_OPTIONS y no por -r: un comando que nombra un servidor se juzga en un proceso hijo
+  // (`--under-watch`) que hereda el entorno y no las opciones del padre. Con -r se medía sólo al padre, que espera, y una
+  // regresión del juicio no movía la proporción. Se suma lo que anotó cada proceso; un hijo cortado por el tope del
+  // padre no llega a anotar, y por eso se cuentan los procesos
   const medir = (cmd) => {
     const ini = process.hrtime.bigint();
-    const r = decide(m, cmd, ['-r', sonda]);
+    const r = decide(m, cmd, [], { NODE_OPTIONS: `-r ${JSON.stringify(sonda)}` });
     const reloj = Number(process.hrtime.bigint() - ini) / 1e6;
-    const cpu = /\ncpu-us=(\d+)\n/.exec(r.err);
-    assert.ok(cpu, `el freno no anotó su tiempo de procesador: ${primeras(r.err)}`);
-    return { ...r, reloj, ms: Number(cpu[1]) / 1000 };
+    const cpus = [...r.err.matchAll(/\ncpu-us=(\d+)\n/g)].map((x) => Number(x[1]));
+    assert.ok(cpus.length, `el freno no anotó su tiempo de procesador: ${primeras(r.err)}`);
+    return { ...r, reloj, procesos: cpus.length, ms: cpus.reduce((a, b) => a + b, 0) / 1000 };
   };
   // el menor de tres: una demora suelta de la máquina sólo puede alargar una medición, nunca acortarla
   const menor = (cmd) => Math.min(...[0, 1, 2].map(() => medir(cmd).ms));
@@ -331,18 +335,21 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
       r = medir(cmd);
       if (!/sin tiempo/.test(r.err)) return r;
       assert.ok(r.ms < RELOJ_FRENO_MS * 0.6,
-        `frenó porque se le acabó el reloj calculando (${Math.round(r.ms)} ms de procesador, ${Math.round(r.reloj)} de reloj): ${primeras(r.err)}`);
-      t.diagnostic(`intento ${intento}: el reloj se venció con ${Math.round(r.ms)} ms de procesador (${Math.round(r.reloj)} de reloj): la máquina estaba cargada`);
+        `frenó porque se le acabó el reloj calculando (${Math.round(r.ms)} ms de procesador en ${r.procesos} proceso(s), ${Math.round(r.reloj)} de reloj): ${primeras(r.err)}`);
+      t.diagnostic(`intento ${intento}: el reloj se venció con ${Math.round(r.ms)} ms de procesador en ${r.procesos} proceso(s) (${Math.round(r.reloj)} de reloj)${r.procesos < 2 ? ': el juicio no llegó a anotar el suyo' : ': la máquina estaba cargada'}`);
     }
-    assert.fail(`frenó porque se le acabó el reloj, sin juzgar, en las tres mediciones (${Math.round(r.reloj)} ms): ${primeras(r.err)}`);
+    assert.fail(`frenó porque se le acabó el reloj, sin juzgar, en las tres mediciones (${Math.round(r.reloj)} ms, ${r.procesos} proceso(s) medidos): ${primeras(r.err)}`);
   };
-  const arranque = menor('echo hola');
+  // lo que cuesta arrancar, con un comando corto que también se juzga en el proceso hijo: los dos procesos, como el largo
+  const arranque = menor(`dotnet run --x "Server=${PROD}"`);
   for (const armar of comandos) {
     const corto = armar(1 / 4);
     const largo = armar(1);
     assert.ok(largo.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${largo.length})`);
     const r = medirJuzgando(largo);
     assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(r.err)}`);
+    // el juicio corre en el hijo: si sólo anotó el padre, la proporción mediría la espera y no el juicio
+    assert.ok(r.procesos >= 2, `sólo anotó su procesador ${r.procesos} proceso: el juicio vigilado no quedó medido`);
     // sin lo que cuesta arrancar, y nunca menos de 50 ms en el corto: en Windows el tiempo de procesador avanza de a
     // ~15 ms (Fable), y con un corto de pocos milisegundos un error de un paso duplica la proporción. Lo cuadrático
     // no se esconde detrás del piso: el largo pasa los 4 s
@@ -351,7 +358,7 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
     let p = proporcion(r.ms, cortoMs);
     // pasado el tope se mide otra vez: una demora de la máquina en la única medición del largo no alcanza para fallar
     if (p >= TOPE_PROPORCION) p = Math.min(p, proporcion(menor(largo), menor(corto)));
-    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.reloj)} ms de reloj, ${Math.round(r.ms)} de procesador (un cuarto: ${Math.round(cortoMs)}; arrancar: ${Math.round(arranque)}), ${p.toFixed(1)} veces el de un cuarto`);
+    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.reloj)} ms de reloj, ${Math.round(r.ms)} de procesador en ${r.procesos} procesos (un cuarto: ${Math.round(cortoMs)}; arrancar: ${Math.round(arranque)}), ${p.toFixed(1)} veces el de un cuarto`);
     assert.ok(p < TOPE_PROPORCION,
       `con el largo por cuatro (${corto.length} → ${largo.length} caracteres) tardó ${p.toFixed(1)} veces más: crece con el cuadrado del largo`);
   }
