@@ -672,3 +672,153 @@ test('ParallelReemplazoPropio — un reemplazo que el freno no sabe calcular dej
     `parallel ${LL}plus rm {.}.bak ::: guides/a.md`,
   ], 0);
 });
+
+test('EnvoltoriosDeParallel — sem, env_parallel y parset se leen como parallel (T-1497)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // el comando entre comillas, que para el freno era un programa desconocido con un texto
+    'sem --fg "cd .tycon && rm production.json"',
+    "sem -j1 --id k 'cd .tycon; rm production.json'",
+    // con los datos de después del separador, como un parallel
+    'env_parallel tee .tycon/{} ::: production.json',
+    "env_parallel 'echo x > .tycon/{}' ::: production.json",
+    "env_parallel.bash 'echo x > .tycon/{}' ::: production.json",
+    "/usr/local/bin/env_parallel.zsh 'rm .tycon/{}' ::: production.json",
+    "sudo env_parallel 'rm .tycon/{}' ::: production.json",
+    "echo production.json | env_parallel 'rm .tycon/{}'",
+    // de un parset, la primera palabra es el nombre de su variable
+    'parset salida tee .tycon/{} ::: production.json',
+    "parset salida 'echo x > .tycon/{}' ::: production.json",
+    "parset a,b 'rm .tycon/{}' ::: production.json",
+    "parset salida -j2 'rm .tycon/{}' ::: production.json",
+    "parset -j2 salida 'rm .tycon/{}' ::: production.json",
+    "env_parset salida 'rm .tycon/{}' ::: production.json",
+    // lo que ya se leía de parallel: el reemplazo propio, la variable de opciones, las posiciones, el nombre en mayúsculas
+    `env_parallel ${LL}rpl '{x} s/$/.json/' tee .tycon/{x} ::: production`,
+    `PARALLEL=${LL}plus env_parallel 'echo x > {..}' ::: ${CATALOGO}.x.y`,
+    `PARALLEL='${LL}rpl {x} s/$/.json/' sem tee .tycon/production`,
+    'env_parallel -N2 tee .tycon/{2} ::: a production.json',
+    'parset salida -N2 tee .tycon/{2} ::: a production.json',
+    "SEM 'rm .tycon/production.json'",
+    // un cliente de base detrás de un envoltorio
+    `env_parallel sqlcmd -S ${PROD} -Q {} ::: 'select 1'`,
+    `echo 'select 1' | env_parallel sqlcmd -S ${PROD}`,
+    `parset r sqlcmd -S ${PROD} -Q {} ::: 'select 1'`,
+    `parset r -j2 sqlcmd -S ${PROD} -Q {} ::: 'select 1'`,
+    // el valor de una opción de parallel no es el nombre de la variable ni el cliente
+    `echo ${PROD} | parset -j 4 r sqlcmd -S {}`,
+    `echo ${PROD} | parallel -j 4 sqlcmd -S {}`,
+    "parset -j 4 salida 'rm .tycon/{}' ::: production.json",
+    `sem "sqlcmd -S ${PROD} -Q 'select 1'"`,
+  ], 2);
+});
+
+test('EnvoltoriosDeParallelSanos — los mismos envoltorios sobre otra carpeta, y pasan (T-1497)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    'sem wc -l guides/a.md',
+    'sem rm guides/a.md',
+    "sem --fg 'cd guides && rm a.md'",
+    'env_parallel wc -l {} ::: guides/a.md',
+    'env_parallel rm {} ::: guides/a.md',
+    'parset salida wc -l {} ::: guides/a.md',
+    'parset salida rm {} ::: guides/a.md',
+    'parset salida -N2 wc -l {1} {2} ::: guides/a.md guides/a.md',
+    // los nombres sueltos, como datos de otro programa
+    'echo sem; echo parset; echo env_parallel',
+    'grep -n2 sem guides/a.md',
+    // los gemelos de la variable de opciones, las mayúsculas, la ruta con el shell en el nombre y el cliente de base
+    'PARALLEL=-j2 env_parallel rm {} ::: guides/a.md',
+    'SEM rm guides/a.md',
+    '/usr/local/bin/env_parallel.zsh rm {} ::: guides/a.md',
+    'parset -j 4 salida rm {} ::: guides/a.md',
+    // (con datos que se le agregan, un cliente de base frena siempre, igual que detrás de parallel: su gemelo es sin datos)
+    `sem "sqlcmd -S localhost -Q 'select 1'"`,
+  ], 0);
+});
+
+test('ParallelPorPosicion — la posición negativa y los datos agrupados arman el nombre del catálogo (T-1509)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // la posición negativa cuenta desde el final: de las columnas, o de las fuentes
+    `parallel ${LL}colsep , tee .tycon/{-1} ::: a,production.json`,
+    `parallel ${LL}colsep , tee .tycon/{-2} ::: production.json,a`,
+    "parallel -C , 'echo x > .tycon/{-1}' ::: a,production.json",
+    'parallel tee .tycon/{-1} ::: a ::: production.json',
+    `parallel ${LL}colsep , tee {-2}/{-1} ::: .tycon,production.json`,
+    // las columnas de todas las fuentes van en fila
+    `parallel ${LL}colsep , tee {2}/{3} ::: x ::: .tycon,production.json`,
+    // un archivo de datos que no se lee no corre de lugar a las otras fuentes
+    'parallel tee .tycon/{-1} :::: lista.txt ::: production.json',
+    // los datos de a varios por trabajo, con cada forma de pedirlo
+    'parallel -N2 tee .tycon/{2} ::: a production.json',
+    'parallel -N 2 tee .tycon/{2} ::: a production.json',
+    'parallel -n2 tee .tycon/{2} ::: a production.json',
+    'parallel -L2 tee .tycon/{2} ::: a production.json',
+    'parallel -l2 tee .tycon/{2} ::: a production.json',
+    'parallel -kN2 tee .tycon/{2} ::: a production.json',
+    `parallel ${LL}max-args 2 tee .tycon/{2} ::: a production.json`,
+    `parallel ${LL}max-args=2 tee .tycon/{2} ::: a production.json`,
+    `parallel ${LL}MAX-ARGS 2 tee .tycon/{2} ::: a production.json`,
+    `parallel ${LL}max-replace-args 2 tee .tycon/{2} ::: a production.json`,
+    'parallel -N2 tee .tycon/{-1} ::: a production.json',
+    'parallel -N2 tee .tycon/{2} ::: a b c production.json',
+    'parallel -N4 tee .tycon/{4} ::: a b ::: c production.json',
+    // el nombre armado con dos o tres datos del mismo trabajo
+    "parallel -N2 'echo x > {1}/{2}' ::: .tycon production.json",
+    'parallel -N2 rm {1}{2} ::: .tycon/produc tion.json',
+    'parallel -N3 rm {1}{2}{3} ::: .tycon/produc tion .json',
+    'parallel -N2 tee {1}/{2.}.json ::: .tycon production.x',
+    'parallel -N2 -I% rm % ::: -f .tycon/production.json',
+    'parallel -N2 tee {-2}/{-1} ::: .tycon production.json',
+    // todos los datos en un solo trabajo
+    'parallel -X tee {1}/{2} ::: .tycon production.json',
+    'parallel -m rm {1}{2} ::: .tycon/produc tion.json',
+    `parallel ${LL}xargs tee {1}/{2} ::: .tycon production.json`,
+    // los datos por la entrada, escritos en el comando: un renglón por trabajo
+    'echo production.json | parallel tee .tycon/{}',
+    "printf 'a\\nproduction.json\\n' | parallel -N2 tee .tycon/{2}",
+    `echo a,production.json | parallel ${LL}colsep , tee .tycon/{2}`,
+    `echo a,production.json | parallel ${LL}colsep , tee .tycon/{-1}`,
+    `echo a production.json | parallel ${LL}colsep ' ' tee .tycon/{-1}`,
+    'parallel tee .tycon/{} <<< production.json',
+    // con otro separador de datos, cada pedazo de la entrada es un dato
+    "printf 'a,production.json' | parallel -d, tee .tycon/{}",
+    "printf 'a,production.json' | parallel -d , tee .tycon/{}",
+    `echo a,production.json | parallel ${LL}delimiter , tee .tycon/{}`,
+    `echo a,production.json | parallel ${LL}delimiter=, tee .tycon/{}`,
+    "printf 'a production.json' | parallel -d ' ' tee .tycon/{}",
+    "echo 'a production.json' | parallel -kd ' ' tee .tycon/{}",
+    "printf 'a\\tproduction.json' | parallel -d '\\t' tee .tycon/{}",
+    "parallel -d, tee .tycon/{} <<< a,production.json",
+    nl('parallel tee .tycon/{} <<EOF', 'production.json', 'EOF'),
+    nl('cat <<EOF | parallel -N2 tee .tycon/{2}', 'a', 'production.json', 'EOF'),
+    // muchos renglones delante no dejan afuera al que arma el nombre
+    nl('parallel tee .tycon/{} <<EOF', ...Array.from({ length: 150 }, (_, i) => `dato${i}`), 'production.json', 'EOF'),
+  ], 2);
+});
+
+test('ParallelPorPosicionSano — las mismas posiciones y grupos sobre otra carpeta, y pasan (T-1509)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    'parallel -N2 echo {1} {2} ::: a b c d',
+    `parallel ${LL}colsep , echo {-1} ::: a,b`,
+    `parallel ${LL}colsep , wc -l guides/{-1} ::: x,a.md`,
+    'parallel -N2 wc -l {1} {2} ::: guides/a.md guides/a.md',
+    'parallel -N2 rm guides/{2} ::: x a.md',
+    'parallel -N2 rm guides/{-1} ::: x a.md',
+    'parallel -X rm guides/{} ::: a.md',
+    'parallel rm guides/{-1} :::: lista.txt ::: a.md',
+    'echo a.md | parallel rm guides/{}',
+    "printf 'x\\na.md\\n' | parallel -N2 rm guides/{2}",
+    nl('parallel rm guides/{} <<EOF', 'a.md', 'EOF'),
+    "printf 'x,a.md' | parallel -d, rm guides/{}",
+    `echo x,a.md | parallel ${LL}delimiter , wc -l guides/{}`,
+    // una opción del comando que corre no agrupa los datos de parallel
+    'parallel grep -n2 x guides/{} ::: a.md',
+    // la posición que no existe queda vacía: no arma el nombre del catálogo
+    'parallel -N2 tee guides/{3} ::: a production.json',
+    // el catálogo sólo leído
+    'parallel -N2 wc -l {1}/{2} ::: .tycon production.json',
+  ], 0);
+});

@@ -206,6 +206,42 @@ test('T37 Retiradas_QuietaHorasYMotivoDesconocido_SeCuentan @story-8.202 @ac-31'
   ]);
 });
 
+test('T-1517 Retiradas_ConLaVersionDelProceso_SeCuentan @T-1517', () => {
+  const t = toy();
+  daemon(t, [
+    `[${iso(mins(50))}] [bg] bg retire aaaabbbb: idle-prompt, idle 8h, worker 2.1.348`,
+    `[${iso(mins(40))}] [bg] bg retire ccccdddd: idle-prompt, idle 2h, worker 2.1.348 [low memory]`,
+    `[${iso(mins(30))}] [bg] bg retire eeeeffff: settled, idle 3m, worker 2.1.348, pool fleet`,
+  ]);
+  const r = R.retiredSessions({ home: t.home, now: NOW });
+  assert.strictEqual(r.measured, true, r.why);
+  assert.deepStrictEqual(r.retired.map((x) => [x.short, x.idleMin, x.reason]), [
+    ['aaaabbbb', 480, 'llevar horas quieta'],
+    ['ccccdddd', 120, 'falta de memoria'],
+    ['eeeeffff', 3, 'settled'],
+  ]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
+  assert.ok(C.ownerWaitOnce(t.opts).lines.some((l) => /^trabajo-norte: la cerró Claude Code a las \d\d:\d\d por llevar horas quieta, quieta 480 min/.test(l)), 'owner-wait la avisa con el comando para levantarla');
+  // lo que viene detrás del tiempo quieta con otra forma sigue sin entenderse
+  daemon(t, [`[${iso(mins(5))}] [bg] bg retire aaaabbbb: idle-prompt, idle 8h; worker 2.1.348`]);
+  assert.strictEqual(R.retiredSessions({ home: t.home, now: NOW }).measured, false);
+});
+
+test('T-1517 OwnerWait_RetirosIlegibles_LoDiceUnaVez_YCuandoVuelve @T-1517', () => {
+  const t = toy();
+  daemon(t, [`[${iso(mins(5))}] [bg] bg retire aaaabbbb por algo nuevo`]);
+  const first = C.ownerWaitOnce(t.opts).lines;
+  assert.strictEqual(first.filter((l) => /^no puedo leer qué sesiones cerró Claude Code \(no entiendo un retiro/.test(l)).length, 1, first.join(' | '));
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, [], 'el mismo motivo no se repite');
+  daemon(t, [retire(mins(13 * 60), 'aaaabbbb', 27)]);
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, ['ya puedo leer de nuevo qué sesiones cerró Claude Code.']);
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, []);
+  // sin registro (otra máquina, Codex) no es una falla: nada que decir
+  fs.rmSync(path.join(t.home, '.claude', 'daemon.log'));
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, []);
+});
+
 test('Adv5 Wip_Retiradas_VivaFueraEIlegibleDicho @story-8.202 @ac-30 @ac-31', () => {
   const t = toy();
   daemon(t, [retire(mins(40), 'aaaabbbb', 27), retire(mins(40), 'ccccdddd', 15)]);

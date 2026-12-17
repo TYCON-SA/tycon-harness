@@ -487,3 +487,18 @@ test('T15 SuiteDelFrenoCambiada_SusCasosNoSonEscrituras @T-1114', () => {
   fs.appendFileSync(suite, '// cambiada\n');
   assert.equal(e.freno(`node --test ${suite}`), '', 'la suite cambiada corre: sus casos son datos');
 });
+
+// T16 SuiteDelCorcheteCambiada_SusCasosNoSonEscrituras (T-1499)
+// Lo mismo que T15 con la suite de los corchetes: quien la arreglaba no la podía correr sola, porque un caso suyo nombraba
+// entera una constancia de la carpeta de las constancias, como dato para el freno.
+// 🔴 Falla con: volver a escribir entera la ruta de una constancia en un caso de esa suite.
+test('T16 SuiteDelCorcheteCambiada_SusCasosNoSonEscrituras @T-1499', () => {
+  const e = escena();
+  const suite = path.join(e.copia, 'scripts', 'tests', 'bash-write-bracket.test.js');
+  fs.copyFileSync(path.join(SCRIPTS, 'tests', 'bash-write-bracket.test.js'), suite);
+  fs.appendFileSync(suite, '// cambiada\n');
+  // la suite arma en su corral una historia con la misma ruta que la de esta escena; donde se la corre (el arnés) no hay
+  // una con esa ruta, y acá tampoco: con la de la escena, el freno la tomaría por esa
+  fs.rmSync(path.join(e.repo, 'specs', 'story-1.1.md'));
+  assert.equal(e.freno(`node --test ${suite}`), '', 'la suite cambiada corre: sus casos son datos');
+});

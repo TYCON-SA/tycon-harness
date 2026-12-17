@@ -582,6 +582,21 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   pase en vuelo la segunda no arranca. Sin usarse en diez minutos se libera solo, y la toma siguiente lo dice. La sesión lo
   suelta antes con `heavy-turn.js release --held`. La coordinadora que quiere reservarle el paso
   siguiente a una sesión que corre recibe ese mismo camino en el mensaje.
+- **El «arrancá» le llega a la que espera, y el tramo se da una vez.** El 16/12 la coordinadora le dio el «arrancá» sola a
+  Pinola-14, y la sesión siguió esperando «el sí de la coordinadora»: el «arrancá» queda en un archivo, vence a los diez
+  minutos y nadie se lo decía (T-1498). La sesión que quedó en la fila deja corriendo de fondo
+  `heavy-turn.js wait-grant`: termina apenas tiene a su nombre el «arrancá», la reserva o el pase extra, y dice qué hacer.
+  El «esperá» del portón ya le dice el comando. Ese mismo día Varela-14 no pudo encadenar pruebas, revisores y pase: el
+  turno se suelta al terminar cada ejecución, y al repetir las pruebas ya era de otra sesión. Para un tramo así la
+  coordinadora da el turno de sesión con sus horas (`heavy-turn.js grant --to <sesión> --session-wide --hours 1`). Con él
+  vigente, la sesión reserva sola para sus revisores o su pase (`heavy-turn.js reserve --for "<qué>"`, sin `--to` ni
+  `--replace`) y la suelta al terminar. Valen las reglas de toda reserva: no con una ejecución grande corriendo, ni encima
+  de la de otra sesión, ni delante de una sesión con prioridad.
+- **El segundo lugar no se ofrece con la memoria que sube y baja.** El 17/12 tres «arrancá» seguidos a Cubilla-15 salieron
+  77: la memoria estaba en 58 % al ofrecerlo y en 32 % al tomarlo, con 134 suites de otra sesión corriendo (T-1507). Cada
+  vez que la memoria no alcanza para el segundo lugar queda anotada. Durante cinco minutos desde la última baja el aviso
+  dice «segundo turno cerrado» con la hora en que vuelve a ofrecerse, y `grant` no da ese «arrancá» salvo con
+  `--replace`. Con el turno libre del todo no cambia nada.
 - **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
   reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
   Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra
@@ -1012,6 +1027,12 @@ cuántos archivos de cada uno. Las pruebas van por repo, cada una en su
 carpeta: `marker.js adhoc test --repo <Nombre> -- <comando>`. Al guardar, cada repo que cambió código pide sus pruebas en
 verde.
 
+**Un repo que no está al lado no entra en la lista.** Si el primer tramo de una entrada es el nombre de otro repo de la
+máquina que no está al lado de este, `adhoc set` la rechaza antes de pedir la firma: su arreglo se pide desde una sesión
+parada en ese repo. Una excepción: la historia del arreglo. Una historia que ya existe, en un repo que la lista no
+nombra (el de las historias), se edita y se guarda sin nombrarla; una nueva, otro texto o el código de ese repo siguen
+la lista. Y devolver un archivo al último commit sin firma (`git restore`) vale sólo en la carpeta de la sesión.
+
 **Declararlo de nuevo conserva todo.** Con otro cupo o con otro motivo, el carril sigue con su lista, su marca de riesgo
 y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva va en una sesión nueva (arriba, «Una
 ficha por sesión»); si igual va en la misma, en una rama nueva desde `main`: en la rama de la anterior, sus commits
@@ -1152,7 +1173,8 @@ del carril: el commit pasa y el empuje pregunta.
 maqueta no está en las pantallas del carril ni en las demás de sus repos, no guarda. Un texto que ya existe en otra pantalla
 pasa, aunque el arreglo no lo haya construido. Una diferencia se declara en `<maqueta>-diferencias.md`, con
 `- «<texto>» — differs: <por qué>`, o `mockup-compare: no — <motivo>` si no se puede comparar. Lo declara el agente, sin
-firma: queda a la vista en la pregunta de guardar y en `gates.log`.
+firma: queda a la vista en la pregunta de guardar y en `gates.log`. Ese archivo, el de la maqueta anotada, no hace falta
+nombrarlo en la lista.
 
 **Si el arreglo toca una pantalla, no guarda sin tres cosas.** Qué es una pantalla lo dice el mismo criterio del pipeline
 (`lib/ui-signal.js`, con la regla `screen_test` de la organización), archivo por archivo. Una prueba no cuenta.

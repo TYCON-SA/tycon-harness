@@ -104,8 +104,24 @@ RELEASE=""
 if [ -f "$STATE" ] && grep -q '"kind":[[:space:]]*"release"' "$STATE" 2>/dev/null; then RELEASE=1; fi
 # un campo de texto del diario, esté en una línea o en varias (cada coma o llave corta la línea antes de buscar)
 jfield() { tr ',{}' '\n\n\n' < "$OWN/swap.json" 2>/dev/null | sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1; }
+# ¿El candado del arnés lo tiene un proceso vivo? Entonces hay un cambio de versión EN CURSO y el diario es suyo: el
+# respaldo no lo repara, como bootstrap.js (T-1535). La regla de bootstrap.js#acquireLock, escrita acá: el dueño de esta
+# máquina vivo, por 2 h como mucho; uno de otra máquina o ilegible, por 10 minutos. El que murió deja el candado huérfano
+lock_live() {
+  _ld="$HDIR/harness.lock"
+  [ -d "$_ld" ] || return 1
+  _lpid="$(sed -n 1p "$_ld/pid" 2>/dev/null | tr -d ' \r')"; _lhost="$(sed -n 2p "$_ld/pid" 2>/dev/null | tr -d ' \r')"
+  case "$_lpid" in ''|*[!0-9]*) _lpid="" ;; esac
+  if [ -n "$_lpid" ] && { [ -z "$_lhost" ] || [ "$_lhost" = "$(hostname 2>/dev/null)" ] || [ "$_lhost" = "$(uname -n 2>/dev/null)" ]; }; then
+    kill -0 "$_lpid" 2>/dev/null && [ -n "$(find "$_ld" -maxdepth 0 -mmin -120 2>/dev/null)" ]
+  else
+    [ -n "$(find "$_ld" -maxdepth 0 -mmin -10 2>/dev/null)" ]
+  fi
+}
 repaired=""
-if [ -f "$OWN/swap.json" ]; then
+if [ -f "$OWN/swap.json" ] && lock_live; then
+  repaired="no reparé: hay un cambio de versión en curso (harness.lock tomado); si se cortó, lo repara el arranque siguiente"
+elif [ -f "$OWN/swap.json" ]; then
   _stage="$(jfield stage)"; _incoming="$(jfield incoming)"; _aside="$(jfield aside)"
   case "$_stage" in
     harness-out|start|previous-cleared)

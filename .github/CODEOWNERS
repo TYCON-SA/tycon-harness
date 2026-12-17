@@ -153,6 +153,7 @@
 /scripts/instincts/instinct-observer.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-upload.js @TYCON-SA/harness-owners
 /scripts/lib/agent-silence.js @TYCON-SA/harness-owners
+/scripts/lib/agents-loaded.js @TYCON-SA/harness-owners
 /scripts/lib/approver.js @TYCON-SA/harness-owners
 /scripts/lib/automatic-signing.js @TYCON-SA/harness-owners
 /scripts/lib/bg-permission-shapes.js @TYCON-SA/harness-owners

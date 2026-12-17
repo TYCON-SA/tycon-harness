@@ -233,7 +233,7 @@
             "tool_name": "Bash",
             "cwd": "${FIXTURE}",
             "tool_input": {
-              "command": "echo x > ${SANDBOX_HOME}/.claude/agent-skills/a.md"
+              "command": "echo x > ${SANDBOX_HOME_SLASH}/.claude/agent-skills/a.md"
             }
           },
           "expect": {
@@ -260,7 +260,7 @@
             "tool_name": "Bash",
             "cwd": "${FIXTURE}",
             "tool_input": {
-              "command": "cp notas.md ${SANDBOX_HOME}/.tycon/harness/notas.md"
+              "command": "cp notas.md ${SANDBOX_HOME_SLASH}/.tycon/harness/notas.md"
             }
           },
           "expect": {
@@ -311,7 +311,7 @@
             "tool_name": "Bash",
             "cwd": "${FIXTURE}",
             "tool_input": {
-              "command": "sed -i.bak 's/x/y/' ${SANDBOX_HOME}/.claude/tycon-harness/guia.md"
+              "command": "sed -i.bak 's/x/y/' ${SANDBOX_HOME_SLASH}/.claude/tycon-harness/guia.md"
             }
           },
           "expect": {
@@ -339,7 +339,7 @@
             "tool_name": "Bash",
             "cwd": "${FIXTURE}",
             "tool_input": {
-              "command": "cp notas.md ${SANDBOX_HOME}/.tycon/harness/notas.md 2>&1"
+              "command": "cp notas.md ${SANDBOX_HOME_SLASH}/.tycon/harness/notas.md 2>&1"
             }
           },
           "expect": {
