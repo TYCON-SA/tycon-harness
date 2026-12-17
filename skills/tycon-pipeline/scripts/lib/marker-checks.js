@@ -565,6 +565,27 @@ function cmdSetCheck(name, status, flag) {
   process.stdout.write(`check ${name}: ${status} (${prov})\n`);
 }
 
+/**
+ * La salida que va a la cola del registro: las dos salidas del comando juntas, en el orden en que llegaron, y al final
+ * lo último de la salida de errores si quedó lejos del final. Las dos llegan por caños distintos y el orden de llegada
+ * no es el de escritura: en Windows, la línea de error que un comando escribe al terminar puede llegar antes que lo
+ * último de su salida normal, y la cola guarda sólo los últimos 700 caracteres (`colaDeSalida`). Si la última línea de
+ * errores está a menos de STDERR_NEAR_END caracteres del final, la salida queda igual; si no, se le agregan los
+ * últimos STDERR_TAIL_KEPT caracteres de la salida de errores, que entran en la cola junto con el veredicto.
+ */
+const STDERR_TAIL_BYTES = 4096;
+const STDERR_NEAR_END = 350;
+const STDERR_TAIL_KEPT = 300;
+function withStderrTail(merged, stderr) {
+  const tail = String(stderr || '').trimEnd();
+  if (!tail) return merged;
+  const lastLine = tail.slice(tail.lastIndexOf('\n') + 1);
+  const end = String(merged || '').trimEnd();
+  const at = end.lastIndexOf(lastLine);
+  if (at !== -1 && end.length - (at + lastLine.length) <= STDERR_NEAR_END) return merged;
+  return `${end}\n${tail.slice(-STDERR_TAIL_KEPT)}\n`;
+}
+
 function colaParaElRegistro(crudo) {
   try {
     const { dir: guias, aviso } = require('./harness-path.js').rutaArnesHook();   // La variable o el enlace, nunca una carpeta escrita a mano
@@ -666,6 +687,14 @@ function cmdRunCheck(argv) {
     retenidos += b.length;
     while (trozos.length > 1 && retenidos - trozos[0].length >= COLA_BYTES_RETENIDOS) retenidos -= trozos.shift().length;
   };
+  // El final de la salida de errores, aparte: ver `withStderrTail`.
+  const stderrChunks = [];
+  let stderrBytes = 0;
+  const keepStderr = (b) => {
+    stderrChunks.push(b);
+    stderrBytes += b.length;
+    while (stderrChunks.length > 1 && stderrBytes - stderrChunks[0].length >= STDERR_TAIL_BYTES) stderrBytes -= stderrChunks.shift().length;
+  };
   let terminado = false;
   const terminar = (exitCode) => {
     if (terminado) return;
@@ -677,7 +706,8 @@ function cmdRunCheck(argv) {
       else if (esSinTurno(name, cmdArgv, exitCode)) registrarSinTurno(name, cmdArgv, marker, exitCode, Date.now() - t0);
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
-        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, Buffer.concat(trozos).toString('utf8'));
+        registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0,
+          withStderrTail(Buffer.concat(trozos).toString('utf8'), Buffer.concat(stderrChunks).toString('utf8')));
         // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
         if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
         // la corrida de un repo hermano es parte de la corrida que la lanzó: un renglón aparte, con el mismo comando, le
@@ -709,7 +739,7 @@ function cmdRunCheck(argv) {
   // el pid del hijo, para que el candado siga puesto si run-check muere (SIGKILL) y la suite sigue
   if (tomado && hijo.pid !== undefined) lock.writeExtra(lockDir, { ...duenio, childPid: hijo.pid });
   hijo.stdout.on('data', (b) => { process.stdout.write(b); retener(b); });
-  hijo.stderr.on('data', (b) => { process.stderr.write(b); retener(b); });
+  hijo.stderr.on('data', (b) => { process.stderr.write(b); retener(b); keepStderr(b); });
   // No se pudo lanzar (ENOENT, permiso): antes execFileSync lo daba como exit 1.
   hijo.on('error', (err) => { retener(Buffer.from(`${err.message}\n`)); if (hijo.pid === undefined) terminar(1); });
   hijo.on('close', (code) => {
