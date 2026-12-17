@@ -238,7 +238,7 @@ const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destino
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
-const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas } = parte(() => require('./lib/bash-gate-signed-folders.js'));
+const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 
@@ -593,7 +593,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       const escritos = g.revisado ? { rutas: [], armadosSinSaber: true } : escritosDelGuion(g);
       const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
-      const abs = [...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver);
+      const abs = [...[...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver), ...rutasArmadasDelGuion(g, aqui, cmd, escritos.armadosSinSaber)];
       porNombre.push({ abs });
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
       if (constancia) {
