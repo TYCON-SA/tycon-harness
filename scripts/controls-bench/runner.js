@@ -255,6 +255,8 @@ function lanzarGancho(bin, args, opciones, ctx) {
     const madre = spawnSync(process.execPath, [DESPRENDER, 'madre', e, o, r, c, bin, ...args],
       { cwd: opciones.cwd, env: opciones.env, stdio: 'ignore', detached: true, timeout: 10000 });
     if (madre.error) return sinLanzar(madre.error.code || 'EIO', madre.error.message);
+    // el ayudante que no arrancó (no está al lado del corredor, o no carga) no deja código: se dice ya, sin esperar el tope
+    if (madre.status !== 0) return sinLanzar('EIO', `el ayudante ${path.basename(DESPRENDER)} salió con ${madre.status == null ? madre.signal : madre.status}`);
     const hasta = Date.now() + (opciones.timeout || 20000);
     for (;;) {
       const codigo = leer(c);
