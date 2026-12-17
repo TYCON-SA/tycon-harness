@@ -442,12 +442,13 @@ test('T19d3 Bench_Portable_KnownGaps — en Windows un rojo declarado en known-g
     assert.match(r.stdout, /4 corridos · 2 rojos · 0 NO MEDIDOS/, 'la línea de resumen de siempre, sin la lista');
     assert.doesNotMatch(r.stdout, /🟠|rojos conocidos/);
   }
-  // 6 · la lista real: cada hueco nombra un caso que existe y dice su tanda
+  // 6 · la lista real: cada hueco nombra un caso que existe y dice lo que lo cierra (una tanda, una ficha o una historia)
   const real = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts', 'tests', 'windows', 'known-gaps.json'), 'utf8'));
-  const keys = new Set(runner.loadCaseFiles().flatMap((h) => h.cases.map((c) => `bench:red:${path.basename(String(c.script || h.script || h.hook))}::${c.id}`)));
+  // la clave con que el banco reporta un caso es la del gancho (`h.script`), también cuando el caso lo lanza con su propio guion
+  const keys = new Set(runner.loadCaseFiles().flatMap((h) => h.cases.flatMap((c) => [c.script || h.script || h.hook, h.script || h.hook].map((s) => `bench:red:${path.basename(String(s))}::${c.id}`))));
   for (const g of real.gaps.filter((x) => x.step === 'bench')) {
     assert.ok(keys.has(g.id), `${g.id}: no es un caso del banco`);
-    assert.match(String(g.closes), /^W[1-8]$/, `${g.id}: dice qué tanda lo cierra`);
+    assert.match(String(g.closes), /^(W[1-8]|T-\d+|\d+\.\d+)$/, `${g.id}: dice qué lo cierra`);
     assert.ok(String(g.note || '').length > 40, `${g.id}: dice por qué`);
     assert.ok(typeof g.match === 'string' && g.match.length > 8, `${g.id}: declara el motivo con que falla (match)`);
     assert.doesNotThrow(() => new RegExp(g.match), `${g.id}: su match es una expresión válida`);
