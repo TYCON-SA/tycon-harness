@@ -575,6 +575,21 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   pase en vuelo la segunda no arranca. Sin usarse en diez minutos se libera solo, y la toma siguiente lo dice. La sesión lo
   suelta antes con `heavy-turn.js release --held`. La coordinadora que quiere reservarle el paso
   siguiente a una sesión que corre recibe ese mismo camino en el mensaje.
+- **El «arrancá» le llega a la que espera, y el tramo se da una vez.** El 16/12 la coordinadora le dio el «arrancá» sola a
+  Pinola-14, y la sesión siguió esperando «el sí de la coordinadora»: el «arrancá» queda en un archivo, vence a los diez
+  minutos y nadie se lo decía (T-1498). La sesión que quedó en la fila deja corriendo de fondo
+  `heavy-turn.js wait-grant`: termina apenas tiene a su nombre el «arrancá», la reserva o el pase extra, y dice qué hacer.
+  El «esperá» del portón ya le dice el comando. Ese mismo día Varela-14 no pudo encadenar pruebas, revisores y pase: el
+  turno se suelta al terminar cada ejecución, y al repetir las pruebas ya era de otra sesión. Para un tramo así la
+  coordinadora da el turno de sesión con sus horas (`heavy-turn.js grant --to <sesión> --session-wide --hours 1`). Con él
+  vigente, la sesión reserva sola para sus revisores o su pase (`heavy-turn.js reserve --for "<qué>"`, sin `--to` ni
+  `--replace`) y la suelta al terminar. Valen las reglas de toda reserva: no con una ejecución grande corriendo, ni encima
+  de la de otra sesión, ni delante de una sesión con prioridad.
+- **El segundo lugar no se ofrece con la memoria que sube y baja.** El 17/12 tres «arrancá» seguidos a Cubilla-15 salieron
+  77: la memoria estaba en 58 % al ofrecerlo y en 32 % al tomarlo, con 134 suites de otra sesión corriendo (T-1507). Cada
+  vez que la memoria no alcanza para el segundo lugar queda anotada. Durante cinco minutos desde la última baja el aviso
+  dice «segundo turno cerrado» con la hora en que vuelve a ofrecerse, y `grant` no da ese «arrancá» salvo con
+  `--replace`. Con el turno libre del todo no cambia nada.
 - **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
   reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
   Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra

@@ -4032,6 +4032,15 @@ test('T45 Status_SecondTurnLine @story-8.291 @ac-11 @ac-13: el renglón del turn
   const b = C.status({ ...t.opts, readMemory: reader(35) });
   assert.match(line(b), /; segundo turno cerrado \(memoria libre 35 %, piso 40 %\)$/);
   assert.strictEqual(b.secondTurn.open, false);
+  // (b2) una, 62 % ahora, pero hace un minuto no alcanzó: cerrado hasta que se sostenga (T-1507); `status` no anota nada
+  assert.strictEqual(HTURN.recentMemoryDip(t.home, t.opts.now), null, 'leer el estado con la memoria baja no anota la baja');
+  HTURN.noteMemoryDip(t.home, t.opts.now - 60000, 32, 40);
+  const b2 = C.status({ ...t.opts, readMemory: reader(62) });
+  assert.match(line(b2), /; segundo turno cerrado \(memoria libre 62 %, piso 40 %, pero a las \d\d:\d\d bajó a 32 %: se ofrece cuando lleve 5 min sin bajar del piso, a las \d\d:\d\d\)$/);
+  assert.deepStrictEqual([b2.secondTurn.open, b2.secondTurn.closedBy, b2.secondTurn.freePct], [false, 'oscila', 62]);
+  const b3 = C.status({ ...t.opts, now: t.opts.now + HTURN.MEMORY_SETTLE_MS, readMemory: reader(62) });
+  assert.strictEqual(b3.secondTurn.open, true, 'pasado el plazo sin otra baja, vuelve a abrirse');
+  fs.rmSync(path.join(t.state, 'coordination', 'second-turn-dip.json'));
   // (c) una, sin medir
   const c = C.status({ ...t.opts, readMemory: reader(null) });
   assert.match(line(c), /; segundo turno cerrado \(no pude medir la memoria libre\)$/);

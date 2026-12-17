@@ -124,7 +124,21 @@ function watchedDirs(home, sdir) {
 const BOARD_OWN = /^(tablero\.lock|tablero-cola\.lock|tablero-(numeros|hechos|huella|cola-nombres)\.json(\.bak)?)$|\.tmp$/;
 // cada cuánto el proceso de la oficina intenta mandar la cola del tablero sin red (historia 8.341)
 const BOARD_QUEUE_MS = 60 * 1000;
-const ignoredChange = (name) => name != null && BOARD_OWN.test(String(name));
+// Lo que la coordinadora anota para sí misma en `coordination/` en cada turno y en cada vuelta de owner-wait (lo que ya
+// dijo, su latido, sus cuentas guardadas) tampoco es novedad: la foto no lo lee, y con quince sesiones abiertas disparaba
+// una foto tras otra (T-1503: el proceso al 75 % de CPU sin nadie mirando)
+const COORDINATOR_OWN = /^([a-z]+-)+notice-[\w-]+\.json$|^owner-wait(-woke)?\.(json|pid)$|^(close-hold|designation-memo|second-turn-dip)\.json$/;
+const ignoredChange = (name) => name != null && (BOARD_OWN.test(String(name)) || COORDINATOR_OWN.test(String(name)));
+// Sin ninguna página abierta la foto va sólo al sitio: entre una y la siguiente se descansa QUIET_REST veces lo que tardó
+// la anterior, hasta QUIET_GAP_MAX_MS. Así el proceso no pasa de una quinta parte del tiempo armando fotos que nadie
+// mira en esta máquina, por más que las carpetas se muevan (T-1503). Con una página abierta, como siempre.
+const QUIET_REST = 4;
+const QUIET_GAP_MAX_MS = 30 * 1000;
+/** Cuánto esperar desde el fin de la última foto para armar otra: `{ pageOpen, lastPhotoMs }` → milisegundos. */
+function photoGap({ pageOpen, lastPhotoMs }) {
+  if (pageOpen || !(lastPhotoMs > 0)) return DEBOUNCE_MS;
+  return Math.max(DEBOUNCE_MS, Math.min(QUIET_GAP_MAX_MS, Math.round(lastPhotoMs * QUIET_REST)));
+}
 
 // Lo que decide si una foto es nueva sin mirar la carga de la máquina (`meta.maquina`), que cambia en cada lectura.
 const photoKey = (d) => JSON.stringify(d && d.meta && d.meta.maquina ? { ...d, meta: { ...d.meta, maquina: undefined } } : d);
@@ -417,10 +431,17 @@ async function serve() {
   let pending = null;
   let running = false;
   let again = false;
+  // lo que tardó la última foto y cuándo terminó: de ahí sale el descanso sin páginas (photoGap)
+  let lastPhotoMs = 0;
+  let lastPhotoEndedAt = 0;
+  // hay una foto pedida que espera ese descanso: la primera página que se abre la adelanta
+  let resting = false;
   const machineEveryMs = numEnv('TYCON_OFFICE_MACHINE_PHOTO_MS', MACHINE_PHOTO_MS);
   const recompute = async () => {
     if (running) { again = true; return; }
     running = true;
+    resting = false;
+    const startedPhotoAt = Date.now();
     try {
       const turn = linkTurn;
       const readAt = Date.now();
@@ -444,12 +465,19 @@ async function serve() {
       }
     } finally {
       running = false;
+      lastPhotoEndedAt = Date.now();
+      lastPhotoMs = lastPhotoEndedAt - startedPhotoAt;
       if (lockLost()) shutdown();
       if (again && !done) { again = false; schedule(); }
       if (link && !done) reviewLife();
     }
   };
-  const schedule = () => { clearTimeout(pending); pending = setTimeout(recompute, DEBOUNCE_MS); };
+  const schedule = () => {
+    clearTimeout(pending);
+    const rest = lastPhotoEndedAt + photoGap({ pageOpen: clients.size > 0, lastPhotoMs }) - Date.now();
+    resting = rest > DEBOUNCE_MS;
+    pending = setTimeout(recompute, Math.max(DEBOUNCE_MS, rest));
+  };
   const noteOnce = (text) => { if (!notes.includes(text)) notes.push(text); schedule(); };
 
   // la lectura de los pedidos abiertos, al día mientras alguien mira: en las pruebas sólo corre el guion que ellas le den
@@ -790,6 +818,8 @@ async function serve() {
       // una conexión que termina de llegar durante el apagado se cierra igual que las demás
       if (done) { ws.close(1001, 'la oficina se cerró'); return; }
       clients.add(ws);
+      // una foto que esperaba el descanso sin páginas sale ya: ahora hay quien la mire
+      if (clients.size === 1 && resting) schedule();
       // la oficina se abre: lo asignado se lee enseguida
       if (clients.size === 1) readAssigned();
       reviewLife();
@@ -970,4 +1000,4 @@ else if (require.main === module) {
   });
 }
 
-module.exports = { photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };
+module.exports = { photoGap, QUIET_GAP_MAX_MS, photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };

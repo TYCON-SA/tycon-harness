@@ -578,6 +578,22 @@ The harness controls this, not anyone's memory:
   with its pass in flight the second does not start. Unused for ten minutes it frees itself, and the next take says so.
   The session frees it earlier with `heavy-turn.js release --held`. A coordinator who tries to reserve the
   next step for a session that is running gets this same path in the message.
+- **The «go» reaches the session that waits, and a stretch is given once.** On 16/12 the coordinator gave Pinola-14 the
+  «go» by itself, and the session kept waiting for "the coordinator's yes": the «go» sits in a file, expires after ten
+  minutes and nobody told it (T-1498). A session left in the queue keeps `heavy-turn.js wait-grant` running in the
+  background: it ends as soon as the «go», the reservation or the extra pass is in its name, and says what to do. The
+  gate's "wait" already prints the command. That same day Varela-14 could not chain tests, reviewers and pass: the turn
+  is released when each run ends, and by the time it repeated the tests the turn belonged to another session. For such
+  a stretch the coordinator gives the session turn with its hours
+  (`heavy-turn.js grant --to <session> --session-wide --hours 1`). While it is in force, the session reserves by itself
+  for its reviewers or its pass (`heavy-turn.js reserve --for "<what>"`, without `--to` or `--replace`) and releases it
+  when done. The rules of every reservation apply: not with a large run going, not over another session's, not ahead of
+  a session with priority.
+- **The second place is not offered while memory goes up and down.** On 17/12 three «go» in a row to Cubilla-15 came out
+  77: memory was at 58 % when it was offered and at 32 % when it was taken, with 134 suites of another session running
+  (T-1507). Every time memory is not enough for the second place it is written down. For five minutes after the last
+  drop the notice says the second turn is closed, with the time it will be offered again, and `grant` does not give
+  that «go» unless `--replace` is passed. With the turn completely free nothing changes.
 - **A reservation that expires warns, and the free turn is given by itself.** On 6/12 Pinola-2 had the turn reserved for
   its pass: the reservation expired after 90 minutes without anyone knowing, and the session stayed stuck for 63 minutes
   believing it was waiting. Now `owner-wait` wakes the coordinator when a reservation expires without being released or
