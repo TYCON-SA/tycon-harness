@@ -157,3 +157,13 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 **Who uses it:** Whoever maintains the harness, by hand (`--repo <clone>… [--days <n>] [--json]`).
 
 **Where it is tested:** `scripts/tests/risk-vs-topics.test.js`
+
+## skills/tycon-pipeline/scripts/lib/edit-check.js — the check after each edit
+
+**What it is:** After a file of a harness repo is edited, it checks that the file loads (`node --check`, `bash -n`) and, with the lint tools on the machine, whether it adds a finding the baseline does not have. It tells only the session, with the tests that name the file; when it is fine, it says nothing.
+
+**Why it exists:** A syntax error was found an hour later, in CI. This way it arrives in the same turn, in under a second.
+
+**Who uses it:** The after-edit dispatcher, right after `on-edit`.
+
+**Where it is tested:** The pipeline's `edit-check.test.js`, T27 and T28 of `scripts/tests/lint-baseline.test.js` and a bench case

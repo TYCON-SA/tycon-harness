@@ -21,7 +21,9 @@
  *   T8 el despliegue de Codex vuelve a correr si su registro de ganchos cambió desde el último despliegue: así un
  *      gancho sacado o cambiado a mano se repone en el arranque siguiente;
  *   T9 el arranque de una versión bajada (release.js) lo pide de verdad: el aviso llega al estado; con una diferencia
- *      anotada, el arranque siguiente no saltea el aplicador; y en el que lo saltea no se mira.
+ *      anotada, el arranque siguiente no saltea el aplicador; y en el que lo saltea no se mira;
+ *   T10 el aviso de una diferencia es rojo y dice en qué difiere cada pieza (falta, sobra, distinta); una acción que no
+ *      conoce sale tal cual; y el comienzo del aviso no cambia, así el arranque lo sigue reconociendo y limpiando.
  *
  * 🔴 No toca la casa real: todo el archivo corre con una carpeta temporal como casa (se pone antes de cargar nada del
  *    arnés), cada caso usa además la suya, y T5 y T6 un árbol de juguete.
@@ -85,7 +87,7 @@ test('T2 RegistryCheck_Drift_NoticeNamesThePieces_LooksAgainEveryStartupUntilEqu
     piece('codex', 'hooks.json', 'update'),
   ] });
   const out = HEALTH.registryCheck({ record: undefined, now: NOW, plan: drifted });
-  assert.match(out.notice, /^lo instalado no es igual a lo declarado: 5 pieza\(s\) del registro siguen distintas después de aplicar \(PreToolUse:@tcg:brake\.js, Stop:@tcg:meter\.js, Stop:@tcg:old\.js y 2 más\)/);
+  assert.match(out.notice, /^lo instalado no es igual a lo declarado: 🔴 5 pieza\(s\) del registro siguen distintas después de aplicar \(PreToolUse:@tcg:brake\.js \(distinta\), Stop:@tcg:meter\.js \(falta\), Stop:@tcg:old\.js \(sobra\) y 2 más\)/);
   assert.ok(!out.notice.includes('·'), `el aviso trae el separador de avisos: ${out.notice}`);
   assert.deepStrictEqual(out.record, { at: '2026-12-08T12:00:00.000Z', pending: 5 });
   assert.ok(out.log.some((l) => l.includes('setting cleanupPeriodDays (add)') && !l.includes('codex')), out.log.join(' | '));
@@ -129,6 +131,30 @@ test('T4 RegistryCheck_OldNoticeIsStripped_NeighboursStay', () => {
   assert.strictEqual(HEALTH.stripRegistryNotice('hay una versión nueva'), 'hay una versión nueva');
   for (const empty of [null, undefined, '']) assert.strictEqual(HEALTH.stripRegistryNotice(empty), null);
   assert.strictEqual(HEALTH.registryNoticeOf({ pending: [] }), null);
+});
+
+// 🔴 Falla con: un aviso de diferencia sin la marca roja, que nombra la pieza sin decir en qué difiere, o que pone la
+//    marca adelante (el arranque ya no lo reconoce por su comienzo y el aviso viejo se arrastra).
+test('T10 RegistryCheck_DriftNotice_IsRed_SaysWhatDiffersPerPiece @story-10.1 @ac-2 @ac-5 @ac-6 @ac-7', () => {
+  const notice = HEALTH.registryNoticeOf({ pending: [
+    { kind: 'hook', id: 'Stop:@tcg:meter.js', action: 'add' },
+    { kind: 'hook', id: 'Stop:@tcg:old.js', action: 'remove' },
+    { kind: 'hook', id: 'PreToolUse:@tcg:brake.js', action: 'update' },
+  ] });
+  assert.strictEqual(notice, 'lo instalado no es igual a lo declarado: 🔴 3 pieza(s) del registro siguen distintas después de aplicar (Stop:@tcg:meter.js (falta), Stop:@tcg:old.js (sobra), PreToolUse:@tcg:brake.js (distinta)), el registro del arranque (startup.log) las detalla');
+  // una acción que no conoce sale tal cual, sin el separador de avisos
+  const odd = HEALTH.registryNoticeOf({ pending: [{ kind: 'setting', id: 'cleanupPeriodDays', action: 'mueve · algo' }] });
+  assert.match(odd, /\(cleanupPeriodDays \(mueve - algo\)\)/, odd);
+  assert.ok(!odd.includes('·'), odd);
+  // el comienzo no cambia: el arranque lo re-evalúa y la limpieza lo saca entero
+  // harness.js no exporta la regla (va sólo a los ayudantes del arranque): se toma del fuente, tal como está escrita
+  const literal = /^const REEVALUATED_NOTICE = \/(.+)\/;$/m.exec(fs.readFileSync(HARNESS_FILE, 'utf8'));
+  assert.ok(literal, 'no encontré REEVALUATED_NOTICE en harness.js');
+  const REEVALUATED_NOTICE = new RegExp(literal[1]);
+  for (const own of [notice, odd]) {
+    assert.ok(REEVALUATED_NOTICE.test(own), `el arranque no lo reconoce: ${own}`);
+    assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${own} · herramienta sin enchufar: codex`), 'hay una versión nueva · herramienta sin enchufar: codex');
+  }
 });
 
 /**
@@ -200,7 +226,7 @@ test('T5 Startup_AsksTheApplierForItsPlan_AddsTheNotice_SkipsWhenTheApplierFaile
   const drifted = [{ kind: 'hook', where, id: 'PreToolUse:@tcg:brake.js', action: 'update' }, { kind: 'hook', where, id: 'Stop:@tcg:meter.js', action: 'keep' }];
   // una diferencia después de aplicar: el aviso se suma al que ya había, y queda anotada
   const a = L.startup(drifted, { notice: 'hay una versión nueva' });
-  assert.match(String(a.notice), /^hay una versión nueva · lo instalado no es igual a lo declarado: 1 pieza\(s\) .*PreToolUse:@tcg:brake\.js/, String(a.notice));
+  assert.match(String(a.notice), /^hay una versión nueva · lo instalado no es igual a lo declarado: 🔴 1 pieza\(s\) .*PreToolUse:@tcg:brake\.js/, String(a.notice));
   assert.strictEqual(a.state.registry_check.pending, 1);
   assert.ok(a.lines.some((l) => l.startsWith('startup: lo instalado no es igual a lo declarado')), a.lines.join(' | '));
   assert.strictEqual(L.applierCalls(), 1, 'no le pidió el plan al aplicador');
@@ -242,11 +268,11 @@ test('T6 Startup_CodexRegistry_AskedDryRun_WouldChangeIsDrift_CannotAskIsNotEqua
   assert.deepStrictEqual([L.codexCalls(), L.codexArgs()], [1, '--dry-run'], 'no le preguntó al despliegue de Codex en seco');
   // el despliegue dice que cambiaría: es una diferencia, con su nombre
   const would = L.startup(plan, {}, 'would');
-  assert.match(String(would.notice), /^lo instalado no es igual a lo declarado: 1 pieza\(s\) .*\(codex\/hooks\.json\)/, String(would.notice));
+  assert.match(String(would.notice), /^lo instalado no es igual a lo declarado: 🔴 1 pieza\(s\) .*\(codex\/hooks\.json \(distinta\)\)/, String(would.notice));
   assert.strictEqual(would.state.registry_check.pending, 1);
   // no poder preguntarle no es «igual»: se dice, junto con lo que sí se vio distinto
   const broken = L.startup([{ ...plan[0], action: 'update' }, plan[1]], {}, 'broken');
-  assert.match(String(broken.notice), /^lo instalado no es igual a lo declarado: 1 pieza\(s\) .*Stop:@tcg:meter\.js.* · no pude comparar lo instalado con lo declarado \(el despliegue de ganchos de Codex, en seco, no contestó \(salió 1/, String(broken.notice));
+  assert.match(String(broken.notice), /^lo instalado no es igual a lo declarado: 🔴 1 pieza\(s\) .*Stop:@tcg:meter\.js.* · no pude comparar lo instalado con lo declarado \(el despliegue de ganchos de Codex, en seco, no contestó \(salió 1/, String(broken.notice));
   assert.ok(broken.state.registry_check.problem && broken.state.registry_check.pending === 1, JSON.stringify(broken.state));
   // y el aviso doble de un arranque anterior se saca entero
   assert.strictEqual(HEALTH.stripRegistryNotice(`hay una versión nueva · ${broken.notice}`), 'hay una versión nueva');

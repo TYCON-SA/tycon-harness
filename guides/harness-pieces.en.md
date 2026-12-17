@@ -141,6 +141,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [skills/tycon-pipeline/scripts/lib/topics.js — the topics the harness recognizes](pieces/pipeline.en.md#skillstycon-pipelinescriptslibtopicsjs--the-topics-the-harness-recognizes)
 - [scripts/lib/work-rules.js — the rules that add controls](pieces/pipeline.en.md#scriptslibwork-rulesjs--the-rules-that-add-controls)
 - [scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not](pieces/pipeline.en.md#scriptstoolsrisk-vs-topicsjs--what-todays-rule-marks-and-the-topics-do-not)
+- [skills/tycon-pipeline/scripts/lib/edit-check.js — the check after each edit](pieces/pipeline.en.md#skillstycon-pipelinescriptslibedit-checkjs--the-check-after-each-edit)
 
 ## Nightly processes and the site
 

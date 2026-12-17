@@ -33,6 +33,58 @@ const TEXTO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'echo', 'pri
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell', 'iex', 'invoke-expression', 'cmd']);
 // la herramienta de fichas del arnés, por su ruta: guarda sus textos (`--title`, `--detail`), no los corre
 const HERRAMIENTA_DE_TEXTO = /(?:^|[\\/])scripts[\\/]tools[\\/]pending\.js$/;
+// la herramienta de coordinación del arnés: el encargo de `open` y sus otros textos van a la sesión nueva como un
+// argumento, sin consola. Sólo la del mismo arnés que este lector (la misma ruta real): un archivo con ese nombre en
+// otra carpeta puede ser cualquier guion, y ahí el texto se sigue leyendo como un comando (T-1405)
+function esLaCoordinacionDelArnes(ruta) {
+  // relativa, se resolvería contra la carpeta del freno y no contra la del shell (que un `cd` cambia)
+  if (!/(?:^|[\\/])coordination\.js$/.test(ruta) || !/^(?:\/|~\/|[A-Za-z]:[\\/])/.test(ruta)) return false;
+  const fs = require('fs');
+  const path = require('path');
+  try {
+    const dada = path.resolve(ruta.replace(/^~(?=\/)/, require('os').homedir()));
+    return fs.realpathSync(dada) === fs.realpathSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'coordination.js'));
+  } catch { return false; }
+}
+// de la coordinación, sólo los subcomandos cuyo texto va a una sesión o a una nota: `signature` deja su comando en un
+// archivo que se puede correr
+const SUBCOMANDOS_DE_TEXTO = new Set(['open', 'keep-free']);
+// lo que, en otro tramo del mismo comando, cambia qué corre `node` o qué carga (`export NODE_OPTIONS=…`, `PATH=…`, un alias)
+const CAMBIA_EL_ENTORNO = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'alias', 'unalias', 'source', '.',
+  'set', 'shopt', 'enable', 'hash', 'unset', 'trap', 'eval', 'builtin', 'command', 'exec', 'function']);
+// las tablas de zsh que, asignadas, definen una función, un alias o el programa de un nombre
+const TABLA_DE_ZSH = /^(?:functions|aliases|galiases|saliases|commands|builtins|dis_\w+)$/;
+
+/**
+ * ¿El tramo corre una herramienta del arnés que guarda o pasa sus textos sin consola (las fichas, `pending.js`; el
+ * encargo de `coordination.js open`)? Entonces un texto que nombra una firma no la pide. Sólo en la forma simple: `node`
+ * por su nombre, primero en el tramo, y la herramienta pegada (sin asignaciones, envolturas ni opciones de node delante,
+ * que pueden cargar otro programa o tomar la ruta como su valor); sin `$_` ni `!$` en el comando (el último argumento,
+ * que `eval "$_"` corre), sin funciones definidas y sin otro tramo que cambie el entorno.
+ */
+function textoDeHerramienta(texto, lista, tramo) {
+  const pal = tramo.palabras;
+  let i = 0;
+  while (i < pal.length && pal[i].literal && PALABRAS_DEL_SHELL.has(pal[i].texto)) i++;
+  const guion = pal[i + 1];
+  if (!pal[i] || !pal[i].literal || pal[i].texto !== 'node' || !guion || !guion.literal || guion.texto.startsWith('-')) return false;
+  const esFicha = HERRAMIENTA_DE_TEXTO.test(guion.texto);
+  if (!esFicha && !(esLaCoordinacionDelArnes(guion.texto) && pal[i + 2] && pal[i + 2].literal && SUBCOMANDOS_DE_TEXTO.has(pal[i + 2].texto))) return false;
+  if (/\$_|\$\{_|![$!]|\(\s*\)|\bfunction\s+['"]?[\w.:\\-]+['"]?\s*[({]/.test(texto)) return false;
+  return lista.every((t) => {
+    let k = 0;
+    while (k < t.palabras.length && t.palabras[k].literal && PALABRAS_DEL_SHELL.has(t.palabras[k].texto)) k++;
+    const w = t.palabras[k];
+    // una asignación cuenta si es de una variable que decide qué se corre o qué carga (`PATH`, `NODE_OPTIONS`, …) o de
+    // una tabla de zsh que define funciones, alias o programas (`functions[node]=…`, `commands[node]=…`)
+    const nombre = (x) => x.texto.split('=')[0].replace(/\[.*$/, '').replace(/\+$/, '');
+    const asigna = (x) => ASIGNACION.test(x.texto) && (!x.literal || VARIABLE_QUE_CORRE.test(nombre(x)) || TABLA_DE_ZSH.test(nombre(x)));
+    // esa variable nombrada sola la puede cambiar `read PATH`, `printf -v PATH …` o `for PATH in …`
+    const nombraLaVariable = (x) => x.literal && VARIABLE_QUE_CORRE.test(x.texto);
+    // el programa de cada tramo, escrito tal cual: uno en una variable puede ser `export`
+    return !w || (w.literal && !t.palabras.slice(k).some((x) => asigna(x) || nombraLaVariable(x)) && !CAMBIA_EL_ENTORNO.has(w.texto));
+  });
+}
 
 /** Dónde cierra el paréntesis que abre en `i` (el de `$(`), saltando comillas y paréntesis anidados; -1 si no cierra. */
 function cierreDeSub(cmd, i) {
@@ -790,12 +842,9 @@ function llamadas(cmd, { shell = 'bash' } = {}, hondo = 0) {
         break;
       }
     }
-    // las herramientas de fichas del arnés (`node …/scripts/tools/pending.js create --detail "…"`) guardan sus textos, no
-    // los corren: un texto que nombra una firma no la pide. Sólo si es el guion que node corre, sin código en línea y sin
-    // nada que cargue antes (`-r`, `--import`, `--loader`) ni `--test` (que corre cada archivo nombrado): con eso, lo que
-    // corre es otra cosa
-    if (NODES.has(p.nombre) && posGuion >= 0 && posCodigo < 0 && pal[posGuion].literal && HERRAMIENTA_DE_TEXTO.test(pal[posGuion].texto)
-      && !pal.slice(p.i + 1, posGuion).some((w) => /^(?:-r|--require|--import|--loader|--experimental-loader|--test)(?:=|$)/.test(w.texto))) deTexto = true;
+    // las herramientas del arnés que guardan o pasan sus textos (`pending.js create --detail "…"`, el encargo de
+    // `coordination.js open`, T-1405): un texto que nombra una firma no la pide, en la forma simple (textoDeHerramienta)
+    if (posCodigo < 0 && hondo === 0 && textoDeHerramienta(s, lista, t)) deTexto = true;
     for (let m = 0; m < pal.length; m++) {
       const w = pal[m];
       // el guion con un nombre que el shell arma (una variable sola, `$'…'`, un comodín, llaves) y no se puede leer: puede

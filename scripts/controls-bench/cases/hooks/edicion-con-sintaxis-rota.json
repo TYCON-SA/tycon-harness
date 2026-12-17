@@ -1,0 +1,86 @@
+{
+  "__doc": "Story 10.5: después de cada edición en un repo del arnés, `node --check` o `bash -n` sobre el archivo editado; si no carga, la sesión lo sabe en el mismo turno, por additionalContext. Calla si está bien y fuera del arnés. Nunca frena: la edición ya ocurrió. El repo del caso es «del arnés» por su remoto (isHarnessRepo decide por el origin), declarado con TYCON_HARNESS_IDENTITIES.",
+  "hooks": [
+    {
+      "hook": "hook-post-edit.js → edit-check",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-post-edit.js",
+      "event": "PostToolUse",
+      "matcher": "Edit|Write",
+      "cases": [
+        {
+          "id": "edit-check-avisa-js-que-no-carga",
+          "type": "must-emit",
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/ejemplo-org/arnes-de-prueba && mkdir -p scripts/tools && printf 'module.exports = 1;\\n' > scripts/tools/roto.js && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf 'const x = 1;\\nconsole.log((x);\\n' > scripts/tools/roto.js"
+          ],
+          "env": { "TYCON_HARNESS_IDENTITIES": "https://github.com/ejemplo-org/arnes-de-prueba" },
+          "stdin": {
+            "session_id": "bench-ec1",
+            "tool_name": "Edit",
+            "tool_input": { "file_path": "${FIXTURE}/scripts/tools/roto.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": ["additionalContext", "edit-check", "scripts/tools/roto\\.js no carga \\(node --check\\)", "roto\\.js:2", "ninguna prueba lo nombra"],
+            "stdout_not_re": ["systemMessage"]
+          }
+        },
+        {
+          "id": "edit-check-avisa-sh-que-no-carga",
+          "type": "must-emit",
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/ejemplo-org/arnes-de-prueba && mkdir -p scripts/ci && printf 'echo hola\\n' > scripts/ci/roto.sh && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf 'if true; then\\n  echo hola\\n' > scripts/ci/roto.sh"
+          ],
+          "env": { "TYCON_HARNESS_IDENTITIES": "https://github.com/ejemplo-org/arnes-de-prueba" },
+          "stdin": {
+            "session_id": "bench-ec2",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "${FIXTURE}/scripts/ci/roto.sh" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": ["additionalContext", "scripts/ci/roto\\.sh no carga \\(bash -n\\)"]
+          }
+        },
+        {
+          "id": "edit-check-quiet-archivo-sano",
+          "type": "must-not-block",
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/ejemplo-org/arnes-de-prueba && mkdir -p scripts/tools && printf 'module.exports = 1;\\n' > scripts/tools/sano.js && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf 'module.exports = 2;\\n' > scripts/tools/sano.js"
+          ],
+          "env": { "TYCON_HARNESS_IDENTITIES": "https://github.com/ejemplo-org/arnes-de-prueba" },
+          "stdin": {
+            "session_id": "bench-ec3",
+            "tool_name": "Edit",
+            "tool_input": { "file_path": "${FIXTURE}/scripts/tools/sano.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": ["edit-check"]
+          }
+        },
+        {
+          "id": "edit-check-quiet-repo-que-no-es-del-arnes",
+          "type": "must-not-block",
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/ejemplo-org/un-producto && mkdir -p scripts/tools && printf 'module.exports = 1;\\n' > scripts/tools/roto.js && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "printf 'const = 1;\\n' > scripts/tools/roto.js"
+          ],
+          "env": { "TYCON_HARNESS_IDENTITIES": "https://github.com/ejemplo-org/arnes-de-prueba" },
+          "stdin": {
+            "session_id": "bench-ec4",
+            "tool_name": "Edit",
+            "tool_input": { "file_path": "${FIXTURE}/scripts/tools/roto.js" }
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_not_re": ["edit-check"]
+          }
+        }
+      ]
+    }
+  ]
+}

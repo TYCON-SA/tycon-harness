@@ -566,7 +566,7 @@ repos vecinos es un clon parcial, con el remoto de ese repo, para leer su histor
 corta al modelo de tu asistente va por el asistente que ya usás. Cada conexión opcional que prendas suma su servicio: con
 Telegram, una corrida que queda esperándote más de cinco minutos te manda un mensaje con la historia, el paso y
 qué espera (nace apagado: `TYCON_WAIT_NOTICE=1` lo prende). La
-prueba en máquina limpia de este repo, si la corrés, baja además las imágenes base (Docker Hub y el registro de
+prueba en máquina limpia de este repo, si la corrés, baja además las imágenes base (el registro público de Amazon y el de
 Microsoft); git, Python y los certificados (el repositorio de paquetes de Debian); el plugin de ejemplo y las skills de
 terceros (GitHub); y los paquetes del plugin (NuGet).
 
