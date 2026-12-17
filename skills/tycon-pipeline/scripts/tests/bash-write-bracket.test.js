@@ -346,6 +346,22 @@ test('T15b Glob_EscapedBracket_BothWindowsReadings', () => {
 //    nombra la historia y el comando la borra sin frenar.
 //    También con resolver los `..` antes de partir (`.\/..` borraba la carpeta equivocada), con leer `\/` al comienzo
 //    como relativo (para bash es la raíz) y con leer como bash la carpeta de partida (una que termina en `\`).
+// 15d. Un `cd` con comodín conserva también su carpeta literal: si una lectura del comodín nombra otra carpeta (`q/d`)
+//    que bash no usa, el `cd ../specs` que sigue llega igual a la historia.
+test('T15d Cd_GlobAlsoKeepsLiteralFolder_Blocks', (t) => {
+  if (process.platform === 'win32') return t.skip('una carpeta con «\\» en el nombre no existe en Windows');
+  const c = corral();
+  for (const d of [['[q]\\', 'd'], ['[q]\\', 'specs'], ['q', 'd']]) fs.mkdirSync(path.join(c.dir, ...d), { recursive: true });
+  // la historia vive sólo en la carpeta rara: si el freno no llega ahí, no hay otra que lo haga frenar
+  fs.renameSync(path.join(c.dir, 'specs', 'story-1.1.md'), path.join(c.dir, '[q]\\', 'specs', 'story-1.1.md'));
+  fs.rmSync(path.join(c.dir, 'specs'), { recursive: true });
+  for (const cmd of [`cd [q]'\\'/d; cd ../specs; perl -pi -e 's/x/y/' *.md`, `cd [q]"\\\\"/d; cd ../specs; perl -pi -e 's/x/y/' *.md`]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: ${r.stderr}`);
+    assert.match(r.stderr, HISTORIA, cmd);
+  }
+});
+
 test('T15c Glob_EscapedSlash_Blocks', (t) => {
   const c = corral();
   for (const cmd of [`rm sp*\\/story-[1\\]].1.md`, `sed -i '' 's/a/b/' sp*\\/story-*.md`, `rm specs/.\\/../specs/story-*.1.md`,
