@@ -81,6 +81,9 @@ const RE_CONTROL_GRAVE = Object.freeze([
   // producción: sus frenos que viven entre los ganchos y el registro de lo que frenan
   /^scripts\/hooks\/prod-[^/]*$/,
   /(^|\/)guard-record\.js$/,
+  // producción: los guiones que despliegan un producto, registran el despliegue o deciden la vuelta atrás. Sin carril
+  // su edición frena desde la primera: si no, pasaban y los frenaba recién el guardar (T-1561)
+  /^scripts\/ci\/(deploy-plugin|deploy-record|rollback-guard)\.sh$/,
   // las firmas del dueño: la lista y quién firma qué, su ventana, las aprobaciones delegadas, lo que saltea con firma, la
   // marca de ausente, el registro del modo de trabajo, el perfil del equipo, la constancia y los ganchos que las cobran
   /(^|\/)[^/]*(signature|signed-|-signed|signing|harness-sign|owner-|deleg|approv|save-ok|adversarial-skip|atdd-skip|work-mode-|profile-only)[^/]*$/,

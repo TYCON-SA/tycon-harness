@@ -50,10 +50,13 @@
 #                          scripts/tools/fails-on-base.js --base <base> --head <punta>: las pruebas que el arreglo toca
 #                          tienen que fallar en la base y pasar con el cambio (T-513). AVISA Y NUNCA FRENA, como
 #                          control-size: lo que no reproduce sube como `::warning::` del pedido
-#   7f escape-expiry      sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
+#   7f modeled-files       sólo con --range: node scripts/ci/modeled-files.js --range <rango>: el pedido toca un archivo
+#                          que describe un modelo formal de docs/signature-model/ (su lista: modeled-files.json, al lado
+#                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA, como control-size
+#   7g escape-expiry       sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
 #                          que apaga un control o una suite excluida no trae fecha y ficha, si ya venció, o si el rango
 #                          cierra su ficha con el escape puesto; a 14 días de vencer, `::warning::` del pedido
-#   8 spanish-names      sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
+#   8 spanish-names       sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
 #   9 repo-lint            sólo con --range: los controles del pre-commit (.githooks/pre-commit-checks, con la punta
 #                          como arnés y sin el chequeo de vida de un revisor tocado, que pide una sesión) sobre lo que trae el
 #                          rango, como si se commiteara: en una copia de trabajo aparte de la punta, con el índice en la
@@ -283,6 +286,7 @@ run_step() {
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != escape-expiry ] || grep -E '^⚠️ escape-expiry: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != lint ] || grep -E '^⚠️ lint: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
@@ -805,6 +809,19 @@ fix_reproduces() {
   return 0
 }
 
+# ── los archivos que describe un modelo formal (sólo con --range) ─────────────────────────────────────────────────
+# Los modelos TLA+ de docs/signature-model/ no leen el código: si el pedido toca un archivo que uno describe, el modelo
+# puede seguir diciendo «se cumple» sobre algo que cambió. scripts/ci/modeled-files.js lo avisa con la lista que vive al
+# lado de los modelos. Casos: scripts/tests/modeled-files.test.js. Avisa y nunca frena, como control-size.
+modeled_files() {
+  local rc
+  if [ ! -f "${ROOT}/scripts/ci/modeled-files.js" ]; then echo "⚠️ modeled-files: no pude medir: falta scripts/ci/modeled-files.js"; return 0; fi
+  if ! command -v node >/dev/null 2>&1; then echo "⚠️ modeled-files: no pude medir: no encuentro node en el PATH"; return 0; fi
+  node "${ROOT}/scripts/ci/modeled-files.js" --root "${ROOT}" --range "${RANGE}" < /dev/null > "${WORK}/modeled-files.txt" 2>&1; rc=$?
+  if [ "${rc}" -eq 0 ]; then cat "${WORK}/modeled-files.txt"; else echo "⚠️ modeled-files: no pude medir: $(tail -n 1 "${WORK}/modeled-files.txt" | sed 's/^modeled-files: no pude mirar: //')"; fi
+  return 0
+}
+
 # ── paso 10 · la versión ──────────────────────────────────────────────────────────────────────────
 # Con la marca `numbering: "merge-tag"` en el version.json de la base, el número lo pone la etiqueta del merge y el pedido
 # no lo toca; sin la marca (antes de la transición), el número de la punta tiene que ser mayor. La regla vive en
@@ -884,6 +901,7 @@ wants controls-bench && run_step controls-bench own scripts/controls-bench/runne
 wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
 [ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
+[ "${WITH_RANGE}" -eq 0 ] || ! wants modeled-files || run_step modeled-files own "" "" modeled_files
 # los escapes vencen (T-1484, T-1572): una variable que apaga un control o una suite excluida sin fecha, vencida, o
 # con su ficha cerrada por el pedido, es rojo; a 14 días, aviso del pedido
 [ "${WITH_RANGE}" -eq 0 ] || ! wants escape-expiry || run_step escape-expiry file scripts/ci/check-escape-expiry.js "git node" \
