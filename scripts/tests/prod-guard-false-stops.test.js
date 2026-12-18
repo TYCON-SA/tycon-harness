@@ -868,7 +868,7 @@ test('LecturaDeCuerposConReloj — muchas llamadas a una cadena de funciones den
   const muchas = Array.from({ length: 600 }, (_, i) => `echo $(g${i % 40}) x${i}; `).join('');
   const partes = 'A=.ty; B=con; C=produc; D=tion; E=.json; ';
   const gemelo = 'A=gui; B=des; C=a; D=.m; E=d; ';
-  const nido = (s) => `bash -c 'bash -c "${s.replace(/"/g, '\\"')}"'`;
+  const nido = (s) => `bash -c 'bash -c "${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"'`;
   todos(m, [
     nido(`${vars}${fns}${muchas}${partes}eval "rm $A$B/$C$D$E"`),
     `${vars}${fns}${muchas}${partes}eval "rm $A$B/$C$D$E"`,

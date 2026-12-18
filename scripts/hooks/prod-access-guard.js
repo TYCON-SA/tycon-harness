@@ -6687,6 +6687,9 @@ function tramosDeTexto(src, py) {
   // operando: una `/` detrás abre una expresión regular (`if (x) /'/; …`, T-1406). Su `(` se busca hacia atrás, saltando
   // las comillas, los comentarios y las expresiones regulares ya leídos, hasta 4000 caracteres. Sin encontrarla, o con un
   // comentario que el lector no corta en el camino (`<!--`, `-->`, `#!` del primer renglón), no se sabe: null
+  // los comentarios de JavaScript con forma de HTML (`<!--` y `-->`, que cortan el renglón); con `includes`, no con una
+  // expresión regular: no es un filtro de HTML
+  const comentarioHtml = (t) => t.includes('<!--') || t.includes('-->');
   const cierraCabeza = (j) => {
     let nivel = 0; let t = out.length - 1;
     for (let p = j; p >= 0 && j - p < 4000; p--) {
@@ -6695,7 +6698,7 @@ function tramosDeTexto(src, py) {
       if (src[p] === ')') nivel += 1;
       else if (src[p] === '(' && (nivel -= 1) === 0) {
         const desde = src.lastIndexOf('\n', p) + 1;
-        if (/<!--|-->/.test(src.slice(desde, j)) || (desde === 0 && src.startsWith('#!'))) return null;
+        if (comentarioHtml(src.slice(desde, j)) || (desde === 0 && src.startsWith('#!'))) return null;
         // la palabra delante del `(`, aunque haya comentarios o blancos en el medio (`if /* … */ (x)`)
         const q = antesDe(p);
         return /(?:^|[^\w$.])(?:if|while|with|for(?:\s+await)?)$/.test(src.slice(Math.max(0, q - 16), q + 1));
@@ -6741,7 +6744,7 @@ function tramosDeTexto(src, py) {
       // comentario al final del renglón se salta; uno que el lector no corta (`<!--`, `-->`, `#!`) no se sabe: dudosa
       const q = antesDe(k);
       const desde = src.lastIndexOf('\n', q) + 1;
-      const opaco = /<!--|-->/.test(src.slice(desde, q + 1)) || (desde === 0 && src.startsWith('#!'));
+      const opaco = comentarioHtml(src.slice(desde, q + 1)) || (desde === 0 && src.startsWith('#!'));
       const pideExpresion = q < 0 || (/[(,=:[!&|?{;+\-*%<>~^]/.test(src[q]) && !(q > 0 && /[+-]/.test(src[q]) && src[q - 1] === src[q]))
         || PIDE_EXPRESION.test(src.slice(Math.max(0, q - 16), q + 1));
       if (opaco || !pideExpresion) dudar(k);
