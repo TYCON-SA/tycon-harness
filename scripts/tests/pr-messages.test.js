@@ -80,6 +80,20 @@ test('PrMessages_SingleParent_ItsOwnMessageDeclares @fix-U9', async () => {
   assert.deepStrictEqual(r.cerradas, ['T-63']);
 });
 
+// 🔴 Falla con: el cierre que lee git aunque le pasen los mensajes (el cuidador no tiene una copia del repo), o que no
+//    devuelve en `fallas` lo que no cerró ni marca la ya cerrada (el cuidador avisaría una que cerró el latido).
+test('T-1604 CerrarDelMerge_ConTextosDeLaPlataforma_DevuelveLasFallas: sin git; «ya cerrada» y «sin tiempo» quedan marcadas', async () => {
+  const git = () => { throw new Error('no debía leer git'); };
+  const run = async (op, a) => (a.id === 'T-70' ? { ok: true, value: { id: a.id } }
+    : { ok: false, reason: 'no_encontrado', detail: `el pendiente ${a.id} ya está cerrado en el tablero` });
+  const r = await CM.cerrarDelMerge({ merge: 'f'.repeat(40), home: tmp(), run, git, textos: ['fix: x\n\nCierra: T-70, T-71'], pedido: 90 });
+  assert.deepStrictEqual(r.cerradas, ['T-70']);
+  assert.deepStrictEqual(r.fallas.map((f) => [f.id, f.yaCerrada]), [['T-71', true]]);
+  // sin tiempo, no intenta y lo dice como falla que no es «ya cerrada»
+  const sin = await CM.cerrarDelMerge({ merge: 'f'.repeat(40), home: tmp(), run, git, topeMs: 0, textos: ['Cierra: T-72'], pedido: 91 });
+  assert.deepStrictEqual(sin.fallas, [{ id: 'T-72', por: 'sin tiempo', yaCerrada: false }]);
+});
+
 // 🔴 Falla con: la firma que pega «Cierra: T-62» al riesgo cuando va justo debajo, sin renglón en blanco.
 test('PrMessages_ClosesMark_EndsTheExplanation @fix-U9: «Cierra:» o «Closes:» debajo de «Riesgo:» no es parte del riesgo', () => {
   for (const marca of ['Cierra: T-62', 'Closes: T-62', 'cierra: t-62']) {

@@ -145,6 +145,25 @@ $Release = $false
 if ((Test-Path $State) -and ((Get-Content $State -Raw) -match '"kind"\s*:\s*"release"')) { $Release = $true }
 $Repaired = ''
 
+# ¿El candado del arnés lo tiene un proceso vivo? Entonces hay un cambio de versión EN CURSO y los diarios son suyos: el
+# respaldo no los repara (T-1557; la misma regla que T-1535 pone en bootstrap.js y en el .sh). La de bootstrap.js →
+# acquireLock, escrita acá, sin la del reinicio de la máquina (ese caso deja la reparación al arranque siguiente): el dueño de esta máquina vivo, por 2 h como mucho; uno de otra máquina o ilegible, por 10 minutos. El que murió
+# deja el candado huérfano, y el arranque siguiente repara
+function Test-LockLive {
+    $Ld = Join-Path $HDir 'harness.lock'
+    if (-not (Test-Path -LiteralPath $Ld -PathType Container)) { return $false }
+    try { $Age = ((Get-Date) - (Get-Item -LiteralPath $Ld -Force).LastWriteTime).TotalMinutes } catch { return $false }
+    $Lines = @(); try { $Lines = @(Get-Content -LiteralPath (Join-Path $Ld 'pid') -ErrorAction Stop) } catch {}
+    $LPid = if ($Lines.Count -ge 1) { ([string]$Lines[0]).Trim() } else { '' }
+    $LHost = if ($Lines.Count -ge 2) { ([string]$Lines[1]).Trim() } else { '' }
+    if ($LPid -match '^\d+$' -and (-not $LHost -or $LHost -eq [Environment]::MachineName -or $LHost -eq [System.Net.Dns]::GetHostName())) {
+        return ($Age -lt 120 -and [bool](Get-Process -Id ([int]$LPid) -ErrorAction SilentlyContinue))
+    }
+    return ($Age -lt 10)
+}
+$LockLive = Test-LockLive
+$LockMsg = 'no reparé: hay un cambio de versión en curso (harness.lock tomado); si se cortó, lo repara el arranque siguiente'
+
 # ── la forma con ENLACES: en Windows `harness` y `previous` son uniones a `versions\<v>\`. Su diario es
 # link-swap.json; un corte vuelve las dos uniones a donde estaban (la regla de release.js → repairLinks). Una unión se
 # quita con [IO.Directory]::Delete sin recursión: nunca se borra a través de ella. Ninguna carpeta se mueve.
@@ -168,7 +187,8 @@ function Set-Link([string]$P, [string]$Target) {
     }
 }
 $LinkJournal = Join-Path $Own 'link-swap.json'
-if (Test-Path $LinkJournal) {
+if ((Test-Path $LinkJournal) -and $LockLive) { $Repaired = $LockMsg }
+elseif (Test-Path $LinkJournal) {
     try { $LJ = Get-Content $LinkJournal -Raw | ConvertFrom-Json } catch { $LJ = $null }
     $OwnHarness = Join-Path $Own 'harness'; $OwnPrevious = Join-Path $Own 'previous'
     $Versions = [System.IO.Path]::GetFullPath((Join-Path $Own 'versions'))
@@ -202,7 +222,8 @@ if (Test-Path $LinkJournal) {
 }
 
 $Journal = Join-Path $Own 'swap.json'
-if (Test-Path $Journal) {
+if ((Test-Path $Journal) -and $LockLive) { $Repaired = $LockMsg }
+elseif (Test-Path $Journal) {
     try { $J = Get-Content $Journal -Raw | ConvertFrom-Json } catch { $J = $null }
     $OwnHarness = Join-Path $Own 'harness'; $OwnPrevious = Join-Path $Own 'previous'
     $stage = if ($J) { [string]$J.stage } else { '' }

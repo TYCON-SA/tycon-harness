@@ -1052,6 +1052,9 @@ else
   # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en public-ci
   altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
   altered "las suites dejan pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
+  # T-1555: un paso que baja algo de la red sin reintento (el go install de shfmt, un curl nuevo) tira el pedido de la cola
+  altered "go install sin reintento" "fast-path network-retry" 'return t.replace(" && break\n", "\n");'
+  altered "un curl sin reintento" "fast-path network-retry" 'return t.replace("        run: npm ci --ignore-scripts", "        run: curl -fsSL -o x https://example.org/x && npm ci --ignore-scripts");'
   altered "un paso de la cobertura con una expresión" "aggregate-job" 'return t.replace(/^        continue-on-error: true$/m, "        continue-on-error: ${{ true }}");'
   altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
   altered "public-ci con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'

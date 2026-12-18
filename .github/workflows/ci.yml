@@ -141,14 +141,18 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
       # el parser de referencia contra el que la prueba diferencial compara los lectores de comandos: sólo lo usan las
       # pruebas. Versión fija; Go verifica el módulo con su base de sumas, y el paso compara además la suma fijada acá:
-      # si no coincide, falla y no se usa
+      # si no coincide, falla y no se usa. Tres intentos de bajarlo: un corte de sum.golang.org no tira el pedido de la cola
       - name: El parser de referencia de los lectores de comandos, con versión y suma fijas
         shell: bash
         env:
           SHFMT_VERSION: v3.10.0
           SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
         run: |
-          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
+          for intento in 1 2 3; do
+            GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
+            if [ "${intento}" = 3 ]; then exit 1; fi
+            sleep $((intento * 20))
+          done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
       # shellcheck con la versión de build/shellcheck/version (otra cuenta distinto) y su suma, y la imagen oficial de
@@ -369,7 +373,11 @@ jobs:
           SHFMT_VERSION: v3.10.0
           SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
         run: |
-          GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}"
+          for intento in 1 2 3; do
+            GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
+            if [ "${intento}" = 3 ]; then exit 1; fi
+            sleep $((intento * 20))
+          done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
       - name: El escenario de Windows de este pedido
