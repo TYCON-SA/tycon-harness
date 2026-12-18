@@ -652,3 +652,35 @@ test('DeLaDecision_RecuerdaSoloAdentro_YPorMedida (T-1212)', () => {
   });
   assert.strictEqual(cuantas(() => b.deLaDecision(null, 'k', contar(7))), 1, 'la memoria no sale de su decisión');
 });
+
+// 🔴 Falla con: un repo copiado en la raíz de la carpeta temporal (un cazador del pase copió ahí una copia de trabajo
+// entera, con su `.git`): git ubicaba ahí cada laboratorio, o contestaba «dubious ownership», y el carril de toda sesión
+// con una ruta temporal anotada quedaba sin medir (T-1600).
+test('Ubicar_RepoEnLaRaizDeLaTemporal_NoEsElRepoDeLoDeAdentro (T-1600)', (t) => {
+  const raiz = tmp(t, 'temporal-con-git-');
+  sh(raiz, 'init', '-q');
+  const casa = escribir(raiz, 'tycon-lab.abc123/casa/nota.txt');
+  const real = path.join(raiz, 'un-repo');
+  fs.mkdirSync(real);
+  sh(real, 'init', '-q');
+  const deUnRepo = escribir(real, 'src/a.js');
+  // la trampa: sin techo, git toma la raíz de la temporal por el repo del laboratorio
+  assert.strictEqual(fs.realpathSync(sh(path.dirname(casa), 'rev-parse', '--show-toplevel')), raiz);
+  // en un proceso aparte con esa raíz como temporal del sistema (la de los laboratorios en Windows)
+  const probe = [
+    'const [lib, casa, deUnRepo, suelto, borrado] = process.argv.slice(1);',
+    'const AB = require(lib);',
+    'console.log(JSON.stringify({ casa: AB.ubicar(casa), deUnRepo: AB.raizDe(deUnRepo), suelto: AB.ubicar(suelto), borrado: AB.ubicar(borrado) }));',
+  ].join('\n');
+  // un archivo suelto en la raíz, y uno de un laboratorio ya borrado (su carpeta no existe: se sube hasta la raíz)
+  const suelto = escribir(raiz, 'suelto.txt');
+  const borrado = path.join(raiz, 'tycon-lab.borrado', 'casa', 'x.txt');
+  const env = { ...process.env, TMPDIR: raiz, TEMP: raiz, TMP: raiz };
+  const r = spawnSync(process.execPath, ['-e', probe, ADHOC_BASE, casa, deUnRepo, suelto, borrado], { encoding: 'utf8', env, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepStrictEqual(out.casa, { fuera: true }, `lo de adentro del laboratorio no es de ningún repo: ${r.stdout}`);
+  assert.deepStrictEqual(out.suelto, { fuera: true }, 'la raíz misma tampoco');
+  assert.deepStrictEqual(out.borrado, { fuera: true }, 'ni lo que sube hasta ella');
+  assert.strictEqual(out.deUnRepo, real, 'un repo de verdad en una subcarpeta de la temporal se ubica igual');
+});

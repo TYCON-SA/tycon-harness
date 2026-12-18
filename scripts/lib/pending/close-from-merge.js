@@ -12,9 +12,15 @@
  * QUÉ HACE. Con el commit de un merge que ya entró a main, lee los mensajes de los commits que trajo (del primer padre al
  * segundo, sin el mensaje del merge; si el merge tiene un solo padre, el suyo) y cierra cada ficha declarada como
  * hecha, por la puerta de los pendientes, con el número del pedido como motivo. Una ficha que no existe, que ya estaba cerrada o que la puerta no
- * pudo cerrar se anota (en la salida y en `close-from-merge.jsonl` de la carpeta de estado) y no falla nada: quien lo
- * llama es el latido de la retrospectiva, y un merge no se frena por una ficha. Al cerrar una, dice también las abiertas
- * que se le parecen y el pedido no nombró (`similarTo` de la puerta): un pedido suele resolver fichas que no declara.
+ * pudo cerrar se anota (en la salida y en `close-from-merge.jsonl` de la carpeta de estado) y no falla nada: un merge no
+ * se frena por una ficha. Al cerrar una, dice también las abiertas que se le parecen y el pedido no nombró (`similarTo` de
+ * la puerta): un pedido suele resolver fichas que no declara.
+ *
+ * QUIÉN LO LLAMA. El cuidador de pedidos, cuando ve que un pedido entró, con los mensajes que da la plataforma, y avisa a
+ * la coordinadora lo que no pudo cerrar. Y el latido de la retrospectiva, con git. El latido solo no alcanza: en un pedido
+ * que entra por la cola lo pide el cierre de turno de la sesión que abrió el pedido, y esa sesión suele haber terminado
+ * al traspasarlo; las fichas quedaban abiertas sin ningún aviso. Lo que cerró uno, el otro lo encuentra cerrado
+ * (`yaCerrada`), y eso no es una falla.
  */
 const fs = require('fs');
 const os = require('os');
@@ -68,16 +74,25 @@ function anotar(home, fila) {
 }
 
 /**
- * Cierra las fichas que declara el merge. `{ cerradas, notas }`: `notas`, un renglón por lo que no se pudo (y por un merge
- * que no se pudo leer). Nunca tira. `run` y `git` se inyectan en las pruebas.
+ * ¿La puerta no la cerró porque ya estaba cerrada? Otro camino la cerró antes (el latido, el cuidador, una persona). Una
+ * ficha del tablero que no anotó la puerta dice «ya está hecha»: también está cerrada.
  */
-async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, listar = undefined, git = gitDe, topeMs = TOPE_MS } = {}) {
+const yaCerrada = (r) => Boolean(r && r.reason === 'no_encontrado' && /ya está (?:cerrad|hech)/.test(String(r.detail || '')));
+
+/**
+ * Cierra las fichas que declara el merge. `{ cerradas, notas, fallas }`: `notas`, un renglón por lo que no se pudo (y por
+ * un merge que no se pudo leer); `fallas`, `{ id, por, yaCerrada }` por cada ficha declarada que no cerró. Nunca tira.
+ * `textos` (con `pedido`): los mensajes de los commits del pedido como los da la plataforma, en vez de leerlos con git de
+ * una copia del repo; así cierra el cuidador de pedidos, que no tiene la copia. `run` y `git` se inyectan en las pruebas.
+ */
+async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, listar = undefined, git = gitDe, topeMs = TOPE_MS, textos = null, pedido: pedidoDado = null } = {}) {
   const cerradas = [];
   const notas = [];
+  const fallas = [];
   const hasta = Date.now() + topeMs;
   try {
-    const t = textosDelMerge(repo, merge, git);
-    if (t.error) { notas.push(`las fichas del merge: ${t.error}`); return { cerradas, notas }; }
+    const t = Array.isArray(textos) ? { textos: textos.map((x) => String(x || '')), pedido: pedidoDado === null ? null : String(pedidoDado) } : textosDelMerge(repo, merge, git);
+    if (t.error) { notas.push(`las fichas del merge: ${t.error}`); return { cerradas, notas, fallas }; }
     const puerta = run || require(path.join(__dirname, 'pending.js')).run;
     const ids = fichasDe(t.textos);
     const raras = marcasRaras(t.textos);
@@ -109,13 +124,14 @@ async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, li
       if (!claves.length || suyas.some((p) => !p)) { notas.push(`una marca que no entendí: «${l.slice(0, 80)}» (la forma es «Cierra: T-12» o «Cierra: T-12, T-13», sola en su renglón, o la clave de una sola ficha abierta en vez del número; en inglés, «Closes: T-12»)`); continue; }
       for (const p of suyas) if (!ids.includes(p.id)) ids.push(p.id);
     }
-    if (!ids.length) return { cerradas, notas };
+    if (!ids.length) return { cerradas, notas, fallas };
     const motivo = `entró a main con ${t.pedido ? `el pedido #${t.pedido} ` : ''}(${String(merge).slice(0, 9)})`;
     const pedido = t.pedido;
     for (const id of ids) {
       if (Date.now() >= hasta) {
         notas.push(`${id}: no la cerré (sin tiempo: el cierre tiene ${Math.round(topeMs / 1000)} s en total)`);
         anotar(home, { merge, pedido, id, resultado: 'no-cerrada', motivo: 'sin tiempo' });
+        fallas.push({ id, por: 'sin tiempo', yaCerrada: false });
         continue;
       }
       let r;
@@ -135,9 +151,10 @@ async function cerrarDelMerge({ repo, merge, home = os.homedir(), run = null, li
       const por = `${(r && r.reason) || 'sin respuesta'}${r && r.detail ? `: ${String(r.detail).split('\n')[0]}` : ''}`;
       notas.push(`${id}: no la cerré (${por})`);
       anotar(home, { merge, pedido, id, resultado: 'no-cerrada', motivo: por });
+      fallas.push({ id, por, yaCerrada: yaCerrada(r) });
     }
   } catch (e) { notas.push(`las fichas del merge: ${(e && e.message) || e}`); }
-  return { cerradas, notas };
+  return { cerradas, notas, fallas };
 }
 
 module.exports = { MARCA: PR.CLOSES_MARK, TOPE_MS, fichasDe, marcasRaras, textosDelMerge, cerrarDelMerge };

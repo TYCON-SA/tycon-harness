@@ -451,6 +451,28 @@ function measureLinkLayout({ own, home, author, env0, env, run, versionOf, state
       rec.fact('links_ps1_repair', { exit: fr.exit, harness: back, journal: fs.existsSync(path.join(own, 'link-swap.json')) });
       if (!(back && path.resolve(back) === path.resolve(was)) || fs.existsSync(path.join(own, 'link-swap.json'))) breaks('ps1-repair-fails', 'fallback', `el respaldo de PowerShell no reparó el diario cortado: harness → ${back} (era ${was}) — ${lastLines(out(fr), 2)}`);
     } catch (e) { rec.note(`forma con enlaces: no pude armar el diario cortado para el respaldo (${e.code || e.message}): no medido`); }
+    // e1. con el candado del arnés tomado por un proceso vivo (este mismo), un cambio de versión está EN CURSO: el respaldo
+    // de PowerShell no toca su diario aunque diga que harness iba a otra versión (T-1557). Después de d y e, harness
+    // apunta a la anterior: el diario dice que iba a la activa de antes (activeTarget, que d dejó en su lugar)
+    const lockDir = path.join(fs.existsSync(path.join(own, 'state')) ? path.join(own, 'state') : path.dirname(path.dirname(fallback)), 'harness', 'harness.lock');
+    const now = target(harness);
+    if (now && fs.existsSync(activeTarget) && path.resolve(now) !== path.resolve(activeTarget) && !fs.existsSync(lockDir)) {
+      const journal = path.join(own, 'link-swap.json');
+      try {
+        fs.mkdirSync(lockDir, { recursive: true });
+        fs.writeFileSync(path.join(lockDir, 'pid'), `${process.pid}\n${require('os').hostname()}\nensayo\n`);
+        fs.writeFileSync(journal, `${JSON.stringify({ schema: 1, kind: 'swap', stage: 'harness-pointed', version: 'x', dest: now, harness_was: activeTarget, previous_was: null }, null, 2)}\n`);
+        const fl = L.run(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fallback], { env, timeoutMs: CMD_TIMEOUT_MS, cap: 4000 });
+        const after = target(harness);
+        rec.fact('links_ps1_lock_held', { exit: fl.exit, harness: after, journal: fs.existsSync(journal) });
+        if (!(after && path.resolve(after) === path.resolve(now)) || !fs.existsSync(journal)) breaks('ps1-repair-with-lock', 'fallback', `con el candado tomado, el respaldo de PowerShell reparó el diario: harness → ${after} (estaba en ${now}) — ${lastLines(out(fl), 2)}`);
+      } catch (e) { rec.note(`forma con enlaces: no pude armar el candado tomado para el respaldo (${e.code || e.message}): no medido`); }
+      finally {
+        fs.rmSync(lockDir, { recursive: true, force: true });
+        fs.rmSync(journal, { force: true });
+        if (target(harness) && path.resolve(target(harness)) !== path.resolve(now)) { try { fs.rmdirSync(harness); fs.symlinkSync(now, harness, 'junction'); } catch (_) { /* lo dice el hallazgo de arriba */ } }
+      }
+    } else rec.note(`forma con enlaces: harness no quedó en otra versión que ${activeTarget} (está en ${now}), o el candado ya estaba tomado: el respaldo con el candado no se midió`);
     // e2. la conversión a medias: harness ya es unión y previous sigue siendo una carpeta
     // TOMADA; con harness.js roto el respaldo no puede mover nada y no tiene que dejar la máquina sin harness
     try {

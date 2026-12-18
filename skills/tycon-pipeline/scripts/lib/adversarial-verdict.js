@@ -236,6 +236,103 @@ function pisoDeLaLente(l, piso) {
 }
 const desdeElPiso = (ms, piso) => Number.isFinite(ms) && (!Number.isFinite(piso) || ms >= piso);
 
+// Las tandas apartadas que quedan en `step-05b-probes-anteriores/`: alcanza para mirar por qué salió el pase anterior.
+const APARTADAS_QUE_QUEDAN = 3;
+const NOMBRE_DE_LENTE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** La hora más nueva de lo que hay en una carpeta (ella incluida), recorrida entera sin seguir enlaces; NaN si no se lee. */
+function ultimoCambio(dir) {
+  let max = NaN;
+  const ver = (p) => {
+    let st;
+    try { st = fs.lstatSync(p); } catch (_) { return; }
+    if (!(max >= st.mtimeMs)) max = st.mtimeMs;
+    if (!st.isDirectory()) return;
+    let hijos = [];
+    try { hijos = fs.readdirSync(p); } catch (_) { return; }
+    for (const h of hijos) ver(path.join(p, h));
+  };
+  ver(dir);
+  return max;
+}
+
+/**
+ * Aparta las pruebas de un pase para que el que sigue arranque en carpetas limpias. Las de cada lente tienen nombre fijo
+ * (`caza-<lente>` la del cazador, `<lente>-<n>` la de cada verificador) y la carpeta del pase de un camino corto es
+ * siempre la misma, así que sin esto el cazador siguiente encuentra la constancia del anterior: la herramienta de
+ * escribir del agente no pisa un archivo que no leyó, y si el cazador no reintenta queda la vieja y su lente sale «de un
+ * pase anterior» aunque haya corrido sus pruebas. Lo hace el arnés, no el cazador.
+ *
+ * `lentes`: null aparta todo `step-05b-probes` (un pase nuevo); una lista, sólo la carpeta del cazador de esas lentes
+ * («todas» es todo). Las de sus verificadores quedan: son la prueba de hallazgos que la repetición conserva y que
+ * `promote-probe` lleva a la suite. `anterioresA`: aparta sólo una carpeta sin nada cambiado desde esa hora (ms): la que escribió la repetición
+ * después del resultado que se juzga queda. Se mueven a `<RUN_DIR>/step-05b-probes-anteriores/<hora>/`, no se borran;
+ * quedan las últimas APARTADAS_QUE_QUEDAN tandas. Devuelve `{ apartadas, destino, falla }`; nunca tira.
+ */
+function apartarPruebas(runDir, { lentes = null, anterioresA = NaN, ahora = Date.now() } = {}) {
+  const res = { apartadas: [], destino: null, falla: null };
+  if (!runDir) return res;
+  // sólo carpetas propias: un enlace en el lugar de una de las dos haría mover, y después borrar, lo de otra carpeta
+  const tipo = (p) => { try { const st = fs.lstatSync(p); return st.isSymbolicLink() ? 'enlace' : st.isDirectory() ? 'carpeta' : 'otro'; } catch (_) { return null; } };
+  const probes = path.join(runDir, 'step-05b-probes');
+  const anteriores = path.join(runDir, 'step-05b-probes-anteriores');
+  const tipoProbes = tipo(probes);
+  if (tipoProbes === null) return res;
+  if (tipoProbes !== 'carpeta') { res.falla = `${probes} no es una carpeta propia (${tipoProbes}): no aparté nada`; return res; }
+  const tipoAnteriores = tipo(anteriores);
+  if (tipoAnteriores !== null && tipoAnteriores !== 'carpeta') { res.falla = `${anteriores} no es una carpeta propia (${tipoAnteriores}): no aparté nada`; return res; }
+  let nombres;
+  try { nombres = fs.readdirSync(probes); } catch (e) { res.falla = `no pude leer ${probes} (${e.code || e.message})`; return res; }
+  const todas = lentes === null || (Array.isArray(lentes) && lentes.includes('todas'));
+  const pedidas = todas ? [] : (Array.isArray(lentes) ? lentes : []).filter((k) => typeof k === 'string' && NOMBRE_DE_LENTE.test(k) && !k.includes('..'));
+  const deLasPedidas = (n) => pedidas.some((k) => n === `caza-${k}`);
+  const mover = nombres.filter((n) => (todas || deLasPedidas(n))
+    && (!Number.isFinite(anterioresA) || !(ultimoCambio(path.join(probes, n)) >= anterioresA)));
+  if (!mover.length) return res;
+  const destino = path.join(anteriores, new Date(ahora).toISOString().replace(/[:.]/g, '-'));
+  try { fs.mkdirSync(destino, { recursive: true }); } catch (e) { res.falla = `no pude armar ${destino} (${e.code || e.message}): quedaron sin apartar ${mover.join(', ')}`; return res; }
+  const quedaron = [];
+  let motivo = null;
+  for (const n of mover) {
+    try { fs.renameSync(path.join(probes, n), path.join(destino, n)); res.apartadas.push(n); } catch (e) { quedaron.push(n); motivo = motivo || e.code || e.message; }
+  }
+  if (quedaron.length) res.falla = `no pude apartar ${quedaron.join(', ')} de ${probes} (${motivo})`;
+  res.destino = res.apartadas.length ? destino : null;
+  // se borran sólo tandas con nombre de hora y que son carpetas propias
+  const TANDA = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+  try {
+    const tandas = fs.readdirSync(anteriores).filter((t) => TANDA.test(t) && tipo(path.join(anteriores, t)) === 'carpeta').sort();
+    for (const t of tandas.slice(0, Math.max(0, tandas.length - APARTADAS_QUE_QUEDAN))) fs.rmSync(path.join(anteriores, t), { recursive: true, force: true });
+  } catch (_) { /* las tandas viejas quedan: ocupan poco y no cuentan para ningún pase */ }
+  return res;
+}
+
+/**
+ * Al congelar un pase nuevo de una corrida: aparta todas sus pruebas (`apartarPruebas`), salvo que haya un pase en
+ * curso (`paseEnCurso`), cuyas carpetas pueden ser las de sus cazadores en marcha: ahí devuelve `{ enVuelo: true }`
+ * sin tocar nada.
+ */
+function apartarAlCongelar(marker, runDir, opts = {}) {
+  if (paseEnCurso(marker)) return { enVuelo: true, apartadas: [], destino: null, falla: null };
+  return apartarPruebas(runDir, opts);
+}
+
+/**
+ * ¿Hay un pase lanzado en la corrida que todavía no tiene resultado? El último lanzamiento (también un relanzamiento con
+ * resultados del anterior) sin un resultado del pase anotado desde su hora y sin su abandono firmado. Un lanzamiento sin
+ * fecha legible cuenta como en curso: no se sabe, y apartar lo de un pase vivo es peor que dejar lo viejo.
+ */
+function paseEnCurso(marker) {
+  const adv = marker && marker.adversarial;
+  if (!adv || typeof adv !== 'object') return false;
+  const skip = marker.adversarialSkip;
+  if (skip && typeof skip === 'object' && skip.abandonado === true && skip.runId === adv.runId) return false;
+  const desde = Date.parse(adv.launchedAt);
+  if (!Number.isFinite(desde)) return true;
+  const pases = Array.isArray(marker.adversarialPasses) ? marker.adversarialPasses : [];
+  return !pases.some((p) => p && p.tipo === '5b' && Date.parse(p.ts) >= desde);
+}
+
 // Un relleno es un campo vacío: el corredor estricto obliga a contestar todos los campos, y el cazador que no tiene qué
 // decir escribe «nada». 🔴 El guion del pase lleva una copia LITERAL (corre en una caja sin `require`):
 // tests/adversarial-verdict.test.js compara las dos.
@@ -720,7 +817,7 @@ function pisoDelPaseJuntado(desde, lanzamiento, previoEscrito) {
 }
 
 module.exports = {
-  SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion,
+  SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion, apartarPruebas, apartarAlCongelar,
   lanzamientoDelPase, anotarEscrito, horaDeEscrito, escribirResultado, esResultadoDelPase, veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };

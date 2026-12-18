@@ -42,7 +42,9 @@
  * El riesgo alto que suspende (`REGLAS_SUSPENDIDAS`, `cubreElRiesgo`): el de los controles y el del portón, el instalador
  * y sus migraciones. En esos repos guardarlo no pide revisores ni pase, el empuje sale sin carril y el camino corto lo
  * abre la coordinadora designada por delegación. Lo de producción que vive entre ellos (el freno de producción y su
- * registro, `sigueConPase`) sigue con revisores y pase.
+ * registro, `sigueConPase`) sigue con revisores y pase. Lo sensible de esas reglas (firmas y frenos) también lo abre, lo
+ * escribe y lo guarda el carril delegado, como el ok de guardar de una historia: una sola regla para los tres
+ * (skills/tycon-pipeline/scripts/lib/adhoc-list.js `sensibleFueraDeLaSuspension`, T-1609).
  */
 
 const fs = require('fs');
@@ -216,9 +218,10 @@ const FRENOS_SALTEADOS = Object.freeze({
  * Producción, seguridad y las demás reglas siguen como siempre.
  */
 const REGLAS_SUSPENDIDAS = Object.freeze(['controles', 'porton-instalador-migracion']);
-// lo de producción que vive entre los controles o el instalador (el freno de producción, sus copias y su registro): sigue
-// con revisores y pase aun suspendido. Sus pruebas no
-const RE_SIGUE_CON_PASE = Object.freeze([/(^|\/)prod-[^/]*$/i, /(^|\/)guard-record\.js$/i]);
+// lo de producción que vive entre los controles o el instalador (el freno de producción, sus copias y su registro, y los
+// guiones que despliegan, anotan el despliegue o deciden la vuelta atrás, risk-paths.js RE_CONTROL_GRAVE): sigue con
+// revisores y pase aun suspendido, y lo abre una persona (T-1609). Sus pruebas no
+const RE_SIGUE_CON_PASE = Object.freeze([/(^|\/)prod-[^/]*$/i, /(^|\/)guard-record\.js$/i, /^scripts\/ci\/(deploy-plugin|deploy-record|rollback-guard)\.sh$/i]);
 const RE_PRUEBA = /(^|\/)(tests?|__tests__)\//i;
 
 /** ¿El archivo `f` (ruta relativa o absoluta) es de producción, y sigue con pase aun suspendido? */

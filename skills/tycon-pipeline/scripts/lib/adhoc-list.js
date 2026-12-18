@@ -476,7 +476,7 @@ function sinUnaPersona({ reason, harness = true } = {}) {
  * familia (adhoc-suspension-sensitive.test.js) falla si aparece una que decide sola o una clave sin declarar.
  */
 const NEGATIVAS_DELEGADAS = Object.freeze({
-  'riesgo-alto': { conLaSuspension: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js, y lo sensible y producción quedan afuera (suspensionCubreLaLista)' },
+  'riesgo-alto': { conLaSuspension: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
   'de-fabrica': { conLaSuspension: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo' },
   motivo: { conLaSuspension: 'coordinadora', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
   'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
@@ -638,14 +638,13 @@ function suspensionCubreLaLista(lista, riesgo) {
     const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
   } catch (_) { return null; }
-  // lo sensible (firmas y frenos, save-ok.js `esSensible`) no lo cubre: el carril delegado no lo puede escribir (el
-  // freno de edición lo niega), así que el pedido va al dueño con su texto (T-1414). Lo del instalador sí: con la
-  // suspensión, los frenos del carril delegado lo exceptúan (story-gate-io.js `sinElInstalador`)
+  // lo sensible que la suspensión no cubre (`sensibleFueraDeLaSuspension`) lo deja afuera `suspensionRigeEnLaLista`
   return suspensionRigeEnLaLista(lista);
 }
 
 /**
- * ¿El modo suspendido del perfil rige en todos los repos de la lista, sin un archivo sensible? `{ hasta }` o null. Es la
+ * ¿El modo suspendido del perfil rige en todos los repos de la lista, sin un archivo sensible que no cubre
+ * (`sensibleFueraDeLaSuspension`)? `{ hasta }` o null. Es la
  * medida de `suspensionCubreLaLista` sin el riesgo: la usan las negativas del camino delegado (`negativaDelegada`), que
  * miran el pedido aunque la lista no tenga una ruta de riesgo alto. Lo que no se pudo leer es null: en duda, una persona.
  */
@@ -655,13 +654,32 @@ function suspensionRigeEnLaLista(lista) {
     const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
-    const { esSensible } = require('./save-ok.js');
-    const { RE_PORTON } = require('./risk-paths.js');
-    const sensible = (abs) => { const rel = path.relative(raizDe(abs), abs).split(path.sep).join('/'); return !RE_PORTON.test(rel) && esSensible(rel); };
+    // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
+    // delegado lo escriben y lo guardan (`sensibleFueraDeLaSuspension`), así no se abre un carril que después no escribe
+    const sensible = (abs) => sensibleFueraDeLaSuspension(path.relative(raizDe(abs), abs), raizDe(abs));
     if (lista.some(sensible)) return null;
     const susp = S.delPerfil();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
+}
+
+/**
+ * ¿`rel` (relativo a `repoRoot`) es sensible y sigue fuera del carril delegado aunque el modo suspendido rija en su repo?
+ * Una sola regla para abrir el carril (`suspensionCubreLaLista`), escribir (story-gate-io.js) y guardar (save-brake.js):
+ * lo sensible cuyo riesgo cubre la suspensión (los controles o el instalador, sin producción) lo abre, lo escribe y lo
+ * guarda también el carril delegado, como el ok de guardar de una historia, que suspendido la coordinadora firma también
+ * con lo sensible (delegated-signing.js, `save:sensible`). Sigue con una persona lo sensible de otra regla (producción,
+ * rutas sensibles, la superficie compartida) o cuya regla no se pudo medir (T-1609). Quien llama ya sabe que la
+ * suspensión rige en el repo. Sin la lista de lo sensible tira, como `esSensible`: quien llama dice que falta.
+ */
+function sensibleFueraDeLaSuspension(rel, repoRoot) {
+  const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
+  if (!require('./save-ok.js').esSensible(r)) return false;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const riesgo = require('./risk-paths.js').riesgoDeRuta(path.join(repoRoot, r), { repo: repoRoot });
+    return !(riesgo && riesgo.value && S.cubreElRiesgo(riesgo.rule, [r]));
+  } catch (_) { return true; }
 }
 
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
@@ -1046,5 +1064,5 @@ module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
