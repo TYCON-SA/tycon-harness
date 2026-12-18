@@ -1578,14 +1578,17 @@ function preparado(m, salientes = [], home) {
   }
   let repos;
   try { repos = reposDe(m); } catch (e) { return { texto: textoNoComprobado(`los repos de la corrida: ${e.message}`) }; }
-  const enLaFoto = new Set(fotos.map((f) => f.repo));
-  for (const r of repos) if (!enLaFoto.has(r) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
+  // la foto y la corrida pueden nombrar el mismo repo escrito de otra forma (en Windows, `D:/a/…` y `D:\a\…`): se
+  // comparan como las compara el sistema
+  const { pathKey, samePath } = require('./path-resolver.js');
+  const enLaFoto = new Set(fotos.map((f) => pathKey(f.repo)));
+  for (const r of repos) if (!enLaFoto.has(pathKey(r)) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
   for (const s of salientes) {
     if (!s || (!s.origen && !s.remoto)) continue;
     let raiz = null;
     try { raiz = s.dir ? so.raizDe(s.dir) : null; } catch (_) { raiz = null; }
     // un pull request sale del repo donde se abre; sin ubicarlo, de cualquiera de la foto
-    const deLaFoto = fotos.filter((f) => !raiz || f.repo === raiz);
+    const deLaFoto = fotos.filter((f) => !raiz || samePath(f.repo, raiz));
     // la rama remota que se lee es la del repo de la foto: un pedido que se abre desde otro repo no sale de esa rama
     if (s.remoto && raiz && !deLaFoto.length) continue;
     for (const f of deLaFoto.length ? deLaFoto : fotos) {

@@ -1304,6 +1304,24 @@ function markReserveLaunched({ home = require('os').homedir(), sid, now = Date.n
   return Boolean(r.value);
 }
 
+/**
+ * Pasa la reserva de la sesión `from` a la sesión `to`: la misma sesión retomada con otro número (relaunch --model,
+ * T-1553). Lo de quien la puso no cambia; sí para quién es: `to` si era para `from`, o la puesta por `from` para lo suyo
+ * queda puesta por `to`. true si la pasó; false sin reserva de `from`.
+ */
+function moveReserve({ home = require('os').homedir(), from, to } = {}) {
+  if (!from || !to || from === to) return false;
+  const file = reserveFile(home);
+  const r = underLock(file, () => {
+    const cur = readTurn(file);
+    const rel = reserveRelation(cur, from);
+    if (rel === 'for') { writeWhole(file, { ...cur, to, toSession: sessionName(home, to) }); return true; }
+    if (rel === 'own') { writeWhole(file, { ...cur, sid: to, session: sessionName(home, to) }); return true; }
+    return false;
+  });
+  return Boolean(r.value);
+}
+
 /** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */
 function releaseReserve({ home = require('os').homedir(), env = process.env, arnes } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
@@ -2133,6 +2151,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, moveReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

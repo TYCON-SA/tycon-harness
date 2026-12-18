@@ -114,7 +114,8 @@ function argsDelPaseDelCarril(marker) {
   const repos = enVuelo && mismosRepos(enVuelo.repos) ? enVuelo.repos : raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) }));
   if (!enVuelo) {
     const { sello } = ab.constanciaDelCarril(a);
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() } });
+    // lanzar el pase renueva el carril (T-1562): sin esto, un pase largo lo dejaba vencer
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() }, lastTouch: nowIso() });
   }
   process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
 }
@@ -253,7 +254,7 @@ function salteoDelCaminoCorto() {
   }
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
-  } });
+  }, lastTouch: nowIso() });
   appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, constancia: p.linea.huella });
   console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, constancia: p.linea.huella }, null, 2));
 }
@@ -468,7 +469,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
     ...constancia, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
-  } });
+  }, lastTouch: nowIso() });
   if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
   console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella: constancia.huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
 }

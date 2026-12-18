@@ -17,7 +17,9 @@
  *   · el marcador de `live-fire.js` es un guion de Node, no un `.sh`;
  *   · las tres formas de una ruta de Windows, y que `missing-path-notice.js` no le pide la carpeta de usuario a la
  *     variable `HOME` (con un testigo sobre el entorno del proceso, no leyendo el fuente);
- *   · un caso que no se pudo medir vuelve «no medido», y el auditor de vacuidad no lo cuenta como «prueba algo».
+ *   · un caso que no se pudo medir vuelve «no medido», y el auditor de vacuidad no lo cuenta como «prueba algo»;
+ *   · fuera de Windows el gancho no cuelga de quien corre el banco (la ventana de permiso mira los procesos de arriba, y
+ *     la CI no tiene una sesión arriba), y el corte por tiempo lo mata con sus hijos.
  *
  * La plataforma se inyecta por parámetro (`ctx.platform`): no se toca `process.platform`. No usa bash para armar
  * nada; el bash que lanza es el que el propio banco encuentra. En un Windows de verdad no inyecta: mide el real.
@@ -723,6 +725,58 @@ test('T19d4 Bench_Portable_KnownGapOnlyForItsReason — un rojo conocido lo es s
   r = run('--only', 'fails-for-its-reason', '--baseline', 'check');
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.doesNotMatch(r.stdout, /REGRESIÓN vs baseline/);
+});
+
+// Un gancho que dice si quien corre el banco está entre sus procesos de arriba, y anota su número de proceso (para ver
+// después que el corte por tiempo no lo dejó vivo). Sin rutas en la salida: compara y dice.
+const TREE_HOOK = [
+  "'use strict';",
+  "const { execFileSync } = require('child_process');",
+  "const fs = require('fs');",
+  "fs.readFileSync(0);",
+  "if (process.env.PROCESS_ID_FILE) fs.writeFileSync(process.env.PROCESS_ID_FILE, String(process.pid));",
+  "const buscado = Number(process.env.BENCH_RUNNER_PROCESS);",
+  "let p = process.ppid; let arriba = false; let vueltas = 0;",
+  "while (p > 1 && vueltas++ < 64) { if (p === buscado) arriba = true; p = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(p)], { encoding: 'utf8' }).trim()) || 0; }",
+  "console.log(arriba ? 'QUIEN-CORRE-ARRIBA' : 'FUERA-DEL-ARBOL');",
+  "if (process.env.HOOK_SLEEP_MS) setTimeout(() => {}, Number(process.env.HOOK_SLEEP_MS));",
+  '',
+].join('\n');
+
+test('Bench_FueraDelArbol @fix-T-1549 — fuera de Windows el gancho no cuelga de quien corre el banco, como en la CI; el corte por tiempo lo mata', { skip: ON_WINDOWS && 'en Windows un huérfano no cambia de padre: el banco lanza el gancho como siempre' }, () => {
+  // 🔴 EL CASO. La ventana de permiso busca a la herramienta entre los procesos de arriba del freno. Corrido desde una
+  // sesión de Claude Code, el gancho colgaba de ella y 19 casos de firmas salían rojos en una Mac y verdes en la CI.
+  // Acá quien corre el banco es esta prueba: el gancho no la tiene que ver arriba
+  const dir = tempDir('tycon-bench-arbol-');
+  const script = path.join(dir, 'arbol.js');
+  fs.writeFileSync(script, TREE_HOOK);
+  const hook = { hook: 'arbol', script, event: 'PreToolUse' };
+  const r = runner.runCase('claude', hook, {
+    id: 'fuera-del-arbol', type: 'must-emit', env: { BENCH_RUNNER_PROCESS: String(process.pid) }, stdin: { tool_name: 'Bash', tool_input: { command: 'echo hola' } },
+    expect: { stdout_re: ['^FUERA-DEL-ARBOL$'] },
+  });
+  assert.deepStrictEqual(r.failures, [], 'el gancho cuelga del sistema, no de quien corre el banco');
+  // el corte por tiempo sigue siendo «no medido», y el gancho no queda vivo
+  const pidFile = path.join(dir, 'pid');
+  // stable-data: el reloj mide cuánto tardó el corte y cuánto se espera a que el sistema recoja al gancho; ninguna fecha
+  // entra en lo que se compara
+  const t = Date.now();
+  const lento = runner.runCase('claude', hook, {
+    id: 'se-pasa-del-tiempo', type: 'must-emit', timeout_s: 1, env: { BENCH_RUNNER_PROCESS: String(process.pid), PROCESS_ID_FILE: pidFile, HOOK_SLEEP_MS: '60000' }, stdin: {},
+    expect: { stdout_re: ['^FUERA-DEL-ARBOL$'] },
+  });
+  assert.strictEqual(lento.nomedido, true, `un gancho que no termina es «no medido»: ${JSON.stringify(lento)}`);
+  assert.ok(Date.now() - t < 30000, 'el corte llegó a tiempo (dos intentos de un segundo)');
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 1, 'el gancho anotó su número de proceso');
+  // el sistema lo recoge unos milisegundos después del corte: se mira hasta 5 s
+  const vivo = () => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+  const hasta = Date.now() + 5000;
+  while (vivo() && Date.now() < hasta) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  assert.strictEqual(vivo(), false, 'el gancho cortado no quedó vivo');
+  // un intérprete que no está se dice como antes: el error del lanzamiento, no un rojo del control
+  const sinInterprete = runner.lanzarGancho('no-existe-en-ningun-path', [], { input: '', cwd: dir, env: { PATH: dir }, timeout: 1000 });
+  assert.strictEqual(sinInterprete.error && sinInterprete.error.code, 'ENOENT');
 });
 
 test('T19e Bench_Portable_BaselineSame — la línea de base se escribe y se compara como siempre, y un verde que se pone rojo se ve', () => {

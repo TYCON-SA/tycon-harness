@@ -62,6 +62,7 @@ applier_by() { local root="$1"; shift; harness_lab_isolated bash "$root/scripts/
 #   order     «evento|matcher|archivo», uno por línea y en el orden del archivo (sin la carpeta: por dónde se llegó no cuenta)
 #   naming    cuántos comandos traen ese texto (con un evento después del texto, sólo los de ese evento: un guion puede
 #             estar registrado en dos, como session-collision-guard.js con su aviso siempre y su freno opcional)
+#   both      cuántos comandos traen los dos textos (un freno dentro de la entrada única de los frenos de consola)
 cat > "$BASE/census.py" <<'PY'
 import collections, json, os, re, sys
 path, mode = sys.argv[1], sys.argv[2]
@@ -80,10 +81,12 @@ for ev, bucket in (s.get("hooks") or {}).items():
             order.append("%s|%s|%s" % (ev, matcher, os.path.basename(q.group(1)) if q else cmd))
             if mode == "naming" and sys.argv[3] in cmd and (len(sys.argv) < 5 or ev == sys.argv[4]):
                 naming += 1
+            if mode == "both" and sys.argv[3] in cmd and sys.argv[4] in cmd:
+                naming += 1
 if mode == "total": print(total)
 elif mode == "repeated": print(sum(v - 1 for v in seen.values() if v > 1))
 elif mode == "order": print("\n".join(order))
-elif mode == "naming": print(naming)
+elif mode in ("naming", "both"): print(naming)
 else: sys.exit(2)
 PY
 census() { python3 "$BASE/census.py" "$TYCON_SETTINGS_PATH" "$@"; }
@@ -125,11 +128,15 @@ if runs CASE; then
     || bad "CASE por la otra caja (rc $RC): $(census total) hooks (eran ${N}), $(census repeated) registrados dos veces: $(printf '%s\n' "$OUT" | grep -m1 'instalé' | cut -c1-200)"
   cp "$BASE/case-before.json" "$TYCON_SETTINGS_PATH"
 
-  # un interruptor apagado por una ruta saca el hook que registró la otra; al prenderlo vuelve UNA vez y en su lugar
+  # un interruptor apagado por una ruta saca el hook que registró la otra; al prenderlo vuelve UNA vez y en su lugar.
+  # Cuando la instalación lo pone dentro de la entrada única de los frenos de consola (pre-bash.js), apagarlo saca al
+  # miembro y la entrada queda con los demás frenos: la cuenta no baja. Registrado solo, se va su hook y baja uno
+  EXPECT="$((N - 1))"; DONDE="su hook"
+  [ "$(census both '/safety-guard-pre.sh"' '/pre-bash.js"')" = 1 ] && { EXPECT="$N"; DONDE="su lugar en la entrada única (que queda)"; }
   TYCON_SAFETY_GUARD=0 applier_by "$OTHER" >/dev/null 2>&1; RC=$?
-  [ "$RC" = 0 ] && [ "$(census naming '/safety-guard-pre.sh"')" = 0 ] && [ "$(census total)" = "$((N - 1))" ] \
-    && ok "CASE el interruptor apagado por la otra caja saca el hook que había registrado la carpeta del clon" \
-    || bad "CASE el interruptor por la otra caja (rc $RC): safety-guard-pre.sh sigue $(census naming '/safety-guard-pre.sh"') vez/veces, $(census total) hooks"
+  [ "$RC" = 0 ] && [ "$(census naming '/safety-guard-pre.sh"')" = 0 ] && [ "$(census total)" = "$EXPECT" ] \
+    && ok "CASE el interruptor apagado por la otra caja saca lo que había registrado la carpeta del clon: ${DONDE}" \
+    || bad "CASE el interruptor por la otra caja (rc $RC): safety-guard-pre.sh sigue $(census naming '/safety-guard-pre.sh"') vez/veces, $(census total) hooks (se esperaban ${EXPECT}: ${DONDE})"
   applier_by "$OTHER" >/dev/null 2>&1; RC=$?
   [ "$RC" = 0 ] && [ "$(census naming '/safety-guard-pre.sh"')" = 1 ] && [ "$(census total)" = "$N" ] && [ "$(census repeated)" = 0 ] && [ "$(census order)" = "$ORDER_BEFORE" ] \
     && ok "CASE …y prendido de nuevo por la otra caja vuelve una vez, en su lugar de siempre (reconoce como del arnés los que registró la otra ruta)" \
