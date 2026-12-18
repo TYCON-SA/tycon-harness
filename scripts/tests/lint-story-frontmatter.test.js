@@ -755,3 +755,96 @@ test('T52 FilesToModify_GitColgado_ElRespaldoTieneTopeTotal: con git colgado, el
   // lo que no se pudo mirar no se da por inventado
   assert.strictEqual(r.code, 0, r.out);
 });
+
+// ── La historia mudada de otro repo (T-1401) ─────────────────────────────────────────────────────────────────────────
+// Un producto pasa historias cerradas de un repo a otro con su texto igual, y el commit trae el manifiesto de la mudanza
+// (`.tycon/story-moves/<nombre>.json`). La historia no nace en este commit: no le tocan las reglas de una nueva. Con otra
+// huella, el manifiesto no acepta nada y la historia vuelve a sus reglas.
+// 🔴 Falla con: `nace` sin mirar el manifiesto del índice (la mudanza real frenaba 8 historias cerradas en el origen).
+test('Mudanza_ConManifiestoDelCommit_NoNace @T-1401', () => {
+  const { proj } = productoConCodigo();
+  const rel = 'specs/story-9.7-mudada.md';
+  const abs = story(proj, rel, [
+    'story: "9.7"', 'epic: 9', 'status: done',
+    'followup_of:', '  - id: "1.1"', '    type: "fix"',
+    'pipelines:', '  - name: A', '    status: done', '    acs_pending: [2]',
+  ]);
+  const huellaDe = (p) => require('crypto').createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  const manifiesto = (sha) => JSON.stringify({ v: 1, source: { repo: 'acme/backend', commit: 'a'.repeat(40) }, files: [{ path: rel, from: 'specs/9.7.md', sha256: sha }] });
+  gitT(proj, 'add', rel);
+  // sin manifiesto: nace, y frena por la tanda cerrada con pendientes (la primera regla que la para)
+  let r = run([abs], proj);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /este commit cierra en `done` una tanda/);
+  // con el manifiesto del mismo commit y la huella del archivo: no nace; lo que trae del origen se avisa
+  write(proj, '.tycon/story-moves/acme.json', manifiesto(huellaDe(abs)));
+  gitT(proj, 'add', '.tycon');
+  r = run([abs], proj);
+  assert.strictEqual(r.code, 0, `la historia mudada no frena\n${r.out}`);
+  assert.doesNotMatch(r.out, /este commit cierra en `done`/, 'la tanda viene así del origen: no la introduce este commit');
+  assert.match(r.out, /story\(s\) con seguimiento .*sin causa declarada/, 'la causa que falta se avisa como en una vieja');
+  // con otra huella, el manifiesto no acepta ninguna: vuelve a sus reglas
+  write(proj, '.tycon/story-moves/acme.json', manifiesto('0'.repeat(64)));
+  gitT(proj, 'add', '.tycon');
+  assert.strictEqual(run([abs], proj).code, 1, 'un manifiesto que no coincide no la tapa');
+  // un manifiesto que ya estaba commiteado no acepta historias de este commit
+  write(proj, '.tycon/story-moves/acme.json', manifiesto(huellaDe(abs)));
+  gitT(proj, 'add', '.tycon');
+  commit(proj, '-m', 'el manifiesto entra solo', '--', '.tycon');
+  assert.strictEqual(run([abs], proj).code, 1, 'el manifiesto de otro commit no cuenta');
+});
+
+// Los otros dos pedidos del portón (T-1401): el número de la historia no estaba en el repo, y el commit no trae evidencia
+// suya que el manifiesto no nombre. Y el manifiesto cuenta sólo si entra en el commit: con `git commit -- <archivo>`
+// git arma un índice aparte (GIT_INDEX_FILE), y lo preparado fuera de ese commit no cuenta.
+// 🔴 Falla con: `mudadasDelIndice` que mira sólo la huella, o la lectura del índice del repo en lugar del índice del commit.
+test('Mudanza_NumeroRepetido_EvidenciaAfuera_IndiceDelCommit_VuelvenASusReglas @T-1401', () => {
+  const huellaDe = (p) => require('crypto').createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  const fm = (n) => ['story: "' + n + '"', 'epic: 9', 'status: done', 'pipelines:', '  - name: A', '    status: done', '    acs_pending: [2]'];
+  const manifiesto = (pares) => JSON.stringify({ v: 1, source: { repo: 'acme/backend', commit: 'b'.repeat(40) }, files: pares.map(([p, abs]) => ({ path: p, from: p, sha256: huellaDe(abs) })) });
+  // un número que ya estaba en el repo: el portón no la acepta como mudada, y el lint tampoco
+  {
+    const { proj } = productoConCodigo();
+    story(proj, 'specs/story-9.7-vieja.md', ['story: "9.7"', 'epic: 9', 'status: done']);
+    gitT(proj, 'add', 'specs');
+    commit(proj, '-m', 'la vieja');
+    const rel = 'specs/story-9.7-otra.md';
+    const abs = story(proj, rel, fm('9.7'));
+    write(proj, '.tycon/story-moves/acme.json', manifiesto([[rel, abs]]));
+    gitT(proj, 'add', rel, '.tycon');
+    assert.strictEqual(run([abs], proj).code, 1, 'un número que ya estaba no cuenta como mudada');
+  }
+  // evidencia suya en el commit que el manifiesto no nombra: vuelve a sus reglas; nombrada en el manifiesto, cuenta
+  {
+    const { proj } = productoConCodigo();
+    const rel = 'specs/story-9.8-mudada.md';
+    const abs = story(proj, rel, fm('9.8'));
+    const ev = '.advisors/dod-runtime/9.8-smoke.md';
+    const absEv = write(proj, ev, '# smoke\nPASS\n');
+    write(proj, '.tycon/story-moves/acme.json', manifiesto([[rel, abs]]));
+    gitT(proj, 'add', rel, ev, '.tycon');
+    assert.strictEqual(run([abs], proj).code, 1, 'la evidencia fuera del manifiesto la devuelve a sus reglas');
+    write(proj, '.tycon/story-moves/acme.json', manifiesto([[rel, abs], [ev, absEv]]));
+    gitT(proj, 'add', '.tycon');
+    const r = run([abs], proj);
+    assert.strictEqual(r.code, 0, `con su evidencia en el manifiesto, cuenta como mudada\n${r.out}`);
+  }
+  // el índice del commit (GIT_INDEX_FILE) sin el manifiesto: no cuenta, aunque el índice del repo lo tenga
+  {
+    const { proj } = productoConCodigo();
+    const rel = 'specs/story-9.9-mudada.md';
+    const abs = story(proj, rel, fm('9.9'));
+    write(proj, '.tycon/story-moves/acme.json', manifiesto([[rel, abs]]));
+    gitT(proj, 'add', rel, '.tycon');
+    assert.strictEqual(run([abs], proj).code, 0, 'con el manifiesto en el índice, cuenta');
+    const indice = path.join(proj, '.git', 'indice-del-commit');
+    const conIndice = { ...GIT_ENV, GIT_INDEX_FILE: indice };
+    execFileSync('git', ['read-tree', 'HEAD'], { cwd: proj, env: conIndice });
+    execFileSync('git', ['add', rel], { cwd: proj, env: conIndice });
+    const r = runConEnv([abs], proj, { ...process.env, GIT_INDEX_FILE: indice });
+    assert.strictEqual(r.code, 1, `el manifiesto fuera del commit no cuenta\n${r.out}`);
+    // un índice del commit que no se puede leer no cae al del repo, que sí tiene el manifiesto: no cuenta
+    const roto = runConEnv([abs], proj, { ...process.env, GIT_INDEX_FILE: path.join(proj, '.git', 'no-esta') });
+    assert.strictEqual(roto.code, 1, `sin el índice del commit, ninguna historia cuenta como mudada\n${roto.out}`);
+  }
+});

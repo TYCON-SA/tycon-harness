@@ -230,6 +230,15 @@ The gate's output lists the moved stories with their source, and in `--json` the
 level is "recorded run", never "verified by the server": the server checks that what arrives matches the manifest; the
 pull request's approval vouches that the manifest tells the truth about the source.
 
+**The move's commit recognizes it too.** The commit's story lint (`scripts/lib/lint-story-frontmatter.js`, the one the
+target repo's `pre-commit` runs) reads the same manifest with the same criterion (`scripts/lib/story-move.js`): a story
+named by a manifest added in that commit, new in the repo and with its fingerprint, with a number the repo did not have
+and no evidence of its own outside the manifest, is not "born" in that commit. The manifest that counts is the one in
+that commit: with `git commit -- <file>`, one staged apart does not. The
+rules of a new story (the cause of a follow-up, the files to modify, a batch closed in `done` with pending items) are
+warned about as for an old one, instead of stopping the commit. Without the manifest in the commit, or with a file that
+does not match, the story goes back to its rules.
+
 **What does not move this way.** `approvals.jsonl` files with manual lines are signed records: in the new repo they ask
 for their dialog (`constancia-sin-cuadro`), and no manifest covers that rule. A moved story does not need them, because
 the gate does not ask it for the approvals record: they stay in the source.

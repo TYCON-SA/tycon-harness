@@ -86,7 +86,8 @@
 # 🔴 No corre el detector de la publicación (necesita la lista privada del equipo, que no viaja) y no lee ningún secreto.
 #    Sin --clean-machine no llama a ningún servicio. Con --clean-machine, la prueba de la máquina limpia baja de estos
 #    servicios, todos públicos y sin credenciales:
-#      · Docker Hub y el registro de Microsoft — las imágenes base (Node; el SDK de .NET, para el paquete del stack)
+#      · el espejo público de AWS (public.ecr.aws) y el registro de Microsoft — las imágenes base (Node; el SDK de .NET,
+#        para el paquete del stack)
 #      · el repositorio de paquetes de Debian — git, Python, los certificados y la biblioteca ICU que pide .NET
 #      · GitHub — el plugin de ejemplo y las skills de terceros
 #      · NuGet — los paquetes del plugin de ejemplo
