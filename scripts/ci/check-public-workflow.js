@@ -1004,7 +1004,30 @@ function qualityStep(lines) {
   return heads.length === 1 ? [heads[0], ...blockOf(lines, lines.indexOf(heads[0]))] : [];
 }
 
+// un paso que baja algo de la red con una herramienta que no reintenta sola: un corte de un minuto del otro lado tiraba el
+// pedido de la cola (T-1555, sum.golang.org). `go install` va dentro de `for intento in 1 2 3; do … && break`; curl,
+// wget e Invoke-WebRequest llevan su propio reintento. npm reintenta solo (fetch-retries). Vale para todos los workflows
+const NETWORK_RETRY = {
+  id: 'network-retry',
+  check(lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.code) continue;
+      const where = `(línea ${l.n}); un corte de la red del otro lado tira el pedido de la cola (T-1555)`;
+      if (/\bgo install\b/.test(l.body)) {
+        const loop = lines.slice(Math.max(0, i - 3), i).some((p) => p.code && p.body === 'for intento in 1 2 3; do');
+        if (!loop || !/ && break$/.test(l.body)) return `\`go install\` sin reintento ${where}: va dentro de \`for intento in 1 2 3; do … && break\``;
+      }
+      if (/\bcurl\b/.test(l.body) && !/\s--retry\s+\d/.test(l.body)) return `\`curl\` sin \`--retry N\` ${where}`;
+      if (/\bwget\b/.test(l.body) && !/\s--tries=\d/.test(l.body)) return `\`wget\` sin \`--tries=N\` ${where}`;
+      if (/\b(Invoke-WebRequest|iwr)\b/.test(l.body) && !/\s-MaximumRetryCount\s+\d/.test(l.body)) return `\`Invoke-WebRequest\` sin \`-MaximumRetryCount N\` ${where}`;
+    }
+    return null;
+  },
+};
+
 const RULES = [
+  NETWORK_RETRY,
   {
     id: 'triggers',
     check(lines) {
@@ -1456,6 +1479,7 @@ const RULES = [
  * está en el paso que publica la versión de la semana (`isWeeklyReleaseToken`): en cualquier otro lado es rojo.
  */
 const TAGGER_RULES = [
+  NETWORK_RETRY,
   ...RULES.filter((r) => ['pull-request-target', 'secrets', 'uses-by-sha'].includes(r.id)).map((r) => (r.id !== 'secrets' ? r : {
     id: r.id,
     check: (lines, text) => r.check(lines.filter((_l, i) => !isWeeklyReleaseToken(lines, i)), text),
@@ -1474,6 +1498,7 @@ const TAGGER_RULES = [
  * (cuándo corre, qué permisos pide, qué npm instala, cómo publica) y su forma exacta.
  */
 const PUBLISHER_RULES = [
+  NETWORK_RETRY,
   ...RULES.filter((r) => ['pull-request-target', 'secrets', 'uses-by-sha'].includes(r.id)),
   {
     id: 'publisher-trigger',
@@ -1547,6 +1572,7 @@ const PUBLISHER_RULES = [
  * (`permissions` con sólo `contents: read`, `fetch-depth: 0`) no se le piden.
  */
 const SCANNING_RULES = [
+  NETWORK_RETRY,
   ...RULES.filter((r) => ['pull-request-target', 'secrets', 'uses-by-sha'].includes(r.id)),
   {
     id: 'scanning-trigger',
@@ -1606,6 +1632,7 @@ const SCANNING_RULES = [
  * qué permisos pide, qué partes corre) y su forma exacta.
  */
 const NIGHTLY_RULES = [
+  NETWORK_RETRY,
   ...RULES.filter((r) => ['pull-request-target', 'secrets', 'uses-by-sha'].includes(r.id)),
   {
     id: 'nightly-trigger',
