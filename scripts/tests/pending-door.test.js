@@ -14,6 +14,7 @@
  * T18 a T21: tomar una ficha (T-956).
  * T27 a T32: soltar, pasar y anotar una ficha, y la oficina que no la toma por nombrarla (T-1014).
  * T33 a T35: la ficha con las notas llenas no rechaza una nota: las más viejas pasan al historial de la máquina (T-1399).
+ * T43 a T45: atar una ficha que ya existe a una historia, o desatarla, sin cerrarla (T-1601).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -1368,4 +1369,112 @@ test('T42 Pendientes_CarrerasConElSitio @T-1532 @T-1536 @T-1537 @T-1547: un alta
     assert.match(BR.porElHijo(a.stateDir, ['queue']).lines.join('\n'), /la cola está vacía/);
     assert.strictEqual(delSitio().find((r) => r.id === 'T-2').quien, 'Carpincho (maquina-a)');
   } finally { await sitio.cerrar(); }
+});
+
+test('T43 Pendientes_AtarUnaFichaAUnaHistoria @T-1601: una ficha abierta se ata a una historia sin cerrarla ni cambiar su dueño ni su detalle; una nota firmada dice el cambio; se cambia de historia y se desata con null; ya atada no escribe; una cerrada no se ata; los argumentos fuera de forma se rechazan; con otra plataforma no se intenta', async () => {
+  const m = maquina();
+  const a = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-suelta', title: 'Ficha suelta', detail: 'lo que falta' }, m);
+  const id = a.value.id;
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Aimar-4', machine: 'macmini' }, m)).ok, true);
+  const ficha = async () => (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  // atarla: sigue abierta, con su dueño y su detalle, y la lista la da con su historia
+  const r1 = await PD.run('pending.link', { id, story: '10.3', session: 'Mas-7' }, { ...m, now: NOTA_AT });
+  assert.deepStrictEqual(r1.value, { id, story: '10.3', linked: true }, JSON.stringify(r1));
+  let p = await ficha();
+  assert.deepStrictEqual([p.story, p.detail, p.quien, p.state], ['10.3', 'lo que falta', 'Aimar-4 (macmini)', 'abierto']);
+  assert.deepStrictEqual(p.notas, [{ cuando: '12/12 20:40', autor: 'Mas-7', texto: 'la ató a la historia 10.3' }]);
+  assert.deepStrictEqual(PD.deLaHistoria((await PD.run('pending.list', {}, m)).value, '10.3').map((x) => x.id), [id]);
+  // repetirlo no escribe otra nota
+  assert.deepStrictEqual((await PD.run('pending.link', { id, story: '10.3', session: 'Mas-7' }, m)).value, { id, story: '10.3', linked: false });
+  assert.strictEqual((await ficha()).notas.length, 1);
+  // pasarla a otra historia: la de antes ya no la encuentra
+  const r2 = await PD.run('pending.link', { id, story: '10.4', session: 'Mas-7' }, { ...m, now: NOTA_AT + 60000 });
+  assert.deepStrictEqual(r2.value, { id, story: '10.4', linked: true, antes: '10.3' });
+  const lista = (await PD.run('pending.list', {}, m)).value;
+  assert.deepStrictEqual([PD.deLaHistoria(lista, '10.3').length, PD.deLaHistoria(lista, '10.4').length], [0, 1]);
+  assert.strictEqual((await ficha()).notas[1].texto, 'la ató a la historia 10.4 (antes, a la 10.3)');
+  // desatarla con null: sin historia, y la nota lo dice; una nota que nombra la historia no la vuelve a atar
+  const r3 = await PD.run('pending.link', { id, story: null, session: 'Mas-7' }, { ...m, now: NOTA_AT + 120000 });
+  assert.deepStrictEqual(r3.value, { id, story: null, linked: true, antes: '10.4' });
+  p = await ficha();
+  assert.deepStrictEqual([p.story, p.detail, p.notas.length, p.notas[2].texto], [undefined, 'lo que falta', 3, 'la desató de la historia 10.4']);
+  assert.deepStrictEqual((await PD.run('pending.link', { id, story: null, session: 'Mas-7' }, m)).value, { id, story: null, linked: false });
+  // una creada con su historia también se cambia; una creada sin detalle se ata igual
+  const b = await PD.run('pending.create', { kind: 'deuda', key: 'DEF-con-historia', title: 'Con historia', story: '8.2' }, m);
+  assert.deepStrictEqual((await PD.run('pending.link', { id: b.value.id, story: '10.1', session: 'Mas-7' }, m)).value, { id: b.value.id, story: '10.1', linked: true, antes: '8.2' });
+  const c = await PD.run('pending.create', { kind: 'propuesta-guia', key: 'G-pelada', title: 'Sin nada' }, m);
+  assert.strictEqual((await PD.run('pending.link', { id: c.value.id, story: '10.1', session: 'Mas-7' }, m)).value.linked, true);
+  assert.deepStrictEqual(PD.deLaHistoria((await PD.run('pending.list', {}, m)).value, '10.1').map((x) => x.id).sort(), [b.value.id, c.value.id].sort());
+  // argumentos: la historia sin espacios, dicha a propósito (null la desata), y la sesión
+  for (const args of [{ id, session: 'Mas-7' }, { id, story: '10 3', session: 'Mas-7' }, { id, story: '', session: 'Mas-7' }, { id, story: 'x'.repeat(81), session: 'Mas-7' }, { id, story: '10.3' }, { id, story: '10.3', session: 'a (b)' }, { story: '10.3', session: 'Mas-7' }]) {
+    assert.strictEqual((await PD.run('pending.link', args, m)).reason, 'rechazado', JSON.stringify(args));
+  }
+  // una cerrada no se ata, ni una que no está
+  await PD.run('pending.close', { id: c.value.id, outcome: 'hecho', reason: 'x' }, m);
+  assert.strictEqual((await PD.run('pending.link', { id: c.value.id, story: '10.2', session: 'Mas-7' }, m)).reason, 'no_encontrado');
+  assert.strictEqual((await PD.run('pending.link', { id: 'T-999', story: '10.2', session: 'Mas-7' }, m)).reason, 'no_encontrado');
+  // con los pendientes en otra plataforma, no se intenta
+  const fuera = await PD.run('pending.link', { id: 'T-1', story: '10.2', session: 'Mas-7' }, { connector: 'github', place: { repo: 'a/b' } });
+  assert.deepStrictEqual([fuera.reason, /tablero/.test(fuera.detail)], ['no_soportado', true]);
+});
+
+test('T44 Pendientes_AtarUnaFicha_SoloDiceAtadaSiLaRelee @T-1601: con un tablero que no escribe, que falla o que escribe otra nota en el medio, nunca dice atada; y pide no dejarla en la cola', async () => {
+  const m = maquina();
+  const Real = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-atar-relee', title: 'Para releer' }, m)).value.id;
+  const pedidos = [];
+  const con = (set) => ({ ...Real, set: (sdir, i, pares, o) => { pedidos.push(o); return set(sdir, i, pares, o); } });
+  const atar = (board) => PD.run('pending.link', { id, story: '10.3', session: 'Mas-7' }, { ...m, board });
+  let r = await atar(con(() => ({ code: 0, lines: ['✅'] })));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.strictEqual(pedidos[0].sinCola, true, 'sin red no la deja en la cola');
+  assert.deepStrictEqual(Object.keys(pedidos[0].visto).sort(), ['estado', 'nota']);
+  r = await atar(con(() => ({ code: 2, lines: ['⛔ sin red'] })));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado']);
+  r = await atar(con(() => ({ code: 1, lines: ['⛔ no sé si el sitio lo aplicó'] })));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido']);
+  // con el sitio, una escritura fallada que no se ve al releer no se sabe: no es un «no la ató»
+  r = await PD.run('pending.link', { id, story: '10.3', session: 'Mas-7' }, { ...m, conSitio: true, board: con(() => ({ code: 1, lines: ['⛔ board.js no corrió (spawnSync node ETIMEDOUT)'] })) });
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  r = await atar(con((sdir, i, _p, o) => Real.set(sdir, i, ['nota=[nota 17/12 10:00, Guanaco] de otra'], o)));
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido']);
+  assert.match(r.detail, /otra sesión la cambió/);
+  // la escritura que entró aunque la respuesta se cortó: al releer está, y es atada
+  r = await atar(con((sdir, i, pares, o) => { Real.set(sdir, i, pares, o); return { code: 1, lines: ['⛔ board.js no corrió (spawnSync node ETIMEDOUT)'] }; }));
+  assert.deepStrictEqual(r.value, { id, story: '10.3', linked: true }, JSON.stringify(r));
+});
+
+test('T45 Pendientes_Comando_Atar @T-1601: el comando ata varias fichas a la vez sin cerrarlas, list --story las muestra, --story none las desata; una que no se pudo no frena a las otras y sale 1; con --json un renglón por ficha; los usos malos salen 2', () => {
+  const casa = tmp('casa-');
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, TYCON_TEST_RUN: '1' };
+  for (const k of Object.keys(env)) if (/^TYCON_(HOME|TREE|PLATFORM|ADO_ORG|PROFILE)$/.test(k)) delete env[k];
+  const CLI = path.join(ROOT, 'scripts', 'tools', 'pending.js');
+  const correr = (...a) => require('child_process').spawnSync(process.execPath, [CLI, ...a], { env, encoding: 'utf8', windowsHide: true });
+  const alta = (key) => JSON.parse(correr('create', '--kind', 'deuda', '--key', key, '--title', `Ficha ${key}`, '--json').stdout).value.id;
+  const [x, y] = [alta('DEF-cli-a'), alta('DEF-cli-b')];
+  const n = (t) => t.replace(/^T-/, '');
+  // varias a la vez, con y sin la T
+  const r = correr('link', '--id', `${x},${n(y)}`, '--story', '10.5', '--session', 'Mas-7');
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, new RegExp(`✅ ${x} atada a la historia 10\\.5\\n✅ ${y} atada a la historia 10\\.5`));
+  const deLa = correr('list', '--story', '10.5');
+  assert.match(deLa.stdout, new RegExp(`${x} .*\\(historia 10\\.5\\)`));
+  assert.match(deLa.stdout, new RegExp(`${y} .*\\(historia 10\\.5\\)`));
+  // repetirlo no cambia nada
+  assert.match(correr('link', '--id', x, '--story', '10.5', '--session', 'Mas-7').stdout, new RegExp(`ℹ️ ${x} ya estaba atada a la historia 10\\.5`));
+  // una que no está no frena a la otra: sale 1, y la otra quedó
+  const parcial = correr('link', '--id', `T-999,${x}`, '--story', 'none', '--session', 'Mas-7', '--json');
+  assert.strictEqual(parcial.status, 1, parcial.stdout + parcial.stderr);
+  const renglones = parcial.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(renglones.map((o) => [o.ok, o.id || o.value.id]), [[false, 'T-999'], [true, x]]);
+  assert.deepStrictEqual(renglones[1].value, { id: x, story: null, linked: true, antes: '10.5' });
+  assert.match(correr('list', '--story', '10.5').stdout, new RegExp(`^${y} `));
+  assert.doesNotMatch(correr('list', '--story', '10.5').stdout, new RegExp(x));
+  // sigue abierta, con la nota del cambio
+  const p = JSON.parse(correr('list', '--json').stdout).value.find((o) => o.id === x);
+  assert.deepStrictEqual(p.notas.map((o) => o.texto), ['la ató a la historia 10.5', 'la desató de la historia 10.5']);
+  // usos malos
+  for (const a of [['link', '--id', x, '--story', '10.5'], ['link', '--id', x, '--session', 'Mas-7'], ['link', '--story', '10.5', '--session', 'Mas-7'], ['link', '--id', `${x},${x}`, '--story', '10.5', '--session', 'Mas-7'], ['link', '--id', x, '--story', '10 5', '--session', 'Mas-7']]) {
+    assert.strictEqual(correr(...a).status, 2, a.join(' '));
+  }
 });

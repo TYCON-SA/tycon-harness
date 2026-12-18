@@ -13,6 +13,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node pending.js take   --id <id> --session <nombre> [--replace] [--json]
  *   node pending.js release --id <id> [--session <nombre>] [--json]
  *   node pending.js note   --id <id> --session <nombre> --text <nota> [--json]
+ *   node pending.js link   --id <id>[,<id>…] --story <id>|none --session <nombre> [--json]
  *   node pending.js history --id <id> [--json]
  *   node pending.js related --id <id>[,<id>…] [--json]
  *
@@ -30,10 +31,17 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `note`: suma una nota fechada y con el nombre de `--session` a una ficha abierta, la tenga o no; el título y el
  * detalle no cambian. `list --json` la devuelve en `notas`, y `list` en texto dice cuántas tiene. Una nota nunca se
  * rechaza por el tope de la ficha: las más viejas pasan al historial de esta máquina, y la ficha dice cuántas hay ahí.
+ * `link`: ata fichas que ya existen a una historia sin cerrarlas, o las desata con `--story none`. Se usa cuando una
+ * ficha anotada suelta resulta ser trabajo de una historia (el dueño decide juntarlas): cerrarla la sacaría de la cuenta
+ * de fallas abiertas, y anotarla de nuevo la duplicaría. Desde entonces `list --story <id>` la muestra. Cualquier sesión
+ * la ata, la tenga o no; la ficha sigue abierta, con su dueño y su detalle, y una nota firmada por `--session` dice de
+ * qué historia a cuál pasó (es su historial: `list --json` la trae en `notas`). Con varias fichas separadas por coma va
+ * una por una: dice cómo quedó cada una, y sale 1 si alguna no se pudo; con `--json`, un renglón JSON por ficha. Ya
+ * atada a esa historia, no cambia nada.
  * `history`: lo que salió de la ficha en esta máquina (notas viejas, un detalle cortado, una nota que no subió sin red).
  * `related`: las fichas abiertas que dicen casi lo mismo que las de `--id` (por las palabras de su clave y su título). Es
  * para antes de abrir un pedido: las que el pedido también resuelve van en su renglón «Cierra:». Sólo lee.
- * take, release y note: sólo con los pendientes en el tablero.
+ * take, release, note y link: sólo con los pendientes en el tablero.
  * Con `--json` imprime la respuesta de la puerta tal cual (`{ ok, value }` o `{ ok: false, reason, detail }`).
  * Salida: 0 hecho · 1 la puerta no pudo (no_medido, sin_plataforma, ocupada, ajena, rechazado por el conector…) · 2 uso.
  */
@@ -44,9 +52,9 @@ const PD = require(path.join(__dirname, '..', 'lib', 'pending', 'pending.js'));
 const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> [--short <corto>] '
   + '[--detail <texto> | --detail-file <archivo>] [--story <id>] [--json] · close --id <id> --outcome hecho|descartado --reason <texto> [--json] '
   + '· take --id <id> --session <nombre> [--replace] [--json] · release --id <id> [--session <nombre>] [--json] '
-  + '· note --id <id> --session <nombre> --text <nota> [--json] · history --id <id> [--json] · related --id <id>[,<id>…] [--json]';
+  + '· note --id <id> --session <nombre> --text <nota> [--json] · link --id <id>[,<id>…] --story <id>|none --session <nombre> [--json] · history --id <id> [--json] · related --id <id>[,<id>…] [--json]';
 const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason', '--session', '--text']);
-const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note', 'history', 'related'];
+const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note', 'link', 'history', 'related'];
 
 /** Los argumentos: `{ cmd, o, json }` o `{ error }`. */
 function leer(argv) {
@@ -68,13 +76,16 @@ function leer(argv) {
 /** El nombre de esta máquina para el «quien» de una ficha: sin los paréntesis que separan la sesión de la máquina. */
 const maquina = (n) => String(n || '').replace(/[()]/g, '').trim() || 'esta máquina';
 
+/** Las fichas de `--id`, separadas por coma: `5` y `t-5` son T-5; otra forma (`pendiente-n`) va tal cual. */
+const fichas = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^t?-?\d+$/i.test(x) ? `T-${Number(x.replace(/\D/g, ''))}` : x));
+
 /** Los argumentos de la puerta para el comando, o `{ error }`. */
 function pedido(cmd, o) {
   if (cmd === 'list') return { op: 'pending.list', args: o.kind ? { kind: o.kind } : {} };
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
   if (cmd === 'history') return o.id ? { historial: o.id } : { error: 'history pide --id' };
   if (cmd === 'related') {
-    const ids = String(o.id || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^t?-?\d+$/i.test(x) ? `T-${Number(x.replace(/\D/g, ''))}` : x));
+    const ids = fichas(o.id);
     return ids.length ? { parecidas: ids } : { error: 'related pide --id, una ficha o varias separadas por coma' };
   }
   if (o.replace && cmd !== 'take') return { error: '--replace va sólo con take' };
@@ -90,6 +101,13 @@ function pedido(cmd, o) {
   if (cmd === 'note') {
     if (!o.id || !o.session || !o.text) return { error: 'note pide --id, --session y --text' };
     return { op: 'pending.note', args: { id: o.id, session: o.session, text: o.text } };
+  }
+  if (cmd === 'link') {
+    const ids = fichas(o.id);
+    if (!ids.length || !o.story || !o.session) return { error: 'link pide --id (una ficha o varias separadas por coma), --story (la historia, o none para desatarla) y --session' };
+    if (new Set(ids).size !== ids.length) return { error: 'link: --id repite una ficha' };
+    const story = o.story.trim().toLowerCase() === 'none' ? null : o.story;
+    return { atar: ids.map((id) => ({ op: 'pending.link', args: { id, story, session: o.session } })) };
   }
   let detail = o.detail;
   if (o['detail-file']) {
@@ -118,6 +136,11 @@ function texto(cmd, r, o, ajenas) {
   if (cmd === 'take') return `✅ ${r.value.id} es de ${r.value.quien}${r.value.antes ? ` (era de ${r.value.antes})` : r.value.taken ? '' : ' (ya lo era)'}${aviso}`;
   if (cmd === 'release') return `${r.value.released ? `✅ ${r.value.id} quedó libre (era de ${r.value.antes})` : `ℹ️ ${r.value.id} ya estaba libre`}${aviso}`;
   if (cmd === 'note') return `✅ nota sumada a ${r.value.id}${aviso}`;
+  if (cmd === 'link') {
+    const v = r.value;
+    if (!v.linked) return `ℹ️ ${v.id} ya estaba ${v.story ? `atada a la historia ${v.story}` : 'sin historia'}${aviso}`;
+    return `✅ ${v.id} ${v.story ? `atada a la historia ${v.story}${v.antes ? ` (antes, a la ${v.antes})` : ''}` : `desatada de la historia ${v.antes}`}${aviso}`;
+  }
   if (!r.value.length) return `ningún pendiente abierto${o.kind ? ` de ${o.kind}` : ''}${o.story ? ` de la historia ${o.story}` : ''}${aviso}`;
   return r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}${p.story ? `  (historia ${p.story})` : ''}${p.quien ? ` · la tiene ${p.quien}` : ''}${p.notas && p.notas.length ? ` · ${p.notas.length} nota${p.notas.length === 1 ? '' : 's'}` : ''}`).join('\n') + aviso;
 }
@@ -165,12 +188,31 @@ function textoParecidas(r, ids) {
   return `${r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}  (se parece a ${p.like})`).join('\n')}\nℹ️ las que el pedido también resuelve van en su renglón «Cierra:»; la que es la misma falla anotada dos veces se cierra con close --outcome descartado${aviso}`;
 }
 
+/**
+ * `link` sobre una o varias fichas, una por una: cada una dice cómo quedó (con `--json`, un renglón por ficha con la
+ * respuesta de la puerta). Una que no se pudo no frena a las demás; la salida es la peor: 2 si la puerta rechazó la forma,
+ * 1 si alguna no se pudo, 0 si todas quedaron.
+ */
+async function atar(pedidos, json) {
+  let peor = 0;
+  for (const p of pedidos) {
+    const r = await PD.run(p.op, p.args, { home: require('os').homedir() });
+    if (json) process.stdout.write(`${JSON.stringify(r.ok ? r : { ...r, id: p.args.id })}\n`);
+    else if (r.ok) console.log(texto('link', r, {}));
+    else console.error(`⛔ ${p.args.id}: ${r.reason}: ${r.detail}`);
+    const c = r.ok ? 0 : r.reason === 'rechazado' && /^(id|story|session|operación)/.test(String(r.detail)) ? 2 : 1;
+    peor = Math.max(peor, c);
+  }
+  return peor;
+}
+
 async function main(argv = process.argv.slice(2)) {
   const a = leer(argv);
   if (a.error) { console.error(`pending.js: ${a.error}\n${USO}`); return 2; }
   const p = pedido(a.cmd, a.o);
   if (p.error) { console.error(`pending.js: ${p.error}\n${USO}`); return 2; }
   if (p.historial) return historial(p.historial, a.json);
+  if (p.atar) return atar(p.atar, a.json);
   if (p.parecidas) {
     const r = await parecidas(p.parecidas, { home: require('os').homedir() });
     if (a.json) process.stdout.write(`${JSON.stringify(r)}\n`); else (r.ok ? console.log : console.error)(textoParecidas(r, p.parecidas));
@@ -190,4 +232,4 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) main().then((c) => { process.exitCode = c; }, (e) => { console.error(`pending.js: ${(e && e.message) || e}`); process.exitCode = 1; });
-module.exports = { leer, pedido, texto, main, maquina, parecidas, textoParecidas };
+module.exports = { leer, pedido, texto, main, maquina, parecidas, textoParecidas, atar };
