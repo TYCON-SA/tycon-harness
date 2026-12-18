@@ -299,6 +299,63 @@ function isExtraActionResultsRecord(p) { return RUN_EXTRA_ACTIONS_FILE.test(norm
 // limpia. Sólo la consola: el freno de Edit y Write no los mira, porque es el camino del orquestador
 const RUN_ADVISOR_REPORTS = /(^|\/)\.advisors\/pipeline-runs\/[^/]+\/step-05-advisor-reports\/.*[^/]$/i;
 function isAdvisorReportRecord(p) { return RUN_ADVISOR_REPORTS.test(norm(String(p || ''))); }
+// un destino con variables que el mismo comando asigna y que, puestas, caen en la carpeta de los informes de los
+// revisores, aunque esas asignaciones no se puedan dar por ciertas (un `printf` con un `$` deja el comando sin leer y
+// `$R` sin resolver): el informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`, con `R` en la carpeta de
+// los informes o más arriba (`$RUN/step-05-advisor-reports/$a.md`), con comillas en el valor o no, y con `R` armada
+// con otra variable (`R=$RUN/step-05-advisor-reports`)
+// `informeDeRevisorArmado(cmd)` da, para los destinos de ese comando, la ruta del informe o null. Lo usa el freno de
+// escrituras por consola (bash-gate-records.js)
+function informeDeRevisorArmado(cmd) {
+  const INFORMES = /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i;
+  // `$R`, `${R}` y `${R<operación>}` (`${R%/}`, `${R:-x}`): con la operación también se pone el valor entero
+  const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto
+    : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}(?:[:%#/^,][^}]*)?\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => String(a.valor || ''));
+  // la ruta puesta se mira sin comillas y normalizada: las comillas son del shell, y `./`, `//` y `<x>/..` no la sacan de
+  // la carpeta de los informes
+  const normalizada = (p) => path.posix.normalize(String(p).replace(/["']/g, '').replace(/\\/g, '/'));
+  // pone la primera asignación de cada nombre hasta que la ruta no cambia: una variable armada con otra. Con tope de
+  // pasadas, para la que se arma consigo misma (`R=$R/x`)
+  const ponerElResto = (t) => {
+    for (let pasada = 0; pasada < 5; pasada++) {
+      const vistos = new Set();
+      let s = t;
+      for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); s = poner(s, a); }
+      if (s === t) break;
+      t = s;
+    }
+    return t;
+  };
+  // la variable de un `for` se lee sin valor: cada palabra de su lista (`for d in $RUN/step-05-advisor-reports a b`) es uno
+  // de sus valores, y va antes que las asignaciones para que sea la que se pone con el resto
+  const delFor = (texto) => {
+    const out = [];
+    for (const m of texto.matchAll(/(?:^|[\s;&|(])for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]*?)\s*(?:;|\n|\bdo\b)/g)) {
+      for (const palabra of m[2].split(/\s+/).filter(Boolean)) out.push({ nombre: m[1], valor: palabra });
+    }
+    return out;
+  };
+  // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) con el
+  // resto puesto y, después, todas juntas. Las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un
+  // `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando que nombra la carpeta de los informes
+  // cuenta como un informe
+  let asigs = null;
+  const informeArmado = (raw) => {
+    const texto = String(raw);
+    if (!/\$/.test(texto)) return null;
+    if (asigs === null) { try { asigs = [...delFor(String(cmd)), ...require('./command-vars.js').asignaciones(cmd)]; } catch (_) { asigs = null; } }
+    if (asigs === null) return /step-05-advisor-reports/i.test(String(cmd)) ? texto : null;
+    for (const a of asigs) {
+      const sola = poner(texto, a);
+      if (sola === texto) continue;
+      const puesta = normalizada(ponerElResto(sola));
+      if (INFORMES.test(puesta)) return puesta;
+    }
+    const juntas = ponerElResto(texto);
+    return juntas !== texto && INFORMES.test(normalizada(juntas)) ? normalizada(juntas) : null;
+  };
+  return informeArmado;
+}
 // Las carpetas de constancias del repo: donde todo archivo es una constancia, o donde vive el archivo de una. Un comodín o
 // una copia con un origen que no se lee frena si cae en una de éstas, y en ninguna otra
 const RECORDS_DIR = /(^|\/)(?:\.tycon|\.tycon\/control-changes|\.tycon\/work-mode-choices|\.tycon\/exemptions|\.tycon\/runtime-waivers|\.github\/control-changes|\.advisors\/pipeline-runs\/[^/]+|\.advisors\/pipeline-runs\/[^/]+\/step-05-advisor-reports(?:\/[^/]+)*)\/?$/i;
@@ -1158,7 +1215,7 @@ function storyByConsoleMessage(rutas, via) {
 module.exports = {
   MODO_FUERA_DEL_GRUPO,
   markerDeleteMessage, storyByConsoleMessage,
-  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isAdvisorReportRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
+  computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isWritePhotosRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isAdvisorReportRecord, informeDeRevisorArmado, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
   DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
 };

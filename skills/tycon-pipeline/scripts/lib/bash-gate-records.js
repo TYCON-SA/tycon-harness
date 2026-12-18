@@ -243,58 +243,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     return false;
   };
   // un destino con variables que el mismo comando asigna y que, puestas, caen en la carpeta de los informes de los
-  // revisores, aunque esas asignaciones no se puedan dar por ciertas (un `printf` con un `$` deja el comando sin leer y
-  // `$R` sin resolver): el informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`, con `R` en la carpeta de
-  // los informes o más arriba (`$RUN/step-05-advisor-reports/$a.md`), con comillas en el valor o no, y con `R` armada
-  // con otra variable (`R=$RUN/step-05-advisor-reports`)
-  const { asignaciones } = require('./command-vars.js');
-  const INFORMES = /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i;
-  // `$R`, `${R}` y `${R<operación>}` (`${R%/}`, `${R:-x}`): con la operación también se pone el valor entero
-  const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto
-    : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}(?:[:%#/^,][^}]*)?\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => String(a.valor || ''));
-  // la ruta puesta se mira sin comillas y normalizada: las comillas son del shell, y `./`, `//` y `<x>/..` no la sacan de
-  // la carpeta de los informes
-  const normalizada = (p) => path.posix.normalize(String(p).replace(/["']/g, '').replace(/\\/g, '/'));
-  // pone la primera asignación de cada nombre hasta que la ruta no cambia: una variable armada con otra. Con tope de
-  // pasadas, para la que se arma consigo misma (`R=$R/x`)
-  const ponerElResto = (t) => {
-    for (let pasada = 0; pasada < 5; pasada++) {
-      const vistos = new Set();
-      let s = t;
-      for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); s = poner(s, a); }
-      if (s === t) break;
-      t = s;
-    }
-    return t;
-  };
-  // la variable de un `for` se lee sin valor: cada palabra de su lista (`for d in $RUN/step-05-advisor-reports a b`) es uno
-  // de sus valores, y va antes que las asignaciones para que sea la que se pone con el resto
-  const delFor = (texto) => {
-    const out = [];
-    for (const m of texto.matchAll(/(?:^|[\s;&|(])for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]*?)\s*(?:;|\n|\bdo\b)/g)) {
-      for (const palabra of m[2].split(/\s+/).filter(Boolean)) out.push({ nombre: m[1], valor: palabra });
-    }
-    return out;
-  };
-  // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) con el
-  // resto puesto y, después, todas juntas. Las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un
-  // `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando que nombra la carpeta de los informes
-  // cuenta como un informe
-  let asigs = null;
-  const informeArmado = (raw) => {
-    const texto = String(raw);
-    if (!/\$/.test(texto)) return null;
-    if (asigs === null) { try { asigs = [...delFor(String(cmd)), ...asignaciones(cmd)]; } catch (_) { asigs = null; } }
-    if (asigs === null) return /step-05-advisor-reports/i.test(String(cmd)) ? texto : null;
-    for (const a of asigs) {
-      const sola = poner(texto, a);
-      if (sola === texto) continue;
-      const puesta = normalizada(ponerElResto(sola));
-      if (INFORMES.test(puesta)) return puesta;
-    }
-    const juntas = ponerElResto(texto);
-    return juntas !== texto && INFORMES.test(normalizada(juntas)) ? normalizada(juntas) : null;
-  };
+  // revisores (story-gate.js, `informeDeRevisorArmado`)
+  const informeArmado = require('./story-gate.js').informeDeRevisorArmado(cmd);
   const aInformes = (raw) => informeArmado(raw) !== null;
   const es = (raw) => isControlApproval(String(raw)) || isControlApproval(abs(raw)) || comodinDeExenciones(raw) || armada(raw) || aInformes(raw)
     || (cdSinResolver && !path.isAbsolute(String(raw)) && /control-changes|exemptions/i.test(String(raw)));
