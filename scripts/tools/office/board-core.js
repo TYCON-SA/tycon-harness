@@ -990,17 +990,43 @@ function doorAdmits(row, f) {
   return !!name && /^sin sesión$/i.test(str(row.quien)) && str(row.falta).toLowerCase().startsWith(`sin sesión: se paró ${name}.`);
 }
 
+// la historia de una ficha de la puerta de los pendientes: el último renglón «historia <id>» de su nota, que la puerta
+// escribe al final
+const DOOR_STORY = /^historia (\S+)$/;
+/**
+ * La nota de una ficha de la puerta de los pendientes con el aviso de un hecho como una nota más, firmada por la oficina,
+ * antes de la historia: el detalle, las notas de antes y la historia siguen (T-1616). Pisar la nota desataba la ficha
+ * de su historia y borraba su detalle. Si no entra en el tope, se acorta el final de lo de antes: el principio
+ * («enlazada a T-n») y la historia quedan.
+ */
+function doorNote(antes, texto, at, tz) {
+  const partes = (typeof antes === 'string' ? antes : '').split(' · ');
+  let i = partes.length - 1;
+  while (i >= 0 && !DOOR_STORY.test(partes[i])) i--;
+  const cola = i >= 0 ? ` · ${partes[i]}` : '';
+  const cuerpo = Array.from((i >= 0 ? [...partes.slice(0, i), ...partes.slice(i + 1)] : partes).join(' · '));
+  const iso = localIso(at, tz);
+  const linea = `[nota ${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11)}, oficina] ${texto}`;
+  const sobra = cuerpo.length + 3 + Array.from(linea).length + cola.length - TEXT_MAX;
+  const base = sobra > 0 ? (cuerpo.length - sobra - 1 > 0 ? `${cuerpo.slice(0, cuerpo.length - sobra - 1).join('')}…` : '') : cuerpo.join('');
+  return `${base.trim() ? `${base} · ` : ''}${linea}${cola}`;
+}
+
 function applyFact(r, f, { tz = null, maquina = null } = {}) {
   // una sesión retomó la fila: lo que dejó freeRows («Sin sesión: …») ya no es lo que falta
   if ((f.tipo === 'curso' || f.tipo === 'firma') && /^Sin sesión:/.test(str(r.falta))) delete r.falta;
   // la misma sesión con su máquina («Carpincho (macbook)», de pending.js take) no pierde la máquina
   const quien = f.quien && !sameSession(r.quien, f.quien) ? f.quien : null;
-  if (f.tipo === 'curso') { r.estado = 'curso'; if (quien) r.quien = quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (quien) r.quien = quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'sin-declarar') { r.estado = 'riesgo'; r.nota = `entró #${f.pedido.numero} sin declararla: cerrala o seguila`; } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; r.nota = `pedido abandonado a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; r.nota = `la ejecución se cortó a las ${hhmm(f.at, tz)}`; } else if (f.tipo === 'reabierta') {
+  // en una ficha de la puerta el aviso es una nota más; en una fila de trabajo, la nota
+  const door = str(r.tema).startsWith('pendiente/');
+  const avisar = (texto) => { r.nota = door ? doorNote(r.nota, texto, f.at, tz) : texto; };
+  if (f.tipo === 'curso') { r.estado = 'curso'; if (quien) r.quien = quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (quien) r.quien = quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'sin-declarar') { r.estado = 'riesgo'; avisar(`entró #${f.pedido.numero} sin declararla: cerrala o seguila`); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; avisar(`pedido abandonado a las ${hhmm(f.at, tz)}`); } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; avisar(`la ejecución se cortó a las ${hhmm(f.at, tz)}`); } else if (f.tipo === 'reabierta') {
     r.estado = 'curso';
     delete r.realIso;
     const marca = `reabierta: pedido ${f.pedido.numero}`;
     const antes = str(r.nota);
-    if (!antes.startsWith(marca)) r.nota = Array.from(`${marca}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
+    if (door) r.nota = doorNote(r.nota, marca, f.at, tz);
+    else if (!antes.startsWith(marca)) r.nota = Array.from(`${marca}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
   } else return false;
   r.ultimoHecho = { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
   return true;
