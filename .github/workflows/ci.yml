@@ -156,9 +156,10 @@ jobs:
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
       # shellcheck con la versión de build/shellcheck/version (otra cuenta distinto) y su suma, y la imagen oficial de
-      # bash 3.2 por su huella: los usan los pasos shell y bash32 de public-ci.sh, que no usa la red
+      # bash 3.2 por su huella: los usan el paso shell de public-ci.sh (en checks), que no usa la red, y la prueba de
+      # shell-check (en las partes de suites), que sin ellos deja sus casos pendientes
       - name: Shellcheck y bash 3.2, con las versiones fijas
-        if: matrix.part == 'checks'
+        if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')
         run: |
           mkdir -p "${RUNNER_TEMP}/shellcheck"
           docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149

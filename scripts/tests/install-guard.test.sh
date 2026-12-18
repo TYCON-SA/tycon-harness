@@ -1729,6 +1729,13 @@ rc="$(chk34)"
 if [ "$rc" = 0 ] && grep -q "sólo en lo que el freno no usa" "$TMP/chk34" && grep -q "describir (cambió)" "$TMP/chk34" && grep -q "nuevaSinUsoEnElFreno" "$TMP/chk34"; then
   ok "T34d · la compartida cambió sólo en lo que el freno no usa: lo dice (describir, la función nueva) y no frena"
 else no "T34d · cambio en lo que el freno no usa: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-400)"; fi
+# T34m · lo que exporta cada una se parte por las comas de primer nivel: un argumento distinto dentro de un valor
+# (`a: wrap(f, 1)` contra `a: wrap(f, 2)`) es otro valor, y el freno que usa `a` lo ve (segundo pase)
+if node -e 'const { compare } = require(process.argv[1]); const c = "function f(){}\nmodule.exports = { a: wrap(f, 1), b };";
+  const d = compare(c, c.replace("wrap(f, 1)", "wrap(f, 2)"), "lib.a()"); const igual = compare(c, c, "lib.a()");
+  process.exit(d.inUse.join() === "a (se exporta distinto)" && !igual.inUse.length && !igual.notInUse.length ? 0 : 1)' "$CHECK34"; then
+  ok "T34m · @story-10.13 @ac-14 un argumento distinto dentro de lo que se exporta es otro valor: el freno que lo usa lo ve"
+else no "T34m · lo exportado con una llamada de varios argumentos no se compara por valor"; fi
 # keep: con el cambio en lo usado, se deja la copia → queda anotado, la copia no cambia y deja de frenar
 cp "$ORIG34" "$COMP34"
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace(/^(function resolveReposRoot\(.*\{)$/m,"$1\n  const cambioDePrueba = 1; void cambioDePrueba;"))' "$COMP34"

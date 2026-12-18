@@ -12,12 +12,14 @@
  *   T8  Tolerate_NewOrTrue_Red — un `|| true` nuevo en un guion de control frena sin `# tolera:`; con la marca, no
  *   T9  Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian
  *   T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, termina en menos de 3 s
- *   (T5 y T17 viven en public-ci.test.sh)
+ *   T5  Shell_Bash32Parse_NotOtherBash — `bash -n` con un bash 3.2 de verdad: otro intérprete no mide nunca en verde
+ *   (T17 vive en public-ci.test.sh)
  *
  * 🔴 Falla con: un aviso nuevo que pasa, uno viejo que frena, una forma de bash 4 que pasa, un `|| true` nuevo sin
  *    motivo que pasa, o un «no pude mirar» que sale verde.
- * Las pruebas que necesitan shellcheck usan el de la máquina con la versión de build/shellcheck/version; sin él, salen
- * NO MEDIDO (saltadas, y la suite sale 77).
+ * Las pruebas que necesitan shellcheck usan el de la máquina con la versión de build/shellcheck/version, y T5 el bash
+ * 3.2 de /bin/bash (macOS) o la imagen de bash 3.2 que baja el workflow. Sin ellos quedan pendientes («no medido»,
+ * t.todo) y la suite lo dice al final; la CI los instala también en las partes de suites, así que ahí se miden.
  * stable-data: repos de juguete con su propio git en el temporal; sin red.
  * 0 deps (node:test).
  */
@@ -33,21 +35,25 @@ const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'shell-check.js');
 const PINNED = fs.readFileSync(path.join(ROOT, 'build', 'shellcheck', 'version'), 'utf8').trim();
 const lib = () => require(SCRIPT);
 
+// Sin el shellcheck fijado (o sin un bash 3.2 en /bin/bash) esos casos quedan pendientes y lo dicen: no cuentan como
+// verdes ni tiran la corrida de una máquina sin herramientas (la de las suites portables de la CI), como la referencia de
+// shfmt en shell-readers-differential. Los mide cada máquina con shellcheck antes de guardar (test-changed --lane).
 let skipped = 0;
-process.on('exit', (code) => { if (code === 0 && skipped) { console.log(`NO MEDIDO shell-check: ${skipped} caso(s) sin shellcheck ${PINNED}`); process.exitCode = 77; } });
+process.on('exit', () => { if (skipped) console.log(`no medido shell-check: ${skipped} caso(s) sin shellcheck ${PINNED} o sin bash 3.2 (quedan pendientes)`); });
 
 function realShellcheck() {
   for (const dir of String(process.env.PATH || '').split(path.delimiter).concat(['/opt/homebrew/bin', '/usr/local/bin'])) {
     const p = path.join(dir, process.platform === 'win32' ? 'shellcheck.exe' : 'shellcheck');
     if (!fs.existsSync(p)) continue;
     const r = spawnSync(p, ['--version'], { encoding: 'utf8' });
-    if (new RegExp(`version:\\s*${PINNED.replace(/\./g, '\\.')}\\b`).test(r.stdout || '')) return p;
+    const m = /^version:\s*(\S+)/m.exec(r.stdout || '');
+    if (m && m[1] === PINNED) return p;
   }
   return null;
 }
 function needsShellcheck(t) {
   const p = realShellcheck();
-  if (!p) { skipped++; t.skip(`NO MEDIDO: sin shellcheck ${PINNED}`); return null; }
+  if (!p) { skipped++; t.todo(`no medido: sin shellcheck ${PINNED} en el PATH`); return null; }
   return p;
 }
 
@@ -155,11 +161,14 @@ test('@story-10.13 @ac-3 T4 Shell_Bash4Form_Red — una forma de bash 4 en códi
   // lo que abre un comando también va antes de mapfile: el bash 3.2 lo parsea y recién falla al correr (pase adversarial)
   for (const s of ['if mapfile -t a < f; then :; fi', 'elif readarray a; then', 'while mapfile -t a; do :; done',
     'until mapfile a; do :; done', '! mapfile -t a < f', '{ mapfile -t a < f; }', 'case x in a) mapfile a;; esac',
-    'time mapfile -t a', 'command mapfile a', 'if ! mapfile a; then :; fi']) {
+    'time mapfile -t a', 'command mapfile a', 'if ! mapfile a; then :; fi',
+    // con asignaciones delante, con exec o pegado a `f()` sigue siendo el comando (segundo pase)
+    'FOO=1 mapfile -t a', 'IFS= mapfile -t a < f', 'LC_ALL=C readarray -t b < f', 'X="a b" mapfile a', 'exec mapfile -t a',
+    'f(){ mapfile -t x; }']) {
     assert.equal(bash4Findings(`${s}\n`).length, 1, `como comando: ${s}`);
   }
   for (const s of ['echo mapfile is not available', 'grep -q mapfile file.sh', 'command -v mapfile >/dev/null', 'git log --grep readarray',
-    'echo ${mapfile}', 'ifmapfile x', 'echo "while mapfile"']) {
+    'echo ${mapfile}', 'ifmapfile x', 'echo "while mapfile"', 'echo FOO=1 mapfile', 'x=mapfile', 'FOO=1 echo mapfile']) {
     assert.equal(bash4Findings(`${s}\n`).length, 0, `como argumento no es el comando: ${s}`);
   }
   assert.equal(bash4Findings('echo "${y^^}"\n').length, 1, 'entre comillas dobles se expande: es código');
@@ -180,16 +189,30 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   assert.equal(r.code, 3, r.out);
   assert.match(r.out, /no es bash 3\.2: bash 5\.2/);
   // con un bash 3.2 de verdad (el de macOS): verde si todos se leen, rojo con el archivo si uno no
+  // en Linux (la CI) /bin/bash no es 3.2: ahí lee la imagen de bash 3.2 que baja el workflow, la misma que usa el paso
+  // shell de public-ci.sh (de ahí se toma, para que sea una sola)
   const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
-  if (!/^3\.2\./.test(v)) { skipped++; t.diagnostic('NO MEDIDO: /bin/bash no es 3.2 en esta máquina'); return; }
-  assert.equal(run(['parse', '--bash', '/bin/bash', '--root', d], { cwd: d }).code, 0);
+  const img = (/parse --docker "([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8')) || [])[1];
+  // la imagen es del repo, no de la máquina: si public-ci.sh cambió de forma y no se encuentra, es un rojo, no un pendiente
+  assert.ok(img && img.startsWith('bash:3.2@sha256:'), 'no encontré en public-ci.sh la imagen de bash 3.2 (parse --docker "bash:3.2@sha256:…")');
+  let how = null;
+  if (/^3\.2\./.test(v)) how = ['--bash', '/bin/bash'];
+  else if (img && spawnSync('docker', ['image', 'inspect', img], { encoding: 'utf8' }).status === 0) how = ['--docker', img];
+  if (!how) { skipped++; t.todo('no medido: sin bash 3.2 en /bin/bash ni la imagen de bash 3.2'); return; }
+  assert.equal(run(['parse', ...how, '--root', d], { cwd: d }).code, 0);
   put(d, 'scripts/lib/roto.sh', '#!/usr/bin/env bash\nif true; then\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'roto');
-  const red = run(['parse', '--bash', '/bin/bash', '--root', d], { cwd: d });
+  const red = run(['parse', ...how, '--root', d], { cwd: d });
   assert.equal(red.code, 1, red.out);
   assert.match(red.out, /scripts\/lib\/roto\.sh/);
 });
 
 test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u otra versión: «no revisado» (4); con --ci, no medido (3)', (t) => {
+  // el shellcheck que instala la CI es el de build/shellcheck/version: con otro, la CI deja estos casos pendientes y el
+  // paso shell no mide. Esto corre en cualquier máquina, con o sin shellcheck
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const tags = [...ci.matchAll(/koalaman\/shellcheck:v([0-9][^@\s]*)@sha256:/g)].map((m) => m[1]);
+  assert.ok(tags.length > 0, 'ci.yml no instala koalaman/shellcheck con su versión y su huella');
+  assert.deepEqual([...new Set(tags)], [PINNED], `ci.yml instala shellcheck ${tags.join(', ')} y build/shellcheck/version dice ${PINNED}`);
   const d = toyRepo(t);
   stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
   const none = path.join(d, 'no-esta', 'shellcheck');
@@ -198,7 +221,8 @@ test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u
   assert.match(r.out, /no revisado: no encuentro shellcheck/);
   assert.doesNotMatch(r.out, /✅/);
   assert.equal(run(['check', '--staged', '--ci', '--root', d], { cwd: d, bin: none }).code, 3);
-  const bin = realShellcheck(); if (!bin) return;
+  // la segunda mitad pide el shellcheck fijado: sin él, el salteo se cuenta (NO MEDIDO), no pasa callado
+  const bin = needsShellcheck(t); if (!bin) return;
   const old = toyRepo(t, { version: '0.1.0' });
   stage(old, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
   const r2 = run(['check', '--staged', '--root', old], { cwd: old, bin });
@@ -221,6 +245,8 @@ test('@story-10.13 @ac-7 T8 Tolerate_NewOrTrue_Red — un `|| true` nuevo en un 
   const { tolerateFindings, isControl } = lib();
   const text = 'a || true\nb 2>/dev/null   # tolera: puede no estar\n# tolera: el directorio puede no existir\nrm -r x 2>/dev/null\necho "|| true"\n';
   assert.deepEqual(tolerateFindings(text, new Set([1, 2, 4, 5])).map((f) => f.line), [1]);
+  // el motivo de un renglón de código es suyo: no cubre al siguiente (segundo pase)
+  assert.deepEqual(tolerateFindings('a 2>/dev/null # tolera: x\nb 2>/dev/null\nc || true\n', new Set([1, 2, 3])).map((f) => f.line), [2, 3]);
   // adentro de una sustitución de comando, entre comillas dobles, también tapa la falla
   assert.deepEqual(tolerateFindings('x="$(ls 2>/dev/null)"\ny="$(ls || true)"\nz="`ls || true`"\necho "nada || true acá"\n', new Set([1, 2, 3, 4])).map((f) => f.line), [1, 2, 3]);
   assert.ok(isControl('scripts/hooks/x.sh') && isControl('.githooks/pre-commit-checks') && isControl('scripts/install-tycon-hooks.sh'));

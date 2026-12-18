@@ -103,8 +103,10 @@ const BASH4 = [
   { re: /\$\{[#!]?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*])(?:\[[^\]]*\])?(,,?|\^\^?)[^}]*\}/, what: (m) => `\${…${m[1]}} (cambio de mayúsculas de bash 4)`, quoted: true },
   { re: /(^|[\s;&|(])(declare|typeset|local)(?:\s+[-+][A-Za-z]+)*?\s+-[A-Za-z]*([An])[A-Za-z]*\b/, what: (m) => `${m[2]} -${m[3]} (bash 4)` },
   // mapfile/readarray como comando: al principio del renglón, después de un separador (; & | ( ` o el `)` de un caso
-  // de case), o de lo que abre un comando (`{`, `!`, then, do, else, if, elif, while, until, time, command, builtin)
-  { re: /(?:(?:^|[;&|(`)])\s*|(?:^|[\s;&|(])(?:[{!]|then|do|else|if|elif|while|until|time|command|builtin)\s+)(?:(?:time|command|builtin|!)\s+)*(mapfile|readarray)(\s|$)/m, what: (m) => `${m[1]} (bash 4)` },
+  // de case), o de lo que abre un comando (`{`, también pegado a `f()`, `!`, then, do, else, if, elif, while, until,
+  // time, command, builtin, exec); con asignaciones delante (`IFS= mapfile`, `LC_ALL=C readarray`), que siguen siendo
+  // el mismo comando
+  { re: /(?:(?:^|[;&|(`)])\s*|(?:^|[\s;&|()])(?:[{!]|then|do|else|if|elif|while|until|time|command|builtin|exec)\s+)(?:(?:time|command|builtin|exec|!)\s+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s;&|'"]*)\s+)*(mapfile|readarray)(\s|$)/m, what: (m) => `${m[1]} (bash 4)` },
   { re: /\|&/, what: () => '|& (bash 4)' },
 ];
 
@@ -125,6 +127,9 @@ function bash4Findings(text) {
 
 const TOLERATE = /\|\|\s*true\b|2>\s*\/dev\/null/;
 const REASON = /#\s*tolera:\s*\S/;
+// el motivo del renglón anterior cubre al siguiente sólo si ese renglón es nada más el comentario: el de un renglón de
+// código es suyo
+const REASON_LINE = /^\s*#\s*tolera:\s*\S/;
 /** Los renglones cambiados de un guion de control que toleran una falla sin decir por qué. */
 function tolerateFindings(text, lines) {
   const rows = String(text).split('\n');
@@ -132,7 +137,7 @@ function tolerateFindings(text, lines) {
   for (const n of [...lines].sort((a, b) => a - b)) {
     const line = rows[n - 1];
     if (line === undefined || !TOLERATE.test(withSubstitutions(codeOf(line)))) continue;
-    if (REASON.test(line) || (n > 1 && REASON.test(rows[n - 2]))) continue;
+    if (REASON.test(line) || (n > 1 && REASON_LINE.test(rows[n - 2]))) continue;
     out.push({ line: n, col: 1, rule: 'tolera', message: '`|| true` o `2>/dev/null` sin motivo: si es a propósito, «# tolera: <motivo>» en el renglón o en el anterior' });
   }
   return out;
@@ -390,12 +395,13 @@ function update(opts) {
 function parse(opts) {
   const { root } = opts;
   const files = trackedInScope(root);
-  // el intérprete recibe los nombres y dice cuáles no parsean; la versión va primero, para que se vea cuál corrió
-  const script = 'echo "bash ${BASH_VERSION}"; case "${BASH_VERSION}" in 3.2.*) ;; *) echo "no es bash 3.2" >&2; exit 3 ;; esac; rc=0; for f in "$@"; do bash -n "$f" 2>&1 || { echo "✖ $f"; rc=1; }; done; exit $rc';
+  // el intérprete recibe los nombres y dice cuáles no parsean; la versión va primero, para que se vea cuál corrió. Cada
+  // archivo lo lee el mismo intérprete (`$BASH`), no el primer bash del PATH, y la ruta no se escribe adentro del guion
+  const script = 'echo "bash ${BASH_VERSION}"; case "${BASH_VERSION}" in 3.2.*) ;; *) echo "no es bash 3.2" >&2; exit 3 ;; esac; rc=0; for f in "$@"; do "$BASH" -n "$f" 2>&1 || { echo "✖ $f"; rc=1; }; done; exit $rc';
   let cmd;
   let args;
   if (opts.docker) { cmd = 'docker'; args = ['run', '--rm', '--pull', 'never', '--network', 'none', '-v', `${root}:/w:ro`, '-w', '/w', opts.docker, 'bash', '-c', script, '_', ...files]; }
-  else if (opts.bash) { cmd = opts.bash; args = ['-c', script.replace(/bash -n/, `"${opts.bash.replace(/"/g, '\\"')}" -n`), '_', ...files.map((f) => path.join(root, f))]; }
+  else if (opts.bash) { cmd = opts.bash; args = ['-c', script, '_', ...files.map((f) => path.join(root, f))]; }
   else throw new NotMeasured('parse pide --docker <imagen> o --bash <ruta>');
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, cwd: root });
   const out = `${r.stdout || ''}${r.stderr || ''}`.trim();

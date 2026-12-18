@@ -111,12 +111,28 @@ function usedFromOutside(outside, name) {
   for (const m of outside.matchAll(/\{([^{}]*)\}\s*=\s*require\s*\(/g)) if (m[1].split(',').some((x) => x.split(':')[0].trim() === name)) return true;
   return false;
 }
+// Parte por las comas de primer nivel: la de adentro de una llamada, un arreglo, un objeto o un texto es del valor
+// (`a: wrap(f, 1)` es un solo valor, y un cambio en sus argumentos cambia lo que se exporta)
+function topLevelParts(text) {
+  const parts = []; let depth = 0; let quote = null; let cur = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) { cur += ch; if (ch === '\\') { cur += text[++i] || ''; } else if (ch === quote) quote = null; continue; }
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
 const exportedNames = (code) => {
   const body = /\{([\s\S]*)\}/.exec(code);
   const map = new Map();
   if (!body) return map;
   // un comentario al final de un renglón se comería el nombre que lo sigue
-  for (const part of body[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split(',')) {
+  for (const part of topLevelParts(body[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''))) {
     const m = /^\s*([\w$]+)\s*(?::\s*([\s\S]+?))?\s*$/.exec(part);
     if (m) map.set(m[1], (m[2] || m[1]).trim());
   }

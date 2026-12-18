@@ -244,10 +244,11 @@ const SHFMT_STEP = [
   '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
   '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
 ];
-// shellcheck con su versión y su suma, y la imagen de bash 3.2 por su huella: sin token y sólo en la parte `checks`
+// shellcheck con su versión y su suma, y la imagen de bash 3.2 por su huella, sin token: en la parte `checks` (el paso
+// shell) y en las de suites (la prueba de shell-check, que sin ellos deja sus casos pendientes)
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
-  "        if: matrix.part == 'checks'",
+  "        if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')",
   '        run: |',
   '          mkdir -p "${RUNNER_TEMP}/shellcheck"',
   '          docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149',
