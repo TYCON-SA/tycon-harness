@@ -1167,6 +1167,11 @@ stop it, it still records the green run, says «las pruebas pasaron, pero…» w
 asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
 test that stops new platform names in the core.
 
+**On a high-risk short path, Fable reviews first.** In the harness repo, Fable's review runs before the reviewers and
+the pass, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
+saved without another round of reviewers and pass. A later fix in another lane, once the first one is saved, is measured
+from what was already reviewed, even if the pass left its paperwork uncommitted in the folder.
+
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc

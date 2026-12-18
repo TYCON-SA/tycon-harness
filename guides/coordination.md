@@ -1150,6 +1150,11 @@ el cambio. Si frenan, anota el verde igual, dice «las pruebas pasaron, pero…�
 de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo del arnés corre además la prueba de la CI
 que frena nombres de plataforma nuevos en el núcleo.
 
+**En el camino corto de riesgo alto, Fable revisa primero.** En el repo del arnés, la revisión de Fable corre antes de
+los revisores y del pase, y lo que pide se arregla ahí. Un arreglo hecho después de las dos constancias las vence, y no
+hay firma que deje guardarlo sin otra vuelta de revisores y pase. Un arreglo posterior en otro carril, ya guardado el
+primero, se mide desde lo ya revisado, aunque el pase haya dejado su papeleo sin commitear en la carpeta.
+
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando
