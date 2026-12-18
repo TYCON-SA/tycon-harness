@@ -8,9 +8,10 @@
  *
  * Por qué `SubagentStop` y no el gancho de después de la herramienta de agentes: el pipeline lanza los revisores en
  * segundo plano, y en ese caso la herramienta vuelve al lanzar, sin el reporte. `SubagentStop` trae `agent_type`,
- * `agent_transcript_path` y `last_assistant_message`. Los revisores no escriben archivos (sólo leen): el detalle que el
- * orquestador deja en la carpeta de la corrida lo escribe él, y no sirve. Se leen las palabras del revisor, de su
- * transcripción (con lo que haya entregado con la herramienta de entrega, `SubagentHandback`) y `last_assistant_message`.
+ * `agent_transcript_path` y `last_assistant_message`. Los revisores no escriben archivos (sólo leen). Se leen las palabras
+ * del revisor, de su transcripción (con lo que haya entregado con la herramienta de entrega, `SubagentHandback`) y
+ * `last_assistant_message`. Con ese mismo texto el gancho escribe el informe del revisor en la carpeta de la ejecución y
+ * anota su huella: el orquestador no lo escribe, y uno que no trae esa huella no cuenta como constancia.
  *
  * Sólo anota un revisor del set de la vuelta: uno que tiene su lanzamiento en el registro sin reporte, o el mismo agente
  * (`agent_id`) que contesta otra vez —por ejemplo con el detalle que le pidieron—, cuyos críticos se suman. Los demás
@@ -28,6 +29,7 @@
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
 
 /** El tipo de agente: el del evento o, sin él, el del `.meta.json` de su transcripción. */
 function agentTypeOf(event) {
@@ -84,13 +86,58 @@ function main() {
   const fromTranscript = reportFromTranscript(event.agent_transcript_path);
   const lastMessage = typeof event.last_assistant_message === 'string' ? event.last_assistant_message : '';
   const text = [fromTranscript.text, lastMessage].filter(Boolean).join('\n');
+  // el informe de la carpeta de la ejecución lo escribe este gancho, con el mismo texto que anota: el renglón lleva su
+  // nombre y su huella, y un informe que no la trae no cuenta (reported-criticals.js reportFileStatus)
+  const carpeta = carpetaDeLaEjecucion(sessionKey, launch);
+  const runDir = carpeta.dir;
+  const run = launch.run || (runDir ? path.basename(runDir) : null);
+  let file = null;
+  let sinInforme = null;
+  if (text && !runDir) sinInforme = carpeta.motivo;
+  else if (text) {
+    try { file = rc.writeReportFile({ runDir, advisor, text }); } catch (e) {
+      sinInforme = `no pude escribirlo en ${runDir} (${(e && (e.code || e.message)) || e})`;
+    }
+  }
   const rep = rc.recordReport({
-    stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run: launch.run, source: 'subagent-stop',
+    stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run, file, source: 'subagent-stop',
     text, error: text ? null : (fromTranscript.error || 'el revisor terminó sin texto'),
   });
-  const aviso = veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey, launch });
+  const avisos = [veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey, launch })];
+  // sin el informe, el freno del commit y lo que falta al retomar lo van a pedir: se dice ahora, con el motivo
+  if (sinInforme) {
+    avisos.push(`⚠️ el informe de ${advisor} no quedó en la carpeta de la ejecución: ${sinInforme}. Lo que reportó sí quedó anotado `
+      + 'en el registro de críticos, pero el freno del commit y lo que falta al retomar piden el informe que escribe el arnés; '
+      + 'escribirlo a mano no vale. Arreglá la causa y relanzá el revisor.');
+    process.stderr.write(`on-advisor-done: el informe de ${advisor} no se escribió: ${sinInforme}\n`);
+  }
   const pedido = pedirElRenglon({ rc, event, rep, lines, launch, advisor, agentId, dir, sessionKey, transcriptError: fromTranscript.error });
+  const aviso = avisos.filter(Boolean).join('\n');
   return aviso ? { ...(pedido || {}), systemMessage: aviso } : pedido;
+}
+
+/**
+ * La carpeta de la ejecución del revisor: la del marcador de la sesión, si es de la historia de su lanzamiento y, con la
+ * corrida anotada en el lanzamiento, de esa misma corrida. `{ dir, motivo }`: sin carpeta, `dir` es null y `motivo` dice
+ * por qué (el informe no se escribe, y el gancho lo avisa). Nunca tira.
+ */
+function carpetaDeLaEjecucion(sessionKey, launch) {
+  try {
+    const m = require('./lib/repo-attrib.js').readMarkerFile(sessionKey);
+    if (!m || !m.repoPath) return { dir: null, motivo: 'esta sesión no tiene marcador con su repo, y no sé en qué carpeta va' };
+    if (!launch || String(m.storyId) !== String(launch.story)) {
+      return { dir: null, motivo: `el marcador de la sesión es de la historia ${m.storyId}, y el revisor salió para ${launch && launch.story}` };
+    }
+    const storyPath = m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath, m.storyPath)) : undefined;
+    const dir = require('./lib/run-dir.js').resolveRunDir(m.repoPath, String(m.storyId), false, storyPath, { marker: m });
+    if (!dir) return { dir: null, motivo: 'no encuentro la carpeta de la ejecución de la historia' };
+    if (launch.run && path.basename(dir) !== launch.run) {
+      return { dir: null, motivo: `el revisor salió para la ejecución ${launch.run}, y la de la sesión ahora es ${path.basename(dir)}` };
+    }
+    return { dir, motivo: null };
+  } catch (e) {
+    return { dir: null, motivo: `no pude resolver la carpeta de la ejecución (${(e && e.message) || e})` };
+  }
 }
 
 /**
