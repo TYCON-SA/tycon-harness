@@ -796,3 +796,25 @@ test('AdversarialSkip_StoryPorRuta_EncuentraLaMuestraPorNumero', (t) => {
   const r2 = sk.firmarSalteo({ story: path.join(path.dirname(story), 'story-1.1.md'), motivo: MOTIVO, argv, casa, ahora: AHORA, exigir: () => ({ codigo: 0 }) });
   assert.strictEqual(r2.codigo, 1);
 });
+
+// 🔴 Falla con: la firma del salteo de un camino corto pedida con el id entero de la sesión, que se niega sin decir con
+// qué nombre está anotada la muestra, o que firma una muestra que no es la que se nombró (T-1526).
+test('AdversarialSkip_CaminoCortoConElIdEntero_DiceElNombreDeLaMuestra (T-1526)', (t) => {
+  const casa = casaNueva(t);
+  const { carpeta } = repoNuevo(t);
+  const sesion = 'ses-de-prueba-con-un-id-largo';
+  const corta = `camino-corto-${sesion.slice(0, 8)}`;
+  sk.muestra({ story: corta, carpeta, ejecucion: EJECUCION, camino: 'mark-adversarial-skipped', casa, ahora: AHORA - 60000 });
+  let pidio = false;
+  const con = (story) => sk.firmarSalteo({ story, motivo: MOTIVO, argv: [MARKER, 'sign-adversarial-skip', '--story', story, '--reason', MOTIVO], casa, ahora: AHORA, exigir: () => { pidio = true; return { codigo: 0 }; } });
+  const entero = con(`camino-corto-${sesion}`);
+  assert.strictEqual(entero.codigo, 1);
+  assert.match(entero.motivo, new RegExp(`no hay una muestra del pedido para la story camino-corto-${sesion}, y sí para ${corta}: pedí la firma con --story ${corta} `));
+  assert.strictEqual(pidio, false, 'se niega antes de pedir la firma');
+  assert.strictEqual(lineas(carpeta).length, 0, 'no firma la muestra de otro nombre');
+  // otra sesión, sin muestra: el texto de siempre
+  const otra = con('camino-corto-otra-sesion-de-prueba');
+  assert.strictEqual(otra.codigo, 1);
+  assert.match(otra.motivo, /corré primero el pedido/);
+  assert.doesNotMatch(otra.motivo, /y sí para/);
+});

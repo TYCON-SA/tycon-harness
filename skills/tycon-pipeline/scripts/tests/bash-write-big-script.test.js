@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // Un guion en archivo más grande que lo que el freno lee entero: si escribe y nombra una historia o una constancia, frena.
 // «Nombra una historia» es la palabra entera, no un pedazo («historial», «storage», «restore»), y en un repo sin
 // historias sólo cuenta una ruta de historia o una constancia, no la palabra suelta.

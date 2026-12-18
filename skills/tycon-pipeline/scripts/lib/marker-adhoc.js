@@ -483,7 +483,7 @@ function cmdAdhoc(sub, payloadJson) {
     const existing = io.readAdhoc(STATE_DIR, estado.SID);
     if (!existing) { console.error('marker.js adhoc until: esta sesión no tiene un arreglo rápido abierto: no hay dónde anotar la hora'); process.exit(1); }
     // `untilAt`: cuándo se declaró esta hora; una declaración nueva empieza su propia promesa, y una de hace rato es vieja
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, until, untilAt: nowIso() });
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, until, untilAt: nowIso(), lastTouch: nowIso() });
     syncSessionState(estado.SID);
     avisarOficina();
     appendLog('adhoc.log', { kind: 'ADHOC_UNTIL', until });
@@ -550,7 +550,8 @@ function cmdAdhoc(sub, payloadJson) {
     const conRepo = repo ? { pruebasPorRepo: { ...(ahora.pruebasPorRepo || {}), [repo]: { ...pruebas, huella: huellaDelRepo } } } : {};
     const unSoloRepo = !repo || adhocBase.reposDelCarril(ahora).length <= 1;
     if (!repo && adhocBase.reposDelCarril(ahora).length > 1) console.error('⚠ marker.js adhoc test: este camino corto es de varios repos: para guardar cuenta la corrida de cada repo con código, con --repo <Nombre>.');
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo });
+    // correr las pruebas es trabajar en el carril: lo renueva, como editar uno de sus archivos (T-1562)
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
     const cuantas = pruebas.cuantas;
@@ -591,7 +592,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (!existing) { console.error('marker.js adhoc capture: esta sesión no tiene un arreglo rápido abierto: no hay dónde anotar la captura'); process.exit(1); }
     const problema = require('./adhoc-screen.js').problemaDeLaCaptura(file);
     if (problema) { console.error(`marker.js adhoc capture: ${problema}`); process.exit(2); }
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, capture: { file, at: nowIso() } });
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, capture: { file, at: nowIso() }, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_CAPTURE', file });
     process.stdout.write(`adhoc: captura anotada ${file}\n`);
     process.exit(0);
@@ -793,6 +794,15 @@ function cmdAdhoc(sub, payloadJson) {
     const pedidaLista = LISTA.normalizar(payload.allowedFiles, { cwd: carpetaDeLaLista });
     if (pedidaLista.problema) {
       console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(pedidaLista.problema, { harness: enElArnes() })}`);
+      process.exit(2);
+    }
+    // entradas que nombran otro repo de la máquina que no está al lado: antes de pedir la firma, que si no firma rutas
+    // que nadie edita (T-1519)
+    const avisosDeLaRaiz = [];
+    const deOtroRepo = LISTA.deOtroRepo(pedidaLista.sinCarpeta, { avisos: avisosDeLaRaiz });
+    for (const aviso of avisosDeLaRaiz) console.error(`⚠️  marker.js adhoc set: ${aviso}.`);
+    if (deOtroRepo.length) {
+      console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(LISTA.textoDeOtroRepo(deOtroRepo, { cwd: carpetaDeLaLista }), { harness: enElArnes() })}`);
       process.exit(2);
     }
     const allowedFiles = pedidaLista.lista;

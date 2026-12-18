@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * story-discovery.test.js — el descubrimiento de stories y los controles que dependen de él.
  *

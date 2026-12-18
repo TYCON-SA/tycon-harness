@@ -63,12 +63,16 @@ function escribirEntero(abs, contenido) {
   fs.renameSync(tmp, abs);
 }
 
-/** Guarda la copia de una versión si no está, o le renueva la hora para que la limpieza no la borre. */
+/**
+ * Guarda la copia de una versión si no está, o le renueva la hora para que la limpieza no la borre. La hora se renueva a
+ * lo sumo una vez por día: cada foto pasa por todas las copias en uso, y cambiarles la hora en cada comando es un aviso
+ * de cambio por copia para el sistema, que con muchas sesiones lo satura. Con la limpieza a los 7 días, un día alcanza.
+ */
 function guardarCopia(stateDir, huella, contenido) {
   const f = path.join(dirCopias(stateDir), huella);
   try {
     const ahora = new Date(); // stable-data: la hora de uso de la copia, para la limpieza de 7 días
-    fs.utimesSync(f, ahora, ahora);
+    if (ahora.getTime() - fs.statSync(f).mtimeMs > DIA_MS) fs.utimesSync(f, ahora, ahora);
   } catch (_) { escribirEntero(f, contenido); }
 }
 
