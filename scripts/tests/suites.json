@@ -4762,6 +4762,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1585: todo proceso que lanzan los ganchos y los controles de la CI lleva tope de tiempo (o se lanza de fondo, o declara «sin-tope: <motivo>»); lo que ya estaba queda en su lista con T-1589 y la lista sólo baja.",
+      "raiz": "arnes",
+      "ruta": "tests/process-timeouts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia propia del pre-commit del privado le pide al gancho público los controles que no nombra: el gancho corre sólo esos (y como gancho propio no filtra), `unnamed` los lista y frena si falta uno, y el control de la base acepta la delegación sólo de la copia declarada.",
       "raiz": "arnes",
       "ruta": "tests/hook-delegation.test.js",
