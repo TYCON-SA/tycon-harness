@@ -26,6 +26,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * otro camino, y el registro no distingue cuál. Tampoco el repo: la línea no lo lleva, a propósito.
  *
  * Sólo lee: no baja nada (para tener lo último, antes `node scripts/metrics/download-runs.js`), no escribe, no frena.
+ * Lee la misma carpeta en la que baja download-runs.js: `TYCON_MAILBOX_DIR` si está puesta, si no la de la carpeta del
+ * estado. Así la vista nunca mira una copia vieja mientras la descarga escribe en otro lado.
  *
  * Uso:   node brakes-week.js [--days N] [--now <fecha ISO>] [--dir <carpeta del buzón bajado>] [--all] [--json]
  *        En texto, las 25 filas con más bloqueos; --all las muestra todas.
@@ -36,6 +38,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { readEnv } = require('../lib/legacy-names.js');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const SIN_NOTICIAS_DIAS = 2;
@@ -53,10 +56,18 @@ const MAXIMO_DESCOMPRIMIDO = 64 * 1024 * 1024;
 // el largo de un texto escrito por otra máquina en el resumen (regla, motivo, versión, carpeta)
 const LARGO_DE_UN_TEXTO = 120;
 
-/** La carpeta del buzón bajado por omisión: la de download-runs.js, en la carpeta del estado de esta máquina. */
-function carpetaPorOmision(home = os.homedir()) {
+/**
+ * La carpeta del buzón bajado por omisión: la misma de download-runs.js, `TYCON_MAILBOX_DIR` o `corridas-buzon` en la
+ * carpeta del estado de esta máquina.
+ */
+function carpetaPorOmision({ home = os.homedir(), env = process.env } = {}) {
+  const variable = readEnv('TYCON_MAILBOX_DIR', { env, where: 'scripts/tools/brakes-week.js' });
+  if (variable) return path.resolve(variable);
   return path.join(require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(home), 'corridas-buzon');
 }
+
+/** Compara dos textos por sus caracteres, igual en toda máquina (sin depender del idioma de la terminal). */
+const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Un JSON de la máquina, o null. */
 function leerJson(file) {
@@ -90,7 +101,9 @@ function leerFrenos(file, { maximo = MAXIMO_DESCOMPRIMIDO } = {}) {
  */
 function maquinasDe(dir) {
   const out = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+  // en orden de nombre: el orden de readdirSync cambia con el sistema de archivos, y con él las listas del resumen
+  const entradas = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => comparar(a.name, b.name));
+  for (const e of entradas) {
     if (!e.isDirectory()) continue;
     const reg = path.join(dir, e.name, 'registros');
     if (!fs.existsSync(reg)) continue;
@@ -158,7 +171,9 @@ function contar(maquinas, { desde, hasta }) {
     for (const f of m.frenos.filas) {
       const t = Date.parse(f.ts);
       if (!Number.isFinite(t) || t < desde || t > hasta) continue;
-      const clave = [f.ts, f.sha256, f.freno, f.regla, f.veredicto, f.sesion].join('\u0000');
+      // la máquina va en la clave: dos máquinas con la misma línea al mismo milisegundo son dos decisiones, y las dos
+      // carpetas de una misma máquina comparten su huella
+      const clave = [m.id, f.ts, f.sha256, f.freno, f.regla, f.veredicto, f.sesion].join('\u0000');
       if (vistas.has(clave)) continue;
       vistas.add(clave);
       const sistema = m.sistema || 'desconocido';
@@ -199,7 +214,8 @@ function contar(maquinas, { desde, hasta }) {
       versiones: [...g.versiones].sort(),
       muchoMasEnEsteSistema: muchoMas(g),
     };
-  }).sort((a, b) => b.bloqueos - a.bloqueos || a.regla.localeCompare(b.regla));
+  }).sort((a, b) => b.bloqueos - a.bloqueos || comparar(a.regla, b.regla) || comparar(a.freno, b.freno)
+    || comparar(a.sistema, b.sistema) || comparar(a.motivo || '', b.motivo || ''));
   // las máquinas que entraron en la cuenta: con su registro y con noticias del último mes (las viejas sólo se cuentan aparte)
   return { filas, maquinas: conRegistro.size, sinNoticias, noMedidas, conLineasRotas, viejas };
 }
@@ -266,4 +282,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { maquinasDe, contar, texto, leerFrenos, limpio, main, SIN_NOTICIAS_DIAS };
+module.exports = { carpetaPorOmision, maquinasDe, contar, texto, leerFrenos, limpio, main, SIN_NOTICIAS_DIAS };

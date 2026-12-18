@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const { spawnSync } = require('child_process');
+const { casaDePrueba } = require('../lib/lab-home.js');
 
 const TOOL = path.join(__dirname, '..', 'tools', 'brakes-week.js');
 const NOW = '2026-12-17T12:00:00.000Z';
@@ -173,4 +174,64 @@ test('T6 BrakesWeek_TreatsWhatOtherMachinesWroteAsData @T-1468 — tope, líneas
   assert.match(out, /No midieron sus frenos: sin-fecha \(no dice de qué día es\)/);
   // ninguna máquina con su registro no es «ningún bloqueo»
   assert.match(texto(contar([], ventana), { dias: 7 }), /ninguna máquina con su registro en el buzón, así que de los frenos no se sabe nada/);
+});
+
+// 🔴 Fails with: the default folder fixed at the state folder, so with TYCON_MAILBOX_DIR set the download writes to one
+// folder and this view reads a stale copy in another, without a word.
+test('T7 BrakesWeek_ReadsTheFolderTheDownloadWrites @T-1595 — TYCON_MAILBOX_DIR', (t) => {
+  const { carpetaPorOmision } = require(TOOL);
+  const casa = casaDePrueba('bw7');
+  t.after(() => casa.limpiar());
+  const home = casa.home;
+  const fresco = buzon(t, { 'mac-1': { platform: 'darwin', version: '1.0.0', day: '2026-12-17', frenos: [fila('2026-12-16T10:00:00.000Z', 'safety-guard', 'GIT-C6', 'bloqueo', H(1))] } });
+  assert.strictEqual(carpetaPorOmision({ home, env: { TYCON_MAILBOX_DIR: fresco } }), fresco);
+  assert.match(carpetaPorOmision({ home, env: {} }), /corridas-buzon$/, 'sin la variable, la de la carpeta del estado');
+  // the stale copy in the state folder must not be what the run reads
+  const viejo = carpetaPorOmision({ home, env: {} });
+  fs.mkdirSync(viejo, { recursive: true });
+  const env = { ...casa.env, TYCON_MAILBOX_DIR: fresco };
+  const r = spawnSync(process.execPath, [TOOL, '--now', NOW, '--json'], { encoding: 'utf8', timeout: 20000, env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.strictEqual(out.maquinas, 1, 'leyó la carpeta de la variable, no la copia vieja');
+  assert.strictEqual(out.filas[0].bloqueos, 1);
+});
+
+// 🔴 Fails with: the folders in readdirSync order and tied rows sorted only by rule, so two machines (or two file
+// systems) print the same week in a different order.
+test('T8 BrakesWeek_SameOrderOnEveryMachine @T-1595 — carpetas y filas empatadas', (t) => {
+  const { maquinasDe, contar } = require(TOOL);
+  const dir = buzon(t, {
+    'b-mac': { platform: 'darwin', version: '1.0.0', day: '2026-12-10', frenos: [fila('2026-12-09T10:00:00.000Z', 'safety-guard', 'GIT-C6', 'bloqueo', H(1))] },
+    'a-lin': { platform: 'linux', version: '1.0.0', day: '2026-12-10', frenos: [fila('2026-12-09T10:00:00.000Z', 'write-gate', 'GIT-C6', 'bloqueo', H(2))] },
+  });
+  const original = fs.readdirSync;
+  const alReves = (...a) => original(...a).reverse();
+  t.mock.method(fs, 'readdirSync', alReves);
+  const maquinas = maquinasDe(dir);
+  t.mock.restoreAll();
+  assert.deepStrictEqual(maquinas.map((m) => m.carpeta), ['a-lin', 'b-mac'], 'las carpetas en orden de nombre');
+  const ventana = { desde: Date.parse('2026-12-01T00:00:00.000Z'), hasta: Date.parse(NOW) };
+  const r1 = contar(maquinas, ventana);
+  const r2 = contar([...maquinas].reverse(), ventana);
+  assert.deepStrictEqual(r1.sinNoticias.map((m) => m.maquina), ['a-lin', 'b-mac']);
+  assert.deepStrictEqual(r1.filas.map((f) => f.freno), ['safety-guard', 'write-gate'], 'empate en bloqueos y regla: desempata el freno');
+  assert.deepStrictEqual(r2.filas, r1.filas, 'el orden de lectura no cambia las filas');
+  const mismo = (sistema, motivo) => ({ carpeta: `${sistema}-${motivo}`, id: `${sistema}-${motivo}`, sistema, version: '1.0.0', dia: '2026-12-17', frenos: { filas: [fila('2026-12-16T10:00:00.000Z', 'safety-guard', 'GIT-C6', 'bloqueo', H(3), { motivo })] } });
+  const r3 = contar([mismo('linux', 'b'), mismo('darwin', 'b'), mismo('darwin', 'a')], ventana);
+  assert.deepStrictEqual(r3.filas.map((f) => `${f.sistema}/${f.motivo}`), ['darwin/a', 'darwin/b', 'linux/b'], 'después el sistema y el motivo');
+});
+
+// 🔴 Fails with: the key that joins repeated lines without the machine, so two machines with the same line at the same
+// millisecond count one block.
+test('T9 BrakesWeek_SameLineOnTwoMachinesCountsTwice @T-1595 — la clave lleva la máquina', () => {
+  const { contar } = require(TOOL);
+  const linea = fila('2026-12-16T10:00:00.000Z', 'safety-guard', 'GIT-C6', 'bloqueo', H(4));
+  const maquina = (carpeta, id) => ({ carpeta, id, sistema: 'darwin', version: '1.0.0', dia: '2026-12-17', frenos: { filas: [linea] } });
+  const ventana = { desde: Date.parse('2026-12-10T12:00:00.000Z'), hasta: Date.parse(NOW) };
+  const dos = contar([maquina('mac-1', 'h1'), maquina('mac-2', 'h2')], ventana);
+  assert.strictEqual(dos.filas[0].bloqueos, 2, 'dos máquinas, dos bloqueos');
+  assert.strictEqual(dos.filas[0].maquinas, 2);
+  const una = contar([maquina('mac-viejo', 'h1'), maquina('mac-1', 'h1')], ventana);
+  assert.strictEqual(una.filas[0].bloqueos, 1, 'dos carpetas de la misma máquina siguen contando una');
 });
