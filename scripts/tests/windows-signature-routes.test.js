@@ -247,8 +247,11 @@ test('T4b OwnerNext_AdhocEnJson_LaTerminalVaPorBanderas @story-8.319 @ac-3 — d
 });
 
 test('T11b AdhocSet_LaVentanaLeeElRepo @story-8.319 @ac-8 — del pase adversarial', () => {
-  const palabras = [MARKER, 'adhoc', 'set', '{}', '--terminal', '--for-session', 'ses-a', '--repo', '/otro/repo'];
-  assert.strictEqual(ow.carpetaDelPedido({ palabras, cwd: '/aca', sesion: 'ses-a' }), path.resolve('/otro/repo'));
+  // la carpeta de --repo tiene que existir: la que no es una carpeta no la abre el guion, y la ventana tampoco la ofrece
+  const otro = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'otro-repo-')));
+  const palabras = [MARKER, 'adhoc', 'set', '{}', '--terminal', '--for-session', 'ses-a', '--repo', otro];
+  assert.strictEqual(ow.carpetaDelPedido({ palabras, cwd: '/aca', sesion: 'ses-a' }), otro);
+  assert.strictEqual(ow.carpetaDelPedido({ palabras: [...palabras.slice(0, 8), path.join(otro, 'no-existe')], cwd: '/aca', sesion: 'ses-a' }), null);
   assert.strictEqual(ow.carpetaDelPedido({ palabras: palabras.slice(0, 7), cwd: '/aca', sesion: 'ses-a' }), '/aca');
 });
 

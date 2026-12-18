@@ -2278,13 +2278,9 @@ function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, t
  * trabajo de esa sesión (su transcripción), o null si no se sabe (el guion lo niega igual); si no, `cwd`, la del evento.
  */
 function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
-  // `--repo <carpeta>` manda, como en marker.js: la lista va relativa a ella (@story-8.319)
-  const r = (palabras || []).indexOf('--repo');
-  if (r >= 0 && palabras[r + 1]) return path.resolve(cwd || process.cwd(), palabras[r + 1]);
-  const i = (palabras || []).indexOf('--for-session');
-  const pedida = i >= 0 ? palabras[i + 1] : null;
-  if (!pedida || pedida === sesion) return cwd;
-  return require(path.join(LIB, 'adhoc-list.js')).carpetaDeLaSesion({ casa: casa || casaDeLaCuenta(), sesion: pedida });
+  // la misma función que el guion y el cuadro de la firma: la lista se resuelve en la misma carpeta en los tres
+  const r = require(path.join(LIB, 'adhoc-list.js')).carpetaDeLaLista({ palabras, cwd, casa: casa || casaDeLaCuenta(), sesion });
+  return r.carpeta || null;
 }
 
 /**
