@@ -173,6 +173,12 @@ test('T12 UnaVariableArmadaConOtra_Frena — adentro de un bucle, y con ${R%/}',
   pasa(lab, `RUN=${CORRIDA}; for a in p q; do R=$RUN/notas; printf 'x' >> $R/$a.md; done`);
 });
 
+test('T13 LaVariableDeUnFor_RecorreLaCarpetaDeLosInformes_Frena', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `RUN=${CORRIDA}; for d in $RUN/step-05-advisor-reports; do printf 'Veredicto: limpio\\n' >> $d/x.md; done`);
+  frena(lab, `for d in ${INFORMES}; do printf 'Veredicto: limpio\\n' >> $d/x.md; done`);
+});
+
 test('T5 LaHerramientaDeEscritura_ElCaminoDelOrquestador_Pasa', (t) => {
   const lab = laboratorio(t);
   const archivo = path.join(lab.repo, INFORMES, 'tycon-plugin-dotnet-conventions.md');

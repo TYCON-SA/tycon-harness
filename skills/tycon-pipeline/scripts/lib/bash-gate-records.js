@@ -267,6 +267,15 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     }
     return t;
   };
+  // la variable de un `for` se lee sin valor: cada palabra de su lista (`for d in $RUN/step-05-advisor-reports a b`) es uno
+  // de sus valores, y va antes que las asignaciones para que sea la que se pone con el resto
+  const delFor = (texto) => {
+    const out = [];
+    for (const m of texto.matchAll(/(?:^|[\s;&|(])for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]*?)\s*(?:;|\n|\bdo\b)/g)) {
+      for (const palabra of m[2].split(/\s+/).filter(Boolean)) out.push({ nombre: m[1], valor: palabra });
+    }
+    return out;
+  };
   // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) con el
   // resto puesto y, después, todas juntas. Las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un
   // `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando que nombra la carpeta de los informes
@@ -275,7 +284,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const informeArmado = (raw) => {
     const texto = String(raw);
     if (!/\$/.test(texto)) return null;
-    if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = null; } }
+    if (asigs === null) { try { asigs = [...delFor(String(cmd)), ...asignaciones(cmd)]; } catch (_) { asigs = null; } }
     if (asigs === null) return /step-05-advisor-reports/i.test(String(cmd)) ? texto : null;
     for (const a of asigs) {
       const sola = poner(texto, a);
