@@ -423,9 +423,10 @@ test('T-1426 Cuadro_ResuelveLaListaComoElGuion @T-1426', (t) => {
   const conPropia = [MARKER, 'adhoc', 'set', pedidoDe(lista), '--for-session', 'ses-a'];
   const topes = { delegado: 5, maximo: 8 };
   const partes = (palabras, cwd, sesion) => fuentes().partesDe({ firma: 'adhoc-lane', palabras, cwd, topes, casa, destino: 'ses-a', sesion });
-  // sin su carpeta ubicada: la del pedido, la pida la propia sesión o la coordinadora (T-1408)
+  // sin su carpeta ubicada: la propia sesión resuelve en la del pedido; pedida por otra, no hay cuadro, porque el guion
+  // tampoco abre nada sin la carpeta de la sesión destino (@story-10.34 @ac-3)
   assert.match(partes(conPropia, c.R, 'ses-a').queHace[0], /^Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\),/);
-  assert.match(partes(conPropia, c.R, 'ses-coord').queHace[0], /^Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\),/);
+  assert.match(String(partes(conPropia, c.R, 'ses-coord').error), /no sé la carpeta de la sesión ses-a/);
   // la transcripción de ses-a la ubica en una carpeta vacía, que no es la del proceso
   const vacia = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't1426-vacia-')));
   t.after(() => fs.rmSync(vacia, { recursive: true, force: true }));
