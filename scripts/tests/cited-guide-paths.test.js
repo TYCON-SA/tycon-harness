@@ -16,7 +16,7 @@
  * cerradas), su `files_to_modify`. Sin él, una cita que la copia pública no encuentra no se puede decidir: esa parte
  * dice NO MEDIDO y nombra cuántas quedaron sin mirar.
  *
- * La lista de una historia la lee `scripts/lib/frontmatter-list.js`, la misma función que usa el pipeline: con sangría,
+ * La lista de una historia la lee `frontmatter-list.js` del pipeline, la misma función que usa el pipeline: con sangría,
  * al margen o en línea. Una historia cuya lista no se puede leer sale nombrada, nunca como «sin citas», y un árbol de
  * mantenimiento sin historias da rojo.
  *
@@ -34,7 +34,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const { frontmatterList } = require(path.join(ROOT, 'scripts', 'lib', 'frontmatter-list.js'));
+const { frontmatterList } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'frontmatter-list.js'));
 const FOLDERS = ['scripts', 'agents', 'skills', 'commands', 'claude-md-blocks', 'adapters', 'packs', 'integrations', 'pipelines', 'build', 'mods', '.githooks'];
 const EXTENSIONS = /\.(c|m)?js$|\.sh$|\.ps1$|\.md$|\.json$|\.ya?ml$|^pre-commit|^pre-push|^commit-msg/;
 const SKIPPED = [

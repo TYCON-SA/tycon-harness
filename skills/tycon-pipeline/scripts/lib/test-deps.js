@@ -52,7 +52,7 @@ function tabla() {
 
 /** Los ítems de una lista del frontmatter (`files_to_create`), escrita con sangría, al margen o en línea. */
 function listaDelFrontmatter(texto, clave) {
-  return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'frontmatter-list.js')).frontmatterList(texto, clave).rutas;
+  return require('./frontmatter-list.js').frontmatterList(texto, clave).rutas;
 }
 
 /** La sección de pruebas de la story (desde el título «Tests» hasta el próximo título del mismo nivel o más alto). */

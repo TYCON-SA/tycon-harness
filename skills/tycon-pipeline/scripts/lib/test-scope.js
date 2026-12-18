@@ -31,7 +31,7 @@ const path = require('path');
 const SKIP_DIRS = new Set(['node_modules', 'bin', 'obj', 'dist', 'coverage', 'TestResults']);
 
 // ── Los archivos que la story DECLARA ────────────────────────────────────────
-// Dos lecturas, a propósito. Con `allForms`, la de la función común (`scripts/lib/frontmatter-list.js`): la lista con
+// Dos lecturas, a propósito. Con `allForms`, la de la función común (`lib/frontmatter-list.js`): la lista con
 // sangría, al margen o en línea. Sin `allForms`, la de siempre, que queda acá: sólo la lista con sangría bajo una clave
 // sin nada después de los dos puntos.
 function cleanItem(raw) {
@@ -51,7 +51,7 @@ function frontmatterOf(content) {
 // los comentarios sin sangría entre los ítems. Sólo la piden la matriz y el alcance de la puerta de pruebas: los frenos
 // leen la forma de siempre, porque leer más declarado ahí aflojaría lo que dejan pasar.
 function listUnderKey(fm, key, { allForms = false } = {}) {
-  if (allForms) return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'frontmatter-list.js')).listInFrontmatter(fm, key).rutas;
+  if (allForms) return require('./frontmatter-list.js').listInFrontmatter(fm, key).rutas;
   const lines = fm.split(/\r?\n/);
   const out = [];
   let inKey = false;

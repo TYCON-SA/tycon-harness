@@ -331,7 +331,7 @@ function frontmatter(texto) {
  */
 function entradasDelFrontmatter(texto, clave) {
   const out = [];
-  const { frontmatterList } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'frontmatter-list.js'));
+  const { frontmatterList } = require('./frontmatter-list.js');
   for (const valor of frontmatterList(texto, clave).rutas) {
     let t = valor;
     // el prefijo lleva su espacio: `(app)/page.tsx` es un grupo de rutas, no el repo «app»

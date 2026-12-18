@@ -6311,7 +6311,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 10.32, tanda D: la lista de archivos de una historia leída por una sola función (scripts/lib/frontmatter-list.js) — con sangría, al margen y en línea, ausente, vacía e ilegible con su motivo; los cinco lectores del pipeline dan las mismas rutas en las tres formas y el riesgo no depende de cómo se escribió; los frenos que leen por test-scope.js siguen con la forma de siempre. Sólo textos. Segundos.",
+      "__nota": "story 10.32, tanda D: la lista de archivos de una historia leída por una sola función (skills/tycon-pipeline/scripts/lib/frontmatter-list.js) — con sangría, al margen y en línea, ausente, vacía e ilegible con su motivo; los cinco lectores del pipeline dan las mismas rutas en las tres formas y el riesgo no depende de cómo se escribió; los frenos que leen por test-scope.js siguen con la forma de siempre. Sólo textos. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/frontmatter-list.test.js",
       "requiere": []

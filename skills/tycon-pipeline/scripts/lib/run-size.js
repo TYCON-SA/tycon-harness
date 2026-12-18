@@ -78,7 +78,7 @@ function globMatch(file, pattern) {
  * liviana por estar mal escrita. Van en el orden en que las dos claves aparecen.
  */
 function declaredFiles(content) {
-  const FL = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'frontmatter-list.js'));
+  const FL = require('./frontmatter-list.js');
   const fm = FL.frontmatterOf(content);
   if (fm === null) return [];
   const out = [];

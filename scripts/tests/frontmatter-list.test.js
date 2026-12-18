@@ -7,7 +7,8 @@
  * al margen (`- ruta` a la altura de la clave) o en línea (`[a, b]`). Cinco lectores del pipeline la leían cada uno a su
  * modo, y tres veían cero archivos con la lista al margen o en línea: entre ellos el que calcula el riesgo. Lo que no se
  * puede perder:
- *   - `frontmatterList` (`scripts/lib/frontmatter-list.js`) lee las tres formas y dice `ausente`, `lista` o `ilegible`;
+ *   - `frontmatterList` (`skills/tycon-pipeline/scripts/lib/frontmatter-list.js`: vive con el pipeline, que tiene que
+ *     andar también con las skills en un clon aparte, sin el resto del arnés al lado) lee las tres formas y dice `ausente`, `lista` o `ilegible`;
  *   - una lista que no se puede leer no es una lista vacía: sale `ilegible`, con su motivo;
  *   - los cinco lectores dan las mismas rutas en las tres formas, y el riesgo de una historia no depende de cómo
  *     escribió la lista;
@@ -26,8 +27,8 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const LIB = path.join(ROOT, 'scripts', 'lib', 'frontmatter-list.js');
 const PIPE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+const LIB = path.join(PIPE, 'frontmatter-list.js');
 
 const historia = (cuerpo) => `---\nstory: "1.1"\nstatus: draft\n${cuerpo}\nepic: 1\n---\n# Historia\n`;
 const leer = (cuerpo, clave = 'files_to_modify') => require(LIB).frontmatterList(historia(cuerpo), clave);
