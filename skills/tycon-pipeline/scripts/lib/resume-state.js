@@ -67,7 +67,7 @@ function informeDelArnes(file, { stateDir, prints } = {}) {
  * vez (`marker.js conditions`, también «ninguna»); en «Hallazgos», cada revisor lanzado tiene que tener su informe en
  * `<runDir>/step-05-advisor-reports/<revisor>.md`, escrito por el arnés. `existe` se inyecta en las pruebas.
  */
-function faltantes({ marker, paso, lanzados = [], existe } = {}) {
+function faltantes({ marker, paso, lanzados = [], existe, stateDir } = {}) {
   if (!marker || !PUNTOS_DE_CONTROL.has(paso)) return [];
   const out = [];
   const c = marker.requestConditions;
@@ -81,7 +81,7 @@ function faltantes({ marker, paso, lanzados = [], existe } = {}) {
       // `existe` (las pruebas) contesta sí o no; el lector del arnés, con el motivo
       let delArnes = existe ? (f) => (existe(f) ? { ok: true } : { ok: false, motivo: 'no está' }) : null;
       if (!delArnes) {
-        const dir = require('./state-dir.js').stateDir(require('os').homedir());
+        const dir = stateDir || require('./state-dir.js').stateDir(require('os').homedir());
         const prints = require('./reported-criticals.js').reportPrints(dir, marker.runDir);
         delArnes = (f) => informeDelArnes(f, { stateDir: dir, prints });
       }

@@ -422,6 +422,75 @@ test('InformeDelRevisor_EjecucionDeAntes_ComoAntes_RegistroIlegible_NoVale @T-15
   assert.match(st.motivo, /no pude leer el registro/);
 });
 
+// ── T-1591: los caminos de error del gancho del fin del revisor ─────────────────────────────────────────────────────
+/** Termina un revisor lanzado: su transcripción con `texto` y el gancho del fin, como lo llama Claude Code. */
+function terminarRevisor(l, agentId, texto) {
+  const subagents = path.join(l.home, 'transcripts', 'subagents');
+  fs.mkdirSync(subagents, { recursive: true });
+  const transcript = path.join(subagents, `agent-${agentId}.jsonl`);
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: texto }] } })}\n`);
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: SID, agent_id: agentId, agent_type: SEC, agent_transcript_path: transcript }), env: l.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, out(r));
+  return { r, aviso: JSON.parse(r.stdout || '{}').systemMessage || '', rep: jsonl(l.registro).filter((x) => x.kind === 'report').pop() };
+}
+
+// 🔴 Falla con: que el gancho calle cuando no puede escribir el informe, cuando la sesión no tiene marcador o cuando el
+// marcador es de otra historia; o que en esos casos no anote lo que reportó el revisor.
+test('InformeDelRevisor_NoSeEscribe_ElGanchoDiceElMotivo_YAnotaLoReportado @T-1591', () => {
+  const rc = rcLib();
+  const texto = 'Nada que reportar.\nVeredicto: limpio';
+  const casos = [
+    // la carpeta de los informes no se puede crear: en su lugar hay un archivo
+    { nombre: 'no se escribe', prep: (l) => fs.writeFileSync(path.join(l.runDir, rc.REPORTS_DIR), 'no soy una carpeta'), motivo: /no quedó en la carpeta de la ejecución: no pude escribirlo en / },
+    { nombre: 'sin marcador', prep: (l) => fs.rmSync(path.join(l.state, 'active', `${SID}.json`)), motivo: /no quedó en la carpeta de la ejecución: esta sesión no tiene marcador con su repo/ },
+    { nombre: 'marcador de otra historia', prep: (l) => l.setMarker({ storyId: '9.93' }), motivo: /no quedó en la carpeta de la ejecución: el marcador de la sesión es de la historia 9\.93, y el revisor salió para 9\.92/ },
+  ];
+  for (const c of casos) {
+    const l = lab();
+    l.anotar(LANZADO(at(-100)));
+    c.prep(l);
+    const { aviso, rep } = terminarRevisor(l, `ag-${c.nombre.replace(/ /g, '-')}`, texto);
+    assert.match(aviso, c.motivo, `${c.nombre}: ${aviso}`);
+    assert.match(aviso, /escribirlo a mano no vale/, c.nombre);
+    assert.equal(rep.readable, true, `${c.nombre}: lo que reportó tiene que quedar anotado igual`);
+    assert.equal(rep.file, null, `${c.nombre}: el renglón nombra un informe que no se escribió`);
+    assert.equal(rep.hash, rc.hashOf(texto), c.nombre);
+  }
+});
+
+// ── T-1578: findings.json vale con la huella que anota write-findings ────────────────────────────────────────────
+// 🔴 Falla con: que write-findings no anote la huella de findings.json, que uno escrito o cambiado a mano valga como
+// constancia, que la huella quede fuera de la carpeta que cuida el freno de escrituras, o que se trabe una ejecución de
+// antes del cambio.
+test('Findings_LoEscribeWriteFindingsConSuHuella_ElCambiadoAManoNoVale @T-1578', () => {
+  const rc = rcLib();
+  const sg = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+  const l = lab();
+  const w = l.writeFindings([]);
+  assert.equal(w.status, 0, out(w));
+  const fj = path.join(l.runDir, 'findings.json');
+  assert.deepEqual(rc.findingsFileStatus({ stateDir: l.state, runDir: l.runDir }), { ok: true, motivo: null });
+  const huellas = path.join(l.state, 'reported-criticals', rc.FINDINGS_PRINTS_DIR, `${l.run}.jsonl`);
+  assert.equal(jsonl(huellas).pop().hash, rc.hashOf(fs.readFileSync(fj, 'utf8')));
+  assert.equal(sg.signedRecordKind(huellas), 'reported-criticals', 'la huella tiene que quedar donde el freno de escrituras no deja escribir');
+  // los lectores de los reportes no la toman por una sesión
+  assert.equal(rc.readAll(l.state).lines.length, 0, 'la huella de findings.json se mezcló con los reportes');
+  // cambiado a mano después (el mismo contenido con otro texto): no vale, y se dice por qué
+  fs.writeFileSync(fj, '[ ]\n');
+  assert.match(rc.findingsFileStatus({ stateDir: l.state, runDir: l.runDir }).motivo, /no lo escribió pipeline\.js write-findings/);
+  // vuelto a escribir con write-findings: vale otra vez
+  assert.equal(l.writeFindings([]).status, 0);
+  assert.equal(rc.findingsFileStatus({ stateDir: l.state, runDir: l.runDir }).ok, true);
+  // otra ejecución sin huellas: de antes (reportes leídos y sin el campo `file`) vale; sin ningún reporte, no
+  const otra = path.join(path.dirname(l.runDir), '9.92-20260101000000');
+  fs.mkdirSync(otra, { recursive: true });
+  fs.writeFileSync(path.join(otra, 'findings.json'), '[]\n');
+  assert.match(rc.findingsFileStatus({ stateDir: l.state, runDir: otra }).motivo, /Volvé a escribirlo con pipeline\.js write-findings/);
+  fs.appendFileSync(l.registro, `${JSON.stringify({ ts: at(-50), kind: 'report', advisor: SEC, iter: 1, story: '9.92', run: path.basename(otra), readable: true, hash: 'h', criticals: [] })}\n`);
+  assert.deepEqual(rc.findingsFileStatus({ stateDir: l.state, runDir: otra }), { ok: true, motivo: null, deAntes: true });
+  assert.equal(rc.findingsFileStatus({ stateDir: l.state, runDir: path.join(path.dirname(l.runDir), 'no-esta') }).motivo, 'no está');
+});
+
 // ── T8 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('Findings_MentionCountsAsReported — una mención en la prosa cuenta como reportado @story-8.83 @ac-5', () => {
   const rc = rcLib();

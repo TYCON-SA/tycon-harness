@@ -109,6 +109,11 @@ test('T2b Next_Hallazgos_InformeAMano_SigueEnVuelo @T-1506', (t) => {
   assert.strictEqual(j.next_step, 'findings', r.stdout + r.stderr);
   assert.notStrictEqual(j.cut && j.cut.ok, true, `ofreció cortar con un informe a mano: ${JSON.stringify(j.cut)}`);
   assert.match(JSON.stringify(j), /tycon-silent-failure-hunter/);
+  // el motivo: no es un revisor que no terminó, es un informe que no vale y hay que relanzarlo (T-1591)
+  assert.match(j.cut.motivo, /^revisores en vuelo: tycon-silent-failure-hunter \(su informe no vale: no lo escribió el arnés.*; relanzá el revisor\)$/, j.cut.motivo);
+  // el que todavía no dejó informe sigue en vuelo sin motivo: no se confunde con uno que no vale
+  fs.rmSync(path.join(m.runDir, CD.CARPETA_DE_INFORMES, 'tycon-silent-failure-hunter.md'));
+  assert.strictEqual(next(c).j.cut.motivo, 'revisores en vuelo: tycon-silent-failure-hunter');
 });
 
 // T3 Next_OtroPaso_SinCorte

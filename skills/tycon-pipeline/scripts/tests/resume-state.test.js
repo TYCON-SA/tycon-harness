@@ -92,6 +92,30 @@ test('T5 InformeAMano_NoCuentaComoDejadoEnDisco @T-1506', (t) => {
   assert.strictEqual(CD.faltantes({ marker: m, paso: 'findings', lanzados, existe: vale }).length, 2, 'el informe cambiado a mano contó');
 });
 
+// T6 Faltantes_ConElLectorReal_DiceQueNoValeYQueSeRelance (T-1591)
+// 🔴 Falla con: que lo que falta al retomar, leído con el lector del arnés (sin inyectar un sí o un no), dé por dejado un
+// informe cambiado a mano, o no diga que no vale y que hay que relanzar el revisor.
+test('T6 Faltantes_ConElLectorReal_DiceQueNoValeYQueSeRelance @T-1591', (t) => {
+  const c = casa(t);
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const estado = path.join(c.home, 'estado');
+  const runDir = path.join(c.repo, '.advisors', 'pipeline-runs', '9.1-20261218000000');
+  const m = { storyId: '9.1', runDir, requestConditions: { texto: 'ninguna' } };
+  const [sec, sfh] = ['tycon-plugin-security-basics', 'tycon-silent-failure-hunter'];
+  const texto = 'Veredicto: limpio\n';
+  for (const a of [sec, sfh]) {
+    rc.writeReportFile({ runDir, advisor: a, text: texto });
+    rc.recordReport({ stateDir: estado, sessionKey: 'sess-cd-6', advisor: a, iter: 1, story: '9.1', run: path.basename(runDir), text: texto, file: `${a}.md` });
+  }
+  assert.deepStrictEqual(CD.faltantes({ marker: m, paso: 'findings', lanzados: [sec, sfh], stateDir: estado }), []);
+  fs.appendFileSync(path.join(runDir, CD.CARPETA_DE_INFORMES, `${sfh}.md`), 'Veredicto: limpio\n');
+  fs.rmSync(path.join(runDir, CD.CARPETA_DE_INFORMES, `${sec}.md`));
+  const f = CD.faltantes({ marker: m, paso: 'findings', lanzados: [sec, sfh], stateDir: estado });
+  assert.strictEqual(f.length, 2, JSON.stringify(f));
+  assert.match(f[0].que, new RegExp(`^el informe de ${sec} .*si falta, el revisor no terminó o hay que relanzarlo$`));
+  assert.match(f[1].que, new RegExp(`^el informe de ${sfh} .*que no vale: no lo escribió el arnés.*Lo escribe sólo el arnés: relanzá el revisor$`));
+});
+
 // T3 Conditions_SeAnotan_YNextLoDice
 // 🔴 Falla con: no hay cómo anotar las condiciones del pedido, o next llega a «Aprobar el plan» sin decir que faltan.
 test('T3 Conditions_SeAnotan_YNextLoDice', (t) => {

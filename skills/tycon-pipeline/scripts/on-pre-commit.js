@@ -606,7 +606,8 @@ function storyIsExempt(specContent) {
 // Una story implementada a mano puede llegar a `done` con evidencia de DoD real pero sin que
 // NINGÚN advisor la audite — los controles del cierre piden DoD y self-audit,
 // no "advisors corridos". Constancia aceptada: (1) una corrida del pipeline EN EL REPO
-// (`.advisors/pipeline-runs/<storyId>-*/` con reportes del paso de revisores o `findings.json`), o (2) una
+// (`.advisors/pipeline-runs/<storyId>-*/` con reportes del paso de revisores o `findings.json`, cada uno con la huella
+// que anotó el arnés al escribirlo), o (2) una
 // línea `check=advisors status=green` en gates.log cuyo `repoPath` sea este repo (las líneas
 // sin `repoPath` son ambiguas entre repos y NO cuentan).
 /**
@@ -788,15 +789,19 @@ function findAdvisorsEvidence(cwd, storyId, opts = {}) {
     for (const e of entries) {
       if (!e.startsWith(`${clave}-`)) continue;
       const d = path.join(dir, e);
-      const hasFindings = fs.existsSync(path.join(d, 'findings.json'));
+      // findings.json cuenta si lo escribió write-findings, con la huella que anotó; un informe de revisor, si lo escribió
+      // el arnés con la suya (reported-criticals.js findingsFileStatus y reportFileStatus): uno escrito o cambiado a mano
+      // no es constancia de una revisión, y se dice por qué
+      const rc = require('./lib/reported-criticals.js');
+      const estado = opts.stateDir || stateDirOf(os.homedir());
+      const hallazgos = rc.findingsFileStatus({ stateDir: estado, runDir: d });
+      if (hallazgos.ok) return { found: true, via: 'pipeline-run', path: d, searched, legacy };
+      if (hallazgos.motivo !== 'no está') searched.push(`${d}/findings.json — no cuenta: ${hallazgos.motivo}`);
       let reports = [];
       try { reports = fs.readdirSync(path.join(d, 'step-05-advisor-reports')).filter((f) => f.endsWith('.md')); } catch { reports = []; }
-      // un informe de revisor cuenta si lo escribió el arnés, con la huella que anotó (reported-criticals.js
-      // reportFileStatus): uno escrito o cambiado a mano no es constancia de una revisión
       let validos = 0;
-      if (!hasFindings && reports.length) {
-        const rc = require('./lib/reported-criticals.js');
-        const prints = rc.reportPrints(opts.stateDir || stateDirOf(os.homedir()), d);
+      if (reports.length) {
+        const prints = rc.reportPrints(estado, d);
         const rechazados = [];
         for (const f of reports) {
           const st = rc.reportFileStatus({ file: path.join(d, 'step-05-advisor-reports', f), prints });
@@ -804,7 +809,7 @@ function findAdvisorsEvidence(cwd, storyId, opts = {}) {
         }
         if (rechazados.length) searched.push(`${d}/step-05-advisor-reports/ — no cuentan: ${rechazados.join('; ')}`);
       }
-      if (hasFindings || validos) return { found: true, via: 'pipeline-run', path: d, searched, legacy };
+      if (validos) return { found: true, via: 'pipeline-run', path: d, searched, legacy };
     }
   }
   const gl = opts.gatesLog || path.join(stateDirOf(os.homedir()), 'gates.log');
