@@ -40,10 +40,12 @@ function juguete(suites) {
 const citar = (s) => s.replace(/^/gm, '| ');
 // por eso los textos se comparan con assert.ok: assert.match, al fallar, imprime además el texto entero sin citar
 
-function correr(root) {
+// `extra`: variables de más; sin ellas, la corrida es la de una persona aunque la prueba corra en la CI (las de la CI se
+// sacan), así el veredicto de un caso pendiente no depende de dónde corre la prueba
+function correr(root, extra = {}) {
   const env = { ...process.env };
-  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT']) delete env[k];
-  Object.assign(env, { HOME: path.join(root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' });
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  Object.assign(env, { HOME: path.join(root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' }, extra);
   fs.mkdirSync(env.HOME);
   return spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh')], { env, encoding: 'utf8', timeout: 120000 });
 }
@@ -180,6 +182,93 @@ test('T5 SuiteDeNodeConMensajesDeVariosRenglones — lo que difiere de un objeto
     assert.strictEqual(t2.filter((l) => l === 'code: 7').length, 1, `T2 repite como propiedad un renglón de su mensaje:\n${aviso}`);
     assert.ok(/la causa va en el segundo renglón/.test(caso('T3 MensajeQueEmpiezaVacio')), `T3 sin su mensaje:\n${aviso}`);
     assert.ok(!/\n\s*\n/.test(motivos), `los motivos tienen un renglón vacío:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// una suite de node verde con dos casos pendientes: uno que no midió (le falta una herramienta) y uno por hacer
+const NODE_PENDIENTE = [
+  "const { test } = require('node:test');",
+  "test('T1 Verde', () => {});",
+  "test('T2 SinHerramienta', (t) => { t.todo('no medido: falta la-herramienta en el PATH'); });",
+  "test('T3 PorHacer', { todo: 'falta la pantalla' }, () => {});",
+  '',
+].join('\n');
+// una suite verde con un solo pendiente, por hacer: no dice que no midió
+const NODE_POR_HACER = ["const { test } = require('node:test');", "test('T1 Verde', () => {});", "test('T2 PorHacer', { todo: 'falta la pantalla' }, () => {});", ''].join('\n');
+
+test('T6 @fix-T-1598 PendientesFueraDeLaCI_VerdeConLosCasosNombrados — la suite sale verde, pero sus casos pendientes se nombran con su motivo', () => {
+  // 🔴 mutación: no leer «ℹ todo N» del resumen de node:test (la suite sale verde como cualquier otra y nadie ve los
+  //    pendientes), o no listar sus casos en el resumen final.
+  const root = juguete({ 'pend.test.js': NODE_PENDIENTE });
+  try {
+    const r = correr(root);
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 0, aviso);
+    assert.ok(/✅ pend\.test\.js \(\d+s\) — 2 caso\(s\) pendiente\(s\), no medidos/.test(salida), `el renglón de la suite no dice sus pendientes:\n${aviso}`);
+    assert.ok(/1 verdes \(1 con casos pendientes\)/.test(salida), `el conteo final no los separa:\n${aviso}`);
+    const lista = salida.slice(salida.indexOf('⏳ verdes con casos pendientes'));
+    assert.ok(/· tests\/pend\.test\.js: 2 pendiente\(s\) — T2 SinHerramienta # no medido: falta la-herramienta en el PATH · T3 PorHacer # falta la pantalla/.test(lista), `la lista no nombra los casos:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('T7 @fix-T-1598 PendienteNoMedidoEnLaCI_EsRojo — en la CI, un caso que dice «no medido» pone la suite en rojo; uno por hacer, no', () => {
+  // 🔴 mutación: contar como verde una suite que sale 0 aunque en la CI traiga casos que no midieron, o poner en rojo
+  //    cualquier pendiente (la suite con un caso por hacer saldría roja).
+  const root = juguete({ 'pend.test.js': NODE_PENDIENTE, 'porhacer.test.js': NODE_POR_HACER });
+  try {
+    const r = correr(root, { CI: 'true' });
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/pend\.test\.js \(en la CI, 1 caso\(s\) pendiente\(s\) que no midieron\) — T2 SinHerramienta # no medido: falta la-herramienta/.test(resumen), `el resumen no la da roja con su caso:\n${aviso}`);
+    assert.ok(!/porhacer\.test\.js/.test(resumen), `la suite con un caso por hacer salió roja:\n${aviso}`);
+    assert.ok(/✅ porhacer\.test\.js \(\d+s\) — 1 caso\(s\) pendiente\(s\)/.test(salida), `la suite con un caso por hacer no sale verde con su pendiente:\n${aviso}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('T8 @fix-T-1598 PendienteQueNoSeLeeEnLaCI_EsRojo — un pendiente que el resumen cuenta y no se puede leer no pasa callado en la CI', () => {
+  // 🔴 mutación: mirar sólo los casos leídos (un pendiente con otro formato, acá un reporter TAP impreso a mano sin
+  //    «# TODO», cuenta en el resumen y la suite sale verde en la CI).
+  const cuerpo = ["console.log('ok 1 - un caso raro');", "console.log('# tests 1');", "console.log('# todo 1');", ''].join('\n');
+  const root = juguete({ 'rara.test.js': cuerpo });
+  try {
+    const r = correr(root, { CI: 'true' });
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/rara\.test\.js \(en la CI, 1 caso\(s\) pendiente\(s\) que no midieron\) — 1 caso\(s\) pendiente\(s\) # no medido: no pude leer su renglón/.test(resumen), aviso);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('T9 @fix-T-1598 PendienteDeVariosRenglonesOQueFalla_SeLeeUnaVez — un nombre partido se lee, y el que falla no se cuenta dos veces', () => {
+  // 🔴 mutación: leer el renglón de a uno (el nombre de varios renglones no se lee y en la CI sale rojo «no pude leer»)
+  //    o leer también la lista «failing tests» del final (el pendiente que falla se cuenta dos veces).
+  const cuerpo = [
+    "const { test } = require('node:test');",
+    "test('T1 Varios\\nrenglones', { todo: 'falta la pantalla' }, () => {});",
+    "test('T2 Falla', { todo: 'no medido: falta la-herramienta' }, () => { throw new Error('x'); });",
+    '',
+  ].join('\n');
+  const root = juguete({ 'partido.test.js': cuerpo });
+  try {
+    const r = correr(root, { CI: 'true' });
+    const salida = `${r.stdout}${r.stderr}`;
+    const aviso = citar(salida);
+    assert.strictEqual(r.status, 1, aviso);
+    const resumen = salida.slice(salida.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/partido\.test\.js \(en la CI, 1 caso\(s\) pendiente\(s\) que no midieron\) — T2 Falla # no medido: falta la-herramienta/.test(resumen), aviso);
+    assert.ok(!/no pude leer su renglón/.test(salida), `el nombre de varios renglones no se leyó:\n${aviso}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
