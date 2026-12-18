@@ -112,6 +112,12 @@ test('T1 CarpetaDeLaLista_CuadroGuionYCupo_IgualEnCadaCaso @story-10.34 @ac-1', 
   // sin la carpeta del pedido, una relativa no se resuelve contra la del proceso; la entera sí
   assert.match(String(LISTA.carpetaDeLaLista({ repo: 'otra', casa: E.home }).problema), /es relativa y no sé contra qué carpeta/);
   assert.strictEqual(LISTA.carpetaDeLaLista({ repo: otra, casa: E.home }).carpeta, otra);
+  // `~/…` en las palabras va contra la casa, con o sin la carpeta del pedido (la terminal la expande antes del guion)
+  const deLaCasa = path.join(E.home, 'copia-de-casa');
+  fs.mkdirSync(deLaCasa, { recursive: true });
+  for (const c of [ajena, null]) {
+    assert.strictEqual(LISTA.carpetaDeLaLista({ repo: '~/copia-de-casa', cwd: c, casa: E.home }).carpeta, deLaCasa, `~/ con cwd ${c}`);
+  }
   if (process.platform !== 'win32') {
     const conUnidad = LISTA.carpetaDeLaLista({ repo: 'C:/otra', casa: E.home });
     assert.match(String(conUnidad.problema), /es relativa/, 'con unidad en Mac o Linux no es entera');

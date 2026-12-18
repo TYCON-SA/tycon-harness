@@ -381,7 +381,10 @@ function carpetaDeLaLista({ palabras = null, repo, forSession, sesion = null, cw
     if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(dicha)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${dicha.slice(0, 2)}\\…)` };
     // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
     // distintas, y resolver contra la del proceso les daría dos listas. Sin ella, sólo una ruta entera de esta máquina
-    const carpeta = cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null;
+    // `~/…` en las palabras del comando (el cuadro y la delegación las leen sin la terminal que la expande) va contra la
+    // casa, como la expande la terminal antes de que corra el guion
+    const deLaCasa = dicha === '~' || dicha.startsWith('~/') ? path.join(casa, dicha.slice(1)) : null;
+    const carpeta = deLaCasa || (cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null);
     if (!carpeta) return { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
     if (!esCarpetaQueSeAbre(carpeta)) return { problema: `--repo «${corta}» no es una carpeta`, carpetaQueNoEs: carpeta };
     return { carpeta };
