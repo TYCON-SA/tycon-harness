@@ -125,8 +125,8 @@ function carpetaDeLaEjecucion(sessionKey, launch) {
   try {
     const m = require('./lib/repo-attrib.js').readMarkerFile(sessionKey);
     if (!m || !m.repoPath) return { dir: null, motivo: 'esta sesión no tiene marcador con su repo, y no sé en qué carpeta va' };
-    if (!launch || String(m.storyId) !== String(launch.story)) {
-      return { dir: null, motivo: `el marcador de la sesión es de la historia ${m.storyId}, y el revisor salió para ${launch && launch.story}` };
+    if (String(m.storyId) !== String(launch.story)) {
+      return { dir: null, motivo: `el marcador de la sesión es de la historia ${m.storyId}, y el revisor salió para ${launch.story}` };
     }
     const storyPath = m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath, m.storyPath)) : undefined;
     const dir = require('./lib/run-dir.js').resolveRunDir(m.repoPath, String(m.storyId), false, storyPath, { marker: m });

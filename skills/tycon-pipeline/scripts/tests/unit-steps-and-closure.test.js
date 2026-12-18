@@ -2884,8 +2884,14 @@ function repoConRosterYFindings({ firmantes, reviewers, previos }) {
 
   // El run dir con la constancia de los revisores y los hallazgos firmados.
   const runDir = path.join(repo, '.advisors', 'pipeline-runs', '7.13-20260922120000');
-  fs.mkdirSync(path.join(runDir, 'step-05-advisor-reports'), { recursive: true });
-  fs.writeFileSync(path.join(runDir, 'step-05-advisor-reports', 'sec.md'), '# reporte\n');
+  // El informe lo escribe el arnés y anota su huella en el estado de la casa de prueba: escrito a mano no cuenta
+  // (T-1506), y sin `findings.json` el freno se queda sólo con él.
+  const huellas = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(home);
+  const informe = '# reporte\n\nVeredicto: limpio\n';
+  const archivo = huellas.writeReportFile({ runDir, advisor: 'sec', text: informe });
+  huellas.recordReport({ stateDir: estado, sessionKey: 'r713-s1', advisor: 'sec', iter: 1, story: '7.13',
+    run: path.basename(runDir), text: informe, file: archivo });
   const rev = (agent) => ({ agent, kind: 'subagente', model: null, model_source: 'heredado', ts: null, iter: 1 });
   const roster = {
     version: 1, story: '7.13', written_by: 'on-advisor-run.js', ts: '2026-09-22T12:00:00Z',
