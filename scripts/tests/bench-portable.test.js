@@ -796,3 +796,23 @@ test('Bench_SandboxCleanup_RestoresPermissions — el banco devuelve los permiso
 test.after(() => {
   for (const d of temporaries) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* un temporal que no se pudo borrar no cambia el veredicto */ } }
 });
+
+// T-1463: en Windows un freno puede negar con «deny» en JSON y salida 0 (no depende de la consola). Un caso «debe
+// frenar» que pide salida 2 y el motivo por la salida de errores lo acepta; uno que no frena sigue en rojo.
+// 🔴 Atrapa: aceptar un 0 sin negativa, aceptar la negativa fuera de Windows, y aceptar una sin motivo.
+test('T-1463 Bench_Windows_DenyConSalida0_ValeComoFrenar_SinNegativaSigueRojo', () => {
+  const { deniedAsBlocked } = require(RUNNER);
+  const deny = (reason) => `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })}\n`;
+  const denied = { status: 0, stdout: deny('🛑 falta la evidencia'), stderr: '' };
+  assert.deepStrictEqual(deniedAsBlocked(denied, 'win32'), { status: 2, stdout: denied.stdout, stderr: '🛑 falta la evidencia' });
+  // fuera de Windows el freno sale con 2: un 0 con negativa no cambia lo que el caso pide
+  for (const platform of ['linux', 'darwin']) assert.strictEqual(deniedAsBlocked(denied, platform), denied);
+  // en Windows, lo que no es una negativa con su motivo queda como salió
+  const passed = { status: 0, stdout: '', stderr: '' };
+  const asked = { status: 0, stdout: `${JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: 'x' } })}\n`, stderr: '' };
+  const empty = { status: 0, stdout: deny('  '), stderr: '' };
+  const warned = { status: 1, stdout: deny('x'), stderr: 'aviso' };
+  // la negativa del lanzador cuando el freno no pudo correr no es el freno frenando (revisión de Fable)
+  const broken = { status: 0, stdout: deny('🛑 tycon: el freno freno.js no pudo correr: el archivo no está. Por seguridad, el comando no sigue.'), stderr: '' };
+  for (const r of [passed, asked, empty, warned, broken, { status: 0, stdout: 'no es json', stderr: '' }]) assert.strictEqual(deniedAsBlocked(r, 'win32'), r);
+});

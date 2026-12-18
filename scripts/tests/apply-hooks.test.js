@@ -414,6 +414,47 @@ test('W4 ApplyHooks_Windows_NarrowMatcher_WidenedInOneRun_CommandKept', (t) => {
   assert.strictEqual(sha(L.settingsPath), h, 'la segunda ejecución no cambia nada');
 });
 
+// T-1463: en Windows un freno `.js` suelto va detrás del lanzador con `--gate`, que contesta «deny» con 0: lanzado por
+// PowerShell, el 2 de un freno llega como 1 y el asistente lo toma como un aviso. Un `<node> "<guion>"` ya registrado se
+// reescribe en su lugar; lo que no frena y Mac y Linux quedan como estaban.
+// 🔴 Atrapa: el freno .js de Windows registrado pelado, el duplicado al reescribir, y el lanzador puesto donde no va.
+test('T-1463 ApplyHooks_Windows_JsGate_ViaLauncherWithGate_OldFormRewrittenInPlace_PosixUntouched', (t) => {
+  const list = LIST_OF([H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }), H('Stop', '', '@tcg:cierre.js', { effect: 'blocks' }), H('PostToolUse', '', '@tcg:anota.js')]);
+  const L = lab(t, { list, files: ['@tcg:freno.js', '@tcg:cierre.js', '@tcg:anota.js'] });
+  const fwd = (p) => p.replace(/\\/g, '/');
+  const cargada = mod.loadList(L.listPath);
+  const NODE = 'C:/Users/dev/.tycon/node/current/node.exe';
+  const runSh = path.join(ROOT, 'scripts', 'lib', 'run-sh-hook.js');
+  const decisionFor = (platform) => mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform, has: () => true });
+  const opts = (platform, extra = {}) => Object.assign({ list: cargada, decision: decisionFor(platform), platform, hooksDir: L.hooksDir, skills: L.skills, env: {}, check: false, settingsPath: L.settingsPath, floor: null, runSh, interp: { own: true, prefix: NODE } }, extra);
+  const freno = fwd(L.abs('@tcg:freno.js')); const cierre = fwd(L.abs('@tcg:cierre.js')); const anota = fwd(L.abs('@tcg:anota.js'));
+  // la forma de antes, ya registrada, con un gancho ajeno al lado
+  const settings = { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'echo ajeno' }, { type: 'command', command: `${NODE} "${freno}"` }] }] } };
+  const r = mod.applyToSettings(settings, opts('windows'));
+  assert.deepStrictEqual(commandsOf(settings, 'PreToolUse'), ['echo ajeno', `${NODE} "${fwd(runSh)}" --gate "${freno}"`], 'el freno, en su lugar y por el lanzador; lo ajeno queda');
+  assert.deepStrictEqual(commandsOf(settings, 'Stop'), [`${NODE} "${cierre}"`], 'un freno de cierre de turno no va por el lanzador: su negativa es otra');
+  assert.deepStrictEqual(commandsOf(settings, 'PostToolUse'), [`${NODE} "${anota}"`], 'lo que no frena, como estaba');
+  assert.strictEqual(r.reformed.length, 1, 'la forma vieja se informa como cambio de forma');
+  const once = JSON.stringify(settings);
+  mod.applyToSettings(settings, opts('windows'));
+  assert.strictEqual(JSON.stringify(settings), once, 'la segunda pasada no cambia nada');
+  // sin el lanzador en el árbol, el freno queda pelado: no se escribe un comando que no puede correr
+  const sin = { hooks: {} };
+  mod.applyToSettings(sin, opts('windows', { runSh: null }));
+  assert.deepStrictEqual(commandsOf(sin, 'PreToolUse'), [`${NODE} "${freno}"`]);
+  // con un carácter que un shell leería mal en la ruta del lanzador, tampoco: ese comando no se escribe
+  const raro = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'apply-hooks-$launcher-')), 'run-sh-hook.js');
+  t.after(() => fs.rmSync(path.dirname(raro), { recursive: true, force: true }));
+  fs.writeFileSync(raro, '');
+  const inseguro = { hooks: {} };
+  mod.applyToSettings(inseguro, opts('windows', { runSh: raro }));
+  assert.deepStrictEqual(commandsOf(inseguro, 'PreToolUse'), [`${NODE} "${freno}"`]);
+  // Mac y Linux: la consola devuelve el 2 del freno, no hace falta el lanzador
+  const posix = { hooks: {} };
+  mod.applyToSettings(posix, opts('posix', { interp: { own: false, prefix: 'node' } }));
+  assert.deepStrictEqual(commandsOf(posix, 'PreToolUse'), [`node "${L.abs('@tcg:freno.js')}"`]);
+});
+
 // Con el Node del arnés: `<node.exe> "<lanzador>" [--gate] "<guion>"`. Un `bash "<guion>"` ya registrado se reescribe en
 // su lugar, sin duplicar, y la segunda pasada no cambia nada; sin el Node del arnés, la del lanzador vuelve a `bash`.
 // 🔴 Atrapa: el freno .sh registrado con `bash` a secas (traba la sesión sin Git), el `--gate` que falta, el duplicado.
@@ -854,7 +895,9 @@ test('T2 ApplyHooks_SinNodeDelArnes_LanzadorYLineaRoja @story-8.93 @ac-2', (t) =
     const fl = platform === 'windows' ? FLOOR.replace(/\\/g, '/') : FLOOR;
     const ab = (spec) => (platform === 'windows' ? L.abs(spec).replace(/\\/g, '/') : L.abs(spec));
     const s = settingsOf(L);
-    assert.deepStrictEqual(commandsOf(s, 'PreToolUse'), [`node "${fl}" --gate "${ab('tycon-pipeline/scripts/freno.js')}"`], `${platform}: el freno antes de una herramienta, por el piso y cerrado`);
+    // en Windows, además, detrás del lanzador que contesta «deny» con 0 (T-1463): no depende de la consola
+    const viaLauncher = platform === 'windows' ? ` "${path.join(ROOT, 'scripts', 'lib', 'run-sh-hook.js').replace(/\\/g, '/')}" --gate` : '';
+    assert.deepStrictEqual(commandsOf(s, 'PreToolUse'), [`node "${fl}" --gate${viaLauncher} "${ab('tycon-pipeline/scripts/freno.js')}"`], `${platform}: el freno antes de una herramienta, por el piso y cerrado`);
     assert.deepStrictEqual(commandsOf(s, 'PostToolUse'), [`node "${fl}" "${ab('tycon-pipeline/scripts/anota.js')}"`], `${platform}: un hook que no frena, por el piso`);
     assert.deepStrictEqual(commandsOf(s, 'Stop'), [`node "${fl}" "${ab('tycon-pipeline/scripts/cierre.js')}"`], `${platform}: un Stop no falla cerrado`);
     assert.match(r.stderr, /✗ tycon: los hooks \.js quedan por el piso de Node: sin Node del arnés \(.+\): corré `.+install-tycon-hooks\.(sh|ps1)/);
@@ -1567,4 +1610,13 @@ test('T45 Instalador_PoneLaVariableAlCargar @fix-T-908 — harness.js corre desd
   assert.strictEqual(puesta.stdout, '1', 'sin la variable, la pone');
   const propia = spawnSync(process.execPath, ['-e', leer], { env: { ...sinVariable, NoDefaultCurrentDirectoryInExePath: 'x' }, encoding: 'utf8', windowsHide: true });
   assert.strictEqual(propia.stdout, 'x', 'con un valor propio, queda el propio');
+});
+
+// T-1463: una Windows sin el bash de Git se avisa (no frena); con él, o fuera de Windows, no se dice nada.
+test('T-1463 ApplyHooks_GitBashNotice_SoloEnWindowsSinElBashDeGit', () => {
+  const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const sin = mod.gitBashNotice({ platform: 'win32', env: { PATH: 'C:\\Windows\\System32' }, exists: () => false });
+  assert.match(sin, /^⚠ tycon: esta máquina no tiene el bash de Git \(.+\)\. .*Instalá Git para Windows.*La instalación sigue\.$/);
+  assert.strictEqual(mod.gitBashNotice({ platform: 'win32', env: { CLAUDE_CODE_GIT_BASH_PATH: bash }, exists: (p) => p === bash }), null);
+  assert.strictEqual(mod.gitBashNotice({ platform: 'linux', env: {}, exists: () => false }), null);
 });

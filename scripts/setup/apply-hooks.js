@@ -668,6 +668,18 @@ function scriptOf(cmd) {
   const q = quotedPaths(preBashHead(cmd));
   return q.length ? q[q.length - 1] : null;
 }
+/**
+ * El aviso de una Windows sin el bash de Git (T-1463), o null si está o si no es Windows. Sin él, Claude Code lanza los
+ * ganchos por PowerShell: los frenos del arnés frenan igual (contestan «deny» con 0), pero los de cierre de turno sólo
+ * avisan, y los ganchos en bash no corren. `ctx` es el de git-bash.js (`platform`, `env`, `exists`).
+ */
+function gitBashNotice(ctx = {}) {
+  if ((ctx.platform || process.platform) !== 'win32') return null;
+  let found = null;
+  try { found = require('../lib/git-bash.js').findGitBash(ctx); } catch (e) { found = { path: null, reason: `no pude buscarlo (${(e && (e.code || e.message)) || e})` }; }
+  if (found && found.path) return null;
+  return `⚠ tycon: esta máquina no tiene el bash de Git (${(found && found.reason) || 'no lo encontré'}). Sin él, Claude Code lanza los ganchos por PowerShell: los frenos de cierre de turno sólo avisan y los ganchos en bash no corren. Instalá Git para Windows (winget install --id Git.Git -e) y abrí una sesión nueva. La instalación sigue.`;
+}
 /** El piso de Node del mismo árbol que este aplicador: con él se registran los `.js` cuando el arnés no tiene Node propio. */
 const NODE_FLOOR = path.join(__dirname, '..', 'lib', 'node-floor.js');
 /** El lanzador de los `.sh` en Windows, del mismo árbol: busca el bash de Git en sus carpetas aunque no esté en el PATH. */
@@ -925,7 +937,17 @@ function applyToSettings(settings, o) {
     const l = path.join(o.hooksDir, h.launcher);
     return fs.existsSync(l) ? l : null;
   };
-  const headFor = (h) => (launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}` : jsHead(h));
+  // En Windows un freno `.js` suelto va detrás del mismo lanzador que los `.sh`, con `--gate` (T-1463): si la sesión
+  // lanza los ganchos por PowerShell, el 2 del freno llega como 1 y el asistente lo toma como un aviso. El lanzador
+  // contesta «deny» con 0, que no depende de la consola. La entrada única de los frenos de consola ya contesta así sola.
+  const runShForJs = o.runSh === undefined ? RUN_SH : o.runSh;
+  // Con un carácter que un shell leería mal en la ruta del lanzador, el freno queda sin él: no se escribe ese comando.
+  const jsGateViaLauncher = (h) => windows && isGate(h) && h.spec !== PRE_BASH_SPEC && Boolean(runShForJs) && fs.existsSync(runShForJs) && !unsafeChar(fwd(runShForJs));
+  // `written`: el lanzador como ya está escrito en el comando. Si es el mismo archivo con otras mayúsculas (el aplicador
+  // llamado por la misma carpeta escrita distinto), queda como estaba: la línea no cambia
+  const jsLauncherPath = (written) => (written && fwd(written).toLowerCase() === fwd(runShForJs).toLowerCase() && fs.existsSync(written) ? fwd(written) : fwd(runShForJs));
+  const headFor = (h, written = null) => (launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}`
+    : jsGateViaLauncher(h) ? `${jsHead(h)} "${jsLauncherPath(written)}" --gate` : jsHead(h));
   // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
   // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
   // encuentra `bash` y lo toma como falla que frena (sin Git Bash «sólo 0 o 2 cuentan»): se traba toda la sesión. Un
@@ -1072,7 +1094,8 @@ function applyToSettings(settings, o) {
     // el lanzador queda como estaba escrito si existe (como el guion): correr el aplicador por el enlace o por el clon no
     // cambia la línea
     const keptL = launched && /"([^"]+)"/.exec(launched[0])[1];
-    const head = launcherOf(h) && keptL && fs.existsSync(keptL) ? `bash "${keptL}" ${jsHead(h)}` : headFor(h);
+    const writtenRunSh = (/"([^"]*[\\/]run-sh-hook\.js)"/i.exec(String(cmd || '')) || [])[1] || null;
+    const head = launcherOf(h) && keptL && fs.existsSync(keptL) ? `bash "${keptL}" ${jsHead(h)}` : headFor(h, writtenRunSh);
     const next = `${head} "${script}"`;
     return next === String(cmd).trim() ? null : next;
   };
@@ -1429,6 +1452,12 @@ function main(argv = process.argv.slice(2), env = process.env, { runConfig = nul
       : `✗ tycon: los hooks .js quedan con el Node del PATH, frenos incluidos, sin piso de Node en este árbol: ${why}`;
     process.stderr.write(`${text}: corré \`${repair}\`\n`);
   }
+  // una Windows sin el bash de Git (T-1463): avisa y no frena. Sólo en la máquina de verdad: con `--platform windows`
+  // en otro sistema no hay nada que buscar
+  if (windows && process.platform === 'win32') {
+    const notice = gitBashNotice({ platform: 'win32', env });
+    if (notice) process.stderr.write(`${notice}\n`);
+  }
 
   // las dos claves del arnés (posix): como el .sh, salvo que las haya hecho harness.js o el perfil no sea full
   // fuera de full (minimal, o el perfil sin saber) las dos claves tampoco se escriben ni se anotan; en
@@ -1573,6 +1602,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
+module.exports = { gitBashNotice, PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

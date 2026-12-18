@@ -698,7 +698,10 @@ for (const bucket of Object.values(s.hooks || {})) for (const entry of bucket) f
   cmds.push(h.command);
 }
 const viaBash = (c) => /^bash "[^"$`]+"$/.test(c);
-bad.push(...cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c)));
+// un freno `.js` suelto de antes de una herramienta va detrás del lanzador que contesta «deny» con 0 (T-1463):
+// `node "<run-sh-hook.js>" --gate "<ruta>"`, cada ruta en su nivel de comillas
+const viaLauncher = (c) => /^node "[^"$`]+\/run-sh-hook\.js" --gate "[^"$`]+"$/.test(c);
+bad.push(...cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c) && !viaLauncher(c)));
 if (bad.length) { console.log(bad.slice(0, 3).join(' · ')); process.exit(1); }
 console.log(`${cmds.length} ${cmds.filter(viaBash).length}`);
 JS
@@ -1067,7 +1070,7 @@ make_readable
 # comilla doble en la ruta del clon o de la carpeta de usuario, el shell leería OTRA cosa. Ese hook no se registra y una
 # línea lo dice (el guion y qué carácter); nunca un comando roto. El espejo —un espacio en la carpeta, que sí se
 # registra— es el caso de (o).
-unsafe_cmds() { node -e 'const s=require(process.argv[1]);let n=0,all=0;for(const b of Object.values(s.hooks||{}))for(const e of b)for(const h of e.hooks||[]){const c=String(h.command||"");if(/\/pre-bash\.js" /.test(c)){if(/[$`]/.test(c)||!/^node "[^"]+"( --member "[^"]+" "[^"]+")+$/.test(c))n++;for(const m of c.matchAll(/--member "([^"]*)"/g)){all++;if(/[$`]/.test(m[1]))n++;}continue;}all++;if(/[$`]/.test(c)||(c.match(/"/g)||[]).length!==2)n++;}console.log(n+" de "+all)' "$1" 2>&1; }   # <settings>: «<comandos con $, acento grave o comillas de más> de <todos>»
+unsafe_cmds() { node -e 'const s=require(process.argv[1]);let n=0,all=0;for(const b of Object.values(s.hooks||{}))for(const e of b)for(const h of e.hooks||[]){const c=String(h.command||"");if(/\/pre-bash\.js" /.test(c)){if(/[$`]/.test(c)||!/^node "[^"]+"( --member "[^"]+" "[^"]+")+$/.test(c))n++;for(const m of c.matchAll(/--member "([^"]*)"/g)){all++;if(/[$`]/.test(m[1]))n++;}continue;}all++;if(/[$`]/.test(c)||(c.match(/"/g)||[]).length!==(/\/run-sh-hook\.js" --gate "/.test(c)?4:2))n++;}console.log(n+" de "+all)' "$1" 2>&1; }   # <settings>: «<comandos con $, acento grave o comillas de más> de <todos>»
 unsafe_notice() { grep 'NO quedó registrado' "$1" | grep 'su ruta trae' | grep -c "$2"; }   # <salida> <texto>: las líneas de ruta insegura que traen ese texto
 DOLLAR_DIR="$T/lab\$usr"; mkdir -p "$DOLLAR_DIR"
 # (1) la carpeta de usuario trae `$`: los guiones de las skills (su ruta pasa por ~/.claude) no se registran; los del clon,

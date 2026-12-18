@@ -460,6 +460,24 @@ function mkFixture(caseDef, vars, ctx) {
 const EXPECT_LISTAS = ['stderr_re', 'stdout_re', 'stdout_not_re', 'stderr_not_re', 'file_exists', 'file_absent',
   'file_contains', 'file_not_contains', 'dir_has_file'];
 
+/**
+ * En Windows un freno puede negar con la respuesta «deny» en JSON y salida 0, en vez de salir con 2: así no depende de
+ * la consola que lo lanza (PowerShell cambia el 2 por 1). Lo hacen la entrada única de los frenos de consola y el
+ * lanzador de los ganchos. Para un caso «debe frenar», esa negativa vale lo que el 2 con el motivo por la salida de
+ * errores: devuelve el resultado así, para comparar lo esperado. Sin esa negativa, o fuera de Windows, queda igual.
+ */
+function deniedAsBlocked(res, platform) {
+  if (platform !== 'win32' || !res || res.status !== 0) return res;
+  let answer = null;
+  try { answer = JSON.parse(String(res.stdout || '').trim()); } catch (_) { return res; }
+  const h = answer && answer.hookSpecificOutput;
+  if (!h || h.permissionDecision !== 'deny' || typeof h.permissionDecisionReason !== 'string' || !h.permissionDecisionReason.trim()) return res;
+  // el lanzador también niega cuando el freno NO PUDO CORRER (sin el archivo, sin Git Bash, otro código de salida): eso
+  // no es el freno frenando, y el caso tiene que seguir en rojo
+  if (/^🛑 tycon: el freno \S+ no pudo correr/.test(h.permissionDecisionReason.trim())) return res;
+  return Object.assign({}, res, { status: 2, stderr: `${res.stderr || ''}${h.permissionDecisionReason}` });
+}
+
 function checkExpect(expect, res, vars, failures) {
   const stdout = res.stdout || '';
   const stderr = res.stderr || '';
@@ -622,7 +640,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
         const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(res.stdout || '');
         if (res.status !== 2 && !jsonBlock)
           failures.push(`NO bloqueó (exit=${res.status}, sin decision:block)`);
-        checkExpect(expect, res, vars, failures);
+        checkExpect(expect, deniedAsBlocked(res, platformOf(ctx)), vars, failures);
         break;
       }
       case 'must-not-block': {
@@ -926,7 +944,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure };
+module.exports = { deniedAsBlocked, runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso
