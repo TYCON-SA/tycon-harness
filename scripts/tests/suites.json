@@ -4822,7 +4822,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1414: con el modo suspendido, un camino corto cuya lista nombra un archivo sensible (firmas y frenos) no se abre por delegación: va al dueño con su texto, porque el freno de edición del carril delegado no deja escribir ese archivo. Los controles que no son sensibles los sigue cubriendo. En proceso, con la suspensión reemplazada.",
+      "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
       "requiere": []

@@ -607,16 +607,32 @@ function suspensionCubreLaLista(lista, riesgo) {
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
-    // lo sensible (firmas y frenos, save-ok.js `esSensible`) no lo cubre: el carril delegado no lo puede escribir (el
-    // freno de edición lo niega), así que el pedido va al dueño con su texto (T-1414). Lo del instalador sí: con la
-    // suspensión, los frenos del carril delegado lo exceptúan (story-gate-io.js `sinElInstalador`)
-    const { esSensible } = require('./save-ok.js');
-    const { RE_PORTON } = require('./risk-paths.js');
-    const sensible = (abs) => { const rel = path.relative(raizDe(abs), abs).split(path.sep).join('/'); return !RE_PORTON.test(rel) && esSensible(rel); };
+    // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
+    // delegado lo escriben y lo guardan (`sensibleFueraDeLaSuspension`), así no se abre un carril que después no escribe
+    const sensible = (abs) => sensibleFueraDeLaSuspension(path.relative(raizDe(abs), abs), raizDe(abs));
     if (lista.some(sensible)) return null;
     const susp = S.delPerfil();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
+}
+
+/**
+ * ¿`rel` (relativo a `repoRoot`) es sensible y sigue fuera del carril delegado aunque el modo suspendido rija en su repo?
+ * Una sola regla para abrir el carril (`suspensionCubreLaLista`), escribir (story-gate-io.js) y guardar (save-brake.js):
+ * lo sensible cuyo riesgo cubre la suspensión (los controles o el instalador, sin producción) lo abre, lo escribe y lo
+ * guarda también el carril delegado, como el ok de guardar de una historia, que suspendido la coordinadora firma también
+ * con lo sensible (delegated-signing.js, `save:sensible`). Sigue con una persona lo sensible de otra regla (producción,
+ * rutas sensibles, la superficie compartida) o cuya regla no se pudo medir (T-1609). Quien llama ya sabe que la
+ * suspensión rige en el repo. Sin la lista de lo sensible tira, como `esSensible`: quien llama dice que falta.
+ */
+function sensibleFueraDeLaSuspension(rel, repoRoot) {
+  const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
+  if (!require('./save-ok.js').esSensible(r)) return false;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const riesgo = require('./risk-paths.js').riesgoDeRuta(path.join(repoRoot, r), { repo: repoRoot });
+    return !(riesgo && riesgo.value && S.cubreElRiesgo(riesgo.rule, [r]));
+  } catch (_) { return true; }
 }
 
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
@@ -1001,5 +1017,5 @@ module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, sensibleFueraDeLaSuspension, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
