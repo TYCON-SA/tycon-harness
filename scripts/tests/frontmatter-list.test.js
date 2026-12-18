@@ -152,6 +152,9 @@ test('FrontmatterList_IlegibleEnLinea_RutasLimpias — lo que se pudo leer son r
     ['files_to_modify: ["a.js,\n  b.js]', ['a.js', 'b.js']],
     ['files_to_modify: [src/[id]/page.tsx, b.js', ['src/[id]/page.tsx', 'b.js']],
     ['files_to_modify: [src/id]/page.tsx, b.js', ['src/id', 'b.js']],
+    // el comentario de cada renglón no es parte de ninguna ruta
+    ['files_to_modify: [a.js, b.js   # falta cerrar', ['a.js', 'b.js']],
+    ['files_to_modify: [a.js,   # el primero\n  b.js   # y falta cerrar', ['a.js', 'b.js']],
   ];
   for (const [cuerpo, rutas] of casos) {
     const r = leer(cuerpo);
