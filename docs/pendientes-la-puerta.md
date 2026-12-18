@@ -30,7 +30,11 @@ await PD.run('pending.note',   { id, session, text }, opts);                 // 
 - `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
 - `key`: la clave del pendiente en su origen (`DEF-12`, el id del hallazgo), sin espacios. **Crear con una clave que ya
   está abierta devuelve ese mismo pendiente** (`created: false`): un proceso de la noche puede crear cada vez sin
-  duplicar.
+  duplicar. En el sitio la clave también la mira el tablero al sumar una fila (T-1532): dos máquinas que la dan de alta a
+  la vez reciben el mismo número, y la segunda oye `created: false`. Si una abierta dice casi lo mismo con otra clave
+  (las palabras de su clave y su título, `similarTo`), el alta queda y avisa cuál (T-1547).
+- `pending.js related --id <id>[,<id>…]` lista las abiertas que se parecen a las de un pedido, para sumarlas a su
+  renglón «Cierra:» si también las resolvió. Sólo lee.
 - `list` devuelve sólo los abiertos, y la lista entera o nada: una lectura cortada es `no_medido`, nunca `[]`. Cada
   pendiente trae además, si el conector los sabe, `story` (el id de su historia) y `detail`.
 - `take` lo atiende sólo el tablero (con otra plataforma, `no_soportado`): la ficha queda «en curso» con `quien` =
@@ -40,8 +44,10 @@ await PD.run('pending.note',   { id, session, text }, opts);                 // 
   la máquina, y la oficina no se la saca. Sin red no la toma: el cambio no queda en la cola. Después de escribir
   vuelve a leer; sin poder leer o escribir el tablero, nunca dice tomada. Parar o cerrar la sesión con su coordinadora
   la suelta, como a las demás fichas de la sesión. Tiene dueño una ficha en curso, firma, entrando, espera o trabada,
-  salvo el «Sin sesión» que deja una sesión parada. Límites: dos tomas en el mismo medio segundo pueden quedar las dos
-  convencidas; dos sesiones del mismo nombre en dos máquinas se confunden; y sin red, con la copia vieja, la que ya la
+  salvo el «Sin sesión» que deja una sesión parada. `take`, `release`, `note` y `close` mandan con el cambio lo que
+  leyeron de la fila antes de decidir (`visto`, el «antes» del sitio, T-1536): si otra máquina la escribió después de
+  esa lectura, el sitio lo rechaza; así dos tomas no quedan las dos convencidas, ni una toma o una nota reabre una
+  ficha cerrada en el medio. Límites: dos sesiones del mismo nombre en dos máquinas se confunden; y sin red, con la copia vieja, la que ya la
   tenía oye «ya lo era» aunque en el sitio la haya tomado otra.
 - Que una sesión **nombre** una ficha de la puerta en lo que hace no se la da: la oficina mueve una ficha de la puerta
   sólo si ya es de esa sesión. Antes, la primera ficha que una sesión citaba al pasar quedaba a su nombre y `take` se
@@ -62,6 +68,10 @@ await PD.run('pending.note',   { id, session, text }, opts);                 // 
   la ficha, pero queda en ese historial y la respuesta lo dice. El historial no va a un campo nuevo de la fila: las
   máquinas sin actualizar rechazarían el tablero entero del sitio. Límite: el historial es de la máquina que movió las
   notas; la ficha nombra cuál. El texto es un renglón sin « · », que separa las notas.
+- `close` va sin cola, como `take` (T-1537): sin red contesta que no cerró, y con la respuesta cortada, `no_medido`.
+  Antes un cierre sin red quedaba en la cola con «cerrado» ya contestado, y si otra máquina movía la ficha chocaba al
+  salir y quedaba ahí, con la ficha abierta, sin que nadie se enterara.
+- Un rechazo por una regla del tablero dice cuál (T-1541): el sitio manda la lista y la respuesta la trae en `detail`.
 - Las respuestas son las de la capa de plataforma: `{ ok: true, value }` o `{ ok: false, reason, detail }`, con los
   motivos de `guides/integrations/platform-connectors.md`. La puerta valida los argumentos antes de llamar al conector
   y lo que devuelve después: lo que sale del contrato es `no_medido`.
@@ -80,6 +90,9 @@ leer, `no_medido`), `PD.readOpenRequests(repo)` (`change-request.list` de la pla
   ya acepta: no hace falta actualizar el sitio.
   - Antes de crear, listar o cerrar, lee el sitio (la copia de la máquina puede no tener lo que sumó otra). Una
     máquina con el tablero en el sitio que todavía no lo pudo leer contesta `no_medido`: no usa su tablero local.
+    Una máquina que ya trabajaba con el sitio y lee que el sitio no tiene tablero, centro o disco pasa a su tablero local
+    (lo decidió la historia 8.341: un sitio sin tablero nunca lo tuvo). La respuesta de la puerta lo dice en `aviso`
+    (T-1533): desde ahí numera su tablero local, y sus T-n pueden repetir los del sitio.
   - El número del pendiente sale del tablero, no de la salida de `board.js` (en el sitio, la salida trae antes lo que
     se vació de la cola). Sin red, el número es `pendiente-n`, como en la cola.
 - **Otra plataforma, sólo si el perfil la elige para el área `pending` y dice dónde.** Las dos claves van juntas en el
