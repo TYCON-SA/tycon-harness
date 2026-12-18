@@ -37,6 +37,7 @@ const PENDIENTES = {
   'scripts/ci/bench-copied-deps.js': 2,
   'scripts/ci/check-claude-md-blocks.js': 1,
   'scripts/ci/check-core-neutrality.js': 1,
+  'scripts/ci/check-escape-expiry.js': 1,
   'scripts/ci/check-frozen-pending.js': 2,
   'scripts/ci/check-product-parity.js': 2,
   'scripts/ci/check-publishable-tree.js': 1,
@@ -89,6 +90,9 @@ const CP = String.raw`require\(\s*['"](?:node:)?child_process['"]\s*\)`;
  * directo (`require('child_process').spawnSync(`), el módulo guardado con cualquier nombre (`const cp = require(…)`,
  * `cp.spawn(`) y los nombres cambiados al desestructurar (`{ spawnSync: sp } = require(…)`, `sp(`).
  */
+/** El texto tal cual dentro de una expresión regular: todo carácter especial, la barra invertida incluida, escapado. */
+function literal(s) { return s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'); }
+
 function expresion(src) {
   const nombres = new Set(['child_process', 'childProcess', 'cp']);
   for (const m of src.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*${CP}`, 'g'))) nombres.add(m[1]);
@@ -97,8 +101,8 @@ function expresion(src) {
     for (const a of m[1].matchAll(/\b(\w+)\s*:\s*([A-Za-z_$][\w$]*)/g)) if (FUNCIONES.includes(a[1])) alias.set(a[2], a[1]);
   }
   const f = FUNCIONES.join('|');
-  const sueltos = [...FUNCIONES, ...alias.keys()].map((n) => n.replace(/\$/g, '\\$')).join('|');
-  const re = new RegExp(String.raw`(^|[^.\w$])(${sueltos})\s*\(|(?:\b(?:${[...nombres].map((n) => n.replace(/\$/g, '\\$')).join('|')})|${CP})\s*\.\s*(${f})\s*\(`, 'g');
+  const sueltos = [...FUNCIONES, ...alias.keys()].map(literal).join('|');
+  const re = new RegExp(String.raw`(^|[^.\w$])(${sueltos})\s*\(|(?:\b(?:${[...nombres].map(literal).join('|')})|${CP})\s*\.\s*(${f})\s*\(`, 'g');
   return { re, alias };
 }
 
