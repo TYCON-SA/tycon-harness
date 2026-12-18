@@ -10,8 +10,8 @@
  * Un valor que no es un número mayor que 0 no cuenta y vuelve el de por omisión. Con `allowZero`, el 0 vale: lo usa
  * quien apaga su reloj con 0.
  *
- * `withWaitTimes(env, valores)` devuelve una copia del entorno con esos tiempos sumados a los que ya traía: las pruebas
- * lo usan para no pisar una lista con otra.
+ * `withWaitTimes(env, valores)` devuelve una copia del entorno con esos tiempos sumados a los que ya traía, para no
+ * pisar una lista con otra.
  */
 
 // la variable se nombra entera donde se lee: la lista de variables del arnés encuentra su lector así

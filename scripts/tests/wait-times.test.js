@@ -77,13 +77,13 @@ test('T5 WaitTimes_WithWaitTimesAddsWithoutDropping', () => {
 // Los techos de la lista de variables: sólo bajan. Un tiempo nuevo va por `waitTime()`, no con su propia variable, y la
 // lista entera no crece. Cuando una tanda saca variables, el techo se baja al número nuevo en el mismo pedido.
 const SWITCHES = require(path.join(__dirname, '..', 'lib', 'env-switches.json'));
-const TIME_SHAPED = /(_MS|_S|_SECS|_SECONDS|_MIN|_MINUTES|_TIMEOUT)$|TIMEOUT|_WAIT_/;
+const TIME_SHAPED = /(_MS|_S|_SECS|_SECONDS|_MIN|_MINUTES|_HOURS|_DAYS|_TIMEOUT)$|TIMEOUT|_WAIT_/;
 const MAX_ENTRIES = 602;
-const MAX_TIME_ENTRIES = 81;
+const MAX_TIME_ENTRIES = 91;
 
 // T6 WaitTimes_NoNewTimeVariable
-// 🔴 Falla con: una variable nueva con forma de tiempo (_MS, _S, _MIN, TIMEOUT…) en la lista de variables, en vez de
-//    una clave de TYCON_WAIT_TIMES leída con waitTime().
+// 🔴 Falla con: una variable nueva con forma de tiempo (_MS, _S, _MIN, _HOURS, _DAYS, TIMEOUT…) en la lista de
+//    variables, en vez de una clave de TYCON_WAIT_TIMES leída con waitTime().
 test('T6 WaitTimes_NoNewTimeVariable', () => {
   const times = SWITCHES.entradas.filter((e) => e.nombre !== WT.VARIABLE && TIME_SHAPED.test(e.nombre)).map((e) => e.nombre);
   assert.ok(times.length <= MAX_TIME_ENTRIES,
