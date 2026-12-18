@@ -147,3 +147,23 @@ test('T-897 CierreDePruebas_NoPuedeUbicarLosRepos_NoCierra @T-897', () => {
   const gates = fs.readFileSync(path.join(E.dir(), 'gates.log'), 'utf8');
   assert.match(gates, /"name":"commit-checks-first","status":"blocked"/, 'queda anotado');
 });
+
+// T-1436: cerrar un paso es una lista ordenada de cierres con nombre; la función principal sólo la recorre. El orden es
+// el de antes de partirla: un cierre que cambia de lugar cambia qué frena primero.
+test('T-1436 CierreDelPaso_ListaOrdenadaDeCierresConNombre @T-1436', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-cierre-lista-')));
+  const r = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-complete-step.js'))}).CIERRES_DEL_PASO.map((f) => f.name)))`],
+    { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [
+    'cierreOpcionesYEsperaDeMain', 'cierreRojosYDeuda', 'cierreOrdenDelModo', 'cierreAccionesDeAntes', 'cierreSuposicionesDelPlan',
+    'cierreLoRevisadoAntesDelPedido', 'cierreAprobarElPlan', 'cierreRevisoresDeEstaVuelta', 'cierrePruebasAntesDelCodigo',
+    'cierreCorrerLasPruebas', 'cierreHallazgosCriticos', 'cierreAntesDelPedido', 'cierreFotoDelPedido', 'cierreAccionesDeDespues',
+    'anotarElPasoHecho',
+  ]);
+  // la principal no vuelve a crecer: arma el contexto y recorre la lista
+  const fuente = fs.readFileSync(path.join(SCRIPTS, 'lib', 'marker-complete-step.js'), 'utf8');
+  const principal = fuente.slice(fuente.indexOf('function cmdCompleteStep('));
+  const cuerpo = principal.slice(0, principal.indexOf('\n}\n'));
+  assert.ok(cuerpo.split('\n').length <= 4, `cmdCompleteStep creció:\n${cuerpo}`);
+});
