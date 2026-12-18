@@ -32,7 +32,7 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const om = require(path.join(ROOT, 'scripts', 'lib', 'office-messages.js'));
 
 const MAX_BODY = 64 * 1024;
-const numEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; };
+const { waitTime } = require(path.join(ROOT, 'scripts', 'lib', 'wait-times.js'));
 
 // lo que dice la ventana; el mismo texto en la respuesta y en el aviso por el WebSocket
 const SAYS = {
@@ -72,9 +72,9 @@ function appearsIn(file, id, { chunkBytes = 2 * 1024 * 1024 } = {}) {
 
 function officeMessages({ sdir, envelopes, okOrigin, notify, clock = Date.now, log = () => {} }) {
   const off = () => process.env.TYCON_OFFICE_MESSAGES === '0';
-  const deadlineMs = () => numEnv('TYCON_OFFICE_MESSAGE_DEADLINE_MS', om.DEADLINE_MS);
-  const longMs = () => numEnv('TYCON_OFFICE_MESSAGE_LONG_MS', 30 * 60 * 1000);
-  const appearMs = () => numEnv('TYCON_OFFICE_MESSAGE_APPEAR_MS', 5 * 60 * 1000);
+  const deadlineMs = () => waitTime('office.message_deadline_ms', om.DEADLINE_MS);
+  const longMs = () => waitTime('office.message_long_ms', 30 * 60 * 1000);
+  const appearMs = () => waitTime('office.message_appear_ms', 5 * 60 * 1000);
   // los mensajes en curso de este proceso: id → { s, sid, estado, at, deadline, quietFrom }
   const tracked = new Map();
   let timer = null;
@@ -100,7 +100,7 @@ function officeMessages({ sdir, envelopes, okOrigin, notify, clock = Date.now, l
         tracked.delete(id);
       }
     }
-    if (tracked.size) { timer = setTimeout(tick, numEnv('TYCON_OFFICE_MESSAGE_POLL_MS', 1000)); timer.unref(); }
+    if (tracked.size) { timer = setTimeout(tick, waitTime('office.message_poll_ms', 1000)); timer.unref(); }
   };
   function follow(id, t) {
     const now = clock();
@@ -134,7 +134,7 @@ function officeMessages({ sdir, envelopes, okOrigin, notify, clock = Date.now, l
     if (seen === null) log(`oficina: no pude leer la conversación de ${t.s} para ver si el mensaje ${id} apareció`);
     tracked.delete(id);
   }
-  const watchSoon = () => { if (!timer) { timer = setTimeout(tick, numEnv('TYCON_OFFICE_MESSAGE_POLL_MS', 1000)); timer.unref(); } };
+  const watchSoon = () => { if (!timer) { timer = setTimeout(tick, waitTime('office.message_poll_ms', 1000)); timer.unref(); } };
 
   const reject = (res, code, body, { name, sid = '', text = null, why } = {}) => {
     if (why) { try { om.record(sdir, { id: om.newId(), sid: sid || '-', text, estado: 'rechazado', motivo: why, at: clock() }); } catch { /* sin registro, la respuesta igual */ } }

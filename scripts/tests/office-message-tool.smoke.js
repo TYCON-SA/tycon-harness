@@ -49,9 +49,9 @@ for (const [sid, name] of [['s1', 'Alfa'], ['s2', 'Beto']]) {
 fs.writeFileSync(path.join(sdir, 'sessions', 'cx1.json'), JSON.stringify({ schema: 1, session: 'cx1', tool: 'codex', name: 'Gama', pid: process.pid, busy: false, updatedAt: now() }));
 
 const baseEnv = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_MESSAGES: '' };
-const officeEnv = { ...baseEnv, TYCON_OFFICE_MESSAGE_DEADLINE_MS: '2500', TYCON_OFFICE_MESSAGE_LONG_MS: '2500', TYCON_OFFICE_MESSAGE_APPEAR_MS: '2000', TYCON_OFFICE_MESSAGE_POLL_MS: '200' };
+const officeEnv = { ...baseEnv, TYCON_WAIT_TIMES: 'office.message_deadline_ms=2500,office.message_long_ms=2500,office.message_appear_ms=2000,office.message_poll_ms=200' };
 // el vigilante como lo lanza la herramienta en una sesión de terminal; la prueba no es la herramienta, y lo dice
-const watchEnv = (more = {}) => ({ ...baseEnv, CLAUDE_CODE_ENTRYPOINT: 'cli', TYCON_OFFICE_WATCH_ANY_PARENT: '1', TYCON_OFFICE_WATCH_POLL_MS: '200', ...more });
+const watchEnv = (more = {}) => ({ ...baseEnv, CLAUDE_CODE_ENTRYPOINT: 'cli', TYCON_OFFICE_WATCH_ANY_PARENT: '1', ...more, TYCON_WAIT_TIMES: ['office.watch_poll_ms=200', more.TYCON_WAIT_TIMES].filter(Boolean).join(',') });
 
 function openOffice(env) {
   const r = spawnSync(process.execPath, [OFFICE, '--open'], { input: '', env, encoding: 'utf8', timeout: 30000 });
@@ -254,7 +254,7 @@ async function main() {
   const late = await post(lock, { s: 'Alfa', texto: 'el que vence con la oficina caída' });
   await closeOffice(lock);
   await sleep(3000);
-  const w3 = watcher('s1', watchEnv({ TYCON_OFFICE_WATCH_MAX_MS: '2500' }));
+  const w3 = watcher('s1', watchEnv({ TYCON_WAIT_TIMES: 'office.watch_max_ms=2500' }));
   const r3 = await w3.done;
   check(late.status === 200 && r3.code === 0 && !/vence con la oficina caída/.test(r3.err), `AC39: con la oficina caída, el vencido no se entrega (salió ${r3.code})`);
   check(logRows().some((x) => late.json && x.id === late.json.id && x.estado === 'no-entregado'), 'AC39: queda anotado como no entregado');
@@ -263,7 +263,7 @@ async function main() {
   if (process.platform !== 'win32') {
     const office = path.join(sdir, 'office');
     fs.chmodSync(office, 0o000);
-    const r4 = await watcher('s1', watchEnv({ TYCON_OFFICE_WATCH_MAX_MS: '1500' })).done;
+    const r4 = await watcher('s1', watchEnv({ TYCON_WAIT_TIMES: 'office.watch_max_ms=1500' })).done;
     fs.chmodSync(office, 0o700);
     check(r4.code === 0 && r4.err === '', `AC36: sin poder leer su estado, sale 0 y no escribe nada (${r4.code})`);
   }
