@@ -635,7 +635,7 @@ function loQuePideUnControlNuevo(lista, { conoce = null, riesgo = null } = {}) {
 function suspensionCubreLaLista(lista, riesgo) {
   if (!riesgo || !Array.isArray(lista) || !lista.length) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
   } catch (_) { return null; }
   // lo sensible que la suspensión no cubre (`sensibleFueraDeLaSuspension`) lo deja afuera `suspensionRigeEnLaLista`
@@ -651,14 +651,14 @@ function suspensionCubreLaLista(lista, riesgo) {
 function suspensionRigeEnLaLista(lista) {
   if (!Array.isArray(lista) || !lista.length) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
     // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
     // delegado lo escriben y lo guardan (`sensibleFueraDeLaSuspension`), así no se abre un carril que después no escribe
     const sensible = (abs) => sensibleFueraDeLaSuspension(path.relative(raizDe(abs), abs), raizDe(abs));
     if (lista.some(sensible)) return null;
-    const susp = S.delPerfil();
+    const susp = S.suspension();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
 }
@@ -676,7 +676,7 @@ function sensibleFueraDeLaSuspension(rel, repoRoot) {
   const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
   if (!require('./save-ok.js').esSensible(r)) return false;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const riesgo = require('./risk-paths.js').riesgoDeRuta(path.join(repoRoot, r), { repo: repoRoot });
     return !(riesgo && riesgo.value && S.cubreElRiesgo(riesgo.rule, [r]));
   } catch (_) { return true; }

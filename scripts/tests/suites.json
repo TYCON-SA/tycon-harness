@@ -4840,6 +4840,18 @@
       "requiere": []
     },
     {
+      "__nota": "quién firma cada firma del catálogo en cada modo (normal, suspendido por el perfil o por la llave, delegado con la coordinadora confirmada o sin confirmar, dueño ausente): el lugar único contesta lo que fija la tabla, igual que lo que deciden hoy los frenos, y no depende de la máquina que corre la prueba. En proceso, con casas y un repo de juguete; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/who-signs-table.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-places.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-give-back.test.js",

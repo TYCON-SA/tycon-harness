@@ -1,0 +1,43 @@
+{
+  "_": "Cada regla que tiene que valer en varios lugares, con la función que la decide y los archivos que la tienen que aplicar. rule-places.test.js frena un lugar listado que no carga la función de su regla, y un archivo fuera de las pruebas que carga por su cuenta una parte de la regla sin estar listado ni en la línea de base.",
+  "rules": {
+    "who-signs": {
+      "what": "quién firma: el dueño, la coordinadora, el arnés solo (trámite) o nadie, con la suspensión, la delegación y el dueño ausente",
+      "function": "scripts/lib/who-signs.js",
+      "parts": [
+        "scripts/lib/suspension.js",
+        "scripts/lib/delegated-signing.js",
+        "scripts/lib/automatic-signing.js",
+        "scripts/lib/delegation-routing.js"
+      ],
+      "places": [
+        "scripts/lib/owner-window.js",
+        "scripts/lib/owner-approvals.js",
+        "scripts/lib/signature-list.js",
+        "scripts/tools/heavy-turn.js",
+        "skills/tycon-pipeline/scripts/lib/marker-adhoc.js",
+        "skills/tycon-pipeline/scripts/lib/adhoc-list.js",
+        "skills/tycon-pipeline/scripts/lib/marker-signatures.js",
+        "skills/tycon-pipeline/scripts/lib/marker-steps.js",
+        "skills/tycon-pipeline/scripts/lib/marker-shared.js",
+        "skills/tycon-pipeline/scripts/lib/pipeline-deep-review.js",
+        "skills/tycon-pipeline/scripts/lib/pipeline-models.js",
+        "skills/tycon-pipeline/scripts/lib/save-brake.js",
+        "skills/tycon-pipeline/scripts/lib/story-gate-io.js"
+      ],
+      "baseline": {
+        "_": "los que cargan una parte para otra cosa que decidir una firma, cada uno con su motivo. La lista sólo baja: no puede pasar de `max`.",
+        "max": 7,
+        "files": {
+          "scripts/lib/tycon-config.js": "valida la clave approvals.suspended_until al leer la configuración: no decide una firma",
+          "scripts/ci/check-profile-levels.js": "el control del perfil del equipo: valida la suspensión escrita, no decide una firma",
+          "scripts/tools/office.js": "la oficina muestra lo que está desviado a la coordinadora: no decide una firma",
+          "scripts/tools/coordination.js": "lista y ordena lo desviado a la coordinadora y su plazo: no decide una firma",
+          "scripts/tools/prepare-machine.js": "prepara la máquina: dice si falta confirmar a la coordinadora, no decide una firma",
+          "skills/tycon-pipeline/scripts/owner-key.js": "el guion que escribe la llave del dueño: lee y escribe la llave, no decide una firma",
+          "scripts/ci/run-base-controls.sh": "nombra al firmante en la constancia de un cambio de control (signerOf): no decide quién firma"
+        }
+      }
+    }
+  }
+}
