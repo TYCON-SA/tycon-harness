@@ -176,6 +176,10 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     fs.rmSync(gaps);
     const sinHuecos = run();
     assert.equal(sinHuecos.status, 2, 'sin la lista de huecos no mira: no es verde');
+    fs.writeFileSync(gaps, '{}');
+    const huecosSinClave = run();
+    assert.equal(huecosSinClave.status, 2, 'una lista de huecos sin «gaps» no se lee como vacía');
+    assert.match(huecosSinClave.stdout, /no pude leer scripts\/tests\/windows\/known-gaps\.json: no trae «gaps»/);
     fs.writeFileSync(gaps, JSON.stringify({ gaps: [] }));
 
     const switches = path.join(repo, 'scripts', 'lib', 'env-switches.json');
@@ -185,6 +189,10 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     assert.match(variablesRotas.stdout, /no pude correr: no pude leer scripts\/lib\/env-switches\.json/);
     fs.writeFileSync(switches, JSON.stringify({ entradas: [turnsOff('TYCON_A', { until: '2099-01-01', task: 'T-20' })] }));
 
+    fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites-unlisted.json'), '{}');
+    const excluidasSinClave = run();
+    assert.equal(excluidasSinClave.status, 2, 'una lista de excluidas sin «suites» no se lee como vacía');
+    assert.match(excluidasSinClave.stdout, /no pude leer scripts\/tests\/suites-unlisted\.json: no trae «suites»/);
     fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites-unlisted.json'), '{');
     const roto = run();
     assert.equal(roto.status, 2, roto.stdout + roto.stderr);
