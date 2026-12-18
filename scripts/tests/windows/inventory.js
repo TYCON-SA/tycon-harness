@@ -39,10 +39,21 @@ const VERSION_ARGS = {
 const VERSION_TIMEOUT_MS = { az: 120000 };
 const REQUIRED = (platform) => (L.isWin(platform) ? ['git', 'node', 'pwsh'] : ['git', 'node', 'bash']);
 
-/** El buscador del sistema: `where` en Windows, `which -a` en el resto. Devuelve lo que devolvió, sin interpretarlo. */
-function systemFinder(name, { platform = process.platform, env = process.env } = {}) {
+// cuánto se espera al buscador: si no contesta, se le pregunta de nuevo con el doble de tiempo, hasta la última
+const FINDER_TIMEOUTS_MS = Object.freeze([20000, 40000, 80000]);
+/**
+ * El buscador del sistema: `where` en Windows, `which -a` en el resto. Devuelve lo que devolvió, sin interpretarlo.
+ * Si no contesta en su tiempo, se le pregunta de nuevo esperando el doble: una máquina de la CI recién prendida tarda en
+ * lanzar sus primeros programas (`where` pasó de 20 s tres veces seguidas y enseguida contestó al instante), y un
+ * inventario que no pudo preguntar deja el ensayo en rojo sin haber medido.
+ */
+function systemFinder(name, { platform = process.platform, env = process.env, run = L.run } = {}) {
   const [bin, args] = L.isWin(platform) ? ['where.exe', [name]] : ['which', ['-a', name]];
-  const r = L.run(bin, args, { env, timeoutMs: 20000 });
+  let r = null;
+  for (const timeoutMs of FINDER_TIMEOUTS_MS) {
+    r = run(bin, args, { env, timeoutMs });
+    if (!r.timed_out) break;
+  }
   return { status: r.exit, stdout: r.stdout, stderr: r.stderr, error: r.error, finder: bin };
 }
 
@@ -208,4 +219,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, TOOLS, systemFinder, locate, launchKind, measure };
+module.exports = { NAME, TOOLS, FINDER_TIMEOUTS_MS, systemFinder, locate, launchKind, measure };

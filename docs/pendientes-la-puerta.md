@@ -67,9 +67,12 @@ await PD.run('pending.link',   { id, story, session }, opts);                // 
   máquina que anota (`pendientes-historial.jsonl` de su carpeta de estado), y la primera nota de la ficha dice cuántas
   hay ahí y cómo verlas (`pending.js history --id`). Si sin notas viejas igual no entra, se corta el final del detalle
   y el entero queda en el historial. Lo mismo vale para la nota de un pase o de una suelta. Sin red la nota no llega a
-  la ficha, pero queda en ese historial y la respuesta lo dice. El historial no va a un campo nuevo de la fila: las
+  la ficha, pero queda en ese historial y la respuesta lo dice. Como `take`, con la escritura fallada vuelve a leer
+  (T-1607): si la nota entró y la respuesta se cortó, es anotada; con el sitio, una que no se ve es `no_medido`, porque
+  repetirla la duplicaría si entró, y el historial la guarda como «no sé si subió», no como «no subió». El historial no va a un campo nuevo de la fila: las
   máquinas sin actualizar rechazarían el tablero entero del sitio. Límite: el historial es de la máquina que movió las
-  notas; la ficha nombra cuál. El texto es un renglón sin « · », que separa las notas.
+  notas; la ficha nombra cuál. El texto es un renglón sin « · », que separa las notas. La sesión y la máquina no llevan
+  paréntesis, «]» ni «·»: con ellos, una sesión firmaría una nota que parece de otra.
 - `link` (T-1601) ata una ficha abierta a una historia, o la desata con `story: null` (`pending.js link --id
   <T-n>[,<T-n>…] --story <id>|none --session <nombre>`). Es para la ficha anotada suelta que resulta ser trabajo de una
   historia: cerrarla la sacaría de la cuenta de fallas abiertas, y anotarla de nuevo la duplicaría. Cambia sólo el

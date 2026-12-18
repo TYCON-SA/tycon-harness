@@ -329,6 +329,9 @@ fi
 SKILLS72="$(node "$AQUI/scripts/lib/skills-dir.js" --skills 2>/dev/null)" || SKILLS72="${TYCON_SKILLS_DIR:-$HOME/.claude/agent-skills/skills}"
 FW="$SKILLS72/tycon-pipeline/scripts/on-frontmatter-write.js"
 PC="$SKILLS72/tycon-pipeline/scripts/on-pre-commit.js"
+# hallazgos72 <carpeta de la corrida> — su findings.json con la huella que anota write-findings: sin ella el freno del
+# commit no lo cuenta como constancia de revisión (T-1578)
+hallazgos72(){ mkdir -p "$1" && HOME="$CASA" node -e 'const [lib,run]=process.argv.slice(1);const t="[]\n";require("fs").writeFileSync(run+"/findings.json",t);require(lib+"/reported-criticals.js").recordFindingsPrint({stateDir:require(lib+"/state-dir.js").stateDir(require("os").homedir()),runDir:run,text:t})' "$SKILLS72/tycon-pipeline/scripts/lib" "$1"; }
 EG="$SKILLS72/tycon-pipeline/scripts/on-dod-evidence-guard.js"
 
 # Un repo efímero con una story que declara E2E (el gatillo de «requiere evidencia runtime»).
@@ -373,7 +376,7 @@ else
   # la exención viaja con la constancia firmada: sin ella el freno corta antes, por la exención, y no mide el roster
   mkdir -p "$R2/.tycon" && printf '%s\n' '{"story":"9.1","campo":"dod_runtime_exempt","archivo":"specs/historia-confidencial.md","via":"ventana","sesion":"s72","ts":"2026-09-15T12:00:00Z"}' > "$R2/.tycon/exemptions.jsonl"
   git -C "$R2" add -A
-  mkdir -p "$R2/.advisors/pipeline-runs/9.1-20260915-1200" && echo '[]' > "$R2/.advisors/pipeline-runs/9.1-20260915-1200/findings.json"
+  hallazgos72 "$R2/.advisors/pipeline-runs/9.1-20260915-1200"
   ev_pc="$(node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",session_id:"s72",cwd:process.argv[1],tool_input:{command:"git commit -m \"cierre de historia-confidencial, avisar a juan.perez@cliente.com\""}}))' "$R2")"
   printf '%s' "$ev_pc" | (cd "$R2" && HOME="$CASA" TYCON_GUIDES_DIR="$AQUI" node "$PC" >/dev/null 2>&1); ec_pc=$?
   pc="$(de72 on-pre-commit)"

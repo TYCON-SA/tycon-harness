@@ -66,15 +66,18 @@ mundo(){
   GIT_AUTHOR_DATE='2026-10-01T00:00:00Z' GIT_COMMITTER_DATE='2026-10-01T00:00:00Z' git -C "$r" -c maintenance.auto=false commit -qm base
   echo "$r"
 }
-# corrida <repo> <nombre> <hallazgos> [revisor] — una carpeta de corrida con su findings.json y su registro de revisores.
+# corrida <repo> <nombre> <hallazgos> [revisor] — una carpeta de corrida con su findings.json, la huella que anota
+# write-findings (sin ella el freno del commit no lo cuenta, T-1578) y su registro de revisores.
 corrida(){
   local d="$1/.advisors/pipeline-runs/$2"; mkdir -p "$d"
   node -e '
-    const [d, n, rev] = process.argv.slice(1); const fs = require("fs");
+    const [d, n, rev, lib] = process.argv.slice(1); const fs = require("fs");
     const h = Array.from({ length: Number(n) }, (_, i) => ({ rule_id: "R" + i, severity: "warning", advisor: rev, file: "x.js", disposition: "fixed", reason: "r" + i }));
-    fs.writeFileSync(d + "/findings.json", JSON.stringify(h, null, 2));
+    const t = JSON.stringify(h, null, 2);
+    fs.writeFileSync(d + "/findings.json", t);
+    require(lib + "/reported-criticals.js").recordFindingsPrint({ stateDir: require(lib + "/state-dir.js").stateDir(require("os").homedir()), runDir: d, text: t });
     fs.writeFileSync(d + "/review-roster.json", JSON.stringify({ version: 1, implementer: { kind: "sesion-principal", session_id: "impl" }, reviewers: [{ agent: rev, kind: "subagente" }] }, null, 2));
-  ' "$d" "$3" "${4:-rev-a}"
+  ' "$d" "$3" "${4:-rev-a}" "$SK/lib"
 }
 # arrancar <sesión> <repo> <story> [más args] — `pipeline.js start`; imprime «ready=<bool> pausas=<ids>» y deja el JSON.
 arrancar(){

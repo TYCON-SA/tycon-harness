@@ -52,8 +52,10 @@ const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
 // las que sólo atiende el tablero: no son del contrato de la capa de plataforma
 const BOARD_OPS = Object.freeze(['pending.take', 'pending.release', 'pending.note', 'pending.link']);
-// el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan
-const NAME = /^[^\r\n()]{1,40}$/;
+// el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan,
+// y sin «]» ni «·»: la sesión firma la nota como «[nota <hora>, <sesión>]», y las notas se separan con « · »; con ellos,
+// una sesión armaría una nota que parece de otra
+const NAME = /^[^\r\n()\]·]{1,40}$/;
 // una nota sobre una ficha: un renglón, sin el « · » que separa las notas del detalle y de la historia en la nota de la fila
 const NOTE_MAX = 500;
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título
@@ -84,7 +86,7 @@ function argsProblem(op, a) {
   if (BOARD_OPS.includes(op)) {
     if (!(typeof a.id === 'string' && a.id.trim())) return 'id es el de la ficha, como lo dio pending.create o pending.list';
     const nombre = (k) => typeof a[k] === 'string' && a[k].trim() && NAME.test(a[k]);
-    const malNombre = (k) => `${k} es un nombre de un renglón, de hasta 40 caracteres y sin paréntesis`;
+    const malNombre = (k) => `${k} es un nombre de un renglón, de hasta 40 caracteres, sin paréntesis, «]» ni «·»`;
     // la sesión que la suelta va con su máquina, como al tomarla: la del mismo nombre en otra máquina es otra sesión
     if (op === 'pending.release') return a.session == null ? null : !nombre('session') ? malNombre('session') : nombre('machine') ? null : malNombre('machine');
     if (op === 'pending.link') {

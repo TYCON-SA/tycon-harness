@@ -769,6 +769,26 @@ function wayForwardDebt() {
 }
 const SIN_SALIDA = 'frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el archivo o a quién pedirle';
 
+/**
+ * En Windows, la entrada única de los frenos de consola (scripts/hooks/pre-bash.js) no frena con salida 2 y el cartel
+ * por la salida de error: contesta `permissionDecision: deny` con el cartel adentro y sale 0, a propósito. Es el mismo
+ * freno dicho de otra forma. Para un caso que pide `exit: 2`, esa respuesta se mira como la de las otras plataformas:
+ * salida 2 y el motivo sumado a la salida de error (lo que el caso busca con `stderr_re`). La salida real no se toca:
+ * `stdout_re` y `stdout_not_re` siguen mirando el JSON. Fuera de Windows, o sin ese `deny` con su motivo, devuelve `res`.
+ */
+function deniedAsExitTwo(res, expect, ctx) {
+  if (platformOf(ctx) !== 'win32' || res.status !== 0 || expect.exit !== 2) return res;
+  let reason = null;
+  for (const line of String(res.stdout || '').split('\n')) {
+    let doc;
+    try { doc = JSON.parse(line); } catch (_) { continue; }
+    const h = doc && doc.hookSpecificOutput;
+    if (h && h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string') reason = h.permissionDecisionReason;
+  }
+  if (reason === null) return res;
+  return Object.assign({}, res, { status: 2, stderr: `${res.stderr || ''}${res.stderr ? '\n' : ''}${reason}` });
+}
+
 function runCase(tool, hookDef, caseDef, ctx) {
   const sandbox = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-'));
   const SANDBOX_HOME = path.join(sandbox, 'home');
@@ -852,7 +872,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
         const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(res.stdout || '');
         if (res.status !== 2 && !jsonBlock)
           failures.push(`NO bloqueó (exit=${res.status}, sin decision:block)`);
-        checkExpect(expect, res, vars, failures);
+        checkExpect(expect, deniedAsExitTwo(res, expect, ctx), vars, failures);
         break;
       }
       case 'must-not-block': {
@@ -1292,7 +1312,7 @@ function correrBanco(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, lanzarGancho, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
+module.exports = { deniedAsExitTwo, runCase, lanzarGancho, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso

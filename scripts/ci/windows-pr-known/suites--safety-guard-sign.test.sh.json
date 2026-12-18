@@ -1,0 +1,7 @@
+{
+  "scenario": "suites",
+  "step": "suite:safety-guard-sign.test.sh",
+  "task": "T-1451",
+  "why": "T15 (la tabla del lector) no frena en Windows la escritura por un enlace: falla desde antes del #2956 y nunca tuvo anotación",
+  "match": "^\\S+ \\(exit \\d+\\)"
+}

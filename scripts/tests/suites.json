@@ -1626,6 +1626,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1560: el freno de escrituras mira las constancias que trae un merge con un git por ref, no con dos por cada una; lo que main tiene igual pasa, lo de otra rama frena, y el read-tree de una subcarpeta frena como antes. Arma repos de juguete con git.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-merge-records-speed.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1130: un comando que el freno de escrituras lee de varias maneras analiza cada guion una vez por decisión, y el que edita en el lugar con muchos cd mira cada palabra una vez por carpeta; lo que escribe una historia sigue frenando. Cuenta el trabajo, no los segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-repeated-work.test.js",
@@ -4774,6 +4780,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1585: todo proceso que lanzan los ganchos y los controles de la CI lleva tope de tiempo (o se lanza de fondo, o declara «sin-tope: <motivo>»); lo que ya estaba queda en su lista con T-1589 y la lista sólo baja.",
+      "raiz": "arnes",
+      "ruta": "tests/process-timeouts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia propia del pre-commit del privado le pide al gancho público los controles que no nombra: el gancho corre sólo esos (y como gancho propio no filtra), `unnamed` los lista y frena si falta uno, y el control de la base acepta la delegación sólo de la copia declarada.",
       "raiz": "arnes",
       "ruta": "tests/hook-delegation.test.js",
@@ -6336,6 +6348,12 @@
       "__nota": "el partidor de scripts/lib/shell-parse.js con un heredoc SIN comillas: sus $(…) y comillas invertidas (que el shell corre al armar el cuerpo) quedan a la vista como comandos, también con un intérprete, una comilla suelta del texto o un $((…)); con comillas en la palabra o el $ escapado no se lee nada. Sólo lee texto.",
       "raiz": "arnes",
       "ruta": "tests/shell-parse-heredoc.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1559: el lector de scripts/lib/shell-parse.js cruza lo escrito con lo corrido sin comparar cada par de nuevo — los cruces de siempre (>>, llaves, comodines), un guion de miles de renglones que termina lejos del reloj del freno y el control de la familia: al duplicar el guion, el cruce de cada forma tarda menos de 2,7× (la forma sin nombre y la re-lectura de lo escrito, pendientes de T-1566). Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-parse-cross-speed.test.js",
       "requiere": []
     },
     {
