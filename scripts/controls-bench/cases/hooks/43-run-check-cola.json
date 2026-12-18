@@ -17,7 +17,7 @@
      "__nota": "2000 líneas antes del veredicto: se guarda el FINAL (donde vive el veredicto), no el principio. La ruta con el cliente y el correo salen tapados. El código de salida del comando se conserva.",
      "files": {
       "correr.sh": "#!/bin/sh\nexit 0\n",
-      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
+      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\nsleep 1\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
       "_verde.sh": "echo SALIDA-VERDE-5512\n"
      },
      "env": {
@@ -78,7 +78,7 @@
      "type": "must-run",
      "files": {
       "correr.sh": "#!/bin/sh\nexit 0\n",
-      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
+      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\nsleep 1\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
       "_verde.sh": "echo SALIDA-VERDE-5512\n"
      },
      "env": {
@@ -124,7 +124,7 @@
      "__nota": "Arnés atrasado o en otra carpeta: no hay con qué sanear. Queda el motivo y el veredicto igual; la salida cruda NO. Desde la story 8.3 el arnés se busca por TYCON_GUIDES_DIR y después por el enlace ~/.claude/tycon-harness (lib/harness-path.js): una variable que apunta a algo que no existe se ignora avisando, y sin enlace en el HOME del sandbox el motivo es «no encuentro el arnés (…) — busqué …» (la CI 11070 lo cazó el 2026-09-27: el caso esperaba sólo el motivo viejo).",
      "files": {
       "correr.sh": "#!/bin/sh\nexit 0\n",
-      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
+      "_falla.sh": "for i in $(seq 1 2000); do echo linea-$i; done\nsleep 1\necho \"FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@cliente-secreto.com\" >&2\necho VEREDICTO-ROJO-4471\nexit 3\n",
       "_verde.sh": "echo SALIDA-VERDE-5512\n"
      },
      "env": {

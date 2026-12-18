@@ -16,7 +16,7 @@
           "env": { "TYCON_PROFILE": "${FIXTURE}/perfil.json", "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos" },
           "files": { "perfil.json": "{\"coordination\":{\"max_working\":2}}" },
           "setup": [
-            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&for i in 1 2; do printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
           ],
           "stdin": {
             "hook_event_name": "PreToolUse",
@@ -36,7 +36,7 @@
           "env": { "TYCON_PROFILE": "${FIXTURE}/perfil.json", "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos" },
           "files": { "perfil.json": "{\"coordination\":{\"max_working\":2}}" },
           "setup": [
-            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-1\\\",\\\"name\\\":\\\"Sesion1\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-1.json\""
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-1\\\",\\\"name\\\":\\\"Sesion1\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-1.json\""
           ],
           "stdin": {
             "hook_event_name": "PreToolUse",
@@ -52,7 +52,7 @@
           "env": { "TYCON_PROFILE": "${FIXTURE}/perfil.json", "TYCON_REPOS_ROOT": "${FIXTURE}/sin-repos" },
           "files": { "perfil.json": "{\"coordination\":{\"max_working\":2}}" },
           "setup": [
-            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&for i in 1 2; do printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
           ],
           "stdin": {
             "hook_event_name": "PreToolUse",
