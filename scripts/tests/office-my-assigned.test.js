@@ -192,7 +192,7 @@ function aviso(lock, type) {
 
 test('T11 Office_Asignados_CadaIntervalo @story-8.343 @ac-8: con alguien mirando lee en cada intervalo; sin nadie, no', async () => {
   const m = oficina();
-  const lock = abrir(m, { TYCON_OFFICE_ASSIGNED_MS: '400', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' });
+  const lock = abrir(m, { TYCON_WAIT_TIMES: 'office.assigned_ms=400,office.assigned_gap_ms=50' });
   assert.ok(await until(() => m.runs().length >= 1), 'la primera, al arrancar');
   await sleep(1300);
   assert.strictEqual(m.runs().length, 1, 'sin páginas ni sitio no lee cada intervalo');
@@ -216,14 +216,14 @@ test('T11 Office_Asignados_CadaIntervalo @story-8.343 @ac-8: con alguien mirando
   assert.strictEqual(MA().everyMinutes({ env: { ...n.env, TYCON_ASSIGNED_EVERY_MINUTES: '10' }, home: n.home, tree: n.tree }), 10, 'la variable le gana a los dos');
   assert.strictEqual(MA().everyMinutes({ env: maquina().env, home: tmp('casa-'), tree: tmp('arbol-') }), 5, 'sin valor, 5');
   // las variables de prueba valen sólo con TYCON_OFFICE_TEST=1
-  assert.deepStrictEqual(MA().timings({ TYCON_OFFICE_ASSIGNED_MS: '400', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' }, 5), { everyMs: 5 * 60000, gapMs: 60000 });
-  assert.deepStrictEqual(MA().timings({ TYCON_OFFICE_TEST: '1', TYCON_OFFICE_ASSIGNED_MS: '400', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' }, 5), { everyMs: 400, gapMs: 50 });
+  assert.deepStrictEqual(MA().timings({ TYCON_WAIT_TIMES: 'office.assigned_ms=400,office.assigned_gap_ms=50' }, 5), { everyMs: 5 * 60000, gapMs: 60000 });
+  assert.deepStrictEqual(MA().timings({ TYCON_OFFICE_TEST: '1', TYCON_WAIT_TIMES: 'office.assigned_ms=400,office.assigned_gap_ms=50' }, 5), { everyMs: 400, gapMs: 50 });
   assert.deepStrictEqual(MA().timings({}, 0), { everyMs: 60000, gapMs: 60000 }, 'piso de un minuto');
 });
 
 test('T12 Office_Asignados_TresMomentos @story-8.343 @ac-9: al arrancar, con una sesión nueva, con la primera página y cuando una ejecución toma o suelta una historia', async () => {
   const m = oficina();
-  const lock = abrir(m, { TYCON_OFFICE_ASSIGNED_MS: '3600000', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' });
+  const lock = abrir(m, { TYCON_WAIT_TIMES: 'office.assigned_ms=3600000,office.assigned_gap_ms=50' });
   assert.ok(await until(() => m.runs().length === 1), 'una al arrancar');
   assert.strictEqual(await aviso(lock, 'session'), 204);
   assert.ok(await until(() => m.runs().length === 2), 'una con la sesión nueva');
@@ -245,7 +245,7 @@ test('T12 Office_Asignados_TresMomentos @story-8.343 @ac-9: al arrancar, con una
 
 test('T13 Office_Asignados_PisoYEspera @story-8.343 @ac-10: una por vez, el plazo entre dos y la espera que se duplica tras una falla', async () => {
   const m = oficina();
-  const lock = abrir(m, { TYCON_OFFICE_ASSIGNED_MS: '3600000', TYCON_OFFICE_ASSIGNED_GAP_MS: '1500' });
+  const lock = abrir(m, { TYCON_WAIT_TIMES: 'office.assigned_ms=3600000,office.assigned_gap_ms=1500' });
   assert.ok(await until(() => m.runs().length === 1), 'la de arranque');
   // tres pedidos dentro del plazo: no corre ninguno antes; el pendiente corre una sola vez al terminar el plazo
   for (let i = 0; i < 3; i++) { await aviso(lock, 'session'); await sleep(100); }
@@ -272,7 +272,7 @@ test('T13 Office_Asignados_PisoYEspera @story-8.343 @ac-10: una por vez, el plaz
   // con el proceso: dos fallas seguidas se espacian más que el intervalo
   const n = oficina();
   n.failWith(1);
-  const l2 = abrir(n, { TYCON_OFFICE_ASSIGNED_MS: '300', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' });
+  const l2 = abrir(n, { TYCON_WAIT_TIMES: 'office.assigned_ms=300,office.assigned_gap_ms=50' });
   const p = pagina(l2);
   await p.opened;
   assert.ok(await until(() => n.runs().length >= 3, 6000), 'sigue intentando');
@@ -300,7 +300,7 @@ test('T14 Office_Asignados_Apagado @story-8.343 @ac-11: apagado en el perfil (au
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(fs.readFileSync(MA().fileOf(m.sdir), 'utf8'), antes, `${caso}: no escribe`);
     // el proceso no lanza la lectura
-    const lock = abrir(m, { TYCON_OFFICE_ASSIGNED_MS: '200', TYCON_OFFICE_ASSIGNED_GAP_MS: '50' });
+    const lock = abrir(m, { TYCON_WAIT_TIMES: 'office.assigned_ms=200,office.assigned_gap_ms=50' });
     const p = pagina(lock);
     await p.opened;
     await aviso(lock, 'session');

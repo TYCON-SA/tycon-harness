@@ -659,6 +659,12 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return guardar(todo, { saved: prep.saved, numbers: prep.numbers.numbers, respuesta, clavePedido: `${quien.huella}:${cuerpo.pedido}`, historia: { persona: quien.persona, maquina: quien.maquina, comando: cuerpo.comando, ...historia }, tz, copia });
   }
 
+  /** El tema y la clave de una ficha de la puerta de los pendientes (tema «pendiente/<tipo>», título «<clave> · <título>»), o null. */
+  const clavePendiente = (c) => {
+    if (!esObjeto(c) || typeof c.tema !== 'string' || !c.tema.startsWith('pendiente/') || typeof c.titulo !== 'string') return null;
+    const i = c.titulo.indexOf(' · ');
+    return i > 0 ? [c.tema, c.titulo.slice(0, i)] : null;
+  };
   const filaPorId = (raw, id) => raw.pendientes.find((r) => esObjeto(r) && r.id === B.taskId(id)) || null;
   const formaDe = (rows) => rows.flatMap((r) => B.rowShape(r));
 
@@ -685,6 +691,13 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       if ('ultimoHecho' in cuerpo.campos) return regla(['ultimoHecho lo escribe sólo el sync del sitio']);
       const forma = B.rowShape(cuerpo.campos);
       if (forma.length) return regla(forma);
+      // una ficha de la puerta de los pendientes no se suma dos veces: la máquina mira si la clave está y después la da
+      // de alta, en dos pasos, y dos máquinas a la vez la ven libre las dos. Acá los cambios entran de a uno: con una
+      // abierta del mismo tema y la misma clave, se devuelve su número. La respuesta queda guardada con el pedido, así
+      // un alta que sale de la cola de una máquina recibe ese mismo número
+      const clave = clavePendiente(cuerpo.campos);
+      const igual = clave && cuerpo.campos.estado !== 'hecho' ? todo.raw.pendientes.find((r) => esObjeto(r) && r.estado !== 'hecho' && mismo(clavePendiente(r), clave)) : null;
+      if (igual) return soloPedido(todo, ok({ codigo: 'ya_estaba', id: igual.id }), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
       let nueva = null;
       return aplicar(todo, cuerpo, quien, {
         cambio: (raw) => { const r = B.changes.add(raw, cuerpo.campos, { now: ahora(), tz: cuerpo.zona, pideCorto: false }); nueva = r.row || null; return r; },

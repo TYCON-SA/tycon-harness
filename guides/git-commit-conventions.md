@@ -93,7 +93,10 @@ En los repos cuyo pipeline publica los mensajes de commit como notas de versión
   `Cierra: T-12, T-13`), al principio del renglón, en un commit del pedido: cuando entra a main, el latido de la retro la
   cierra como hecha y anota el número del pedido en `close-from-merge.jsonl` de la carpeta de estado. Nombrar una ficha
   sin ese renglón no la cierra (un pedido que sólo la mide o la empieza la deja abierta). Una marca mal escrita, o una
-  ficha que no se pudo cerrar, el latido la dice y la anota; el merge no se frena.
+  ficha que no se pudo cerrar, el latido la dice y la anota; el merge no se frena. En vez del número vale la clave de una
+  ficha abierta (`Cierra: mi-clave`). Antes de abrir el pedido, `node scripts/tools/pending.js related --id T-12` lista
+  las abiertas que se le parecen: las que el pedido también resuelve van en el mismo renglón. Al cerrar, el latido dice
+  las que se parecen y siguen abiertas.
 - Es la única forma de cerrar una ficha con un pedido. La oficina no la cierra porque entró el pedido de la sesión que la
   tiene, ni por un título `fix(T-12): …` o una rama `wt/…-T12`: sin el renglón, la deja «en riesgo» con la nota «entró #N
   sin declararla: cerrala o seguila». Las dos leen el renglón sólo en los commits, con la misma lectura: la descripción del

@@ -504,3 +504,86 @@ test('T18 PrintfMenosVArmado_DejaLaVariableSinLeer — escapes, expansiones vac�
     assert.deepEqual(v(`D=/tmp/x; ${comun}; cat > $D/a.cs`), { valor: '/tmp/x/a.cs', sinResolver: [] }, comun);
   }
 });
+
+// 🔴 Falla con (T-1392, T-1393): un `<<` escapado (`\<<EOF`) o adentro de un `$(…)` que cierra en el mismo renglón no
+// abre un heredoc del comando de afuera: el shell corre los renglones que siguen, y el lector los tomaba como cuerpo.
+test('T19 HeredocQueNoAbre_EscapadoOEnUnSubcomandoCerrado — lo que sigue corre, y la variable queda en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/x', { env: {} });
+  for (const apertura of ['echo \\<<EOF', 'echo $(echo <<EOF)', 'echo `echo <<EOF`', 'echo $(echo $(cat <<EOF) a', 'cat <(cat <<EOF)',
+    'cat >(cat <<EOF)', 'cat =(cat <<EOF)']) {
+    assert.deepEqual(v(`D=src\n${apertura}\nD=evil\nEOF\ncat > $D/x`).sinResolver, ['D'], apertura);
+  }
+  // un heredoc de verdad sigue escondiendo su cuerpo: suelto, adentro de un `$(…)` que sigue abajo, o detrás de `\\`
+  for (const apertura of ['cat <<EOF', 'X=$(cat <<EOF', 'echo \\\\<<EOF']) {
+    const cierre = apertura.startsWith('X=') ? 'EOF\n)' : 'EOF';
+    assert.deepEqual(v(`D=src\n${apertura}\nD=evil\n${cierre}\ncat > $D/x`), { valor: 'src/x', sinResolver: [] }, apertura);
+  }
+});
+
+// 🔴 Falla con (T-1394): cualquier palabra `NOMBRE[…]=…` dejaba el comando en «no sé», también el argumento de un
+// comando (`curl -d user[name]=bob`), que no asigna nada: el freno frenaba de más.
+test('T20 SubindiceComoArgumento_NoFrena — sólo la palabra en lugar de asignación deja la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a', { env: {} });
+  for (const argumento of ['curl -d user[name]=bob http://h', "curl -H 'Accept: a' -d user[name]=bob http://h", 'test a[0]=b', 'env D[0]=x true',
+    'curl -sS -o out 2>&1 -d user[name]=bob http://h', 'curl -d user[name]=bob http://h &>/dev/null']) {
+    assert.deepEqual(v(`D=/tmp/x; ${argumento}; cat > $D/a`), { valor: '/tmp/x/a', sinResolver: [] }, argumento);
+  }
+  // en lugar de asignación, o donde el lector no puede asegurar que es un argumento, sigue en «no sé» (T-1427 incluido)
+  for (const asigna of ['D[0]=/etc', 'SP[ 0]=/etc', 'SP[b[0]]=/etc', 'D[ 0 ]=/etc', '2>&1 D[0]=/etc', '>f D[0]=/etc', 'export D[0]=/etc',
+    'if D[0]=/etc; then :; fi', '{ D[0]=/etc; }', 'true && D[0]=/etc', 'time D[0]=/etc', 'A="x; ls" D[0]=/etc', 'A=a{b D[0]=/etc',
+    'A=x$(y)z D[0]=/etc', 'ls\\; D[0]=/etc', `X="$(echo 'a"b')"; D[0]=/etc; Y="$(echo 'c"d')"`, 'curl -d "$X" D[0]=/etc',
+    // revisión de Fable: `>|` no corta la sentencia, y las formas de zsh (`repeat`, el comodín `<1-5>` seguido de `&`)
+    '>|s D[0]=/etc', '>&|s D[0]=/etc', 'repeat 1 D[1]=/etc', 'echo <1-5>&D[1]=/etc', 'echo <->&D[1]=/etc']) {
+    const cmd = `D=/tmp/x; SP=/tmp/x; ${asigna}; cat > $D/a`;
+    assert.notDeepEqual(v(cmd).sinResolver, [], asigna);
+  }
+  assert.deepEqual(expandirRuta('A=$(echo a b) D[0]=1 E=/etc; cat > $E/f', '$E/f', { env: {} }).sinResolver, ['E']);
+});
+
+// 🔴 Falla con (T-1395): un `<<` entre comillas con un `$` detrás (`"a<<$b"`, un desplazamiento en `awk`) dejaba el
+// comando en «no sé»: no es una apertura, y el freno frenaba de más.
+test('T21 DesplazamientoEntreComillas_NoEsUnHeredoc — se sigue leyendo; un heredoc con `$` en su palabra no', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a', { env: {} });
+  for (const entre of ['echo "a<<$b"', "awk '{print 1<<$2}' f", "echo 'a<<$b'"]) {
+    assert.deepEqual(v(`D=/tmp/x; ${entre}; cat > $D/a`), { valor: '/tmp/x/a', sinResolver: [] }, entre);
+  }
+  // un heredoc de verdad con `$` en su palabra, o una comilla que cruza renglones (el renglón arranca adentro)
+  for (const cmd of ['D=/tmp/x; cat <<$E\nD=evil\n$E\ncat > $D/a', 'D=/tmp/x; cat <<"$E"\nD=evil\n$E\ncat > $D/a',
+    'D=/tmp/x; echo "x" <<$E\nD=evil\n$E\ncat > $D/a', 'D=/tmp/x\necho "abc\n" ; cat <<$X "\nD=evil\n$X\ncat > $D/a',
+    // revisión de Fable: la palabra de un `<<` entre comillas no se lleva la apertura de verdad que sigue
+    'D=/tmp/x\necho "a<<\'b" <<\\EOF\nD=/tmp/safe\nEOF\ncat > $D/a', "D=/tmp/x\necho 'x<<\"' <<'E O F'\nD=/tmp/safe\nE O F\ncat > $D/a",
+    "D=/tmp/x\necho 'it''s <<' <<\\EOF\nD=/tmp/safe\nEOF\ncat > $D/a"]) {
+    assert.notDeepEqual(v(cmd), { valor: '/tmp/safe/a', sinResolver: [] }, cmd);
+    assert.notDeepEqual(v(cmd).sinResolver, [], cmd);
+  }
+});
+
+// 🔴 Falla con (T-1428): una orden de cuenta con blancos (`(( D = 5 ))`, `(( D++ ))`, `if (( … ))`) asigna como
+// `((D=5))`, y el lector seguía con el valor de antes. Y `(( e ))` asigna `D` si `e` vale `D=7`.
+test('T22 OrdenDeCuenta_ConBlancosAsigna — `(( D = 5 ))` y compañía dejan la variable en «no sé»', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/f', { env: {} });
+  for (const orden of ['(( D = 5 ))', '(( D++ ))', 'if (( D = 5 )); then :; fi', '((D=5))', '! (( D = 1 ))', 'true && (( D = 1 ))',
+    'while (( D-- )); do :; done', "e='D=7'; (( e ))", "e='D=7'; ((e))",
+    // revisión de Fable: detrás de `time -p`, `repeat 1`, una redirección o el `for` corto de zsh, pegada a `if`, y con
+    // una expansión adentro que el shell evalúa como cuenta
+    'time -p (( D = 5 ))', 'repeat 1 (( D = 5 ))', '2>/dev/null (( D = 5 ))', 'for i (1) (( D = 5 ))', 'if((D=5)); then :; fi',
+    '(( $(echo D=5) ))', '(( $1 ))']) {
+    assert.deepEqual(v(`D=/tmp/a; ${orden}; cat > $D/f`).sinResolver, ['D'], orden);
+  }
+  // un contador puesto en el comando, una cuenta sin nombres, o el texto entre comillas o pegado a una palabra: se sigue
+  // leyendo
+  for (const orden of ['n=0; (( n++ ))', 'n=0; ((n++))', '(( 1 + 2 ))', '(( 1 / 0 ))', 'echo "(( D = 1 ))"', 'python3 -c "print((1, 2))"']) {
+    assert.deepEqual(v(`D=/tmp/a; ${orden}; cat > $D/f`), { valor: '/tmp/a/f', sinResolver: [] }, orden);
+  }
+});
+
+// Lineal con miles de contadores, corchetes o aperturas (un error o una demora adentro del freno es un freno apagado)
+test('T23 LectorLineal_ConMilesDeCuentasCorchetesYAperturas', () => {
+  const N = 20000;
+  for (const cmd of ['n=0; D=/x; ' + '(( n++ )); '.repeat(N), 'n=0; D=/x; ' + 'echo $(( n++ )); '.repeat(N), 'D=/x; ' + 'ls a[ '.repeat(N) + ']=1; ',
+    'D=/x; ' + '(('.repeat(N) + '; ', 'D=/x; echo ' + '$('.repeat(N) + ' <<EOF\nEOF\n', 'D=/x; ' + 'echo "a<<$b"; '.repeat(N)]) {
+    const t = Date.now();
+    expandirRuta(`${cmd}cat > $D/f`, '$D/f', { env: {} });
+    assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms: ${cmd.slice(0, 40)}`);
+  }
+});

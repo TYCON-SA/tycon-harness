@@ -315,6 +315,9 @@ test('T8 MensajesConConstante_ConHome_YLasFirmasSiguen @story-8.218 @ac-8 — la
     assert.ok(faltan.includes(`node "$HOME/${PIPELINE_REL}" advisors --adhoc`), faltan);
     assert.ok(faltan.includes(`node "$HOME/${PIPELINE_REL}" check-count --adhoc`), faltan);
     assert.ok(faltan.includes(`node "$HOME/${MARKER_REL}" mark-adversarial-result <N> --adhoc --result <archivo>`), faltan);
+    // T-1421: en el arnés, Fable revisa antes de los revisores y el pase (su arreglo vencería las dos constancias)
+    if (harness) assert.ok(faltan.indexOf('Fable') >= 0 && faltan.indexOf('Fable') < faltan.indexOf('advisors --adhoc'), faltan);
+    else assert.ok(!faltan.includes('Fable'), faltan);
   }
   // las cinco firmas, en los carteles que se imprimen de verdad
   esFirma(gate.textoDelTope({ tocados: 9, cupo: 8 }), 'adhoc set', 'adhoc-lane');
