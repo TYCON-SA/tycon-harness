@@ -16,6 +16,9 @@
 // FAILED CLOSED y FRENÓ POR FALLA cuentan frenando; FAILED OPEN y ERR-FAIL-OPEN, dejando pasar. Un registro sin ninguna
 // marca (avisos de otros ganchos) se saltea. Lo del freno de producción lo cuenta production-notice.js y acá no entra.
 //
+// Si alguna es del freno de firmas porque la herramienta cambió la forma de su consola (owner-window.js
+// `avisarConsolaDesconocida`), va primero su propio renglón: las firmas por la ventana de la máquina dejan de pasar y el
+// freno no ve las consolas de fondo, y como un número más entre las fallas nadie lo atendió durante días (T-1568).
 // Sin registro, o sin fallas en las últimas 24 horas, no dice nada. Si el registro existe y no se puede leer, lo dice.
 // Nunca frena: sale 0 siempre.
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -41,6 +44,28 @@ function clasificar(texto) {
   const c = /^(\S+) (FAILED OPEN|FAILED CLOSED|FRENÓ POR FALLA)/.exec(texto);
   if (c) return { control: c[1].replace(/\.js$/, ''), frena: c[2] !== 'FAILED OPEN' };
   return { control: SIN_NOMBRE, frena };
+}
+
+// el renglón que deja owner-window.js cuando no reconoce la consola de la herramienta, con la versión si la sabe
+const CONSOLA = /^owner-window (?:FAILED OPEN|FAILED CLOSED): la herramienta cambió la forma de su consola/;
+const VERSION = /\(versión (\d+(?:\.\d+)+)\)/;
+
+/** Los registros de la consola que cambió de forma en las últimas 24 horas: `{ veces, primera, versiones }` o null. */
+function consolaCambiada(log, now) {
+  let veces = 0;
+  let primera = null;
+  const versiones = new Set();
+  for (const renglon of log.split(/\r?\n/)) {
+    const m = SELLO.exec(renglon);
+    if (!m || !CONSOLA.test(m[2])) continue;
+    const ts = Date.parse(m[1]);
+    if (!Number.isFinite(ts) || ts < now - VENTANA_MS) continue;
+    veces++;
+    if (primera === null || ts < primera) primera = ts;
+    const v = VERSION.exec(m[2]);
+    if (v) versiones.add(v[1]);
+  }
+  return veces ? { veces, primera, versiones: [...versiones].sort() } : null;
 }
 
 /** Las fallas por control de las últimas 24 horas: Map(control → { abiertas, cerradas }). */
@@ -73,6 +98,12 @@ function main({ home = os.homedir(), now = Date.now(), write = (t) => process.st
   }
   const cuentas = contar(log, now);
   if (!cuentas.size) return;
+  const consola = consolaCambiada(log, now);
+  if (consola) {
+    const hace = Math.max(1, Math.round((now - consola.primera) / 3600000));
+    const de = consola.versiones.length ? ` (versión ${consola.versiones.join(', ')})` : '';
+    write(`🔴 la herramienta cambió la forma de su consola${de}: ${consola.veces} vez(ces) en las últimas 24 h, la primera hace ${hace} h. Las firmas por la ventana de esta máquina no van a pasar y el freno de firmas no ve sus consolas de fondo. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js).\n`);
+  }
   const filas = [...cuentas].sort(([na, a], [nb, b]) => (b.cerradas + b.abiertas) - (a.cerradas + a.abiertas) || na.localeCompare(nb))
     .map(([nombre, c]) => `  · ${nombre}: ${[c.abiertas && `${c.abiertas} dejando pasar`, c.cerradas && `${c.cerradas} frenando`].filter(Boolean).join(', ')}`);
   write(`⚠️ controles del arnés que fallaron en las últimas 24 h (detalle en ${ruta}):\n${filas.join('\n')}\n`
@@ -87,4 +118,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { main, clasificar, contar };
+module.exports = { main, clasificar, contar, consolaCambiada };

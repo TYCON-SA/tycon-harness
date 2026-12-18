@@ -236,6 +236,26 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
     }
     return lanzan;
   };
+  // los ayudantes de las pruebas (tests/lib/): uno que lee una familia de archivos lo declara con `lane-covers:`, y la
+  // suite que lo carga cubre lo mismo (marker-source.js lee todas las partes de marker.js, T-1436)
+  const ayudantes = [path.join(dirs.skillsDir, 'tycon-pipeline', 'scripts', 'tests', 'lib'), path.join(dirs.scriptsDir, 'tests', 'lib')];
+  const cubreDe = new Map();
+  const deAyudantes = (texto) => {
+    const out = [];
+    for (const m of String(texto).matchAll(/([\w.-]+\.c?js)\b/g)) {
+      for (const dir of ayudantes) {
+        const abs = path.join(dir, m[1]);
+        if (!cubreDe.has(abs)) {
+          let re = [];
+          // un ayudante que está pero no se deja leer cubre todo: ante la duda, la suite corre
+          if (exists(abs)) { try { re = laneCovers(read(abs)); } catch (_) { re = [/(?:)/]; } }
+          cubreDe.set(abs, re);
+        }
+        out.push(...cubreDe.get(abs));
+      }
+    }
+    return out;
+  };
   for (const ruta of rutas) {
     const e = porRuta.get(ruta);
     const abs = path.resolve(e && e.raiz === 'agent-skills' ? dirs.skillsDir : dirs.scriptsDir, ruta);
@@ -247,7 +267,8 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
     for (const a of propias) {
       let texto = null;
       try { texto = read(a); } catch (_) { texto = null; }
-      if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || laneCovers(texto).some((re) => re.test(f)))) { nombra = true; break; }
+      const cubre = texto === null ? [] : [...laneCovers(texto), ...deAyudantes(texto)];
+      if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || cubre.some((re) => re.test(f)))) { nombra = true; break; }
       if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);

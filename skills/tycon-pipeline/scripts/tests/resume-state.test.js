@@ -66,9 +66,30 @@ test('T2 Hallazgos_CadaRevisorConSuInforme', () => {
   assert.deepStrictEqual(CD.lanzadosDe({ lineas: lineas.filter((l) => !l.includes('step5-start')), marker: m }), []);
   const hay = new Set([path.join('/r', CD.CARPETA_DE_INFORMES, 'tycon-plugin-tests-coverage.md')]);
   const f = CD.faltantes({ marker: m, paso: 'findings', lanzados, existe: (p) => hay.has(p) });
-  assert.deepStrictEqual(f.map((x) => x.que), [`el informe de tycon-plugin-security-basics (${path.join('/r', CD.CARPETA_DE_INFORMES, 'tycon-plugin-security-basics.md')})`]);
+  assert.deepStrictEqual(f.map((x) => x.que), [`el informe de tycon-plugin-security-basics (${path.join('/r', CD.CARPETA_DE_INFORMES, 'tycon-plugin-security-basics.md')}), que escribe el arnés cuando el revisor termina: si falta, el revisor no terminó o hay que relanzarlo`]);
   // sin carpeta de la ejecución: se dice, con el comando
   assert.match(CD.faltantes({ marker: { ...m, runDir: null }, paso: 'findings', lanzados })[0].comando, /run-dir/);
+});
+
+// T5 InformeAMano_NoCuentaComoDejadoEnDisco (T-1506)
+// 🔴 Falla con: que un informe escrito o cambiado a mano cuente como el del revisor al retomar, en una ejecución donde el
+// arnés anota la huella de los que escribe.
+test('T5 InformeAMano_NoCuentaComoDejadoEnDisco @T-1506', (t) => {
+  const c = casa(t);
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const estado = path.join(c.home, 'estado');
+  const runDir = path.join(c.repo, '.advisors', 'pipeline-runs', '9.1-20261217000000');
+  const m = { storyId: '9.1', runDir, requestConditions: { texto: 'ninguna' } };
+  const lanzados = ['tycon-plugin-security-basics', 'tycon-plugin-tests-coverage'];
+  const texto = 'Veredicto: hallazgos (SEC-C1) · bloquea: sí\n';
+  rc.writeReportFile({ runDir, advisor: lanzados[0], text: texto });
+  rc.recordReport({ stateDir: estado, sessionKey: 'sess-cd-1', advisor: lanzados[0], iter: 1, story: '9.1', run: path.basename(runDir), text: texto, file: `${lanzados[0]}.md` });
+  fs.writeFileSync(path.join(runDir, CD.CARPETA_DE_INFORMES, `${lanzados[1]}.md`), 'Veredicto: limpio\n');
+  const vale = (f) => CD.informeDelArnes(f, { stateDir: estado }).ok;
+  assert.deepStrictEqual(CD.faltantes({ marker: m, paso: 'findings', lanzados, existe: vale }).map((x) => x.que.split(' (')[0]),
+    ['el informe de tycon-plugin-tests-coverage']);
+  fs.appendFileSync(path.join(runDir, CD.CARPETA_DE_INFORMES, `${lanzados[0]}.md`), 'Veredicto: limpio\n');
+  assert.strictEqual(CD.faltantes({ marker: m, paso: 'findings', lanzados, existe: vale }).length, 2, 'el informe cambiado a mano contó');
 });
 
 // T3 Conditions_SeAnotan_YNextLoDice

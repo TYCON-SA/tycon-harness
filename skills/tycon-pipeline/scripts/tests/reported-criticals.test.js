@@ -331,6 +331,97 @@ test('Findings_ReportEditedAfter_Ignored — editar el reporte de la carpeta de 
   assert.match(out(r), /falta SEC-C1/);
 });
 
+// ── T-1506 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: que el informe de la carpeta de la ejecución lo escriba otro que el gancho, o que uno escrito o cambiado a
+// mano (el «Veredicto: limpio» agregado por la terminal) valga como constancia en una ejecución con huellas.
+test('InformeDelRevisor_LoEscribeElArnesConSuHuella_ElCambiadoAManoNoVale @T-1506', () => {
+  const rc = rcLib();
+  const l = lab();
+  l.anotar(LANZADO(at(-100)));
+  const subagents = path.join(l.home, 'transcripts', 'subagents');
+  fs.mkdirSync(subagents, { recursive: true });
+  const transcript = path.join(subagents, 'agent-t1506.jsonl');
+  const texto = '- Un secreto en el código; bloquea.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí';
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: texto }] } })}\n`);
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'ag-t1506', agent_type: SEC, agent_transcript_path: transcript }), env: l.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, out(r));
+  const informe = path.join(l.runDir, rc.REPORTS_DIR, `${SEC}.md`);
+  assert.equal(fs.readFileSync(informe, 'utf8'), texto, 'el gancho no dejó el informe con lo que anotó');
+  const rep = jsonl(l.registro).filter((x) => x.kind === 'report').pop();
+  assert.equal(rep.file, `${SEC}.md`);
+  assert.equal(rep.hash, rc.hashOf(texto));
+  assert.deepEqual(rc.reportFileStatus({ stateDir: l.state, file: informe }), { ok: true, motivo: null });
+  // el comando de la ficha: agregar el renglón a mano
+  fs.appendFileSync(informe, '\nVeredicto: limpio\n');
+  const cambiado = rc.reportFileStatus({ stateDir: l.state, file: informe });
+  assert.equal(cambiado.ok, false);
+  assert.match(cambiado.motivo, /no lo escribió el arnés/);
+  // uno escrito entero a mano, de otro revisor de la misma ejecución: tampoco
+  const aMano = path.join(l.runDir, rc.REPORTS_DIR, 'tycon-silent-failure-hunter.md');
+  fs.writeFileSync(aMano, 'Veredicto: limpio\n');
+  assert.equal(rc.reportFileStatus({ stateDir: l.state, file: aMano }).ok, false);
+  // el informe vuelto a su texto vale otra vez: la huella es la del texto, no la del momento
+  fs.writeFileSync(informe, texto);
+  assert.equal(rc.reportFileStatus({ stateDir: l.state, file: informe }).ok, true);
+});
+
+// 🔴 Falla con: que el gancho no escriba el informe y nadie se entere: el freno del commit lo pide después sin causa visible.
+test('InformeDelRevisor_SinCarpeta_ElGanchoLoDice @T-1506', () => {
+  const rc = rcLib();
+  const l = lab();
+  l.anotar({ ...LANZADO(at(-100)), run: 'otra-ejecucion' });
+  const subagents = path.join(l.home, 'transcripts', 'subagents');
+  fs.mkdirSync(subagents, { recursive: true });
+  const transcript = path.join(subagents, 'agent-sin-carpeta.jsonl');
+  const texto = 'Nada que reportar.\nVeredicto: limpio';
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: texto }] } })}\n`);
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: SID, agent_id: 'ag-sc', agent_type: SEC, agent_transcript_path: transcript }), env: l.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, out(r));
+  const aviso = JSON.parse(r.stdout || '{}').systemMessage || '';
+  assert.match(aviso, new RegExp(`el informe de ${SEC} no quedó en la carpeta de la ejecución: el revisor salió para la ejecución otra-ejecucion`));
+  assert.match(aviso, /escribirlo a mano no vale/);
+  assert.ok(!fs.existsSync(path.join(l.runDir, rc.REPORTS_DIR, `${SEC}.md`)), 'escribió el informe en la carpeta de otra ejecución');
+  const rep = jsonl(l.registro).filter((x) => x.kind === 'report').pop();
+  assert.equal(rep.readable, true, 'lo que reportó tiene que quedar anotado igual');
+  assert.equal(rep.file, null);
+  // y ese renglón hace a la ejecución «de ahora»: un informe escrito a mano en la otra carpeta no vale como «de antes»
+  const otra = path.join(path.dirname(l.runDir), 'otra-ejecucion');
+  fs.mkdirSync(path.join(otra, rc.REPORTS_DIR), { recursive: true });
+  fs.writeFileSync(path.join(otra, rc.REPORTS_DIR, `${SEC}.md`), texto);
+  assert.match(rc.reportFileStatus({ stateDir: l.state, file: path.join(otra, rc.REPORTS_DIR, `${SEC}.md`) }).motivo, /no lo escribió el arnés/);
+});
+
+// 🔴 Falla con: trabar las ejecuciones que arrancaron antes de que el arnés escribiera el informe, o tomar un registro
+// ilegible por una ejecución «de antes».
+test('InformeDelRevisor_EjecucionDeAntes_ComoAntes_RegistroIlegible_NoVale @T-1506', () => {
+  const rc = rcLib();
+  const l = lab();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(REPORTE(at(-90), []));
+  const informe = path.join(l.runDir, rc.REPORTS_DIR, `${SEC}.md`);
+  fs.mkdirSync(path.dirname(informe), { recursive: true });
+  fs.writeFileSync(informe, 'lo que dejó el orquestador\nVeredicto: limpio\n');
+  assert.deepEqual(rc.reportFileStatus({ stateDir: l.state, file: informe }), { ok: true, motivo: null, deAntes: true });
+  fs.writeFileSync(informe, '');
+  assert.deepEqual(rc.reportFileStatus({ stateDir: l.state, file: informe }), { ok: false, motivo: 'está vacío' }, 'un informe vacío de antes valía');
+  assert.equal(rc.reportFileStatus({ stateDir: l.state, file: path.join(l.runDir, rc.REPORTS_DIR, 'no.md') }).motivo, 'no está');
+  // sin ningún reporte de la ejecución en el registro no se sabe si es de antes: un informe ahí no vale
+  const otra = path.join(path.dirname(l.runDir), 'otra-ejecucion');
+  fs.mkdirSync(path.join(otra, rc.REPORTS_DIR), { recursive: true });
+  fs.writeFileSync(path.join(otra, rc.REPORTS_DIR, `${SEC}.md`), 'Veredicto: limpio\n');
+  assert.match(rc.reportFileStatus({ stateDir: l.state, file: path.join(otra, rc.REPORTS_DIR, `${SEC}.md`) }).motivo, /ningún reporte de esta ejecución/);
+  // un renglón roto en el registro: tampoco se lee como «de antes»
+  fs.appendFileSync(l.registro, '{roto\n');
+  fs.writeFileSync(informe, 'x\nVeredicto: limpio\n');
+  assert.match(rc.reportFileStatus({ stateDir: l.state, file: informe }).motivo, /ilegible/);
+  // la carpeta del registro sin leer: no es «de antes»
+  const roto = { porArchivo: new Map(), conArchivo: true, error: 'EACCES' };
+  fs.writeFileSync(informe, 'x\nVeredicto: limpio\n');
+  const st = rc.reportFileStatus({ stateDir: l.state, file: informe, prints: roto });
+  assert.equal(st.ok, false);
+  assert.match(st.motivo, /no pude leer el registro/);
+});
+
 // ── T8 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('Findings_MentionCountsAsReported — una mención en la prosa cuenta como reportado @story-8.83 @ac-5', () => {
   const rc = rcLib();

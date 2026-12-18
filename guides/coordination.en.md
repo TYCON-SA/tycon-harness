@@ -52,6 +52,21 @@ much time, how many tokens and what it found. She brings it to the hourly batch 
 the cut is in her hands, she applies it and says so; if not, she proposes it with her recommendation. Every batch carries
 the section "what cost too much and what I changed", even if it says nothing.
 
+### The brakes of the week
+
+**Once a week, the coordinator looks at the brakes of every machine.** A brake that blocks too much on a single machine
+is seen only by whoever suffers it, and if that person carries on by hand instead of writing, the false positive lasts
+for days. Every machine already uploads its brake record to the mailbox, with no private data: the brake, the rule,
+whether it blocked or let through, and the fingerprint of the command, never the command or the repo; and apart, its
+system and harness version. Download the latest (`node scripts/metrics/download-runs.js`) and look with
+`node scripts/tools/brakes-week.js`: the blocks of the last 7 days by rule and system, how many on how many machines,
+how many commands were blocked more than once (someone insisted), how many went through afterwards with a signature,
+and the mark «mucho más en <system>» on a rule that blocks three times as much on one system as on the others. At the
+end it says which machines sent no news and which did not measure their brakes: nothing is known about those. What it
+finds goes to the batch as a ticket (a false positive, a rule nobody triggers) or as «nothing odd this week». The record
+does not say whether the person then did it by hand: a block with no signature and no retry was dropped or done another
+way.
+
 ## What goes to the owner
 
 Four things go to the owner, always the same ones:

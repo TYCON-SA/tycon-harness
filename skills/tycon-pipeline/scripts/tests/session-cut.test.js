@@ -58,7 +58,13 @@ function revisores(c, esperados, lanzados = esperados) {
     ...lanzados.map((a) => JSON.stringify({ ts: ahora(), advisor: a, story: '9.1' }))];
   fs.writeFileSync(path.join(c.estado, 'advisor-runs', `${SID}.jsonl`), `${lineas.join('\n')}\n`);
 }
-const informe = (m, a) => fs.writeFileSync(path.join(m.runDir, CD.CARPETA_DE_INFORMES, `${a}.md`), '# informe\n');
+/** El informe de un revisor como lo deja el arnés: el archivo y su huella en el registro de críticos (T-1506). */
+const informe = (c, m, a) => {
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const texto = '# informe\nVeredicto: limpio\n';
+  rc.writeReportFile({ runDir: m.runDir, advisor: a, text: texto });
+  rc.recordReport({ stateDir: c.estado, sessionKey: SID, advisor: a, iter: 1, story: '9.1', run: path.basename(m.runDir), text: texto, file: `${a}.md` });
+};
 const next = (c, env) => { const r = correr(c, 'pipeline.js', ['next'], env); return { r, j: JSON.parse(r.stdout) }; };
 const leerMarcador = (c, sid = SID) => JSON.parse(fs.readFileSync(path.join(c.estado, 'active', `${sid}.json`), 'utf8'));
 
@@ -82,12 +88,27 @@ test('T2 Next_Hallazgos_OfreceCorte @story-7.57 @ac-2', (t) => {
   const c = casa(t);
   const m = marcador(c, 'findings');
   revisores(c, ['tycon-plugin-security-basics', 'tycon-silent-failure-hunter']);
-  informe(m, 'tycon-plugin-security-basics');
-  informe(m, 'tycon-silent-failure-hunter');
+  informe(c, m, 'tycon-plugin-security-basics');
+  informe(c, m, 'tycon-silent-failure-hunter');
   const { r, j } = next(c);
   assert.strictEqual(j.next_step, 'findings', r.stdout + r.stderr);
   assert.strictEqual(j.cut && j.cut.ok, true, JSON.stringify(j.cut) + (j.cut_aviso || ''));
   assert.strictEqual(j.cut.paso, 'findings');
+});
+
+// T2b Next_Hallazgos_InformeAMano_SigueEnVuelo (T-1506)
+// 🔴 Falla con: un informe escrito a mano da por terminado a un revisor en una ejecución donde el arnés anota la huella
+// de los informes que escribe, y se ofrece cortar la sesión con el revisor todavía en vuelo.
+test('T2b Next_Hallazgos_InformeAMano_SigueEnVuelo @T-1506', (t) => {
+  const c = casa(t);
+  const m = marcador(c, 'findings');
+  revisores(c, ['tycon-plugin-security-basics', 'tycon-silent-failure-hunter']);
+  informe(c, m, 'tycon-plugin-security-basics');
+  fs.writeFileSync(path.join(m.runDir, CD.CARPETA_DE_INFORMES, 'tycon-silent-failure-hunter.md'), '# informe\nVeredicto: limpio\n');
+  const { r, j } = next(c);
+  assert.strictEqual(j.next_step, 'findings', r.stdout + r.stderr);
+  assert.notStrictEqual(j.cut && j.cut.ok, true, `ofreció cortar con un informe a mano: ${JSON.stringify(j.cut)}`);
+  assert.match(JSON.stringify(j), /tycon-silent-failure-hunter/);
 });
 
 // T3 Next_OtroPaso_SinCorte
@@ -110,7 +131,7 @@ test('T4 Next_Apagado_IgualQueHoy @story-7.57 @ac-4', (t) => {
   const foto = (clave, paso) => {
     const c = casa(t, { clave });
     const m = marcador(c, paso);
-    if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(m, 'tycon-plugin-security-basics'); }
+    if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(c, m, 'tycon-plugin-security-basics'); }
     const { j } = next(c);
     return JSON.parse(JSON.stringify(j).split(c.home).join('<casa>'));
   };
@@ -127,7 +148,7 @@ test('T4 Next_Apagado_IgualQueHoy @story-7.57 @ac-4', (t) => {
     for (const paso of ['approve-plan', 'findings']) {
       const c = casa(t, { clave });
       const m = marcador(c, paso);
-      if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(m, 'tycon-plugin-security-basics'); }
+      if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(c, m, 'tycon-plugin-security-basics'); }
       const { j } = next(c);
       assert.strictEqual(j.cut, undefined, `${clave} ${paso}: sin cut`);
       assert.strictEqual(j.cut_aviso, undefined, `${clave} ${paso}: sin cut_aviso`);
@@ -198,7 +219,7 @@ test('T7 RevisorEnVuelo_NoCorta @story-7.57 @ac-7', (t) => {
   const c = casa(t);
   const m = marcador(c, 'findings');
   revisores(c, ['tycon-plugin-security-basics', 'tycon-silent-failure-hunter']);
-  informe(m, 'tycon-plugin-security-basics');
+  informe(c, m, 'tycon-plugin-security-basics');
   const { j } = next(c);
   assert.strictEqual(j.cut.ok, false);
   assert.match(j.cut.motivo, /^revisores en vuelo: tycon-silent-failure-hunter/);
@@ -256,7 +277,7 @@ test('T10 ErrorAlMirar_NextSigue @story-7.57 @ac-10', (t) => {
   const c = casa(t);
   const m = marcador(c, 'findings');
   revisores(c, ['tycon-plugin-security-basics']);
-  informe(m, 'tycon-plugin-security-basics');
+  informe(c, m, 'tycon-plugin-security-basics');
   // la configuración que no se lee: la clave no se puede saber
   fs.writeFileSync(path.join(c.home, '.claude', 'tycon.json'), '{roto');
   let { r, j } = next(c);
@@ -482,7 +503,7 @@ test('Adoptar_ConPlanAprobado_IgualYCambiado @story-7.57 @ac-12', (t) => {
     const m = marcador(c, 'findings', { planApproval: { planSha: crypto.createHash('sha256').update(plan).digest('hex'), at: ahora() } });
     fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), plan);
     revisores(c, ['tycon-plugin-security-basics']);
-    informe(m, 'tycon-plugin-security-basics');
+    informe(c, m, 'tycon-plugin-security-basics');
     assert.strictEqual(correr(c, 'marker.js', ['cut']).status, 0);
     if (texto) fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), texto);
     const r = correr(c, 'marker.js', ['adopt-session', SID], { CLAUDE_CODE_SESSION_ID: 'sess-corte-2' });
