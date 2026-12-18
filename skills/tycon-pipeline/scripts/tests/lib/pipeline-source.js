@@ -9,6 +9,10 @@
  *
  * Uso: const pipelineSource = require('./lib/pipeline-source.js'); const texto = pipelineSource(scriptsDir);
  * `scriptsDir`: la carpeta de pipeline.js (de fábrica, la de estas pruebas).
+ *
+ * Lo que lee, para el camino corto (test-changed.js --lane elige la suite que carga este ayudante al tocar uno):
+ * lane-covers: skills/tycon-pipeline/scripts/pipeline.js
+ * lane-covers: skills/tycon-pipeline/scripts/lib/pipeline-*.js
  */
 const fs = require('fs');
 const path = require('path');

@@ -6,6 +6,9 @@
  * El código viene de marker.js tal cual, salvo tres reescrituras mecánicas: el estado que cambia mientras corre se lee de
  * `estado` (en marker-shared.js), la carpeta y la ruta de marker.js son `SCRIPTS_DIR` y `MARKER_JS`, y los `require`
  * locales van relativos a esta carpeta.
+ *
+ * Cerrar un paso es una lista ordenada de cierres con nombre (`CIERRES_DEL_PASO`): cada uno mira lo suyo y frena el
+ * comando si no pasa. Un freno nuevo va a un cierre propio, en su lugar de la lista, no adentro de otro (T-1436).
  */
 const {
   CONTROLES_DEL_PASO, MARKER_JS, ORDER_REQUIRES_OLD, PEDIDA, PROPIA,
@@ -188,7 +191,12 @@ function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
     + ` Decidí cada uno: si va en el pedido, \`git add <archivo>\`; si no va, agregalo al exclude de la copia (la ruta va arriba) o al .gitignore, o sacalo de la copia. Después volvé a cerrar «Preparar el pull request».`;
 }
 
-function cmdCompleteStep(nRaw, flags) {
+
+/**
+ * El contexto del cierre de un paso: el marcador, el paso resuelto y las opciones del comando. Lo que un cierre deja
+ * para otro (`mutacionSobra`, lo decide el orden del modo y lo lee el de las pruebas) también vive acá.
+ */
+function contextoDelCierre(nRaw, flags) {
   const marker = readMarker();
   if (!marker) {
     console.error('marker.js complete-step: no hay marker activo para esta sesión');
@@ -210,7 +218,14 @@ function cmdCompleteStep(nRaw, flags) {
   const controles = new Set(ids.flatMap((id) => CONTROLES_DEL_PASO[id] || []));
   const opts = Array.isArray(flags) ? flags : [];
   const optVal = (name) => { const i = opts.indexOf(name); return i >= 0 ? nn(opts[i + 1], '') : null; };
+  // Saltear los mutantes va con su motivo: lo lee el cierre de las opciones y el de las pruebas
+  const motivoSinMutantes = opts.includes('--no-mutation') ? optVal('--reason') : null;
+  return { marker, ids, nuevo, n, paso, controles, opts, optVal, motivoSinMutantes, mutacionSobra: false };
+}
 
+/** Las opciones que no van en el cierre, la espera de main y el salteo de los mutantes sin motivo. */
+function cierreOpcionesYEsperaDeMain(c) {
+  const { marker, n, controles, opts, motivoSinMutantes } = c;
   // Declarar un control a mano es de `set-check`: acá el flag no hace nada, y cerrar el paso igual confundiría
   if (opts.includes('--force-manual') || opts.includes('--manual')) {
     console.error('marker.js complete-step: --force-manual y --manual no van acá: van en set-check, sobre el control');
@@ -223,7 +238,6 @@ function cmdCompleteStep(nRaw, flags) {
   if (controles.has('tests') || controles.has('commit')) frenarEsperaMain(marker, n);
 
   // Saltear los mutantes va con su motivo, y sólo en el paso que corre las pruebas: se niega antes de pedir la firma
-  const motivoSinMutantes = opts.includes('--no-mutation') ? optVal('--reason') : null;
   if (opts.includes('--no-mutation')) {
     if (!motivoSinMutantes || !motivoSinMutantes.trim() || motivoSinMutantes.startsWith('--')) {
       console.error('marker.js complete-step: --no-mutation va con su motivo: --reason "<por qué esta vez no se miden los mutantes>". No se escribió nada.');
@@ -234,7 +248,11 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(2);
     }
   }
+}
 
+/** «Preparar el pull request»: los avisos del Arranque, los rojos esperados, los controles en rojo y la deuda. */
+function cierreRojosYDeuda(c) {
+  const { marker, n, controles } = c;
   // El aviso de una parte del Arranque que falló sale en el resumen del cierre: queda a la vista hasta el final.
   if (controles.has('commit')) for (const l of STEPS_LIB.startWarningLines(marker)) console.error(`⚠️  ${l}`);
   // Cada prueba vieja que estaba en rojo y se editó llega al mensaje del commit con su razón (note-red-test).
@@ -282,7 +300,11 @@ function cmdCompleteStep(nRaw, flags) {
     // la deuda llega al commit: la línea exacta que lleva el mensaje
     if (enDeuda) console.error(`📌 El mensaje de commit lleva esta línea: Deuda: ${marker.cierre.deuda} — ${marker.cierre.motivo}`);
   }
+}
 
+/** El orden: no se cierra un paso con un predecesor con control todavía pendiente, releído el modo de trabajo. */
+function cierreOrdenDelModo(c) {
+  const { marker, ids, nuevo, n, paso, opts } = c;
   // ── ORDEN — no se cierra un paso con su predecesor GATEADO todavía pendiente ────────
   // Frena el patrón "empieza el pipeline, toma confianza y se saltea etapas".
   // Sólo se exige contra los pasos que tienen control real: exigir «todo lo anterior» volvería rutina el --out-of-order.
@@ -312,7 +334,7 @@ function cmdCompleteStep(nRaw, flags) {
     if (f.accion === 'redundant') console.error(`ℹ️  ${f.texto}`);
     return f.accion;
   };
-  const mutacionSobra = opts.includes('--no-mutation') && banderaDeModo('mutation', '--no-mutation') === 'redundant';
+  c.mutacionSobra = opts.includes('--no-mutation') && banderaDeModo('mutation', '--no-mutation') === 'redundant';
   if (opts.includes('--no-atdd')) banderaDeModo('tests_first', '--no-atdd');
   const pendingNow = (marker.stepsPending || []).map(String);
   const requeridos = !nuevo ? ids.flatMap((id) => ORDER_REQUIRES_OLD[id] || [])
@@ -330,7 +352,11 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(1);
     }
   }
+}
 
+/** Las acciones extra de antes de este paso, y la «frena si falla» del Arranque. */
+function cierreAccionesDeAntes(c) {
+  const { marker, ids, nuevo, n } = c;
   // ── Las acciones extra de antes de este paso (lib/extra-actions.js) que no corrieron, o una «frena si falla» que no
   // salió bien: corren primero, y con una «frena si falla» en falla el paso no se cierra. Sin modo, nada
   // ningún paso pide el Arranque en su orden: con su «frena si falla» de después sin salir bien, no cierra ningún otro.
@@ -345,7 +371,11 @@ function cmdCompleteStep(nRaw, flags) {
     }
   }
   if (nuevo) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+}
 
+/** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
+function cierreSuposicionesDelPlan(c) {
+  const { marker, ids, nuevo, n } = c;
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
   // (plan-assumptions.js). Sin plan escrito no se mira acá: eso lo dice «Aprobar el plan».
@@ -373,7 +403,12 @@ function cmdCompleteStep(nRaw, flags) {
       }
     }
   }
+}
 
+/** «Preparar el pull request»: el diff de la parte, la constancia del modo y el código revisado. */
+function cierreLoRevisadoAntesDelPedido(c) {
+  const { marker, ids, nuevo, n } = c;
+  const RMODE = require('./run-mode.js');
   // ── «Preparar el pull request» no cierra con código sin revisar ──
   // Un cambio de código posterior al último cierre de los revisores (la regla de `next`, lib/steps.js) pide otra vuelta
   // antes: lo que se commitea es lo revisado. Una prueba o un texto no la piden. `--out-of-order` no lo saltea: no es
@@ -406,7 +441,11 @@ function cmdCompleteStep(nRaw, flags) {
     // el de arriba, que decide con los eventos de edición; éste decide con el sello.
     comprobarLoRevisado(marker, `complete-step ${n}`);
   }
+}
 
+/** «Aprobar el plan»: la aprobación de una persona o de la revisión automática, y la maqueta. Con el reemplazo de una firma delegada devuelve PASO_SIN_CERRAR: el comando termina sin cerrar el paso. */
+function cierreAprobarElPlan(c) {
+  const { marker, n, controles, opts, optVal } = c;
   // ── «Aprobar el plan» — lo aprueba una persona, o la revisión automática en un plan de rutina ──
   // `--approved "<cita>"` en la ventana o `--terminal`. Por la delegación del perfil (la coordinadora, para otra
   // sesión), sólo con el veredicto «aprobado» de la revisión que ella lanzó sobre este mismo plan; sin `--approved`, con
@@ -675,10 +714,14 @@ function cmdCompleteStep(nRaw, flags) {
       writeMarker(marker);
       syncSessionState(estado.SID);
       process.stdout.write(JSON.stringify(marker, null, 2));
-      return;
+      return PASO_SIN_CERRAR;
     }
   }
+}
 
+/** Revisores: el conjunto esperado corrió de verdad, y en esta vuelta. */
+function cierreRevisoresDeEstaVuelta(c) {
+  const { marker, n, paso, controles } = c;
   // ── Revisores (advisors) — el set esperado corrió DE VERDAD, y en ESTA iteración ──────────────────
   // `checks.advisors` lo pone `run-check advisors -- pipeline.js check-count …` (ground-truth del log
   // de spawns, CF-2). Sin esto, cerrar el 5 no exigía nada y el Stop-gate sólo mira checks REGISTRADOS
@@ -707,7 +750,13 @@ function cmdCompleteStep(nRaw, flags) {
       process.exit(1);
     }
   }
+}
 
+/** «Programar»: el freno de pruebas antes del código. */
+function cierrePruebasAntesDelCodigo(c) {
+  const { marker, controles, opts } = c;
+  const RMODE = require('./run-mode.js');
+  const RMODE_BANDERAS = RMODE;
   // ── Implementar — freno ATDD: los tests se escriben ANTES del código ───────────────
   // Sin gate mecánico el ATDD es la regla que se saltea.
   // La evidencia NO es nueva: `marker.fileEvents` ya registra cada edición con `{path, ts}`. Detalle del calibrado (qué bloquea y qué sólo avisa, para no dar falsos
@@ -786,7 +835,13 @@ function cmdCompleteStep(nRaw, flags) {
       console.error(`⚠️  ATDD: ${r.reason}`);
     }
   }
+}
 
+/** «Correr las pruebas»: la suite completa, «sin turno», «sin acotar», «sin medir», los controles del commit, los mutantes y la cobertura. */
+function cierreCorrerLasPruebas(c) {
+  const { marker, ids, nuevo, n, controles, opts, motivoSinMutantes, mutacionSobra } = c;
+  const RMODE = require('./run-mode.js');
+  const RMODE_BANDERAS = RMODE;
   // ── Correr las pruebas — la suite completa, «sin acotar», «sin medir» y los mutantes ─────────
   if (controles.has('tests')) {
     // ── El verde de `tests` tiene que salir de la suite COMPLETA ──────────────────────────────
@@ -936,7 +991,12 @@ function cmdCompleteStep(nRaw, flags) {
       if (c.estado === 'no-medido') console.error(`⚠️  cobertura mínima: no medido (${c.motivo}); no frena.`);
     }
   }
+}
 
+/** Hallazgos y «Preparar el pull request»: un crítico eximido lo decide una persona, y lo que reportaron los revisores está en findings.json. */
+function cierreHallazgosCriticos(c) {
+  const { marker, n, controles } = c;
+  const RMODE = require('./run-mode.js');
   // ── Hallazgos y «Preparar el pull request» — un crítico lo decide una persona ──
   // Cada CRITICAL `waived` de findings.json tiene que tener su constancia (`waive-critical`, con el ok de una persona).
   // No hay exención automática «sin nombrar»: dejaría que el agente se eximiera solo. El 8 lo vuelve a mirar porque el 7 sólo corre con críticos y findings.json se puede
@@ -1039,7 +1099,522 @@ function cmdCompleteStep(nRaw, flags) {
       appendLog('gates.log', { name: 'reported-criticals', status: 'not-checked', story: marker.storyId, step: n, motivo: porque });
     }
   }
+}
 
+/** «Preparar el pull request»: lo que cambió en el repo y nadie declaró. */
+function cierreCambiosSinDeclarar(c) {
+  const { marker, n } = c;
+  // Lo que cambió en el repo y nadie declaró: un archivo reescrito por la terminal, por un gestor de paquetes o por un
+  // comando que el freno no reconoce. Va primero y sin DOD_BYPASS: la salida es nombrarlo o revertirlo.
+  const uc = require('./undeclared-changes.js');
+  const registrados = [].concat(marker.filesTouched || [], (marker.fileEvents || []).map((e) => e && e.path)).filter(Boolean);
+  const consola = uc.consoleWritesOf(STATE_DIR, estado.SID);
+  const { readEnv } = require('./legacy-names.js');
+  const r = uc.computeUndeclared({
+    repo: marker.repoPath || null, baseSha: marker.baseSha || null, startedAt: marker.startedAt || null,
+    // una historia que no se encuentra no es «nada declarado»: la ruta llega igual y el control dice que no la leyó
+    storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null, registrados,
+    consola: consola.lineas, consolaProblemas: consola.problemas, consolaApagada: readEnv('TYCON_NO_RUN_CHANGE', { where: 'skills/tycon-pipeline/scripts/marker.js' }) === '1',
+  });
+  for (const a of r.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
+  if (!r.medido) {
+    console.error(`⚠️  complete-step ${n}: cambios sin declarar: no medido: ${r.motivo}. No es «no sobra nada»: es «no lo pude mirar».`);
+    appendLog('gates.log', { name: 'undeclared-changes', action: 'no-medido', story: marker.storyId || null, motivo: r.motivo, deletes: r.borrados.length });
+  } else if (r.sobra.length) {
+    appendLog('gates.log', { name: 'undeclared-changes', action: 'bloqueo', story: marker.storyId || null, files: r.sobra, deletes: r.borrados.length });
+    console.error(`marker.js complete-step ${n} BLOQUEADO — cambios sin declarar: ${r.sobra.length} archivo(s) cambiaron en el repo sin pasar por Edit/Write y la historia no los nombra:`);
+    for (const f of r.sobra) console.error(`   · ${f}`);
+    console.error('   Si son parte de la historia, sumalos al File List del Dev Agent Record (o a files_to_modify); si no, revertilos.');
+    console.error('   Un lock cuenta como declarado cuando su manifiesto lo está.');
+    process.exit(1);
+  } else {
+    appendLog('gates.log', { name: 'undeclared-changes', action: 'verde', story: marker.storyId || null, deletes: r.borrados.length });
+  }
+}
+
+/** «Preparar el pull request»: la comparación con main de cada comando que la historia modifica. */
+function cierreComparacionConMain(c) {
+  const { marker, n } = c;
+  // La comparación con main (historia 8.167): cada comando existente que la historia modifica necesita un humo comparado
+  // que lo cubra o una exención firmada, y una diferencia con main se declara en «Cambios de comportamiento». Va junto
+  // al de cambios sin declarar y sale 1 como él; no vuelve a «Hallazgos» (sería un bucle de revisores). Sin candidatos,
+  // nada: ni comparaciones ni renglón.
+  const storyAbs = resolveStoryPath(marker.storyPath, marker);
+  let f = null;
+  let noMedido = null;
+  if (storyAbs) {
+    try {
+      const rdc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
+      f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
+    } catch (e) { noMedido = String(e.message || e).split('\n')[0]; }
+  } else {
+    noMedido = `no encuentro la historia (${marker.storyPath || 'el marcador no la nombra'})`;
+  }
+  if (f && !f.medido) noMedido = f.motivo;
+  if (noMedido) {
+    // no poder mirarlo no es «no hay candidatos»: se dice y se anota
+    console.error(`⚠️  complete-step ${n}: comparación con main: no medido (${noMedido}). No es «no hay nada que comparar»: es «no lo pude mirar».`);
+    appendLog('gates.log', { name: 'compare-previous-gate', action: 'no-medido', story: marker.storyId || null, motivo: noMedido });
+  } else if (f && (f.candidatos.length || (f.sinRepo || []).length)) {
+    for (const a of f.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
+    // lo que no se pudo mirar junto a los demás candidatos también queda en el renglón, no sólo en pantalla
+    const noMedidos = (f.noMedidos || []).map((x) => ({ archivo: x.archivo, motivo: x.motivo }));
+    if (f.bloquea) {
+      appendLog('gates.log', { name: 'compare-previous-gate', action: 'bloqueo', story: marker.storyId || null,
+        faltan: f.juicio.faltan.map((x) => x.archivo), noDeclaradas: f.juicio.noDeclaradas.map((x) => x.cmd), ...(noMedidos.length ? { noMedidos } : {}) });
+      console.error(`marker.js complete-step ${n} BLOQUEADO — ${f.lineas[0]}`);
+      for (const l of f.lineas.slice(1)) console.error(l.startsWith('comparación con main') ? `   ${l}` : l);
+      process.exit(1);
+    }
+    for (const l of f.lineas) console.error(`   ${l.trim()}`);
+    appendLog('gates.log', { name: 'compare-previous-gate', action: 'verde', story: marker.storyId || null, candidatos: f.candidatos.map((x) => x.archivo), avisos: f.juicio.avisos.length, ...(noMedidos.length ? { noMedidos } : {}) });
+  }
+}
+
+/** «Preparar el pull request»: un crítico de seguridad o de datos abierto o diferido no cierra callado. */
+function cierreCriticosAbiertos(c) {
+  const { marker, n } = c;
+  // Un crítico de seguridad o de datos abierto o diferido no cierra callado: lo arregla una vuelta (extra, si se llegó al
+  // tope, con el ok de una persona) o lo exime una persona (waive-critical). Venga del revisor o del pase adversarial.
+  const rr = require('./review-rounds.js');
+  let rd8 = null;
+  let noMirado = null;
+  try { rd8 = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
+  const h = rr.hallazgosDe(rd8);
+  // «no pude mirar» no es «no quedó nada abierto»: sin poder calcular la carpeta no se cierra. Un findings.json que
+  // falta o no se lee lo frena el control de findings.json que sigue, con su propio mensaje.
+  if (noMirado) {
+    appendLog('gates.log', { name: 'review-cap-blocking', status: 'blocked', story: marker.storyId, step: 8, error: noMirado });
+    console.error(`marker.js complete-step ${n} BLOQUEADO — ${noMirado}: no puedo saber si quedó abierto un crítico de seguridad o de datos. Volvé a escribir los hallazgos con pipeline.js write-findings.`);
+    process.exit(1);
+  }
+  const bloquean = rr.abiertos(h.lista).filter((a) => a.bloquea);
+  if (bloquean.length) {
+    appendLog('gates.log', { name: 'review-cap-blocking', status: 'blocked', story: marker.storyId, step: 8, abiertos: bloquean.map((a) => a.regla) });
+    console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloquean.length} crítico(s) de seguridad o de datos abierto(s) o diferido(s), o preexistente(s) sin decidir:`);
+    for (const l of rr.resumen(bloquean)) console.error(`   · ${l}`);
+    console.error('   Lo decide una persona: arreglarlo (si se llegó al tope, una vuelta más con pipeline.js smart-reloop --extra-round,');
+    console.error('   que le pide el permiso en la ventana de permiso), o eximirlo (marker.js waive-critical, con su permiso a ese crítico).');
+    process.exit(1);
+  }
+}
+
+/** La maqueta en el cierre: devuelve la decisión de la maqueta y su bloqueo, si lo hay. */
+function bloqueoDeLaMaqueta(c) {
+  const { marker, n } = c;
+  // La maqueta en el cierre. Lo decide mockup.screenStory (la detección de la revisión de la pantalla)
+  // ANTES de llamar a qa-guide.js, que sale 0 igual con «no toca UI» y con «todo bien»:
+  //   - «Aprobar el plan» anotó «sin pantalla» y hoy la story tiene una → frena (sin DOD_BYPASS): nadie vio la maqueta.
+  //   - con maqueta aprobada y sin pantalla detectada, no se compara, se dice y queda en gates.log.
+  const maqueta = require('../mockup.js').mockupStep8(marker, resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
+  let bloqueoMaqueta = null;
+  if (maqueta.block) {
+    bloqueoMaqueta = maqueta.block;
+    appendLog('gates.log', { name: 'mockup-new-screen', status: 'blocked', story: marker.storyId || null, step: 8 });
+    console.error(`marker.js complete-step ${n} BLOQUEADO — ${maqueta.block}`);
+  }
+  // Con la maqueta aprobada y la story que no se encuentra, la comparación no puede correr: frena y lo dice
+  // (Sin esto, un DOD_BYPASS de otro bloqueo lo dejaría pasar callado.)
+  if (!bloqueoMaqueta && marker.mockupApproval && maqueta.compare && !resolveStoryPath(marker.storyPath, marker)) {
+    bloqueoMaqueta = `la story tenía maqueta aprobada y no la encuentro (${marker.storyPath || '(sin ruta en el marcador)'}): no puedo compararla con la pantalla. Arreglá la ruta (\`marker.js set\` con \`storyPath\`) y volvé a cerrar.`;
+    appendLog('gates.log', { name: 'mockup-compare', status: 'blocked', motivo: 'story-ilegible', story: marker.storyId || null, step: 8 });
+    console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloqueoMaqueta}`);
+  }
+  if (maqueta.skip) {
+    console.error('ℹ️  la story tenía maqueta aprobada y ya no se detecta pantalla: no se compara');
+    appendLog('gates.log', { name: 'mockup-compare', status: 'skipped', motivo: 'sin-pantalla', story: marker.storyId || null, step: 8 });
+  }
+  return { maqueta, bloqueoMaqueta };
+}
+
+/** El findings.json del paso de hallazgos: devuelve `findings` si falta o no vale, o null. */
+function bloqueoDelFindingsJson(c) {
+  const { marker, n } = c;
+  const RMODE = require('./run-mode.js');
+  let blocked = null;
+  // 🔴 `findings.json` lo exige el FRENO, no una instrucción del step. Un artefacto que se puede
+  // escribir vacío a propósito («un run sin hallazgos igual escribe el archivo») y un `findings-status`
+  // que vive sólo en el markdown de la guía de «Preparar el pull request» dependen de que el orquestador se acuerde de correrlo:
+  // algunas corridas no lo dejan. Y
+  // sin el archivo «no escribí» y «no encontré nada» son indistinguibles: la tabla por regla de
+  // `poda.js` decide retiros con media muestra y puede retirar una regla porque su revisor «nunca
+  // encontró nada» cuando en realidad nadie anotó. El criterio no se copia: lo computa
+  // `computeFindingsStatus` de pipeline.js, que es el mismo que usa `findings-status`.
+  // 🔴 Sin run dir NO se bloquea: no hay dónde buscar, y frenar ahí rompería una corrida cuyo run
+  // dir se borró. Se dice por stderr y queda en gates.log — «no pude mirar» visible, no silencio.
+  // Un modo de trabajo sin «Hallazgos» no lo escribe y no lo pide (lib/run-mode.js); si el núcleo sumó los revisores,
+  // el modo tiene «Hallazgos» y lo pide como siempre.
+  if (!RMODE.has(marker, 'findings')) {
+    appendLog('gates.log', { name: 'findings-json', action: 'ok', story: marker.storyId || null, step: 8, motivo: 'el modo de trabajo no tiene «Hallazgos»' });
+  } else {
+    const storyPathF = resolveStoryPath(marker.storyPath, marker);
+    let st = null;
+    try {
+      const { computeFindingsStatus } = require('../pipeline.js');
+      if (storyPathF) st = computeFindingsStatus({ story: storyPathF, repo: marker.repoPath || process.cwd() });
+    } catch (e) { st = { error: e.message }; }
+    const anotar = (veredicto, motivo) => appendLog('gates.log', {
+      name: 'findings-json', action: veredicto, story: marker.storyId || null, step: 8, motivo,
+    });
+    if (!storyPathF || !st || st.error || st.key_error) {
+      const motivoNoMedido = (st && (st.error || (st.key_error && `sin clave de la carpeta de corrida: ${st.key_error}`))) || 'sin story path en el marker';
+      console.error(`⚠️  complete-step prepare-commit: NO pude mirar si está el findings.json del paso de hallazgos (${motivoNoMedido}). No es «está»: es «no lo vi».`);
+      anotar('no-medido', motivoNoMedido);
+    } else if (!st.run_dir) {
+      console.error('⚠️  complete-step prepare-commit: no hay run dir bajo .advisors/pipeline-runs/, así que no pude mirar el findings.json.');
+      anotar('no-medido', 'sin run dir');
+    } else if (!st.exists || !st.valid) {
+      blocked = 'findings';
+      console.error(`marker.js complete-step ${n} BLOQUEADO — ${st.exists ? 'el findings.json NO es un array JSON válido' : 'FALTA el findings.json del paso de hallazgos'} en ${st.run_dir}.`);
+      console.error('  Sin ese archivo, «no encontré nada» y «no lo escribí» son lo mismo: el criterio de poda del catálogo');
+      console.error('  decide retiros de reglas con media muestra. Un run sin hallazgos igual lo escribe, con [].');
+      console.error(`    ${homeCommand(pipelineRel('scripts/pipeline.js'))} write-findings --story ${storyPathF} --findings -`);
+      console.error('    (el array sale del reporte consolidado del paso de hallazgos, con la disposition final de cada hallazgo)');
+      anotar('bloqueo', st.exists ? 'findings.json inválido' : 'findings.json ausente');
+    }
+  }
+  return blocked;
+}
+
+/** El pase adversarial atendido: devuelve el motivo del bloqueo, o null. */
+function bloqueoDelPaseAdversarial(c) {
+  const { marker } = c;
+  const RMODE = require('./run-mode.js');
+  // 🔴 El pase adversarial ATENDIDO. Lanzado → su resultado anotado después del último
+  // lanzamiento; no lanzado → el salteo que decidió el portón. Sin este control, un pase cerrado sin
+  // resultado pasa a «Preparar el pull request». Se evalúa SIEMPRE (no sólo si
+  // los frenos de arriba pasaron: los dos mensajes salen en la misma corrida), deja su línea en toda llamada, y
+  // NO se abre con DOD_BYPASS: el arreglo siempre está a mano y esa variable la puede poner el propio agente.
+  let bloqueoAdversarial = null;
+  // un modo de trabajo sin el pase no pide su veredicto (lib/run-mode.js)
+  if (!RMODE.has(marker, 'adversarial-pass')) {
+    appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
+  } else {
+    const v = veredictoPaseAdversarial(marker);
+    // con el pase lanzado y todavía sin resultado, «Preparar» se puede hacer y repetir: un cambio chico durante el pase
+    // no traba la sesión horas. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297)
+    const paseEnCurso = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento';
+    appendLog('gates.log', {
+      name: 'adversarial-result-gate', status: v.veredicto === 'paso' || paseEnCurso ? 'ok' : 'blocked',
+      motivo: paseEnCurso ? `${v.motivo}: pasa a abrir el pedido` : v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
+    });
+    if (paseEnCurso) {
+      console.error(`ℹ️  el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado.`);
+    } else if (v.veredicto === 'bloqueo') {
+      bloqueoAdversarial = v.motivo;
+      mensajeDelPaseAdversarial(v);
+    }
+  }
+  return bloqueoAdversarial;
+}
+
+/** Las aprobaciones en el repo de la historia: devuelve el bloqueo, o null. */
+function bloqueoDeLasAprobaciones(c) {
+  const { marker, n } = c;
+  // 🔴 Las aprobaciones en el repo de la STORY, con la regla del portón de CI: se copian otra vez (pone al día una
+  // corrida que anotó sólo en el repo del código) y lo que siga faltando frena acá, no en el merge. Con la maqueta
+  // aprobada se exige además su línea, también con un solo repo. Como el del pase, se evalúa siempre y no se abre con
+  // DOD_BYPASS: el arreglo siempre está a mano.
+  let bloqueoAprobaciones = null;
+  {
+    const storyAbs = resolveStoryPath(marker.storyPath, marker);
+    const codeRepo = marker.repoPath || process.cwd();
+    let r = null;
+    let error = null;
+    try {
+      const pl = require('../pipeline.js');
+      const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
+      r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval });
+      // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
+      const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
+      if (planCambiado) {
+        console.error(planCambiado);
+        appendLog('gates.log', { name: 'plan-changed-after-approval', status: 'warned', story: marker.storyId || null, step: 8 });
+      }
+    } catch (e) { error = String(e.message || e).slice(0, 200); }
+    if (error) {
+      bloqueoAprobaciones = `no pude mirar las aprobaciones en el repo de la story (${error})`;
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'blocked', story: marker.storyId || null, step: 8, error });
+      console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloqueoAprobaciones}. No es «están todas»: es «no lo pude mirar».`);
+    } else if (!r.medido) {
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'no-medido', story: marker.storyId || null, step: 8, motivo: r.motivo });
+      console.error(`⚠️  complete-step ${n}: aprobaciones en el repo de la story: no medido (${r.motivo}). No es «están todas»: es «no lo pude mirar»; el portón de CI las mira en el merge.`);
+    } else if (r.faltas.length) {
+      bloqueoAprobaciones = r.faltas.map((f) => `${f.corrida}: ${f.regla}`).join(', ');
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'blocked', story: marker.storyId || null, step: 8, faltas: r.faltas.map((f) => ({ corrida: f.corrida, regla: f.regla })) });
+      console.error(`marker.js complete-step ${n} BLOQUEADO — aprobaciones en el repo de la story (${r.storyRepo}): el portón de CI frenaría el merge por esto.`);
+      for (const f of r.faltas) console.error(`   · ${f.corrida}: ${f.regla} — ${f.detalle}`);
+      // `approve-plan` anota en la corrida abierta: para una vieja, el arreglo es otro.
+      if (r.faltas.some((f) => f.abierta)) {
+        console.error('   En la corrida abierta, si se aprobó y no quedó anotado, se anota con la frase de quien aprobó:');
+        console.error('     marker.js complete-step approve-plan --approved "<cita>" --out-of-order');
+      }
+      const viejas = [...new Set(r.faltas.filter((f) => !f.abierta).map((f) => f.corrida))];
+      if (viejas.length) {
+        console.error(`   En una corrida vieja (${viejas.join(', ')}), \`approve-plan\` no sirve: anota en la abierta. Si su plan se`);
+        console.error('   aprobó, se trae su línea desde la carpeta del mismo nombre del repo del código.');
+      }
+      console.error('   Si la story se cerró sin pipeline, la exención de los revisores (`advisors_exempt`) la decide la persona, con su firma sobre la historia.');
+    } else {
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length });
+    }
+  }
+  return bloqueoAprobaciones;
+}
+
+/** «Probar en vivo»: el control `dod` de una historia con pantalla, o el paso corrido en una sin pantalla. Devuelve el bloqueo que queda. */
+function bloqueoDeProbarEnVivo(c, isUi, previo) {
+  const { marker, n } = c;
+  const RMODE = require('./run-mode.js');
+  let blocked = previo;
+  // un modo de trabajo sin «Probar en vivo» no la pide (lib/run-mode.js)
+  if (!RMODE.has(marker, 'live-check')) {
+    appendLog('gates.log', { name: 'dod-runtime-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
+  } else if (isUi) {
+    const dodCheck = marker.checks && marker.checks.dod;
+    const dodProv = marker.checksProvenance && marker.checksProvenance.dod;
+    const okUi = dodCheck === 'green' && (dodProv === 'run-check' || dodProv === 'manual-forced');
+    // La prueba con navegador que la persona dejó pendiente (lib/browser-test.js): sólo con las dos marcas, la de la
+    // historia y la constancia que escribió e2e-setup.js en gates.log. Se dice siempre.
+    const bt = require('./browser-test.js');
+    const deuda = okUi ? null : bt.debtDeclared({ stateDir: STATE_DIR, storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath });
+    if (deuda && deuda.declared) {
+      console.log(bt.debtLine(deuda));
+      bt.recordDebtUse(STATE_DIR, deuda, 'complete-step 8');
+    } else if (!okUi) {
+      if (deuda && deuda.motivo && !/no declara/.test(deuda.motivo)) console.error(`marker.js complete-step prepare-commit: la prueba con navegador pendiente no vale — ${deuda.motivo}.`);
+      blocked = 'ui';
+      console.error(`marker.js complete-step ${n} BLOQUEADO — story de UI sin el gate \`dod\` en verde por run-check.`);
+      console.error('');
+      console.error(`  Estado actual: checks.dod=${dodCheck || '(ausente)'} provenance=${dodProv || '(ausente)'}`);
+      console.error('  Una story de UI exige el EXIT CODE REAL del Playwright — no un flag ni un archivo de texto:');
+      console.error('    marker.js run-check dod -- npx playwright test <spec> --workers=1');
+      console.error('  Marcada UI pero sin superficie de UI real: declararla a mano lo decide la persona, no el agente');
+      console.error('    (lo firma en la ventana de permiso o en su terminal; queda manual-forced en gates.log).');
+      console.error('  Si el repo no tiene cómo probar en un navegador: la persona decide en la oferta (e2e-setup.js prepare|defer).');
+    }
+  } else if (marker.dodRuntimeChecked !== true) {
+    blocked = 'non-ui';
+    console.error(`marker.js complete-step ${n} BLOQUEADO — «Probar en vivo» no se ejecutó.`);
+    console.error('');
+    console.error('El marker no tiene dodRuntimeChecked=true. Acciones permitidas:');
+    console.error('  (a) Correr el paso «Probar en vivo» — invocar tycon-dod-runtime-checker advisor +');
+    console.error('      ejecutar E2E specs + capturar evidencia. Después:');
+    console.error('      marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"<path>"}\'');
+    // Setear `marker.dodRuntimeChecked` a mano con `set` no es una exención válida: esta es la forma.
+    // Queda escrito como exención (evidencePath «exenta: …») y sólo vale para una story sin UI.
+    console.error('  (b) Story exenta (sin UI ni endpoints — «Probar en vivo»): eximirla lo decide la');
+    console.error('      persona, con dod_runtime_exempt_reason en el frontmatter. La firma:');
+    for (const l of formasDeFirmarArchivo('dod_runtime_exempt', resolveStoryPath(marker.storyPath, marker) || null, estado.SID)) console.error(`        · ${l}`);
+    console.error('      Después:');
+    console.error('      marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"exenta: <razón>"}\'');
+  }
+  return blocked;
+}
+
+/** La matriz de verificación en vivo por criterio, recalculada acá. Devuelve el bloqueo que queda. */
+function bloqueoDeLaMatriz(c, previo) {
+  const { marker, n } = c;
+  const RMODE = require('./run-mode.js');
+  let blocked = previo;
+  // DODRT-C6 — la matriz
+  // de verificación runtime por AC se RE-COMPUTA acá EN PROCESO, NO se confía en el check
+  // `checks.acmatrix` (que `run-check acmatrix -- true` podría poner verde con un comando
+  // trivial — vector de forja). Se computa runtime-matrix.js contra marker.storyPath y se exige
+  // green: cada AC con evidencia de EJECUCIÓN real (gate E2E / smoke con exit code real) o
+  // waiveado por el USUARIO desde su terminal (marker.js runtime-waiver, TTY-only). El agente
+  // no puede forjar evidencia creíble ni producir un waiver (no tiene /dev/tty).
+  // La matriz es de «Probar en vivo»: un modo de trabajo sin ese paso no la pide, como el freno del commit y el paso a
+  // `done` (lib/run-mode.js, `liveCheckOff`).
+  if (!blocked && !RMODE.has(marker, 'live-check')) {
+    appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
+  } else if (!blocked && RMODE.checkOn(marker, 'criteria_matrix', { log: (l) => appendLog('gates.log', l) }) === false) {
+    appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo tiene apagada la matriz por criterio', story: marker.storyId || null, step: 8 });
+  } else if (!blocked) {
+    const storyPath = resolveStoryPath(marker.storyPath, marker);
+    if (!storyPath) {
+      blocked = 'acmatrix-nostory';
+      console.error(`marker.js complete-step ${n} BLOQUEADO — no puedo computar la matriz runtime: marker.storyPath ausente o inexistente (crudo: ${nn(marker.storyPath, '(vacío)')}; base: ${nn(marker.repoPath, process.cwd())}).`);
+      console.error('  Seteá el path de la story en el marker (pipeline.js start lo hace) y reintentá.');
+    } else {
+      let matrix;
+      try {
+        // en una historia paraguas, la tanda que anotó `set-batch`, con la lista de lo que cambió el repo del código
+        // desde el arranque: la matriz mide sus criterios y los de las tandas que la corrida tocó
+        const rmx = require('../runtime-matrix.js');
+        matrix = rmx.compute({ storyPath, ...rmx.opcionesDeTandaDelMarcador({ ...marker, storyPath }, storyPath) });
+      } catch (e) {
+        blocked = 'acmatrix-error';
+        console.error(`marker.js complete-step ${n} BLOQUEADO — la matriz runtime no computó (fail-closed): ${e.message}`);
+      }
+      if (matrix && matrix.batch) {
+        console.error(`marker.js complete-step ${n}: la matriz mide la tanda ${matrix.batch}${matrix.fueraDeTanda.length ? `; fuera de esta tanda: ${matrix.fueraDeTanda.join(' · ')}` : ''}${(matrix.returnedBy || []).length ? `; vuelven a la matriz: ${matrix.returnedBy.join(' · ')}` : ''}. Pasar la historia a review las pide todas.`);
+      } else if (matrix && marker.batch && !matrix.structuralError) {
+        const sinLista = (matrix.warnings || []).find((w) => /sin la lista de cambios de la corrida no achico/.test(w));
+        if (sinLista) console.error(`marker.js complete-step ${n}: ${sinLista}`);
+      }
+      // en una ejecución en deuda con el rojo esperado de la matriz: los criterios sin correr que cubre su lista llegan al
+      // commit, con su fecha; todo lo demás frena como siempre (la matriz se recalcula igual, nunca se lee el control)
+      const deudaEnVivo = matrix && !matrix.structuralError && !matrix.green ? deudaDeLaMatriz(marker, matrix) : null;
+      if (matrix && matrix.structuralError) {
+        blocked = 'acmatrix-struct';
+        console.error(`marker.js complete-step ${n} BLOQUEADO — matriz runtime no computable: ${matrix.structuralError}`);
+      } else if (deudaEnVivo && deudaEnVivo.acepta) {
+        const acs = deudaEnVivo.acs.join(', ');
+        // el renglón es lo único que hace hablar al aviso de la deuda vencida: sin él, la deuda no se acepta. Lleva
+        // dónde vive la historia en su repo, para encontrarla cuando esta carpeta de trabajo ya no esté
+        try {
+          appendLog('gates.log', { name: 'acmatrix-debt', story: nn(marker.storyId, null), storyPath, ...dondeViveLaHistoria(storyPath), deuda: marker.cierre.deuda, acs: deudaEnVivo.acs, tests: deudaEnVivo.tests, until: deudaEnVivo.until }, { estricto: true });
+          console.error(`⚠️  matriz (DODRT-C6): AC ${acs} sin evidencia en vivo — aceptados por la deuda ${marker.cierre.deuda}, vence ${deudaEnVivo.until}`);
+          console.error(`📌 El mensaje de commit lleva esta línea: Sin evidencia en vivo: AC ${acs} — deuda ${marker.cierre.deuda}, vence ${deudaEnVivo.until}`);
+          // lo aceptado por la deuda cuenta como la matriz verde para pasar a done, con la deuda nombrada
+          appendLog('gates.log', { name: 'acmatrix-green', story: nn(marker.storyId, null), storyPath: path.resolve(storyPath), ...dondeViveLaHistoria(storyPath), deuda: marker.cierre.deuda, ...(matrix.batch ? { batch: matrix.batch } : {}) });
+        } catch (e) {
+          blocked = 'acmatrix-debt-log';
+          console.error(`marker.js complete-step ${n} BLOQUEADO — no pude anotar la deuda de evidencia en vivo en gates.log (${e.code || e.message}): sin ese renglón nadie avisa cuando venza. Revisá la carpeta de estado y reintentá.`);
+        }
+      } else if (matrix && matrix.green) {
+        // la constancia de la matriz verde: con ella, la historia puede pasar a done fuera de la corrida en esta máquina
+        appendLog('gates.log', { name: 'acmatrix-green', story: nn(marker.storyId, null), storyPath: path.resolve(storyPath), ...dondeViveLaHistoria(storyPath), ...(matrix.batch ? { batch: matrix.batch } : {}) });
+      } else if (matrix && !matrix.green) {
+        blocked = 'acmatrix';
+        console.error(`marker.js complete-step ${n} BLOQUEADO — matriz de verificación runtime (DODRT-C6) ROJA.`);
+        console.error('');
+        console.error(`  (${matrix.stats.runtime}/${matrix.stats.total} corridos · ${matrix.stats.notRun} SIN CORRER · ${matrix.stats.notVerifiable} imposibles-declarados · ${matrix.stats.waived} waiveados)`);
+        if ((matrix.notRun || []).length) {
+          console.error(`  🔴 SIN CORRER (el agente DEBE correrlos — NO se pueden waivear): ${matrix.notRun.map((n) => '#' + n).join(', ')}`);
+          console.error('     Corrélos (E2E Playwright / smoke-run.sh). Si son materialmente imposibles,');
+          console.error('     declaralos en el frontmatter `runtime_not_verifiable:` (reason + covered_by).');
+        }
+        if ((matrix.notVerifiable || []).length) {
+          console.error(`  🟪 imposibles-declarados (esperan waiver del USUARIO): ${matrix.notVerifiable.map((n) => '#' + n).join(', ')}`);
+          // con tanda anotada, la firma nombra la sesión: así la terminal mide la misma tanda que esta matriz
+          console.error(`     ${signatureCommand(pipelineRel('scripts/marker.js'))} runtime-waiver ${storyPath}${matrix.batch && estado.SID !== '_nosession' ? ` --for-session ${estado.SID}` : ''}`);
+        }
+        // los criterios con cota: lo medido y la cota de cada uno, y las tres salidas
+        for (const l of require('../runtime-matrix.js').lineasDeMedida(matrix)) console.error(`  ${l}`);
+        // La firma que existe pero se descartó se DICE: sin esto, «esperan waiver» parece que el dev no firmó.
+        for (const l of require('../runtime-matrix.js').avisoFirmasDescartadas(matrix, storyPath)) console.error(`  ${l}`);
+        if (matrix.chainOk === false) console.error('  🚨 hay líneas de esta story descartadas por la cadena del registro de firmas — causa probable: una edición a mano.');
+        // en deuda con el rojo esperado de la matriz: lo que la deuda no acepta, dicho
+        if (deudaEnVivo) for (const l of deudaEnVivo.motivos) console.error(`  ${l}`);
+      }
+    }
+  }
+  return blocked;
+}
+
+/** La guía de prueba manual del tester y la marca a mano de una persona. Devuelve el bloqueo que queda. */
+function bloqueoDeLaGuiaDelTester(c, previo, maqueta) {
+  const { marker, n } = c;
+  const RMODE = require('./run-mode.js');
+  let blocked = previo;
+  // DODRT-C7 — para una story de UI, la GUÍA DE PRUEBA MANUAL del
+  // tester tiene que estar lista: pasos en criollo, que cubran los ACs corridos, SIN jerga de
+  // software (determinístico), y con la review de legibilidad independiente "veredicto: OK".
+  // qa-guide.js --check chequea los 4 y sale !=0 si falta algo.
+  const qaStoryPath = resolveStoryPath(marker.storyPath, marker);
+  // Con la maqueta aprobada también corre aunque la story no tenga pantalla (la revisión sí ve
+  // pantalla), y le pasa la huella aprobada: borrar el archivo de aprobación no saltea la comparación.
+  // Mira la story entera: con la pantalla en una tanda bloqueada, la guía de backend se sigue pidiendo.
+  // Con modo de trabajo, la guía la decide su casilla (el repo sólo suma con `qa_guide: always`, lib/run-mode.js). El
+  // chequeo corre igual: además de la guía revisa la pantalla, la maqueta y la evidencia por capa, que no son de la
+  // casilla; con la guía apagada sólo se saltean los chequeos de la guía (`--no-tester-guide`).
+  const sinGuia = RMODE.qaGuideModeFor(marker, modoDeLaGuiaDelRepo(marker.repoPath)) === 'off' && RMODE.checkOn(marker, 'tester_guide') !== null;
+  if (!blocked && (markerStoryHasScreens(marker) || (marker.mockupApproval && maqueta.compare)) && qaStoryPath) {
+    try {
+      require('child_process').execFileSync(
+        'node',
+        [...require('../mockup.js').qaGuideCheckArgs(qaStoryPath, marker), ...(sinGuia ? ['--no-tester-guide'] : [])],
+        { windowsHide: true, stdio: 'inherit' },
+      );
+    } catch (e) {
+      blocked = 'qaguide';
+      console.error('');
+      console.error(`marker.js complete-step ${n} BLOQUEADO — la guía de prueba manual del tester (DODRT-C7) NO está lista (ver arriba).`);
+      console.error('  Escribí/corregí los pasos en criollo en specs/qa/<sid>-pasos.md y corré la review de legibilidad.');
+      // La pantalla también se revisa; sus marcas se arreglan en el código, no reescribiendo la guía.
+      console.error('  Y la de la PANTALLA (specs/qa/<sid>-legibilidad-ui.md, «Probar en vivo», parte 7): sus marcas se resuelven EN LA PANTALLA, no en la guía.');
+    }
+  }
+  // La marca a mano: si la organización lo pide (qa.manual_check: required), una persona marca cada criterio de la guía
+  // como probado a mano: con la misma condición de pantalla que la guía, después de ella. No se abre con DOD_BYPASS.
+  if (!blocked && qaStoryPath) {
+    try {
+      const esPantalla = markerStoryHasScreens(marker) || !!(marker.mockupApproval && maqueta.compare);
+      const rdMc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
+      const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla, marker });
+      appendLog('gates.log', { name: 'manual-checks', status: f.status, story: marker.storyId, ...(f.faltan.length ? { faltan: f.faltan } : {}) });
+      if (f.status === 'blocked') {
+        blocked = 'manualcheck';
+        console.error('');
+        console.error(`marker.js complete-step ${n} BLOQUEADO — falta la marca a mano de una persona.`);
+        for (const l of f.mensaje) console.error(`  ${l}`);
+      }
+    } catch (e) {
+      blocked = 'manualcheck';
+      console.error(`marker.js complete-step ${n} BLOQUEADO — no pude mirar si falta la marca a mano (${e.message}).`);
+    }
+  }
+  return blocked;
+}
+
+/** Los bloqueos juntados de «Preparar el pull request»: los que no se abren con DOD_BYPASS y los que sí. */
+function cortarPorLosBloqueosDelPedido(c, { bloqueoMaqueta, bloqueoAdversarial, bloqueoAprobaciones, blocked }) {
+  const { marker, n } = c;
+  if (bloqueoMaqueta) {
+    console.error('');
+    console.error('  🔒 El bloqueo de la maqueta no se abre con DOD_BYPASS: una pantalla la ve una persona antes de construirla.');
+    process.exit(2);
+  }
+  if (bloqueoAdversarial) {
+    console.error('');
+    console.error('  🔒 El bloqueo del pase adversarial no se abre con DOD_BYPASS: el arreglo siempre está al alcance');
+    console.error('     (anotar el resultado, o el salteo que decide el portón).');
+    process.exit(2);
+  }
+  if (bloqueoAprobaciones) {
+    console.error('');
+    console.error('  🔒 El bloqueo de las aprobaciones no se abre con DOD_BYPASS: sin ellas el portón de CI frena el merge igual.');
+    process.exit(2);
+  }
+  if (blocked) {
+    // 🔴 Los bloqueos de la matriz runtime (acmatrix*) y de la guía de tester (qaguide) NO tienen
+    // bypass por env var: DOD_BYPASS lo puede setear el agente, y el agente no puede saltear ni la
+    // verificación runtime ni dejar la guía sin criollo. Los bloqueos
+    // legacy (ui / non-ui) mantienen su escape DOD_BYPASS.
+    if (String(blocked).startsWith('acmatrix') || blocked === 'qaguide' || blocked === 'manualcheck') {
+      console.error('');
+      console.error('  🔒 Este bloqueo NO tiene bypass para el agente (ni DOD_BYPASS ni --no-verify lo saltean limpiamente).');
+      // cada bloqueo dice su salida: la exención por terminal existe sólo para la matriz
+      if (String(blocked).startsWith('acmatrix')) console.error('     La verificación runtime es obligatoria: la única salida es el waiver TTY del usuario.');
+      else if (blocked === 'qaguide') console.error('     La salida es lo que dice la guía de tester, arriba: corregí la pantalla, o actualizá la maqueta y pedí que la aprueben de nuevo, o declará la diferencia con una línea `- «texto» — differs: <por qué>` en la revisión de la pantalla.');
+      else console.error('     La salida es la marca a mano de una persona, arriba dice cuál falta.');
+      process.exit(2);
+    }
+    console.error('  Saltear este bloqueo lo decide la persona, no el agente: si quiere, lo firma en la ventana de');
+    console.error('  permiso o en su terminal; queda had_dod_bypass=true en bypass.log.');
+    console.error('');
+    console.error(`Ver: ~/${pipelineRel('steps')}/${STEPS_LIB.byId('live-check').file}`);
+    if (process.env.DOD_BYPASS !== '1') {
+      process.exit(2);
+    }
+    console.error(`⚠ DOD_BYPASS=1 detectado (lo autorizó la persona o lo puso el dev en su ambiente) — permitiendo complete-step ${n} con flag had_dod_bypass=true`);
+    marker.hadDodBypass = true;
+    // Rastro DURABLE del bypass: el marker se borra al cerrar el pipeline;
+    // bypass.log sobrevive y on-prompt puede reportarlo.
+    appendLog('bypass.log', {
+      type: blocked === 'ui' ? 'DOD_BYPASS_UI' : blocked === 'acmatrix' ? 'DOD_BYPASS_ACMATRIX' : 'DOD_BYPASS',
+      storyId: marker.storyId,
+      step: n,
+      cwd: process.cwd(),
+    });
+  }
+}
+
+/** «Preparar el pull request»: lo no declarado, la comparación con main, los críticos abiertos y los controles que juntan sus bloqueos. */
+function cierreAntesDelPedido(c) {
+  const { marker, controles } = c;
   // Gate de DoD — «Preparar el pull request». El orquestador puede llegar a
   // ese paso sin pasar «Probar en vivo» (DoD). Dos regímenes:
   //   - Story de UI (DODRT-C5.1): exige el gate `dod` en VERDE por run-check
@@ -1048,458 +1623,25 @@ function cmdCompleteStep(nRaw, flags) {
   //     evidencia de texto (agente-escribible), un agujero que esta regla cierra.
   //   - Story no-UI: mantiene el gate `dodRuntimeChecked` («Probar en vivo» corrido).
   if (controles.has('commit')) {
-    // Lo que cambió en el repo y nadie declaró: un archivo reescrito por la terminal, por un gestor de paquetes o por un
-    // comando que el freno no reconoce. Va primero y sin DOD_BYPASS: la salida es nombrarlo o revertirlo.
-    {
-      const uc = require('./undeclared-changes.js');
-      const registrados = [].concat(marker.filesTouched || [], (marker.fileEvents || []).map((e) => e && e.path)).filter(Boolean);
-      const consola = uc.consoleWritesOf(STATE_DIR, estado.SID);
-      const { readEnv } = require('./legacy-names.js');
-      const r = uc.computeUndeclared({
-        repo: marker.repoPath || null, baseSha: marker.baseSha || null, startedAt: marker.startedAt || null,
-        // una historia que no se encuentra no es «nada declarado»: la ruta llega igual y el control dice que no la leyó
-        storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null, registrados,
-        consola: consola.lineas, consolaProblemas: consola.problemas, consolaApagada: readEnv('TYCON_NO_RUN_CHANGE', { where: 'skills/tycon-pipeline/scripts/marker.js' }) === '1',
-      });
-      for (const a of r.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
-      if (!r.medido) {
-        console.error(`⚠️  complete-step ${n}: cambios sin declarar: no medido: ${r.motivo}. No es «no sobra nada»: es «no lo pude mirar».`);
-        appendLog('gates.log', { name: 'undeclared-changes', action: 'no-medido', story: marker.storyId || null, motivo: r.motivo, deletes: r.borrados.length });
-      } else if (r.sobra.length) {
-        appendLog('gates.log', { name: 'undeclared-changes', action: 'bloqueo', story: marker.storyId || null, files: r.sobra, deletes: r.borrados.length });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — cambios sin declarar: ${r.sobra.length} archivo(s) cambiaron en el repo sin pasar por Edit/Write y la historia no los nombra:`);
-        for (const f of r.sobra) console.error(`   · ${f}`);
-        console.error('   Si son parte de la historia, sumalos al File List del Dev Agent Record (o a files_to_modify); si no, revertilos.');
-        console.error('   Un lock cuenta como declarado cuando su manifiesto lo está.');
-        process.exit(1);
-      } else {
-        appendLog('gates.log', { name: 'undeclared-changes', action: 'verde', story: marker.storyId || null, deletes: r.borrados.length });
-      }
-    }
-    // La comparación con main (historia 8.167): cada comando existente que la historia modifica necesita un humo comparado
-    // que lo cubra o una exención firmada, y una diferencia con main se declara en «Cambios de comportamiento». Va junto
-    // al de cambios sin declarar y sale 1 como él; no vuelve a «Hallazgos» (sería un bucle de revisores). Sin candidatos,
-    // nada: ni comparaciones ni renglón.
-    {
-      const storyAbs = resolveStoryPath(marker.storyPath, marker);
-      let f = null;
-      let noMedido = null;
-      if (storyAbs) {
-        try {
-          const rdc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
-          f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
-        } catch (e) { noMedido = String(e.message || e).split('\n')[0]; }
-      } else {
-        noMedido = `no encuentro la historia (${marker.storyPath || 'el marcador no la nombra'})`;
-      }
-      if (f && !f.medido) noMedido = f.motivo;
-      if (noMedido) {
-        // no poder mirarlo no es «no hay candidatos»: se dice y se anota
-        console.error(`⚠️  complete-step ${n}: comparación con main: no medido (${noMedido}). No es «no hay nada que comparar»: es «no lo pude mirar».`);
-        appendLog('gates.log', { name: 'compare-previous-gate', action: 'no-medido', story: marker.storyId || null, motivo: noMedido });
-      } else if (f && (f.candidatos.length || (f.sinRepo || []).length)) {
-        for (const a of f.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
-        // lo que no se pudo mirar junto a los demás candidatos también queda en el renglón, no sólo en pantalla
-        const noMedidos = (f.noMedidos || []).map((x) => ({ archivo: x.archivo, motivo: x.motivo }));
-        if (f.bloquea) {
-          appendLog('gates.log', { name: 'compare-previous-gate', action: 'bloqueo', story: marker.storyId || null,
-            faltan: f.juicio.faltan.map((x) => x.archivo), noDeclaradas: f.juicio.noDeclaradas.map((x) => x.cmd), ...(noMedidos.length ? { noMedidos } : {}) });
-          console.error(`marker.js complete-step ${n} BLOQUEADO — ${f.lineas[0]}`);
-          for (const l of f.lineas.slice(1)) console.error(l.startsWith('comparación con main') ? `   ${l}` : l);
-          process.exit(1);
-        }
-        for (const l of f.lineas) console.error(`   ${l.trim()}`);
-        appendLog('gates.log', { name: 'compare-previous-gate', action: 'verde', story: marker.storyId || null, candidatos: f.candidatos.map((x) => x.archivo), avisos: f.juicio.avisos.length, ...(noMedidos.length ? { noMedidos } : {}) });
-      }
-    }
-    // Un crítico de seguridad o de datos abierto o diferido no cierra callado: lo arregla una vuelta (extra, si se llegó al
-    // tope, con el ok de una persona) o lo exime una persona (waive-critical). Venga del revisor o del pase adversarial.
-    {
-      const rr = require('./review-rounds.js');
-      let rd8 = null;
-      let noMirado = null;
-      try { rd8 = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, resolveStoryPath(marker.storyPath, marker) || undefined, { marker }); } catch (e) { noMirado = `no pude calcular la carpeta de la corrida (${e.message || e})`; }
-      const h = rr.hallazgosDe(rd8);
-      // «no pude mirar» no es «no quedó nada abierto»: sin poder calcular la carpeta no se cierra. Un findings.json que
-      // falta o no se lee lo frena el control de findings.json que sigue, con su propio mensaje.
-      if (noMirado) {
-        appendLog('gates.log', { name: 'review-cap-blocking', status: 'blocked', story: marker.storyId, step: 8, error: noMirado });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — ${noMirado}: no puedo saber si quedó abierto un crítico de seguridad o de datos. Volvé a escribir los hallazgos con pipeline.js write-findings.`);
-        process.exit(1);
-      }
-      const bloquean = rr.abiertos(h.lista).filter((a) => a.bloquea);
-      if (bloquean.length) {
-        appendLog('gates.log', { name: 'review-cap-blocking', status: 'blocked', story: marker.storyId, step: 8, abiertos: bloquean.map((a) => a.regla) });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloquean.length} crítico(s) de seguridad o de datos abierto(s) o diferido(s), o preexistente(s) sin decidir:`);
-        for (const l of rr.resumen(bloquean)) console.error(`   · ${l}`);
-        console.error('   Lo decide una persona: arreglarlo (si se llegó al tope, una vuelta más con pipeline.js smart-reloop --extra-round,');
-        console.error('   que le pide el permiso en la ventana de permiso), o eximirlo (marker.js waive-critical, con su permiso a ese crítico).');
-        process.exit(1);
-      }
-    }
+    cierreCambiosSinDeclarar(c);
+    cierreComparacionConMain(c);
+    cierreCriticosAbiertos(c);
     const isUi = markerStoryIsUi(marker);
     avisarBajaDePantalla(marker);
-    let blocked = null;
-    // La maqueta en el cierre. Lo decide mockup.screenStory (la detección de la revisión de la pantalla)
-    // ANTES de llamar a qa-guide.js, que sale 0 igual con «no toca UI» y con «todo bien»:
-    //   - «Aprobar el plan» anotó «sin pantalla» y hoy la story tiene una → frena (sin DOD_BYPASS): nadie vio la maqueta.
-    //   - con maqueta aprobada y sin pantalla detectada, no se compara, se dice y queda en gates.log.
-    const maqueta = require('../mockup.js').mockupStep8(marker, resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
-    let bloqueoMaqueta = null;
-    if (maqueta.block) {
-      bloqueoMaqueta = maqueta.block;
-      appendLog('gates.log', { name: 'mockup-new-screen', status: 'blocked', story: marker.storyId || null, step: 8 });
-      console.error(`marker.js complete-step ${n} BLOQUEADO — ${maqueta.block}`);
-    }
-    // Con la maqueta aprobada y la story que no se encuentra, la comparación no puede correr: frena y lo dice
-    // (Sin esto, un DOD_BYPASS de otro bloqueo lo dejaría pasar callado.)
-    if (!bloqueoMaqueta && marker.mockupApproval && maqueta.compare && !resolveStoryPath(marker.storyPath, marker)) {
-      bloqueoMaqueta = `la story tenía maqueta aprobada y no la encuentro (${marker.storyPath || '(sin ruta en el marcador)'}): no puedo compararla con la pantalla. Arreglá la ruta (\`marker.js set\` con \`storyPath\`) y volvé a cerrar.`;
-      appendLog('gates.log', { name: 'mockup-compare', status: 'blocked', motivo: 'story-ilegible', story: marker.storyId || null, step: 8 });
-      console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloqueoMaqueta}`);
-    }
-    if (maqueta.skip) {
-      console.error('ℹ️  la story tenía maqueta aprobada y ya no se detecta pantalla: no se compara');
-      appendLog('gates.log', { name: 'mockup-compare', status: 'skipped', motivo: 'sin-pantalla', story: marker.storyId || null, step: 8 });
-    }
-
-    // 🔴 `findings.json` lo exige el FRENO, no una instrucción del step. Un artefacto que se puede
-    // escribir vacío a propósito («un run sin hallazgos igual escribe el archivo») y un `findings-status`
-    // que vive sólo en el markdown de la guía de «Preparar el pull request» dependen de que el orquestador se acuerde de correrlo:
-    // algunas corridas no lo dejan. Y
-    // sin el archivo «no escribí» y «no encontré nada» son indistinguibles: la tabla por regla de
-    // `poda.js` decide retiros con media muestra y puede retirar una regla porque su revisor «nunca
-    // encontró nada» cuando en realidad nadie anotó. El criterio no se copia: lo computa
-    // `computeFindingsStatus` de pipeline.js, que es el mismo que usa `findings-status`.
-    // 🔴 Sin run dir NO se bloquea: no hay dónde buscar, y frenar ahí rompería una corrida cuyo run
-    // dir se borró. Se dice por stderr y queda en gates.log — «no pude mirar» visible, no silencio.
-    // Un modo de trabajo sin «Hallazgos» no lo escribe y no lo pide (lib/run-mode.js); si el núcleo sumó los revisores,
-    // el modo tiene «Hallazgos» y lo pide como siempre.
-    if (!RMODE.has(marker, 'findings')) {
-      appendLog('gates.log', { name: 'findings-json', action: 'ok', story: marker.storyId || null, step: 8, motivo: 'el modo de trabajo no tiene «Hallazgos»' });
-    } else {
-      const storyPathF = resolveStoryPath(marker.storyPath, marker);
-      let st = null;
-      try {
-        const { computeFindingsStatus } = require('../pipeline.js');
-        if (storyPathF) st = computeFindingsStatus({ story: storyPathF, repo: marker.repoPath || process.cwd() });
-      } catch (e) { st = { error: e.message }; }
-      const anotar = (veredicto, motivo) => appendLog('gates.log', {
-        name: 'findings-json', action: veredicto, story: marker.storyId || null, step: 8, motivo,
-      });
-      if (!storyPathF || !st || st.error || st.key_error) {
-        const motivoNoMedido = (st && (st.error || (st.key_error && `sin clave de la carpeta de corrida: ${st.key_error}`))) || 'sin story path en el marker';
-        console.error(`⚠️  complete-step prepare-commit: NO pude mirar si está el findings.json del paso de hallazgos (${motivoNoMedido}). No es «está»: es «no lo vi».`);
-        anotar('no-medido', motivoNoMedido);
-      } else if (!st.run_dir) {
-        console.error('⚠️  complete-step prepare-commit: no hay run dir bajo .advisors/pipeline-runs/, así que no pude mirar el findings.json.');
-        anotar('no-medido', 'sin run dir');
-      } else if (!st.exists || !st.valid) {
-        blocked = 'findings';
-        console.error(`marker.js complete-step ${n} BLOQUEADO — ${st.exists ? 'el findings.json NO es un array JSON válido' : 'FALTA el findings.json del paso de hallazgos'} en ${st.run_dir}.`);
-        console.error('  Sin ese archivo, «no encontré nada» y «no lo escribí» son lo mismo: el criterio de poda del catálogo');
-        console.error('  decide retiros de reglas con media muestra. Un run sin hallazgos igual lo escribe, con [].');
-        console.error(`    ${homeCommand(pipelineRel('scripts/pipeline.js'))} write-findings --story ${storyPathF} --findings -`);
-        console.error('    (el array sale del reporte consolidado del paso de hallazgos, con la disposition final de cada hallazgo)');
-        anotar('bloqueo', st.exists ? 'findings.json inválido' : 'findings.json ausente');
-      }
-    }
-    // 🔴 El pase adversarial ATENDIDO. Lanzado → su resultado anotado después del último
-    // lanzamiento; no lanzado → el salteo que decidió el portón. Sin este control, un pase cerrado sin
-    // resultado pasa a «Preparar el pull request». Se evalúa SIEMPRE (no sólo si
-    // los frenos de arriba pasaron: los dos mensajes salen en la misma corrida), deja su línea en toda llamada, y
-    // NO se abre con DOD_BYPASS: el arreglo siempre está a mano y esa variable la puede poner el propio agente.
-    let bloqueoAdversarial = null;
-    // un modo de trabajo sin el pase no pide su veredicto (lib/run-mode.js)
-    if (!RMODE.has(marker, 'adversarial-pass')) {
-      appendLog('gates.log', { name: 'adversarial-result-gate', status: 'ok', motivo: 'el modo de trabajo no tiene el pase', story: marker.storyId || null, step: 8 });
-    } else {
-      const v = veredictoPaseAdversarial(marker);
-      // con el pase lanzado y todavía sin resultado, «Preparar» se puede hacer y repetir: un cambio chico durante el pase
-      // no traba la sesión horas. El resultado lo exige el freno de guardar al abrir el pedido o empujar (T-1297)
-      const paseEnCurso = v.motivo === 'sin-resultado' || v.motivo === 'resultado-de-otro-lanzamiento';
-      appendLog('gates.log', {
-        name: 'adversarial-result-gate', status: v.veredicto === 'paso' || paseEnCurso ? 'ok' : 'blocked',
-        motivo: paseEnCurso ? `${v.motivo}: pasa a abrir el pedido` : v.motivo, story: marker.storyId || null, step: 8, runId: v.runId || null,
-      });
-      if (paseEnCurso) {
-        console.error(`ℹ️  el pase adversarial (${v.runId || 'sin runId'}, ${v.launchedAt}) todavía no tiene resultado: «Preparar» sigue, y abrir el pedido o empujar espera ese resultado.`);
-      } else if (v.veredicto === 'bloqueo') {
-        bloqueoAdversarial = v.motivo;
-        mensajeDelPaseAdversarial(v);
-      }
-    }
-    // 🔴 Las aprobaciones en el repo de la STORY, con la regla del portón de CI: se copian otra vez (pone al día una
-    // corrida que anotó sólo en el repo del código) y lo que siga faltando frena acá, no en el merge. Con la maqueta
-    // aprobada se exige además su línea, también con un solo repo. Como el del pase, se evalúa siempre y no se abre con
-    // DOD_BYPASS: el arreglo siempre está a mano.
-    let bloqueoAprobaciones = null;
-    {
-      const storyAbs = resolveStoryPath(marker.storyPath, marker);
-      const codeRepo = marker.repoPath || process.cwd();
-      let r = null;
-      let error = null;
-      try {
-        const pl = require('../pipeline.js');
-        const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
-        r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval });
-        // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
-        const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
-        if (planCambiado) {
-          console.error(planCambiado);
-          appendLog('gates.log', { name: 'plan-changed-after-approval', status: 'warned', story: marker.storyId || null, step: 8 });
-        }
-      } catch (e) { error = String(e.message || e).slice(0, 200); }
-      if (error) {
-        bloqueoAprobaciones = `no pude mirar las aprobaciones en el repo de la story (${error})`;
-        appendLog('gates.log', { name: 'approvals-story-repo', status: 'blocked', story: marker.storyId || null, step: 8, error });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloqueoAprobaciones}. No es «están todas»: es «no lo pude mirar».`);
-      } else if (!r.medido) {
-        appendLog('gates.log', { name: 'approvals-story-repo', status: 'no-medido', story: marker.storyId || null, step: 8, motivo: r.motivo });
-        console.error(`⚠️  complete-step ${n}: aprobaciones en el repo de la story: no medido (${r.motivo}). No es «están todas»: es «no lo pude mirar»; el portón de CI las mira en el merge.`);
-      } else if (r.faltas.length) {
-        bloqueoAprobaciones = r.faltas.map((f) => `${f.corrida}: ${f.regla}`).join(', ');
-        appendLog('gates.log', { name: 'approvals-story-repo', status: 'blocked', story: marker.storyId || null, step: 8, faltas: r.faltas.map((f) => ({ corrida: f.corrida, regla: f.regla })) });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — aprobaciones en el repo de la story (${r.storyRepo}): el portón de CI frenaría el merge por esto.`);
-        for (const f of r.faltas) console.error(`   · ${f.corrida}: ${f.regla} — ${f.detalle}`);
-        // `approve-plan` anota en la corrida abierta: para una vieja, el arreglo es otro.
-        if (r.faltas.some((f) => f.abierta)) {
-          console.error('   En la corrida abierta, si se aprobó y no quedó anotado, se anota con la frase de quien aprobó:');
-          console.error('     marker.js complete-step approve-plan --approved "<cita>" --out-of-order');
-        }
-        const viejas = [...new Set(r.faltas.filter((f) => !f.abierta).map((f) => f.corrida))];
-        if (viejas.length) {
-          console.error(`   En una corrida vieja (${viejas.join(', ')}), \`approve-plan\` no sirve: anota en la abierta. Si su plan se`);
-          console.error('   aprobó, se trae su línea desde la carpeta del mismo nombre del repo del código.');
-        }
-        console.error('   Si la story se cerró sin pipeline, la exención de los revisores (`advisors_exempt`) la decide la persona, con su firma sobre la historia.');
-      } else {
-        appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length });
-      }
-    }
-    // un modo de trabajo sin «Probar en vivo» no la pide (lib/run-mode.js)
-    if (!RMODE.has(marker, 'live-check')) {
-      appendLog('gates.log', { name: 'dod-runtime-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
-    } else if (isUi) {
-      const dodCheck = marker.checks && marker.checks.dod;
-      const dodProv = marker.checksProvenance && marker.checksProvenance.dod;
-      const okUi = dodCheck === 'green' && (dodProv === 'run-check' || dodProv === 'manual-forced');
-      // La prueba con navegador que la persona dejó pendiente (lib/browser-test.js): sólo con las dos marcas, la de la
-      // historia y la constancia que escribió e2e-setup.js en gates.log. Se dice siempre.
-      const bt = require('./browser-test.js');
-      const deuda = okUi ? null : bt.debtDeclared({ stateDir: STATE_DIR, storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath });
-      if (deuda && deuda.declared) {
-        console.log(bt.debtLine(deuda));
-        bt.recordDebtUse(STATE_DIR, deuda, 'complete-step 8');
-      } else if (!okUi) {
-        if (deuda && deuda.motivo && !/no declara/.test(deuda.motivo)) console.error(`marker.js complete-step prepare-commit: la prueba con navegador pendiente no vale — ${deuda.motivo}.`);
-        blocked = 'ui';
-        console.error(`marker.js complete-step ${n} BLOQUEADO — story de UI sin el gate \`dod\` en verde por run-check.`);
-        console.error('');
-        console.error(`  Estado actual: checks.dod=${dodCheck || '(ausente)'} provenance=${dodProv || '(ausente)'}`);
-        console.error('  Una story de UI exige el EXIT CODE REAL del Playwright — no un flag ni un archivo de texto:');
-        console.error('    marker.js run-check dod -- npx playwright test <spec> --workers=1');
-        console.error('  Marcada UI pero sin superficie de UI real: declararla a mano lo decide la persona, no el agente');
-        console.error('    (lo firma en la ventana de permiso o en su terminal; queda manual-forced en gates.log).');
-        console.error('  Si el repo no tiene cómo probar en un navegador: la persona decide en la oferta (e2e-setup.js prepare|defer).');
-      }
-    } else if (marker.dodRuntimeChecked !== true) {
-      blocked = 'non-ui';
-      console.error(`marker.js complete-step ${n} BLOQUEADO — «Probar en vivo» no se ejecutó.`);
-      console.error('');
-      console.error('El marker no tiene dodRuntimeChecked=true. Acciones permitidas:');
-      console.error('  (a) Correr el paso «Probar en vivo» — invocar tycon-dod-runtime-checker advisor +');
-      console.error('      ejecutar E2E specs + capturar evidencia. Después:');
-      console.error('      marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"<path>"}\'');
-      // Setear `marker.dodRuntimeChecked` a mano con `set` no es una exención válida: esta es la forma.
-      // Queda escrito como exención (evidencePath «exenta: …») y sólo vale para una story sin UI.
-      console.error('  (b) Story exenta (sin UI ni endpoints — «Probar en vivo»): eximirla lo decide la');
-      console.error('      persona, con dod_runtime_exempt_reason en el frontmatter. La firma:');
-      for (const l of formasDeFirmarArchivo('dod_runtime_exempt', resolveStoryPath(marker.storyPath, marker) || null, estado.SID)) console.error(`        · ${l}`);
-      console.error('      Después:');
-      console.error('      marker.js mark-dod-runtime-checked \'{"verdict":"PASS","evidencePath":"exenta: <razón>"}\'');
-    }
-    // DODRT-C6 — la matriz
-    // de verificación runtime por AC se RE-COMPUTA acá EN PROCESO, NO se confía en el check
-    // `checks.acmatrix` (que `run-check acmatrix -- true` podría poner verde con un comando
-    // trivial — vector de forja). Se computa runtime-matrix.js contra marker.storyPath y se exige
-    // green: cada AC con evidencia de EJECUCIÓN real (gate E2E / smoke con exit code real) o
-    // waiveado por el USUARIO desde su terminal (marker.js runtime-waiver, TTY-only). El agente
-    // no puede forjar evidencia creíble ni producir un waiver (no tiene /dev/tty).
-    // La matriz es de «Probar en vivo»: un modo de trabajo sin ese paso no la pide, como el freno del commit y el paso a
-    // `done` (lib/run-mode.js, `liveCheckOff`).
-    if (!blocked && !RMODE.has(marker, 'live-check')) {
-      appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo no tiene «Probar en vivo»', story: marker.storyId || null, step: 8 });
-    } else if (!blocked && RMODE.checkOn(marker, 'criteria_matrix', { log: (l) => appendLog('gates.log', l) }) === false) {
-      appendLog('gates.log', { name: 'acmatrix-gate', status: 'ok', motivo: 'el modo de trabajo tiene apagada la matriz por criterio', story: marker.storyId || null, step: 8 });
-    } else if (!blocked) {
-      const storyPath = resolveStoryPath(marker.storyPath, marker);
-      if (!storyPath) {
-        blocked = 'acmatrix-nostory';
-        console.error(`marker.js complete-step ${n} BLOQUEADO — no puedo computar la matriz runtime: marker.storyPath ausente o inexistente (crudo: ${nn(marker.storyPath, '(vacío)')}; base: ${nn(marker.repoPath, process.cwd())}).`);
-        console.error('  Seteá el path de la story en el marker (pipeline.js start lo hace) y reintentá.');
-      } else {
-        let matrix;
-        try {
-          // en una historia paraguas, la tanda que anotó `set-batch`, con la lista de lo que cambió el repo del código
-          // desde el arranque: la matriz mide sus criterios y los de las tandas que la corrida tocó
-          const rmx = require('../runtime-matrix.js');
-          matrix = rmx.compute({ storyPath, ...rmx.opcionesDeTandaDelMarcador({ ...marker, storyPath }, storyPath) });
-        } catch (e) {
-          blocked = 'acmatrix-error';
-          console.error(`marker.js complete-step ${n} BLOQUEADO — la matriz runtime no computó (fail-closed): ${e.message}`);
-        }
-        if (matrix && matrix.batch) {
-          console.error(`marker.js complete-step ${n}: la matriz mide la tanda ${matrix.batch}${matrix.fueraDeTanda.length ? `; fuera de esta tanda: ${matrix.fueraDeTanda.join(' · ')}` : ''}${(matrix.returnedBy || []).length ? `; vuelven a la matriz: ${matrix.returnedBy.join(' · ')}` : ''}. Pasar la historia a review las pide todas.`);
-        } else if (matrix && marker.batch && !matrix.structuralError) {
-          const sinLista = (matrix.warnings || []).find((w) => /sin la lista de cambios de la corrida no achico/.test(w));
-          if (sinLista) console.error(`marker.js complete-step ${n}: ${sinLista}`);
-        }
-        // en una ejecución en deuda con el rojo esperado de la matriz: los criterios sin correr que cubre su lista llegan al
-        // commit, con su fecha; todo lo demás frena como siempre (la matriz se recalcula igual, nunca se lee el control)
-        const deudaEnVivo = matrix && !matrix.structuralError && !matrix.green ? deudaDeLaMatriz(marker, matrix) : null;
-        if (matrix && matrix.structuralError) {
-          blocked = 'acmatrix-struct';
-          console.error(`marker.js complete-step ${n} BLOQUEADO — matriz runtime no computable: ${matrix.structuralError}`);
-        } else if (deudaEnVivo && deudaEnVivo.acepta) {
-          const acs = deudaEnVivo.acs.join(', ');
-          // el renglón es lo único que hace hablar al aviso de la deuda vencida: sin él, la deuda no se acepta. Lleva
-          // dónde vive la historia en su repo, para encontrarla cuando esta carpeta de trabajo ya no esté
-          try {
-            appendLog('gates.log', { name: 'acmatrix-debt', story: nn(marker.storyId, null), storyPath, ...dondeViveLaHistoria(storyPath), deuda: marker.cierre.deuda, acs: deudaEnVivo.acs, tests: deudaEnVivo.tests, until: deudaEnVivo.until }, { estricto: true });
-            console.error(`⚠️  matriz (DODRT-C6): AC ${acs} sin evidencia en vivo — aceptados por la deuda ${marker.cierre.deuda}, vence ${deudaEnVivo.until}`);
-            console.error(`📌 El mensaje de commit lleva esta línea: Sin evidencia en vivo: AC ${acs} — deuda ${marker.cierre.deuda}, vence ${deudaEnVivo.until}`);
-            // lo aceptado por la deuda cuenta como la matriz verde para pasar a done, con la deuda nombrada
-            appendLog('gates.log', { name: 'acmatrix-green', story: nn(marker.storyId, null), storyPath: path.resolve(storyPath), ...dondeViveLaHistoria(storyPath), deuda: marker.cierre.deuda, ...(matrix.batch ? { batch: matrix.batch } : {}) });
-          } catch (e) {
-            blocked = 'acmatrix-debt-log';
-            console.error(`marker.js complete-step ${n} BLOQUEADO — no pude anotar la deuda de evidencia en vivo en gates.log (${e.code || e.message}): sin ese renglón nadie avisa cuando venza. Revisá la carpeta de estado y reintentá.`);
-          }
-        } else if (matrix && matrix.green) {
-          // la constancia de la matriz verde: con ella, la historia puede pasar a done fuera de la corrida en esta máquina
-          appendLog('gates.log', { name: 'acmatrix-green', story: nn(marker.storyId, null), storyPath: path.resolve(storyPath), ...dondeViveLaHistoria(storyPath), ...(matrix.batch ? { batch: matrix.batch } : {}) });
-        } else if (matrix && !matrix.green) {
-          blocked = 'acmatrix';
-          console.error(`marker.js complete-step ${n} BLOQUEADO — matriz de verificación runtime (DODRT-C6) ROJA.`);
-          console.error('');
-          console.error(`  (${matrix.stats.runtime}/${matrix.stats.total} corridos · ${matrix.stats.notRun} SIN CORRER · ${matrix.stats.notVerifiable} imposibles-declarados · ${matrix.stats.waived} waiveados)`);
-          if ((matrix.notRun || []).length) {
-            console.error(`  🔴 SIN CORRER (el agente DEBE correrlos — NO se pueden waivear): ${matrix.notRun.map((n) => '#' + n).join(', ')}`);
-            console.error('     Corrélos (E2E Playwright / smoke-run.sh). Si son materialmente imposibles,');
-            console.error('     declaralos en el frontmatter `runtime_not_verifiable:` (reason + covered_by).');
-          }
-          if ((matrix.notVerifiable || []).length) {
-            console.error(`  🟪 imposibles-declarados (esperan waiver del USUARIO): ${matrix.notVerifiable.map((n) => '#' + n).join(', ')}`);
-            // con tanda anotada, la firma nombra la sesión: así la terminal mide la misma tanda que esta matriz
-            console.error(`     ${signatureCommand(pipelineRel('scripts/marker.js'))} runtime-waiver ${storyPath}${matrix.batch && estado.SID !== '_nosession' ? ` --for-session ${estado.SID}` : ''}`);
-          }
-          // los criterios con cota: lo medido y la cota de cada uno, y las tres salidas
-          for (const l of require('../runtime-matrix.js').lineasDeMedida(matrix)) console.error(`  ${l}`);
-          // La firma que existe pero se descartó se DICE: sin esto, «esperan waiver» parece que el dev no firmó.
-          for (const l of require('../runtime-matrix.js').avisoFirmasDescartadas(matrix, storyPath)) console.error(`  ${l}`);
-          if (matrix.chainOk === false) console.error('  🚨 hay líneas de esta story descartadas por la cadena del registro de firmas — causa probable: una edición a mano.');
-          // en deuda con el rojo esperado de la matriz: lo que la deuda no acepta, dicho
-          if (deudaEnVivo) for (const l of deudaEnVivo.motivos) console.error(`  ${l}`);
-        }
-      }
-    }
-    // DODRT-C7 — para una story de UI, la GUÍA DE PRUEBA MANUAL del
-    // tester tiene que estar lista: pasos en criollo, que cubran los ACs corridos, SIN jerga de
-    // software (determinístico), y con la review de legibilidad independiente "veredicto: OK".
-    // qa-guide.js --check chequea los 4 y sale !=0 si falta algo.
-    const qaStoryPath = resolveStoryPath(marker.storyPath, marker);
-    // Con la maqueta aprobada también corre aunque la story no tenga pantalla (la revisión sí ve
-    // pantalla), y le pasa la huella aprobada: borrar el archivo de aprobación no saltea la comparación.
-    // Mira la story entera: con la pantalla en una tanda bloqueada, la guía de backend se sigue pidiendo.
-    // Con modo de trabajo, la guía la decide su casilla (el repo sólo suma con `qa_guide: always`, lib/run-mode.js). El
-    // chequeo corre igual: además de la guía revisa la pantalla, la maqueta y la evidencia por capa, que no son de la
-    // casilla; con la guía apagada sólo se saltean los chequeos de la guía (`--no-tester-guide`).
-    const sinGuia = RMODE.qaGuideModeFor(marker, modoDeLaGuiaDelRepo(marker.repoPath)) === 'off' && RMODE.checkOn(marker, 'tester_guide') !== null;
-    if (!blocked && (markerStoryHasScreens(marker) || (marker.mockupApproval && maqueta.compare)) && qaStoryPath) {
-      try {
-        require('child_process').execFileSync(
-          'node',
-          [...require('../mockup.js').qaGuideCheckArgs(qaStoryPath, marker), ...(sinGuia ? ['--no-tester-guide'] : [])],
-          { windowsHide: true, stdio: 'inherit' },
-        );
-      } catch (e) {
-        blocked = 'qaguide';
-        console.error('');
-        console.error(`marker.js complete-step ${n} BLOQUEADO — la guía de prueba manual del tester (DODRT-C7) NO está lista (ver arriba).`);
-        console.error('  Escribí/corregí los pasos en criollo en specs/qa/<sid>-pasos.md y corré la review de legibilidad.');
-        // La pantalla también se revisa; sus marcas se arreglan en el código, no reescribiendo la guía.
-        console.error('  Y la de la PANTALLA (specs/qa/<sid>-legibilidad-ui.md, «Probar en vivo», parte 7): sus marcas se resuelven EN LA PANTALLA, no en la guía.');
-      }
-    }
-    // La marca a mano: si la organización lo pide (qa.manual_check: required), una persona marca cada criterio de la guía
-    // como probado a mano: con la misma condición de pantalla que la guía, después de ella. No se abre con DOD_BYPASS.
-    if (!blocked && qaStoryPath) {
-      try {
-        const esPantalla = markerStoryHasScreens(marker) || !!(marker.mockupApproval && maqueta.compare);
-        const rdMc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, qaStoryPath, { marker });
-        const f = require('./manual-checks.js').freno({ storyPath: qaStoryPath, storyId: String(marker.storyId), runDir: rdMc, stateDir: STATE_DIR, esPantalla, marker });
-        appendLog('gates.log', { name: 'manual-checks', status: f.status, story: marker.storyId, ...(f.faltan.length ? { faltan: f.faltan } : {}) });
-        if (f.status === 'blocked') {
-          blocked = 'manualcheck';
-          console.error('');
-          console.error(`marker.js complete-step ${n} BLOQUEADO — falta la marca a mano de una persona.`);
-          for (const l of f.mensaje) console.error(`  ${l}`);
-        }
-      } catch (e) {
-        blocked = 'manualcheck';
-        console.error(`marker.js complete-step ${n} BLOQUEADO — no pude mirar si falta la marca a mano (${e.message}).`);
-      }
-    }
-    if (bloqueoMaqueta) {
-      console.error('');
-      console.error('  🔒 El bloqueo de la maqueta no se abre con DOD_BYPASS: una pantalla la ve una persona antes de construirla.');
-      process.exit(2);
-    }
-    if (bloqueoAdversarial) {
-      console.error('');
-      console.error('  🔒 El bloqueo del pase adversarial no se abre con DOD_BYPASS: el arreglo siempre está al alcance');
-      console.error('     (anotar el resultado, o el salteo que decide el portón).');
-      process.exit(2);
-    }
-    if (bloqueoAprobaciones) {
-      console.error('');
-      console.error('  🔒 El bloqueo de las aprobaciones no se abre con DOD_BYPASS: sin ellas el portón de CI frena el merge igual.');
-      process.exit(2);
-    }
-    if (blocked) {
-      // 🔴 Los bloqueos de la matriz runtime (acmatrix*) y de la guía de tester (qaguide) NO tienen
-      // bypass por env var: DOD_BYPASS lo puede setear el agente, y el agente no puede saltear ni la
-      // verificación runtime ni dejar la guía sin criollo. Los bloqueos
-      // legacy (ui / non-ui) mantienen su escape DOD_BYPASS.
-      if (String(blocked).startsWith('acmatrix') || blocked === 'qaguide' || blocked === 'manualcheck') {
-        console.error('');
-        console.error('  🔒 Este bloqueo NO tiene bypass para el agente (ni DOD_BYPASS ni --no-verify lo saltean limpiamente).');
-        // cada bloqueo dice su salida: la exención por terminal existe sólo para la matriz
-        if (String(blocked).startsWith('acmatrix')) console.error('     La verificación runtime es obligatoria: la única salida es el waiver TTY del usuario.');
-        else if (blocked === 'qaguide') console.error('     La salida es lo que dice la guía de tester, arriba: corregí la pantalla, o actualizá la maqueta y pedí que la aprueben de nuevo, o declará la diferencia con una línea `- «texto» — differs: <por qué>` en la revisión de la pantalla.');
-        else console.error('     La salida es la marca a mano de una persona, arriba dice cuál falta.');
-        process.exit(2);
-      }
-      console.error('  Saltear este bloqueo lo decide la persona, no el agente: si quiere, lo firma en la ventana de');
-      console.error('  permiso o en su terminal; queda had_dod_bypass=true en bypass.log.');
-      console.error('');
-      console.error(`Ver: ~/${pipelineRel('steps')}/${STEPS_LIB.byId('live-check').file}`);
-      if (process.env.DOD_BYPASS !== '1') {
-        process.exit(2);
-      }
-      console.error(`⚠ DOD_BYPASS=1 detectado (lo autorizó la persona o lo puso el dev en su ambiente) — permitiendo complete-step ${n} con flag had_dod_bypass=true`);
-      marker.hadDodBypass = true;
-      // Rastro DURABLE del bypass: el marker se borra al cerrar el pipeline;
-      // bypass.log sobrevive y on-prompt puede reportarlo.
-      appendLog('bypass.log', {
-        type: blocked === 'ui' ? 'DOD_BYPASS_UI' : blocked === 'acmatrix' ? 'DOD_BYPASS_ACMATRIX' : 'DOD_BYPASS',
-        storyId: marker.storyId,
-        step: n,
-        cwd: process.cwd(),
-      });
-    }
+    const { maqueta, bloqueoMaqueta } = bloqueoDeLaMaqueta(c);
+    let blocked = bloqueoDelFindingsJson(c);
+    const bloqueoAdversarial = bloqueoDelPaseAdversarial(c);
+    const bloqueoAprobaciones = bloqueoDeLasAprobaciones(c);
+    blocked = bloqueoDeProbarEnVivo(c, isUi, blocked);
+    blocked = bloqueoDeLaMatriz(c, blocked);
+    blocked = bloqueoDeLaGuiaDelTester(c, blocked, maqueta);
+    cortarPorLosBloqueosDelPedido(c, { bloqueoMaqueta, bloqueoAdversarial, bloqueoAprobaciones, blocked });
   }
+}
 
+/** «Preparar el pull request»: la foto del pedido y el puntaje de riesgo del cambio. */
+function cierreFotoDelPedido(c) {
+  const { marker, ids, n } = c;
   // La foto del pedido: lo que sale hacia el equipo (el pedido, el empuje a una rama compartida) tiene que ser lo de esta
   // foto (lib/save-brake.js), y el ok de guardar por delegación exige lo mismo. Antes de tomarla corren los controles del
   // commit en sólo lectura: un pre-commit que regeneraría un archivo y lo sumaría al commit la vencería después, sin que
@@ -1559,11 +1701,19 @@ function cmdCompleteStep(nRaw, flags) {
     })();
     if (marker.riskScore && marker.riskScore.linea) console.error(`Riesgo del cambio: ${marker.riskScore.linea}`);
   }
+}
 
+/** Las acciones extra de después de este paso, con sus controles ya pasados. */
+function cierreAccionesDeDespues(c) {
+  const { marker, ids, nuevo, n } = c;
   // ── Las acciones extra de después de este paso, con sus propios controles ya pasados: corren antes de anotarlo hecho.
   // Al volver a cerrarlo corren sólo las que no salieron bien (lib/extra-actions.js)
   if (nuevo) for (const id of ids) accionesExtra(marker, id, 'after', 'no-ok', n);
+}
 
+/** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
+function anotarElPasoHecho(c) {
+  const { marker, ids, nuevo, n, paso } = c;
   // El marcador viejo guarda sus pasos principales como números; el nuevo, por nombre.
   const comoSeGuarda = (id) => (!nuevo && /^\d+$/.test(id) ? Number(id) : id);
   marker.stepsPending = (marker.stepsPending || []).filter((s) => !ids.includes(String(s)));
@@ -1600,6 +1750,22 @@ function cmdCompleteStep(nRaw, flags) {
   }
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
+}
+
+// El reemplazo de una firma delegada en «Aprobar el plan» termina el comando sin cerrar el paso.
+const PASO_SIN_CERRAR = Symbol('paso-sin-cerrar');
+
+// Los cierres de un paso, en orden: cada uno mira lo suyo y frena el comando si no pasa. El último anota el paso hecho.
+const CIERRES_DEL_PASO = [
+  cierreOpcionesYEsperaDeMain, cierreRojosYDeuda, cierreOrdenDelModo, cierreAccionesDeAntes, cierreSuposicionesDelPlan,
+  cierreLoRevisadoAntesDelPedido, cierreAprobarElPlan, cierreRevisoresDeEstaVuelta, cierrePruebasAntesDelCodigo,
+  cierreCorrerLasPruebas, cierreHallazgosCriticos, cierreAntesDelPedido, cierreFotoDelPedido, cierreAccionesDeDespues,
+  anotarElPasoHecho,
+];
+
+function cmdCompleteStep(nRaw, flags) {
+  const c = contextoDelCierre(nRaw, flags);
+  for (const cierre of CIERRES_DEL_PASO) if (cierre(c) === PASO_SIN_CERRAR) return;
 }
 
 /**
@@ -1665,5 +1831,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO,
 };
