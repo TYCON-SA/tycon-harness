@@ -15,15 +15,16 @@
  * está hecha no cuenta como abierta (por si el cierre se hizo con un tablero que todavía no la cerraba). Si la fila no
  * está, la deuda sigue abierta: no se adivina.
  * Cerrar con `hecho` es `close` (pasa por «hecho»); con `descartado` es `drop`, con el motivo en el registro de hechos.
+ * Cerrar va sin cola, como tomar y anotar: sin red dice que no cerró, y con la respuesta cortada, que no sabe.
  * Tomar una ficha la pasa a «en curso» con `quien` = «<sesión> (<máquina>)»: así el tablero y la lista dicen de quién es
  * desde que se toma, no desde que hay un pedido. Una que ya tiene otro `quien` (en curso, firma, entrando, espera o
  * trabada, salvo el «Sin sesión» de una sesión parada) no se pisa.
  * Es suya también si `quien` es el nombre pelado de la sesión (lo escribe la oficina al verla trabajar): se le suma la
  * máquina. Una en firma o entrando no baja a «en curso». Sin red no se toma: el cambio no queda en la cola (`sinCola`).
  * Después de escribir se vuelve a leer: si dos la tomaron a la vez, la que lee otro nombre se entera de que la perdió.
- * Límite: el sitio rechaza un cambio si la fila ya no está como la vio la máquina, pero la máquina arma lo que vio con
- * la copia que relee justo antes de escribir, no con la lectura de `tomar`: si las dos sesiones escriben en ese medio
- * segundo, las dos creen tenerla (pending-door.test.js T18 lo dice). Otro límite: el nombre pelado es de cualquier
+ * Tomar, soltar, anotar y cerrar mandan con el cambio lo que leyeron de la fila (`visto`): el sitio lo rechaza si otra
+ * máquina la escribió después de esa lectura, así ninguna pisa a la otra ni escribe sobre una ficha que se cerró en el
+ * medio. Con el tablero en la máquina no hay esa comparación. Un límite: el nombre pelado es de cualquier
  * máquina, así que dos sesiones del mismo nombre en dos máquinas se confunden (la toma se la lleva). Sin red, con la
  * copia vieja, la que ya la tenía oye «ya lo era» aunque en el sitio la haya tomado otra. Sin poder leer el tablero o
  * sin confirmar la escritura, nunca dice tomada.
@@ -35,6 +36,10 @@
  * rechaza por el tope de la nota del sitio (T-1399): las más viejas pasan al historial de la máquina
  * (`pendientes-historial.jsonl` de la carpeta de estado, `pending.js history --id`), y la ficha dice cuántas y dónde. No va
  * a un campo nuevo de la fila: las máquinas sin actualizar rechazarían el tablero entero del sitio al leerlo.
+ * Atar una ficha abierta a una historia (`link`) cambia sólo el «historia <id>» del final de la nota (con null lo saca):
+ * la ficha sigue abierta y con su dueño, y una nota firmada por la sesión dice de qué historia a cuál pasó, así el cambio
+ * queda en la ficha y se ve al listar. Como anotar: sin red no queda en la cola, y sólo dice atada si al volver a leer la
+ * nota es la que escribió.
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -87,7 +92,24 @@ function porQueNoEsta(sdir, id, outcome) {
   const como = outcome === 'hecho' || f.historia ? `close ${id}` : `drop ${id} --reason "<por qué sale>"`;
   return `${id} está en el tablero, pero no es un pendiente de la puerta (no la anotó pending.js): se cierra con node "${BOARD_JS}" ${como}`;
 }
-const primera = (r) => String((r && r.lines && r.lines.find((l) => l && l.trim())) || `salió ${r && r.code}`);
+/**
+ * Por qué el tablero no hizo un cambio: su primer renglón y, si el sitio dijo qué reglas rompe (vienen en los renglones
+ * de abajo, «   · fila: regla»), cada una. Sin ellas, «rompe una regla del tablero» no dice cuál.
+ */
+function primera(r) {
+  const ls = (r && Array.isArray(r.lines) ? r.lines : []).filter((l) => l && l.trim());
+  if (!ls.length) return `salió ${r && r.code}`;
+  const reglas = ls.slice(1).filter((l) => /^\s+·\s/.test(l)).map((l) => l.replace(/^\s+·\s*/, '').trim());
+  return reglas.length ? `${ls[0]} (${reglas.join('; ')})` : String(ls[0]);
+}
+/**
+ * Lo que se leyó de la fila antes de decidir un cambio: su estado y los campos que el cambio va a escribir. Va con el
+ * cambio (`visto`), y el sitio lo rechaza si otra máquina escribió la fila después de esa lectura.
+ */
+const vistoDe = (fila, campos = []) => Object.fromEntries(['estado', ...campos].map((k) => [k, fila[k] === undefined ? null : fila[k]]));
+const camposDe = (pares) => pares.map((p) => p.slice(0, p.indexOf('=')));
+// el tablero dijo que no pudo saber si el sitio aplicó el cambio (la respuesta se cortó)
+const NO_SE_SABE = /no sé si el sitio lo aplicó/;
 
 /** Una fila del tablero como pendiente, o null si no es un pendiente. */
 function comoPendiente(r) {
@@ -286,31 +308,47 @@ function filasAbiertas(filas) {
   return filas.map(comoPendiente).filter((p) => p && p.state === 'abierto');
 }
 
+// la caída al tablero local que vio la última lectura: el hijo `check` la marca una sola vez, así que la dice la
+// operación que la vio, sea cual sea (`run` la pone en su respuesta)
+let caidaVista = null;
+
 function abiertos(sdir, { fresco = false, todas = false, B = null } = {}) {
   const BR = require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js'));
   // una copia que dice «local» desde hace rato también se vuelve a preguntar: la organización pudo migrar al sitio
-  if (fresco && (BR.usaElSitio(sdir) || BR.localPorRevisar(sdir))) BR.porElHijo(sdir, ['check']);
+  let caida = null;
+  if (fresco && (BR.usaElSitio(sdir) || BR.localPorRevisar(sdir))) {
+    const antes = BR.sharedMode(sdir);
+    const c = BR.porElHijo(sdir, ['check']);
+    // la máquina trabajaba con el sitio y el sitio dijo que el tablero es el local (sin tablero, sin centro, sin disco):
+    // desde ahora numera su tablero local, y eso se dice en la respuesta; en la salida del hijo nadie lo ve
+    const l = antes && !BR.sharedMode(sdir) ? (c.lines || []).find((x) => /^el tablero es el local: /.test(String(x))) : null;
+    if (l) caida = `${String(l).replace(/^el tablero es el local: /, 'el tablero dejó de ir al sitio (')}): desde ahora es el de esta máquina, y sus T-n pueden repetir los del sitio`;
+    if (caida) caidaVista = caida;
+  }
   if (BR.usaElSitio(sdir) && !BR.sharedMode(sdir)) return no('no_medido', 'el tablero vive en el sitio y no lo pude leer (board.js check dice por qué): no escribí ni leí el local');
   let read;
   try { read = (B || board()).readBoardRaw(sdir); } catch (e) { return no('no_medido', `no pude leer el tablero (${String((e && e.message) || e).split('\n')[0]})`); }
   // sin tablero todavía no hay pendientes; uno que está y no tiene la forma no es «ninguno»
-  if (read.text === null) return { ok: true, value: [] };
+  const con = caida ? { aviso: caida } : {};
+  if (read.text === null) return { ok: true, value: [], ...con };
   const filas = read.raw && Array.isArray(read.raw.pendientes) ? read.raw.pendientes : null;
   if (!filas) return no('no_medido', 'el tablero no tiene la forma de un tablero');
-  if (todas) return { ok: true, value: filasAbiertas(filas) };
+  if (todas) return { ok: true, value: filasAbiertas(filas), ...con };
   const ids = new Set(filas.filter((r) => !enlazadaTerminada(r, filas)).map((r) => r && r.id));
-  return { ok: true, value: filasAbiertas(filas).filter((p) => ids.has(p.id)) };
+  return { ok: true, value: filasAbiertas(filas).filter((p) => ids.has(p.id)), ...con };
 }
 
 function crear(a, opts) {
   const sdir = sdirDe(opts);
-  const hay = abiertos(sdir, { fresco: true, todas: true });
+  // `opts.board`: sólo las pruebas, para un alta que otra máquina gana entre la lectura y la escritura
+  const B = opts.board || board();
+  const hay = abiertos(sdir, { fresco: true, todas: true, B });
   if (!hay.ok) return hay;
   const esta = (p) => p.kind === a.kind && p.key === a.key;
   const igual = hay.value.find(esta);
   if (igual) return { ok: true, value: { id: igual.id, created: false } };
   const titulo = `${a.key}${SEP}${a.title}`;
-  const max = board().CORTO_MAX;
+  const max = B.CORTO_MAX;
   const letras = Array.from(a.title.trim());
   const recortado = a.short == null && letras.length > max;
   const corto = a.short != null ? a.short.trim() : !recortado ? a.title.trim() : `${letras.slice(0, max - 1).join('').replace(/\s+\S*$/, '')}…`;
@@ -323,9 +361,15 @@ function crear(a, opts) {
   const detalle = a.detail && a.detail.length > lugar ? `${a.detail.slice(0, lugar - 1)}…` : a.detail;
   const nota = [detalle, cola].filter(Boolean).join(SEP);
   if (nota) pares.push(`nota=${nota}`);
-  const r = board().add(sdir, pares, { home: opts.home });
+  const r = B.add(sdir, pares, { home: opts.home });
   const aviso = recortado ? { warnings: [`el título corto salió recortado («${corto}»): ponelo en llano con board.js set <T-n> corto="…", o pasá short al anotarlo`] } : {};
   if (r.code !== 0) return no('rechazado', `el tablero no lo sumó: ${primera(r)}`);
+  // otra máquina la dio de alta entre la lectura y el alta: el sitio no sumó otra y devolvió la que está
+  const yaEstaba = (r.lines || []).map((l) => /^ℹ️ (T-\d+): ya estaba abierta con esa clave/.exec(String(l))).find(Boolean);
+  if (yaEstaba) return { ok: true, value: { id: yaEstaba[1], created: false } };
+  // una abierta que dice casi lo mismo con otra clave: se avisa, y el alta queda (un guion de la noche no se frena)
+  const parecen = require('./pending.js').similarTo(a, hay.value).slice(0, 3);
+  if (parecen.length) (aviso.warnings = aviso.warnings || []).push(`se parece a ${parecen.map((p) => `${p.id} («${Array.from(p.title).slice(0, 60).join('')}»)`).join(', ')}: si es la misma falla, cerrá ésta con close --outcome descartado y sumale una nota a aquélla`);
   // el número sale del tablero y no de la salida: en el sitio, la salida trae antes lo que se vació de la cola (otros
   // T-n y pendiente-n). Un alta que quedó en la cola (un pedido cortado, o el sitio frenando por ritmo) es un pendiente-n
   // que sólo conoce esta máquina: antes de contestar se vuelve a leer el sitio, que vacía la cola, y se da el T-n que el
@@ -369,12 +413,25 @@ function cerrar(a, opts) {
   const hay = abiertos(sdir, { fresco: true, todas: true });
   if (!hay.ok) return hay;
   // el número como lo lee el tablero (`t-5` y `5` son T-5); uno que no es de esa forma (`pendiente-n`, de la cola) va tal cual
-  const B = board();
+  // `opts.board`: sólo las pruebas, como al tomarla
+  const B = opts.board || board();
   const id = B.taskId(a.id) || a.id;
   // sólo se cierra un pendiente: una fila de trabajo del tablero no se toca por esta puerta
   if (!hay.value.some((p) => p.id === id)) return no('no_encontrado', porQueNoEsta(sdir, id, a.outcome));
-  const r = a.outcome === 'hecho' ? B.close(sdir, id, { home: opts.home }) : B.drop(sdir, id, a.reason, { home: opts.home });
-  return r.code === 0 ? { ok: true, value: { id, outcome: a.outcome } } : no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
+  // como al tomarla: sin red no queda en la cola. Un cierre diferido sale con el estado de la copia, y si otra máquina
+  // movió la ficha mientras tanto choca al salir y queda en la cola para siempre, con «cerrado» ya contestado
+  const como = { home: opts.home, sinCola: true, visto: vistoDe(filaDe(B, sdir, id)) };
+  const r = a.outcome === 'hecho' ? B.close(sdir, id, como) : B.drop(sdir, id, a.reason, como);
+  if (r && r.code === 0) return { ok: true, value: { id, outcome: a.outcome } };
+  // el sitio pudo aplicarlo y cortarse la respuesta: se vuelve a leer antes de decir que no
+  const otra = abiertos(sdir, { fresco: true, todas: true, B });
+  if (otra.ok && !otra.value.some((p) => p.id === id)) {
+    const f = (filasDelTablero(sdir) || []).find((x) => x && x.id === id);
+    if (a.outcome === 'hecho' ? f && f.estado === 'hecho' : !f) return { ok: true, value: { id, outcome: a.outcome } };
+    return no('no_encontrado', `${porQueNoEsta(sdir, id, a.outcome)} (lo hizo otra sesión mientras lo cerrabas)`);
+  }
+  if (!otra.ok || NO_SE_SABE.test((r && r.lines ? r.lines : []).join('\n'))) return no('no_medido', `no sé si el tablero lo cerró (${primera(r)}): repetí el close, y si sigue, mirá la ficha en el tablero`);
+  return no('rechazado', `el tablero no lo cerró: ${primera(r)}`);
 }
 
 /**
@@ -421,7 +478,7 @@ function tomar(a, opts) {
     if (n.problema) return no('no_medido', `${n.problema}: no la pasé`);
     pares.push(`nota=${n.nota}`);
   }
-  const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
+  const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true, visto: vistoDe(fila, camposDe(pares)) });
   const escrita = !!r && r.code === 0;
   // se vuelve a leer: otra sesión pudo tomarla entre la lectura y la escritura; y con la escritura fallada también,
   // porque el sitio pudo aplicarla y cortarse la respuesta
@@ -432,6 +489,8 @@ function tomar(a, opts) {
   if (ahora && ahora.quien === quien && (escrita || p.quien !== quien)) return { ok: true, value: { id, quien, taken: !p.quien || !!pase, ...(pase ? { antes: pase.antes } : {}) } };
   // con el pase, la que sigue con su dueña de antes es un pase que no entró, no otra toma
   if (ahora && ahora.quien && !suya(ahora.quien) && !(pase && ahora.quien === pase.antes)) return no('ocupada', `${id} la tomó ${ahora.quien} al mismo tiempo: es suya`);
+  // otra sesión la cerró entre la lectura y la escritura: el tablero rechazó la toma, y la ficha sigue cerrada
+  if (!escrita && !ahora) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
   // con el sitio, una escritura fallada puede haber entrado (sin respuesta, lento, cortado), y la relectura puede ser la
   // copia de antes: no se sabe
   let conSitio = false;
@@ -473,7 +532,7 @@ function soltar(a, opts) {
     if (n.problema) return no('no_medido', `${n.problema}: no la solté`);
     pares.push(`nota=${n.nota}`);
   }
-  const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true });
+  const r = B.set(sdir, id, pares, { home: opts.home, sinCola: true, visto: vistoDe(fila, camposDe(pares)) });
   const escrita = !!r && r.code === 0;
   const otra = leer();
   if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si quedó libre: ${otra.detail}`);
@@ -499,11 +558,13 @@ function anotar(a, opts) {
   if (!hay.value.some((x) => x.id === id)) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
   const autor = a.session.trim();
   const texto = a.text.trim();
-  const n = notaNueva(sdir, id, filaDe(B, sdir, id), autor, texto, opts);
+  const fila = filaDe(B, sdir, id);
+  const n = notaNueva(sdir, id, fila, autor, texto, opts);
   if (n.problema) return no('no_medido', `${n.problema}: no escribí la nota`);
   // como al tomarla: sin red no queda en la cola (la nota se arma con la de ahora, y una diferida pisaría otra), y se
   // vuelve a leer para ver que quedó como se escribió
-  const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true });
+  // con la nota y el estado que se leyeron: si otra sesión anotó o cerró la ficha en el medio, no se pisa
+  const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true, visto: vistoDe(fila, ['nota']) });
   if (!r || r.code !== 0) {
     // la nota no se pierde: queda en el historial de la máquina, para repetirla cuando el tablero vuelva
     const g = guardarEnHistorial(sdir, id, [{ cuando: horaDeNota(opts.now || Date.now()), autor, texto }], 'sin-subir', opts.now || Date.now());
@@ -513,6 +574,51 @@ function anotar(a, opts) {
   if (!otra.ok) return no('no_medido', `la escribí y no pude volver a leerla: ${otra.detail}`);
   if (filaDe(B, sdir, id).nota !== n.nota) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
   return { ok: true, value: { id } };
+}
+
+/** La nota de la fila con la historia `story` al final en lugar de la que tenía (o sin ninguna, con null). */
+function conHistoria(nota, story) {
+  const n = typeof nota === 'string' ? nota : '';
+  const h = n.match(HISTORIA);
+  const cuerpo = h ? n.slice(0, h.index) : n;
+  return story ? `${cuerpo ? `${cuerpo}${SEP}` : ''}historia ${story}` : cuerpo;
+}
+
+/**
+ * Ata una ficha abierta a la historia `story`, o la desata con null, sin cerrarla ni cambiar su dueño: sólo cambia el
+ * «historia <id>» del final de la nota, y suma una nota firmada que dice el cambio. La puede atar cualquier sesión, como
+ * anotarla. Ya atada a esa historia, no escribe nada (`linked: false`).
+ */
+function enlazar(a, opts) {
+  const sdir = sdirDe(opts);
+  const B = opts.board || board();
+  const id = B.taskId(a.id) || a.id;
+  const hay = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!hay.ok) return hay;
+  const p = hay.value.find((x) => x.id === id);
+  if (!p) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
+  const antes = p.story || null;
+  const story = a.story ? a.story.trim() : null;
+  if (antes === story) return { ok: true, value: { id, story, linked: false } };
+  const fila = filaDe(B, sdir, id);
+  // la nota del cambio va con la historia nueva ya puesta: conNota la deja al final y mide el tope con ella
+  const texto = story ? `la ató a la historia ${story}${antes ? ` (antes, a la ${antes})` : ''}` : `la desató de la historia ${antes}`;
+  const n = notaNueva(sdir, id, { ...fila, nota: conHistoria(fila.nota, story) }, a.session.trim(), texto, opts);
+  if (n.problema) return no('no_medido', `${n.problema}: no la até`);
+  const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true, visto: vistoDe(fila, ['nota']) });
+  const escrita = !!r && r.code === 0;
+  const atada = { ok: true, value: { id, story, linked: true, ...(antes ? { antes } : {}) } };
+  // se vuelve a leer también con la escritura fallada, como al tomarla: el sitio pudo aplicarla y cortarse la respuesta
+  const otra = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si quedó atada: ${otra.detail}`);
+  if (filaDe(B, sdir, id).nota === n.nota) return atada;
+  if (escrita) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetí el link si falta`);
+  // con el sitio, la relectura puede ser la copia de antes: no se sabe
+  let conSitio = false;
+  // `opts.conSitio`: sólo las pruebas
+  try { conSitio = typeof opts.conSitio === 'boolean' ? opts.conSitio : require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
+  if (conSitio || NO_SE_SABE.test((r && r.lines ? r.lines : []).join('\n'))) return no('no_medido', `no sé si el tablero la ató (${primera(r)}): repetí el link (ya atada no escribe nada), y si sigue, mirá la ficha con pending.js list --json`);
+  return no('rechazado', `el tablero no la ató (${primera(r)})`);
 }
 
 /** Por qué `id` no es una ficha abierta de la puerta que se pueda tomar. Sin comandos: el que sirve depende de qué es. */
@@ -525,13 +631,24 @@ function porQueNoSeToma(sdir, id, B) {
 }
 
 function run(op, args, opts = {}) {
+  caidaVista = null;
+  const r = atender(op, args, opts);
+  const caida = caidaVista;
+  caidaVista = null;
+  if (!caida || !r || r.aviso === caida) return r;
+  // con la respuesta, sea cual sea la operación; en un rechazo, en su detalle
+  return r.ok ? { ...r, aviso: r.aviso ? `${r.aviso} · ${caida}` : caida } : { ...r, detail: r.detail ? `${r.detail} · ${caida}` : caida };
+}
+
+function atender(op, args, opts) {
   if (op === 'pending.take') return tomar(args, opts);
   if (op === 'pending.release') return soltar(args, opts);
   if (op === 'pending.note') return anotar(args, opts);
+  if (op === 'pending.link') return enlazar(args, opts);
   if (op === 'pending.create') return crear(args, opts);
   if (op === 'pending.list') {
     const r = abiertos(sdirDe(opts), { fresco: true });
-    return r.ok && args.kind ? { ok: true, value: r.value.filter((p) => p.kind === args.kind) } : r;
+    return r.ok && args.kind ? { ...r, value: r.value.filter((p) => p.kind === args.kind) } : r;
   }
   if (op === 'pending.close') return cerrar(args, opts);
   return no('no_soportado', `el tablero no atiende ${op}`);

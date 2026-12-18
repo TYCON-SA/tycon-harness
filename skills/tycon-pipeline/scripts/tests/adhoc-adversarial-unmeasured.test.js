@@ -17,6 +17,11 @@
  *   T7  (T-867) `juntar` por la línea de comandos toma la huella anotada en el carril y la pone en el resultado
  *   T8  (T-867) workflow-lite.js anota el lanzamiento en el carril, como `freeze-adversarial --adhoc`, y cuándo escribió
  *       el resultado
+ *   T12 (T-1599) `apartarPruebas` deja cada lente con su carpeta limpia: todo, sólo las lentes pedidas (con sus
+ *       verificadores), nunca lo escrito después del resultado, y quedan las últimas tres tandas
+ *   T13 (T-1599) `freeze-adversarial --adhoc` de un pase nuevo aparta las pruebas del anterior; pedido otra vez sobre el
+ *       mismo cambio, no toca nada
+ *   T14 (T-1599) anotar un pase con una lente sin medir aparta la carpeta de esa lente y deja las de las medidas
  *   T9  (T-868) al juntar, lo que quedó de antes del lanzamiento anotado no cuenta
  *   T10 declarar el carril de nuevo (sumar un archivo) conserva el pase en vuelo: su hora y su huella (T-945)
  *   T11 un cambio que la constancia perdona (un comentario) no tira el pase en vuelo: los args dan la huella del
@@ -446,4 +451,220 @@ test('T11 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conser
   const otraHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', viejo);
   assert.equal(otraHuella.status, 2, otraHuella.stdout + otraHuella.stderr);
   assert.match(otraHuella.stderr, /cambió después del pase/);
+});
+
+// ── T12 a T14: cada lente arranca en una carpeta limpia (T-1599) ──────────────────────────────────────────────────
+
+const VIEJO_MS = Date.parse('2026-01-01T10:00:00Z');
+/** Una carpeta de prueba con su constancia, con la hora `ms` en las dos (sin `ms`, la de ahora). */
+function pruebaGuardada(probes, nombre, ms) {
+  const d = path.join(probes, nombre);
+  fs.mkdirSync(d, { recursive: true });
+  const f = path.join(d, 'COMO-SE-CORRIO.txt');
+  fs.writeFileSync(f, `node probe.js desde el laboratorio de ${nombre}: corrió el caso límite y dio lo esperado, sin diferencias\n`);
+  fs.writeFileSync(path.join(d, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
+  if (ms) {
+    const t = new Date(ms);
+    for (const x of fs.readdirSync(d)) fs.utimesSync(path.join(d, x), t, t);
+    fs.utimesSync(d, t, t);
+  }
+  return d;
+}
+
+// T12 ApartarPruebas_CarpetaLimpiaPorLente
+// 🔴 Falla con: la constancia del pase anterior que queda en la carpeta fija de la lente; el cazador nuevo no la pisa y
+// la lente sale «de un pase anterior» aunque haya corrido sus pruebas (T-1599)
+test('T12 ApartarPruebas_CarpetaLimpiaPorLente (T-1599) — todo, sólo las pedidas, nunca lo nuevo, tres tandas', () => {
+  const { apartarPruebas } = require(VERDICT);
+  const run = tmp('adhoc-apartar-');
+  const probes = path.join(run, 'step-05b-probes');
+  const anteriores = path.join(run, 'step-05b-probes-anteriores');
+  pruebaGuardada(probes, 'caza-integration-contracts', VIEJO_MS);
+  pruebaGuardada(probes, 'integration-contracts-1', VIEJO_MS);
+  pruebaGuardada(probes, 'caza-traversal-completeness', VIEJO_MS);
+  // sólo la del cazador de la lente pedida; la otra lente y la de su verificador (la prueba de un hallazgo) quedan
+  const una = apartarPruebas(run, { lentes: ['integration-contracts'], anterioresA: VIEJO_MS + 60000, ahora: Date.parse('2026-02-01T00:00:00Z') });
+  assert.equal(una.falla, null);
+  assert.deepEqual(una.apartadas, ['caza-integration-contracts']);
+  assert.deepEqual(fs.readdirSync(probes).sort(), ['caza-traversal-completeness', 'integration-contracts-1']);
+  assert.ok(fs.existsSync(path.join(una.destino, 'caza-integration-contracts', 'COMO-SE-CORRIO.txt')), 'se aparta, no se borra');
+  // lo escrito después del resultado (una repetición ya corrida) queda
+  pruebaGuardada(probes, 'caza-integration-contracts');
+  const nueva = apartarPruebas(run, { lentes: ['integration-contracts'], anterioresA: VIEJO_MS + 60000 });
+  assert.deepEqual(nueva.apartadas, []);
+  assert.ok(fs.existsSync(path.join(probes, 'caza-integration-contracts')));
+  // un nombre que no es de lente no aparta nada
+  assert.deepEqual(apartarPruebas(run, { lentes: ['../step-05b-probes', ''] }).apartadas, []);
+  // un pase nuevo: todo, y la carpeta queda, vacía
+  const todo = apartarPruebas(run, { ahora: Date.parse('2026-02-02T00:00:00Z') });
+  assert.deepEqual(todo.apartadas.sort(), ['caza-integration-contracts', 'caza-traversal-completeness', 'integration-contracts-1']);
+  assert.deepEqual(fs.readdirSync(probes), []);
+  // quedan las últimas tres tandas
+  for (const dia of ['03', '04']) {
+    pruebaGuardada(probes, 'caza-x', VIEJO_MS);
+    apartarPruebas(run, { ahora: Date.parse(`2026-02-${dia}T00:00:00Z`) });
+  }
+  assert.deepEqual(fs.readdirSync(anteriores).sort().map((t) => t.slice(0, 10)), ['2026-02-02', '2026-02-03', '2026-02-04']);
+  // sin carpeta del pase, nada y sin falla
+  assert.deepEqual(apartarPruebas(tmp('adhoc-apartar-vacia-')), { apartadas: [], destino: null, falla: null });
+  // «todas» en la lista de las sin medir es todo
+  pruebaGuardada(probes, 'caza-a', VIEJO_MS);
+  pruebaGuardada(probes, 'b-1', VIEJO_MS);
+  assert.deepEqual(apartarPruebas(run, { lentes: ['todas'], anterioresA: VIEJO_MS + 60000 }).apartadas.sort(), ['b-1', 'caza-a']);
+});
+
+// T12b ApartarPruebas_EnlacesYFallas
+// 🔴 Falla con: una carpeta del pase que es un enlace a otra, cuyo contenido se mueve y después se borra con las tandas
+// viejas; o un traslado que falla a mitad y deja sin nombrar las carpetas que quedaron (T-1599)
+test('T12b ApartarPruebas_EnlacesYFallas (T-1599) — un enlace no se sigue; lo que no se pudo mover se nombra', { skip: process.platform === 'win32' }, () => {
+  const { apartarPruebas } = require(VERDICT);
+  // step-05b-probes es un enlace a otra carpeta: no mueve nada de ella
+  const ajena = tmp('adhoc-apartar-ajena-');
+  pruebaGuardada(ajena, 'caza-x', VIEJO_MS);
+  const run = tmp('adhoc-apartar-enlace-');
+  fs.symlinkSync(ajena, path.join(run, 'step-05b-probes'));
+  const r = apartarPruebas(run);
+  assert.deepEqual(r.apartadas, []);
+  assert.match(r.falla, /no es una carpeta propia \(enlace\)/);
+  assert.ok(fs.existsSync(path.join(ajena, 'caza-x', 'COMO-SE-CORRIO.txt')));
+  // step-05b-probes-anteriores es un enlace: tampoco, y no se borra nada de adentro
+  const run2 = tmp('adhoc-apartar-enlace2-');
+  pruebaGuardada(path.join(run2, 'step-05b-probes'), 'caza-y', VIEJO_MS);
+  const otra = tmp('adhoc-apartar-otra-');
+  for (const dia of ['01', '02', '03', '04']) fs.mkdirSync(path.join(otra, `2026-03-${dia}T00-00-00-000Z`));
+  fs.symlinkSync(otra, path.join(run2, 'step-05b-probes-anteriores'));
+  const r2 = apartarPruebas(run2);
+  assert.deepEqual(r2.apartadas, []);
+  assert.match(r2.falla, /no es una carpeta propia \(enlace\)/);
+  assert.equal(fs.readdirSync(otra).length, 4);
+  // la limpieza de tandas viejas borra sólo carpetas con nombre de hora
+  const run3 = tmp('adhoc-apartar-tandas-');
+  const anteriores = path.join(run3, 'step-05b-probes-anteriores');
+  fs.mkdirSync(path.join(anteriores, 'no-es-una-tanda'), { recursive: true });
+  for (const dia of ['01', '02', '03']) fs.mkdirSync(path.join(anteriores, `2026-03-${dia}T00-00-00-000Z`));
+  pruebaGuardada(path.join(run3, 'step-05b-probes'), 'caza-z', VIEJO_MS);
+  apartarPruebas(run3, { ahora: Date.parse('2026-03-05T00:00:00Z') });
+  assert.deepEqual(fs.readdirSync(anteriores).sort(), ['2026-03-02T00-00-00-000Z', '2026-03-03T00-00-00-000Z', '2026-03-05T00-00-00-000Z', 'no-es-una-tanda']);
+  // un traslado que falla: nombra todas las que quedaron, y aparta las que pudo
+  if (typeof process.getuid === 'function' && process.getuid() === 0) return;
+  const run4 = tmp('adhoc-apartar-falla-');
+  const probes4 = path.join(run4, 'step-05b-probes');
+  pruebaGuardada(probes4, 'caza-p', VIEJO_MS);
+  pruebaGuardada(probes4, 'caza-q', VIEJO_MS);
+  fs.chmodSync(probes4, 0o555);
+  try {
+    const r4 = apartarPruebas(run4);
+    assert.deepEqual(r4.apartadas, []);
+    assert.match(r4.falla, /no pude apartar caza-p, caza-q de/);
+  } finally {
+    fs.chmodSync(probes4, 0o755);
+  }
+});
+
+// T12c ApartarAlCongelar_PaseEnVuelo
+// 🔴 Falla con: congelar otra vez una corrida con un pase lanzado y sin resultado, y apartar las carpetas de sus
+// cazadores en marcha (T-1599)
+test('T12c ApartarAlCongelar_PaseEnVuelo (T-1599) — lanzado sin resultado no toca nada; con resultado o sin lanzar, aparta', () => {
+  const { apartarAlCongelar } = require(VERDICT);
+  const lanzado = { runId: 'wf_x', sessionId: 's', launchedAt: '2026-01-01T10:00:00.000Z' };
+  const conPrueba = () => { const run = tmp('adhoc-congelar-'); pruebaGuardada(path.join(run, 'step-05b-probes'), 'caza-a', VIEJO_MS); return run; };
+  const enVuelo = conPrueba();
+  assert.equal(apartarAlCongelar({ adversarial: lanzado }, enVuelo).enVuelo, true);
+  assert.deepEqual(fs.readdirSync(path.join(enVuelo, 'step-05b-probes')), ['caza-a']);
+  const relanzado = conPrueba();
+  const conResultado = { adversarial: lanzado, adversarialPasses: [{ tipo: '5b', ts: '2026-01-01T11:00:00.000Z', veredicto: 'no-medido' }] };
+  assert.deepEqual(apartarAlCongelar(conResultado, relanzado).apartadas, ['caza-a']);
+  const primero = conPrueba();
+  assert.deepEqual(apartarAlCongelar({}, primero).apartadas, ['caza-a']);
+  // relanzado con resultados del lanzamiento anterior, y todavía sin el suyo: en curso
+  const relanzadoEnVuelo = conPrueba();
+  const delAnterior = { adversarial: lanzado, adversarialPasses: [{ tipo: '5b', ts: '2026-01-01T09:00:00.000Z', veredicto: 'no-medido' }] };
+  assert.equal(apartarAlCongelar(delAnterior, relanzadoEnVuelo).enVuelo, true);
+  // sin fecha legible: no se sabe, y no se toca
+  assert.equal(apartarAlCongelar({ adversarial: { ...lanzado, launchedAt: 'ayer' } }, conPrueba()).enVuelo, true);
+  // abandonado con su firma: no está en curso
+  const abandonado = { adversarial: lanzado, adversarialSkip: { abandonado: true, runId: 'wf_x' } };
+  assert.deepEqual(apartarAlCongelar(abandonado, conPrueba()).apartadas, ['caza-a']);
+});
+
+// T13 Congelar_CaminoCorto_ApartaLoDelPaseAnterior
+// 🔴 Falla con: un pase nuevo de un camino corto cuyas lentes encuentran la constancia del pase anterior en su carpeta
+// fija (adversarial-sin-corrida), o una repetición que aparta lo que midieron las demás lentes (T-1599)
+test('T13 Congelar_CaminoCorto_ApartaLoDelPaseAnterior (T-1599) — un pase nuevo, sí; pedido otra vez, no', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-1599-a';
+  conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const probes = path.join(dir, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida', 'step-05b-probes');
+  pruebaGuardada(probes, 'caza-integration-contracts', VIEJO_MS);
+  const congelar = () => spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const r = congelar();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(probes), [], 'el pase nuevo arranca con las carpetas de sus lentes limpias');
+  assert.match(r.stderr, /aparté las pruebas viejas \(caza-integration-contracts\)/);
+  // lo que midió este pase queda al pedir los args otra vez para repetir una lente
+  pruebaGuardada(probes, 'caza-traversal-completeness');
+  const otra = congelar();
+  assert.equal(otra.status, 0, otra.stderr);
+  assert.deepEqual(fs.readdirSync(probes), ['caza-traversal-completeness']);
+  assert.doesNotMatch(otra.stderr, /aparté/);
+});
+
+// T14 Anotar_CaminoCorto_SinMedirApartaSuCarpeta
+// 🔴 Falla con: la lente sin medir que se repite y su cazador encuentra la constancia vieja en su carpeta (T-1599)
+test('T14 Anotar_CaminoCorto_SinMedirApartaSuCarpeta (T-1599) — la de la lente sin medir se aparta; las medidas quedan', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-adhoc-1599-b';
+  conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
+  const correr = (...a) => spawnSync(process.execPath, [MARKER, ...a], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const args = JSON.parse(correr('freeze-adversarial', '--adhoc').stdout);
+  const probes = path.join(args.runDir, 'step-05b-probes');
+  const [sinMedir, ...medidas] = LENTES_DEL_PASE;
+  for (const k of medidas) pruebaGuardada(probes, `caza-${k}`);
+  // la de la lente sin medir es de antes: la constancia que el cazador no pisó
+  pruebaGuardada(probes, `caza-${sinMedir}`, Date.now() - 3600 * 1000);
+  const resultado = path.join(args.runDir, 'step-05b-adversarial.json');
+  fs.writeFileSync(resultado, JSON.stringify({ confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, detalle: [],
+    lentes: LENTES_DEL_PASE.map((k) => (k === sinMedir ? { lens: k, estado: 'sin-medir', count: 0, motivo: 'la prueba es de un pase anterior' }
+      : { lens: k, estado: 'medida', count: 0, probe_dir: path.join(probes, `caza-${k}`) })),
+    lentes_sin_medir: [sinMedir], medido: false, huella_del_carril: args.huella_del_carril }));
+  const r = correr('mark-adversarial-result', '0', '--adhoc', '--result', resultado);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /quedó sin medir/);
+  assert.match(r.stderr, new RegExp(`aparté las pruebas viejas \\(caza-${sinMedir}\\)`));
+  assert.deepEqual(fs.readdirSync(probes).sort(), medidas.map((k) => `caza-${k}`).sort());
+});
+
+// T15 Anotar_Corrida_SinMedirApartaSuCarpeta
+// 🔴 Falla con: lo mismo que T14 en una corrida del pipeline: la lente que se repite encuentra la constancia vieja (T-1599)
+test('T15 Anotar_Corrida_SinMedirApartaSuCarpeta (T-1599) — la de la lente sin medir se aparta; las medidas quedan', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  const sid = 's-corrida-1599';
+  fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'specs', 'a.md'), '---\nstory: "A"\nstatus: in-progress\n---\n\n# Story A\n');
+  const active = path.join(home, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(active, { recursive: true });
+  const lanzado = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  fs.writeFileSync(path.join(active, `${sid}.json`), JSON.stringify({
+    storyId: 'A', storyPath: path.join(dir, 'specs', 'a.md'), repoPath: dir, sessionId: sid, startedAt: lanzado, lastTouch: lanzado,
+    stepsCompleted: [0, 1, 2, 3, 4, 5, 6, 7], stepsPending: [8], filesTouched: [], iterations: {}, fileEvents: [],
+    adversarial: { launchedAtStep: 6, runId: 'wf_1599', sessionId: sid, launchedAt: lanzado },
+  }));
+  const run = tmp('adhoc-corrida-run-');
+  const probes = path.join(run, 'step-05b-probes');
+  const [sinMedir, ...medidas] = LENTES_DEL_PASE;
+  for (const k of medidas) pruebaGuardada(probes, `caza-${k}`);
+  pruebaGuardada(probes, `caza-${sinMedir}`, Date.now() - 3600 * 1000);
+  pruebaGuardada(probes, `${sinMedir}-1`, Date.now() - 3600 * 1000);
+  const resultado = path.join(run, 'step-05b-adversarial.json');
+  fs.writeFileSync(resultado, JSON.stringify({ confirmed: [], hallazgos: 0, hallazgos_sin_veredicto: 0, detalle: [],
+    lentes: LENTES_DEL_PASE.map((k) => (k === sinMedir ? { lens: k, estado: 'sin-medir', count: 0, motivo: 'la prueba es de un pase anterior' }
+      : { lens: k, estado: 'medida', count: 0, probe_dir: path.join(probes, `caza-${k}`) })),
+    lentes_sin_medir: [sinMedir], medido: false }));
+  const r = spawnSync(process.execPath, [MARKER, 'mark-adversarial-result', '0', '--type', '5b', '--result', resultado], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  assert.match(r.stderr, new RegExp(`aparté las pruebas viejas \\(caza-${sinMedir}\\)`), r.stdout + r.stderr);
+  // la del verificador queda: es la prueba de un hallazgo, que la repetición conserva
+  assert.deepEqual(fs.readdirSync(probes).sort(), [...medidas.map((k) => `caza-${k}`), `${sinMedir}-1`].sort());
 });

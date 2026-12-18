@@ -45,6 +45,44 @@ function detach(bin, args) {
   } catch (_) { /* nunca frena el arranque */ }
 }
 
+/**
+ * Cómo se lanza un `.ps1` de fondo en Windows: por `cmd /c start "" /b pwsh …`, no con pwsh desprendido.
+ * Desde un node que sale enseguida (como este hook): pwsh desprendido (con la ventana oculta o sin
+ * ocultar) no llega a correr el guion, y sin desprender lo corta la salida de node; por `cmd start` corre siempre, en
+ * 0,2 a 0,6 s. `start` va con la ruta entera de pwsh: sin pwsh en el PATH, `start` abriría el diálogo «Windows no
+ * encuentra pwsh» en cada arranque, así que sin él queda la forma de antes, que falla callada. Una ruta con `%` o comilla
+ * doble tampoco va por cmd (la leería como variable o cortaría el comando). Devuelve `[programa, argumentos, opciones]`.
+ */
+function pwshLaunch(file, env, exists = fs.existsSync) {
+  const pwshArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file];
+  const bin = pwshOnPath(env, exists);
+  if (!bin || /[%"]/.test(file + bin)) return ['pwsh', pwshArgs, { detached: true, stdio: 'ignore', env, windowsHide: true }];
+  const line = `/d /s /c "start "" /b "${bin}" ${pwshArgs.slice(0, -1).join(' ')} "${file}""`;
+  return [(env && env.ComSpec) || 'cmd.exe', [line], { detached: true, stdio: 'ignore', env, windowsHide: true, windowsVerbatimArguments: true }];
+}
+
+/** La ruta entera de `pwsh.exe` en el PATH de Windows del entorno (la variable puede llamarse Path), o null. */
+function pwshOnPath(env, exists) {
+  const key = Object.keys(env || {}).find((k) => k.toUpperCase() === 'PATH');
+  for (const dir of String((key && env[key]) || '').split(';')) {
+    const d = dir.trim().replace(/^"(.*)"$/, '$1');
+    if (!d) continue;
+    const candidate = path.win32.join(d, 'pwsh.exe');
+    try { if (exists(candidate)) return candidate; } catch (_) { /* una carpeta que no se puede mirar: la siguiente */ }
+  }
+  return null;
+}
+
+/** Un `.ps1` de fondo en Windows, desprendido de la sesión (`pwshLaunch`). */
+function detachPwsh(file) {
+  try {
+    const [bin, args, opts] = pwshLaunch(file, process.env);
+    const child = spawn(bin, args, { ...opts, windowsHide: true });
+    child.on("error", () => { /* sin cmd ni pwsh: no hay respaldo esta vez */ });
+    child.unref();
+  } catch (_) { /* nunca frena el arranque */ }
+}
+
 function main() {
   // el banco de controles lo corre hermético: sólo dispara lo que se le dice
   const override = process.env.TYCON_MAINTAIN_CMD;
@@ -61,7 +99,7 @@ function main() {
     // Code. Desprendido de la sesión: puede correr un instalador entero, y un hook de arranque no espera eso
     const win = process.platform === 'win32';
     const fallback = path.join(fixedDir, win ? 'bootstrap-fallback.ps1' : 'bootstrap-fallback.sh');
-    if (fs.existsSync(fallback)) detach(win ? 'pwsh' : 'bash', win ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fallback] : [fallback]);
+    if (fs.existsSync(fallback)) { if (win) detachPwsh(fallback); else detach('bash', [fallback]); }
     return;
   }
 
@@ -75,8 +113,12 @@ function main() {
   if (process.env.TYCON_NO_AUTOINSTALL === '1') return;
   const win = process.platform === 'win32';
   const applier = path.join(TREE, 'scripts', win ? 'install-tycon-hooks.ps1' : 'install-tycon-hooks.sh');
-  if (fs.existsSync(applier)) detach(win ? 'pwsh' : 'bash', win ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', applier] : [applier]);
+  if (fs.existsSync(applier)) { if (win) detachPwsh(applier); else detach('bash', [applier]); }
 }
 
-try { main(); } catch (_) { /* un hook de arranque nunca frena una sesión */ }
-process.exit(0);
+module.exports = { pwshLaunch };
+
+if (require.main === module) {
+  try { main(); } catch (_) { /* un hook de arranque nunca frena una sesión */ }
+  process.exit(0);
+}

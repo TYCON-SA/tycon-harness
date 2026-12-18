@@ -52,6 +52,21 @@ much time, how many tokens and what it found. She brings it to the hourly batch 
 the cut is in her hands, she applies it and says so; if not, she proposes it with her recommendation. Every batch carries
 the section "what cost too much and what I changed", even if it says nothing.
 
+### The brakes of the week
+
+**Once a week, the coordinator looks at the brakes of every machine.** A brake that blocks too much on a single machine
+is seen only by whoever suffers it, and if that person carries on by hand instead of writing, the false positive lasts
+for days. Every machine already uploads its brake record to the mailbox, with no private data: the brake, the rule,
+whether it blocked or let through, and the fingerprint of the command, never the command or the repo; and apart, its
+system and harness version. Download the latest (`node scripts/metrics/download-runs.js`) and look with
+`node scripts/tools/brakes-week.js`: the blocks of the last 7 days by rule and system, how many on how many machines,
+how many commands were blocked more than once (someone insisted), how many went through afterwards with a signature,
+and the mark «mucho más en <system>» on a rule that blocks three times as much on one system as on the others. At the
+end it says which machines sent no news and which did not measure their brakes: nothing is known about those. What it
+finds goes to the batch as a ticket (a false positive, a rule nobody triggers) or as «nothing odd this week». The record
+does not say whether the person then did it by hand: a block with no signature and no retry was dropped or done another
+way.
+
 ## What goes to the owner
 
 Four things go to the owner, always the same ones:
@@ -187,7 +202,12 @@ copy sweep does not remove the copy of a session stopped in the last 72 hours (`
 changes that on the machine). If its folder is a slot, it takes it again in its name before launching
 it: if it had released it, it keeps working there, and free it would be given to another session. If another session
 already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
-`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
+`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. `--model <model>` resumes it with another model
+(for example, when the one it had ran out), with `claude --bg --resume` and `--model` changed, because `respawn` repeats
+the old one. Resumed, it comes back with another session number, and what was in the old one's name passes to the new
+one: `relaunch` names it successor of its short path (it adopts it with `marker.js adhoc adopt`, with the signature the
+owner already gave) and hands it its turn reservation. An owner's click does not pass: it was for the old session, and
+the new one asks for the box again (T-1553). The same holds when it resumes it with another mode. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
@@ -1166,6 +1186,11 @@ passes still counts.
 stop it, it still records the green run, says «las pruebas pasaron, pero…» with the reason and exits 1. Fix it before
 asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
 test that stops new platform names in the core.
+
+**On a high-risk short path, Fable reviews first.** In the harness repo, Fable's review runs before the reviewers and
+the pass, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
+saved without another round of reviewers and pass. A later fix in another lane, once the first one is saved, is measured
+from what was already reviewed, even if the pass left its paperwork uncommitted in the folder.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is

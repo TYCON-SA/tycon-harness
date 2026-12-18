@@ -1310,9 +1310,17 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   for (const rel of ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/safety-guard-pre.sh',
     'scripts/lib/ci-bypass.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
-    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js']) {
+    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js',
+    'scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
     const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
     assert.equal(r.value, true, `${rel} en el arnés: ${r.reason}`);
+  }
+  // 🔴 Falla con: los guiones que despliegan a producción fuera de lo grave: sin carril, su edición pasaba y la frenaba
+  // recién el guardar (T-1561)
+  const sinCarril = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js')).controlGraveSinCarril;
+  for (const rel of ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
+    const r = sinCarril(path.join(arnes, rel));
+    assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
   }
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
   for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {

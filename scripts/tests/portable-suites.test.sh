@@ -29,6 +29,9 @@
 #     a ese descriptor; lo usa test-changed.js para mostrar el avance mientras corre.
 #
 # Dice cuántas corrió: CERO portables es un rojo, no un verde (una lista sin `requiere` daría 0 y silencio).
+# Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
+# trae se nombra aparte, con cada caso y su motivo. En la CI, un pendiente cuyo motivo empieza con «no medido» es rojo: la
+# CI instala lo que la prueba necesita (shfmt, ESLint), y si igual no midió, algo de la CI no llegó.
 # Las entradas de agent-skills se declaran NO MEDIDAS si el árbol no está; nunca se cuentan como verdes.
 # Se excluye a sí misma (correrse adentro de sí misma sería infinito).
 # Costo: una segunda pasada de las portables (~600 suites, cerca de una hora con 4 en paralelo). Por eso NO está en suites.json
@@ -388,11 +391,53 @@ function avance(renglon) {
 // Fuera de la CI, con la carga de un minuto sobre los núcleos, un tope vencido no dice que la suite esté rota (T-1207):
 // devuelve la carga para decirla, o null si la máquina no está saturada o si es la CI (ahí el tope sigue siendo rojo).
 const EN_CI = ST ? (ST.isCI(process.env) || Boolean(process.env.TYCON_PUBLIC_CI_OUT)) : true;
+// para los pendientes vale sólo lo que declara el entorno: sin la librería, EN_CI da true por las dudas (un tope vencido
+// sigue siendo rojo), y eso pondría en rojo los pendientes de una persona
+const CI_DECLARADA = Boolean(process.env.TYCON_PUBLIC_CI_OUT) || (ST ? ST.isCI(process.env)
+  : ['CI', 'TF_BUILD', 'GITHUB_ACTIONS'].some((k) => !['', 'false', '0'].includes(String(process.env[k] || '').trim().toLowerCase())));
 function saturada() {
   if (EN_CI) return null;
   const c = ST.loadNow(process.env);
   return c > MAQUINA.nucleos ? Math.round(c * 100) / 100 : null;
 }
+
+/**
+ * Los casos pendientes (`t.todo`, `{ todo }`, `test.todo`) de una suite de node que salió verde: `{ n, casos }`. `n` sale
+ * del resumen de node:test («ℹ todo N», o «# todo N» en TAP; vale el último) y cada caso trae su motivo. node:test los
+ * cuenta como pasados y la suite sale 0: sin leerlos, un caso que no midió se contaba verde sin que nadie lo viera.
+ */
+const sinAnsi = (s) => String(s).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
+function pendientesNode(salida) {
+  const limpia = sinAnsi(salida);
+  const cuentas = [...limpia.matchAll(/^\s*(?:ℹ|#)\s*todo\s+(\d+)\s*$/gm)];
+  const n = cuentas.length ? Number(cuentas[cuentas.length - 1][1]) : 0;
+  if (!n) return { n: 0, casos: [] };
+  const casos = [];
+  // sólo hasta el resumen («ℹ tests N»): después, la lista «failing tests» repite el renglón de cada caso que falló
+  const resumenes = [...limpia.matchAll(/^\s*(?:ℹ|#)\s*tests\s+\d+\s*$/gm)];
+  const renglones = (resumenes.length ? limpia.slice(0, resumenes[resumenes.length - 1].index) : limpia).split('\n');
+  const spec = /^\s*[✔⚠]\s+([\s\S]+?)\s+\([\d.]+m?s\)\s+#\s+(.*)$/;
+  for (let i = 0; i < renglones.length; i++) {
+    // el informe de siempre: «✔ <caso> (1.2ms) # <motivo>», y «⚠» si el caso pendiente falló; TAP: «ok 3 - <caso> # TODO
+    // <motivo>», o «not ok» si falló, con el «#» del nombre escrito «\#»
+    let m = spec.exec(renglones[i]) || /^\s*(?:not\s+)?ok\s+\d+\s+-\s+(.+?)\s+#\s*TODO\b\s*(.*)$/i.exec(renglones[i]);
+    // un nombre de varios renglones: el informe de siempre lo parte, y el «(ms) # motivo» queda en uno de los siguientes
+    // (sólo si su primer renglón no cierra con su duración, y sin pasar al renglón de otro caso)
+    if (!m && /^\s*[✔⚠]\s+\S/.test(renglones[i]) && !/\([\d.]+m?s\)/.test(renglones[i])) {
+      for (let j = i + 1; j < Math.min(renglones.length, i + 6) && !m && !/^\s*[✔⚠✖ℹ▶﹣]/.test(renglones[j]); j++) {
+        m = spec.exec(renglones.slice(i, j + 1).join('\n'));
+        if (m) i = j;
+      }
+    }
+    if (m) casos.push({ caso: m[1].replace(/\\#/g, '#').replace(/\s*\n\s*/g, ' ').trim(), motivo: m[2].trim() });
+  }
+  return { n, casos };
+}
+// en la CI, un caso pendiente que dice que no midió («no medido: falta shfmt…») es rojo: la CI instala lo que la prueba
+// necesita, y si igual no midió, algo de la CI no llegó. Fuera de la CI es un pendiente nombrado, no un rojo
+const noMidio = (c) => /^no medid[oa]\b/i.test(c.motivo);
+const conPendientes = [];
+const recorte = (s, n) => Array.from(String(s)).slice(0, n).join('');
 
 /**
  * El motivo de cada caso rojo de una suite de node: el informe de node:test los junta al final, bajo «✖ failing tests:»,
@@ -544,8 +589,22 @@ function siguiente() {
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
       const cargaAlTerminar = agotado || (code === 0 && !agotado) || e.reintento ? null : saturada();
-      if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}`); avance(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}`); }
-      else if (cargaAlTerminar !== null) {
+      const pend = code === 0 && !agotado && /\.js$/.test(e.ruta) ? pendientesNode(salida) : { n: 0, casos: [] };
+      const sinMedir = pend.casos.filter(noMidio);
+      // en la CI, un pendiente que no pude leer (otro formato del informe) tampoco pasa callado: puede ser un «no medido»
+      if (pend.n > pend.casos.length) sinMedir.push({ caso: `${pend.n - pend.casos.length} caso(s) pendiente(s)`, motivo: 'no medido: no pude leer su renglón en la salida de la suite' });
+      if (code === 0 && !agotado && CI_DECLARADA && sinMedir.length) {
+        const primero = `${recorte(sinMedir[0].caso, 200)} # ${recorte(sinMedir[0].motivo, 200)}`;
+        rojas.push(`${e.ruta} (en la CI, ${sinMedir.length} caso(s) pendiente(s) que no midieron) — ${primero}`);
+        console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
+        avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
+      } else if (code === 0 && !agotado) {
+        verdes++;
+        const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
+        if (pend.n) conPendientes.push({ ruta: e.ruta, n: pend.n, casos: pend.casos });
+        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
+        avance(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
+      } else if (cargaAlTerminar !== null) {
         // roja con la máquina saturada: se repite una vez al final; un rojo de verdad falla las dos veces
         repetir.push({ ...e, reintento: true });
         console.log(`🔁 ${b} — salió roja (${retenida !== null ? 'salida retenida' : `exit ${code}`}) con la máquina saturada (carga ${cargaAlTerminar} en ${MAQUINA.nucleos} núcleos): la repito al final`);
@@ -618,7 +677,12 @@ function fin() {
   anotarTiempos();
   escribirCobertura();
   const corridas = verdes + rojas.length;
-  console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);
+  console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes${conPendientes.length ? ` (${conPendientes.length} con casos pendientes)` : ''} · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);
+  // las verdes con casos pendientes, nombradas: node:test los cuenta como pasados, y lo que no se midió no es verde
+  if (conPendientes.length) {
+    console.log('⏳ verdes con casos pendientes (no los midieron; en la CI, uno que dice «no medido» es rojo):');
+    for (const p of conPendientes) console.log(`   · ${p.ruta}: ${p.n} pendiente(s)${p.casos.length ? ` — ${p.casos.slice(0, 3).map((c) => `${recorte(c.caso, 120)} # ${recorte(c.motivo, 120)}`).join(' · ')}` : ''}`);
+  }
   if (rojas.length) {
     console.log('❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere` en suites.json (o la suite, si depende del HOME de quien la corre), nunca esta prueba:');
     for (const r of rojas) console.log(`   · ${r}`);
