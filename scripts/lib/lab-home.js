@@ -170,7 +170,8 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
   const home = path.join(dir, 'home');
   const repos = path.join(dir, 'repos');
-  const tmp = path.join(dir, 'tmp');
+  // `.tmp` y no `tmp`: varias pruebas ya arman su propia carpeta `tmp` en la casa
+  const tmp = path.join(dir, '.tmp');
   const gitconfig = path.join(dir, 'gitconfig');
   fs.mkdirSync(home);
   fs.mkdirSync(repos);
