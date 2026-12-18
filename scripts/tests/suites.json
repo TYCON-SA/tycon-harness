@@ -4822,7 +4822,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
+      "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Con la suspensión, el motivo de varios temas del carril delegado tampoco va al dueño (T-1567). Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
       "requiere": []

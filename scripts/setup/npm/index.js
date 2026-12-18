@@ -72,7 +72,9 @@ function once(target, headers, env) {
     c.on('connect', (res, socket) => {
       if (res.statusCode !== 200) { socket.destroy(); return reject(new Stop(1, `el proxy ${proxy.host} contestó ${res.statusCode} al túnel hacia ${target.host}. No bajé nada.`)); }
       const s = tls.connect(Object.assign({ socket, host: target.hostname }, net.isIP(target.hostname) ? {} : { servername: target.hostname })); s.on('error', fail);
-      go(Object.assign({}, base, { host: target.hostname, port, path: pathOf, createConnection: () => s }), https);
+      const slow = () => s.destroy(new Stop(1, `sin respuesta: ${target.host} no terminó el saludo TLS en 30 s. No bajé nada.`)); s.setTimeout(30000, slow);
+      // el pedido recibe el TLS ya saludado: con bytes del saludo sin leer, Node 24.24 lo corta con «socket hang up» (nodejs/node#68144)
+      s.once('secureConnect', () => { s.setTimeout(0, slow); go(Object.assign({}, base, { host: target.hostname, port, path: pathOf, createConnection: () => s }), https); });
     });
     c.on('timeout', () => c.destroy(new Stop(1, `el proxy ${proxy.host} no contestó en 30 s. No bajé nada.`)));
     c.on('error', (e) => reject(e instanceof Stop ? e : new Stop(1, `no pude hablar con el proxy ${proxy.host} (${e.code || e.message}). No bajé nada.`)));
@@ -185,7 +187,6 @@ async function run(argv, env, nodeVersion) {
     return launch('harness.js npx', process.execPath, [path.join(top, 'scripts', 'setup', 'harness.js'), 'npx', ...argv], { stdio: 'inherit', env: Object.assign({}, env, { TYCON_NPX_COMMIT: sha, TYCON_NPX_REPO: repo }, token ? { TYCON_GITHUB_TOKEN: token } : {}) }).status;   // el permiso viaja por el entorno: el instalador lo guarda
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { say(`no pude borrar la carpeta temporal ${tmp} (${e.code || e.message}): borrala a mano`); } }
 }
-
 /** El arranque; devuelve el código de salida (un `Stop` se dice y sale con su código). */
 async function main(argv, env = process.env, nodeVersion = process.versions.node) {
   try { return await run(argv, env, nodeVersion); } catch (e) {
@@ -195,5 +196,4 @@ async function main(argv, env = process.env, nodeVersion = process.versions.node
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => { process.exitCode = c; });
-
 module.exports = { main, get, proxyFor, tarCmd, NODE_FLOOR, REPO };

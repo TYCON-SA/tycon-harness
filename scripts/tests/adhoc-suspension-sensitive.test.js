@@ -10,6 +10,9 @@
  * sensible, y abrir el carril los mandaba al dueño porque el freno de edición del carril delegado no lo dejaba escribir
  * (T-1414); el de guardar tampoco. Los tres usaban su propia copia de la excepción, sólo para el instalador.
  *
+ * Con la suspensión, el motivo de varios temas o vago tampoco manda al dueño un camino corto delegado: lo firma la
+ * coordinadora (T-1567). Sin la delegación sigue pidiendo un solo tema.
+ *
  * Todo en proceso: la suspensión del perfil se reemplaza por una vigente en todos lados (las reglas que cubre son las
  * reales); las rutas son las de este repo o las de un repo de juguete con el mismo nombre.
  */
@@ -77,6 +80,103 @@ test('T3 LoSensibleDelInstalador_LaSuspensionLoSigueCubriendo', () => {
   }
 });
 
+// T4 MotivoDeVariosTemas_ConLaSuspension_NoVaAUnaPersona
+// 🔴 Falla con: mandarle al dueño, como cuadro, un camino corto delegado cuyo motivo nombra varias fichas o lleva «;»,
+//    con el modo suspendido vigente en el repo (T-1567).
+test('T4 MotivoDeVariosTemas_ConLaSuspension_NoVaAUnaPersona', () => {
+  for (const reason of ['arreglo de T-1567; T-1568', 'a, b y c', 'arreglos varios']) {
+    const texto = list.sinUnaPersona({ reason });
+    assert.match(String(texto), /lo abre una persona/, reason);
+    assert.strictEqual(list.negativaDelegada('motivo', texto), texto, `${reason}: sin la suspensión, una persona`);
+    assert.strictEqual(list.negativaDelegada('motivo', texto, { suspendida: { hasta: '2026-12-22' } }), null, reason);
+  }
+});
+
+// T5 LaSuspensionRigeSinRiesgo_PeroNoCubreLoSensibleDeProduccion
+// 🔴 Falla con: que la regla del motivo pida una ruta de riesgo alto para mirar la suspensión, o que la suspensión
+//    abra sin una persona una lista con un archivo sensible de producción.
+test('T5 LaSuspensionRigeSinRiesgo_PeroNoCubreLoSensibleDeProduccion', () => {
+  assert.deepStrictEqual(list.suspensionRigeEnLaLista([at('scripts/tests/adhoc-suspension-sensitive.test.js')]), { hasta: '2026-12-22' });
+  assert.deepStrictEqual(list.suspensionRigeEnLaLista([at('scripts/lib/owner-window.js')]), { hasta: '2026-12-22' });
+  assert.strictEqual(list.suspensionRigeEnLaLista([at(DE_PRODUCCION)]), null);
+  assert.strictEqual(list.suspensionRigeEnLaLista([]), null);
+});
+
+// T6 ElFrenoDelegaElMotivoDeVariosTemas_SoloPorDelegacion
+// 🔴 Falla con: que el freno y owner-next (owner-window.js pasaDelCupoDelegado) sigan mandando al dueño lo que el
+//    guion ya abre por delegación, o que lo de una pestaña sin permisos («hecho y avisado») deje de pedir un solo tema.
+test('T6 ElFrenoDelegaElMotivoDeVariosTemas_SoloPorDelegacion', (t) => {
+  // lo que ya cambió la rama de esta copia no entra: la medida es la de un pedido sobre una rama sin otros cambios
+  const BASE = require.resolve(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-base.js'));
+  const previa = require.cache[BASE];
+  const real = require(BASE);
+  require.cache[BASE] = { id: BASE, filename: BASE, loaded: true, exports: { ...real, medirLoPropio: () => ({ porRepo: {}, fallas: [] }), rutasDe: () => ({}) } };
+  t.after(() => { if (previa) require.cache[BASE] = previa; else delete require.cache[BASE]; });
+  const ow = require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'));
+  const pedido = JSON.stringify({ reason: 'cierra T-1567; T-1568', datos: 'sin-cambio', allowedFiles: ['scripts/tests/adhoc-suspension-sensitive.test.js'] });
+  const palabras = ['marker.js', 'adhoc', 'set', pedido];
+  assert.strictEqual(ow.pasaDelCupoDelegado(palabras, 5, ROOT, { porDelegacion: true }), null);
+  assert.match(String(ow.pasaDelCupoDelegado(palabras, 5, ROOT, { porDelegacion: false })), /varios temas/);
+});
+
+// T7 LaListaUnica_DiceQueLevantaLaSuspensionYQueSigueDelDueno
+// 🔴 Falla con: que la suspensión levante una negativa que es del dueño (pasar el tope, el tope delegado, lo que no se
+//    midió, el aviso), que deje de levantar una de la coordinadora, o que una clave sin declarar se levante.
+test('T7 LaListaUnica_DiceQueLevantaLaSuspensionYQueSigueDelDueno', () => {
+  const susp = { suspendida: { hasta: '2026-12-22' } };
+  const delDueno = Object.entries(list.NEGATIVAS_DELEGADAS).filter(([, n]) => n.conLaSuspension === 'persona').map(([k]) => k).sort();
+  assert.deepStrictEqual(delDueno, ['no-pude-saber', 'sin-aviso', 'sobre-cupo', 'tope-delegado']);
+  for (const [clave, n] of Object.entries(list.NEGATIVAS_DELEGADAS)) {
+    assert.ok(['coordinadora', 'persona'].includes(n.conLaSuspension), clave);
+    assert.ok(String(n.porque || '').length > 10, `${clave}: dice por qué`);
+    assert.strictEqual(list.negativaDelegada(clave, 'x'), 'x', `${clave}: sin la suspensión, la negativa sigue`);
+    assert.strictEqual(list.negativaDelegada(clave, 'x', susp), n.conLaSuspension === 'persona' ? 'x' : null, clave);
+    assert.strictEqual(list.negativaDelegada(clave, null, susp), null, `${clave}: sin negativa, nada`);
+  }
+  assert.strictEqual(list.negativaDelegada('clave-sin-declarar', 'x', susp), 'x', 'en duda, una persona');
+});
+
+// T8 TodaNegativaDelCaminoDelegado_PasaPorLaListaUnica
+// 🔴 Falla con: sumar al freno (owner-window.js pasaDelCupoDelegado) o al guion (marker-adhoc.js, el control antes de
+//    firmar por delegación) una negativa que decide sola, sin mirar la suspensión ni declarar que es del dueño; o usar
+//    una clave que la lista no declara. Es lo que pasó con el motivo de varios temas (T-1567).
+test('T8 TodaNegativaDelCaminoDelegado_PasaPorLaListaUnica', () => {
+  const fs = require('fs');
+  const leer = (rel) => fs.readFileSync(at(rel), 'utf8');
+  const cuerpo = (texto, inicio, fin) => {
+    const i = texto.indexOf(inicio);
+    assert.ok(i >= 0, `no encontré ${inicio}`);
+    const j = texto.indexOf(fin, i);
+    assert.ok(j > i, `no encontré el final de ${inicio}`);
+    return texto.slice(i, j);
+  };
+  const freno = cuerpo(leer('scripts/lib/owner-window.js'), 'function pasaDelCupoDelegado(', '\n}\n');
+  const guion = cuerpo(leer('skills/tycon-pipeline/scripts/lib/marker-adhoc.js'), 'const antes = (viaPedida, registro) => {', '\n    };\n');
+  const usadas = new Set();
+  for (const [nombre, texto, permitidas] of [
+    ['el freno', freno, [/falta la lista de archivos/]],
+    ['el guion', guion, [/^return null;?$/]],
+  ]) {
+    const deLaLista = new Set([...texto.matchAll(/const (\w+) = (?:L|LISTA)\.negativaDelegada\(/g)].map((m) => m[1]));
+    for (const m of texto.matchAll(/negativaDelegada\('([\w-]+)'/g)) usadas.add(m[1]);
+    const renglones = texto.split('\n').map((r) => r.trim()).filter((r) => r && !r.startsWith('//'));
+    for (const r of renglones) {
+      for (const m of r.matchAll(/return ([^;]*);?/g)) {
+        const dicho = m[1].trim();
+        if (dicho === 'null' || /negativaDelegada\(|sinMedir\(/.test(dicho)) continue;
+        if (deLaLista.has(dicho)) continue;
+        const motivos = [...dicho.matchAll(/motivo: (\w+) \}/g)].map((x) => x[1]);
+        if (motivos.length && motivos.every((x) => deLaLista.has(x))) continue;
+        if (permitidas.some((re) => re.test(dicho) || re.test(`return ${dicho};`))) continue;
+        assert.fail(`${nombre}: «return ${dicho.slice(0, 120)}» decide sin la lista única (adhoc-list.js negativaDelegada)`);
+      }
+    }
+  }
+  const declaradas = Object.keys(list.NEGATIVAS_DELEGADAS).sort();
+  assert.deepStrictEqual([...usadas].filter((k) => !declaradas.includes(k)), [], 'claves usadas sin declarar');
+  assert.deepStrictEqual(declaradas.filter((k) => !usadas.has(k)), [], 'claves declaradas que nadie usa');
+});
+
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 
@@ -101,9 +201,9 @@ function escenario(lista) {
   return { repo, state, carril };
 }
 
-// T4 FrenoDeEdicion_ConLaSuspension_EscribeLoSensibleDeLosControles
+// T9 FrenoDeEdicion_ConLaSuspension_EscribeLoSensibleDeLosControles
 // 🔴 Falla con: un carril abierto por delegación con la suspensión que después no deja escribir lo sensible de su lista.
-test('T4 FrenoDeEdicion_ConLaSuspension_EscribeLoSensibleDeLosControles', () => {
+test('T9 FrenoDeEdicion_ConLaSuspension_EscribeLoSensibleDeLosControles', () => {
   const { repo, state } = escenario(['scripts/lib/pending/pending.js', DE_PRODUCCION]);
   const ev = (rel) => io.evaluate({ filePath: path.join(repo, rel), sessionId: 'del', cwd: repo, via: 'Edit', stateDir: state, installedRoots: [] }).verdict;
   try {
@@ -116,9 +216,9 @@ test('T4 FrenoDeEdicion_ConLaSuspension_EscribeLoSensibleDeLosControles', () => 
   } finally { suspender(); }
 });
 
-// T5 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles
+// T10 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles
 // 🔴 Falla con: un carril abierto por delegación con la suspensión que después no deja guardar lo sensible de su lista.
-test('T5 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles', () => {
+test('T10 FrenoDeGuardar_ConLaSuspension_GuardaLoSensibleDeLosControles', () => {
   const lista = ['scripts/lib/pending/pending.js', 'scripts/tools/pending.js'];
   const { repo, state, carril } = escenario(lista);
   const medida = (rels) => ({ fallas: [], porRepo: { [repo]: { cambios: rels.map((ruta) => ({ ruta })), sinSeguir: [], anotados: [] } } });

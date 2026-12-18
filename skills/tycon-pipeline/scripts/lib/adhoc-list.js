@@ -468,6 +468,38 @@ function sinUnaPersona({ reason, harness = true } = {}) {
 }
 
 /**
+ * Las negativas del camino corto delegado: cada razón por la que lo abre una persona y no la coordinadora por delegación,
+ * con lo que hace el modo suspendido del perfil (approvals.suspended_until). `coordinadora`: con la suspensión vigente en
+ * el repo de la lista, lo firma la coordinadora (el dueño lo decidió el 15/12, T-1567). `persona`: sigue siendo del
+ * dueño aunque rija la suspensión, por lo que dice `porque`. Toda negativa del camino delegado pasa por
+ * `negativaDelegada`, en el freno (owner-window.js `pasaDelCupoDelegado`) y en el guion (marker-adhoc.js): la prueba de la
+ * familia (adhoc-suspension-sensitive.test.js) falla si aparece una que decide sola o una clave sin declarar.
+ */
+const NEGATIVAS_DELEGADAS = Object.freeze({
+  'riesgo-alto': { conLaSuspension: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
+  'de-fabrica': { conLaSuspension: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo' },
+  motivo: { conLaSuspension: 'coordinadora', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
+  'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
+  'otro-carril': { conLaSuspension: 'coordinadora', porque: 'ya hay otro camino corto delegado en el mismo repo' },
+  'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
+  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (T-1335)' },
+  'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
+  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
+});
+
+/**
+ * El texto de una negativa del camino delegado, o null si con la suspensión la firma la coordinadora. `clave`: una de
+ * `NEGATIVAS_DELEGADAS`; una sin declarar no se levanta nunca (en duda, una persona). `texto`: el de la negativa, o null
+ * si no aplica. `suspendida`: lo que midió la suspensión para esta lista (`suspensionRigeEnLaLista`, o
+ * `suspensionCubreLaLista` para el riesgo alto), o null.
+ */
+function negativaDelegada(clave, texto, { suspendida = null } = {}) {
+  if (!texto) return null;
+  const n = Object.prototype.hasOwnProperty.call(NEGATIVAS_DELEGADAS, clave) ? NEGATIVAS_DELEGADAS[clave] : null;
+  return n && n.conLaSuspension === 'coordinadora' && suspendida ? null : texto;
+}
+
+/**
  * La primera ruta de riesgo alto que nombra una lista ya normalizada (la regla de `risk-paths.js`, repo por repo), o
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
@@ -605,6 +637,21 @@ function suspensionCubreLaLista(lista, riesgo) {
   try {
     const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
+  } catch (_) { return null; }
+  // lo sensible que la suspensión no cubre (`sensibleFueraDeLaSuspension`) lo deja afuera `suspensionRigeEnLaLista`
+  return suspensionRigeEnLaLista(lista);
+}
+
+/**
+ * ¿El modo suspendido del perfil rige en todos los repos de la lista, sin un archivo sensible que no cubre
+ * (`sensibleFueraDeLaSuspension`)? `{ hasta }` o null. Es la
+ * medida de `suspensionCubreLaLista` sin el riesgo: la usan las negativas del camino delegado (`negativaDelegada`), que
+ * miran el pedido aunque la lista no tenga una ruta de riesgo alto. Lo que no se pudo leer es null: en duda, una persona.
+ */
+function suspensionRigeEnLaLista(lista) {
+  if (!Array.isArray(lista) || !lista.length) return null;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
     // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
@@ -1017,5 +1064,5 @@ module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, sensibleFueraDeLaSuspension, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
