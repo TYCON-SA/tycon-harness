@@ -89,7 +89,8 @@ function review({ switches = [], excluded = {}, gaps = [] }, { today, closes = [
   return { red, warnings, dated: escapes.length };
 }
 
-/** Las tres listas del árbol `root`: `{ ok: true, lists }` o `{ ok: false, error }`. El de Windows puede faltar. */
+/** Las tres listas del árbol `root`: `{ ok: true, lists }` o `{ ok: false, error }`. Una que falta es «no pude»: tomarla
+ * por vacía dejaría de mirar sin decirlo. */
 function readLists(root) {
   const sw = ES.leer({ ruta: path.join(root, SWITCHES) });
   if (!sw.ok) return { ok: false, error: `no pude leer ${SWITCHES}: ${sw.error}` };
@@ -100,23 +101,24 @@ function readLists(root) {
   } catch (e) {
     return { ok: false, error: `no pude leer ${EXCLUDED}: ${e.code || e.message}` };
   }
-  let gaps = [];
-  if (fs.existsSync(path.join(root, GAPS))) {
-    try {
-      gaps = JSON.parse(fs.readFileSync(path.join(root, GAPS), 'utf8')).gaps;
-      if (!Array.isArray(gaps)) throw new Error('no trae «gaps»');
-    } catch (e) {
-      return { ok: false, error: `no pude leer ${GAPS}: ${e.code || e.message}` };
-    }
+  let gaps;
+  try {
+    gaps = JSON.parse(fs.readFileSync(path.join(root, GAPS), 'utf8')).gaps;
+    if (!Array.isArray(gaps)) throw new Error('no trae «gaps»');
+  } catch (e) {
+    return { ok: false, error: `no pude leer ${GAPS}: ${e.code || e.message}` };
   }
   return { ok: true, lists: { switches: sw.entradas, excluded, gaps } };
 }
 
-/** Las fichas que declaran los commits del rango `<base>...<punta>`: `{ ok: true, closes }` o `{ ok: false, error }`. */
+/**
+ * Las fichas que declaran los commits del rango `<base>...<punta>`, también los de mezcla (el tablero cierra lo que
+ * declare cualquiera de ellos): `{ ok: true, closes }` o `{ ok: false, error }`.
+ */
 function closesOfRange(root, range) {
   const m = /^(.+?)\.\.\.(.+)$/.exec(String(range || ''));
   if (!m) return { ok: false, error: `--range pide <base>...<punta> y recibió «${range}»` };
-  const r = spawnSync('git', ['-C', root, 'log', '--no-merges', PR.LOG_FORMAT, `${m[1]}..${m[2]}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', root, 'log', PR.LOG_FORMAT, `${m[1]}..${m[2]}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) return { ok: false, error: `git log no listó el rango ${range}: ${String(r.stderr || r.error || '').trim().split('\n').pop()}` };
   return { ok: true, closes: PR.closesOf(PR.commitsOfLog(r.stdout).map((c) => c.message)) };
 }

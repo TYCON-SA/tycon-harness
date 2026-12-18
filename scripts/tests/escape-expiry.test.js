@@ -109,6 +109,9 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     fs.mkdirSync(path.join(repo, 'scripts', 'tests'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'scripts', 'lib', 'env-switches.json'), JSON.stringify({ entradas: [turnsOff('TYCON_A', { until: '2099-01-01', task: 'T-20' })] }));
     fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites-unlisted.json'), JSON.stringify({ suites: {} }));
+    const gaps = path.join(repo, 'scripts', 'tests', 'windows', 'known-gaps.json');
+    fs.mkdirSync(path.dirname(gaps), { recursive: true });
+    fs.writeFileSync(gaps, JSON.stringify({ gaps: [{ id: 'g1', closes: 'T-21' }] }));
     const env = { ...casa.env, GIT_AUTHOR_DATE: '2026-12-17T12:00:00Z', GIT_COMMITTER_DATE: '2026-12-17T12:00:00Z' };
     const git = (...a) => {
       const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-C', repo, ...a], { encoding: 'utf8', env, windowsHide: true });
@@ -120,15 +123,42 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     git('commit', '-qm', 'base');
     const base = git('rev-parse', 'HEAD');
     git('commit', '-q', '--allow-empty', '-m', 'arreglo\n\nCierra: T-20');
+    const arreglo = git('rev-parse', 'HEAD');
+    // una mezcla del pedido que declara otra ficha: también cuenta
+    git('checkout', '-q', '-b', 'lado', base);
+    git('commit', '-q', '--allow-empty', '-m', 'del costado');
+    git('checkout', '-q', '-');
+    git('merge', '-q', '--no-ff', 'lado', '-m', 'mezcla\n\nCierra: T-21');
     const run = (...a) => spawnSync(process.execPath, [SCRIPT, '--root', repo, ...a], { encoding: 'utf8', env, windowsHide: true });
 
     const sinRango = run();
     assert.equal(sinRango.status, 0, sinRango.stdout + sinRango.stderr);
     assert.match(sinRango.stdout, /escape-expiry: 1 escapes con fecha; 0 por vencer; 0 en rojo/);
 
-    const conRango = run('--range', `${base}...HEAD`);
+    const conRango = run('--range', `${base}...${arreglo}`);
     assert.equal(conRango.status, 1, conRango.stdout + conRango.stderr);
     assert.match(conRango.stdout, /❌ escape-expiry: variable TYCON_A: el pedido cierra su ficha T-20/);
+
+    const conMezcla = run('--range', `${arreglo}...HEAD`);
+    assert.equal(conMezcla.status, 1, conMezcla.stdout + conMezcla.stderr);
+    assert.match(conMezcla.stdout, /❌ escape-expiry: hueco de Windows g1: el pedido cierra su ficha T-21/);
+
+    const malEscrito = run('--range', base);
+    assert.equal(malEscrito.status, 2, malEscrito.stdout + malEscrito.stderr);
+    assert.match(malEscrito.stdout, /no pude correr: --range pide <base>\.\.\.<punta>/);
+
+    const sinCommit = run('--range', `${'0'.repeat(40)}...HEAD`);
+    assert.equal(sinCommit.status, 2, sinCommit.stdout + sinCommit.stderr);
+    assert.match(sinCommit.stdout, /no pude correr: git log no listó el rango/);
+
+    fs.writeFileSync(gaps, '{');
+    const huecosRotos = run();
+    assert.equal(huecosRotos.status, 2, huecosRotos.stdout + huecosRotos.stderr);
+    assert.match(huecosRotos.stdout, /no pude leer scripts\/tests\/windows\/known-gaps\.json/);
+    fs.rmSync(gaps);
+    const sinHuecos = run();
+    assert.equal(sinHuecos.status, 2, 'sin la lista de huecos no mira: no es verde');
+    fs.writeFileSync(gaps, JSON.stringify({ gaps: [] }));
 
     fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites-unlisted.json'), '{');
     const roto = run();
