@@ -838,6 +838,7 @@ function delArreglo(palabras, topes = null, { cwd = null, casa, sesion = null } 
   const cupo = conNumero ? `hasta ${Number(p.maxFiles)} archivos de implementación, sin pruebas ni guías` : `el cupo de la organización (${maximo} archivos de implementación, o el que ya tenía)`;
   const datos = { 'sin-cambio': 'La sesión declara que no cambia de dónde salen los datos ni quién los ve', cambian: 'La sesión declara que cambia de dónde salen los datos o quién los ve' }[p.datos];
   const r = reposDelPedido(palabras, p, { cwd, casa, sesion });
+  if (r && r.problema) return { error: `no puedo armar el cuadro del camino corto: ${r.problema}` };
   // con más de un repo, lo primero que lee el dueño son los repos y cuántos archivos de cada uno. Sin «:», que es donde
   // el cuadro corta el renglón al achicarse: los repos quedan a la vista
   const nombres = r ? r.repos.map((x) => `${x.nombre} (${x.archivos})`) : [];
@@ -853,36 +854,34 @@ function delArreglo(palabras, topes = null, { cwd = null, casa, sesion = null } 
 }
 
 /**
- * Los repos de la lista de un `adhoc set`, resuelta contra la misma carpeta que el guion (marker-adhoc.js), así el sello
- * nombra los archivos que el guion abre: `--repo <carpeta>` si la trae; con `--for-session` de otra sesión, la carpeta de
- * trabajo de ésa; y si no, o con `--for-session` de la sesión que corre el pedido (`sesion`), la del pedido (`cwd`).
- * `{ repos: [{ nombre, raiz, archivos }], resueltos, archivos, hermanos }`, con `resueltos` las rutas reales de la lista,
- * o null si no se puede resolver.
+ * Los repos de la lista de un `adhoc set`, resuelta contra la misma carpeta que el guion (adhoc-list.js
+ * `carpetaDeLaLista`), así el sello nombra los archivos que el guion abre.
+ * `{ repos: [{ nombre, raiz, archivos }], resueltos, archivos, hermanos }`, con `resueltos` las rutas reales de la lista;
+ * `{ problema }` si la carpeta no se sabe y el guion no abriría nada; o null si no hay lista o no se puede resolver.
  */
 function reposDelPedido(palabras, p, { cwd, casa, sesion = null }) {
   if (!Array.isArray(p.allowedFiles) || !p.allowedFiles.length) return null;
   const lib = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
   try {
     const L = require(path.join(lib, 'adhoc-list.js'));
-    const i = palabras.indexOf('--for-session');
-    const j = palabras.indexOf('--repo');
-    const repo = j >= 0 && palabras[j + 1] ? palabras[j + 1] : null;
-    const pedida = i >= 0 && palabras[i + 1] ? palabras[i + 1] : null;
-    // `--repo` gana, como en el guion; relativo, sólo contra la carpeta conocida del pedido. Con `--for-session` de otra
-    // sesión, la carpeta de ésa; sin ubicarla, la del pedido: el guion no abre la de otra sin ubicar, y la propia la abre
-    // en la carpeta del proceso. Con `--for-session` de la sesión que corre el pedido, la del pedido, como el guion
-    const carpeta = repo ? (path.isAbsolute(repo) ? path.resolve(repo) : cwd ? path.resolve(cwd, repo) : null)
-      : pedida && pedida !== sesion ? L.carpetaDeLaSesion({ casa: casa || require('os').homedir(), sesion: pedida }) || cwd : cwd;
-    if (!carpeta) return null;
+    // la misma función que el guion: si ella no sabe la carpeta (otra sesión sin ubicar, un --repo que no es carpeta),
+    // el guion no abre nada y el cuadro no ofrece firmar. Sin la carpeta del pedido, la huella va sin los repos
+    const f = L.carpetaDeLaLista({ palabras, sesion, cwd, casa: casa || require('os').homedir() });
+    if (f.problema) return f.sinPedido ? null : { problema: f.problema };
+    const carpeta = f.carpeta;
     const n = L.normalizar(p.allowedFiles, { cwd: carpeta });
-    if (!n.lista) return null;
+    // una lista mal formada la rechaza el guion con este mismo motivo: el cuadro no ofrece una firma que no abre nada
+    if (!n.lista) return { problema: n.problema || 'la lista de archivos no se pudo resolver' };
     const RG = require(path.join(lib, 'repo-group.js'));
     const repos = L.reposDeLaLista(n.lista).map((raiz) => ({
       raiz, nombre: n.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz),
       archivos: n.lista.filter((f) => f.startsWith(raiz + path.sep)).length,
     }));
     return { repos, resueltos: n.lista, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
-  } catch (_) { return null; }
+  } catch (e) {
+    // no poder resolver la lista no es lo mismo que no tener lista: sin las rutas reales, el cuadro no ofrece firmar
+    return { problema: `no pude resolver la lista (${String((e && e.message) || e).slice(0, 200)})` };
+  }
 }
 
 /** El valor de una bandera de las palabras del comando (`--changed <texto>`), o null. */

@@ -161,7 +161,9 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
       if (r >= 0) {
         const dir = comoLaCoordinadora[r + 1];
         if (!dir) return sinCarpeta;
-        if (!path.isAbsolute(dir)) {
+        // `~/…` va contra la casa, como lo arma el comando delegado (signature-list.js `carpetaDelRepo`), no contra cwd
+        if (dir === '~' || dir.startsWith('~/')) comoLaCoordinadora[r + 1] = path.join(casa || require('os').homedir(), dir.slice(1));
+        else if (!path.isAbsolute(dir)) {
           if (!cwd) return sinCarpeta;
           comoLaCoordinadora[r + 1] = path.resolve(cwd, dir);
         }
