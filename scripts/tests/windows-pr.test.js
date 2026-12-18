@@ -521,7 +521,7 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
   assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
   for (const sc of W.BRAKE_SCENARIOS) assert.strictEqual(W.modeFor(sc, 'block'), 'warn', sc);
   for (const sc of ['install-pwsh', 'edges', W.SUITE_SCENARIOS[0]]) assert.strictEqual(W.modeFor(sc, 'block'), 'block', sc);
-  // una roja de los frenos anotada con su ficha avisa; una nueva también avisa (modo warn), y queda en el reporte
+  // una roja de los frenos anotada con su ficha avisa; con el ci.yml en `warn`, una nueva también avisa y queda en el reporte
   const list = W.readKnown();
   assert.ok(list.known, list.problem);
   const r = W.newReport(W.BRAKE_SCENARIOS[0], W.modeFor(W.BRAKE_SCENARIOS[0], 'block'));
@@ -538,6 +538,126 @@ test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; la
     assert.strictEqual(k.scenario, 'suites');
     assert.ok(W.BRAKE_SUITES.test(k.step.replace(/^suite:/, '')), k.step);
   }
+});
+
+// 🔴 Falla con: las suites de los frenos en puro aviso. Una suite roja que nadie anotó dejaba el trabajo en verde y
+// entraba a main sin verse (bash-gate-decision-memo y prod-guard-production-named-globs, rojas en cada ejecución)
+test('T19b @fix-T-1544 en las suites de los frenos una roja sin anotar frena; la anotada, la cortada en su tope y la anotación que sobra avisan', () => {
+  const brake = W.BRAKE_SCENARIOS[0];
+  // sólo donde el escenario avisa por WARN_UNTIL_GREEN y el ci.yml pidió frenar
+  assert.deepStrictEqual([W.newBlocks(brake, 'block'), W.newBlocks(brake, 'warn'), W.newBlocks('edges', 'block'), W.newBlocks(W.SUITE_SCENARIOS[0], 'block')], [true, false, false, false]);
+  const list = W.readKnown();
+  assert.ok(list.known, list.problem);
+  const KNOWN_RED = ['suite:bash-write-nested.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49'];
+  const build = (...steps) => {
+    const r = W.newReport(brake, W.modeFor(brake, 'block'), { newBlocks: W.newBlocks(brake, 'block') });
+    for (const s of steps) W.step(r, ...s);
+    W.step(r, 'portable-suites', 'ok', '18 corridas');
+    return r;
+  };
+  const verdictOf = (r) => W.verdict(r, { known: list.known, isWin: true });
+  // la anotada sola: avisa, como siempre
+  const known = verdictOf(build(KNOWN_RED));
+  assert.deepStrictEqual([known.code, known.knownFindings.length, known.findings.length], [0, 1, 0]);
+  // una que corrió y falló sin anotación: rojo, y el reporte lo dice sin llamarlo «modo block»
+  const fresh = build(KNOWN_RED, ['suite:bash-gate-decision-memo.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-gate-decision-memo.test.js (exit 1) — ✖ ConstanciasTocadas']);
+  const v = verdictOf(fresh);
+  assert.deepStrictEqual([v.code, v.findings.map((f) => f.id)], [1, ['suite:bash-gate-decision-memo.test.js']]);
+  assert.match(W.renderMarkdown(fresh, v), /❌ 1 hallazgo\(s\) nuevo\(s\), sin anotar: frenan aunque el escenario avise/);
+  // la anotada con otra firma (su anotación tapa la salida con error, no un corte) cuenta como nueva
+  assert.strictEqual(verdictOf(build(['suite:bash-gate-clock.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-gate-clock.test.js — terminó (exit 0) pero su salida seguía abierta'])).code, 1);
+  // el corredor rojo sin ninguna suite roja también es nuevo
+  const runner = W.newReport(brake, 'warn', { newBlocks: true });
+  W.step(runner, 'portable-suites', 'finding', '18 corridas · 18 verdes\nuna suite cambió el árbol');
+  assert.strictEqual(verdictOf(runner).code, 1);
+  // cortada en su tope: no midió, y con la máquina lenta le pasa a una sana. Avisa, sola o con una anotada
+  const cut = ['suite:jq-carriage-return.test.js', 'finding', 'tests/jq-carriage-return.test.js (se agotó el tope de 600s; seguían vivos: node)'];
+  assert.deepStrictEqual([verdictOf(build(cut)).code, verdictOf(build(KNOWN_RED, cut)).code, verdictOf(build(cut)).findings.length], [0, 0, 1]);
+  // y no tapa a la que sí falló
+  assert.strictEqual(verdictOf(build(cut, ['suite:bash-gate-t1504.test.js', 'finding', 'tycon-pipeline/scripts/tests/bash-gate-t1504.test.js (exit 1)'])).code, 1);
+  // una anotada que dio verde: la anotación sobra y se dice, sin frenar
+  const stale = verdictOf(build(['suite:bash-write-nested.test.js', 'ok', 'bash-write-nested.test.js dio verde']));
+  assert.deepStrictEqual([stale.code, stale.staleBlocks.length], [0, 1]);
+  // sin `new_blocks` (el ci.yml en `warn`) nada de esto frena
+  const warned = W.newReport(brake, W.modeFor(brake, 'warn'), { newBlocks: W.newBlocks(brake, 'warn') });
+  W.step(warned, 'suite:bash-gate-decision-memo.test.js', 'finding', 'x.test.js (exit 1)');
+  W.step(warned, 'portable-suites', 'ok', '18 corridas');
+  assert.strictEqual(verdictOf(warned).code, 0);
+});
+
+// 🔴 Falla con: frenar a la primera. En Windows Node a veces se cae al arrancar (salida 3221225477) y una suite sana sale
+// roja esa vez: sin la segunda ejecución, una caída suelta sacaría de la cola un pedido sano
+test('T19c @fix-T-1544 una roja sin anotar se corre otra vez, sola, antes de frenar: la que pasa avisa como intermitente', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const brake = W.BRAKE_SCENARIOS[0];
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-retry-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const only = ['tycon-pipeline/scripts/tests/bash-gate-crash.test.js', 'tests/prod-guard-broken.test.js', 'tycon-pipeline/scripts/tests/bash-write-nested.test.js', 'tests/jq-carriage-slow.test.js', 'tests/safety-guard-fine.test.js'];
+  const known = [{ scenario: 'suites', step: 'suite:bash-write-nested.test.js', task: 'T-1108', why: 'x', match: '^\\S+ \\(exit \\d+\\)' }];
+  const summary = (red) => [`suites-portables: 5 corridas · ${5 - red.length} verdes · ${red.length} rojas · 0 no medidas · 61s con 4 a la vez`,
+    ...(red.length ? ['❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere`…', ...red.map((l) => `   · ${l}`)] : [])];
+  const first = ['✅ safety-guard-fine.test.js (2s)', ...summary([
+    'tycon-pipeline/scripts/tests/bash-gate-crash.test.js (exit 1) — ✖ T4',
+    'tests/prod-guard-broken.test.js (exit 1) — ✖ T1',
+    'tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49',
+    'tests/jq-carriage-slow.test.js (se agotó el tope de 600s; seguían vivos: node)',
+  ])].join('\n');
+  const second = ['✅ bash-gate-crash.test.js (3s)', ...summary(['tests/prod-guard-broken.test.js (exit 1) — ✖ T1'])].join('\n');
+  const result = (stdout, code) => ({ code, stdout, out: stdout, ms: 5, timedOut: false });
+  // las dos que frenarían, y sólo ellas: ni la anotada ni la cortada en su tope
+  assert.deepStrictEqual(W.freshReds(W.suitesOutcome(first).red, known).map((x) => x.name), ['bash-gate-crash.test.js', 'prod-guard-broken.test.js']);
+  const asked = [];
+  const run = async (cmd, args, o) => { asked.push([o.env.TYCON_PORTABLE_ONLY, o.env.TYCON_PORTABLE_PARALLEL]); return asked.length === 1 ? result(first, 1) : result(second, 1); };
+  const r = W.newReport(brake, 'warn', { newBlocks: true });
+  await W.scenarioSuites(r, work, { i: 1, n: 4, only }, known, { run });
+  // la segunda ejecución corre sólo las dos, de a una
+  assert.deepStrictEqual(asked, [[only.join(','), '4'], ['tycon-pipeline/scripts/tests/bash-gate-crash.test.js,tests/prod-guard-broken.test.js', '1']]);
+  assert.deepStrictEqual(r.steps.filter((s) => s.status === 'finding').map((s) => s.id).sort(), ['suite:bash-write-nested.test.js', 'suite:jq-carriage-slow.test.js', 'suite:prod-guard-broken.test.js']);
+  assert.deepStrictEqual(r.suites.flaky.map((x) => x.name), ['bash-gate-crash.test.js']);
+  const v = W.verdict(r, { known, isWin: true });
+  assert.deepStrictEqual([v.code, v.findings.filter((f) => !/tope/.test(f.detail)).map((f) => f.id)], [1, ['suite:prod-guard-broken.test.js']]);
+  assert.match(W.renderMarkdown(r, v), /⚠️ intermitente: bash-gate-crash\.test\.js falló y, ejecutada otra vez sola, pasó/);
+  // si la que quedaba también pasa sola, el trabajo sale verde y las dos quedan dichas
+  const both = W.newReport(brake, 'warn', { newBlocks: true });
+  let calls = 0;
+  await W.scenarioSuites(both, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return calls === 1 ? result(first, 1) : result(['✅ bash-gate-crash.test.js (3s)', '✅ prod-guard-broken.test.js (4s)', ...summary([])].join('\n'), 0); } });
+  assert.deepStrictEqual([W.verdict(both, { known, isWin: true }).code, both.suites.flaky.length], [0, 2]);
+  // una segunda ejecución que no llega a su renglón final no perdona nada
+  const cut = W.newReport(brake, 'warn', { newBlocks: true });
+  calls = 0;
+  await W.scenarioSuites(cut, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return calls === 1 ? result(first, 1) : result('❌ suites-portables: no quedó node en el PATH armado', 1); } });
+  assert.deepStrictEqual([W.verdict(cut, { known, isWin: true }).code, cut.suites.flaky, cut.steps.filter((s) => s.status === 'finding').length], [1, [], 4]);
+  // tampoco una cortada por su tope, ni una donde las dos pasan y el corredor sale rojo igual (una suite cambió el árbol)
+  const greens = ['✅ bash-gate-crash.test.js (3s)', '✅ prod-guard-broken.test.js (4s)', ...summary([])].join('\n');
+  for (const bad of [Object.assign(result(greens, 0), { timedOut: true }), result(`${greens}\n❌ suites-portables: una suite cambió skills/…`, 1)]) {
+    const kept = W.newReport(brake, 'warn', { newBlocks: true });
+    calls = 0;
+    await W.scenarioSuites(kept, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return calls === 1 ? result(first, 1) : bad; } });
+    assert.deepStrictEqual([W.verdict(kept, { known, isWin: true }).code, kept.suites.flaky], [1, []]);
+  }
+  // si en la PRIMERA ejecución el corredor avisó que una suite cambió el árbol, perdonar las rojas no lo tapa
+  const tree = W.newReport(brake, 'warn', { newBlocks: true });
+  calls = 0;
+  const crashOnly = ['✅ safety-guard-fine.test.js (2s)', ...summary(['tycon-pipeline/scripts/tests/bash-gate-crash.test.js (exit 1) — ✖ T4']), '❌ suites-portables: una suite cambió skills/…', '   · apareció: /x/skills/y.txt'].join('\n');
+  await W.scenarioSuites(tree, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return calls === 1 ? result(crashOnly, 1) : result(['✅ bash-gate-crash.test.js (3s)', ...summary([])].join('\n'), 0); } });
+  const treeVerdict = W.verdict(tree, { known, isWin: true });
+  assert.deepStrictEqual([treeVerdict.code, treeVerdict.findings.map((f) => f.id), tree.suites.flaky.length], [1, ['portable-suites'], 1]);
+  // tampoco lo tapa una roja anotada sola, sin nada que correr otra vez (revisión de Opus)
+  const treeKnown = W.newReport(brake, 'warn', { newBlocks: true });
+  calls = 0;
+  const nestedOnly = ['✅ safety-guard-fine.test.js (2s)', ...summary(['tycon-pipeline/scripts/tests/bash-write-nested.test.js (exit 1) — ✖ T49']), '❌ suites-portables: una suite cambió skills/…', '   · apareció: /x/skills/y.txt'].join('\n');
+  await W.scenarioSuites(treeKnown, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return result(nestedOnly, 1); } });
+  const treeKnownVerdict = W.verdict(treeKnown, { known, isWin: true });
+  assert.deepStrictEqual([calls, treeKnownVerdict.code, treeKnownVerdict.findings.map((f) => f.id)], [1, 1, ['portable-suites']]);
+  // una roja que no es de esta parte no se puede correr sola: queda roja, sin segunda ejecución
+  const other = W.newReport(brake, 'warn', { newBlocks: true });
+  calls = 0;
+  await W.scenarioSuites(other, work, { i: 1, n: 4, only: ['tests/safety-guard-fine.test.js'] }, known, { run: async () => { calls += 1; return result(first, 1); } });
+  assert.deepStrictEqual([calls, W.verdict(other, { known, isWin: true }).code], [1, 1]);
+  // sin `new_blocks` nada frena, y no hay segunda ejecución
+  const plain = W.newReport(brake, 'warn');
+  calls = 0;
+  await W.scenarioSuites(plain, work, { i: 1, n: 4, only }, known, { run: async () => { calls += 1; return result(first, 1); } });
+  assert.deepStrictEqual([calls, W.verdict(plain, { known, isWin: true }).code], [1, 0]);
 });
 
 test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida cortada no mide y la firma de las anotadas es la salida de la suite', () => {
