@@ -101,6 +101,7 @@
 /scripts/ci/windows-pr.js @TYCON-SA/harness-owners
 /scripts/ci/windows-rehearsal.js @TYCON-SA/harness-owners
 /scripts/controls-bench/advisor-runner.js @TYCON-SA/harness-owners
+/scripts/controls-bench/detach-hook.js @TYCON-SA/harness-owners
 /scripts/controls-bench/guide-runner.js @TYCON-SA/harness-owners
 /scripts/controls-bench/hook-debt.json @TYCON-SA/harness-owners
 /scripts/controls-bench/isolation.js @TYCON-SA/harness-owners

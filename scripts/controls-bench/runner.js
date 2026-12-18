@@ -217,6 +217,69 @@ const toSlash = (p) => String(p).replace(/\\/g, '/');
 class NotMeasured extends Error {}
 const missingGitBash = (shell) => new NotMeasured(`NO MEDIDO: falta Git for Windows — ${shell.reason}`);
 
+// 🔴 El gancho corre FUERA del árbol de procesos de quien corre el banco, como en la CI. La ventana de permiso
+// (lib/owner-window.js) busca a la herramienta —claude, codex— entre los procesos de arriba del freno: en la CI no está y
+// la firma va «a la terminal», que es lo que esperan los casos. Corrido desde una sesión (el guardado, una sesión de
+// trabajo), el gancho colgaba de ella: la ventana la encontraba y el mismo caso pedía la ventana o daba otro cartel. Así
+// salían 19 casos de firmas rojos en una Mac y verdes en la CI, sin un defecto detrás. Un proceso intermedio deja al
+// gancho huérfano y se va; el gancho espera a que se haya ido (así ya cuelga del sistema cuando mira para arriba) y deja
+// su salida, su error y su código en archivos. Lo hace `detach-hook.js` con el mismo node que corre el banco y sin
+// shell: el PATH de un caso puede ser una carpeta de enlaces sin `sleep` ni `mv`, y ninguna ruta del caso pasa por un
+// intérprete de comandos. En Windows un huérfano no cambia de padre, y el gancho se lanza como siempre.
+// Red: bench-portable.test.js, Bench_FueraDelArbol.
+const DESPRENDER = path.join(__dirname, 'detach-hook.js');
+
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** ¿`bin` se puede lanzar con ese PATH? Lo que `spawnSync` diría con ENOENT, dicho antes de dejar al gancho huérfano. */
+function lanzable(bin, env) {
+  const ejecutable = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch (_) { return false; } };
+  if (bin.includes('/')) return ejecutable(bin);
+  return String((env && env.PATH) || '').split(':').filter(Boolean).some((d) => ejecutable(path.join(d, bin)));
+}
+
+/**
+ * Lanza el gancho como `spawnSync(bin, args, opciones)` y devuelve lo mismo (`status`, `stdout`, `stderr`, `error`), con el
+ * gancho fuera del árbol de quien corre el banco. El corte por tiempo da `ETIMEDOUT` y mata al gancho y a sus hijos; un
+ * intérprete que no está da `ENOENT`, como antes.
+ */
+function lanzarGancho(bin, args, opciones, ctx) {
+  if (platformOf(ctx) === 'win32') return spawnSync(bin, args, opciones);
+  const sinLanzar = (code, detalle) => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error(`spawnSync ${bin} ${detalle || code}`), { code, path: bin }) });
+  if (!lanzable(bin, opciones.env)) return sinLanzar('ENOENT');
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+  const dir = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-lanza-'));
+  const [e, o, r, c] = ['entrada', 'salida', 'error', 'codigo'].map((n) => path.join(dir, n));
+  try {
+    fs.writeFileSync(e, opciones.input == null ? '' : opciones.input);
+    const madre = spawnSync(process.execPath, [DESPRENDER, 'madre', e, o, r, c, bin, ...args],
+      { cwd: opciones.cwd, env: opciones.env, stdio: 'ignore', detached: true, timeout: 10000 });
+    if (madre.error) return sinLanzar(madre.error.code || 'EIO', madre.error.message);
+    // el ayudante que no arrancó (no está al lado del corredor, o no carga) no deja código: se dice ya, sin esperar el tope
+    if (madre.status !== 0) return sinLanzar('EIO', `el ayudante ${path.basename(DESPRENDER)} salió con ${madre.status == null ? madre.signal : madre.status}`);
+    const hasta = Date.now() + (opciones.timeout || 20000);
+    for (;;) {
+      const codigo = leer(c);
+      if (/^\d+\n$/.test(codigo)) return { status: Number(codigo), stdout: leer(o), stderr: leer(r), error: undefined };
+      if (Date.now() >= hasta) break;
+      dormir(10);
+    }
+    // el gancho y sus hijos comparten el grupo de la madre (`detached`): se van todos, y se espera a que el sistema los
+    // haya recogido (unos milisegundos), así el corredor no vuelve con el gancho todavía a la vista. Como corre en otra
+    // sesión, cortar el banco con Ctrl-C no lo alcanza: un gancho colgado vive hasta que termina solo
+    try { process.kill(-madre.pid, 'SIGKILL'); } catch (_) { /* ya no estaba */ }
+    const recogido = Date.now() + 2000;
+    for (;;) {
+      try { process.kill(-madre.pid, 0); } catch (_) { break; }
+      if (Date.now() >= recogido) break;
+      dormir(10);
+    }
+    return { status: null, stdout: leer(o), stderr: leer(r), error: Object.assign(new Error(`spawnSync ${bin} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 let shellOfThisMachine = null;
 /** El bash con que el banco prepara los casos y corre los hooks `.sh`: `{ path, source, reason }` de `findGitBash()`. */
 function benchShell(ctx) {
@@ -706,7 +769,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
       timeout: (caseDef.timeout_s || 20) * 1000,
       env: hookEnv({ sandbox, vars, hookDef, caseDef, bash: script.endsWith('.sh'), ctx }),
     };
-    res = spawnSync(bin, [...pre], opciones);
+    res = lanzarGancho(bin, [...pre], opciones, ctx);
     // 🔴 Un TIEMPO AGOTADO no es "el control falló": es "no pude medirlo". Contarlo como rojo y como regresión vs la
     // línea de base haría que, como el corte son 20 s por caso, bastara con que la máquina estuviera cargada —la
     // corrida completa son cientos de casos, y el dev suele estar trabajando— para que dos casos del grabador de
@@ -716,7 +779,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // reintento del registro de avisos) y recién ahí se declara NO MEDIDO, que no es verde ni
     // rojo: es su propio estado, contado y dicho aparte.
     if (res.error && res.error.code === 'ETIMEDOUT') {
-      res = spawnSync(bin, [...pre], opciones);
+      res = lanzarGancho(bin, [...pre], opciones, ctx);
       if (res.error && res.error.code === 'ETIMEDOUT') {
         return {
           pass: false,
@@ -1174,7 +1237,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
+module.exports = { runCase, lanzarGancho, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso
