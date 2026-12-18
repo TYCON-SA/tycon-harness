@@ -6622,6 +6622,12 @@
       "requiere": []
     },
     {
+      "__nota": "el hook de arranque de Codex lanza su respaldo de PowerShell por cmd start, que en Windows corre aunque el hook salga enseguida (pwsh desprendido no corre): la forma del lanzamiento con Windows inyectado y, en un Windows de verdad, que el guion corre.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-startup.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el banco de controles en la CI de Windows: --part reparte los casos sin repetir ni perder ninguno, --launch arma el lanzamiento por PowerShell 7 y por el bash de Git como lo hace el asistente, --one-per-guard corre un caso por freno y cuenta los frenos medidos, un caso que frena en Linux y no en Windows da rojo, y un hueco de Windows tapa sólo con su motivo y lo que lo cierra. Windows se inyecta: corre en cualquier sistema.",
       "raiz": "arnes",
       "ruta": "tests/bench-windows-ci.test.js",
