@@ -844,8 +844,9 @@ function delArreglo(palabras, topes = null, { cwd = null, casa } = {}) {
   const enRepos = nombres.length > 1 ? ` en ${nombres.length} repos, ${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]},` : '';
   return {
     queHace: [`Abre un arreglo rápido${enRepos} sin historia, con ${cupo}`, ...(datos ? [datos] : [])],
-    // los repos resueltos y su raíz real van en la huella: con otros repos, el click dado antes no vale
-    fuente: r && r.hermanos ? `${palabras[3]}\n${r.repos.map((x) => `${x.nombre}\t${x.raiz}`).join('\n')}` : palabras[3],
+    // los repos resueltos y los archivos con su ruta real van siempre en la huella, también con un solo repo: la lista es
+    // relativa, y el mismo pedido desde otro repo u otra carpeta abre otros archivos, y es otra aprobación (T-1408)
+    fuente: r ? [palabras[3], ...r.repos.map((x) => `${x.nombre}\t${x.raiz}`), ...r.resueltos].join('\n') : palabras[3],
     cita: String(p.reason || '') || null,
     ...(r && r.repos.length > 1 ? { archivos: r.archivos } : {}),
   };
@@ -853,7 +854,8 @@ function delArreglo(palabras, topes = null, { cwd = null, casa } = {}) {
 
 /**
  * Los repos de la lista de un `adhoc set`, resuelta contra la carpeta del pedido (la de la sesión destino con
- * `--for-session`): `{ repos: [{ nombre, raiz, archivos }], archivos, hermanos }`, o null si no se puede resolver.
+ * `--for-session`, o la de `--repo`, como la resuelve el guion): `{ repos: [{ nombre, raiz, archivos }], resueltos,
+ * archivos, hermanos }`, con `resueltos` las rutas reales de la lista, o null si no se puede resolver.
  */
 function reposDelPedido(palabras, p, { cwd, casa }) {
   if (!Array.isArray(p.allowedFiles) || !p.allowedFiles.length) return null;
@@ -861,7 +863,12 @@ function reposDelPedido(palabras, p, { cwd, casa }) {
   try {
     const L = require(path.join(lib, 'adhoc-list.js'));
     const i = palabras.indexOf('--for-session');
-    const carpeta = i >= 0 && palabras[i + 1] ? L.carpetaDeLaSesion({ casa: casa || require('os').homedir(), sesion: palabras[i + 1] }) : cwd;
+    const j = palabras.indexOf('--repo');
+    const repo = j >= 0 && palabras[j + 1] ? palabras[j + 1] : null;
+    // `--repo` gana, como en el guion; relativo, sólo contra la carpeta conocida del pedido. Con `--for-session` y su
+    // carpeta sin ubicar, la del pedido: el guion abre así la de la propia sesión, y la de otra no la abre
+    const carpeta = repo ? (path.isAbsolute(repo) ? path.resolve(repo) : cwd ? path.resolve(cwd, repo) : null)
+      : i >= 0 && palabras[i + 1] ? L.carpetaDeLaSesion({ casa: casa || require('os').homedir(), sesion: palabras[i + 1] }) || cwd : cwd;
     if (!carpeta) return null;
     const n = L.normalizar(p.allowedFiles, { cwd: carpeta });
     if (!n.lista) return null;
@@ -870,7 +877,7 @@ function reposDelPedido(palabras, p, { cwd, casa }) {
       raiz, nombre: n.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz),
       archivos: n.lista.filter((f) => f.startsWith(raiz + path.sep)).length,
     }));
-    return { repos, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
+    return { repos, resueltos: n.lista, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
   } catch (_) { return null; }
 }
 
