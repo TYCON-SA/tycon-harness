@@ -122,6 +122,47 @@ const REQUIRED = ['story', 'epic', 'status'];
 //    indentar invisible, `[] # comentario` contado como seguimiento, `indexOf` en vez de `.index`,
 //    y un array aceptado como vocabulario). El motivo de cada uno está en la cabecera de esa lib.
 const { tieneFollowupOf, leerCausas, naceAhora } = require('./followup-of.js');
+const { mudadasDelIndice } = require('./story-move.js');
+
+// Una historia mudada de otro repo, con el manifiesto que el mismo commit agrega, no nace en este commit: viene cerrada
+// del origen con su texto igual, y las reglas de una historia nueva no le corresponden. El criterio es el del portón
+// (scripts/lib/story-move.js): el manifiesto agregado en el índice, el archivo nuevo en el repo y con su huella, su
+// número nuevo en el repo y sin evidencia suya fuera del manifiesto.
+const mudadasPorRaiz = new Map();
+/**
+ * El git de la mirada del índice: sin las variables del padre, salvo el índice del commit en curso cuando es de este
+ * repo. Con `git commit -- <archivo>` git arma un índice aparte con lo que entra al commit (`GIT_INDEX_FILE`): el
+ * manifiesto preparado y fuera de ese commit no cuenta. Un índice de otro repo no es el de este commit: el del repo. Un
+ * índice que no se puede leer da null, y ninguna historia cuenta como mudada: el lint frena de más, nunca de menos.
+ */
+function gitDelIndice(raiz) {
+  const env = sinGitDelPadre();
+  const indice = process.env.GIT_INDEX_FILE;
+  if (!indice) return env;
+  try {
+    const gitDir = fs.realpathSync(execFileSync('git', ['-C', raiz, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env, windowsHide: true }).trim());
+    const abs = fs.realpathSync(path.resolve(indice));
+    if (abs.startsWith(gitDir + path.sep)) return { ...env, GIT_INDEX_FILE: abs };
+  } catch { return null; }
+  return env;
+}
+function esMudada(abs) {
+  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, env: sinGitDelPadre(), windowsHide: true };
+  let raiz;
+  let rel;
+  try {
+    raiz = fs.realpathSync(execFileSync('git', ['-C', path.dirname(abs), 'rev-parse', '--show-toplevel'], { ...opts, windowsHide: true }).trim());
+    rel = path.relative(raiz, fs.realpathSync(abs)).split(path.sep).join('/');
+  } catch { return false; }
+  if (!mudadasPorRaiz.has(raiz)) {
+    const env = gitDelIndice(raiz);
+    mudadasPorRaiz.set(raiz, env ? mudadasDelIndice(raiz, env) : null);
+  }
+  const mudadas = mudadasPorRaiz.get(raiz);
+  return !!mudadas && mudadas.has(rel);
+}
+/** ¿Nace en este commit? La mudada con su manifiesto, no. */
+const nace = (abs, storyId) => !esMudada(abs) && naceAhora(abs, storyId);
 
 // `TYCON_CAUSES_PATH` existe para los casos de prueba; el medidor deja rastro en el snapshot de qué
 // archivo usó de verdad, así que no es un interruptor invisible.
@@ -867,7 +908,7 @@ function main() {
 
     // 6. (antes que el 4, que corta con `continue`) El campo del pedido de trabajo se llama `work_item`; a una que ya
     //    existía con el nombre viejo no se le dice nada
-    if (/^ado_work_item:/m.test(parsed.fm) && !/^work_item:/m.test(parsed.fm) && naceAhora(abs, scalar(parsed.fm, 'story'))) campoViejo.push(rel);
+    if (/^ado_work_item:/m.test(parsed.fm) && !/^work_item:/m.test(parsed.fm) && nace(abs, scalar(parsed.fm, 'story'))) campoViejo.push(rel);
 
     // 7. `riesgo_alto_por:` con los valores de la lista (story-format.md). Frena siempre: el campo es nuevo.
     if (riskPaths) {
@@ -912,7 +953,8 @@ function main() {
     const contradichas = tandasDoneConPendientes(content);
     if (contradichas.length) {
       // de cada nombre, sólo es nueva la que excede lo que ya había en la versión anterior (o en la otra rama, en un merge)
-      const antes = versionesAnteriores(abs);
+      // una historia mudada con su manifiesto trae sus tandas del origen: lo que dice se avisa, no lo introduce este commit
+      const antes = esMudada(abs) ? null : versionesAnteriores(abs);
       const yaHabia = new Map();
       for (const v of antes || []) for (const [n, c] of porNombre(tandasDoneConPendientes(v))) yaHabia.set(n, Math.max(yaHabia.get(n) || 0, c));
       const usadas = new Map();
@@ -952,7 +994,7 @@ function main() {
         continue;
       }
       if (causa === null && tieneFollowupOf(parsed.fm)) {
-        if (naceAhora(abs, scalar(parsed.fm, 'story'))) {
+        if (nace(abs, scalar(parsed.fm, 'story'))) {
           errors.push({
             rel,
             problema: 'la story NACE declarando `followup_of:` (es un seguimiento) y sin `followup_reason:` (la causa)',
@@ -969,7 +1011,7 @@ function main() {
     // 5. Los archivos a modificar existen. El por qué y dónde se buscan, en la cabecera de checkStory.
     const rutas = checkStory(abs, content);
     if (rutas.missing.length) {
-      if (naceAhora(abs, scalar(parsed.fm, 'story'))) {
+      if (nace(abs, scalar(parsed.fm, 'story'))) {
         errors.push({
           rel,
           problema: `\`files_to_modify:\` nombra archivos que no existen en el código del producto: ${rutas.missing.join(', ')}`,

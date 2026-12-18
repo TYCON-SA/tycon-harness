@@ -36,6 +36,10 @@
  * rechaza por el tope de la nota del sitio (T-1399): las más viejas pasan al historial de la máquina
  * (`pendientes-historial.jsonl` de la carpeta de estado, `pending.js history --id`), y la ficha dice cuántas y dónde. No va
  * a un campo nuevo de la fila: las máquinas sin actualizar rechazarían el tablero entero del sitio al leerlo.
+ * Atar una ficha abierta a una historia (`link`) cambia sólo el «historia <id>» del final de la nota (con null lo saca):
+ * la ficha sigue abierta y con su dueño, y una nota firmada por la sesión dice de qué historia a cuál pasó, así el cambio
+ * queda en la ficha y se ve al listar. Como anotar: sin red no queda en la cola, y sólo dice atada si al volver a leer la
+ * nota es la que escribió.
  * Una fila del tablero que no tiene la forma de un pendiente (trabajo, o cargada sin pasar por la puerta) no se cierra
  * por acá: cerrarla dice que la fila está y que se cierra con board.js. `filasAjenasAbiertas` cuenta las de ésas que
  * siguen abiertas, para que el comando lo diga al listar (la respuesta de la puerta no lo lleva: la lee también la
@@ -572,6 +576,51 @@ function anotar(a, opts) {
   return { ok: true, value: { id } };
 }
 
+/** La nota de la fila con la historia `story` al final en lugar de la que tenía (o sin ninguna, con null). */
+function conHistoria(nota, story) {
+  const n = typeof nota === 'string' ? nota : '';
+  const h = n.match(HISTORIA);
+  const cuerpo = h ? n.slice(0, h.index) : n;
+  return story ? `${cuerpo ? `${cuerpo}${SEP}` : ''}historia ${story}` : cuerpo;
+}
+
+/**
+ * Ata una ficha abierta a la historia `story`, o la desata con null, sin cerrarla ni cambiar su dueño: sólo cambia el
+ * «historia <id>» del final de la nota, y suma una nota firmada que dice el cambio. La puede atar cualquier sesión, como
+ * anotarla. Ya atada a esa historia, no escribe nada (`linked: false`).
+ */
+function enlazar(a, opts) {
+  const sdir = sdirDe(opts);
+  const B = opts.board || board();
+  const id = B.taskId(a.id) || a.id;
+  const hay = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!hay.ok) return hay;
+  const p = hay.value.find((x) => x.id === id);
+  if (!p) return no('no_encontrado', porQueNoSeToma(sdir, id, B));
+  const antes = p.story || null;
+  const story = a.story ? a.story.trim() : null;
+  if (antes === story) return { ok: true, value: { id, story, linked: false } };
+  const fila = filaDe(B, sdir, id);
+  // la nota del cambio va con la historia nueva ya puesta: conNota la deja al final y mide el tope con ella
+  const texto = story ? `la ató a la historia ${story}${antes ? ` (antes, a la ${antes})` : ''}` : `la desató de la historia ${antes}`;
+  const n = notaNueva(sdir, id, { ...fila, nota: conHistoria(fila.nota, story) }, a.session.trim(), texto, opts);
+  if (n.problema) return no('no_medido', `${n.problema}: no la até`);
+  const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true, visto: vistoDe(fila, ['nota']) });
+  const escrita = !!r && r.code === 0;
+  const atada = { ok: true, value: { id, story, linked: true, ...(antes ? { antes } : {}) } };
+  // se vuelve a leer también con la escritura fallada, como al tomarla: el sitio pudo aplicarla y cortarse la respuesta
+  const otra = abiertos(sdir, { fresco: true, todas: true, B });
+  if (!otra.ok) return no('no_medido', `${escrita ? 'la escribí' : `el tablero contestó con error (${primera(r)})`} y no pude volver a leerla, así que no sé si quedó atada: ${otra.detail}`);
+  if (filaDe(B, sdir, id).nota === n.nota) return atada;
+  if (escrita) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetí el link si falta`);
+  // con el sitio, la relectura puede ser la copia de antes: no se sabe
+  let conSitio = false;
+  // `opts.conSitio`: sólo las pruebas
+  try { conSitio = typeof opts.conSitio === 'boolean' ? opts.conSitio : require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
+  if (conSitio || NO_SE_SABE.test((r && r.lines ? r.lines : []).join('\n'))) return no('no_medido', `no sé si el tablero la ató (${primera(r)}): repetí el link (ya atada no escribe nada), y si sigue, mirá la ficha con pending.js list --json`);
+  return no('rechazado', `el tablero no la ató (${primera(r)})`);
+}
+
 /** Por qué `id` no es una ficha abierta de la puerta que se pueda tomar. Sin comandos: el que sirve depende de qué es. */
 function porQueNoSeToma(sdir, id, B) {
   let f = null;
@@ -595,6 +644,7 @@ function atender(op, args, opts) {
   if (op === 'pending.take') return tomar(args, opts);
   if (op === 'pending.release') return soltar(args, opts);
   if (op === 'pending.note') return anotar(args, opts);
+  if (op === 'pending.link') return enlazar(args, opts);
   if (op === 'pending.create') return crear(args, opts);
   if (op === 'pending.list') {
     const r = abiertos(sdirDe(opts), { fresco: true });
