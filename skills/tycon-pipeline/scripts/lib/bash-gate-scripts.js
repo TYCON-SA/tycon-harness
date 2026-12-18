@@ -26,7 +26,7 @@ const { expandirRuta } = require('./command-vars.js');
 const { PIPELINE_LEE, PIPELINE_LISTA } = require('./marker-command.js');
 const { NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TOPE, GUION_TOPE_DURO, INTERPRETE_DE, PREFIJO, Q, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, RECORRIDO_NIVELES, expandirLlaves, familiaDe, importsLocales, isInsideReal, nativePath, noSeLeeElPrograma, palabraExpandida, palabras, rutaRealDelGuion, sinGrupo, splitSegments, tok, versionadoEnElArbolPropio, igualAMainDelArbolPropio } = require('./bash-gate-words.js');
-const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelShell, expandirComodin, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { PLATAFORMA, comandoQuieto, cuentaComoArgumento, enElLugarDelPrograma, valoresDeLaVariable } = require('./bash-gate-loop-values.js');
@@ -98,29 +98,8 @@ function comienzoDe(real, bytes) {
   } finally { fs.closeSync(fd); }
 }
 
-/**
- * Las suites que nombra un comodín de `node --test` desde `base`. Con comodín sólo en el último tramo (`dir/*.test.js`,
- * lo común) se lista la carpeta hasta SUITES_DEL_COMODIN archivos; si no, lo que da `expandirComodin`. Un `null` en la
- * lista dice que quedaron archivos sin mirar.
- */
-const SUITES_DEL_COMODIN = 5000;
-function suitesDelComodin(patron, base) {
-  const absoluto = path.isAbsolute(patron) ? patron : path.join(base, patron);
-  const dir = path.dirname(absoluto);
-  const ultimo = path.basename(absoluto);
-  // en Windows, una barra invertida que puede ser escape (`a\[1].test.js`) parte mal `path.dirname`: va a expandirComodin
-  // (T-1486)
-  if (!/[*?[]/.test(dir) && !(process.platform === 'win32' && /\\(?=[*?[\]\\])|\[[^\]]*\\/.test(patron))) {
-    let nombres;
-    try { nombres = fs.readdirSync(dir); } catch { return []; }
-    const re = comodinDelShell(ultimo);
-    const out = nombres.filter((n) => re.test(n) && (!n.startsWith('.') || /^\\?\./.test(ultimo))).map((n) => path.join(dir, n));
-    return out.length > SUITES_DEL_COMODIN ? [...out.slice(0, SUITES_DEL_COMODIN), null] : out;
-  }
-  const aviso = {};
-  const out = expandirComodin(patron, base, aviso);
-  return aviso.recortado ? [...out, null] : out;
-}
+// las suites que nombra un comodín de `node --test`: viven en bash-gate-zones.js
+const suitesDelComodin = (...a) => require('./bash-gate-zones.js').suitesDelComodin(...a);
 
 /**
  * Si un guion grande de otra copia tiene los bytes del main que trajo esa copia (su `refs/remotes/origin/main` en la

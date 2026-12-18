@@ -89,3 +89,18 @@ test('T4 Guiones_ComodinConEscape_SeLeeConLasDosLecturas', (t) => {
   const { suitesDelComodin } = require(path.join(LIB, 'bash-gate-scripts.js'));
   assert.deepStrictEqual(suitesDelComodin('tests/a\\[1].test.js', dir), [suite], 'el escape nombra la suite');
 });
+
+// 🔴 Falla con: que en Windows la barra que separa la carpeta del comodín (`muchas\*.test.js`) mande todo a
+// `expandirComodin`, que corta cada tramo en 200: con 230 suites inocuas la lista quedaba «sin mirar» y el freno frenaba
+// `node --test muchas\*.test.js` (la cola del #3022). La lectura de PowerShell es la carpeta listada, sin ese tope.
+test('T4b Guiones_ComodinConBarraDeWindows_MasDe200Suites_NoQuedanSinMirar', (t) => {
+  if (process.platform !== 'win32') return t.skip('la barra invertida separa carpetas sólo en Windows: la mide la CI de Windows');
+  const dir = corral(t);
+  const muchas = path.join(dir, 'muchas');
+  fs.mkdirSync(muchas);
+  for (let i = 0; i < 230; i++) fs.writeFileSync(path.join(muchas, `s${i}.test.js`), 'x');
+  const { suitesDelComodin } = require(path.join(LIB, 'bash-gate-scripts.js'));
+  const out = suitesDelComodin(path.join(muchas, '*.test.js'), dir);
+  assert.strictEqual(out.includes(null), false, 'ninguna queda sin mirar');
+  assert.strictEqual(out.length, 230, 'las 230 suites');
+});

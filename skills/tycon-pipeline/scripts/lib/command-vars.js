@@ -1083,7 +1083,14 @@ function asignacionesDelTexto(cmd) {
   // el principio del comando (marca de más, nunca de menos)
   const palabrasDeBucle = [...sinSubcomandos(fueraDeComillas(s)).matchAll(/(?:^|[;&|(\n{!]|\b(?:do|then|else|elif|time)[ \t])[ \t]*(while|until|for|select)(?![\w.\/-])/g)]
     .map((m) => m.index + m[0].length - m[1].length);
-  const inicioDelBucle = (pos) => palabrasDeBucle.filter((x) => x < pos).pop() ?? 0;
+  // la última palabra antes de `pos`, por búsqueda binaria (la lista sale ordenada): recorrerla entera en cada `do` crecía
+  // con el cuadrado de la cantidad de bucles
+  const inicioDelBucle = (pos) => {
+    let lo = 0;
+    let hi = palabrasDeBucle.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (palabrasDeBucle[m] < pos) lo = m + 1; else hi = m; }
+    return lo ? palabrasDeBucle[lo - 1] : 0;
+  };
   const n = s.length;
   const esSeparador = (c) => c === ';' || c === '&' || c === '|' || c === '\n';
   while (i < n) {
