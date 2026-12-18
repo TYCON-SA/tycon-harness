@@ -916,39 +916,46 @@ function cmdAdhoc(sub, payloadJson) {
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
       // pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
       // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
-      if (firmaDelPedido === firmas.SOBRE_CUPO) return { codigo: 1, motivo: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' };
-      // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
-      // coordinadora designada por delegación; producción y lo demás, no
+      // cada negativa pasa por `negativaDelegada` (adhoc-list.js): la lista única de lo que levanta el modo suspendido
+      // del perfil y lo que sigue del dueño, la misma que mira el freno (owner-window.js `pasaDelCupoDelegado`, T-1567).
+      // Pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
+      // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
+      const sobreCupo = LISTA.negativaDelegada('sobre-cupo', firmaDelPedido === firmas.SOBRE_CUPO ? 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' : null);
+      if (sobreCupo) return { codigo: 1, motivo: sobreCupo };
+      // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
+      // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
       const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
+      const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
-      if (riesgoDeLaLista && !suspendido) {
-        const quien = enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
-        return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
-      }
+      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido });
+      if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
-      const deFabrica = !suspendido && viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
+      const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
-      const negativa = LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica });
+      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida });
       if (negativa) return { codigo: 1, motivo: negativa };
-      const sinPersona = LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null;
+      const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
       if (sinPersona) return { codigo: 1, motivo: sinPersona };
       // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`)
       const faltan = actual && Array.isArray(actual.allowedFiles) ? LISTA.faltanEnLaNueva(actual.allowedFiles, allowedFiles) : [];
-      if (faltan.length) return { codigo: 1, motivo: LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) };
+      const sacaEntradas = LISTA.negativaDelegada('ampliar-sacando', faltan.length ? LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) : null, { suspendida });
+      if (sacaEntradas) return { codigo: 1, motivo: sacaEntradas };
       // un solo carril delegado por repo: dos a la vez se pisan las cuentas
       const mios = new Set(allowedFiles.map(LISTA.raizDe).filter(Boolean));
       let otros = [];
       try { otros = fs.readdirSync(path.join(STATE_DIR, 'adhoc')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)); } catch (e) {
         // sin la carpeta no hay otros carriles; una que no se lee no deja saber si ya hay uno delegado en el repo
-        if (!e || e.code !== 'ENOENT') return { codigo: 1, motivo: `no pude leer los otros caminos cortos de la máquina (${String(e && e.message || e).split('\n')[0]}): sin saber si ya hay uno delegado en este repo, no se abre por delegación` };
+        const sinLeer = LISTA.negativaDelegada('otro-carril', e && e.code === 'ENOENT' ? null : `no pude leer los otros caminos cortos de la máquina (${String(e && e.message || e).split('\n')[0]}): sin saber si ya hay uno delegado en este repo, no se abre por delegación`, { suspendida });
+        if (sinLeer) return { codigo: 1, motivo: sinLeer };
       }
       for (const sid of otros) {
         if (sid === destino) continue;
         const o = io.readAdhoc(STATE_DIR, sid);
         if (!o || (o.via !== 'delegacion' && o.via !== 'avisado') || !Array.isArray(o.allowedFiles)) continue;
         const comun = o.allowedFiles.map(LISTA.raizDe).find((r) => r && mios.has(r));
-        if (comun) return { codigo: 1, motivo: LISTA.textoOtroCarril(sid, comun, { harness: enElArnes() }) };
+        const otroCarril = LISTA.negativaDelegada('otro-carril', comun ? LISTA.textoOtroCarril(sid, comun, { harness: enElArnes() }) : null, { suspendida });
+        if (otroCarril) return { codigo: 1, motivo: otroCarril };
       }
       const so = require('./save-ok.js');
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
@@ -958,7 +965,8 @@ function cmdAdhoc(sub, payloadJson) {
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
       const a = so.avisar({ texto: `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, sin tocar lo sensible.${delRojo}`,
         canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
-      return a.ok ? null : { codigo: 1, motivo: `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})` };
+      const sinAviso = LISTA.negativaDelegada('sin-aviso', a.ok ? null : `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})`);
+      return sinAviso ? { codigo: 1, motivo: sinAviso } : null;
     };
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero
     // queda en la terminal, antes de la firma, y en adhoc.log

@@ -1339,6 +1339,40 @@ test('OwnerWindow_ConBuiltin_LaConsolaDeFondoNoFrena', (t) => {
   assert.strictEqual(r.decision, 'ask', r.texto);
 });
 
+/**
+ * La envoltura de la extensión del editor 2.1.351 (Mac, medida el 17/12 en la pestaña de la coordinadora): antes del
+ * `eval`, un bloque que protege `rm` con la carpeta `~/.claude/rm-guard/<hash>` de la cuenta (T-1568).
+ */
+const HASH_RM = '6e9de61c98d4beed9ed040b26edbfc14';
+const bloqueRm = (casa, [a, b, c] = [HASH_RM, HASH_RM, HASH_RM]) => `{ { \\builtin test -x ${casa}/.claude/rm-guard/${a}/rm && PATH="/bin:\${PATH-}" ${casa}/.claude/rm-guard/${b}/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=${casa}/.claude/rm-guard/${c}"\${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && `;
+const envolverConRm = (casa, cmd, o, bloque = bloqueRm(casa)) => envolverConBuiltin(casa, cmd, o).replace(' && eval ', ` && ${bloque}eval `);
+
+test('OwnerWindow_ConElBloqueDeRm_SeDesenvuelveTalCual', (t) => {
+  const casa = casaNueva(t);
+  for (const cmd of ['x', `echo 'a' "b"`, GUIONES[4][1]]) {
+    assert.strictEqual(ow.desenvolver(envolverConRm(casa, cmd), casa), cmd, `zsh: ${cmd}`);
+    assert.strictEqual(ow.desenvolver(envolverConRm(casa, cmd, { bash: true }), casa), cmd, `bash: ${cmd}`);
+  }
+  // el bloque es ése y nada más: con otra carpeta, otra casa o algo agregado, la consola no se reconoce
+  const noVale = {
+    'otra carpeta en una de las tres': envolverConRm(casa, 'x', {}, bloqueRm(casa, [HASH_RM, 'ffffffffffffffff', HASH_RM])),
+    'la carpeta de otra cuenta': envolverConRm(casa, 'x', {}, bloqueRm('/Users/otro')),
+    'un comando dentro del bloque': envolverConRm(casa, 'x', {}, bloqueRm(casa).replace('checkhash;', 'checkhash; echo y;')),
+    'el bloque dos veces': envolverConRm(casa, 'x', {}, bloqueRm(casa) + bloqueRm(casa)),
+  };
+  for (const [que, linea] of Object.entries(noVale)) assert.strictEqual(ow.desenvolver(linea, casa), null, que);
+});
+
+test('OwnerWindow_ConElBloqueDeRm_LaFirmaPasa', (t) => {
+  // el caso medido: la firma de la coordinadora corrida en su pestaña; antes decía que la consola cambió de forma
+  const [firma, cmd, argv] = GUIONES[4];
+  const casa = casaNueva(t);
+  assert.strictEqual(pedir(casa, cmd).decision, 'ask');
+  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConRm(casa, cmd) }), casa, ahora: AHORA + 60000 });
+  assert.ok(v.ok, v.motivo);
+  assert.strictEqual(vigentes(casa).length, 0, 'el registro quedó consumido');
+});
+
 test('OwnerWindow_SinFoto_WindowsIgual', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(ow.desenvolverWindows(envolverSinFoto('x'), casa), null);
