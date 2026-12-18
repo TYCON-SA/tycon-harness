@@ -120,3 +120,27 @@ test('T18b Notice_AsHook_UnreadableLog_ExitsZero @story-8.257 @ac-13', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /no pude leer el registro de fallas de los controles \(/);
 });
+
+test('T19 Notice_ConsolaQueCambio_VaPrimeroConSuRenglon', () => {
+  // 🔴 rojo si: la consola que la herramienta cambió de forma queda sólo como un número entre las fallas (pasó del 12/12
+  // al 17/12 sin que nadie la atendiera, y la firma de la coordinadora falló, T-1568), o pierde la versión.
+  const home = sembrar([
+    `[${hace(5)}] owner-window FAILED OPEN: la herramienta cambió la forma de su consola y el arnés no la reconoce: el freno de firmas no ve esa consola (ni las de fondo ni las de un agente). Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`,
+    `[${hace(1)}] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola (versión 2.1.351) y el arnés no la reconoce: el click del dueño no valió. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`,
+    `[${hace(30)}] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola (versión 2.1.300) y el arnés no la reconoce: viejo\n`,
+    `[${hace(1)}] dispatch handler "on-write-collision" FAILED OPEN: Error: x\n`,
+  ]);
+  const out = correr(home);
+  const renglones = out.split('\n');
+  assert.match(renglones[0], /^🔴 la herramienta cambió la forma de su consola \(versión 2\.1\.351\): 2 vez\(ces\) en las últimas 24 h, la primera hace 5 h\. Las firmas por la ventana/);
+  assert.doesNotMatch(out, /2\.1\.300/, 'contó un registro de hace más de 24 h');
+  // sigue contado entre las fallas, como siempre
+  assert.match(renglones.find((l) => l.includes('· owner-window:')) || '', /1 dejando pasar, 1 frenando/);
+});
+
+test('T19b Notice_SinConsolaQueCambio_SinElRenglon', () => {
+  // 🔴 rojo si: dice que la consola cambió cuando sólo falló otro control de owner-window.
+  const out = correr(sembrar([`[${hace(1)}] owner-window FAILED OPEN: otra cosa\n`]));
+  assert.doesNotMatch(out, /cambió la forma de su consola/);
+  assert.match(out, /· owner-window: 1 dejando pasar/);
+});
