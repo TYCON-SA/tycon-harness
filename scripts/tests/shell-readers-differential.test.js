@@ -147,6 +147,44 @@ test('T7 Diferencial_CorpusReal_EnVerde @story-10.12 @ac-3 @ac-6', () => {
   assert.deepStrictEqual(r.sinUso.map((e) => `${e.lector}|${e.forma}`), [], 'excepciones que ya no hacen falta: sacalas de shell-readers.json');
 });
 
+// ── las formas que el lector común no lee, contra el corpus ───────────────────────────────────────────────────────
+// La lista cerrada `FORMAS_SIN_LEER` y el corpus se cuidan entre sí: cada forma tiene al menos un comando que la declara
+// (`esperado.formasSinLeer`), el lector la reporta en ese comando, ningún caso declara una forma que la lista no tiene, y
+// ningún comando del corpus da una forma sin declararla (una forma que empieza a saltar en comandos de todos los días se
+// ve acá).
+const LECTOR_COMUN = require(path.join(ROOT, 'scripts', 'lib', 'shell-parse.js'));
+function formasContraCorpus({ lista = LECTOR_COMUN.FORMAS_SIN_LEER, corpus = CORPUS,
+  leer = (cmd) => LECTOR_COMUN.leerComando(cmd, { cwd: '/tmp', home: '/home/x' }).formasSinLeer.map((f) => f.forma) } = {}) {
+  const declaradas = (c) => (c.esperado && Array.isArray(c.esperado.formasSinLeer) ? c.esperado.formasSinLeer : []);
+  const sinCaso = lista.filter((f) => !corpus.some((c) => declaradas(c).includes(f)));
+  const inventadas = corpus.flatMap((c) => declaradas(c).filter((f) => !lista.includes(f)).map((f) => ({ renglon: c.renglon, forma: f })));
+  const noReportadas = []; const sinDeclarar = [];
+  for (const c of corpus) {
+    const dadas = new Set(leer(c.cmd));
+    for (const f of declaradas(c)) if (lista.includes(f) && !dadas.has(f)) noReportadas.push({ renglon: c.renglon, forma: f, cmd: c.cmd });
+    for (const f of dadas) if (!declaradas(c).includes(f)) sinDeclarar.push({ renglon: c.renglon, forma: f, cmd: c.cmd });
+  }
+  return { sinCaso, inventadas, noReportadas, sinDeclarar };
+}
+
+test('Corpus_CadaFormaTieneSuCaso @story-10.32 @ac-3', () => {
+  const limpio = { sinCaso: [], inventadas: [], noReportadas: [], sinDeclarar: [] };
+  assert.deepStrictEqual(formasContraCorpus(), limpio, 'la lista de formas sin leer y el corpus no coinciden');
+  // una forma de la lista sin ningún caso en el corpus: rojo, y la nombra
+  const sinEval = CORPUS.filter((c) => !((c.esperado.formasSinLeer || []).includes('eval')));
+  assert.deepStrictEqual(formasContraCorpus({ corpus: sinEval }).sinCaso, ['eval']);
+  const conOtra = formasContraCorpus({ lista: [...LECTOR_COMUN.FORMAS_SIN_LEER, 'forma-nueva'] });
+  assert.deepStrictEqual(conOtra.sinCaso, ['forma-nueva']);
+  // un caso con una forma que la lista no tiene: rojo, y la nombra
+  const inventado = [...CORPUS, { renglon: 9999, forma: 'simple', origen: 'forma:simple', cmd: 'ls', esperado: { segmentos: [{ palabras: ['ls'] }], formasSinLeer: ['forma-inventada'] } }];
+  assert.deepStrictEqual(formasContraCorpus({ corpus: inventado }).inventadas, [{ renglon: 9999, forma: 'forma-inventada' }]);
+  // un lector que deja de reportar una forma, y uno que la reporta donde el corpus no la declara
+  assert.ok(formasContraCorpus({ leer: () => [] }).noReportadas.some((x) => x.forma === 'coproc'), 'un lector mudo deja formas sin reportar');
+  const deMas = formasContraCorpus({ leer: (cmd) => (cmd === 'ls' ? ['eval'] : LECTOR_COMUN.leerComando(cmd, { cwd: '/tmp', home: '/home/x' }).formasSinLeer.map((f) => f.forma)),
+    corpus: [...CORPUS, { renglon: 9998, forma: 'simple', origen: 'forma:simple', cmd: 'ls', esperado: { segmentos: [{ palabras: ['ls'] }] } }] });
+  assert.deepStrictEqual(deMas.sinDeclarar, [{ renglon: 9998, forma: 'eval', cmd: 'ls' }]);
+});
+
 test('T22 Diferencial_LectorQueTira_DaRojo @story-10.12 @ac-20', () => {
   const corpus = [{ renglon: 1, forma: 'y', origen: 'forma:y', cmd: 'a && b', esperado: { segmentos: [{ palabras: ['a'] }] } }];
   const r = diferencial({ corpus, excepciones: [], adaptadores: { roto: () => { throw new Error('se cayó'); } } });

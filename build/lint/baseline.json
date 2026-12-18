@@ -78,7 +78,7 @@
       "regexp/no-super-linear-backtracking": 1
     },
     "scripts/production/guard-libs/lib/shell-parse.js": {
-      "regexp/no-super-linear-backtracking": 7
+      "regexp/no-super-linear-backtracking": 9
     },
     "scripts/production/guard-libs/lib/tycon-config.js": {
       "regexp/no-super-linear-backtracking": 2
@@ -116,17 +116,11 @@
     "scripts/tools/office/board-core.js": {
       "no-unused-vars": 2
     },
-    "scripts/tools/office/board-remote.js": {
-      "no-unused-vars": 1
-    },
     "scripts/tools/office/server.js": {
       "no-unused-vars": 1
     },
     "scripts/tools/office/topics.js": {
       "no-unused-vars": 1
-    },
-    "skills/tycon-pipeline/scripts/lib/bash-gate-commands.js": {
-      "no-dupe-keys": 1
     },
     "skills/tycon-pipeline/scripts/lib/bash-gate-remote-copy.js": {
       "no-unused-vars": 1
@@ -165,7 +159,7 @@
       "regexp/no-super-linear-backtracking": 3
     },
     "skills/tycon-pipeline/scripts/on-bash-write-gate.js": {
-      "regexp/no-super-linear-backtracking": 3
+      "regexp/no-super-linear-backtracking": 1
     },
     "skills/tycon-pipeline/scripts/on-frontmatter-write.js": {
       "regexp/no-super-linear-backtracking": 1

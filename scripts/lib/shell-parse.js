@@ -2519,6 +2519,9 @@ function posicionesFueraDeComillas(texto) {
 //     `dudasDeLoEscrito`: las que salen sólo de leer lo escrito y corrido (un freno que no lo lee no las cuenta).
 //     `comandosDeArriba`: cuántos de `comandos` salen del comando mismo; los que siguen salen de leer lo escrito y
 //     corrido (también lo que corren sus sustituciones).
+//   · `formasSinLeer`: las formas de la lista cerrada `FORMAS_SIN_LEER` que el comando usa, `{ forma, tramo }` por
+//     aparición (sección 7b). No reemplaza a las dudas: un freno que ve una en un comando que nombra algo protegido
+//     contesta «no sé».
 // No ejecuta nada ni mira el disco.
 
 const LECTURA_MAX_HONDO = 6;
@@ -2885,6 +2888,250 @@ function primerArgumento(w, i, conValor) {
   return null;
 }
 
+// ── 7b. las formas sin leer ────────────────────────────────────────────────────────────────────────────────────────
+//
+// Bash tiene cientos de formas de armar una ruta o un nombre, y seguir cada una con código propio no termina nunca: cada
+// arreglo de una forma deja ver la siguiente. Esta lista cerrada nombra las formas que el lector NO lee enteras.
+// `leerComando` dice cuáles usa el comando (`formasSinLeer`: `{ forma, tramo }` por aparición, con el tramo del
+// comando recortado), y un freno que ve una en un comando que además nombra algo protegido contesta «no sé» y frena.
+// Lo que una forma frena de más se arregla sólo si aparece en un comando real.
+//
+//   eval                         `eval` con un texto que no está escrito entero (una variable, lo que lee de un archivo)
+//   shell-c                      `bash -c`, `sh -c`, `zsh -c` con un texto que no está escrito entero
+//   source                       `source` o `.` de un archivo que no está nombrado entero
+//   coproc                       un coproceso: su salida se lee después por un descriptor
+//   funcion                      la definición de una función, y su llamada
+//   printf-que-arma              `printf -v`; `printf %b` y `echo -e` en una sustitución o hacia una tubería
+//   archivo-intermedio           un archivo que el comando escribe y después lee con `<` o con `cat … |`
+//   indirecta                    `${!x}`, `declare -n`, y un descriptor que sale de una variable (`<&${C[0]}`)
+//   parallel                     `parallel` con una plantilla o con sus datos en `<(…)`
+//   grupo-en-tuberia             un grupo `{ …; }` o un subshell `( … )` cuya salida entra a una tubería
+//   repeat                       `repeat` de zsh
+//   asignacion-tras-redireccion  una asignación detrás de una redirección (`>s E=/etc`)
+//   comodin-con-barra            un corchete de comodín con una barra invertida adentro (`[e\]]`)
+//
+// Un texto escrito entero (`eval 'rm x'`, `bash -c 'ls'`, `source ./a.sh`) no es una forma sin leer: se lee como
+// comandos, y una forma de adentro cuenta. Lo que va entre comillas y no corre no cuenta.
+const FORMAS_SIN_LEER = Object.freeze(['eval', 'shell-c', 'source', 'coproc', 'funcion', 'printf-que-arma', 'archivo-intermedio', 'indirecta',
+  'parallel', 'grupo-en-tuberia', 'repeat', 'asignacion-tras-redireccion', 'comodin-con-barra']);
+const TRAMO_DE_FORMA_MAX = 120;
+const FORMAS_MAX = 64;                                    // un comando enorme no arma una lista sin fin: con una alcanza
+
+function anotarForma(est, forma, tramo) {
+  if (!est.formas || est.formas.length >= FORMAS_MAX) return;
+  const t = String(tramo === undefined || tramo === null ? '' : tramo).replace(/\s+/g, ' ').trim().slice(0, TRAMO_DE_FORMA_MAX) || forma;
+  if (!est.formas.some((x) => x.forma === forma && x.tramo === t)) est.formas.push({ forma, tramo: t });
+}
+
+/**
+ * ¿La palabra tiene un corchete de comodín con una barra invertida o una comilla adentro? (`a[e\]]`, `a[t"]"]`). Bash,
+ * zsh y cada lector del arnés cierran ese corchete en un lugar distinto. En una pasada: con miles de `[` sin cerrar no
+ * crece con el cuadrado del largo.
+ */
+function corcheteConBarra(raw) {
+  const t = String(raw);
+  if (!t.includes('[') || !/[\\'"]/.test(t)) return false;
+  let q = null;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c !== '[' || t[i - 1] === '$') continue;
+    let k = i + 1;
+    if (t[k] === '!' || t[k] === '^') k++;
+    if (t[k] === ']') k++;
+    let raro = false; let cerro = false;
+    for (; k < t.length; k++) {
+      const d = t[k];
+      if (d === ']') { cerro = true; break; }
+      if (d === ' ' || d === '\t' || d === '\n') break;
+      // una clase adentro (`[[:alpha:]\]]`): su `]` no cierra el corchete
+      if (d === '[' && t[k + 1] === ':') { const f = t.indexOf(':]', k + 2); if (f > 0) { k = f + 1; continue; } }
+      if (d === '\\') { raro = true; k++; continue; }
+      if (d === "'" || d === '"') { raro = true; const f = t.indexOf(d, k + 1); if (f < 0) return false; k = f; }
+    }
+    if (cerro && raro) return true;
+    if (k >= t.length) return false;                      // sin cierre hasta el final: ninguno de más adelante cierra
+    i = k;                                                // lo ya recorrido no se vuelve a mirar
+  }
+  return false;
+}
+
+/** ¿El texto trae una expansión indirecta que el shell expande (`${!x}`, o `${(P)x}` de zsh)? Entre comillas simples no. */
+function conIndirecta(raw) {
+  const t = String(raw);
+  if (!t.includes('${!') && !t.includes('${(')) return false;
+  let q = null;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" && q !== '"') { q = "'"; continue; }
+    if (c === '"') { q = q === '"' ? null : '"'; continue; }
+    if (c !== '$' || t[i + 1] !== '{') continue;
+    if (t[i + 2] === '!') {
+      // `${!A[@]}`, `${!A[*]}` (los índices de un arreglo) y `${!pre*}`, `${!pre@}` (los nombres que empiezan así) no son
+      // una indirecta: el bucle de siempre sobre un arreglo las usa
+      const f = t.indexOf('}', i + 3);
+      if (f < 0 || !/^[A-Za-z_]\w*(?:\[[@*]\]|[*@])$/.test(t.slice(i + 3, f))) return true;
+      continue;
+    }
+    if (t[i + 2] === '(') { const f = t.indexOf(')', i + 3); if (f > 0 && f - i < 24 && t.slice(i + 3, f).includes('P')) return true; }
+  }
+  return false;
+}
+
+// los que corren otro programa con sus palabras: la forma se mira en el programa de adentro
+const DELANTE_DEL_PROGRAMA = new Set(['command', 'builtin', 'exec', 'sudo', 'env', 'nohup', 'noglob', 'nocorrect', 'time', '-']);
+// los que arman una referencia a otra variable con `-n` (`export -n` sólo saca la marca de exportada: no es de éstos)
+const DECLARAN = new Set(['declare', 'local', 'typeset']);
+// los que vuelven palabras o comandos lo que leen por la entrada. `done`, `fi`, `esac` y `}`: el bucle, el `if` o el
+// grupo que lee con un `read` adentro; `exec`: el descriptor que abre lo lee después un `read -u`
+const CONVIERTEN_LA_ENTRADA = new Set(['xargs', 'parallel', 'read', 'mapfile', 'readarray', 'done', 'fi', 'esac', '}', 'exec', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'source', '.', 'eval']);
+// los que leen de un descriptor dado por opción (`read -u $fd`)
+const LEEN_DE_UN_DESCRIPTOR = new Set(['read', 'mapfile', 'readarray']);
+// las palabras de control y los envoltorios que pueden ir delante del programa que recibe una tubería
+const DELANTE_DEL_QUE_RECIBE = new Set(['while', 'until', 'if', 'time', '!', ...DELANTE_DEL_PROGRAMA]);
+
+/**
+ * Dónde está el programa entre las palabras de un comando: saltea los envoltorios (`env`, `command`, `sudo`…), con sus
+ * opciones y las asignaciones que llevan delante (`env A=1 xargs`, `command -p printf`). `delante`: qué cuenta como
+ * envoltorio. El programa se compara por su nombre, sin la carpeta: `/usr/bin/xargs` es `xargs`.
+ */
+function dondeEstaElPrograma(palabras, delante) {
+  let n = 0;
+  while (n < palabras.length - 1 && palabras[n] !== null) {
+    const w = nombreDePrograma(palabras[n]);
+    if (delante.has(w) || (n > 0 && (w.startsWith('-') || ASIGNACION.test(palabras[n])))) n++;
+    else break;
+  }
+  return n;
+}
+
+/**
+ * Las formas sin leer de un comando simple. `palabras`: las del shell (null la que no se sabe); `parsed`: el comando
+ * partido; `haciaTuberia`: su salida entra a una tubería; `via`: por dónde llega a correr; `recibe`: el texto de la
+ * etapa que recibe su salida, si entra a una tubería.
+ */
+function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recibe, previo }) {
+  if (!est.formas) return;
+  const tramo = seg.texto;
+  const n = dondeEstaElPrograma(palabras, DELANTE_DEL_PROGRAMA);
+  const prog = palabras.length && palabras[n] !== null ? nombreDePrograma(palabras[n]) : null;
+  const resto = palabras.slice(n + 1);
+  const sabidas = resto.filter((x) => x !== null);
+  if (prog === 'coproc') anotarForma(est, 'coproc', tramo);
+  if (prog === 'repeat') anotarForma(est, 'repeat', tramo);
+  const armaPalabra = via === 'sustitucion' || haciaTuberia;
+  if (prog === 'printf') {
+    // `-v` es la opción sólo delante del formato; detrás, o tras `--`, es un dato
+    let k = 0; let conV = false;
+    while (k < resto.length && resto[k] !== null && resto[k].startsWith('-') && resto[k] !== '--' && resto[k].length > 1) {
+      if (resto[k].startsWith('-v')) { conV = true; if (resto[k] === '-v') k++; }
+      k++;
+    }
+    if (resto[k] === '--') k++;
+    // el formato arma la palabra con `%b` (no con `%%b`, que imprime un signo y una letra) o con sus propios escapes
+    // (`\x2e`, `\056`, `.`), que printf lee aunque no haya `%b`
+    const formato = resto[k] === null ? String(parsed.words[n + 1 + k] || '') : String(resto[k] === undefined ? '' : resto[k]);
+    const sinDobles = formato.split('%%').join('');
+    if (conV) anotarForma(est, 'printf-que-arma', tramo);
+    else if (armaPalabra && (/%[-+ #0-9.*]{0,16}b/.test(sinDobles) || /\\(?:x[0-9a-fA-F]|[0-7]|[uU][0-9a-fA-F])/.test(formato))) anotarForma(est, 'printf-que-arma', tramo);
+  }
+  if (prog === 'echo' && armaPalabra) {
+    // sus opciones van adelante: `-e`, `-ne`, `-en`…; la primera palabra que no es una opción las termina
+    for (const x of resto) {
+      if (x === null || !/^-[neE]+$/.test(x)) break;
+      if (x.includes('e')) { anotarForma(est, 'printf-que-arma', tramo); break; }
+    }
+  }
+  if (prog === 'parallel') {
+    const plantilla = sabidas.some((x) => /^--(?:tmpl|tem(?:p(?:l(?:a(?:t(?:e)?)?)?)?)?)(?:=|$)/.test(x));
+    // sus datos en `<(…)`, suelto o pegado a la opción (`-a<(…)`, `--arg-file=<(…)`)
+    if (plantilla || parsed.words.some((x) => /^(?:-a|--arg-file=)?<\(/.test(String(x)))) anotarForma(est, 'parallel', tramo);
+  }
+  // un descriptor que sale de una variable, dado por opción: `read -u $fd`, `read -u"$fd"`
+  if (prog !== null && LEEN_DE_UN_DESCRIPTOR.has(prog)) {
+    const ws = parsed.words.slice(n + 1).map(String);
+    if (ws.some((w, k) => (w === '-u' && /[$`]/.test(ws[k + 1] || '')) || (/^-u./.test(w) && /[$`]/.test(w)))) anotarForma(est, 'indirecta', tramo);
+  }
+  if (prog !== null && DECLARAN.has(prog) && sabidas.some((x) => /^-[A-Za-z]*n[A-Za-z]*$/.test(x))) anotarForma(est, 'indirecta', tramo);
+  const escritas = [...parsed.words, ...parsed.assignments.map((a) => a.raw), ...parsed.redirections.map((r) => r.target || '')];
+  if (escritas.some(conIndirecta)) anotarForma(est, 'indirecta', tramo);
+  // un descriptor que sale de una variable: `<&${C[0]}`, `>&$fd`
+  if (parsed.redirections.some((r) => /^[<>]&$/.test(String(r.op)) && /[$`]/.test(String(r.target || '')))) anotarForma(est, 'indirecta', tramo);
+  // (adentro de `[[ x =~ … ]]` un corchete es parte de una expresión regular, no un comodín de nombres de archivo)
+  if (parsed.words[0] !== '[[' && escritas.some(corcheteConBarra)) anotarForma(est, 'comodin-con-barra', tramo);
+  // una asignación detrás de una redirección, antes del programa: `>s E=/etc`, `2>&1 E=/etc`
+  {
+    let trasRedireccion = false;
+    const items = lexWords(seg.texto);
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k];
+      if (it.type === 'redir') { trasRedireccion = true; if (items[k + 1] && items[k + 1].type === 'word') k++; continue; }
+      if (MARCA_DE_HEREDOC.test(it.raw)) { trasRedireccion = true; continue; }       // un heredoc también es una redirección
+      if (ASIGNACION.test(it.raw)) { if (trasRedireccion) { anotarForma(est, 'asignacion-tras-redireccion', tramo); break; } continue; }
+      if (RESERVADAS.has(it.raw)) continue;
+      break;
+    }
+  }
+  // lo que el comando lee de un archivo y vuelve palabras o comandos: por `<`, por la opción de archivo de `xargs` y
+  // `parallel`, o por un `cat archivo |` (que es lo mismo), hacia quien arma argumentos con lo que lee (`xargs`, `read`,
+  // un bucle, un shell). Quien sólo lo muestra o lo filtra (`grep x < f`, `cat f | head`) no cuenta: medido en los
+  // comandos reales de una máquina, eran casi todos. Con otro filtro en el medio (`cat f | tr a a | xargs`) no se sigue.
+  const consume = (nombre) => nombre !== null && CONVIERTEN_LA_ENTRADA.has(nombre);
+  const lee = (raw, donde) => est.lecturasDeArchivo.push({ lugar: anotarRuta(raw, est), tramo: donde });
+  const porLaEntrada = parsed.redirections.filter((r) => r.op === '<' && r.target && r.target !== '/dev/null').map((r) => r.target);
+  // (sin programa: lo que sigue al cierre de un grupo o de un subshell, `{ read f; …; } < f`, y `$(< f)`, que es `$(cat f)`)
+  const sinPrograma = !parsed.words.length && (previo === ')' || via === 'sustitucion');
+  if (consume(prog) || consume(parsed.words.length ? nombreDePrograma(parsed.words[0]) : null) || sinPrograma) {
+    for (const t of porLaEntrada) lee(t, tramo);
+  }
+  if (prog === 'xargs' || prog === 'parallel') {
+    let deArchivos = false;                                // detrás de `::::` van archivos con los datos, hasta otro `:::`
+    for (let k = n + 1; k < parsed.words.length; k++) {
+      const w = String(parsed.words[k]);
+      if (/^:{3,4}\+?$/.test(w)) { deArchivos = w.startsWith('::::'); continue; }
+      if (deArchivos) { lee(parsed.words[k], tramo); continue; }
+      if ((w === '-a' || w === '--arg-file') && parsed.words[k + 1] !== undefined && !String(parsed.words[k + 1]).startsWith('<(')) lee(parsed.words[k + 1], tramo);
+      else if (w.startsWith('--arg-file=') && !w.includes('<(')) lee(w.slice('--arg-file='.length), tramo);
+    }
+  }
+  // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera
+  if (prog === 'cat' && via === 'sustitucion' && !haciaTuberia) {
+    for (const raw of parsed.words.slice(n + 1)) if (!String(raw).startsWith('-') && !MARCA_DE_HEREDOC.test(raw)) lee(raw, tramo);
+    for (const t of porLaEntrada) lee(t, tramo);
+  }
+  if (prog === 'cat' && haciaTuberia) {
+    // (lo que recibe la tubería y es un bucle o un grupo llega como su marca: adentro puede haber un `read`)
+    let quien = null;
+    if (/^\s*__COMPUESTO__\d+__/.test(String(recibe || ''))) quien = 'done';
+    else {
+      const ws = String(recibe || '').trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/['"\\]/g, ''));
+      const k = dondeEstaElPrograma(ws, DELANTE_DEL_QUE_RECIBE);
+      quien = ws.length ? nombreDePrograma(ws[k]) : null;
+    }
+    if (consume(quien)) {
+      const donde = `${tramo} | ${String(recibe).trim()}`;
+      for (const raw of parsed.words.slice(n + 1)) if (!String(raw).startsWith('-') && !MARCA_DE_HEREDOC.test(raw)) lee(raw, donde);
+      for (const t of porLaEntrada) lee(t, donde);
+    }
+  }
+  if (prog !== null) est.programasLeidos.push({ programa: prog, tramo });
+}
+
+/** Las formas que se ven cruzando el comando entero: la llamada a una función suya, y el archivo que escribe y lee. */
+function formasDelCruce(est) {
+  for (const p of est.programasLeidos) if (est.funciones.has(p.programa)) anotarForma(est, 'funcion', p.tramo);
+  // (sin ruta resuelta se comparan los nombres como están escritos, sin sus comillas: `> "$T"` y `< $T` son el mismo)
+  const limpio = (x) => String(x).replace(/['"]/g, '');
+  const igual = (a, b) => (a.ruta && b.ruta ? a.ruta.toLowerCase() === b.ruta.toLowerCase() : !!a.nombre && !!b.nombre && limpio(a.nombre) === limpio(b.nombre));
+  for (const l of est.lecturasDeArchivo) {
+    if (est.escrituras.some((e) => igual(e, l.lugar))) anotarForma(est, 'archivo-intermedio', l.tramo);
+  }
+}
+
 /**
  * Lee el comando entero. Ver el comentario de arriba de la sección para lo que devuelve.
  * @param {string} cmd
@@ -2904,6 +3151,8 @@ function leerComando(cmd, opciones) {
     // un CDPATH puesto en cualquier lado del texto: un `cd x` relativo puede ir a otra carpeta (del lado seguro)
     conCdpath: /(?:^|[\s;&|(`'"])CDPATH\+?=/.test(String(cmd || '')),
     interpreteDe: new WeakMap(),                          // lo que corre un intérprete (un corrido): cuál
+    // las formas sin leer (7b): las que usa el comando, las funciones que define, lo que lee de un archivo y sus programas
+    formas: [], funciones: new Set(), lecturasDeArchivo: [], programasLeidos: [],
   };
   leerTexto(String(cmd || ''), 'directo', 0, est);
   const escritoYCorrido = cruzarLoEscrito(est);
@@ -2918,6 +3167,7 @@ function leerComando(cmd, opciones) {
     // escrito con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash c.sh`, una descarga): no se puede leer
     else est.dudas.push('un guion escrito con un texto que no se sabe entero, y corrido');
   }
+  formasDelCruce(est);
   const { comandos, escrituras, corridos, copias } = est;
   // la marca interna de «no sé» (de leer un texto que no se sabe entero) no sale como texto ni como nombre
   const conMarca = (x) => typeof x === 'string' && x.includes(DESCONOCIDO);
@@ -2927,7 +3177,7 @@ function leerComando(cmd, opciones) {
   }
   const textos = [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t) && !conMarca(t));
   return { comandos, textos, escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)], etapasPorTuberia: est.etapasPorTuberia,
-    dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba };
+    dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba, formasSinLeer: est.formas };
 }
 
 /**
@@ -3070,6 +3320,39 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   // cuando alguien la llama, después de lo que sigue: el orden escrito no es el de correr
   if (/(?:^|[;&|\n{(]\s*)(?:function\s+)?[A-Za-z_][\w.:-]*\s*\(\s*\)\s*[{(]/.test(sin)) est.sinOrden = true;
   if (/(?:^|[^&>|<])&(?![&>])|\|/.test(afuera)) est.sinOrden = true;
+  // las formas sin leer que se ven en el texto (7b): una función definida, y un grupo o un subshell hacia una tubería
+  if (est.formas) {
+    // la definición, con cualquier cuerpo: `f() { …; }`, `f() if …; fi`, `f() echo x` (zsh), `function f g { …; }`
+    // (zsh) y la función sin nombre de zsh, `() { …; }`. Sólo en posición de comando: `echo f()` es una palabra
+    for (const m of afuera.matchAll(/(?:^|[;&|\n{(]|\b(?:then|do|else))[ \t]*(?:function[ \t]+([^\s(){};&|]+)|([A-Za-z_][\w.:-]*)[ \t]*\([ \t]*\)|\([ \t]*\)[ \t]*\{)/g)) {
+      const nombre = m[1] || m[2];
+      if (nombre) est.funciones.add(nombre);
+      anotarForma(est, 'funcion', sin.slice(m.index, m.index + TRAMO_DE_FORMA_MAX));
+    }
+    for (let k = 0; k < segs.length; k++) {
+      const suyos = (segs[k].grupos || []).filter((g) => g.k === 'sub' || g.k === 'grupo');
+      if ((segs[k].grupos || []).some((g) => g.k === 'funcion')) anotarForma(est, 'funcion', segs[k].texto);
+      // un grupo en el medio de una tubería (`a | { …; } | b`): llega como la marca del compuesto que recibe la de antes
+      const medio = marcaDeCompuesto(segs[k].texto);
+      if (medio && (segs[k].sep === '|' || segs[k].sep === '|&') && compuestos.escritos && /^\s*[{(]/.test(String(compuestos.escritos[medio.n] || ''))) {
+        anotarForma(est, 'grupo-en-tuberia', `${compuestos.escritos[medio.n]} | ${segs[k + 1] ? segs[k + 1].texto : ''}`);
+      }
+      if (!suyos.length) continue;
+      // un grupo cuya salida va a una sustitución de proceso (`{ …; } > >(xargs rm)`) es la misma tubería
+      if (segs[k].sep === ')' && segs[k + 1] && />\s*>\(/.test(segs[k + 1].texto) && suyos.some((g) => !(segs[k + 1].grupos || []).some((x) => x.id === g.id))) {
+        anotarForma(est, 'grupo-en-tuberia', `${segs[k].texto} … ${segs[k + 1].texto}`);
+      }
+      const sigue = segs[k + 1];
+      const cierraAca = (g) => !sigue || !(sigue.grupos || []).some((x) => x.id === g.id);
+      const tubo = (sep) => sep === '|' || sep === '|&';
+      // el grupo cierra justo antes del `|`, o antes de sus redirecciones y el `|` (`{ …; } 2>/dev/null | x`)
+      const conRedirecciones = segs[k].sep === ')' && !!sigue && tubo(sigue.sep) && soloRedirecciones(sigue.texto);
+      if ((tubo(segs[k].sep) || conRedirecciones) && suyos.some(cierraAca)) {
+        const recibe = segs[k + (conRedirecciones ? 2 : 1)];
+        anotarForma(est, 'grupo-en-tuberia', `${segs[k].texto} … | ${recibe ? recibe.texto : ''}`);
+      }
+    }
+  }
   let anterior = null;
   let cadenaConCd = false;                                    // un `cd x &&` de este texto, y la cadena de `&&` sigue
   // lo que imprimieron hasta acá los comandos de este texto: es lo que escribe un grupo o un subshell redirigido
@@ -3110,7 +3393,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
     // un comando de fondo (`bash x.sh & echo … > x.sh`, también adentro de un subshell) y las etapas de una tubería
     // corren al mismo tiempo: el orden no se sabe
     if (segs[k].sep === '&' || segs[k].sep === '|') est.sinOrden = true;
-    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia, leidas, impresos });
+    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia, leidas, impresos, recibe: segs[k + 1] ? segs[k + 1].texto : '' });
     if (est.cdEnCadena) { cadenaConCd = true; est.cdEnCadena = false; }
     if (r.imprime && (typeof r.imprime.texto === 'string' || typeof r.imprime.aprox === 'string')) impresos.push(r.imprime);
     if (trasCd && trasCd === est.trasCdQuePuedeFallar) {
@@ -3136,6 +3419,14 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
  * La marca de un compuesto que recibe una tubería (`__COMPUESTO__n__`), sola o con redirecciones detrás (`… 2>/dev/null`):
  * `{ n, resto }`. null si el segmento no es eso.
  */
+/** ¿El segmento es sólo redirecciones (lo que sigue al cierre de un grupo: `2>/dev/null`), o está vacío? */
+function soloRedirecciones(texto) {
+  const t = String(texto).trim();
+  if (!t) return true;
+  // (la marca de un heredoc cuenta como redirección: `{ …; } <<E | x`)
+  try { const p = parseSimpleCommand(t); return !p.words.some((w) => !MARCA_DE_HEREDOC.test(w)) && !p.assignments.length && (p.redirections.length > 0 || p.words.length > 0); } catch { return false; }
+}
+
 function marcaDeCompuesto(texto) {
   // (la redirección puede ir pegada al cierre: `)>/dev/null`, `}2>&1`; lo que sigue tiene que ser una, revisión de Fable)
   const m = /^__COMPUESTO__(\d+)__([\s\S]*)$/.exec(String(texto).trim());
@@ -3284,7 +3575,7 @@ function finDelCompuesto(texto, j, f, cierre) {
  * que sigue en la tubería), si corrió como comandos lo que le llegó por la entrada, y los cuerpos de heredoc que pasó
  * por la tubería (son texto salvo que la etapa que sigue los corra).
  */
-function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos }) {
+function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos, recibe }) {
   const nada = { imprime: null, corrioLaEntrada: false, pendientes: [] };
   // `function f { …; }` (sin paréntesis): el partidor no abre el grupo, y su cuerpo queda pegado al nombre. Se lee lo
   // que sigue a la llave como comandos (puede correr después, si alguien llama a la función)
@@ -3292,6 +3583,9 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   // el cuerpo de una función corre cuando alguien la llama, después de lo que sigue: el orden escrito no es el de correr
   if (funcion || /^\s*[^\s(){}=]+\s*\(\s*\)/.test(seg.texto)) est.sinOrden = true;
   if (funcion) {
+    const nombre = /^\s*function\s+([^\s(){}]+)/.exec(seg.texto);
+    if (nombre && est.funciones) est.funciones.add(nombre[1]);
+    anotarForma(est, 'funcion', seg.texto);
     const siSale = est.carpetaSiSale;                              // corre si alguien la llama: no cambia lo que sigue
     leerTexto(funcion[1].replace(/\}\s*$/, ''), via, hondo + 1, est, cuerpos);
     est.carpetaSiSale = siSale;
@@ -3377,6 +3671,8 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
     }
   }
   const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })), heredoc: heredoc ? heredoc.cuerpo : null };
+  // (si una forma ni se pudo mirar, queda del lado que frena)
+  try { formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia: seg.sep === '|' || seg.sep === '|&', recibe, previo }); } catch { anotarForma(est, 'eval', seg.texto); }
   const r = clasificar(palabras, crudasDe, { via, viaDelTexto: via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
   const imprime = r.imprime || null;
   // un comando sin programa detrás del `)` es la redirección de un grupo: escribe lo que imprimieron los de adentro
@@ -3454,6 +3750,10 @@ function escribir(nombreCrudo, como, texto, est, yaLeido, aprox) {
 function correr(nombreCrudo, como, porShell, est, yaLeido) {
   const lugar = yaLeido || anotarRuta(nombreCrudo, est);
   if (!lugar.ruta && !lugar.nombre && !lugar.patron) est.dudas.push(`un archivo que se corre (${como}) y no se sabe cuál`);
+  // un shell que corre un archivo que no está nombrado entero (`bash $f`, `source "$F"`): una forma sin leer (7b)
+  if (porShell && !lugar.ruta && (!lugar.nombre || lugar.patron || /[$`]/.test(String(lugar.nombre)))) {
+    anotarForma(est, como === 'source' ? 'source' : como === 'eval' ? 'eval' : 'shell-c', `${como} ${lugar.nombre || nombreCrudo || '<no se sabe>'}`);
+  }
   est.corridos.push({ ...lugar, como, porShell, paso: est.paso++, ...adentroDe(est) });
 }
 
@@ -3579,6 +3879,11 @@ function clasificar(palabras00, crudas0, ctx) {
     const c = w[n] === null ? crudaDe(crudas, n) : null;
     return c !== null && c.startsWith(prefijo) && c.length > prefijo.length ? { ruta: null, nombre: c.slice(prefijo.length), patron: null, crudo: c.slice(prefijo.length) } : null;
   };
+  // la forma sin leer (7b) de un texto que corre y no está escrito entero
+  const formaDelTextoQueCorre = (como) => {
+    const forma = como === 'eval' ? 'eval' : como === 'bash -c' || como === 'shell' ? 'shell-c' : como === 'source' ? 'source' : null;
+    if (forma) anotarForma(est, forma, crudas.map((c) => (c ? c.raw : '')).join(' '));
+  };
   // un texto que corre otro shell; `eval` corre en el mismo (su `cd` vale para lo que sigue)
   const sigue = (texto, como, carpeta) => {
     if (como === 'eval') leerTexto(texto, como, hondo + 1, est);
@@ -3588,9 +3893,11 @@ function clasificar(palabras00, crudas0, ctx) {
   const correrLoQueLee = (archivos, como) => {
     if (!Array.isArray(archivos)) {
       const h = ctx.cuerpos && ctx.cuerpos[archivos.heredoc];
-      if (h) { est.yaCorrio.add(h.cuerpo); sigue(h.cuerpo, como); } else est.dudas.push(`el texto que corre ${como} no se sabe`);
+      if (h) { est.yaCorrio.add(h.cuerpo); sigue(h.cuerpo, como); } else { est.dudas.push(`el texto que corre ${como} no se sabe`); formaDelTextoQueCorre(como); }
       return;
     }
+    // lo que corre sale de un archivo: el texto no está escrito en el comando
+    formaDelTextoQueCorre(como);
     for (const a of archivos) correr(a, como, true, est);
   };
   // la palabra `n`, o si no se sabe entera, su texto con la marca de «no sé» donde no se sabe (null si ni eso)
@@ -3601,6 +3908,7 @@ function clasificar(palabras00, crudas0, ctx) {
     if (archivos) { correrLoQueLee(archivos, como); return; }
     if (w[n] === null) {
       est.dudas.push(`el texto que corre ${como} no se sabe`);
+      formaDelTextoQueCorre(como);
       if (parcialDe(n) !== null) sigue(parcialDe(n), como);
       return;
     }
@@ -3611,6 +3919,10 @@ function clasificar(palabras00, crudas0, ctx) {
     if (alEntrar.archivos) { for (const a of alEntrar.archivos) correr(null, como, true, est, lugarDe(a, est)); return true; }
     if (typeof alEntrar.texto === 'string') { est.yaCorrio.add(alEntrar.texto); sigue(alEntrar.texto, alEntrar.heredoc ? 'heredoc' : como); return true; }
     est.dudas.push(`lo que le llega a ${prog} por la entrada no se sabe`);
+    // un shell que corre lo que le llega por la entrada y no se sabe qué es (`echo $x | bash`, `bash <<< "$x"`): una
+    // forma sin leer (7b)
+    if (SHELLS_DEL_LECTOR.has(prog)) anotarForma(est, 'shell-c', `${prog}: lo que le llega por la entrada`);
+    else if (prog === 'source' || prog === '.') anotarForma(est, 'source', `${prog}: lo que le llega por la entrada`);
     // puede ser un archivo escrito antes (`bash < "$G"`, `cat "$G" | bash`)
     est.corridos.push({ ruta: null, nombre: null, patron: null, como: 'entrada', porShell: !!SHELLS_DEL_LECTOR.has(prog), paso: est.paso++, ...adentroDe(est) });
     if (typeof alEntrar.parcial === 'string') sigue(alEntrar.parcial, alEntrar.heredoc ? 'heredoc' : como);
@@ -3678,6 +3990,7 @@ function clasificar(palabras00, crudas0, ctx) {
     if (archivos) { correrLoQueLee(archivos, 'eval'); return null; }
     if (w.slice(1).some((x) => x === null)) {
       est.dudas.push('el texto que corre eval no se sabe');
+      formaDelTextoQueCorre('eval');
       const parcial = w.slice(1).map((x, n) => parcialDe(n + 1));
       if (!parcial.includes(null)) sigue(parcial.join(' '), 'eval');
       return null;
@@ -3686,11 +3999,14 @@ function clasificar(palabras00, crudas0, ctx) {
     return null;
   }
   if (prog === 'source' || prog === '.') {
-    if (w.length < 2) return null;
-    const archivos = crudas[1] ? archivosDeUnaSustitucion(crudas[1].raw, est, true) : null;
+    // (`source -- "$F"`: el `--` no es el archivo)
+    const a = w[1] === '--' ? 2 : 1;
+    if (w.length < a + 1) return null;
+    const archivos = crudas[a] ? archivosDeUnaSustitucion(crudas[a].raw, est, true) : null;
     if (archivos) { correrLoQueLee(archivos, 'source'); return null; }
-    if (w[1] === '/dev/stdin' || w[1] === '-') return { corrioLaEntrada: leeLaEntrada('entrada') };
-    correr(null, 'source', true, est, lugarN(1));
+    if (w[a] === '/dev/stdin' || w[a] === '-') return { corrioLaEntrada: leeLaEntrada('entrada') };
+    if (w[a] === null) formaDelTextoQueCorre('source');
+    correr(null, 'source', true, est, lugarN(a));
     return null;
   }
   if (prog === 'trap') {
@@ -5127,6 +5443,7 @@ return { lectorDe, buscarLector };
 })();
 
 module.exports = {
+  FORMAS_SIN_LEER,
   // si un comando puede correr un texto, y qué hay entre comillas (los frenos de escritura y de sesiones)
   ejecutaTexto, citados, posicionesFueraDeComillas,
   // lo que el freno de producción lee sin crecer con el cuadrado del largo del comando

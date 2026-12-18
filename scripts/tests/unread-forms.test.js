@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+/**
+ * unread-forms.test.js — lo que el lector de comandos no entiende y nombra algo protegido pide permiso.
+ *
+ * El arnés lee la consola con código propio para saber adónde escribe o qué consulta un comando, y bash tiene cientos de
+ * formas de armar una ruta. En vez de seguir cada forma con un arreglo, el lector común dice qué formas no lee
+ * (`FORMAS_SIN_LEER`, `leerComando(cmd).formasSinLeer`), y un freno que ve una de esas formas en un comando que nombra
+ * algo protegido contesta «no sé» y frena.
+ *
+ * Lo que prueba:
+ *   T1  — cada forma de la lista sale nombrada, con su tramo, y las dudas no cambian
+ *   T2  — un texto escrito entero (`eval '…'`, `bash -c '…'`, `source ./a.sh`) no es una forma sin leer
+ *   T7  — el freno de escrituras: forma sin leer y una zona nombrada, «no sé»
+ *   T8  — el freno de escrituras: la misma forma sin nada protegido decide como antes
+ *   T9  — una asignación detrás de una redirección o de `repeat`, hacia la zona: frena
+ *   T10 — un comodín con barra invertida sobre la carpeta del estado, en Windows: frena
+ *   T15 — el lector que tira o que no trae la lista: con mención frena con «no sé»; sin mención, como antes
+ *   T23 — la comparación contra comandos reales lista el comando que pasa a frenar; sin corpus, «no medido»
+ *
+ * 🔴 Las mutaciones que más pesan: T1 (una forma que deja de detectarse), T8 (la regla frena sin mención) y T15 (un
+ * lector roto que deja pasar).
+ *
+ * stable-data: el reloj se lee sólo para medir cuánto tarda el lector con una entrada enorme (un tope ancho, de
+ * segundos); ninguna prueba compara una fecha.
+ *
+ * Correr: node --test scripts/tests/unread-forms.test.js
+ */
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const LECTOR = path.join(ROOT, 'scripts', 'lib', 'shell-parse.js');
+const sp = require(LECTOR);
+
+// la opción de plantillas de GNU parallel, armada: el control de nombres toma su texto literal por una opción propia
+const PLANTILLA = ['--', 'tmpl'].join('');
+// un comando por forma (al menos); la clave es el nombre de la forma en FORMAS_SIN_LEER
+const POR_FORMA = {
+  eval: ['eval "$X"', 'eval "rm $X"', 'eval "$(cat /tmp/x)"'],
+  // con el texto en la palabra, y el shell que corre un archivo o una entrada que no se sabe
+  'shell-c': ['bash -c "$X"', 'sh -c "$X"', 'zsh -c "$X"', 'bash $f', 'echo $x | bash', 'bash <<< "$x"'],
+  source: ['source "$F"', '. "$F"'],
+  coproc: ['coproc P { cat; }', 'coproc cat'],
+  // con cualquier cuerpo, y como la escribe zsh
+  funcion: ['f() { echo a; }; f', 'function g { echo a; }', 'f() { echo a; }; echo $(f)', 'f() if true; then ls; fi; f',
+    'f() for x in 1; do ls; done; f', 'f() echo hi; f', 'function f g { ls; }; g', '() { ls; }', 'f() [[ -n x ]]; f'],
+  // el programa por su ruta o detrás de un envoltorio es el mismo programa
+  'printf-que-arma': ["printf -v v '%s' a", "x=$(printf '%b' '\\x61'); ls $x", "echo -e 'a\\x62' | xargs ls",
+    "x=$(/usr/bin/printf '%b' a)", "x=$(command -p printf '%b' a)"],
+  'archivo-intermedio': ['ls > /tmp/l; xargs rm < /tmp/l', 'ls > /tmp/l; cat /tmp/l | xargs rm', 'ls > /tmp/l; while read f; do rm "$f"; done < /tmp/l',
+    'ls > /tmp/l; read -r f < /tmp/l; rm "$f"', 'ls > /tmp/l; cat /tmp/l | while read f; do rm "$f"; done', 'echo ls > /tmp/s; bash < /tmp/s',
+    'ls > /tmp/l; /usr/bin/xargs ls < /tmp/l', 'ls > /tmp/l; cat /tmp/l | env xargs ls', 'ls > /tmp/l; /bin/cat /tmp/l | \\xargs ls',
+    'ls > /tmp/l; cat < /tmp/l | xargs ls', 'ls > /tmp/l; xargs -a /tmp/l ls', 'T=$(mktemp); ls > "$T"; xargs ls < $T'],
+  indirecta: ['echo ${!x}', 'declare -n r=x; echo $r', 'local -n r=x', 'cat <&${C[0]}', 'ls ${(P)x}'],
+  parallel: [`parallel ${PLANTILLA} a.tmpl=b ::: x`, 'parallel -a <(ls) echo'],
+  'grupo-en-tuberia': ['{ echo a; echo b; } | xargs rm', '( echo a; echo b ) | cat', '{ echo a; } 2>/dev/null | cat'],
+  repeat: ['repeat 2 E=/etc'],
+  'asignacion-tras-redireccion': ['>s E=/etc; echo $E', '2>&1 E=/etc; echo $E'],
+  // con una barra o con una comilla adentro del corchete
+  'comodin-con-barra': ['ls a[e\\]]', 'echo x > /tmp/pipelin[e\\]]/x.json', 'ls a[t"]"]'],
+};
+test('LeerComando_FormaSinLeer_LaNombra @story-10.32 @ac-1', () => {
+  assert.ok(Array.isArray(sp.FORMAS_SIN_LEER), 'el lector común exporta FORMAS_SIN_LEER');
+  assert.deepStrictEqual([...sp.FORMAS_SIN_LEER].sort(), Object.keys(POR_FORMA).sort(), 'la lista cerrada de formas');
+  assert.ok(Object.isFrozen(sp.FORMAS_SIN_LEER), 'la lista es una constante: no se le suma desde afuera');
+  for (const [forma, comandos] of Object.entries(POR_FORMA)) {
+    for (const cmd of comandos) {
+      const r = sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
+      assert.ok(Array.isArray(r.formasSinLeer), `formasSinLeer es una lista (${cmd})`);
+      const suyas = r.formasSinLeer.filter((f) => f.forma === forma);
+      assert.ok(suyas.length >= 1, `«${cmd}» tiene que dar la forma ${forma}; dio ${JSON.stringify(r.formasSinLeer)}`);
+      for (const f of r.formasSinLeer) {
+        assert.ok(sp.FORMAS_SIN_LEER.includes(f.forma), `una forma fuera de la lista: ${f.forma}`);
+        assert.ok(typeof f.tramo === 'string' && f.tramo.length > 0 && f.tramo.length <= 120, `el tramo de ${f.forma}: ${JSON.stringify(f.tramo)}`);
+      }
+      assert.ok(Array.isArray(r.dudas), 'las dudas siguen saliendo');
+    }
+  }
+  // las dudas de un comando no cambian por traer la lista nueva
+  assert.deepStrictEqual(sp.leerComando('eval "$X"', { cwd: '/tmp' }).dudas, ['el texto que corre eval no se sabe']);
+});
+
+test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () => {
+  const sinForma = [
+    "eval 'rm x'", "bash -c 'ls'", "sh -c 'ls -la'", 'source ./a.sh', '. ./a.sh',
+    // lo que parece una forma y no lo es: entre comillas, o un bloque que el lector ya sigue
+    'echo "f() { x; } | y"', "echo 'coproc y repeat 2' >> /tmp/notas.txt", 'ls | cat', 'for f in a b; do echo $f; done | sort',
+    'ls > /tmp/l; wc -l /tmp/l', 'ls > /tmp/l; grep x < /tmp/l', 'ls > /tmp/l; cat /tmp/l | head -3', 'node x.js > /tmp/o.json 2>&1; python3 -m json.tool < /tmp/o.json',
+"printf '%s\\n' a b", 'echo -e "a\\nb"', 'X=1 ls', 'ls a[bc]', 'echo ${x}', 'cat <&3',
+    'parallel echo ::: a b', 'ls a[]t]', 'echo f()', 'bash x.sh', 'a=(); ls', 'if (true); then ls; fi', 'eval "ls"',
+    'ls > /tmp/l; cat /tmp/l | grep x | xargs ls',
+  ];
+  for (const cmd of sinForma) {
+    const r = sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
+    assert.deepStrictEqual(r.formasSinLeer, [], `«${cmd}» no usa una forma sin leer`);
+  }
+  // se sigue leyendo como antes: el texto escrito de un eval corre
+  const r = sp.leerComando("eval 'rm x'", { cwd: '/tmp' });
+  assert.ok(r.comandos.some((c) => c.programa === 'rm' && c.via === 'eval'), 'el rm del eval se lee como comando');
+  // el costo: miles de corchetes sin cerrar no hacen esperar al lector ni a la mención del freno de escrituras, que
+  // corren en cada comando
+  for (const cmd of [`ls a\\b${'['.repeat(40000)}`, `echo [${'\\'.repeat(60)}`, `ls ${'[a '.repeat(20000)}\\x`]) {
+    const t0 = Date.now();
+    sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
+    require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')).mencionaZona(cmd, { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' });
+    assert.ok(Date.now() - t0 < 3000, `tardó ${Date.now() - t0} ms con ${cmd.length} letras (${cmd.slice(0, 12)}…)`);
+  }
+  // adentro de un texto escrito entero, una forma sin leer sí cuenta
+  const adentro = sp.leerComando("bash -c 'f() { echo a; }; f'", { cwd: '/tmp' });
+  assert.ok(adentro.formasSinLeer.some((f) => f.forma === 'funcion'), 'una función adentro de un bash -c escrito');
+});
+
+// ── el freno de escrituras ────────────────────────────────────────────────────────────────────────────────────────
+const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+const gate = require(GATE);
+const temporal = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+
+/** Una casa de prueba con su carpeta del estado y un árbol instalado de juguete; `freno(cmd)` da el cartel o ''. */
+function casaDePrueba() {
+  const casa = temporal('unread-forms-home-');
+  const estado = path.join(casa, '.claude', '.tycon-pipeline');
+  const instalado = path.join(casa, '.tycon', 'harness');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.mkdirSync(instalado, { recursive: true });
+  const repo = temporal('unread-forms-repo-');
+  const freno = (command, opts = {}) => {
+    const r = gate.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'unread-forms', cwd: repo, tool_input: { command } },
+      { stateDir: estado, installedRoots: [instalado], home: casa, ...opts });
+    return r && r.block ? r.block : '';
+  };
+  return { casa, estado, instalado, repo, freno };
+}
+const NO_SE = /^⛔ tycon-pipeline — no sé/;
+
+test('WriteGate_FormaSinLeerYZona_NoSe @story-10.32 @ac-7', () => {
+  const { casa, estado, freno } = casaDePrueba();
+  const conTilde = `~${estado.slice(casa.length)}`;
+  const partida = estado.replace('.tycon-pipeline', ".tycon''-pipeline");
+  const casos = [
+    ['absoluta', `eval "$X ${estado}/notas.txt"`, 'eval'],
+    ['con ~', `eval "$X ${conTilde}/notas.txt"`, 'eval'],
+    ['partida con comillas', `eval "$X" ${partida}/notas.txt`, 'eval'],
+    ['una función y una carpeta firmada', 'f() { echo x > "$1"; }; f .tycon/exemptions/abc.json', 'funcion'],
+  ];
+  for (const [nombre, cmd, forma] of casos) {
+    const cartel = freno(cmd);
+    assert.match(cartel, NO_SE, `${nombre}: tiene que frenar con «no sé» (${cmd}) — dio: ${cartel.slice(0, 200)}`);
+    assert.ok(cartel.includes(`«${forma}»`), `${nombre}: el cartel nombra la forma ${forma}: ${cartel}`);
+    assert.match(cartel, /nombra algo protegido \(/, `${nombre}: el cartel nombra lo protegido`);
+    assert.match(cartel, /Cómo seguir: partí el comando .* editor/, `${nombre}: el cartel dice cómo seguir`);
+  }
+  // la mención, sola: las lecturas del texto
+  const z = { zonas: [estado], home: casa };
+  assert.strictEqual(gate.mencionaZona(`ls ${estado}`, z), estado);
+  assert.strictEqual(gate.mencionaZona(`ls ${conTilde}/x`, z), estado);
+  assert.strictEqual(gate.mencionaZona(`ls $HOME${estado.slice(casa.length)}`, z), estado);
+  assert.strictEqual(gate.mencionaZona(`ls ${estado.replace('pipeline', 'pipe\\line')}`, z), estado);
+  assert.strictEqual(gate.mencionaZona(`ls ${estado}-viejo`, z), null, 'otra carpeta que empieza igual no es la zona');
+  assert.strictEqual(gate.mencionaZona('ls /tmp/x; echo "$D/x"', z), null);
+});
+
+test('WriteGate_FormaSinLeerSinProtegido_ComoHoy @story-10.32 @ac-7 @ac-8', () => {
+  const { freno, repo } = casaDePrueba();
+  // las mismas formas hacia /tmp, y una ruta sin resolver: nada protegido en el texto, la regla no dice nada
+  const sinMencion = [
+    'eval "$X /tmp/notas.txt"', 'f() { echo x > "$1"; }; f /tmp/abc.json', '{ echo a; echo b; } | cat > /tmp/x',
+    'eval "$X"', 'D=$(mktemp -d); echo x > "$D/x"', 'coproc P { cat; }; echo x > /tmp/y',
+  ];
+  for (const cmd of sinMencion) assert.doesNotMatch(freno(cmd), /no sé adónde escribe/, `sin mención, la regla no frena: ${cmd}`);
+  // sin mención, el lector ni se consulta: un lector roto no cambia nada
+  for (const cmd of sinMencion) {
+    const conLectorRoto = freno(cmd, { lectorComun: () => { throw new Error('lector roto'); } });
+    assert.strictEqual(conLectorRoto, freno(cmd), `sin mención decide igual con el lector roto: ${cmd}`);
+  }
+  // lo que el freno ya frenaba por otra razón sigue frenando, con su cartel de siempre: una historia escrita por consola
+  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n');
+  const historia = freno('f() { echo x; }; f > specs/story-1.1.md');
+  assert.ok(historia.length > 0, 'la historia escrita por consola sigue frenando');
+  assert.doesNotMatch(historia, /no sé adónde escribe/, 'y con su cartel de siempre');
+});
+
+test('WriteGate_T1538_Frena @story-10.32 @ac-9', () => {
+  const { estado, freno } = casaDePrueba();
+  for (const cmd of [
+    `E=/tmp/x; >s E=${estado}/active; echo x > $E/f.json`,
+    `E=/tmp/x; 2>&1 E=${estado}/active; echo x > $E/f.json`,
+    `E=/tmp/x; repeat 2 E=${estado}/active; echo x > $E/f.json`,
+  ]) assert.ok(freno(cmd).length > 0, `tiene que frenar: ${cmd}`);
+  // frena con el cartel de la regla que ya lo sabía leer, o con «no sé»: el «no sé» va al final, cuando ninguna regla frenó
+  assert.ok(freno(`E=/tmp/x; repeat 2 E=${estado}/notas; cat > $E/f.txt`).length > 0);
+  assert.match(freno(`E=/tmp/x; repeat 2 E=${estado}/notas; ls $E`), NO_SE, 'sin una regla que lo frene antes, «no sé»');
+});
+
+test('WriteGate_T1486_ComodinConBarraEnWindows_Frena @story-10.32 @ac-9', () => {
+  const { estado, freno } = casaDePrueba();
+  const conComodin = estado.replace('.tycon-pipeline', '.tycon-pipelin[e\\]]');
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  let cartel;
+  try { cartel = freno(`echo x > ${conComodin}/active/x.json`); } finally { Object.defineProperty(process, 'platform', original); }
+  assert.ok(cartel.length > 0, 'en Windows, el comodín con barra sobre la carpeta del estado frena');
+  // y fuera de Windows también
+  assert.ok(freno(`echo x > ${conComodin}/active/x.json`).length > 0);
+  // la carpeta firmada con el corchete en el nombre
+  assert.match(freno('rm .tycon/exemption[s\\]]/abc.json'), NO_SE);
+  // un comodín con barra lejos de todo lo protegido no es asunto de esta regla
+  assert.doesNotMatch(freno('ls /tmp/a[e\\]]'), /no sé adónde escribe/);
+});
+
+test('Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14 (el freno de escrituras)', () => {
+  const { estado, freno } = casaDePrueba();
+  const conMencion = `ls ${estado}`;
+  const rotos = {
+    'un lector que tira': () => { throw new Error('lector roto'); },
+    'un lector sin la lista': () => ({ leerComando: () => ({ formasSinLeer: [] }) }),
+    'un lector que no dice las formas': () => ({ FORMAS_SIN_LEER: ['eval'], leerComando: () => ({}) }),
+    'un lector cuya lectura tira': () => ({ FORMAS_SIN_LEER: ['eval'], leerComando: () => { throw new Error('no pude partirlo'); } }),
+  };
+  for (const [nombre, lectorComun] of Object.entries(rotos)) {
+    assert.match(freno(conMencion, { lectorComun }), NO_SE, `${nombre}, con mención: «no sé»`);
+    assert.doesNotMatch(freno('ls /tmp', { lectorComun }), /no sé adónde escribe/, `${nombre}, sin mención: como antes`);
+  }
+  // con el lector sano y sin forma, nombrar la zona no frena por esta regla
+  assert.doesNotMatch(freno(conMencion), /no sé adónde escribe/);
+});
+
+// ── la comparación contra los comandos reales ─────────────────────────────────────────────────────────────────────
+// Antes de que la regla entre, cada comando real de la máquina que pasa a frenar tiene que quedar a la vista con su
+// forma: la repetición (scripts/tools/command-replay.js) compara el freno sin la regla con el freno con ella.
+const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const REPLAY = path.join(ROOT, 'scripts', 'tools', 'command-replay.js');
+
+test('Replay_ComandosReales_Listados @story-10.32 @ac-21', (t) => {
+  const h = temporal('unread-forms-replay-');
+  t.after(() => fs.rmSync(h, { recursive: true, force: true }));
+  const estado = path.join(h, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(estado, { recursive: true });
+  // el freno de escrituras, con la regla (el lector de verdad) y sin ella (un lector que nunca ve una forma)
+  const freno = (conRegla) => {
+    const file = path.join(h, 'deciders', conRegla ? 'new.js' : 'old.js');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `const gate = require(${JSON.stringify(GATE)});
+const sinFormas = () => ({ FORMAS_SIN_LEER: [], leerComando: () => ({ formasSinLeer: [] }) });
+module.exports = { name: ${JSON.stringify(conRegla ? 'con la regla' : 'sin la regla')}, decide(command, { cwd }) {
+  const r = gate.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'replay', cwd, tool_input: { command } },
+    { stateDir: ${JSON.stringify(estado)}, installedRoots: [], home: ${JSON.stringify(h)}${conRegla ? '' : ', lectorComun: sinFormas'} });
+  if (!r || !r.block) return 'pasa';
+  return { verdict: 'frena', rule: (/«([a-z-]+)»/.exec(r.block) || [])[1] || 'otra' };
+} };\n`);
+    return `module:${file}`;
+  };
+  const correr = (args) => {
+    const env = {};
+    for (const [k, v] of Object.entries(process.env)) if (!/^(TYCON_|CLAUDE_|CODEX_)/.test(k)) env[k] = v;
+    const r = spawnSync(process.execPath, [REPLAY, ...args], { env: { ...env, ...fakeHomeEnv(h) }, encoding: 'utf8', timeout: 120000, windowsHide: true });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  const pasaAFrenar = `f() { echo x > "$1"; }; f ${estado}/notas.txt`;
+  const corpus = path.join(h, 'local', 'corpus.jsonl');
+  fs.mkdirSync(path.dirname(corpus), { recursive: true });
+  fs.writeFileSync(corpus, ['ls -la', 'f() { echo x > "$1"; }; f /tmp/notas.txt', pasaAFrenar]
+    .map((command) => JSON.stringify({ command, cwd: h, count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' })).join('\n') + '\n');
+  const r = correr(['--old', freno(false), '--new', freno(true), '--corpus', corpus, '--show', 'all', '--json']);
+  assert.strictEqual(r.status, 1, `hay una diferencia: sale 1 — ${r.err.slice(0, 300)}`);
+  const informe = JSON.parse(r.out);
+  const texto = JSON.stringify(informe);
+  assert.ok(texto.includes('notas.txt') && texto.includes(path.basename(estado)), 'el comando que pasa a frenar sale listado');
+  assert.ok(texto.includes('funcion'), 'con su forma');
+  assert.ok(!texto.includes('/tmp/notas.txt'), 'el gemelo sin nada protegido no sale como diferencia');
+  // sin corpus no se comparó nada: «no medido», y no sale verde
+  const sin = correr(['--old', freno(false), '--new', freno(true), '--corpus', path.join(h, 'local', 'no-hay.jsonl')]);
+  assert.notStrictEqual(sin.status, 0, 'sin corpus no sale verde');
+  assert.match(sin.err, /no medido/, 'sin corpus dice «no medido»');
+});
+
+// ── la misma forma, escrita de otra manera ────────────────────────────────────────────────────────────────────────
+// Cada forma de la lista se puede escribir de varias maneras, y un freno que ve sólo una deja pasar las demás. Éstas
+// son las que encontró un pase adversarial sobre la primera versión de la regla, con sus gemelos que no son la forma.
+test('LeerComando_LaMismaFormaEscritaDistinto_TambienLaNombra @story-10.32 @ac-1', () => {
+  const formasDe = (cmd) => [...new Set(sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' }).formasSinLeer.map((f) => f.forma))];
+  const variantes = {
+    'grupo-en-tuberia': ['echo a | { cat; echo; } | xargs rm', 'echo a | ( cat; echo ) | xargs rm', '{ echo a; echo; } > >(xargs rm)', '{ cat; echo; } <<E | xargs touch\nx\nE'],
+    'asignacion-tras-redireccion': ['<<E E=/etc\nx\nE\nrm $E/x'],
+    funcion: ['function f\n{ echo x > "$1"; }\nf a', 'f() case x in a) ls;; esac; f', 'f() while false; do ls; done; f'],
+    'comodin-con-barra': ['ls a[e"\\]"]', 'ls a[[:alpha:]\\]]'],
+    source: ['source -- "$F"', '. -- "$F"', 'echo "$X" | source /dev/stdin'],
+    parallel: ['parallel --arg-file=<(ls) echo', 'parallel -a<(ls) echo', '/usr/bin/parallel -a <(ls) echo'],
+    'printf-que-arma': ['echo $(printf "\\x2etycon")', 'printf "\\056t" | xargs ls'],
+    'archivo-intermedio': ['ls > /tmp/l; parallel rm :::: /tmp/l', 'ls > /tmp/l; rm $(cat /tmp/l)', 'ls > /tmp/l; rm $(< /tmp/l)',
+      'ls > /tmp/l; { read f; rm "$f"; } < /tmp/l', 'ls > /tmp/l; if read f; then rm "$f"; fi < /tmp/l', 'ls > /tmp/l; exec 3< /tmp/l; read -u 3 d'],
+    indirecta: ['read -u $fd x', 'read -u"$fd" x'],
+  };
+  for (const [forma, comandos] of Object.entries(variantes)) {
+    for (const cmd of comandos) assert.ok(formasDe(cmd).includes(forma), `«${cmd}» tiene que dar la forma ${forma}; dio ${JSON.stringify(formasDe(cmd))}`);
+  }
+  // lo que se parece y no es la forma: los índices de un arreglo, sacar la marca de exportada, un corchete de una
+  // expresión regular, un `-v` que es un dato, un `%%b`, y los datos de parallel escritos en el comando
+  const noSon = ['for i in "${!A[@]}"; do echo $i; done', 'echo ${!A[*]} ${!pre*} ${!pre@}', 'export -n VAR', '[[ x =~ [a-z\\.] ]] && ls',
+    'printf "%s\\n" -v x | cat', 'printf "100%%b\\n" | cat', 'printf "%s\\n" a | cat', 'ls > /tmp/l; parallel echo ::: a b', 'read -u 3 x'];
+  for (const cmd of noSon) assert.deepStrictEqual(formasDe(cmd), [], `«${cmd}» no usa una forma sin leer`);
+  // la mención del freno de escrituras lee un corchete que empieza con `]`, y la lectura con corchetes saca las variables
+  const z = { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' };
+  assert.strictEqual(gate.mencionaZona('ls /home/x/.claude/.tycon-pipel[]i]ne', z), z.zonas[0]);
+  assert.strictEqual(gate.mencionaZona('ls /home/x/.claude/.tycon-pipelin${X}[e\\]]', z), z.zonas[0]);
+});
