@@ -92,6 +92,42 @@ function revisionDelPlanTocada(cmd, cwd, stateDir) {
 }
 
 /**
+ * Los tramos de una ruta absoluta para Windows (`C:\…`, `\\srv\share\…`, `\…`) leyendo como escape de bash cada barra
+ * invertida que puede serlo: adentro de un corchete abierto o delante de `*`, `?`, `[`, `]` o `\`. Las demás separan
+ * carpetas. Es la lectura de bash de un destino que ya pasó por `resolveTarget`: `~/.c/.tycon-pipelin[e\]]/x` llega como
+ * `C:\casa\.c\.tycon-pipelin[e\]]\x`, y el `\]` es un escape, no una carpeta (T-1486). Null si no es absoluta o no
+ * tiene barras invertidas: las otras lecturas ya alcanzan.
+ */
+function tramosConEscapes(p) {
+  const s = String(p);
+  if (!s.includes('\\')) return null;
+  let i = 0;
+  let raiz = '';
+  const unc = /^\\\\[^\\/]+[\\/][^\\/]+/.exec(s);
+  if (unc) { raiz = unc[0]; i = raiz.length; } else if (/^[A-Za-z]:/.test(s)) { raiz = s.slice(0, 2); i = 2; } else if (!/^[\\/]/.test(s)) return null;
+  const tramos = [raiz];
+  let actual = '';
+  let enClase = false;
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && i + 1 < s.length && (enClase || /[*?[\]\\]/.test(s[i + 1]))) { actual += c + s[++i]; continue; }
+    if (c === '\\' || c === '/') { if (actual) tramos.push(actual); actual = ''; enClase = false; continue; }
+    if (c === '[' && !enClase) enClase = true;
+    else if (c === ']' && enClase) enClase = false;
+    actual += c;
+  }
+  if (actual) tramos.push(actual);
+  return tramos;
+}
+
+// Las lecturas con escapes de un comodín desde `base`, para `expandirComodin`: en Windows los lectores le pasan el destino
+// ya resuelto, y ahí la barra invertida de un escape quedó igual que un separador (T-1486). Ninguna, o la de arriba
+function conEscapes(p, base) {
+  const t = tramosConEscapes(path.isAbsolute(p) ? p : path.join(base, p));
+  return t ? [t] : [];
+}
+
+/**
  * Las preguntas sobre la zona protegida (el estado del pipeline, el árbol instalado del arnés y los registros firmados)
  * para un comando que corre en `cwd`. No decide: contesta sobre una ruta, y el freno frena o deja pasar.
  *   protegido(abs)                 la ruta está adentro de una zona (`protegido.zonas()` y `zonas()` las listan)
@@ -140,7 +176,25 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
       desconocidoEntero = new RegExp(ENTERO.source).test(texto);
       texto = texto.replace(ENTERO, '$1**').split(DESCONOCIDO).join('*');
     }
-    const partes = texto.split(process.platform === 'win32' ? /[\\/]+/ : /\/+/);
+    // en Windows, también la lectura de bash del destino ya resuelto: una barra invertida puede ser un escape (`[e\]]`)
+    // que la resolución volvió separador (T-1486)
+    const lecturas = [texto.split(process.platform === 'win32' ? /[\\/]+/ : /\/+/)];
+    if (process.platform === 'win32') { const t = tramosConEscapes(texto); if (t) lecturas.push(t); }
+    for (const partes of lecturas) {
+      const z = zonaDeLosTramos(partes, abs, texto, desconocidoEntero);
+      if (z !== null) return z;
+    }
+    // en el disco, las llaves y los paréntesis de zsh se miran como `*` (nombran de más, nunca de menos)
+    let enDisco = texto;
+    // de adentro hacia afuera (`{x,l{1..1}}`), con tope: cada vuelta saca un nivel
+    for (let v = 0; v < 8 && /[{(]/.test(enDisco); v++) enDisco = enDisco.replace(/\{[^{}]*\}/g, '*').replace(/\([^()]*(?:\)|$)/g, '*');
+    enDisco = enDisco.replace(/\*{2,}/g, '*');
+    if (!/[*?[]/.test(enDisco)) return null;
+    try { for (const m of expandirComodin(enDisco, cwd, {}, { ocultos: true })) if (protegido(m)) return stateDir; } catch (e) { logHookError(e); }
+    return null;
+  };
+  // La zona a la que llegan los tramos de un destino con comodín, o null
+  const zonaDeLosTramos = (partes, abs, texto, desconocidoEntero) => {
     const i = partes.findIndex((p) => /[*?[{(]/.test(p));
     if (i < 0) return null;
     const nombraPadre = (p) => /^\./.test(p) && /[*?[]/.test(p) && (() => { try { return comodinDelShell(p).test('..'); } catch { return true; } })();
@@ -214,12 +268,6 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
       const rel = P.relative(fijo, z).split(P.sep).filter(Boolean);
       if (resto.length >= rel.length && rel.every((comp, k) => puedeNombrar(resto[k], comp))) return z;
     }
-    // en el disco, las llaves y los paréntesis de zsh se miran como `*` (nombran de más, nunca de menos)
-    let enDisco = texto;
-    // de adentro hacia afuera (`{x,l{1..1}}`), con tope: cada vuelta saca un nivel
-    for (let v = 0; v < 8 && /[{(]/.test(enDisco); v++) enDisco = enDisco.replace(/\{[^{}]*\}/g, '*').replace(/\([^()]*(?:\)|$)/g, '*');
-    enDisco = enDisco.replace(/\*{2,}/g, '*');
-    try { for (const m of expandirComodin(enDisco, cwd, {}, { ocultos: true })) if (protegido(m)) return stateDir; } catch (e) { logHookError(e); }
     return null;
   };
   // Las rutas de un destino con llaves (`{a,b}`, `{..,x}`, `{<estado>,x}`): cada alternativa, resuelta por su cuenta
@@ -237,4 +285,4 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
   return { protegido, zonas, zonaQueAlcanzaElComodin, conLlaves, keep };
 }
 
-module.exports = { zonaProtegida, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada };
+module.exports = { zonaProtegida, tramosConEscapes, conEscapes, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada };

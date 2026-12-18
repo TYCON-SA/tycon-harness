@@ -108,7 +108,9 @@ function suitesDelComodin(patron, base) {
   const absoluto = path.isAbsolute(patron) ? patron : path.join(base, patron);
   const dir = path.dirname(absoluto);
   const ultimo = path.basename(absoluto);
-  if (!/[*?[]/.test(dir)) {
+  // en Windows, una barra invertida que puede ser escape (`a\[1].test.js`) parte mal `path.dirname`: va a expandirComodin
+  // (T-1486)
+  if (!/[*?[]/.test(dir) && !(process.platform === 'win32' && /\\(?=[*?[\]\\])|\[[^\]]*\\/.test(patron))) {
     let nombres;
     try { nombres = fs.readdirSync(dir); } catch { return []; }
     const re = comodinDelShell(ultimo);
@@ -1356,4 +1358,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { carpetasDeSubshells, igualAlMainDeSuCopia, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { suitesDelComodin, carpetasDeSubshells, igualAlMainDeSuCopia, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };

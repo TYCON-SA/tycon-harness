@@ -924,7 +924,7 @@ function expandirComodin(patron, base, aviso, { ocultos = false, plataforma = pr
   const p = String(patron);
   const partes = (path.isAbsolute(p) ? p : path.join(base, p)).split(enWindows ? /[\\/]+/ : /\/+/);
   if (!enWindows) return tramosDelComodin(partes, aviso, ocultos);
-  return [...new Set([partes, tramosDeBash(p, base)].flatMap((t) => tramosDelComodin(t, aviso, ocultos)))];
+  return [...new Set([partes, tramosDeBash(p, base), ...require('./bash-gate-zones.js').conEscapes(p, base)].flatMap((t) => tramosDelComodin(t, aviso, ocultos)))];
 }
 
 // las barras con que bash separa carpetas: `/`, también escapada (`\/`), salvo la que sigue a una barra invertida escapada

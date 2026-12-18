@@ -587,3 +587,69 @@ test('T23 LectorLineal_ConMilesDeCuentasCorchetesYAperturas', () => {
     assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms: ${cmd.slice(0, 40)}`);
   }
 });
+
+// 🔴 Falla con (T-1538): una asignación detrás de una redirección al principio de la sentencia (`>s E=/etc`) o entre
+// asignaciones (`F=1 2>&1 E=/etc`) no se veía, ni detrás de un prefijo de zsh (`repeat 1`, `noglob`, `-`) o de una orden
+// de zsh que asigna (`integer`, `float`, `private`, `emulate -c`): el lector seguía con la ruta de antes y el shell
+// escribía en /etc. Con una redirección, zsh no asigna si la redirección falla (bash sí): queda en «no sé».
+test('T24 AsignacionTrasRedireccionOPrefijoDeZsh_NoSigueConLaRutaDeAntes', () => {
+  const v = (cmd) => expandirRuta(cmd, '$E/f', { env: {} });
+  for (const c of ['>s E=/etc', '>|s E=/etc', '2>&1 E=/etc', '>s 2>&1 E=/etc', '<x E=/etc', 'F=1 >s E=/etc', 'F=1 2>/dev/null E=/etc',
+    '>"s p" E=/etc', '&>s E=/etc', '>>s E=/etc', '{fd}>s E=/etc', 'repeat 1 E=/etc', 'repeat $N E=/etc', 'integer E=5', 'float E=5',
+    'private E=/etc', '- export E=/etc', 'emulate zsh -c E=/etc', "emulate zsh -c 'E=/etc'", 'noglob E=/etc', 'nocorrect E=/etc',
+    // un destino o una cuenta con `$(…)`, `$((…))`, `${…}` o `<(…)` adentro: se leen hasta su cierre
+    '>$(x) E=/etc', '>$((1))x E=/etc', '< <(true) E=/etc', '2> >(cat) E=/etc', '>${q:-a b} E=/etc', 'repeat $((1)) E=/etc',
+    'repeat $(echo 1) E=/etc', 'repeat ${N:-1} E=/etc']) {
+    const r = v(`E=/tmp/x; ${c}; cat > $E/f`);
+    assert.notStrictEqual(r.valor, '/tmp/x/f', c);
+    assert.deepStrictEqual(r.sinResolver, ['E'], c);
+  }
+  // lo que no asigna se sigue leyendo
+  for (const c of ['echo hola >s', 'cat <x >y', '>s', 'echo E=/etc', 'ls 2>/dev/null', 'echo <(cat a) E=/etc']) {
+    assert.deepStrictEqual(v(`E=/tmp/x; ${c}; cat > $E/f`), { valor: '/tmp/x/f', sinResolver: [] }, c);
+  }
+});
+
+// 🔴 Falla con (T-1539): buscar cada nombre en todo el comando (los contadores, los nombres sueltos, los gemelos de zsh) o
+// cruzar cada asignación con cada cuenta. Con miles de nombres distintos el lector crecía con el cuadrado: 20.000 cuentas
+// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos, duplicada, cuesta a lo sumo 2,5
+// veces (lo lineal ~2×, lo cuadrático ~4×). Se mide procesador, no reloj, y vale la mejor de dos lecturas.
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', () => {
+  const varias = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('; ');
+  const formas = {
+    'orden de cuenta': (k) => varias(k, (i) => `v${i}=0; (( v${i}++ ))`),
+    'cuenta expandida': (k) => varias(k, (i) => `v${i}=0; echo $((v${i}++))`),
+    'cuenta que usa otro nombre': (k) => varias(k, (i) => `a${i}=1; b${i}=$((a${i} + 1))`),
+    asignaciones: (k) => varias(k, (i) => `V${i}=/tmp/v${i}`),
+    'asignaciones leídas': (k) => varias(k, (i) => `V${i}=/tmp/v${i}; echo $V${i}`),
+    subindices: (k) => varias(k, (i) => `curl -d u${i}[n]=b h`),
+    'para cada nombre': (k) => varias(k, (i) => `for x${i} in a; do :; done`),
+    'en cadena': (k) => varias(k, (i) => `true && V${i}=/tmp/v${i}`),
+  };
+  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
+  let otra = 0;
+  const procesador = (cmd, veces = 2) => {
+    let mejor = Infinity;
+    for (let vez = 0; vez < veces; vez++) {
+      const texto = cmd.replace('D=/tmp/x;', `D=/tmp/x${++otra};`);
+      const u0 = process.cpuUsage();
+      expandirRuta(texto, '$D/f', { env: {} });
+      const u = process.cpuUsage(u0);
+      mejor = Math.min(mejor, (u.user + u.system) / 1000);
+    }
+    return mejor;
+  };
+  for (const [forma, armar] of Object.entries(formas)) {
+    const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
+    // se duplica hasta que la lectura gasta 100 ms (así lo fijo de cada lectura no tapa el crecimiento), midiendo una vez;
+    // la comparación, con la mejor de dos
+    let k = 1000;
+    let a = procesador(cmd(k), 1);
+    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k), 1); }
+    if (a < 100) continue;
+    a = procesador(cmd(k));
+    const b = procesador(cmd(2 * k));
+    assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
+  }
+});

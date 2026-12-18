@@ -383,10 +383,11 @@ function ilegible(s) {
 }
 
 // Lo que cambia una variable sin la forma `VAR=…` que este lector entiende, o lo que no sabe leer (imitar al shell no
-// converge, así que la lista es cerrada y todo lo demás es «no sé»).
+// converge, así que la lista es cerrada y todo lo demás es «no sé»). Con las de zsh: `integer D=5`, `float D=5`,
+// `private D=…` y `emulate zsh -c 'D=…'` (T-1538).
 // 🔴 Sólo `[ \t]` entre piezas, nunca `\s*`: sobre el cuerpo de un heredoc en blanco (miles de líneas de espacios) un
 // `\s*` que cruza saltos de línea vuelve cuadrática la búsqueda (medido: 11 s con 20000 líneas).
-const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v[^\s;&|()]*|source|unset|let|getopts|trap)(?=[\s;]|$)/;
+const ORDENES_QUE_ASIGNAN = /(^|[\s;&|(){}])(declare|typeset|local|readonly|integer|float|private|emulate|export[ \t]+-|eval|read|readarray|mapfile|printf[ \t]+-v[^\s;&|()]*|source|unset|let|getopts|trap)(?=[\s;]|$)/;
 const PUNTO_COMO_SOURCE = /(^|[;&|(){}\n])[ \t]*\.[ \t]+\S/;
 // Lo que asigna al expandirse, aun entre comillas dobles (T-1334). Un `=` adentro de `${…}` (hasta su primer `}` o
 // salto de línea), salvo detrás de una lectura (`${v:-a=b}`, `${v%%=*}`, `${1#*=}`, `${a[0]%=*}`): `${v=…}`, `${v:=…}`,
@@ -634,6 +635,17 @@ function sinCuentas(s) {
 }
 
 /**
+ * Las palabras del texto (cada tramo de letras, números y `_`), en un conjunto. ¿Aparece el nombre `X` suelto en el texto,
+ * sin letras, números ni `_` a los lados? Es `palabrasDelTexto(s).has('X')`, en una pasada para todos los nombres. El
+ * último texto queda a mano: lo piden varias reglas sobre el mismo comando.
+ */
+let ultimasPalabras = [null, null];
+function palabrasDelTexto(s) {
+  if (ultimasPalabras[0] !== s) ultimasPalabras = [s, new Set(s.match(/[A-Za-z0-9_]+/g) || [])];
+  return ultimasPalabras[1];
+}
+
+/**
  * Las cuentas leídas (`cuentaLeida`) cambian sólo los nombres que asignan si cada nombre que usan vale un entero: su
  * primera asignación del comando está antes de la cuenta, quedó puesta y es un número, y todas las demás son números o
  * una cuenta (`n=$((n+1))`). Entonces los que asignan quedan en «no sé» desde la cuenta, y lo demás se sigue leyendo.
@@ -647,15 +659,15 @@ function conCuentasLeidas(out, leidas, s) {
   // texto que la cuenta evalúa, y el lector no lo ve
   const fuera = sinCuentas(s);
   const anotadas = new Set(out.map((a) => `${a.nombre}\0${a.pos}`));
-  // (recordado por nombre: con un contador por renglón, recorrer el comando por cada cuenta crecía con el cuadrado, T-1312)
-  const yaVistos = new Map();
+  // (una sola pasada para todos los nombres: con una búsqueda por nombre, miles de nombres distintos crecían con el
+  // cuadrado, T-1312 y T-1539)
+  let sueltos = null;
   const sueltoSinAnotar = (nombre) => {
-    if (yaVistos.has(nombre)) return yaVistos.get(nombre);
-    const re = new RegExp(`(?<![\\w$\\{])${nombre}(?!\\w)`, 'g');
-    let suelto = false;
-    for (let m; !suelto && (m = re.exec(fuera));) if (!anotadas.has(`${nombre}\0${m.index}`)) suelto = true;
-    yaVistos.set(nombre, suelto);
-    return suelto;
+    if (!sueltos) {
+      sueltos = new Set();
+      for (const m of fuera.matchAll(/(?<![\w$\{])[A-Za-z_]\w*/g)) if (!anotadas.has(`${m[0]}\0${m.index}`)) sueltos.add(m[0]);
+    }
+    return sueltos.has(nombre);
   };
   // un entero que la cuenta acepta: `08` es un octal inválido, y la cuenta que lo lee falla y saltea su renglón
   const entera = (a) => /^[+-]?(0|[1-9][0-9]*)$/.test(a.valor) || /^\$\(\([^()$`'"]*\)\)$/.test(a.valor);
@@ -672,14 +684,10 @@ function conCuentasLeidas(out, leidas, s) {
   // tiene que ser un entero que la cuenta acepte: `08` es un octal inválido y la cuenta falla
   // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`): si el par aparece en el
   // comando, asignarlo cambia el nombre de la cuenta sin que el lector lo vea (lo mismo pide contadoresSeguros)
-  // (recordado por nombre: con una cuenta por renglón, buscarlo en todo el comando por cada una crecía con el cuadrado)
-  const gemelos = new Map();
+  // (con las palabras del comando juntadas una vez: buscar cada nombre en todo el comando crecía con el cuadrado)
   const conGemelo = (nombre) => {
-    if (gemelos.has(nombre)) return gemelos.get(nombre);
     const otro = nombre === nombre.toLowerCase() ? nombre.toUpperCase() : nombre.toLowerCase();
-    const r = otro !== nombre && new RegExp(`(?<![A-Za-z0-9_])${otro}(?![A-Za-z0-9_])`).test(s);
-    gemelos.set(nombre, r);
-    return r;
+    return otro !== nombre && palabrasDelTexto(s).has(otro);
   };
   const valen = [...leidas.values()].every((c) => c.usa.every((nombre) => {
     const p = porNombre.get(nombre);
@@ -697,8 +705,10 @@ function conCuentasLeidas(out, leidas, s) {
   // una cuenta que falla (división por cero, sintaxis rota, un nombre que no se puede asignar) corta el resto de su
   // renglón: lo que se asigna después de ella puede no haber corrido. El renglón no se busca (un salto entre comillas o
   // adentro de un `$(…)` no lo termina): cuenta hasta el final del comando, del lado seguro
-  const cortes = [...leidas.values()].filter((c) => !c.segura).map((c) => [c.pos, s.length]);
-  const tras = out.map((a) => (cortes.some(([d, h]) => a.pos > d && a.pos < h) ? { ...a, cierta: false } : a));
+  // (todos los cortes llegan al final: basta el primero, y no se cruza cada asignación con cada cuenta)
+  let corte = Infinity;
+  for (const c of leidas.values()) if (!c.segura && c.pos < corte) corte = c.pos;
+  const tras = out.map((a) => (a.pos > corte && a.pos < s.length ? { ...a, cierta: false } : a));
   const juntas = [...tras, ...mas].sort((a, b) => a.pos - b.pos);
   juntas.bucles = out.bucles;
   return juntas;
@@ -766,6 +776,10 @@ function contadoresSeguros(s) {
   }
   if (cierres.length) return nada;
   const out = new Set();
+  // los nombres que se leen con `$n` o `${n}` y las palabras del comando, en una pasada: con una búsqueda por nombre en
+  // todo el comando, miles de contadores distintos crecían con el cuadrado (T-1539)
+  const leidos = new Set(Array.from(s.matchAll(/\$\{?([A-Za-z0-9_]+)/g), (m) => m[1]));
+  const palabras = palabrasDelTexto(s);
   for (let i = s.indexOf('$(('); i >= 0; i = s.indexOf('$((', i + 3)) {
     const fin = s.indexOf('))', i + 3);
     if (fin < 0) return nada;
@@ -773,12 +787,11 @@ function contadoresSeguros(s) {
     if (!m) continue;
     const n = m[1] || m[2];
     if (ESPECIALES_DE_ZSH.has(n) || noNumericos.has(n) || !asignados.has(n) || asignados.get(n) > i) return nada;
-    // las dos búsquedas en todo el comando dependen sólo del nombre: una vez por nombre (por cuenta crecía con el cuadrado)
     if (out.has(n)) continue;
-    if (new RegExp(`\\$\\{?${n}(?![A-Za-z0-9_])`).test(s)) return nada;
+    if (leidos.has(n)) return nada;
     // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`, `watch`/`WATCH`):
     // asignar el par cambia el contador sin `n=`
-    if (new RegExp(`(?<![A-Za-z0-9_])${n.toUpperCase()}(?![A-Za-z0-9_])`).test(s)) return nada;
+    if (palabras.has(n.toUpperCase())) return nada;
     out.add(n);
   }
   return out;
@@ -1014,6 +1027,34 @@ function asignaciones(cmd) {
   return copia;
 }
 
+// Una redirección con su destino (`>s`, `2>&1`, `>|"s p"`, `&>>f`, `{fd}>f`, `<<EOF`): dónde termina, o -1 si en `i` no
+// hay una. `<(…)` y `>(…)` no son redirecciones: son palabras
+const REDIRECCION_EN = /(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:&>>|&>|>>|>\||>&\|?|<&|<>|<<<|<<-?|>|<)(?!\()[ \t]*/y;
+function redireccionEn(s, i) {
+  REDIRECCION_EN.lastIndex = i;
+  const m = REDIRECCION_EN.exec(s);
+  if (!m) return -1;
+  const desde = i + m[0].length;
+  const k = finDePalabra(s, desde);
+  return k < 0 ? SIN_CIERRE : (k > desde ? k : -1);
+}
+const SIN_CIERRE = -2;
+
+// Dónde termina la palabra del shell que empieza en `k`: sigue las comillas, la barra y lo que abren `$(`, `$((`, `${`,
+// `<(`, `>(`, `=(` hasta su cierre (`>$(x) E=…`, `< <(true) E=…`, `repeat $((1)) E=…`). SIN_CIERRE si algo no cierra
+function finDePalabra(s, k) {
+  let hondo = 0;
+  for (; k < s.length; k++) {
+    const ch = s[k];
+    if (ch === '\\') { k++; continue; }
+    if (ch === '"' || ch === "'" || ch === '`') { const fin = s.indexOf(ch, k + 1); if (fin < 0) return SIN_CIERRE; k = fin; continue; }
+    if (hondo) { if (ch === '(' || ch === '{') hondo++; else if (ch === ')' || ch === '}') hondo--; continue; }
+    if ((ch === '$' && (s[k + 1] === '(' || s[k + 1] === '{')) || ('<>='.includes(ch) && s[k + 1] === '(')) { hondo = 1; k++; continue; }
+    if (/[\s;&|()<>]/.test(ch)) break;
+  }
+  return hondo ? SIN_CIERRE : k;
+}
+
 function asignacionesDelTexto(cmd) {
   const h = analizarHeredocs(cmd);
   const s = h.texto;
@@ -1022,7 +1063,7 @@ function asignacionesDelTexto(cmd) {
   // ni siquiera mira el ambiente: una función puede cambiar la variable cuando se la llama).
   const leidas = new Map();
   // (sin cierre también: un heredoc abierto deja el resto del comando en blanco, T-1397)
-  const todasInciertas = noSeLee(s, h.sinCierre || h.cuerpoAsigna, leidas);
+  let todasInciertas = noSeLee(s, h.sinCierre || h.cuerpoAsigna, leidas);
   let i = 0;
   let subshell = 0;          // ( … ) que no es $( … )
   let bloque = 0;            // if/for/while/until/case … fi/done/esac
@@ -1034,6 +1075,7 @@ function asignacionesDelTexto(cmd) {
   let enCadena = [];
   const cortarCadena = (fin) => { for (const a of enCadena) a.cadenaY = fin; enCadena = []; };
   let inicio = true;         // estamos al principio de una sentencia
+  let rara = false;          // la sentencia arranca con un prefijo de zsh (`-`, `repeat N`, `noglob`): asigna en «no sé»
   const abiertos = [];       // dónde empieza cada bucle todavía sin su `done`
   const bucles = [];         // los bucles, [palabra, done]: una vuelta corre otra vez lo que está antes en el texto
   // dónde arranca cada bucle: su palabra al principio de una sentencia (también después de `do`, `then`, `time`, `!`). La
@@ -1054,6 +1096,8 @@ function asignacionesDelTexto(cmd) {
       if (c === '(') { subshell++; i++; continue; }
       if (c === '{') { i++; continue; }
       if (c === '!') { i++; continue; }   // `! D=x` niega el resultado; la asignación queda puesta igual
+      // el `-` de zsh delante de un comando (`- export D=…`): lo que sigue se lee, pero sus asignaciones quedan en «no sé»
+      if (c === '-' && /[ \t]/.test(s[i + 1] || '')) { i++; rara = true; continue; }
       // palabra de bloque o `export`
       const palabra = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i, i + 64));
       if (palabra && !/^=/.test(s.slice(i + palabra[0].length, i + palabra[0].length + 1))) {
@@ -1068,11 +1112,34 @@ function asignacionesDelTexto(cmd) {
         // también `while`/`until`/`if`/`time`: lo que sigue puede ser una asignación (`while D=src; false; do …`), que en un
         // bloque queda en «no sé»
         if (['then', 'else', 'elif', 'do', 'export', 'while', 'until', 'if', 'time'].includes(w)) { i += w.length; continue; }
+        // los prefijos de zsh: `repeat N` corre lo que sigue N veces (o ninguna), y `noglob`/`nocorrect` cambian cómo se
+        // lee. Lo que asignan detrás (`repeat 1 D=/etc`) queda en «no sé» (T-1538)
+        if (w === 'repeat') {
+          const blancos = /^repeat[ \t]*/.exec(s.slice(i, i + 256))[0].length;
+          const fin = finDePalabra(s, i + blancos);
+          // una cuenta que no cierra (`repeat $((1`): no se sabe dónde sigue la sentencia
+          if (fin < 0) todasInciertas = true;
+          i = fin < 0 ? i + blancos : fin;
+          rara = true;
+          continue;
+        }
+        if (w === 'noglob' || w === 'nocorrect') { i += w.length; rara = true; continue; }
       }
       // un grupo de asignaciones al principio: A=1 B=2 [cmd]
       const grupo = [];
       let j = i;
       for (;;) {
+        // una redirección delante o en medio de las asignaciones (`>s E=/etc`, `F=1 2>&1 E=/etc`) no las corta: bash
+        // asigna igual, y zsh no si la redirección falla. Quedan en «no sé» (T-1538)
+        const red = redireccionEn(s, j);
+        // un destino que no cierra (`>$(x`): no se sabe dónde siguen las asignaciones
+        if (red === SIN_CIERRE) { todasInciertas = true; break; }
+        if (red > j) {
+          j = red;
+          rara = true;
+          while (j < n && (s[j] === ' ' || s[j] === '\t')) j++;
+          continue;
+        }
         // con subíndice (`D[0]=…`, `D[0 ]=…`, `D[a[0]]=…`, con un salto o de cualquier largo adentro) también asigna: en
         // bash, `D[0]` es `$D`. El subíndice no se lee: una sentencia que empieza con `NOMBRE[` deja la variable en «no
         // sé», asigne o no, y lo que sigue se lee como comando
@@ -1099,15 +1166,17 @@ function asignacionesDelTexto(cmd) {
         while (j < n && (s[j] === ' ' || s[j] === '\t')) j++;
       }
       inicio = false;
+      const prefijoRaro = rara;
+      rara = false;
       if (grupo.length) {
         // ¿sigue un comando en la misma sentencia? entonces era un prefijo: vale sólo para ese comando
         const prefijo = j < n && !esSeparador(s[j]) && s[j] !== ')';
         // ¿termina en `&` (segundo plano) o en `|` (caño)? las dos corren en un subshell
         const enSubshell = (s[j] === '&' && s[j + 1] !== '&') || (s[j] === '|' && s[j + 1] !== '|');
-        const cierta = !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0 && !trasIncierto;
+        const cierta = !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0 && !trasIncierto && !prefijoRaro;
         // `x && D=… && cat > $D/f`: la escritura corre sólo si la asignación corrió, así que en su cadena vale. Más allá
         // de la cadena vale también (es el mismo shell), pero como condicional: si no corrió, la variable queda vacía
-        const deCadena = !cierta && trasY && !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0;
+        const deCadena = !cierta && trasY && !todasInciertas && !prefijo && !enSubshell && subshell === 0 && bloque === 0 && !prefijoRaro;
         for (const { incierta, ...a } of grupo) {
           const x = { ...a, cierta: cierta && !incierta, ...(deCadena && !incierta ? { condicional: true } : {}) };
           out.push(x);
