@@ -206,6 +206,30 @@ test('T2c MarkerCommand_SignGateCli @story-8.278 @story-8.308 @ac-1 @ac-2 @ac-3 
 
 // T3 MarkerCommand_NamedAsArgument_NoCall — @story-8.278 @ac-4 @ac-6
 // 🔴 Falla con: contar como llamada un `marker.js` que no está en la posición del programa.
+// 🔴 Falla con: mirar en Windows la ruta del bash de Git tal cual (Node no la encuentra, y un enlace pasa por archivo nuevo).
+test('T2i MarkerCommand_WrittenTextTarget_GitBashPathOnWindows @fix-T-1451 — en Windows el destino se mira por su ruta de Windows', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'marker-command-target-')));
+  try {
+    fs.writeFileSync(path.join(lab, 'run.sh'), '');
+    fs.linkSync(path.join(lab, 'run.sh'), path.join(lab, 'b.md'));
+    fs.writeFileSync(path.join(lab, 'solo.md'), '');
+    // fuera de Windows, como siempre: el otro nombre de un guion no es un archivo común; uno nuevo y uno solo, sí
+    const aqui = { platform: 'linux' };
+    assert.strictEqual(mc.destinoComun(`${lab}/b.md`, aqui), false, 'un segundo nombre de un guion');
+    assert.strictEqual(mc.destinoComun(`${lab}/solo.md`, aqui), true);
+    assert.strictEqual(mc.destinoComun(`${lab}/nuevo.md`, aqui), true);
+    // en Windows: lo que no se puede traducir no se da por archivo nuevo
+    const win = { platform: 'win32' };
+    assert.strictEqual(mc.destinoComun('/usr/share/a.md', win), false, 'una ruta de la instalación de Git no se adivina');
+    assert.strictEqual(mc.destinoComun('/tmp/a.md', win), false, 'la carpeta temporal del bash puede no ser la de este proceso: no se adivina');
+    assert.strictEqual(mc.destinoComun('/c', win), false);
+    assert.strictEqual(mc.destinoComun('/q/no-existe/a.md', win), false, 'la carpeta de la unidad traducida no está: no se sabe');
+    assert.strictEqual(mc.destinoComun('/tmp/../a.md', win), false);
+  } finally { fs.rmSync(lab, { recursive: true, force: true }); }
+});
+
 test('T3 MarkerCommand_NamedAsArgument_NoCall — @story-8.278 @ac-4 @ac-6', () => {
   const M = '/x/skills/tycon-pipeline/scripts/marker.js';
   assert.deepStrictEqual(guiones(`grep -n rethink ${M}`), []);

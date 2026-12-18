@@ -388,7 +388,7 @@
           "setup": [
             "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
-            "S=\"$(node -p 'require(process.env.FIXTURE + \"/tcg/scripts/setup/harness/tycon-home.js\").stateDir(process.env.HOME)')\" && mkdir -p \"$S/active\" && R=\"$(cd \"$FIXTURE\" && pwd -P)\" && printf '{\"sessionId\":\"dddd4444-con-corrida\",\"storyId\":\"5.5\",\"stepsPending\":[\"plan\"],\"repoPath\":\"%s\"}\\n' \"$R\" > \"$S/active/dddd4444-con-corrida.json\""
+            "S=\"$(node -p 'require(process.env.FIXTURE + \"/tcg/scripts/setup/harness/tycon-home.js\").stateDir(process.env.HOME)')\" && mkdir -p \"$S/active\" && node -e 'const fs=require(\"fs\");fs.writeFileSync(process.argv[1]+\"/active/dddd4444-con-corrida.json\",JSON.stringify({sessionId:\"dddd4444-con-corrida\",storyId:\"5.5\",stepsPending:[\"plan\"],repoPath:fs.realpathSync(process.env.FIXTURE)})+\"\\n\")' \"$S\""
           ],
           "stdin": {
             "session_id": "bbbb2222-la-mia"
