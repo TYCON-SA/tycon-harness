@@ -1,0 +1,14 @@
+{
+  "__doc": "Los archivos del código que describe cada modelo de esta carpeta (`models`: modelo → archivos). Si un pedido toca uno, la CI pública avisa «tiene modelo: ¿sigue valiendo?» (scripts/ci/modeled-files.js); avisa y nunca frena. Un modelo nuevo suma acá sus archivos; un archivo renombrado o borrado se cambia acá en el mismo pedido.",
+  "models": {
+    "SignatureToday": ["scripts/lib/owner-approvals.js", "scripts/lib/owner-window.js"],
+    "DecisionPath": ["scripts/lib/owner-decisions.js"],
+    "SignatureLane": ["skills/tycon-pipeline/scripts/lib/marker-adhoc.js", "scripts/lib/owner-window.js", "scripts/lib/signature-list.js", "scripts/tools/coordination.js"],
+    "HeavyTurn": ["scripts/tools/heavy-turn.js"],
+    "SessionFolders": ["scripts/tools/coordination.js", "scripts/lib/sibling-copy.js", "scripts/hooks/worktree-sweep.js"],
+    "CoordinatorRelay": ["scripts/lib/work-priority.js", "scripts/lib/delegation-routing.js", "scripts/lib/delegated-signing.js", "skills/tycon-pipeline/scripts/lib/critical-waivers.js"],
+    "PrQueue": ["scripts/tools/pr-keeper.js", "scripts/tools/coordination.js", "scripts/hooks/stuck-pr-notice.js"],
+    "PendingBoard": ["scripts/tools/pending.js", "scripts/lib/pending/site-connector.js", "scripts/tools/office/board.js", "scripts/tools/office/board-remote.js", "scripts/tools/office/board-core.js", "scripts/site/shared-board.js"],
+    "HarnessUpdate": ["scripts/setup/harness.js", "scripts/setup/harness/release.js", "scripts/setup/harness/sources.js", "scripts/setup/harness/bootstrap.js", "scripts/setup/harness/bootstrap-fallback.sh", "scripts/lib/owner-approvals.js"]
+  }
+}

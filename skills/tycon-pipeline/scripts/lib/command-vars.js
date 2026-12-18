@@ -243,11 +243,36 @@ const BLANCO_QUE_BASH_NO_CORTA = /[\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u
 const PALABRA_DE_APERTURA = /(?<!<)<<(?!<)-?[ \t]*((?:"[^"\n]*"?|'[^'\n]*'?|[^\s;&|()<>"'])+)/g;
 /**
  * ¿Algún `<<` del renglón tiene un delimitador con `$`, comilla invertida, barra o un blanco entre comillas
- * (`<<'E O F'`: el shell cierra en `E O F` y la búsqueda de aperturas, en `E`)?
+ * (`<<'E O F'`: el shell cierra en `E O F` y la búsqueda de aperturas, en `E`)? Sólo cuentan los `<<` que el shell lee
+ * como apertura (`candidatos`): uno entre comillas (`"a<<$b"`, un desplazamiento en `awk '{print 1<<$2}'`) no abre nada
+ * (T-1395). Con `candidatos` null (las comillas del comando no se pueden seguir por renglón), cuentan todos.
  */
-function delimitadorConExpansion(linea) {
-  for (const m of linea.matchAll(PALABRA_DE_APERTURA)) if (/[$`\\\s]/.test(m[1])) return true;
+// la misma palabra, leída justo en un `<<` dado: la búsqueda global no sirve con `candidatos`, porque la palabra de un
+// `<<` entre comillas puede seguir hasta el fin del renglón y llevarse la apertura de verdad (`"a<<'b" <<\EOF`)
+const PALABRA_DE_APERTURA_EN = new RegExp(PALABRA_DE_APERTURA.source, 'y');
+function delimitadorConExpansion(linea, candidatos = null) {
+  if (!candidatos) {
+    for (const m of linea.matchAll(PALABRA_DE_APERTURA)) if (/[$`\\\s]/.test(m[1])) return true;
+    return false;
+  }
+  for (const j of candidatos) {
+    PALABRA_DE_APERTURA_EN.lastIndex = j;
+    const m = PALABRA_DE_APERTURA_EN.exec(linea);
+    if (m && /[$`\\\s]/.test(m[1])) return true;
+  }
   return false;
+}
+/**
+ * ¿Las comillas del comando se pueden seguir renglón por renglón? No si alguna cruza un salto de línea (el renglón
+ * siguiente arranca adentro), ni con `$(…)`, `${…}` o comillas invertidas, que traen comillas propias adentro de otras.
+ */
+function comillasPorRenglon(cmd) {
+  if (/\$[({]|`/.test(cmd)) return false;
+  let q = null;
+  for (const c of cmd) {
+    if (q) { if (c === q) q = null; else if (c === '\n') return false; } else if (c === '"' || c === "'") q = c;
+  }
+  return q === null;
 }
 function analizarHeredocs(cmd) {
   const lineas = String(cmd || '').split('\n');
@@ -258,6 +283,7 @@ function analizarHeredocs(cmd) {
   // palabra del delimitador: con `<<EOF\r`, bash cierra en `EOF\r` y este lector en `EOF`, y lo de en medio se leería
   // como comandos. Con un heredoc en el comando, «no sé»
   if (/<</.test(cmd) && BLANCO_QUE_BASH_NO_CORTA.test(String(cmd))) dudoso = true;
+  const porRenglon = /<</.test(cmd) && comillasPorRenglon(String(cmd));
   for (let i = 0; i < lineas.length; i++) {
     if (pendientes.length) {
       // el cierre es el renglón exacto, como lo pide el shell: con `<<-`, sólo tabs adelante; nunca blancos de más (un
@@ -273,8 +299,8 @@ function analizarHeredocs(cmd) {
     // `<<\EOF` no lo lee esta búsqueda: su cuerpo quedaría leído como comandos (`SP=7` adentro). «No sé». Lo mismo con
     // un delimitador que lleva `$`, comilla invertida o barra, con comillas o sin ellas (`<<$X`, `<<"$X"`, `<<'a $X'`,
     // `<<$'EOF'`): el shell lo toma literal y el cuerpo no se puede leer como comandos
-    if (delimitadorConExpansion(lineas[i])) dudoso = true;
     const abiertos = aperturasQueAbren(lineas[i]);
+    if (delimitadorConExpansion(lineas[i], porRenglon ? abiertos.candidatos : null)) dudoso = true;
     let m;
     while ((m = re.exec(lineas[i]))) {
       pendientes.push({ fin: m[3], expande: !m[2], conGuion: m[1] === '-' });
@@ -292,24 +318,34 @@ function sinCuerposDeHeredoc(cmd) { return analizarHeredocs(cmd).texto; }
 const RESTO_DE_APERTURA = /<<(?!<)-?[ \t]*(['"]?)([^\s'"<>;&|()$`\\-][^\s'"<>;&|()$`\\]*)\1(?=[\s;&|()<>]|$)/y;
 
 /**
- * Dónde empieza cada `<<` de una línea que el shell abre como heredoc: no entre comillas, no en `<<<`, no adentro de una
- * cuenta `$(( … ))` (ahí es un desplazamiento), y con la palabra sin pegarse a una comilla. La línea se recorre una vez,
- * llevando si se está entre comillas y cuántos paréntesis de la cuenta siguen abiertos: una cuenta ya cerrada
- * (`echo $((n+1)); cat > $SP/a <<EOF`) no esconde el heredoc que sigue (T-1195). Una cuenta sin cierre en la línea
- * esconde el resto, del lado seguro.
+ * Dónde empieza cada `<<` de una línea que el shell abre como heredoc: no entre comillas, no escapado con una barra
+ * (`\<<EOF` es un `<` y una redirección, T-1392), no en `<<<`, no adentro de una cuenta `$(( … ))` (ahí es un
+ * desplazamiento), no adentro de un `$(…)` o unas comillas invertidas que cierran en la misma línea (`echo $(cat <<EOF)`:
+ * el shell no lee los renglones que siguen como su cuerpo, T-1393), y con la palabra sin pegarse a una comilla. La línea
+ * se recorre una vez, llevando si se está entre comillas y cuántos paréntesis de la cuenta siguen abiertos: una cuenta
+ * ya cerrada (`echo $((n+1)); cat > $SP/a <<EOF`) no esconde el heredoc que sigue (T-1195). Una cuenta sin cierre en la
+ * línea esconde el resto, del lado seguro. En `candidatos` (del Set devuelto), todos los `<<` que el shell lee como
+ * apertura, se entienda o no su palabra (`<<$X`, `<<\EOF`): ahí importa cómo es el delimitador (T-1395).
  */
 function aperturasQueAbren(linea) {
   const out = new Set();
+  const candidatos = new Set();
   let comilla = null;
   let cuenta = 0;              // los paréntesis abiertos de la cuenta `$((` en curso; 0 es fuera de una cuenta
   let comillaDeLaCuenta = null;
+  // los `$(…)` y las comillas invertidas abiertos fuera de comillas, con los heredocs que abren adentro: si cierran en
+  // esta línea, esos heredocs no tienen cuerpo en las que siguen
+  const subcomandos = [];
   for (let j = 0; j < linea.length; j++) {
     const c = linea[j];
+    // fuera de comillas simples, una barra escapa lo que sigue
+    if (c === '\\' && comilla !== "'") { j++; continue; }
     if (c === '<' && linea[j + 1] === '<' && linea[j - 1] !== '<' && !comilla && !cuenta) {
+      if (linea[j + 2] !== '<') candidatos.add(j);
       RESTO_DE_APERTURA.lastIndex = j;
       const m = RESTO_DE_APERTURA.exec(linea);
       if (m) {
-        out.add(j);
+        if (subcomandos.length) subcomandos[subcomandos.length - 1].aperturas.push(j); else out.add(j);
         // como la búsqueda global: sigue detrás de lo que leyó (sus comillas van de a par, y no hay `$` ni otro `<<`)
         j += m[0].length - 1;
         continue;
@@ -318,8 +354,17 @@ function aperturasQueAbren(linea) {
     if (comilla) { if (c === comilla) comilla = null; } else if (c === '"' || c === "'") comilla = c;
     // un paréntesis entre comillas adentro de la cuenta (`echo "))"` en un `$(…)` suyo) no abre ni cierra: se cuentan
     // sólo los que están como la cuenta, entre las mismas comillas que su `$((` (ninguna, o las dobles de `"$((…))"`)
-    if (cuenta) { if (comilla === comillaDeLaCuenta) { if (c === '(') cuenta++; else if (c === ')') cuenta--; } } else if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') { cuenta = 2; comillaDeLaCuenta = comilla; j += 2; }
+    if (cuenta) { if (comilla === comillaDeLaCuenta) { if (c === '(') cuenta++; else if (c === ')') cuenta--; } } else if (c === '$' && linea[j + 1] === '(' && linea[j + 2] === '(') { cuenta = 2; comillaDeLaCuenta = comilla; j += 2; } else if (!comilla) {
+      const ultimo = subcomandos[subcomandos.length - 1];
+      // también `<(…)`, `>(…)` y el `=(…)` de zsh: corren aparte, como un `$(…)`
+      if ('$<>='.includes(c) && linea[j + 1] === '(') { subcomandos.push({ prof: 1, aperturas: [] }); j++; } else if (c === '`') {
+        if (ultimo && ultimo.invertidas) subcomandos.pop(); else subcomandos.push({ invertidas: true, aperturas: [] });
+      } else if (ultimo && !ultimo.invertidas) { if (c === '(') ultimo.prof++; else if (c === ')' && --ultimo.prof === 0) subcomandos.pop(); }
+    }
   }
+  // un `$(…)` que sigue en la línea de abajo lleva su heredoc adentro, con su cuerpo debajo, como antes
+  for (const sub of subcomandos) for (const j of sub.aperturas) out.add(j);
+  out.candidatos = candidatos;
   return out;
 }
 
@@ -403,17 +448,50 @@ function asignaEnLlaves(s) {
 /**
  * El comando con lo que está ADENTRO de comillas en blanco (las comillas quedan). Las reglas de forma se miran sobre
  * esto: un `f.close()` dentro de un `python3 -c "…"` no es una función de shell (y la regla de funciones lo frenaría).
+ * Con `expansiones`, el `$` de adentro de unas comillas dobles queda: ahí el shell expande, y quien lee el resultado
+ * sabe que la palabra no se lee tal cual (`curl -d "$X" D[0]=…`).
  */
-function fueraDeComillas(s) {
+function fueraDeComillas(s, expansiones = false) {
   let out = '';
   let q = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (q) { if (c === q) { q = null; out += c; } else out += c === '\n' ? '\n' : ' '; continue; }
+    if (q) { if (c === q) { q = null; out += c; } else out += c === '\n' ? '\n' : (expansiones && q === '"' && c === '$' ? '$' : ' '); continue; }
     if (c === '"' || c === "'" || c === '`') q = c;
     out += c;
   }
   return out;
+}
+
+/**
+ * ¿`fueraDeComillas` sigue al shell en este comando? No, si un tramo entre comillas tiene un `$(` o comillas invertidas
+ * y, en el mismo tramo, otra comilla o un paréntesis sin cerrar: adentro de un `$(…)` las comillas empiezan de nuevo
+ * (`X="$(echo 'a"b')"`), y el blanqueo corta el tramo en el lugar equivocado. Una pasada.
+ */
+function comillasQueSeLeen(s) {
+  let q = null;
+  let sub = false;
+  let abiertos = 0;
+  let otra = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (!q) {
+      if (c === '"' || c === "'" || c === '`') { q = c; sub = c === '`'; abiertos = 0; otra = false; }
+      continue;
+    }
+    if (c === q) {
+      if (sub && (otra || abiertos !== 0)) return false;
+      q = null;
+      continue;
+    }
+    if (q === "'") continue;
+    if (c === '$' && s[i + 1] === '(') sub = true;
+    else if (c === '`') sub = true;
+    else if (c === '(') abiertos++;
+    else if (c === ')') abiertos--;
+    else if (c === '"' || c === "'") otra = true;
+  }
+  return !(q && sub);
 }
 
 /**
@@ -425,7 +503,8 @@ function fueraDeComillas(s) {
  * Con `leidas`, una cuenta que se lee entera (`cuentaLeida`) no cuenta acá: va a `leidas`, y `asignaciones` decide si
  * cambia sólo los nombres que asigna a la vista (T-1195).
  */
-function aritmeticaQueAsigna(s, leidas = null, contadores = new Set()) {
+function aritmeticaQueAsigna(s, leidas = null, contadores = new Set(), ordenes = false) {
+  if (ordenes && ordenQueAsigna(s, leidas)) return true;
   const f = fueraDeComillas(s);
   const corte = Math.max(f.lastIndexOf(';'), f.lastIndexOf('&'), f.lastIndexOf('|'), f.lastIndexOf('\n'));
   const cola = f.slice(corte + 1);
@@ -463,6 +542,50 @@ function aritmeticaQueAsigna(s, leidas = null, contadores = new Set()) {
   return false;
 }
 
+// Dónde puede empezar una orden de cuenta `(( … ))` (no `$((`): detrás de un blanco o de un separador (también después
+// de `time -p`, `repeat 1` o una redirección de zsh), o pegada a `if`, `while`, `until`, `then`, `do`, `else`, `elif` o
+// `time`. Pegada a otra palabra (`print((a, b))` en un `python3 -c`) no lo es
+const ANTES_DE_UNA_ORDEN_DE_CUENTA = /(?:^|[\s;&|({!]|(?:^|[\s;&|({!])(?:if|while|until|then|do|else|elif|time))(?=\(\()/g;
+/**
+ * Las órdenes de cuenta del texto, `[inicio, cierre]` (el cierre, el último `)`; -1 si no cierra). Asignan como una
+ * cuenta `$(( … ))`: `(( D = 5 ))`, `(( n++ ))`, y `(( e ))` si `e` vale `D=5` (T-1428). Una que el texto no deja ver
+ * del todo (entre comillas, un subshell `((cd x) )`) cuenta igual: del lado seguro. Lineal: una orden adentro de otra no
+ * se vuelve a recorrer.
+ */
+function ordenesDeCuenta(s) {
+  const out = [];
+  let hasta = -1;
+  for (const m of s.matchAll(ANTES_DE_UNA_ORDEN_DE_CUENTA)) {
+    const p = m.index + m[0].length;
+    // los paréntesis de adentro de un `$((`
+    if (p <= hasta || (s[p - 1] === '(' && s[p - 2] === '$')) continue;
+    let prof = 0;
+    let k = p;
+    for (; k < s.length; k++) { if (s[k] === '(') prof++; else if (s[k] === ')' && --prof === 0) break; }
+    if (k >= s.length) { out.push([p, -1]); break; }
+    out.push([p, k]);
+    hasta = k;
+  }
+  return out;
+}
+/**
+ * ¿Alguna orden de cuenta asigna sin que se la pueda leer entera? Las que se leen (`cuentaLeida`) van a `leidas`, como
+ * las cuentas `$((…))`. Una sin nombres (`(( 1/0 ))`) no asigna: si falla, la orden sale con error y el renglón sigue.
+ */
+function ordenQueAsigna(s, leidas) {
+  const conSustitucion = /`|\$\((?!\()/.test(s.replace(/\$\(\([^()]*\)\)/g, '0'));
+  for (const [p, k] of ordenesDeCuenta(s)) {
+    if (k < 0) return true;
+    const cruda = s.slice(p + 2, k - 1);
+    // una expansión adentro (`(( $(echo D=5) ))`, `(( $1 ))`) se evalúa como cuenta: puede asignar
+    if (!/[$`()A-Za-z_]/.test(cruda) && !/(^|[^=!<>])=(?!=)|\+\+|--|<<|>>/.test(cruda)) continue;
+    const leida = leidas && !conSustitucion ? cuentaLeida(cruda) : null;
+    if (!leida) return true;
+    leidas.set(p, { pos: p, ...leida });
+  }
+  return false;
+}
+
 // lo que asigna a la vista una cuenta: `++n`, `--n`, `n++`, `n--`, `n = …`, `n += …` (y los demás `op=`)
 const ASIGNA_EN_CUENTA = /(?:\+\+|--)[ \t]*([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:\+\+|--|[-+*/%&|^]?=(?!=))/g;
 /**
@@ -483,7 +606,10 @@ function cuentaLeida(cuenta) {
   return { asigna, usa: [...new Set(cuenta.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])], segura: CUENTA_QUE_NO_FALLA.test(cuenta) };
 }
 
-/** El texto con cada cuenta `$(( … ))` en blancos del mismo largo: las posiciones de lo demás no cambian. */
+/**
+ * El texto con cada cuenta `$(( … ))` y cada orden de cuenta `(( … ))` en blancos del mismo largo: las posiciones de lo
+ * demás no cambian.
+ */
 function sinCuentas(s) {
   let out = '';
   let desde = 0;
@@ -494,7 +620,17 @@ function sinCuentas(s) {
     out += s.slice(desde, i) + ' '.repeat(Math.min(k, s.length - 1) - i + 1);
     desde = k + 1;
   }
-  return out + s.slice(desde);
+  out += s.slice(desde);
+  const ordenes = ordenesDeCuenta(out);
+  if (!ordenes.length) return out;
+  let conOrdenes = '';
+  desde = 0;
+  for (const [p, k] of ordenes) {
+    const fin = k < 0 ? out.length - 1 : k;
+    conOrdenes += out.slice(desde, p) + ' '.repeat(fin - p + 1);
+    desde = fin + 1;
+  }
+  return conOrdenes + out.slice(desde);
 }
 
 /**
@@ -536,9 +672,14 @@ function conCuentasLeidas(out, leidas, s) {
   // tiene que ser un entero que la cuenta acepte: `08` es un octal inválido y la cuenta falla
   // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`): si el par aparece en el
   // comando, asignarlo cambia el nombre de la cuenta sin que el lector lo vea (lo mismo pide contadoresSeguros)
+  // (recordado por nombre: con una cuenta por renglón, buscarlo en todo el comando por cada una crecía con el cuadrado)
+  const gemelos = new Map();
   const conGemelo = (nombre) => {
+    if (gemelos.has(nombre)) return gemelos.get(nombre);
     const otro = nombre === nombre.toLowerCase() ? nombre.toUpperCase() : nombre.toLowerCase();
-    return otro !== nombre && new RegExp(`(?<![A-Za-z0-9_])${otro}(?![A-Za-z0-9_])`).test(s);
+    const r = otro !== nombre && new RegExp(`(?<![A-Za-z0-9_])${otro}(?![A-Za-z0-9_])`).test(s);
+    gemelos.set(nombre, r);
+    return r;
   };
   const valen = [...leidas.values()].every((c) => c.usa.every((nombre) => {
     const p = porNombre.get(nombre);
@@ -632,6 +773,8 @@ function contadoresSeguros(s) {
     if (!m) continue;
     const n = m[1] || m[2];
     if (ESPECIALES_DE_ZSH.has(n) || noNumericos.has(n) || !asignados.has(n) || asignados.get(n) > i) return nada;
+    // las dos búsquedas en todo el comando dependen sólo del nombre: una vez por nombre (por cuenta crecía con el cuadrado)
+    if (out.has(n)) continue;
     if (new RegExp(`\\$\\{?${n}(?![A-Za-z0-9_])`).test(s)) return nada;
     // zsh ata variables en minúscula a su par en mayúscula (`path`/`PATH`, `fignore`/`FIGNORE`, `watch`/`WATCH`):
     // asignar el par cambia el contador sin `n=`
@@ -700,6 +843,12 @@ function nombreQueNoEsPrintf(t, palabra) {
   return !PROGRAMAS_QUE_ASIGNAN.has(programa.split('/').pop());
 }
 
+// las redirecciones de una sentencia con su destino (`> $D/f`, `2>>"$L"`, `>|x`), sin las sustituciones de proceso
+const REDIRECCION_CON_DESTINO = /\d*(?:>>?\|?|<>|<(?!<))(?!\()[ \t]*[^\s;&|<>()]+/g;
+function sinRedirecciones(sentencia) {
+  return String(sentencia).replace(REDIRECCION_CON_DESTINO, ' ');
+}
+
 function juzgarArmado(t) {
   if (!/[$`{\\'"<>?*[]/.test(t)) return false;
   // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
@@ -735,7 +884,60 @@ function juzgarArmado(t) {
     }
   }
   if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
-  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(m[0])) return true;
+  // el destino de una redirección (`printf x > $D/f`) no es un argumento: el shell no lo parte en palabras ni lo pasa a
+  // `printf`. Se saca sólo la redirección con su destino; lo que sigue detrás sigue siendo argumento
+  for (const m of afuera.matchAll(/(?:^|[^\w-])printf(?![\w-])[^;&|\n]*/g)) if (/[$`{?*[]/.test(sinRedirecciones(m[0]))) return true;
+  return false;
+}
+
+// Las palabras que no son el nombre de un comando que corre: detrás de ellas, `NOMBRE[…]=…` puede asignar (con las de
+// zsh: `repeat 1 D[1]=…`, `integer D[1]=…`)
+const NO_SON_UN_COMANDO = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'in', 'case', 'esac',
+  'select', 'function', 'time', 'coproc', 'export', 'declare', 'typeset', 'local', 'readonly', 'eval', 'builtin', 'command',
+  'exec', 'noglob', 'nocorrect', '-', 'repeat', 'integer', 'float', 'private', 'emulate']);
+/**
+ * ¿Hay una palabra `NOMBRE[…]=…` (o `+=`) que puede asignar? Sobre el texto crudo, del lado seguro: cualquiera, salvo la
+ * que es el argumento de un comando (`curl -d user[name]=bob`, T-1394). Es argumento sólo si su sentencia (desde el
+ * último `;`, `&`, `|` o salto de línea) arranca con el nombre de un comando escrito tal cual, y hasta la palabra no hay
+ * nada que esconda otra sentencia (`(`, `)`, `{`, `}`, `$`, comillas invertidas, barras) ni comillas sin cerrar. Si las
+ * comillas no se leen bien (el separador estaba entre comillas), la palabra también queda entre comillas: no asigna.
+ * Lineal: una pasada por el texto, la primera palabra de cada sentencia se lee una vez.
+ */
+function subindiceQueAsigna(s) {
+  const ultimo = Math.max(s.lastIndexOf(']='), s.lastIndexOf(']+='));
+  if (ultimo < 0) return false;
+  let j = 0;
+  let inicio = 0;
+  let comilla = null;
+  let raro = false;
+  let primera = null;   // [inicio de la sentencia, dónde empieza su primera palabra, la palabra]
+  for (const m of s.matchAll(/(^|[\s;&|(!{`])([A-Za-z_][A-Za-z0-9_]*)\[/g)) {
+    const pos = m.index + m[1].length;
+    if (pos > ultimo) break;
+    for (; j < pos; j++) {
+      const c = s[j];
+      // `>|` y `>&|` (pisar un archivo) no cortan la sentencia, y quedan dudosos; `>&1`, `<&-` y `&>` son
+      // redirecciones. Un `>&` con otra cosa detrás también es dudoso: en zsh, `<1-5>&` es un comodín y un `&` que manda
+      // a segundo plano
+      const trasRedireccion = s[j - 1] === '>' || s[j - 1] === '<' || (s[j - 1] === '&' && (s[j - 2] === '>' || s[j - 2] === '<'));
+      const redireccion = (c === '|' && trasRedireccion) || (c === '&' && (trasRedireccion || s[j + 1] === '>'));
+      if (!redireccion && (c === ';' || c === '|' || c === '\n' || c === '&')) {
+        inicio = j + 1; comilla = null; raro = s[j - 1] === '\\'; continue;
+      }
+      if (c === '|' && redireccion) raro = true;
+      if (c === '&' && trasRedireccion && !/[0-9-]/.test(s[j + 1] || '')) raro = true;
+      if (/[()`{}$\\]/.test(c)) raro = true;
+      else if (comilla) { if (c === comilla) comilla = null; } else if (c === '"' || c === "'") comilla = c;
+    }
+    if (raro || comilla) return true;
+    if (!primera || primera[0] !== inicio) {
+      const p = /[ \t]*(\S*)/y;
+      p.lastIndex = inicio;
+      const w = p.exec(s);
+      primera = [inicio, inicio + w[0].length - w[1].length, w[1]];
+    }
+    if (primera[1] >= pos || !/^[A-Za-z0-9_./-]+$/.test(primera[2]) || NO_SON_UN_COMANDO.has(primera[2])) return true;
+  }
   return false;
 }
 
@@ -749,13 +951,15 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // `echo y\<salto>done` no cierra el bucle), y escapada (`\\<salto>`) el salto corta la sentencia. El lector no cuenta
   // barras: cualquiera de las dos deja el comando sin leer
   if (/\\\n/.test(s)) return true;
-  // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete) en cualquier
-  // lugar: el lector no sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Sobre el texto crudo, del lado
-  // seguro: ninguna asignación del comando es segura
-  // (en dos búsquedas lineales: el primer `NOMBRE[` y un `]=` después; con una sola expresión, muchos corchetes la
-  // volvían cuadrática)
-  const primerSubindice = s.search(/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\[/);
-  if (primerSubindice >= 0 && /\]\+?=/.test(s.slice(primerSubindice))) return true;
+  // una asignación con subíndice (`D[0]=…`, `D[a[0]]=…`, con blancos, saltos o separadores en el corchete): el lector no
+  // sigue lo que bash asigna en la misma sentencia (`D[0]=1 E=/etc`). Ninguna asignación del comando es segura. Se mira
+  // fuera de las comillas: adentro de unas comillas no hay una sentencia del shell actual (el código de un
+  // `python3 -c "d['k']='v'"` no asigna nada), y lo que corre entre comillas invertidas va en un subshell. Las comillas
+  // escapadas o sin cerrar ya las frenó `ilegible`. El `eval` o el `declare` que asignan un texto los mira
+  // `ORDENES_QUE_ASIGNAN`, y los `${…=…}`, `asignaEnLlaves`, sobre el texto crudo. Si unas comillas tienen adentro un
+  // `$(…)` o comillas invertidas con otras comillas o sin cerrar (`X="$(echo 'a"b')"`), el blanqueo de las comillas no
+  // sigue al shell: se mira el texto crudo
+  if (subindiceQueAsigna(comillasQueSeLeen(s) ? fueraDeComillas(s, true) : s)) return true;
   // una asignación de arreglo entera (`D=(/etc)`, `D=([0]=/etc)`): `$D` vale su primer elemento, que el lector no lee
   // y en zsh, `set -A D /etc` y `${(A)D::=/etc}` (la forma con `::=` asigna siempre, con o sin banderas)
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
@@ -774,11 +978,11 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   // `${D:=…}`, `${D[0]:=…}` y `${(A)D::=…}` (con subíndice o banderas también asignan a `$D`), además de lo que mira
   // `asignaEnLlaves`
   const contadores = contadoresSeguros(s);
-  if (aritmeticaQueAsigna(s, leidas, contadores) || asignaEnLlaves(sinComillasSimples(s))
+  if (aritmeticaQueAsigna(s, leidas, contadores, true) || asignaEnLlaves(sinComillasSimples(s))
     || /\$\{(?:\([^)]*\))?[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:{0,2}=/.test(s)) return true;
   const f = fueraDeComillas(s);
   return /<<</.test(f)                                   // here-string
-    || aritmeticaQueAsigna(f, leidas && new Map(), contadores) // aritmética que asigna
+    || aritmeticaQueAsigna(f, leidas && new Map(), contadores, true) // aritmética que asigna
     || /(^|[\s;&|(])[{}](?=\s|;|$)/.test(f)              // llaves: bloque o cuerpo de función
     || /\b[A-Za-z_][A-Za-z0-9_]*[ \t]*\([ \t]*\)/.test(f) // definición de función
     || /(^|[\s;&|(])function\s+[A-Za-z_]/.test(f)
@@ -787,7 +991,6 @@ function noSeLee(s, sinCierre = false, leidas = null) {
     // un `for` sin nombre detrás, no
     || /(^|[\s;&|(])for(?![ \t]+[A-Za-z_][A-Za-z0-9_]*(?=[\s;]|$))(?=[\s(;]|$)/.test(f)
     || /(^|[\s;&|(])[A-Za-z_][A-Za-z0-9_]*\+=/.test(f)   // VAR+=…
-    || /(^|[\s;&|(])[A-Za-z_][A-Za-z0-9_]*\[[^\]\s]*\]\+?=/.test(f) // VAR[i]=…: el elemento 0 es la variable
     || ORDENES_QUE_ASIGNAN.test(f)
     || PUNTO_COMO_SOURCE.test(f);
 }
@@ -815,7 +1018,8 @@ function asignacionesDelTexto(cmd) {
   // Un comando que no se lee del todo o que define una función: ninguna de sus asignaciones es segura (y expandirRuta
   // ni siquiera mira el ambiente: una función puede cambiar la variable cuando se la llama).
   const leidas = new Map();
-  const todasInciertas = noSeLee(s, h.cuerpoAsigna, leidas);
+  // (sin cierre también: un heredoc abierto deja el resto del comando en blanco, T-1397)
+  const todasInciertas = noSeLee(s, h.sinCierre || h.cuerpoAsigna, leidas);
   let i = 0;
   let subshell = 0;          // ( … ) que no es $( … )
   let bloque = 0;            // if/for/while/until/case … fi/done/esac

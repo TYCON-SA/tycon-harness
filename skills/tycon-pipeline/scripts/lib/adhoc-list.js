@@ -82,6 +82,7 @@ function normalizar(entradas, { cwd = process.cwd() } = {}) {
   if (!Array.isArray(entradas) || !entradas.length) return { problema: 'la lista de archivos ("allowedFiles") está vacía: nombrá los archivos que va a tocar, uno por uno' };
   const out = new Set();
   const sinRepo = [];
+  const sinCarpeta = [];
   const hermanos = new Map();
   for (const e of entradas) {
     const s = typeof e === 'string' ? e.trim() : '';
@@ -112,10 +113,81 @@ function normalizar(entradas, { cwd = process.cwd() } = {}) {
     // pedida desde una carpeta que no es la del repo (la personal, por ejemplo), la lista nombra archivos que nadie va a
     // editar, y cada edición real frena como fuera de la lista: se avisa, con la ruta completa
     if (!raizDe(abs)) sinRepo.push(abs);
+    // una entrada de varios tramos cuyo primer tramo no es una carpeta de `cwd`, de un archivo que no existe: una
+    // carpeta nueva, o el nombre de otro repo que no está al lado de éste (`deOtroRepo` lo mira antes de la firma, T-1519)
+    const tramos = norm(s).split('/').filter((t) => t && t !== '.');
+    if (!h && tramos.length > 1 && !existe(pedida) && !existe(path.resolve(cwd, tramos[0]))) sinCarpeta.push({ entrada: s, carpeta: tramos[0] });
     // el nombre como se escribió (con sus carpetas reales): si es un enlace, la lista lo nombra a él, no a su destino
     out.add(escritoDe(pedida));
   }
-  return { lista: [...out].sort(), sinRepo, hermanos };
+  return { lista: [...out].sort(), sinRepo, hermanos, sinCarpeta };
+}
+
+// ¿hay algo en esa ruta? Un enlace colgante cuenta: está
+const existe = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
+
+/**
+ * De las entradas de `sinCarpeta` (`normalizar`), las que nombran otro repo de la máquina: la carpeta del primer tramo
+ * no existe en `cwd`, pero bajo la raíz de los repos (scripts/lib/repos-root.js) hay un repo con ese nombre, en ella o
+ * un nivel más abajo. Un repo así no está al lado de éste, y la entrada se tomaba en silencio por una carpeta nueva de
+ * `cwd`: la firma salía con rutas que nadie edita (T-1519). `[{ entrada, carpeta, repo }]`. Sin raíz, ninguna: una carpeta
+ * nueva de verdad sigue como siempre. Si la raíz no se puede leer, tampoco, y el motivo queda en `avisos`.
+ */
+function deOtroRepo(sinCarpeta, { raiz, avisos = [] } = {}) {
+  if (!Array.isArray(sinCarpeta) || !sinCarpeta.length) return [];
+  let bases = raiz === undefined ? null : [raiz];
+  if (!bases) {
+    try {
+      const r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'repos-root.js')).resolveReposRoot();
+      bases = Array.isArray(r.roots) && r.roots.length ? r.roots : [r.root];
+    } catch (e) {
+      avisos.push(`no pude leer la raíz de los repos (${String((e && e.message) || e).split('\n')[0]}): no miré si una entrada nombra otro repo`);
+      bases = [];
+    }
+  }
+  bases = bases.filter(Boolean);
+  if (!bases.length) return [];
+  const RG = require('./repo-group.js');
+  const esRepo = (d) => { try { fs.statSync(path.join(d, '.git')); return true; } catch (_) { return false; } };
+  // cada carpeta se lee una vez, aunque la lista traiga varios nombres; la que no se puede leer se dice
+  const leidas = new Map();
+  const carpetas = (d) => {
+    if (!leidas.has(d)) {
+      try { leidas.set(d, fs.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name)); } catch (e) {
+        if (bases.includes(d)) avisos.push(`no pude leer la raíz de los repos ${d} (${(e && e.code) || e}): no miré si una entrada nombra otro repo`);
+        leidas.set(d, []);
+      }
+    }
+    return leidas.get(d);
+  };
+  const hallar = (nombre) => {
+    for (const base of bases) {
+      const primeras = carpetas(base);
+      for (const n of primeras) if (RG.clave(n) === RG.clave(nombre) && esRepo(path.join(base, n))) return path.join(base, n);
+      for (const n of primeras) {
+        if (esRepo(path.join(base, n))) continue;
+        const m = carpetas(path.join(base, n)).find((x) => RG.clave(x) === RG.clave(nombre) && esRepo(path.join(base, n, x)));
+        if (m) return path.join(base, n, m);
+      }
+    }
+    return null;
+  };
+  const vistos = new Map();
+  const out = [];
+  for (const x of sinCarpeta) {
+    if (!vistos.has(x.carpeta)) vistos.set(x.carpeta, hallar(x.carpeta));
+    if (vistos.get(x.carpeta)) out.push({ ...x, repo: vistos.get(x.carpeta) });
+  }
+  return out;
+}
+
+/** El rechazo de una lista con entradas de otro repo (`deOtroRepo`). Dice la salida. `cwd`: desde dónde se pidió. */
+function textoDeOtroRepo(ajenas, { cwd = process.cwd() } = {}) {
+  const cuales = ajenas.slice(0, 5).map((x) => `«${x.entrada}»`).join(', ');
+  const repos = [...new Set(ajenas.map((x) => x.repo))].slice(0, 3).join(', ');
+  return `${cuales}: ${ajenas.length === 1 ? 'no existe' : 'no existen'} en ${cwd}, y su primer tramo es el nombre de otro repo (${repos}) que no está al lado de éste. ` +
+    'Un repo así no entra en esta lista, tampoco como <Nombre>/<ruta>: su arreglo se pide desde una sesión parada en ese repo. ' +
+    'Si es una carpeta nueva de este repo que se llama igual, creala antes y repetí el pedido';
 }
 
 /**
@@ -177,6 +249,9 @@ function repoVecinoFueraDelGrupo({ repoRoot, cwd }) {
     const principal = RG.checkoutPrincipal(cwd);
     const raiz = sinEnlaces(repoRoot);
     if (!principal || raiz === principal || path.dirname(raiz) !== path.dirname(principal)) return null;
+    // otra copia del mismo repo (un puesto, la carpeta de trabajo de la sesión) no es un repo de al lado: ampliar la
+    // lista alcanza
+    if (RG.checkoutPrincipal(raiz) === principal) return null;
     const h = RG.hermanoDeEdicion(cwd, path.basename(raiz));
     return h.problema ? `el repo ${path.basename(raiz)}, que no vale como hermano de ${path.basename(principal)} (${h.problema})` : null;
   } catch (_) { return null; }
@@ -741,9 +816,12 @@ function reposEscritos(lista) {
  * frena salvo la carpeta temporal; la carpeta personal frena al carril delegado y no al de una persona. `estricta` (el
  * arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa por su nombre.
  */
-function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false }) {
+function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false, maqueta = null }) {
   if (!Array.isArray(lista)) return null;
   const abs = sinEnlaces(real || filePath);
+  // las diferencias declaradas de la maqueta anotada (adhoc-screen.js): el freno de guardar las pide en ese archivo, y
+  // pasan sin nombrarlo, como la evidencia. Sólo por su nombre de verdad: un enlace con ese nombre no es ese archivo
+  if (esDiferenciasDeLaMaqueta(maqueta, abs, filePath)) return null;
   // la ruta escrita, con sus carpetas reales pero sin seguir el enlace del final: un enlace con otro nombre no es la entrada
   const escrito = escritoDe(filePath);
   // cada entrada vale por su nombre y por su destino: un enlace de la lista se edita por cualquiera de los dos
@@ -766,7 +844,53 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   if (esPapeleo(rel)) return null;
   if (!estricta && esPruebaDe(lista, abs, raiz)) return null;
   if (esPapeleoDeLaLista(lista, abs, raiz, rel)) return null;
+  if (esHistoriaDeOtroRepo(lista, abs, raiz)) return null;
   return { archivo: abs, motivo: 'no está en la lista' };
+}
+
+/**
+ * ¿`abs` es el archivo de diferencias de la maqueta anotada en el carril (`<maqueta>-diferencias.md`, al lado de ella)?
+ * `maqueta`: la ruta anotada (`adhoc.mockup.file`). La ruta escrita y la real tienen que ser ese archivo.
+ */
+function esDiferenciasDeLaMaqueta(maqueta, abs, filePath) {
+  if (typeof maqueta !== 'string' || !path.isAbsolute(maqueta) || !/\.html?$/i.test(maqueta)) return false;
+  // el mismo nombre que arma adhoc-screen.js (`archivoDeDiferencias`): la maqueta sin su extensión, más `-diferencias.md`
+  const dif = sinEnlaces(`${maqueta.replace(/\.html?$/i, '')}-diferencias.md`);
+  return unidadEnMayuscula(abs) === unidadEnMayuscula(dif) && unidadEnMayuscula(escritoDe(filePath)) === unidadEnMayuscula(dif);
+}
+
+// lo que se lee de un archivo para saber si es una historia: su identidad va en el encabezado
+const TOPE_DE_HISTORIA = 256 * 1024;
+
+/**
+ * ¿`abs` es una historia que ya existe, en un repo que la lista no nombra? La lista cierra lo que el camino corto cambia
+ * en sus repos; la historia del arreglo vive muchas veces en otro (el de las historias), que no siempre vale como hermano,
+ * y corregirla no agranda el arreglo. Sólo un `.md` común (no un enlace) que ya declara su identidad de historia: uno
+ * nuevo (su repo todavía no lo tiene en el último commit), otro texto o cualquier archivo de un repo de la lista siguen la
+ * lista. Lo que no se puede leer no pasa.
+ */
+function esHistoriaDeOtroRepo(lista, abs, raiz) {
+  if (!raiz || !/\.md$/i.test(abs)) return false;
+  const propios = new Set([...reposEscritos(lista), ...lista.map(raizDe).filter(Boolean)].map(unidadEnMayuscula));
+  // una lista que no cae en ningún repo no dice cuáles son los suyos: no exime nada
+  if (!propios.size || propios.has(unidadEnMayuscula(raiz))) return false;
+  // primero lo que no cuesta: el archivo, y que declare su identidad
+  try {
+    const st = fs.lstatSync(abs);
+    if (!st.isFile() || st.size > TOPE_DE_HISTORIA) return false;
+    if (require('./story-discovery.js').declaresStoryIdentity(fs.readFileSync(abs, 'utf8')) !== true) return false;
+  } catch (_) { return false; }
+  // «ya existe» es «su repo ya la tiene guardada»: un `.md` creado recién por otra vía, con un encabezado de historia,
+  // no pasa al guardar por historia
+  const rel = norm(path.relative(raiz, abs));
+  if (!rel || rel.startsWith('..') || /[\r\n\0]/.test(rel)) return false;
+  const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  if (enLaPunta.error || enLaPunta.status !== 0) return false;
+  // otra copia de un repo de la lista sigue siendo ese repo
+  const RG = require('./repo-group.js');
+  const principal = RG.checkoutPrincipal(raiz);
+  if (!principal) return false;
+  return ![...propios].some((r) => RG.checkoutPrincipal(r) === principal);
 }
 
 // Ampliar la lista firmada sin otra firma: sobre una lista que firmó una persona o la
@@ -832,5 +956,6 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

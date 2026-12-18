@@ -108,3 +108,23 @@ test('FueraDeLaLista_DiceComoDevolverALaBase', () => {
     assert.match(texto, /sin otra firma/, texto);
   }
 });
+
+// 🔴 Falla con: ofrecer `git restore` sin firma para un archivo que está en otra carpeta que la de la sesión: ahí el
+// freno no lo deja (borraría lo que otra sesión no guardó), y la salida mandaba a un comando que frena (T-1519).
+test('FueraDeLaLista_EnOtraCarpeta_DiceQueElRestoreNoVale', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'otra-carpeta-')));
+  const [own, other] = ['propio', 'ajeno'].map((n) => { const d = path.join(raiz, n); require('child_process').execFileSync('git', ['init', '-q', '-b', 'main', d], { windowsHide: true }); return d; });
+  const lib = require(BRAKE_LIB);
+  for (const harness of [true, false]) {
+    const texto = lib.textoFueraDeLaLista({ harness, archivos: [path.join(other, 'azure-pipelines.yml')], copia: own });
+    assert.match(texto, /están en otra carpeta que la de esta sesión: ahí el `git restore` sin firma no vale/, texto);
+    assert.match(texto, /sesión parada en ese repo/, texto);
+    assert.ok(texto.includes(other), texto);
+    // lo de la carpeta propia no lleva ese renglón, tampoco sin saber la carpeta
+    for (const args of [{ archivos: [path.join(own, 'a.png')], copia: own }, { archivos: [path.join(other, 'a.png')] }]) {
+      assert.doesNotMatch(lib.textoFueraDeLaLista({ harness, ...args }), /otra carpeta que la de esta sesión/);
+    }
+  }
+});

@@ -25,10 +25,18 @@
  *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908); y las
  *                     de los lanzamientos de Windows (`@windows-launch`: un .cmd de verdad por el ayudante común, un
  *                     comando `node <ruta>` copiado en el bash de Git y el número del portón visto desde Node; T-1118,
- *                     T-1116 y T-1119)
- *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común, escrituras,
+ *                     T-1116 y T-1119); y el freno de empujes con las rutas del bash de Git (`@windows-push-repo`: un
+ *                     empuje con `cd /c/… &&` y con `git -C /c/…` frena lo de riesgo alto del repo de esa carpeta,
+ *                     T-1466)
+ *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común y su corpus, escrituras,
  *                     seguridad, producción, guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh)
  *                     y el bash de Git
+ *   brakes-by-shell   cada freno del banco de controles (scripts/controls-bench/runner.js) lanzado como lo lanza el
+ *                     asistente, por PowerShell 7 y por el bash de Git: su primer caso «debe frenar», una vez por consola
+ *                     (`--one-per-guard --launch <consola>`). Un freno sin medir, ni declarado fuera de Windows ni con su
+ *                     hueco (`fire:<consola>:<gancho>` en scripts/tests/windows/known-gaps.json), es un hallazgo
+ *   bench-<i>-of-6    una parte del banco de controles entero (`--part <i>/6`), con los huecos de Windows de
+ *                     known-gaps.json; va en la cola y en el empuje a main (el job `windows-bench`), no en el pedido
  *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
@@ -71,12 +79,26 @@ const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i)
 // los 900 s de fábrica del corredor, y la parte entera no terminó en su tope (T-1108). Con 600 s una colgada se corta
 // antes y deja lugar a las demás.
 const BRAKE_SUITE_CAP_S = 600;
-const BRAKE_SUITES = /^(shell-parse|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
+const BRAKE_SUITES = /^(shell-parse|shell-readers|bash-write|bash-gate|safety-guard|safety-escape|prod-access-guard|prod-guard|guard-libs|jq-carriage)/;
 // los escenarios de la matriz del pedido (ci.yml, job windows-pr); las partes de la noche se aceptan aparte
 const BRAKE_PARTS = 4;
 const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i) => `brake-suites-${i + 1}-of-${BRAKE_PARTS}`));
-const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', ...BRAKE_SCENARIOS]);
-const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...SUITE_SCENARIOS]);
+// Cada freno del banco de controles lanzado como lo lanza el asistente en Windows, por PowerShell 7 y por el bash de Git:
+// su primer caso «debe frenar», una vez por consola (`brakes-by-shell`, en cada pedido). Un freno que sale con 2 y que la
+// consola devuelve con otro código avisa y no frena; esto lo ve antes de que entre.
+const SHELLS = Object.freeze(['pwsh', 'gitbash']);
+// El banco de controles entero en Windows, repartido en BENCH_PARTS máquinas por la clave de cada caso (`--part` del
+// banco). Corre en la cola y en el empuje a main, en el job `windows-bench` del ci.yml, y no en cada pedido: así nada entra
+// sin él y un empuje a un pedido no suma máquinas. Una máquina por parte, cada una debajo de su tope (CAP.bench).
+const BENCH_PARTS = 6;
+const BENCH_SCENARIOS = Object.freeze(Array.from({ length: BENCH_PARTS }, (_, i) => `bench-${i + 1}-of-${BENCH_PARTS}`));
+const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brakes-by-shell', ...BRAKE_SCENARIOS]);
+const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...BENCH_SCENARIOS, ...SUITE_SCENARIOS]);
+/** ¿Es una parte del banco? `{ i, n }`, o null. */
+function benchPart(scenario) {
+  const at = BENCH_SCENARIOS.indexOf(scenario);
+  return at < 0 ? null : { i: at + 1, n: BENCH_PARTS };
+}
 /** ¿Es una parte de las suites? `{ i, n }`, o null. */
 function suitePart(scenario) {
   const m = /^suites-([1-9]\d*)-of-([1-9]\d*)$/.exec(String(scenario || ''));
@@ -124,7 +146,7 @@ const IS_WIN = process.platform === 'win32';
 // trabajo en el ci.yml (50 minutos)
 // cada parte de los frenos: las más lentas llegan a su tope de 600 s, y con dos colgadas más tiene que terminar igual
 // (T-1108, T-1149)
-const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60, brakeSuites: 40 * 60 });
+const CAP = Object.freeze({ git: 120, install: 600, update: 600, doctor: 180, hook: 60, sqlite: 300, tests: 300, suites: 33 * 60, brakeSuites: 40 * 60, bench: 40 * 60, brakesByShell: 20 * 60 });
 // los comandos de instalar de la página pública (getting-started/windows.md), sin el --dry-run
 const INSTALL_ARGS = Object.freeze(['--profile', 'full', '--integrations', 'none', '--packs', 'all', '--yes']);
 // la versión anterior y la nueva, con números que cualquier árbol acepta (más altos que el piso de version.json)
@@ -143,6 +165,9 @@ const LINT_INSTALL_MIN = 4;
 // las pruebas de los lanzamientos de Windows (tooling-portable.test.js, T-1118/T-1116/T-1119): ninguna puede saltearse
 const WINDOWS_LAUNCH = '@windows-launch';
 const WINDOWS_LAUNCH_MIN = 3;
+// la prueba del freno de empujes con las rutas del bash de Git (save-brake-push-cd-repo.test.js, T-1466): no puede saltearse
+const WINDOWS_PUSH_REPO = '@windows-push-repo';
+const WINDOWS_PUSH_REPO_MIN = 1;
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -232,6 +257,18 @@ function step(report, id, status, detail, ms = null) { report.steps.push({ id, s
 function blocked(report, why) { if (!report.blocked) report.blocked = why; }
 
 /**
+ * ¿Está el parser de referencia de los lectores de comandos en el PATH? La diferencial lo usa si está y, si no, dice «no
+ * medido» sin ponerse roja: en la Windows del pedido, donde el paso anterior de ci.yml lo instala, que falte es que esa
+ * instalación no llegó, y eso es rojo. Se busca recorriendo el PATH (`shfmt.exe` o `shfmt`).
+ */
+function shfmtOnPath(env = process.env, isWin = IS_WIN) {
+  const dirs = String(env.PATH || env.Path || '').split(isWin ? ';' : ':').filter(Boolean);
+  const names = isWin ? ['shfmt.exe', 'shfmt'] : ['shfmt'];
+  for (const d of dirs) for (const n of names) { try { if (fs.statSync(path.join(d, n)).isFile()) return path.join(d, n); } catch (_) { /* no está acá */ } }
+  return null;
+}
+
+/**
  * El veredicto: `{ code, findings, notMeasured }`. Rojo (1) si no se pudo ensayar, si en Windows un paso no midió, o si
  * hay hallazgos con `block`. Fuera de Windows, «no medido» es lo esperado.
  */
@@ -288,9 +325,12 @@ const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh', 'installed-tree-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
-  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'git-in-workdir'],
+  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'push-repo', 'git-in-workdir'],
+  'brakes-by-shell': SHELLS.map((sh) => `brakes-${sh}`),
   // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
-  ...Object.fromEntries([...BRAKE_SCENARIOS, ...SUITE_SCENARIOS].map((sc) => [sc, ['portable-suites']])),
+  ...Object.fromEntries(BRAKE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
+  ...Object.fromEntries(BENCH_SCENARIOS.map((sc) => [sc, ['bench']])),
+  ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
 });
 // Una suite que falla en Windows se anota en el escenario `suites` (vale para la parte que la corra: el reparto cambia
 // con los pesos) y en el paso `suite:<nombre>`, el de su archivo, que tiene que estar en suites.json
@@ -893,6 +933,23 @@ function stepWindowsLaunch(report) {
   return step(report, 'windows-launch', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
 }
 
+/** La prueba del freno de empujes con las rutas del bash de Git (@windows-push-repo) sobre un Windows de verdad. */
+function windowsPushRepoVerdict(out, code) {
+  return taggedVerdict(out, code, { tag: WINDOWS_PUSH_REPO, min: WINDOWS_PUSH_REPO_MIN, what: 'del freno de empujes con rutas del bash de Git' });
+}
+
+/**
+ * El freno de empujes con las rutas que escribe el asistente en Windows (T-1466): un empuje con `cd /c/… &&` y con
+ * `git -C /c/…` tiene que frenar lo de riesgo alto del repo de esa carpeta, no juzgar el de la sesión ni salir sin medir.
+ */
+function stepPushRepo(report) {
+  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', WINDOWS_PUSH_REPO, path.join('skills', 'tycon-pipeline', 'scripts', 'tests', 'save-brake-push-cd-repo.test.js')], { capS: CAP.tests });
+  if (r.timedOut) return step(report, 'push-repo', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
+  const v = windowsPushRepoVerdict(r.out, r.code);
+  if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
+  return step(report, 'push-repo', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
+}
+
 // ── git en la carpeta de trabajo (T-908) ────────────────────────────────────────────────────────────────────
 //
 // En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo y después en el PATH: un
@@ -1126,6 +1183,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
   if (only && !only.length) return blocked(report, 'no encontré ninguna suite de los frenos en suites.json');
   const bash = IS_WIN ? gitBash() : 'bash';
   if (!bash) return blocked(report, 'no encontré el bash de Git');
+  if (only && IS_WIN && !shfmtOnPath()) return blocked(report, 'falta shfmt en el PATH: el paso de ci.yml que lo instala no llegó, y la diferencial de los lectores saldría «no medido»');
   const skip = Object.keys(NOT_ON_WINDOWS);
   report.declared = skip.map((ruta) => ({ suite: ruta, why: NOT_ON_WINDOWS[ruta] }));
   const out = path.join(work, 'suites-out');
@@ -1183,6 +1241,99 @@ async function scenarioSuites(report, work, { i, n, only }, known = []) {
   step(report, 'portable-suites', 'ok', o.summary, r.ms);
 }
 
+// ── el banco de controles ──────────────────────────────────────────────────────────────────────────────────────────
+
+const BENCH = path.join(ROOT, 'scripts', 'controls-bench', 'runner.js');
+/** Las claves de los casos rojos de un reporte del banco que no son huecos conocidos (los nuevos). */
+function benchReds(rep) {
+  return Object.entries((rep && rep.results) || {})
+    .filter(([, r]) => Object.values(r.tools || {}).some((t) => t && !t.skipped && !t.pass && !t.nomedido && !t.known_gap))
+    .map(([k, r]) => `${k}: ${benchWhy(r)}`);
+}
+/** Por qué falló un caso, y lo que escribió si falló por un texto (`muestra`, del banco): «… · salió: stderr «…»». */
+function benchWhy(r) {
+  const tools = Object.values((r && r.tools) || {}).filter(Boolean);
+  const why = tools.map((t) => (t.failures || []).join(' | ')).filter(Boolean).join(' · ').slice(0, 300);
+  const sample = [...new Set(tools.flatMap((t) => Object.entries(t.muestra || {})).map(([k, v]) => `${k} «${safeSample(v)}»`))];
+  return sample.length ? `${why} · salió: ${sample.join(' · ')}` : why;
+}
+/**
+ * Lo que escribió un caso, para el resumen del pedido, que es público: sin las claves con forma de proveedor, sin el
+ * usuario y la clave de una dirección, y sin lo que el resumen leería como formato o como una mención.
+ */
+function safeSample(text, max = 200) {
+  const { redactShapes } = require(path.join(__dirname, '..', 'lib', 'provider-secret-shapes.js'));
+  // el banco ya tapó las claves sobre el texto entero; acá se tapa otra vez, por un reporte que no venga de él
+  // los blancos se juntan antes de cortar, y la palabra que el tope parte por la mitad se descarta: una clave sin su
+  // forma entera no se taparía
+  const whole = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const head = whole.length > 4000 ? whole.slice(0, 4000).replace(/\S+$/, '') : whole;
+  return redactShapes(head.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*/, '***'))
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1***@')
+    .replace(/[`<>[\]@]/g, ' ')
+    .slice(0, max);
+}
+/** Los huecos intermitentes que esta vez fallaron, con lo que escribieron: no ponen rojo el paso, y se muestran. */
+function benchIntermittent(rep) {
+  const flaky = (t) => t && !t.skipped && !t.pass && !t.nomedido && t.known_gap && t.known_gap.intermittent;
+  return Object.entries((rep && rep.results) || {})
+    .filter(([, r]) => Object.values(r.tools || {}).some(flaky))
+    .map(([k, r]) => `intermitente, esta vez rojo (lo cierra ${Object.values(r.tools).find(flaky).known_gap.closes}) — ${k}: ${benchWhy(r)}`);
+}
+/**
+ * Lo que dice una corrida del banco, como un paso: `{ status, detail }`. El banco sale 0 (verde), 1 (rojos nuevos, o un
+ * hueco que ya no se reproduce), 2 (no pudo medir: sin el bash de Git o sin la consola) o 3 (no corrió ningún caso). Sin
+ * su reporte, con 0 casos corridos o con algún caso sin medir, no midió: nunca es verde. Con `guards`, además los frenos sin medir.
+ */
+function benchOutcome({ code, rep, out, what }) {
+  if (code === 2 || code === 3 || code === null) return { status: 'not_measured', detail: `${what}: el banco no midió (salió ${code})\n${tail(out, 6)}` };
+  if (!rep) return { status: 'not_measured', detail: `${what}: el banco no dejó su reporte (salió ${code})\n${tail(out, 6)}` };
+  if (!rep.ran) return { status: 'not_measured', detail: `${what}: el banco no corrió ningún caso` };
+  const counts = `${rep.ran} casos corridos · ${rep.skippedOs || 0} salteados por sistema · ${rep.nomedido || 0} no medidos · ${rep.knownGaps || 0} rojos conocidos`;
+  const g = rep.guards;
+  const guardLine = g ? `frenos con un caso medido: ${g.measured.length} de ${g.total} · fuera de Windows por declaración: ${g.declaredOut.length} · con hueco declarado: ${g.knownGaps.length}` : '';
+  const reds = benchReds(rep);
+  const unmeasured = g ? g.unmeasured.map((u) => `freno sin medir: ${u.hook} (${u.case})`) : [];
+  if (code === 1 || reds.length || unmeasured.length) {
+    const stale = /HUECO (QUE YA NO SE REPRODUCE|SIN CASO QUE LO MIDA)[^\n]*/g;
+    const lines = [...reds, ...unmeasured, ...(String(out || '').match(stale) || [])];
+    return { status: 'finding', detail: `${what}: ${lines.length || 'algún'} rojo(s) en Windows (${counts}${guardLine ? `; ${guardLine}` : ''})\n${lines.map((l) => `- ${l}`).join('\n') || tail(out, 6)}` };
+  }
+  // un caso que se agotó sin medir no dice nada del freno: con alguno, la parte no es verde
+  if (rep.nomedido || rep.ran - (rep.nomedido || 0) <= 0) return { status: 'not_measured', detail: `${what}: ${rep.nomedido || 0} caso(s) sin medir (${counts})\n${(String(out || '').match(/^🟡[^\n]*/gm) || []).slice(0, 10).join('\n')}` };
+  // los intermitentes que esta vez fallaron, y los que el banco avisa que están por vencer o vencieron: se muestran, no frenan
+  // (el aviso es un renglón propio del banco: lo que un caso escriba con ese texto en medio de su salida no entra)
+  const notices = (String(out || '').match(/^⚠️ HUECO INTERMITENTE (?:POR VENCER|VENCIDO): [^\n]*/gm) || []).map((l) => safeSample(l, 300));
+  const flaky = [...benchIntermittent(rep), ...notices];
+  return { status: 'ok', detail: `${what}: ${counts}${guardLine ? `; ${guardLine}` : ''}${flaky.length ? `\n${flaky.map((l) => `- ${l}`).join('\n')}` : ''}` };
+}
+/** Corre el banco con esos argumentos y su reporte en `<work>/<name>.json`: `{ code, rep, out, ms }`. */
+async function runBench(work, name, args, capS) {
+  const json = path.join(work, `${name}.json`);
+  const r = await runTree(process.execPath, [BENCH, '--tool', 'claude', '--json', json, ...args], { cwd: ROOT, capS });
+  fs.writeFileSync(path.join(work, `${name}.log`), r.out);
+  let rep = null;
+  try { rep = JSON.parse(fs.readFileSync(json, 'utf8')); } catch (_) { /* sin reporte: no midió */ }
+  return { code: r.timedOut ? null : r.code, rep, out: r.timedOut ? `${r.out}\nno terminó en ${capS / 60} min` : r.out, ms: r.ms };
+}
+/** Una parte del banco entero en Windows (`bench-<i>-of-<n>`). */
+async function scenarioBench(report, work, { i, n }) {
+  const r = await runBench(work, `bench-${i}-of-${n}`, ['--part', `${i}/${n}`], CAP.bench);
+  const o = benchOutcome({ code: r.code, rep: r.rep, out: r.out, what: `el banco, parte ${i} de ${n}` });
+  if (r.rep) report.bench = { part: `${i}/${n}`, ran: r.rep.ran, failed: r.rep.failed, known: r.rep.knownGaps || 0, skippedOs: r.rep.skippedOs, nomedido: r.rep.nomedido, wall_ms: r.ms };
+  step(report, 'bench', o.status, o.detail, r.ms);
+}
+/** Cada freno, por cada consola (`brakes-by-shell`). */
+async function scenarioBrakesByShell(report, work) {
+  report.guards = {};
+  for (const sh of SHELLS) {
+    const r = await runBench(work, `brakes-${sh}`, ['--one-per-guard', '--launch', sh], CAP.brakesByShell);
+    const o = benchOutcome({ code: r.code, rep: r.rep, out: r.out, what: `los frenos por ${sh}` });
+    if (r.rep && r.rep.guards) report.guards[sh] = Object.assign({ wall_ms: r.ms }, r.rep.guards);
+    step(report, `brakes-${sh}`, o.status, o.detail, r.ms);
+  }
+}
+
 function renderMarkdown(report, v) {
   const head = report.blocked ? '❌ NO PUDE ENSAYAR'
     : v.code ? `❌ ${v.findings.length ? `${v.findings.length} hallazgo(s) nuevo(s), modo block` : v.staleBlocks.length ? 'una falla anotada ya no falla: sacá su anotación' : 'no midió'}`
@@ -1206,6 +1357,13 @@ function renderMarkdown(report, v) {
   if (report.suites && report.suites.slowest.length) {
     out.push('', `### Suites · ${report.suites.brakes ? 'las de los frenos, ' : ''}parte ${report.suites.part}${report.suites_node ? ` (Node ${report.suites_node})` : ''}: ${(report.suites.wall_ms / 1000 / 60).toFixed(1)} min, las más lentas`, '', '| suite | s | salida |', '|---|---|---|');
     for (const e of report.suites.slowest) out.push(`| ${e.name} | ${(e.ms / 1000).toFixed(1)} | ${e.exit} |`);
+  }
+  if (report.bench) out.push('', `### El banco · parte ${report.bench.part}: ${report.bench.ran} casos corridos, ${report.bench.skippedOs} salteados por sistema, ${report.bench.nomedido} no medidos, ${report.bench.known} rojos conocidos, ${(report.bench.wall_ms / 1000 / 60).toFixed(1)} min`);
+  for (const [sh, g] of Object.entries(report.guards || {})) {
+    out.push('', `### Frenos por ${sh}: ${g.measured.length} de ${g.total} con un caso medido en Windows (${(g.wall_ms / 1000 / 60).toFixed(1)} min)`, '');
+    for (const u of g.unmeasured) out.push(`- ❌ ${u.hook}: sin medir (${u.case})`);
+    for (const k of g.knownGaps) out.push(`- 🟠 ${k.hook}: hueco declarado (${k.closes}: ${k.note})`);
+    for (const d of g.declaredOut) out.push(`- ⏭ ${d.hook}: declarado sólo para ${d.so.join(', ')}`);
   }
   for (const [label, h] of Object.entries(report.hooks || {})) {
     out.push('', `### Ganchos de arranque · ${label}: ${h.count}, ${(h.wall_ms / 1000).toFixed(1)} s a la vez`, '', '| gancho | s | salida |', '|---|---|---|');
@@ -1235,7 +1393,7 @@ async function main(argv) {
   // sin modo no se supone ninguno: «avisar» por descuido dejaría pasar lo que el dueño eligió frenar
   const mode = opt(argv, '--mode');
   if (!ALL_SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
-    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}|suites-<i>-of-${SUITE_PARTS}> --work <carpeta> --mode <${MODES.join('|')}>`);
+    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}|bench-<i>-of-${BENCH_PARTS}|suites-<i>-of-${SUITE_PARTS}> --work <carpeta> --mode <${MODES.join('|')}>`);
     return 2;
   }
   const dir = path.resolve(work);
@@ -1254,6 +1412,8 @@ async function main(argv) {
     if (scenario === 'install-pwsh') await scenarioInstall(report, dir, 'pwsh');
     else if (scenario === 'install-gitbash') await scenarioInstall(report, dir, 'gitbash');
     else if (scenario === 'update-published') await scenarioUpdate(report, dir);
+    else if (scenario === 'brakes-by-shell') await scenarioBrakesByShell(report, dir);
+    else if (benchPart(scenario)) await scenarioBench(report, dir, benchPart(scenario));
     else if (brakePart(scenario)) await scenarioSuites(report, dir, { ...brakePart(scenario), only: brakeSuites(brakePart(scenario)) }, list.known || []);
     else if (suitePart(scenario)) await scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
@@ -1261,6 +1421,7 @@ async function main(argv) {
       if (!report.blocked) stepWaiverKey(report);
       if (!report.blocked) stepLintInstall(report);
       if (!report.blocked) stepWindowsLaunch(report);
+      if (!report.blocked) stepPushRepo(report);
       if (!report.blocked) await stepGitWorkdir(report, dir);
     }
   } catch (e) {
@@ -1287,4 +1448,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

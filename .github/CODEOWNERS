@@ -58,6 +58,7 @@
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/check-bash32-quoting.sh @TYCON-SA/harness-owners
+/scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
 /scripts/ci/check-frozen-pending.js @TYCON-SA/harness-owners
@@ -76,6 +77,7 @@
 /scripts/ci/legacy-options.js @TYCON-SA/harness-owners
 /scripts/ci/legacy-options.sh @TYCON-SA/harness-owners
 /scripts/ci/lint-baseline.js @TYCON-SA/harness-owners
+/scripts/ci/modeled-files.js @TYCON-SA/harness-owners
 /scripts/ci/neutrality-allowlist.json @TYCON-SA/harness-owners
 /scripts/ci/new-quality-findings.js @TYCON-SA/harness-owners
 /scripts/ci/npm-package-version.js @TYCON-SA/harness-owners
@@ -99,6 +101,7 @@
 /scripts/ci/windows-pr.js @TYCON-SA/harness-owners
 /scripts/ci/windows-rehearsal.js @TYCON-SA/harness-owners
 /scripts/controls-bench/advisor-runner.js @TYCON-SA/harness-owners
+/scripts/controls-bench/detach-hook.js @TYCON-SA/harness-owners
 /scripts/controls-bench/guide-runner.js @TYCON-SA/harness-owners
 /scripts/controls-bench/hook-debt.json @TYCON-SA/harness-owners
 /scripts/controls-bench/isolation.js @TYCON-SA/harness-owners
@@ -151,6 +154,7 @@
 /scripts/instincts/instinct-observer.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-upload.js @TYCON-SA/harness-owners
 /scripts/lib/agent-silence.js @TYCON-SA/harness-owners
+/scripts/lib/agents-loaded.js @TYCON-SA/harness-owners
 /scripts/lib/approver.js @TYCON-SA/harness-owners
 /scripts/lib/automatic-signing.js @TYCON-SA/harness-owners
 /scripts/lib/bg-permission-shapes.js @TYCON-SA/harness-owners
@@ -250,6 +254,7 @@
 /scripts/lib/provider-secret-shapes.js @TYCON-SA/harness-owners
 /scripts/lib/quick-suite-run.js @TYCON-SA/harness-owners
 /scripts/lib/ran-with.js @TYCON-SA/harness-owners
+/scripts/lib/ready-to-queue.js @TYCON-SA/harness-owners
 /scripts/lib/real-home.js @TYCON-SA/harness-owners
 /scripts/lib/refresh-after-main.js @TYCON-SA/harness-owners
 /scripts/lib/renames.json @TYCON-SA/harness-owners
@@ -500,6 +505,7 @@
 /scripts/tools/office/topics.js @TYCON-SA/harness-owners
 /scripts/tools/pending.js @TYCON-SA/harness-owners
 /scripts/tools/pr-keeper.js @TYCON-SA/harness-owners
+/scripts/tools/ready-to-queue.js @TYCON-SA/harness-owners
 /scripts/tools/rules-distill.js @TYCON-SA/harness-owners
 /scripts/tools/story-index.js @TYCON-SA/harness-owners
 /scripts/tools/story-move-manifest.js @TYCON-SA/harness-owners

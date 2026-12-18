@@ -121,6 +121,8 @@ In [pieces/ci.en.md](pieces/ci.en.md):
 - [scripts/ci/check-tests-without-ci.js](pieces/ci.en.md#scriptscicheck-tests-without-cijs)
 - [scripts/tests/hidden-window.test.js](pieces/ci.en.md#scriptstestshidden-windowtestjs)
 - [scripts/tools/test-changed.js](pieces/ci.en.md#scriptstoolstest-changedjs)
+- [scripts/tools/ready-to-queue.js](pieces/ci.en.md#scriptstoolsready-to-queuejs)
+- [scripts/ci/check-branch-rules.js](pieces/ci.en.md#scriptscicheck-branch-rulesjs)
 
 ## Pipeline libraries
 
@@ -187,6 +189,7 @@ In [pieces/metrics.en.md](pieces/metrics.en.md):
 - [scripts/ci/suites-over-limit.json](pieces/metrics.en.md#scriptscisuites-over-limitjson) _(scripts/ci/suites-over-limit.json + scripts/tests/lib/suite-parts.js + scripts/tests/lib/suite-parts.sh)_
 - [scripts/tests/lib/product-lab.js](pieces/metrics.en.md#scriptstestslibproduct-labjs) _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json + scripts/tools/compare-matrix.js)_
 - [scripts/tools/command-replay.js](pieces/metrics.en.md#scriptstoolscommand-replayjs) _(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
+- [scripts/tests/fixtures/shell-corpus.jsonl](pieces/metrics.en.md#scriptstestsfixturesshell-corpusjsonl) _(scripts/tests/fixtures/shell-corpus.jsonl + scripts/tests/fixtures/shell-readers.json + scripts/tests/lib/shell-readers.js)_
 - [scripts/metrics/sdlc-stage-metrics.js](pieces/metrics.en.md#scriptsmetricssdlc-stage-metricsjs) _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_
 - [scripts/metrics/tokens-digest.js](pieces/metrics.en.md#scriptsmetricstokens-digestjs)
 - [scripts/metrics/reviewers-cost.js](pieces/metrics.en.md#scriptsmetricsreviewers-costjs)

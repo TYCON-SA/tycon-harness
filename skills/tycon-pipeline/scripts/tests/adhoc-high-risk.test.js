@@ -1310,9 +1310,17 @@ test('T33 CaminoCorto_LoGrave_SigueFrenando', () => {
   const arnes = path.join(SCRIPTS, '..', '..', '..');
   for (const rel of ['scripts/hooks/prod-access-guard.js', 'scripts/hooks/prod-firewall-close.js', 'scripts/hooks/safety-guard-pre.sh',
     'scripts/lib/ci-bypass.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js', 'skills/tycon-pipeline/scripts/lib/topics.js', 'scripts/lib/guard-record.js',
-    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js']) {
+    'skills/tycon-pipeline/scripts/dispatch.js', 'scripts/ci/run-base-controls.sh', 'scripts/lib/owner-window.js',
+    'scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
     const r = riskPaths.riesgoDeArchivos([rel], { repo: arnes, superficie: () => null, carril: 'corto' });
     assert.equal(r.value, true, `${rel} en el arnés: ${r.reason}`);
+  }
+  // 🔴 Falla con: los guiones que despliegan a producción fuera de lo grave: sin carril, su edición pasaba y la frenaba
+  // recién el guardar (T-1561)
+  const sinCarril = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js')).controlGraveSinCarril;
+  for (const rel of ['scripts/ci/deploy-plugin.sh', 'scripts/ci/deploy-record.sh', 'scripts/ci/rollback-guard.sh']) {
+    const r = sinCarril(path.join(arnes, rel));
+    assert.ok(r && r.value, `${rel} sin carril: ${JSON.stringify(r)}`);
   }
   // lo que salió de lo grave: en la historia sigue siendo de los controles, en el camino corto no
   for (const rel of ['scripts/hooks/pr-one-per-repo-guard.js', 'scripts/lib/shell-parse.js', 'hooks/hooks.json', '.claude/settings.json']) {
@@ -1752,4 +1760,55 @@ test('T53 MemoriaDeLaDecision_NoTapaUnaComparacionNueva (T-1115)', () => {
   } finally { ft.seal = sellar; }
   const d = c.guardar();
   assert.ok(d && d.texto, `un cambio propio sin revisar se guardó: ${JSON.stringify(d)}`);
+});
+
+// ── T-1522: un arreglo de dos repos, y otra sesión que commitea lo revisado en el segundo ───────────────────────────
+
+// El caso medido (T-1453, 17/12): el arreglo tocaba el perfil y la copia de otro repo; con los revisores y el pase hechos
+// sobre lo que estaba sin commitear, otra sesión commiteó en esa copia los mismos archivos, con los mismos bytes.
+// 🔴 Falla con: vencer las constancias porque el segundo repo cambió de commit sin cambiar de contenido (la huella cambia:
+// lo propio de ese repo ya no se mide desde la misma base; lo que decide es el sello, que compara lo que hay en el disco).
+test('T77 OtraSesionCommiteaLoRevisadoEnElSegundoRepo_NoVenceLasConstancias (T-1522)', () => {
+  const raiz = tmp('t51-');
+  const home = tmp('home-');
+  const dir = repoConOrigen(raiz, 'perfil');
+  const second = repoConOrigen(raiz, 'producto');
+  for (const d of [dir, second]) {
+    escribir(d, 'src/auth/x.ts', DIEZ);
+    git(d, 'add', '.');
+    commitear(d, 'base');
+    git(d, 'push', '-q', 'origin', 'main');
+    git(d, 'switch', '-qc', 'rama');
+  }
+  const own = path.join(dir, 'src/auth/x.ts');
+  fs.writeFileSync(own, DIEZ.replace('const v0 = 0;', 'const v0 = 100;'));
+  git(dir, 'add', '.');
+  commitear(dir, 'lo propio');
+  // en el segundo repo, lo del arreglo queda sin commitear al revisar
+  const inSecond = path.join(second, 'src/auth/x.ts');
+  fs.writeFileSync(inSecond, DIEZ.replace('const v1 = 1;', 'const v1 = 111;'));
+  const carril = { rutas: [own, inSecond], bases: { [dir]: adhocBase.traerBase(dir), [second]: adhocBase.traerBase(second) }, riesgoAlto: marcaDe(own) };
+  const constancia = adhocBase.constanciaDelCarril(carril);
+  assert.ok(constancia.sello && constancia.sello[dir] && constancia.sello[second], 'el sello lleva los dos repos');
+  const state = conCarril(home, 's51', { ...carril, revisores: constancia, pase: { ...constancia, confirmados: 0 } });
+  const save = () => guardar(dir, 's51', home);
+  assert.ok(guarda(save()), 'recién revisado, guarda');
+  // otra sesión commitea en el segundo repo exactamente lo revisado
+  git(second, 'add', '.');
+  commitear(second, 'lo commitea otra sesión');
+  const d1 = save();
+  assert.ok(guarda(d1), JSON.stringify(d1));
+  // y lo sube a la rama principal: lo propio de ese repo ya no se mide desde la misma base
+  git(second, 'push', '-q', 'origin', 'HEAD:main');
+  git(second, 'fetch', '-q', 'origin');
+  const d2 = save();
+  assert.ok(guarda(d2), JSON.stringify(d2));
+  const a = leerCarril(state, 's51');
+  assert.strictEqual(adhocBase.constanciaVigente(a.revisores, a), true);
+  assert.strictEqual(adhocBase.constanciaVigente(a.pase, a), true);
+  // si esa sesión cambia lo revisado, sí vencen
+  fs.writeFileSync(inSecond, DIEZ.replace('const v1 = 1;', 'const v1 = 999;'));
+  git(second, 'add', '.');
+  commitear(second, 'otro contenido');
+  assert.ok(vence(save()), 'otro contenido en el segundo repo vence');
 });

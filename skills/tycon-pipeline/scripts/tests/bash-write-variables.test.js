@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * bash-write-variables.test.js — variables del comando en la puerta de la consola (T5-T9).
  *
@@ -181,12 +182,14 @@ test('T24 BashWrite_SoloCuentanLasAsignacionesQueQuedanPuestas', () => {
   });
   // y no se vuelve lento con un heredoc enorme. Se mide cómo crece (el heredoc entero contra uno de un octavo), no contra
   // un tope fijo: en la cola de merge, con cuatro suites a la vez, el tope de 1 s falló sin que nada creciera de más (acá
-  // tarda menos de 100 ms). Lineal da unas 8 veces; cuadrático, 64
-  const heredoc = (k) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${'linea con  espacios\n'.repeat(k)}EOF`;
+  // tarda menos de 100 ms). Lineal da unas 8 veces; cuadrático, 64. Cada medida lee un texto que el freno no vio: el
+  // freno recuerda los últimos comandos leídos, y el chico repetido salía de esa memoria (3 ms contra 10 la primera vez)
+  // y estiraba la razón a casi 30 con un crecimiento lineal
+  const heredoc = (k, palabra) => `SP=/tmp/x; cat > $SP/a.cs <<'EOF'\n${`${palabra} con  espacios\n`.repeat(k)}EOF`;
   const medir = (texto) => { const t0 = process.hrtime.bigint(); bash.destinosResueltos(texto, '/repo', 'linux'); return Number(process.hrtime.bigint() - t0) / 1e6; };
-  medir(heredoc(20000 / 8));
-  const chico = medir(heredoc(20000 / 8));
-  const ms = medir(heredoc(20000));
+  medir(heredoc(20000 / 8, 'previa'));
+  const chico = medir(heredoc(20000 / 8, 'chica'));
+  const ms = medir(heredoc(20000, 'grande'));
   assert.ok(ms < chico * 24 + 300, `el heredoc entero tardó ${ms.toFixed(0)} ms y el de un octavo ${chico.toFixed(0)} ms: no crece lineal`);
   assert.ok(ms < 15000, `tardó ${ms.toFixed(0)} ms`);
 });

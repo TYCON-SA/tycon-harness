@@ -32,7 +32,9 @@
  *     la huella y pide volver a firmar, y la firma es del dueño: avisa con el comando que la pide;
  *   · sus comprobaciones en rojo: lee por qué en el registro de la CI (`ci.why`). Si falta la constancia del dueño, avisa
  *     con el comando que la pide. Si ningún trabajo en rojo dice por qué (un rojo por azar: la máquina, un corte, la red)
- *     relanza lo que falló (`ci.rerun`), una vez por punta; si vuelve a salir en rojo, avisa que lo mire una persona. Un
+ *     relanza lo que falló (`ci.rerun`), una vez por punta; antes trae main a su rama si no lleva constancia (traerlo
+ *     corre la CI de nuevo y entonces no relanza; ya al día, relanza; si no lo pudo traer, avisa y no relanza:
+ *     `traerAntesDeRelanzar`); si vuelve a salir en rojo, avisa que lo mire una persona. Un
  *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
  *   Sólo toca los pedidos de la persona de esta máquina (los que la misma lectura deja en own-prs.json): el de otra
  *   persona, el de afuera o uno que no se sabe de quién es, lo avisa y no lo toca. Una ejecución cancelada no se relanza.
@@ -246,6 +248,32 @@ function opsDe(tree) {
 
 const detalleDe = (x) => limpio((x && (x.detail || x.reason)) || 'sin respuesta', 160);
 
+// lo que contesta la plataforma al traer el destino a una rama que ya lo tiene: no es un error, se relanza
+const YA_AL_DIA = /no new commits|already up.to.date|is up to date/i;
+
+/**
+ * Trae main a la rama de un pedido antes de relanzar su CI (historia 10.9). `{ trajo: true }` si lo trajo (la CI corre de
+ * nuevo); `{}` si hay que relanzar como siempre (ya estaba al día, lleva constancia —traerlo pide volver a firmar—, no se
+ * pudo ver si la lleva, la plataforma no sabe traerlo, o ya se intentó con esta punta); `{ linea }` si traerlo falló por
+ * otra cosa: entonces no se relanza, porque relanzar mediría lo mismo, y se dice qué hacer.
+ */
+async function traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias }) {
+  // ya falló con esta punta: sigue sin relanzar hasta que alguien traiga main (relanzar mediría lo mismo)
+  if (reg.antesFallo === e.head) return { linea: 'y no pude traer main antes de relanzarlo: traelo a mano y empujá' };
+  if (reg.antes === e.head || !constancias) return {};
+  let archivos;
+  try { archivos = await ops.files(repo, { number: e.number }); } catch (err) { archivos = { ok: false, detail: err.message }; }
+  if (!archivos || !archivos.ok || !Array.isArray(archivos.value)) return {};
+  if (archivos.value.some((f) => constancias.some((c) => (c.endsWith('/') ? String(f).startsWith(c) : String(f) === c)))) return {};
+  anotar('antes');
+  let r;
+  try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+  if (r && r.ok) { reg.updated = e.head; return { trajo: true }; }
+  if (!r || r.reason === 'no_soportado' || YA_AL_DIA.test(String(r.detail || ''))) return {};
+  reg.antesFallo = e.head;
+  return { linea: `y no pude traer main antes de relanzarlo (${detalleDe(r)}): traelo a mano y empujá` };
+}
+
 /**
  * Los arreglos de un pedido abierto en esta vuelta: devuelve `{ lineas: { <causa>: renglón }, extras: [[clave, renglón]] }`
  * para los avisos, y anota cada intento en `arreglos` antes de hacerlo. `cupo` es `{ quedan }`, compartido en la vuelta.
@@ -262,6 +290,8 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
   const anotar = (que) => { reg[que] = e.head; reg[`${que}At`] = new Date(now).toISOString(); cupo.quedan -= 1; };
   // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
   if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
+  // traer main dejó la CI en verde: un rojo que venga después es otro, y vuelve a contar como azar
+  if (reg.rojoTraido && String(p.ciState || '').toUpperCase() === 'SUCCESS') reg.rojoTraido = null;
   // sólo los pedidos de la persona de esta máquina: el de otra persona o de afuera se avisa y no se toca
   if (esMio !== true) {
     const porQue = esMio === false ? 'no es de la persona de esta máquina, no lo toco' : 'no sé si es de la persona de esta máquina (su lista no es de esta vuelta), no lo toco';
@@ -302,12 +332,32 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
     } else if (v && v.kind === 'azar' && atrasado) {
       lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}); no lo relanzo porque le falta lo último de su destino o choca · ${rama}`;
     } else if (v && v.kind === 'azar') {
-      if (reg.rerunRunning === e.head) {
+      // ya trajo main por un rojo de azar y la punta nueva volvió a salir en rojo: tampoco es azar (historia 10.9)
+      if (reg.rojoTraido && reg.rojoTraido !== e.head && reg.rerun !== e.head) {
+        extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de traer main por un rojo que la CI no explicaba: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
+        reg.rerun = e.head;
+        reg.rojoTraido = null;
+        lineas['ci-red'] = null;
+      } else if (reg.rerunRunning === e.head) {
         extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de relanzarlo: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
         lineas['ci-red'] = null;
       } else if (reg.rerun === e.head) {
         lineas['ci-red'] = null;
       } else if (puede('rerun')) {
+        // antes de relanzar, trae main (historia 10.9): un rojo de azar con main de hace horas vuelve a medir lo viejo, y
+        // la cola lo mide con main igual. Traerlo corre la CI de nuevo, y entonces no se relanza además
+        const traido = await traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias });
+        if (traido.linea) { lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) ${traido.linea} · ${rama}`; return { lineas, extras }; }
+        if (traido.trajo) {
+          // cuenta como el relanzamiento de esta punta, con su tope horario
+          reg.rerun = e.head;
+          reg.rerunAt = new Date(now).toISOString();
+          reg.rojoTraido = e.head;
+          lineas['ci-red'] = `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): traje main a su rama antes de relanzar (lo hizo el cuidador; corre su CI de nuevo) · ${rama}`;
+          return { lineas, extras };
+        }
+        // intentar traerlo gastó el último arreglo de la vuelta: relanza en la próxima (ya no intenta traerlo)
+        if (cupo.quedan <= 0) return { lineas, extras };
         anotar('rerun');
         let r;
         try { r = await ops.rerun(repo, { commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
@@ -577,7 +627,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   const seguirSin = 'no lo traspasé: seguí vos con tu pedido hasta que quede en verde o encolado';
   if (!pedida || !pedida.includes('/')) return { code: 2, text: `--repo va con la clave del repo como la muestra pr-keeper.js status (<org>/<repo>, o <org>/<proyecto>/<repo>): ${seguirSin}` };
   if (!Number.isInteger(n) || n <= 0) return { code: 2, text: `--number va con el número del pedido: ${seguirSin}` };
-  const carpeta = path.resolve(String(folder));
+  let carpeta = path.resolve(String(folder));
   if (!fs.existsSync(carpeta)) return { code: 2, text: `la carpeta ${carpeta} no existe: ${seguirSin}` };
   const seguirCon = (k) => `${seguirSin} (la CI, de fondo: node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo "${k}" --number ${n} --ci)`;
   let seguir = seguirCon(pedida);
@@ -609,14 +659,25 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   if (x.value.state === 'merged' || x.value.state === 'closed') return { code: 0, text: `el pedido ${n} ya está ${x.value.state === 'merged' ? 'adentro' : 'cerrado'}: no hay nada que traspasar; terminá` };
   if (x.value.state !== 'open') return { code: 1, text: `no sé si el pedido ${n} de ${clave} está abierto: ${seguir}` };
   if (x.value.draft === true) return { code: 1, text: `el pedido ${n} es borrador y el cuidador no mira borradores: ${seguir}` };
+  // la carpeta que se anota es la copia del pedido: si la sesión traspasa desde otra copia del mismo repo (la suya, con
+  // otra rama), se busca la que tiene la rama del pedido. Sin eso, el aviso de un rojo mandaba la sesión nueva a una
+  // carpeta que no tiene el pedido (T-1545)
+  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
+  const desde = carpeta;
+  let enCarpeta = ramaDeLaCarpeta(carpeta);
+  if (delPedido && enCarpeta !== delPedido) {
+    const suya = copiaConLaRama(carpeta, delPedido);
+    if (suya) { carpeta = suya; enCarpeta = delPedido; }
+  }
   // el repo principal de la carpeta: si la carpeta cambia de rama (un puesto que se soltó), el aviso ofrece una copia nueva
   let principal = null;
   try { principal = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).mainOf(carpeta) || null; } catch { principal = null; }
   // la rama de la carpeta al traspasar: con ella, `coordination.js close` deja cerrar la sesión aunque la rama no haya
   // entrado a main, porque la sigue el cuidador (T-1127). Sólo si es la rama del pedido: otra no la sigue nadie
-  const enCarpeta = ramaDeLaCarpeta(carpeta);
-  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
   const rama = enCarpeta && (!delPedido || delPedido === enCarpeta) ? enCarpeta : null;
+  // la sesión traspasó desde otra carpeta: se dice cuál quedó, y si no hay copia con la rama del pedido, que no la hay
+  const donde = carpeta !== desde ? ` Quedó anotada ${limpio(carpeta, 300)}, la copia que tiene la rama ${limpio(delPedido, 200)} del pedido, no la carpeta desde la que lo traspasaste.`
+    : delPedido && enCarpeta !== delPedido ? ` Esta carpeta no está en la rama ${limpio(delPedido, 200)} del pedido y ninguna copia de este repo la tiene: el arreglo iría a una copia nueva de esa rama. Si el pedido salió de otra carpeta, repetí el traspaso con --folder <esa carpeta>.` : '';
   escribirJson(traspasoArchivo(home, clave, n), {
     repo: clave, number: n, folder: carpeta, main: principal, branch: rama ? limpio(rama, 200) : null, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
     task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
@@ -632,7 +693,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
     // y lo entregado de antes no sale al lado del aviso nuevo
     podarEntregados(home, (k) => k.startsWith(pre));
   } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
-  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo. Avisale el número a la coordinadora y terminá.` };
+  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo.${donde} Avisale el número a la coordinadora y terminá.` };
 }
 
 /** El traspaso anotado de un pedido, o null. */
@@ -653,6 +714,23 @@ function handoffs({ home = os.homedir(), now = Date.now() } = {}) {
     out.push(t);
   }
   return out;
+}
+
+/**
+ * La carpeta de la copia de trabajo del repo de `carpeta` que tiene `rama`, o null: ninguna la tiene, la que la tiene ya
+ * no está en el disco, o git no contestó.
+ */
+function copiaConLaRama(carpeta, rama) {
+  try {
+    const r = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).gitIn(carpeta, ['worktree', 'list', '--porcelain']);
+    if (r.code !== 0 || !r.out) return null;
+    for (const bloque of String(r.out).split(/\n\n+/)) {
+      const c = /^worktree (.+)$/m.exec(bloque);
+      const b = /^branch refs\/heads\/(.+)$/m.exec(bloque);
+      if (c && b && b[1].trim() === rama && fs.existsSync(c[1].trim())) return path.resolve(c[1].trim());
+    }
+  } catch { /* sin copia que ofrecer */ }
+  return null;
 }
 
 /** La rama en que está ahora una carpeta, o null. */

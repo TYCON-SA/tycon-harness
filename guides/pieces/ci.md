@@ -288,7 +288,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Qué es:** El guion que despliega un plugin en su servidor: sube sin marcar, pregunta, migra, activa y recién al final marca como actual.
 
-**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. Frena si a la versión le faltan opciones de configuración, también en la re-corrida; si el servidor no puede decirlo, avisa que no pudo medir en vez de dar verde.
+**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. No frena por opciones de configuración vacías: el servidor las crea vacías y la versión enciende igual, así que termina en verde y avisa cuáles quedaron vacías, para cargarlas en el panel del plugin.
 
 **Quién la usa:** Los pipelines de despliegue de cada producto, que publican `scripts/ci` desde `main`.
 
@@ -363,3 +363,23 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 **Dónde se prueba:** `scripts/tests/test-changed.test.js`; el empuje, en `scripts/tests/pre-push-repo-rules.test.js`
 
 **Guía:** [test-execution-discipline](../test-execution-discipline.md)
+
+## scripts/tools/ready-to-queue.js
+
+**Qué es:** «¿Listo para encolar?»: dice sí o no para un pedido abierto y, con no, cada motivo con su código, en el orden en que hay que resolverlo. La decisión vive en una sola función, `scripts/lib/ready-to-queue.js`, sin red.
+
+**Por qué existe:** Cada sesión decidía a mano si un pedido estaba listo, y un pedido entraba con un rojo que nadie había mirado. No saber nunca es «sí»: sale 3, «no medido».
+
+**Quién la usa:** Quien va a encolar un pedido, a mano; la lectura de fondo del aviso de arranque, que re-encola sólo con el veredicto en sí.
+
+**Dónde se prueba:** `scripts/tests/ready-to-queue.test.js`
+
+## scripts/ci/check-branch-rules.js
+
+**Qué es:** Compara la regla de la rama principal del repo del arnés con lo declarado en `scripts/ci/branch-rules.json`: la cola de merge, los controles requeridos y las herramientas de análisis. Exigir más no es rojo; exigir menos sí, y nombra lo que falta.
+
+**Por qué existe:** La cola deja entrar lo que la regla exige y nada más: si alguien saca un control de la regla, los pedidos entran sin que ese control los mire, y nadie se entera. Cambiar la regla es del dueño; esta lista la sigue.
+
+**Quién la usa:** La lectura de fondo del aviso de arranque, una vez por día; el arranque dice el rojo o el «no medido». A mano: `node scripts/ci/check-branch-rules.js`.
+
+**Dónde se prueba:** `scripts/tests/check-branch-rules.test.js`

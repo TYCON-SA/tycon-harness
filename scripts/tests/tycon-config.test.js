@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * tycon-config.test.js — el lector de configuración del arnés (T1, T2, T3).

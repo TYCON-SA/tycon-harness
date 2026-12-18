@@ -7,11 +7,13 @@
  *
  *   [2026-11-04T02:20:54.928Z] [bg] bg retire aaaabbbb: idle-prompt, idle 27m [low memory]
  *   [2026-11-04T21:57:58.601Z] [bg] bg retire ef549cad: idle-prompt, idle 2h [low memory]   ← quieta hace horas
+ *   [2026-12-17T07:57:11.203Z] [bg] bg retire aaaabbbb: idle-prompt, idle 8h, worker 2.1.348   ← desde Claude Code 2.1.348
  *   [2026-11-04T02:38:09.586Z] [bg] bg claimed-spare aaaabbbb (fleet)          ← se levantó (claude respawn)
  *
  * El id corto es el comienzo del id de la sesión; el nombre y el id entero están en `jobs/<id corto>/state.json`, que
  * queda después del retiro. Ese registro no es una interfaz documentada: lo que no se entiende es «no medido», nunca
- * «ninguna». Un motivo entre corchetes que no conoce se cuenta igual y se dice tal cual. Lee sólo el final del archivo y los renglones de las últimas 12 horas. No levanta ninguna sesión.
+ * «ninguna». Detrás de «idle …» puede venir más de un dato separado por comas (la versión del proceso, «worker 2.1.348»):
+ * el retiro se cuenta igual, con el motivo y el tiempo quieta de siempre. Un motivo entre corchetes que no conoce se cuenta igual y se dice tal cual. Lee sólo el final del archivo y los renglones de las últimas 12 horas. No levanta ninguna sesión.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +21,8 @@ const path = require('path');
 const TAIL_BYTES = 256 * 1024;
 const WINDOW_MS = 12 * 3600000;
 const LINE = /^\[(\d{4}-\d\d-\d\dT[\d:.]+Z)\] \[bg\] bg (retire|claimed-spare) ([0-9a-f]{8})\b(.*)$/;
-const RETIRE_TAIL = /^: ([\w-]+), idle ((?:\d+[dhms])+)(?: \[([^\]]+)\])?$/;
+// detrás del tiempo quieta, los datos de más: «, <palabra> <valor>», cada uno corto y sin corchetes ni comas
+const RETIRE_TAIL = /^: ([\w-]+), idle ((?:\d+[dhms])+)((?:, [a-z][\w-]{0,30}(?: [\w.+-]{1,40}){0,3})*)(?: \[([^\]]+)\])?$/;
 const REASONS = { 'low memory': 'falta de memoria' };
 // sin motivo entre corchetes: el retiro de siempre de Claude Code. `idle-prompt` es el de la sesión quieta esperando un
 // mensaje; sin falta de memoria, la cierra a las 8 h, aunque haya anotado que espera su turno (T-1254)
@@ -111,7 +114,7 @@ function retiredSessions({ home, now = Date.now(), claudeDir } = {}) {
     if (kind === 'claimed-spare') { last.set(short, null); continue; }
     const r = RETIRE_TAIL.exec(rest);
     if (!r) return { measured: false, why: `no entiendo un retiro del registro de fondo de Claude Code: ${piece(line)}`, bytesRead: read.bytes, retired: [] };
-    const reason = !r[3] ? BARE_REASONS[r[1]] || r[1] : REASONS[r[3]] || `un motivo que no conozco: ${piece(r[3])}`;
+    const reason = !r[4] ? BARE_REASONS[r[1]] || r[1] : REASONS[r[4]] || `un motivo que no conozco: ${piece(r[4])}`;
     last.set(short, { short, at, reason, idleMin: idleMinutes(r[2]) });
   }
   const retired = [];

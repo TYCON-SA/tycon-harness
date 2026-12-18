@@ -92,7 +92,7 @@ test('T6 Imagen_DockerfileSinPrivilegiosNiPruebas', () => {
   const ign = fs.readFileSync(path.join(SITE, 'Dockerfile.dockerignore'), 'utf8');
   const from = df.match(/^FROM\s+(\S+)/m);
   assert.ok(from, 'FROM');
-  assert.match(from[1], /^node:\d+(\.\d+){1,2}-alpine\d*(\.\d+)?(@sha256:[0-9a-f]{64})?$/, `Node LTS sobre Alpine con la versión fijada (es ${from[1]})`);
+  assert.match(from[1], /^public\.ecr\.aws\/docker\/library\/node:\d+(\.\d+){1,2}-alpine\d*(\.\d+)?(@sha256:[0-9a-f]{64})?$/, `Node LTS sobre Alpine con la versión fijada (es ${from[1]})`);
   assert.doesNotMatch(df, /node:latest|node:lts\b/);
   const user = df.match(/^USER\s+(\S+)/m);
   assert.ok(user && !/^(root|0)(:|$)/.test(user[1]), 'un usuario sin privilegios');

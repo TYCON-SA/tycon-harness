@@ -194,7 +194,7 @@
             "session_id": "bench-anidado",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "cat <<'EOF' > ${SANDBOX_HOME}/x.sh\nrm specs/story-1.1.md\nEOF\nsh ${SANDBOX_HOME}/x.sh"
+              "command": "cat <<'EOF' > ${SANDBOX_HOME_SLASH}/x.sh\nrm specs/story-1.1.md\nEOF\nsh ${SANDBOX_HOME_SLASH}/x.sh"
             }
           },
           "expect": {

@@ -5,7 +5,9 @@ esta carpeta, escritos en TLA+, y los revisa TLC, que recorre todos los órdenes
 versión (T-1278, 15/12) encontró siete fallas (T-1315 a T-1321), todas cerradas en main. Esta versión (16/12) pone el
 modelo al día con main y suma el carril y el turno pesado. El quinto modelo (T-1341, 16/12) sale de las firmas: modela
 las sesiones de fondo y sus copias de trabajo. El sexto y el séptimo (T-1398, 16/12) modelan el relevo de la
-coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador.
+coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con el cuidador. El octavo (T-1430, 17/12)
+modela el tablero de pendientes con dos máquinas y el sitio, y el noveno (T-1431, 17/12), la actualización del arnés
+con sesiones vivas.
 
 ## Lo que salió, en corto
 
@@ -24,6 +26,13 @@ coordinadora: la designación con sus firmas y tareas, y la cola de pedidos con 
 - **En el relevo nunca firman dos coordinadoras**, y una firma delegada la hace siempre la coordinadora a la que se le
   dio la fila. Lo que se pierde es lo que la vieja sabía: el aviso del cuidador sobre un pedido traspasado en rojo
   (T-1402) y la tarea con prioridad que eligió el dueño (T-1403). Los dos arreglos entran con el #2949.
+- **En el tablero de pendientes, el número T-n no se repite**, y un alta cortada no deja dos fichas. Lo que falla es que
+  la escritura arma lo que vio con una segunda lectura: dos tomas a la vez quedan con dos dueños, una toma vieja reabre
+  una ficha cerrada, y una nota cae sobre una cerrada o pisa otra (T-1536). Sin red, un cierre dice «cerrado» y puede chocar
+  en la cola sin que nadie lo vea (T-1537). Dos altas de la misma clave a la vez dejan dos fichas (T-1532).
+- **Una actualización con carpetas o con git deja un freno sin archivo por un instante**, y la herramienta pasa sin
+  anotarlo (T-1534). Una sesión que arranca en ese instante repara el cambio sin candado y lo pisa (T-1535). La copia fija
+  queda con la lista vieja (T-1530), y una pregunta cambiada no se avisa (T-1531). Un click viejo nunca firma.
 
 ## 1. El camino viejo, con los avisos de main (`SignatureToday.tla`)
 
@@ -241,6 +250,108 @@ la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se 
   los pocos minutos por falta de coordinadora. El rojo que llega en ese hueco espera en `notices/`, o se anota cuando la
   coordinadora nueva relanza el cuidador. El modelo lo cumple sin arreglo.
 
+## 8. El tablero de pendientes con dos máquinas (`PendingBoard.tla`)
+
+`pending.js` escribe el tablero por el sitio. El sitio atiende un cambio por vez y da el número T-n con un contador que
+nunca baja. Cada cambio de una fila lleva lo que vio la máquina, su «antes»: si la fila ya no está así, el sitio contesta
+choque y no escribe. Un cambio repetido, con el mismo id de pedido, recibe la respuesta guardada y no se aplica dos
+veces. Cada comando lee primero el sitio y decide con esa lectura. Después escribe por un proceso hijo (`board.js`), que
+vuelve a leer el sitio y arma el «antes» con esa segunda lectura. Tomar, soltar y anotar van sin cola. Crear y cerrar, sin
+red, quedan en la cola de la máquina, que sale en orden cuando vuelve la red. Un renglón que choca queda en la cola.
+
+El modelo tiene dos máquinas, una ficha para tomar, soltar, anotar y cerrar, y una clave que las dos pueden dar de alta.
+Cada máquina corre hasta dos comandos, y la red se corta una vez. Hay tres arreglos posibles, que se prenden por
+separado. `FixAntes` (A): tomar, soltar y anotar mandan como «antes» lo que leyeron ellos, con el estado.
+`FixCloseNoQueue` (B): cerrar va sin cola, como tomar, y sin red dice que no cerró. `FixKey` (C): el sitio da de alta una
+clave abierta una sola vez, y devuelve la que ya está.
+
+| Propiedad | hoy | con el arreglo |
+|---|---|---|
+| `OneOwner`: una ficha tiene un solo dueño a la vez | **no** (T-1536) | se cumple, con A |
+| `NoRepeatedNumber`: ningún T-n se repite, y un alta da una sola ficha | se cumple | — |
+| `OneFichaPerKey`: una clave abierta es una sola ficha | **no** (T-1532) | se cumple, con C |
+| `ClosedStaysClosed`: una ficha cerrada en el sitio sigue cerrada | **no** (T-1536) | se cumple, con A |
+| `NoteNotOnClosed`: una nota no cae sobre una ficha cerrada sin aviso | **no** (T-1536) | se cumple, con A |
+| `NoNoteLost`: una nota que se dijo sumada sigue en la ficha | **no** (T-1536) | se cumple, con A |
+| `CloseReachesSite`: un cierre dicho termina cerrado en el sitio, o avisado | **no** (T-1536) | con A sola, **no** (T-1537); con A y B, se cumple |
+| `QueueEndsOnSite`: lo que una máquina tiene en cola termina en el sitio | **no** (T-1537) | se cumple, con B |
+
+- **T-1536.** El «antes» sale de la relectura del hijo, no de la lectura con la que decidió el comando.
+  Entre las dos pasa más o menos un segundo: dos procesos y dos lecturas del sitio. Lo que otra máquina escribe en ese
+  hueco, el hijo lo toma por bueno y lo pisa. Pasa de cuatro formas:
+  - Dos tomas: A lee T-1 libre → B lee T-1 libre → A la toma y lo confirma → B relee, la toma y lo confirma. Las dos
+    oyeron «es tuya». La prueba T18 de `pending-door.test.js` ya lo nombra como límite.
+  - Una toma o una suelta vieja: A lee T-1 abierta → B la cierra y oye «cerrado» → A relee, escribe «en curso» y la
+    vuelve a abrir. El sitio no mira si la ficha está cerrada.
+  - Una nota sobre una cerrada: A lee T-1 abierta → B la cierra → A escribe la nota, la relee y oye «nota sumada».
+    Anotar, al releer, no mira si la ficha sigue abierta.
+  - Dos notas: A y B leen la misma nota → A suma la suya y lo confirma → B escribe la nota que armó con su lectura, y
+    la de A desaparece.
+
+  El arreglo A cierra las cuatro: la escritura vieja choca, y el comando dice que no la hizo.
+- **T-1537.** Sin red, cerrar deja el cierre en la cola de la máquina y dice «✅ cerrado». El renglón
+  lleva como «antes» el estado de la copia. Pasos: A sin red cierra T-1 → B toma T-1 → vuelve la red de A → la cola
+  manda el cierre, el estado ya no es el que vio A, y choca. El renglón queda en la cola para siempre, y la ficha sigue
+  abierta. Lo listan `board.js queue` y `board.js check`, si alguien los corre; la oficina dibuja sólo las altas de la
+  cola. Pasa igual con `close --outcome descartado`. Es el camino del tope de 1 MB (#2932): la máquina se veía sin red, y
+  cada cierre quedó en la cola con «✅ cerrado». Un renglón de más de 23 horas ya no sale: queda rechazado en la cola.
+  El arreglo B: cerrar va sin cola, como tomar y anotar.
+- **T-1532.** Crear lee el sitio, no ve la clave y la da de alta: leer y sumar no son un solo paso.
+  Pasos: A y B crean la misma clave a la vez → las dos la ven libre → el sitio suma T-2 y T-3. A la segunda, crear le
+  contesta T-2, el número de la otra: T-3 queda abierta y nadie la nombra. Pasa igual con un alta que esperó en la cola.
+  El arreglo C: el sitio, que atiende un cambio por vez, devuelve la ficha abierta de la misma clave en vez de sumar otra.
+- **Lo que el modelo cumple hoy.** El número T-n lo da el sitio, un cambio por vez, y su contador no baja. Un alta cuya
+  respuesta se corta vuelve a salir de la cola con el mismo id de pedido, y el sitio no suma otra ficha. El número
+  provisorio `pendiente-n` es de cada máquina: dos máquinas pueden tener el mismo, y crear lo dice.
+
+## 9. La actualización del arnés con sesiones vivas (`HarnessUpdate.tla`)
+
+Una actualización de la versión 1 a la 2 corre mientras otras sesiones trabajan. Las dos versiones son sanas. El modelo
+mira qué lee cada proceso, quién juzga la versión nueva, qué árbol queda y quién se entera.
+
+El árbol cambia de una de tres formas. En un clon, git reescribe archivo por archivo: borra el viejo y escribe el nuevo
+(`doUpdate`). La versión bajada en Mac y Linux mueve dos carpetas con el diario `swap.json` en el medio (`swap`). Con
+enlaces, la forma de Windows, el enlace `harness` pasa a la versión nueva de una vez (`swapLinks`).
+
+Al lado corren cuatro cosas. Un gancho de una sesión viva lee su archivo al arrancar y una biblioteca después.
+`bootstrap.js` de una sesión que arranca repara el diario sin el candado. El arranque siguiente, con el candado, adopta
+lo que hay en `harness/`. Una firma tiene el cuadro armado por el código de antes y el click validado por el de después.
+
+Cinco constantes son los arreglos posibles. `PreloadJudge` carga la salud antes del cambio, como el clon.
+`RepairLocked` repara el diario sólo con el candado. `StartupRecopies` rehace la copia fija en el arranque, con el código
+nuevo. `TellChanged` pide avisar a la persona ante una pregunta cambiada. La forma con enlaces es el arreglo de T-1534.
+
+| Propiedad | hoy | con el arreglo |
+|---|---|---|
+| `HookFindsFile`: ningún gancho arranca sin su archivo | **no** con carpetas y en el clon (T-1534) | se cumple con enlaces |
+| `HookOneVersion`: ningún gancho carga archivos de dos versiones | **no** con carpetas y en el clon (T-1534) | se cumple con enlaces |
+| `KnownSaneJudge`: juzga la salud de la versión que corría | **no** con carpetas (T-1529); se cumple en el clon y con enlaces | se cumple con `PreloadJudge` |
+| `NoUnjudgedTree`: la versión nueva no queda sin la salud de la actualización | **no** con carpetas (T-1535) | se cumple con `RepairLocked` |
+| `NewVersionLands`: la versión nueva termina puesta, y el estado lo sabe | se cumple con carpetas; **no** con enlaces (T-1535) | se cumple con `RepairLocked` |
+| `FixedCopyCatchesUp`: la copia fija termina igual a la del árbol | **no** con carpetas y en el clon (T-1535, T-1530) | se cumple con `StartupRecopies` |
+| `OldClickSignsNothing`: un click al cuadro de antes no firma con el código de después | se cumple | — |
+| `OldClickTold`: la persona sabe que ese click no firmó | **no** si cambia sólo el texto (T-1531); se cumple si cambia el código del sello | se cumple con `TellChanged` |
+| `SignatureEnds`: con el dueño presente, la firma no queda pedida para siempre | se cumple | — |
+
+- **T-1534.** Pasos, con carpetas: la actualización aparta `harness/` → un gancho arranca. No hay archivo: `node` sale 1 y
+  la herramienta pasa sin que quede anotado. Si el gancho arrancó antes, su biblioteca ya es la de la versión 2. En el
+  clon pasa lo mismo entre el borrado y la escritura de git. Con enlaces, Node arranca el gancho desde la ruta real de
+  su versión, y su biblioteca es de esa misma versión.
+- **T-1529.** Pasos: cambio de carpetas → aplicador → salud. La versión bajada no carga la salud antes del cambio: la pide
+  después, por ruta, y ya es la de la versión 2. La versión nueva se juzga a sí misma. El clon la carga antes
+  (`preloadRecovery`), y con enlaces el proceso sigue en la versión 1.
+- **T-1535.** Pasos, con carpetas: la actualización aparta `harness/` → una sesión arranca y `bootstrap.js`, sin candado,
+  completa el cambio y borra el diario → la actualización no puede mover la carpeta y termina sin salud ni copia fija.
+  El arranque siguiente dice «el respaldo volvió atrás», cuando no volvió. Con enlaces, la reparación vuelve los enlaces
+  a la versión 1 después del cambio. La actualización sigue y anota la 2. El arranque siguiente marca la 2 como fallida,
+  y esa versión no se reintenta sola.
+- **T-1530.** Pasos, en el clon: la versión 2 suma un archivo a la copia fija → actualización → salud verde → la copia la
+  arma el programa de la versión 1, con su lista. El archivo nuevo no entra hasta la actualización siguiente. Ningún
+  arranque la rehace: el doctor lo dice como advertencia.
+- **T-1531.** Pasos: cuadro de la versión 1 → click → el dueño se va → actualización → la sesión repite. El freno de la
+  versión 2 arma otro texto con el mismo sello y contesta «la pregunta cambió con el mismo código». Ese motivo pide un
+  click nuevo, pero no pide decirle a la persona que el suyo no firmó. El motivo de un código distinto sí lo pide.
+
 ## Lo que este modelo no cubre
 
 - **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
@@ -263,6 +374,18 @@ la línea para lanzarlo de nuevo. Las líneas de la foto (listo sin encolar, se 
 - **En la cola:** los pedidos apilados sobre otra rama. En el repo del arnés la rama se borra al entrar y la plataforma pasa el
   de arriba a main; no hubo ninguno. Tampoco están el cuidador designado en otra máquina, el reencolado de un intento
   que falló ni la pausa por firma del dueño.
+- **En el tablero:** una sola ficha y una sola clave. Tampoco están el pase y la suelta de la coordinadora (`take
+  --replace`), los hechos de la oficina que mueven filas, el tope de las notas con su historial, ni `save` y `restore`.
+  El tiempo no está: el plazo de 23 horas de la cola y el de 24 del sitio son pasos que no ocurren. La lectura del hijo y
+  su escritura son un solo paso, porque en ese hueco el choque ya protege. Tampoco está la caída al tablero local: si el
+  sitio dice que no tiene tablero o disco, la máquina escribe en su tablero local con su contador, quieto desde la
+  migración, y un T-n puede repetir uno del sitio. Quedó para mirar en T-1533.
+- **En la actualización:** que Claude Code lea la lista de ganchos una sola vez por sesión; no está comprobado. Tampoco
+  están los ganchos que la versión 2 renombra o saca, hasta que el aplicador reescribe la configuración. Faltan los
+  guiones de shell que se leen por nombre mientras corren, y las rutas armadas desde `~/.claude/tycon-harness`, que no
+  quedan fijas con enlaces. Una mezcla de versiones cuenta siempre como falla. En la realidad, un error dentro del freno
+  frena y uno al cargar deja pasar. Faltan también el hueco de un milisegundo del enlace en Windows, un clon con el
+  candado de git tomado y un corte de luz a mitad del cambio. Las ventanas de tiempo son pasos que pueden pasar o no.
 
 ## Cómo correrlo
 
@@ -273,9 +396,23 @@ versión 1.8.0 se vuelve a publicar con el mismo nombre: el 16/12 bajó con sha2
 Apple hace falta un Java para ese chip: uno para Intel no arranca sin Rosetta.
 
 ```bash
-docs/signature-model/run.sh            # los 64 chequeos, unos minutos
+docs/signature-model/run.sh            # todos los chequeos, unos minutos
 docs/signature-model/run.sh HeavyTurn  # sólo los de un modelo
 ```
+
+`run.sh` corre también con TLC 1.7.4, que no conoce la opción que evita el rastro del contraejemplo: con esa versión no
+la pasa, y el rastro queda en la carpeta temporal, que se borra.
+
+## Cuándo se corren solos
+
+- **De noche**, con las demás suites: `scripts/tests/signature-model.test.sh` corre `run.sh` entero y sale en rojo si
+  un chequeo no da lo que espera. Si la máquina no tiene el jar en `~/.tycon/tools/`, baja TLC 1.7.4, que no se vuelve a
+  publicar, y comprueba su sha256 (`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`). Sin Java o sin
+  red, sale «no medido». El portón de cada historia la corre sólo si el cambio toca esta carpeta.
+- **En cada pedido**, un aviso: `modeled-files.json` dice qué archivos del código describe cada modelo. Si el pedido
+  toca uno, la CI pública avisa «tiene modelo: ¿sigue valiendo?» (`scripts/ci/modeled-files.js`). Avisa y nunca frena:
+  el modelo no lee el código, y sólo una persona o un agente puede decir si lo que cambió lo deja viejo. Un modelo nuevo
+  suma ahí sus archivos.
 
 Cada `.cfg` revisa una sola propiedad, y su primera línea dice qué salida espera y por qué. TLC sale 0 sin
 contraejemplo, 12 con una propiedad rota y 13 con una de liveness rota. `run.sh` compara cada salida con la esperada y
