@@ -418,6 +418,21 @@ function waitsTurn(home, sid, now) {
   return Number.isFinite(since) && now - since < TURN_WAIT_MAX_MS;
 }
 
+// La espera que nombra un turno con palabras sueltas, sin declararla (`--kind turno`) y sin ser la de un pase ni la de un
+// empuje: `{ waitingFor, since }` o null. No está en la fila, y `waitsTurn` la calla como quieta hasta un día: la sesión
+// cree que pidió el turno y nadie se lo va a dar (T-1458). La coordinadora lo lee una vez y la anota o le pregunta.
+const LOOSE_TURN = /(?<![\p{L}\p{N}])turnos?(?![\p{L}\p{N}])/iu;
+const NOT_THE_HEAVY_TURN = /pase|adversarial|empuj|push/i;
+function looseTurnWait(home, sid, now) {
+  let note = null;
+  try { note = readJson(path.join(stateDir(home), 'doing', `${sid}.json`), null); } catch { return null; }
+  const what = note && typeof note.waitingFor === 'string' ? note.waitingFor.trim() : '';
+  if (!what || (note.waitingKind && note.waitingKind !== 'session') || !LOOSE_TURN.test(what) || NOT_THE_HEAVY_TURN.test(what)) return null;
+  const since = Date.parse(note.waitingSince || note.at);
+  if (!Number.isFinite(since) || now - since >= TURN_WAIT_MAX_MS) return null;
+  return { waitingFor: label(what, 80), since };
+}
+
 // Desde cuándo la sesión espera el turno de la suite completa o del portón, según lo que declaró con `marker.js doing
 // --waiting-for "<qué>" --kind turno`; null si no declaró una espera así (las palabras de una nota libre no cuentan). Sin nota no se supone nada: una sesión quieta no está «esperando turno».
 // La espera de un pase no cuenta: a quien debe su pase lo despierta el aviso de `passWaiting`, no la fila de la suite.
@@ -1645,8 +1660,21 @@ function status(opts = {}) {
       || (turnGrants.some((g) => g.inForce) && !turnGrants.some((g) => g.inForce && require('./heavy-turn.js').grantRelation(g, sid) === 'for'));
     try { priorityQuietClock(home, now, passWaiting.filter((p) => priorities[p.sid]), ocupadoPara); } catch (e) { priorityProblems.push(`desde cuándo el turno está libre para las que esperan su pase (${label(e.code || e.message, 120)})`); }
   }
+  // las que nombran un turno en su espera y no están en la fila, ni corriendo, ni esperando su pase (T-1458)
+  const turnOutsideQueue = [];
+  for (const [sid, s] of sessions) {
+    if (!s.alive || (s.internal && !markers.has(sid))) continue;
+    if ((runningHeavy && runningHeavy.has(String(sid))) || suiteWaiting.some((x) => x.sid === sid) || passWaiting.some((x) => x.sid === sid)) continue;
+    // la que ya tiene el «arrancá» o la reserva a su nombre tampoco espera en la fila: el turno ya es suyo
+    if (turnGrants.some((g) => g.inForce && require('./heavy-turn.js').grantRelation(g, sid) === 'for') || (turnReserve && turnReserve.inForce && require('./heavy-turn.js').reserveRelation(turnReserve, sid) === 'for')) continue;
+    try {
+      const w = looseTurnWait(home, sid, now);
+      if (w) turnOutsideQueue.push({ session: nameOf(sid), sid, ...w });
+    } catch (e) { problems.push(`la espera de ${nameOf(sid)} (${e.message})`); }
+  }
   return {
     priorities, priorityProblems,
+    ...(turnOutsideQueue.length ? { turnOutsideQueue } : {}),
     now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
@@ -1830,6 +1858,7 @@ function statusText(s) {
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}${w.claim || ''}`).join(' · ')}`);
   if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
+  if (s.turnOutsideQueue && s.turnOutsideQueue.length) lines.push(`Nombran un turno en su espera y no están en la fila: ${s.turnOutsideQueue.map((w) => `${w.session} («${w.waitingFor}», desde las ${hhmm(w.since)})`).join(' · ')}`);
   lines.push(`De fondo y quietas: ${s.quiet.length ? s.quiet.map((q) => `${q.session} hace ${q.minutes} min${q.turno ? ` (${q.turno})` : ''}`).join(' · ') : 'ninguna'}`);
   if (s.agentSilent && s.agentSilent.length) lines.push(`Esperan a un agente callado: ${s.agentSilent.map(agentSilentLine).join(' · ')}`);
   if (s.busySilent && s.busySilent.length) lines.push(`Trabajando sin novedades: ${s.busySilent.map(busySilentLine).join(' · ')}`);
@@ -3847,6 +3876,13 @@ function capNotice(opts = {}) {
   for (const w of trabajaron.filter((x) => nuevas.has(`${x.sid}@${x.since}`))) {
     lines.push(`Coordinación: ${w.session} anotó a las ${hhmm(w.since)} que espera turno y trabajó después: preguntale si sigue esperando.`);
   }
+  // una vez por espera (T-1458): nombró un turno con palabras sueltas y no está en la fila, así que el turno libre no le
+  // llega solo; la coordinadora la anota o le pregunta
+  const sueltas = (s.turnOutsideQueue || []).filter((x) => x.sid !== sid);
+  const sinDecir = unsaid(opts, sid, 'turno-fuera-de-la-fila', sueltas.map((w) => `${w.sid}@${w.since}`), problems);
+  for (const w of sueltas.filter((x) => sinDecir.has(`${x.sid}@${x.since}`))) {
+    lines.push(`Coordinación: ${w.session} anotó a las ${hhmm(w.since)} que espera «${w.waitingFor}» y no está en la fila del turno: si pide el turno pesado, anotala (heavy-turn.js ask --to ${w.sid} --for "<qué corre>"); si no, preguntale qué espera.`);
+  }
   // la fila larga del portón es la de la suite: las que esperan su pase no esperan el portón
   try { lines.push(...longQueueLines(opts, sid, s, queue.filter((x) => !x.pass), working, cap, getBoard, problems)); } catch (e) { problems.push(`la fila del portón larga (${e.code || e.message})`); }
   try { lines.push(...outsideWaitLines(opts, sid, s, working, cap, getBoard, problems)); } catch (e) { problems.push(`las que esperan algo de afuera (${e.code || e.message})`); }
@@ -5436,7 +5472,7 @@ function openNow(opts) {
   // la espera de la CI y de la cola no va en la sesión de la ficha (T-980): al abrir su pedido lo traspasa al cuidador y
   // termina, y un rojo o un choque lo arregla una sesión nueva con el contexto chico
   const handoffCmd = `node "${path.join(__dirname, 'pr-keeper.js')}" hand-off --session ${name} --repo <org/repo> --number <n>`;
-  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos (${handoffCmd}), avisale el número a la ${rolTurno} y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado. — A la ${rolTurno} le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
+  const heavyRule = rolTurno ? ` — Nada pesado sin turno de la ${rolTurno}: suite completa, banco, examen, portón, la tanda de revisores del pipeline, pase adversarial (una revisión suelta de Fable no lo pide). El turno se pide anotándose en la fila (node "${path.join(__dirname, 'heavy-turn.js')}" ask --for "<qué corre>") además del mensaje: el mensaje solo no la anota. — Esta sesión es para esta ficha sola: cuando abras su pedido y su CI arranque, sin una firma pendiente, traspasalo al cuidador de pedidos (${handoffCmd}), avisale el número a la ${rolTurno} y terminá; si el traspaso dice que nadie lo miraría, seguí vos hasta que quede en verde o encolado. — A la ${rolTurno} le escribís sólo por un pedido traspasado o listo para encolar, una firma, una traba o una decisión (pedir un turno es una), o una falla nueva del arnés; nunca para dar el estado.` : '';
   const job = slot
     ? `${task}${heavyRule} — Trabajás en el puesto ${slot.path}, en la rama ${slot.branch}. Al terminar, con todo commiteado, soltalo: node "${path.join(__dirname, 'work-slots.js')}" release "${slot.path}"`
     : copy

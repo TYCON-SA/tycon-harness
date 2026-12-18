@@ -656,7 +656,9 @@ test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)'
 });
 
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
-  assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true } });
+  assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true, all: false } });
+  assert.match(tc.parseArgs(['--all']).error, /--all va con --lane/);
+  assert.strictEqual(tc.parseArgs(['--lane', '--all']).opts.all, true);
   assert.match(tc.parseArgs(['--lane', '--budget', '600']).error, /--lane .*--budget/);
   assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
 });
@@ -681,4 +683,83 @@ test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231)', (t) => {
   // el corredor portable recibe el mismo Node que corre el comando
   const re = tc.runnerEnv({ PATH: '/opt/homebrew/bin', HOME: casa }, { only: ['a.test.js'] });
   assert.strictEqual(re.PATH.split(path.delimiter)[0], path.dirname(process.execPath));
+});
+
+// T-1446: de 129 suites del camino corto salió roja una sola, de azar, y hubo que repetir las 129 (~25 min) para guardar.
+// 🔴 mutación: sin lo anotado, la segunda ejecución corre todas; dando por verde lo que el corredor no nombró, o usando
+//    lo anotado con otra huella, se guarda algo que no se midió con lo tocado de ahora.
+test('T20 TestChanged_Lane_DespuesDeUnRojo_RepiteSoloLasQueFaltan (T-1446)', () => {
+  const lane = () => ({ run: ['tests/a.test.js', 'tests/b.test.js', 'tests/c.test.js'] });
+  const store = { rec: null, fp: 'huella-1', clock: 1000000 };
+  const record = { fingerprint: () => store.fp, read: () => store.rec, write: (r) => { store.rec = r; }, clear: () => { store.rec = null; } };
+  const make = (runPortables) => deps({ laneSuites: lane, laneRecord: record, now: () => store.clock, runPortables });
+  // la primera: b en rojo; a y c, nombradas en verde por el corredor
+  const first = make((only) => ({ code: 1, green: only.filter((s) => s !== 'tests/b.test.js'), red: [{ ruta: 'tests/b.test.js', tail: 'falló por tiempos' }] }));
+  const r1 = tc.runAll({ ...OPTS, lane: true }, first);
+  assert.equal(r1.code, 1, r1.lines.join('\n'));
+  assert.deepStrictEqual(store.rec, { fingerprint: 'huella-1', at: 1000000, green: ['tests/a.test.js', 'tests/c.test.js'], again: ['tests/b.test.js'], skipped: [] });
+  assert.match(r1.lines.join('\n'), /la próxima ejecución repite sólo las 1 que faltan/);
+  // la segunda, con lo mismo tocado: corre sólo b, y con b en verde sale 0 y borra lo anotado
+  store.clock += 60000;
+  const second = make((only) => { second.llamadas.runner.push(only); return { code: 0, green: only, red: [] }; });
+  const r2 = tc.runAll({ ...OPTS, lane: true }, second);
+  assert.deepStrictEqual(second.llamadas.runner, [['tests/b.test.js']]);
+  assert.equal(r2.code, 0, r2.lines.join('\n'));
+  assert.match(r2.lines.join('\n'), /repito sólo las 1 que no quedaron en verde; las 2 verdes de esa ejecución valen/);
+  assert.match(r2.lines.at(-1), /1 suite\(s\) de lo tocado repetida\(s\) y 2 que ya estaban en verde con lo mismo tocado/);
+  assert.strictEqual(store.rec, null);
+  assert.strictEqual(second.llamadas.gates.at(-1).kept, 2);
+  // sigue roja: sale 1 y lo anotado conserva las verdes de antes
+  store.rec = { fingerprint: 'huella-1', at: store.clock, green: ['tests/a.test.js', 'tests/c.test.js'], again: ['tests/b.test.js'] };
+  const still = make(() => ({ code: 1, green: [], red: [{ ruta: 'tests/b.test.js', tail: 'falló de nuevo' }] }));
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, still).code, 1);
+  assert.deepStrictEqual(store.rec.green, ['tests/a.test.js', 'tests/c.test.js']);
+  // lo tocado cambió (otra huella): corre las tres
+  store.fp = 'huella-2';
+  const changed = make((only) => { changed.llamadas.runner.push(only); return { code: 0, green: only, red: [] }; });
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, changed).code, 0);
+  assert.strictEqual(changed.llamadas.runner[0].length, 3);
+  // con --all, o con lo anotado vencido, también las tres
+  store.fp = 'huella-1';
+  for (const [opts, at] of [[{ all: true }, store.clock], [{}, store.clock - tc.LANE_RECORD_MAX_MS]]) {
+    store.rec = { fingerprint: 'huella-1', at, green: ['tests/a.test.js', 'tests/c.test.js'], again: ['tests/b.test.js'] };
+    const all = make((only) => { all.llamadas.runner.push(only); return { code: 0, green: only, red: [] }; });
+    assert.equal(tc.runAll({ ...OPTS, lane: true, ...opts }, all).code, 0);
+    assert.strictEqual(all.llamadas.runner[0].length, 3, JSON.stringify(opts));
+  }
+  // una suite que el corredor no nombró en verde no se anota como verde: se repite
+  store.rec = null;
+  const quiet = make(() => ({ code: 1, green: ['tests/a.test.js'], red: [{ ruta: 'tests/b.test.js', tail: 'x' }] }));
+  tc.runAll({ ...OPTS, lane: true }, quiet);
+  assert.deepStrictEqual(store.rec.again, ['tests/b.test.js', 'tests/c.test.js']);
+  // cortado, o con el corredor caído sin nombrar rojas, no se anota nada
+  store.rec = null;
+  const down = make(() => ({ code: 1, green: ['tests/a.test.js'], red: [], message: 'el corredor se cayó' }));
+  assert.equal(tc.runAll({ ...OPTS, lane: true }, down).code, 1);
+  assert.strictEqual(store.rec, null);
+  // la que esta máquina no pudo medir en la ejecución entera queda para la CI, como siempre, y no se repite
+  store.rec = null;
+  const skips = make(() => ({ code: 1, green: ['tests/a.test.js'], notMeasured: ['c.test.js'], red: [{ ruta: 'tests/b.test.js', tail: 'x' }] }));
+  tc.runAll({ ...OPTS, lane: true }, skips);
+  assert.deepStrictEqual([store.rec.again, store.rec.skipped], [['tests/b.test.js'], ['tests/c.test.js']]);
+  // en la repetición, la que antes dio rojo y ahora no se puede medir no da verde: no medido (revisión de Fable)
+  const unmeasured = make(() => ({ code: 0, green: [], red: [], notMeasured: ['b.test.js'] }));
+  const ru = tc.runAll({ ...OPTS, lane: true }, unmeasured);
+  assert.equal(ru.code, 77, ru.lines.join('\n'));
+  assert.match(ru.lines.at(-1), /no pudo medir 1 de las que se repetían/);
+  // si lo anotado no se puede borrar, no queda valiendo: se pisa con uno vacío y se dice (revisor de fallas silenciosas)
+  store.rec = { fingerprint: 'huella-1', at: store.clock, green: ['tests/a.test.js', 'tests/c.test.js'], again: ['tests/b.test.js'], skipped: [] };
+  const stuck = deps({ laneSuites: lane, now: () => store.clock, runPortables: () => ({ code: 1, green: [], red: [{ ruta: 'tests/a.test.js', tail: 'x' }, { ruta: 'tests/b.test.js', tail: 'x' }, { ruta: 'tests/c.test.js', tail: 'x' }] }),
+    laneRecord: { ...record, clear: () => { throw Object.assign(new Error('sin permiso'), { code: 'EACCES' }); } } });
+  const rs = tc.runAll({ ...OPTS, lane: true, all: true }, stuck);
+  assert.equal(rs.code, 1);
+  assert.deepStrictEqual(store.rec, {});
+  assert.match(rs.lines.join('\n'), /no pude anotar lo de esta ejecución \(EACCES\): la próxima corre todas/);
+  assert.strictEqual(tc.laneRetry({ record: {}, fingerprint: 'huella-1', suites: ['tests/a.test.js'], now: store.clock }), null);
+  // lo anotado que no cuadra con las suites de hoy no sirve
+  assert.strictEqual(tc.laneRetry({ record: { fingerprint: 'h', at: 5, green: ['x'], again: ['y'] }, fingerprint: 'h', suites: ['x', 'y', 'z'], now: 6 }), null);
+  assert.strictEqual(tc.laneRetry({ record: { fingerprint: 'h', at: 5, green: ['x'], again: ['x'] }, fingerprint: 'h', suites: ['x'], now: 6 }), null);
+  assert.strictEqual(tc.laneRetry({ record: { fingerprint: 'h', at: 5, green: ['x'], again: ['y'] }, fingerprint: null, suites: ['x', 'y'], now: 6 }), null);
+  // el corredor de verdad nombra sus verdes
+  assert.deepStrictEqual(tc.readRunner('✅ a.test.js (1 s)\n❌ b.test.js — rojo\n', ['tests/a.test.js', 'tests/b.test.js']).green, ['tests/a.test.js']);
 });

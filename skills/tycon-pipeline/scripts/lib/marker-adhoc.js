@@ -814,6 +814,9 @@ function cmdAdhoc(sub, payloadJson) {
     // sobre cupo y otra por la lista (T-1340). Se frena antes de pedir la firma, que cubre el pedido tal como se escribe
     // (no se le suma nada por dentro), con la lista y el cupo para repedirlo una sola vez. El arreglo de un rojo de CI se
     // mide desde la punta del pedido: no aplica, ni sobre uno abierto (abajo se frena con su motivo)
+    // Lo cambiado sin guardar en una copia de trabajo aparte cuenta igual (T-1455): guardado entre el pedido y el click, la firma ya dada
+    // no lo cubría y hacía falta otra. Es la misma medida del riesgo de más abajo, hecha una sola vez
+    let medidaConLaRama = null;
     if (!payload.ciRojo && !(actual && actual.ciRojo)) {
       const BASE = require('./adhoc-base.js');
       const deLaRama = [];
@@ -826,6 +829,16 @@ function cmdAdhoc(sub, payloadJson) {
         if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
         deLaRama.push(...r.rutas);
       }
+      const guardadas = new Set(deLaRama);
+      medidaConLaRama = LISTA.riesgoConLaRama(allowedFiles, {});
+      // sólo en una copia de trabajo aparte (su `.git` es un archivo): es de una sola tarea, y lo que tiene cambiado es
+      // de ella. En la copia principal de una persona puede haber cambios suyos que no van en este arreglo
+      const copiaAparte = (abs) => {
+        const repo = BASE.raizDe(abs);
+        try { return !!repo && fs.statSync(path.join(repo, '.git')).isFile(); } catch (_) { return false; }
+      };
+      const sinGuardar = new Set(medidaConLaRama.deLaRama.filter((abs) => !guardadas.has(abs) && copiaAparte(abs)));
+      deLaRama.push(...sinGuardar);
       // una carpeta (un submódulo, un enlace a carpeta) no va en la lista: pedirla dejaría el carril sin abrir nunca
       const esArchivo = (abs) => { try { return !fs.statSync(abs).isDirectory(); } catch (_) { return true; } };
       const faltan = [...new Set(deLaRama.filter((abs) => esArchivo(abs) && LISTA.fueraDeLaLista({ lista: allowedFiles, filePath: abs, real: abs })))];
@@ -841,9 +854,12 @@ function cmdAdhoc(sub, payloadJson) {
         const reposDeLaCompleta = LISTA.reposDeLaLista(completa);
         const desdeLaRaiz = conSubida && reposDeLaCompleta.length === 1 ? reposDeLaCompleta[0] : null;
         const rel = (f) => LISTA.relDeLaLista(f, desdeLaRaiz || carpetaDeLaLista, pedidaLista.hermanos);
-        const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
-        for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
+        const sueltas = faltan.filter((f) => sinGuardar.has(f));
+        const donde = sueltas.length === faltan.length ? 'la copia ya tiene cambiados sin guardar' : sueltas.length ? 'la rama ya guardó contra main, o tiene cambiados sin guardar,' : 'la rama ya guardó contra main';
+        const lineas = [`marker.js adhoc set: ${donde} ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al ${sueltas.length === faltan.length ? 'guardar' : 'empujar'}: no pedí la firma.`];
+        for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}${sinGuardar.has(f) ? ' (sin guardar)' : ''}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
+        if (sueltas.length) lineas.push('  Lo que está sin guardar y no es de este cambio, sacalo de la copia antes de pedirlo: lo que quede lo cuenta el freno al guardar.');
         // lo de la rama de riesgo alto se dice ya: repedir con la lista completa lo vuelve a frenar por el riesgo (T-1279),
         const riesgoDeLaRama = LISTA.riesgoDeLoDeLaRama(faltan);
         if (riesgoDeLaRama) lineas.push(`  Con eso, la lista es de ${LISTA.textoDelRiesgo(riesgoDeLaRama, { cwd: carpetaDeLaLista })}: un camino corto de riesgo alto lo abre una persona.`);
@@ -856,6 +872,20 @@ function cmdAdhoc(sub, payloadJson) {
           lineas.push(`  Lista completa: "allowedFiles": ${JSON.stringify(completa.map(rel))}${conCupo ? `, "maxFiles": ${cupoNecesario}` : ''}${desdeLaRaiz ? `, con --repo ${citar(desdeLaRaiz)}` : ''}`);
         }
         console.error(lineas.join('\n'));
+        process.exit(2);
+      }
+      // un control nuevo pide después el inventario de controles y los dueños del código (T-1459): con los dos en la
+      // lista desde el principio es una firma; pedidos cuando la prueba los reclama, son otras
+      const delControl = LISTA.loQuePideUnControlNuevo(allowedFiles, { conoce: BASE.repoConoce });
+      if (delControl) {
+        const rel = (f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos);
+        const conLosDos = [...allowedFiles, ...delControl.faltan].sort();
+        console.error([
+          `marker.js adhoc set: la lista nombra ${delControl.controles.length === 1 ? 'un control nuevo' : `${delControl.controles.length} controles nuevos`} (${delControl.controles.slice(0, 5).map(rel).join(', ')}${delControl.controles.length > 5 ? ', …' : ''}) y no nombra ${delControl.faltan.map(rel).join(' ni ')}: no pedí la firma.`,
+          '  Un control nuevo se clasifica en el inventario de controles y entra al archivo que dice quién aprueba cada control, que se vuelve a generar; las pruebas del arnés lo piden después, y sumarlos entonces es otra firma.',
+          `  Pedilo una sola vez con ellos: "allowedFiles": ${JSON.stringify(conLosDos.map(rel))}`,
+          '  Si al final no hace falta tocarlos, no pasa nada: la lista es un tope, no una obligación.',
+        ].join('\n'));
         process.exit(2);
       }
     }
@@ -897,7 +927,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     // una ruta de riesgo alto en la lista, o en lo que la rama ya cambió (lo que mide el freno de guardar, T-1279): la
     // firma de una persona lo dice, y sin una persona no se abre
-    const conLaRama = LISTA.riesgoConLaRama(allowedFiles, { ciRojo: payload.ciRojo !== undefined && payload.ciRojo !== null && payload.ciRojo !== false });
+    const conLaRama = medidaConLaRama || LISTA.riesgoConLaRama(allowedFiles, { ciRojo: payload.ciRojo !== undefined && payload.ciRojo !== null && payload.ciRojo !== false });
     const riesgoDeLaLista = conLaRama.riesgo;
     // la clasificación del carril (bajo, común o alto), que decide la máquina con la lista y queda escrita en el carril
     // para auditarla (T-1026). Usa la misma medida del riesgo alto de arriba
