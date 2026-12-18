@@ -642,13 +642,13 @@ test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', ()
   };
   for (const [forma, armar] of Object.entries(formas)) {
     const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
-    // se duplica hasta que la lectura gasta 100 ms (así lo fijo de cada lectura no tapa el crecimiento), midiendo una vez;
-    // la comparación, con la mejor de dos
+    // se duplica hasta que la mejor de dos lecturas gasta 100 ms, y con esa se compara: así lo fijo de cada lectura no tapa
+    // el crecimiento, y en Windows, donde el reloj de procesador cuenta de a 15,6 ms, la comparación abarca muchos pasos
+    // de ese reloj y no dos o tres. Una sola lectura no decide el tamaño: la primera, en frío, tarda más que las demás
     let k = 1000;
-    let a = procesador(cmd(k), 1);
-    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k), 1); }
+    let a = procesador(cmd(k));
+    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k)); }
     if (a < 100) continue;
-    a = procesador(cmd(k));
     const b = procesador(cmd(2 * k));
     assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
   }
