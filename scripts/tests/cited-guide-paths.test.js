@@ -126,9 +126,31 @@ function openStoryMentions(tree) {
     const list = frontmatterList(text, 'files_to_modify');
     if (list.estado === 'ilegible') unreadable.push(`${where} → files_to_modify no se puede leer (${list.motivo}): sus citas no se pueden mirar`);
     // lo que se pudo leer de una lista ilegible se mira igual
-    for (const ruta of list.rutas) for (const m of ruta.matchAll(GUIDE_MENTION)) mentions.push({ where, mention: m[0] });
+    for (const ruta of list.rutas) for (const mention of guidesOfItem(ruta)) mentions.push({ where, mention });
   }
+  // Ninguna abierta tampoco es «sin citas»: un cambio en cómo se escribe el estado las daría a todas por cerradas.
+  if (!looked) throw new Error(`${specs}: ninguna historia abierta entre ${stories.length}; sin historias abiertas no se mide nada`);
   return { mentions, unreadable, looked };
+}
+
+/**
+ * Las guías que nombra un ítem de `files_to_modify`. Un ítem es una ruta, y se escribe también con `./` o con la raíz
+ * de su repo adelante (`<repo>/guides/x.md`, `(<repo>) guides/x.md`): ésas son citas. La guía de una skill o de un
+ * paquete (`skills/x/guides/…`) no: vive en otra carpeta.
+ */
+function guidesOfItem(item) {
+  let text = item.replace(/^\.\//, '');
+  const rooted = /^([^/\s]+)\/(guides\/.+)$/.exec(text);
+  if (rooted && !FOLDERS.includes(rooted[1])) text = rooted[2];
+  return [...text.matchAll(GUIDE_MENTION)].map((m) => m[0]);
+}
+
+/** El aviso de lo que no se midió, o null: las citas sin decidir y, sin el repo de mantenimiento, las historias. */
+function notMeasured({ unknown, stories }) {
+  const parts = [];
+  if (unknown.length) parts.push(`${unknown.length} cita(s) a guías que la copia pública no lleva`);
+  if (stories === null) parts.push('las historias abiertas no se miraron');
+  return parts.length ? `NO MEDIDO: ${parts.join('; ')}; con el repo de mantenimiento (TYCON_PRIVATE_TREE) se miden` : null;
 }
 
 /** `{ broken, shims, known, unknown, scanned, stories }`: cada lista `archivo:renglón → ruta` (los reemplazos, con la
@@ -165,11 +187,13 @@ function checkCitations(root, env = process.env, known = KNOWN_SHIM_CITATIONS) {
 }
 
 test('T-680 GuiasCitadas_Existen — cada ruta de guía que cita el código lleva a una guía que existe', (t) => {
-  const { broken, unknown, scanned, stories } = checkCitations(ROOT);
+  const result = checkCitations(ROOT);
+  const { broken, scanned, stories } = result;
   assert.ok(scanned > 100, `se miraron ${scanned} archivos: con menos de 100, la búsqueda no encontró el código (¿cambió una carpeta de FOLDERS?)`);
   assert.deepStrictEqual(broken, [], `citas a guías que no existen (al renombrar una guía, se cita la nueva):\n${broken.join('\n')}`);
   if (stories !== null) assert.ok(stories > 0, 'con el repo de mantenimiento se mira al menos una historia abierta: con cero, la búsqueda no encontró las historias');
-  if (unknown.length) t.diagnostic(`NO MEDIDO: ${unknown.length} cita(s) a guías que la copia pública no lleva; con el repo de mantenimiento (TYCON_PRIVATE_TREE) se miden`);
+  const aviso = notMeasured(result);
+  if (aviso) t.diagnostic(aviso);
 });
 
 test('T-680 GuiasCitadas_SinReemplazos — ninguna cita lleva al reemplazo de una guía renombrada', (t) => {
@@ -254,13 +278,45 @@ test('T21 GuiasCitadas_HistoriaIlegible_SeNombra — cada una con su ruta y su m
   });
 });
 
-test('T21 GuiasCitadas_CeroHistorias_DaRojo — un árbol de mantenimiento sin specs/ o sin historias falla @story-10.32 @ac-19', () => {
-  conLaboratorio((lab) => {
+test('T21 GuiasCitadas_CeroHistorias_DaRojo — un árbol de mantenimiento sin specs/, sin historias o sin ninguna abierta falla @story-10.32 @ac-19', () => {
+  conLaboratorio((lab, w) => {
     fs.mkdirSync(path.join(lab, 'guides'), { recursive: true });
     assert.throws(() => checkCitations(lab, { TYCON_PRIVATE_TREE: lab }), /ENOENT/);
     fs.mkdirSync(path.join(lab, 'specs'));
     fs.writeFileSync(path.join(lab, 'specs', 'otra-cosa.md'), '# no es una historia\n');
     assert.throws(() => checkCitations(lab, { TYCON_PRIVATE_TREE: lab }), /ninguna historia/);
+    // todas cerradas: tampoco se miró ninguna (un cambio en cómo se escribe el estado dejaría la prueba sin mirar nada)
+    w('specs/story-3.1-cerrada.md', '---\nstatus: done\nfiles_to_modify:\n  - guides/borrada.md\n---\n# h\n');
+    w('specs/story-3.2-cancelada.md', '---\nstatus: cancelled\n---\n# h\n');
+    assert.throws(() => checkCitations(lab, { TYCON_PRIVATE_TREE: lab }), /ninguna historia abierta/);
+    w('specs/story-3.3-abierta.md', '---\nstatus: draft\n---\n# h\n');
+    assert.strictEqual(checkCitations(lab, { TYCON_PRIVATE_TREE: lab }).stories, 1);
+  });
+});
+
+// Regresión del pase adversarial: un ítem de la lista escrito con `./` o con la raíz del repo adelante también es
+// una cita a una guía; la guía de una skill (`skills/x/guides/…`) no lo es.
+test('T21 GuiasCitadas_ItemConAlgoAdelante — `./guides/x.md` y `<repo>/guides/x.md` se miran; la guía de una skill, no @story-10.32 @ac-19', () => {
+  conLaboratorio((lab, w) => {
+    w('.tycon/internal-forms.json', '{}\n');
+    w('guides/nueva.md', '# nueva\n');
+    w('specs/story-4.1-con-punto.md', '---\nstatus: draft\nfiles_to_modify:\n  - ./guides/borrada-1.md\n  - ./guides/nueva.md\n---\n# h\n');
+    w('specs/story-4.2-con-raiz.md', '---\nstatus: draft\nfiles_to_modify:\n  - el-repo/guides/borrada-2.md\n  - (el-repo) guides/borrada-3.md\n---\n# h\n');
+    w('specs/story-4.3-de-una-skill.md', '---\nstatus: draft\nfiles_to_modify:\n  - skills/demo/guides/propia.md\n  - packs/demo/guides/propia.md\n---\n# h\n');
+    const r = checkCitations(lab, {});
+    assert.deepStrictEqual(r.broken, ['specs/story-4.1-con-punto.md → guides/borrada-1.md', 'specs/story-4.2-con-raiz.md → guides/borrada-2.md', 'specs/story-4.2-con-raiz.md → guides/borrada-3.md']);
+  });
+});
+
+test('T21 GuiasCitadas_SinElRepoDeMantenimiento_LoDice — las historias sin mirar se nombran aunque no haya citas sin decidir @story-10.32 @ac-19', () => {
+  conLaboratorio((lab, w) => {
+    w('guides/nueva.md', '# nueva\n');
+    w('scripts/a.js', '// guides/nueva.md\n');
+    const r = checkCitations(lab, {});
+    assert.deepStrictEqual([r.unknown, r.stories], [[], null]);
+    assert.match(notMeasured(r), /NO MEDIDO: las historias abiertas no se miraron/);
+    assert.strictEqual(notMeasured({ ...r, stories: 3 }), null, 'con el repo de mantenimiento y sin citas sin decidir, no hay nada que avisar');
+    assert.match(notMeasured({ ...r, unknown: ['x → guides/y.md'] }), /1 cita\(s\).*las historias abiertas no se miraron/);
   });
 });
 

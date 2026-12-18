@@ -67,11 +67,15 @@ function readFlow(lines, start, firstRest) {
     for (let i = 0; i < rest.length; i++) {
       const c = rest[i];
       if (quote) { current += c; if (c === quote) quote = null; continue; }
-      if (c === '"' || c === "'") { quote = c; current += c; continue; }
+      // unas comillas abren sólo al comienzo de un valor: un apóstrofo en el medio de una ruta es texto
+      if ((c === '"' || c === "'") && current.trim() === '') { quote = c; current += c; continue; }
       if (startsComment(rest, i)) break;
       if (c === '[') { depth += 1; current += c; continue; }
       if (c === ']') {
-        if (depth === 0) { closed = true; break; }
+        // cierra la lista el corchete del final del renglón (con su comentario, si lo trae); uno suelto de adentro de
+        // una ruta, con texto detrás, es texto
+        if (depth === 0 && /^\s*(#.*)?$/.test(rest.slice(i + 1))) { closed = true; break; }
+        if (depth === 0) { current += c; continue; }
         depth -= 1; current += c; continue;
       }
       if (c === ',' && depth === 0) { push(); continue; }
@@ -143,4 +147,20 @@ function frontmatterList(text, key) {
   return listInFrontmatter(frontmatter, key);
 }
 
-module.exports = { frontmatterList, listInFrontmatter, frontmatterOf };
+/**
+ * Lo que la clave declara, para quien decide con la lista y no puede preguntar: las rutas leídas y, si después de la
+ * clave venía un texto suelto, ese texto como una ruta más. Una lista mal escrita no llega como «no declara nada»: lo
+ * que se pudo leer cuenta. Quien necesita saber si se leyó bien usa `frontmatterList` y mira `estado`.
+ */
+function declaredPathsIn(frontmatter, key) {
+  const list = listInFrontmatter(frontmatter, key);
+  return list.suelto ? [...list.rutas, list.suelto] : list.rutas;
+}
+
+/** Lo mismo, desde el texto entero de una historia. Sin encabezado no declara nada. */
+function declaredPaths(text, key) {
+  const frontmatter = frontmatterOf(text);
+  return frontmatter === null ? [] : declaredPathsIn(frontmatter, key);
+}
+
+module.exports = { frontmatterList, listInFrontmatter, frontmatterOf, declaredPaths, declaredPathsIn };

@@ -12,9 +12,9 @@ const { estadoPipeline, companionLib, deepReviewConfig, esLaStoryDelMarcador, fs
 // parseFrontmatterPipeline (más abajo) es single-line; esto da las LISTAS del frontmatter (`files_to_modify`,
 // `files_to_create`). Las lee la función común, igual escritas con sangría, al margen o en línea: con un lector propio
 // que entendía sólo la primera, una historia escrita de las otras dos se clasificaba sin sus archivos.
-const { frontmatterList } = require('./frontmatter-list.js');
+const { declaredPaths } = require('./frontmatter-list.js');
 function parseFrontmatterList(content, key) {
-  return frontmatterList(content, key).rutas;
+  return declaredPaths(content, key);
 }
 
 // ── pipeline.js risk-class ───

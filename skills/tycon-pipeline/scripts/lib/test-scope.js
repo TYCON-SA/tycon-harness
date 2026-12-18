@@ -51,7 +51,7 @@ function frontmatterOf(content) {
 // los comentarios sin sangría entre los ítems. Sólo la piden la matriz y el alcance de la puerta de pruebas: los frenos
 // leen la forma de siempre, porque leer más declarado ahí aflojaría lo que dejan pasar.
 function listUnderKey(fm, key, { allForms = false } = {}) {
-  if (allForms) return require('./frontmatter-list.js').listInFrontmatter(fm, key).rutas;
+  if (allForms) return require('./frontmatter-list.js').declaredPathsIn(fm, key);
   const lines = fm.split(/\r?\n/);
   const out = [];
   let inKey = false;

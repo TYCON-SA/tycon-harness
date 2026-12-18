@@ -10,6 +10,10 @@
  * Armarla a mano en cada lugar deja un comodín sin convertir: escapar todo menos `*` y `?` y convertir sólo `*` hace
  * que `?` quede como signo de la expresión, y `a?.js` coincide con `.js` y no con `ab.js`.
  *
+ * Para patrones que escribe el arnés. Los comodines repetidos se juntan en uno, pero varios `*` separados por texto
+ * (`*a*a*a…`) siguen costando más con cada uno contra una ruta larga que no coincide: no es para patrones que trae
+ * alguien de afuera sin un tope de largo.
+ *
  * Sin dependencias. Pura.
  */
 
@@ -19,12 +23,15 @@
  */
 function globToRegexSource(glob) {
   if (typeof glob !== 'string') throw new TypeError(`globToRegexSource: el patrón tiene que ser un texto (es ${glob === null ? 'null' : typeof glob})`);
+  // tres asteriscos o más valen por dos, y varios `**/` seguidos por uno: lo mismo, sin multiplicar el trabajo
+  const pattern = glob.replace(/\*{3,}/g, '**').replace(/(?:\*\*\/){2,}/g, '**/');
   let source = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') {
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*' && pattern[i + 1] === '*') {
       i++;
-      if (glob[i + 1] === '/') { i++; source += '(?:.*/)?'; } else source += '.*';
+      // `[^]` y no `.`: `**` cruza también un salto de renglón, como `*` y `?`
+      if (pattern[i + 1] === '/') { i++; source += '(?:[^]*/)?'; } else source += '[^]*';
     } else if (c === '*') source += '[^/]*';
     else if (c === '?') source += '[^/]';
     else source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
@@ -32,9 +39,9 @@ function globToRegexSource(glob) {
   return source;
 }
 
-/** La expresión que coincide con la ruta entera. */
+/** La expresión que coincide con la ruta entera. Con `u`: `?` es un carácter entero, también uno de dos unidades. */
 function globToRegex(glob) {
-  return new RegExp(`^${globToRegexSource(glob)}$`);
+  return new RegExp(`^${globToRegexSource(glob)}$`, 'u');
 }
 
 module.exports = { globToRegex, globToRegexSource };

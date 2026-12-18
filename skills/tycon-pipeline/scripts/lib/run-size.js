@@ -87,9 +87,7 @@ function declaredFiles(content) {
     .filter((c) => c.en >= 0)
     .sort((a, b) => a.en - b.en);
   for (const { clave } of claves) {
-    const lista = FL.listInFrontmatter(fm, clave);
-    out.push(...lista.rutas);
-    if (lista.suelto) out.push(lista.suelto);
+    out.push(...FL.declaredPathsIn(fm, clave));
   }
   return out.filter(Boolean);
 }

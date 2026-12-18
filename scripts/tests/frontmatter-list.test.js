@@ -116,6 +116,32 @@ test('FrontmatterList_FormasRaras — un corchete dentro de una ruta, comillas c
   assert.deepStrictEqual([deOtra.estado, deOtra.rutas], ['ausente', []], 'una clave con sangría es texto de otra clave, no la lista');
 });
 
+// Regresión del pase adversarial: en la lista en línea, unas comillas abren sólo al comienzo de un valor (como en
+// YAML). Un apóstrofo en el medio de una ruta se tragaba las comas y el corchete de cierre.
+test('FrontmatterList_ComillaEnMedioDeUnaRuta — no abre comillas ni funde las rutas que siguen @story-10.32 @ac-22', () => {
+  const uno = leer("files_to_modify: [docs/it's.md, src/b.js]");
+  assert.deepStrictEqual([uno.estado, uno.rutas], ['lista', ["docs/it's.md", 'src/b.js']]);
+  const dos = leer("files_to_modify: [docs/it's.md, src/b.js, docs/don't.md, src/c.js]");
+  assert.deepStrictEqual([dos.estado, dos.rutas], ['lista', ["docs/it's.md", 'src/b.js', "docs/don't.md", 'src/c.js']], 'dos apóstrofos en un renglón no encierran lo del medio');
+  const varios = leer("files_to_modify: [docs/don't.md,\n  src/b.js,\n  src/c.js]");
+  assert.deepStrictEqual([varios.estado, varios.rutas], ['lista', ["docs/don't.md", 'src/b.js', 'src/c.js']]);
+  const comilla = leer('files_to_modify: [docs/a"b.md, src/b.js]');
+  assert.deepStrictEqual(comilla.rutas, ['docs/a"b.md', 'src/b.js']);
+  // y lo mismo que da la lista con sangría: las tres formas, las mismas rutas
+  assert.deepStrictEqual(leer("files_to_modify:\n  - docs/it's.md\n  - src/b.js").rutas, uno.rutas);
+});
+
+// Regresión del pase adversarial: un `]` que no cierra el renglón no cierra la lista.
+test('FrontmatterList_CorcheteDeCierreSuelto — la lista cierra en el corchete del final, no en uno de adentro @story-10.32 @ac-22', () => {
+  const r = leer('files_to_modify: [src/id]/page.tsx, db/migrations/001_init.sql, src/a.js]');
+  assert.deepStrictEqual([r.estado, r.rutas], ['lista', ['src/id]/page.tsx', 'db/migrations/001_init.sql', 'src/a.js']]);
+  const conComentario = leer('files_to_modify: [a.js, b.js]   # dos');
+  assert.deepStrictEqual([conComentario.estado, conComentario.rutas], ['lista', ['a.js', 'b.js']]);
+  const conCola = leer('files_to_modify: [a.js, b.js] y algo más');
+  assert.strictEqual(conCola.estado, 'ilegible', 'texto después del corchete: la lista no cerró');
+  assert.deepStrictEqual(conCola.rutas.slice(0, 1), ['a.js'], 'lo leído no se pierde');
+});
+
 // ── T25: los cinco lectores del pipeline ──────────────────────────────────────────────────────────────────────────
 
 const ARCHIVOS = ['database/migrations/001_tabla.sql', 'scripts/production/a.js', 'src/b c.js', 'docs/guia.md'];
@@ -173,10 +199,29 @@ test('T25 ListasDelFrontmatter_LosFrenosLeenLaFormaDeSiempre — sin allForms, t
   }
 });
 
-test('T25 ListasDelFrontmatter_LoQueCadaLectorHaceDespues_NoCambia — el prefijo de repo y el texto suelto @story-10.32 @ac-22', () => {
+test('T25 ListasDelFrontmatter_LoQueCadaLectorHaceDespues_NoCambia — el prefijo de repo @story-10.32 @ac-22', () => {
   const D = require(path.join(PIPE, 'deprecated.js'));
   const t = historia('files_to_modify:\n- (otro-repo) "src\\a.js"   # del hermano\n- ./src/b.js');
   assert.deepStrictEqual(D.entradasDelFrontmatter(t, 'files_to_modify'), [{ ruta: 'src/a.js', repo: 'otro-repo' }, { ruta: 'src/b.js', repo: null }]);
-  // run-size.js cuenta un texto suelto después de la clave como un archivo: sigue contándolo
-  assert.deepStrictEqual(require(path.join(PIPE, 'run-size.js')).declaredFiles(historia('files_to_modify: src/a.js')), ['src/a.js']);
+});
+
+// Una lista que no se pudo leer no llega como «sin archivos»: el texto suelto después de la clave cuenta como un
+// archivo en los cinco lectores (antes, sólo en el del tamaño), y el riesgo lo ve.
+test('T25 ListasDelFrontmatter_TextoSuelto_LosCincoLoCuentan — una lista ilegible no se clasifica sin archivos @story-10.32 @ac-22', () => {
+  const t = historia('files_to_modify: database/migrations/001_tabla.sql   # sin guion');
+  for (const [nombre, lector] of Object.entries(LECTORES)) {
+    assert.deepStrictEqual(lector(t), ['database/migrations/001_tabla.sql'], nombre);
+  }
+  const R = require(path.join(PIPE, 'pipeline-risk.js'));
+  const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'frontmatter-list-'));
+  try {
+    const story = path.join(lab, 'story-1.1-suelto.md');
+    fs.writeFileSync(story, t);
+    const rc = R.computeRiskClass({ story, repo: lab });
+    assert.strictEqual(rc.criteria.find((c) => c.name === 'sin-migraciones-sql').pass, false, 'la migración escrita sin guion se ve');
+  } finally { fs.rmSync(lab, { recursive: true, force: true }); }
+  const { declaredPaths } = require(LIB);
+  assert.deepStrictEqual(declaredPaths(t, 'files_to_modify'), ['database/migrations/001_tabla.sql']);
+  assert.deepStrictEqual(declaredPaths(historia('files_to_modify: [a.js, b.js'), 'files_to_modify'), ['a.js', 'b.js'], 'de una lista a medias, lo que se pudo leer');
+  assert.deepStrictEqual(declaredPaths(historia('priority: P1'), 'files_to_modify'), []);
 });

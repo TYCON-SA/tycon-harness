@@ -1544,6 +1544,10 @@ function userStuffIn(dir, e, layerSet) {
     if (pat.endsWith('/')) { if (exists(path.join(dir, pat.slice(0, -1)))) out.push(pat); continue; }
     if (!/[*?]/.test(pat)) { if (exists(path.join(dir, pat))) out.push(pat); continue; }
     const sub = path.posix.dirname(pat);
+    // el comodín va en el nombre del archivo: en la parte de carpeta no se sigue, y se dice
+    if (/[*?]/.test(sub)) { out.push(`${pat} (no se pudo mirar: el comodín va sólo en el nombre del archivo, no en la carpeta)`); continue; }
+    // un patrón sin carpeta mira la raíz: su ruta es el nombre solo, como la de un patrón sin comodín
+    const rel = (n) => (sub === '.' ? n : `${sub}/${n}`);
     // el comodín lo convierte la función común, cargada recién acá: la copia fija del instalador guarda sólo
     // scripts/setup/ y este archivo tiene que cargar igual. Sin ella, el patrón se nombra: no se calla como «no trae nada»
     let re;
@@ -1551,7 +1555,7 @@ function userStuffIn(dir, e, layerSet) {
     let names = [];
     // una carpeta que está y no se pudo listar se nombra igual (no se calla como «no trae nada»)
     try { names = fs.readdirSync(path.join(dir, ...sub.split('/'))); } catch (err) { names = []; if (err && err.code !== 'ENOENT' && err.code !== 'ENOTDIR') out.push(`${sub}/ (no se pudo listar: ${err.code || err.message})`); }
-    for (const n of names) if (re.test(n) && !layerSet.has(foldPath(`${e.skill}/${sub}/${n}`))) out.push(`${sub}/${n}`);
+    for (const n of names) if (re.test(n) && !layerSet.has(foldPath(`${e.skill}/${rel(n)}`))) out.push(rel(n));
   }
   return out;
 }

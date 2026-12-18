@@ -67,6 +67,40 @@ test('T20 GlobToRegex_LoDemasEsLiteral — los signos de la expresión regular q
   assert.throws(() => globToRegex(null), /texto/, 'un patrón que no es texto falla, no coincide con todo');
 });
 
+// Regresión del pase adversarial: `?` es un carácter entero (también uno de dos unidades, como un emoji), y `**`
+// cruza todo lo que cruza `*`, salto de renglón incluido.
+test('T20 GlobToRegex_CaracteresEnteros_YSaltoDeRenglon @story-10.32 @ac-18', () => {
+  const { globToRegex, globToRegexSource } = require(LIB);
+  assert.ok(globToRegex('a?b').test('a😀b'), '`?` coincide con un carácter de dos unidades');
+  assert.ok(!globToRegex('a??b').test('a😀b'), 'y lo cuenta como uno');
+  assert.ok(globToRegex('**').test('a\nb'), '`**` cruza un salto de renglón, como `*`');
+  assert.ok(globToRegex('**/*.md').test('a\nb/c.md'));
+  assert.ok(globToRegex('**').test('a b'));
+  // los comodines repetidos valen por uno: no multiplican el trabajo de la expresión
+  assert.strictEqual(globToRegexSource('a***b'), globToRegexSource('a**b'));
+  assert.strictEqual(globToRegexSource('**/**/**/x'), globToRegexSource('**/x'));
+  // sin juntarlos, doce `**/` seguidos contra esta ruta no terminan: la prueba se colgaría
+  assert.ok(!globToRegex(`${'**/'.repeat(12)}x`).test(`${'a/'.repeat(40)}y`));
+});
+
+// Regresión del pase adversarial: un comodín en la raíz de la carpeta no descontaba lo que la capa trae y salía
+// como `./nombre`; uno en la parte de carpeta daba «nada» sin decir que no lo miró.
+test('T20 UserStuffIn_ComodinEnLaRaiz_YEnLaCarpeta @story-10.32 @ac-18', () => {
+  const { userStuffIn } = require(TEAM);
+  const dir = tmp('user-stuff-raiz');
+  try {
+    fs.writeFileSync(path.join(dir, 'ab.js'), '');
+    fs.mkdirSync(path.join(dir, 'data', 'x'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'data', 'x', 'y.json'), '');
+    const entry = (userContent) => ({ skill: 'skills/demo', userContent, legacyData: [] });
+    assert.deepStrictEqual(userStuffIn(dir, entry(['a?.js']), new Set(['skills/demo/ab.js'])), [], 'lo que la capa trae no es del dev');
+    assert.deepStrictEqual(userStuffIn(dir, entry(['a?.js']), new Set()), ['ab.js'], 'sale con el mismo nombre que por un patrón literal');
+    const carpeta = userStuffIn(dir, entry(['data/*/y.json']), new Set());
+    assert.strictEqual(carpeta.length, 1);
+    assert.match(carpeta[0], /^data\/\*\/y\.json \(no se pudo mirar: /, 'un comodín en la carpeta se nombra, no se calla');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('T20 UserStuffIn_SignoDePreguntaSinAsterisco — un patrón con `?` y sin `*` es un comodín, no un nombre @story-10.32 @ac-18', () => {
   const { userStuffIn } = require(TEAM);
   assert.strictEqual(typeof userStuffIn, 'function', 'team.js exporta userStuffIn');
@@ -76,7 +110,7 @@ test('T20 UserStuffIn_SignoDePreguntaSinAsterisco — un patrón con `?` y sin `
     fs.mkdirSync(path.join(dir, 'rules', 'custom'), { recursive: true });
     for (const n of ['uno.md', 'x1.md', 'x22.md', 'nota.txt']) fs.writeFileSync(path.join(dir, 'rules', 'custom', n), '');
     const entry = (userContent) => ({ skill: 'skills/demo', userContent, legacyData: [] });
-    assert.deepStrictEqual(userStuffIn(dir, entry(['a?.js']), new Set()), ['./ab.js'], '`a?.js` nombra ab.js, y no a.js ni abc.js');
+    assert.deepStrictEqual(userStuffIn(dir, entry(['a?.js']), new Set()), ['ab.js'], '`a?.js` nombra ab.js, y no a.js ni abc.js');
     assert.deepStrictEqual(userStuffIn(dir, entry(['rules/custom/x?.md']), new Set()), ['rules/custom/x1.md']);
     // lo de hoy no cambia: con `*`, todos los `.md` de la carpeta
     assert.deepStrictEqual(userStuffIn(dir, entry(['rules/custom/*.md']), new Set()).sort(), ['rules/custom/uno.md', 'rules/custom/x1.md', 'rules/custom/x22.md']);
