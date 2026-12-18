@@ -791,7 +791,20 @@ function findAdvisorsEvidence(cwd, storyId, opts = {}) {
       const hasFindings = fs.existsSync(path.join(d, 'findings.json'));
       let reports = [];
       try { reports = fs.readdirSync(path.join(d, 'step-05-advisor-reports')).filter((f) => f.endsWith('.md')); } catch { reports = []; }
-      if (hasFindings || reports.length) return { found: true, via: 'pipeline-run', path: d, searched, legacy };
+      // un informe de revisor cuenta si lo escribió el arnés, con la huella que anotó (reported-criticals.js
+      // reportFileStatus): uno escrito o cambiado a mano no es constancia de una revisión
+      let validos = 0;
+      if (!hasFindings && reports.length) {
+        const rc = require('./lib/reported-criticals.js');
+        const prints = rc.reportPrints(opts.stateDir || stateDirOf(os.homedir()), d);
+        const rechazados = [];
+        for (const f of reports) {
+          const st = rc.reportFileStatus({ file: path.join(d, 'step-05-advisor-reports', f), prints });
+          if (st.ok) validos++; else rechazados.push(`${f}: ${st.motivo}`);
+        }
+        if (rechazados.length) searched.push(`${d}/step-05-advisor-reports/ — no cuentan: ${rechazados.join('; ')}`);
+      }
+      if (hasFindings || validos) return { found: true, via: 'pipeline-run', path: d, searched, legacy };
     }
   }
   const gl = opts.gatesLog || path.join(stateDirOf(os.homedir()), 'gates.log');

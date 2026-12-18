@@ -414,9 +414,10 @@ del subagente (`on-advisor-done.js`) lee sus palabras de su propia transcripció
 veces la reportó. `write-findings` y el cierre de «Hallazgos» frenan si `findings.json` no las trae. Un revisor que no
 cierra con ese renglón queda «no pude leer lo que reportó», y el cierre no pasa hasta que vuelva a correr o una persona
 lo exima. Si el detalle hace falta, se le pide al revisor con un mensaje: su respuesta también se lee y se suma. El
-orquestador deja lo que devolvió cada revisor (y el detalle, si lo pidió) en
-`<RUN_DIR>/step-05-advisor-reports/<advisor>.md`: es la constancia que mira el pre-commit, y el arnés no la usa para el
-cruce. `<RUN_DIR>` es `.advisors/pipeline-runs/<clave>-<sello>/`, la ruta que imprime
+mismo gancho deja lo que devolvió cada revisor (y el detalle, si se lo pidieron) en
+`<RUN_DIR>/step-05-advisor-reports/<advisor>.md` y anota su huella; el orquestador **no** escribe ese archivo. Es la
+constancia que mira el pre-commit: uno escrito o cambiado a mano no trae esa huella y no cuenta. El cruce no lo usa.
+`<RUN_DIR>` es `.advisors/pipeline-runs/<clave>-<sello>/`, la ruta que imprime
 `pipeline.js run-dir --story <s> --repo <r> --create` (con un número repetido en el repo la clave es
 `<tema>__<número>`; armarla a mano parte la corrida en dos carpetas). La regla completa del formato y por qué se
 endureció está en el bloque `TYCON_BLOCK:response-style` de `~/.claude/CLAUDE.md` §"Lo que devuelve un SUBAGENTE".

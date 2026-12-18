@@ -109,8 +109,10 @@ function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, 
     }
   }
   const lanzados = CD.lanzadosDe({ lineas, marker });
+  // un revisor sigue en vuelo hasta que el arnés deja su informe: uno escrito a mano no lo da por terminado
+  const prints = marker.runDir && lanzados.length ? require('./reported-criticals.js').reportPrints(dir, marker.runDir) : null;
   const enVuelo = marker.runDir
-    ? lanzados.filter((a) => !fs.existsSync(path.join(marker.runDir, CD.CARPETA_DE_INFORMES, `${a}.md`)))
+    ? lanzados.filter((a) => !CD.informeDelArnes(path.join(marker.runDir, CD.CARPETA_DE_INFORMES, `${a}.md`), { stateDir: dir, prints }).ok)
     : lanzados;
   // lo demás que falta en disco (las condiciones del pedido): los informes ya los cuenta `enVuelo`
   const faltan = CD.faltantes({ marker, paso, lanzados: [] });

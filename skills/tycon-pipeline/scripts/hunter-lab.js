@@ -20,7 +20,8 @@ if (require.main === module) { try { require('./lib/node-floor.js').guard(); } c
  *       de ese commit de ese repo), `casa/` (la casa de prueba; si `repo/` es una copia del arnés, con el
  *       enlace a ella) y la marca del laboratorio. Con `--deps`, `repo/node_modules`
  *       es una carpeta propia con un enlace a cada paquete instalado de ese repo (no se copian, git no las ve, y las
- *       cachés que escriben las pruebas quedan en el laboratorio). Imprime un JSON con las tres rutas.
+ *       cachés que escriben las pruebas quedan en el laboratorio). Imprime un JSON con las tres rutas, y `aviso` si la raíz de
+ *       laboratorios tiene un `.git` (alguien copió un repo ahí: el laboratorio sirve igual, y lo dice).
  *   commit <laboratorio> -m <mensaje>
  *       `add -A` y commit en `repo/`, sin ganchos y con una identidad de laboratorio. Imprime el hash.
  *   test <laboratorio> --out <carpeta de la prueba> [--cwd <subcarpeta>] [--timeout-s N] -- <comando…>
@@ -407,7 +408,19 @@ function nuevo({ from = null, repo = null, rev = null, deps = null } = {}, ctx =
   if (!add.ok) return { error: `git add: ${add.err}` };
   const c = gitDelLaboratorio(visto, ['commit', '-q', '--allow-empty', '-m', 'base']);
   if (!c.ok) return { error: `git commit: ${c.err}` };
-  return { lab: dir, repo: lab.repo, casa: lab.casa };
+  const aviso = repoEnLaRaiz(raiz);
+  return { lab: dir, repo: lab.repo, casa: lab.casa, ...(aviso ? { aviso } : {}) };
+}
+
+/**
+ * El aviso de un `.git` en la raíz de los laboratorios, o null. Esa raíz es de todos: un repo copiado ahí (una copia de
+ * trabajo entera, con su `.git`) hace que git tome por repo cualquier carpeta temporal que no tiene el suyo. El
+ * laboratorio sirve igual (su `repo/` es su propio git), pero alguien tiene que sacar esa copia.
+ */
+function repoEnLaRaiz(raiz) {
+  try { fs.lstatSync(path.join(raiz, '.git')); } catch (_) { return null; }
+  return `la carpeta temporal ${conBarras(raiz)} tiene un .git: alguien copió un repo en su raíz. Tu laboratorio sirve igual; `
+    + `no copies nada a ${conBarras(raiz)} (lo tuyo va adentro del laboratorio) y decilo en tu respuesta, para que lo saque una persona`;
 }
 
 /** `commit`: `{ commit }` o `{ error }`. */
@@ -665,7 +678,8 @@ function main(argv) {
     if (viejos.fallas.length) process.stderr.write(`hunter-lab: no pude borrar ${viejos.fallas.length} laboratorio(s) viejo(s): ${viejos.fallas[0]}\n`);
     const r = nuevo({ from: valor('--from'), repo: valor('--repo'), rev: valor('--rev'), deps: valor('--deps') });
     if (r.error) return falla(r.error);
-    process.stdout.write(JSON.stringify({ lab: conBarras(r.lab), repo: conBarras(r.repo), casa: conBarras(r.casa) }, null, 2) + '\n');
+    if (r.aviso) process.stderr.write(`hunter-lab: ⚠ ${r.aviso}\n`);
+    process.stdout.write(JSON.stringify({ lab: conBarras(r.lab), repo: conBarras(r.repo), casa: conBarras(r.casa), ...(r.aviso ? { aviso: r.aviso } : {}) }, null, 2) + '\n');
     return 0;
   }
   if (sub === 'commit') {

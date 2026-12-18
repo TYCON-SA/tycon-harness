@@ -814,13 +814,26 @@ frene. Por eso el freno arma cada nombre como lo va a armar el shell, y juzga el
   protegida, el programa que corre `xargs` cuenta como escritura sobre eso. Un lector (`cat`, `jq`) pasa. Un
   intérprete (`python3`, `node`…) frena aunque su programa sólo lea, porque corre código que el freno no ve
   (`python3 -c` carga un `json.py` de la carpeta antes que el de verdad); el motivo no dice que escribe: dice
-  que no puede asegurar que sólo lea, y sugiere `jq` o la herramienta de lectura.
+  que no puede asegurar que sólo lea, y sugiere `jq` o la herramienta de lectura. Lo que le llega se corta como
+  lo corta `xargs`: en blancos y sin las comillas ni las barras de lo leído; con `-0`, en el carácter nulo; con
+  `-d`, en ese carácter; con `-I`, por renglón (y si el comando no usa la marca, escrita entera y sin comillas,
+  barras ni variables que la puedan armar, lo leído no le llega). Lee
+  también el archivo de `-a <(…)`. A `parallel` le llega el dato en `{}` (y `{.}`, `{/}`…) aunque no tenga `:::`,
+  en la carpeta de `--wd`, y el archivo que arma `--tmpl` con el dato es una escritura.
 - **`find`** que borra (`-delete`) o corre un programa que escribe: como baja a las subcarpetas, se juzga
   cuando arranca en la carpeta protegida, en una que la contiene (`~`, `~/.claude`, un repo) o en una
   desconocida. Para saber si una carpeta contiene repos con catálogo mira hasta 5.000 subcarpetas; con más, o
   si no puede leerla, frena como «un nombre que el freno no sabe leer como el shell».
 - **Sustituciones**: un `$(…)` en los argumentos de un programa que escribe frena si su texto nombra la
-  carpeta protegida.
+  carpeta protegida. Lo que imprime un `find` de una sustitución o de la tubería de un `read`
+  (`rm $(find . -name …)`, `find … | while read f; do rm "$f"; done`) se juzga con las reglas del `find`, y lo
+  que imprime una función que llama (`rm $(f)`), con su cuerpo y el de las funciones que ésa llama.
+- **Funciones y trampas**: la llamada a una función corre su cuerpo con las variables de ese momento, también
+  en `( f )`, `{ f; }`, `$(f)`, desde otra función y con lo que le llega por `<<<`, `< <(…)` o una tubería. El
+  texto de un `trap` se juzga al ponerlo y otra vez al final del comando, con las variables de entonces.
+- **Topes**: lo que el freno no termina de leer (más de 256 funciones o 64 llamadas distintas, un `parallel` de más de 64
+  trabajos, un lazo de más de 64 comandos que entra a una tubería, más de 16 trampas) no se descarta: se juzga
+  como un texto sin leer, que frena si nombra algo del alcance.
 - **Bucles `for`**: las palabras de `for f in <palabras>` no se escriben; pasan a la variable y se juzgan donde
   se usan. `for f in $(ls ~/.claude/.tycon-pipeline/*.json); do cat "$f"; done` pasa; con `rm "$f"` adentro, frena.
 - **Comodines y carpetas ocultas**: como en el shell, un comodín que no empieza con punto (`*-*`, `$ID-*`) no
