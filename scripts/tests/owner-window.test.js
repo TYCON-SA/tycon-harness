@@ -2739,6 +2739,37 @@ test('Cuadro_CaminoCorto_NoCambiaAlCerrarLaCorrida_OtroPedidoSigueSiendoOtro (T-
   assert.ok(armadas >= 2, `se armaron ${armadas} cuadros del camino corto`);
 });
 
+// 🔴 Falla con (T-1408): la huella del arreglo rápido lleva la raíz resuelta sólo con repos hermanos; con una lista
+// relativa de un solo repo, el mismo pedido desde otro repo daba el mismo sello y el click dado en uno servía en el otro
+test('Cuadro_CaminoCorto_ListaDeUnSoloRepo_OtroRepoEsOtroSello (T-1408)', (t) => {
+  const casa = casaNueva(t);
+  const repo = (nombre) => {
+    const raiz = path.join(casa, nombre);
+    fs.mkdirSync(path.join(raiz, 'scripts'), { recursive: true });
+    execFileSync('git', ['init', '-q', raiz], { windowsHide: true });
+    return raiz;
+  };
+  const json = JSON.stringify({ reason: 'arreglar el aviso del carril', datos: 'sin-cambio', allowedFiles: ['scripts/a.js'] });
+  const desde = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  const a = desde(repo('repo-a'));
+  const b = desde(repo('repo-b'));
+  assert.ok(!a.error && !b.error, a.error || b.error);
+  assert.notStrictEqual(a.sello, b.sello, 'el mismo pedido en otro repo es otra aprobación');
+  // el mismo repo, el mismo sello
+  assert.strictEqual(desde(path.join(casa, 'repo-a')).sello, a.sello);
+  // otra carpeta del mismo repo abre otros archivos: otro sello (Fable)
+  fs.mkdirSync(path.join(casa, 'repo-a', 'paquete', 'scripts'), { recursive: true });
+  assert.notStrictEqual(desde(path.join(casa, 'repo-a', 'paquete')).sello, a.sello, 'otra carpeta es otra aprobación');
+  // con --repo, la lista se resuelve contra ese repo, como en el guion: el cwd no cambia el sello (Fable)
+  const conRepo = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json, '--repo', path.join(casa, 'repo-b')], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.strictEqual(conRepo(path.join(casa, 'repo-a')).sello, conRepo(path.join(casa, 'repo-b')).sello);
+  assert.notStrictEqual(conRepo(path.join(casa, 'repo-a')).sello, a.sello, '--repo de otro repo es otra aprobación');
+  // --for-session de la propia sesión, sin su carpeta ubicada: se resuelve contra la del pedido, como el guion (Fable)
+  fs.rmSync(path.join(casa, '.claude', 'projects'), { recursive: true, force: true });
+  const propia = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json, '--for-session', 'ses-a'], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.notStrictEqual(propia(path.join(casa, 'repo-a')).sello, propia(path.join(casa, 'repo-b')).sello, '--for-session propio en otro repo es otra aprobación');
+});
+
 test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (t) => {
   const casa = casaNueva(t);
   const JSON1 = '{"reason":"arreglar el aviso","maxFiles":3}';

@@ -1552,7 +1552,7 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   escribir(dir, 'src/y.js');
   git(dir, 'add', '.');
   commitear(dir, 'lo del pedido');
-  // lo de la copia de trabajo no es de la rama: no se pide
+  // lo de la copia principal sin guardar no es de la rama: no se pide (puede ser de la persona)
   escribir(dir, 'src/suelto.js');
   const corta = marker(h, 's69', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
   assert.equal(corta.status, 2, corta.stderr);
@@ -1599,6 +1599,79 @@ test('T69 Lista_LoQueLaRamaYaGuardo_SePideAntesDeLaFirma (T-1340)', () => {
   git(dir, 'checkout', '-q', 'main');
   const enMain = marker(h2, 's69b', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, ventana: true });
   assert.equal(enMain.status, 0, enMain.stderr);
+});
+
+// T-1455: una sesión pidió el camino corto con 3 archivos mientras su copia tenía otros 6 cambiados sin guardar; los guardó
+// entre el pedido y el click, y la firma de 3 ya no alcanzó: el dueño firmó de nuevo, por 9.
+// 🔴 mutación: midiendo sólo lo ya guardado en commits, el primer pedido pasa con la copia cambiada y la firma queda corta.
+//    Contándolo también en la copia principal, los cambios sueltos de una persona frenan un pedido que no los toca.
+test('T74 Lista_LoCambiadoSinGuardar_SePideAntesDeLaFirma (T-1455)', () => {
+  const raiz = tmp('t74-');
+  const principal = repo(raiz, 'producto');
+  const h = tmp('home-');
+  // la copia de trabajo aparte de una tarea: lo que tiene cambiado es de ella
+  const dir = path.join(raiz, 'producto--wt-tarea');
+  git(principal, 'worktree', 'add', '-q', '-b', 'pedido', dir);
+  // uno que git ya sigue, cambiado; y uno nuevo, sin seguir: ninguno guardado todavía
+  fs.appendFileSync(path.join(dir, 'README.md'), 'cambiado\n');
+  escribir(dir, 'src/nuevo.js');
+  const corta = marker(h, 's74', ['adhoc', 'set', pedido({ allowedFiles: ['src/otro.js'] })], { cwd: dir, ventana: true });
+  assert.equal(corta.status, 2, corta.stderr);
+  assert.match(corta.stderr, /la copia ya tiene cambiados sin guardar 2 archivo\(s\) que la lista no nombra, y el freno los cuenta al guardar: no pedí la firma/);
+  assert.match(corta.stderr, /"allowedFiles": \["src\/otro\.js","README\.md","src\/nuevo\.js"\]\n/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's74.json')), 'sin firma no abre');
+  // con la lista completa abre con una firma, y guardar después lo de la copia no pide otra
+  const completa = marker(h, 's74', ['adhoc', 'set', pedido({ allowedFiles: ['src/otro.js', 'README.md', 'src/nuevo.js'] })], { cwd: dir, ventana: true });
+  assert.equal(completa.status, 0, completa.stderr);
+  git(dir, 'add', '.');
+  commitear(dir, 'lo que estaba sin guardar');
+  // en la copia principal, los cambios sueltos pueden ser de la persona: no se piden, como siempre
+  fs.appendFileSync(path.join(principal, 'README.md'), 'de la persona\n');
+  escribir(principal, 'src/suelto.js');
+  const enLaPrincipal = marker(tmp('home-'), 's74p', ['adhoc', 'set', pedido({ allowedFiles: ['src/otro.js'] })], { cwd: principal, ventana: true });
+  assert.equal(enLaPrincipal.status, 0, enLaPrincipal.stderr);
+  const otraVez = marker(h, 's74', ['adhoc', 'set', pedido({ allowedFiles: ['src/otro.js', 'README.md', 'src/nuevo.js'] })], { cwd: dir, ventana: true });
+  assert.equal(otraVez.status, 0, otraVez.stderr);
+});
+
+// T-1459: un camino corto sumó tres controles nuevos; la prueba conjunta pidió después el archivo de los dueños del código
+// y el inventario de controles, que no estaban en la lista: dos firmas más del dueño.
+// 🔴 mutación: sin el aviso, la lista con un control nuevo y sin esos dos archivos llega a la firma tal cual.
+test('T75 Lista_ControlNuevo_PideElInventarioYLosDuenosDesdeElPrincipio (T-1459)', () => {
+  const raiz = tmp('t75-');
+  const dir = repo(raiz, 'producto');
+  const abs = (rel) => path.join(fs.realpathSync(dir), rel);
+  const conoce = (r, rel) => rel === 'scripts/ci/viejo.js';
+  const riesgo = (rels) => (rels[0].startsWith('scripts/ci/') ? { value: true, rule: 'controles', file: rels[0] } : { value: false });
+  const pide = (rels) => lista().loQuePideUnControlNuevo(rels.map(abs), { conoce, riesgo });
+  // un repo sin inventario de controles no avisa nada
+  assert.strictEqual(pide(['scripts/ci/nuevo.js']), null);
+  escribir(dir, 'scripts/ci/controls-from-base.json');
+  // un control nuevo sin los dos archivos: los pide
+  const r = pide(['scripts/ci/nuevo.js', 'src/a.js']);
+  assert.deepStrictEqual(r.controles, [abs('scripts/ci/nuevo.js')]);
+  assert.deepStrictEqual(r.faltan, [abs('scripts/ci/controls-from-base.json'), abs('.github/CODEOWNERS')]);
+  // con uno de los dos, pide el otro; con los dos, nada
+  assert.deepStrictEqual(pide(['scripts/ci/nuevo.js', '.github/CODEOWNERS']).faltan, [abs('scripts/ci/controls-from-base.json')]);
+  assert.strictEqual(pide(['scripts/ci/nuevo.js', '.github/CODEOWNERS', 'scripts/ci/controls-from-base.json']), null);
+  // un gancho nuevo cuenta aunque la regla del riesgo todavía no lo reconozca; un control que el repo ya conoce, una
+  // prueba, una guía o un archivo común nuevo, no
+  assert.deepStrictEqual(pide(['scripts/hooks/freno-nuevo.js']).controles, [abs('scripts/hooks/freno-nuevo.js')]);
+  assert.strictEqual(pide(['scripts/ci/viejo.js']), null);
+  assert.strictEqual(pide(['scripts/tests/nuevo.test.js', 'guides/nueva.md', 'src/nuevo.js']), null);
+  // sin poder saber si el repo lo conoce, no avisa
+  assert.strictEqual(lista().loQuePideUnControlNuevo([abs('scripts/ci/nuevo.js')], { conoce: () => { throw new Error('git no contestó'); }, riesgo }), null);
+  assert.strictEqual(lista().loQuePideUnControlNuevo([abs('scripts/ci/nuevo.js')], {}), null);
+  // por el comando: no llega a la firma, y dice la lista para pedirlo una sola vez
+  const h = tmp('home-');
+  git(dir, 'add', '.');
+  commitear(dir, 'el inventario');
+  git(dir, 'push', '-q', 'origin', 'main');
+  const corta = marker(h, 's75', ['adhoc', 'set', pedido({ allowedFiles: ['scripts/hooks/freno-nuevo.js'] })], { cwd: dir, ventana: true });
+  assert.equal(corta.status, 2, corta.stderr);
+  assert.match(corta.stderr, /la lista nombra un control nuevo \(scripts\/hooks\/freno-nuevo\.js\) y no nombra scripts\/ci\/controls-from-base\.json ni \.github\/CODEOWNERS: no pedí la firma/);
+  assert.match(corta.stderr, /"allowedFiles": \["\.github\/CODEOWNERS","scripts\/ci\/controls-from-base\.json","scripts\/hooks\/freno-nuevo\.js"\]/);
+  assert.ok(!fs.existsSync(path.join(estado(h), 'adhoc', 's75.json')), 'sin firma no abre');
 });
 
 // ── T70-T73: la lista deja de frenar de más (T-1521, T-1447, T-1519) ────────────────────────────────────────────────

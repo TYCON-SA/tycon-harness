@@ -19,7 +19,7 @@
  *
  * Un mensaje que pasó su plazo no se entrega: sale del buzón anotado como no entregado, aunque la oficina esté cerrada.
  * Espera con `fs.watch` y repasa cada 5 s por si el aviso del sistema se pierde. Vive menos que el plazo del gancho
- * (TYCON_OFFICE_WATCH_MAX_MS). Cualquier error termina con 0 y sin escribir nada: el vigilante nunca molesta a la sesión.
+ * (`office.watch_max_ms` en TYCON_WAIT_TIMES). Cualquier error termina con 0 y sin escribir nada: el vigilante nunca molesta a la sesión.
  *
  * Off: TYCON_OFFICE_MESSAGES=0.
  */
@@ -36,7 +36,7 @@ const CLAIM_SETTLE_MS = 150;
 // un poco menos que el plazo del gancho en hooks-list.json: el vigilante se va solo antes de que lo corten
 const MAX_LIFE_MS = 23.5 * 3600 * 1000;
 
-const numEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; };
+const { waitTime } = require(path.join(__dirname, '..', 'lib', 'wait-times.js'));
 
 // El nombre del proceso de la herramienta tal como lo da `ps`: `claude`, con su ruta, `claude.exe`, `claude bg-spare` en
 // una sesión de fondo, o el binario de una versión (`…/claude/versions/2.1.337`), desde el que corre la sesión de fondo
@@ -125,9 +125,9 @@ function main(om, sdir, event, tool) {
       const dir = p.inbox(sid);
       try { om.privateTree(sdir, p.inboxRoot); om.privateDir(dir); } catch { /* se repasa igual */ }
       try { watcher = fs.watch(dir, () => look()); watcher.on('error', () => { /* queda el repaso */ }); } catch { /* queda el repaso */ }
-      const poll = () => { look(); if (!done) timers.push(setTimeout(poll, numEnv('TYCON_OFFICE_WATCH_POLL_MS', POLL_MS))); };
+      const poll = () => { look(); if (!done) timers.push(setTimeout(poll, waitTime('office.watch_poll_ms', POLL_MS))); };
       poll();
-      timers.push(setTimeout(() => finish(0), numEnv('TYCON_OFFICE_WATCH_MAX_MS', MAX_LIFE_MS)));
+      timers.push(setTimeout(() => finish(0), waitTime('office.watch_max_ms', MAX_LIFE_MS)));
     }, CLAIM_SETTLE_MS));
   });
 }

@@ -1926,3 +1926,51 @@ test('Turno_PasePipelineLargo_ElEstadoLoDice @T-1351', () => {
   const corto = COORDJS.statusText(COORDJS.status({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, readMemory: () => ({ pct: 90 }) }));
   assert.doesNotMatch(corto, /corriendo hace/);
 });
+
+// T-1458: una sesión pidió el turno por mensaje a la coordinadora; la fila sólo conocía a quien lo pedía corriendo, y al
+// liberarse el turno nadie se lo dio: quedó quieta 139 minutos.
+// 🔴 mutación: sin `ask`, el pedido por mensaje no deja nada en `suite-waits/` y la fila no la ve.
+test('Turno_Ask_AnotaEnLaFilaSinCorrer (T-1458)', (t) => {
+  const m = toy();
+  installed(m);
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const cli = (sid, ...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), ...a],
+    { env: { ...machineEnv(m), CLAUDE_CODE_SESSION_ID: sid, CODEX_SESSION_ID: '' }, encoding: 'utf8', windowsHide: true });
+  // la propia sesión se anota sin correr nada
+  const ask = cli('s-ana', 'ask', '--for', 'las pruebas de lo tocado, 120 suites');
+  assert.strictEqual(ask.status, 0, ask.stderr);
+  assert.match(ask.stdout, /Ana en la fila del turno desde las \d\d:\d\d .*primera/);
+  assert.ok(fs.existsSync(waitFile(m, 's-ana')), 'quedó en suite-waits');
+  assert.deepStrictEqual(HT.queueAhead(m.home, 's-bea', Date.now()).map((w) => w.sid), ['s-ana']);
+  // repetirlo conserva su hora
+  const at = JSON.parse(fs.readFileSync(waitFile(m, 's-ana'), 'utf8')).at;
+  assert.strictEqual(cli('s-ana', 'ask', '--for', 'otra cosa').status, 0);
+  assert.strictEqual(JSON.parse(fs.readFileSync(waitFile(m, 's-ana'), 'utf8')).at, at);
+  // a otra sesión la anota sólo la coordinadora, también por nombre, y queda detrás
+  const ajena = cli('s-ana', 'ask', '--to', 's-bea', '--for', 'portón');
+  assert.strictEqual(ajena.status, 2);
+  assert.match(ajena.stderr, /sólo la coordinadora anota en la fila a otra sesión/);
+  assert.ok(!fs.existsSync(waitFile(m, 's-bea')));
+  const coord = cli(COORD, 'ask', '--to', 'Bea', '--for', 'portón de la 10.25');
+  assert.strictEqual(coord.status, 0, coord.stderr);
+  assert.match(coord.stdout, /Bea en la fila del turno .*detrás de Ana .*grant --to s-bea/);
+  assert.ok(fs.existsSync(waitFile(m, 's-bea')));
+  // con el turno libre, el «arrancá» de la coordinadora le llega a la anotada y lo toma
+  assert.strictEqual(grantAs(m, COORD, 's-ana').ok, true);
+  assert.strictEqual(asSid(m, 's-ana').taken, true);
+  HT.release({ home: m.home, pid: process.pid });
+  // mal llamado: sin --for, sin sesión, o a una sesión que no existe
+  assert.strictEqual(cli('s-ana', 'ask').status, 2);
+  assert.strictEqual(cli('', 'ask', '--for', 'algo').status, 2);
+  assert.strictEqual(cli(COORD, 'ask', '--to', 'Nadie', '--for', 'algo').status, 2);
+  assert.strictEqual(cli(COORD, 'ask', '--to', '--for', 'algo').status, 2);
+  // quien ya tiene el «arrancá» no se anota; sin coordinadora viva no hay fila
+  assert.strictEqual(grantAs(m, COORD, 's-bea').ok, true);
+  const conArranca = HT.joinQueue({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-bea' }, what: 'portón' });
+  assert.deepStrictEqual([conArranca.ok, conArranca.queued], [true, false]);
+  const sola = toy({ designated: false });
+  const sinFilaAqui = HT.joinQueue({ home: sola.home, arnes: sola.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, what: 'portón' });
+  assert.deepStrictEqual([sinFilaAqui.ok, sinFilaAqui.queued], [true, false]);
+  assert.match(sinFilaAqui.message, /no hay fila/);
+});
