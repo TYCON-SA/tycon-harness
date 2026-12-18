@@ -56,7 +56,9 @@ const sinArreglos = { files: NO_SOPORTADO, update: NO_SOPORTADO, why: NO_SOPORTA
 // si la rama del pedido está en el clon de esta máquina lo averigua `pass` mirando la raíz de repos real (los registros de
 // sesiones y un clon con el nombre del repo): sin decirlo, el resultado dependía de los repos de quien corre la prueba
 // (T-961). Por defecto «no se sabe», como en una máquina sin ese clon; la prueba de la rama de otra máquina pasa el suyo.
-const pasar = (o) => K.pass({ ops: sinArreglos, enEstaMaquina: () => null, ...o });
+// el cierre de las fichas de un pedido que entró va a la puerta de los pendientes de verdad: por defecto, uno que no cierra
+// nada; las pruebas del cierre pasan el suyo
+const pasar = (o) => K.pass({ ops: sinArreglos, enEstaMaquina: () => null, cerrarFichas: async () => [], ...o });
 
 /** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
 function cuidadorVivo(w, extra = {}) {
@@ -121,6 +123,97 @@ test('PrKeeper_GonePr_ReadAndRecordedMerged', async () => {
   assert.strictEqual(e.state, 'merged');
   // la próxima vuelta no lo vuelve a leer
   await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: sinLeer });
+});
+
+test('T-1604 PrKeeper_MergedPr_ClosesItsItemsAndNoticesWhatFailed — al ver que entró, cierra sus fichas y avisa lo que no pudo', async () => {
+  // 🔴 mutación: no llamar al cierre en la rama de un pedido que entró (las fichas quedan abiertas sin aviso), o no
+  //    avisar a la coordinadora los renglones que devuelve.
+  const w = mundo();
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(14), pr(15)]), readOne: sinLeer });
+  const pedidos = [];
+  const valor = (n) => ({ state: n === 14 ? 'merged' : 'closed', mergeCommit: n === 14 ? 'c'.repeat(40) : null, commitMessages: n === 14 ? ['fix: x\n\nCierra: T-5'] : null });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async (repo, n) => ({ ok: true, value: valor(n) }),
+    cerrarFichas: async ({ number, valor: v }) => { pedidos.push([number, v.commitMessages]); return ['T-5: no la cerré (rechazado: la puerta no contestó)']; } });
+  assert.deepStrictEqual(pedidos, [[14, ['fix: x\n\nCierra: T-5']]], 'cierra sólo el que entró, con los mensajes que dio la plataforma');
+  const lineas = K.takeNotices({ home: w.home });
+  assert.deepStrictEqual(lineas, ['pedido 14 (harness) entró, y sus fichas: T-5: no la cerré (rechazado: la puerta no contestó)']);
+  assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 14), 'utf8')).state, 'merged');
+});
+
+test('T-1604 PrKeeper_MergedPr_MessagesNull_RetriesTwoPassesThenCloses — sin los mensajes de sus commits, lo relee y recién a la tercera avisa', async () => {
+  // 🔴 mutación: anotarlo entrado en la primera vuelta sin los mensajes (un corte de la plataforma deja sus fichas sin
+  //    cerrar para siempre), o reintentar sin tope.
+  const w = mundo();
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(17)]), readOne: sinLeer });
+  const llamadas = [];
+  const vuelta = () => pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40), commitMessages: null } }),
+    cerrarFichas: async ({ number }) => { llamadas.push(number); return ['no pude leer qué fichas declara']; } });
+  for (const n of [1, 2]) {
+    const r = await vuelta();
+    assert.strictEqual(r.closed, 0, `vuelta ${n}: sigue esperando los mensajes`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 17), 'utf8')).state, 'open');
+  }
+  assert.deepStrictEqual(llamadas, []);
+  const r3 = await vuelta();
+  assert.strictEqual(r3.closed, 1);
+  assert.deepStrictEqual(llamadas, [17]);
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), ['pedido 17 (harness) entró, y sus fichas: no pude leer qué fichas declara']);
+});
+
+test('T-1604 PrKeeper_MergedPr_CloseCrashes_NoticesAndStillRecordsMerged — si el cierre se cae, lo avisa y el pedido queda anotado', async () => {
+  // 🔴 mutación: dejar que el error del cierre corte la vuelta (el pedido no se anota y la falla no se avisa).
+  const w = mundo();
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16)]), readOne: sinLeer });
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40), commitMessages: [] } }),
+    cerrarFichas: async () => { throw new Error('se rompió la puerta'); } });
+  assert.strictEqual(r.closed, 1);
+  const [linea] = K.takeNotices({ home: w.home });
+  assert.match(linea, /^pedido 16 \(harness\) entró, y sus fichas: el cierre de sus fichas se cayó \(se rompió la puerta\): cerralas con pending\.js close$/);
+});
+
+test('T-1604 CerrarFichasDelPedido_AvisaLoQueNoCerroYCallaLoYaCerrado — una ya cerrada no es una falla; sin mensajes, lo dice', async () => {
+  // 🔴 mutación: avisar también la que ya estaba cerrada (el latido o una persona la cerró antes: ruido en cada pedido),
+  //    o tomar «la plataforma no dio los mensajes» como «no declara nada» y callar.
+  const casa = tmp('prk-fichas-');
+  const cerradas = [];
+  const run = async (op, a) => {
+    assert.strictEqual(op, 'pending.close');
+    cerradas.push(a.id);
+    if (a.id === 'T-5') return { ok: true, value: { id: a.id } };
+    if (a.id === 'T-6') return { ok: false, reason: 'no_encontrado', detail: 'el pendiente T-6 ya está cerrado en el tablero' };
+    // una ficha del tablero que no anotó la puerta, ya hecha: también está cerrada
+    if (a.id === 'T-8') return { ok: false, reason: 'no_encontrado', detail: 'T-8 está en el tablero y ya está hecha; además no es un pendiente de la puerta (no la anotó pending.js)' };
+    return { ok: false, reason: 'rechazado', detail: 'la ficha cambió en el medio' };
+  };
+  const lineas = await K.cerrarFichasDelPedido({ home: casa, number: 21, run,
+    valor: { state: 'merged', mergeCommit: 'd'.repeat(40), commitMessages: ['fix: uno\n\nCierra: T-5, T-6, T-8', 'fix: dos\n\nCierra: T-7'] } });
+  assert.deepStrictEqual(cerradas, ['T-5', 'T-6', 'T-8', 'T-7']);
+  assert.deepStrictEqual(lineas, ['T-7: no la cerré (rechazado: la ficha cambió en el medio)']);
+  const sin = await K.cerrarFichasDelPedido({ home: casa, number: 22, run, valor: { state: 'merged', mergeCommit: null, commitMessages: null } });
+  assert.strictEqual(sin.length, 1);
+  assert.match(sin[0], /no pude leer qué fichas declara con «Cierra:»/);
+  assert.deepStrictEqual(cerradas, ['T-5', 'T-6', 'T-8', 'T-7'], 'sin mensajes no intenta cerrar nada');
+});
+
+test('T-1604 CerrarFichasDelPedido_AvisaLasNombradasSinCierra — las abiertas que el título o los commits nombran y no declara se avisan', async () => {
+  // 🔴 mutación: no mirar el título ni los commits (el pedido que nombró fichas en su título sin «Cierra:» las deja
+  //    abiertas sin aviso), o avisar también las declaradas o las ya cerradas.
+  const casa = tmp('prk-nombradas-');
+  const ops = [];
+  const run = async (op, a) => {
+    ops.push(op === 'pending.close' ? `close ${a.id}` : op);
+    if (op === 'pending.list') return { ok: true, value: [{ id: 'T-1416', state: 'abierto' }, { id: 'T-1418', state: 'abierto' }, { id: 'T-9', state: 'abierto' }] };
+    return { ok: true, value: { id: a.id } };
+  };
+  const lineas = await K.cerrarFichasDelPedido({ home: casa, number: 2991, run,
+    valor: { state: 'merged', mergeCommit: 'e'.repeat(40), title: 'fix(informes): T-1416, T-1418 y T-1419', commitMessages: ['fix: la tabla de T-1416\n\nCierra: T-9'] } });
+  assert.deepStrictEqual(ops, ['close T-9', 'pending.list'], 'cierra la declarada y lee la lista una vez');
+  assert.deepStrictEqual(lineas, ['nombra T-1416, T-1418 sin «Cierra:» y siguen abiertas: si las resolvió, cerralas con pending.js close; si no, no hace falta nada'],
+    'T-1419 ya no está abierta y T-9 se declaró: no se avisan');
+  // sin poder leer la lista, las nombra igual y lo dice
+  const sinLista = await K.cerrarFichasDelPedido({ home: casa, number: 2992, run: async () => ({ ok: false, reason: 'no_medido', detail: 'sin red' }),
+    valor: { state: 'merged', mergeCommit: 'e'.repeat(40), title: 'fix: T-77', commitMessages: ['fix: x'] } });
+  assert.deepStrictEqual(sinLista, ['nombra T-77 sin «Cierra:», y no pude ver si siguen abiertas (sin red): si las resolvió, cerralas con pending.js close']);
 });
 
 test('PrKeeper_GonePr_ReadFails_StaysOpenAndSaysSo', async () => {

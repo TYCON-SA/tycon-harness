@@ -2614,17 +2614,21 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
     return { texto: `🔒 GUARDAR: no pude medir qué cambió este camino corto (${m.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const esSensible = cargarEsSensible();
+  // sin poder medirlo, lo sensible sigue con una persona
+  const fueraDeLaSuspension = (rel, repo) => { try { return LISTA.sensibleFueraDeLaSuspension(rel, repo); } catch (_) { return true; } };
   const fuera = [];
   const sensibles = [];
   for (const [repo, r] of Object.entries(m.porRepo || {})) {
     // un renombre cambia las dos rutas: la vieja se borra, y también tiene que estar en la lista (y no ser sensible)
     const rels = new Set([...(r.cambios || []).flatMap((c) => [c.ruta, c.vieja]), ...(sinSeguir ? (r.sinSeguir || []) : []), ...(r.anotados || [])].filter(Boolean));
-    // con el modo suspendido en el repo, lo sensible del instalador (la lista de ganchos) lo guarda también el delegado
-    const instaladorSuspendido = delegado && suspensionDelCarril([repo]) ? (rel) => require('./risk-paths.js').RE_PORTON.test(rel) && cubreLaSuspension('porton-instalador-migracion', [rel]) : () => false;
+    // con el modo suspendido en el repo, lo sensible que la suspensión cubre lo guarda también el delegado: la misma regla
+    // con la que se abre el carril y se escribe (adhoc-list.js `sensibleFueraDeLaSuspension`, T-1609)
+    // sólo el que abrió la coordinadora, como el freno de edición: el de «hecho y avisado» no escribe lo sensible
+    const suspendido = a.via === 'delegacion' && esSensible && suspensionDelCarril([repo]);
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || esSensible(rel)) && !instaladorSuspendido(rel)) sensibles.push(abs);
+      if (delegado && (!esSensible || (suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)))) sensibles.push(abs);
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
@@ -3360,4 +3364,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { frenoDeLaLista, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
