@@ -1439,7 +1439,7 @@ function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = 
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
  * las opciones. Sin forma canónica, del texto como se escribió. `{ pregunta, sello, opciones }` o `{ error }`.
  */
-function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo }) {
+function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corre = sesion, memo }) {
   const s = firmaDe(firma);
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
@@ -1459,7 +1459,9 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   // lee el comando entero con el lector del freno
   const palabrasDeLaFuente = palabras || (['escape:rojo-esperado-de-la-matriz', 'escape:cerrar-como-deuda'].includes(firma) ? canonica(comando) : null);
   // el cuadro dice el tope con la misma lectura que usa el freno para decidir
-  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa });
+  // `corre`, la sesión que corre el pedido (la de la ventana, o la que guarda la fila de la lista): con `--for-session` de
+  // sí misma, la lista se resuelve en su carpeta, como en el guion
+  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa, sesion: corre });
   // una fuente que dice que no hay nada que firmar: sin cuadro, el pedido se niega
   if (partes && partes.error) return { error: partes.error };
   if (firma === 'runtime-waiver') {

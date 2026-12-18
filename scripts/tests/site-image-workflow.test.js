@@ -143,7 +143,8 @@ test('T3c Imagen_EscaneoQueFrenaAntesDePublicar_YBaseFijada @story-2.30 @ac-1', 
   const t = read();
   // Trivy fijado por versión Y por huella (una etiqueta sola se puede mover)
   const trivy = (t.match(/TRIVY="([^"]+)"/) || [])[1] || '';
-  assert.match(trivy, /^aquasec\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/, `Trivy por versión y huella: ${trivy}`);
+  // del espejo público, no del registro de origen: sin cuenta, éste corta con «429 Too Many Requests» (T-1460)
+  assert.match(trivy, /^public\.ecr\.aws\/aquasecurity\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/, `Trivy del espejo, por versión y huella: ${trivy}`);
   // frena con una HIGH o CRITICAL que tenga arreglo; las sin arreglo, aviso
   assert.match(t, /--severity HIGH,CRITICAL/);
   assert.match(t, /"\$\{ESCANEAR\[@\]\}" --ignore-unfixed --exit-code 1\n/, 'el escaneo que frena');
