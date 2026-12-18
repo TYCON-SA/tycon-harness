@@ -288,7 +288,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Qué es:** El guion que despliega un plugin en su servidor: sube sin marcar, pregunta, migra, activa y recién al final marca como actual.
 
-**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. Frena si a la versión le faltan opciones de configuración, también en la re-corrida; si el servidor no puede decirlo, avisa que no pudo medir en vez de dar verde.
+**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. No frena por opciones de configuración vacías: el servidor las crea vacías y la versión enciende igual, así que termina en verde y avisa cuáles quedaron vacías, para cargarlas en el panel del plugin.
 
 **Quién la usa:** Los pipelines de despliegue de cada producto, que publican `scripts/ci` desde `main`.
 
