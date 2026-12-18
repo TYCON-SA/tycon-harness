@@ -46,6 +46,7 @@ const RELOJ_MS = 120000;
 const PENDIENTES = {
   'on-bash-write-gate.js|heredoc': 'T-1586',
   'on-bash-write-gate.js|palabraLarga': 'T-1587',
+  'on-bash-write-gate.js|secretoYCola': 'T-1587',
 };
 
 /** Los frenos: cada gancho PreToolUse que frena, con su archivo y las herramientas que mira. */
@@ -77,6 +78,8 @@ const DE_CONSOLA = {
   tubos: (k) => `${varias(k, (i) => `echo ${i}`, ' | ')} | cat`,
   cadenas: (k) => `${varias(k, () => 'true', ' && ')} && echo fin`,
   palabraLarga: (k) => `echo ${'a'.repeat(k * 20)}`,
+  // una ruta de secretos y después un texto largo: la regla que busca el programa antes de la ruta no recorre lo que sigue
+  secretoYCola: (k) => `ls ~/.ssh/ ; echo ${'a'.repeat(k * 20)}`,
 };
 // el archivo, de código y adentro del repo de juguete: así pasa por los controles que miran código (fuera del repo, saltean)
 const DE_ARCHIVO = {
