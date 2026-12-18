@@ -687,6 +687,46 @@ test('T17 TestChanged_Lane_TodasLasDeLoTocadoSinTope_VerdeConLaCIDeRed (T-1172)'
   assert.equal(tc.runAll(OPTS, deps({ runPortables: () => ({ code: 0, red: [], notMeasured: ['a.test.js'] }) })).code, 3);
 });
 
+// 🔴 mutación: perdonar también lo que «no se reproduce» (medido con otro corredor), perdonar sin juez, o no frenar
+//    cuando el juez no decide.
+test('T10 TestChangedLane_RojoHeredado_NoFrena @story-10.33 @ac-8 — lo rojo antes del cambio avisa; lo nuevo frena', () => {
+  const lane = (run) => () => ({ run });
+  const rojas = (...rutas) => () => ({ code: 1, red: rutas.map((ruta) => ({ ruta, tail: 'falló' })) });
+  const juez = (respuesta) => {
+    const pedidos = [];
+    const f = (reds) => { pedidos.push(reds.map((r) => r.ruta)); return respuesta; };
+    f.pedidos = pedidos;
+    return f;
+  };
+  // la heredada (foto nocturna) avisa; la que no se reproduce sola sigue frenando; la nueva frena
+  const j1 = juez({ code: 1, lines: ['ya estaba rojo en el nocturno'], inherited: [{ ruta: 'tests/a.test.js', measured_on: 'snapshot' }, { ruta: 'tests/b.test.js', measured_on: 'branch-alone' }] });
+  const r1 = tc.runAll({ ...OPTS, lane: true }, deps({ laneSuites: lane(['tests/a.test.js', 'tests/b.test.js', 'tests/c.test.js']), runPortables: rojas('tests/a.test.js', 'tests/b.test.js', 'tests/c.test.js'), inheritedReds: j1 }));
+  assert.equal(r1.code, 1);
+  assert.deepStrictEqual(j1.pedidos, [['tests/a.test.js', 'tests/b.test.js', 'tests/c.test.js']]);
+  const t1 = r1.lines.join('\n');
+  assert.match(t1, /tests\/a\.test\.js ya estaba roja antes del cambio — avisa, no frena/);
+  assert.doesNotMatch(t1, /❌ tests\/a\.test\.js/);
+  assert.match(t1, /❌ tests\/b\.test\.js/);
+  assert.match(t1, /❌ tests\/c\.test\.js/);
+  // sólo heredadas (en la foto o en la base): no frena
+  const j2 = juez({ code: 0, lines: [], inherited: [{ ruta: 'tests/a.test.js', measured_on: 'base' }] });
+  const r2 = tc.runAll({ ...OPTS, lane: true }, deps({ laneSuites: lane(['tests/a.test.js']), runPortables: rojas('tests/a.test.js'), inheritedReds: j2 }));
+  assert.equal(r2.code, 0, r2.lines.join('\n'));
+  assert.match(r2.lines.join('\n'), /ya estaba roja antes del cambio/);
+  // el juez no decide (2 o 10): el rojo frena como hoy
+  for (const code of [2, 10]) {
+    const j = juez({ code, lines: ['sin foto'], inherited: [{ ruta: 'tests/a.test.js', measured_on: 'snapshot' }] });
+    const r = tc.runAll({ ...OPTS, lane: true }, deps({ laneSuites: lane(['tests/a.test.js']), runPortables: rojas('tests/a.test.js'), inheritedReds: j }));
+    assert.equal(r.code, 1, `con el juez en ${code}`);
+    assert.match(r.lines.join('\n'), /no decidió/);
+  }
+  // fuera del camino corto no se llama al juez
+  const j4 = juez({ code: 0, lines: [], inherited: [{ ruta: 'tests/a.test.js', measured_on: 'base' }] });
+  const r4 = tc.runAll(OPTS, deps({ runPortables: rojas('tests/a.test.js'), inheritedReds: j4 }));
+  assert.equal(r4.code, 1);
+  assert.deepStrictEqual(j4.pedidos, []);
+});
+
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true, all: false } });
   assert.match(tc.parseArgs(['--all']).error, /--all va con --lane/);

@@ -1,0 +1,6 @@
+{
+  "__nota": "Las suites que hoy dejan algo en su carpeta temporal propia, con cuántas entradas dejan (la ruta es la de suites.json). Los corredores de pruebas (run-suites-json.js, portable-suites.test.sh y quick-suite-run.js) dan roja a la que deja más que su número, y piden que salga de la lista la que ya no deja nada: la lista sólo baja. Se llena con lo que miden la puerta completa de esta máquina y la CI del pedido.",
+  "suites": {
+    "tycon-pipeline/scripts/tests/config-lint.test.js": 13
+  }
+}

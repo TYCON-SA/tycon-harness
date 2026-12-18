@@ -2970,15 +2970,14 @@ const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
 // Code y del programa que la corre (con CLAUDE_CODE_CHILD_SESSION heredada deja de guardar la conversación de la nueva, y
 // se rompen /wip, la oficina y la designación; el esfuerzo de la madre no es el de la nueva) y su identidad, también la de
 // respaldo que lee el arnés (con el id, el socket y el token de mensajes de la madre, la nueva podría hablar en su
-// nombre). La configuración de la persona (CLAUDE_CONFIG_DIR y las demás) pasa tal cual.
-const DE_LA_SESION_MADRE = new Set(['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
-  'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT',
-  'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID']);
+// nombre). La configuración de la persona (CLAUDE_CONFIG_DIR y las demás) pasa tal cual. La lista es la de identidad de
+// la tabla única de marcas de la sesión (scripts/lib/lab-home.js, `MARCAS_DE_LA_SESION`), la misma que les sacan a sus
+// suites los corredores de pruebas.
+const { sinIdentidadDeLaSesion } = require(path.join(__dirname, '..', 'lib', 'lab-home.js'));
 
 /** El ambiente del lanzador: el de este proceso sin lo de la sesión madre. En Windows los nombres no distinguen mayúsculas. */
 function launchEnv(env = process.env) {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !DE_LA_SESION_MADRE.has(k.toUpperCase())));
+  return sinIdentidadDeLaSesion(env);
 }
 
 /**

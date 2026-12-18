@@ -170,20 +170,142 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
   const home = path.join(dir, 'home');
   const repos = path.join(dir, 'repos');
+  const tmp = path.join(dir, 'tmp');
   const gitconfig = path.join(dir, 'gitconfig');
   fs.mkdirSync(home);
   fs.mkdirSync(repos);
+  fs.mkdirSync(tmp);
   fs.writeFileSync(gitconfig, GITCONFIG);
   const base = { ...env };
   for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
   for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
-  const out = Object.assign(sinLaMaquina(base, home), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
-  return { dir, home, repos, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  const out = Object.assign(entornoDeSuite(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  return { dir, home, repos, tmp, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * Las marcas de la sesión: las variables que ponen el asistente, la sesión y la corrida de la puerta, que una suite
+ * nunca ve. Una sola tabla, por nombre exacto y sin prefijos: un prefijo como `CLAUDE_CODE_` se llevaría las credenciales
+ * (`credencialDeClaude`), que nunca están acá. `de` dice de dónde viene cada una:
+ *   - `identidad`: quién es la sesión (su id, su socket y su token de mensajes, su esfuerzo). La coordinadora se las
+ *     saca a las sesiones que abre: con la de la madre, la nueva hablaría en su nombre o dejaría de guardar la suya;
+ *   - `sesion`: el resto de lo que pone el asistente en una sesión (lo medido en una de hoy). Una sesión nueva la recibe
+ *     de su propio asistente; a una suite le cambia la conducta;
+ *   - `corrida`: lo que describe una corrida de la puerta o del carril (la clave de la copia sellada, la marca de
+ *     `run-check`, «correr todas»): una suite que corre su propio portón de juguete las tomaría como suyas.
+ * `GIT_EDITOR`, que también pone el asistente, no está: sin él, un `git commit` sin mensaje abre un editor y se cuelga.
+ */
+const MARCAS_DE_LA_SESION = Object.freeze([
+  ...['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_BRIDGE_SESSION_ID',
+    'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR', 'CLAUDE_CODE_SESSION_ATTENDED',
+    'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID',
+    'CODEX_THREAD_ID'].map((nombre) => ({ nombre, de: 'identidad' })),
+  ...['CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_EMIT_STARTUP_TIMING', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
+    'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF',
+    'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS',
+    'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
+  ...['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
+    'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES',
+    'TYCON_TEST_GATE_RUN'].map((nombre) => ({ nombre, de: 'corrida' })),
+].map(Object.freeze));
+const TODAS_LAS_MARCAS = new Set(MARCAS_DE_LA_SESION.map((m) => m.nombre));
+const MARCAS_DE_IDENTIDAD = new Set(MARCAS_DE_LA_SESION.filter((m) => m.de === 'identidad').map((m) => m.nombre));
+// En Windows los nombres de las variables no distinguen mayúsculas: se compara en mayúscula.
+const sinLas = (env, nombres) => Object.fromEntries(Object.entries(env).filter(([k]) => !nombres.has(k.toUpperCase())));
+/** Copia de `env` sin ninguna marca de la sesión: la usan los corredores de pruebas. */
+const sinMarcasDeLaSesion = (env) => sinLas(env, TODAS_LAS_MARCAS);
+/** Copia de `env` sin la identidad de la sesión: la usa la coordinadora para las sesiones que abre. */
+const sinIdentidadDeLaSesion = (env) => sinLas(env, MARCAS_DE_IDENTIDAD);
+
+// Las variables de la carpeta temporal: `os.tmpdir()` lee TMPDIR fuera de Windows y TEMP o TMP en Windows; `mktemp`, TMPDIR.
+const VARIABLES_TEMPORALES = ['TMPDIR', 'TEMP', 'TMP'];
+/**
+ * Copia de `env` con la carpeta temporal en `dir`: las tres variables, en cualquier sistema. En Windows (`plataforma`)
+ * también se borran las que difieren sólo en mayúsculas (`Temp`, `tmp`): una copia del ambiente las trae así, y la
+ * que queda gana al leerlas.
+ */
+function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
+  const out = { ...env };
+  if (plataforma === 'win32') for (const k of Object.keys(out)) if (VARIABLES_TEMPORALES.includes(k.toUpperCase())) delete out[k];
+  for (const k of VARIABLES_TEMPORALES) out[k] = dir;
+  return out;
+}
+
+/**
+ * Una carpeta temporal nueva para una suite, adentro de `raiz` (la del corredor): `{ dir }`, o `{ problem }` si no se
+ * pudo crear. Sin carpeta, la suite no corre (no se le da la de la máquina). `mkdtemp` se inyecta en las pruebas.
+ */
+function carpetaDeSuite(raiz, nombre, { mkdtemp = fs.mkdtempSync } = {}) {
+  try { return { dir: mkdtemp(path.join(raiz, `${String(nombre).replace(/[^\w.-]+/g, '-')}-`)) }; } catch (e) {
+    return { problem: `no pude crear su carpeta temporal en ${raiz} (${e.code || e.message})` };
+  }
+}
+
+// Más que esto no se cuenta: una suite que deja tanto ya es roja, y contar no traba al corredor.
+const CUENTA_MAX = 100000;
+/** Lo que hay adentro de `dir`, entrada por entrada (archivos, carpetas y enlaces), con su ruta relativa. */
+function loQueHay(dir) {
+  const rutas = [];
+  const pendientes = [''];
+  while (pendientes.length && rutas.length < CUENTA_MAX) {
+    const rel = pendientes.shift();
+    let entradas = [];
+    try { entradas = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (_) { continue; }
+    entradas.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entradas) {
+      const r = rel ? path.join(rel, e.name) : e.name;
+      rutas.push(r);
+      if (e.isDirectory()) pendientes.push(r);
+    }
+  }
+  return rutas;
+}
+
+/**
+ * Juzga lo que dejó una suite en su carpeta temporal y la borra: `{ dejo, rutas, rojo, pideSalir, noBorrada }`. `dejo`
+ * es cuántas entradas quedaron, `rutas` las primeras cinco. Es roja si dejó algo y la línea de base (`base`, ruta de
+ * la suite → entradas) no la perdona con un número igual o mayor; `pideSalir` si está en la base y ya no deja nada.
+ * `noBorrada` es el motivo si la carpeta no se pudo borrar (el veredicto no cambia por eso). `rm` se inyecta.
+ */
+function juzgarLoQueQueda(dir, ruta, base, { rm = (d) => fs.rmSync(d, { recursive: true, force: true }) } = {}) {
+  const rutas = loQueHay(dir);
+  const permitidas = base && Number.isInteger(base[ruta]) ? base[ruta] : null;
+  let noBorrada = null;
+  try { rm(dir); } catch (e) { noBorrada = `${e.code || 'error'}: ${e.message}`; }
+  return {
+    dejo: rutas.length,
+    rutas: rutas.slice(0, 5),
+    rojo: rutas.length > 0 && !(permitidas !== null && permitidas >= rutas.length),
+    pideSalir: permitidas !== null && rutas.length === 0,
+    noBorrada,
+  };
+}
+
+/**
+ * La línea de base de lo que dejan las suites (`scripts/tests/fixtures/leftover-tmp-baseline.json`): `{ suites }`, ruta
+ * de la suite (la de suites.json) → entradas que deja hoy. Sin archivo, vacía. Ilegible o con otra forma, vacía y con
+ * `problem`: no perdona nada y se dice.
+ */
+function leerBaseDeLoQueQueda(archivo) {
+  let texto;
+  try { texto = fs.readFileSync(archivo, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { suites: {} };
+    return { suites: {}, problem: `no pude leer ${archivo} (${e.code || e.message})` };
+  }
+  let j;
+  try { j = JSON.parse(texto); } catch (e) { return { suites: {}, problem: `${archivo} no es JSON (${e.message})` }; }
+  const suites = j && typeof j.suites === 'object' && !Array.isArray(j.suites) ? j.suites : null;
+  if (!suites) return { suites: {}, problem: `${archivo} no trae «suites» con la ruta de cada suite y sus entradas` };
+  const mala = Object.entries(suites).find(([, n]) => !Number.isInteger(n) || n < 1);
+  if (mala) return { suites: {}, problem: `${archivo}: ${mala[0]} no tiene un número entero de entradas` };
+  return { suites };
 }
 
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
+  leerBaseDeLoQueQueda,
 };
 
 if (require.main === module) {

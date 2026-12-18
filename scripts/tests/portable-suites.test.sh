@@ -163,6 +163,16 @@ const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD] = proces
 // En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
 // herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
 const WIN = process.platform === 'win32';
+// La pieza común con que los corredores aíslan cada suite (scripts/lib/lab-home.js): su carpeta temporal propia y el
+// juicio de lo que deja ahí. Sin ella ninguna suite corre: cada una sale NO MEDIDA, con el motivo.
+let LAB = null;
+let LAB_FALTA = null;
+try { LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js')); } catch (e) {
+  LAB_FALTA = `no encontré scripts/lib/lab-home.js (${e.code || e.message}): es la pieza que le da a cada suite su carpeta temporal propia`;
+}
+// Lo que dejan hoy las suites en su carpeta temporal (la lista sólo baja): la que deja más es roja.
+const BASE_QUEDA = LAB ? LAB.leerBaseDeLoQueQueda(path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')) : { suites: {} };
+if (BASE_QUEDA.problem) console.log(`⚠️  suites-portables: la línea de base de lo que dejan las suites no se deja leer: ${BASE_QUEDA.problem} — no perdona nada`);
 const VOCABULARIO = ['az', 'engram', 'codegraph', 'codex', 'claude'];
 const FORMAS = ['', '.exe', '.cmd', '.bat', '.ps1'];
 let PATH_SUITES = BIN;
@@ -305,27 +315,33 @@ function escribirCobertura() {
     console.log(`suites-portables: cobertura de ${coberturaCuenta.procesos} proceso(s) de Node, ${coberturaAcumulada.size} archivo(s) del repo${coberturaCuenta.ilegibles ? `, ${coberturaCuenta.ilegibles} medición(es) ilegible(s)` : ''}${coberturaCuenta.sinMedir ? `, ${coberturaCuenta.sinMedir} suite(s) sin medir (no_coverage en suites.json)` : ''} → ${COBERTURA} (leerla llevó ${seg(coberturaCuenta.ms)})`);
   } catch (e) { console.log(`⚠️  suites-portables: no pude escribir la cobertura en ${COBERTURA} (${e.message})`); }
 }
-/** La HOME vacía de UNA suite: sólo los dos enlaces de instalación. Una por suite, así no se pisan entre sí. */
+/**
+ * La HOME vacía de UNA suite (sólo los dos enlaces de instalación) y su carpeta temporal propia: una por suite, así no se
+ * pisan entre sí. Sin carpeta temporal, `{ problem }`: la suite no corre.
+ */
 let nCasa = 0;
 function casaVacia() {
+  if (!LAB) return { problem: LAB_FALTA };
+  const carpeta = LAB.carpetaDeSuite(path.join(T, 'tmp'), `t${nCasa + 1}`);
+  if (carpeta.problem) return { problem: carpeta.problem };
+  const tmp = carpeta.dir;
   const h = path.join(CASA, `h${++nCasa}`);
   fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
   // en Windows, un enlace de carpeta sin permisos especiales es una «junction»
   const tipo = WIN ? 'junction' : undefined;
   if (HAY_SKILLS === '1') { fs.symlinkSync(SK, path.join(h, '.claude', 'agent-skills'), tipo); fs.symlinkSync(path.join(SK, 'agents'), path.join(h, '.claude', 'agents'), tipo); }
-  const tmp = path.join(T, 'tmp', `t${nCasa}`); fs.mkdirSync(tmp, { recursive: true });
   // Windows no arranca casi nada sin las variables del sistema (SystemRoot, ComSpec, PATHEXT…): ésas van como están; las
-  // de la carpeta de usuario y la temporal, a la HOME vacía de la suite (node lee la temporal de TEMP/TMP, no de TMPDIR)
+  // de la carpeta de usuario, a la HOME vacía de la suite. La temporal va abajo, con las tres variables en cualquier sistema
   const deWindows = WIN ? Object.assign(Object.fromEntries(['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS',
     'PROCESSOR_ARCHITECTURE', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'CommonProgramFiles', 'USERNAME', 'OS']
     .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
-  { TEMP: tmp, TMP: tmp, APPDATA: path.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h, 'AppData', 'Local'),
+  { APPDATA: path.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(h, 'AppData', 'Local'),
     HOMEDRIVE: h.slice(0, 2), HOMEPATH: h.slice(2),
     // Python en Windows escribe en cp1252 a un archivo o una tubería: los acentos salen rotos o tira un error
     PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }) : {};
-  return { home: h, env: {
+  return { home: h, tmp, env: LAB.entornoDeSuite({
     ...deWindows,
-    HOME: h, USERPROFILE: h, PATH: PATH_SUITES, TMPDIR: tmp, LANG: process.env.LANG || 'en_US.UTF-8',
+    HOME: h, USERPROFILE: h, PATH: PATH_SUITES, LANG: process.env.LANG || 'en_US.UTF-8',
     TYCON_PROFILE: '0', TYCON_GUIDES_DIR: RAIZ, TYCON_SKILLS_DIR: SK ? path.join(SK, 'skills') : '', TYCON_MAILBOX_JSON: path.join(h, 'no-hay-llave.json'),
     // la máquina vacía tampoco tiene navegador: Chrome sin sesión se queda colgado para siempre en una HOME sin perfil
     // (medido con dashboard-runs.test.sh); el caso que lo necesita sale NO MEDIDO, no se cuelga
@@ -333,13 +349,14 @@ function casaVacia() {
     // una suite que lance el corredor sobre su repo de juguete no anota en el registro de tiempos
     TYCON_SUITE_TIMES: 'off',
     // el instalador lanza de FONDO el chequeo de paridad, que en un clon deja su reporte en scripts/controls-bench/.bench/
-    // del árbol, a veces cuando la suite ya terminó: cada suite lo manda a su carpeta temporal (la foto del final lo controla)
-    TYCON_PARITY_BENCH_DIR: path.join(tmp, 'parity-bench'),
+    // del árbol, a veces cuando la suite ya terminó: cada suite lo manda a una carpeta del corredor fuera de la suya (lo
+    // que escribe tarde no se cuenta como suyo), que se borra con la del corredor al final
+    TYCON_PARITY_BENCH_DIR: path.join(T, 'parity', `t${nCasa}`),
     // sin el mantenimiento automático de git en los repos de juguete de las suites: git puede dejar de fondo un
     // empaquetado que se cruza con el clon que lo copia («failed to copy file … tmp_idx», visto en la CI de Linux). Lo
     // reciben las suites que heredan el entorno; las que arman el suyo lo ponen en su propia configuración de git.
     GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
-  } };
+  }, tmp) };
 }
 // Cuántas a la vez: la misma función que el portón (lib/suite-times.js), con TYCON_PORTABLE_PARALLEL y 4 en la CI;
 // la carga es la de antes de lanzar ninguna, la ajena. Sin la librería, 4 (o la variable) y se dice.
@@ -545,12 +562,13 @@ function siguiente() {
     if (e.raiz === 'agent-skills' && HAY_SKILLS !== '1') { noMedidas.push(e.ruta); console.log(`⏭ ${path.basename(e.ruta)} — agent-skills no está en esta máquina: NO MEDIDA (${(SK_WHY || 'sin motivo').trim()})`); continue; }
     const abs = path.join(raizDe(e), e.ruta);
     if (!fs.existsSync(abs)) { rojas.push(`${e.ruta} (no existe en disco)`); console.log(`❌ ${path.basename(e.ruta)} — no existe en disco`); continue; }
+    const casa = casaVacia();
+    if (casa.problem) { noMedidas.push(e.ruta); console.log(`⏭ ${path.basename(e.ruta)} — NO MEDIDA: ${casa.problem}`); continue; }
     vivos++;
     const ej = /\.js$/.test(e.ruta) ? (WIN ? process.execPath : 'node') : BASH_SUITES;
     const t0 = Date.now();
     let salida = '';
     let agotado = false;
-    const casa = casaVacia();
     // una suite con `no_coverage` en suites.json corre sin medir: es una prueba de tiempos que la medición vuelve lenta
     if (V8 && e.no_coverage) coberturaCuenta.sinMedir++;
     const dirCobertura = V8 && !e.no_coverage ? path.join(T, 'v8', path.basename(casa.home)) : null;
@@ -585,6 +603,13 @@ function siguiente() {
       avisarGuardian('-', p.pid);
       vivos--;
       try { fs.rmSync(casa.home, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
+      // Lo que dejó en su carpeta temporal: roja si deja algo que la línea de base no perdona. La cortada por el tope ya
+      // tiene su veredicto: lo que dejó se dice y no se juzga.
+      const queda = LAB.juzgarLoQueQueda(casa.tmp, e.ruta, BASE_QUEDA.suites);
+      if (queda.noBorrada) console.log(`⚠️  no pude borrar la carpeta temporal de ${e.ruta} (${casa.tmp}): ${queda.noBorrada} — no cuenta como limpia; el resultado de la suite no cambia`);
+      const dejo = queda.rojo && !agotado ? `dejó ${queda.dejo} entradas en su carpeta temporal: ${queda.rutas.join(', ')}${queda.dejo > queda.rutas.length ? ' …' : ''}` : null;
+      if (agotado && queda.dejo) console.log(`   ${e.ruta} cortada por el tope: dejó ${queda.dejo} entradas, no se juzgan`);
+      if (queda.pideSalir && !agotado) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
@@ -598,6 +623,10 @@ function siguiente() {
         rojas.push(`${e.ruta} (en la CI, ${sinMedir.length} caso(s) pendiente(s) que no midieron) — ${primero}`);
         console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
         avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
+      } else if (code === 0 && !agotado && dejo) {
+        rojas.push(`${e.ruta} (${dejo})`);
+        console.log(`❌ ${b} — ${dejo} (${seg(Date.now() - t0)})`);
+        avance(`❌ ${b} — ${dejo}`);
       } else if (code === 0 && !agotado) {
         verdes++;
         const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
@@ -615,9 +644,9 @@ function siguiente() {
         console.log(l);
         avance(l);
       } else {
-        const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
+        const motivo = (agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
-            : `exit ${code}`;
+            : `exit ${code}`) + (dejo ? `; además ${dejo}` : '');
         // Los renglones de falla de la suite (los de sus casos rojos), además de la cola: en una suite de mil casos, las
         // últimas ocho líneas son casos verdes y el conteo, y el registro de la CI decía sólo «exit 1» (T-954). Las
         // marcas: ❌ y «MAL  —» de las suites de bash, ✖ y ✗ de las de node, «not ok» de TAP (sin los # TODO ni # SKIP).

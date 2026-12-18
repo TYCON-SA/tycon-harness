@@ -280,6 +280,9 @@ function toyPortables(extra = 0) {
   const root = tmp('suite-workers-port-');
   fs.mkdirSync(path.join(root, 'scripts', 'tests'), { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
+  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
   fs.symlinkSync(path.join(ROOT, 'skills'), path.join(root, 'skills'));
   const bash = Array.from({ length: 2 + extra }, (_, i) => `p${i + 2}.test.sh`);
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [

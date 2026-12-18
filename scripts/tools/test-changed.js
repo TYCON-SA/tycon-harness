@@ -628,6 +628,21 @@ function runAll(opts, d) {
   } finally {
     if (suelta) { try { suelta(); } catch (_) { /* el registro se descarta con el proceso */ } }
   }
+  // En el camino corto, una suite roja que ya estaba roja antes del cambio (en la foto nocturna o en la base) avisa y no
+  // frena: el juez es el mismo de la puerta (inherited-reds.js). La que sólo falla en la rama, sigue frenando; si el juez
+  // no decide, el rojo frena como siempre.
+  const deSuite = rojas.filter((r) => r.sola !== false);
+  if (opts.lane && deSuite.length && d.inheritedReds) {
+    const j = d.inheritedReds(deSuite);
+    if (j.code === 0 || j.code === 1) {
+      const viejas = new Set((j.inherited || []).filter((s) => s.measured_on === 'snapshot' || s.measured_on === 'base').map((s) => s.ruta));
+      for (const r of deSuite.filter((x) => viejas.has(x.ruta))) {
+        rojas.splice(rojas.indexOf(r), 1);
+        say(`🟡 ${r.ruta} ya estaba roja antes del cambio — avisa, no frena`);
+      }
+      for (const l of j.lines || []) say(`   ${l}`);
+    } else say(`🟡 test-changed: el juez de los rojos heredados no decidió (salió ${j.code}): lo rojo frena como siempre${(j.lines || []).length ? ` — ${j.lines[j.lines.length - 1]}` : ''}`);
+  }
   cuenta.red = rojas.length;
   for (const r of rojas) {
     say(`❌ ${r.ruta}`);
@@ -822,6 +837,35 @@ function realDeps(repo, env) {
       if (cut) return { code: 77, red, green, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, green, notMeasured, message: last };
+    },
+    // El juez de la puerta sobre las suites rojas del camino corto: `{ code, lines, inherited: [{ ruta, measured_on }] }`.
+    // Arma un resumen como el del corredor de la puerta (cada roja con su entrada de suites.json y sus casos rojos) y lo
+    // juzga. Sin el juez en el árbol, 10: no decide y lo rojo frena.
+    inheritedReds: (reds) => {
+      const lib = path.join(repo, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+      let ir;
+      let failedCases = () => [];
+      try { ir = require(path.join(lib, 'inherited-reds.js')); } catch (e) { return { code: 10, lines: [`no encontré el juez de los rojos heredados (${e.code || e.message})`], inherited: [] }; }
+      try { ({ failedCases } = require(path.join(lib, 'run-suites-json.js'))); } catch (_) { /* sin los casos, el juez compara por suite */ }
+      let lista = [];
+      try { lista = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8')).suites || []; } catch (_) { /* sin entrada, la falla no se mide en la base */ }
+      const dir = fs.mkdtempSync(path.join(tmpRoot, 'heredados-'));
+      try {
+        const resumen = path.join(dir, 'resumen.json');
+        const fallas = reds.map((r) => {
+          const e = lista.find((x) => x && x.ruta === r.ruta);
+          return { ruta: r.ruta, casos: failedCases(r.tail || ''), ...(e ? { entrada: { raiz: e.raiz, ruta: e.ruta } } : {}) };
+        });
+        fs.writeFileSync(resumen, JSON.stringify({ fallas, ausentes: [] }));
+        const res = ir.apply(repo, resumen);
+        let suites = [];
+        try { suites = (JSON.parse(fs.readFileSync(resumen, 'utf8')).inherited || {}).suites || []; } catch (_) { /* sin heredadas */ }
+        return { code: res.code, lines: res.lines || [], inherited: suites.map((s) => ({ ruta: (s.entrada && s.entrada.ruta) || s.ruta, measured_on: s.measured_on })) };
+      } catch (e) {
+        return { code: 2, lines: [`el juez de los rojos heredados falló (${e.message})`], inherited: [] };
+      } finally {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* se va con la carpeta de la corrida */ }
+      }
     },
     runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
