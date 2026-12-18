@@ -393,6 +393,7 @@ const LL = '-'.repeat(2);
 const DIR = CATALOGO.split('/')[0];
 const ARCH = CATALOGO.split('/').slice(1).join('/');
 const muchos = (n, s = 'true; ') => Array.from({ length: n }, () => s).join('');
+const distintas = (n) => Array.from({ length: n }, (_, i) => `X=${i}; f; `).join('');
 
 test('ParallelPlantilla — la opción que arma un archivo con los datos escribe su destino (T-1381)', (t) => {
   const m = mundo(t);
@@ -670,6 +671,524 @@ test('ParallelReemplazoPropio — un reemplazo que el freno no sabe calcular dej
     // con la opción que suma reemplazos, los de siempre se leen como siempre
     `parallel ${LL}plus wc -l {} ::: ${CATALOGO}`,
     `parallel ${LL}plus rm {.}.bak ::: guides/a.md`,
+  ], 0);
+});
+
+// ── los huecos que dejó el pase de T-1381..T-1385 (T-1406..T-1423) ─────────────────────────────────────────────
+
+const lista = (n, p) => Array.from({ length: n }, (_, i) => `${p}${i}`).join(' ');
+const funciones = (n) => Array.from({ length: n }, (_, i) => `f${i}() { true; }; `).join('');
+// una barra que abre una expresión regular de verdad y esconde la escritura del catálogo en un comentario aparente
+const ESCONDIDA = `/'/; require('fs').writeFileSync(/* el archivo de datos */ "${CATALOGO}" /* de prueba */, '{}'); // '`;
+
+test('ProgramaPorEntrada_DivisionOExpresion — tras un ) o un ] decide lo que sigue, también en el renglón siguiente (T-1406)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // el `)` que cierra la cabeza de un if, un while o un for: la barra abre una expresión regular
+    porEntrada('node -', `if (1) ${ESCONDIDA}`),
+    porEntrada('node -', `while (0) ${ESCONDIDA}`),
+    porEntrada('node -', `for (;0;) ${ESCONDIDA}`),
+    porEntrada('node -', 'if (1)', ESCONDIDA),
+    porEntrada('node -', 'let a = [4]; if (a[0])', ESCONDIDA),
+    // un renglón que termina en `)` o `]` sin operador: la barra del siguiente puede ser una división o una expresión
+    porEntrada('node -', 'let a = [4]; (a[0])', ` / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+    porEntrada('node -', 'let a = [4]; a[0]', ` / '/'; require('fs').writeFileSync("${CATALOGO}", '{}'); // el archivo de datos '`),
+  ], 2);
+  todos(m, [
+    // gemelos: una división de verdad en el renglón siguiente, con el catálogo nombrado en una oración
+    porEntrada('node -', 'let a = [4]; let x = a[0]', ` / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+    porEntrada('node -', 'let a = [4]; let x = (a[0])', ` / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+    porEntrada('node -', 'let a = [4]; let x = f(a[0])', ` / 2; console.log('El catálogo ${CATALOGO} es una guía de ayuda');`),
+  ], 0);
+});
+
+test('FindQueLlega — lo que encuentra un find y le llega a un escritor por una sustitución o un read (T-1407)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `rm $(find . -path '*tycon/production*')`,
+    `rm $(find . -name '${ARCH}')`,
+    `F=$(find . -name '${ARCH}'); rm $F`,
+    `find . -path '*tycon/production*' | while read f; do rm "$f"; done`,
+    `find . -path './${DIR}/*' | while read f; do rm "$f"; done`,
+    `find . -name '${ARCH}' | while read f; do rm "$f"; done`,
+    `while read f; do rm "$f"; done < <(find . -name '${ARCH}')`,
+    `find . -name '${ARCH}' -print0 | xargs -0 rm`,
+  ], 2);
+  todos(m, [
+    `find . -name 'a.md' | while read f; do rm "$f"; done`,
+    `find . -path './guides/*' | while read f; do rm "$f"; done`,
+    `find . -path '*tycon/production*' | while read f; do cat "$f"; done`,
+    `rm $(find guides -name 'a.md')`,
+  ], 0);
+});
+
+test('EscapesImpresos — printf %b y echo -e leen \\xHH y \\0NNN como el shell (T-1409)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `printf -v g %b '\\x2etycon/production.json'; rm $g`,
+    `printf -v g %b '\\056tycon/production.json'; rm "$g"`,
+    `printf %b '\\x2etycon/production.json' | xargs rm`,
+    `echo -e '\\x2etycon/production.json' | xargs rm`,
+    `echo -e '\\0056tycon/production.json' | xargs rm`,
+    // en el formato de printf también `\u` y `\U`, y lo que imprime una sustitución (revisión de Fable)
+    `printf '\\u002etycon/production.json\\n' | xargs rm`,
+    `printf '\\U0000002etycon/production.json\\n' | xargs rm`,
+    `rm $(printf '\\x2etycon/production.json')`,
+    `rm $(printf '\\056tycon/production.json')`,
+    `x=$(printf '\\x2etycon/production.json'); rm $x`,
+    `rm $(echo -e '\\x2etycon/production.json')`,
+  ], 2);
+  todos(m, [
+    `printf %b '\\x2etycon/production.json' | xargs cat`,
+    `echo -e 'guides/a.md' | xargs rm`,
+    `rm $(printf '\\x2eguides/a.md')`,
+    `cat $(printf '\\x2etycon/production.json')`,
+    `echo "$(printf '\\x2etycon/production.json')"`,
+  ], 0);
+});
+
+test('EntradaPorDescriptorYNombreIndirecto — coproc por su variable y ${!g} con un elemento (T-1410)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `coproc C { echo ${CATALOGO}; }; xargs rm <&\${C[0]}`,
+    `coproc C { git ls-files ${DIR}; }; xargs rm <&\${C[0]}`,
+    `a=(${CATALOGO}); g='a[0]'; rm "\${!g}"`,
+    `a[0]=${CATALOGO}; g='a[0]'; rm \${!g}`,
+  ], 2);
+  todos(m, [
+    `coproc C { echo guides/a.md; }; xargs rm <&\${C[0]}`,
+    `a=(${CATALOGO}); g='a[0]'; cat "\${!g}"`,
+    // bash da el NOMBRE de la variable a la que apunta una referencia, no su valor
+    `f=${CATALOGO}; declare -n r=f; echo \${!r}`,
+  ], 0);
+});
+
+test('ParallelSinSeparador — {} es el dato aunque llegue por la tubería o por -a, con su carpeta de trabajo y su plantilla (T-1411)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `echo ${ARCH} | parallel rm ${DIR}/{}`,
+    `echo ${ARCH} | parallel 'cd ${DIR}; rm {}'`,
+    `echo ${ARCH} | parallel ${LL}wd ${DIR} rm {}`,
+    `parallel -a <(echo ${ARCH}) rm ${DIR}/{}`,
+    `parallel -a <(echo ${ARCH}) 'cd ${DIR}; rm {}'`,
+    `parallel ${LL}wd ${DIR} -a <(echo ${ARCH}) rm {}`,
+    `parallel rm ${DIR}/{} :::: <(echo ${ARCH})`,
+    `parallel ${LL}tmpl x={}/${ARCH} true ::: ${DIR}`,
+    `echo ${DIR} | parallel ${LL}tmpl x={}/${ARCH} true`,
+    `xargs -a <(echo ${CATALOGO}) rm`,
+    // el dato trae la mitad del nombre y el argumento el resto (revisión de Fable)
+    `echo ${DIR}/production | parallel rm {}.json`,
+    `echo ${DIR}/production | xargs -I{} rm {}.json`,
+    `echo ${DIR}/production | xargs -I@ rm "@.json"`,
+    `echo production | parallel rm ${DIR}/{}.json`,
+  ], 2);
+  todos(m, [
+    'parallel -a <(echo a.md) rm guides/{}',
+    'echo a.md | parallel rm guides/{}',
+    'echo guides/a | parallel rm {}.md',
+    'echo guides/a | xargs -I{} rm {}.md',
+    `echo ${DIR}/production | parallel cat {}.json`,
+    `parallel ${LL}tmpl x={}/a.md true ::: guides`,
+    'xargs -a <(echo guides/a.md) rm',
+  ], 0);
+});
+
+test('FuncionesLlamadas — una función que escribe, llamada por donde se la llame (T-1412)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `f() { rm "$L"; }; L=$(git ls-files ${DIR}); ( f )`,
+    `f() { rm "$L"; }; L=$(git ls-files ${DIR}); { f; }`,
+    `f() { rm "$L"; }; L=$(git ls-files ${DIR}); x=$(f)`,
+    `f() { rm "$L"; }; g() { f; }; L=$(git ls-files ${DIR}); g`,
+    `f() { rm "$L"; }; trap f EXIT; L=$(git ls-files ${DIR})`,
+    `f() { read y; rm "$y"; }; f <<< ${CATALOGO}`,
+    `f() { read y; rm "$y"; }; git ls-files ${DIR} | f`,
+    `f() { xargs rm; }; git ls-files ${DIR} | f`,
+    `f() { read y; rm "$y"; }; f < <(git ls-files ${DIR})`,
+    `f() ( case a in a) rm "$L";; esac ); L=$(git ls-files ${DIR}); f`,
+    nl("f() { # it's a comment", ` rm "$L"; }; L=$(git ls-files ${DIR}); f`),
+    `f() { echo ${CATALOGO}; }; rm $(f)`,
+    `f() { echo ${CATALOGO}; }; f | xargs rm`,
+    `f() { rm "$L"; f; }; L=$(git ls-files ${DIR}); f`,
+    // el texto de una trampa corre al terminar, con las variables de entonces
+    `trap 'rm ${CATALOGO}' EXIT`,
+    `L=${CATALOGO}; trap 'rm $L' EXIT`,
+    `trap 'rm $L' EXIT; L=${CATALOGO}`,
+    `trap 'rm "$L"' EXIT; L=$(git ls-files ${DIR})`,
+  ], 2);
+  todos(m, [
+    'f() { rm "$L"; }; L=$(git ls-files guides); ( f )',
+    'f() { read y; rm "$y"; }; f <<< guides/a.md',
+    `f() { read y; cat "$y"; }; git ls-files ${DIR} | f`,
+    'f() { echo guides/a.md; }; rm $(f)',
+    'f() { f; }; f',
+    `trap 'rm -f /tmp/x' EXIT; L=${CATALOGO}; cat $L`,
+  ], 0);
+});
+
+test('TopesComoTextoSinLeer — lo que pasa un tope se juzga, no se descarta (T-1413)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `${funciones(260)}g() { rm "$L"; }; L=$(git ls-files ${DIR}); g`,
+    // más de 64 llamadas distintas (cada una con otra X): la de g se juzga sin leer, con el valor de su L
+    `f() { true; }; ${distintas(70)}g() { rm "$L"; }; L=$(git ls-files ${DIR}); g`,
+    `for f in ${CATALOGO}; do ${muchos(70)}echo $f; done | xargs rm`,
+    `parallel rm {1}/{2} ::: ${DIR} ${lista(8, 'x')} ::: ${ARCH} ${lista(8, 'y')}`,
+    `L="${muchos(17, '$(echo a)')}$(git ls-files ${DIR})"; rm $L`,
+    `echo ${lista(70, 'a')} ${CATALOGO} | xargs rm`,
+    // la trampa 17 se juzga al final, con la L que se puso después de ella
+    `${muchos(16, "trap 'true' EXIT; ")}trap 'rm $L' EXIT; L=${CATALOGO}`,
+    // y con la función que llama definida después, con su variable
+    `${muchos(16, "trap 'true' EXIT; ")}trap 'g' EXIT; g() { rm "$L"; }; L=$(git ls-files ${DIR})`,
+  ], 2);
+  todos(m, [
+    `${funciones(260)}g() { rm "$L"; }; L=$(git ls-files guides); g`,
+    `for f in guides/a.md; do ${muchos(70)}echo $f; done | xargs rm`,
+    `parallel rm {1}/{2} ::: guides ${lista(8, 'x')} ::: a.md ${lista(8, 'y')}`,
+    `L="${muchos(17, '$(echo a)')}$(git ls-files guides)"; rm $L`,
+    `echo ${lista(70, 'a')} guides/a.md | xargs rm`,
+    `f() { true; }; ${distintas(70)}g() { rm "$L"; }; L=$(git ls-files guides); g`,
+    `${muchos(16, "trap 'true' EXIT; ")}trap 'rm $L' EXIT; L=guides/a.md`,
+    `${muchos(16, "trap 'true' EXIT; ")}trap 'g' EXIT; g() { rm guides/a.md; }`,
+  ], 0);
+});
+
+test('LecturaDeCuerposConReloj — muchas llamadas a una cadena de funciones dentro de un bash -c anidado no matan al freno', (t) => {
+  const m = mundo(t);
+  // 10 variables largas, 40 funciones que se llaman dos veces cada una y 150 llamadas: sin el estado de cada variable
+  // calculado una vez por lectura y sin mirar el reloj, tardaba de 14 s a más de 50 s (si el gancho muere, el comando corre)
+  const vars = Array.from({ length: 10 }, (_, i) => `V${i}=out/${'a'.repeat(400)}${i}; `).join('');
+  const fns = Array.from({ length: 40 }, (_, i) => `g${i}(){ echo ${Array.from({ length: 10 }, (_, j) => `$V${(i + j) % 10}`).join(' ')} <(g${i + 1}) <(g${i + 1}); }; `).join('') + 'g40(){ echo x; }; ';
+  const llamadas = Array.from({ length: 150 }, (_, i) => `echo $(g${i % 3}) `).join('');
+  const t0 = Date.now();
+  todos(m, [`bash -c 'bash -c "${vars}${fns}${llamadas}"'`], 0);
+  assert.ok(Date.now() - t0 < 12000, `tardó ${Date.now() - t0} ms`);
+  // detrás de 600 llamadas, un eval con el nombre armado por partes: leer los cuerpos no se come el reloj ni el presupuesto
+  // de expansiones del resto del comando (pasaba en 2,5 s; main lo frena)
+  const muchas = Array.from({ length: 600 }, (_, i) => `echo $(g${i % 40}) x${i}; `).join('');
+  const partes = 'A=.ty; B=con; C=produc; D=tion; E=.json; ';
+  const gemelo = 'A=gui; B=des; C=a; D=.m; E=d; ';
+  const nido = (s) => `bash -c 'bash -c "${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"'`;
+  todos(m, [
+    nido(`${vars}${fns}${muchas}${partes}eval "rm $A$B/$C$D$E"`),
+    `${vars}${fns}${muchas}${partes}eval "rm $A$B/$C$D$E"`,
+    // el cuerpo que escribe se lee pasado el tiempo de leer funciones: juzgado sin leer, con los valores del momento
+    nido(`f() { eval "rm $A$B/$C$D$E"; }; ${vars}${fns}${muchas}${partes}f`),
+    nido(`f() { rm "$A$B/$C$D$E"; }; ${vars}${fns}${muchas}${partes}f`),
+    nido(`f() { A=.ty; B=con; C=produc; D=tion; E=.json; eval "rm $A$B/$C$D$E"; }; ${vars}${fns}${muchas}f`),
+  ], 2);
+  todos(m, [
+    nido(`${vars}${fns}${muchas}${gemelo}eval "rm $A$B/$C$D$E"`),
+    `${vars}${fns}${muchas}${gemelo}eval "rm $A$B/$C$D$E"`,
+    nido(`f() { eval "rm $A$B/$C$D$E"; }; ${vars}${fns}${muchas}${gemelo}f`),
+    nido(`f() { rm "$A$B/$C$D$E"; }; ${vars}${fns}${muchas}${gemelo}f`),
+  ], 0);
+});
+
+test('XargsCortaSuEntrada — con -I sin la marca, -0 o -d, una frase que nombra el catálogo no es un archivo (T-1422)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `echo "see ${CATALOGO}" | xargs -I{} touch /tmp/x`,
+    `echo "see ${CATALOGO}" | xargs -0 touch /tmp/x`,
+    `printf 'see ${CATALOGO}\\n' | xargs -d '\\n' -I{} echo hola`,
+    `printf 'see ${CATALOGO}\\n' | xargs -d '\\n' rm`,
+    `xargs -0 touch /tmp/x <<< "see ${CATALOGO}"`,
+    `echo "'${CATALOGO}'" | xargs cat`,
+    `echo "'guides/a.md'" | xargs rm`,
+  ], 0);
+  todos(m, [
+    `echo ${CATALOGO} | xargs -I{} rm {}`,
+    `echo "see ${CATALOGO}" | xargs rm`,
+    `printf '${CATALOGO}\\0' | xargs -0 rm`,
+    `printf 'a\\n${CATALOGO}\\n' | xargs -d '\\n' rm`,
+    `printf '${CATALOGO}\\n' | xargs -d'\\n' rm`,
+    `printf '${CATALOGO}\\n' | xargs ${LL}delimiter='\\n' rm`,
+    `printf '${CATALOGO}\\n' | xargs -d "$D" rm`,
+    `printf 'x,${CATALOGO},y' | xargs -d , rm`,
+    `printf 'x\\t${CATALOGO}\\ty' | xargs -d '\\t' rm`,
+    // sin -0 ni -d, xargs saca las comillas y las barras de lo que lee
+    `echo "'${CATALOGO}'" | xargs rm`,
+    `echo '"${CATALOGO}"' | xargs -I{} rm {}`,
+    `echo '${DIR}\\/${ARCH}' | xargs rm`,
+    `xargs rm <<< "'${CATALOGO}'"`,
+    `xargs rm < <(echo "'${CATALOGO}'")`,
+    `printf '%s\\n' "'${CATALOGO}'" | xargs rm`,
+  ], 2);
+});
+
+test('PrintfVSobreSiMisma — printf -v v con v de una sustitución (T-1423)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `v=$(echo .); printf -v v "%s/%s" "$v" ${CATALOGO}; rm "$v"`,
+    `v=.; printf -v v "%s/%s" "$v" ${CATALOGO}; rm "$v"`,
+  ], 2);
+  todos(m, [`v=$(echo .); printf -v v "%s/%s" "$v" guides/a.md; rm "$v"`], 0);
+});
+
+// ── lo que encontraron los revisores del arreglo ────────────────────────────────────────────────
+
+// una división que el lector toma por una expresión regular corre las comillas: el catálogo queda dentro de lo que parece
+// una oración. JavaScript válido que escribe el catálogo
+const CORRIDA = `/ 2 + "'/".length; f = require('fs'); f.writeFileSync('${CATALOGO}', 'es una prueba muy seria') // "`;
+const SUMA_LARGA = Array.from({ length: 2100 }, () => '1').join('+');
+const ORACION = `console.log('El catálogo ${CATALOGO} es una guía de ayuda');`;
+
+test('ProgramaPorEntrada_BarraDudosa — una / que el lector no sabe leer no deja una oración detrás', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // el `(` del `)` lejos (más de 4000 caracteres) o con un comentario de html en el camino
+    porEntrada('node -', `x = (${SUMA_LARGA}) ${CORRIDA}`),
+    porEntrada('node -', `x = (1 /* --> */ + 1) ${CORRIDA}`),
+    porEntrada('node -', `x = (1 + "<!--".length) ${CORRIDA}`),
+    // detrás de una `}`: el fin de un bloque o de un objeto
+    porEntrada('node -', `x = {a: 1} ${CORRIDA}`),
+    // en el renglón siguiente a un renglón que termina en un operando
+    porEntrada('node -', `x = (${SUMA_LARGA})`, CORRIDA),
+    porEntrada('node -', 'x = (1+1)', CORRIDA),
+    porEntrada('node -', `x = [${SUMA_LARGA}][0]`, CORRIDA),
+    porEntrada('node -', 'x = y // nota', CORRIDA),
+    porEntrada('node -', 'x = "a"', CORRIDA),
+    porEntrada('node -', 'x = 1 <!-- (', CORRIDA),
+    // la cabeza de un if con un comentario o muchos blancos antes del `(`, o un comentario antes de la barra
+    porEntrada('node -', `if /**/ (1) ${ESCONDIDA}`),
+    porEntrada('node -', `if${' '.repeat(20)}(1) ${ESCONDIDA}`),
+    porEntrada('node -', `if (1) /* c */ ${ESCONDIDA}`),
+    // detrás de `throw` va una expresión
+    porEntrada('node -', `let c = 0; if (c) throw /'/; else {require('fs').writeFileSync("${CATALOGO}",'{}')} // '`),
+    porEntrada('node -', `let c = 0, x = 1; if (c) x instanceof /'/; else {require('fs').writeFileSync("${CATALOGO}",'{}')} // '`),
+    porEntrada('node -', `let c = 0; if (c) delete /'/; else {require('fs').writeFileSync("${CATALOGO}",'{}')} // '`),
+    porEntrada('node -', `let c = 0; if (c) new /'/; else {require('fs').writeFileSync("${CATALOGO}",'{}')} // '`),
+    // detrás de una división, otra barra abre una expresión regular
+    porEntrada('node -', `x = 4 / ${CORRIDA.replace('/ 2 + ', "/'/.lastIndex + ")}`),
+    // …y detrás del cierre de una expresión regular, aunque haya un comentario en el medio, es una división
+    porEntrada('node -', `x = /a/ /**/ ${CORRIDA}`),
+    porEntrada('node -', `x = /a/ /* c */ /* d */ ${CORRIDA}`),
+  ], 2);
+  todos(m, [
+    // gemelos: divisiones y expresiones regulares que el lector sí sabe leer, con el catálogo en una oración
+    porEntrada('node -', `x = 4 / 2; ${ORACION}`),
+    porEntrada('node -', `x = (1+1) / 2; ${ORACION}`),
+    porEntrada('node -', `let a = 6; if ((a) / 2 > 1) ${ORACION}`),
+    porEntrada('node -', `let s = 'a'; if (s) /re/.test(s); ${ORACION}`),
+    porEntrada('node -', 'const a = 1; // nota', `/x/.test('y'); ${ORACION}`),
+    porEntrada('node -', `let a = 6; if /* c */ ((a) / 2 > 1) ${ORACION}`),
+    porEntrada('node -', `let a = 6; let x = a /* c */ / 2; ${ORACION}`),
+    porEntrada('node -', `try { throw /x/ } catch (e) {} ${ORACION}`),
+    // una variable o una propiedad con el nombre de la palabra es un operando: lo que sigue es una división
+    porEntrada('node -', `let ainstanceof = 4; let x = ainstanceof / 2; ${ORACION}`),
+    porEntrada('node -', `let o = {delete: 4}; let x = o.delete / 2; ${ORACION}`),
+    porEntrada('node -', `let a = 8, b = 2; let x = a / b / 2; ${ORACION}`),
+    porEntrada('node -', `let x = /a/.source.length / 2; ${ORACION}`),
+    // una mención ANTES de la primera barra dudosa sigue contando como oración: sólo las de después dejan de contar
+    porEntrada('node -', ORACION, 'x = {a: 1} / 2 / 1;'),
+    porEntrada('node -', ORACION, `x = (${SUMA_LARGA}) / 2 / 1;`),
+    porEntrada('node -', ORACION, 'x = (1 /* --> */ + 1) / 2 / 1;'),
+  ], 0);
+});
+
+test('XargsMarcaArmada — la marca de -I armada con comillas o una variable no deja la entrada afuera', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `echo ${CATALOGO} | xargs -I@@ rm @"@"`,
+    `M=@; echo ${CATALOGO} | xargs -I@ rm "$M"`,
+    `echo ${CATALOGO} | xargs -I@ rm \\@`,
+    // con comillas, una barra o un `$` en el comando el freno no sabe si arman la marca: no descarta la entrada y frena,
+    // aunque el comando no la use (frena de más, a propósito)
+    `echo ${CATALOGO} | xargs -I@ rm "guides/a.md"`,
+  ], 2);
+  todos(m, [
+    `echo ${CATALOGO} | xargs -I@ rm guides/a.md`,
+    // con comillas y una entrada que no nombra nada protegido, pasa
+    'M=x; echo guides/a.md | xargs -I@ rm "$M"',
+    `echo guides/a.md | xargs -I@ rm "@"`,
+  ], 0);
+});
+
+test('FuncionesQueLlamanFunciones — lo que imprime una función que otra llama, a cualquier profundidad', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `g() { echo ${CATALOGO}; }; f() { g; }; rm $(f)`,
+    `h() { echo ${CATALOGO}; }; g() { h; }; f() { g; }; rm $(f)`,
+    `g() { echo ${CATALOGO}; }; f() { g; }; f | xargs rm`,
+    `g() { echo ${CATALOGO}; }; f() { echo $(g); }; rm $(f)`,
+    // la función que llama una sustitución del comando que entra a la tubería
+    `g() { echo ${CATALOGO}; }; echo $(g) | xargs rm`,
+    `g() { echo ${CATALOGO}; }; f() { echo "$(g)"; }; echo "$(f)" | xargs rm`,
+    // dentro del lazo, el if o el case que entra a la tubería, y por una variable
+    `g() { echo ${CATALOGO}; }; for i in 1; do g; done | xargs rm`,
+    `g() { echo ${CATALOGO}; }; while true; do g; break; done | xargs rm`,
+    `g() { echo ${CATALOGO}; }; case a in a) g;; esac | xargs rm`,
+    `g() { echo ${CATALOGO}; }; for i in 1; do echo $(g); done | xargs rm`,
+    `g() { echo ${CATALOGO}; }; x=$(g); echo "$x" | xargs rm`,
+    // por una redirección, un archivo de xargs o de parallel, un exec o un coproc
+    `g() { echo ${CATALOGO}; }; xargs rm < <(g)`,
+    `g() { echo ${CATALOGO}; }; xargs -a <(g) rm`,
+    `g() { echo ${CATALOGO}; }; parallel -a <(g) rm`,
+    `g() { echo ${CATALOGO}; }; exec 3< <(g); xargs rm <&3`,
+    'g() { echo ' + CATALOGO + '; }; coproc C { g; }; xargs rm <&${C[0]}',
+    `g() { echo ${CATALOGO}; }; f() { f; g; }; xargs rm < <(f)`,
+  ], 2);
+  todos(m, [
+    'g() { echo guides/a.md; }; for i in 1; do g; done | xargs rm',
+    'g() { echo guides/a.md; }; x=$(g); echo "$x" | xargs rm',
+    'g() { echo guides/a.md; }; xargs rm < <(g)',
+    'g() { echo guides/a.md; }; f() { f; g; }; xargs -a <(f) rm',
+    'g() { echo guides/a.md; }; echo $(g) | xargs rm',
+    `g() { echo ${CATALOGO}; }; echo $(g) | xargs cat`,
+    'g() { echo guides/a.md; }; f() { g; }; rm $(f)',
+    'g() { echo guides/a.md; }; f() { g; }; f | xargs rm',
+    'f() { g; }; g() { f; }; rm $(f)',
+    `g() { echo ${CATALOGO}; }; f() { g; }; cat $(f)`,
+  ], 0);
+});
+
+test('CadenasDeFunciones — funciones que se llaman por sustituciones, en ciclo o en cadena larga, no disparan el costo', (t) => {
+  const m = mundo(t);
+  const funciones = (n, cuerpo) => Array.from({ length: n }, (_, i) => `h${i}() { ${cuerpo(i, n)}; }; `).join('');
+  const t0 = Date.now();
+  // sin leer cada cuerpo una vez por consulta, estos tardaban de 47 s a más de 90 s (el freno se pasaba de su tiempo)
+  todos(m, [
+    `${funciones(6, (i, n) => `echo <(h${(i + 1) % n})`)}xargs rm < <(h0)`,
+    `${funciones(6, (i, n) => `h${(i + 1) % n}; echo <(h${(i + 2) % n})`)}xargs rm < <(h0)`,
+    `${funciones(40, (i) => `echo <(h${i + 1}) $(h${i + 1})`)}h40() { echo guides/a.md; }; xargs rm < <(h0)`,
+    `${funciones(40, (i) => `echo $(h${i + 1})`)}h40() { echo guides/a.md; }; h0 | xargs rm`,
+  ], 0);
+  assert.ok(Date.now() - t0 < 12000, `tardó ${Date.now() - t0} ms`);
+  // con el catálogo al final de la cadena, o en el ciclo, frena igual
+  todos(m, [
+    `${funciones(6, (i, n) => (i === 5 ? `echo ${CATALOGO}; ` : '') + `echo <(h${(i + 1) % n})`)}xargs rm < <(h0)`,
+    `${funciones(40, (i) => `echo <(h${i + 1}) $(h${i + 1})`)}h40() { echo ${CATALOGO}; }; xargs rm < <(h0)`,
+    `${funciones(40, (i) => `echo $(h${i + 1})`)}h40() { echo ${CATALOGO}; }; h0 | xargs rm`,
+    `${funciones(6, (i) => `echo $(h${i + 1}) $(h${i + 1})`)}h6() { echo ${CATALOGO}; }; rm $(h0)`,
+  ], 2);
+});
+
+test('FuncionesConElEstadoDeSuLlamada — una función se lee con las variables del momento en que la llaman', (t) => {
+  const m = mundo(t);
+  // `g` corre cuando `L` vale el catálogo, aunque después `f` le cambie el valor
+  todos(m, [
+    `f() { L=${CATALOGO}; echo $(g); L=guides/a.md; }; g() { echo $L; }; rm $(f)`,
+    `f() { L=${CATALOGO}; echo $(g); L=guides/a.md; }; g() { echo $(h); }; h() { echo $L; }; rm $(f)`,
+    `f() { L=guides/a.md; echo $(g); L=${CATALOGO}; echo $(g); }; g() { echo $L; }; rm $(f)`,
+  ], 2);
+  // …y lo que asigna el cuerpo no queda afuera: `$(f)` corre en una subshell
+  todos(m, [
+    `f() { L=x; echo y; }; L=${CATALOGO}; rm -f $(f); rm $L`,
+    `f() { L=x; echo y; }; L=${CATALOGO}; rm $(f) $L`,
+  ], 2);
+  todos(m, [
+    'f() { L=guides/a.md; echo $(g); L=guides/b.md; }; g() { echo $L; }; rm $(f)',
+    `f() { L=${CATALOGO}; echo $(g); L=guides/a.md; }; g() { echo $L; }; cat $(f)`,
+    `f() { L=${CATALOGO}; echo y; }; L=guides/a.md; rm -f $(f); rm $L`,
+  ], 0);
+});
+
+test('RevisionAntesDelPedido — formas que main frenaba y el arreglo dejaba pasar', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    // el `-J` del xargs de macOS pega la entrada al final aunque el comando no use la marca, y la corta en blancos
+    `printf '%s\\n' ${CATALOGO} | xargs -J % rm`,
+    `xargs -J % rm <<< ${CATALOGO}`,
+    `echo "x ${CATALOGO}" | xargs -J % rm %`,
+    // las llaves arman la marca de -I sin escribirla
+    `echo ${CATALOGO} | xargs -I{} rm {{,}}`,
+    `echo ${CATALOGO} | xargs -Iab rm a{,}b`,
+    // la misma función llamada otra vez con otro arreglo
+    'f() { rm "${A[@]}"; }; A=(); f; A=(.tycon/*.json); f',
+    `f() { rm "\${A[@]}"; }; A=(); f; A[0]=${CATALOGO}; f`,
+    `f() { rm "\${A[@]}"; }; A=(); f; A+=(${CATALOGO}); f`,
+    // un `f()` en un comentario o entre comillas no es una definición: la llamada de después corre
+    `f() { rm "$L"; }\nL=${CATALOGO}\n# luego f() borra\nf`,
+    `f() { rm "$L"; }; L=${CATALOGO}; echo "f()" \\\nx; f`,
+    // un `-path` de después de la acción no acota lo que la acción ya vio
+    "find .tycon -delete -path './guides/*'",
+    "find .tycon -exec rm {} + -path './guides/*'",
+    // ni un nombre de después de la escritura, ni el de después del `-print` que entra a una tubería
+    'find . -delete -name zzz',
+    'find . -delete -iname "zzz*"',
+    'find . -exec rm {} + -name zzz',
+    'find . -print0 -name zzz | xargs -0 rm',
+    'find . -exec echo {} \\; -name zzz | xargs rm',
+    'find . -fprint /dev/stdout -name zzz | xargs rm',
+    'find . -ok echo {} \\; -name zzz | xargs rm',
+    "find . -delete -regex '.*zzz'",
+    // con `-o`, la segunda rama borra lo suyo aunque la primera tenga otro nombre
+    'find . -name zzz -delete -o -name production.json -delete',
+    'find . -name zzz -exec rm {} + -o -name production.json -delete',
+    // una rama que escribe sin un nombre antes toma todo, aunque otra rama tenga uno
+    'find . -delete -o -name zzz',
+    'find . -print -o -name zzz | xargs rm',
+    'find . -name zzz -prune -o -print | xargs rm',
+    'find . \\( -name zzz -o -true \\) -delete',
+    'find . -name zzz -delete , -delete',
+    'find . -exec rm {} + -o -name zzz',
+    'find . ! -name zzz -delete -o -name yyy',
+    // frena de más, como main: el freno no lee la expresión de -regex
+    "find . -regex '.*zzz' -delete -o -name yyy -delete",
+    // el archivo de `--tmpl`, contado por posición como cuenta parallel
+    `parallel -N2 ${LL}tmpl x={2} echo ::: a ${CATALOGO}`,
+    `parallel -N2 ${LL}tmpl x={1}/{2} echo ::: .tycon production.json`,
+    `parallel -N2 ${LL}wd {1} ${LL}tmpl x={2} echo ::: .tycon production.json`,
+    // el nombre armado por posición en el trabajo 150, pasado el tope de 128
+    `parallel -N2 rm {1}{2} ::: ${lista(298, 'a')} .tyc on/production.json`,
+  ], 2);
+  todos(m, [
+    `echo ${CATALOGO} | xargs -I{} touch guides/x.md`,
+    'echo a.md | xargs -I{} rm guides/{{,}}',
+    "find . -path './guides/*' -delete",
+    'find . -name zzz -delete',
+    'find guides -print -name zzz -delete',
+    'find . -name zzz -print0 | xargs -0 rm',
+    'find . -name zzz -exec rm {} +',
+    'find . -name zzz -exec echo {} \\; | xargs rm',
+    'find . -name zzz -fprint /dev/stdout | xargs rm',
+    "find guides -regex '.*zzz' -delete",
+    'find . -name zzz -delete -o -name yyy -delete',
+    'find . -name zzz -delete -or -name yyy -delete',
+    'find . -name zzz -delete , -name yyy -delete',
+    "find . -path ./node_modules -prune -o -name '*.js' -print | xargs rm",
+    "find . \\( -name '*.bak' -o -name '*.tmp' \\) -delete",
+    'f() { rm "${A[@]}"; }; A=(guides/a.md); f; A=(guides/b.md); f',
+    'f() { rm "$L"; }\nL=guides/a.md\n# luego f() borra\nf',
+    'f() { rm "$L"; }; L=guides/a.md; echo "f()" \\\nx; f',
+    'printf "%s\\n" guides/a.md | xargs -J % rm',
+    `parallel -N2 ${LL}tmpl x={2} echo ::: a guides/a.md`,
+    `parallel -N2 ${LL}wd {1} ${LL}tmpl x={2} echo ::: guides a.md`,
+    `parallel -N2 rm {1}{2} ::: ${lista(298, 'a')} gui des/a.md`,
+  ], 0);
+});
+
+test('FindQueSigueEnlaces — con -L el -path no acota: un enlace de abajo puede llevar al catálogo', { skip: process.platform === 'win32' }, (t) => {
+  const m = mundo(t);
+  fs.symlinkSync('.tycon', path.join(m.repo, 'lnk'));
+  todos(m, [
+    "find -L . -path './lnk/*' -delete",
+    "find -L . -path './lnk/*' -exec rm {} +",
+    "find . -follow -path './lnk/*' -delete",
+    "find -HL . -path './lnk/*' -delete",
+    "find -LX . -path './lnk/*' -delete",
+    // frena de más, como main: con -L el freno no sabe qué enlaces hay debajo de guides
+    "find -L . -path './guides/*' -delete",
+  ], 2);
+  // opciones juntas sin L: no siguen enlaces, y el -path acota
+  todos(m, ["find . -path './guides/*' -delete", 'find -L guides -delete', "find -HX . -path './guides/*' -delete", 'find -HX guides -delete', 'find guides -follow -delete'], 0);
+});
+
+test('CamposPasadoElTope — pasado el campo 64, un campo con comillas que xargs saca también se juzga (T-1413)', (t) => {
+  const m = mundo(t);
+  todos(m, [`echo ${lista(70, 'a')} "x/.t'y'con/prod'u'ction.json" | xargs rm`], 2);
+  todos(m, [`echo ${lista(70, 'a')} "guides/a.md" | xargs rm`], 0);
+});
+
+test('GemelosQueNoEscriben — find, printf y echo sobre otra ruta siguen pasando (T-1407, T-1409)', (t) => {
+  const m = mundo(t);
+  todos(m, [
+    `F=$(find guides -name 'a.md'); rm $F`,
+    `while read f; do rm "$f"; done < <(find guides -name 'a.md')`,
+    `find guides -name 'a.md' -print0 | xargs -0 rm`,
+    `echo -e '\\0056guides/a.md' | xargs cat`,
+    `printf -v g %b '\\x2eguides/a.md'; rm $g`,
+    `printf -v g %b '\\x2etycon/production.json'; cat $g`,
   ], 0);
 });
 

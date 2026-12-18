@@ -131,6 +131,10 @@ const i = a.indexOf('--json');
 if (i >= 0) fs.writeFileSync(a[i + 1], JSON.stringify({ results: {} }));
 JS
   fake_js "${r}/scripts/publishing/spanish-names.js" spanish-names
+  # los escapes vencen: anota la llamada; las variantes escape* le ponen su salida y su exit
+  printf '%s\n' "require('fs').appendFileSync('.calls', 'escape-expiry ' + process.argv.slice(2).join(' ') + '\\n');" \
+    "const fs = require('fs'); if (fs.existsSync('escape-expiry-out')) { process.stdout.write(fs.readFileSync('escape-expiry-out', 'utf8')); process.exit(Number(fs.readFileSync('escape-expiry-exit', 'utf8'))); }" \
+    > "${r}/scripts/ci/check-escape-expiry.js"
   fake_js "${r}/scripts/publishing/detector.js" detector
   # la máquina limpia: imprime además las dos variables de su modo público
   printf '%s\n' 'echo "clean-machine $*" >> .calls' \
@@ -218,7 +222,7 @@ else no "T21 (d) las llamadas no son las esperadas: $(calls_of "${R}" | tr '\n' 
 lacks "T21 (d) no corre el detector" "${R}/.calls" "detector"
 lacks "T21 (d) sin --range no corre el freno de nombres" "${R}/.calls" "spanish-names"
 lacks "T21 (d) sin --clean-machine no corre la máquina limpia" "${R}/.calls" "clean-machine"
-has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 13 .js versionados · 0 no compilan"
+has "T21 (d) node --check mira sólo lo versionado (el .js roto sin versionar no cuenta)" "${R}.ci/1-node-check.log" "node-check: 14 .js versionados · 0 no compilan"
 # las suites que piden agent-skills: las tres, entre las portables y el banco, cada una en su HOME vacía
 is "T21 (d) corren las tres suites que piden exactamente agent-skills (diarias y semanales), y ninguna otra" \
   "suite-alpha suite-beta suite-weekly" "$(grep '^suite-' "${R}/.calls" | cut -d' ' -f1 | sort | tr '\n' ' ' | sed 's/ $//')"
@@ -248,23 +252,24 @@ done
 is "T21 (d) la salida de cada paso, la de cada suite y el reporte del banco quedan en TYCON_PUBLIC_CI_OUT" "" "${MISSING}"
 has "T21 (d) el archivo de cada suite trae SU salida" "${R}.ci/agent-skills-suites/arnes__tests__alpha.test.js.log" "alpha: salida de la suite"
 
-# con --range y --clean-machine: los trece pasos; sin TYCON_PUBLIC_CI_OUT, la carpeta temporal se nombra y existe
+# con --range y --clean-machine: los dieciséis pasos; sin TYCON_PUBLIC_CI_OUT, la carpeta temporal se nombra y existe
 variant green9
 ( cd "${T}/elsewhere" && TYCON_SKILLS_DIR="${T}/no-skills" bash "${SCRIPT}" --root "${R}" --range 'HEAD~1...HEAD' --clean-machine ) > "${R}.out" 2>&1; RC=$?
 is "T21 (d) todo verde con --range y --clean-machine sale 0" 0 "${RC}"
-is "T21 (d) los quince pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
-is "T21 (d) el resumen cuenta los quince" "✅ public-ci: 15 pasos verdes" "$(tail -n 1 "${R}.out")"
+is "T21 (d) los diecisiete pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces modeled-files escape-expiry spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T21 (d) el resumen cuenta los diecisiete" "✅ public-ci: 17 pasos verdes" "$(tail -n 1 "${R}.out")"
 has "T21 (d) bench-copied-deps sin su guion lo dice como aviso del pedido y sigue verde" "${R}.out" "::warning::⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"
+has "T21 (d) modeled-files sin su guion lo dice como aviso del pedido y sigue verde" "${R}.out" "::warning::⚠️ modeled-files: no pude medir: falta scripts/ci/modeled-files.js"
 is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el rango sobre la base, y la máquina limpia va al final" \
   "spanish-names --range HEAD~1...HEAD|repo-lint head=base staged=build/check.js version.json |clean-machine |" \
   "$(calls_of "${R}" | tail -n 3 | tr '\n' '|')"
 is "T21 (d) la copia de trabajo del pre-commit no queda" "" "$(git -C "${R}" worktree list | sed -n 2p)"
 lacks "T21 (d) tampoco con todas las opciones corre el detector" "${R}/.calls" "detector"
 OUT_DIR="$(sed -n 's/^public-ci: la salida de cada paso quedó en \(.*\)$/\1/p' "${R}.out")"
-if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/15-clean-machine.log" ]; then
+if [ -n "${OUT_DIR}" ] && [ -f "${OUT_DIR}/17-clean-machine.log" ]; then
   ok "T21 (d) sin TYCON_PUBLIC_CI_OUT la salida va a una carpeta temporal que el resumen nombra"
   # la máquina limpia corre en su modo PÚBLICO: pedida de forma explícita y sobre el repo de --root
-  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/15-clean-machine.log" \
+  has "T21 (d) la máquina limpia recibe TYCON_CLEAN_MACHINE=1 y TYCON_CLEAN_MACHINE_SOURCE=<raíz>" "${OUT_DIR}/17-clean-machine.log" \
     "TYCON_CLEAN_MACHINE=1 TYCON_CLEAN_MACHINE_SOURCE=${R}"
   rm -rf "${OUT_DIR}"
 else no "T21 (d) el resumen no nombra una carpeta con la salida de cada paso («${OUT_DIR}»): $(tail -n 3 "${R}.out" | tr '\n' ' ')"; fi
@@ -285,7 +290,7 @@ lacks "T21 (e) …sin un «::» entero (GitHub)" "${R}.out" "::error::"
 lacks "T21 (e) …ni un «##» entero (Azure)" "${R}.out" "##vso"
 # el único «::» permitido es el prefijo que pone el propio guion a los avisos del tamaño, al principio del renglón; el
 # texto que le sigue también va neutralizado
-if sed -e 's/^::warning::⚠️ control-size: /⚠️ control-size: /' -e 's/^::warning::⚠️ bench-copied-deps: /⚠️ bench-copied-deps: /' -e 's/^::warning::⚠️ fix-reproduces: /⚠️ fix-reproduces: /' "${R}.out" | grep -E '::|##' >/dev/null; then no "T21 (e) un «:::», «###» o un retorno de carro dejó un par entero"; else ok "T21 (e) …tampoco de a tres ni detrás de un retorno de carro"; fi
+if sed -e 's/^::warning::⚠️ control-size: /⚠️ control-size: /' -e 's/^::warning::⚠️ bench-copied-deps: /⚠️ bench-copied-deps: /' -e 's/^::warning::⚠️ fix-reproduces: /⚠️ fix-reproduces: /' -e 's/^::warning::⚠️ modeled-files: /⚠️ modeled-files: /' "${R}.out" | grep -E '::|##' >/dev/null; then no "T21 (e) un «:::», «###» o un retorno de carro dejó un par entero"; else ok "T21 (e) …tampoco de a tres ni detrás de un retorno de carro"; fi
 # el nombre del registro de una suite sale de suites.json del pedido: no arma una línea ni un comando de la CI
 variant weirdsuite; SKILLS_ENV=""
 node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.diarias.push({raiz:"arnes",ruta:"tests/x\n::warning::y.test.sh",requiere:["agent-skills"]});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/tests/suites.json"
@@ -404,7 +409,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 14 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 16 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
@@ -544,17 +549,34 @@ variant fixmissing; ( cd "${R}" && lab_git commit -q --amend -m "fix(algo): un a
 is "T29 un arreglo sin la herramienta sale 0" 0 "${RC}"
 has "T29 …lo dice como aviso del pedido" "${R}.out" "::warning::⚠️ fix-reproduces: no pude medir: falta scripts/tools/fails-on-base.js"
 has "T29 …y el paso sigue verde" "${R}.out" "✅ public-ci: fix-reproduces ("
+# T30 · escape-expiry (T-1484, T-1572): con --range recibe el rango; su aviso sube al pedido y su rojo es rojo
+variant escapes; run_ci --range 'HEAD~1...HEAD'
+has "T30 escape-expiry recibe el rango" "${R}/.calls" "escape-expiry --range HEAD~1...HEAD"
+variant escapewarn; printf '⚠️ escape-expiry: variable TYCON_A: vence pronto\n' > "${R}/escape-expiry-out"; printf '0' > "${R}/escape-expiry-exit"; commit_all "escape por vencer"
+run_ci --range 'HEAD~1...HEAD'
+has "T30 …el aviso de un escape por vencer sube como aviso del pedido" "${R}.out" "::warning::⚠️ escape-expiry: variable TYCON_A: vence pronto"
+has "T30 …y el paso sigue verde" "${R}.out" "✅ public-ci: escape-expiry ("
+variant escapered; printf '❌ escape-expiry: variable TYCON_A: venció\n' > "${R}/escape-expiry-out"; printf '1' > "${R}/escape-expiry-exit"; commit_all "escape vencido"
+run_ci --range 'HEAD~1...HEAD'
+is "T30 un escape vencido sale 1" 1 "${RC}"
+has "T30 …y el paso es rojo" "${R}.out" "❌ public-ci: escape-expiry — rojo (exit 1)"
+variant escapecant; printf 'escape-expiry: no pude correr: no pude leer scripts/lib/env-switches.json\n' > "${R}/escape-expiry-out"; printf '2' > "${R}/escape-expiry-exit"; commit_all "escape sin medir"
+run_ci --range 'HEAD~1...HEAD'
+is "T30 un control que no pudo correr sale 1" 1 "${RC}"
+has "T30 …y el paso es rojo, no verde" "${R}.out" "❌ public-ci: escape-expiry — rojo (exit 2)"
+variant escapenorange; run_ci
+lacks "T30 sin --range no corre" "${R}/.calls" "escape-expiry"
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T24 (a) · la corrida partida (TYCON_PUBLIC_CI_PART): checks + el banco + las partes de las suites = la corrida entera
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ELEVEN="${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine"
+ELEVEN="${SEVEN} bench-copied-deps fix-reproduces modeled-files escape-expiry spanish-names repo-lint version clean-machine"
 variant partchecks; export TYCON_PUBLIC_CI_PART=checks; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte checks, todo verde, sale 0" 0 "${RC}"
-is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate lint suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate lint suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces modeled-files escape-expiry spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
 lacks "T24 (a) …y no llama a las portables" "${R}/.calls" "portable-suites"
 lacks "T24 (a) …ni al banco" "${R}/.calls" "controls-bench"
 has "T24 (a) …y lo dice al arrancar" "${R}.out" "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench"
-is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 13 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
+is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 15 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
 STEPS_CHECKS="$(steps_of "${R}.out")"
 variant partbench; export TYCON_PUBLIC_CI_PART=controls-bench; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte del banco, todo verde, sale 0" 0 "${RC}"
@@ -570,7 +592,7 @@ is "T24 (a) …con su parte: TYCON_PORTABLE_SHARD=2/3, y nada más" "portable-su
 no_suite_ran "T24 (a) …sin las suites que piden agent-skills (van en checks)" "${R}/.calls"
 is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 1 pasos verdes (sólo la parte suites-2-of-3)" "$(tail -n 1 "${R}.out")"
 # shellcheck disable=SC2086
-is "T24 (a) checks, el banco y una parte de las suites son los trece pasos de la corrida entera, ninguno dos veces" \
+is "T24 (a) checks, el banco y una parte de las suites son los dieciséis pasos de la corrida entera, ninguno dos veces" \
   "$(printf '%s\n' ${ELEVEN} | LC_ALL=C sort | tr '\n' ' ')" "$(printf '%s\n' ${STEPS_CHECKS} ${STEPS_BENCH} $(steps_of "${R}.out") | LC_ALL=C sort | tr '\n' ' ')"
 variant partred; echo 'exit 4' >> "${R}/scripts/tests/portable-suites.test.sh"; commit_all "portables en rojo"
 export TYCON_PUBLIC_CI_PART=suites-1-of-1; run_ci; unset TYCON_PUBLIC_CI_PART
@@ -1123,6 +1145,15 @@ else
   altered "windows-bench en cada pedido @story-10.25 @ac-14" "windows-bench after-queue" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?)    if: .*\n/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
   altered "windows-bench en modo avisar @story-10.25 @ac-15" "windows-bench" 'return t.replace(/^(  windows-bench:\n(?:    .*\n)*?          TYCON_WINDOWS_PR_MODE: )block/m, "$1warn");'
   altered "el veredicto no espera al banco de Windows @story-10.25 @ac-14" "aggregate-job" 'return t.replace("windows-pr, windows-bench, quality", "windows-pr, quality");'
+  # el banco de Windows en el pedido, sólo avisando (T-1527)
+  altered "sin el banco del pedido" "windows-bench" 'return t.replace(/^  windows-bench-pr:\n(?:(?:    .*)?\n)*/m, "");'
+  altered "el banco del pedido sin una parte" "windows-bench" 'return t.replace(/^(  windows-bench-pr:\n(?:    .*\n)*?        scenario: \[.*), bench-6-of-6\]/m, "$1]");'
+  altered "el banco del pedido frena" "windows-bench" 'return t.replace("--mode warn\n          if ($LASTEXITCODE", "--mode block\n          if ($LASTEXITCODE");'
+  altered "el banco del pedido sale con el código del guion" "windows-bench" 'return t.replace(/(es un aviso; en la cola, windows-bench frena" \}\n) *exit 0\n/, "$1          exit $LASTEXITCODE\n");'
+  altered "el veredicto espera al banco del pedido" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, windows-bench-scope, windows-bench-pr, quality, coverage-xml]");'
+  altered "el banco del pedido corre sin mirar qué toca" "after-queue" 'return t.replace("    if: needs.windows-bench-scope.outputs.corre == \x27si\x27\n", "    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)\n");'
+  altered "la mirada del pedido también en la cola" "after-queue" 'return t.replace("    if: github.event_name == \x27pull_request\x27 && github.event.pull_request.draft != true\n", "    if: github.event.pull_request.draft != true\n");'
+  altered "la mirada del pedido sin la carpeta de Windows" "=shape" 'return t.replace("|\\.githooks/|scripts/tests/windows/|scripts/ci/windows-pr\\.js$)", "|\\.githooks/)");'
   altered "windows-pr en otra máquina" "windows-pr" 'return t.replace(/^(  windows-pr:\n(?:    .*\n)*?)    runs-on: windows-latest/m, "$1    runs-on: ubuntu-latest");'
   altered "windows-pr en modo avisar" "windows-pr" 'return t.replace("TYCON_WINDOWS_PR_MODE: block", "TYCON_WINDOWS_PR_MODE: warn");'
   altered "windows-pr sin el modo en la llamada" "windows-pr" 'return t.replace(/ --mode "\$env:TYCON_WINDOWS_PR_MODE"/, "");'
@@ -1429,6 +1460,43 @@ is "T30 en un pedido, quality salteado es rojo" 1 "$(QLT=skipped verdict false p
 is "T30 en la cola, quality salteado es rojo" 1 "$(QLT=skipped verdict false merge_group success success success)"
 is "T29 en la cola, windows-pr salteado es rojo" 1 "$(WPR=skipped verdict false merge_group success success success)"
 is "T29 en borrador, windows-pr salteado: rojo por el borrador, como siempre" 1 "$(WPR=skipped verdict true pull_request skipped skipped skipped)"
+
+# T32 · la mirada del banco del pedido (T-1527), sacada del ci.yml real y corrida con `bash -e` sobre un repo de juguete:
+#       el banco corre si el pedido toca un freno, un caso del banco o lo que el banco usa en Windows; no corre por una
+#       guía, una prueba ni el texto de una skill; y si no puede leer el cambio, corre (ante la duda, avisa)
+# 🔴 Falla con: un pedido que rompe un freno en Windows y no lo ve hasta la cola
+SSTEP="${T}/bench-scope-step.sh"
+awk '/^      - name: Lo que toca el pedido$/ { s = 1; next }
+  s && /^        run: \|$/ { r = 1; next }
+  r && /^          / { sub(/^          /, ""); print; next }
+  r { exit }' "${CI_YML}" > "${SSTEP}"
+SREPO="${T}/bench-scope-repo"
+sgit() { ${QCLEAN} git -c maintenance.auto=false -c gc.auto=0 -c user.name=lab -c user.email=lab@example.invalid -C "${SREPO}" "$@"; }
+# bench_scope <base a la vista: 1|0> <archivo que toca el pedido>... → «rc=<n> <lo que dejó en GITHUB_OUTPUT>»
+bench_scope() {
+  local base="$1" d="${T}/bench-scope-run" f
+  shift
+  rm -rf "${SREPO}" "${d}"; mkdir -p "${SREPO}" "${d}"
+  sgit init -q -b main
+  echo x > "${SREPO}/LEEME"; sgit add -A; sgit commit -q -m base
+  if [ "${base}" = 1 ]; then sgit update-ref refs/remotes/origin/main HEAD; fi
+  for f in "$@"; do mkdir -p "${SREPO}/${f%/*}"; echo y > "${SREPO}/${f}"; done
+  sgit add -A; sgit commit -q -m pedido
+  ( cd "${SREPO}" && BASE_REF=main GITHUB_OUTPUT="${d}/out" ${QCLEAN} bash -e "${SSTEP}" > "${d}/log" 2>&1 )
+  echo "rc=$? $(tr '\n' ' ' < "${d}/out" 2> /dev/null | sed 's/ $//')"
+}
+if [ -s "${SSTEP}" ]; then
+  is "T32 un pedido que toca un gancho corre el banco" "rc=0 corre=si" "$(bench_scope 1 guides/una.md scripts/hooks/un-freno.js)"
+  is "T32 un pedido que toca un caso del banco corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/controls-bench/cases/un-caso.json)"
+  is "T32 un pedido que toca la lista de huecos de Windows corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/tests/windows/known-gaps.json)"
+  is "T32 un pedido que toca el guion del banco en Windows corre el banco" "rc=0 corre=si" "$(bench_scope 1 scripts/ci/windows-pr.js)"
+  is "T32 un pedido que toca el código de una skill corre el banco" "rc=0 corre=si" "$(bench_scope 1 skills/tycon-pipeline/scripts/marker.js)"
+  is "T32 una guía y una prueba no corren el banco" "rc=0 corre=no" "$(bench_scope 1 guides/una.md scripts/tests/una.test.js)"
+  is "T32 el texto de una skill no corre el banco" "rc=0 corre=no" "$(bench_scope 1 skills/tycon-pipeline/SKILL.md)"
+  is "T32 sin la base a la vista, corre" "rc=0 corre=si" "$(bench_scope 0 guides/una.md)"
+else
+  no "T32 no encuentro el paso que mira lo que toca el pedido en ${CI_YML#${ROOT}/}"
+fi
 
 echo ""
 if [ "${FAILS}" -eq 0 ] && [ "${TOTAL}" -gt 0 ]; then echo "✅ public-ci.test: ${TOTAL} verificaciones verdes"; exit 0; fi

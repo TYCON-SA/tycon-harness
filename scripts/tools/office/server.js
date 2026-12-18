@@ -83,7 +83,7 @@ const EVENT_SETTLE_MS = 1000;
 const EXIT_PHOTO_WAIT_MS = 1000;
 const BACK_CHANNEL = 'la página mandó un mensaje: el canal de vuelta está cerrado';
 
-const numEnv = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; };
+const { waitTime } = require(path.join(ROOT, 'scripts', 'lib', 'wait-times.js'));
 const officeDirOf = (sdir) => path.join(sdir, 'office');
 const lockPathOf = (sdir) => path.join(officeDirOf(sdir), 'server.json');
 /** Cuánto vive el proceso: con el sitio, lo que duran las sesiones; sin él, lo que dura la página abierta. */
@@ -421,7 +421,7 @@ async function serve() {
   const dir = officeDirOf(sdir);
   const lockFile = lockPathOf(sdir);
   const holder = readLockFile(lockFile);
-  if (holder && holder.pid !== process.pid && await lockOwner(holder, numEnv('TYCON_OFFICE_OWNER_WAIT_MS', OWNER_WAIT_MS)) === 'office') {
+  if (holder && holder.pid !== process.pid && await lockOwner(holder, waitTime('office.owner_wait_ms', OWNER_WAIT_MS)) === 'office') {
     process.stderr.write(`${new Date().toISOString()} otra oficina está viva (pid ${holder.pid}): este proceso se va sin tocar el candado\n`);
     releaseStarting();
     return;
@@ -431,8 +431,8 @@ async function serve() {
   const testing = process.env.TYCON_OFFICE_TEST === '1';
   const token = crypto.randomBytes(16).toString('hex');
   const counters = { reads: 0, sends: 0, intervals: 0, prRefreshes: 0, topicRuns: 0, projectReads: 0, assignedReads: 0, probes: 0, rescues: 0 };
-  // cada cuánto se repasa lo vigilado por si el aviso del sistema no llegó; TYCON_OFFICE_WATCH_PROBE_MS lo cambia, y 0 lo apaga
-  const probeMs = process.env.TYCON_OFFICE_WATCH_PROBE_MS === '0' ? 0 : numEnv('TYCON_OFFICE_WATCH_PROBE_MS', WATCH_PROBE_MS);
+  // cada cuánto se repasa lo vigilado por si el aviso del sistema no llegó; office.watch_probe_ms lo cambia, y 0 lo apaga
+  const probeMs = waitTime('office.watch_probe_ms', WATCH_PROBE_MS, { allowZero: true });
   // en las pruebas, cada reloj que repite queda contado: el proceso no consulta cada tanto
   if (testing) {
     const every = global.setInterval;
@@ -526,7 +526,7 @@ async function serve() {
   };
   // en las pruebas, una de cada dos fotos tarda más en leerse: las lecturas desparejas de una máquina cargada
   const testSlowRead = async () => {
-    const ms = testing ? Number(process.env.TYCON_OFFICE_TEST_SLOW_READ_MS) : 0;
+    const ms = testing ? waitTime('office.test_slow_read_ms', 0) : 0;
     // lenta la lectura que sigue a una foto mandada en número par: dos fotos seguidas, una lenta y otra rápida
     if (ms > 0 && counters.sends % 2 === 0) await new Promise((r) => setTimeout(r, ms));
   };
@@ -538,7 +538,7 @@ async function serve() {
   let lastPhotoEndedAt = 0;
   // hay una foto pedida que espera ese descanso: la primera página que se abre la adelanta
   let resting = false;
-  const machineEveryMs = numEnv('TYCON_OFFICE_MACHINE_PHOTO_MS', MACHINE_PHOTO_MS);
+  const machineEveryMs = waitTime('office.machine_photo_ms', MACHINE_PHOTO_MS);
   const recompute = async () => {
     if (running) { again = true; return; }
     running = true;
@@ -584,7 +584,7 @@ async function serve() {
 
   // la lectura de los pedidos abiertos, al día mientras alguien mira: en las pruebas sólo corre el guion que ellas le den
   const prRefresher = testing ? process.env.TYCON_OFFICE_PR_REFRESH : path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js');
-  const prEveryMs = numEnv('TYCON_OFFICE_PR_PHOTO_MS', PR_PHOTO_MS);
+  const prEveryMs = waitTime('office.pr_photo_ms', PR_PHOTO_MS);
   let prTimer = null;
   let prRunning = false;
   const prPhotoAge = () => { try { return Date.now() - fs.statSync(path.join(sdir, 'stuck-prs-photo.json')).mtimeMs; } catch { return Infinity; } };
@@ -622,7 +622,7 @@ async function serve() {
   // las historias de los proyectos de la persona, de fondo, sólo mientras alguien mira y a lo sumo cada media hora: la foto no
   // la espera, lee lo que dejó la última. En las pruebas sólo corre el guion que ellas le den
   const projectsReader = testing ? process.env.TYCON_OFFICE_PROJECTS_READ : path.join(__dirname, 'project-stories.js');
-  const projectsEveryMs = numEnv('TYCON_OFFICE_PROJECTS_MS', PROJECTS_MS);
+  const projectsEveryMs = waitTime('office.projects_ms', PROJECTS_MS);
   let projectsTimer = null;
   let projectsRunning = false;
   const projectsAge = () => { try { return Date.now() - fs.statSync(path.join(sdir, 'office', 'project-stories.json')).mtimeMs; } catch { return Infinity; } };
@@ -650,7 +650,7 @@ async function serve() {
     projectsTimer.unref();
   };
   // el control de cada minuto: sólo con alguien mirando, y sin lanzar otro si hay una lectura en curso
-  const projectsCheckMs = numEnv('TYCON_OFFICE_PROJECTS_CHECK_MS', PROJECTS_CHECK_MS);
+  const projectsCheckMs = waitTime('office.projects_check_ms', PROJECTS_CHECK_MS);
   let projectsCheckTimer = null;
   const projectsCheckTick = () => {
     if (!clients.size) { projectsCheckTimer = null; return; }
@@ -744,7 +744,7 @@ async function serve() {
   // el tema de los trabajos nuevos, de fondo y a lo sumo una vez por minuto: armar la foto no espera al modelo. Sólo con una
   // página conectada, trabajos por clasificar y pasado el plazo que dejó la última vez. En las pruebas sólo corre el guion que le den
   const topicsRunner = testing ? process.env.TYCON_OFFICE_TOPICS_RUN : path.join(__dirname, 'topics.js');
-  const topicsEveryMs = numEnv('TYCON_OFFICE_TOPICS_MS', TOPICS_MS);
+  const topicsEveryMs = waitTime('office.topics_ms', TOPICS_MS);
   let topicsTimer = null;
   let topicsRunning = false;
   let topicsHoldUntil = 0;
@@ -782,7 +782,7 @@ async function serve() {
     topicsTimer.unref();
   };
 
-  const halfwayEveryMs = numEnv('TYCON_OFFICE_HALFWAY_MS', HALFWAY_MS);
+  const halfwayEveryMs = waitTime('office.halfway_ms', HALFWAY_MS);
   let halfwayTimer = null;
   const reviseHalfwaySoon = () => { reviseNext = true; schedule(); };
   const halfwayTick = () => {
@@ -793,7 +793,7 @@ async function serve() {
   // la primera página de un proceso que recién leyó no vuelve a pedir lo mismo
   const halfwayOnOpen = () => {
     if (halfwayTimer) return;
-    if (halfwayReadAt != null && Date.now() - halfwayReadAt >= numEnv('TYCON_OFFICE_HALFWAY_FRESH_MS', HALFWAY_OPEN_FRESH_MS)) reviseHalfwaySoon();
+    if (halfwayReadAt != null && Date.now() - halfwayReadAt >= waitTime('office.halfway_fresh_ms', HALFWAY_OPEN_FRESH_MS)) reviseHalfwaySoon();
     halfwayTimer = setTimeout(halfwayTick, halfwayEveryMs);
     halfwayTimer.unref();
   };
@@ -1017,7 +1017,7 @@ async function serve() {
   // con páginas (o, con el sitio, con sesiones vivas) no corre el reloj de apagado; sin nada, arranca una sola vez
   function reviewLife() {
     if (clients.size || (link && liveSessions().length)) { clearTimeout(idle); idle = null; return; }
-    if (idle == null) idle = setTimeout(shutdown, numEnv('TYCON_OFFICE_IDLE_MS', limits.idleMs));
+    if (idle == null) idle = setTimeout(shutdown, waitTime('office.idle_ms', limits.idleMs));
   }
   // con el sitio, una sesión que muere no toca ninguna carpeta: el repaso la ve
   function watchSessions() {
@@ -1030,10 +1030,10 @@ async function serve() {
       // el reloj de la carga se paró si se fueron todas las sesiones: vuelve con la primera que aparece; el de lo asignado, igual
       if (now) startMachineTicks();
       if (now && !assigned.periodic && !assigned.running) armAssignedPeriodic();
-    }, numEnv('TYCON_OFFICE_SESSION_CHECK_MS', SESSION_CHECK_MS));
+    }, waitTime('office.session_check_ms', SESSION_CHECK_MS));
   }
   // el tope cuenta desde que arrancó el proceso, con los límites del enlace de ahora
-  const armCap = () => { clearTimeout(cap); cap = setTimeout(shutdown, Math.max(0, numEnv('TYCON_OFFICE_MAX_MS', limits.capMs) - (Date.now() - startedAt))); };
+  const armCap = () => { clearTimeout(cap); cap = setTimeout(shutdown, Math.max(0, waitTime('office.max_ms', limits.capMs) - (Date.now() - startedAt))); };
   /**
    * Vuelve a decidir el enlace con la dirección de ahora: aparecida, se enlaza y vive con las sesiones; cambiada, corta el
    * enlace viejo (aunque esté a mitad del saludo) y abre otro; ida, corta y vuelve a la vida de la oficina local. Con la

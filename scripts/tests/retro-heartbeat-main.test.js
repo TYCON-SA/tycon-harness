@@ -829,3 +829,48 @@ test('T24 @fix-T-941 Closes_EsLaMismaMarca: «Closes: T-n» declara igual que «
   assert.deepStrictEqual(CM.marcasRaras(['Closes: T-25.\nCloses T-26\nCloses: T-27']), ['Closes: T-25.', 'Closes T-26']);
   assert.deepStrictEqual(CM.fichasDe(['cierra: t-941', 'CLOSES: T-0942']), ['T-941', 'T-942'], 'con la forma del tablero, sin importar mayúsculas ni ceros');
 });
+
+test('T-1547 Cierra_PorClaveYAvisaLasParecidas: «Cierra: <clave>» de una ficha abierta la cierra; una clave que no está se dice; al cerrar, dice las abiertas que se le parecen y el pedido no nombró', async () => {
+  const CM = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
+  const base = tmp();
+  const dir = path.join(base, 'acme');
+  fs.mkdirSync(dir);
+  git(dir, ['init', '--quiet', '-b', 'main']);
+  commit(dir, 'base.txt');
+  git(dir, ['checkout', '--quiet', '-b', 'rama']);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '-m', 'fix: el banco en Windows\n\nCierra: banco-windows-rojo-pre-bash, T-7\nCierra: clave-que-no-esta\nCierra: doble\n']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merge pull request #80 from acme/rama', 'rama']);
+  const merge = git(dir, ['rev-parse', 'HEAD']);
+  const abiertas = [
+    { id: 'T-5', kind: 'deuda', key: 'banco-windows-rojo-pre-bash', title: 'Posible hueco en Windows: 29 casos del banco de controles de pre-bash.js salen en rojo', state: 'abierto' },
+    { id: 'T-6', kind: 'deuda', key: 'banco-windows-rojo-on-pre-commit', title: 'Posible hueco en Windows: 27 casos del banco de controles de on-pre-commit.js salen en rojo', state: 'abierto' },
+    { id: 'T-7', kind: 'deuda', key: 'otra', title: 'Otra cosa', state: 'abierto' },
+    { id: 'T-8', kind: 'deuda', key: 'doble', title: 'Una deuda', state: 'abierto' },
+    { id: 'T-9', kind: 'propuesta-guia', key: 'doble', title: 'Una propuesta', state: 'abierto' },
+  ];
+  const cerradas = [];
+  const run = async (op, args) => { cerradas.push(args.id); return { ok: true, value: { id: args.id, outcome: 'hecho' } }; };
+  const r = await CM.cerrarDelMerge({ repo: dir, merge, home: tmp(), run, listar: async () => ({ ok: true, value: abiertas }) });
+  assert.deepStrictEqual(r.cerradas, ['T-5', 'T-7']);
+  assert.deepStrictEqual(cerradas, ['T-5', 'T-7']);
+  assert.match(r.notas.join('\n'), /una marca que no entendí: «Cierra: clave-que-no-esta»/);
+  // una clave de dos fichas abiertas de distinto tipo no se adivina
+  assert.match(r.notas.join('\n'), /una marca que no entendí: «Cierra: doble»/);
+  assert.match(r.notas.join('\n'), /T-5: cerrada; se le parecen y siguen abiertas T-6/);
+
+  // sin la lista: cierra igual por número y lo dice, sin culpar a la marca por clave
+  const sin = await CM.cerrarDelMerge({ repo: dir, merge, home: tmp(), run, listar: async () => ({ ok: false, reason: 'no_medido', detail: 'sin red' }) });
+  assert.deepStrictEqual(sin.cerradas, ['T-7']);
+  assert.match(sin.notas.join('\n'), /no pude leer las fichas abiertas \(sin red\): cierro sólo por número/);
+  assert.doesNotMatch(sin.notas.join('\n'), /una marca que no entendí: «Cierra: doble»/);
+  const tira = await CM.cerrarDelMerge({ repo: dir, merge, home: tmp(), run, listar: async () => { throw new Error('se cayó'); } });
+  assert.match(tira.notas.join('\n'), /no pude leer las fichas abiertas \(se cayó\)/);
+
+  // la lista leída y vacía no es una lista ilegible: la clave que no está se dice como marca que no se entendió
+  const vacia = await CM.cerrarDelMerge({ repo: dir, merge, home: tmp(), run, listar: async () => ({ ok: true, value: [] }) });
+  assert.doesNotMatch(vacia.notas.join('\n'), /no pude leer las fichas abiertas/);
+  assert.match(vacia.notas.join('\n'), /una marca que no entendí: «Cierra: clave-que-no-esta»/);
+});

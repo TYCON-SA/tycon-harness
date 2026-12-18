@@ -82,6 +82,9 @@ In repos whose pipeline publishes commit messages as release notes, the messages
   heartbeat closes it as done and records the pull request number in `close-from-merge.jsonl` in the state folder.
   Naming an item without that line does not close it (a pull request that only measures or starts it leaves it open). A
   misspelled marker, or an item that could not be closed, the heartbeat reports and records; the merge is not blocked.
+  The key of an open item works in place of its number (`Closes: my-key`). Before opening the pull request,
+  `node scripts/tools/pending.js related --id T-12` lists the open items that look like it: the ones the pull request
+  also resolves go on the same line. When closing, the heartbeat names the similar ones that are still open.
 - That is the only way a pull request closes an item. The office does not close it because the pull request of the
   session holding it was merged, nor because of a title `fix(T-12): …` or a branch `wt/…-T12`: without the line, it
   leaves the item «at risk» with the note «entró #N sin declararla: cerrala o seguila». Both read the line only in the

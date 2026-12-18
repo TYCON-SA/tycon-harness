@@ -1578,14 +1578,17 @@ function preparado(m, salientes = [], home) {
   }
   let repos;
   try { repos = reposDe(m); } catch (e) { return { texto: textoNoComprobado(`los repos de la corrida: ${e.message}`) }; }
-  const enLaFoto = new Set(fotos.map((f) => f.repo));
-  for (const r of repos) if (!enLaFoto.has(r) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
+  // la foto y la corrida pueden nombrar el mismo repo escrito de otra forma (en Windows, `D:/a/…` y `D:\a\…`): se
+  // comparan como las compara el sistema
+  const { pathKey, samePath } = require('./path-resolver.js');
+  const enLaFoto = new Set(fotos.map((f) => pathKey(f.repo)));
+  for (const r of repos) if (!enLaFoto.has(pathKey(r)) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
   for (const s of salientes) {
     if (!s || (!s.origen && !s.remoto)) continue;
     let raiz = null;
     try { raiz = s.dir ? so.raizDe(s.dir) : null; } catch (_) { raiz = null; }
     // un pull request sale del repo donde se abre; sin ubicarlo, de cualquiera de la foto
-    const deLaFoto = fotos.filter((f) => !raiz || f.repo === raiz);
+    const deLaFoto = fotos.filter((f) => !raiz || samePath(f.repo, raiz));
     // la rama remota que se lee es la del repo de la foto: un pedido que se abre desde otro repo no sale de esa rama
     if (s.remoto && raiz && !deLaFoto.length) continue;
     for (const f of deLaFoto.length ? deLaFoto : fotos) {
@@ -3113,6 +3116,8 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null }) 
     `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
     '  sus dos constancias en el registro del carril (sin ok firmado: con las dos, guardar sigue como siempre).',
+    '   0. Primero la revisión de Fable (el agente tycon-single-review con el modelo Fable), y lo que pida se arregla ahora:',
+    '      un arreglo hecho después de las constancias las vence.',
     `   1. node ${pipeline} advisors --adhoc     → lanzá los revisores que devuelve; después: node ${pipeline} check-count --adhoc`,
     `   2. node ${pipeline} deep-review-gate --adhoc → si corre, el pase; después: node ${marker} mark-adversarial-result <N> --adhoc --result <archivo>`,
     '  Un cambio de código después de las constancias las vence. Si no lo abrió una persona, este camino rápido no se',

@@ -385,7 +385,8 @@ jobs:
   # scripts/tests/windows/known-gaps.json (cada uno con su motivo y lo que lo cierra). Un caso que falla en Windows y no
   # está ahí deja el pedido afuera. Como el ensayo `windows`, no pide máquina en un pedido (su `if:`): corre en la cola y
   # en el push a main que no hizo la cola, así nada entra sin él y un empuje a un pedido no suma máquinas. En cada pedido
-  # ya corre cada freno por PowerShell y por el bash de Git (`brakes-by-shell`, arriba). El modo es el de `windows-pr`.
+  # ya corre cada freno por PowerShell y por el bash de Git (`brakes-by-shell`, arriba), y en el que toca los frenos, el
+  # banco entero sólo avisando (`windows-bench-pr`, abajo). El modo es el de `windows-pr`.
   # Obligatorio: el chequeo `public-ci` lo espera, y en un pedido lo acepta salteado.
   windows-bench:
     name: Windows · banco · ${{ matrix.scenario }}
@@ -409,6 +410,58 @@ jobs:
         run: |
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode "$env:TYCON_WINDOWS_PR_MODE"
           exit $LASTEXITCODE
+
+  # El mismo banco también en el pedido, sólo avisando (T-1527, decisión del dueño del 17/12): un caso que falla en
+  # Windows se ve en el pedido que toca los frenos, no recién en la cola, donde traba a todos los que esperan.
+  # `windows-bench-scope` mira en Linux, sin pedir máquina de Windows, si el pedido toca un gancho, una biblioteca, una
+  # skill, una integración, un caso del banco o lo que el banco usa en Windows: scripts/tests/windows/, con la lista de
+  # huecos, y windows-pr.js (las rutas con las que public-ci.sh decide el banco de la base en un pedido, más esas dos). Si toca, `windows-bench-pr` corre las mismas seis partes con
+  # `--mode warn` y sale siempre verde: un hallazgo, y lo que no pudo ensayar, es un aviso de la corrida. El veredicto no
+  # los espera; `windows-bench`, en la cola, sigue frenando.
+  windows-bench-scope:
+    name: Windows · banco del pedido · ¿toca los frenos?
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      corre: ${{ steps.mira.outputs.corre }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lo que toca el pedido
+        id: mira
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! cambia="$(git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"; then echo "corre=si" >> "${GITHUB_OUTPUT}"; echo "no pude leer lo que cambia el pedido: el banco corre"; exit 0; fi
+          if printf '%s\n' "${cambia}" | grep -v '\.md$' | grep -E '^(scripts/(hooks|lib|production|controls-bench|setup)/|skills/|integrations/|adapters/|\.githooks/|scripts/tests/windows/|scripts/ci/windows-pr\.js$)' > /dev/null; then echo "corre=si" >> "${GITHUB_OUTPUT}"; echo "toca los frenos: el banco corre, sólo avisando"; exit 0; fi
+          echo "corre=no" >> "${GITHUB_OUTPUT}"
+          echo "no toca los frenos, el banco ni lo que el banco usa en Windows: el banco no corre en el pedido"
+  windows-bench-pr:
+    name: Windows · banco del pedido (avisa) · ${{ matrix.scenario }}
+    needs: [windows-bench-scope]
+    if: needs.windows-bench-scope.outputs.corre == 'si'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una parte del banco de controles en Windows, sólo avisando
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-bench
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::no pude ensayar $env:SCENARIO (salió $LASTEXITCODE): en el pedido es un aviso; en la cola, windows-bench frena" }
+          exit 0
 
   # La calidad del pedido (T-862): rojo si el análisis de CodeQL anotó un hallazgo de calidad en un renglón del pedido, o
   # si no la midió. El análisis corre en su propio flujo (code-scanning.yml) y sale en verde con un hallazgo: sin este

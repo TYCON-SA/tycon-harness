@@ -263,11 +263,21 @@ async function run(o) {
   const reportsDir = path.join(runDir, REPORTS_DIR);
   fs.mkdirSync(reportsDir, { recursive: true });
 
+  // las huellas de los informes que dejó el arnés en esta ejecución: un informe sin la suya no cuenta como hecho ni como
+  // vuelta anterior
+  const huellas = require('./reported-criticals.js');
+  const prints = huellas.reportPrints(stateDir, runDir);
+  if (prints.error) say(`reviewers-run: no pude leer el registro de críticos (${prints.error}): ningún informe anterior vale, y relanzo todos los revisores sin la vuelta anterior.`);
+  const delArnes = (f, nombres) => huellas.reportFileStatus({ file: f, nombres, prints }).ok;
   // lo ya hecho en esta vuelta: salida 0 con su reporte
   const done = new Set();
+  const noValen = new Map();
   for (const e of lines.slice(startIdx + 1)) {
-    if (e && e.launcher === 'pipeline' && e.exit === 0 && validReport(e.report)) done.add(e.advisor);
+    if (!(e && e.launcher === 'pipeline' && e.exit === 0 && validReport(e.report))) continue;
+    const st = huellas.reportFileStatus({ file: e.report, prints });
+    if (st.ok) { done.add(e.advisor); noValen.delete(e.advisor); } else noValen.set(e.advisor, st.motivo);
   }
+  for (const [a, motivo] of noValen) if (!done.has(a)) say(`reviewers-run: el informe de ${a} no vale (${motivo}): lo vuelvo a lanzar.`);
   const pending = expected.filter((a) => !done.has(a));
 
   // Codex marca así la terminal de una sesión con la caja de arena sin red; los `codex exec` hijos la heredan y no
@@ -385,7 +395,9 @@ async function run(o) {
     // arreglados («resueltos (…)» en su renglón de veredicto)
     const previousReport = path.join(reportsDir, `${advisor}.vuelta-anterior.md`);
     // el reporte válido de esa vuelta: el de la segunda corrida que pidió el renglón, si lo trae, o el primero
-    const fuente = [retryReport, report].find((x) => !rc.unreadableReason(leer(x)));
+    const fuente = [retryReport, report].find((x) => !rc.unreadableReason(leer(x)) && delArnes(x));
+    // uno legible que no vale no llega al revisor como vuelta anterior: sin él no confirma arreglos, y se dice por qué
+    const sinHuella = fuente ? null : [retryReport, report].find((x) => !rc.unreadableReason(leer(x)));
     let conCriticos = Boolean(fuente) && rc.extractCriticals(leer(fuente)).length > 0;
     const marca = `${previousReport}.vuelta`;
     // la marca única de esta vuelta (la hora de su arranque): el número de vuelta lo declara el agente y se puede repetir
@@ -393,7 +405,18 @@ async function run(o) {
     // relanzado en la misma vuelta después de una falla: la copia que se hizo al arrancar esta vuelta sigue valiendo, y el
     // reporte de esta vuelta no la pisa
     let mismaVuelta = false;
-    try { mismaVuelta = Boolean(vuelta) && fs.readFileSync(marca, 'utf8') === vuelta && fs.existsSync(previousReport); } catch { /* no hay copia */ }
+    // la copia vale con la huella del informe del que salió: una cambiada a mano no llega al revisor
+    try {
+      if (Boolean(vuelta) && fs.readFileSync(marca, 'utf8') === vuelta && fs.existsSync(previousReport)) {
+        const st = huellas.reportFileStatus({ file: previousReport, nombres: [`${advisor}.md`, `${advisor}.retry.md`], prints });
+        mismaVuelta = st.ok;
+        if (!st.ok) say(`reviewers-run: la copia de la vuelta anterior de ${advisor} no vale (${st.motivo}): corre sin ella.`);
+      }
+    } catch { /* no hay copia */ }
+    if (!mismaVuelta && sinHuella) {
+      say(`reviewers-run: el informe anterior de ${advisor} no vale (${huellas.reportFileStatus({ file: sinHuella, prints }).motivo}): `
+        + 'corre sin la vuelta anterior y no va a poder confirmar arreglos.');
+    }
     if (mismaVuelta) conCriticos = true;
     else if (conCriticos) {
       try { fs.copyFileSync(fuente, previousReport); fs.writeFileSync(marca, vuelta); } catch { conCriticos = false; }
@@ -416,6 +439,7 @@ async function run(o) {
     let texto = corrio ? leer(report) : '';
     anotar(() => rc.recordReport({
       stateDir, sessionKey: sessionId, advisor, iter, story: storyId, run: runName, source: 'reviewers-run', text: texto, error: motivoDe(exit, corrio, texto),
+      file: texto ? path.basename(report) : null,
     }), `el reporte de ${advisor}`);
     // Salió bien, con reporte y sin su renglón de veredicto: una sola corrida más sobre el mismo contexto, con su propio
     // reporte (el primero no se pisa). Un revisor que falló, se cortó o no dejó reporte no se vuelve a correr.
@@ -429,6 +453,7 @@ async function run(o) {
       texto = corrio ? leer(retryReport) : '';
       anotar(() => rc.recordReport({
         stateDir, sessionKey: sessionId, advisor, iter, story: storyId, run: runName, source: 'reviewers-run', text: texto, error: motivoDe(exit, corrio, texto),
+        file: texto ? path.basename(retryReport) : null,
       }), `el segundo reporte de ${advisor}`);
       reporteFinal = retryReport;
     }

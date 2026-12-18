@@ -674,7 +674,8 @@ function textoDeHuerfanos(huerfanos) {
  */
 function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
   // el cambio de origin no es un guion: el freno arma su cuadro sin palabras, y el sello tiene que ser el mismo (T-546)
-  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
+  // `corre`: la sesión que corrió el pedido, la que tenía la ventana del freno; la lista del camino corto se resuelve con ella
+  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino, corre: f.sesion || f.destino });
 }
 
 /**

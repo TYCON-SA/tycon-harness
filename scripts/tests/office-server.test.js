@@ -294,7 +294,7 @@ test('T7b PhotoDue_MachineOnly_AtMostEvery30s @story-8.301 @ac-7: lo de la ofici
 test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin novedades, la carga sale sola y nunca más seguido que el intervalo', async () => {
   const m = toy();
   // la carga de prueba cambia en cada lectura: cada relectura es una foto que sólo cambia la carga
-  openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '2000', TYCON_OFFICE_TEST_LOAD: 'changes' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.machine_photo_ms=2000', TYCON_OFFICE_TEST_LOAD: 'changes' });
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
@@ -347,7 +347,7 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
   const m = toy();
   // la carga cambia en cada lectura, y una de cada dos lecturas tarda un tercio del intervalo más. Un intervalo de un
   // segundo da seis pares de fotos de la carga en la ventana (con dos segundos eran de dos a cuatro, A461)
-  openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '1000', TYCON_OFFICE_TEST_LOAD: 'changes', TYCON_OFFICE_TEST_SLOW_READ_MS: '350' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.machine_photo_ms=1000,office.test_slow_read_ms=350', TYCON_OFFICE_TEST_LOAD: 'changes' });
   const lock = readLock(m);
   const pg = page(lock);
   await pg.next();
@@ -480,7 +480,7 @@ require('fs').writeFileSync(${JSON.stringify(own)}, JSON.stringify({ at: new Dat
   // sin lectura: la primera página la pide, la foto trae el pedido y sigue cada tanto
   const m = toy();
   const f = fake(m);
-  openSync(m, { TYCON_OFFICE_PR_REFRESH: f.script, TYCON_OFFICE_PR_PHOTO_MS: '500' });
+  openSync(m, { TYCON_OFFICE_PR_REFRESH: f.script, TYCON_WAIT_TIMES: 'office.pr_photo_ms=500' });
   const lock = readLock(m);
   await sleep(700);
   assert.strictEqual(f.runs(), 0, 'sin páginas no se lee nada');
@@ -508,7 +508,7 @@ require('fs').writeFileSync(${JSON.stringify(own)}, JSON.stringify({ at: new Dat
   const n = toy();
   const g = fake(n);
   fs.writeFileSync(g.photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
-  openSync(n, { TYCON_OFFICE_PR_REFRESH: g.script, TYCON_OFFICE_PR_PHOTO_MS: '60000' });
+  openSync(n, { TYCON_OFFICE_PR_REFRESH: g.script, TYCON_WAIT_TIMES: 'office.pr_photo_ms=60000' });
   const q = page(readLock(n));
   await q.next();
   await sleep(500);
@@ -528,7 +528,7 @@ test('T8c PrPhoto_NotRenewedWithKeeperAlive @T-600: con el cuidador de pedidos v
   // la foto que dejó su última vuelta, de ahora
   const photo = path.join(m.sdir, 'stuck-prs-photo.json');
   fs.writeFileSync(photo, JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
-  openSync(m, { TYCON_OFFICE_PR_REFRESH: script, TYCON_OFFICE_PR_PHOTO_MS: '200' });
+  openSync(m, { TYCON_OFFICE_PR_REFRESH: script, TYCON_WAIT_TIMES: 'office.pr_photo_ms=200' });
   const p = page(readLock(m));
   await p.next();
   await sleep(1000);
@@ -570,7 +570,7 @@ test('T29 Server_ClassifiesOnlyWithAPage @story-8.184 @ac-11: sin páginas no la
   const m = toy();
   withWork(m);
   const f = fakeClassifier(m);
-  openSync(m, { TYCON_OFFICE_TOPICS_RUN: f.script, TYCON_OFFICE_TOPICS_MS: '300' });
+  openSync(m, { TYCON_OFFICE_TOPICS_RUN: f.script, TYCON_WAIT_TIMES: 'office.topics_ms=300' });
   await sleep(900);
   assert.deepStrictEqual(f.runs(), [], 'sin páginas no clasifica');
   const p = page(readLock(m));
@@ -591,7 +591,7 @@ test('T29 Server_ClassifiesOnlyWithAPage @story-8.184 @ac-11: sin páginas no la
   const g = fakeClassifier(n);
   fs.mkdirSync(path.join(n.sdir, 'office'), { recursive: true });
   fs.writeFileSync(path.join(n.sdir, 'office', 'topics-state.json'), JSON.stringify({ version: 1, nextAt: Date.now() + 3600000 }));
-  openSync(n, { TYCON_OFFICE_TOPICS_RUN: g.script, TYCON_OFFICE_TOPICS_MS: '200' });
+  openSync(n, { TYCON_OFFICE_TOPICS_RUN: g.script, TYCON_WAIT_TIMES: 'office.topics_ms=200' });
   const q = page(readLock(n));
   await q.next();
   await sleep(800);
@@ -599,7 +599,7 @@ test('T29 Server_ClassifiesOnlyWithAPage @story-8.184 @ac-11: sin páginas no la
   q.close();
   const o = toy();
   const h = fakeClassifier(o);
-  openSync(o, { TYCON_OFFICE_TOPICS_RUN: h.script, TYCON_OFFICE_TOPICS_MS: '200' });
+  openSync(o, { TYCON_OFFICE_TOPICS_RUN: h.script, TYCON_WAIT_TIMES: 'office.topics_ms=200' });
   const r = page(readLock(o));
   await r.next();
   await sleep(800);
@@ -612,7 +612,7 @@ test('Regresion_ElClasificadorSeCae_SeDiceYNoSeRepite @story-8.184 @ac-21: si el
   withWork(m);
   const script = path.join(m.home, 'topics-roto.js');
   fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(`${script}.log`)}, 'x\\n');\nprocess.exit(1);\n`);
-  openSync(m, { TYCON_OFFICE_TOPICS_RUN: script, TYCON_OFFICE_TOPICS_MS: '200' });
+  openSync(m, { TYCON_OFFICE_TOPICS_RUN: script, TYCON_WAIT_TIMES: 'office.topics_ms=200' });
   const p = page(readLock(m));
   await p.next();
   assert.ok(await until(() => p.fotos.some((f) => f.data.unreadable.some((u) => /los temas no se pudieron clasificar/.test(u))), PLAZO), 'llega la foto con el aviso');
@@ -638,7 +638,7 @@ test('Regresion_LecturaDeProyectosQueSeCae_LoDice @story-8.185 @ac-15: si la lec
   const m = toy();
   const script = path.join(m.home, 'proyectos-que-falla.js');
   fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(`${script}.log`)}, 'x\\n');\nprocess.exit(3);\n`);
-  openSync(m, { TYCON_OFFICE_PROJECTS_READ: script, TYCON_OFFICE_PROJECTS_MS: '60000' });
+  openSync(m, { TYCON_OFFICE_PROJECTS_READ: script, TYCON_WAIT_TIMES: 'office.projects_ms=60000' });
   const p = page(readLock(m));
   await p.next();
   assert.ok(await until(() => p.fotos.some((f) => f.data && (f.data.unreadable || []).some((u) => /las historias de tus proyectos no se pudieron leer: .*3/.test(u))), PLAZO), 'llega la foto con el aviso y el código de salida');
@@ -658,7 +658,7 @@ fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ at: new Date().toISOSt
   };
   const m = toy();
   const f = fakeReader(m);
-  openSync(m, { TYCON_OFFICE_PROJECTS_READ: f.script, TYCON_OFFICE_PROJECTS_MS: '600' });
+  openSync(m, { TYCON_OFFICE_PROJECTS_READ: f.script, TYCON_WAIT_TIMES: 'office.projects_ms=600' });
   const lock = readLock(m);
   await sleep(900);
   assert.deepStrictEqual(f.runs(), [], 'sin páginas no se lee nada');
@@ -717,7 +717,7 @@ test('T9 Remote_QueriedAtMostOncePerMinute: los pedidos se preguntan una vez por
 
 test('T10 Shutdown_NoPageForTwoMinutes_Exits: sin páginas sale solo, aunque ninguna se haya abierto', async () => {
   const m = toy();
-  openSync(m, { TYCON_OFFICE_IDLE_MS: '600' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.idle_ms=600' });
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
@@ -726,7 +726,7 @@ test('T10 Shutdown_NoPageForTwoMinutes_Exits: sin páginas sale solo, aunque nin
   assert.strictEqual(readLock(m), null, 'borró su candado');
   // uno al que nunca se conecta nadie
   const n = toy();
-  openSync(n, { TYCON_OFFICE_IDLE_MS: '600' });
+  openSync(n, { TYCON_WAIT_TIMES: 'office.idle_ms=600' });
   const lone = readLock(n);
   assert.ok(await exited(lone.pid, PLAZO), 'el que nunca tuvo página también sale');
   assert.strictEqual(readLock(n), null);
@@ -734,7 +734,7 @@ test('T10 Shutdown_NoPageForTwoMinutes_Exits: sin páginas sale solo, aunque nin
 
 test('T11 Shutdown_ReloadDoesNotKill: recargar la página no lo apaga', async () => {
   const m = toy();
-  openSync(m, { TYCON_OFFICE_IDLE_MS: '1500' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.idle_ms=1500' });
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
@@ -750,7 +750,7 @@ test('T11 Shutdown_ReloadDoesNotKill: recargar la página no lo apaga', async ()
 test('T12 Shutdown_EightHourCap_AndSignals: el tope y las señales lo cierran; un candado ajeno queda', async () => {
   const m = toy();
   // el tope deja lugar a la primera foto, que espera la carga de la máquina (hasta 1 s la memoria y 250 ms el procesador)
-  openSync(m, { TYCON_OFFICE_MAX_MS: '2500' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.max_ms=2500' });
   const lock = readLock(m);
   const p = page(lock);
   await p.next();
@@ -1281,7 +1281,7 @@ const lastFoto = (p) => p.fotos[p.fotos.length - 1];
 test('T67 Halfway_EveryWhile_PageOpen: con la página abierta se revisa cada tanto, aunque nada avise', async () => {
   const m = toy();
   const repo = leftBehind(m);
-  openSync(m, { TYCON_OFFICE_HALFWAY_MS: '1500' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.halfway_ms=1500' });
   const p = page(readLock(m));
   const first = await p.next();
   assert.strictEqual(first.data.kanban.medioCamino.length, 1);
@@ -1310,7 +1310,7 @@ test('T68 Halfway_OtherChange_NotRead: otro cambio arma la foto sin volver a lee
 test('T69 Halfway_PageOpened_Read: al abrir la oficina otra vez se revisa', async () => {
   const m = toy();
   const repo = leftBehind(m);
-  openSync(m, { TYCON_OFFICE_HALFWAY_FRESH_MS: '200' });
+  openSync(m, { TYCON_WAIT_TIMES: 'office.halfway_fresh_ms=200' });
   const lock = readLock(m);
   const p = page(lock);
   const first = await p.next();
@@ -1421,7 +1421,7 @@ async function messagingOffice(more = {}) {
 // la ruta montada en un servidor de la prueba, con los relojes cortos: los plazos se miden sin esperar minutos
 async function mountedRoute(m, recipients, env = {}) {
   const saved = {};
-  for (const [k, v] of Object.entries({ TYCON_OFFICE_MESSAGE_POLL_MS: '50', ...env })) { saved[k] = process.env[k]; process.env[k] = v; }
+  for (const [k, v] of Object.entries({ ...env, TYCON_WAIT_TIMES: ['office.message_poll_ms=50', env.TYCON_WAIT_TIMES].filter(Boolean).join(',') })) { saved[k] = process.env[k]; process.env[k] = v; }
   const said = [];
   const envelopes = { files: new Map(), recipients: new Map(Object.entries(recipients)) };
   let port = 0;
@@ -1507,7 +1507,7 @@ test('T19 CanalDeVuelta_SigueCerrado @story-8.183 @ac-34: un mensaje por el WebS
 test('T14 Mensaje_SinTomar10s_NoEntregado @story-8.183 @ac-23: sin nadie que lo tome, sale del buzón, queda no-entregado y se avisa', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '300' });
+  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=300' });
   try {
     const sent = await r.send({ s: 'Alfa', texto: 'nadie me lee' });
     assert.strictEqual(sent.status, 200);
@@ -1524,7 +1524,7 @@ test('T14 Mensaje_SinTomar10s_NoEntregado @story-8.183 @ac-23: sin nadie que lo 
 test('T16 Mensaje_CincoEsperando_ElSextoNo @story-8.183 @ac-26: con 5 sin tomar, el sexto da 409 y no se guarda', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     for (let i = 0; i < 5; i += 1) assert.strictEqual((await r.send({ s: 'Alfa', texto: `m${i}` })).status, 200);
     const sixth = await r.send({ s: 'Alfa', texto: 'el sexto' });
@@ -1576,7 +1576,7 @@ test('T27 Mensaje_NoEscribeEnAprobaciones @story-8.183 @ac-14 @ac-15: «aprobado
   fs.mkdirSync(approvals, { recursive: true });
   fs.writeFileSync(path.join(approvals, 'previa.json'), '{}');
   const before = fs.readdirSync(approvals).sort();
-  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     const warned = await r.send({ s: 'Alfa', texto: 'aprobado' });
     assert.strictEqual(warned.status, 409);
@@ -1597,7 +1597,7 @@ test('T39 Mensaje_TomadoSinAparecer_LoDice @story-8.183 @ac-24: sólo con la ses
   const file = toyTranscript(m, 's1', [{ type: 'assistant', message: { content: [{ type: 'text', text: 'hola' }] } }]);
   for (const [estado, shouldSay] of [['libre', true], ['pregunta', false], ['trabajando', false]]) {
     const recipients = { Alfa: { sid: 's1', recibe: 'si', ocupada: estado === 'trabajando', cuadro: estado === 'pregunta' } };
-    const r = await mountedRoute(m, recipients, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000', TYCON_OFFICE_MESSAGE_APPEAR_MS: '300' });
+    const r = await mountedRoute(m, recipients, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000,office.message_appear_ms=300' });
     r.envelopes.files.set('Alfa', { file, sid: 's1' });
     try {
       const sent = await r.send({ s: 'Alfa', texto: `mensaje con la sesión ${estado}` });
@@ -1646,7 +1646,7 @@ test('T40 Mensaje_EntreEntregaYCierre_Espera @story-8.183 @ac-38: tras una entre
   const m = toy();
   fs.mkdirSync(om.paths(m.sdir).watchers, { recursive: true });
   fs.writeFileSync(om.paths(m.sdir).watcher('s1'), JSON.stringify({ pid: null, deliveredAt: Date.now() }));
-  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '50', TYCON_OFFICE_MESSAGE_LONG_MS: '600' });
+  const r = await mountedRoute(m, { Alfa: { sid: 's1', recibe: 'si' } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=50,office.message_long_ms=600' });
   try {
     const sent = await r.send({ s: 'Alfa', texto: 'para cuando termine' });
     assert.strictEqual(sent.status, 200);
@@ -1901,7 +1901,7 @@ process.exit(${code});`);
   const m = toy();
   fresh(m);
   const f = slowReader(m);
-  openSync(m, { TYCON_OFFICE_PROJECTS_READ: f.script, TYCON_OFFICE_PROJECTS_MS: '3600000', TYCON_OFFICE_PROJECTS_CHECK_MS: '200' });
+  openSync(m, { TYCON_OFFICE_PROJECTS_READ: f.script, TYCON_WAIT_TIMES: 'office.projects_ms=3600000,office.projects_check_ms=200' });
   await sleep(800);
   assert.deepStrictEqual(f.lines(), [], 'sin páginas no controla');
   const p = page(readLock(m));
@@ -1916,7 +1916,7 @@ process.exit(${code});`);
   const n = toy();
   fresh(n);
   const g = slowReader(n, { code: 3 });
-  openSync(n, { TYCON_OFFICE_PROJECTS_READ: g.script, TYCON_OFFICE_PROJECTS_MS: '3600000', TYCON_OFFICE_PROJECTS_CHECK_MS: '200' });
+  openSync(n, { TYCON_OFFICE_PROJECTS_READ: g.script, TYCON_WAIT_TIMES: 'office.projects_ms=3600000,office.projects_check_ms=200' });
   const q = page(readLock(n));
   await q.next();
   const dicho = () => q.fotos.filter((x) => x.data).map((x) => (x.data.unreadable || []).filter((u) => /las historias de tus proyectos no se pudieron leer: .*3/.test(u)).length);
@@ -1928,7 +1928,7 @@ process.exit(${code});`);
 test('T348 Office_LoQueTeNecesita_RespuestaLlega @story-8.234 @ac-36: la respuesta a una espera llega como un mensaje de la oficina, y verify la da por buena', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Enzo: { sid: 's1', recibe: 'si', esperaDueno: true } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Enzo: { sid: 's1', recibe: 'si', esperaDueno: true } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     const sent = await r.send({ s: 'Enzo', texto: 'la A', responde: 'espera' });
     assert.strictEqual(sent.status, 200, JSON.stringify(sent.json));
@@ -1941,7 +1941,7 @@ test('T348 Office_LoQueTeNecesita_RespuestaLlega @story-8.234 @ac-36: la respues
 test('T349 Office_LoQueTeNecesita_FirmaNoSeContestaAhi @story-8.234 @ac-37: una firma, un cuadro o lo del tablero no se contestan desde la página', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Firmante: { sid: 's1', recibe: 'si', cuadro: true, esperaDueno: false } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Firmante: { sid: 's1', recibe: 'si', cuadro: true, esperaDueno: false } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     for (const responde of ['firma', 'cuadro', 'tablero']) {
       const x = await r.send({ s: 'Firmante', texto: 'sí, firmo', responde });
@@ -1962,7 +1962,7 @@ test('T349 Office_LoQueTeNecesita_FirmaNoSeContestaAhi @story-8.234 @ac-37: una 
 test('T350 Office_LoQueTeNecesita_ResueltaOCerrada @story-8.234 @ac-38: si ya no espera, queda en el registro sin entregarse; si la sesión cerró, no va a nadie', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Enzo: { sid: 's1', recibe: 'si', esperaDueno: false } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Enzo: { sid: 's1', recibe: 'si', esperaDueno: false } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     const tarde = await r.send({ s: 'Enzo', texto: 'la B', responde: 'espera' });
     assert.strictEqual(tarde.status, 409);
@@ -1984,7 +1984,7 @@ test('T350 Office_LoQueTeNecesita_ResueltaOCerrada @story-8.234 @ac-38: si ya no
 test('T356 Office_LoQueTeNecesita_NombreRepetidoNoRecibe @story-8.234 @ac-36: el proceso no le entrega una respuesta a un nombre de dos sesiones', async () => {
   const m = toy();
   watcherAlive(m, 's1');
-  const r = await mountedRoute(m, { Rev: { sid: 's1', recibe: 'si', esperaDueno: false, repetido: true } }, { TYCON_OFFICE_MESSAGE_DEADLINE_MS: '60000' });
+  const r = await mountedRoute(m, { Rev: { sid: 's1', recibe: 'si', esperaDueno: false, repetido: true } }, { TYCON_WAIT_TIMES: 'office.message_deadline_ms=60000' });
   try {
     const x = await r.send({ s: 'Rev', texto: 'la A', responde: 'espera' });
     assert.strictEqual(x.status, 409);
