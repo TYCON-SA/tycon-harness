@@ -410,6 +410,54 @@ function sandboxRoot(ctx) {
 }
 
 /**
+ * El ancla de /tmp del bash de Git, en Windows. El bash de Git monta /tmp sobre la temporal (TEMP) del PRIMER proceso
+ * suyo que arranca, y todos los que arrancan mientras alguno sigue vivo comparten ese montaje. Cada caso corre con TEMP
+ * en su laboratorio, que se borra al terminar el caso; un proceso que el caso deja vivo (el reloj de un freno, que duerme
+ * su tope) deja el montaje apuntando a una carpeta borrada, y cada bash que arranca después escribe «could not find
+ * /tmp, please create!» por su salida de error: un caso que debía callar sale rojo según qué caso corrió antes, y hasta
+ * el git del final del trabajo de la CI lo escribe. El ancla es un bash
+ * que arranca antes del primer caso, con TEMP en una carpeta fija que el banco nunca borra, y vive hasta el final: el
+ * montaje queda siempre sobre esa carpeta. Como en Linux y en Mac, /tmp es una sola para todos los casos; la temporal
+ * de cada caso (TMPDIR, y TEMP para los programas de Windows) sigue siendo suya.
+ * Devuelve `{ stop }`, o null fuera de Windows, sin el bash de Git o si no se pudo lanzar. `ctx.anchorSpawn` reemplaza
+ * al lanzamiento en las pruebas; sin él, sólo lanza en un Windows de verdad.
+ */
+const TMP_ANCHOR_DIR = 'tycon-bench-tmp';
+const TMP_ANCHOR_READY_MS = 15000;
+const TMP_ANCHOR_MAX_S = 4 * 60 * 60;
+function tmpAnchor(ctx) {
+  if (platformOf(ctx) !== 'win32') return null;
+  const lanzar = ctx && ctx.anchorSpawn;
+  if (!lanzar && process.platform !== 'win32') return null;
+  const shell = benchShell(ctx);
+  if (!shell.path) return null;
+  try {
+    const dir = path.join(sandboxRoot(ctx), TMP_ANCHOR_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    const mark = path.join(dir, `ancla-${process.pid}-${require('crypto').randomBytes(4).toString('hex')}`);
+    fs.writeFileSync(mark, '');
+    // vive mientras esté su marca, con un tope por si el banco muere sin sacarla; avisa que arrancó con `<marca>.listo`
+    const script = ': > "$1.listo"; i=0; while [ -e "$1" ] && [ "$i" -lt "$2" ]; do sleep 1; i=$((i+1)); done; rm -f "$1.listo"';
+    const env = Object.assign({}, process.env, { TEMP: dir, TMP: dir });
+    const opts = { env, stdio: 'ignore', windowsHide: true };
+    const args = ['-c', script, 'ancla', toSlash(mark), String(TMP_ANCHOR_MAX_S)];
+    const child = (lanzar || require('child_process').spawn)(shell.path, args, opts);
+    if (child && typeof child.on === 'function') child.on('error', () => { /* sin ancla: el banco corre como antes */ });
+    if (child && typeof child.unref === 'function') child.unref();
+    // el primer caso no arranca hasta que el ancla tenga el montaje: si no, el montaje sería el de ese caso
+    const ready = `${mark}.listo`;
+    const espera = new Int32Array(new SharedArrayBuffer(4));
+    const hasta = Date.now() + ((ctx && ctx.anchorReadyMs) || TMP_ANCHOR_READY_MS);
+    while (!fs.existsSync(ready) && Date.now() < hasta) Atomics.wait(espera, 0, 0, 50);
+    return {
+      ready: fs.existsSync(ready),
+      dir,
+      stop() { try { fs.rmSync(mark, { force: true }); } catch (_) { /* el tope la corta */ } },
+    };
+  } catch (_) { return null; }
+}
+
+/**
  * Las variables con que se escribe un archivo del caso (`files`). Fuera de Windows, las de siempre. En Windows una
  * ruta nativa trae barras invertidas, y pegada tal cual rompe el archivo: en un JSON (`"C:\Users"` no se puede leer:
  * un `_marker.json` ilegible deja casos rojos) van escapadas, que es como las escribiría el propio control;
@@ -878,7 +926,14 @@ function loadCaseFiles() {
     });
 }
 
+/** El banco, con el ancla de /tmp prendida mientras corren los casos en Windows (`tmpAnchor`). */
 function main(ctx) {
+  if (LIST) return correrBanco(ctx);
+  const ancla = tmpAnchor(ctx);
+  try { return correrBanco(ctx); } finally { if (ancla) ancla.stop(); }
+}
+
+function correrBanco(ctx) {
   const platform = platformOf(ctx);
   const hookDefs = loadCaseFiles();
   if (LIST) {
@@ -1174,7 +1229,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
+module.exports = { runCase, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso

@@ -599,11 +599,13 @@ test('Bench_HuecoIntermitente_NoPoneRojoNiVerdeNiRojo @fix-T-1520 — un hueco i
     assert.match(String(g.until), /^\d{4}-\d{2}-\d{2}$/, `${g.id}: lleva la fecha hasta la que vale`);
     assert.notStrictEqual(runner.intermittentState(g.until, Date.UTC(Number(g.until.slice(0, 4)), Number(g.until.slice(5, 7)) - 1, Number(g.until.slice(8)))), 'invalid', `${g.id}: su fecha existe`);
   }
+  for (const g of flaky) {
+    assert.match('stderr matchea /./ y no debía', new RegExp(g.match), `${g.id}: su motivo reconoce un aviso donde debía callar`);
+    assert.doesNotMatch('exit=1 esperado=0 · stderr: x', new RegExp(g.match), `${g.id}: un gancho que frena no es el intermitente`);
+  }
+  // los dos del gancho de empujes eran el aviso de /tmp del bash de Git, que el ancla del banco resuelve: no vuelven
   for (const id of ['calla-en-un-arbol-del-arnes-hacia-azure', 'calla-en-un-repo-de-producto-hacia-un-remoto-publico']) {
-    const g = flaky.find((x) => x.id === `bench:red:git-pre-push-global.sh::${id}`);
-    assert.ok(g, `${id}: declarado intermitente`);
-    assert.match('stderr matchea /./ y no debía', new RegExp(g.match));
-    assert.doesNotMatch('exit=1 esperado=0 · stderr: x', new RegExp(g.match), 'un gancho que frena no es el intermitente');
+    assert.ok(!real.gaps.some((x) => x.id === `bench:red:git-pre-push-global.sh::${id}`), `${id}: ya no se declara`);
   }
 });
 
@@ -942,6 +944,70 @@ test('Bench_SandboxCleanup_RestoresPermissions — el banco devuelve los permiso
 
 test.after(() => {
   for (const d of temporaries) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* un temporal que no se pudo borrar no cambia el veredicto */ } }
+});
+
+test('T19j Bench_TmpAnchor — en Windows el banco ancla /tmp del bash de Git en una temporal fija mientras corren los casos', () => {
+  const root = tempDir('bench-anchor-');
+  const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const ctx = {
+    platform: 'win32',
+    tmpdir: root,
+    realpath: (p) => p,
+    env: { Path: 'C:\\Program Files\\Git\\cmd;C:\\Windows\\System32', SystemRoot: 'C:\\Windows' },
+    exists: (p) => [bash.toLowerCase(), 'c:\\program files\\git\\cmd\\git.exe'].includes(String(p).toLowerCase()),
+    anchorReadyMs: 2000,
+  };
+  const launched = [];
+  ctx.anchorSpawn = (bin, args, opts) => {
+    launched.push({ bin, args, opts });
+    fs.writeFileSync(`${args[3]}.listo`, '');
+    return { on() {}, unref() {} };
+  };
+  const anchor = runner.tmpAnchor(ctx);
+  assert.ok(anchor, 'con Windows y el bash de Git hay ancla');
+  assert.strictEqual(anchor.ready, true, 'espera a que el ancla arranque');
+  assert.strictEqual(launched.length, 1);
+  const { bin, args, opts } = launched[0];
+  const dir = path.join(root, runner.TMP_ANCHOR_DIR);
+  assert.strictEqual(bin, bash, 'el ancla es el bash de Git');
+  assert.strictEqual(args[0], '-c');
+  assert.strictEqual(opts.env.TEMP, dir, 'su TEMP es la carpeta fija');
+  assert.strictEqual(opts.env.TMP, dir);
+  assert.strictEqual(anchor.dir, dir);
+  assert.ok(fs.existsSync(args[3]), 'la marca que la mantiene viva está');
+  anchor.stop();
+  assert.ok(!fs.existsSync(args[3]), 'al soltarla, la marca se va y el ancla termina sola');
+  assert.ok(fs.existsSync(dir), 'la carpeta fija no se borra: un proceso que quedó vivo la sigue usando');
+
+  assert.strictEqual(runner.tmpAnchor({ ...ctx, platform: 'linux' }), null, 'fuera de Windows no hay ancla');
+  assert.strictEqual(runner.tmpAnchor({ ...ctx, exists: () => false }), null, 'sin el bash de Git no hay ancla');
+  if (!ON_WINDOWS) {
+    const sinLanzador = { ...ctx };
+    delete sinLanzador.anchorSpawn;
+    assert.strictEqual(runner.tmpAnchor(sinLanzador), null, 'con Windows inyectado y sin lanzador de prueba no lanza nada');
+  }
+});
+
+test('T19k Bench_TmpAnchor_RealWindows — un proceso vivo con su temporal borrada no le cambia /tmp a un bash nuevo', { skip: !ON_WINDOWS && 'sólo en un Windows de verdad' }, () => {
+  const shell = findGitBash();
+  if (!shell.path) return;
+  const root = tempDir('bench-anchor-real-');
+  // el ancla en su carpeta de siempre: el proceso que esta prueba deja vivo la sigue usando cuando la prueba termina
+  const anchor = runner.tmpAnchor({ platform: 'win32' });
+  assert.ok(anchor && anchor.ready, 'el ancla arrancó');
+  try {
+    const x1 = path.join(root, 'x1');
+    const x2 = path.join(root, 'x2');
+    fs.mkdirSync(x1);
+    fs.mkdirSync(x2);
+    const conTemp = (d) => ({ ...process.env, TEMP: d, TMP: d });
+    // un caso deja vivo un proceso del bash de Git (como el reloj de un freno) y su temporal se borra
+    spawnSync(shell.path, ['-c', '( ( sleep 3 ) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1'], { env: conTemp(x1), windowsHide: true });
+    fs.rmSync(x1, { recursive: true, force: true });
+    const r = spawnSync(shell.path, ['-c', 'cd /tmp && echo tmp-ok'], { env: conTemp(x2), encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(r.stdout.trim(), 'tmp-ok', r.stderr);
+    assert.strictEqual(r.stderr, '', 'el bash nuevo calla');
+  } finally { anchor.stop(); }
 });
 
 test('T12 Banco_SinOpcionesNuevas_IgualQueHoy @story-10.25 @ac-16 @ac-17 @ac-18', () => {
