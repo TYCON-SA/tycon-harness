@@ -484,7 +484,7 @@ const NEGATIVAS_DELEGADAS = Object.freeze({
   'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
   'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (T-1335)' },
   'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
-  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación el dueño se entera antes de la constancia: sin entrega no hay arreglo' },
+  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
 });
 
 /**
