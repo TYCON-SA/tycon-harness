@@ -3005,6 +3005,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.34: el cuadro de la firma, el guion del camino corto y el cupo delegado resuelven la carpeta de la lista con una sola función (carpetaDeLaLista), y nadie más lee la carpeta de la transcripción por su cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list-folder-parity.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.276, tanda A: cerrar una ejecución que la partición de su historia dejó sin objeto pide lost-run:particion (rutina), comprobado contra la historia de antes de la apertura; lo demás sigue en lost-run.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-partition.test.js",
