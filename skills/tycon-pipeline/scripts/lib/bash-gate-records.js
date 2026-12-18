@@ -250,22 +250,26 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   const INFORMES = /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i;
   const sinComillas = (v) => String(v || '').replace(/^["']|["']$/g, '');
   const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => sinComillas(a.valor));
-  // la ruta con las variables puestas, o null: cada asignación sola (cualquiera de un mismo nombre) y, después, la primera
-  // de cada nombre juntas, para el destino armado con varias. Las asignaciones se leen una vez por llamada, y sólo si
-  // algún destino lleva un `$`
+  // la ruta puesta se mira normalizada: `./`, `//` y `<x>/..` no la sacan de la carpeta de los informes
+  const normalizada = (p) => path.posix.normalize(String(p).replace(/\\/g, '/'));
+  // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) y,
+  // después, la primera de cada nombre juntas, para el destino armado con varias. Las asignaciones se leen una vez por
+  // llamada, y sólo si algún destino lleva un `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando
+  // que nombra la carpeta de los informes cuenta como un informe
   let asigs = null;
   const informeArmado = (raw) => {
     const texto = String(raw);
     if (!/\$/.test(texto)) return null;
-    if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = []; } }
+    if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = null; } }
+    if (asigs === null) return /step-05-advisor-reports/i.test(String(cmd)) ? texto : null;
     for (const a of asigs) {
       const puesta = poner(texto, a);
-      if (puesta !== texto && INFORMES.test(puesta)) return puesta;
+      if (puesta !== texto && INFORMES.test(normalizada(puesta))) return normalizada(puesta);
     }
     const vistos = new Set();
     let juntas = texto;
     for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); juntas = poner(juntas, a); }
-    return juntas !== texto && INFORMES.test(juntas) ? juntas : null;
+    return juntas !== texto && INFORMES.test(normalizada(juntas)) ? normalizada(juntas) : null;
   };
   const aInformes = (raw) => informeArmado(raw) !== null;
   const es = (raw) => isControlApproval(String(raw)) || isControlApproval(abs(raw)) || comodinDeExenciones(raw) || armada(raw) || aInformes(raw)

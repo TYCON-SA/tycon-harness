@@ -134,6 +134,32 @@ test('T7 ElValorEntreComillas_FrenaConElCartelDelInforme', (t) => {
   frena(lab, `R="${CORRIDA}"; printf 'x' >> "$R/step-05-advisor-reports/a.md"`);
 });
 
+test('T8 LaRutaConPuntosOBarrasDeMas_Frena — `./`, `//` y `..` no la sacan de la carpeta', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `R=${CORRIDA}/./step-05-advisor-reports; for a in p q; do printf '\\nVeredicto: limpio\\n' >> $R/$a.md; done`);
+  frena(lab, `R=${CORRIDA}//step-05-advisor-reports; printf 'x' >> $R/$a.md`);
+  frena(lab, `R=${CORRIDA}/otra/../step-05-advisor-reports; printf 'x' >> $R/$a.md`);
+  frena(lab, `R=${CORRIDA}; printf 'x' >> $R/./step-05-advisor-reports/$a.md`);
+  pasa(lab, `R=${INFORMES}/..; printf 'notas' >> $R/notas.md`);
+});
+
+test('T9 LaVariableReasignadaEnElMismoComando_Frena — la segunda asignación apunta a los informes', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `R=/tmp/salida-t1506; R=${INFORMES}; printf 'x' >> $R/$a.md`);
+  frena(lab, `R=/tmp/salida-t1506; S=x; R=${CORRIDA}; printf 'x' >> $R/step-05-advisor-reports/$a.md`);
+});
+
+test('T10 SiNoSePuedenLeerLasAsignaciones_FallaCerrado — el comando que nombra la carpeta de los informes frena', (t) => {
+  const lab = laboratorio(t);
+  const cv = require(path.join(__dirname, '..', 'lib', 'command-vars.js'));
+  const original = cv.asignaciones;
+  cv.asignaciones = () => { throw new Error('lectura rota a propósito'); };
+  t.after(() => { cv.asignaciones = original; });
+  const r = decidir(lab, `R=${INFORMES}; printf 'x' >> $R/$a.md`);
+  assert.ok(r && r.block, 'tiene que frenar aunque no se lean las asignaciones');
+  pasa(lab, `O=/tmp/salida-t1506; printf 'x' > $O/a.md`);
+});
+
 test('T5 LaHerramientaDeEscritura_ElCaminoDelOrquestador_Pasa', (t) => {
   const lab = laboratorio(t);
   const archivo = path.join(lab.repo, INFORMES, 'tycon-plugin-dotnet-conventions.md');
