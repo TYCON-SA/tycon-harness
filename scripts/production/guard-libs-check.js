@@ -19,10 +19,14 @@
 //
 // Uso:
 //   node scripts/production/guard-libs-check.js [--repo <dir>] [--all] [--json]   mira (0 bien · 1 hay que decidir · 2 no pude)
+//   node scripts/production/guard-libs-check.js --watched [--repo <dir>]   lo que, tocado en un commit, pide mirar la copia
 //   node scripts/production/guard-libs-check.js refresh <copia> [--repo <dir>]   la copia pasa a ser la compartida (el freno cambia)
-//   node scripts/production/guard-libs-check.js keep <copia> [--repo <dir>]      queda la copia; se anota que se miró
+//   node scripts/production/guard-libs-check.js keep <copia> --reason <motivo> --pieces <a,b> [--repo <dir>]
+//       queda la copia; se anota que se miró, por qué y qué piezas de la compartida no se traen (los dos son obligatorios:
+//       una decisión de no traer algo sin su motivo ni su lista no deja rastro de qué quedó afuera)
 // <copia> es la ruta dentro de guard-libs/ (lib/repos-root.js) o la de la compartida (scripts/lib/repos-root.js).
-// Lo corre scripts/tests/install-guard.test.sh (T34).
+// Lo corren el pre-commit (cuando el commit toca la copia, sus fuentes o lo que el freno ejecuta) y
+// scripts/tests/install-guard.test.sh (T34).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -30,7 +34,8 @@ const crypto = require('crypto');
 const ARGS = process.argv.slice(2);
 const valueOf = (flag) => { const i = ARGS.indexOf(flag); return i >= 0 ? ARGS[i + 1] : null; };
 // lo que no es una opción (ni el valor de --repo): el subcomando y la copia
-const POSITIONAL = ARGS.filter((a, i) => !a.startsWith('--') && ARGS[i - 1] !== '--repo');
+const VALUED = ['--repo', '--reason', '--pieces'];
+const POSITIONAL = ARGS.filter((a, i) => !a.startsWith('--') && !VALUED.includes(ARGS[i - 1]));
 const ROOT = path.resolve(valueOf('--repo') || path.join(__dirname, '..', '..'));
 const COPY_DIR = path.join(ROOT, 'scripts', 'production', 'guard-libs');
 const SOURCES = path.join(COPY_DIR, 'sources.json');
@@ -46,14 +51,20 @@ function readSources() {
   try { doc = JSON.parse(fs.readFileSync(SOURCES, 'utf8')); } catch (e) { die(`no pude leer ${path.relative(ROOT, SOURCES)} (${e.message})`, 2); }
   if (!doc || !Array.isArray(doc.files)) die(`${path.relative(ROOT, SOURCES)} no trae «files»`, 2);
   for (const f of doc.files) {
-    if (!f || typeof f.copy !== 'string' || typeof f.source !== 'string' || typeof f.reviewed !== 'string') die(`${path.relative(ROOT, SOURCES)}: entrada inválida ${JSON.stringify(f)}`, 2);
+    const keptOk = f && (f.kept === undefined || (f.kept && typeof f.kept.reason === 'string' && f.kept.reason.trim() && Array.isArray(f.kept.pieces) && f.kept.pieces.length));
+    if (!f || typeof f.copy !== 'string' || typeof f.source !== 'string' || typeof f.reviewed !== 'string' || !keptOk) die(`${path.relative(ROOT, SOURCES)}: entrada inválida ${JSON.stringify(f)}`, 2);
   }
   return doc;
 }
 
 // una entrada por línea, como está escrito a mano: un cambio de decisión es una línea en el diff
 function writeSources(doc) {
-  const lines = doc.files.map((f) => `    ${JSON.stringify({ copy: f.copy, source: f.source, reviewed: f.reviewed }).replace(/^\{/, '{ ').replace(/\}$/, ' }').replace(/","/g, '", "').replace(/":"/g, '": "')}`);
+  const lines = doc.files.map((f) => {
+    const base = JSON.stringify({ copy: f.copy, source: f.source, reviewed: f.reviewed }).replace(/^\{/, '{ ').replace(/\}$/, ' }').replace(/","/g, '", "').replace(/":"/g, '": "');
+    // lo que se decidió no traer, con su motivo y sus piezas, en la misma línea. El reemplazo va con una función: como
+    // texto, un `$&` o un `$$` del motivo se expandiría y lo cambiaría
+    return `    ${f.kept ? base.replace(/ \}$/, () => `, "kept": ${JSON.stringify(f.kept)} }`) : base}`;
+  });
   fs.writeFileSync(SOURCES, `{\n  "__doc": ${JSON.stringify(doc.__doc || '')},\n  "files": [\n${lines.join(',\n')}\n  ]\n}\n`);
 }
 
@@ -199,6 +210,8 @@ function examine(doc) {
     // toma por correos): para el freno es la misma
     if (!r.inUse.length && !r.notInUse.length) r.state = 'comments';
     else r.state = r.sourceBlob === f.reviewed ? 'decided' : (r.inUse.length ? 'decide' : 'unused');
+    // dejar la copia sin decir por qué ni qué se dejó afuera no deja rastro: cuenta como sin decidir
+    if (r.state === 'decided' && !f.kept) problems.push(`guard-libs/${f.copy}: se decidió dejar la copia sin anotar el motivo ni las piezas que no se traen → ${SELF} keep ${f.copy} --reason "<motivo>" --pieces <pieza,…>`);
     results.push(r);
   }
   return { results, problems };
@@ -226,7 +239,7 @@ function check() {
       console.log(`  ⚠ ${r.copy}: ${r.source} cambió en lo que el freno usa — ${list(r.inUse)}`);
       if (r.notInUse.length) console.log(`      además, en lo que el freno no usa: ${list(r.notInUse)}`);
       console.log(`      decidí: refrescar la copia (el freno cambia y quien lo tiene reinstala una vez) → ${SELF} refresh ${r.copy}`);
-      console.log(`              o dejarla como está (se anota que se miró)                              → ${SELF} keep ${r.copy}`);
+      console.log(`              o dejarla como está, con el motivo y lo que no se trae               → ${SELF} keep ${r.copy} --reason "<motivo>" --pieces <pieza,…>`);
     }
     if (!results.some((r) => r.state !== 'same' && r.state !== 'comments') && !all) console.log('  ✔ todas iguales a las compartidas en lo que el freno ejecuta');
     for (const p of problems) console.log(`  ⛔ ${p}`);
@@ -242,7 +255,22 @@ function decide(action) {
   if (!f) die(`${which} no es una copia declarada en sources.json (${doc.files.map((x) => x.copy).join(', ')})`, 2);
   let source;
   try { source = fs.readFileSync(path.join(ROOT, f.source)); } catch (e) { die(`no pude leer ${f.source} (${e.message})`, 2); }
+  let kept = null;
+  if (action === 'keep') {
+    const reason = String(valueOf('--reason') || '').trim();
+    const list = String(valueOf('--pieces') || '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (!reason) die(`falta el motivo: ${SELF} keep ${f.copy} --reason "<por qué la copia no trae el cambio>" --pieces <pieza,…>`, 2);
+    if (!list.length) die(`faltan las piezas que no se traen: ${SELF} keep ${f.copy} --reason "…" --pieces <pieza,…> (los nombres que da «check»)`, 2);
+    let copyText = '';
+    try { copyText = fs.readFileSync(path.join(COPY_DIR, f.copy), 'utf8'); } catch { /* sin copia, examine ya lo dice */ }
+    const diff = compare(copyText, source.toString('utf8'), '');
+    const names = new Set([...diff.inUse, ...diff.notInUse].map((x) => x.replace(/ \([^()]*\)$/, '')));
+    const unknown = list.filter((x) => !names.has(x));
+    if (unknown.length) die(`${unknown.join(', ')} no es una pieza que difiera entre guard-libs/${f.copy} y ${f.source}; las que difieren: ${[...names].join(', ') || 'ninguna'}`, 2);
+    kept = { reason, pieces: list };
+  }
   f.reviewed = blobOf(source);
+  if (action === 'refresh') delete f.kept; else f.kept = kept;
   if (action === 'refresh') {
     fs.writeFileSync(path.join(COPY_DIR, f.copy), source);
     writeSources(doc);
@@ -255,7 +283,13 @@ function decide(action) {
 
 if (require.main === module) {
   const command = POSITIONAL[0] || 'check';
-  if (command === 'refresh' || command === 'keep') decide(command);
+  if (ARGS.includes('--watched')) {
+    // lo que, si un commit lo toca, pide mirar la copia: lo que el freno ejecuta, cada copia, cada compartida y este control
+    const doc = readSources();
+    const out = [...GUARD_FILES, 'scripts/production/guard-libs-check.js', 'scripts/production/guard-libs/sources.json'];
+    for (const f of doc.files) out.push(f.source, `scripts/production/guard-libs/${f.copy}`);
+    process.stdout.write(`${[...new Set(out)].join('\n')}\n`);
+  } else if (command === 'refresh' || command === 'keep') decide(command);
   else if (command === 'check') check();
   else die(`no entiendo «${command}»: check, refresh <copia> o keep <copia>`, 2);
 }

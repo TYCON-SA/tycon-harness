@@ -6786,6 +6786,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.13 (T1 a T9 y T16): los guiones de shell contra su línea de base de shellcheck y las formas de bash 4: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, sin shellcheck o con otra versión el pre-commit pasa «no revisado» y la CI no mide nunca en verde, la regla «tolera» sobre los renglones que cambian, y el bash 3.2 que lee cada guion. Las que necesitan shellcheck lo toman del PATH; sin él salen NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.13 (T10, T12 y T13): la tabla de gemelos .sh/.ps1 contra el árbol y los commits que tocan un solo gemelo sin «Twin-not-needed: <motivo>». Repos de juguete; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/twin-files-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.40, el cierre (T48 y T49): lo que el paquete tiene PUBLICADO en npm. La versión del package.json está publicada con su constancia de procedencia y es la latest; con una sesión de npm, la cuenta pide el segundo factor también para escribir y la latest no es el marcador 0.0.0-stage. Sin red, con la versión sin aprobar o sin sesión: NO MEDIDO, nunca verde. Pide red: corre de noche, no en cada pedido.",
       "raiz": "arnes",
       "ruta": "tests/npm-published.test.js",

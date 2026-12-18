@@ -1733,9 +1733,17 @@ else no "T34d · cambio en lo que el freno no usa: rc=$rc — $(tr '\n' ' ' < "$
 cp "$ORIG34" "$COMP34"
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace(/^(function resolveReposRoot\(.*\{)$/m,"$1\n  const cambioDePrueba = 1; void cambioDePrueba;"))' "$COMP34"
 cp "$COPIA34" "$TMP/copia-34.js"
-rc_keep="$(chk34 keep lib/repos-root.js)"; rc="$(chk34)"
-if [ "$rc_keep" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$TMP/copia-34.js" && grep -q "ya se decidió dejar la copia" "$TMP/chk34" && grep -q "\"reviewed\": \"$(git hash-object "$COMP34")\"" "$LAB34/$GL34/sources.json"; then
-  ok "T34e · «keep»: la copia queda como estaba, se anota el blob de la compartida y deja de frenar"
+# T34k · «keep» sin el motivo o sin las piezas no escribe nada (sale 2); una pieza que no difiere tampoco
+cp "$LAB34/$GL34/sources.json" "$TMP/sources-34k.json"
+rc_k1="$(chk34 keep lib/repos-root.js --pieces resolveReposRoot)"; rc_k2="$(chk34 keep lib/repos-root.js --reason "prueba")"; rc_k3="$(chk34 keep lib/repos-root.js --reason "prueba" --pieces noExiste)"
+if [ "$rc_k1" = 2 ] && [ "$rc_k2" = 2 ] && [ "$rc_k3" = 2 ] && cmp -s "$LAB34/$GL34/sources.json" "$TMP/sources-34k.json"; then
+  ok "T34k · @story-10.13 @ac-15 «keep» pide --reason y --pieces (con piezas que difieren de verdad), y sin ellos no escribe"
+else no "T34k · keep sin motivo o sin piezas: rc=$rc_k1/$rc_k2/$rc_k3 — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
+# el motivo lleva `$&` y `$$`: escrito como texto de reemplazo, se expandían y cambiaban el motivo (pase adversarial)
+rc_keep="$(chk34 keep lib/repos-root.js --reason 'el cambio de prueba no es del freno: $& y $$' --pieces resolveReposRoot)"; rc="$(chk34)"
+if [ "$rc_keep" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$TMP/copia-34.js" && grep -q "ya se decidió dejar la copia" "$TMP/chk34" && grep -qF "\"reviewed\": \"$(git hash-object "$COMP34")\", \"kept\": {\"reason\":\"el cambio de prueba no es del freno: \$& y \$\$\",\"pieces\":[\"resolveReposRoot\"]}" "$LAB34/$GL34/sources.json" \
+  && node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$LAB34/$GL34/sources.json"; then
+  ok "T34e · @story-10.13 @ac-15 «keep»: la copia queda como estaba, se anota el blob, el motivo (tal cual, aunque traiga \$& o \$\$) y las piezas, y deja de frenar"
 else no "T34e · keep: rc=$rc_keep, después rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
 # …hasta que la compartida vuelve a cambiar en lo que el freno usa
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace("const cambioDePrueba = 1;","const cambioDePrueba = 3;"))' "$COMP34"

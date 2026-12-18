@@ -6,6 +6,7 @@
     { "name": "workflow-shape", "mode": "tree", "cmd": ["node", "scripts/ci/check-public-workflow.js", ".github/workflows/ci.yml"], "if_exists": ["scripts/ci/check-public-workflow.js", ".github/workflows/ci.yml"] },
     { "name": "version", "mode": "range", "cmd": ["node", "scripts/ci/version-tag.js", "check-pr", "--root", "{root}", "--base", "{base}", "--tip", "{tip}"], "if_exists": ["scripts/ci/version-tag.js", "version.json"] },
     { "name": "npm-package-version", "mode": "range", "cmd": ["node", "scripts/ci/npm-package-version.js", "--root", "{root}", "--range", "{base}...{tip}"], "if_exists": ["scripts/ci/npm-package-version.js", "scripts/setup/npm/package.json"] },
+    { "name": "twin-files", "mode": "range", "cmd": ["node", "scripts/ci/twin-files-check.js", "--root", "{root}", "--range", "{base}..{tip}"], "if_exists": ["scripts/ci/twin-files-check.js"] },
     { "name": "profile-only", "mode": "tree", "cmd": ["node", "scripts/ci/check-profile-only.js"], "if_exists": ["scripts/ci/check-profile-only.js"] },
     { "name": "signed-records", "mode": "index", "cmd": ["node", "scripts/ci/tycon-ci-gate.js", "--staged", "--only-signed-records"], "if_exists": ["scripts/ci/tycon-ci-gate.js", "scripts/lib/signed-record-approval.js"], "not_covered_by_approval": true }
   ],
@@ -58,6 +59,9 @@
     { "name": "publishable-tree", "script": "scripts/ci/check-publishable-tree.js", "rules": ["scripts/publishing/allowlist.json"] },
     { "name": "ci-rules", "script": "scripts/ci/check-staged-ci-rules.js", "rules": [] },
     { "name": "lint", "script": "scripts/ci/lint-baseline.js", "rules": [{ "path": "scripts/ci/lint-baseline.js", "sign_on_change": true }, { "path": "build/lint/rules.cjs", "sign_on_change": true }, { "path": "build/lint/package.json", "sign_on_change": true }, { "path": "build/lint/package-lock.json", "sign_on_change": true }] },
+    { "name": "shell-check", "script": "scripts/ci/shell-check.js", "rules": [{ "path": "scripts/ci/shell-check.js", "sign_on_change": true }, { "path": "build/shellcheck/version", "sign_on_change": true }] },
+    { "name": "twin-files", "script": "scripts/ci/twin-files-check.js", "rules": [{ "path": "scripts/ci/twin-files-check.js", "sign_on_change": true }] },
+    { "name": "guard-libs", "script": "scripts/production/guard-libs-check.js", "rules": [{ "path": "scripts/production/guard-libs-check.js", "sign_on_change": true }] },
     { "name": "frozen-pending", "script": "scripts/ci/check-frozen-pending.js", "rules": [] },
     { "name": "claude-md-blocks", "script": "scripts/ci/check-claude-md-blocks.js", "rules": ["claude-md-blocks/budget.json"] },
     { "name": "harness-map-census", "script": "scripts/tools/harness-map/census.js", "rules": [
@@ -77,6 +81,7 @@
   ],
   "content": [
     "build/lint/baseline.json",
+    "build/shellcheck/baseline.json",
     ".engram/config.json",
     ".engram/manifest.json",
     ".tycon/",
