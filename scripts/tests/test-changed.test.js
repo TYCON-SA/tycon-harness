@@ -575,6 +575,38 @@ test('TestChanged_Lane_LaneCoversEligeLaSuiteDeLaFamilia (T-1252)', () => {
   for (const m of modulos) assert.ok(tc.laneCovers(tope).some((r) => r.test(`skills/tycon-pipeline/scripts/lib/${m}`)), m);
 });
 
+// 🔴 Falla con: la suite que lee las partes de marker.js por su ayudante (tests/lib/marker-source.js) no entra en lo tocado
+//    al cambiar una parte, y su rojo sale recién en la CI (T-1436: how-it-works buscaba un freno que el corte movió).
+test('TestChanged_Lane_AyudanteConLaneCovers_EligeLaSuiteQueLoCarga (T-1436)', () => {
+  const suites = { diarias: ['lee-partes', 'ajena', 'lee-arnes', 'ilegible'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] })), semanales: [] };
+  const textos = {
+    '/r/scripts/tests/lee-partes.test.js': "const fuente = require(path.join(SCRIPTS, 'tests', 'lib', 'marker-source.js'))(SCRIPTS);",
+    '/r/scripts/tests/ajena.test.js': "require('./lib/otro-ayudante.js');",
+    '/r/scripts/tests/lee-arnes.test.js': "require('./lib/familia.js');",
+    '/r/scripts/tests/ilegible.test.js': "require('./lib/roto.js');",
+    '/r/skills/tycon-pipeline/scripts/tests/lib/marker-source.js': '// lane-covers: skills/tycon-pipeline/scripts/lib/marker-*.js\nmodule.exports = 1;',
+    '/r/scripts/tests/lib/otro-ayudante.js': 'module.exports = 1;',
+    '/r/scripts/tests/lib/familia.js': '// lane-covers: scripts/lib/familia-*.js\nmodule.exports = 1;',
+  };
+  const existen = new Set([...Object.keys(textos), '/r/scripts/tests/lib/roto.js']);
+  const { names } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const elegir = (files) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, suites, dirs: DIRS, repo: '/r', names, ambiguous: null,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => existen.has(abs),
+  });
+  // el ayudante que está pero no se deja leer cubre todo: ante la duda, la suite que lo carga corre
+  assert.deepStrictEqual(elegir(['skills/tycon-pipeline/scripts/lib/marker-complete-step.js']), ['tests/lee-partes.test.js', 'tests/ilegible.test.js']);
+  assert.deepStrictEqual(elegir(['skills/tycon-pipeline/scripts/lib/otra-cosa.js']), ['tests/ilegible.test.js'], 'lo que el ayudante no declara no la elige');
+  // un ayudante de scripts/tests/lib también cuenta
+  assert.deepStrictEqual(elegir(['scripts/lib/familia-uno.js']), ['tests/lee-arnes.test.js', 'tests/ilegible.test.js']);
+  // los ayudantes reales declaran las familias que leen
+  for (const [ayudante, parte] of [['marker-source.js', 'marker-complete-step.js'], ['pipeline-source.js', 'pipeline-findings.js']]) {
+    const texto = fs.readFileSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', ayudante), 'utf8');
+    assert.ok(tc.laneCovers(texto).some((r) => r.test(`skills/tycon-pipeline/scripts/lib/${parte}`)), `${ayudante} declara ${parte}`);
+  }
+});
+
 // 🔴 Falla con: un cambio que agrega un lanzamiento de procesos no elige la suite que revisa todos los lanzamientos (la
 //    ventana oculta), y su rojo sale recién en la CI (T-1293).
 test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-1293)', () => {

@@ -9,6 +9,10 @@
  *
  * Uso: const markerSource = require('./lib/marker-source.js'); const texto = markerSource(scriptsDir);
  * `scriptsDir`: la carpeta de marker.js (de fábrica, la de estas pruebas).
+ *
+ * Lo que lee, para el camino corto (test-changed.js --lane elige la suite que carga este ayudante al tocar uno):
+ * lane-covers: skills/tycon-pipeline/scripts/marker.js
+ * lane-covers: skills/tycon-pipeline/scripts/lib/marker-*.js
  */
 const fs = require('fs');
 const path = require('path');
