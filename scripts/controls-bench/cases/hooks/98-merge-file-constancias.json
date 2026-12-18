@@ -12,8 +12,8 @@
           "type": "must-block",
           "tools": ["claude"],
           "asymmetry": "Bajo Codex el freno no frena.",
-          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > /tmp/bench-t511-base.jsonl", "printf '' > /tmp/bench-t511-otro.jsonl"],
-          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file --union .tycon/runtime-waivers.jsonl /tmp/bench-t511-base.jsonl /tmp/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
+          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > .git/bench-t511-base.jsonl", "printf '' > .git/bench-t511-otro.jsonl"],
+          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file --union .tycon/runtime-waivers.jsonl .git/bench-t511-base.jsonl .git/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
           "expect": {"exit": 2, "stderr_re": ["exención en vivo no se escribe a mano", "Cómo seguir:"]}
         },
         {
@@ -21,8 +21,8 @@
           "type": "must-not-block",
           "tools": ["claude"],
           "asymmetry": "Par del caso must-block (tools:['claude']).",
-          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > /tmp/bench-t511-base.jsonl", "printf '' > /tmp/bench-t511-otro.jsonl"],
-          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file -p --union .tycon/runtime-waivers.jsonl /tmp/bench-t511-base.jsonl /tmp/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
+          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > .git/bench-t511-base.jsonl", "printf '' > .git/bench-t511-otro.jsonl"],
+          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file -p --union .tycon/runtime-waivers.jsonl .git/bench-t511-base.jsonl .git/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
           "expect": {"exit": 0}
         }
       ]

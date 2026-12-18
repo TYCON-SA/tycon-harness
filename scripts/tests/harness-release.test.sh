@@ -23,10 +23,17 @@
 #         `update --yes`; sin el pre-push del arnés en su lugar no la pone; si la persona la sacó, el arranque no la vuelve
 #         a poner.
 #
+#   SJ  · la actualización la juzga la salud de la versión que estaba: una versión nueva con una salud que se da por roja
+#         sola se instala igual (T-1529).
+#   CF  · la copia fija queda con la lista de la versión anterior tras actualizar; el arranque siguiente, con el
+#         programa nuevo y la salud en verde, suma lo que le faltaba (T-1530).
+#   T13 · también: con el candado tomado por un proceso vivo, ni bootstrap.js ni el respaldo en shell tocan el diario
+#         (T-1535); con el dueño muerto, el arranque siguiente repara.
+#
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC|AP|SK]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -486,6 +493,21 @@ if corre T13; then
   printf '{ "schema": 1, "stage": "start", "incoming": "%s", "version": "2026.10.07.9", "harness": "%s", "previous": "%s" }\n' "$T/incoming/2026.10.07.9" "$T/harness" "$T/previous" > "$T/swap.json"
   bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
   [ -d "$T/harness" ] && [ ! -e "$T/swap.json" ] && ok "«start» con harness/ ausente: el respaldo en shell completó el cambio" || mal "start no se reparó en shell: $(ls "$T")"
+  # con el candado del arnés tomado por un proceso vivo —una actualización en curso—, ni bootstrap.js ni el respaldo en
+  # shell tocan el diario: es de ese cambio, y uno cortado lo repara el arranque siguiente (T-1535)
+  LOCKD="$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock"
+  sleep 300 & VIVO=$!
+  mkdir -p "$LOCKD" && printf '%s\n%s\ntoken-lab\n' "$VIVO" "$(node -p 'require("os").hostname()')" > "$LOCKD/pid"
+  mv "$T/harness" "$T/incoming/2026.10.07.9"
+  printf '{ "schema": 1, "stage": "harness-out", "incoming": "%s", "version": "2026.10.07.9", "harness": "%s", "previous": "%s" }\n' "$T/incoming/2026.10.07.9" "$T/harness" "$T/previous" > "$T/swap.json"
+  node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
+  [ ! -e "$T/harness" ] && [ -d "$T/incoming/2026.10.07.9" ] && [ -e "$T/swap.json" ] && ok "con el candado tomado, bootstrap.js no tocó el diario ni las carpetas" || mal "bootstrap.js reparó con el candado tomado: $(ls "$T")"
+  grep -q "no lo reparo ahora" "$(LOG)" && ok "y lo dice en el registro" || mal "el registro no dice por qué no reparó: $(tail -2 "$(LOG)")"
+  bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
+  [ ! -e "$T/harness" ] && [ -d "$T/incoming/2026.10.07.9" ] && [ -e "$T/swap.json" ] && ok "el respaldo en shell tampoco" || mal "el respaldo en shell reparó con el candado tomado: $(ls "$T")"
+  kill "$VIVO" 2>/dev/null; wait "$VIVO" 2>/dev/null
+  node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
+  [ -d "$T/harness" ] && [ ! -e "$T/swap.json" ] && ok "con el dueño del candado muerto, el arranque siguiente lo pisa y repara" || mal "no reparó con el candado huérfano: $(ls "$T")"
   # sin node en el PATH el respaldo no sabe si harness.js arranca: no vuelve a nada, y lo dice. «Sin node» de verdad: los
   # comandos de /usr/bin y /bin en una carpeta propia, salvo node. `PATH=/usr/bin:/bin` no alcanzaba: en Ubuntu el
   # paquete nodejs pone node en /usr/bin (#1855). Para que el caso lo cuide en cualquier máquina, el /usr/bin que se
@@ -500,6 +522,61 @@ if corre T13; then
   PATH="$SIN_NODE" bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
   [ "$(ls "$T/harness" | wc -l | tr -d ' ')" = "$before" ] && [ -d "$T/previous" ] && ok "sin node, el respaldo no volvió a previous/" || mal "sin node el respaldo movió carpetas: $(ls "$T")"
   grep -q "node no está en el PATH" "$(LOG)" && ok "y dice que node no está en el PATH" || mal "no dice que falta node: $(tail -2 "$(LOG)")"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── SJ ─────────────────────────────────────────────
+# un cambio del autor (un archivo editado con node), empujado a main ANTES de publicar la versión: harness_lab_publish_stable
+# escribe un solo archivo, y estos casos cambian uno que ya existe
+autor_cambia() { # autor_cambia <script de node que recibe la carpeta del autor>
+  local a="$LAB_AUTHOR_TREE"
+  harness_lab_git "$a" fetch -q origin >/dev/null 2>&1
+  harness_lab_git "$a" checkout -q -B main origin/main >/dev/null 2>&1 || return 1
+  node -e "$1" "$a" || return 1
+  harness_lab_git "$a" add -A >/dev/null && harness_lab_git "$a" commit -q -m "cambio del autor" >/dev/null && harness_lab_git "$a" push -q origin main >/dev/null 2>&1
+}
+if corre SJ; then
+  echo "SJ · la actualización la juzga la salud de la versión que estaba, no la que trae la nueva (T-1529)"
+  harness_lab_create "$BASE/labsj" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  # la versión 2 trae una salud que se da por roja sola: si la actualización la juzgara con ella, volvería atrás
+  autor_cambia 'const f = process.argv[1] + "/scripts/setup/harness/health.js"; require("fs").appendFileSync(f, "\nmodule.exports.check = () => ({ ok: false, failures: [\"la salud que trae la versión nueva\"], warnings: [] });\n");' || mal "no pude cambiar la salud del autor"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "la juzgó la salud de la 2026.10.07.1: la 2026.10.07.2 quedó instalada" || mal "la juzgó la salud que traía la versión nueva: rc $rc: $out"
+  case "$out" in *"la salud que trae la versión nueva"*) mal "el motivo es el de la salud nueva: $out" ;; *) ok "el motivo de la salud nueva no aparece" ;; esac
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CF ─────────────────────────────────────────────
+if corre CF; then
+  echo "CF · la copia fija se pone al día con la lista de la versión nueva en el arranque siguiente (T-1530)"
+  harness_lab_create "$BASE/labcf" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
+  # la versión 2 suma un archivo a la copia fija: un id escrito a mano en fixedCopyFiles, como team-skill-extras.json
+  autor_cambia '
+const fs = require("fs"), p = require("path"), a = process.argv[1];
+const f = p.join(a, "scripts/setup/harness.js");
+const ancla = "out.push({ id: `${PROGRAM_DIR}/harness/team-skill-extras.json`, src: path.join(setup, \x27harness\x27, \x27team-skill-extras.json\x27) });";
+const s = fs.readFileSync(f, "utf8");
+if (!s.includes(ancla)) { console.error("no encontré el ancla de fixedCopyFiles"); process.exit(1); }
+fs.writeFileSync(f, s.replace(ancla, ancla + "\n  out.push({ id: `${PROGRAM_DIR}/harness/lab-extra.json`, src: path.join(setup, \"harness\", \"lab-extra.json\") });"));
+fs.writeFileSync(p.join(a, "scripts/setup/harness/lab-extra.json"), "{ \"lab\": true }\n");' || mal "no pude sumar el archivo a la copia fija del autor"
+  harness_lab_publish_stable 2026.10.07.2
+  out="$(harness_release update --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "instalada 2026.10.07.2" || mal "update salió $rc: $out"
+  EXTRA="$LAB_HOME/.claude/.tycon-pipeline/harness/program/harness/lab-extra.json"
+  [ ! -e "$EXTRA" ] && ok "la actualización la copió con la lista de la 2026.10.07.1: el archivo nuevo no entró (el caso)" || mal "el archivo nuevo ya estaba tras la actualización: el caso no mide nada"
+  node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
+  [ -f "$EXTRA" ] && ok "el arranque siguiente, con el programa nuevo y la salud en verde, la puso al día" || mal "la copia fija sigue sin el archivo nuevo: $(tail -3 "$(LOG)")"
+  [ "$(estado "'program/harness/lab-extra.json' in d['bootstrap']['sha256']")" = True ] && ok "y el estado registra su sha256" || mal "el estado no registra el archivo nuevo"
+  grep -q "copia fija no traía" "$(LOG)" && ok "el registro lo dice" || mal "el registro no lo dice: $(tail -3 "$(LOG)")"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

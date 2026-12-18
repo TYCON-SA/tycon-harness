@@ -25,7 +25,9 @@
  *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908); y las
  *                     de los lanzamientos de Windows (`@windows-launch`: un .cmd de verdad por el ayudante común, un
  *                     comando `node <ruta>` copiado en el bash de Git y el número del portón visto desde Node; T-1118,
- *                     T-1116 y T-1119)
+ *                     T-1116 y T-1119); y el freno de empujes con las rutas del bash de Git (`@windows-push-repo`: un
+ *                     empuje con `cd /c/… &&` y con `git -C /c/…` frena lo de riesgo alto del repo de esa carpeta,
+ *                     T-1466)
  *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común y su corpus, escrituras,
  *                     seguridad, producción, guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh)
  *                     y el bash de Git
@@ -172,6 +174,9 @@ const LINT_INSTALL_MIN = 4;
 // las pruebas de los lanzamientos de Windows (tooling-portable.test.js, T-1118/T-1116/T-1119): ninguna puede saltearse
 const WINDOWS_LAUNCH = '@windows-launch';
 const WINDOWS_LAUNCH_MIN = 3;
+// la prueba del freno de empujes con las rutas del bash de Git (save-brake-push-cd-repo.test.js, T-1466): no puede saltearse
+const WINDOWS_PUSH_REPO = '@windows-push-repo';
+const WINDOWS_PUSH_REPO_MIN = 1;
 
 function opt(argv, name) {
   const i = argv.indexOf(name);
@@ -331,7 +336,7 @@ const STEP_IDS = Object.freeze({
   'install-pwsh': ['install-pwsh', 'doctor-pwsh', 'startup-hooks-pwsh', 'installed-tree-pwsh'],
   'install-gitbash': ['install-gitbash', 'doctor-gitbash', 'startup-hooks-gitbash', 'installed-tree-gitbash'],
   'update-published': ['install-published', 'startup-hooks-published', 'update', 'doctor-updated', 'startup-hooks-updated'],
-  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'git-in-workdir'],
+  edges: ['sqlite3-outside-path', 'waiver-key', 'lint-install', 'windows-launch', 'push-repo', 'git-in-workdir'],
   'brakes-by-shell': SHELLS.map((sh) => `brakes-${sh}`),
   // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
   ...Object.fromEntries(BRAKE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
@@ -939,6 +944,23 @@ function stepWindowsLaunch(report) {
   return step(report, 'windows-launch', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
 }
 
+/** La prueba del freno de empujes con las rutas del bash de Git (@windows-push-repo) sobre un Windows de verdad. */
+function windowsPushRepoVerdict(out, code) {
+  return taggedVerdict(out, code, { tag: WINDOWS_PUSH_REPO, min: WINDOWS_PUSH_REPO_MIN, what: 'del freno de empujes con rutas del bash de Git' });
+}
+
+/**
+ * El freno de empujes con las rutas que escribe el asistente en Windows (T-1466): un empuje con `cd /c/… &&` y con
+ * `git -C /c/…` tiene que frenar lo de riesgo alto del repo de esa carpeta, no juzgar el de la sesión ni salir sin medir.
+ */
+function stepPushRepo(report) {
+  const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', WINDOWS_PUSH_REPO, path.join('skills', 'tycon-pipeline', 'scripts', 'tests', 'save-brake-push-cd-repo.test.js')], { capS: CAP.tests });
+  if (r.timedOut) return step(report, 'push-repo', 'finding', `las pruebas no terminaron en ${CAP.tests} s`, r.ms);
+  const v = windowsPushRepoVerdict(r.out, r.code);
+  if (v.blocked) return blocked(report, `${v.blocked}\n${tail(r.out, 4)}`);
+  return step(report, 'push-repo', v.status, v.status === 'finding' ? `${v.detail}\n${tail(r.out)}` : v.detail, r.ms);
+}
+
 // ── git en la carpeta de trabajo (T-908) ────────────────────────────────────────────────────────────────────
 //
 // En Windows, Node busca un programa sin carpeta (`git`) primero en la carpeta de trabajo y después en el PATH: un
@@ -1446,6 +1468,7 @@ async function main(argv) {
       if (!report.blocked) stepWaiverKey(report);
       if (!report.blocked) stepLintInstall(report);
       if (!report.blocked) stepWindowsLaunch(report);
+      if (!report.blocked) stepPushRepo(report);
       if (!report.blocked) await stepGitWorkdir(report, dir);
     }
   } catch (e) {
@@ -1473,4 +1496,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { shfmtOnPath, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

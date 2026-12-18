@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * story-gate.test.js — portón de carril: lógica pura (lib/story-gate.js), capa I/O con state dir temporal y
  * guard de Bash. SIN procesos externos → corre en cada SessionStart. Lo que lanza git/marker.js CLI vive en

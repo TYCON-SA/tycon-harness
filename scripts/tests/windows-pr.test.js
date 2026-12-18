@@ -346,6 +346,22 @@ test('T12b @fix-T-1118 windows-launch: las pruebas de los lanzamientos corren to
   assert.strictEqual((src.match(/^test\('[^']*@windows-launch/gm) || []).length, 3);
 });
 
+// 🔴 Falla con: el Windows del pedido no corre la prueba del freno de empujes con las rutas del bash de Git (`cd /c/… &&`,
+//    `git -C /c/…`), o cuenta como verde una salteada: el caso de T-1466 sólo se ve en un Windows de verdad.
+test('T12c @fix-T-1466 push-repo: la prueba del freno de empujes con rutas del bash de Git corre en Windows, y salteada no es verde', () => {
+  const tap = (pass, fail = 0, skipped = 0) => `# pass ${pass}\n# fail ${fail}\n# skipped ${skipped}\n`;
+  assert.ok(W.STEP_IDS.edges.includes('push-repo'), 'el paso es del escenario edges');
+  assert.strictEqual(W.WINDOWS_PUSH_REPO, '@windows-push-repo');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(1), 0).status, 'ok');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(0, 0, 1), 0).status, 'not_measured', 'salteada no es verde');
+  assert.strictEqual(W.windowsPushRepoVerdict(tap(0, 1), 1).status, 'finding');
+  assert.ok(W.windowsPushRepoVerdict(tap(0), 1).blocked, 'ninguna corrió');
+  // el filtro encuentra la prueba en la suite de verdad, y el paso corre con los demás del escenario
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'save-brake-push-cd-repo.test.js'), 'utf8');
+  assert.strictEqual((src.match(/^test\('[^']*@windows-push-repo/gm) || []).length, 1);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'ci', 'windows-pr.js'), 'utf8'), /if \(!report\.blocked\) stepPushRepo\(report\);/);
+});
+
 test('T13 @fix-T-908 git-in-workdir: qué git contestó, y el veredicto de la variable en cada Node', () => {
   assert.ok(W.STEP_IDS.edges.includes('git-in-workdir'), 'el paso es del escenario edges');
   assert.strictEqual(W.whichGit('git version 2.47.1.windows.1'), 'real');
