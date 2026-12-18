@@ -25,6 +25,8 @@ await PD.run('pending.take',   { id, session, machine, replace? }, opts);    // 
 await PD.run('pending.release', { id, session?, machine? }, opts);           // → { id, released, antes? }
 // sólo el tablero: una nota fechada y firmada, sin tocar el título ni el detalle
 await PD.run('pending.note',   { id, session, text }, opts);                 // → { id }
+// sólo el tablero: ata la ficha a una historia (o la desata con null) sin cerrarla
+await PD.run('pending.link',   { id, story, session }, opts);                // → { id, story, linked, antes? }
 ```
 
 - `kind`: `deuda` o `propuesta-guia`. Cualquier otro, también los de instintos, vigilante y dependencias, es `rechazado`.
@@ -68,6 +70,13 @@ await PD.run('pending.note',   { id, session, text }, opts);                 // 
   la ficha, pero queda en ese historial y la respuesta lo dice. El historial no va a un campo nuevo de la fila: las
   máquinas sin actualizar rechazarían el tablero entero del sitio. Límite: el historial es de la máquina que movió las
   notas; la ficha nombra cuál. El texto es un renglón sin « · », que separa las notas.
+- `link` (T-1601) ata una ficha abierta a una historia, o la desata con `story: null` (`pending.js link --id
+  <T-n>[,<T-n>…] --story <id>|none --session <nombre>`). Es para la ficha anotada suelta que resulta ser trabajo de una
+  historia: cerrarla la sacaría de la cuenta de fallas abiertas, y anotarla de nuevo la duplicaría. Cambia sólo el
+  «historia <id>» del final de la nota: la ficha sigue abierta, con su dueño y su detalle, y desde entonces `list` la
+  devuelve con ese `story` (y `pending.js list --story` la muestra). Una nota firmada por la sesión dice de qué historia
+  a cuál pasó: es el historial del cambio, y entra por el mismo camino que `note` (nunca se rechaza por el tope). La ata
+  cualquier sesión; ya atada a esa historia no escribe nada (`linked: false`). Como `note`, va sin cola y vuelve a leer.
 - `close` va sin cola, como `take` (T-1537): sin red contesta que no cerró, y con la respuesta cortada, `no_medido`.
   Antes un cierre sin red quedaba en la cola con «cerrado» ya contestado, y si otra máquina movía la ficha chocaba al
   salir y quedaba ahí, con la ficha abierta, sin que nadie se enterara.
