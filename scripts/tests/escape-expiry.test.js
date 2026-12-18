@@ -29,6 +29,9 @@ test('T1 EscapeExpiry_SinFechaOSinFicha_Rojo', () => {
       turnsOff('TYCON_B', { until: '2027-13-01', task: 'T-1' }),
       turnsOff('TYCON_C', { until: '2027-03-31', task: 'ficha' }),
       turnsOff('TYCON_OK', { until: '2027-03-31', task: 'T-2' }),
+      turnsOff('TYCON_ZERO', { until: '2027-03-31', task: 'T-012' }),
+      turnsOff('TYCON_BAD_CUTOFF', { until: '2027-03-31', task: 'T-3', enforce_from: '' }),
+      turnsOff('TYCON_NO_CUTOFF', { enforce_from: 'pronto' }),
     ],
     excluded: { 'scripts/tests/x.test.js': { why: 'motivo' } },
   }, { today: DAY });
@@ -36,9 +39,11 @@ test('T1 EscapeExpiry_SinFechaOSinFicha_Rojo', () => {
     'variable TYCON_A: no trae su fecha de vencimiento (`until`, AAAA-MM-DD) y no trae su ficha (`task`, T-n)',
     'variable TYCON_B: no trae su fecha de vencimiento (`until`, AAAA-MM-DD)',
     'variable TYCON_C: no trae su ficha (`task`, T-n)',
+    'variable TYCON_ZERO: no trae su ficha (`task`, T-n)',
+    'variable TYCON_NO_CUTOFF: no trae su fecha de vencimiento (`until`, AAAA-MM-DD) y no trae su ficha (`task`, T-n)',
     'suite excluida scripts/tests/x.test.js: no trae su fecha de vencimiento (`until`, AAAA-MM-DD) y no trae su ficha (`task`, T-n)',
   ]);
-  assert.equal(v.dated, 5);
+  assert.equal(v.dated, 8);
 });
 
 // T2 EscapeExpiry_SinEscape_NoPideFecha

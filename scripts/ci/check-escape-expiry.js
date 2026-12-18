@@ -35,7 +35,8 @@ const EXCLUDED = 'scripts/tests/suites-unlisted.json';
 const GAPS = 'scripts/tests/windows/known-gaps.json';
 const WARN_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const TASK = /^T-\d+$/;
+// una ficha como la escribe el tablero, sin ceros adelante: «T-012» no se emparejaría con el «Cierra: T-12» que lee
+const TASK = /^T-[1-9]\d*$/;
 
 /** ¿`s` es una fecha AAAA-MM-DD que existe? */
 function isDay(s) {
@@ -53,7 +54,8 @@ const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Da
 function datedEscapes({ switches = [], excluded = {} }) {
   const out = [];
   for (const e of switches) {
-    if (!e || !ES.APAGAN_UN_CONTROL.includes(e.clase) || e.enforce_from != null) continue;
+    // con una fecha de corte válida, el corte ya decide; una que no es fecha no exime
+    if (!e || !ES.APAGAN_UN_CONTROL.includes(e.clase) || isDay(e.enforce_from)) continue;
     out.push({ list: 'variable', name: e.nombre, until: e.until, task: e.task });
   }
   for (const [name, spec] of Object.entries(excluded || {})) out.push({ list: 'suite excluida', name, until: spec && spec.until, task: spec && spec.task });
