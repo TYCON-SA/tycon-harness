@@ -6305,6 +6305,24 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.32, tanda D: toda ruta de guía que cita el código (avisos, revisores, skills, controles) y el files_to_modify de las historias abiertas lleva a una guía que existe y no a su reemplazo; la lista de una historia se lee con sangría, al margen o en línea, una ilegible se nombra y cero historias da rojo. Sin el repo de mantenimiento dice NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/cited-guide-paths.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: la lista de archivos de una historia leída por una sola función (scripts/lib/frontmatter-list.js) — con sangría, al margen y en línea, ausente, vacía e ilegible con su motivo; los cinco lectores del pipeline dan las mismas rutas en las tres formas y el riesgo no depende de cómo se escribió; los frenos que leen por test-scope.js siguen con la forma de siempre. Sólo textos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/frontmatter-list.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: un patrón de comodines pasado a expresión regular por una sola función (scripts/lib/glob-to-regex.js) — `?` y `*` no cruzan una carpeta, `**` sí, lo demás es texto; la usan userStuffIn de team.js y los dos lugares de la prueba de las épicas, y team.js carga sin scripts/lib como en la copia fija del instalador. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/glob-to-regex.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "2026-10-02: qué suites corre el control de cada cambio en Azure (scripts/ci/suites-for-change.js) — las que declaran gate_only_when_touching corren sólo si el cambio toca su carpeta o la suite misma; sin lista de cambios, corre todo.",
       "raiz": "arnes",
       "ruta": "tests/suites-for-change.test.js",

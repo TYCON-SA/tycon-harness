@@ -325,34 +325,21 @@ function frontmatter(texto) {
 
 /**
  * Las entradas de una lista del frontmatter (`files_to_modify`, `files_to_create`): `{ ruta, repo }`, con `repo` el
- * prefijo `(nombre)` que marca un archivo de otro repo (o null). Lee la forma de bloque (con comentarios en cualquier
- * columna) y la de corchetes (`[a, b]`); saca comillas antes del prefijo, que es como se escribe en las historias.
+ * prefijo `(nombre)` que marca un archivo de otro repo (o null). La lista la lee la función común (con sangría, al
+ * margen o en línea, ya sin comentarios ni las comillas de afuera); acá se separa el prefijo y se sacan las comillas de
+ * la ruta, que es como se escribe en las historias.
  */
 function entradasDelFrontmatter(texto, clave) {
   const out = [];
-  const agregar = (crudo) => {
-    let t = limpiar(crudo);
+  const { frontmatterList } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'frontmatter-list.js'));
+  for (const valor of frontmatterList(texto, clave).rutas) {
+    let t = valor;
     // el prefijo lleva su espacio: `(app)/page.tsx` es un grupo de rutas, no el repo «app»
     const pre = t.match(/^\(([^)]*)\)\s+(.*)$/);
     const repo = pre ? pre[1].trim() : null;
     if (pre) t = pre[2].trim();
     t = t.replace(/^(['"])(.*)\1$/, '$2').replace(/\\/g, '/').replace(/^\.\//, '');
     if (t) out.push({ ruta: t, repo });
-  };
-  let dentro = false;
-  for (const l of frontmatter(texto).split(/\r?\n/)) {
-    const cab = l.match(new RegExp(`^${clave}\\s*:\\s*(.*)$`));
-    if (cab) {
-      const flujo = cab[1].replace(/\s+#.*$/, '').trim().match(/^\[(.*)\]$/);
-      if (flujo) { for (const x of flujo[1].split(',')) if (x.trim()) agregar(x); break; }
-      dentro = true;
-      continue;
-    }
-    if (!dentro) continue;
-    if (/^\s*(#.*)?$/.test(l)) continue;   // un comentario o una línea vacía no cierran la lista
-    if (/^\S/.test(l)) break;
-    const m = l.match(/^\s*-\s*(.+)$/);
-    if (m) agregar(m[1]);
   }
   return out;
 }

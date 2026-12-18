@@ -29,6 +29,7 @@ const SKILL = path.resolve(__dirname, '..', '..');
 const RAIZ = path.resolve(SKILL, '..', '..');
 const LINT = path.join(RAIZ, 'scripts', 'lib', 'lint-story-frontmatter.js');
 const STORY_NUMBER_DIR = path.join(RAIZ, 'skills', 'tycon-create-story');
+const { globToRegex, globToRegexSource } = require(path.join(RAIZ, 'scripts', 'lib', 'glob-to-regex.js'));
 const leer = (...p) => fs.readFileSync(path.join(SKILL, ...p), 'utf8');
 const existe = (...p) => fs.existsSync(path.join(SKILL, ...p));
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `epicas-${p}-`));
@@ -178,7 +179,8 @@ test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-sto
 /** `**\/` = de cero a tres carpetas; `*` = cualquier cosa dentro de un nombre; `!x` al final = sin carpetas que sigan `x`. */
 function buscar(raiz, patronEntero) {
   const [patron, excluir] = patronEntero.split(/\s+!/);
-  const fuera = excluir ? new RegExp(`(^|/)${excluir.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}(/|$)`) : null;
+  // la exclusión busca dentro de la ruta (una carpeta con ese nombre, a cualquier altura): el texto sin anclas
+  const fuera = excluir ? new RegExp(`(^|/)${globToRegexSource(excluir)}(/|$)`) : null;
   const partes = patron.split('/');
   const out = [];
   const paso = (dir, i) => {
@@ -197,7 +199,7 @@ function buscar(raiz, patronEntero) {
       hondo(dir, 3);
       return;
     }
-    const re = new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    const re = globToRegex(p);
     for (const e of entradas) {
       if (!re.test(e.name)) continue;
       const abs = path.join(dir, e.name);
@@ -219,6 +221,19 @@ function busqueda() {
     return [];
   };
 }
+
+test('T20 buscar convierte los comodines con la función común: `?` es un carácter y `!x` deja afuera las carpetas `x` @story-10.32 @ac-18', () => {
+  const d = tmp('comodines');
+  try {
+    const w = (rel) => { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), ''); };
+    for (const rel of ['docs/prd.md', 'docs/pro.md', 'docs/pr.md', 'docs/prdx.md', 'a/node_modules/b/prd.md', 'a/node_modules_viejo/prd.md']) w(rel);
+    const rel = (lista) => lista.map((f) => path.relative(d, f).split(path.sep).join('/')).sort();
+    assert.deepEqual(rel(buscar(d, 'docs/pr?.md')), ['docs/prd.md', 'docs/pro.md'], '`?` pide un carácter: ni pr.md ni prdx.md');
+    assert.deepEqual(rel(buscar(d, '**/prd.md !node_modules')), ['a/node_modules_viejo/prd.md', 'docs/prd.md'], 'la exclusión busca la carpeta dentro de la ruta, por su nombre entero');
+    assert.deepEqual(rel(buscar(d, '**/prd.md !node_module?')), ['a/node_modules_viejo/prd.md', 'docs/prd.md'], 'el `?` de la exclusión también es un carácter');
+    assert.deepEqual(rel(buscar(d, '**/prd.md')).length, 3);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
 
 test('T5 la búsqueda del paso 1 encuentra los documentos de BMAD 7 (con y sin iniciativa) y los de BMAD 6', () => {
   const encontrar = busqueda();
