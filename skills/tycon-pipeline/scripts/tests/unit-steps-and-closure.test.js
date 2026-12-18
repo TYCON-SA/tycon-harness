@@ -1025,7 +1025,9 @@ test('findAdvisorsEvidence: corrida del pipeline en el repo, o gates.log advisor
   // (4) "S10" no matchea "S1-" (prefijo con guion)
   fs.mkdirSync(path.join(otro, '.advisors', 'pipeline-runs', 'S10-x'), { recursive: true });
   fs.writeFileSync(path.join(otro, '.advisors', 'pipeline-runs', 'S10-x', 'findings.json'), '[]');
-  assert.equal(findAdvisorsEvidence(otro, 'S10', { gatesLog: path.join(otro, 'nope.log') }).via, 'pipeline-run');
+  // findings.json cuenta con la huella que anota write-findings (T-1578)
+  rc.recordFindingsPrint({ stateDir: estado, runDir: path.join(otro, '.advisors', 'pipeline-runs', 'S10-x'), text: '[]', story: 'S10' });
+  assert.equal(findAdvisorsEvidence(otro, 'S10', { gatesLog: path.join(otro, 'nope.log'), stateDir: estado }).via, 'pipeline-run');
 });
 
 // 🔴 Falla con: que un informe de revisor escrito o cambiado a mano sea constancia de revisión para el commit, en una
@@ -1050,6 +1052,49 @@ test('findAdvisorsEvidence: un informe sin la huella del arnés no es constancia
   const r = findAdvisorsEvidence(repo, 'S7', { gatesLog: nada, stateDir: estado });
   assert.equal(r.found, false);
   assert.ok(r.searched.some((x) => /no cuentan: .*tycon-plugin-security-basics\.md: no lo escribió el arnés/.test(x)), r.searched.join('\n'));
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(estado, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: que un findings.json escrito o cambiado a mano sea constancia de revisión para el commit (T-1578), que
+// una ejecución de antes de las huellas deje de contar, o que una sin reportes en el registro o con renglones rotos cuente
+// como de antes (T-1591, el lector del freno del commit).
+test('findAdvisorsEvidence: findings.json sin la huella de write-findings no es constancia; los casos de antes @T-1578 @T-1591', () => {
+  const { findAdvisorsEvidence } = require(path.join(SCRIPTS, 'on-pre-commit.js'));
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-fj-'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const estado = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-fj-estado-'));
+  const nada = path.join(repo, 'nope.log');
+  const run = path.join(repo, '.advisors', 'pipeline-runs', 'S8-20261218-1200');
+  fs.mkdirSync(run, { recursive: true });
+  const buscar = () => findAdvisorsEvidence(repo, 'S8', { gatesLog: nada, stateDir: estado });
+  // (1) escrito a mano, sin nada en el registro: no cuenta, y se dice por qué
+  fs.writeFileSync(path.join(run, 'findings.json'), '[]\n');
+  let r = buscar();
+  assert.equal(r.found, false);
+  assert.ok(r.searched.some((x) => /findings\.json — no cuenta: no lo escribió pipeline\.js write-findings/.test(x)), r.searched.join('\n'));
+  // (2) con la huella que anota write-findings: cuenta
+  rc.recordFindingsPrint({ stateDir: estado, runDir: run, text: '[]\n', story: 'S8' });
+  assert.equal(buscar().found, true);
+  // (3) cambiado después: no cuenta
+  fs.writeFileSync(path.join(run, 'findings.json'), '[{"rule_id":"X-1","severity":"WARNING","disposition":"fixed"}]\n');
+  assert.equal(buscar().found, false, 'un findings.json cambiado a mano contó');
+  // (4) de antes: otra ejecución sin huellas, con reportes leídos en el registro y sin el campo `file`, cuenta como antes
+  const vieja = path.join(repo, '.advisors', 'pipeline-runs', 'S8-20261101-1200');
+  fs.mkdirSync(vieja, { recursive: true });
+  fs.writeFileSync(path.join(vieja, 'findings.json'), '[]\n');
+  const registro = path.join(estado, 'reported-criticals', 's-vieja.jsonl');
+  fs.mkdirSync(path.dirname(registro), { recursive: true });
+  fs.writeFileSync(registro, `${JSON.stringify({ ts: '2026-11-01T12:00:00Z', kind: 'report', advisor: 'sec', iter: 1, story: 'S8', run: path.basename(vieja), readable: true, hash: 'h', criticals: [] })}\n`);
+  r = buscar();
+  assert.equal(r.found, true, r.searched.join('\n'));
+  assert.equal(r.path, vieja);
+  // (5) un renglón roto en el registro: ya no se sabe si es de antes, no cuenta
+  fs.appendFileSync(registro, '{roto\n');
+  r = buscar();
+  assert.equal(r.found, false);
+  assert.ok(r.searched.some((x) => /S8-20261101-1200\/findings\.json — no cuenta: .*ilegible/.test(x)), r.searched.join('\n'));
   fs.rmSync(repo, { recursive: true, force: true });
   fs.rmSync(estado, { recursive: true, force: true });
 });
