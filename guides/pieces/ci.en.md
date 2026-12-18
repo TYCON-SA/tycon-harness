@@ -288,7 +288,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **What it is:** The script that deploys a plugin to its server: it uploads without marking, asks, migrates, activates and only at the end marks it as current.
 
-**Why it exists:** Every different order left production broken with the run in green. It blocks if the version is missing configuration options, also on a re-run; if the server cannot say, it warns that it could not measure instead of giving green.
+**Why it exists:** Every different order left production broken with the run in green. It does not block on empty configuration options: the server creates them empty and the version starts anyway, so it ends in green and warns which ones were left empty, to be filled in the plugin panel.
 
 **Who uses it:** The deployment pipelines of each product, which publish `scripts/ci` from `main`.
 

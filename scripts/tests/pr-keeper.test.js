@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // pr-keeper.test.js — el cuidador de pedidos (scripts/tools/pr-keeper.js), y cómo lo leen el aviso de arranque, el turno
 // de la coordinadora y `coordination.js pr-wait`. Casas y árboles temporales; la lectura de la plataforma se inyecta, y la
 // prueba de punta a punta usa el GitHub de juguete (scripts/tests/lib/fake-gh.js). Nunca la casa real ni pedidos reales.
