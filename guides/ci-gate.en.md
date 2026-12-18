@@ -537,8 +537,11 @@ option changes it.
 
 **Signatures by delegation.** The classic delegation (`via: delegacion`) and old re-signatures after bringing main
 (`refresh-after-main`) go without a dialog. The re-signature is no longer asked: the review accepts the owner's record
-plus what main brought, with a clean merge. With the rule in `freno`, that pull request does not get in until the owner
-signs again with their dialog.
+plus what main brought, with a clean merge. Two line conflicts count as a clean merge, because both sides only add to a
+list that sits on a single line: the rules of a control in the inventory, and the names in a module's
+`module.exports = { … }`, when the tip has main's names plus the ones the signed change added and the rest of the file
+merges on its own. With the rule in `freno`, that pull request does not get in until the owner signs again with their
+dialog.
 
 **Without the base.** If the base cannot be read, every record of the tip counts as new, and the gate says «no se pudo
 leer la base: las constancias no se miraron» (the base could not be read: the records were not checked). The same with

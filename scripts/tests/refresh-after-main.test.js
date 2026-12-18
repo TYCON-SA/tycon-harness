@@ -519,3 +519,48 @@ test('RefreshAfterMain_FueraDelInventarioOFueraDeLasReglas_EsControl (T-1235)', 
   const r4 = inventarioACaso(INV, renglon(['r.js', 'r.js']), renglon(['r.js']), renglon(['r.js', 's.js']), renglon(['s.js']));
   assert.strictEqual(r4.clase, 'control-change');
 });
+
+/**
+ * T-1528: la lista de exportados de un módulo, entera en un renglón. El pedido suma un nombre y el dueño lo firma; `main`
+ * suma otro al MISMO renglón; la sesión resuelve el choque conservando los dos.
+ */
+const MOD = 'scripts/hooks/control.js';
+const modulo = (cuerpo, nombres) => `'use strict';\n${cuerpo.join('\n')}\n\nmodule.exports = { ${nombres.join(', ')} };\n`;
+const CUERPO = ['const a = 1;', 'const b = 2;', 'const c = 3;', 'const d = 4;', 'const e = 5;', 'const f = 6;'];
+const DEL_PEDIDO = [...CUERPO, 'const delPedido = 7;'];
+const DE_MAIN = ['const deMain = 0;', ...CUERPO];
+const JUNTOS = ['const deMain = 0;', ...CUERPO, 'const delPedido = 7;'];
+const exportadosACaso = (punta, o = {}) => inventarioACaso(o.archivo || MOD, o.base || modulo(CUERPO, ['a', 'b']), o.firmado || modulo(DEL_PEDIDO, ['a', 'delPedido', 'b']),
+  o.deMain || modulo(DE_MAIN, ['a', 'b', 'deMain']), punta);
+
+// 🔴 Falla con: el dueño que tiene que firmar entero otra vez porque main sumó otro nombre a la lista de exportados.
+test('RefreshAfterMain_ListaDeExportadosDeLosDosLados_EsRefirma (T-1528)', () => {
+  const r = exportadosACaso(modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain']));
+  assert.strictEqual(r.clase, 'refresh-after-main', r.motivo);
+  // el orden de los nombres no cuenta
+  assert.strictEqual(exportadosACaso(modulo(JUNTOS, ['deMain', 'a', 'b', 'delPedido'])).clase, 'refresh-after-main');
+  // lo firmado saca un nombre que main conserva: la punta no lo trae
+  const saca = exportadosACaso(modulo(JUNTOS, ['delPedido', 'b', 'deMain']), { firmado: modulo(DEL_PEDIDO, ['delPedido', 'b']) });
+  assert.strictEqual(saca.clase, 'refresh-after-main', saca.motivo);
+});
+
+// 🔴 Falla con: una resolución del choque que no es lo firmado más lo de main y pasa por la mezcla de la lista.
+test('RefreshAfterMain_ListaDeExportadosResueltaDistinto_EsControl (T-1528)', () => {
+  const control = (punta, o) => assert.strictEqual(exportadosACaso(punta, o).clase, 'control-change');
+  // pierde el nombre de main, pierde el del pedido, suma uno que nadie sumó, saca uno que nadie sacó
+  control(modulo(JUNTOS, ['a', 'delPedido', 'b']));
+  control(modulo(JUNTOS, ['a', 'b', 'deMain']));
+  control(modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain', 'colado']));
+  control(modulo(JUNTOS, ['delPedido', 'b', 'deMain']));
+  // los nombres cuadran y el resto del archivo no es lo que da traer main sobre lo firmado
+  control(modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain']).replace('const c = 3;', 'const c = 30;'));
+  control(modulo([...JUNTOS, 'const colado = 8;'], ['a', 'delPedido', 'b', 'deMain']));
+  // un nombre con valor, un nombre repetido o dos listas no son la forma que se mezcla sola
+  control(modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain']).replace('{ a,', '{ a: deMain,'));
+  control(modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain', 'a']));
+  control(`${modulo(JUNTOS, ['a', 'delPedido', 'b', 'deMain'])}module.exports = { a };\n`);
+  // el resto también choca: lo firmado y main cambian el mismo renglón del cuerpo
+  control(modulo(['const a = 10;', ...JUNTOS.slice(2)], ['a', 'delPedido', 'b', 'deMain']), {
+    firmado: modulo(['const a = 10;', ...CUERPO.slice(1), 'const delPedido = 7;'], ['a', 'delPedido', 'b']),
+    deMain: modulo(['const deMain = 0;', 'const a = 11;', ...CUERPO.slice(1)], ['a', 'b', 'deMain']) });
+});

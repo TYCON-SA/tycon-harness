@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // pr-keeper.test.js — el cuidador de pedidos (scripts/tools/pr-keeper.js), y cómo lo leen el aviso de arranque, el turno
 // de la coordinadora y `coordination.js pr-wait`. Casas y árboles temporales; la lectura de la plataforma se inyecta, y la
 // prueba de punta a punta usa el GitHub de juguete (scripts/tests/lib/fake-gh.js). Nunca la casa real ni pedidos reales.
@@ -992,6 +993,42 @@ test('T1127c PrKeeper_Handoff_AnotaLaRamaDelPedido @T-1127 — la rama de la car
   assert.strictEqual(K.handoffs({ home: w.home }).find((t) => t.number === 7).branch, 'wt/7');
   assert.strictEqual((await K.handoff({ ...base, number: 8, leer: async () => ({ ok: true, value: { number: 8, state: 'open', draft: false, sourceBranch: 'wt/otra' } }) })).code, 0);
   assert.strictEqual(K.handoffs({ home: w.home }).find((t) => t.number === 8).branch, null);
+});
+
+// 🔴 Falla con: la sesión traspasa desde su carpeta un pedido que salió de otra copia del mismo repo, y queda anotada la
+//    carpeta de la sesión: un rojo después manda la sesión nueva a una carpeta que no tiene el pedido (T-1545).
+test('T1545 PrKeeper_Handoff_AnotaLaCopiaDelPedido @T-1545 — desde otra copia del repo, la carpeta anotada es la que tiene la rama del pedido', async () => {
+  const w = mundo();
+  cuidadorVivo(w);
+  const g = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'maintenance.auto=false', '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', ...args], { windowsHide: true, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); };
+  const principal = fs.realpathSync(tmp('prk-principal-'));
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '-b', 'main', principal], { windowsHide: true });
+  g(principal, 'commit', '-q', '--allow-empty', '-m', 'base');
+  const delPedido = path.join(fs.realpathSync(tmp('prk-copias-')), 'del-pedido');
+  const deLaSesion = path.join(path.dirname(delPedido), 'de-la-sesion');
+  g(principal, 'worktree', 'add', '-q', '-b', 'wt/7', delPedido);
+  g(principal, 'worktree', 'add', '-q', '-b', 'wt/sesion', deLaSesion);
+  const base = { home: w.home, arbol: w.tree, maquina: () => ({ otra: false }), session: 'Ana', task: 'T-1', repo: REPO };
+  const conRama = (rama, numero) => async () => ({ ok: true, value: { number: numero, state: 'open', draft: false, sourceBranch: rama } });
+  const de = (numero) => K.handoffs({ home: w.home }).find((t) => t.number === numero);
+  // desde la carpeta de la sesión: queda la copia que tiene la rama del pedido, con su rama, y el texto lo dice
+  const r = await K.handoff({ ...base, folder: deLaSesion, number: 7, leer: conRama('refs/heads/wt/7', 7) });
+  assert.strictEqual(r.code, 0, r.text);
+  assert.deepStrictEqual({ folder: de(7).folder, branch: de(7).branch, main: de(7).main }, { folder: delPedido, branch: 'wt/7', main: principal });
+  assert.ok(r.text.includes(`Quedó anotada ${delPedido}, la copia que tiene la rama wt/7 del pedido`), r.text);
+  // desde la copia del pedido: como siempre, sin el renglón de más
+  const mismo = await K.handoff({ ...base, folder: delPedido, number: 7, leer: conRama('wt/7', 7) });
+  assert.strictEqual(de(7).folder, delPedido);
+  assert.doesNotMatch(mismo.text, /Quedó anotada|ninguna copia/);
+  // ninguna copia tiene la rama del pedido: queda la carpeta dada, sin rama, y se dice cómo corregirlo
+  const sin = await K.handoff({ ...base, folder: deLaSesion, number: 8, leer: conRama('wt/de-otra-maquina', 8) });
+  assert.strictEqual(sin.code, 0, sin.text);
+  assert.deepStrictEqual({ folder: de(8).folder, branch: de(8).branch }, { folder: deLaSesion, branch: null });
+  assert.match(sin.text, /no está en la rama wt\/de-otra-maquina del pedido y ninguna copia de este repo la tiene.*--folder <esa carpeta>/);
+  // la copia que tenía la rama ya no está en el disco: no se anota una carpeta que no existe
+  fs.rmSync(delPedido, { recursive: true, force: true });
+  await K.handoff({ ...base, folder: deLaSesion, number: 7, leer: conRama('wt/7', 7) });
+  assert.deepStrictEqual({ folder: de(7).folder, branch: de(7).branch }, { folder: deLaSesion, branch: null });
 });
 
 // 🔴 Falla con: un repo de Azure DevOps (org/proyecto/repo, con espacios en el proyecto) no se puede traspasar, o

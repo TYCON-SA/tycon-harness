@@ -200,6 +200,48 @@ function reglasSumadasIgual([textoMain, textoAncestro, textoFirmado], textoPunta
   return true;
 }
 
+// ── la lista de exportados de un módulo, por sus nombres (T-1528) ──────────────────────────────────────────────────
+// El renglón `module.exports = { a, b, c };` lleva todos los nombres juntos: lo firmado suma uno, main suma otro, y por
+// renglones choca aunque los dos cambios no se toquen. Vale sólo si:
+// · las cuatro versiones tienen un solo renglón con esa forma exacta: nombres sueltos separados por «, », sin valores
+//   (`a: otro` no es un nombre) y sin repetir;
+// · con ese renglón reemplazado por una marca fija, traer main sobre lo firmado es limpio y da, byte por byte, el resto
+//   de la punta;
+// · los nombres de la punta son los de main, sin los que lo firmado sacó (cada uno tiene que estar en main) y con los
+//   que lo firmado sumó.
+// El orden de los nombres no cuenta: es un objeto, y quien lo carga los pide por nombre. Los textos se leen byte a byte
+// (latin1): dos archivos que difieren en un byte fuera de ese renglón no dan lo mismo.
+const EXPORTADOS = /^module\.exports = \{ ([A-Za-z_$][\w$]*(?:, [A-Za-z_$][\w$]*)*) \};$/;
+const MARCA_DE_EXPORTADOS = 'module.exports = { /* la lista de exportados */ };';
+function exportadosLeidos(texto) {
+  const renglones = String(texto).split('\n');
+  const cuales = [];
+  renglones.forEach((l, i) => { if (EXPORTADOS.test(l)) cuales.push(i); });
+  if (cuales.length !== 1 || renglones.includes(MARCA_DE_EXPORTADOS)) return null;
+  const nombres = EXPORTADOS.exec(renglones[cuales[0]])[1].split(', ');
+  if (new Set(nombres).size !== nombres.length) return null;
+  renglones[cuales[0]] = MARCA_DE_EXPORTADOS;
+  return { nombres, resto: renglones.join('\n') };
+}
+function exportadosSumadosIgual(tmp, [textoMain, textoAncestro, textoFirmado], textoPunta) {
+  if ([textoMain, textoAncestro, textoFirmado, textoPunta].some((t) => t == null)) return false;
+  const [o2, o1, b1, b2] = [textoMain, textoAncestro, textoFirmado, textoPunta].map(exportadosLeidos);
+  if (!o2 || !o1 || !b1 || !b2) return false;
+  const sumados = b1.nombres.filter((n) => !o1.nombres.includes(n));
+  const sacados = o1.nombres.filter((n) => !b1.nombres.includes(n));
+  if (sacados.some((n) => !o2.nombres.includes(n))) return false;
+  const esperados = [...new Set([...o2.nombres.filter((n) => !sacados.includes(n)), ...sumados])].sort();
+  if (canonico(esperados) !== canonico([...b2.nombres].sort())) return false;
+  const archivo = (nombre, t) => { const f = path.join(tmp, nombre); fs.writeFileSync(f, t, 'latin1'); return f; };
+  const m = spawnSync('git', ['merge-file', '-p', '-q', archivo('resto-actual', o2.resto), archivo('resto-ancestro', o1.resto), archivo('resto-otro', b1.resto)], { windowsHide: true, encoding: 'buffer', env: GIT_ENV, maxBuffer: 256 * 1024 * 1024 });
+  return !m.error && m.status === 0 && m.stdout.toString('latin1') === b2.resto;
+}
+// el contenido de un blob byte a byte, o null si git no lo da
+function bytesDe(root, blob) {
+  const r = spawnSync('git', ['-C', root, 'cat-file', 'blob', blob], { windowsHide: true, encoding: 'buffer', env: GIT_ENV, maxBuffer: 256 * 1024 * 1024 });
+  return !r.error && r.status === 0 ? r.stdout.toString('latin1') : null;
+}
+
 function porQueNo(ctx, anterior, e) {
   const { root, mb, tipC, commits, tmp } = ctx;
   const no = (motivo) => ({ no: motivo });
@@ -238,6 +280,8 @@ function porQueNo(ctx, anterior, e) {
   // control cambian el mismo renglón: por renglones choca aunque los dos cambios no se toquen. Ahí se compara la
   // estructura (reglasSumadasIgual): lo firmado sólo suma o saca reglas enteras, y la punta es main con eso mismo
   if ((m.error || m.status !== 0) && e.path === INVENTARIO && reglasSumadasIgual([actual, ancestro, otro].map((x) => fs.readFileSync(x, 'utf8')), textoDeLaPunta(root, e.blob))) return { tal: false };
+  // T-1528: lo mismo con la lista de exportados de un módulo, que va entera en un renglón (exportadosSumadosIgual)
+  if ((m.error || m.status !== 0) && exportadosSumadosIgual(tmp, [o2.blob, o1.blob, regla.blob].map((b) => bytesDe(root, b)), bytesDe(root, e.blob))) return { tal: false };
   if (m.error || m.status !== 0) return no(`traer main sobre ${e.path} no es limpio (conflicto o archivo que git no fusiona)`);
   const h = git(root, ['hash-object', '--stdin'], m.stdout);
   if (h.status !== 0) throw new NoSe('no pude calcular el blob de la fusión');

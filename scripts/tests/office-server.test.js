@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // office-server.test.js — the live office: the local process that watches the harness folders and pushes each change to
 // the page over WebSocket. Every test runs with a toy HOME and kills the processes it starts.
 // stable-data: every date comes from the process clock; the waits are bounded and short.
