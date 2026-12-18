@@ -32,7 +32,7 @@
 // Rápido a propósito, porque corre en cada commit: una sola lectura del índice (`git cat-file --batch`) para todos los
 // archivos, y el conteo del catálogo sólo si el commit lo toca.
 //
-// USO   node scripts/ci/check-staged-ci-rules.js [--repo <raíz>]
+// USO   node scripts/ci/check-staged-ci-rules.js [--repo <raíz>] [--git-timeout-ms <ms>]
 // Exit  0 = nada que decir · 1 = encontró algo (dice archivo, línea y cómo arreglarlo) · 2 = no pudo mirar.
 try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -73,8 +73,18 @@ function composeSections(publicText, ownText) {
   return own.length ? `${publicText.trimEnd()}\n\n${own.map((s) => s.trimEnd()).join('\n\n')}\n` : publicText;
 }
 
+// Cada git de este freno lleva tope: corre en cada commit, y un git colgado (un candado del índice, la máquina cargada)
+// dejaba el commit esperando sin fin. Pasado el tope, «no pude mirar» (2), nunca verde. 60 s; `--git-timeout-ms <ms>`
+// lo cambia (la prueba lo usa; el gancho corre sin él).
+const GIT_CAP_MS = (() => {
+  const i = process.argv.indexOf('--git-timeout-ms');
+  const v = i > 0 ? Number(process.argv[i + 1]) : NaN;
+  return Number.isInteger(v) && v > 0 ? v : 60000;
+})();
 function git(root, args, input) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: GIT_CAP_MS });
+  if (r.error && r.error.code === 'ETIMEDOUT') throw new Error(`git ${args[0]} pasó su tope de ${GIT_CAP_MS / 1000} s`);
+  if (r.signal) throw new Error(`git ${args[0]} cortado por una señal (${r.signal})`);
   if (r.error || r.status !== 0) {
     const why = r.error ? r.error.message : String(r.stderr || '').trim();
     throw new Error(`git ${args.join(' ')} falló: ${why}`);

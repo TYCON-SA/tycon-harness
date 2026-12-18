@@ -330,8 +330,10 @@ test('T35b NpxInstaller_HttpsProxy_SpeaksTls', async (t) => {
     if (o.status !== 0) { t.diagnostic('NO MEDIDO: sin openssl para el certificado de juguete'); return; }
     const pem = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
     const listen = (s) => new Promise((res) => s.listen(0, '127.0.0.1', () => res(s.address().port)));
-    const target = https.createServer(pem, (q, r) => { r.writeHead(200); r.end(`seguro ${q.url}`); });
-    const plain = http.createServer((q, r) => { r.writeHead(200); r.end(`plano ${q.url}`); });
+    // devuelven la ruta pedida para probar que el proxy la pasó entera; como texto plano, para que nunca se lea como HTML
+    const text = { 'Content-Type': 'text/plain; charset=utf-8' };
+    const target = https.createServer(pem, (q, r) => { r.writeHead(200, text); r.end(`seguro ${q.url}`); });
+    const plain = http.createServer((q, r) => { r.writeHead(200, text); r.end(`plano ${q.url}`); });
     const lines = [];
     // lo que pasa en cada punta queda en `lines` y sale en el mensaje del rojo: T35b cortaba de a ratos en la cola de
     // Linux con un ECONNRESET que no se reproduce en la Mac (T-1552), y sin esto la salida no decía de qué lado se cortó
