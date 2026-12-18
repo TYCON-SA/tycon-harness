@@ -5608,6 +5608,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1557: los dos respaldos de la copia fija (bootstrap-fallback.sh y .ps1) son gemelos escritos a mano: miran los mismos archivos de estado (lo de uno solo, declarado con su motivo) y los dos miran harness.lock antes de reparar cada diario, con los plazos de acquireLock. Lee los dos archivos; no corre ninguno.",
+      "raiz": "arnes",
+      "ruta": "tests/fallback-twins.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.23 (tanda B, T8-T16, T19): la instalación release —una versión bajada de GitHub como archivos, sin git— sobre la máquina de juguete y el servidor de versiones de juguete (scripts/tests/fixtures/toy-release-server.js): install --version, update --check por la API (ref, ETag, proxy, red, 401/404/límite), la credencial siempre pegada y nunca escrita, el cambio con diario y su reparación (bootstrap.js y el respaldo en shell), la previous/ diferida, rollback, y nada fuera de ~/.tycon que nombre incoming/ ni previous/. Sin red real: todo en localhost.",
       "raiz": "arnes",
       "ruta": "tests/harness-release.test.sh",

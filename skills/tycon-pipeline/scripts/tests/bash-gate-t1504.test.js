@@ -32,6 +32,9 @@ const { expandirRuta } = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
 const ARNES = path.join(SCRIPTS, '..', '..', '..');
 // sin un guion delante de la parte al azar: un `-v…` detrás de un `printf` deja el comando sin leer, del lado seguro
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p.replace(/-$/, '_'))));
+// una ruta como la escribe Git Bash (`/c/Users/…`): en Windows, `C:\Users\…` sin comillas pierde las barras en el
+// shell y el freno lee otra carpeta (T-1550); en Mac y Linux queda igual
+const enBash = (p) => (process.platform === 'win32' ? p.replace(/^([A-Za-z]):/, (_, u) => `/${u.toLowerCase()}`).replace(/\\/g, '/') : p);
 
 /** El freno sobre un comando, desde `cwd`, con el estado del arnés en una carpeta de juguete. */
 function freno(command, cwd, state = path.join(tmp('t1504-casa-'), '.tycon', 'state'), installedRoots = []) {
@@ -82,7 +85,7 @@ test('T1 FirmaConSedYNotaConPrintf_NoNombraHistoriasAjenas — las tres formas d
 test('T2 GuionEscritoConPrintfEnCarpetaTemporal_SeLee — `node $L/p.js` detrás de `L=$(mktemp -d …)` pasa', () => {
   const llena = carpetaLlena();
   // casa-de-prueba: el HOME= es texto del comando que el freno juzga; no se ejecuta
-  const c = `cd ${llena} && L=$(mktemp -d ${llena}/probe.XXXXXX) && mkdir -p $L/casa && printf '%s\\n' "const r={a:1};" "console.log(JSON.stringify(r));" > $L/p.js && HOME=$L/casa node $L/p.js; echo $L; find $L/casa -type f`;
+  const c = `cd ${enBash(llena)} && L=$(mktemp -d ${enBash(llena)}/probe.XXXXXX) && mkdir -p $L/casa && printf '%s\\n' "const r={a:1};" "console.log(JSON.stringify(r));" > $L/p.js && HOME=$L/casa node $L/p.js; echo $L; find $L/casa -type f`;
   assert.equal(freno(c, llena), '');
 });
 
@@ -112,11 +115,11 @@ test('T4 ProgramaDePythonConSubindice_NoPierdeLasVariables — escribir en la ca
   fs.mkdirSync(path.join(t, 'pase-2'));
   const salida = path.join(t, 'tarea.output');
   fs.writeFileSync(salida, '{"result":{"a":1}}');
-  const turno = `node ${path.join(ARNES, 'scripts', 'tools', 'heavy-turn.js')} release --reserve 2>&1 | tail -1`;
-  const c = `T=${t}; O=${salida}; python3 -c "\nimport json;d=json.load(open('$O'))['result']; d['huella_del_carril']='9540b23f'; json.dump(d,open('$T/pase-2/rep-2.json','w'),ensure_ascii=False,indent=2)"; echo "exit $?"; ${turno}`;
+  const turno = `node ${enBash(path.join(ARNES, 'scripts', 'tools', 'heavy-turn.js'))} release --reserve 2>&1 | tail -1`;
+  const c = `T=${enBash(t)}; O=${enBash(salida)}; python3 -c "\nimport json;d=json.load(open('$O'))['result']; d['huella_del_carril']='9540b23f'; json.dump(d,open('$T/pase-2/rep-2.json','w'),ensure_ascii=False,indent=2)"; echo "exit $?"; ${turno}`;
   assert.equal(freno(c, t, state, [ARNES]), '');
   // y al estado del arnés de verdad, sigue frenando
-  const alEstado = `T=${state}; python3 -c "\nimport json;d={}; d['k']='v'; json.dump(d,open('$T/pase-2/rep-2.json','w'))"; ${turno}`;
+  const alEstado = `T=${enBash(state)}; python3 -c "\nimport json;d={}; d['k']='v'; json.dump(d,open('$T/pase-2/rep-2.json','w'))"; ${turno}`;
   assert.match(freno(alEstado, t, state, [ARNES]), /ESTADO DEL PIPELINE/);
 });
 
