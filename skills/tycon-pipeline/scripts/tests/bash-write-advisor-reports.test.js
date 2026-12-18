@@ -160,6 +160,19 @@ test('T10 SiNoSePuedenLeerLasAsignaciones_FallaCerrado — el comando que nombra
   pasa(lab, `O=/tmp/salida-t1506; printf 'x' > $O/a.md`);
 });
 
+test('T11 ComillasEnMedioDelValor_Frena', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `R=${CORRIDA}/"step-05-advisor-reports"; printf 'x' >> $R/$a.md`);
+  frena(lab, `R=".advisors"/pipeline-runs/X-1/step-05-advisor-reports; printf 'x' >> $R/$a.md`);
+});
+
+test('T12 UnaVariableArmadaConOtra_Frena — adentro de un bucle, y con ${R%/}', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, `RUN=${CORRIDA}; for a in p q; do R=$RUN/step-05-advisor-reports; printf '\\nVeredicto: limpio\\n' >> $R/$a.md; done`);
+  frena(lab, `R=${INFORMES}/; printf 'x' >> \${R%/}/$a.md`);
+  pasa(lab, `RUN=${CORRIDA}; for a in p q; do R=$RUN/notas; printf 'x' >> $R/$a.md; done`);
+});
+
 test('T5 LaHerramientaDeEscritura_ElCaminoDelOrquestador_Pasa', (t) => {
   const lab = laboratorio(t);
   const archivo = path.join(lab.repo, INFORMES, 'tycon-plugin-dotnet-conventions.md');

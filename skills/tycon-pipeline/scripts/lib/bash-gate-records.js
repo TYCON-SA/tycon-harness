@@ -245,17 +245,32 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // un destino con variables que el mismo comando asigna y que, puestas, caen en la carpeta de los informes de los
   // revisores, aunque esas asignaciones no se puedan dar por ciertas (un `printf` con un `$` deja el comando sin leer y
   // `$R` sin resolver): el informe con su «Veredicto:» escrito por un bucle sobre `$R/$a.md`, con `R` en la carpeta de
-  // los informes o más arriba (`$RUN/step-05-advisor-reports/$a.md`), con el valor entre comillas o no
+  // los informes o más arriba (`$RUN/step-05-advisor-reports/$a.md`), con comillas en el valor o no, y con `R` armada
+  // con otra variable (`R=$RUN/step-05-advisor-reports`)
   const { asignaciones } = require('./command-vars.js');
   const INFORMES = /(^|[\\/])\.advisors[\\/]pipeline-runs[\\/][^\\/]+[\\/]step-05-advisor-reports([\\/]|$)/i;
-  const sinComillas = (v) => String(v || '').replace(/^["']|["']$/g, '');
-  const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => sinComillas(a.valor));
-  // la ruta puesta se mira normalizada: `./`, `//` y `<x>/..` no la sacan de la carpeta de los informes
-  const normalizada = (p) => path.posix.normalize(String(p).replace(/\\/g, '/'));
-  // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) y,
-  // después, la primera de cada nombre juntas, para el destino armado con varias. Las asignaciones se leen una vez por
-  // llamada, y sólo si algún destino lleva un `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando
-  // que nombra la carpeta de los informes cuenta como un informe
+  // `$R`, `${R}` y `${R<operación>}` (`${R%/}`, `${R:-x}`): con la operación también se pone el valor entero
+  const poner = (texto, a) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.nombre)) ? texto
+    : texto.replace(new RegExp(`\\$(?:\\{${a.nombre}(?:[:%#/^,][^}]*)?\\}|${a.nombre}(?![A-Za-z0-9_]))`, 'g'), () => String(a.valor || ''));
+  // la ruta puesta se mira sin comillas y normalizada: las comillas son del shell, y `./`, `//` y `<x>/..` no la sacan de
+  // la carpeta de los informes
+  const normalizada = (p) => path.posix.normalize(String(p).replace(/["']/g, '').replace(/\\/g, '/'));
+  // pone la primera asignación de cada nombre hasta que la ruta no cambia: una variable armada con otra. Con tope de
+  // pasadas, para la que se arma consigo misma (`R=$R/x`)
+  const ponerElResto = (t) => {
+    for (let pasada = 0; pasada < 5; pasada++) {
+      const vistos = new Set();
+      let s = t;
+      for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); s = poner(s, a); }
+      if (s === t) break;
+      t = s;
+    }
+    return t;
+  };
+  // la ruta con las variables puestas, normalizada, o null: cada asignación sola (cualquiera de un mismo nombre) con el
+  // resto puesto y, después, todas juntas. Las asignaciones se leen una vez por llamada, y sólo si algún destino lleva un
+  // `$`. Si no se pueden leer, falla cerrado: el destino con `$` de un comando que nombra la carpeta de los informes
+  // cuenta como un informe
   let asigs = null;
   const informeArmado = (raw) => {
     const texto = String(raw);
@@ -263,12 +278,12 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     if (asigs === null) { try { asigs = asignaciones(cmd); } catch (_) { asigs = null; } }
     if (asigs === null) return /step-05-advisor-reports/i.test(String(cmd)) ? texto : null;
     for (const a of asigs) {
-      const puesta = poner(texto, a);
-      if (puesta !== texto && INFORMES.test(normalizada(puesta))) return normalizada(puesta);
+      const sola = poner(texto, a);
+      if (sola === texto) continue;
+      const puesta = normalizada(ponerElResto(sola));
+      if (INFORMES.test(puesta)) return puesta;
     }
-    const vistos = new Set();
-    let juntas = texto;
-    for (const a of asigs) if (!vistos.has(a.nombre)) { vistos.add(a.nombre); juntas = poner(juntas, a); }
+    const juntas = ponerElResto(texto);
     return juntas !== texto && INFORMES.test(normalizada(juntas)) ? normalizada(juntas) : null;
   };
   const aInformes = (raw) => informeArmado(raw) !== null;
