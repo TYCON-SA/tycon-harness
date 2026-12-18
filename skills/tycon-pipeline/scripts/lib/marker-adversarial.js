@@ -76,11 +76,47 @@ function cmdFreezeAdversarial() {
   if (Object.keys(sellos).length) marker.adversarialFrozen = { sellos, copias, at: nowIso() };
   marker.lastTouch = nowIso();
   writeMarker(marker);
+  // un pase nuevo arranca con las carpetas de sus lentes limpias; con uno lanzado y todavía sin resultado no se tocan:
+  // pueden ser las de sus cazadores, que siguen corriendo
+  const apartado = require('./adversarial-verdict.js').apartarAlCongelar(marker, carpetaDeLaCorrida(marker));
+  if (apartado.enVuelo) {
+    console.error('⚠️  marker.js freeze-adversarial: hay un pase lanzado sin resultado: no aparté las pruebas de sus lentes. Si ese pase murió, '
+      + 'las de su carpeta step-05b-probes son viejas: un cazador nuevo que no pueda escribir su constancia ahí queda sin medir.');
+  } else {
+    avisarApartadas(apartado, 'freeze-adversarial');
+  }
   // cada repo con su sello y la base de su rama principal (historia 8.330): con ellos el paso arma la lista del pase. Un
   // repo sin base sale igual, con el motivo: si tiene código en el diff, el paso no lanza el pase
   const ft = require('./frozen-tree.js');
   const repos = Object.keys(sellos).map((repo) => ({ repo, sello: sellos[repo], copia: copias[repo], ...ft.baseDelPase(repo) }));
   process.stdout.write(JSON.stringify({ sellos, copias, repos, laboratorio: rutaDelLaboratorio() }, null, 2) + '\n');
+}
+
+// Lo que apartó `apartarPruebas` (lib/adversarial-verdict.js), en una línea; nada si no apartó nada.
+function avisarApartadas(r, quien) {
+  if (r.apartadas.length) console.error(`ℹ️  marker.js ${quien}: aparté las pruebas viejas (${r.apartadas.join(', ')}) en ${r.destino}: cada lente arranca en una carpeta limpia.`);
+  if (r.falla) console.error(`⚠️  marker.js ${quien}: ${r.falla}. Las pruebas viejas que quedaron pueden dejar su lente sin medir.`);
+}
+
+/**
+ * Un pase anotado con lentes sin medir se completa repitiéndolas: sus carpetas se apartan ahora, para que el cazador de
+ * la repetición arranque en una limpia. Sólo lo que no cambió desde que se escribió el resultado: lo que ya escribió una
+ * repetición queda. Sin la hora del resultado no se aparta nada.
+ */
+function apartarLasSinMedir(medicion, ruta, quien) {
+  if (!medicion || medicion.medido || !Array.isArray(medicion.lentes_sin_medir) || !medicion.lentes_sin_medir.length) return;
+  let hora;
+  try {
+    const mtime = fs.statSync(ruta).mtimeMs;
+    const escrito = require('./adversarial-verdict.js').horaDeEscrito(fs.readFileSync(ruta, 'utf8'));
+    hora = Number.isFinite(escrito) ? Math.min(escrito, mtime) : mtime;
+  } catch (_) { hora = NaN; }
+  if (!Number.isFinite(hora)) {
+    console.error(`⚠️  marker.js ${quien}: no aparté las pruebas de ${medicion.lentes_sin_medir.join(', ')}: no pude leer la hora de ${ruta}. `
+      + 'Si la repetición encuentra la constancia vieja en su carpeta, esa lente puede volver a salir «de un pase anterior».');
+    return;
+  }
+  avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(path.dirname(ruta), { lentes: medicion.lentes_sin_medir, anterioresA: hora }), quien);
 }
 
 // La herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js). Va a los args del
@@ -116,6 +152,9 @@ function argsDelPaseDelCarril(marker) {
     const { sello } = ab.constanciaDelCarril(a);
     // lanzar el pase renueva el carril (T-1562): sin esto, un pase largo lo dejaba vencer
     io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() }, lastTouch: nowIso() });
+    // la carpeta del pase de un camino corto es siempre la misma: un pase nuevo arranca con las de sus lentes limpias. El
+    // pedido otra vez sobre el mismo cambio (para repetir una lente) no las toca: lo medido por las demás sigue valiendo
+    avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(carpetaDelPaseDelCarril(repos)), 'freeze-adversarial --adhoc');
   }
   process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
 }
@@ -471,6 +510,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   }
   if (medicion.confirmados !== confirmados) salir(`<N> = ${confirmados} pero el resultado trae ${medicion.confirmados} confirmado(s) — no se anotó nada.`);
   if (!medicion.medido) {
+    apartarLasSinMedir(medicion, path.resolve(ruta), 'mark-adversarial-result --adhoc');
     salir(`el pase quedó sin medir (${medicion.motivo}): un pase que no revisó todo no deja constancia. Relanzalo con el mismo `
       + `comando con que lo corriste (step-08-adversarial-pass.md §Acción: la herramienta Workflow, o workflow-lite.js con --out) `
       + `y anotá el resultado nuevo con ${homeCommand(pipelineRel('scripts/marker.js'))} mark-adversarial-result <N> --adhoc --result <archivo>.`);
@@ -628,6 +668,7 @@ function cmdMarkAdversarialResult(countRaw) {
       process.exit(2);
     }
     medicion.ruta = abs;
+    if (tipo === '5b') apartarLasSinMedir(medicion, abs, 'mark-adversarial-result');
   }
   // 🔴 CADA CONFIRMADO TERMINA EN LA SUITE O SE DIFIERE CON MOTIVO.
   // El paso «Pase adversarial» pide un test de regresión por cada bug confirmado, y este comando lo verifica: si el

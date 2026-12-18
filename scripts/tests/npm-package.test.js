@@ -333,34 +333,45 @@ test('T35b NpxInstaller_HttpsProxy_SpeaksTls', async (t) => {
     const target = https.createServer(pem, (q, r) => { r.writeHead(200); r.end(`seguro ${q.url}`); });
     const plain = http.createServer((q, r) => { r.writeHead(200); r.end(`plano ${q.url}`); });
     const lines = [];
+    // lo que pasa en cada punta queda en `lines` y sale en el mensaje del rojo: T35b cortaba de a ratos en la cola de
+    // Linux con un ECONNRESET que no se reproduce en la Mac (T-1552), y sin esto la salida no decía de qué lado se cortó
+    const note = (what) => lines.push(what);
+    target.on('tlsClientError', (e) => note(`destino tls: ${e.code || ''} ${e.message}`));
     // el proxy habla TLS: CONNECT para https, forma absoluta para http
     const proxy = tls.createServer(pem, (sock) => {
-      sock.on('error', () => {});
+      sock.on('error', (e) => note(`proxy ← cliente error: ${e.code || ''} ${e.message}`));
+      sock.on('close', () => note('proxy ← cliente cerró'));
       sock.once('data', (d) => {
         const head = d.toString('latin1'); const [method, where] = head.split('\r\n')[0].split(' '); lines.push(`${method} ${where}`);
+        if (!head.endsWith('\r\n\r\n')) note(`el pedido llegó partido (${d.length} bytes)`);
         if (method === 'CONNECT') {
           const [h, p] = where.split(':');
           const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(sock); sock.pipe(up); });
-          return up.on('error', () => sock.destroy());
+          up.on('close', () => note('proxy → destino cerró'));
+          return up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
         }
         const u = new URL(where);
         const up = net.connect(Number(u.port), u.hostname, () => { up.write(`${method} ${u.pathname} HTTP/1.1\r\n${head.slice(head.indexOf('\r\n') + 2)}`); up.pipe(sock); sock.pipe(up); });
-        up.on('error', () => sock.destroy());
+        up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
       });
     });
+    proxy.on('tlsClientError', (e) => note(`proxy tls: ${e.code || ''} ${e.message}`));
     const [tp, pp, hp] = [await listen(target), await listen(proxy), await listen(plain)];
+    // del lado del instalador, cada error de socket con su mensaje entero (el instalador sólo muestra el código), a stderr
+    const spy = path.join(dir, 'spy.js');
+    fs.writeFileSync(spy, "const n=require('net');const e=n.Socket.prototype.emit;n.Socket.prototype.emit=function(ev,...a){if(ev==='error')process.stderr.write(`instalador: ${this.encrypted?'tls':'tcp'} ${this.remotePort||'?'} ${a[0]&&a[0].code} ${a[0]&&a[0].message}\\n`);return e.call(this,ev,...a)};\n");
     const probe = "const I=require(process.argv[1]);I.get(process.argv[2],{env:process.env,accept:'*/*'}).then((r)=>console.log(`${r.status} ${r.body}`),(e)=>{console.log(`ERR ${e.message}`);process.exit(1)})";
     const run = (url) => new Promise((res) => {
-      const c = require('child_process').spawn(process.execPath, ['-e', probe, INDEX, url], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert, HTTPS_PROXY: `https://127.0.0.1:${pp}`, HTTP_PROXY: `https://127.0.0.1:${pp}` }, stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
-      c.on('close', (code) => res({ code, out: out.trim() }));
+      const c = require('child_process').spawn(process.execPath, ['-r', spy, '-e', probe, INDEX, url], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert, HTTPS_PROXY: `https://127.0.0.1:${pp}`, HTTP_PROXY: `https://127.0.0.1:${pp}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
+      c.on('close', (code) => res({ code, out: out.trim(), why: `${out.trim()} — instalador: ${err.trim().slice(-1500) || '(nada)'} — proxy y destino: ${lines.join(' · ')}` }));
     });
     try {
       const a = await run(`https://127.0.0.1:${tp}/tunel`);
-      assert.strictEqual(a.out, '200 seguro /tunel', a.out);
+      assert.strictEqual(a.out, '200 seguro /tunel', a.why);
       assert.ok(lines.includes(`CONNECT 127.0.0.1:${tp}`), JSON.stringify(lines));
       const b = await run(`http://127.0.0.1:${hp}/directo`);
-      assert.strictEqual(b.out, '200 plano /directo', b.out);
+      assert.strictEqual(b.out, '200 plano /directo', b.why);
       assert.ok(lines.includes(`GET http://127.0.0.1:${hp}/directo`), JSON.stringify(lines));
     } finally { target.close(); proxy.close(); plain.close(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
