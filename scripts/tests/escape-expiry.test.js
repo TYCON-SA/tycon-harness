@@ -140,6 +140,19 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     assert.equal(sinRango.status, 0, sinRango.stdout + sinRango.stderr);
     assert.match(sinRango.stdout, /escape-expiry: 1 escapes con fecha; 0 por vencer; 0 en rojo/);
 
+    // el aviso con el prefijo que public-ci sube al pedido, y el paso sigue en 0
+    const porVencer = run('--today', '2098-12-25');
+    assert.equal(porVencer.status, 0, porVencer.stdout + porVencer.stderr);
+    assert.match(porVencer.stdout, /^⚠️ escape-expiry: variable TYCON_A: vence el 2099-01-01, en 7 día\(s\)/m);
+    const vencido = run('--today', '2099-01-01');
+    assert.equal(vencido.status, 1, vencido.stdout + vencido.stderr);
+    assert.match(vencido.stdout, /^❌ escape-expiry: variable TYCON_A: venció el 2099-01-01/m);
+
+    const raro = run('--sideways');
+    assert.equal(raro.status, 2, 'un argumento que no entiende no es verde');
+    const malDia = run('--today', 'mañana');
+    assert.equal(malDia.status, 2, 'un día que no es fecha no es verde');
+
     const conRango = run('--range', `${base}...${arreglo}`);
     assert.equal(conRango.status, 1, conRango.stdout + conRango.stderr);
     assert.match(conRango.stdout, /❌ escape-expiry: variable TYCON_A: el pedido cierra su ficha T-20/);
@@ -164,6 +177,13 @@ test('T6 EscapeExpiry_ElGuion_LeeElRangoYSale1Con0o2', () => {
     const sinHuecos = run();
     assert.equal(sinHuecos.status, 2, 'sin la lista de huecos no mira: no es verde');
     fs.writeFileSync(gaps, JSON.stringify({ gaps: [] }));
+
+    const switches = path.join(repo, 'scripts', 'lib', 'env-switches.json');
+    fs.writeFileSync(switches, '{');
+    const variablesRotas = run();
+    assert.equal(variablesRotas.status, 2, variablesRotas.stdout + variablesRotas.stderr);
+    assert.match(variablesRotas.stdout, /no pude correr: no pude leer scripts\/lib\/env-switches\.json/);
+    fs.writeFileSync(switches, JSON.stringify({ entradas: [turnsOff('TYCON_A', { until: '2099-01-01', task: 'T-20' })] }));
 
     fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites-unlisted.json'), '{');
     const roto = run();

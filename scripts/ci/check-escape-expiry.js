@@ -20,7 +20,8 @@
  *     sale roja cuando un hueco deja de reproducirse.
  * En las máquinas no cambia nada: ningún lector de las variables mira estas fechas. Lo que vence es la declaración.
  *
- * Uso: node scripts/ci/check-escape-expiry.js [--root <carpeta>] [--range <base>...<punta>]
+ * Uso: node scripts/ci/check-escape-expiry.js [--root <carpeta>] [--range <base>...<punta>] [--today <AAAA-MM-DD>]
+ * `--today` fija el día (UTC) contra el que vence; sin él, el de hoy.
  * Sale 0 sin rojos (los avisos salen como «⚠️ escape-expiry: …»), 1 con rojos y 2 si no pudo leer una lista o el rango.
  */
 
@@ -128,10 +129,12 @@ function closesOfRange(root, range) {
 function main(argv) {
   let root = path.resolve(__dirname, '..', '..');
   let range = null;
+  let today = new Date().toISOString().slice(0, 10);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--root' && argv[i + 1]) root = path.resolve(argv[++i]);
     else if (argv[i] === '--range' && argv[i + 1]) range = argv[++i];
-    else { console.error(`escape-expiry: no entiendo «${argv[i]}». Uso: check-escape-expiry.js [--root <carpeta>] [--range <base>...<punta>]`); return 2; }
+    else if (argv[i] === '--today' && isDay(argv[i + 1])) today = argv[++i];
+    else { console.error(`escape-expiry: no entiendo «${argv[i]}». Uso: check-escape-expiry.js [--root <carpeta>] [--range <base>...<punta>] [--today <AAAA-MM-DD>]`); return 2; }
   }
   const read = readLists(root);
   if (!read.ok) { console.log(`escape-expiry: no pude correr: ${read.error}`); return 2; }
@@ -141,7 +144,6 @@ function main(argv) {
     if (!c.ok) { console.log(`escape-expiry: no pude correr: ${c.error}`); return 2; }
     closes = c.closes;
   }
-  const today = new Date().toISOString().slice(0, 10);
   const v = review(read.lists, { today, closes });
   for (const w of v.warnings) console.log(`⚠️ escape-expiry: ${w}`);
   for (const r of v.red) console.log(`❌ escape-expiry: ${r}`);

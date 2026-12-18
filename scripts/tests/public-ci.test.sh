@@ -560,6 +560,10 @@ variant escapered; printf '❌ escape-expiry: variable TYCON_A: venció\n' > "${
 run_ci --range 'HEAD~1...HEAD'
 is "T30 un escape vencido sale 1" 1 "${RC}"
 has "T30 …y el paso es rojo" "${R}.out" "❌ public-ci: escape-expiry — rojo (exit 1)"
+variant escapecant; printf 'escape-expiry: no pude correr: no pude leer scripts/lib/env-switches.json\n' > "${R}/escape-expiry-out"; printf '2' > "${R}/escape-expiry-exit"; commit_all "escape sin medir"
+run_ci --range 'HEAD~1...HEAD'
+is "T30 un control que no pudo correr sale 1" 1 "${RC}"
+has "T30 …y el paso es rojo, no verde" "${R}.out" "❌ public-ci: escape-expiry — rojo (exit 2)"
 variant escapenorange; run_ci
 lacks "T30 sin --range no corre" "${R}/.calls" "escape-expiry"
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
