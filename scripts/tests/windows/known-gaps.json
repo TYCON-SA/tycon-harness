@@ -263,20 +263,20 @@
     {
       "id": "fire:gitbash:session-cap-guard.js",
       "step": "brakes-by-shell",
-      "closes": "T-1464",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
+      "closes": "T-1478",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1478)."
     },
     {
       "id": "fire:gitbash:coordination-fill-gate.js",
       "step": "brakes-by-shell",
-      "closes": "T-1464",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
+      "closes": "T-1479",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1479)."
     },
     {
       "id": "fire:gitbash:pre-bash.js",
       "step": "brakes-by-shell",
-      "closes": "T-1464",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964."
+      "closes": "T-1482",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1482)."
     },
     {
       "id": "bench:red:coordination-fill-gate.js::el-caso-real-lugar-memoria-e-historia-lista-frena",
@@ -284,59 +284,6 @@
       "closes": "T-1479",
       "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /2 otras trabajando de un tope de 6/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:engram-pre-commit.sh::entrada-vacia-en-un-repo-sin-memoria-calla",
-      "step": "bench",
-      "closes": "T-1474",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:engram-pre-commit.sh::entrada-valida-sin-comando-calla",
-      "step": "bench",
-      "closes": "T-1474",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:engram-pre-commit.sh::sin-jq-ni-node-en-un-repo-sin-memoria-calla",
-      "step": "bench",
-      "closes": "T-1474",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:engram-pre-commit.sh::sin-jq-ni-node-un-comando-que-no-nombra-commit-calla",
-      "step": "bench",
-      "closes": "T-1474",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:git-pre-push-global.sh::calla-en-un-arbol-del-arnes-hacia-azure",
-      "step": "bench",
-      "closes": "T-1520",
-      "intermittent": true,
-      "until": "2027-01-16",
-      "match": "^(stderr matchea .* y no debía)$",
-      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 49940414401 y 49969762994, verde en 50049173255 y 50052626345, sin que el gancho cambie. En la VM del laboratorio calla siempre."
-    },
-    {
-      "id": "bench:red:git-pre-push-global.sh::calla-en-un-repo-de-producto-hacia-un-remoto-publico",
-      "step": "bench",
-      "closes": "T-1520",
-      "intermittent": true,
-      "until": "2027-01-16",
-      "match": "^(stderr matchea .* y no debía)$",
-      "note": "en la Windows de la CI el gancho a veces escribe en stderr y debía callar: rojo en las ejecuciones 50049173255 y 50057551791, de dos pedidos que no tocan el gancho, y verde en las demás. En la VM del laboratorio calla siempre."
-    },
-    {
-      "id": "bench:red:harness-startup.js::copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0",
-      "step": "bench",
-      "closes": "T-1480",
-      "match": "^(exit=\\d+ \\(esperado \\d+\\)|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: exit=22 (esperado 0) | stdout no matchea /RESPALDO-CORRIDO-Y-SALE-0/. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-bash-write-gate-bash-owner-approvals-consola-redireccion-frena",
@@ -542,272 +489,6 @@
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /test-scope-guard|TEST-DISCIPLINE/. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:safety-guard-pre.sh::entrada-valida-sin-comando-calla",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::esc-c1-nombrar-no-frena",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-add-all-as-shell-dash-c-string-in-work-clone",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-add-all-in-work-clone",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-add-all-when-skills-are-a-plain-folder",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-add-all-without-skills-folder-stays-quiet",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-after-a-closed-heredoc-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-elsewhere-then-cd-dash-then-add-all-known-limit",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-then-new-lab-then-add-dot-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-through-variable-set-in-command-to-work-clone-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-folder-the-command-creates-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-installed-skills-tree-then-selective-add",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-quoted-path-with-spaces-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-work-clone-add-all-then-commit-with-heredoc-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-work-clone-then-add-all",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-cd-to-work-clone-then-add-all-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-echo-that-quotes-add-all-inside-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-git-dash-c-through-variable-set-in-command-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-git-dash-c-work-clone-add-all",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-git-dash-c-work-clone-add-all-from-agent-skills",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-git-dash-c-work-clone-add-all-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-loop-over-clones-under-known-folder-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-many-folders-under-the-limit-in-work-clone",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-multiline-two-dash-c-into-work-clone",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-pushd-to-work-clone-add-all-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-after-closed-ansi-c-quotes-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-after-closed-tab-stripped-heredoc-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-after-heredoc-and-comment-with-loose-quotes-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-after-quoted-text-with-separators-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-after-two-heredocs-on-one-line-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-between-escaped-quotes-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-real-cd-in-command-at-the-mask-limit-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-relative-cd-chain-into-work-clone-after-subshell-cd",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-selective-add-in-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-selective-add-with-dot-slash-and-redirection-in-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::git-c4-pass-subshell-cd-to-work-clone-add-all-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::sin-jq-git-c4-pass-cd-to-work-clone-then-add-all-from-installed-skills-tree",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:safety-guard-pre.sh::sin-jq-pass-rm-tmp",
-      "step": "bench",
-      "closes": "T-1483",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
       "id": "bench:red:session-cap-guard.js::el-caso-real-claude-bg-en-el-tope-se-niega",
       "step": "bench",
       "closes": "T-1478",
@@ -820,20 +501,6 @@
       "closes": "T-1475",
       "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /dddd4444/ | stdout no matchea /historia 5\\.5/. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:test-scope-guard-pre.sh::entrada-valida-sin-comando-calla",
-      "step": "bench",
-      "closes": "T-1472",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:test-scope-guard-pre.sh::sin-jq-pass-npm-test-con-filtro",
-      "step": "bench",
-      "closes": "T-1472",
-      "match": "^((stderr|stdout) matchea .* y no debía|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stderr matchea /./ y no debía. Medido en la ejecución 49940414401."
     }
   ]
 }

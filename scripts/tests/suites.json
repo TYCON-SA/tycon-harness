@@ -586,6 +586,12 @@
       "requiere": []
     },
     {
+      "__nota": "los frenos de la semana en las máquinas del equipo: bloqueos por regla y sistema, insistidos, después con firma, la marca de una regla que frena mucho más en un sistema, y lo que no se sabe. Un buzón de juguete con --dir y --now fijos.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-week.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-551 tanda A (censo de reglas sin control, reglas 8, 7 y 1): el freno del commit frena un git commit --amend sobre un commit ya empujado y un git merge de una rama de trabajo sobre main sin --no-ff; el git commit fuera de una ejecución pregunta en Claude Code con la ventana a la vista, salvo que el perfil del equipo lo ponga en sombra; se siguen los git anteriores del mismo comando. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/git-history-rules.test.js",
@@ -3141,6 +3147,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1484, T-1572: los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha; a 14 días avisa, desde su día y al cerrar su ficha con el escape puesto es rojo. Listas de juguete con la fecha inyectada, las listas de verdad con su forma y el guion entero sobre un repo de git temporal.",
+      "raiz": "arnes",
+      "ruta": "tests/escape-expiry.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/console-writes.test.js",
       "requiere": []
@@ -3901,6 +3913,11 @@
       "__nota": "La lista única de las variables de entorno del arnés (scripts/lib/env-switches.json): cada lectura del código está en la lista, ESC-C1 y HARNESS-C1 coinciden con ella, sin la lista se falla cerrado, y los lectores de escapes anotan su renglón en bypass.log. Casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/env-switches.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/wait-times.test.js",
       "requiere": []
     },
     {
@@ -4811,7 +4828,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1414: con el modo suspendido, un camino corto cuya lista nombra un archivo sensible (firmas y frenos) no se abre por delegación: va al dueño con su texto, porque el freno de edición del carril delegado no deja escribir ese archivo. Los controles que no son sensibles los sigue cubriendo. En proceso, con la suspensión reemplazada.",
+      "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Con la suspensión, el motivo de varios temas del carril delegado tampoco va al dueño (T-1567). Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
       "requiere": []
@@ -5594,6 +5611,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/harness-update.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1557: los dos respaldos de la copia fija (bootstrap-fallback.sh y .ps1) son gemelos escritos a mano: miran los mismos archivos de estado (lo de uno solo, declarado con su motivo) y los dos miran harness.lock antes de reparar cada diario, con los plazos de acquireLock. Lee los dos archivos; no corre ninguno.",
+      "raiz": "arnes",
+      "ruta": "tests/fallback-twins.test.js",
       "requiere": []
     },
     {
@@ -6620,6 +6643,12 @@
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el hook de arranque de Codex lanza su respaldo de PowerShell por cmd start, que en Windows corre aunque el hook salga enseguida (pwsh desprendido no corre): la forma del lanzamiento con Windows inyectado y, en un Windows de verdad, que el guion corre.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-startup.test.js",
       "requiere": []
     },
     {

@@ -297,6 +297,9 @@ function recordReport(o) {
     ...(o.agentId ? { agent_id: o.agentId } : {}),
     readable: !motivo, ...(motivo ? { reason: motivo } : {}),
     hash: o.text ? hashOf(o.text) : null,
+    // el informe que el arnés dejó con este texto en la carpeta de la ejecución: su huella es `hash` (reportFileStatus).
+    // Va siempre, null si no se escribió: un renglón sin el campo es de antes de que el arnés escribiera el informe
+    file: o.file || null,
     // un reporte que no se lee entero igual deja sus críticos: del lado seguro
     criticals: extractCriticals(o.text),
     // el veredicto de su última respuesta sola: la transcripción acumula las anteriores (on-advisor-done.js lo compara)
@@ -786,7 +789,150 @@ function spawnsOf(stateDir, { story, since, run, sessionKeys }) {
   return { spawns, unreadable };
 }
 
-module.exports = { recordVerdictChanged, lastVerdict, avisosDeVeredicto,
+// ── El informe de cada revisor en la carpeta de la ejecución ──────────────────────────────────────────────────────────
+// Lo escribe sólo el arnés (el gancho del fin del subagente, o reviewers-run en Codex), con el mismo texto que anota en el
+// registro: el renglón `report` lleva el nombre del archivo y la huella del texto. Quien lee el informe como constancia
+// (el freno del commit, la cuenta de revisores, lo que falta al retomar) le pregunta a `reportFileStatus`: uno escrito a
+// mano, o cambiado después, no tiene esa huella y no cuenta.
+const REPORTS_DIR = 'step-05-advisor-reports';
+
+/**
+ * Escribe el informe de un revisor en `<runDir>/step-05-advisor-reports/<revisor>.md` con `text`, por un temporal que
+ * se renombra: nadie lee un informe a medias. Devuelve el nombre del archivo, para el renglón `report`. Tira si no puede.
+ */
+function writeReportFile({ runDir, advisor, text }) {
+  const dir = path.join(runDir, REPORTS_DIR);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = `${advisor}.md`;
+  const tmp = path.join(dir, `.${file}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, String(text), 'utf8');
+  fs.renameSync(tmp, path.join(dir, file));
+  return file;
+}
+
+/**
+ * Las huellas de los informes que el arnés escribió para una ejecución: por nombre de archivo, las de todos los renglones
+ * `report` de esa ejecución que lo nombran. `conArchivo` es falso en una ejecución de antes de este cambio (ningún renglón
+ * trae el campo `file`, ni siquiera en null); `deLaEjecucion` cuenta sus renglones `report` de antes que se leyeron, e
+ * `ilegibles` los renglones rotos del registro. Un registro que no se lee va en `error`.
+ * `{ porArchivo: Map<archivo, Set<huella>>, conArchivo, deLaEjecucion, ilegibles, error? }`.
+ */
+function reportPrints(stateDir, runDir) {
+  const run = path.basename(String(runDir || ''));
+  const porArchivo = new Map();
+  const r = readAll(stateDir);
+  if (r.error) return { porArchivo, conArchivo: true, deLaEjecucion: 0, ilegibles: r.unreadable || 0, error: r.error };
+  let nuevos = 0;
+  let deLaEjecucion = 0;
+  for (const l of r.lines) {
+    if (!l || l.kind !== 'report' || l.run !== run) continue;
+    // un renglón con el campo `file` (aunque sea null) lo anotó el arnés que escribe el informe
+    if (!Object.prototype.hasOwnProperty.call(l, 'file')) { if (l.readable) deLaEjecucion++; continue; }
+    nuevos++;
+    if (!l.file || !l.hash) continue;
+    if (!porArchivo.has(l.file)) porArchivo.set(l.file, new Set());
+    porArchivo.get(l.file).add(l.hash);
+  }
+  return { porArchivo, conArchivo: nuevos > 0, deLaEjecucion, ilegibles: r.unreadable || 0 };
+}
+
+/**
+ * ¿El informe en disco lo escribió el arnés? `{ ok, motivo, deAntes? }`. Vale si su texto tiene la huella de un renglón
+ * `report` de su ejecución que nombra ese archivo; `nombres` da otros nombres que valen (la copia de la vuelta anterior
+ * vale con la huella del informe del que salió). Una ejecución de antes de este cambio (`deAntes`: el registro tiene sus
+ * reportes leídos y ninguno trae el campo `file`) vale si no está vacío. Sin ningún reporte de la ejecución en el registro, o con
+ * renglones rotos que podrían ser los suyos, no se sabe si es de antes: no vale. Un renglón nuevo sin informe (`file`
+ * en null) hace a la ejecución «de ahora»: ahí ningún informe sin huella vale. `prints`: el resultado de
+ * `reportPrints` ya leído, para no releer el registro por cada informe. La ejecución sale de la carpeta.
+ */
+function reportFileStatus({ stateDir, file, nombres, prints }) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return { ok: false, motivo: e && e.code === 'ENOENT' ? 'no está' : `no pude leerlo (${(e && (e.code || e.message)) || e})` };
+  }
+  // vacío no es un reporte, lo haya escrito quien lo haya escrito
+  if (!text.length) return { ok: false, motivo: 'está vacío' };
+  const p = prints || reportPrints(stateDir, path.dirname(path.dirname(file)));
+  if (p.error) return { ok: false, motivo: `no pude leer el registro de críticos (${p.error})` };
+  if (!p.conArchivo) {
+    if (p.ilegibles) return { ok: false, motivo: `el registro de críticos tiene ${p.ilegibles} renglón(es) ilegible(s): no sé si el arnés escribió este informe` };
+    if (!p.deLaEjecucion) return { ok: false, motivo: 'el registro de críticos no tiene ningún reporte de esta ejecución: este informe no lo escribió el arnés' };
+    return { ok: true, motivo: null, deAntes: true };
+  }
+  const h = hashOf(text);
+  const vale = (nombres || [path.basename(file)]).some((n) => p.porArchivo.has(n) && p.porArchivo.get(n).has(h));
+  return vale ? { ok: true, motivo: null }
+    : { ok: false, motivo: 'no lo escribió el arnés: su texto no tiene la huella de un reporte anotado de esta ejecución (escrito a mano, o cambiado después)' };
+}
+
+// ── La huella de findings.json ─────────────────────────────────────────────────────────────────────────────────────────
+// findings.json lo escribe `pipeline.js write-findings`, y el freno del commit lo toma como constancia de que la historia
+// pasó por los revisores. Al escribirlo, write-findings anota la huella del texto en el registro de críticos, en una
+// carpeta propia por ejecución (`findings-prints/<ejecución>.jsonl`): los lectores de los reportes leen sólo los
+// `.jsonl` de la carpeta de arriba, y la carpeta entera la cuida el freno de escrituras. Uno escrito o cambiado a mano no
+// tiene esa huella y no cuenta (`findingsFileStatus`). La copia del repo de la historia (projectRunToStoryRepo) es el
+// mismo texto en una carpeta con el mismo nombre: vale con la misma huella.
+const FINDINGS_FILE = 'findings.json';
+const FINDINGS_PRINTS_DIR = 'findings-prints';
+const findingsPrintsFile = (stateDir, run) => path.join(registryDir(stateDir), FINDINGS_PRINTS_DIR, `${String(run).replace(/[/\\]/g, '_')}.jsonl`);
+
+/** Anota la huella del findings.json que escribió write-findings en `runDir`. Tira si no puede. */
+function recordFindingsPrint({ stateDir, runDir, text, story }) {
+  const run = path.basename(String(runDir || ''));
+  if (!run) throw new Error('sin carpeta de la ejecución');
+  const file = findingsPrintsFile(stateDir, run);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const line = { ts: new Date().toISOString(), run, story: story ?? null, file: FINDINGS_FILE, hash: hashOf(text) };
+  fs.appendFileSync(file, `${JSON.stringify(line)}\n`, 'utf8');
+  return line;
+}
+
+/**
+ * Las huellas del findings.json de una ejecución: `{ huellas: Set, ilegibles, error? }`. Sin archivo, ninguna. Un archivo
+ * que no se lee va en `error`.
+ */
+function findingsPrints(stateDir, runDir) {
+  const run = path.basename(String(runDir || ''));
+  const huellas = new Set();
+  let r;
+  try { r = readFileLines(findingsPrintsFile(stateDir, run)); } catch (e) {
+    if (e && e.code === 'ENOENT') return { huellas, ilegibles: 0 };
+    return { huellas, ilegibles: 0, error: `no pude leer las huellas de ${FINDINGS_FILE} (${(e && (e.code || e.message)) || e})` };
+  }
+  for (const l of r.lines) if (l && l.run === run && l.hash) huellas.add(l.hash);
+  return { huellas, ilegibles: r.unreadable };
+}
+
+/**
+ * ¿El findings.json de la ejecución lo escribió write-findings? `{ ok, motivo, deAntes? }`. Vale si su texto tiene una
+ * huella anotada para su ejecución. Sin ninguna huella anotada, vale como «de antes» sólo en una ejecución que empezó
+ * antes de que el arnés anotara los informes de los revisores (la misma regla que `reportFileStatus`); en una de ahora,
+ * uno sin huella no lo escribió write-findings.
+ */
+function findingsFileStatus({ stateDir, runDir }) {
+  const file = path.join(String(runDir || ''), FINDINGS_FILE);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return { ok: false, motivo: e && e.code === 'ENOENT' ? 'no está' : `no pude leerlo (${(e && (e.code || e.message)) || e})` };
+  }
+  if (!text.length) return { ok: false, motivo: 'está vacío' };
+  const p = findingsPrints(stateDir, runDir);
+  if (p.error) return { ok: false, motivo: p.error };
+  if (p.huellas.has(hashOf(text))) return { ok: true, motivo: null };
+  const aMano = 'no lo escribió pipeline.js write-findings: su texto no tiene la huella que anotó para esta ejecución (escrito a mano, o cambiado después)';
+  if (p.huellas.size) return { ok: false, motivo: aMano };
+  if (p.ilegibles) return { ok: false, motivo: `las huellas de ${FINDINGS_FILE} tienen ${p.ilegibles} renglón(es) ilegible(s): no sé si lo escribió write-findings` };
+  const rp = reportPrints(stateDir, runDir);
+  if (rp.error) return { ok: false, motivo: `no pude leer el registro de críticos (${rp.error})` };
+  if (!rp.conArchivo && rp.ilegibles) {
+    return { ok: false, motivo: `el registro de críticos tiene ${rp.ilegibles} renglón(es) ilegible(s): no sé si este ${FINDINGS_FILE} es de antes de las huellas` };
+  }
+  if (!rp.conArchivo && rp.deLaEjecucion) return { ok: true, motivo: null, deAntes: true };
+  return { ok: false, motivo: `${aMano}. Volvé a escribirlo con pipeline.js write-findings` };
+}
+
+module.exports = { recordVerdictChanged, lastVerdict, avisosDeVeredicto, REPORTS_DIR, writeReportFile, reportPrints, reportFileStatus,
+  FINDINGS_FILE, FINDINGS_PRINTS_DIR, recordFindingsPrint, findingsPrints, findingsFileStatus,
   DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
   recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,

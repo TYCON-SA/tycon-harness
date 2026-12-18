@@ -561,7 +561,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260824-1200 && echo '[]' > .advisors/pipeline-runs/4.2-20260824-1200/findings.json"
+            "mkdir -p .advisors/pipeline-runs/4.2-20260824-1200 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260824-1200');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\""
           ],
           "stdin": {"tool_name": "Bash", "tool_input": {"command": "git commit -m \"story 4.2 done\""}},
           "expect": {"exit": 0}

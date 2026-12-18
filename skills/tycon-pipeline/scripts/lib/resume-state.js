@@ -9,6 +9,7 @@
  * la historia en lugar de arrastrar su conversación a la siguiente.
  *
  *   faltantes({ marker, paso, lanzados, existe }) → [{ que, comando? }]: lo que falta en disco al llegar a ese paso.
+ *   informeDelArnes(archivo, { stateDir })       → { ok, motivo }: si el informe de un revisor está y lo escribió el arnés.
  *   lanzadosDe({ lineas, marker })               → los revisores que esta ejecución lanzó en «Revisores».
  *   CIERRE_DE_SESION                             → la línea que imprime el cierre de la historia.
  */
@@ -51,11 +52,22 @@ function lanzadosDe({ lineas = [], marker = {} } = {}) {
 }
 
 /**
+ * ¿Está el informe del revisor, escrito por el arnés? El que escribe el gancho del fin del revisor (o reviewers-run) con
+ * su huella anotada; uno escrito o cambiado a mano no cuenta (reported-criticals.js reportFileStatus). `{ ok, motivo }`.
+ * `stateDir`: la carpeta del estado; sin ella, la de esta máquina. `prints`: las huellas ya leídas de la ejecución.
+ */
+function informeDelArnes(file, { stateDir, prints } = {}) {
+  const rc = require('./reported-criticals.js');
+  const dir = stateDir || require('./state-dir.js').stateDir(require('os').homedir());
+  return rc.reportFileStatus({ stateDir: dir, file, prints });
+}
+
+/**
  * Lo que falta en disco al llegar a `paso`: `[]` fuera de un punto de control. Las condiciones del pedido se anotan una
  * vez (`marker.js conditions`, también «ninguna»); en «Hallazgos», cada revisor lanzado tiene que tener su informe en
- * `<runDir>/step-05-advisor-reports/<revisor>.md`. `existe` se inyecta en las pruebas.
+ * `<runDir>/step-05-advisor-reports/<revisor>.md`, escrito por el arnés. `existe` se inyecta en las pruebas.
  */
-function faltantes({ marker, paso, lanzados = [], existe = require('fs').existsSync } = {}) {
+function faltantes({ marker, paso, lanzados = [], existe, stateDir } = {}) {
   if (!marker || !PUNTOS_DE_CONTROL.has(paso)) return [];
   const out = [];
   const c = marker.requestConditions;
@@ -65,10 +77,23 @@ function faltantes({ marker, paso, lanzados = [], existe = require('fs').existsS
   if (paso === 'findings') {
     if (!marker.runDir) {
       if (lanzados.length) out.push({ que: `los informes de ${lanzados.length} revisor(es): la ejecución no tiene carpeta`, comando: 'pipeline.js run-dir --story <s> --repo <r> --create' });
-    } else {
+    } else if (lanzados.length) {
+      // `existe` (las pruebas) contesta sí o no; el lector del arnés, con el motivo
+      let delArnes = existe ? (f) => (existe(f) ? { ok: true } : { ok: false, motivo: 'no está' }) : null;
+      if (!delArnes) {
+        const dir = stateDir || require('./state-dir.js').stateDir(require('os').homedir());
+        const prints = require('./reported-criticals.js').reportPrints(dir, marker.runDir);
+        delArnes = (f) => informeDelArnes(f, { stateDir: dir, prints });
+      }
       for (const a of lanzados) {
         const f = path.join(marker.runDir, CARPETA_DE_INFORMES, `${a}.md`);
-        if (!existe(f)) out.push({ que: `el informe de ${a} (${f})` });
+        // lo escribe el arnés cuando el revisor termina: si no está, el revisor no terminó o hay que relanzarlo; si está y
+        // no vale, se dice por qué
+        const st = delArnes(f);
+        if (st.ok) continue;
+        out.push({ que: st.motivo === 'no está'
+          ? `el informe de ${a} (${f}), que escribe el arnés cuando el revisor termina: si falta, el revisor no terminó o hay que relanzarlo`
+          : `el informe de ${a} (${f}), que no vale: ${st.motivo}. Lo escribe sólo el arnés: relanzá el revisor` });
       }
     }
   }
@@ -81,4 +106,4 @@ function aviso(falta) {
   return `Antes de este punto de control, dejá en disco: ${falta.map((f) => (f.comando ? `${f.que} — ${f.comando}` : f.que)).join(' · ')}. Así la ejecución se retoma en una sesión nueva sin releer esta conversación.`;
 }
 
-module.exports = { faltantes, lanzadosDe, aviso, CIERRE_DE_SESION, PUNTOS_DE_CONTROL, CARPETA_DE_INFORMES };
+module.exports = { faltantes, informeDelArnes, lanzadosDe, aviso, CIERRE_DE_SESION, PUNTOS_DE_CONTROL, CARPETA_DE_INFORMES };

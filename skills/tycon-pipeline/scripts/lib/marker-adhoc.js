@@ -814,6 +814,9 @@ function cmdAdhoc(sub, payloadJson) {
     // sobre cupo y otra por la lista (T-1340). Se frena antes de pedir la firma, que cubre el pedido tal como se escribe
     // (no se le suma nada por dentro), con la lista y el cupo para repedirlo una sola vez. El arreglo de un rojo de CI se
     // mide desde la punta del pedido: no aplica, ni sobre uno abierto (abajo se frena con su motivo)
+    // Lo cambiado sin guardar en una copia de trabajo aparte cuenta igual (T-1455): guardado entre el pedido y el click, la firma ya dada
+    // no lo cubría y hacía falta otra. Es la misma medida del riesgo de más abajo, hecha una sola vez
+    let medidaConLaRama = null;
     if (!payload.ciRojo && !(actual && actual.ciRojo)) {
       const BASE = require('./adhoc-base.js');
       const deLaRama = [];
@@ -826,6 +829,16 @@ function cmdAdhoc(sub, payloadJson) {
         if (r.falla) console.error(`⚠️  marker.js adhoc set: no pude medir lo que la rama ya guardó en ${repo} (${r.falla}): si nombra archivos que la lista no tiene, el empuje los va a pedir.`);
         deLaRama.push(...r.rutas);
       }
+      const guardadas = new Set(deLaRama);
+      medidaConLaRama = LISTA.riesgoConLaRama(allowedFiles, {});
+      // sólo en una copia de trabajo aparte (su `.git` es un archivo): es de una sola tarea, y lo que tiene cambiado es
+      // de ella. En la copia principal de una persona puede haber cambios suyos que no van en este arreglo
+      const copiaAparte = (abs) => {
+        const repo = BASE.raizDe(abs);
+        try { return !!repo && fs.statSync(path.join(repo, '.git')).isFile(); } catch (_) { return false; }
+      };
+      const sinGuardar = new Set(medidaConLaRama.deLaRama.filter((abs) => !guardadas.has(abs) && copiaAparte(abs)));
+      deLaRama.push(...sinGuardar);
       // una carpeta (un submódulo, un enlace a carpeta) no va en la lista: pedirla dejaría el carril sin abrir nunca
       const esArchivo = (abs) => { try { return !fs.statSync(abs).isDirectory(); } catch (_) { return true; } };
       const faltan = [...new Set(deLaRama.filter((abs) => esArchivo(abs) && LISTA.fueraDeLaLista({ lista: allowedFiles, filePath: abs, real: abs })))];
@@ -841,9 +854,12 @@ function cmdAdhoc(sub, payloadJson) {
         const reposDeLaCompleta = LISTA.reposDeLaLista(completa);
         const desdeLaRaiz = conSubida && reposDeLaCompleta.length === 1 ? reposDeLaCompleta[0] : null;
         const rel = (f) => LISTA.relDeLaLista(f, desdeLaRaiz || carpetaDeLaLista, pedidaLista.hermanos);
-        const lineas = [`marker.js adhoc set: la rama ya guardó contra main ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al empujar: no pedí la firma.`];
-        for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}`);
+        const sueltas = faltan.filter((f) => sinGuardar.has(f));
+        const donde = sueltas.length === faltan.length ? 'la copia ya tiene cambiados sin guardar' : sueltas.length ? 'la rama ya guardó contra main, o tiene cambiados sin guardar,' : 'la rama ya guardó contra main';
+        const lineas = [`marker.js adhoc set: ${donde} ${faltan.length} archivo(s) que la lista no nombra, y el freno los cuenta al ${sueltas.length === faltan.length ? 'guardar' : 'empujar'}: no pedí la firma.`];
+        for (const f of faltan.slice(0, 20)) lineas.push(`   · ${rel(f)}${sinGuardar.has(f) ? ' (sin guardar)' : ''}`);
         if (faltan.length > 20) lineas.push(`   · … y ${faltan.length - 20} más`);
+        if (sueltas.length) lineas.push('  Lo que está sin guardar y no es de este cambio, sacalo de la copia antes de pedirlo: lo que quede lo cuenta el freno al guardar.');
         // lo de la rama de riesgo alto se dice ya: repedir con la lista completa lo vuelve a frenar por el riesgo (T-1279),
         const riesgoDeLaRama = LISTA.riesgoDeLoDeLaRama(faltan);
         if (riesgoDeLaRama) lineas.push(`  Con eso, la lista es de ${LISTA.textoDelRiesgo(riesgoDeLaRama, { cwd: carpetaDeLaLista })}: un camino corto de riesgo alto lo abre una persona.`);
@@ -856,6 +872,20 @@ function cmdAdhoc(sub, payloadJson) {
           lineas.push(`  Lista completa: "allowedFiles": ${JSON.stringify(completa.map(rel))}${conCupo ? `, "maxFiles": ${cupoNecesario}` : ''}${desdeLaRaiz ? `, con --repo ${citar(desdeLaRaiz)}` : ''}`);
         }
         console.error(lineas.join('\n'));
+        process.exit(2);
+      }
+      // un control nuevo pide después el inventario de controles y los dueños del código (T-1459): con los dos en la
+      // lista desde el principio es una firma; pedidos cuando la prueba los reclama, son otras
+      const delControl = LISTA.loQuePideUnControlNuevo(allowedFiles, { conoce: BASE.repoConoce });
+      if (delControl) {
+        const rel = (f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos);
+        const conLosDos = [...allowedFiles, ...delControl.faltan].sort();
+        console.error([
+          `marker.js adhoc set: la lista nombra ${delControl.controles.length === 1 ? 'un control nuevo' : `${delControl.controles.length} controles nuevos`} (${delControl.controles.slice(0, 5).map(rel).join(', ')}${delControl.controles.length > 5 ? ', …' : ''}) y no nombra ${delControl.faltan.map(rel).join(' ni ')}: no pedí la firma.`,
+          '  Un control nuevo se clasifica en el inventario de controles y entra al archivo que dice quién aprueba cada control, que se vuelve a generar; las pruebas del arnés lo piden después, y sumarlos entonces es otra firma.',
+          `  Pedilo una sola vez con ellos: "allowedFiles": ${JSON.stringify(conLosDos.map(rel))}`,
+          '  Si al final no hace falta tocarlos, no pasa nada: la lista es un tope, no una obligación.',
+        ].join('\n'));
         process.exit(2);
       }
     }
@@ -897,7 +927,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     // una ruta de riesgo alto en la lista, o en lo que la rama ya cambió (lo que mide el freno de guardar, T-1279): la
     // firma de una persona lo dice, y sin una persona no se abre
-    const conLaRama = LISTA.riesgoConLaRama(allowedFiles, { ciRojo: payload.ciRojo !== undefined && payload.ciRojo !== null && payload.ciRojo !== false });
+    const conLaRama = medidaConLaRama || LISTA.riesgoConLaRama(allowedFiles, { ciRojo: payload.ciRojo !== undefined && payload.ciRojo !== null && payload.ciRojo !== false });
     const riesgoDeLaLista = conLaRama.riesgo;
     // la clasificación del carril (bajo, común o alto), que decide la máquina con la lista y queda escrita en el carril
     // para auditarla (T-1026). Usa la misma medida del riesgo alto de arriba
@@ -917,39 +947,46 @@ function cmdAdhoc(sub, payloadJson) {
       if (viaPedida !== 'delegacion' && viaPedida !== 'avisado' && !(registro && registro.via === 'avisado')) return null;
       // pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
       // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
-      if (firmaDelPedido === firmas.SOBRE_CUPO) return { codigo: 1, motivo: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' };
-      // con el modo suspendido del perfil en sus repos, el riesgo alto de los controles o del instalador lo abre la
-      // coordinadora designada por delegación; producción y lo demás, no
+      // cada negativa pasa por `negativaDelegada` (adhoc-list.js): la lista única de lo que levanta el modo suspendido
+      // del perfil y lo que sigue del dueño, la misma que mira el freno (owner-window.js `pasaDelCupoDelegado`, T-1567).
+      // Pasar el tope lo elige sólo la persona: se niega acá, antes de firmar. Negarlo después de `exigir` cerraba el
+      // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
+      const sobreCupo = LISTA.negativaDelegada('sobre-cupo', firmaDelPedido === firmas.SOBRE_CUPO ? 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' : null);
+      if (sobreCupo) return { codigo: 1, motivo: sobreCupo };
+      // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
+      // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
       const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
+      const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto, varios temas o un motivo vago
-      if (riesgoDeLaLista && !suspendido) {
-        const quien = enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana';
-        return { codigo: 1, motivo: `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${quien}` };
-      }
+      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido });
+      if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
-      const deFabrica = !suspendido && viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
+      const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
-      const negativa = LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica });
+      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida });
       if (negativa) return { codigo: 1, motivo: negativa };
-      const sinPersona = LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null;
+      const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
       if (sinPersona) return { codigo: 1, motivo: sinPersona };
       // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`)
       const faltan = actual && Array.isArray(actual.allowedFiles) ? LISTA.faltanEnLaNueva(actual.allowedFiles, allowedFiles) : [];
-      if (faltan.length) return { codigo: 1, motivo: LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) };
+      const sacaEntradas = LISTA.negativaDelegada('ampliar-sacando', faltan.length ? LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) : null, { suspendida });
+      if (sacaEntradas) return { codigo: 1, motivo: sacaEntradas };
       // un solo carril delegado por repo: dos a la vez se pisan las cuentas
       const mios = new Set(allowedFiles.map(LISTA.raizDe).filter(Boolean));
       let otros = [];
       try { otros = fs.readdirSync(path.join(STATE_DIR, 'adhoc')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)); } catch (e) {
         // sin la carpeta no hay otros carriles; una que no se lee no deja saber si ya hay uno delegado en el repo
-        if (!e || e.code !== 'ENOENT') return { codigo: 1, motivo: `no pude leer los otros caminos cortos de la máquina (${String(e && e.message || e).split('\n')[0]}): sin saber si ya hay uno delegado en este repo, no se abre por delegación` };
+        const sinLeer = LISTA.negativaDelegada('otro-carril', e && e.code === 'ENOENT' ? null : `no pude leer los otros caminos cortos de la máquina (${String(e && e.message || e).split('\n')[0]}): sin saber si ya hay uno delegado en este repo, no se abre por delegación`, { suspendida });
+        if (sinLeer) return { codigo: 1, motivo: sinLeer };
       }
       for (const sid of otros) {
         if (sid === destino) continue;
         const o = io.readAdhoc(STATE_DIR, sid);
         if (!o || (o.via !== 'delegacion' && o.via !== 'avisado') || !Array.isArray(o.allowedFiles)) continue;
         const comun = o.allowedFiles.map(LISTA.raizDe).find((r) => r && mios.has(r));
-        if (comun) return { codigo: 1, motivo: LISTA.textoOtroCarril(sid, comun, { harness: enElArnes() }) };
+        const otroCarril = LISTA.negativaDelegada('otro-carril', comun ? LISTA.textoOtroCarril(sid, comun, { harness: enElArnes() }) : null, { suspendida });
+        if (otroCarril) return { codigo: 1, motivo: otroCarril };
       }
       const so = require('./save-ok.js');
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
@@ -959,7 +996,8 @@ function cmdAdhoc(sub, payloadJson) {
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
       const a = so.avisar({ texto: `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, sin tocar lo sensible.${delRojo}`,
         canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o) });
-      return a.ok ? null : { codigo: 1, motivo: `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})` };
+      const sinAviso = LISTA.negativaDelegada('sin-aviso', a.ok ? null : `sin aviso a la persona, la coordinadora no abre el arreglo rápido (${a.motivo})`);
+      return sinAviso ? { codigo: 1, motivo: sinAviso } : null;
     };
     // la maqueta va antes del motivo: el resumen se corta a los 200 caracteres, y lo que se aprueba de nuevo es ella. Entero
     // queda en la terminal, antes de la firma, y en adhoc.log

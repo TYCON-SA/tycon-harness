@@ -48,6 +48,20 @@ cuánto tiempo, cuántos tokens y qué encontró. Lo lleva a la tanda de la hora
 recorte está en su mano, lo aplica y avisa; si no, lo propone con su recomendación. Toda tanda trae la sección «qué
 costó de más y qué cambio», aunque diga que nada.
 
+### Los frenos de la semana
+
+**Una vez por semana, la coordinadora mira los frenos de todas las máquinas.** Un freno que frena de más en una sola
+máquina no lo ve nadie más que quien lo sufre, y si esa persona sigue a mano en vez de escribir, el falso positivo dura
+días. Cada máquina ya sube al buzón su registro de frenos, sin datos privados: el freno, la regla, si frenó o pasó y la
+huella del comando, nunca el comando ni el repo; y aparte, su sistema y la versión del arnés. Se baja lo último
+(`node scripts/metrics/download-runs.js`) y se mira con `node scripts/tools/brakes-week.js`: los bloqueos de los últimos
+7 días por regla y sistema, cuántos en cuántas máquinas, cuántos comandos se frenaron más de una vez (alguien insistió),
+cuántos pasaron después con una firma, y la marca «mucho más en <sistema>» de una regla que frena el triple en un
+sistema que en los otros. Al final dice qué máquinas no mandaron noticias y cuáles no midieron sus frenos: de ésas no se
+sabe nada. Lo que encuentra va a la tanda como una ficha (un falso positivo, una regla que nadie dispara) o como «nada
+raro esta semana». El registro no dice si la persona después lo hizo a mano: un bloqueo sin firma ni reintento se dejó
+o se hizo por otro camino.
+
 ## Qué va al dueño
 
 Al dueño van cuatro cosas, siempre las mismas:
@@ -1154,6 +1168,11 @@ verde y lo dice: «no pude saber cuántas pruebas corrió». Una suite de otra c
 el cambio. Si frenan, anota el verde igual, dice «las pruebas pasaron, pero…» con el motivo y sale 1. Se arregla antes
 de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo del arnés corre además la prueba de la CI
 que frena nombres de plataforma nuevos en el núcleo.
+
+**En el camino corto de riesgo alto, Fable revisa primero.** En el repo del arnés, la revisión de Fable corre antes de
+los revisores y del pase, y lo que pide se arregla ahí. Un arreglo hecho después de las dos constancias las vence, y no
+hay firma que deje guardarlo sin otra vuelta de revisores y pase. Un arreglo posterior en otro carril, ya guardado el
+primero, se mide desde lo ya revisado, aunque el pase haya dejado su papeleo sin commitear en la carpeta.
 
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril

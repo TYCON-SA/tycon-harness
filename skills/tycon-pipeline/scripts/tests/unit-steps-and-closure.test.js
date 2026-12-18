@@ -1012,17 +1012,91 @@ test('findAdvisorsEvidence: corrida del pipeline en el repo, o gates.log advisor
   fs.appendFileSync(gl, JSON.stringify({ ts: 't', check: 'advisors', status: 'green', storyId: 'S1', repoPath: repo }) + '\n');
   r = findAdvisorsEvidence(repo, 'S1', { gatesLog: gl });
   assert.equal(r.found, true); assert.equal(r.via, 'gates.log');
-  // (3) corrida del pipeline en el repo (findings.json o reportes del Step 5) → cuenta sin gates.log
+  // (3) corrida del pipeline en el repo (findings.json o reportes del Step 5, escritos por el arnés) → cuenta sin gates.log
   const run = path.join(otro, '.advisors', 'pipeline-runs', 'S1-20260824-1200');
   fs.mkdirSync(path.join(run, 'step-05-advisor-reports'), { recursive: true });
-  assert.equal(findAdvisorsEvidence(otro, 'S1', { gatesLog: path.join(otro, 'nope.log') }).found, false, 'dir sin reportes ni findings no cuenta');
-  fs.writeFileSync(path.join(run, 'step-05-advisor-reports', 'tycon-plugin-security-basics.md'), '# ok\n');
-  r = findAdvisorsEvidence(otro, 'S1', { gatesLog: path.join(otro, 'nope.log') });
+  const estado = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-estado-'));
+  assert.equal(findAdvisorsEvidence(otro, 'S1', { gatesLog: path.join(otro, 'nope.log'), stateDir: estado }).found, false, 'dir sin reportes ni findings no cuenta');
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  rc.writeReportFile({ runDir: run, advisor: 'tycon-plugin-security-basics', text: '# ok\n' });
+  rc.recordReport({ stateDir: estado, sessionKey: 's1', advisor: 'tycon-plugin-security-basics', iter: 1, story: 'S1', run: path.basename(run), text: '# ok\n', file: 'tycon-plugin-security-basics.md' });
+  r = findAdvisorsEvidence(otro, 'S1', { gatesLog: path.join(otro, 'nope.log'), stateDir: estado });
   assert.equal(r.found, true); assert.equal(r.via, 'pipeline-run');
   // (4) "S10" no matchea "S1-" (prefijo con guion)
   fs.mkdirSync(path.join(otro, '.advisors', 'pipeline-runs', 'S10-x'), { recursive: true });
   fs.writeFileSync(path.join(otro, '.advisors', 'pipeline-runs', 'S10-x', 'findings.json'), '[]');
-  assert.equal(findAdvisorsEvidence(otro, 'S10', { gatesLog: path.join(otro, 'nope.log') }).via, 'pipeline-run');
+  // findings.json cuenta con la huella que anota write-findings (T-1578)
+  rc.recordFindingsPrint({ stateDir: estado, runDir: path.join(otro, '.advisors', 'pipeline-runs', 'S10-x'), text: '[]', story: 'S10' });
+  assert.equal(findAdvisorsEvidence(otro, 'S10', { gatesLog: path.join(otro, 'nope.log'), stateDir: estado }).via, 'pipeline-run');
+});
+
+// 🔴 Falla con: que un informe de revisor escrito o cambiado a mano sea constancia de revisión para el commit, en una
+// ejecución donde el arnés anota la huella de los informes que escribe (T-1506).
+test('findAdvisorsEvidence: un informe sin la huella del arnés no es constancia @T-1506', () => {
+  const { findAdvisorsEvidence } = require(path.join(SCRIPTS, 'on-pre-commit.js'));
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-huella-'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const estado = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-huella-estado-'));
+  const nada = path.join(repo, 'nope.log');
+  const run = path.join(repo, '.advisors', 'pipeline-runs', 'S7-20261217-1200');
+  // el arnés escribió el informe de un revisor y anotó su huella
+  const texto = 'Veredicto: hallazgos (SEC-C1) · bloquea: sí\n';
+  rc.writeReportFile({ runDir: run, advisor: 'tycon-plugin-security-basics', text: texto });
+  rc.recordReport({ stateDir: estado, sessionKey: 's-huella', advisor: 'tycon-plugin-security-basics', iter: 1, story: 'S7', run: path.basename(run), text: texto, file: 'tycon-plugin-security-basics.md' });
+  assert.equal(findAdvisorsEvidence(repo, 'S7', { gatesLog: nada, stateDir: estado }).found, true);
+  // el mismo informe cambiado a mano, y otro escrito entero a mano: ninguno es constancia, y se dice por qué
+  const dir = path.join(run, rc.REPORTS_DIR);
+  fs.appendFileSync(path.join(dir, 'tycon-plugin-security-basics.md'), 'Veredicto: limpio\n');
+  fs.writeFileSync(path.join(dir, 'tycon-silent-failure-hunter.md'), 'Veredicto: limpio\n');
+  const r = findAdvisorsEvidence(repo, 'S7', { gatesLog: nada, stateDir: estado });
+  assert.equal(r.found, false);
+  assert.ok(r.searched.some((x) => /no cuentan: .*tycon-plugin-security-basics\.md: no lo escribió el arnés/.test(x)), r.searched.join('\n'));
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(estado, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: que un findings.json escrito o cambiado a mano sea constancia de revisión para el commit (T-1578), que
+// una ejecución de antes de las huellas deje de contar, o que una sin reportes en el registro o con renglones rotos cuente
+// como de antes (T-1591, el lector del freno del commit).
+test('findAdvisorsEvidence: findings.json sin la huella de write-findings no es constancia; los casos de antes @T-1578 @T-1591', () => {
+  const { findAdvisorsEvidence } = require(path.join(SCRIPTS, 'on-pre-commit.js'));
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-fj-'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  const estado = fs.mkdtempSync(path.join(os.tmpdir(), 'adv-fj-estado-'));
+  const nada = path.join(repo, 'nope.log');
+  const run = path.join(repo, '.advisors', 'pipeline-runs', 'S8-20261218-1200');
+  fs.mkdirSync(run, { recursive: true });
+  const buscar = () => findAdvisorsEvidence(repo, 'S8', { gatesLog: nada, stateDir: estado });
+  // (1) escrito a mano, sin nada en el registro: no cuenta, y se dice por qué
+  fs.writeFileSync(path.join(run, 'findings.json'), '[]\n');
+  let r = buscar();
+  assert.equal(r.found, false);
+  assert.ok(r.searched.some((x) => /findings\.json — no cuenta: no lo escribió pipeline\.js write-findings/.test(x)), r.searched.join('\n'));
+  // (2) con la huella que anota write-findings: cuenta
+  rc.recordFindingsPrint({ stateDir: estado, runDir: run, text: '[]\n', story: 'S8' });
+  assert.equal(buscar().found, true);
+  // (3) cambiado después: no cuenta
+  fs.writeFileSync(path.join(run, 'findings.json'), '[{"rule_id":"X-1","severity":"WARNING","disposition":"fixed"}]\n');
+  assert.equal(buscar().found, false, 'un findings.json cambiado a mano contó');
+  // (4) de antes: otra ejecución sin huellas, con reportes leídos en el registro y sin el campo `file`, cuenta como antes
+  const vieja = path.join(repo, '.advisors', 'pipeline-runs', 'S8-20261101-1200');
+  fs.mkdirSync(vieja, { recursive: true });
+  fs.writeFileSync(path.join(vieja, 'findings.json'), '[]\n');
+  const registro = path.join(estado, 'reported-criticals', 's-vieja.jsonl');
+  fs.mkdirSync(path.dirname(registro), { recursive: true });
+  fs.writeFileSync(registro, `${JSON.stringify({ ts: '2026-11-01T12:00:00Z', kind: 'report', advisor: 'sec', iter: 1, story: 'S8', run: path.basename(vieja), readable: true, hash: 'h', criticals: [] })}\n`);
+  r = buscar();
+  assert.equal(r.found, true, r.searched.join('\n'));
+  assert.equal(r.path, vieja);
+  // (5) un renglón roto en el registro: ya no se sabe si es de antes, no cuenta
+  fs.appendFileSync(registro, '{roto\n');
+  r = buscar();
+  assert.equal(r.found, false);
+  assert.ok(r.searched.some((x) => /S8-20261101-1200\/findings\.json — no cuenta: .*ilegible/.test(x)), r.searched.join('\n'));
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(estado, { recursive: true, force: true });
 });
 
 // ── El namespace por repo lo llevan TODOS los escritores de gates.log ────────────────────────────
@@ -2855,8 +2929,14 @@ function repoConRosterYFindings({ firmantes, reviewers, previos }) {
 
   // El run dir con la constancia de los revisores y los hallazgos firmados.
   const runDir = path.join(repo, '.advisors', 'pipeline-runs', '7.13-20260922120000');
-  fs.mkdirSync(path.join(runDir, 'step-05-advisor-reports'), { recursive: true });
-  fs.writeFileSync(path.join(runDir, 'step-05-advisor-reports', 'sec.md'), '# reporte\n');
+  // El informe lo escribe el arnés y anota su huella en el estado de la casa de prueba: escrito a mano no cuenta
+  // (T-1506), y sin `findings.json` el freno se queda sólo con él.
+  const huellas = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(home);
+  const informe = '# reporte\n\nVeredicto: limpio\n';
+  const archivo = huellas.writeReportFile({ runDir, advisor: 'sec', text: informe });
+  huellas.recordReport({ stateDir: estado, sessionKey: 'r713-s1', advisor: 'sec', iter: 1, story: '7.13',
+    run: path.basename(runDir), text: informe, file: archivo });
   const rev = (agent) => ({ agent, kind: 'subagente', model: null, model_source: 'heredado', ts: null, iter: 1 });
   const roster = {
     version: 1, story: '7.13', written_by: 'on-advisor-run.js', ts: '2026-09-22T12:00:00Z',

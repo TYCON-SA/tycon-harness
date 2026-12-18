@@ -1353,9 +1353,8 @@ function revisarConstancias({ repo, base, staged, fase }) {
 //     de su clave que el pedido agrega o cambia también está en el manifiesto. Si no, vuelve a sus reglas de siempre,
 //     con un aviso que dice por qué (`mudanza-no-aplica`).
 // Una historia mudada no es una transición: el portón no le revisa evidencia, exenciones ni revisores, y lo dice.
-// el nombre del manifiesto sale en la salida del portón: sólo letras, números, punto, guion y guion bajo
-const CARPETA_DE_MUDANZAS = /^\.tycon\/story-moves\/[A-Za-z0-9._-]+\.json$/;
-const HUELLA_SHA256 = /^[0-9a-f]{64}$/;
+// la lectura del manifiesto es la misma que usa el lint de historias del commit (scripts/lib/story-move.js)
+const { CARPETA_DE_MUDANZAS, leerManifiesto, numeroComparable } = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
 
 /** Los bytes de `rel` en `ref` (el índice con ''), o null. La huella se toma de los bytes, no del texto. */
 function bytesEn(repo, ref, rel) {
@@ -1379,27 +1378,6 @@ function cambiosConEstado(repo, viejo, staged) {
   return out;
 }
 
-/** Un manifiesto leído, o `{ error }` con lo que le falta. */
-function leerManifiesto(texto) {
-  let o;
-  try { o = JSON.parse(String(texto)); } catch (_e) { return { error: 'no es JSON' }; }
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'no es un objeto' };
-  if (o.v !== 1) return { error: 'falta `v: 1`' };
-  const s = o.source;
-  if (!s || typeof s.repo !== 'string' || !s.repo.trim()) return { error: 'falta `source.repo`' };
-  // lo que nombra el origen sale en la salida del portón: un renglón de más inyectaría un mensaje de la plataforma
-  if (/[\u0000-\u001f\u007f]/.test(s.repo) || s.repo.length > 200) return { error: '`source.repo` trae saltos de renglón o caracteres de control' };
-  if (typeof s.commit !== 'string' || !/^[0-9a-f]{7,64}$/i.test(s.commit)) return { error: '`source.commit` no es un commit' };
-  if (!Array.isArray(o.files) || !o.files.length) return { error: '`files` está vacío' };
-  const vistos = new Set();
-  for (const f of o.files) {
-    if (!f || typeof f.path !== 'string' || !f.path || /(^|\/)\.\.(\/|$)|^\/|\\|[\u0000-\u001f\u007f]/.test(f.path)) return { error: 'un archivo sin `path` válido' };
-    if (typeof f.sha256 !== 'string' || !HUELLA_SHA256.test(f.sha256)) return { error: `\`${f.path}\` no trae \`sha256\`` };
-    if (vistos.has(f.path)) return { error: `\`${f.path}\` aparece dos veces` };
-    vistos.add(f.path);
-  }
-  return { origen: { repo: s.repo, commit: s.commit }, archivos: o.files.map((f) => ({ ruta: f.path.replace(/^\.\//, ''), de: typeof f.from === 'string' ? f.from : null, sha256: f.sha256.toLowerCase() })) };
-}
 
 /**
  * Las mudanzas que este pedido trae: `{ aceptados: Map<ruta, { origen, manifiesto }>, cambios, hallazgos, ninguno }`.
@@ -1431,14 +1409,6 @@ function mudanzasDelPedido({ repo, viejo, refNuevo, staged }) {
     for (const a of leido.archivos) aceptados.set(a.ruta, { origen: leido.origen, manifiesto: m });
   }
   return { aceptados, cambios, hallazgos, ninguno: !manifiestos.length };
-}
-
-/** Un número de historia como se compara en la mudanza: el escalar del frontmatter, sin comillas, espacios ni mayúsculas. */
-function numeroComparable(id) {
-  let v = String(id == null ? '' : id).replace(/\r/g, '').trim();
-  const q = /^(["'])(.*?)\1/.exec(v);
-  v = q ? q[2] : v.replace(/\s+#.*$/, '');
-  return v.replace(/^["']|["']$/g, '').trim().toLowerCase();
 }
 
 /**

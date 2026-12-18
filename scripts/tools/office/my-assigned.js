@@ -56,6 +56,7 @@ const fileOf = (sdir) => path.join(sdir, 'office', 'my-assigned.json');
 // el árbol del equipo: el nombrado, o el de la capa de plataforma (desde una copia de trabajo, el instalado: T-943)
 const treeOf = (env, tree) => (tree ? path.resolve(tree) : require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: env || process.env }));
 const config = () => require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
+const { waitTime } = require(path.join(ROOT, 'scripts', 'lib', 'wait-times.js'));
 
 /** Prendida o apagada: `{ on, porque }`. Un perfil que no se lee no deja saber si la organización la apagó: apagada. */
 function liveSwitch({ env = process.env, home = os.homedir(), tree } = {}) {
@@ -88,13 +89,17 @@ function everyMinutes({ env = process.env, home = os.homedir(), tree } = {}) {
   return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MINUTES;
 }
 
-const positive = (v) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) && n > 0 ? n : null; };
-/** Los relojes de la consulta: el intervalo y el plazo entre dos. Las variables de prueba valen sólo con TYCON_OFFICE_TEST=1. */
+/**
+ * Los relojes de la consulta: el intervalo y el plazo entre dos. Los tiempos de prueba (`office.assigned_ms` y
+ * `office.assigned_gap_ms` en TYCON_WAIT_TIMES) valen sólo con TYCON_OFFICE_TEST=1.
+ */
 function timings(env, minutes) {
-  const testing = env && env.TYCON_OFFICE_TEST === '1';
-  const every = testing && positive(env.TYCON_OFFICE_ASSIGNED_MS) ? positive(env.TYCON_OFFICE_ASSIGNED_MS) : Math.max(1, Number.isFinite(minutes) ? minutes : DEFAULT_MINUTES) * MIN;
-  const gap = testing && positive(env.TYCON_OFFICE_ASSIGNED_GAP_MS) ? positive(env.TYCON_OFFICE_ASSIGNED_GAP_MS) : GAP_MS;
-  return { everyMs: every, gapMs: gap };
+  const testing = Boolean(env) && env.TYCON_OFFICE_TEST === '1';
+  const every = Math.max(1, Number.isFinite(minutes) ? minutes : DEFAULT_MINUTES) * MIN;
+  return {
+    everyMs: testing ? waitTime('office.assigned_ms', every, { env }) : every,
+    gapMs: testing ? waitTime('office.assigned_gap_ms', GAP_MS, { env }) : GAP_MS,
+  };
 }
 
 /**

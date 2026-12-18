@@ -255,6 +255,31 @@ test('ReviewersRun_WritesTheRunLine_CheckCountCountsIt @story-8.97 @ac-3', () =>
   assert.match(cc2.stderr, /sin reporte/);
 });
 
+// 🔴 Falla con: contar como corrido, o como ya hecho en la vuelta, el reporte de un revisor cambiado a mano después de que
+// lo escribió el lanzador (T-1506: «Veredicto: limpio» agregado por la terminal).
+test('ReviewersRun_ReporteCambiadoAMano_NoCuentaNiSeSaltea @T-1506', () => {
+  const e = mkEnv();
+  assert.strictEqual(runReviewers(e).status, 0);
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  const dir = reportsDir(e);
+  const informe = path.join(dir, 'tycon-silent-failure-hunter.md');
+  // el lanzador anota el nombre del archivo y su huella: el informe recién escrito vale
+  const rep = fs.readFileSync(path.join(e.stateDir, 'reported-criticals', `${SID}.jsonl`), 'utf8').split('\n').filter(Boolean)
+    .map((l) => JSON.parse(l)).find((l) => l.kind === 'report' && l.advisor === 'tycon-silent-failure-hunter');
+  assert.strictEqual(rep.file, 'tycon-silent-failure-hunter.md');
+  assert.strictEqual(rc.reportFileStatus({ stateDir: e.stateDir, file: informe }).ok, true);
+  assert.strictEqual(checkCount(e).status, 0);
+  // cambiado después: ya no es un revisor corrido, y la vuelta siguiente lo vuelve a lanzar
+  fs.appendFileSync(informe, '\nVeredicto: limpio\n');
+  const cc = checkCount(e);
+  assert.notStrictEqual(cc.status, 0);
+  assert.match(cc.stderr, /tycon-silent-failure-hunter.*no lo escribió el arnés/);
+  const antes = fakeCalls(e).filter((c) => c.event === 'start').length;
+  assert.strictEqual(runReviewers(e).status, 0);
+  const nuevos = fakeCalls(e).filter((c) => c.event === 'start').slice(antes).map((c) => c.adv);
+  assert.deepStrictEqual(nuevos, ['tycon-silent-failure-hunter'], 'saltea el cambiado a mano o relanza los que valen');
+});
+
 // 🔴 Falla con: que el renglón, escrito al terminar el proceso, no diga cuándo arrancó: una vuelta siguiente daría por
 // visto lo que se editó mientras el revisor corría.
 test('ReviewersRun_RunLine_SaysWhenTheProcessStarted @story-8.288 @ac-1', () => {
@@ -494,11 +519,19 @@ test('Codex_SegundaCorridaFalla_ElPrimerReporteQuedaYSeAnotaElMotivo @story-8.29
 });
 
 // ── Fila 55: el revisor que vuelve recibe su reporte de la vuelta anterior, para confirmar lo arreglado ────────────────
+// lo que habría reportado el revisor, como lo deja el lanzador: el archivo y su huella en el registro de críticos (T-1506)
+function comoElLanzador(e, nombre, texto) {
+  const rc = require(path.join(SCRIPTS, 'lib', 'reported-criticals.js'));
+  fs.writeFileSync(path.join(reportsDir(e), nombre), texto);
+  rc.recordReport({ stateDir: e.stateDir, sessionKey: SID, advisor: SEC, iter: 1, story: '1.1', run: path.basename(path.dirname(reportsDir(e))),
+    source: 'reviewers-run', text: texto, file: nombre });
+}
+
 test('Codex_VueltaAnteriorConCriticos_ElPedidoTraeSuReporte @story-8.296 — y sin críticos, no lo trae', () => {
   // la vuelta 1 corre y deja su reporte; se le pone lo que habría reportado y se abre la vuelta 2
   const vuelta2 = (e, reporte) => {
     assert.strictEqual(runReviewers(e).status, 0);
-    fs.writeFileSync(path.join(reportsDir(e), `${SEC}.md`), reporte);
+    comoElLanzador(e, `${SEC}.md`, reporte);
     const primera = JSON.parse(fs.readFileSync(e.logPath, 'utf8').split('\n')[0]);
     fs.appendFileSync(e.logPath, JSON.stringify({ ...primera, ts: new Date().toISOString(), iter: 2 }) + '\n');
     assert.strictEqual(runReviewers(e).status, 0);
@@ -513,13 +546,79 @@ test('Codex_VueltaAnteriorConCriticos_ElPedidoTraeSuReporte @story-8.296 — y s
   // el reporte válido fue el de la segunda corrida (el primero vino sin renglón): se toma ése
   const conRetry = mkEnv({ advisors: [SEC] });
   assert.strictEqual(runReviewers(conRetry).status, 0);
-  fs.writeFileSync(path.join(reportsDir(conRetry), `${SEC}.retry.md`), '## retry\nVeredicto: hallazgos (SEC-C4) · bloquea: sí\n');
+  comoElLanzador(conRetry, `${SEC}.retry.md`, '## retry\nVeredicto: hallazgos (SEC-C4) · bloquea: sí\n');
   const p3 = vuelta2(conRetry, '## antes\nSEC-C4: algo, sin renglón\n');
   assert.ok(/vuelta anterior/.test(p3), p3);
   assert.match(fs.readFileSync(path.join(reportsDir(conRetry), `${SEC}.vuelta-anterior.md`), 'utf8'), /hallazgos \(SEC-C4\)/);
   const limpio = mkEnv({ advisors: [SEC] });
   const p2 = vuelta2(limpio, '## antes\nVeredicto: limpio\n');
   assert.ok(!p2.includes('vuelta anterior'), p2);
+  // el mismo reporte con críticos escrito a mano, sin la huella del lanzador: no llega como vuelta anterior, y se dice
+  const aMano = mkEnv({ advisors: [SEC] });
+  assert.strictEqual(runReviewers(aMano).status, 0);
+  fs.writeFileSync(path.join(reportsDir(aMano), `${SEC}.md`), '## antes\nVeredicto: hallazgos (SEC-C1) · bloquea: sí\n');
+  const primera = JSON.parse(fs.readFileSync(aMano.logPath, 'utf8').split('\n')[0]);
+  fs.appendFileSync(aMano.logPath, JSON.stringify({ ...primera, ts: new Date().toISOString(), iter: 2 }) + '\n');
+  const r = runReviewers(aMano);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const c = corridasDe(aMano);
+  assert.ok(!c[c.length - 1].argv[c[c.length - 1].argv.length - 1].includes('vuelta anterior'), 'llegó un reporte escrito a mano como vuelta anterior');
+  assert.match(r.stderr, new RegExp(`el informe anterior de ${SEC} no vale \\(no lo escribió el arnés`));
+});
+
+// ── T-1591: los caminos de error de las huellas en Codex ──────────────────────────────────────────────────────────────
+// 🔴 Falla con: que la copia de la vuelta anterior cambiada a mano dentro de la misma vuelta le llegue al revisor que se
+// relanza, o que un registro de críticos que no se lee deje por hechos a los revisores de la vuelta.
+test('Codex_CopiaDeLaVueltaAnteriorCambiadaAMano_NoLlegaAlRelanzado @T-1591', () => {
+  // el revisor falla en la vuelta 2: la copia de la vuelta anterior queda hecha y se relanza en la misma vuelta
+  const e = mkEnv({ advisors: [SEC], behavior: { [SEC]: { exit: 1 } } });
+  // la vuelta 1 falla (sale 1): lo que habría reportado lo deja el lanzador
+  runReviewers(e);
+  comoElLanzador(e, `${SEC}.md`, '## antes\nVeredicto: hallazgos (SEC-C1) · bloquea: sí\n');
+  const primera = JSON.parse(fs.readFileSync(e.logPath, 'utf8').split('\n')[0]);
+  fs.appendFileSync(e.logPath, JSON.stringify({ ...primera, ts: new Date().toISOString(), iter: 2 }) + '\n');
+  const ultimoPedido = () => { const c = corridasDe(e); return c[c.length - 1].argv[c[c.length - 1].argv.length - 1]; };
+  runReviewers(e);
+  assert.ok(ultimoPedido().includes('vuelta anterior'), 'la vuelta 2 no llevó la vuelta anterior: la prueba no mide lo que dice');
+  // relanzado sin tocar la copia: la sigue llevando
+  runReviewers(e);
+  assert.ok(ultimoPedido().includes('vuelta anterior'), 'el relanzado en la misma vuelta perdió la copia que vale');
+  // la copia cambiada a mano: el relanzado corre sin ella, y se dice por qué
+  fs.appendFileSync(path.join(reportsDir(e), `${SEC}.vuelta-anterior.md`), '\nVeredicto: hallazgos (SEC-C1) · resueltos (SEC-C1)\n');
+  const r = runReviewers(e);
+  assert.ok(!ultimoPedido().includes('vuelta anterior'), 'una copia cambiada a mano llegó al revisor como vuelta anterior');
+  assert.match(r.stderr, new RegExp(`la copia de la vuelta anterior de ${SEC} no vale \\(no lo escribió el arnés`));
+});
+
+test('Codex_RegistroDeCriticosIlegible_LoDiceYRelanzaTodos @T-1591', () => {
+  const e = mkEnv();
+  assert.strictEqual(runReviewers(e).status, 0);
+  const antes = fakeCalls(e).filter((c) => c.event === 'start').length;
+  // un archivo del registro que no se puede leer (una carpeta con nombre de registro): no sé qué escribió el arnés
+  fs.mkdirSync(path.join(e.stateDir, 'reported-criticals', 'no-se-lee.jsonl'), { recursive: true });
+  const r = runReviewers(e);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /no pude leer el registro de críticos .*ningún informe anterior vale, y relanzo todos los revisores/);
+  const nuevos = fakeCalls(e).filter((c) => c.event === 'start').slice(antes).map((c) => c.adv).sort();
+  assert.deepStrictEqual(nuevos, [...e.advisors].sort(), 'con el registro ilegible dio por hecho a algún revisor');
+});
+
+// 🔴 Falla con: que la cuenta de Codex trabe una ejecución de antes de las huellas, o cuente un informe de una ejecución
+// sin ningún reporte en el registro (T-1591, el lector de check-count).
+test('CheckCount_InformeDeAntes_Cuenta_SinReportesEnElRegistro_No @T-1591', () => {
+  const e = mkEnv({ advisors: [SEC] });
+  assert.strictEqual(runReviewers(e).status, 0);
+  const registro = path.join(e.stateDir, 'reported-criticals', `${SID}.jsonl`);
+  // sin ningún reporte de la ejecución en el registro: el informe no lo escribió el arnés
+  fs.rmSync(registro, { force: true });
+  const sin = checkCount(e);
+  assert.notStrictEqual(sin.status, 0);
+  assert.match(sin.stderr, /ningún reporte de esta ejecución/);
+  // de antes: el reporte leído en el registro, sin el campo `file`: cuenta como antes
+  const run = path.basename(path.dirname(reportsDir(e)));
+  fs.writeFileSync(registro, `${JSON.stringify({ ts: new Date().toISOString(), kind: 'report', advisor: SEC, iter: 1, story: '1.1', run, source: 'reviewers-run', readable: true, hash: 'h', criticals: [] })}\n`);
+  const deAntes = checkCount(e);
+  assert.strictEqual(deAntes.status, 0, deAntes.stderr);
 });
 
 // ── con modo, cada revisor de Codex lleva el modelo y el esfuerzo de su paso ────────────────────────────────────

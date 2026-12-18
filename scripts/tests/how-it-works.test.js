@@ -1637,9 +1637,36 @@ test('HowItWorks_CloseChecks_MatchCompleteStep @story-8.127 @ac-10 — la tabla 
   assert.strictEqual(pase.checkedIn, 'prepare-commit');
   const i = marker.indexOf(`name: '${pase.gate}-gate'`);
   assert.ok(i > 0, 'marker.js tiene el freno del pase');
-  const antes = [...marker.slice(0, i).matchAll(/if \(controles\.has\('([\w-]+)'\)\) \{/g)].pop();
-  assert.strictEqual(antes && antes[1], pase.key, `el freno del pase vive dentro del control «${pase.key}»`);
+  assert.strictEqual(controlQueLoEncierra(marker, i), pase.key, `el freno del pase vive dentro del control «${pase.key}»`);
+  // armados a mano: el freno adentro de su control por una llamada, fuera del bloque, y una llamada que se llama a sí misma
+  const FRENO = "name: 'x-gate'";
+  const donde = (t) => controlQueLoEncierra(t, t.indexOf(FRENO));
+  assert.strictEqual(donde(`function a(c) {\n  if (controles.has('commit')) {\n    b(c);\n  }\n}\nfunction b(c) {\n  ${FRENO};\n}\n`), 'commit');
+  assert.strictEqual(donde(`function a(c) {\n  if (controles.has('commit')) {\n    hacer();\n  }\n  b(c);\n}\nfunction b(c) {\n  ${FRENO};\n}\n`), null, 'la llamada fuera del bloque no cuenta');
+  assert.strictEqual(donde(`function b(c) {\n  ${FRENO};\n  b(c);\n}\n`), null, 'sin control, null');
 });
+
+/**
+ * El control (`if (controles.has('<clave>')) {`) dentro del que corre el texto de la posición `i`. Si el texto vive en su
+ * propia función (el cierre de un paso está partido en funciones con nombre, T-1436), se busca dónde la llaman, hasta
+ * llegar a un control. Sin control, null.
+ */
+function controlQueLoEncierra(fuente, i, vistas = new Set()) {
+  const antes = fuente.slice(0, i);
+  const fn = [...antes.matchAll(/^function (\w+)\(/gm)].pop();
+  // el control más cercano cuyo bloque sigue abierto en `i` (las llaves de su `{` en adelante no se cerraron)
+  const abierto = (m) => {
+    let nivel = 0;
+    for (const ch of fuente.slice(m.index + m[0].length - 1, i)) nivel += ch === '{' ? 1 : ch === '}' ? -1 : 0;
+    return nivel > 0;
+  };
+  const control = [...antes.matchAll(/if \(controles\.has\('([\w-]+)'\)\) \{/g)].filter((m) => (!fn || m.index > fn.index) && abierto(m)).pop();
+  if (control) return control[1];
+  if (!fn || vistas.has(fn[1])) return null;
+  vistas.add(fn[1]);
+  const llamada = new RegExp(`(?<!function )\\b${fn[1]}\\(c[,)]`).exec(fuente);
+  return llamada ? controlQueLoEncierra(fuente, llamada.index, vistas) : null;
+}
 
 test('HowItWorks_CloseChecks_BrokenTable_Said @story-8.127 @ac-9 — un árbol con el esquema nuevo y la tabla rota lo dice; uno viejo, no', () => {
   const paso = { 'skills/tycon-pipeline/steps/a.md': '# A\n\n**Objetivo**: a.\n' };

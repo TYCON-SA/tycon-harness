@@ -50,7 +50,13 @@ const STARTUP_TIMEOUT_MS = 10 * 60 * 1000;
 const HOOK_TIMEOUT_MS = 60 * 1000;
 // cuánto de la salida de un hook se guarda en el reporte (los permisos se buscan antes, en la salida entera)
 const HOOK_OUTPUT_CAP = 2000;
-const PORTS_WAIT_MS = 10 * 1000;
+// El techo de la espera al archivo de puertos de un servidor de juguete. No es lo que se espera: mientras el servidor
+// sigue vivo se lo espera, y si murió se dice enseguida. Arranca en menos de un segundo, pero una máquina de la CI recién
+// prendida tarda en lanzar sus primeros programas (el inventario, de 10 a 31 s, ahí tardó 145): con 10 s fijos el servidor
+// no llegaba y el ensayo salía rojo sin haber medido nada
+const PORTS_WAIT_MS = 5 * 60 * 1000;
+// cada cuánto se mira si el servidor sigue vivo
+const SERVER_ALIVE_EVERY_MS = 1000;
 // los dos topes de la espera al trabajo desprendido: por sesión y por variante. Son parámetros de quien llama.
 const WAIT_CAP_MS = 180 * 1000;
 const VARIANT_WAIT_BUDGET_MS = 600 * 1000;
@@ -192,7 +198,19 @@ function onRehearsedCommit(state, env, fn) {
 
 // ── los servidores de juguete ────────────────────────────────────────────────────────────────────────────────────
 
-function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS, what }) {
+/**
+ * ¿El servidor ya no está? La espera corre sin soltar el hilo, así que Node no se entera de que su hijo terminó. En
+ * Windows lo dice el sistema por el pid. En el resto, un hijo terminado que nadie recogió sigue figurando: se le pregunta
+ * su estado a `ps` (`Z`). Ante la duda, sigue vivo: la espera tiene su techo.
+ */
+function serverGone(pid, { platform = process.platform, run = L.run } = {}) {
+  if (L.isWin(platform)) { try { process.kill(pid, 0); return false; } catch (e) { return Boolean(e) && e.code === 'ESRCH'; } }
+  const r = run('ps', ['-o', 'stat=', '-p', String(pid)], { timeoutMs: 5000 });
+  if (r.error) return false;
+  return r.exit !== 0 || /^Z/.test(String(r.stdout || '').trim());
+}
+
+function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS, what, gone = serverGone }) {
   let child;
   // lo que el servidor diga al caerse queda en un archivo: sin eso, uno que murió al arrancar y uno lento dan lo mismo
   const errFile = `${portFile}.stderr.log`;
@@ -202,10 +220,20 @@ function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS,
     errFd = fs.openSync(errFile, 'w');
     child = spawn(process.execPath, [script, ...args, '--port-file', portFile], { env, stdio: ['ignore', 'ignore', errFd], windowsHide: true });
   } catch (e) { return { problem: `${what} no levantó: ${e.code || e.message}` }; } finally { if (errFd !== null) { try { fs.closeSync(errFd); } catch (_) { /* nada */ } } }
-  const until = Date.now() + waitMs;
+  const t0 = Date.now();
+  const until = t0 + waitMs;
+  const read = () => { try { const m = new RegExp(`^${key}=(.+)$`, 'm').exec(fs.readFileSync(portFile, 'utf8')); return m ? m[1].trim() : null; } catch (_) { return null; } };
   let url = null;
+  let died = false;
+  let looked = t0;
   while (Date.now() < until) {
-    try { const m = new RegExp(`^${key}=(.+)$`, 'm').exec(fs.readFileSync(portFile, 'utf8')); if (m) { url = m[1].trim(); break; } } catch (_) { /* todavía no */ }
+    url = read();
+    if (url) break;
+    if (Date.now() - looked >= SERVER_ALIVE_EVERY_MS) {
+      looked = Date.now();
+      // murió sin escribirlo: no hay nada que esperar (se lee una vez más, por si lo escribió justo antes)
+      if (child && child.pid && gone(child.pid)) { url = read(); died = !url; break; }
+    }
     sleep(100);
   }
   if (!url) {
@@ -217,7 +245,8 @@ function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS,
       const cause = text.split('\n').map((l) => l.trim()).find((l) => /^[A-Za-z]*Error\b/.test(l)) || null;
       said = [cause, lastLines(text, 2)].filter(Boolean).join(' | ');
     } catch (_) { said = ''; }
-    return { problem: `${what} no dejó su archivo de puertos en ${Math.round(waitMs / 1000)} s (${portFile})${said ? ` — lo que dijo: ${L.clip(said, 400)}` : ' y no dijo nada'}` };
+    const how = died ? `terminó a los ${Math.round((Date.now() - t0) / 1000)} s sin escribirlo` : `seguía vivo a los ${Math.round(waitMs / 1000)} s`;
+    return { problem: `${what} no dejó su archivo de puertos: ${how} (${portFile})${said ? ` — lo que dijo: ${L.clip(said, 400)}` : ' y no dijo nada'}` };
   }
   return { url, stop: () => kill(child) };
 }
@@ -610,7 +639,7 @@ function variantsStatus({ variants, ran, broke }, specs = []) {
 }
 
 module.exports = {
-  TEAM, TEAM_URL, ENV_SET, ENV_NEVER, WAIT_CAP_MS, VARIANT_WAIT_BUDGET_MS, PORTS_WAIT_MS, CMD_TIMEOUT_MS, PAGE_TIMEOUT_MS, LAUNCHED_WITH,
+  TEAM, TEAM_URL, ENV_SET, ENV_NEVER, WAIT_CAP_MS, VARIANT_WAIT_BUDGET_MS, PORTS_WAIT_MS, serverGone, CMD_TIMEOUT_MS, PAGE_TIMEOUT_MS, LAUNCHED_WITH,
   sleep, readJson, lastLines, sha, toyToken,
   cleanBase, variantEnv, withToken, teamEnv,
   gitEnv, git, nextVersion, publish, onRehearsedCommit,

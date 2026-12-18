@@ -237,6 +237,39 @@ test('T1 AdhocBase_OpenRunReviewedRound_MeasuresFromTheReviewedTip — la vuelta
   });
 });
 
+// 🔴 Falla con (T-1421): el guardado de un carril de riesgo alto anota el papeleo del pase, que queda en la carpeta sin
+// commitear; la punta exigía ese papeleo en el commit, no la encontraba, y el arreglo de otro carril medía la rama entera
+test('T11b AdhocBase_HighRiskSaveWithUncommittedPaperwork_NextLaneMeasuresFromTip (T-1421)', async (t) => {
+  // el carril de riesgo alto guarda lo suyo con el índice; `suelto` queda en la carpeta, sin commitear
+  const guardarConRiesgoAlto = (tt, suelto) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    carril(h, d, { riesgoAlto: { regla: 'produccion', archivo: path.join(d, 'src/a0.js'), motivo: 'de prueba', ts: new Date().toISOString() } });
+    for (const r of archivos('a', 3)) escribir(d, r, `// ${r}\n`);
+    escribir(d, suelto, '{"hallazgo":1}\n');
+    sh(d, 'add', 'src/a0.js', 'src/a1.js', 'src/a2.js');
+    const a = leerCarril(h);
+    assert.deepStrictEqual(base().anotarGuardadoDelCarril({ adhoc: a, medida: base().medirLoPropio(a), repo: d, dir: estado(h) }), { anotado: true });
+    sh(d, 'commit', '-q', '-m', 'el carril de riesgo alto');
+    const P = sh(d, 'rev-parse', 'HEAD');
+    cerrarCarril(h);
+    carril(h, d);
+    escribir(d, 'src/a0.js', '// el arreglo de seguimiento\n');
+    return { d, h, P };
+  };
+  await t.test('el papeleo del pase sin commitear no impide la punta', (tt) => {
+    const { d, h, P } = guardarConRiesgoAlto(tt, '.advisors/pipeline-runs/adversarial-sin-corrida/adversarial-agentes/hunt_x.json');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a0.js']);
+  });
+  await t.test('un archivo de código sin commitear sí la impide', (tt) => {
+    const { d, h } = guardarConRiesgoAlto(tt, 'src/suelto.js');
+    const e = medida(h, d);
+    assert.strictEqual(e.base.de, 'integracion');
+  });
+});
+
 // 🔴 Falla con: un archivo que la constancia no cubría perdonado por medir desde la punta.
 test('T12 AdhocBase_FileOutsideConstancyCounts @story-8.276 @ac-14', (t) => {
   const d = repoConOrigin(t);
@@ -618,4 +651,36 @@ test('DeLaDecision_RecuerdaSoloAdentro_YPorMedida (T-1212)', () => {
     assert.strictEqual(cuantas(() => assert.strictEqual(b.deLaDecision(null, 'e', contar(6)), 6)), 1, 'un error no se recuerda');
   });
   assert.strictEqual(cuantas(() => b.deLaDecision(null, 'k', contar(7))), 1, 'la memoria no sale de su decisión');
+});
+
+// 🔴 Falla con: un repo copiado en la raíz de la carpeta temporal (un cazador del pase copió ahí una copia de trabajo
+// entera, con su `.git`): git ubicaba ahí cada laboratorio, o contestaba «dubious ownership», y el carril de toda sesión
+// con una ruta temporal anotada quedaba sin medir (T-1600).
+test('Ubicar_RepoEnLaRaizDeLaTemporal_NoEsElRepoDeLoDeAdentro (T-1600)', (t) => {
+  const raiz = tmp(t, 'temporal-con-git-');
+  sh(raiz, 'init', '-q');
+  const casa = escribir(raiz, 'tycon-lab.abc123/casa/nota.txt');
+  const real = path.join(raiz, 'un-repo');
+  fs.mkdirSync(real);
+  sh(real, 'init', '-q');
+  const deUnRepo = escribir(real, 'src/a.js');
+  // la trampa: sin techo, git toma la raíz de la temporal por el repo del laboratorio
+  assert.strictEqual(fs.realpathSync(sh(path.dirname(casa), 'rev-parse', '--show-toplevel')), raiz);
+  // en un proceso aparte con esa raíz como temporal del sistema (la de los laboratorios en Windows)
+  const probe = [
+    'const [lib, casa, deUnRepo, suelto, borrado] = process.argv.slice(1);',
+    'const AB = require(lib);',
+    'console.log(JSON.stringify({ casa: AB.ubicar(casa), deUnRepo: AB.raizDe(deUnRepo), suelto: AB.ubicar(suelto), borrado: AB.ubicar(borrado) }));',
+  ].join('\n');
+  // un archivo suelto en la raíz, y uno de un laboratorio ya borrado (su carpeta no existe: se sube hasta la raíz)
+  const suelto = escribir(raiz, 'suelto.txt');
+  const borrado = path.join(raiz, 'tycon-lab.borrado', 'casa', 'x.txt');
+  const env = { ...process.env, TMPDIR: raiz, TEMP: raiz, TMP: raiz };
+  const r = spawnSync(process.execPath, ['-e', probe, ADHOC_BASE, casa, deUnRepo, suelto, borrado], { encoding: 'utf8', env, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepStrictEqual(out.casa, { fuera: true }, `lo de adentro del laboratorio no es de ningún repo: ${r.stdout}`);
+  assert.deepStrictEqual(out.suelto, { fuera: true }, 'la raíz misma tampoco');
+  assert.deepStrictEqual(out.borrado, { fuera: true }, 'ni lo que sube hasta ella');
+  assert.strictEqual(out.deUnRepo, real, 'un repo de verdad en una subcarpeta de la temporal se ubica igual');
 });

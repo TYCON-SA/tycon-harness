@@ -383,3 +383,13 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 **Who uses it:** The startup notice's background read, once a day; the next startup says the red or the "not measured". By hand: `node scripts/ci/check-branch-rules.js`.
 
 **Where it is tested:** `scripts/tests/check-branch-rules.test.js`
+
+## scripts/ci/check-escape-expiry.js
+
+**What it is:** The check that escapes expire. Every variable that turns off or weakens a check and every excluded suite carry a date and a task. Without them, or from their date on, it is red; 14 days before, it warns. A pull request that closes an escape's task and leaves the escape in place is red too, Windows gaps included.
+
+**Why it exists:** An escape without a date can stay forever: a suite excluded "until the design is chosen" stayed out after the fix and hid a broken brake. Nothing changes on the machines; what expires is the declaration.
+
+**Who uses it:** The public CI, on every pull request (the `escape-expiry` step). By hand: `node scripts/ci/check-escape-expiry.js`.
+
+**Where it is tested:** `scripts/tests/escape-expiry.test.js`

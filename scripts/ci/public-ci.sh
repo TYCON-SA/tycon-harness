@@ -53,6 +53,9 @@
 #   7f modeled-files       sólo con --range: node scripts/ci/modeled-files.js --range <rango>: el pedido toca un archivo
 #                          que describe un modelo formal de docs/signature-model/ (su lista: modeled-files.json, al lado
 #                          de los modelos), y el modelo puede haber dejado de valer. AVISA Y NUNCA FRENA, como control-size
+#   7g escape-expiry       sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
+#                          que apaga un control o una suite excluida no trae fecha y ficha, si ya venció, o si el rango
+#                          cierra su ficha con el escape puesto; a 14 días de vencer, `::warning::` del pedido
 #   8 spanish-names       sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
 #   9 repo-lint            sólo con --range: los controles del pre-commit (.githooks/pre-commit-checks, con la punta
 #                          como arnés y sin el chequeo de vida de un revisor tocado, que pide una sesión) sobre lo que trae el
@@ -86,7 +89,8 @@
 # 🔴 No corre el detector de la publicación (necesita la lista privada del equipo, que no viaja) y no lee ningún secreto.
 #    Sin --clean-machine no llama a ningún servicio. Con --clean-machine, la prueba de la máquina limpia baja de estos
 #    servicios, todos públicos y sin credenciales:
-#      · Docker Hub y el registro de Microsoft — las imágenes base (Node; el SDK de .NET, para el paquete del stack)
+#      · el espejo público de AWS (public.ecr.aws) y el registro de Microsoft — las imágenes base (Node; el SDK de .NET,
+#        para el paquete del stack)
 #      · el repositorio de paquetes de Debian — git, Python, los certificados y la biblioteca ICU que pide .NET
 #      · GitHub — el plugin de ejemplo y las skills de terceros
 #      · NuGet — los paquetes del plugin de ejemplo
@@ -284,6 +288,7 @@ run_step() {
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != escape-expiry ] || grep -E '^⚠️ escape-expiry: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != lint ] || grep -E '^⚠️ lint: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
     blocked "${name}" "$(tail -n 1 "${log}" | sed 's/^no pude correr: //')"
@@ -898,6 +903,10 @@ wants control-size && run_step control-size own "" "" control_size
 [ "${WITH_RANGE}" -eq 0 ] || ! wants bench-copied-deps || run_step bench-copied-deps own "" "" bench_copied_deps
 [ "${WITH_RANGE}" -eq 0 ] || ! wants fix-reproduces || run_step fix-reproduces own "" "" fix_reproduces
 [ "${WITH_RANGE}" -eq 0 ] || ! wants modeled-files || run_step modeled-files own "" "" modeled_files
+# los escapes vencen (T-1484, T-1572): una variable que apaga un control o una suite excluida sin fecha, vencida, o
+# con su ficha cerrada por el pedido, es rojo; a 14 días, aviso del pedido
+[ "${WITH_RANGE}" -eq 0 ] || ! wants escape-expiry || run_step escape-expiry file scripts/ci/check-escape-expiry.js "git node" \
+  node scripts/ci/check-escape-expiry.js --range "${RANGE}"
 [ "${WITH_RANGE}" -eq 0 ] || ! wants spanish-names || run_step spanish-names own scripts/publishing/spanish-names.js "git node" spanish_names
 if [ -n "${BASE_ARG}" ]; then
   # con --base el pre-commit del árbol puede faltar (el pedido lo borró): lo que tiene que existir es la base

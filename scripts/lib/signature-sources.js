@@ -6,7 +6,7 @@
  * la firma, qué archivos toca y dónde está lo completo sale de lo mismo que el dueño firmaría si lo abriera: el plan
  * escrito, el diff de los controles, los criterios de la historia, el informe de hallazgos o la nota de la vuelta.
  *
- *   · `partesDe({ firma, palabras, cwd, marcador, estado, destino })` → `{ queHace, archivos, completo, completoEnPalabras,
+ *   · `partesDe({ firma, palabras, cwd, marcador, estado, destino, sesion })` → `{ queHace, archivos, completo, completoEnPalabras,
  *     fuente, cita }` (el plan suma `revision`, la línea del resultado de su revisión automática; `completoEnPalabras` dice
  *     dónde está lo completo sin la ruta, que va al detalle del cuadro; `queHaceALaVista`, cuando lo que se muestra no es
  *     la fuente), o null si
@@ -828,7 +828,7 @@ function topesLeidos() {
  * El arreglo rápido: el cupo es lo que se firma; el motivo lo escribió la sesión y va como cita. Sin número, el cupo es
  * el tope de la organización (`topes`, o la misma lectura que usan el guion y el freno): el cuadro dice lo que se abre.
  */
-function delArreglo(palabras, topes = null, { cwd = null, casa } = {}) {
+function delArreglo(palabras, topes = null, { cwd = null, casa, sesion = null } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
   let p = null;
   try { p = JSON.parse(palabras[3] || ''); } catch (_) { p = null; }
@@ -837,31 +837,42 @@ function delArreglo(palabras, topes = null, { cwd = null, casa } = {}) {
   const maximo = conNumero ? null : (topes || topesLeidos()).maximo;
   const cupo = conNumero ? `hasta ${Number(p.maxFiles)} archivos de implementación, sin pruebas ni guías` : `el cupo de la organización (${maximo} archivos de implementación, o el que ya tenía)`;
   const datos = { 'sin-cambio': 'La sesión declara que no cambia de dónde salen los datos ni quién los ve', cambian: 'La sesión declara que cambia de dónde salen los datos o quién los ve' }[p.datos];
-  const r = reposDelPedido(palabras, p, { cwd, casa });
+  const r = reposDelPedido(palabras, p, { cwd, casa, sesion });
   // con más de un repo, lo primero que lee el dueño son los repos y cuántos archivos de cada uno. Sin «:», que es donde
   // el cuadro corta el renglón al achicarse: los repos quedan a la vista
   const nombres = r ? r.repos.map((x) => `${x.nombre} (${x.archivos})`) : [];
   const enRepos = nombres.length > 1 ? ` en ${nombres.length} repos, ${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]},` : '';
   return {
     queHace: [`Abre un arreglo rápido${enRepos} sin historia, con ${cupo}`, ...(datos ? [datos] : [])],
-    // los repos resueltos y su raíz real van en la huella: con otros repos, el click dado antes no vale
-    fuente: r && r.hermanos ? `${palabras[3]}\n${r.repos.map((x) => `${x.nombre}\t${x.raiz}`).join('\n')}` : palabras[3],
+    // los repos resueltos y los archivos con su ruta real van siempre en la huella, también con un solo repo: la lista es
+    // relativa, y el mismo pedido desde otro repo u otra carpeta abre otros archivos, y es otra aprobación (T-1408)
+    fuente: r ? [palabras[3], ...r.repos.map((x) => `${x.nombre}\t${x.raiz}`), ...r.resueltos].join('\n') : palabras[3],
     cita: String(p.reason || '') || null,
     ...(r && r.repos.length > 1 ? { archivos: r.archivos } : {}),
   };
 }
 
 /**
- * Los repos de la lista de un `adhoc set`, resuelta contra la carpeta del pedido (la de la sesión destino con
- * `--for-session`): `{ repos: [{ nombre, raiz, archivos }], archivos, hermanos }`, o null si no se puede resolver.
+ * Los repos de la lista de un `adhoc set`, resuelta contra la misma carpeta que el guion (marker-adhoc.js), así el sello
+ * nombra los archivos que el guion abre: `--repo <carpeta>` si la trae; con `--for-session` de otra sesión, la carpeta de
+ * trabajo de ésa; y si no, o con `--for-session` de la sesión que corre el pedido (`sesion`), la del pedido (`cwd`).
+ * `{ repos: [{ nombre, raiz, archivos }], resueltos, archivos, hermanos }`, con `resueltos` las rutas reales de la lista,
+ * o null si no se puede resolver.
  */
-function reposDelPedido(palabras, p, { cwd, casa }) {
+function reposDelPedido(palabras, p, { cwd, casa, sesion = null }) {
   if (!Array.isArray(p.allowedFiles) || !p.allowedFiles.length) return null;
   const lib = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
   try {
     const L = require(path.join(lib, 'adhoc-list.js'));
     const i = palabras.indexOf('--for-session');
-    const carpeta = i >= 0 && palabras[i + 1] ? L.carpetaDeLaSesion({ casa: casa || require('os').homedir(), sesion: palabras[i + 1] }) : cwd;
+    const j = palabras.indexOf('--repo');
+    const repo = j >= 0 && palabras[j + 1] ? palabras[j + 1] : null;
+    const pedida = i >= 0 && palabras[i + 1] ? palabras[i + 1] : null;
+    // `--repo` gana, como en el guion; relativo, sólo contra la carpeta conocida del pedido. Con `--for-session` de otra
+    // sesión, la carpeta de ésa; sin ubicarla, la del pedido: el guion no abre la de otra sin ubicar, y la propia la abre
+    // en la carpeta del proceso. Con `--for-session` de la sesión que corre el pedido, la del pedido, como el guion
+    const carpeta = repo ? (path.isAbsolute(repo) ? path.resolve(repo) : cwd ? path.resolve(cwd, repo) : null)
+      : pedida && pedida !== sesion ? L.carpetaDeLaSesion({ casa: casa || require('os').homedir(), sesion: pedida }) || cwd : cwd;
     if (!carpeta) return null;
     const n = L.normalizar(p.allowedFiles, { cwd: carpeta });
     if (!n.lista) return null;
@@ -870,7 +881,7 @@ function reposDelPedido(palabras, p, { cwd, casa }) {
       raiz, nombre: n.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz),
       archivos: n.lista.filter((f) => f.startsWith(raiz + path.sep)).length,
     }));
-    return { repos, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
+    return { repos, resueltos: n.lista, archivos: n.lista.map((f) => L.relDeLaLista(f, carpeta, n.hermanos)), hermanos: n.hermanos.size > 0 };
   } catch (_) { return null; }
 }
 
@@ -1325,7 +1336,7 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
-function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, topes, casa } = {}) {
+function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, topes, casa, sesion = null } = {}) {
   if (firma === 'escape:merge-bypass') return deSaltearLaCola(comando, cwd);
   if (firma === 'designation-set' || firma === 'designation-withdraw') return deLaDesignacion(firma, destino, cwd, palabras);
   if (firma === 'escape:rojo-esperado-de-la-matriz') return delRojoEsperado(palabras, marcador, { de: 'matriz' });
@@ -1343,7 +1354,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'critical-waiver') return delCritico(palabras, marcador);
   if (firma === 'extra-round' && palabras[1] === 'review-answer') return deLaCuartaVueltaDelPlan(marcador);
   if (firma === 'extra-round') return deLaVuelta(palabras, marcador);
-  if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') return delArreglo(palabras, topes, { cwd, casa });
+  if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') return delArreglo(palabras, topes, { cwd, casa, sesion });
   if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino);
   if (firma === 'adhoc-lane:guardado-ajeno') return estado && destino ? delGuardadoAjeno(estado, destino) : { error: 'no sé de qué sesión es el guardado ajeno' };
   if (firma === 'lost-run') return deLaSalidaPerdida(palabras, cwd, estado, destino);
