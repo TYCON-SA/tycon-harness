@@ -664,6 +664,8 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
       return blobs.get(sha);
     };
     const validas = new Map();
+    // si una ruta cuenta para la huella, una vez por ruta: se pregunta por cada guardado y cada commit de la rama
+    const cuentan = new Map();
     const valida = (sha, vuelta) => {
       if (deLaFoto.has(sha) || deLaVuelta.has(sha)) return true;
       if (validas.has(sha)) return validas.get(sha);
@@ -674,7 +676,11 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
         const coincide = Object.entries(x.archivos).every(([r, c]) => {
           const b = ahi.get(r) || null;
           // en una rama apilada vale sólo el disco: es lo que vieron los revisores y el pase
-          return b === c.disco || (!x.marca && !soloRevisados && b === c.indice);
+          if (b === c.disco || (!x.marca && !soloRevisados && b === c.indice)) return true;
+          // lo que no cuenta para la huella no decide la punta: el papeleo que el pase deja en la carpeta y nunca se
+          // commitea (T-1421). Con riesgo alto se exigía en el commit, y el arreglo que venía después medía la rama entera
+          if (!cuentan.has(r)) cuentan.set(r, cuentaParaLaHuella(repo, r));
+          return !cuentan.get(r);
         });
         if (!coincide) return false;
         const cambiados = git(repo, ['-c', 'core.quotepath=false', 'diff', '-z', '--name-only', '--no-renames', x.base, sha, '--']).split('\0').filter(Boolean);

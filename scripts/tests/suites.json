@@ -69,7 +69,7 @@
       "requiere": []
     },
     {
-      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen; con --zone comment (T-1418), los de los comentarios del código, sin las cadenas ni el código. Arneses de juguete y una pasada sobre el árbol; unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/unenforced-rules.test.js",
       "requiere": []
@@ -583,6 +583,12 @@
       "__nota": "T-1466: el freno del riesgo alto sin camino corto juzga el repo donde corre el empuje (después de cd, pushd y git -C, también con las rutas del bash de Git en Windows) y mide sólo los commits que el remoto no tiene; lo que un add guarda en otro repo no cuenta. Dos repos de git temporales, uno adentro del otro, cada uno con su origin local, en una casa de prueba. La prueba @windows-push-repo corre además en el Windows de cada pedido (scripts/ci/windows-pr.js, escenario edges).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los frenos de la semana en las máquinas del equipo: bloqueos por regla y sistema, insistidos, después con firma, la marca de una regla que frena mucho más en un sistema, y lo que no se sabe. Un buzón de juguete con --dir y --now fijos.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-week.test.js",
       "requiere": []
     },
     {
@@ -2251,6 +2257,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-1540: el consumo por paso corta también en el pase adversarial, la prueba en vivo y el cierre de la historia, que se cierran con una bandera.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-step-flags.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1542: la carpeta temporal propia de un archivo de prueba, que se borra al salir el proceso.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-tmp.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
       "raiz": "arnes",
       "ruta": "tests/pipeline-cut-notice.test.js",
@@ -3123,6 +3141,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1484, T-1572: los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha; a 14 días avisa, desde su día y al cerrar su ficha con el escape puesto es rojo. Listas de juguete con la fecha inyectada, las listas de verdad con su forma y el guion entero sobre un repo de git temporal.",
+      "raiz": "arnes",
+      "ruta": "tests/escape-expiry.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/console-writes.test.js",
       "requiere": []
@@ -3883,6 +3907,11 @@
       "__nota": "La lista única de las variables de entorno del arnés (scripts/lib/env-switches.json): cada lectura del código está en la lista, ESC-C1 y HARNESS-C1 coinciden con ella, sin la lista se falla cerrado, y los lectores de escapes anotan su renglón en bypass.log. Casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/env-switches.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/wait-times.test.js",
       "requiere": []
     },
     {
@@ -4973,9 +5002,15 @@
       "requiere": []
     },
     {
-      "__nota": "el informe de un mes de lo que atajó el arnés en la máquina (scripts/metrics/monthly-report.js): los seis números (bloqueos por freno con sus marcas, controles del pipeline en rojo, firmas por vía, escapes de los frenos y de bypass.log por tipo, fallas del arnés y merges con su latido) con los registros de una casa de prueba, renglones adentro y afuera del mes; el último instante del mes entra y el primero del siguiente no, un registro que no está sale «no medido», no lleva comandos y sin --out escribe sólo el informe en dashboard/. Segundos.",
+      "__nota": "el informe de un mes de lo que atajó el arnés en la máquina (scripts/metrics/monthly-report.js): los seis números (bloqueos por freno con sus marcas, controles del pipeline en rojo, firmas por vía, escapes de los frenos y de bypass.log por tipo, fallas del arnés y merges con su latido) con los registros de una casa de prueba, renglones adentro y afuera del mes; el último instante del mes entra y el primero del siguiente no, un registro que no está sale «no medido», no lleva comandos y sin --out escribe sólo el informe en dashboard/. Y el termómetro (T-1416, T-1419): los arreglos de git de repos de juguete con la línea de base de la auditoría, el consumo de los volcados del mes repartido en crear, verificar y trámite, y --repo repetido. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/monthly-report.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1417: el aviso de la CI cuando un pedido toca un archivo que describe un modelo formal (scripts/ci/modeled-files.js): avisa por cada archivo tocado con modelo y nunca frena, sin la lista sale 2, y la lista de verdad nombra archivos y modelos que existen. Repos de juguete, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modeled-files.test.js",
       "requiere": []
     },
     {
@@ -6116,6 +6151,13 @@
       "requiere": ["red"]
     },
     {
+      "__nota": "T-1417: los modelos formales de docs/signature-model/ siguen dando lo que esperan: corre su run.sh entero, que compara la salida de TLC de cada .cfg con la que dice esperar en su primera línea. Sin el jar de TLC en la máquina baja la 1.7.4 con su huella; sin Java o sin red sale NO MEDIDO. Unos minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-model.test.sh",
+      "requiere": ["red"],
+      "gate_only_when_touching": ["docs/signature-model/**"]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/harness-doctor.test.sh",
       "requiere": []
@@ -6589,6 +6631,12 @@
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el hook de arranque de Codex lanza su respaldo de PowerShell por cmd start, que en Windows corre aunque el hook salga enseguida (pwsh desprendido no corre): la forma del lanzamiento con Windows inyectado y, en un Windows de verdad, que el guion corre.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-startup.test.js",
       "requiere": []
     },
     {

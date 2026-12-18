@@ -237,6 +237,39 @@ test('T1 AdhocBase_OpenRunReviewedRound_MeasuresFromTheReviewedTip — la vuelta
   });
 });
 
+// 🔴 Falla con (T-1421): el guardado de un carril de riesgo alto anota el papeleo del pase, que queda en la carpeta sin
+// commitear; la punta exigía ese papeleo en el commit, no la encontraba, y el arreglo de otro carril medía la rama entera
+test('T11b AdhocBase_HighRiskSaveWithUncommittedPaperwork_NextLaneMeasuresFromTip (T-1421)', async (t) => {
+  // el carril de riesgo alto guarda lo suyo con el índice; `suelto` queda en la carpeta, sin commitear
+  const guardarConRiesgoAlto = (tt, suelto) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    carril(h, d, { riesgoAlto: { regla: 'produccion', archivo: path.join(d, 'src/a0.js'), motivo: 'de prueba', ts: new Date().toISOString() } });
+    for (const r of archivos('a', 3)) escribir(d, r, `// ${r}\n`);
+    escribir(d, suelto, '{"hallazgo":1}\n');
+    sh(d, 'add', 'src/a0.js', 'src/a1.js', 'src/a2.js');
+    const a = leerCarril(h);
+    assert.deepStrictEqual(base().anotarGuardadoDelCarril({ adhoc: a, medida: base().medirLoPropio(a), repo: d, dir: estado(h) }), { anotado: true });
+    sh(d, 'commit', '-q', '-m', 'el carril de riesgo alto');
+    const P = sh(d, 'rev-parse', 'HEAD');
+    cerrarCarril(h);
+    carril(h, d);
+    escribir(d, 'src/a0.js', '// el arreglo de seguimiento\n');
+    return { d, h, P };
+  };
+  await t.test('el papeleo del pase sin commitear no impide la punta', (tt) => {
+    const { d, h, P } = guardarConRiesgoAlto(tt, '.advisors/pipeline-runs/adversarial-sin-corrida/adversarial-agentes/hunt_x.json');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a0.js']);
+  });
+  await t.test('un archivo de código sin commitear sí la impide', (tt) => {
+    const { d, h } = guardarConRiesgoAlto(tt, 'src/suelto.js');
+    const e = medida(h, d);
+    assert.strictEqual(e.base.de, 'integracion');
+  });
+});
+
 // 🔴 Falla con: un archivo que la constancia no cubría perdonado por medir desde la punta.
 test('T12 AdhocBase_FileOutsideConstancyCounts @story-8.276 @ac-14', (t) => {
   const d = repoConOrigin(t);

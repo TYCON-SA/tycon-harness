@@ -360,14 +360,23 @@ function saleElCuadro({ arbol, pid = process.pid, casa, plataforma = process.pla
  * `shopt` en bash) es obligatorio, porque es el ancla que queda en lugar de la foto. El bloque propio puede ir con `\builtin`
  * delante, como lo lanza la extensión del editor: sin aceptarlo, el guion no reconoce la consola, el click del dueño se
  * gasta, y el freno no ve las consolas de fondo ni las de un agente.
+ * Antes del `eval` puede ir el bloque que protege `rm` (la extensión del editor 2.1.351, medida el 17/12): prueba y
+ * antepone al PATH la carpeta `rm-guard/<hash>` de la herramienta en la cuenta, siempre la misma en las tres apariciones.
+ * Sin poder leer dónde está esa carpeta (tycon-home.js `claudeDir`), ese bloque no se reconoce: la consola queda
+ * desconocida y el click no vale, como antes de medirlo.
  */
 function desenvolver(linea, casa) {
+  let deLaHerramienta = null;
+  try { deLaHerramienta = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(casa); } catch (_) { deLaHerramienta = null; }
+  const guardia = deLaHerramienta ? escRe(deLaHerramienta) + '/rm-guard/' : null;
   const re = new RegExp('^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
     + '/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && '
     + '(?:(?:\\\\builtin )?setopt(?: [A-Z_]+)+ 2>/dev/null \\|\\| true && )?'
     + '(?:(?:\\\\builtin )?shopt -u extglob 2>/dev/null \\|\\| true && )?'
     + '|-l (?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
     + "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*"
+    + (guardia === null ? '' : '(?:\\{ \\{ \\\\builtin test -x ' + guardia + '(?<guardia>[0-9a-f]{8,64})/rm && PATH="/bin:\\$\\{PATH-\\}" ' + guardia + '\\k<guardia>/rm -f >/dev/null'
+    + ' && \\\\builtin test -x /bin/sh && \\\\builtin export PATH=' + guardia + '\\k<guardia>"\\$\\{PATH:\\+:\\$PATH\\}" && \\\\builtin shopt -s checkhash; \\} 2>/dev/null \\|\\| :; \\} && )?')
     + "eval '(?<comando>[\\s\\S]*)'(?: < /dev/null)? && pwd -P >\\| (?:/private)?/tmp/claude-[0-9a-f]+-cwd$");
   const m = re.exec(String(linea || ''));
   if (!m) return null;
@@ -396,10 +405,14 @@ function consolaDesconocida(linea, casa) {
  * arranque (hook-failures-notice.js): FAILED CLOSED si un click no valió, FAILED OPEN si el freno no ve una consola. Sin
  * la línea de comando: puede llevar lo que la persona escribió.
  */
-function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now()) {
+function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now(), env = process.env) {
   try {
     const dir = stateDir(casa === undefined ? casaDeLaCuenta() : casa);
-    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date(ahora).toISOString()}] owner-window ${marca}: la herramienta cambió la forma de su consola y el arnés no la reconoce: ${efecto}. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`);
+    // la versión de la herramienta, si la dice: el aviso de arranque la nombra (hook-failures-notice.js)
+    let version = null;
+    try { version = require('./claude-versions.js').runningVersion(env); } catch (_) { version = null; }
+    const de = version ? ` (versión ${version})` : '';
+    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date(ahora).toISOString()}] owner-window ${marca}: la herramienta cambió la forma de su consola${de} y el arnés no la reconoce: ${efecto}. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`);
   } catch (_) { /* sin registro tampoco */ }
 }
 
@@ -1439,7 +1452,7 @@ function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = 
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
  * las opciones. Sin forma canónica, del texto como se escribió. `{ pregunta, sello, opciones }` o `{ error }`.
  */
-function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo }) {
+function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corre = sesion, memo }) {
   const s = firmaDe(firma);
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
@@ -1459,7 +1472,9 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   // lee el comando entero con el lector del freno
   const palabrasDeLaFuente = palabras || (['escape:rojo-esperado-de-la-matriz', 'escape:cerrar-como-deuda'].includes(firma) ? canonica(comando) : null);
   // el cuadro dice el tope con la misma lectura que usa el freno para decidir
-  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa });
+  // `corre`, la sesión que corre el pedido (la de la ventana, o la que guarda la fila de la lista): con `--for-session` de
+  // sí misma, la lista se resuelve en su carpeta, como en el guion
+  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa, sesion: corre });
   // una fuente que dice que no hay nada que firmar: sin cuadro, el pedido se niega
   if (partes && partes.error) return { error: partes.error };
   if (firma === 'runtime-waiver') {
@@ -2129,9 +2144,10 @@ const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approv
 // la sesión los agregaría después del click, el cuadro cambiaría y la firma vencería. El camino corto también: sin
 // «datos», con una lista inválida o un cupo menor que lo tocado, `adhoc set` lo niega después del click. Cerrar una
 // ejecución reemplazada por una partición: con la bandera mal puesta, el guion la niega igual. La exención de la prueba
-// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256)
+// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256). El salteo del pase adversarial
+// también: pedido con una historia que no tiene su muestra anotada, el guion lo niega después del click (T-1526)
 const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', SOBRE_CUPO, 'extra-round',
-  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver']);
+  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver', 'adversarial-skip']);
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
 // la exención de los criterios calcula la matriz entera, y con la máquina cargada pasa los 12 s del resto: sin respuesta,
@@ -2276,8 +2292,12 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  */
 function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
+  // cada negativa pasa por `negativaDelegada` (adhoc-list.js), que dice cuáles levanta el modo suspendido del perfil y
+  // cuáles siguen del dueño: la misma lista que mira el guion (marker-adhoc.js), así lo que se le ofrece a la coordinadora
+  // no lo niega el guion (T-1287, T-1567)
+  const L = require(path.join(LIB, 'adhoc-list.js'));
   // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
-  const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
+  const sinMedir = (porQue) => L.negativaDelegada('no-pude-saber', `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`);
   let pedido;
   // con banderas (la forma de la terminal) se lee con el mismo lector que marker.js
   if (String(palabras[3] || '').startsWith('--')) {
@@ -2293,31 +2313,35 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
   // pasar el tope (`adhoc-lane:sobre-cupo`) es su propia firma, que el perfil puede delegar: el tope no la niega, el
   // riesgo y la lista sí, como en `adhoc set` (T-1287)
-  if (!sobreCupo && Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
-  const L = require(path.join(LIB, 'adhoc-list.js'));
+  if (!sobreCupo && Number(pedido.maxFiles) > tope) return L.negativaDelegada('tope-delegado', `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`);
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
   if (!Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return 'falta la lista de archivos ("allowedFiles"): sin ella el camino corto no se abre';
-  // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
+  // la lista: su código cuenta como el cupo pedido
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
-  if (!sobreCupo && codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
-  // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
-  // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
+  if (!sobreCupo && codigo > tope) return L.negativaDelegada('tope-delegado', `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`);
+  // sin la carpeta del pedido (una sesión pedida cuya carpeta no se sabe) el riesgo no se midió, y en el freno no hay
+  // otra red: lo abre una persona
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
   // con lo que la rama ya cambió, la misma medida que `adhoc set` y el freno de guardar (T-1279)
   const conLaRama = L.riesgoConLaRama(n.lista, { ciRojo: pedido.ciRojo !== undefined && pedido.ciRojo !== null && pedido.ciRojo !== false });
   const riesgo = conLaRama.riesgo;
-  // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
-  // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
-  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
-  if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
-  // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
-  if (soloRiesgoBajo && !suspendido) {
-    const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
-    if (c.nivel !== 'bajo') return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${c.motivo}. Lo abre una persona`;
+  // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto, con las reglas que cubre; lo demás,
+  // con que rija en los repos de la lista
+  const suspendidoElRiesgo = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
+  const suspendida = porDelegacion ? L.suspensionRigeEnLaLista(conLaRama.lista) : null;
+  if (riesgo) {
+    const r = L.negativaDelegada('riesgo-alto', `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`, { suspendida: suspendidoElRiesgo });
+    if (r) return r;
   }
-  return L.sinUnaPersona({ reason: pedido.reason });
+  // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
+  if (soloRiesgoBajo) {
+    const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
+    const f = L.negativaDelegada('de-fabrica', L.negativaDeFabrica({ via: 'delegacion', clasificacion: c, deFabrica: true }), { suspendida: suspendidoElRiesgo || suspendida });
+    if (f) return f;
+  }
+  return L.negativaDelegada('motivo', L.sinUnaPersona({ reason: pedido.reason }), { suspendida });
 }
 
 /**

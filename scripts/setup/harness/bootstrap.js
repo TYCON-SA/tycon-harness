@@ -262,6 +262,10 @@ function runFixedProgram(args) {
  * hace `release.js` de la copia fija del programa; sin esa copia no hay nada que reparar.
  * En la forma con enlaces (Windows) el diario es `~/.tycon/link-swap.json`: un corte puede dejar `harness`
  * sin enlace, y sin repararlo el lugar tampoco resuelve.
+ * Con el candado del arnés: quien lo tiene es un cambio de versión EN CURSO, y el diario es suyo. Sin el candado, esta
+ * reparación movía `incoming/` o volvía los enlaces a la versión de antes en medio del cambio, y la actualización
+ * terminaba trabada o con la versión sana anotada como fallida (T-1535). Tomado, no se repara: un cambio cortado lo
+ * repara el arranque siguiente (el dueño muerto deja el candado huérfano, y acquireLock lo pisa).
  */
 function repairRelease() {
   const own = process.env.TYCON_HOME && path.isAbsolute(process.env.TYCON_HOME) ? process.env.TYCON_HOME : path.join(HOME, '.tycon');
@@ -269,10 +273,12 @@ function repairRelease() {
   if (!journal) return;
   const release = path.join(HARNESS_DIR, 'program', 'harness', 'release.js');
   if (!fs.existsSync(release)) { log(`hay un cambio de versión a medias (${journal}) y la copia fija no trae release.js para repararlo`); return; }
+  const lock = acquireLock();
+  if (!lock.ok) { log(`hay un cambio de versión a medias (${journal}) y no lo reparo ahora: ${lock.reason}; si se cortó, lo repara el arranque siguiente`); return; }
   try {
     const r = require(release).repair({ home: HOME, env: process.env }, { log: (l) => log(l) });
     if (!r.repaired) log(`el cambio de versión a medias no se pudo reparar: ${r.lines.join(' · ')}`);
-  } catch (e) { log(`la reparación del cambio de versión falló: ${e.message}`); }
+  } catch (e) { log(`la reparación del cambio de versión falló: ${e.message}`); } finally { releaseLock(lock); }
 }
 
 /**

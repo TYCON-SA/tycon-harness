@@ -569,6 +569,11 @@ function cmdDoing(sub, arg) {
   appendLog('doing.log', { kind: 'DOING_SET', ...(text ? { text } : {}), ...(endAt ? { endAt } : {}), ...(waitingFor ? { waitingFor } : {}) });
   if (endAt) warnPastUntil('doing', endAt);
   process.stdout.write(`doing: ${text || `la historia ${run.storyId}`}${endAt ? ` (termina ${process.argv[u + 1]})` : waitingFor ? ` (espera ${waitingFor})` : ''}\n`);
+  // nombrar el turno en la espera no lo pide (T-1458): la fila del turno pesado lee sólo la espera declarada, y la
+  // sesión que cree haberlo pedido se queda quieta con el turno libre
+  if (waitingFor && waitingKind !== 'turno' && waitingKind !== 'main' && waitingKind !== 'pedido' && /(?<![\p{L}\p{N}])turnos?(?![\p{L}\p{N}])/iu.test(waitingFor) && !/pase|adversarial|empuj|push/i.test(waitingFor)) {
+    process.stdout.write('doing: esta nota nombra un turno, pero no te anota en la fila del turno pesado: si es ese el que esperás, repetila con --kind turno; sin eso, cuando el turno se libere nadie te lo da\n');
+  }
   // quien espera a la coordinadora suele dejar la pregunta en su pestaña, que ella no lee. Sin poder leer la designación
   // se recuerda igual: sobra una línea, no se pierde un pedido
   if (waitingFor && /coordinadora|coordinator/i.test(waitingFor)) {

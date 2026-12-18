@@ -1,13 +1,15 @@
 {
-  "__doc": "Los archivos de prueba que NO corren por scripts/tests/suites.json, cada uno con su motivo (story 7.35). Lo exige scripts/tests/suites-listed.test.js: todo archivo de prueba del arnés está en suites.json, corre por partes (sus .pN están en suites.json), o está acá con `why`. Una exclusión es una decisión, no un olvido: sin motivo, de un archivo que no existe o de uno que ya está listado, la prueba sale roja. Y dice hasta cuándo (T-1484): `permanent: true` si no va a correr nunca por la lista (un corredor, un envoltorio de otra que sí corre), o `until` (AAAA-MM-DD, a no más de 30 días) con `ticket` (la ficha que la devuelve a la lista). Vencida, la prueba sale roja; también si un commit del pedido cierra esa ficha («Cierra: T-n») y la suite sigue acá.",
+  "__doc": "Los archivos de prueba que NO corren por scripts/tests/suites.json, cada uno con su motivo (story 7.35). Lo exige scripts/tests/suites-listed.test.js: todo archivo de prueba del arnés está en suites.json, corre por partes (sus .pN están en suites.json), o está acá con `why`. Una exclusión es una decisión, no un olvido: sin motivo, de un archivo que no existe o de uno que ya está listado, la prueba sale roja. Cada exclusión trae además `until` (AAAA-MM-DD, a 30 días de entrar) y `task` (su ficha): desde `until`, o en el pedido que cierra su ficha, la CI del arnés sale roja hasta que se saca o se renueva (scripts/ci/check-escape-expiry.js). Una exclusión sin vencimiento escondió un freno roto: la prueba de T-1102 quedó afuera del 13 al 17/12 sin que nadie la corriera.",
   "suites": {
     "scripts/tests/portable-suites.test.sh": {
-      "permanent": true,
-      "why": "No es una suite más: es el corredor que la CI pública de GitHub (.github/workflows/ci.yml) lanza directamente para correr, en una HOME vacía, las suites que dicen no necesitar nada (TYCON_PORTABLE_SHARD). En suites.json correría las suites portables otra vez, adentro de la ejecución de las suites."
+      "why": "No es una suite más: es el corredor que la CI pública de GitHub (.github/workflows/ci.yml) lanza directamente para correr, en una HOME vacía, las suites que dicen no necesitar nada (TYCON_PORTABLE_SHARD). En suites.json correría las suites portables otra vez, adentro de la ejecución de las suites.",
+      "until": "2027-01-16",
+      "task": "T-1583"
     },
     "scripts/tests/packs-update-keeps-pieces.test.sh": {
-      "permanent": true,
-      "why": "Laboratorio de instalación: instala una versión del arnés en una carpeta de usuario aparte, publica la siguiente y compara las piezas; necesita pwsh y tarda minutos. Es el mismo ensayo que corre la 182 en Windows (escenario update). Medida el 2026-10-28 en una HOME vacía: verde, 195 s. No va a suites.json: es un envoltorio que corre los casos PacksUpdate_* de windows-guided-lab.test.js, que ya está registrada y corre de noche; registrarla los correría dos veces."
+      "why": "Laboratorio de instalación: instala una versión del arnés en una carpeta de usuario aparte, publica la siguiente y compara las piezas; necesita pwsh y tarda minutos. Es el mismo ensayo que corre la 182 en Windows (escenario update). Medida el 2026-10-28 en una HOME vacía: verde, 195 s. No va a suites.json: es un envoltorio que corre los casos PacksUpdate_* de windows-guided-lab.test.js, que ya está registrada y corre de noche; registrarla los correría dos veces.",
+      "until": "2027-01-16",
+      "task": "T-1583"
     }
   }
 }

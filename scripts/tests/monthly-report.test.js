@@ -226,7 +226,13 @@ test('MonthlyReport_RegistroAusente_DiceNoMedido', (t) => {
     escapes: { frenos: { noMedido: 'no hay frenos.jsonl' }, bypass: { noMedido: 'no hay bypass.log' } },
     fallas: { noMedido: 'no hay hook-errors.log' },
     merges: { noMedido: 'no hay ningún metrics-*.json en dashboard/' },
+    termometro: {
+      arreglos: { noMedido: 'sin --repo: no sé de qué repos contar los commits' },
+      consumo: { noMedido: 'no hay timing-history/' },
+      dueno: { noMedido: 'sin --repo: el costo del dueño se mide por pedido' },
+    },
   });
+  for (const que of ['Arreglos', 'Consumo de las ejecuciones', 'Costo del dueño']) assert.match(r.md, new RegExp(`- \\*\\*${que}: no medido\\*\\* \\(`), que);
   for (let n = 1; n <= 6; n++) {
     assert.match(numero(r.md, n), /no medido/, `el número ${n}`);
     assert.doesNotMatch(numero(r.md, n), /\b0\b/, `el número ${n} no dice cero`);
@@ -341,4 +347,108 @@ test('MonthlyReport_CodigosDeSalida_YJson', (t) => {
   assert.deepStrictEqual([n.mes, n.desde, n.hasta], ['2026-11', '2026-11-01', '2026-12-01']);
   assert.deepStrictEqual([n.frenos.bloqueos, n.pipeline.enRojo, n.firmas.total, n.escapes.frenos.total, n.escapes.bypass.total, n.fallas.total, n.merges.total], [5, 3, 3, 2, 4, 6, 3]);
   assert.match(fs.readFileSync(afuera, 'utf8'), /^# Informe del arnés — 2026-11\n/);
+});
+
+// ── el termómetro (T-1416, T-1419) ────────────────────────────────────────────────────────────────────────────────────
+
+/** Un repo de juguete con rama main y los commits dados (`[asunto, fecha]`), con esa fecha de commit. */
+function repoDeJuguete(t, commits) {
+  const r = fs.mkdtempSync(path.join(os.tmpdir(), 'monthly-report-repo-'));
+  t.after(() => fs.rmSync(r, { recursive: true, force: true }));
+  const git = (args, fecha) => spawnSync('git', ['-C', r, '-c', 'user.name=p', '-c', 'user.email=p@p', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], {
+    encoding: 'utf8', env: { ...process.env, ...(fecha ? { GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha } : {}) },
+  });
+  git(['init', '-q', '-b', 'main']);
+  commits.forEach(([mensaje, fecha], i) => {
+    fs.writeFileSync(path.join(r, `f${i}.txt`), `${i}\n`);
+    git(['add', '.']);
+    const c = git(['commit', '-q', '-m', mensaje], fecha);
+    assert.strictEqual(c.status, 0, c.stderr);
+  });
+  return r;
+}
+
+// 🔴 Falla con: contar los commits de afuera del mes, contar «fixture» como arreglo, no contar el «Revert "…"» de git
+//    revert, o contar como encontrado por la revisión un arreglo que no la nombra.
+test('MonthlyReport_Termometro_ArreglosDeGit', (t) => {
+  const { casa } = casaNueva(t);
+  const repo = repoDeJuguete(t, [
+    ['chore: de octubre', '2026-10-31T23:59:59Z'],
+    ['feat: algo nuevo', '2026-11-01T00:00:00Z'],
+    ['fix(freno): el caso de la barra\n\nLo encontró el pase adversarial.', '2026-11-06T10:00:00Z'],
+    ['fix: el aviso sin fecha', '2026-11-07T10:00:00Z'],
+    ['Revert "feat: algo nuevo"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.', '2026-11-08T10:00:00Z'],
+    ['fixture: una casa de prueba', '2026-11-30T23:59:59Z'],
+    ['fix: de diciembre', '2026-12-01T00:00:00Z'],
+  ]);
+  const r = mr.informe({ home: casa, mes: MES, ahora: AHORA, modelOf: sinModelo, repos: [repo] });
+  const a = r.numeros.termometro.arreglos;
+  assert.deepStrictEqual({ commits: a.commits, arreglos: a.arreglos, porcentaje: a.porcentaje, deRevision: a.deRevision, porcentajeDeRevision: a.porcentajeDeRevision, revertidos: a.revertidos },
+    { commits: 5, arreglos: 3, porcentaje: 60, deRevision: 1, porcentajeDeRevision: 33, revertidos: 1 });
+  assert.deepStrictEqual(a.base, { fecha: '2026-11-10', arreglos: 48, objetivoArreglos: 35, deRevision: 19 });
+  assert.match(r.md, /- \*\*Arreglos: 60 % de 5 commit\(s\)\*\*, 3 \(auditoría: 48 %; objetivo: menos de 35 %\)\. Nombran al pase adversarial o a la revisión: 33 % de los arreglos, 1 \(auditoría: 19 %\)\. Revierten otro commit: 1\./);
+  assert.match(r.md, /- \*\*Costo del dueño en los 0 pedido\(s\) que entraron a main:\*\* firmas no medido, clicks no medido/);
+
+  // un repo que no se puede leer va aparte; si es el único, el número no se midió
+  const sinMain = fs.mkdtempSync(path.join(os.tmpdir(), 'monthly-report-vacio-'));
+  t.after(() => fs.rmSync(sinMain, { recursive: true, force: true }));
+  const dos = mr.leerArreglos([repo, sinMain], '2026-11-01', '2026-12-01');
+  assert.strictEqual(dos.commits, 5);
+  assert.deepStrictEqual(dos.reposSinMedir, [{ repo: path.basename(sinMain), motivo: 'no encontré origin/main ni main' }]);
+  assert.match(mr.leerArreglos([sinMain], '2026-11-01', '2026-12-01').noMedido, /^no pude leer ningún repo/);
+
+  // ningún repo medido: el costo del dueño tampoco es «0 pedidos»
+  const soloSinMain = mr.informe({ home: casa, mes: MES, ahora: AHORA, modelOf: sinModelo, repos: [sinMain] });
+  assert.match(soloSinMain.numeros.termometro.dueno.noMedido, /^no pude medir ningún repo/);
+  assert.match(soloSinMain.md, /- \*\*Costo del dueño: no medido\*\* \(no pude medir ningún repo/);
+});
+
+// 🔴 Falla con: un paso viejo que junta implementar y correr las pruebas contado como crear o como verificar, una
+//    corrida de otro mes o sin cerrar dentro del reparto, o una corrida sin su consumo contada como cero.
+test('MonthlyReport_Termometro_ConsumoPorClase', (t) => {
+  const { casa, estado } = casaNueva(t);
+  const dir = path.join(estado, 'timing-history');
+  fs.mkdirSync(dir);
+  const volcado = (nombre, d) => fs.writeFileSync(path.join(dir, nombre), typeof d === 'string' ? d : JSON.stringify(d));
+  volcado('a.json', { archivedAt: '2026-11-10T10:00:00.000Z', consumo: { por_paso: { 2: 100, implement: 300, 'run-tests': 200, '5+6': 100, start: 50, 'prepare-commit': 150, 4: 100, 'otro-paso': 0 } } });
+  volcado('b.json', { archivedAt: DESPUES, consumo: { por_paso: { implement: 9999 } } });
+  volcado('c.json', { archivedAt: '2026-11-11T10:00:00.000Z', consumo: { estado: 'borrada' } });
+  volcado('d-sin-cerrar.json', { archivedAt: null, consumo: { por_paso: { implement: 9999 } } });
+  volcado('e.json', '{ no es json');
+  volcado('a.hilo.jsonl.gz', 'no es un volcado');
+  const c = informeDe(casa).numeros.termometro.consumo;
+  assert.deepStrictEqual(c, {
+    corridas: 1, sinConsumo: 1, ilegibles: 1, total: 1000,
+    tokens: { crear: 400, verificar: 300, tramite: 200, sinClase: 100 },
+    porcentajes: { crear: 40, verificar: 30, tramite: 20, sinClase: 10 },
+  });
+  assert.match(informeDe(casa).md, /- \*\*Consumo de las ejecuciones: crear 40 %, verificar 30 %, trámite 20 %\*\* \(1 ejecución\(es\), 0,0 M de tokens sin las lecturas del caché; sin clase, 10 %; 1 ejecución\(es\) sin su consumo, aparte; 1 ilegible\(s\), aparte\)/);
+
+  assert.strictEqual(mr.claseDelPaso('plan'), 'crear');
+  assert.strictEqual(mr.claseDelPaso('0'), 'tramite');
+  assert.strictEqual(mr.claseDelPaso('7c'), 'verificar');
+  assert.strictEqual(mr.claseDelPaso('9'), 'tramite');
+  assert.strictEqual(mr.claseDelPaso('5+6+7'), 'verificar');
+  assert.strictEqual(mr.claseDelPaso('4'), null, 'el 4 viejo era implementar y correr las pruebas');
+  assert.strictEqual(mr.claseDelPaso('1+2'), null, 'validar la historia y armar el plan son de clases distintas');
+  assert.strictEqual(mr.claseDelPaso('zzz'), null);
+
+  // ninguna corrida del mes con su consumo: no es «0 %»
+  const vacia = casaNueva(t);
+  fs.mkdirSync(path.join(vacia.estado, 'timing-history'));
+  assert.match(informeDe(vacia.casa).md, /- \*\*Consumo de las ejecuciones: ninguna ejecución del mes trae su consumo por paso\*\*\./);
+});
+
+// 🔴 Falla con: --repo que no se repite (sólo cuenta el último) o que acepta ir sin valor.
+test('MonthlyReport_Termometro_RepoPorConsola', (t) => {
+  const { casa } = casaNueva(t);
+  const uno = repoDeJuguete(t, [['fix: uno', '2026-11-06T10:00:00Z']]);
+  const otro = repoDeJuguete(t, [['feat: otro', '2026-11-06T10:00:00Z']]);
+  const r = correr(casa, ['--month', MES, '--repo', uno, '--repo', otro, '--out', '-']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Arreglos: 50 % de 2 commit\(s\)\*\*, 1 /);
+  assert.match(r.stdout, new RegExp(`Por repo: ${path.basename(uno)} 100 % de 1, ${path.basename(otro)} 0 % de 1\\.`));
+  const sin = correr(casa, ['--month', MES, '--repo']);
+  assert.strictEqual(sin.status, 2);
+  assert.match(sin.stderr, /--repo va con un valor/);
 });

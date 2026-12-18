@@ -14,6 +14,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node pending.js release --id <id> [--session <nombre>] [--json]
  *   node pending.js note   --id <id> --session <nombre> --text <nota> [--json]
  *   node pending.js history --id <id> [--json]
+ *   node pending.js related --id <id>[,<id>…] [--json]
  *
  * `--short`: el pendiente en castellano llano, hasta 70 letras; es el que lee el dueño en su tabla. Sin él va el título, si
  * entra; si no, el tablero no lo anota y lo dice.
@@ -30,6 +31,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * detalle no cambian. `list --json` la devuelve en `notas`, y `list` en texto dice cuántas tiene. Una nota nunca se
  * rechaza por el tope de la ficha: las más viejas pasan al historial de esta máquina, y la ficha dice cuántas hay ahí.
  * `history`: lo que salió de la ficha en esta máquina (notas viejas, un detalle cortado, una nota que no subió sin red).
+ * `related`: las fichas abiertas que dicen casi lo mismo que las de `--id` (por las palabras de su clave y su título). Es
+ * para antes de abrir un pedido: las que el pedido también resuelve van en su renglón «Cierra:». Sólo lee.
  * take, release y note: sólo con los pendientes en el tablero.
  * Con `--json` imprime la respuesta de la puerta tal cual (`{ ok, value }` o `{ ok: false, reason, detail }`).
  * Salida: 0 hecho · 1 la puerta no pudo (no_medido, sin_plataforma, ocupada, ajena, rechazado por el conector…) · 2 uso.
@@ -41,9 +44,9 @@ const PD = require(path.join(__dirname, '..', 'lib', 'pending', 'pending.js'));
 const USO = 'uso: pending.js list [--kind <kind>] [--story <id>] [--json] · create --kind <kind> --key <clave> --title <título> [--short <corto>] '
   + '[--detail <texto> | --detail-file <archivo>] [--story <id>] [--json] · close --id <id> --outcome hecho|descartado --reason <texto> [--json] '
   + '· take --id <id> --session <nombre> [--replace] [--json] · release --id <id> [--session <nombre>] [--json] '
-  + '· note --id <id> --session <nombre> --text <nota> [--json] · history --id <id> [--json]';
+  + '· note --id <id> --session <nombre> --text <nota> [--json] · history --id <id> [--json] · related --id <id>[,<id>…] [--json]';
 const CON_VALOR = new Set(['--kind', '--key', '--title', '--short', '--detail', '--detail-file', '--story', '--id', '--outcome', '--reason', '--session', '--text']);
-const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note', 'history'];
+const COMANDOS = ['list', 'create', 'close', 'take', 'release', 'note', 'history', 'related'];
 
 /** Los argumentos: `{ cmd, o, json }` o `{ error }`. */
 function leer(argv) {
@@ -70,6 +73,10 @@ function pedido(cmd, o) {
   if (cmd === 'list') return { op: 'pending.list', args: o.kind ? { kind: o.kind } : {} };
   if (cmd === 'close') return { op: 'pending.close', args: { id: o.id, outcome: o.outcome, reason: o.reason } };
   if (cmd === 'history') return o.id ? { historial: o.id } : { error: 'history pide --id' };
+  if (cmd === 'related') {
+    const ids = String(o.id || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^t?-?\d+$/i.test(x) ? `T-${Number(x.replace(/\D/g, ''))}` : x));
+    return ids.length ? { parecidas: ids } : { error: 'related pide --id, una ficha o varias separadas por coma' };
+  }
   if (o.replace && cmd !== 'take') return { error: '--replace va sólo con take' };
   const estaMaquina = () => maquina(require('./coordination.js').machineName());
   if (cmd === 'take') {
@@ -133,12 +140,42 @@ function historial(id, json) {
   return 0;
 }
 
+/**
+ * Las fichas abiertas que se parecen a las de `ids`: `{ ok, value: [{ …ficha, like: <id> }] }`. Una de `ids` que no está
+ * abierta no se puede comparar: va en `aviso`.
+ */
+async function parecidas(ids, opts) {
+  const r = await PD.run('pending.list', {}, opts);
+  if (!r.ok) return r;
+  const faltan = ids.filter((id) => !r.value.some((p) => p.id === id));
+  const out = [];
+  for (const id of ids) {
+    const ficha = r.value.find((p) => p.id === id);
+    if (!ficha) continue;
+    for (const p of PD.similarTo(ficha, r.value)) if (!ids.includes(p.id) && !out.some((x) => x.id === p.id)) out.push({ ...p, like: id });
+  }
+  return { ok: true, value: out, ...(faltan.length ? { aviso: `${faltan.join(', ')} no ${faltan.length === 1 ? 'está abierta' : 'están abiertas'}: no ${faltan.length === 1 ? 'la' : 'las'} comparé` } : {}) };
+}
+
+/** `related` en texto: una ficha por renglón con a cuál se parece, y qué hacer con ellas. */
+function textoParecidas(r, ids) {
+  if (!r.ok) return `⛔ pendientes: ${r.reason}: ${r.detail}`;
+  const aviso = r.aviso ? `\nℹ️ ${r.aviso}` : '';
+  if (!r.value.length) return `ninguna ficha abierta se parece a ${ids.join(', ')}${aviso}`;
+  return `${r.value.map((p) => `${p.id}  ${p.kind}  ${p.key} · ${p.title}  (se parece a ${p.like})`).join('\n')}\nℹ️ las que el pedido también resuelve van en su renglón «Cierra:»; la que es la misma falla anotada dos veces se cierra con close --outcome descartado${aviso}`;
+}
+
 async function main(argv = process.argv.slice(2)) {
   const a = leer(argv);
   if (a.error) { console.error(`pending.js: ${a.error}\n${USO}`); return 2; }
   const p = pedido(a.cmd, a.o);
   if (p.error) { console.error(`pending.js: ${p.error}\n${USO}`); return 2; }
   if (p.historial) return historial(p.historial, a.json);
+  if (p.parecidas) {
+    const r = await parecidas(p.parecidas, { home: require('os').homedir() });
+    if (a.json) process.stdout.write(`${JSON.stringify(r)}\n`); else (r.ok ? console.log : console.error)(textoParecidas(r, p.parecidas));
+    return r.ok ? 0 : 1;
+  }
   let r = await PD.run(p.op, p.args, { home: require('os').homedir() });
   if (r.ok && a.cmd === 'list' && a.o.story) r = { ...r, value: PD.deLaHistoria(r.value, a.o.story) };
   if (a.json) process.stdout.write(`${JSON.stringify(r)}\n`);
@@ -153,4 +190,4 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) main().then((c) => { process.exitCode = c; }, (e) => { console.error(`pending.js: ${(e && e.message) || e}`); process.exitCode = 1; });
-module.exports = { leer, pedido, texto, main, maquina };
+module.exports = { leer, pedido, texto, main, maquina, parecidas, textoParecidas };

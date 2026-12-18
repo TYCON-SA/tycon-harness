@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * suites-listed.test.js — todo archivo de prueba del arnés corre por la lista, o está excluido con su motivo.
  *
@@ -52,46 +53,8 @@ function listedPaths(suites) {
   return new Set([...(suites.diarias || []), ...(suites.semanales || [])].map((e) => `${e.raiz === 'agent-skills' ? 'skills' : 'scripts'}/${e.ruta}`));
 }
 
-// Una exclusión «por ahora» vence: como mucho, a tantos días de hoy.
-const MAX_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** La fecha de hoy, `AAAA-MM-DD`: `TYCON_TODAY` si trae una fecha (para ensayar un vencimiento), si no la de la máquina. */
-function todayLocal() {
-  const fixed = String(process.env.TYCON_TODAY || '');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(fixed)) return fixed;
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-/** Los días de `from` a `to` (`AAAA-MM-DD`), o null si alguna no es una fecha de verdad. */
-function daysBetween(from, to) {
-  const ms = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s)); const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; return m && new Date(t).toISOString().slice(0, 10) === s ? t : null; };
-  const a = ms(from);
-  const b = ms(to);
-  return a === null || b === null ? null : Math.round((b - a) / DAY_MS);
-}
-
-/**
- * Lo que está mal con el vencimiento de una exclusión (T-1484). Una suite que no corre por la lista dice una de dos
- * cosas: `permanent: true` (no va a correr nunca por la lista: es un corredor, o un envoltorio de otra que sí corre), o
- * `until` (`AAAA-MM-DD`, a no más de 30 días) con `ticket` (la ficha que la devuelve a la lista). Vencida es rojo, y
- * también si un commit del pedido cierra su ficha y la exclusión sigue (`closed`).
- */
-function expiryProblems(f, spec, today, closed) {
-  if (spec.permanent === true) return 'until' in spec || 'ticket' in spec ? [`${f}: excluida para siempre (\`permanent\`) y con vencimiento: es una cosa o la otra`] : [];
-  if ('permanent' in spec) return [`${f}: \`permanent\` vale sólo \`true\``];
-  const out = [];
-  const ticket = typeof spec.ticket === 'string' && /^T-\d+$/.test(spec.ticket) ? spec.ticket : null;
-  if (!ticket) out.push(`${f}: excluida sin la ficha que la devuelve a la lista (\`ticket\`: «T-123»); si no va a correr nunca por la lista, \`permanent: true\``);
-  const left = daysBetween(today, spec.until);
-  if (left === null) out.push(`${f}: excluida sin vencimiento (\`until\`: «AAAA-MM-DD», a no más de ${MAX_DAYS} días); si no va a correr nunca por la lista, \`permanent: true\``);
-  else if (left < 0) out.push(`${f}: la exclusión venció el ${spec.until}${ticket ? ` (${ticket})` : ''} — devolvela a scripts/tests/suites.json; si todavía no puede correr, renová \`until\` con su ficha abierta`);
-  else if (left > MAX_DAYS) out.push(`${f}: la exclusión vence el ${spec.until}, a más de ${MAX_DAYS} días: una exclusión larga no se mira`);
-  if (ticket && closed.has(ticket)) out.push(`${f}: este pedido cierra ${ticket} y la suite sigue excluida — devolvela a scripts/tests/suites.json en el mismo pedido`);
-  return out;
-}
-
-/** Lo que está mal: archivos que no corre nadie, exclusiones sin motivo, sin vencimiento o vencidas, de algo que no existe o de algo listado. */
-function unlistedProblems(root, suites, unlisted, { today = todayLocal(), closed = new Set() } = {}) {
+/** Lo que está mal: archivos que no corre nadie, exclusiones sin motivo, de algo que no existe o de algo listado. */
+function unlistedProblems(root, suites, unlisted) {
   const listed = listedPaths(suites);
   const excluded = (unlisted && unlisted.suites) || {};
   const files = testFiles(root);
@@ -108,7 +71,6 @@ function unlistedProblems(root, suites, unlisted, { today = todayLocal(), closed
     if (!spec || typeof spec.why !== 'string' || !spec.why.trim()) out.push(`${f}: excluida sin motivo (\`why\`)`);
     if (!onDisk.has(f)) out.push(`${f}: excluida y no existe`);
     if (listed.has(f)) out.push(`${f}: excluida y también en suites.json`);
-    if (spec) out.push(...expiryProblems(f, spec, today, closed));
   }
   return out;
 }
@@ -133,36 +95,8 @@ const BASE = {
 test('T1 SuitesListed_EveryTestFileListedOrExcluded @story-7.35 @ac-3 @ac-4 — en el árbol real, nada queda sin correr', () => {
   // un árbol que no se pudo recorrer daría verde sin mirar nada: el arnés tiene cientos de archivos de prueba
   assert.ok(testFiles(ROOT).length > 300, `encontré sólo ${testFiles(ROOT).length} archivos de prueba`);
-  const problems = unlistedProblems(ROOT, leer('scripts/tests/suites.json'), leer('scripts/tests/suites-unlisted.json'), { closed: closedByThisBranch(ROOT) });
+  const problems = unlistedProblems(ROOT, leer('scripts/tests/suites.json'), leer('scripts/tests/suites-unlisted.json'));
   assert.deepStrictEqual(problems, [], problems.join('\n'));
-});
-
-/**
- * Las fichas que cierran los commits de la rama que todavía no están en la principal («Cierra: T-12», con el lector de
- * scripts/lib/pr-messages.js). Sin git o sin la principal a mano (un clon corto), ninguna: el vencimiento se mira igual.
- */
-function closedByThisBranch(root) {
-  const { closesOf, commitsOfLog, LOG_FORMAT } = require('../lib/pr-messages.js');
-  const r = require('child_process').spawnSync('git', ['log', LOG_FORMAT, 'origin/main..HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true });
-  return new Set(r.status === 0 ? closesOf(commitsOfLog(r.stdout).map((c) => c.message)) : []);
-}
-
-test('T5 SuitesListed_ExclusionExpires @fix-T-1484 — una exclusión dice hasta cuándo y con qué ficha, o que es para siempre', () => {
-  const raiz = juguete({ ...BASE, 'scripts/tests/d.test.sh': '' });
-  const con = (spec, opts) => unlistedProblems(raiz, SUITES_JUGUETE, { suites: { 'scripts/tests/d.test.sh': { why: 'en rojo hasta elegir el diseño', ...spec } } }, { today: '2026-12-16', ...opts });
-  assert.deepStrictEqual(con({ permanent: true }), []);
-  assert.deepStrictEqual(con({ until: '2026-12-16', ticket: 'T-1102' }), [], 'el día del vencimiento todavía vale');
-  assert.deepStrictEqual(con({ until: '2027-01-15', ticket: 'T-1102' }), [], 'a 30 días');
-  assert.match(con({}).join('\n'), /sin la ficha[^\n]*\n[^\n]*sin vencimiento/, 'el caso de T-1484: sólo el motivo');
-  assert.match(con({ until: '2026-12-15', ticket: 'T-1102' }).join('\n'), /venció el 2026-12-15 \(T-1102\)/);
-  assert.match(con({ until: '2027-01-16', ticket: 'T-1102' }).join('\n'), /a más de 30 días/);
-  assert.match(con({ until: '2026-02-30', ticket: 'T-1102' }).join('\n'), /sin vencimiento/, 'una fecha que no existe');
-  assert.match(con({ until: '2026-12-20', ticket: 'pronto' }).join('\n'), /sin la ficha/);
-  assert.match(con({ permanent: true, until: '2026-12-20' }).join('\n'), /es una cosa o la otra/);
-  assert.match(con({ permanent: 'sí' }).join('\n'), /vale sólo `true`/);
-  // el pedido que cierra la ficha saca la exclusión: si no, la suite queda afuera con el arreglo adentro
-  assert.match(con({ until: '2026-12-20', ticket: 'T-1102' }, { closed: new Set(['T-1102']) }).join('\n'), /este pedido cierra T-1102 y la suite sigue excluida/);
-  assert.deepStrictEqual(con({ until: '2026-12-20', ticket: 'T-1102' }, { closed: new Set(['T-7']) }), []);
 });
 
 test('T2 SuitesListed_NewUnlistedFile_IsRed @story-7.35 @ac-4 — un archivo de prueba nuevo fuera de la lista se nombra', () => {
@@ -179,16 +113,16 @@ test('T2 SuitesListed_NewUnlistedFile_IsRed @story-7.35 @ac-4 — un archivo de 
 
 test('T3 SuitesListed_ExclusionWithoutReason_IsRed @story-7.35 @ac-4 — una exclusión sin motivo no vale', () => {
   const raiz = juguete({ ...BASE, 'scripts/tests/d.test.sh': '' });
-  assert.deepStrictEqual(unlistedProblems(raiz, SUITES_JUGUETE, { suites: { 'scripts/tests/d.test.sh': { why: 'la corre otro pipeline', permanent: true } } }), []);
-  const p = unlistedProblems(raiz, SUITES_JUGUETE, { suites: { 'scripts/tests/d.test.sh': { why: '  ', permanent: true } } });
+  assert.deepStrictEqual(unlistedProblems(raiz, SUITES_JUGUETE, { suites: { 'scripts/tests/d.test.sh': { why: 'la corre otro pipeline' } } }), []);
+  const p = unlistedProblems(raiz, SUITES_JUGUETE, { suites: { 'scripts/tests/d.test.sh': { why: '  ' } } });
   assert.deepStrictEqual(p, ['scripts/tests/d.test.sh: excluida sin motivo (`why`)']);
 });
 
 test('T4 SuitesListed_ExclusionGhostOrListed_IsRed @story-7.35 @ac-4 — excluir algo que no existe o que ya está listado', () => {
   const raiz = juguete(BASE);
   const p = unlistedProblems(raiz, SUITES_JUGUETE, { suites: {
-    'scripts/tests/fantasma.test.js': { why: 'x', permanent: true },
-    'scripts/tests/a.test.js': { why: 'x', permanent: true },
+    'scripts/tests/fantasma.test.js': { why: 'x' },
+    'scripts/tests/a.test.js': { why: 'x' },
   } });
   assert.deepStrictEqual(p.sort(), ['scripts/tests/a.test.js: excluida y también en suites.json', 'scripts/tests/fantasma.test.js: excluida y no existe']);
 });

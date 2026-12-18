@@ -882,7 +882,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const helper = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
   started.add(helper.pid);
   const b = withSite(toy({ pid: helper.pid }), site.url);
-  const fast = { TYCON_OFFICE_IDLE_MS: '500', TYCON_OFFICE_SESSION_CHECK_MS: '100' };
+  const fast = { TYCON_WAIT_TIMES: 'office.idle_ms=500,office.session_check_ms=100' };
   assert.strictEqual((await hook(b, fast)).status, 0);
   assert.ok(await until(() => readLock(b)));
   const pid = readLock(b).pid;
@@ -895,7 +895,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
 
   // el tope, aun con sesiones
   const c = withSite(toy(), site.url);
-  assert.strictEqual((await hook(c, { TYCON_OFFICE_MAX_MS: '900' })).status, 0);
+  assert.strictEqual((await hook(c, { TYCON_WAIT_TIMES: 'office.max_ms=900' })).status, 0);
   assert.ok(await until(() => readLock(c)));
   const capped = readLock(c).pid;
   started.add(capped);
@@ -907,7 +907,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   assert.strictEqual(quiet.status, 0);
   assert.strictEqual(readLock(d), null, 'sin site.url, ningún proceso');
   const before = site.connections.length;
-  assert.strictEqual((await openLocal(d, { TYCON_OFFICE_IDLE_MS: '600' })).status, 0);
+  assert.strictEqual((await openLocal(d, { TYCON_WAIT_TIMES: 'office.idle_ms=600' })).status, 0);
   const plain = readLock(d).pid;
   assert.ok(await until(() => !alive(plain), 5000), 'se fue con la sesión viva');
   assert.strictEqual(site.connections.length, before, 'y sin tocar el sitio');
@@ -1302,7 +1302,7 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   // sin sitio: la página sostiene el proceso y el reloj de los pedidos; sin ella, las dos cosas se cortan
   const a = toy();
   const readerA = fakePrReader(a);
-  assert.strictEqual((await openLocal(a, { TYCON_OFFICE_IDLE_MS: '2000', TYCON_OFFICE_PR_REFRESH: readerA.script, TYCON_OFFICE_PR_PHOTO_MS: '200', TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  assert.strictEqual((await openLocal(a, { TYCON_WAIT_TIMES: 'office.idle_ms=2000,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerA.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
   const lockA = readLock(a);
   assert.ok(alive(lockA.pid), 'sin páginas, el proceso espera su reloj');
   assert.strictEqual(readerA.reads(), 0, 'sin páginas no se leen los pedidos');
@@ -1343,7 +1343,7 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   const b = withSite(toy(), site.url);
   const readerB = fakePrReader(b);
   const session = path.join(b.sessions, 's1.json');
-  assert.strictEqual((await openLocal(b, { TYCON_OFFICE_IDLE_MS: '500', TYCON_OFFICE_SESSION_CHECK_MS: '100', TYCON_OFFICE_PR_REFRESH: readerB.script, TYCON_OFFICE_PR_PHOTO_MS: '200', TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  assert.strictEqual((await openLocal(b, { TYCON_WAIT_TIMES: 'office.idle_ms=500,office.session_check_ms=100,office.pr_photo_ms=200', TYCON_OFFICE_PR_REFRESH: readerB.script, TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
   const lockB = readLock(b);
   const pageB = pageOf(lockB);
   await opened(pageB);
@@ -1508,7 +1508,7 @@ test('Regresion_PidVivoQueNoEsLaOficina_NoFrenaElArranque: pid reusado, sin puer
 
   const mute = toy();
   const silent = await busyOffice(mute, 1e9);
-  assert.strictEqual((await openLocal(mute, { TYCON_OFFICE_OWNER_WAIT_MS: '300' })).status, 0);
+  assert.strictEqual((await openLocal(mute, { TYCON_WAIT_TIMES: 'office.owner_wait_ms=300' })).status, 0);
   assert.strictEqual(startsOf(mute).length, 1, 'mudo pasado el plazo: arranca');
   assert.notStrictEqual(readLock(mute).pid, silent.pid);
   await stopServer(mute);
@@ -2021,7 +2021,7 @@ test('T46 ProcesoVivo_ReleeSiteUrl: el proceso vivo se enlaza, cambia de sitio o
   siteLink().ensureKey(m.sdir);
   siteLink().writeLinkState(m.sdir, 'aprobada');
   // arranca sin dirección: sólo la oficina local, que se cierra sin la página abierta
-  assert.strictEqual((await openLocal(m, { TYCON_OFFICE_IDLE_MS: '60000' })).status, 0);
+  assert.strictEqual((await openLocal(m, { TYCON_WAIT_TIMES: 'office.idle_ms=60000' })).status, 0);
   const lock = readLock(m);
   started.add(lock.pid);
   assert.deepStrictEqual((await countersOf(lock)).linked, { site: '', idleMs: 2 * 60 * 1000, capMs: 8 * 3600 * 1000 });

@@ -34,14 +34,15 @@ function advisorsRunSinceStart() {
   // nombradas con su motivo (las tapa una corrida buena posterior del mismo revisor).
   const ran = [];
   const fallidos = {};
+  const huellas = new Map();
   for (const e of lines.slice(startIdx)) {
     // un revisor que el lanzador de Codex no pudo correr: se nombra, salvo que una corrida posterior lo tape
     if (e.event === 'launch-failed' && e.failed_advisor) {
-      if (!ran.includes(e.failed_advisor)) fallidos[e.failed_advisor] = motivoLanzamientoInvalido(e) || 'falló';
+      if (!ran.includes(e.failed_advisor)) fallidos[e.failed_advisor] = motivoLanzamientoInvalido(e, huellas) || 'falló';
       continue;
     }
     if (!e.advisor) continue;
-    const motivo = e.launcher === 'pipeline' ? motivoLanzamientoInvalido(e) : null;
+    const motivo = e.launcher === 'pipeline' ? motivoLanzamientoInvalido(e, huellas) : null;
     if (motivo) { fallidos[e.advisor] = motivo; continue; }
     ran.push(e.advisor);
     delete fallidos[e.advisor];
@@ -50,10 +51,18 @@ function advisorsRunSinceStart() {
   return { sawStart: true, expected, ran: [...new Set(ran)], fallidos };
 }
 
-function motivoLanzamientoInvalido(e) {
+// El reporte de una salida del lanzador de Codex cuenta si lo escribió el arnés: con la huella anotada en el registro de
+// críticos para su ejecución (reported-criticals.js reportFileStatus). Uno escrito o cambiado a mano no es un revisor
+// corrido. `huellas` guarda las de cada carpeta de ejecución, para leer el registro una vez por cuenta.
+function motivoLanzamientoInvalido(e, huellas = new Map()) {
   if (e.exit !== 0) return e.exit === 'timeout' ? 'timeout' : `salió ${e.exit}`;
-  try { if (fs.statSync(e.report).size > 0) return null; } catch { /* sin archivo */ }
-  return 'sin reporte';
+  if (!e.report) return 'sin reporte';
+  const rc = require('./reported-criticals.js');
+  const runDir = path.dirname(path.dirname(String(e.report)));
+  if (!huellas.has(runDir)) huellas.set(runDir, rc.reportPrints(stateDirOf(os.homedir()), runDir));
+  const st = rc.reportFileStatus({ file: String(e.report), prints: huellas.get(runDir) });
+  if (st.ok) return null;
+  return st.motivo === 'no está' || st.motivo === 'está vacío' ? 'sin reporte' : `reporte que no vale: ${st.motivo}`;
 }
 
 // Contenido de los archivos del diff que son código (cap para no leer gigas).
