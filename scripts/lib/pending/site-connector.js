@@ -547,7 +547,8 @@ function soltar(a, opts) {
  * Suma una nota fechada y firmada a una ficha abierta, sin tocar su título: va al final de las notas, antes de la
  * historia. La puede sumar cualquier sesión, tenga o no la ficha. Nunca se rechaza por el tope (T-1399): si no entra,
  * las notas más viejas pasan al historial de la máquina (`pending.js history`). Sin red no se anota en la ficha, pero
- * la nota queda en ese historial y la respuesta lo dice. Sólo dice anotada si al volver a leer la nota es la que escribió.
+ * la nota queda en ese historial y la respuesta lo dice. Sólo dice anotada si al volver a leer la nota es la que escribió;
+ * con la escritura fallada también vuelve a leer, y con el sitio, una que no se ve es no_medido, no rechazada.
  */
 function anotar(a, opts) {
   const sdir = sdirDe(opts);
@@ -565,15 +566,26 @@ function anotar(a, opts) {
   // vuelve a leer para ver que quedó como se escribió
   // con la nota y el estado que se leyeron: si otra sesión anotó o cerró la ficha en el medio, no se pisa
   const r = B.set(sdir, id, [`nota=${n.nota}`], { home: opts.home, sinCola: true, visto: vistoDe(fila, ['nota']) });
-  if (!r || r.code !== 0) {
-    // la nota no se pierde: queda en el historial de la máquina, para repetirla cuando el tablero vuelva
-    const g = guardarEnHistorial(sdir, id, [{ cuando: horaDeNota(opts.now || Date.now()), autor, texto }], 'sin-subir', opts.now || Date.now());
-    return no('rechazado', `el tablero no la anotó (${primera(r)})${g ? `, y ${g}` : `: quedó guardada en el historial de esta máquina (pending.js history --id ${id}); repetila cuando vuelva el tablero`}`);
-  }
+  const escrita = !!r && r.code === 0;
+  // se vuelve a leer también con la escritura fallada, como al tomarla: el sitio pudo aplicarla y cortarse la respuesta,
+  // y una nota que entró y se contesta «rechazado» se repite y queda dos veces (T-1607)
   const otra = abiertos(sdir, { fresco: true, todas: true, B });
-  if (!otra.ok) return no('no_medido', `la escribí y no pude volver a leerla: ${otra.detail}`);
-  if (filaDe(B, sdir, id).nota !== n.nota) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
-  return { ok: true, value: { id } };
+  if (otra.ok && filaDe(B, sdir, id).nota === n.nota) return { ok: true, value: { id } };
+  if (escrita && !otra.ok) return no('no_medido', `la escribí y no pude volver a leerla: ${otra.detail}`);
+  if (escrita) return no('no_medido', `la escribí pero al volver a leer ${id} su nota no es la que dejé (otra sesión la cambió a la vez): mirala con pending.js list --json y repetila si falta`);
+  // con el sitio, la relectura puede ser la copia de antes: no se sabe
+  let conSitio = false;
+  // `opts.conSitio`: sólo las pruebas
+  try { conSitio = typeof opts.conSitio === 'boolean' ? opts.conSitio : require(path.join(__dirname, '..', '..', 'tools', 'office', 'board-remote.js')).usaElSitio(sdir); } catch { conSitio = true; }
+  const sinSaber = !otra.ok || conSitio || NO_SE_SABE.test((r && r.lines ? r.lines : []).join('\n'));
+  // la nota no se pierde: queda en el historial de la máquina, para repetirla cuando el tablero vuelva; la que no se sabe
+  // si entró queda con su propio motivo, para que el historial no diga «no subió» de una que quizás está en la ficha
+  const g = guardarEnHistorial(sdir, id, [{ cuando: horaDeNota(opts.now || Date.now()), autor, texto }], sinSaber ? 'sin-saber' : 'sin-subir', opts.now || Date.now());
+  const guardada = g ? `, y ${g}` : `: quedó guardada en el historial de esta máquina (pending.js history --id ${id})`;
+  const antesDeRepetir = 'antes de repetirla mirá la ficha con pending.js list --json: si ya entró, repetirla la duplica';
+  if (!otra.ok) return no('no_medido', `el tablero contestó con error (${primera(r)}) y no pude volver a leerla, así que no sé si quedó anotada${guardada}; ${antesDeRepetir}`);
+  if (sinSaber) return no('no_medido', `no sé si el tablero la anotó (${primera(r)})${guardada}; ${antesDeRepetir}`);
+  return no('rechazado', `el tablero no la anotó (${primera(r)})${guardada}; repetila cuando vuelva el tablero`);
 }
 
 /** La nota de la fila con la historia `story` al final en lugar de la que tenía (o sin ninguna, con null). */

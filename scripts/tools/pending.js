@@ -73,8 +73,11 @@ function leer(argv) {
   return { cmd, o, json };
 }
 
-/** El nombre de esta máquina para el «quien» de una ficha: sin los paréntesis que separan la sesión de la máquina. */
-const maquina = (n) => String(n || '').replace(/[()]/g, '').trim() || 'esta máquina';
+/**
+ * El nombre de esta máquina para el «quien» de una ficha: sin los paréntesis que separan la sesión de la máquina, ni los
+ * «]» y «·» que la puerta no acepta en un nombre.
+ */
+const maquina = (n) => String(n || '').replace(/[()\]·]/g, '').trim() || 'esta máquina';
 
 /** Las fichas de `--id`, separadas por coma: `5` y `t-5` son T-5; otra forma (`pendiente-n`) va tal cual. */
 const fichas = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => (/^t?-?\d+$/i.test(x) ? `T-${Number(x.replace(/\D/g, ''))}` : x));
@@ -157,7 +160,7 @@ function historial(id, json) {
   if (json) process.stdout.write(`${JSON.stringify({ ok: true, value: h })}\n`);
   else if (!h.length) console.log(`${id}: sin historial en esta máquina`);
   else {
-    const por = { llena: 'salió de la ficha llena', 'sin-subir': 'no subió: el tablero no la anotó' };
+    const por = { llena: 'salió de la ficha llena', 'sin-subir': 'no subió: el tablero no la anotó', 'sin-saber': 'no sé si subió: mirá la ficha antes de repetirla' };
     console.log(h.map((e) => `[${e.cuando}, ${e.autor}] ${e.texto}  (${por[e.motivo] || e.motivo})`).join('\n'));
   }
   return 0;
