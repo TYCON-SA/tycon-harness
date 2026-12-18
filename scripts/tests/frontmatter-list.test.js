@@ -139,7 +139,36 @@ test('FrontmatterList_CorcheteDeCierreSuelto — la lista cierra en el corchete 
   assert.deepStrictEqual([conComentario.estado, conComentario.rutas], ['lista', ['a.js', 'b.js']]);
   const conCola = leer('files_to_modify: [a.js, b.js] y algo más');
   assert.strictEqual(conCola.estado, 'ilegible', 'texto después del corchete: la lista no cerró');
-  assert.deepStrictEqual(conCola.rutas.slice(0, 1), ['a.js'], 'lo leído no se pierde');
+  assert.deepStrictEqual(conCola.rutas, ['a.js', 'b.js'], 'lo leído no se pierde, y la última ruta no arrastra el resto del renglón');
+});
+
+// Una lista en línea ilegible se lee de la forma tolerante: partida por comas, cada ruta sin comillas sueltas y
+// cortada en su corchete de cierre. Lo que llega a los lectores son rutas, no una ruta con un resto pegado.
+test('FrontmatterList_IlegibleEnLinea_RutasLimpias — lo que se pudo leer son rutas, sin restos pegados @story-10.32 @ac-22', () => {
+  const casos = [
+    ['files_to_modify: [a.js, db/migrations/001.sql],', ['a.js', 'db/migrations/001.sql']],
+    ['files_to_modify: [a.js, db/migrations/001.sql] (falta uno)', ['a.js', 'db/migrations/001.sql']],
+    ['files_to_modify: ["db/migrations/001.sql, b.js]', ['db/migrations/001.sql', 'b.js']],
+    ['files_to_modify: ["a.js,\n  b.js]', ['a.js', 'b.js']],
+    ['files_to_modify: [src/[id]/page.tsx, b.js', ['src/[id]/page.tsx', 'b.js']],
+    ['files_to_modify: [src/id]/page.tsx, b.js', ['src/id', 'b.js']],
+  ];
+  for (const [cuerpo, rutas] of casos) {
+    const r = leer(cuerpo);
+    assert.deepStrictEqual([r.estado, r.rutas], ['ilegible', rutas], cuerpo);
+  }
+  // unas comillas que no cierran en su renglón no cruzan al siguiente: la lista es ilegible, y lo dice
+  assert.match(leer('files_to_modify: ["a.js,\n  b.js]').motivo, /comillas que no cierran/);
+  assert.match(leer('files_to_modify: [a.js, b.js').motivo, /corchete que no cierra/);
+  // y el riesgo ve la migración de una lista así
+  const R = require(path.join(PIPE, 'pipeline-risk.js'));
+  const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'frontmatter-list-'));
+  try {
+    const story = path.join(lab, 'story-1.1-ilegible.md');
+    fs.writeFileSync(story, historia('files_to_modify: [a.js, database/migrations/001_tabla.sql] (falta uno)'));
+    const rc = R.computeRiskClass({ story, repo: lab });
+    assert.strictEqual(rc.criteria.find((c) => c.name === 'sin-migraciones-sql').pass, false);
+  } finally { fs.rmSync(lab, { recursive: true, force: true }); }
 });
 
 // ── T25: los cinco lectores del pipeline ──────────────────────────────────────────────────────────────────────────

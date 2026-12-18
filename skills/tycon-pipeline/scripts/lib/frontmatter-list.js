@@ -51,19 +51,44 @@ function cleanValue(raw) {
 }
 
 /**
+ * La lectura tolerante de una lista en línea que no cerró bien: sin comillas ni corchetes que interpretar. Parte por
+ * comas, y de cada pedazo saca el comentario, las comillas sueltas de las puntas y lo que siga a un corchete de cierre
+ * sin su apertura. Lo que entrega son rutas: ninguna arrastra el resto del renglón.
+ */
+function tolerantValues(rawLines) {
+  const uncommented = rawLines.map((line) => {
+    for (let i = 0; i < line.length; i++) if (startsComment(line, i)) return line.slice(0, i);
+    return line;
+  });
+  return uncommented.join(',').split(',').map((piece) => {
+    let value = piece.trim().replace(/^["']+|["']+$/g, '');
+    let depth = 0;
+    for (let i = 0; i < value.length; i++) {
+      if (value[i] === '[') depth += 1;
+      else if (value[i] === ']') { if (depth === 0) { value = value.slice(0, i); break; } depth -= 1; }
+    }
+    return value.trim();
+  }).filter(Boolean);
+}
+
+/**
  * La lista en línea, desde lo que sigue al `[` del renglón de la clave: `{ values, closed }`. Sigue en los renglones de
  * abajo hasta el `]` que la cierra; sin él, corta en la clave siguiente. Las comas y los `#` de adentro de unas
- * comillas son texto, y un corchete de adentro de una ruta (`src/[id]/page.tsx`) no la cierra.
+ * comillas son texto, y un corchete de adentro de una ruta (`src/[id]/page.tsx`) no la cierra. Si no cierra, los
+ * valores son los de la lectura tolerante.
  */
 function readFlow(lines, start, firstRest) {
   const values = [];
+  const raw = [];
   let current = '';
   let quote = null;
   let depth = 0;
   let closed = false;
+  let unclosedQuote = false;
   const push = () => { const v = cleanValue(current); if (v) values.push(v); current = ''; };
   let rest = firstRest;
   for (let n = start; ;) {
+    raw.push(rest);
     for (let i = 0; i < rest.length; i++) {
       const c = rest[i];
       if (quote) { current += c; if (c === quote) quote = null; continue; }
@@ -81,15 +106,18 @@ function readFlow(lines, start, firstRest) {
       if (c === ',' && depth === 0) { push(); continue; }
       current += c;
     }
+    // unas comillas no cruzan de renglón: si quedaron abiertas, la lista está mal escrita aunque después cierre
+    if (quote) unclosedQuote = true;
     if (closed) break;
-    quote = null;   // unas comillas no cruzan de renglón
+    quote = null;
     n += 1;
     if (n >= lines.length || KEY_LINE.test(lines[n])) break;
     current += ' ';
     rest = lines[n];
   }
   push();
-  return { values, closed };
+  if (closed && !unclosedQuote) return { values, closed: true, reason: null };
+  return { values: tolerantValues(raw), closed: false, reason: unclosedQuote ? 'la lista en línea tiene unas comillas que no cierran' : 'la lista en línea tiene un corchete que no cierra' };
 }
 
 const result = (estado, items, extra = {}) => ({ estado, items, rutas: items.map((i) => i.valor), motivo: null, suelto: null, ...extra });
@@ -100,7 +128,7 @@ function readOccurrence(lines, at, afterKey) {
   if (rest.startsWith('[')) {
     const flow = readFlow(lines, at, afterKey.slice(afterKey.indexOf('[') + 1));
     const items = flow.values.map((valor) => ({ valor, forma: 'linea' }));
-    return flow.closed ? result('lista', items) : result('ilegible', items, { motivo: 'la lista en línea tiene un corchete que no cierra' });
+    return flow.closed ? result('lista', items) : result('ilegible', items, { motivo: flow.reason });
   }
   if (rest && !startsComment(rest, 0)) {
     return result('ilegible', [], { motivo: 'después de la clave hay un texto suelto, no una lista', suelto: cleanValue(rest) });
