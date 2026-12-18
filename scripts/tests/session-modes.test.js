@@ -249,6 +249,56 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
   assert.deepStrictEqual(calls(t8), []);
 });
 
+// 🔴 Falla con: retomar con otro modelo a mano (claude --bg --resume --model) le daba otro número de sesión, y la sesión
+//    nueva perdía su camino corto y su reserva del turno; relaunch no tenía --model (T-1553)
+test('T1553 Relaunch_ConOtroModelo: retoma con --model y pasa el camino corto y la reserva a la sesión nueva', () => {
+  const t = toy();
+  coordTranscript(t, 'bypassPermissions');
+  const work = path.join(t.root, 'work');
+  fs.mkdirSync(work);
+  job(t, 'dddd0001', { mode: 'bypassPermissions', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: work, extra: ['--model', 'fable'] });
+  // su camino corto, firmado, y una reserva del turno para ella
+  const firmada = new Date(NOW).toISOString();
+  fs.mkdirSync(path.join(t.state, 'adhoc'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'adhoc', `${RESUMED_SID}.json`), JSON.stringify({ reason: 'arreglo del aviso', declaredAt: firmada, lastTouch: firmada, firmadaEn: firmada }));
+  fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), JSON.stringify({ sid: COORD, session: 'COORD', what: 'pase de Vizcacha', at: NOW, to: RESUMED_SID }));
+  const asCoord = { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD } };
+  const r = C.relaunch({ ...asCoord, id: 'dddd0001', model: 'opus', waitMs: 2000, launcher: relauncher(t) });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.match(r.message, /con el modelo «opus» \(antes «fable»\)/);
+  const [c] = calls(t);
+  // 🔴 mutación: con el mismo modo iba por respawn, que repite el modelo viejo
+  assert.deepStrictEqual(c.argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus', '--permission-mode', 'bypassPermissions']);
+  assert.match(c.argv[c.argv.length - 1], /con el modelo «opus».*adhoc adopt dddddddd-/);
+  assert.match(c.argv[c.argv.length - 1], /pedí el cuadro otra vez/);
+  // el camino corto: la sesión nueva queda nombrada sucesora por la coordinadora, atada a la firma del carril
+  const suc = JSON.parse(fs.readFileSync(path.join(t.state, 'adhoc-successors', `${RESUMED_SID}.json`), 'utf8'));
+  assert.deepStrictEqual([suc.de, suc.a, suc.nombradaPor, suc.firma], [RESUMED_SID, 'sid-retomada', COORD, firmada]);
+  assert.match(r.message, /Su camino corto \(«arreglo del aviso»\) queda para la sesión nueva: lo adopta ella con .*adhoc adopt dddddddd-/);
+  // la reserva del turno es ahora para la sesión nueva
+  const rv = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), 'utf8'));
+  assert.strictEqual(rv.to, 'sid-retomada');
+  assert.strictEqual(rv.sid, COORD, 'quien la puso no cambia');
+  assert.match(r.message, /Su reserva del turno pasó a la sesión nueva/);
+  // el click no pasa
+  assert.match(r.message, /Un click del dueño no pasa/);
+  // con el modelo que ya tenía: respawn tal cual, sin traspaso
+  const t2 = toy();
+  coordTranscript(t2, 'auto');
+  job(t2, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: t2.root });
+  const r2 = C.relaunch({ ...t2.opts, env: { CLAUDE_CODE_SESSION_ID: COORD }, id: 'dddd0001', model: 'opus', waitMs: 2000, launcher: relauncher(t2) });
+  assert.match(r2.message, /con el modelo «opus», el que ya tenía/);
+  assert.deepStrictEqual(calls(t2).map((x) => x.argv), [['respawn', 'dddd0001']]);
+  // un nombre que no es de modelo no llega al lanzador
+  const t3 = toy();
+  job(t3, 'dddd0001', { mode: 'auto', name: 'Vizcacha', sessionId: RESUMED_SID, cwd: t3.root });
+  const r3 = C.relaunch({ ...t3.opts, env: {}, id: 'dddd0001', model: '--dangerously', launcher: relauncher(t3) });
+  assert.strictEqual(r3.ok, false);
+  assert.match(r3.message, /no es un nombre de modelo/);
+  assert.deepStrictEqual(calls(t3), []);
+});
+
 test('T719e Relaunch_Cli: --mode llega desde la línea de comandos y el uso lo nombra', () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'nada-de-esto'], { encoding: 'utf8' });
   assert.match(r.stderr, /relaunch --id <id> \[--mode <modo>\]/);

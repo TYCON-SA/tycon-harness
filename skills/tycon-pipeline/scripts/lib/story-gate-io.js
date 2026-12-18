@@ -210,7 +210,8 @@ function anotarPaseLanzado(stateDir, sessionId, huella, ahora = new Date().toISO
   if (!a) return null;
   if (a.paseLanzado && a.paseLanzado.huella === huella) return a.paseLanzado;
   const paseLanzado = { huella, at: ahora };
-  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado });
+  // lanzar el pase renueva el carril, como editar uno de sus archivos (T-1562)
+  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado, lastTouch: ahora });
   return paseLanzado;
 }
 
