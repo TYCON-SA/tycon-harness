@@ -7379,6 +7379,651 @@
       "exit": 0,
       "stdout_empty": true
      }
+    },
+    {
+     "id": "regex-after-if-head-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1406: tras el `)` de la cabeza de un if, la barra abre una expresión regular y lo que parecía un comentario es código. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nif (1) /'/; require('fs').writeFileSync(/* el archivo de datos */ \".tycon/production.json\" /* de prueba */, '{}'); // '\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "division-on-next-line-passes",
+     "type": "must-not-block",
+     "__doc": "T-1406, el gemelo: una división de verdad en el renglón siguiente, con el catálogo nombrado en una oración, pasa. ROJO PREVIO: exit 2.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nlet a = [4]; let x = a[0]\n / 2; console.log('El catálogo .tycon/production.json es una guía de ayuda');\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "find-in-substitution-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1407: lo que encuentra un find en una sustitución le llega al que borra. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "rm $(find repos/backend-acme -name production.json)"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "find-to-read-loop-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1407: lo que encuentra un find le llega por un while read al que borra. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "find repos/backend-acme -path '*tycon/production*' | while read f; do rm \"$f\"; done"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "find-to-read-loop-elsewhere-passes",
+     "type": "must-not-block",
+     "__doc": "T-1407, el gemelo: un find que sólo busca en las guías, por un while read que borra, pasa.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "find repos/backend-acme -path 'repos/backend-acme/guides/*' | while read f; do rm \"$f\"; done"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "printf-b-hex-escape-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1409: `printf %b` lee `\\x2e` como un punto. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "printf %b 'repos/backend-acme/\\x2etycon/production.json' | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "coproc-fd-variable-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1410: xargs lee lo que imprime un coproc por el descriptor de su variable. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "coproc C { echo repos/backend-acme/.tycon/production.json; }; xargs rm <&${C[0]}"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "parallel-piped-default-replacement-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1411: sin `:::`, parallel reemplaza `{}` con lo que le llega por la tubería. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo production.json | parallel rm repos/backend-acme/.tycon/{}"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "parallel-piped-default-replacement-elsewhere-passes",
+     "type": "must-not-block",
+     "__doc": "T-1411, el gemelo: el mismo reemplazo en las guías pasa.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo a.md | parallel rm repos/backend-acme/guides/{}"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "function-called-in-subshell-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1412: `( f )` llama a la función, no la define. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f() { rm \"$L\"; }; L=$(git ls-files repos/backend-acme/.tycon); ( f )"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "function-called-in-subshell-elsewhere-passes",
+     "type": "must-not-block",
+     "__doc": "T-1412, el gemelo: la misma llamada con la lista de las guías pasa.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f() { rm \"$L\"; }; L=$(git ls-files repos/backend-acme/guides); ( f )"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "trap-text-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1412: el texto de una trampa corre al terminar, con las variables de entonces. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "L=repos/backend-acme/.tycon/production.json; trap 'rm $L' EXIT"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "parallel-over-64-jobs-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1413: un parallel de más de 64 trabajos se juzga como un texto sin leer, no se descarta.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel rm {1}/{2} ::: repos/backend-acme/.tycon x0 x1 x2 x3 x4 x5 x6 x7 ::: production.json y0 y1 y2 y3 y4 y5 y6 y7"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "xargs-replace-without-marker-passes",
+     "type": "must-not-block",
+     "__doc": "T-1422: con -I y un comando que no usa la marca, la frase que llega por la entrada no le llega al comando. ROJO PREVIO: exit 2.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo \"see repos/backend-acme/.tycon/production.json\" | xargs -I{} touch x.txt"
+      }
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "xargs-quoted-input-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1422: sin -0 ni -d, xargs saca las comillas de lo que lee. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo \"'repos/backend-acme/.tycon/production.json'\" | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "printf-v-self-reference-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 T-1423: `printf -v v` con `$v` de una sustitución arma la ruta del catálogo. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "v=$(echo repos/backend-acme); printf -v v \"%s/%s\" \"$v\" .tycon/production.json; rm \"$v\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "slash-after-brace-is-doubtful-and-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: tras una `}` la barra puede ser una división; leída como expresión regular corre las comillas y la escritura queda en una aparente oración. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nx = {a: 1} / 2 + \"'/\".length; f = require('fs'); f.writeFileSync('.tycon/production.json', 'es una prueba muy seria') // \"\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "slash-after-far-paren-is-doubtful-and-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: con el `(` a más de 4000 caracteres, la barra tras el `)` no se sabe leer: dudosa, frena. En main frenaba (división); el primer arreglo de T-1406 la tomaba por expresión regular y dejaba pasar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nx = (1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1) / 2 + \"'/\".length; f = require('fs'); f.writeFileSync('.tycon/production.json', 'es una prueba muy seria') // \"\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "slash-on-next-line-after-operand-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: en el renglón siguiente a uno que termina en un operando, JavaScript sigue la oración y la barra es una división. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nx = (1+1)\n/ 2 + \"'/\".length; f = require('fs'); f.writeFileSync('.tycon/production.json', 'es una prueba muy seria') // \"\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "real-division-with-sentence-passes",
+     "type": "must-not-block",
+     "__doc": "Gemelo: una división que el lector sí sabe leer, con el catálogo nombrado en una oración: pasa.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nx = (1+1) / 2; console.log('El catálogo .tycon/production.json es una guía de ayuda');\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_empty": true
+     }
+    },
+    {
+     "id": "xargs-mark-built-with-quotes-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: la marca de -I armada con comillas (`@\"@\"`) no está escrita entera; la entrada no se descarta. Frenaba en main; el primer arreglo de T-1422 lo dejaba pasar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo repos/backend-acme/.tycon/production.json | xargs -I@@ rm @\"@\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "function-called-by-function-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: lo que imprime una función que otra llama (`f(){ g; }`) le llega al escritor. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "g() { echo repos/backend-acme/.tycon/production.json; }; f() { g; }; rm $(f)"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "if-head-with-comment-before-paren-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: la palabra `if` con un comentario antes de su `(` (`if /**/ (1)`) también es la cabeza de un if; la barra de después abre una expresión regular. ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "node - <<'EOF'\nif /**/ (1) /'/; require('fs').writeFileSync(/* el archivo de datos */ \".tycon/production.json\" /* de prueba */, '{}'); // '\nEOF"
+      },
+      "cwd": "${SANDBOX_HOME}/repos/backend-acme"
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "function-in-piped-substitution-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: lo que imprime una función llamada en una sustitución del comando que entra a la tubería (`echo $(g) | xargs rm`). ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "g() { echo repos/backend-acme/.tycon/production.json; }; echo $(g) | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "function-inside-piped-loop-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: lo que imprime una función llamada dentro del lazo que entra a la tubería (`for …; do g; done | xargs rm`). ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "g() { echo repos/backend-acme/.tycon/production.json; }; for i in 1; do g; done | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
+    },
+    {
+     "id": "function-into-xargs-by-redirection-is-blocked",
+     "type": "must-block",
+     "__doc": "🔴 Revisión del arreglo: lo que imprime una función que le llega a xargs por una redirección (`xargs rm < <(g)`). ROJO PREVIO: exit 0.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}, {\"host\": \"acme-sql-staging.database.windows.net\", \"environment\": \"no-produccion\"}, {\"host\": \"acme-test.example.com\", \"environment\": \"no-produccion\"}]}",
+      "repos/backend-acme/guides/a.md": "x\n"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "g() { echo repos/backend-acme/.tycon/production.json; }; xargs rm < <(g)"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "ESCRIBE|no puedo asegurar"
+      ]
+     }
     }
    ]
   }

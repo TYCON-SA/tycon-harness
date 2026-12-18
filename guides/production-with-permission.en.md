@@ -834,14 +834,26 @@ stopping it. That is why the brake builds each name the way the shell will build
   folder, the program `xargs` runs counts as a write on it. A reader (`cat`, `jq`) passes. An
   interpreter (`python3`, `node`…) stops even if its program only reads, because it runs code the brake does not see
   (`python3 -c` loads a `json.py` from the folder before the real one); the reason does not say it writes: it says
-  it cannot guarantee it only reads, and suggests `jq` or the reading tool.
+  it cannot guarantee it only reads, and suggests `jq` or the reading tool. What it receives is split the way
+  `xargs` splits it: on blanks and without the quotes or backslashes of what it read; with `-0`, on the null
+  character; with `-d`, on that character; with `-I`, by line (and if the command does not use the marker, written
+  whole and without quotes, backslashes or variables that could build it, what was read does not reach it). It also reads the file of `-a <(…)`. `parallel` receives the data in `{}` (and `{.}`,
+  `{/}`…) even without `:::`, in the folder of `--wd`, and the file `--tmpl` builds with the data is a write.
 - **`find`** that deletes (`-delete`) or runs a program that writes: since it goes down into subfolders, it is judged
   when it starts in the protected folder, in one that contains it (`~`, `~/.claude`, a repo) or in an
   unknown one. To know whether a folder contains repos with a catalog it looks at up to 5,000 subfolders; with more, or
   if it cannot read it, it stops as «un nombre que el freno no sabe leer como el shell» ("a name the brake cannot read
   the way the shell does").
 - **Substitutions**: a `$(…)` in the arguments of a program that writes stops if its text names the
-  protected folder.
+  protected folder. What a `find` prints in a substitution or in the pipeline of a `read`
+  (`rm $(find . -name …)`, `find … | while read f; do rm "$f"; done`) is judged with the `find` rules, and what a
+  function it calls prints (`rm $(f)`), with its body and those of the functions that one calls.
+- **Functions and traps**: a call to a function runs its body with the variables of that moment, also in
+  `( f )`, `{ f; }`, `$(f)`, from another function and with what reaches it through `<<<`, `< <(…)` or a pipe. The
+  text of a `trap` is judged when it is set and again at the end of the command, with the variables of then.
+- **Limits**: what the brake does not finish reading (more than 256 functions or 64 distinct calls, a `parallel` with more than 64
+  jobs, a loop of more than 64 commands that feeds a pipe, more than 16 traps) is not dropped: it is judged as an
+  unread text, which stops if it names something in scope.
 - **`for` loops**: the words of `for f in <palabras>` are not written; they go into the variable and are judged where
   they are used. `for f in $(ls ~/.claude/.tycon-pipeline/*.json); do cat "$f"; done` passes; with `rm "$f"` inside, it stops.
 - **Wildcards and hidden folders**: as in the shell, a wildcard that does not start with a dot (`*-*`, `$ID-*`) does not
