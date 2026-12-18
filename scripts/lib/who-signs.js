@@ -66,7 +66,7 @@ function repoDeLaSesion({ repo, sesion, destino, cwd = null, casa } = {}) {
  */
 function suspensionDe({ perfil, casa, env, arnes, ahora } = {}) {
   const S = SUS();
-  let s = { activa: false };
+  let s;
   try { s = perfil ? S.vigente(perfil() || {}, ahora) : S.soloDelPerfil({ env, home: casa, arnes, ahora }); } catch (_) { s = { activa: false }; }
   if (!perfil || casa) { try { s = S.juntar(s, S.deLaLlave({ home: casa, ...(ahora ? { ahora } : {}) })); } catch (_) { /* sin llave legible */ } }
   return s;

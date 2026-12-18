@@ -61,7 +61,7 @@ function carga(texto, base) {
   if (new RegExp(`(?:\\brequire\\s*\\(|\\bimport\\b)[^;]{0,300}?${ruta}`).test(t)) return true;
   const guardadas = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=[^;]{0,300}?${ruta}`, 'g');
   for (const m of t.matchAll(guardadas)) {
-    if (new RegExp(`\\brequire\\s*\\(\\s*${m[1].replace(/\$/g, '\\$')}\\s*\\)`).test(t)) return true;
+    if (new RegExp(`\\brequire\\s*\\(\\s*${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\)`).test(t)) return true;
   }
   return false;
 }
