@@ -61,6 +61,7 @@
 /scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
+/scripts/ci/check-escape-expiry.js @TYCON-SA/harness-owners
 /scripts/ci/check-frozen-pending.js @TYCON-SA/harness-owners
 /scripts/ci/check-product-parity.js @TYCON-SA/harness-owners
 /scripts/ci/check-profile-only.js @TYCON-SA/harness-owners
@@ -474,6 +475,7 @@
 /scripts/site/views.js @TYCON-SA/harness-owners
 /scripts/site/when.js @TYCON-SA/harness-owners
 /scripts/tests/fixtures/internal-history-allowed.json @TYCON-SA/harness-owners
+/scripts/tests/suites-unlisted.json @TYCON-SA/harness-owners
 /scripts/tools/background-stall.js @TYCON-SA/harness-owners
 /scripts/tools/branch-approval.js @TYCON-SA/harness-owners
 /scripts/tools/context-budget.js @TYCON-SA/harness-owners

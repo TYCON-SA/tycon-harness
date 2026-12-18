@@ -131,6 +131,10 @@ const i = a.indexOf('--json');
 if (i >= 0) fs.writeFileSync(a[i + 1], JSON.stringify({ results: {} }));
 JS
   fake_js "${r}/scripts/publishing/spanish-names.js" spanish-names
+  # los escapes vencen: anota la llamada; las variantes escape* le ponen su salida y su exit
+  printf '%s\n' "require('fs').appendFileSync('.calls', 'escape-expiry ' + process.argv.slice(2).join(' ') + '\\n');" \
+    "const fs = require('fs'); if (fs.existsSync('escape-expiry-out')) { process.stdout.write(fs.readFileSync('escape-expiry-out', 'utf8')); process.exit(Number(fs.readFileSync('escape-expiry-exit', 'utf8'))); }" \
+    > "${r}/scripts/ci/check-escape-expiry.js"
   fake_js "${r}/scripts/publishing/detector.js" detector
   # la máquina limpia: imprime además las dos variables de su modo público
   printf '%s\n' 'echo "clean-machine $*" >> .calls' \
@@ -252,8 +256,8 @@ has "T21 (d) el archivo de cada suite trae SU salida" "${R}.ci/agent-skills-suit
 variant green9
 ( cd "${T}/elsewhere" && TYCON_SKILLS_DIR="${T}/no-skills" bash "${SCRIPT}" --root "${R}" --range 'HEAD~1...HEAD' --clean-machine ) > "${R}.out" 2>&1; RC=$?
 is "T21 (d) todo verde con --range y --clean-machine sale 0" 0 "${RC}"
-is "T21 (d) los quince pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
-is "T21 (d) el resumen cuenta los quince" "✅ public-ci: 15 pasos verdes" "$(tail -n 1 "${R}.out")"
+is "T21 (d) los dieciséis pasos, en orden" "${SEVEN} bench-copied-deps fix-reproduces escape-expiry spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T21 (d) el resumen cuenta los dieciséis" "✅ public-ci: 16 pasos verdes" "$(tail -n 1 "${R}.out")"
 has "T21 (d) bench-copied-deps sin su guion lo dice como aviso del pedido y sigue verde" "${R}.out" "::warning::⚠️ bench-copied-deps: no pude medir: falta scripts/ci/bench-copied-deps.js"
 is "T21 (d) el freno de nombres recibe el rango, el pre-commit ve lo que trae el rango sobre la base, y la máquina limpia va al final" \
   "spanish-names --range HEAD~1...HEAD|repo-lint head=base staged=build/check.js version.json |clean-machine |" \
@@ -404,7 +408,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 14 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 15 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
@@ -544,17 +548,30 @@ variant fixmissing; ( cd "${R}" && lab_git commit -q --amend -m "fix(algo): un a
 is "T29 un arreglo sin la herramienta sale 0" 0 "${RC}"
 has "T29 …lo dice como aviso del pedido" "${R}.out" "::warning::⚠️ fix-reproduces: no pude medir: falta scripts/tools/fails-on-base.js"
 has "T29 …y el paso sigue verde" "${R}.out" "✅ public-ci: fix-reproduces ("
+# T30 · escape-expiry (T-1484, T-1572): con --range recibe el rango; su aviso sube al pedido y su rojo es rojo
+variant escapes; run_ci --range 'HEAD~1...HEAD'
+has "T30 escape-expiry recibe el rango" "${R}/.calls" "escape-expiry --range HEAD~1...HEAD"
+variant escapewarn; printf '⚠️ escape-expiry: variable TYCON_A: vence pronto\n' > "${R}/escape-expiry-out"; printf '0' > "${R}/escape-expiry-exit"; commit_all "escape por vencer"
+run_ci --range 'HEAD~1...HEAD'
+has "T30 …el aviso de un escape por vencer sube como aviso del pedido" "${R}.out" "::warning::⚠️ escape-expiry: variable TYCON_A: vence pronto"
+has "T30 …y el paso sigue verde" "${R}.out" "✅ public-ci: escape-expiry ("
+variant escapered; printf '❌ escape-expiry: variable TYCON_A: venció\n' > "${R}/escape-expiry-out"; printf '1' > "${R}/escape-expiry-exit"; commit_all "escape vencido"
+run_ci --range 'HEAD~1...HEAD'
+is "T30 un escape vencido sale 1" 1 "${RC}"
+has "T30 …y el paso es rojo" "${R}.out" "❌ public-ci: escape-expiry — rojo (exit 1)"
+variant escapenorange; run_ci
+lacks "T30 sin --range no corre" "${R}/.calls" "escape-expiry"
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # T24 (a) · la corrida partida (TYCON_PUBLIC_CI_PART): checks + el banco + las partes de las suites = la corrida entera
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ELEVEN="${SEVEN} bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine"
+ELEVEN="${SEVEN} bench-copied-deps fix-reproduces escape-expiry spanish-names repo-lint version clean-machine"
 variant partchecks; export TYCON_PUBLIC_CI_PART=checks; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte checks, todo verde, sale 0" 0 "${RC}"
-is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate lint suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
+is "T24 (a) la parte checks corre todos los pasos menos las portables y el banco, en orden" "node-check build-check build-generate lint suites-coverage agent-skills-suites control-size bench-copied-deps fix-reproduces escape-expiry spanish-names repo-lint version clean-machine" "$(steps_of "${R}.out")"
 lacks "T24 (a) …y no llama a las portables" "${R}/.calls" "portable-suites"
 lacks "T24 (a) …ni al banco" "${R}/.calls" "controls-bench"
 has "T24 (a) …y lo dice al arrancar" "${R}.out" "public-ci: parte checks — todos los pasos menos portable-suites y controls-bench"
-is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 13 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
+is "T24 (a) el resumen dice que es sólo una parte" "✅ public-ci: 14 pasos verdes (sólo la parte checks)" "$(tail -n 1 "${R}.out")"
 STEPS_CHECKS="$(steps_of "${R}.out")"
 variant partbench; export TYCON_PUBLIC_CI_PART=controls-bench; run_ci --range 'HEAD~1...HEAD' --clean-machine; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) la parte del banco, todo verde, sale 0" 0 "${RC}"

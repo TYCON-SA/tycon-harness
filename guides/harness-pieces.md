@@ -122,6 +122,7 @@ En [pieces/ci.md](pieces/ci.md):
 - [scripts/tools/test-changed.js](pieces/ci.md#scriptstoolstest-changedjs)
 - [scripts/tools/ready-to-queue.js](pieces/ci.md#scriptstoolsready-to-queuejs)
 - [scripts/ci/check-branch-rules.js](pieces/ci.md#scriptscicheck-branch-rulesjs)
+- [scripts/ci/check-escape-expiry.js](pieces/ci.md#scriptscicheck-escape-expiryjs)
 
 ## Las bibliotecas del pipeline
 
