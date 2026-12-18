@@ -199,3 +199,93 @@ test('T9 la marca «no es pauta» saca del censo las reglas de su párrafo, y s�
   const p = spawnSync(process.execPath, [TOOL, '--root', r], { encoding: 'utf8' });
   assert.match(p.stdout, /no cuentan: 2 marcadas «no es pauta» en su guía/);
 });
+
+test('T10 la zona de los comentarios: cuenta las reglas de los comentarios del código, no las de las cadenas ni las del código', (t) => {
+  const r = arbol(t, {
+    'scripts/hooks/push-guard.js': [
+      '#!/usr/bin/env node',
+      '/**',
+      ' * push-guard.js — el freno de los empujes.',
+      ' * Nunca deja empujar a main.',
+      ' * Sale 0 y nunca frena lo que no es un empuje.',
+      ' */',
+      "const aviso = 'nunca en una cadena';",
+      'const siempre = 1; // casi siempre llega vacío',
+      '',
+    ].join('\n'),
+    'scripts/ci/check.sh': '#!/usr/bin/env bash\n# SIEMPRE corre en la CI\necho "nunca en el código"\n',
+    'scripts/tests/push-guard.test.js': '// cada caso arma su casa y siempre la borra\n',
+    'scripts/tools/README.md': 'Nunca se cuenta un markdown de una carpeta de código.\n',
+    'guides/a.md': 'Nunca empujes a main.\n',
+  });
+  const { censoDeComentarios } = require(TOOL);
+  const c = censoDeComentarios(r);
+  assert.strictEqual(c.zona, 'comment');
+  assert.strictEqual(c.archivos, 3, 'los tres archivos de código; ni el markdown ni la guía');
+  assert.strictEqual(c.reglas, 4, JSON.stringify(c.detalle, null, 1));
+  assert.ok(!c.detalle.some((x) => /cadena|código|casi siempre|markdown|empujes/.test(x.regla)), 'ni la cadena, ni el código, ni la forma que no es absoluta, ni el markdown');
+  const de = (fragmento) => c.detalle.find((x) => x.regla.includes(fragmento));
+  assert.strictEqual(de('deja empujar').marcada, true, 'al principio de la oración');
+  assert.strictEqual(de('nunca frena').marcada, false, 'a mitad de la oración');
+  assert.strictEqual(de('corre en la CI').marcada, true, 'en mayúsculas');
+  assert.strictEqual(de('deja empujar').linea, 4, 'el renglón de la oración, no el del principio del párrafo');
+  assert.strictEqual(de('nunca frena').linea, 5);
+  assert.deepStrictEqual(c.porTipo, { freno: { reglas: 3, marcadas: 2 }, prueba: { reglas: 1, marcadas: 0 } });
+  assert.deepStrictEqual(c.porArchivo.map((a) => [a.archivo, a.reglas]), [['scripts/hooks/push-guard.js', 2], ['scripts/ci/check.sh', 1], ['scripts/tests/push-guard.test.js', 1]]);
+});
+
+test('T11 la zona de los comentarios por consola: el resumen, el informe, una zona que no existe y «no medido» sin código', (t) => {
+  const r = arbol(t, { 'scripts/hooks/a.js': '// Nunca frena dos veces.\n// El informe sale siempre.\n' });
+  const correr = (...args) => spawnSync(process.execPath, [TOOL, '--root', r, ...args], { encoding: 'utf8' });
+
+  const res = correr('--zone', 'comment');
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.match(res.stdout, /censo de reglas en los comentarios del código: 2 oraciones/);
+  assert.match(res.stdout, /por carpeta: freno 2 \(1 marcadas\)/);
+  assert.match(res.stdout, /los que más tienen: scripts\/hooks\/a\.js 2/);
+
+  const md = path.join(r, 'informe.md');
+  assert.strictEqual(correr('--zone', 'comment', '--md', md).status, 0);
+  const texto = fs.readFileSync(md, 'utf8');
+  assert.match(texto, /\| `scripts\/hooks\/a\.js` \| 2 \| 1 \|/);
+  assert.match(texto, /\| `scripts\/hooks\/a\.js:1` \| Nunca frena dos veces\. \|/);
+
+  const json = JSON.parse(correr('--zone', 'comment', '--json').stdout);
+  assert.strictEqual(json.reglas, 2);
+
+  const otra = correr('--zone', 'codigo');
+  assert.strictEqual(otra.status, 2);
+  assert.match(otra.stderr, /NO MEDIDO: no conozco la zona «codigo»/);
+
+  const vacio = arbol(t, { 'guides/a.md': 'Nunca empujes.\n' });
+  const sinCodigo = spawnSync(process.execPath, [TOOL, '--root', vacio, '--zone', 'comment'], { encoding: 'utf8' });
+  assert.strictEqual(sinCodigo.status, 2, 'sin código no es «cero reglas»');
+  assert.match(sinCodigo.stderr, /NO MEDIDO: no hay archivos de código/);
+});
+
+test('T12 la zona de los comentarios sobre el arnés de verdad mide', () => {
+  const { censoDeComentarios } = require(TOOL);
+  const c = censoDeComentarios(ROOT);
+  assert.ok(c.archivos > 100, `archivos de código: ${c.archivos}`);
+  assert.ok(c.reglas > 0 && c.marcadas <= c.reglas);
+  assert.ok(c.porTipo.freno && c.porTipo.freno.reglas > 0, 'los ganchos y la CI tienen reglas en sus comentarios');
+});
+
+test('T13 la zona de los comentarios: un comentario al final de un renglón con código es una regla sola', (t) => {
+  const r = arbol(t, {
+    'scripts/hooks/a.js': [
+      'const a = 1; // nunca vacío',
+      'const b = 2; // siempre un número',
+      '// Nunca frena dos veces',
+      '// y sigue en este renglón.',
+      'x(); /* siempre con su motivo */',
+      '',
+    ].join('\n'),
+    'scripts/ci/b.sh': 'x=1 # nunca vacío\ny=2 # siempre un número\n# Nunca lo apaga\n',
+  });
+  const { censoDeComentarios } = require(TOOL);
+  const c = censoDeComentarios(r);
+  const de = (archivo) => c.detalle.filter((x) => x.archivo === archivo).map((x) => [x.linea, x.regla]);
+  assert.deepStrictEqual(de('scripts/hooks/a.js'), [[1, 'nunca vacío'], [2, 'siempre un número'], [3, 'Nunca frena dos veces y sigue en este renglón.'], [5, 'siempre con su motivo']]);
+  assert.deepStrictEqual(de('scripts/ci/b.sh'), [[1, 'nunca vacío'], [2, 'siempre un número'], [3, 'Nunca lo apaga']]);
+});

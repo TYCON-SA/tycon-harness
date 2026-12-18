@@ -38,12 +38,22 @@
  * INDEX.md, story-format.md y todo CLAUDE.md o AGENTS.md del árbol. Sin las traducciones (`.en.md`). `--extra <archivo>` suma otro (un CLAUDE.md de la
  * máquina, por ejemplo), y se puede repetir.
  *
+ * LA ZONA DE LOS COMENTARIOS (`--zone comment`). Las cabeceras de los guiones también dicen «nunca» y «siempre», y el
+ * agente que las lee las toma como regla. Con esta zona el censo cuenta las mismas oraciones dentro de los comentarios
+ * del código de las carpetas de código (scripts/, skills/, integrations/, …): los lee el lector de comentarios de
+ * scripts/publishing/internal-history.js, que deja afuera las cadenas y el código. Cuenta las marcadas aparte y las
+ * parte por el tipo de la carpeta (freno, prueba, revisor, herramienta), con los archivos que más tienen. Sólo cuenta:
+ * no busca qué hace cumplir cada una, porque un comentario describe el código que tiene al lado, y con el número se
+ * decide si vale una poda. `--extra` no aplica a esta zona.
+ *
  * Uso:
  *   node scripts/tools/unenforced-rules.js                 # el resumen
  *   node scripts/tools/unenforced-rules.js --json          # todo, en JSON
  *   node scripts/tools/unenforced-rules.js --md <archivo>  # escribe el informe en markdown
- *   [--root <carpeta>] [--extra <archivo>]…
- * Salida: 0 medido (es un censo: no frena por lo que encuentra) · 2 no se pudo medir (sin raíz o sin ninguna guía).
+ *   node scripts/tools/unenforced-rules.js --zone comment  # las reglas en los comentarios del código (con --json o --md)
+ *   [--root <carpeta>] [--extra <archivo>]… [--zone prose|comment]
+ * Salida: 0 medido (es un censo: no frena por lo que encuentra) · 2 no se pudo medir (sin raíz, sin ninguna guía o
+ * ningún archivo de código, o una zona que no existe).
  *
  * Casos: scripts/tests/unenforced-rules.test.js
  */
@@ -66,13 +76,14 @@ const MARCADA = /(^[\s\-*+>#|\d.)\p{Extended_Pictographic}\uFE0F]*([Nn]unca|[Ss]
 const RAICES_DE_CODIGO = ['scripts', 'skills', 'integrations', 'adapters', 'build', 'packs', 'agents', 'mods', 'pipelines', '.githooks'];
 
 function opciones(argv) {
-  const o = { root: path.resolve(__dirname, '..', '..'), json: false, md: null, extra: [] };
+  const o = { root: path.resolve(__dirname, '..', '..'), json: false, md: null, extra: [], zone: 'prose' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') o.json = true;
     else if (a === '--root') o.root = path.resolve(argv[++i] || '');
     else if (a === '--md') o.md = argv[++i] || null;
     else if (a === '--extra') o.extra.push(path.resolve(argv[++i] || ''));
+    else if (a === '--zone') o.zone = argv[++i] || '';
     else if (a === '-h' || a === '--help') o.help = true;
   }
   return o;
@@ -282,6 +293,107 @@ function resumen(c) {
   ].join('\n');
 }
 
+const ZONAS = ['prose', 'comment'];
+const recorte = (o) => (o.length > 240 ? o.slice(0, 237) + '…' : o);
+
+/**
+ * Las reglas dentro de los comentarios del código (`--zone comment`): cada archivo de código de las carpetas de código,
+ * leído con `commentsOf` (un texto con las mismas líneas y sólo el texto de los comentarios). Un párrafo son los
+ * renglones seguidos con comentario; sus oraciones con «nunca» o «siempre» se cuentan como en las guías, cada una con su
+ * renglón. Un comentario al final de un renglón con código es un párrafo solo: el del renglón de al lado habla de otra
+ * línea.
+ */
+function censoDeComentarios(root) {
+  const ih = require(path.join(__dirname, '..', 'publishing', 'internal-history.js'));
+  const relDe = (abs) => path.relative(root, abs).split(path.sep).join('/');
+  const reglas = [];
+  let archivos = 0;
+  for (const raiz of RAICES_DE_CODIGO) {
+    for (const abs of recorrer(path.join(root, raiz), (p) => ih.isCodeFile(relDe(p)))) {
+      const rel = relDe(abs);
+      let texto;
+      try { texto = fs.readFileSync(abs, 'utf8'); } catch { continue; }
+      archivos++;
+      const originales = texto.replace(/\r\n?/g, '\n').split('\n');
+      let actual = null;
+      const cerrar = () => {
+        if (actual) {
+          let desde = 0;
+          for (const o of oraciones(actual.texto)) {
+            const en = actual.texto.indexOf(o, desde);
+            if (en >= 0) desde = en + o.length;
+            if (!esRegla(o)) continue;
+            // el renglón de la oración: el del último tramo que empieza antes que ella
+            const tramo = en < 0 ? actual.tramos[0] : actual.tramos.filter((x) => x.desde <= en).pop();
+            reglas.push({ archivo: rel, linea: tramo.linea, regla: recorte(o), marcada: MARCADA.test(o), tipo: tipoDe(rel) });
+          }
+        }
+        actual = null;
+      };
+      ih.commentsOf(texto, rel).split('\n').forEach((l, i) => {
+        const t = l.trim();
+        if (!t) { cerrar(); return; }
+        const original = originales[i] || '';
+        const antes = original.slice(0, Math.max(0, original.lastIndexOf(t)));
+        // el comentario va al final del renglón si antes hay algo que no son marcas de comentario ni blancos
+        const alFinal = !/^(?:\/\/|\/\*|\*|#|<!--|\s)*$/.test(antes);
+        if (alFinal) cerrar();
+        if (actual) {
+          actual.tramos.push({ linea: i + 1, desde: actual.texto.length + 1 });
+          actual.texto += ` ${t}`;
+        } else actual = { tramos: [{ linea: i + 1, desde: 0 }], texto: t };
+        if (alFinal) cerrar();
+      });
+      cerrar();
+    }
+  }
+  const porTipo = {};
+  const porArchivo = new Map();
+  for (const r of reglas) {
+    porTipo[r.tipo] = porTipo[r.tipo] || { reglas: 0, marcadas: 0 };
+    porTipo[r.tipo].reglas++;
+    if (r.marcada) porTipo[r.tipo].marcadas++;
+    const a = porArchivo.get(r.archivo) || { archivo: r.archivo, reglas: 0, marcadas: 0 };
+    a.reglas++;
+    if (r.marcada) a.marcadas++;
+    porArchivo.set(r.archivo, a);
+  }
+  return {
+    zona: 'comment',
+    archivos,
+    archivosConReglas: porArchivo.size,
+    reglas: reglas.length,
+    distintas: new Set(reglas.map((r) => r.regla.toLowerCase().replace(/\s+/g, ' '))).size,
+    marcadas: reglas.filter((r) => r.marcada).length,
+    porTipo,
+    porArchivo: [...porArchivo.values()].sort((x, y) => y.reglas - x.reglas || y.marcadas - x.marcadas || x.archivo.localeCompare(y.archivo)),
+    detalle: reglas,
+  };
+}
+
+const TIPOS = ['freno', 'prueba', 'revisor', 'herramienta'];
+
+function resumenDeComentarios(c) {
+  const tipos = TIPOS.filter((t) => c.porTipo[t]).map((t) => `${t} ${c.porTipo[t].reglas} (${c.porTipo[t].marcadas} marcadas)`).join(' · ');
+  const top = c.porArchivo.slice(0, 10).map((a) => `${a.archivo} ${a.reglas}`).join(', ');
+  return [
+    `censo de reglas en los comentarios del código: ${c.reglas} oraciones con «nunca» o «siempre» (${c.distintas} distintas) en ${c.archivosConReglas} de ${c.archivos} archivos de código`,
+    `  marcadas como regla (mayúsculas, negrita o al principio): ${c.marcadas}`,
+    `  por carpeta: ${tipos || 'ninguna'}`,
+    `  los que más tienen: ${top || 'ninguno'}`,
+    'es un censo: no dice cuáles hace cumplir el código que tienen al lado',
+  ].join('\n');
+}
+
+function markdownDeComentarios(c, root) {
+  const tapar = tapador(nombresDeIntegraciones(root));
+  const out = ['## Por archivo', '', '| Archivo | Reglas | Marcadas |', '|---|---:|---:|'];
+  for (const a of c.porArchivo) out.push(`| \`${tapar(a.archivo)}\` | ${a.reglas} | ${a.marcadas} |`);
+  out.push('', '## Las marcadas como regla', '', '| Dónde | Regla |', '|---|---|');
+  for (const r of c.detalle.filter((x) => x.marcada)) out.push(`| \`${tapar(r.archivo)}:${r.linea}\` | ${celda(tapar(r.regla))} |`);
+  return out.join('\n') + '\n';
+}
+
 /**
  * Las guías de integración se cuentan en una sola fila y sus reglas no se listan, y en las demás se tapa el nombre de
  * cada integración: el informe vive en el núcleo, que no nombra herramientas ni plataformas. Los nombres salen de los
@@ -350,12 +462,27 @@ function markdown(c, root) {
 if (require.main === module) {
   const o = opciones(process.argv.slice(2));
   if (o.help) {
-    console.log('uso: unenforced-rules.js [--root <carpeta>] [--extra <archivo>]… [--json | --md <archivo>]');
+    console.log('uso: unenforced-rules.js [--root <carpeta>] [--extra <archivo>]… [--zone prose|comment] [--json | --md <archivo>]');
     process.exit(0);
+  }
+  if (!ZONAS.includes(o.zone)) {
+    console.error(`⛔ censo de reglas — NO MEDIDO: no conozco la zona «${o.zone}» (son ${ZONAS.join(' y ')})`);
+    process.exit(2);
   }
   if (!fs.existsSync(o.root)) {
     console.error(`⛔ censo de reglas — NO MEDIDO: no existe la raíz ${o.root}`);
     process.exit(2);
+  }
+  if (o.zone === 'comment') {
+    const c = censoDeComentarios(o.root);
+    if (!c.archivos) {
+      console.error(`⛔ censo de reglas — NO MEDIDO: no hay archivos de código en ${o.root}`);
+      process.exit(2);
+    }
+    if (o.json) console.log(JSON.stringify(c, null, 2));
+    else console.log(resumenDeComentarios(c));
+    if (o.md) fs.writeFileSync(o.md, markdownDeComentarios(c, o.root));
+    process.exit(0);
   }
   const c = censo(o.root, o.extra);
   if (!c.archivos) {
@@ -367,4 +494,4 @@ if (require.main === module) {
   if (o.md) fs.writeFileSync(o.md, markdown(c, o.root));
 }
 
-module.exports = { censo, resumen, markdown, unidades, oraciones, esRegla, tipoDe };
+module.exports = { censo, resumen, markdown, unidades, oraciones, esRegla, tipoDe, censoDeComentarios, resumenDeComentarios, markdownDeComentarios };

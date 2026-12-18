@@ -455,10 +455,20 @@ function rutasAlcanzadas(v, logHookError, abs) {
     } catch (e) { logHookError(e); }
   }
   if (NOMBRE_SIN_LEER.test(path.basename(abs)) && /[\\/]/.test(String(v)) && !/[$`]/.test(path.dirname(abs))) out.push(path.dirname(abs));
-  // un comodín que zsh expande y este lector no (`**/x`, `x.(js|sh)`): cuenta la carpeta escrita antes de él entera
+  // un comodín que zsh expande y este lector no (`**/x`, `x.(js|sh)`): cuenta la carpeta escrita antes de él entera. Si
+  // esa carpeta trae otro comodín (`dir/*/**/x`), cuentan las que nombra en el disco: escrita tal cual no existe y lo de
+  // adentro no se vería (T-1396). Con más de las que se miran, la de antes del primer comodín, entera
   const partes = abs.split(path.sep);
   const i = partes.findIndex((p) => /\*\*|\([^()]*\|[^()]*\)/.test(p));
-  if (i >= 0) out.push(partes.slice(0, i).join(path.sep) || path.sep);
+  if (i >= 0) {
+    const antes = partes.slice(0, i).join(path.sep) || path.sep;
+    out.push(antes);
+    if (/[*?[]/.test(antes)) {
+      const aviso = {};
+      try { out.push(...expandirComodin(antes, path.sep, aviso, { ocultos: false })); } catch (e) { logHookError(e); aviso.recortado = true; }
+      if (aviso.recortado) out.push(partes.slice(0, partes.findIndex((p) => /[*?[]/.test(p))).join(path.sep) || path.sep);
+    }
+  }
   return out;
 }
 

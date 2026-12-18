@@ -77,6 +77,7 @@
 /scripts/ci/legacy-options.js @TYCON-SA/harness-owners
 /scripts/ci/legacy-options.sh @TYCON-SA/harness-owners
 /scripts/ci/lint-baseline.js @TYCON-SA/harness-owners
+/scripts/ci/modeled-files.js @TYCON-SA/harness-owners
 /scripts/ci/neutrality-allowlist.json @TYCON-SA/harness-owners
 /scripts/ci/new-quality-findings.js @TYCON-SA/harness-owners
 /scripts/ci/npm-package-version.js @TYCON-SA/harness-owners
@@ -100,6 +101,7 @@
 /scripts/ci/windows-pr.js @TYCON-SA/harness-owners
 /scripts/ci/windows-rehearsal.js @TYCON-SA/harness-owners
 /scripts/controls-bench/advisor-runner.js @TYCON-SA/harness-owners
+/scripts/controls-bench/detach-hook.js @TYCON-SA/harness-owners
 /scripts/controls-bench/guide-runner.js @TYCON-SA/harness-owners
 /scripts/controls-bench/hook-debt.json @TYCON-SA/harness-owners
 /scripts/controls-bench/isolation.js @TYCON-SA/harness-owners
@@ -308,6 +310,7 @@
 /scripts/lib/uv-check.js @TYCON-SA/harness-owners
 /scripts/lib/validator-verdict.js @TYCON-SA/harness-owners
 /scripts/lib/vendor/intent-spec/schema.json @TYCON-SA/harness-owners
+/scripts/lib/wait-times.js @TYCON-SA/harness-owners
 /scripts/lib/work-mode-choice.js @TYCON-SA/harness-owners
 /scripts/lib/work-mode-gate.js @TYCON-SA/harness-owners
 /scripts/lib/work-modes.js @TYCON-SA/harness-owners

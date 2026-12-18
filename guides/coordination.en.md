@@ -187,7 +187,12 @@ copy sweep does not remove the copy of a session stopped in the last 72 hours (`
 changes that on the machine). If its folder is a slot, it takes it again in its name before launching
 it: if it had released it, it keeps working there, and free it would be given to another session. If another session
 already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
-`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
+`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. `--model <model>` resumes it with another model
+(for example, when the one it had ran out), with `claude --bg --resume` and `--model` changed, because `respawn` repeats
+the old one. Resumed, it comes back with another session number, and what was in the old one's name passes to the new
+one: `relaunch` names it successor of its short path (it adopts it with `marker.js adhoc adopt`, with the signature the
+owner already gave) and hands it its turn reservation. An owner's click does not pass: it was for the old session, and
+the new one asks for the box again (T-1553). The same holds when it resumes it with another mode. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
@@ -1166,6 +1171,11 @@ passes still counts.
 stop it, it still records the green run, says «las pruebas pasaron, pero…» with the reason and exits 1. Fix it before
 asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
 test that stops new platform names in the core.
+
+**On a high-risk short path, Fable reviews first.** In the harness repo, Fable's review runs before the reviewers and
+the pass, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
+saved without another round of reviewers and pass. A later fix in another lane, once the first one is saved, is measured
+from what was already reviewed, even if the pass left its paperwork uncommitted in the folder.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is

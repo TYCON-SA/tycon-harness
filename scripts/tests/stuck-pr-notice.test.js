@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // stuck-pr-notice.test.js — el aviso de arranque de los pedidos trabados (scripts/hooks/stuck-pr-notice.js): corre el
 // guion real, en un repo del arnés de mentira, contra el az de mentira (scripts/tests/lib/fake-az.sh), con una casa y un
 // árbol temporales. El reloj se prueba escribiendo el estado guardado con `vistoDesde` de hace 61 minutos.

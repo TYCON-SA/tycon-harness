@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * bash-write-variables.test.js — variables del comando en la puerta de la consola (T5-T9).
  *
@@ -341,12 +342,36 @@ test('T39 BashWrite_CuentaCerca_NoDejaSinResolverLaRutaLiteral', () => {
     assert.equal(uno('SP=/tmp/x; x=$(echo a | sed s/\\(//); SP=src; cat > $SP/a.cs').abs, '/repo/src/a.cs');
   });
   // con un contador en cada renglón, la lectura de las cuentas crece lineal (por cada destino se leían de nuevo todas
-  // las asignaciones, y por cada cuenta se recorrían todas: al cubo)
-  const contadores = (n) => `n=0; D=/tmp/x\n${Array.from({ length: n }, (_, i) => `n=$((n+1)); echo ok > $D/r${i}.txt`).join('\n')}`;
+  // las asignaciones, y por cada cuenta se recorrían todas: al cubo). Y por cada destino se volvía a leer el comando
+  // entero: sus heredocs, sus comillas, dónde aparece el destino, la copia de las asignaciones, el gemelo de cada nombre
+  // (T-1450: 400, 800 y 1600 renglones tardaban 0,2, 0,8 y 2,9 s). Ocho veces más renglones: lineal da unas 8 veces,
+  // cuadrático 64. La menor de tres medidas, cada una con un texto que el lector no vio (recuerda el último comando)
+  const contadores = (n, k) => `n=0; D=/tmp/x${k}\n${Array.from({ length: n }, (_, i) => `n=$((n+1)); echo ok > $D/r${i}.txt`).join('\n')}`;
   const ms = (cmd) => { const t = process.hrtime.bigint(); bash.destinosResueltos(cmd, '/repo', 'linux'); return Number(process.hrtime.bigint() - t) / 1e6; };
-  const chico = ms(contadores(100));
-  const grande = ms(contadores(400));
-  assert.ok(grande < chico * 12 + 150, `cuatro veces más renglones no tarda 16 ni 64 veces más: ${chico.toFixed(0)} ms y ${grande.toFixed(0)} ms`);
+  const menor = (n) => Math.min(...[1, 2, 3].map((k) => ms(contadores(n, `${n}-${k}`))));
+  const chico = menor(200);
+  const grande = menor(1600);
+  assert.ok(grande < chico * 24 + 100, `ocho veces más renglones no tarda 64 veces más: ${chico.toFixed(0)} ms y ${grande.toFixed(0)} ms`);
+});
+
+// T-1450: en un comando largo, dónde aparece cada destino sale de un índice de pedazos de cuatro letras y no de recorrer
+// el texto entero por cada uno. Tiene que dar lo mismo que la búsqueda de siempre: el mismo destino en dos lugares con
+// valores distintos, uno entre comillas simples, uno escrito adentro de un heredoc, uno que es el comienzo de otro
+test('T39c BashWrite_ComandoLargo_ElIndiceDaLoMismoQueLaBusquedaDeSiempre (T-1450)', () => {
+  const relleno = `true ${'abcd '.repeat(2000)}\n`;
+  const ver = (cmd) => bash.destinosResueltos(cmd, '/repo', 'linux').map((d) => [d.raw, d.abs, d.sinResolver]);
+  for (const cmd of [
+    'D=/tmp/a; echo 1 > $D/f.txt; D=/tmp/b; echo 2 > $D/f.txt',
+    "D=/tmp/a; echo 1 > '$D/f.txt'; echo 2 > $D/g.txt",
+    'D=/tmp/a; cat > $D/f.txt <<EOF\n$D/f.txt\nEOF',
+    'D=/tmp/a; echo $D/ff > $D/f; D=/tmp/b; echo x > $D/ff',
+    'n=0; D=/tmp/x; echo $((++n)); cat > $D/f$n.cs',
+    'D=/tmp/a; echo x > $D/a$D/a; echo y > $D/a',
+  ]) {
+    const corto = ver(cmd);
+    assert.ok(corto.length, cmd);
+    assert.deepEqual(ver(relleno + cmd), corto, `con el índice: ${cmd}`);
+  }
 });
 
 // T28 — imitar al shell no converge; el lector entiende una forma SIMPLE y todo lo
