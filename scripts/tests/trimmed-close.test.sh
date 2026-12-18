@@ -241,6 +241,9 @@ fi
 # 🔴 Primer caso: una story a `review` con evidencia y matriz en orden, pero sin self-audit, no frena
 #    (exit 0); sin esta regla frenaría por ACCOV-C8 (exit 2).
 PC="$SKILLS/tycon-pipeline/scripts/on-pre-commit.js"
+# hallazgos <carpeta de la corrida> — su findings.json con la huella que anota write-findings: sin ella el freno del
+# commit no lo cuenta como constancia de revisión (T-1578)
+hallazgos(){ mkdir -p "$1" && node -e 'const [lib,run]=process.argv.slice(1);const t="[]\n";require("fs").writeFileSync(run+"/findings.json",t);require(lib+"/reported-criticals.js").recordFindingsPrint({stateDir:require(lib+"/state-dir.js").stateDir(require("os").homedir()),runDir:run,text:t})' "$SKILLS/tycon-pipeline/scripts/lib" "$1"; }
 if [ ! -f "$PC" ]; then
   no "T5 NO MEDIDO: no encontré on-pre-commit.js en $SKILLS"
 else
@@ -280,14 +283,14 @@ else
   R="$TMP/t5b"; caso_c8 "$R" review; audit_c8 "$R/.advisors/dod-runtime/9.9-self-audit-iter1.md" --incomplete
   inc=$(correr_pc "$R"); grep -qi 'aviso' "$TMP/pc.err"; winc=$?
   R="$TMP/t5c"; caso_c8 "$R" done
-  mkdir -p "$R/.advisors/pipeline-runs/9.9-20260824-1200" && echo '[]' > "$R/.advisors/pipeline-runs/9.9-20260824-1200/findings.json"
+  hallazgos "$R/.advisors/pipeline-runs/9.9-20260824-1200"
   audit_c8 "$R/.advisors/dod-runtime/9.9-self-audit-iter1.md" A B
   audit_c8 "$R/.advisors/dod-runtime/9.9-self-audit-iter2.md" A B NUEVO; touch -t 209901010000 "$R/.advisors/dod-runtime/9.9-self-audit-iter2.md"
   conv=$(correr_pc "$R"); grep -q 'ACCOV-C10' "$TMP/pc.err"; wconv=$?
   # 🔴 Si al último self-audit le borran la sección de gaps, C10 compararía 0 gaps contra los de la
   #    iteración previa y «convergería»: borrar §3 sería la forma de saltear la convergencia.
   R="$TMP/t5d"; caso_c8 "$R" done
-  mkdir -p "$R/.advisors/pipeline-runs/9.9-20260824-1200" && echo '[]' > "$R/.advisors/pipeline-runs/9.9-20260824-1200/findings.json"
+  hallazgos "$R/.advisors/pipeline-runs/9.9-20260824-1200"
   audit_c8 "$R/.advisors/dod-runtime/9.9-self-audit-iter1.md" A B
   audit_c8 "$R/.advisors/dod-runtime/9.9-self-audit-iter2.md" --incomplete; touch -t 209901010000 "$R/.advisors/dod-runtime/9.9-self-audit-iter2.md"
   sin3=$(correr_pc "$R"); grep -q 'ACCOV-C10' "$TMP/pc.err"; wsin3=$?

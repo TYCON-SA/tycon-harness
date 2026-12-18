@@ -865,7 +865,74 @@ function reportFileStatus({ stateDir, file, nombres, prints }) {
     : { ok: false, motivo: 'no lo escribió el arnés: su texto no tiene la huella de un reporte anotado de esta ejecución (escrito a mano, o cambiado después)' };
 }
 
+// ── La huella de findings.json ─────────────────────────────────────────────────────────────────────────────────────────
+// findings.json lo escribe `pipeline.js write-findings`, y el freno del commit lo toma como constancia de que la historia
+// pasó por los revisores. Al escribirlo, write-findings anota la huella del texto en el registro de críticos, en una
+// carpeta propia por ejecución (`findings-prints/<ejecución>.jsonl`): los lectores de los reportes leen sólo los
+// `.jsonl` de la carpeta de arriba, y la carpeta entera la cuida el freno de escrituras. Uno escrito o cambiado a mano no
+// tiene esa huella y no cuenta (`findingsFileStatus`). La copia del repo de la historia (projectRunToStoryRepo) es el
+// mismo texto en una carpeta con el mismo nombre: vale con la misma huella.
+const FINDINGS_FILE = 'findings.json';
+const FINDINGS_PRINTS_DIR = 'findings-prints';
+const findingsPrintsFile = (stateDir, run) => path.join(registryDir(stateDir), FINDINGS_PRINTS_DIR, `${String(run).replace(/[/\\]/g, '_')}.jsonl`);
+
+/** Anota la huella del findings.json que escribió write-findings en `runDir`. Tira si no puede. */
+function recordFindingsPrint({ stateDir, runDir, text, story }) {
+  const run = path.basename(String(runDir || ''));
+  if (!run) throw new Error('sin carpeta de la ejecución');
+  const file = findingsPrintsFile(stateDir, run);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const line = { ts: new Date().toISOString(), run, story: story ?? null, file: FINDINGS_FILE, hash: hashOf(text) };
+  fs.appendFileSync(file, `${JSON.stringify(line)}\n`, 'utf8');
+  return line;
+}
+
+/**
+ * Las huellas del findings.json de una ejecución: `{ huellas: Set, ilegibles, error? }`. Sin archivo, ninguna. Un archivo
+ * que no se lee va en `error`.
+ */
+function findingsPrints(stateDir, runDir) {
+  const run = path.basename(String(runDir || ''));
+  const huellas = new Set();
+  let r;
+  try { r = readFileLines(findingsPrintsFile(stateDir, run)); } catch (e) {
+    if (e && e.code === 'ENOENT') return { huellas, ilegibles: 0 };
+    return { huellas, ilegibles: 0, error: `no pude leer las huellas de ${FINDINGS_FILE} (${(e && (e.code || e.message)) || e})` };
+  }
+  for (const l of r.lines) if (l && l.run === run && l.hash) huellas.add(l.hash);
+  return { huellas, ilegibles: r.unreadable };
+}
+
+/**
+ * ¿El findings.json de la ejecución lo escribió write-findings? `{ ok, motivo, deAntes? }`. Vale si su texto tiene una
+ * huella anotada para su ejecución. Sin ninguna huella anotada, vale como «de antes» sólo en una ejecución que empezó
+ * antes de que el arnés anotara los informes de los revisores (la misma regla que `reportFileStatus`); en una de ahora,
+ * uno sin huella no lo escribió write-findings.
+ */
+function findingsFileStatus({ stateDir, runDir }) {
+  const file = path.join(String(runDir || ''), FINDINGS_FILE);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    return { ok: false, motivo: e && e.code === 'ENOENT' ? 'no está' : `no pude leerlo (${(e && (e.code || e.message)) || e})` };
+  }
+  if (!text.length) return { ok: false, motivo: 'está vacío' };
+  const p = findingsPrints(stateDir, runDir);
+  if (p.error) return { ok: false, motivo: p.error };
+  if (p.huellas.has(hashOf(text))) return { ok: true, motivo: null };
+  const aMano = 'no lo escribió pipeline.js write-findings: su texto no tiene la huella que anotó para esta ejecución (escrito a mano, o cambiado después)';
+  if (p.huellas.size) return { ok: false, motivo: aMano };
+  if (p.ilegibles) return { ok: false, motivo: `las huellas de ${FINDINGS_FILE} tienen ${p.ilegibles} renglón(es) ilegible(s): no sé si lo escribió write-findings` };
+  const rp = reportPrints(stateDir, runDir);
+  if (rp.error) return { ok: false, motivo: `no pude leer el registro de críticos (${rp.error})` };
+  if (!rp.conArchivo && rp.ilegibles) {
+    return { ok: false, motivo: `el registro de críticos tiene ${rp.ilegibles} renglón(es) ilegible(s): no sé si este ${FINDINGS_FILE} es de antes de las huellas` };
+  }
+  if (!rp.conArchivo && rp.deLaEjecucion) return { ok: true, motivo: null, deAntes: true };
+  return { ok: false, motivo: `${aMano}. Volvé a escribirlo con pipeline.js write-findings` };
+}
+
 module.exports = { recordVerdictChanged, lastVerdict, avisosDeVeredicto, REPORTS_DIR, writeReportFile, reportPrints, reportFileStatus,
+  FINDINGS_FILE, FINDINGS_PRINTS_DIR, recordFindingsPrint, findingsPrints, findingsFileStatus,
   DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
   recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,

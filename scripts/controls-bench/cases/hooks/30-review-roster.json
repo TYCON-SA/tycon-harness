@@ -172,7 +172,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && echo '[]' > .advisors/pipeline-runs/4.2-20260901120000/findings.json",
+            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260901120000');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\"",
             "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/advisor-runs';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-rg.jsonl',JSON.stringify({ts:new Date().toISOString(),advisor:'tycon-plugin-security-basics',model:'opus',repo:process.env.FIXTURE,story:'4.2'})+'\\n')\"",
             "node -e \"const fs=require('fs');fs.writeFileSync('.advisors/pipeline-runs/4.2-20260901120000/review-roster.json',JSON.stringify(Object.assign({version:1,story:'4.2',implementer:{kind:'sesion-principal',session_id:'bench-rg'},reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'}],iterations:1},{})))\""
           ],
@@ -201,7 +201,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && echo '[]' > .advisors/pipeline-runs/4.2-20260901120000/findings.json",
+            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260901120000');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\"",
             "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/advisor-runs';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-rg.jsonl',JSON.stringify({ts:new Date().toISOString(),advisor:'tycon-plugin-security-basics',model:'opus',repo:process.env.FIXTURE,story:'4.2'})+'\\n')\"",
             "node -e \"const fs=require('fs');fs.writeFileSync('.advisors/pipeline-runs/4.2-20260901120000/review-roster.json',JSON.stringify(Object.assign({version:1,story:'4.2',implementer:{kind:'sesion-principal',session_id:'bench-rg'},reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'}],iterations:1},{reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'},{agent:'inventado-a-mano',kind:'subagente'}]})))\""
           ],
@@ -231,7 +231,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && echo '[]' > .advisors/pipeline-runs/4.2-20260901120000/findings.json",
+            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260901120000');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\"",
             "node -e \"const fs=require('fs');fs.writeFileSync('.advisors/pipeline-runs/4.2-20260901120000/review-roster.json',JSON.stringify(Object.assign({version:1,story:'4.2',implementer:{kind:'sesion-principal',session_id:'bench-rg'},reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'}],iterations:1},{})))\""
           ],
           "stdin": {
@@ -259,7 +259,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && echo '[]' > .advisors/pipeline-runs/4.2-20260901120000/findings.json",
+            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260901120000');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\"",
             "node -e \"const fs=require('fs');fs.writeFileSync('.advisors/pipeline-runs/4.2-20260901120000/review-roster.json',JSON.stringify(Object.assign({version:1,story:'4.2',implementer:{kind:'sesion-principal',session_id:'bench-rg'},reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'}],iterations:1},{sin_testigo:'implementado en la desktop, subo desde la notebook'})))\""
           ],
           "stdin": {
@@ -284,7 +284,7 @@
             "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
             "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
             "git add specs/stories/4-2.md",
-            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && echo '[]' > .advisors/pipeline-runs/4.2-20260901120000/findings.json",
+            "mkdir -p .advisors/pipeline-runs/4.2-20260901120000 && node -e \"const l=process.env.SKILLS+'/skills/tycon-pipeline/scripts/lib';const r=require('path').resolve('.advisors/pipeline-runs/4.2-20260901120000');require('fs').writeFileSync(r+'/findings.json','[]');require(l+'/reported-criticals.js').recordFindingsPrint({stateDir:require(l+'/state-dir.js').stateDir(require('os').homedir()),runDir:r,text:'[]'})\"",
             "node -e \"const fs=require('fs');const d=process.env.SANDBOX_HOME+'/.claude/.tycon-pipeline/advisor-runs';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/bench-rg.jsonl',JSON.stringify({ts:new Date().toISOString(),advisor:'tycon-plugin-security-basics',model:'opus',repo:process.env.FIXTURE,story:'4.2'})+'\\n')\"",
             "node -e \"const fs=require('fs');fs.writeFileSync('.advisors/pipeline-runs/4.2-20260901120000/review-roster.json',JSON.stringify(Object.assign({version:1,story:'4.2',implementer:{kind:'sesion-principal',session_id:'bench-rg'},reviewers:[{agent:'tycon-plugin-security-basics',kind:'subagente'}],iterations:1},{sin_testigo:'lo mío',reviewers:[{agent:'yo-mismo',kind:'sesion-principal'}]})))\""
           ],

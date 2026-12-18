@@ -111,8 +111,14 @@ function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, 
   const lanzados = CD.lanzadosDe({ lineas, marker });
   // un revisor sigue en vuelo hasta que el arnés deja su informe: uno escrito a mano no lo da por terminado
   const prints = marker.runDir && lanzados.length ? require('./reported-criticals.js').reportPrints(dir, marker.runDir) : null;
+  // el que tiene un informe que no vale lleva el motivo: «en vuelo» solo no dice que hay que relanzarlo
+  const noValen = {};
   const enVuelo = marker.runDir
-    ? lanzados.filter((a) => !CD.informeDelArnes(path.join(marker.runDir, CD.CARPETA_DE_INFORMES, `${a}.md`), { stateDir: dir, prints }).ok)
+    ? lanzados.filter((a) => {
+      const st = CD.informeDelArnes(path.join(marker.runDir, CD.CARPETA_DE_INFORMES, `${a}.md`), { stateDir: dir, prints });
+      if (!st.ok && st.motivo !== 'no está') noValen[a] = st.motivo;
+      return !st.ok;
+    })
     : lanzados;
   // lo demás que falta en disco (las condiciones del pedido): los informes ya los cuenta `enVuelo`
   const faltan = CD.faltantes({ marker, paso, lanzados: [] });
@@ -121,7 +127,7 @@ function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, 
   const revision = paso === 'approve-plan' ? revisionDelPlan({ estado: dir, sesion, marker }) : { estado: 'ninguna' };
   const HT = require(path.join(RAIZ, 'scripts', 'tools', 'heavy-turn.js'));
   const turno = HT.holders({ home, state: dir }).some((t) => t && t.sid === sesion);
-  return { clave, paso, heredado, enVuelo, faltan, adversario, revision, turno };
+  return { clave, paso, heredado, enVuelo, noValen, faltan, adversario, revision, turno };
 }
 
 /** Una sesión de Codex (la misma prueba que usan los avisos de las banderas externas). */
@@ -134,7 +140,10 @@ function puedeCortar(h = {}) {
   if (h.codex) return no('en Codex no hay aviso de arranque para la sesión nueva: la ejecución sigue en esta sesión');
   if (!CD.PUNTOS_DE_CONTROL.has(h.paso)) return no(`«${h.paso}» no es un punto de control: se corta sólo en «Aprobar el plan» o en «Hallazgos»`);
   if (h.heredado) return no('esta sesión ya es la que retomó el corte en este punto: sigue acá');
-  if (h.enVuelo && h.enVuelo.length) return no(`revisores en vuelo: ${h.enVuelo.join(', ')}`);
+  if (h.enVuelo && h.enVuelo.length) {
+    const motivo = (a) => (h.noValen && h.noValen[a] ? `${a} (su informe no vale: ${h.noValen[a]}; relanzá el revisor)` : a);
+    return no(`revisores en vuelo: ${h.enVuelo.map(motivo).join(', ')}`);
+  }
   if (h.faltan && h.faltan.length) return no(`falta en disco: ${h.faltan.map((f) => (f.comando ? `${f.que} — ${f.comando}` : f.que)).join(' · ')}`);
   if (h.adversario) return no('pase adversarial en vuelo');
   if (h.revision && h.revision.estado === 'en-vuelo') return no('revisión del plan en vuelo');

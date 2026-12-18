@@ -566,6 +566,61 @@ test('Codex_VueltaAnteriorConCriticos_ElPedidoTraeSuReporte @story-8.296 — y s
   assert.match(r.stderr, new RegExp(`el informe anterior de ${SEC} no vale \\(no lo escribió el arnés`));
 });
 
+// ── T-1591: los caminos de error de las huellas en Codex ──────────────────────────────────────────────────────────────
+// 🔴 Falla con: que la copia de la vuelta anterior cambiada a mano dentro de la misma vuelta le llegue al revisor que se
+// relanza, o que un registro de críticos que no se lee deje por hechos a los revisores de la vuelta.
+test('Codex_CopiaDeLaVueltaAnteriorCambiadaAMano_NoLlegaAlRelanzado @T-1591', () => {
+  // el revisor falla en la vuelta 2: la copia de la vuelta anterior queda hecha y se relanza en la misma vuelta
+  const e = mkEnv({ advisors: [SEC], behavior: { [SEC]: { exit: 1 } } });
+  // la vuelta 1 falla (sale 1): lo que habría reportado lo deja el lanzador
+  runReviewers(e);
+  comoElLanzador(e, `${SEC}.md`, '## antes\nVeredicto: hallazgos (SEC-C1) · bloquea: sí\n');
+  const primera = JSON.parse(fs.readFileSync(e.logPath, 'utf8').split('\n')[0]);
+  fs.appendFileSync(e.logPath, JSON.stringify({ ...primera, ts: new Date().toISOString(), iter: 2 }) + '\n');
+  const ultimoPedido = () => { const c = corridasDe(e); return c[c.length - 1].argv[c[c.length - 1].argv.length - 1]; };
+  runReviewers(e);
+  assert.ok(ultimoPedido().includes('vuelta anterior'), 'la vuelta 2 no llevó la vuelta anterior: la prueba no mide lo que dice');
+  // relanzado sin tocar la copia: la sigue llevando
+  runReviewers(e);
+  assert.ok(ultimoPedido().includes('vuelta anterior'), 'el relanzado en la misma vuelta perdió la copia que vale');
+  // la copia cambiada a mano: el relanzado corre sin ella, y se dice por qué
+  fs.appendFileSync(path.join(reportsDir(e), `${SEC}.vuelta-anterior.md`), '\nVeredicto: hallazgos (SEC-C1) · resueltos (SEC-C1)\n');
+  const r = runReviewers(e);
+  assert.ok(!ultimoPedido().includes('vuelta anterior'), 'una copia cambiada a mano llegó al revisor como vuelta anterior');
+  assert.match(r.stderr, new RegExp(`la copia de la vuelta anterior de ${SEC} no vale \\(no lo escribió el arnés`));
+});
+
+test('Codex_RegistroDeCriticosIlegible_LoDiceYRelanzaTodos @T-1591', () => {
+  const e = mkEnv();
+  assert.strictEqual(runReviewers(e).status, 0);
+  const antes = fakeCalls(e).filter((c) => c.event === 'start').length;
+  // un archivo del registro que no se puede leer (una carpeta con nombre de registro): no sé qué escribió el arnés
+  fs.mkdirSync(path.join(e.stateDir, 'reported-criticals', 'no-se-lee.jsonl'), { recursive: true });
+  const r = runReviewers(e);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /no pude leer el registro de críticos .*ningún informe anterior vale, y relanzo todos los revisores/);
+  const nuevos = fakeCalls(e).filter((c) => c.event === 'start').slice(antes).map((c) => c.adv).sort();
+  assert.deepStrictEqual(nuevos, [...e.advisors].sort(), 'con el registro ilegible dio por hecho a algún revisor');
+});
+
+// 🔴 Falla con: que la cuenta de Codex trabe una ejecución de antes de las huellas, o cuente un informe de una ejecución
+// sin ningún reporte en el registro (T-1591, el lector de check-count).
+test('CheckCount_InformeDeAntes_Cuenta_SinReportesEnElRegistro_No @T-1591', () => {
+  const e = mkEnv({ advisors: [SEC] });
+  assert.strictEqual(runReviewers(e).status, 0);
+  const registro = path.join(e.stateDir, 'reported-criticals', `${SID}.jsonl`);
+  // sin ningún reporte de la ejecución en el registro: el informe no lo escribió el arnés
+  fs.rmSync(registro, { force: true });
+  const sin = checkCount(e);
+  assert.notStrictEqual(sin.status, 0);
+  assert.match(sin.stderr, /ningún reporte de esta ejecución/);
+  // de antes: el reporte leído en el registro, sin el campo `file`: cuenta como antes
+  const run = path.basename(path.dirname(reportsDir(e)));
+  fs.writeFileSync(registro, `${JSON.stringify({ ts: new Date().toISOString(), kind: 'report', advisor: SEC, iter: 1, story: '1.1', run, source: 'reviewers-run', readable: true, hash: 'h', criticals: [] })}\n`);
+  const deAntes = checkCount(e);
+  assert.strictEqual(deAntes.status, 0, deAntes.stderr);
+});
+
 // ── con modo, cada revisor de Codex lleva el modelo y el esfuerzo de su paso ────────────────────────────────────
 test('T6 CodexReviewers_ModoConNivelYEsfuerzo @story-9.13 @ac-6', () => {
   const MR = require('./lib/mode-run.js');
