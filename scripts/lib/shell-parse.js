@@ -4557,7 +4557,19 @@ function cruzarLoEscrito(est) {
   const comodin = (r) => /[*?[]/.test(String(r));
   // un comodín del shell (`/tmp/*.sh`: no cruza carpetas) o un patrón de lo que no se sabe (`*/x.sh`: cualquier cosa)
   // contra una ruta
+  // cada patrón se arma una sola vez por lectura: con cientos de escrituras y miles de cosas corridas, armarlo en cada
+  // par era casi todo el tiempo del freno (T-1559)
+  const expresiones = new Map();
   const calza = (glob, ruta, cualquierCosa) => {
+    const clave = `${cualquierCosa ? 1 : 0}${glob}`;
+    let re = expresiones.get(clave);
+    if (re === undefined) { re = armarCalce(glob, cualquierCosa); expresiones.set(clave, re); }
+    if (re === true) return true;
+    // la expresión se arma recién al usarla: una demasiado grande falla acá, y ante la duda, calza
+    try { return re.test(String(ruta).toLowerCase()); } catch { expresiones.set(clave, true); return true; }
+  };
+  // la expresión de un patrón, o `true` si calza con todo (`[[:alpha:]]`, o una que no se puede armar)
+  const armarCalce = (glob, cualquierCosa) => {
     const g = String(glob).toLowerCase();
     let re = '';
     for (let i = 0; i < g.length; i++) {
@@ -4572,11 +4584,21 @@ function cruzarLoEscrito(est) {
         i = cierre;
       } else re += ch.replace(/[.+^${}()|\]\\]/g, '\\$&');
     }
-    try { return new RegExp(`^${re}$`).test(String(ruta).toLowerCase()); } catch { return true; }
+    try { return new RegExp(`^${re}$`); } catch { return true; }
   };
   // `x{a,b}.sh` deja su patrón como las palabras que salen, separadas por un espacio: cada una es un archivo
-  const alternativas = (x) => String(x.patron).split(' ').filter((p) => p && /[^*?]/.test(p))
-    .map((p) => ({ ruta: p.startsWith('/') ? p : null, nombre: p, patron: comodin(p) ? p : null }));
+  // (una vez por patrón: lo escrito con llaves se compara con cada cosa corrida)
+  const alternativasDe = new Map();
+  const alternativas = (x) => {
+    const patron = String(x.patron);
+    let alt = alternativasDe.get(patron);
+    if (!alt) {
+      alt = patron.split(' ').filter((p) => p && /[^*?]/.test(p))
+        .map((p) => ({ ruta: p.startsWith('/') ? p : null, nombre: p, patron: comodin(p) ? p : null }));
+      alternativasDe.set(patron, alt);
+    }
+    return alt;
+  };
   const conLlaves = (x) => !x.ruta && x.patron && /\s/.test(x.patron) && /\{[^},]*,[^}]*\}/.test(String(x.nombre || ''));
   const nombreIlegible = (x) => !x.ruta && !x.patron && (!x.nombre || /[$`]/.test(String(x.nombre)));
   const mismo = (a, b) => {
@@ -4600,6 +4622,26 @@ function cruzarLoEscrito(est) {
     if (a.patron && !b.ruta && !b.patron && nb && /[^*?]/.test(ultimo(a.patron))) return calza(ultimo(a.patron), nb, false);
     return !!(na && nb && igual(na, nb) && !a.patron && !b.patron);
   };
+  // `mismo` mira sólo la ruta, el nombre y el patrón de cada lado. Lo corrido que se repite (el mismo programa en cada
+  // renglón de un guion grande) se compara una vez con cada escritura: se guarda hasta dónde se miró la lista de lo
+  // escrito, que sólo crece, y lo que calzó, en el orden de la lista (T-1559)
+  const claveDe = (x) => JSON.stringify([x.ruta ?? null, x.nombre ?? null, x.patron ?? null]);
+  const yaMirado = new Map();                                         // clave de lo corrido → { hasta, calzan }
+  const paresVistos = new Map();                                      // clave de lo escrito y de lo corrido → si calzan
+  const escritosQueCalzan = (c) => {
+    const clave = claveDe(c);
+    let m = yaMirado.get(clave);
+    if (!m) { m = { hasta: 0, calzan: [] }; yaMirado.set(clave, m); }
+    for (; m.hasta < escritos.length; m.hasta++) {
+      const x = escritos[m.hasta];
+      if (x.clave === undefined) x.clave = claveDe(x);
+      const par = `${x.clave}\u0000${clave}`;
+      let calzan = paresVistos.get(par);
+      if (calzan === undefined) { calzan = mismo(x, c); paresVistos.set(par, calzan); }
+      if (calzan) m.calzan.push(x);
+    }
+    return m.calzan;
+  };
   const out = [];
   for (const ev of eventos) {
     if (ev.tipo === 'escribe') escritos.push({ ruta: ev.e.ruta, nombre: ev.e.nombre, patron: ev.e.patron, escritura: ev.e });
@@ -4618,7 +4660,7 @@ function cruzarLoEscrito(est) {
       }
     } else {
       // cada escritura que puede ser ese archivo: la última es lo que corre, y con `>>` también las de antes
-      const previos = escritos.filter((x) => mismo(x, ev.c));
+      const previos = escritosQueCalzan(ev.c);
       const vistas = new Set();
       for (const previo of previos) {
         if (vistas.has(previo.escritura)) continue;
