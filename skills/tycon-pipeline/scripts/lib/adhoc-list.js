@@ -551,6 +551,50 @@ function riesgoDeLoDeLaRama(faltan) {
   return null;
 }
 
+// Lo que las pruebas del arnés piden junto con un control nuevo: su clasificación en el inventario de controles y el
+// archivo de los dueños del código, que se genera del inventario
+const INVENTARIO_DE_CONTROLES = 'scripts/ci/controls-from-base.json';
+const DUENOS_DEL_CODIGO = '.github/CODEOWNERS';
+// un gancho nuevo todavía no está en ningún registro, y la regla de los controles no lo reconoce por su ruta
+const GANCHO = /^(scripts\/hooks\/[^/]+\.(js|sh)|\.githooks\/[^/]+)$/;
+
+/**
+ * Lo que va a pedir un control nuevo de la lista y la lista no nombra (T-1459), o null: `{ controles, faltan }`, con
+ * rutas enteras. Un control nuevo es un archivo que su repo todavía no conoce (`conoce`, de adhoc-base.js `repoConoce`),
+ * que no es prueba ni guía, y que cae en la regla «controles» del riesgo o es un gancho. Sólo en un repo que tiene
+ * inventario de controles. Lo que no se puede medir no avisa: el aviso ahorra una firma, no decide nada. Nunca tira.
+ */
+function loQuePideUnControlNuevo(lista, { conoce = null, riesgo = null } = {}) {
+  const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  if (typeof conoce !== 'function') return null;
+  const medir = riesgo || ((rels, repo) => require('./risk-paths.js').riesgoDeArchivos(rels, { repo }));
+  const controles = [];
+  const faltan = new Set();
+  for (const repo of reposDeLaLista(archivos)) {
+    let conInventario = false;
+    try { conInventario = fs.statSync(path.join(repo, INVENTARIO_DE_CONTROLES)).isFile(); } catch (_) { conInventario = false; }
+    if (!conInventario) continue;
+    const delRepo = archivos.filter((f) => f.startsWith(repo + path.sep));
+    const nuevos = [];
+    for (const abs of delRepo) {
+      const rel = norm(path.relative(repo, abs));
+      if (rel === INVENTARIO_DE_CONTROLES || rel === DUENOS_DEL_CODIGO || esPruebaODocumentacion(abs)) continue;
+      let esNuevo = false;
+      try { esNuevo = !conoce(repo, rel); } catch (_) { esNuevo = false; }
+      if (!esNuevo) continue;
+      let esControl = GANCHO.test(rel);
+      if (!esControl) { try { const r = medir([rel], repo); esControl = !!(r && r.value && r.rule === 'controles'); } catch (_) { esControl = false; } }
+      if (esControl) nuevos.push(abs);
+    }
+    if (!nuevos.length) continue;
+    const pedidos = [INVENTARIO_DE_CONTROLES, DUENOS_DEL_CODIGO].map((rel) => path.join(repo, rel)).filter((abs) => !delRepo.includes(abs));
+    if (!pedidos.length) continue;
+    controles.push(...nuevos);
+    for (const abs of pedidos) faltan.add(abs);
+  }
+  return controles.length ? { controles, faltan: [...faltan] } : null;
+}
+
 /**
  * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
  * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
@@ -957,5 +1001,5 @@ module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

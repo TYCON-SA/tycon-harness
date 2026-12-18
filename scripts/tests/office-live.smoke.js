@@ -48,7 +48,7 @@ fs.writeFileSync(dir + '/topics.json', JSON.stringify({ version: 1, temas: Objec
   };
   working('s2', 'Beto', 'revisión del banco de controles');
   working('s3', 'Cata', 'arreglo del banco de controles');
-  const env ={ ...baseEnv, TYCON_OFFICE_TOPICS_RUN: classifier, TYCON_OFFICE_TOPICS_MS: '300' };
+  const env ={ ...baseEnv, TYCON_OFFICE_TOPICS_RUN: classifier, TYCON_WAIT_TIMES: 'office.topics_ms=300' };
   const open = spawnSync(process.execPath, [OFFICE, '--open'], { input: '', env, encoding: 'utf8', timeout: 20000 });
   const url = (open.stdout.match(/http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+/) || [])[0];
   check(open.status === 0 && Boolean(url), 'E1: la oficina volvió a abrir');
@@ -389,7 +389,7 @@ async function talkToSession(playwright) {
   }, 300);
   const shots = process.env.OFFICE_8183_SHOTS || null;
   if (shots) fs.mkdirSync(shots, { recursive: true });
-  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_MESSAGES: '', TYCON_OFFICE_MESSAGE_DEADLINE_MS: '2500' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_MESSAGES: '', TYCON_WAIT_TIMES: 'office.message_deadline_ms=2500' };
   const open = spawnSync(process.execPath, [OFFICE, '--open'], { input: '', env, encoding: 'utf8', timeout: 20000 });
   const url = (open.stdout.match(/http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+/) || [])[0];
   check(open.status === 0 && Boolean(url), 'E1: la oficina con mensajes arrancó');
@@ -848,7 +848,7 @@ async function ownerNeedsAnswer(playwright) {
       { type: 'assistant', timestamp: now, message: { content: [{ type: 'text', text: 'Hola.' }] } }].map((l) => `${JSON.stringify(l)}\n`).join(''));
   }
   const env = (extra = {}) => {
-    const e = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_MESSAGES: '', TYCON_OFFICE_MESSAGE_DEADLINE_MS: '4000', ...extra };
+    const e = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1', TYCON_OFFICE_MESSAGES: '', TYCON_WAIT_TIMES: 'office.message_deadline_ms=4000', ...extra };
     for (const k of ['TYCON_HOME', 'TYCON_STATE_DIR', 'CLAUDE_CODE_SESSION_ID']) if (!(k in extra)) delete e[k];
     return e;
   };

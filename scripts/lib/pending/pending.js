@@ -20,7 +20,8 @@
  * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo;
  * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
  *   pending.create { kind, key, title, detail?, story?, short? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
- *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
+ *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`.
+ *                                                             El tablero avisa ahí si una abierta dice casi lo mismo con otra clave: `similarTo`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
  *                                                             trae además, si el conector los sabe, `story` y `detail`;
  *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
@@ -138,7 +139,8 @@ function revisada(op, r, w) {
   // es lo que quien llama le muestra a una persona: en `value.warnings` sólo lo ve quien lo busca
   // (lo mismo con lo que avisa un pase o una suelta que no quedó anotada en la ficha)
   const delAlta = r.ok && ['pending.create', 'pending.take', 'pending.release'].includes(op) && Array.isArray(r.value.warnings) ? r.value.warnings : [];
-  const avisos = [w.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
+  // lo que el conector avisa fuera del valor (el tablero que dejó de ir al sitio) también va a `aviso`
+  const avisos = [w.aviso, r.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
   return { ...r, connector: w.connector, ...(avisos.length ? { aviso: avisos.join(' · ') } : {}) };
 }
 const falla = (w, e) => no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
@@ -229,6 +231,43 @@ function deLaHistoria(lista, storyId) {
   return lista.filter((x) => x && (String(x.story || '') === id || re.test(String(x.key || ''))));
 }
 
+// ── Las fichas que se parecen ───────────────────────────────────────────────────────────────────────────────────────
+
+// las palabras que no dicen de qué trata una ficha
+const EMPTY_WORDS = new Set(('para pero como cuando donde desde hasta entre sobre sino esta este esto estos estas tiene tienen puede pueden '
+  + 'hace hacen queda quedan sigue dice dicen aunque porque algo otra otro otras otros cada todo toda todos todas mismo misma tambien solo sola '
+  + 'antes despues ahora nunca siempre deja dejan sale salen falta ficha fichas with that this from when').split(' '));
+// cuántas palabras en común y qué parte de la ficha más corta: sobre un tablero de 181 fichas abiertas marca 24 pares,
+// casi todos de una tanda de fichas hechas con un molde; con 3 palabras y 0,6 marcaba 81, demasiados para leerlos
+const SIMILAR_MIN_WORDS = 4;
+const SIMILAR_MIN_SHARE = 0.8;
+
+/** Las palabras de la clave y el título de una ficha: en minúscula, sin tildes, de cuatro letras o más. */
+function wordsOf(p) {
+  const t = `${(p && p.key) || ''} ${(p && p.title) || ''}`.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return new Set((t.match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length >= 4 && !EMPTY_WORDS.has(w)));
+}
+
+/**
+ * Las fichas de `lista` que dicen casi lo mismo que `p` (por las palabras de su clave y su título), de la más parecida a
+ * la menos. No cuenta la propia (mismo `id`, o mismo tipo y clave). Es un aviso para una persona, no una decisión: dos
+ * sesiones anotan la misma falla con claves distintas, y la clave sola no las junta.
+ */
+function similarTo(p, lista) {
+  const mias = wordsOf(p);
+  if (!mias.size || !Array.isArray(lista)) return [];
+  const out = [];
+  for (const x of lista) {
+    if (!x || (p.id && x.id === p.id) || (x.kind === p.kind && x.key === p.key)) continue;
+    const suyas = wordsOf(x);
+    let comunes = 0;
+    for (const w of mias) if (suyas.has(w)) comunes += 1;
+    const parte = comunes / Math.max(1, Math.min(mias.size, suyas.size));
+    if (comunes >= SIMILAR_MIN_WORDS && parte >= SIMILAR_MIN_SHARE) out.push({ x, parte, comunes });
+  }
+  return out.sort((a, b) => b.parte - a.parte || b.comunes - a.comunes).map((o) => o.x);
+}
+
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
 
 /** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si alguna no se pudo leer. */
@@ -255,4 +294,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, NOTE_MAX, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };
+module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, NOTE_MAX, argsProblem, valueProblem, where, run, listSync, deLaHistoria, similarTo, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };

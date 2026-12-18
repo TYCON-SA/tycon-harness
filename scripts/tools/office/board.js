@@ -66,9 +66,12 @@ const hijo = (sdir, argv) => BR().porElHijo(sdir, argv);
 const add = porSitio('add', core.add, (sdir, pairs) => hijo(sdir, ['add', ...pairs]));
 // `sinCola`: con el tablero en el sitio y sin red, no lo deja en la cola; sale con error (tomar una ficha: una toma
 // diferida no sirve)
-const set = porSitio('set', core.set, (sdir, id, pairs, { sinCola = false } = {}) => hijo(sdir, ['set', id, ...pairs, ...(sinCola ? ['--no-queue'] : [])]));
-const close = porSitio('close', core.close, (sdir, id, { real = null } = {}) => hijo(sdir, ['close', id, ...(real ? ['--real', real] : [])]));
-const drop = porSitio('drop', core.drop, (sdir, id, motivo) => hijo(sdir, ['drop', id, '--reason', String(motivo || '')]));
+// `visto`: lo que quien llama leyó de la fila antes de decidir (`{ campo: valor }`). Con el tablero en el sitio va como
+// el «antes» del cambio: si otra máquina cambió la fila después de esa lectura, el sitio lo rechaza en vez de pisarla
+const deMas = ({ sinCola = false, visto = null } = {}) => [...(sinCola ? ['--no-queue'] : []), ...(visto && typeof visto === 'object' ? ['--seen', JSON.stringify(visto)] : [])];
+const set = porSitio('set', core.set, (sdir, id, pairs, o = {}) => hijo(sdir, ['set', id, ...pairs, ...deMas(o)]));
+const close = porSitio('close', core.close, (sdir, id, { real = null, ...o } = {}) => hijo(sdir, ['close', id, ...(real ? ['--real', real] : []), ...deMas(o)]));
+const drop = porSitio('drop', core.drop, (sdir, id, motivo, o = {}) => hijo(sdir, ['drop', id, '--reason', String(motivo || ''), ...deMas(o)]));
 const tocaConfirm = porSitio('tocaConfirm', core.tocaConfirm, (sdir, id) => hijo(sdir, ['due', 'confirm', id]));
 const tocaDrop = porSitio('tocaDrop', core.tocaDrop, (sdir, id) => hijo(sdir, ['due', 'drop', id]));
 const restore = porSitio('restore', core.restore, (sdir, name) => hijo(sdir, ['restore', name]));

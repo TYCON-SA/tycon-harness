@@ -39,6 +39,13 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
  *
+ * Una ejecución del camino corto que termina en rojo deja anotado qué suites dieron verde y cuáles no, con la huella de
+ * lo tocado (la base común con la base, el contenido de cada archivo tocado y la lista de suites). La siguiente, con la
+ * misma huella y antes de `LANE_RECORD_MAX_MS`, repite sólo las que no quedaron en verde: las verdes de antes valen,
+ * porque se midieron con lo mismo. Un rojo de azar ya no obliga a repetir todas. Si algo de lo tocado cambió, o con
+ * `--all`, corre todas. Verde se dice sólo cuando cada suite de lo tocado dio verde con esa huella, en una ejecución o
+ * en la otra; lo anotado se borra al llegar al verde.
+ *
  * ── EL MISMO NODE QUE LOS GANCHOS ────────────────────────────────────────────────────────────────────────────────
  * Los ganchos corren con el Node propio del arnés (`~/.tycon/node/current`). Si este comando arranca con otro (el del
  * PATH: en una sesión de fondo de la Mac puede ser uno de Homebrew más nuevo), se vuelve a lanzar con el del arnés y lo
@@ -47,7 +54,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Lo que NO hace: no elige las suites con un criterio propio, no toca el corredor ni la CI, no frena nada.
  *
- * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane] [--repo <carpeta>] [--pre-push]
+ * Uso:   node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
  * Salida: 0 todo lo elegido en verde · 1 algo en rojo · 3 verde en lo que corrió, con suites que quedan para la CI ·
  *         77 no medido (no se pudo elegir, no hubo lugar, o el tope cortó antes de que terminara ninguna) · 2 mal llamado, o la carpeta no es el arnés.
  * Casos: scripts/tests/test-changed.test.js
@@ -59,10 +66,12 @@ const { spawnSync } = require('child_process');
 
 const { SUITES: REPO_RULES, ARGS: REPO_RULES_ARGS, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
 
-const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane] [--repo <carpeta>] [--pre-push]
+const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
   --budget    cuántos segundos de suites corre como mucho (120); las que no entran quedan para la CI
-  --lane      el camino corto: todas las suites tocadas y las que nombran lo tocado, sin tope; lo demás, la CI del pedido
+  --lane      el camino corto: todas las suites tocadas y las que nombran lo tocado, sin tope; lo demás, la CI del pedido.
+              Después de un rojo, con lo tocado igual, repite sólo las que no quedaron en verde
+  --all       con --lane: corre todas las de lo tocado aunque la ejecución anterior haya dejado verdes anotadas
   --repo      el clon del arnés (la carpeta de git donde se lo llama, si no se dice)
   --pre-push  lo llama el empuje: sólo suites de menos de 15 s y sin las reglas del repo, que el empuje ya corrió
 Sale 0 verde · 1 rojo · 3 verde con suites para la CI · 77 no medido · 2 mal llamado.`;
@@ -71,18 +80,21 @@ const TURN_FROM_SUITES = 100;           // la misma línea que los portones (run
 const PRE_PUSH_MAX_EACH_MS = 15000;     // en el empuje, sólo las de menos de 15 s cada una
 // lo que corre las portables en la CI pública: tocarlo corre todas (la misma lista que `pr_skips`)
 const RUNNER_FILES = /^(scripts\/tests\/portable-suites\.test\.sh|scripts\/ci\/(public-ci\.sh|suites-shard\.js|suites-weights\.json|v8-coverage\.js)|skills\/tycon-pipeline\/scripts\/lib\/suite-times\.js)$/;
+// cuánto valen las verdes anotadas de una ejecución del camino corto que terminó en rojo: lo que dura un carril sin tocarse
+const LANE_RECORD_MAX_MS = 6 * 3600000;
 const TAIL = 8;
 const LEFT_SHOWN = 8;                   // de las que quedan para la CI se nombran las más cortas; el resto, cuántas son
 
 /** Los argumentos, con lectura estricta: una opción desconocida o sin valor es un error, no se adivina. */
 function parseArgs(argv) {
-  const opts = { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: false };
+  const opts = { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: false, all: false };
   let conBudget = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') return { ok: true, help: true };
     if (a === '--pre-push') { opts.prePush = true; continue; }
     if (a === '--lane') { opts.lane = true; continue; }
+    if (a === '--all') { opts.all = true; continue; }
     if (a === '--base' || a === '--budget' || a === '--repo') {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) return { ok: false, error: `${a} pide un valor` };
@@ -98,6 +110,7 @@ function parseArgs(argv) {
     return { ok: false, error: `no conozco «${a}»` };
   }
   // el camino corto corre todas las suites de lo tocado: un tope o el empuje lo contradicen
+  if (opts.all && !opts.lane) return { ok: false, error: '--all va con --lane: corre todas las suites de lo tocado, sin usar las verdes anotadas' };
   if (opts.lane && (conBudget || opts.prePush)) return { ok: false, error: `--lane corre todas las suites de lo tocado, sin tope: no va con ${opts.prePush ? '--pre-push' : '--budget'}` };
   return { ok: true, opts };
 }
@@ -390,6 +403,7 @@ function exitCode({ red, left, notMeasured }) {
 function readRunner(stdout, only) {
   const out = String(stdout || '').split('\n');
   const red = [];
+  const green = [];
   const notMeasured = [];
   const unfinished = only.slice();
   for (let i = 0; i < out.length; i++) {
@@ -398,12 +412,44 @@ function readRunner(stdout, only) {
     const at = unfinished.findIndex((o) => path.posix.basename(o) === m[2]);
     const ruta = at >= 0 ? unfinished.splice(at, 1)[0] : (only.find((o) => path.posix.basename(o) === m[2]) || m[2]);
     if (m[1] === '⏭') notMeasured.push(m[2]);
+    if (m[1] === '✅') green.push(ruta);
     if (m[1] !== '❌') continue;
     const tail = [];
     for (let j = i + 1; j < out.length && /^ {5}/.test(out[j]); j++) tail.push(out[j]);
     red.push({ ruta, tail: [out[i].replace(/^❌ \S+ — /, '')].concat(tail).join('\n') });
   }
-  return { red, notMeasured, unfinished };
+  return { red, green, notMeasured, unfinished };
+}
+
+/**
+ * Lo que una ejecución del camino corto deja anotado para la siguiente (T-1446): `{ fingerprint, at, green, again, skipped }`, o null
+ * si no hay con qué. `green`: las que dieron verde, en ésta o en la anterior con la misma huella; `again`: las demás de
+ * lo tocado. Verde es sólo la que el corredor nombró con su ✅: la que no nombró no se da por medida.
+ */
+function laneRecord({ fingerprint, suites, greens, skipped = [], earlier, now }) {
+  if (!fingerprint) return null;
+  const green = suites.filter((s) => greens.includes(s) || (earlier && earlier.green.includes(s)));
+  // la que esta máquina no pudo medir en una ejecución entera queda para la CI del pedido, como siempre; en una
+  // repetición no se suma ninguna: la que antes no dio verde y ahora no se mide, no está medida
+  const left = suites.filter((s) => !green.includes(s) && (earlier ? earlier.skipped.includes(s) : skipped.includes(path.posix.basename(s))));
+  const again = suites.filter((s) => !green.includes(s) && !left.includes(s));
+  return green.length && again.length ? { fingerprint, at: now, green, again, skipped: left } : null;
+}
+
+/**
+ * ¿Sirve lo anotado para repetir sólo las que faltan? `{ green, again }` o null. Con la misma huella, anotado hace menos
+ * de `LANE_RECORD_MAX_MS`, y con las suites de hoy repartidas enteras entre sus dos listas: una suite que lo anotado no
+ * conoce, o una lista que no cuadra, y se corren todas.
+ */
+function laneRetry({ record, fingerprint, suites, now }) {
+  if (!record || !fingerprint || record.fingerprint !== fingerprint) return null;
+  if (!Number.isFinite(record.at) || now - record.at < 0 || now - record.at >= LANE_RECORD_MAX_MS) return null;
+  const skipped = record.skipped === undefined ? [] : record.skipped;
+  const lists = [record.green, record.again, skipped];
+  if (!lists.every((l) => Array.isArray(l) && l.every((x) => typeof x === 'string')) || !record.green.length || !record.again.length) return null;
+  const known = new Set(lists.flat());
+  if (known.size !== suites.length || lists.flat().length !== known.size || !suites.every((s) => known.has(s))) return null;
+  return { green: suites.filter((s) => record.green.includes(s)), again: suites.filter((s) => record.again.includes(s)), skipped: suites.filter((s) => skipped.includes(s)), at: record.at };
 }
 
 /**
@@ -417,7 +463,7 @@ function runAll(opts, d) {
   const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0, cut: false, load: Math.round(os.loadavg()[0] * 100) / 100 };
   const terminar = (code, last) => {
     say(last);
-    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load }); } catch (_) { /* anotar no cambia el resultado */ }
+    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load, ...(cuenta.kept ? { kept: cuenta.kept } : {}) }); } catch (_) { /* anotar no cambia el resultado */ }
     return { code, lines };
   };
   const noMedido = (why) => terminar(77, `⏸ test-changed: no medido — ${why}. No cuenta como verde.`);
@@ -441,6 +487,8 @@ function runAll(opts, d) {
   if (porQue) say(`test-changed: la CI va a correr todas las portables (${porQue}); ${opts.lane ? 'corro las de lo tocado' : `corro las que entran en ${opts.budget} s`}`);
   const candidatas = porQue ? pick.all : pick.run;
   let elegidas;
+  // el camino corto con lo anotado de su ejecución anterior: las suites de lo tocado, la huella y lo que sirve de antes
+  let laneRun = null;
   if (opts.lane) {
     // el camino corto: las de lo tocado, todas; el resto de las pruebas lo corre la CI del pedido, no queda pendiente acá
     const lane = d.laneSuites(candidatas, splitLists(files).code);
@@ -448,6 +496,19 @@ function runAll(opts, d) {
     if (!lane.run.length) return noMedido('ninguna suite del pedido nombra lo tocado ni fue tocada: no hay con qué guardar (sumá la prueba de lo que cambiaste)');
     elegidas = { run: lane.run, left: [] };
     say(`test-changed --lane: ${candidatas.length} suite(s) del pedido · corro las ${lane.run.length} de lo tocado; las demás las corre la CI del pedido`);
+    // después de un rojo, con lo tocado igual, sólo las que no quedaron en verde (T-1446); lo anotado no frena ni da verde solo
+    if (d.laneRecord) {
+      laneRun = { suites: lane.run.slice(), fingerprint: null, earlier: null };
+      try {
+        laneRun.fingerprint = d.laneRecord.fingerprint({ files, base: opts.base, suites: lane.run });
+        laneRun.earlier = opts.all ? null : laneRetry({ record: d.laneRecord.read(), fingerprint: laneRun.fingerprint, suites: lane.run, now: d.now ? d.now() : Date.now() });
+      } catch (_) { laneRun.fingerprint = null; laneRun.earlier = null; }
+      if (laneRun.earlier) {
+        elegidas = { run: laneRun.earlier.again, left: [] };
+        const when = new Date(laneRun.earlier.at);
+        say(`test-changed --lane: lo tocado no cambió desde la ejecución de las ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}: repito sólo las ${laneRun.earlier.again.length} que no quedaron en verde; las ${laneRun.earlier.green.length} verdes de esa ejecución valen (todas de nuevo: --lane --all)`);
+      }
+    }
   } else {
     const times = d.times();
     const weights = d.weights();
@@ -486,6 +547,10 @@ function runAll(opts, d) {
   }
   const rojas = [];
   let sinMedir = null;
+  // las que el corredor nombró en verde, y si lo que dijo alcanza para anotarlas (cortado o sin poder correr, no)
+  let greens = [];
+  let notMeasuredNow = [];
+  let runnerWhole = n === 0;
   const queda = () => (opts.deadline ? opts.deadline - Date.now() : null);
   try {
     const hooks = touchedHooks({ hooks: d.benchHooks(), files });
@@ -505,6 +570,9 @@ function runAll(opts, d) {
     if (n > 0) {
       const res = d.runPortables(elegidas.run, queda());
       for (const r of res.red || []) rojas.push(r);
+      greens = Array.isArray(res.green) ? res.green : [];
+      notMeasuredNow = Array.isArray(res.notMeasured) ? res.notMeasured : [];
+      runnerWhole = !(res.unfinished || []).length && (res.code === 0 || (res.red || []).length > 0);
       // cortado por el tope: lo que terminó vale (un rojo es rojo) y lo demás queda para la CI. Si no terminó ninguna, no
       // hay nada medido
       const cortadas = res.unfinished || [];
@@ -524,6 +592,8 @@ function runAll(opts, d) {
       if (res.notMeasured && res.notMeasured.length) {
         // en el camino corto la mide la CI del pedido; si no se midió ninguna de lo tocado, no hay con qué guardar
         if (!opts.lane) cuenta.left += res.notMeasured.length;
+        // en una repetición, la que antes no dio verde y ahora no se mide no cuenta como medida: no hay verde
+        else if (laneRun && laneRun.earlier) sinMedir = sinMedir || `esta máquina no pudo medir ${res.notMeasured.length} de las que se repetían: sin medirlas no hay verde (todas de nuevo: --lane --all)`;
         else if (res.notMeasured.length >= n) sinMedir = sinMedir || 'esta máquina no pudo medir ninguna suite de lo tocado';
         say(`🟡 test-changed: ${res.notMeasured.length} no medida(s) por el corredor: ${res.notMeasured.join(', ')}${opts.lane ? '; las mide la CI del pedido' : ''}`);
       }
@@ -548,10 +618,28 @@ function runAll(opts, d) {
     else if (r.cmd) say(`   Para correrla sola: ${r.cmd}`);
   }
   const code = exitCode({ red: rojas.length, left: cuenta.left, notMeasured: sinMedir });
+  // lo que queda anotado para la próxima: sólo de un rojo con el corredor entero; en verde, o sin poder fiarse, se borra
+  if (laneRun && d.laneRecord) {
+    try {
+      const rec = code === 1 && runnerWhole ? laneRecord({ fingerprint: laneRun.fingerprint, suites: laneRun.suites, greens, skipped: notMeasuredNow, earlier: laneRun.earlier, now: d.now ? d.now() : Date.now() }) : null;
+      if (rec) {
+        d.laneRecord.write(rec);
+        say(`test-changed --lane: anotadas ${rec.green.length} en verde con lo tocado de ahora; si no cambiás nada, la próxima ejecución repite sólo las ${rec.again.length} que faltan`);
+      } else d.laneRecord.clear();
+    } catch (e) {
+      // lo anotado de antes no puede quedar valiendo: una verde vieja que ahora dio rojo se daría por medida. Se pisa
+      // con uno vacío, que no sirve para repetir; si tampoco se puede, se dice
+      let voided = false;
+      try { d.laneRecord.write({}); voided = true; } catch (_) { voided = false; }
+      say(`⚠️  test-changed --lane: no pude ${voided ? 'anotar' : 'anotar ni anular'} lo de esta ejecución (${String((e && (e.code || e.message)) || e).split('\n')[0]})${voided ? ': la próxima corre todas' : ': corré la próxima con --lane --all, que no usa lo anotado'}`);
+    }
+  }
+  const keptBefore = laneRun && laneRun.earlier ? laneRun.earlier.green.length : 0;
+  if (keptBefore) cuenta.kept = keptBefore;
   if (code === 1) return terminar(1, `❌ test-changed: rojo — ${rojas.length} con problemas de ${cuenta.ran} suite(s), banco y reglas`);
   if (code === 77) return noMedido(sinMedir);
   if (code === 3) return terminar(3, `🟡 test-changed: verde en lo que corrió (${cuenta.ran} suite(s)); quedan ${cuenta.left} para la CI — no cuentan como verdes`);
-  return terminar(0, `✅ test-changed: verde — ${cuenta.ran} suite(s)${opts.lane ? ' de lo tocado' : ''}, ${cuenta.bench} gancho(s) del banco${opts.prePush ? '' : ' y las reglas del repo'}${opts.lane ? '; el resto de las pruebas lo corre la CI del pedido' : ''}`);
+  return terminar(0, `✅ test-changed: verde — ${cuenta.ran} suite(s)${opts.lane ? ' de lo tocado' : ''}${keptBefore ? ` repetida(s) y ${keptBefore} que ya estaban en verde con lo mismo tocado` : ''}, ${cuenta.bench} gancho(s) del banco${opts.prePush ? '' : ' y las reglas del repo'}${opts.lane ? '; el resto de las pruebas lo corre la CI del pedido' : ''}`);
 }
 
 // ── lo que toca afuera, para la corrida de verdad ─────────────────────────────────────────────────────────────────
@@ -709,10 +797,10 @@ function realDeps(repo, env) {
         { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
       const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
       if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
-      const { red, notMeasured, unfinished } = readRunner(r.stdout, only);
-      if (cut) return { code: 77, red, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
+      const { red, green, notMeasured, unfinished } = readRunner(r.stdout, only);
+      if (cut) return { code: 77, red, green, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
-      return { code: r.status === null ? 1 : r.status, red, notMeasured, message: last };
+      return { code: r.status === null ? 1 : r.status, red, green, notMeasured, message: last };
     },
     runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
@@ -736,6 +824,7 @@ function realDeps(repo, env) {
       }
       return { code: 0, ran };
     },
+    laneRecord: realLaneRecord(repo, env),
     turn: turnApi,
     gates: (line) => {
       const p = path.join(stateDirOf(), 'gates.log');
@@ -743,6 +832,35 @@ function realDeps(repo, env) {
       fs.appendFileSync(p, `${JSON.stringify(line)}\n`);
     },
     out: (l) => console.log(l),
+  };
+}
+
+/**
+ * Lo anotado de la ejecución anterior del camino corto de este clon, en la carpeta de estado, y la huella de lo tocado:
+ * la base común con la base, cada archivo tocado con su contenido de ahora (o que ya no está), las suites y el Node. Un
+ * commit del mismo contenido no la cambia; traer la base, tocar un archivo o cambiar la lista de suites, sí.
+ */
+function realLaneRecord(repo, env) {
+  const crypto = require('crypto');
+  const file = path.join(stateDirOf(), 'test-changed-lane', `${crypto.createHash('sha256').update(path.resolve(repo)).digest('hex').slice(0, 24)}.json`);
+  return {
+    fingerprint: ({ files, base, suites }) => {
+      const mb = git(repo, ['merge-base', base, 'HEAD'], cleanEnv(env));
+      const from = mb.status === 0 ? mb.stdout.trim() : null;
+      if (!from) return null;
+      const h = crypto.createHash('sha256');
+      h.update(`${from}\0${process.version}\0`);
+      for (const f of files.slice().sort()) {
+        let body = null;
+        try { body = fs.readFileSync(path.join(repo, f)); } catch (e) { if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR' && e.code !== 'EISDIR')) return null; }
+        h.update(`${f}\0${body === null ? '-' : crypto.createHash('sha256').update(body).digest('hex')}\0`);
+      }
+      h.update(`\0${suites.slice().sort().join('\0')}`);
+      return h.digest('hex');
+    },
+    read: () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } },
+    write: (rec) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(rec)); },
+    clear: () => { try { fs.unlinkSync(file); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; } },
   };
 }
 
@@ -782,5 +900,5 @@ if (require.main === module) {
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, laneSuites, laneCovers, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  knownTimes, readRunner, isHarness, main, sameNodeFirst, harnessNodeChoice,
+  knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice,
 };

@@ -25,7 +25,7 @@ function toy() {
 }
 // el gancho de verdad, con el evento por su entrada; `done` resuelve con su código y lo que escribió
 function hook(m, { sid = 's1', env = {}, event = 'SessionStart' } = {}) {
-  const c = spawn(process.execPath, [HOOK], { env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_OFFICE_WATCH_POLL_MS: '200', TYCON_OFFICE_WATCH_MAX_MS: '8000', TYCON_EVAL_SANDBOX: '', TYCON_OFFICE_MESSAGES: '', TYCON_OFFICE_WATCH_ANY_PARENT: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const c = spawn(process.execPath, [HOOK], { env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_EVAL_SANDBOX: '', TYCON_OFFICE_MESSAGES: '', TYCON_OFFICE_WATCH_ANY_PARENT: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', ...env, TYCON_WAIT_TIMES: ['office.watch_poll_ms=200,office.watch_max_ms=8000', env.TYCON_WAIT_TIMES].filter(Boolean).join(',') }, stdio: ['pipe', 'pipe', 'pipe'] });
   started.add(c);
   let out = ''; let err = '';
   c.stdout.on('data', (d) => { out += d; });
@@ -91,7 +91,7 @@ test('T8 Vigilante_ErrorDeLectura_NoMuestraError @story-8.183 @ac-36: con la car
 test('T41 Vigilante_MensajeVencido_NoLoEntrega @story-8.183 @ac-39: sin oficina, uno vencido sale del buzón sin texto y anotado', async () => {
   const m = toy();
   const old = om.leave(m.sdir, { sid: 's1', text: 'indicación vieja', now: Date.now() - 60000, deadlineMs: 10000 });
-  const h = hook(m, { env: { TYCON_OFFICE_WATCH_MAX_MS: '1500' } });
+  const h = hook(m, { env: { TYCON_WAIT_TIMES: 'office.watch_max_ms=1500' } });
   const r = await h.done;
   assert.strictEqual(r.code, 0);
   assert.strictEqual(r.err, '');
@@ -175,7 +175,7 @@ test('T44 Vigilante_NombreDeLaHerramienta_LoReconoce @story-8.183 @ac-40: los no
 
 test('Vigilante_SinPlazoPropio_SeVaSolo (8.183 T7, plazo) @story-8.183 @ac-7 @ac-36: pasado su plazo sale 0 y suelta el candado', async () => {
   const m = toy();
-  const r = await hook(m, { env: { TYCON_OFFICE_WATCH_MAX_MS: '600' } }).done;
+  const r = await hook(m, { env: { TYCON_WAIT_TIMES: 'office.watch_max_ms=600' } }).done;
   assert.strictEqual(r.code, 0);
   assert.strictEqual(r.err, '');
   assert.strictEqual(om.watcherState(m.sdir, 's1').alive, false);
