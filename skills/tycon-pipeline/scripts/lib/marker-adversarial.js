@@ -230,7 +230,32 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
  * sesión, su carpeta de estado, la hora de su firma y la huella del cambio. Sin la firma se anota el pedido y salen los
  * comandos; con ella, la constancia queda como el pase del carril, con la huella de ahora. Un cambio de código después la
  * vence como a un pase corrido, y saltearlo otra vez pide otra firma. Sale 2 sin camino corto firmado, o sin la firma.
+ *
+ * Antes de pedir la firma se le pregunta al portón (`pipeline.js deep-review-gate --adhoc`), como en una ejecución: si
+ * dice que el pase no corre (por ejemplo, con el modo suspendido del perfil), no hay nada que firmar y el salteo es el
+ * que el portón deja anotado en el carril (T-1610). La firma se pide si el portón dice que corre, si pregunta o espera a
+ * la persona, si no se pudo mirar, o si ya se lanzó un pase sobre este mismo cambio: dejarlo es abandonarlo.
  */
+/**
+ * Lo que dice el portón del carril de la sesión (`pipeline.js deep-review-gate --adhoc`), como proceso, igual que en una
+ * ejecución. `{ salteado: true, motivo }` si el pase no corre: el portón ya dejó el salteo anotado en el carril. Si no,
+ * `{ salteado: false, aviso? }`, con el aviso cuando no se pudo mirar: «no pude mirar» no es «se puede saltear».
+ */
+function salteoDelPortonDelCarril() {
+  const r = require('child_process').spawnSync(process.execPath, [path.join(SCRIPTS_DIR, 'pipeline.js'), 'deep-review-gate', '--adhoc'],
+    { windowsHide: true, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let gate = null;
+  if (r.status === 0) { try { gate = JSON.parse(r.stdout); } catch (_e) { gate = null; } }
+  if (!gate || typeof gate !== 'object') {
+    const detalle = String(r.stderr || '').trim().split('\n')[0] || (r.error && r.error.message) || `salió ${r.status}`;
+    return { salteado: false, aviso: `no pude preguntarle al portón del pase (${detalle}): el salteo lo firma una persona` };
+  }
+  // con varios repos en el carril, cada uno decide: uno que corre, pregunta o espera no deja saltear sin firma
+  const sinSalteo = (v) => !v || v.run !== false || v.decision === 'ask' || v.decision === 'wait';
+  if (sinSalteo(gate) || (Array.isArray(gate.por_repo) && gate.por_repo.some(sinSalteo))) return { salteado: false };
+  return { salteado: true, motivo: gate.reason || null };
+}
+
 function salteoDelCaminoCorto() {
   const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
   const io = require('./story-gate-io.js');
@@ -247,6 +272,13 @@ function salteoDelCaminoCorto() {
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
   // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
   const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
+  const delPorton = paseEnVuelo(ab, a, huella) ? null : salteoDelPortonDelCarril();
+  if (delPorton && delPorton.salteado) {
+    appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, porton: true, motivo: delPorton.motivo });
+    console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, porton: true, motivo: delPorton.motivo }, null, 2));
+    return;
+  }
+  if (delPorton && delPorton.aviso) console.error(`marker.js mark-adversarial-skipped: ${delPorton.aviso}`);
   const p = sk.pedirFirma({ story, carpeta, ejecucion, camino: 'mark-adversarial-skipped en el camino corto' });
   if (!p.ok) {
     process.stderr.write(p.texto);

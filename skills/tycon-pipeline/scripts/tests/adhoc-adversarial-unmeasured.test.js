@@ -9,7 +9,8 @@
  * lentes, y `mark-adversarial-skipped` pide una ejecución del pipeline. Dos salidas:
  *   T1  `juntar` acepta la repetición de un camino corto sobre el mismo cambio: sin sellos, la misma huella del carril
  *       (`huella_del_carril`) hace las veces del sello; otra huella, o ninguna, no junta
- *   T2  `mark-adversarial-skipped` en un camino corto da el salteo que firma el dueño, no «no hay corrida»
+ *   T2  `mark-adversarial-skipped` en un camino corto con el pase lanzado da el salteo que firma el dueño, no «no hay
+ *       corrida»
  *   T3  `freeze-adversarial --adhoc` da los args del pase de un camino corto: el laboratorio, la base, la huella y la
  *       carpeta de las constancias (`runDir`)
  *   T4  la huella que viene en los args sale en el resultado: con la herramienta Workflow también se puede juntar
@@ -21,6 +22,9 @@
  *   T10 declarar el carril de nuevo (sumar un archivo) conserva el pase en vuelo: su hora y su huella (T-945)
  *   T11 un cambio que la constancia perdona (un comentario) no tira el pase en vuelo: los args dan la huella del
  *       lanzamiento, juntar acepta y el pase sin hallazgos se anota; un cambio de código sí lo tira (T-947)
+ *   T12 (T-1610) con el modo suspendido, el portón del carril dice que el pase no corre y el salteo no pide firma; con el
+ *       pase lanzado sobre el mismo cambio, dejarlo es abandonarlo y la firma se pide igual
+ *   T13 (T-1610) en un carril de varios repos, uno que pregunta o espera a la persona no deja anotar el salteo
  *
  * Nunca toca la casa real: la HOME, el estado y los repos son temporales.
  *
@@ -130,6 +134,9 @@ test('T2 Salteo_CaminoCorto_Firmable (T-753) — en un camino corto, el salteo d
   conCarril(home, sid, path.join(dir, 'scripts', 'lib', 'plan-review.js'));
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '', TYCON_LANE_LLM: '0', GIT_CONFIG_GLOBAL: emptyGitConfig(), GIT_CONFIG_NOSYSTEM: '1' };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'TYCON_STATE_DIR']) delete env[k];
+  // el pase se lanzó sobre este cambio y una lente no pudo correr: dejarlo es abandonarlo, y eso lo firma una persona
+  const congelado = spawnSync(process.execPath, [MARKER, 'freeze-adversarial', '--adhoc'], { cwd: dir, env, encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(congelado.status, 0, congelado.stderr);
   const r = spawnSync(process.execPath, [MARKER, 'mark-adversarial-skipped', '--adhoc', '--reason', 'una lente no puede correr: el freno de escrituras frena su laboratorio'],
     { cwd: dir, env, encoding: 'utf8', input: '', windowsHide: true });
   const out = `${r.stdout}\n${r.stderr}`;
@@ -446,4 +453,66 @@ test('T11 PaseEnVuelo_CambioQueNoVence_NoLoTira (T-947) — un comentario conser
   const otraHuella = correr('mark-adversarial-result', '0', '--adhoc', '--result', viejo);
   assert.equal(otraHuella.status, 2, otraHuella.stdout + otraHuella.stderr);
   assert.match(otraHuella.stderr, /cambió después del pase/);
+});
+
+// T12 Salteo_CaminoCorto_Suspendido_SinFirma
+// 🔴 Falla con: con el modo suspendido el portón del carril dice que el pase no corre, y `mark-adversarial-skipped
+// --adhoc` igual anotaba la muestra y le pedía al dueño la firma del salteo (T-1610)
+test('T12 Salteo_CaminoCorto_Suspendido_SinFirma (T-1610) — si el portón dice que no corre, no hay firma; con el pase lanzado, sí', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://example.invalid/org/tycon-harness.git'], { windowsHide: true });
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  fs.writeFileSync(archivo, 'module.exports = 2;\n');
+  const sid = 's-adhoc-1610';
+  const state = conCarril(home, sid, archivo);
+  // la suspensión de esta casa: la llave del dueño, hasta mañana y en este repo (suspension.js)
+  const S = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+  const hoy = new Date();
+  const manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
+  const hasta = `${manana.getFullYear()}-${String(manana.getMonth() + 1).padStart(2, '0')}-${String(manana.getDate()).padStart(2, '0')}`;
+  const llave = S.rutaDeLaLlave(home);
+  fs.mkdirSync(path.dirname(llave), { recursive: true });
+  fs.writeFileSync(llave, JSON.stringify({ until: hasta, repos: ['tycon-harness'] }));
+  const correr = (...a) => spawnSync(process.execPath, [MARKER, ...a], { cwd: dir, env: entornoDe(home, sid), encoding: 'utf8', input: '', windowsHide: true });
+  const r = correr('mark-adversarial-skipped', '--adhoc', '--reason', 'el portón dice que no corre');
+  const out = `${r.stdout}\n${r.stderr}`;
+  assert.equal(r.status, 0, out);
+  assert.doesNotMatch(out, /sign-adversarial-skip/, out);
+  const o = JSON.parse(r.stdout);
+  assert.equal(o.salteado, true);
+  assert.equal(o.porton, true);
+  assert.match(o.motivo, /modo suspendido/);
+  // el salteo es el que el portón dejó en el carril, sin constancia firmada
+  const pase = carrilDe(state, sid).pase;
+  assert.equal(pase.salteado, true);
+  assert.equal(pase.constancia, undefined);
+  assert.match(pase.motivo, /modo suspendido/);
+  // con un pase lanzado sobre este cambio, saltearlo es abandonarlo: eso lo firma una persona, aun suspendido
+  assert.equal(correr('freeze-adversarial', '--adhoc').status, 0);
+  const abandono = correr('mark-adversarial-skipped', '--adhoc', '--reason', 'una lente no puede correr');
+  assert.equal(abandono.status, 2, abandono.stdout + abandono.stderr);
+  assert.match(abandono.stderr, /sign-adversarial-skip/);
+});
+
+// T13 Carril_VariosRepos_PreguntarNoSaltea
+// 🔴 Falla con: un carril de dos repos donde uno se saltea (suspendido) y el otro pregunta a la persona: el portón
+// anotaba el salteo en el carril y el veredicto de arriba decía `skip`, así que el salteo pasaba sin firma (T-1610)
+test('T13 Carril_VariosRepos_PreguntarNoSaltea (T-1610) — manda el que corre, después el que pregunta o espera', () => {
+  const { veredictoDelCarril } = require(path.join(SCRIPTS, 'lib', 'pipeline-lane.js'));
+  const salta = { repo: '/a', res: { run: false, decision: 'skip', reason: 'modo suspendido' } };
+  const pregunta = { repo: '/b', res: { run: false, decision: 'ask', reason: 'se le pregunta a la persona' } };
+  const espera = { repo: '/b', res: { run: false, decision: 'wait', reason: 'espera a la persona' } };
+  const corre = { repo: '/c', res: { run: true, reason: 'corre' } };
+  const conPregunta = veredictoDelCarril([salta, pregunta]);
+  assert.equal(conPregunta.salteado, false);
+  assert.equal(conPregunta.result.decision, 'ask');
+  assert.equal(conPregunta.result.repo, '/b');
+  assert.equal(veredictoDelCarril([salta, espera]).salteado, false);
+  const conUnoQueCorre = veredictoDelCarril([salta, pregunta, corre]);
+  assert.equal(conUnoQueCorre.salteado, false);
+  assert.equal(conUnoQueCorre.result.run, true);
+  const todos = veredictoDelCarril([salta, { repo: '/d', res: { run: false, reason: 'liviana' } }]);
+  assert.equal(todos.salteado, true);
+  assert.equal(todos.result.repo, '/a');
 });

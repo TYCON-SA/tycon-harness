@@ -186,14 +186,25 @@ function cmdRevisoresDelCarril(cmd, args) {
     if (!res || res.run === null) salir(`${r}: ${(res && res.reason) || 'no pude decidir el pase'}`);
     decisiones.push({ repo: r, res });
   }
-  const corre = decisiones.find((d) => d.res.run === true);
-  const result = { ...(corre || decisiones[0]).res, repo: (corre || decisiones[0]).repo };
-  if (!corre) {
+  const { result, salteado } = veredictoDelCarril(decisiones);
+  if (salteado) {
     const { huella, sello } = base.constanciaDelCarril(io.readAdhoc(dir, sid));
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
     escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
-  return salidaGrande(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, reason: d.res.reason })) }, null, 2)}\n`, 0);
+  return salidaGrande(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, decision: d.res.decision || null, reason: d.res.reason })) }, null, 2)}\n`, 0);
 }
 
-module.exports = { cmdRevisoresDelCarril };
+/**
+ * El pase del carril con el veredicto de cada repo (`[{ repo, res }]`): manda el más estricto. Si en uno corre, corre;
+ * si no, el que pregunta o espera a la persona; si no, el primero. `salteado` sólo si ninguno corre, pregunta ni espera:
+ * es lo único que deja la constancia del salteo sin firma (T-1610).
+ */
+function veredictoDelCarril(decisiones) {
+  const corre = decisiones.find((d) => d.res.run === true);
+  const espera = decisiones.find((d) => d.res.decision === 'ask' || d.res.decision === 'wait');
+  const manda = corre || espera || decisiones[0];
+  return { result: { ...manda.res, repo: manda.repo }, salteado: !corre && !espera };
+}
+
+module.exports = { cmdRevisoresDelCarril, veredictoDelCarril };
