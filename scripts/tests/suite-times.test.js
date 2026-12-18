@@ -128,19 +128,26 @@ test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa
   assert.match(rb.out, /el turno lo tiene otra corrida/, rb.out);
   assert.equal(fs.existsSync(fb), false, 'la corrida que no arrancó no anota');
 
-  // cortada: la primera termina, la segunda se queda esperando y se corta con SIGINT
+  // cortada: la primera termina, la segunda se queda esperando y se corta con UN SIGINT, cuando la primera ya terminó y
+  // la segunda avisó que arrancó (su marca). Sin depender de la carga: ni un plazo fijo ni una señal por cada salida del
+  // corredor (la que llega después de terminar las suites lo mata antes de anotar).
   const cut = toy([
     { name: 'a.test.js', body: 'process.exit(0)' },
-    { name: 'b.test.sh', body: 'sleep 30' },
+    { name: 'b.test.sh', body: 'touch "$0.arranco"; sleep 30' },
   ]);
+  const arranco = path.join(cut.repo, 'scripts', 'tests', 'b.test.sh.arranco');
   const fc = path.join(cut.root, 'times.jsonl');
   const child = spawn(process.execPath, [RUNNER, cut.repo, path.join(cut.root, 'out.json'), '--skills', cut.skills],
     { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2' }), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
-  await new Promise((resolve) => {
-    child.stdout.on('data', (d) => { out += d; if (/ok\s+a\.test\.js/.test(out)) setTimeout(() => child.kill('SIGINT'), 300); });
-    child.on('close', resolve);
-  });
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const cerrado = new Promise((resolve) => child.on('close', resolve));
+  const hasta = Date.now() + 60000;   // stable-data: plazo de la espera; ninguna fecha entra al resultado
+  while (!(/ok\s+a\.test\.js/.test(out) && fs.existsSync(arranco)) && child.exitCode === null && Date.now() < hasta) await new Promise((r) => setTimeout(r, 50));
+  child.kill('SIGINT');
+  await cerrado;
+  assert.ok(fs.existsSync(fc), `la cortada no anotó nada:\n${out}`);
   const [e] = lines(fc);
   assert.equal(e.cortada, true, out);
   assert.deepEqual(e.suites.map((x) => x.s), ['tests/a.test.js']);
