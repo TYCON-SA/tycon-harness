@@ -257,34 +257,34 @@
     {
       "id": "fire:gitbash:pre-bash.js",
       "step": "brakes-by-shell",
-      "closes": "T-1482",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1482)."
+      "closes": "T-1618",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo sigue T-1618: el arreglo de T-1482 no lo cierra)."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-advisors",
       "step": "bench",
-      "closes": "T-1482",
+      "closes": "T-1618",
       "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-evidencia-runtime",
       "step": "bench",
-      "closes": "T-1482",
+      "closes": "T-1618",
       "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-advisors",
       "step": "bench",
-      "closes": "T-1482",
+      "closes": "T-1618",
       "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
     },
     {
       "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-evidencia-runtime",
       "step": "bench",
-      "closes": "T-1482",
+      "closes": "T-1618",
       "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
       "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
     }
