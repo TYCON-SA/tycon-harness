@@ -105,7 +105,7 @@ function avisarApartadas(r, quien) {
  */
 function apartarLasSinMedir(medicion, ruta, quien) {
   if (!medicion || medicion.medido || !Array.isArray(medicion.lentes_sin_medir) || !medicion.lentes_sin_medir.length) return;
-  let hora = NaN;
+  let hora;
   try {
     const mtime = fs.statSync(ruta).mtimeMs;
     const escrito = require('./adversarial-verdict.js').horaDeEscrito(fs.readFileSync(ruta, 'utf8'));

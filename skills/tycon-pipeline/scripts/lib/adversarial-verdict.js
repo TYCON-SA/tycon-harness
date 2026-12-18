@@ -319,7 +319,7 @@ function apartarAlCongelar(marker, runDir, opts = {}) {
 
 /**
  * ¿Hay un pase lanzado en la corrida que todavía no tiene resultado? El último lanzamiento (también un relanzamiento con
- * resultados del anterior) sin un resultado `5b` anotado desde su hora y sin su abandono firmado. Un lanzamiento sin
+ * resultados del anterior) sin un resultado del pase anotado desde su hora y sin su abandono firmado. Un lanzamiento sin
  * fecha legible cuenta como en curso: no se sabe, y apartar lo de un pase vivo es peor que dejar lo viejo.
  */
 function paseEnCurso(marker) {
