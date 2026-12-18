@@ -367,6 +367,23 @@ su `COMO-SE-CORRIO.txt`. Por eso el resultado se escribe siempre en la carpeta d
 `<repo>/.advisors/pipeline-runs/adversarial-sin-corrida/step-05b-adversarial.json`): ahí se busca la prueba de cada
 lente al anotarlo.
 
+**Cada lente arranca en una carpeta limpia.** Las carpetas de las lentes tienen nombre fijo (`caza-<lente>`, y
+`<lente>-<n>` la de cada verificador), y la del pase de un camino corto es siempre la misma. Un cazador que encuentra
+la constancia del pase anterior no siempre la pisa (la herramienta de escribir del agente no pisa un archivo que no
+leyó), y su lente sale «de un pase anterior» aunque haya corrido sus pruebas. Por eso las aparta el arnés, no el
+cazador, a `<RUN_DIR>/step-05b-probes-anteriores/<hora>/` (quedan las últimas tres tandas):
+- `freeze-adversarial`, al lanzar un pase nuevo, aparta todo `step-05b-probes`. Con un pase en curso (el último
+  lanzamiento, también un relanzamiento, todavía sin su resultado) no toca nada y lo dice: pueden ser las de sus
+  cazadores. `freeze-adversarial --adhoc` pedido otra vez sobre el mismo cambio (para repetir una lente) tampoco: lo
+  medido por las demás sigue valiendo.
+- `mark-adversarial-result`, al anotar un pase con lentes sin medir, aparta la carpeta del cazador de esas lentes,
+  salvo lo que cambió después de escrito el resultado (lo de una repetición ya corrida queda). Las de sus verificadores
+  quedan: son la prueba de hallazgos que la repetición conserva y que `promote-probe` lleva a la suite.
+
+Un cazador sólo escribe en su laboratorio y en su carpeta de prueba: nada en la raíz de la carpeta temporal. Si alguien
+copió un repo ahí (con su `.git`), `hunter-lab.js new` lo avisa, y el camino corto no lo toma por el repo de ninguna
+ruta de adentro.
+
 La `base` de cada repo es contra qué miran los cazadores el cambio de ese repo: el `merge-base` de `HEAD` con su rama
 principal recién traída, nunca la rama local, que puede estar atrasada. Con la copia, los cazadores comparan la base con
 el sello (`git -C <repo> diff <base> <sello>`), que tiene también lo que no está commiteado. Sin copia, ven lo no
@@ -443,9 +460,9 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
   la fecha del archivo, que falla del lado seguro: por eso el resultado del pase se escribe con `comprobar` y ANTES de
   lanzar la repetición. `mark-adversarial-result` imprime el
   comando con la lista exacta cuando anota un pase no medido que tiene lentes medidas.
-- Si cambió lo congelado, o no midió ninguna: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas
-  del pase anterior no cuentan), relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el
-  resultado nuevo con `--result`. Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
+- Si cambió lo congelado, o no midió ninguna: relanzar (`freeze-adversarial` otra vez, el `Workflow` y
+  `mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el resultado nuevo con `--result`. Las pruebas del
+  pase anterior no se borran a mano: las aparta el arnés (abajo, «Cada lente arranca en una carpeta limpia»). Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
 - Bajo Codex, `corredor.muertos` dice la causa de cada agente y la hora. Con el tope de uso no se reintenta y los
   agentes que faltan no se lanzan.
 

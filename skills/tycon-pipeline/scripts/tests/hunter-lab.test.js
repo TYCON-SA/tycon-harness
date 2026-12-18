@@ -786,3 +786,19 @@ test('T-820 OutAdentroDelLaboratorio_LoAvisa — la última línea dice que no c
     fs.rmSync(dirLab, { recursive: true, force: true });
   }
 });
+
+// T-1600 New_RepoEnLaRaiz_LoAvisa
+// 🔴 Falla con: un repo copiado en la raíz de los laboratorios (con su `.git`) que nadie ve: git toma por repo cualquier
+// carpeta temporal sin el suyo, y el carril de las sesiones queda sin medir.
+test('T-1600 New_RepoEnLaRaiz_LoAvisa — con un .git en la raíz, el laboratorio sale y trae el aviso; sin él, no', () => {
+  const { root, src, ctx } = corral();
+  const limpio = lab.nuevo({ from: src }, ctx);
+  assert.ok(!limpio.error, limpio.error);
+  assert.equal(limpio.aviso, undefined);
+  gitOut(root, 'init', '-q');
+  const sucio = lab.nuevo({ from: src }, ctx);
+  assert.ok(!sucio.error, sucio.error);
+  assert.match(sucio.aviso, /tiene un \.git: alguien copió un repo en su raíz/);
+  // el laboratorio sigue siendo su propio repo, no el de la raíz
+  assert.equal(fs.realpathSync(gitOut(sucio.repo, 'rev-parse', '--show-toplevel')), fs.realpathSync(sucio.repo));
+});
