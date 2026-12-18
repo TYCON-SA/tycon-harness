@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * spanish-names.test.js — la convención, la lista de palabras y el conteo del freno de nombres en castellano.

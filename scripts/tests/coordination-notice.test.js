@@ -1837,6 +1837,86 @@ test('8.289 T1 Status_EsperaDeAfuera_SaleEnSuLista @story-8.289 @ac-1 @ac-2: só
   assert.ok(Array.isArray(JSON.parse(r.stdout).outsideWaiting), r.stdout.slice(0, 300));
 });
 
+test('T-1510 Aviso_SesionConMenosAgentes_DiceCualesYComoArreglarla_UnaVez @T-1510', () => {
+  // 🔴 mutación: no sumar el segundo adjunto (la relanzada seguiría faltando), o contar el agente que no cargó ninguna
+  const t = toy();
+  const A = require(path.join(ROOT, 'scripts', 'lib', 'agents-loaded.js'));
+  const claude = path.join(t.home, '.claude');
+  fs.mkdirSync(path.join(claude, 'agents'), { recursive: true });
+  for (const n of ['revisor-uno', 'revisor-dos', 'revisor-tres', 'roto']) fs.writeFileSync(path.join(claude, 'agents', `${n}.md`), `---\nname: ${n}\ntools: Read\n---\ncuerpo\n`);
+  fs.writeFileSync(path.join(claude, 'agents', 'notas.txt'), 'no es un agente');
+  assert.deepStrictEqual(A.installedAgents(claude), ['revisor-dos', 'revisor-tres', 'revisor-uno', 'roto']);
+  const talk = (sid) => path.join(claude, 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'), `${sid}.jsonl`);
+  const listing = (sid, added, extra = {}) => {
+    fs.mkdirSync(path.dirname(talk(sid)), { recursive: true });
+    fs.appendFileSync(talk(sid), `${JSON.stringify({ type: 'user', message: 'texto que nombra "agent_listing_delta" sin serlo' })}\n${JSON.stringify({ type: 'attachment', attachment: { type: 'agent_listing_delta', addedTypes: added, removedTypes: [], isInitial: true, ...extra } })}\n`);
+  };
+  bg(t, 's-1', 'Entera', 30);
+  bg(t, 's-2', 'Corta', 30);
+  bg(t, 's-3', 'SinLista', 30);
+  listing('s-1', ['claude', 'revisor-uno', 'revisor-dos', 'revisor-tres']);
+  listing('s-2', ['claude', 'revisor-uno']);
+  const agentLines = () => (C.capNotice({ ...t.opts, readMemory: mem(55) }) || '').split('\n').filter((l) => /lista de agentes a medias/.test(l));
+  const first = agentLines();
+  assert.strictEqual(first.length, 1, first.join(' | '));
+  assert.match(first[0], /^Coordinación: Corta arrancó con la lista de agentes a medias: le faltan 2 de los 4 instalados \(revisor-dos, revisor-tres\)\. No puede lanzar esos revisores, y no se completa sola: .*coordination\.js stop --name Corta y después coordination\.js relaunch --id /);
+  assert.doesNotMatch(first[0], /roto/, 'el que no cargó ninguna sesión no es una falla de ésta');
+  assert.doesNotMatch(first[0], /SinLista/);
+  assert.deepStrictEqual(agentLines(), [], 'lo mismo no se repite');
+  // relanzada: el proceso nuevo anota lo que faltaba en otro adjunto, y la lectura sigue desde donde quedó
+  listing('s-2', ['revisor-dos', 'revisor-tres'], { isInitial: false });
+  assert.deepStrictEqual(agentLines(), []);
+  const seen = JSON.parse(fs.readFileSync(path.join(t.state, 'agents-loaded', 's-2.json'), 'utf8'));
+  assert.deepStrictEqual(seen.types, ['claude', 'revisor-dos', 'revisor-tres', 'revisor-uno']);
+  assert.strictEqual(seen.offset, fs.statSync(talk('s-2')).size);
+  // sin el adjunto no se mide: nunca «le faltan todos»
+  const r = A.missingAgents({ claudeDir: claude, cwd: t.root, sid: 's-3' });
+  assert.deepStrictEqual([r.measured, r.missing], [false, []]);
+  // un renglón a medio escribir se lee en la llamada siguiente
+  const half = JSON.stringify({ type: 'attachment', attachment: { type: 'agent_listing_delta', addedTypes: ['revisor-uno'], isInitial: true } });
+  fs.mkdirSync(path.dirname(talk('s-3')), { recursive: true });
+  fs.writeFileSync(talk('s-3'), half.slice(0, 40));
+  const a = A.foldListing(talk('s-3'));
+  assert.deepStrictEqual([a.seen, a.offset], [false, 0]);
+  fs.appendFileSync(talk('s-3'), `${half.slice(40)}\n`);
+  assert.deepStrictEqual(A.foldListing(talk('s-3'), a).types, ['revisor-uno']);
+  // con la lectura a medio camino no se mide: lo que falta puede traer lo que sumó el proceso relanzado
+  const part = A.missingAgents({ claudeDir: claude, cwd: t.root, sid: 's-2', maxBytes: fs.statSync(talk('s-2')).size - 10 });
+  assert.deepStrictEqual([part.measured, part.missing, part.state.behind], [false, [], true]);
+  assert.match(part.why, /todavía no terminé de leer/);
+  const rest = A.missingAgents({ claudeDir: claude, cwd: t.root, sid: 's-2', prev: part.state });
+  assert.deepStrictEqual([rest.measured, rest.missing], [true, ['roto']]);
+});
+
+test('T-1434 Aviso_NotaQueSuenaAHecho_DiceLoQueSabeElCuidador_YNuncaLoDaPorEntrado @T-1434', () => {
+  // 🔴 mutación: sacar el agregado (waitClaim) y el renglón vuelve a decir «el pedido #2953 entró a main» sin más
+  const t = toy();
+  const K = require(path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js'));
+  const keeperSees = (number, state) => {
+    fs.mkdirSync(path.dirname(K.archivoDe(t.home, 'org/repo', number)), { recursive: true });
+    fs.writeFileSync(path.join(K.dirDe(t.home), 'keeper.json'), JSON.stringify({ pid: process.pid, beatAt: new Date(NOW).toISOString(), interval: 60 }));
+    fs.writeFileSync(K.archivoDe(t.home, 'org/repo', number), JSON.stringify({ repo: 'org/repo', number, state, seenAt: new Date(NOW).toISOString(), closedAt: new Date(NOW).toISOString() }));
+  };
+  outsideNote(t, 's-1', 'Rattin', 'aviso: el pedido #2953 entró a main', 30);
+  outsideNote(t, 's-2', 'Otra', 'que entre el pedido #2954', 20);
+  const claimOf = (name) => (C.status({ ...t.opts, noTranscripts: true }).outsideWaiting.find((w) => w.session === name) || {}).claim;
+  // sin cuidador que lo mire: no confirmado, y se dice
+  assert.strictEqual(claimOf('Rattin'), ' (es lo que anotó que espera, no un hecho: nadie confirmó acá que el #2953 entró: miralo en la plataforma antes de avisarle)');
+  assert.strictEqual(claimOf('Otra'), undefined, 'una espera que no suena a hecho queda como estaba');
+  keeperSees(2953, 'open');
+  assert.match(claimOf('Rattin'), /no un hecho: el cuidador de pedidos ve el #2953 abierto: no entró\)$/);
+  const lines = outsideLines(C.capNotice({ ...t.opts, readMemory: mem(55) }));
+  assert.ok(lines.some((l) => /^Coordinación: Rattin espera aviso: el pedido #2953 entró a main desde las \d\d:\d\d \(es lo que anotó que espera, no un hecho: el cuidador de pedidos ve el #2953 abierto: no entró\)/.test(l)), lines.join(' | '));
+  assert.match(C.statusText(C.status({ ...t.opts, noTranscripts: true })), /Rattin \(aviso: el pedido #2953 entró a main\) desde las \d\d:\d\d \(es lo que anotó que espera, no un hecho: el cuidador/);
+  keeperSees(2953, 'merged');
+  assert.match(claimOf('Rattin'), /el #2953 ya entró, según el cuidador de pedidos\)$/);
+  keeperSees(2953, 'closed');
+  assert.match(claimOf('Rattin'), /ve el #2953 cerrado sin entrar\)$/);
+  // el mismo número en dos repos con estados distintos: no se sabe cuál es
+  fs.writeFileSync(K.archivoDe(t.home, 'org/otro', 2953), JSON.stringify({ repo: 'org/otro', number: 2953, state: 'merged', seenAt: new Date(NOW).toISOString(), closedAt: new Date(NOW).toISOString() }));
+  assert.match(claimOf('Rattin'), /nadie confirmó acá que el #2953 entró/);
+});
+
 test('8.289 T2 Aviso_EsperaDeAfuera_DiceLoLiviano @story-8.289 @ac-3: nombra la sesión, lo que espera, la hora y hasta tres filas livianas en orden', () => {
   // 🔴 mutación: no ordenar con orderRows (sale T-9 primero), contar la fila con dueño, o no contar «Sin sesión» como sin dueño
   const t = toy();

@@ -4240,6 +4240,24 @@ test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18'
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('runtime-waiver'));
 });
 
+// 🔴 Falla con: el salteo del pase pedido de fondo con una historia sin muestra, que deja el cuadro en la lista del dueño;
+// el dueño hace click y el guion lo niega después (T-1526).
+test('OwnerWindow_SalteoDelPaseQueElGuionNiega_SinCuadroNiRenglon (T-1526)', (t) => {
+  let casa = casaDeLista(t);
+  let visto = null;
+  const r = pedirConLista(casa, SKIP_T, { comprobar: (o) => { visto = o; return { niega: 'no hay una muestra del pedido para la story s' }; } });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /ni te doy el cuadro.*no hay una muestra del pedido para la story s/);
+  assert.strictEqual(visto && visto.firma, 'adversarial-skip', 'el chequeo corre antes del cuadro');
+  assert.strictEqual(renglones(casa).length, 0, 'sin renglón en la lista del dueño');
+  // con la muestra anotada el guion lo acepta: el cuadro y el renglón, como siempre
+  casa = casaDeLista(t);
+  const pasa = pedirConLista(casa, SKIP_T, { comprobar: () => ({ ok: true }) });
+  assert.strictEqual(pasa.decision, 'deny');
+  assert.match(pasa.texto, AVISAN);
+  assert.strictEqual(renglones(casa)[0].firma, 'adversarial-skip');
+});
+
 test('T2 OwnerWindow_AdhocSetAccepted_SameFingerprint + OwnerWindow_AdhocPrecheckTimeout_BoxAsToday @story-8.276 @ac-2 @ac-3', (t) => {
   // el guion lo acepta: el renglón como hoy, y el click vale para la repetición (el cuadro no cambió)
   let casa = casaDeLista(t);

@@ -538,8 +538,10 @@ deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta co
 
 **Las firmas por delegación.** La delegación clásica (`via: delegacion`) y las refirmas viejas tras traer main
 (`refresh-after-main`) van sin cuadro. La refirma ya no se pide: la revisión acepta la constancia del dueño más lo que
-trajo `main`, con fusión limpia. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
-cuadro.
+trajo `main`, con fusión limpia. Dos choques por renglones cuentan como fusión limpia, porque los dos lados sólo suman a
+una lista que va entera en un renglón: las reglas de un control en el inventario, y los nombres de
+`module.exports = { … }` de un módulo, si la punta tiene los de `main` más los que sumó lo firmado y el resto del archivo
+se fusiona solo. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su cuadro.
 
 **Sin la base.** Si la base no se lee, toda constancia de la punta cuenta como nueva, y el portón dice «no se pudo leer la
 base: las constancias no se miraron». Lo mismo con un clon superficial, si el pedido trae constancias nuevas: sin el
