@@ -150,7 +150,7 @@ jobs:
         run: |
           for intento in 1 2 3; do
             GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
-            if [ "${intento}" = 3 ]; then exit 1; fi
+            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt ${SHFMT_VERSION}"; exit 1; fi
             sleep $((intento * 20))
           done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
@@ -364,7 +364,7 @@ jobs:
         run: |
           for intento in 1 2 3; do
             GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
-            if [ "${intento}" = 3 ]; then exit 1; fi
+            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt ${SHFMT_VERSION}"; exit 1; fi
             sleep $((intento * 20))
           done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"

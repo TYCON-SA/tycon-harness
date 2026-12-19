@@ -1,0 +1,576 @@
+#!/usr/bin/env node
+'use strict';
+// ci-downloads.test.js — lo que la CI del arnés baja de la red no tira un pedido por un corte del otro lado.
+//
+// Por qué existe: un `go install` sin reintento caía entero cuando la base de sumas de Go pasaba un minuto sin
+// contestar, y el pedido salía de la cola. Las imágenes bajaban de Docker Hub, que sin cuenta corta con «429 Too Many
+// Requests»: se mudaban al espejo una por una, recién cuando cada una fallaba, sin nada que vigilara la próxima.
+//
+// Lo que no se puede perder:
+//   · descargas: un renglón con `go install`, `curl`, `wget`, `Invoke-WebRequest` o `docker pull` pasa por
+//     scripts/ci/with-retry.js, trae el reintento de su herramienta (`curl --retry N`, `wget --tries=N`,
+//     `-MaximumRetryCount N`) o va dentro de un bucle de intentos. La regla es una sola: `downloadWithoutRetry` de
+//     scripts/ci/check-public-workflow.js, que también corre sobre cada workflow. `npm ci` no se mira: npm reintenta solo;
+//   · imágenes: el `FROM` de un Dockerfile y la imagen de `docker run`, `docker pull`, `docker create`, `image:` y
+//     `uses: docker://` vienen de un registro sin corte anónimo (public.ecr.aws, mcr.microsoft.com, ghcr.io) y fijadas
+//     por huella (`@sha256:`). Una imagen con variable se sigue hasta su valor en el mismo archivo; una armada en el
+//     mismo archivo (`docker build -t`, `docker tag`, `--build-arg`) no baja de ningún registro y no se juzga; la que no
+//     se puede seguir se cuenta;
+//   · lo que ya existía y no cumple está en fixtures/ci-downloads-baseline.json, por archivo y con su motivo: un archivo
+//     con más de lo anotado da rojo nombrando cada renglón, y uno con menos, o que ya no está, pide bajar o sacar su
+//     entrada (la lista sólo baja);
+//   · nunca verde sin mirar: sin el ci.yml o sin ningún Dockerfile, es rojo.
+//
+// Qué mira: los workflows de la CI del arnés (.github/workflows/), los guiones de consola de scripts/ci/ y, sólo para
+// las imágenes, los Dockerfile de scripts/ y los guiones de consola de scripts/tests/ (los que arman contenedores). Lo
+// que NO mira: los .js de scripts/ci/ (no lanzan curl ni docker; el control de forma los nombra en sus textos), las
+// plantillas de pipelines que el arnés instala en los repos de un producto o de historias (son la CI de esos repos;
+// también los modelos de pipelines/operations/, que cada organización copia a su repo de operaciones), un Dockerfile
+// armado con `printf` dentro de un guion, la configuración de despliegue del sitio (scripts/site/deploy/), una descarga
+// hecha desde Node (fetch, https) y el cuerpo de un heredoc. La regla de descargas tampoco ve lo que docker baja solo,
+// sin `docker pull` (un `docker run`, `docker create` o `docker build` de una imagen que no está): eso lo cubre la regla
+// de imágenes (registro sin corte y huella), no un reintento. Mira texto: un comando armado en una variable y ejecutado
+// después no lo ve.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const { downloadWithoutRetry, check } = require('../ci/check-public-workflow.js');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const BASE = 'scripts/tests/fixtures/ci-downloads-baseline.json';
+const REGISTROS = ['public.ecr.aws', 'mcr.microsoft.com', 'ghcr.io'];
+const HUELLA = /@sha256:[0-9a-f]{64}$/;
+
+// ── los archivos ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Las rutas relativas (con `/`) de los archivos bajo `dir` que cumplen `quiere`, sin node_modules ni .git. */
+function recorrer(raiz, dir, quiere) {
+  const out = [];
+  const abs = path.join(raiz, dir);
+  if (!fs.existsSync(abs)) return out;
+  for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git') continue;
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) out.push(...recorrer(raiz, rel, quiere));
+    else if (e.isFile() && quiere(e.name)) out.push(rel);
+  }
+  return out.sort();
+}
+
+const esYaml = (n) => /\.ya?ml$/.test(n);
+const esGuion = (n) => /\.(sh|bash|ps1)$/.test(n);
+const esDockerfile = (n) => n === 'Dockerfile' || (/^Dockerfile\./.test(n) && !/\.dockerignore$/.test(n)) || /\.Dockerfile$/.test(n);
+
+/** Los archivos de la CI que se miran, por clase: { workflows, guiones, dockerfiles, guionesDePrueba }. */
+function archivosDeLaCi(raiz) {
+  return {
+    workflows: recorrer(raiz, '.github/workflows', esYaml),
+    guiones: recorrer(raiz, 'scripts/ci', esGuion),
+    dockerfiles: recorrer(raiz, 'scripts', esDockerfile),
+    guionesDePrueba: recorrer(raiz, 'scripts/tests', esGuion),
+  };
+}
+
+/** { rel → texto } y las clases, leídos del disco. */
+function leerLaCi(raiz) {
+  const clases = archivosDeLaCi(raiz);
+  const textos = {};
+  for (const lista of Object.values(clases)) for (const rel of lista) textos[rel] = fs.readFileSync(path.join(raiz, rel), 'utf8');
+  return { clases, textos };
+}
+
+/**
+ * Los renglones de código de un archivo: { n, body }. Un renglón de comentario no cuenta, y el cuerpo de un heredoc
+ * (`<<EOF` … `EOF`) tampoco: es texto que se le pasa a otro programa, no un comando de este guion. Un `<<` dentro de
+ * comillas no abre nada, y el cierre se busca sin la sangría (en un workflow va sangrado); si no aparece, no se saltea
+ * nada: mirar de más da un rojo que se ve, saltear de más un verde que no. Los que siguen con `\` (o con la comilla
+ * invertida de PowerShell) se juntan en uno, con el número del primero.
+ */
+function renglones(texto) {
+  const out = [];
+  const crudos = texto.split(/\r?\n/);
+  for (let i = 0; i < crudos.length; i++) {
+    let body = crudos[i].trim();
+    if (!body || body.startsWith('#')) continue;
+    const n = i + 1;
+    while (/(?:\\|`)$/.test(body) && i + 1 < crudos.length) {
+      body = `${body.slice(0, -1).trimEnd()} ${crudos[++i].trim()}`;
+    }
+    out.push({ n, body });
+    const fin = cierreDeHeredoc(body);
+    if (fin) {
+      let j = i + 1;
+      while (j < crudos.length && crudos[j].trim() !== fin) j++;
+      if (j < crudos.length) i = j;
+    }
+  }
+  return out;
+}
+
+/** La palabra que cierra el heredoc que abre un renglón (`<<EOF`, `<<-'EOF'`, `<< "JS"`), fuera de comillas; o null. */
+function cierreDeHeredoc(body) {
+  let comilla = null;
+  for (let k = 0; k < body.length; k++) {
+    const c = body[k];
+    if (comilla) { if (c === comilla) comilla = null; else if (c === '\\' && comilla === '"') k++; continue; }
+    if (c === '\\') { k++; continue; }
+    if (c === "'" || c === '"' || c === '`') { comilla = c; continue; }
+    if (c === '<' && body[k + 1] === '<' && body[k + 2] !== '<' && body[k - 1] !== '<') {
+      const m = body.slice(k + 2).match(/^-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/);
+      if (m) return m[2];
+    }
+  }
+  return null;
+}
+
+// ── descargas ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Las descargas sin reintento de los workflows y los guiones: [{ archivo, n, que }]. */
+function descargasSinReintento(clases, textos) {
+  const out = [];
+  for (const rel of [...clases.workflows, ...clases.guiones]) {
+    const code = renglones(textos[rel]);
+    for (let i = 0; i < code.length; i++) {
+      const que = downloadWithoutRetry(code[i].body, code.slice(Math.max(0, i - 3), i).map((l) => l.body));
+      if (que) out.push({ archivo: rel, n: code[i].n, que });
+    }
+  }
+  return out;
+}
+
+// ── imágenes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Los tokens de un renglón de consola: { v (sin comillas), crudo, comillas }. Separa por espacios fuera de comillas, y
+ * `(`, `)`, `;`, `|` y `&` son tokens propios.
+ */
+function tokens(body) {
+  const out = [];
+  let v = '';
+  let crudo = '';
+  let comillas = false;
+  let hay = false;
+  const cerrar = () => { if (hay) out.push({ v, crudo, comillas }); v = ''; crudo = ''; comillas = false; hay = false; };
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const fin = body.indexOf(c, i + 1);
+      const j = fin < 0 ? body.length : fin;
+      v += body.slice(i + 1, j); crudo += body.slice(i, j + 1); comillas = true; hay = true; i = j;
+    } else if (c === '\\' && i + 1 < body.length) {
+      v += body[i + 1]; crudo += body.slice(i, i + 2); hay = true; i++;
+    } else if (/\s/.test(c)) {
+      cerrar();
+    } else if ('();|&'.includes(c)) {
+      cerrar();
+      let op = c;
+      while (i + 1 < body.length && (body[i + 1] === '&' || body[i + 1] === '|') && '|&'.includes(c)) op += body[++i];
+      out.push({ v: op, crudo: op, comillas: false, separador: true });
+    } else {
+      v += c; crudo += c; hay = true;
+    }
+  }
+  cerrar();
+  return out;
+}
+
+/** `$X` → `${X}`, para comparar nombres de imágenes escritos de las dos formas. */
+const normal = (s) => s.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, '${$1}');
+
+// opciones de docker run / create / pull / build que llevan valor en el token siguiente. Se escriben sin los guiones
+// (uno para una letra, dos para el resto, que se suman al cargar): son de docker, no opciones de este repo
+const CON_VALOR = new Set(['v', 'volume', 'e', 'env', 'env-file', 'name', 'label', 'l', 'label-file', 'network',
+  'net', 'w', 'workdir', 'u', 'user', 'p', 'publish', 'entrypoint', 'mount', 'platform', 'm', 'memory',
+  'cpus', 'add-host', 'h', 'hostname', 'cap-add', 'cap-drop', 'device', 'dns', 'tmpfs', 'ulimit',
+  'restart', 'pull', 'cidfile', 'log-driver', 'log-opt', 'security-opt', 'shm-size', 'stop-signal',
+  'stop-timeout', 'pid', 'ipc', 'uts', 'userns', 'gpus', 'expose', 'link', 'volumes-from', 'group-add',
+  'runtime', 'a', 'attach', 'c', 'cpu-shares', 'cpuset-cpus', 'memory-swap', 't', 'tag', 'f', 'file',
+  'build-arg', 'target', 'cache-from', 'secret', 'progress', 'output', 'o'].map((o) => (o.length === 1 ? `-${o}` : `--${o}`)));
+
+/** Las llamadas a docker de un renglón: [{ sub, args: [token] }], hasta el próximo separador. */
+function llamadasADocker(body) {
+  const ts = tokens(body);
+  const out = [];
+  for (let i = 0; i < ts.length; i++) {
+    if (ts[i].comillas || ts[i].crudo !== 'docker') continue;
+    let j = i + 1;
+    let sub = ts[j] && ts[j].v;
+    // `docker buildx build` arma igual que `docker build` (el subcomando es de docker)
+    if (/^buildx$/.test(sub || '') && ts[j + 1] && ts[j + 1].v === 'build') { sub = 'build'; j++; }
+    const args = [];
+    for (j += 1; j < ts.length && !ts[j].separador; j++) args.push(ts[j]);
+    out.push({ sub, args });
+  }
+  return out;
+}
+
+/** El primer argumento que no es opción (la imagen de run, create y pull), o null. */
+function primerArgumento(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i].v;
+    if (!args[i].comillas && a.startsWith('-')) {
+      if (!a.includes('=') && CON_VALOR.has(a)) i++;
+      continue;
+    }
+    return { v: a };
+  }
+  return null;
+}
+
+/** Los valores de una opción en una lista de argumentos (`-t X`, `--tag=X`). */
+function valoresDe(args, nombres) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i].v;
+    if (nombres.includes(a) && args[i + 1]) out.push(args[++i].v);
+    else for (const n of nombres) if (a.startsWith(`${n}=`)) out.push(a.slice(n.length + 1));
+  }
+  return out;
+}
+
+/** Lo que un archivo arma (no baja): los `-t` de un build, el destino de un `docker tag`. Normalizados. */
+function armadasEn(texto) {
+  const out = new Set();
+  for (const { body } of renglones(texto)) {
+    if (!body.includes('docker')) continue;
+    for (const d of llamadasADocker(body)) {
+      if (d.sub === 'build') for (const t of valoresDe(d.args, ['-t', '--tag'])) out.add(normal(t));
+      if (d.sub === 'tag') { const ps = d.args.filter((a) => !a.v.startsWith('-')); if (ps[1]) out.add(normal(ps[1].v)); }
+    }
+  }
+  return out;
+}
+
+/** Los valores que un archivo le da a la variable `nombre`: asignaciones de consola, claves de un `env:`, `ARG X=…`. */
+function valoresDeVariable(texto, nombre) {
+  const out = [];
+  const asigna = new RegExp(`^${nombre}=(.*)$`);
+  for (const { body } of renglones(texto)) {
+    const yaml = body.match(new RegExp(`^-?\\s*${nombre}:\\s*(\\S.*)$`));
+    if (yaml) out.push(yaml[1].replace(/^(['"])(.*)\1$/, '$2'));
+    const arg = body.match(new RegExp(`^ARG\\s+${nombre}=(\\S+)`));
+    if (arg) out.push(arg[1].replace(/^(['"])(.*)\1$/, '$2'));
+    for (const t of tokens(body)) {
+      const m = t.v.match(asigna);
+      if (m && !t.crudo.startsWith('"') && !t.crudo.startsWith("'")) out.push(m[1]);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * Lo que vale una imagen escrita en `archivo`: { literales: [texto], armada: bool, noSeguida: bool }. Sigue las
+ * variables hasta tres niveles; una que se arma en el mismo archivo corta la búsqueda.
+ */
+function resolver(imagen, texto, armadas, nivel = 0) {
+  const img = normal(imagen);
+  if (armadas.has(img)) return { literales: [], armada: true, noSeguida: false };
+  if (!img.includes('$')) return { literales: [img], armada: false, noSeguida: false };
+  if (nivel >= 3) return { literales: [], armada: false, noSeguida: true };
+  const m = img.match(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}/);
+  if (!m) return { literales: [], armada: false, noSeguida: true };
+  const valores = valoresDeVariable(texto, m[1]);
+  if (!valores.length && m[2] !== undefined) valores.push(m[2]);
+  if (!valores.length) return { literales: [], armada: false, noSeguida: true };
+  const r = { literales: [], armada: false, noSeguida: false };
+  for (const v of valores) {
+    const s = resolver(img.replace(m[0], v), texto, armadas, nivel + 1);
+    r.literales.push(...s.literales);
+    r.armada = r.armada || s.armada;
+    r.noSeguida = r.noSeguida || s.noSeguida;
+  }
+  return r;
+}
+
+/** Qué le falta a una imagen literal para bajar sin corte, o null. */
+function juzgarImagen(img) {
+  const primero = img.split('/')[0];
+  const conRegistro = img.includes('/') && (/[.:]/.test(primero) || primero === 'localhost');
+  const registro = conRegistro ? primero : 'docker.io';
+  if (['docker.io', 'index.docker.io', 'registry-1.docker.io'].includes(registro)) return 'baja de Docker Hub, que corta sin cuenta («429 Too Many Requests»): usá su copia de public.ecr.aws, mcr.microsoft.com o ghcr.io';
+  if (!REGISTROS.includes(registro)) return `baja de ${registro}, que no está entre los registros sin corte anónimo (${REGISTROS.join(', ')})`;
+  if (!HUELLA.test(img)) return 'no está fijada por huella: escribila con `@sha256:<64 hex>`';
+  return null;
+}
+
+/** Los `--build-arg NOMBRE=valor` que los guiones le pasan a un Dockerfile: [{ archivo, n, valor, armadas }]. */
+function buildArgsPara(dockerfile, nombre, guiones, textos) {
+  const base = path.posix.basename(dockerfile);
+  const out = [];
+  for (const rel of guiones) {
+    const armadas = armadasEn(textos[rel]);
+    for (const { n, body } of renglones(textos[rel])) {
+      if (!body.includes('docker')) continue;
+      for (const d of llamadasADocker(body)) {
+        if (d.sub !== 'build') continue;
+        const files = valoresDe(d.args, ['-f', '--file']);
+        if (!files.some((f) => f === dockerfile || f.endsWith(`/${base}`))) continue;
+        for (const a of valoresDe(d.args, ['--build-arg'])) {
+          if (a.startsWith(`${nombre}=`)) out.push({ archivo: rel, n, valor: a.slice(nombre.length + 1), texto: textos[rel], armadas });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Las imágenes de la CI: { malas: [{ archivo, n, imagen, que }], noSeguidas: [{ archivo, n, imagen }],
+ * armadas: [{ archivo, n, imagen }], buenas: [{ archivo, n, imagen, literal }] }.
+ */
+function revisarImagenes(clases, textos) {
+  const r = { malas: [], noSeguidas: [], armadas: [], buenas: [] };
+  const guionesQueArman = [...clases.workflows, ...clases.guiones, ...clases.guionesDePrueba];
+  const juzgar = (archivo, n, imagen, s) => {
+    if (s.armada) r.armadas.push({ archivo, n, imagen });
+    if (s.noSeguida) r.noSeguidas.push({ archivo, n, imagen });
+    for (const literal of s.literales) {
+      const que = juzgarImagen(literal);
+      if (que) r.malas.push({ archivo, n, imagen: literal, que });
+      else r.buenas.push({ archivo, n, imagen, literal });
+    }
+  };
+  for (const rel of clases.dockerfiles) {
+    const etapas = new Set();
+    for (const { n, body } of renglones(textos[rel])) {
+      const m = body.match(/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
+      if (!m) continue;
+      const img = m[1];
+      if (m[2]) etapas.add(m[2].toLowerCase());
+      if (img === 'scratch' || etapas.has(img.toLowerCase()) && img !== m[2]) continue;
+      const v = img.match(/^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/);
+      if (v && !valoresDeVariable(textos[rel], v[1]).length) {
+        // el ARG sin valor: lo pasa un guion con --build-arg; armada allí si el valor es una imagen que ese guion arma
+        const pasados = buildArgsPara(rel, v[1], guionesQueArman, textos);
+        if (!pasados.length) { r.noSeguidas.push({ archivo: rel, n, imagen: img }); continue; }
+        for (const p of pasados) juzgar(rel, n, img, resolver(p.valor, p.texto, p.armadas));
+        continue;
+      }
+      juzgar(rel, n, img, resolver(img, textos[rel], new Set()));
+    }
+  }
+  for (const rel of [...clases.workflows, ...clases.guiones, ...clases.guionesDePrueba]) {
+    const texto = textos[rel];
+    if (!/docker|image:/.test(texto)) continue;
+    const armadas = armadasEn(texto);
+    for (const { n, body } of renglones(texto)) {
+      if (!/docker|image:/.test(body)) continue;
+      const yaml = body.match(/^-?\s*image:\s*(\S+)\s*$/) || body.match(/^-?\s*uses:\s*docker:\/\/(\S+)\s*$/);
+      if (yaml && clases.workflows.includes(rel)) juzgar(rel, n, yaml[1].replace(/^(['"])(.*)\1$/, '$2'), resolver(yaml[1].replace(/^(['"])(.*)\1$/, '$2'), texto, armadas));
+      for (const d of llamadasADocker(body)) {
+        if (!['run', 'create', 'pull'].includes(d.sub)) continue;
+        const img = primerArgumento(d.args);
+        if (!img) { r.noSeguidas.push({ archivo: rel, n, imagen: `docker ${d.sub} sin imagen legible` }); continue; }
+        juzgar(rel, n, img.v, resolver(img.v, texto, armadas));
+      }
+    }
+  }
+  return r;
+}
+
+// ── la línea de base ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Contra la línea de base: { nuevos: [texto], sobran: [texto] }. `hallazgos`: { categoria → [{ archivo, n, … }] }.
+ * `existe(rel)`: si el archivo está en el árbol.
+ */
+function contraLaBase(hallazgos, base, existe) {
+  const nuevos = [];
+  const sobran = [];
+  for (const [cat, lista] of Object.entries(hallazgos)) {
+    const anotados = new Map((base[cat] || []).map((e) => [e.archivo, e]));
+    const porArchivo = new Map();
+    for (const h of lista) porArchivo.set(h.archivo, [...(porArchivo.get(h.archivo) || []), h]);
+    for (const [archivo, hs] of porArchivo) {
+      const tope = anotados.has(archivo) ? anotados.get(archivo).cuantas : 0;
+      if (hs.length > tope) {
+        nuevos.push(`${cat}: ${archivo} tiene ${hs.length} y la línea de base anota ${tope}:\n${hs.map((h) => `      renglón ${h.n}: ${h.que || h.imagen}`).join('\n')}`);
+      }
+    }
+    for (const [archivo, e] of anotados) {
+      if (!existe(archivo)) { sobran.push(`${cat}: ${archivo} ya no existe: sacá su entrada`); continue; }
+      const hay = (porArchivo.get(archivo) || []).length;
+      if (hay < e.cuantas) sobran.push(`${cat}: ${archivo} tiene ${hay} y la línea de base anota ${e.cuantas}: bajala a ${hay}${hay ? '' : ' (sacá la entrada)'}`);
+    }
+  }
+  return { nuevos, sobran };
+}
+
+const leerBase = (raiz) => JSON.parse(fs.readFileSync(path.join(raiz, BASE), 'utf8'));
+
+/** Lo de toda la CI de un árbol, contra su línea de base. */
+function revisarElArbol(raiz) {
+  const { clases, textos } = leerLaCi(raiz);
+  const descargas = descargasSinReintento(clases, textos);
+  const imgs = revisarImagenes(clases, textos);
+  const hallazgos = { descargas, imagenes: imgs.malas, no_seguidas: imgs.noSeguidas };
+  return { clases, textos, imgs, hallazgos, ...contraLaBase(hallazgos, leerBase(raiz), (rel) => fs.existsSync(path.join(raiz, rel))) };
+}
+
+// ── las pruebas ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const CI = '.github/workflows/ci.yml';
+
+/** Las clases y los textos del árbol real, con uno de sus archivos cambiado (o sumado). */
+function conCopia(real, rel, texto, clase) {
+  const textos = { ...real.textos, [rel]: texto };
+  const clases = { ...real.clases };
+  if (clase && !clases[clase].includes(rel)) clases[clase] = [...clases[clase], rel];
+  return { clases, textos };
+}
+
+test('el árbol se mira de verdad: el ci.yml, Dockerfile y guiones @story-10.33 @ac-22 @ac-25', () => {
+  const { clases } = leerLaCi(RAIZ);
+  assert.ok(clases.workflows.includes(CI), `no encontré ${CI}: sin él esta prueba no mira nada`);
+  assert.ok(clases.dockerfiles.length > 0, 'no encontré ningún Dockerfile en scripts/');
+  assert.ok(clases.guiones.length > 0, 'no encontré ningún guion de consola en scripts/ci/');
+});
+
+test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) => {
+  const real = revisarElArbol(RAIZ);
+
+  await t.test('el árbol real pasa contra su línea de base', () => {
+    assert.deepStrictEqual(real.nuevos.filter((x) => x.startsWith('descargas')), [], 'descargas sin reintento que la línea de base no tiene');
+    assert.deepStrictEqual(real.sobran.filter((x) => x.startsWith('descargas')), [], `la línea de base sólo baja (${BASE})`);
+    assert.deepStrictEqual(real.hallazgos.descargas.filter((h) => h.archivo === CI), [], 'el ci.yml no tiene descargas sin reintento');
+  });
+
+  await t.test('un go install fuera del bucle de intentos da rojo con archivo y renglón', () => {
+    const texto = real.textos[CI].replace(/(go install "[^"]*") && break\n/, '$1\n');
+    assert.notStrictEqual(texto, real.textos[CI], 'el ci.yml no tiene el go install de shfmt dentro de su bucle');
+    const { clases, textos } = conCopia(real, CI, texto);
+    const malas = descargasSinReintento(clases, textos).filter((h) => h.archivo === CI);
+    assert.strictEqual(malas.length, 1);
+    assert.match(malas[0].que, /go install` sin reintento/);
+    assert.ok(texto.split('\n')[malas[0].n - 1].includes('go install'), `renglón ${malas[0].n}`);
+    const { nuevos } = contraLaBase({ descargas: descargasSinReintento(clases, textos) }, leerBase(RAIZ), () => true);
+    assert.ok(nuevos.some((x) => x.includes(CI) && x.includes(`renglón ${malas[0].n}`)), nuevos.join('\n'));
+  });
+
+  await t.test('un curl sin --retry da rojo con archivo y renglón; con --retry o por with-retry.js, no', () => {
+    const base = real.textos[CI];
+    const ancla = '        run: npm ci --ignore-scripts';
+    assert.ok(base.includes(ancla));
+    for (const [linea, rojo] of [
+      ['curl -fsSL -o x https://example.org/x', true],
+      ['curl --retry 3 -fsSL -o x https://example.org/x', false],
+      ['node scripts/ci/with-retry.js --tries 3 --pause 5 -- curl -fsSL -o x https://example.org/x', false],
+    ]) {
+      const texto = base.replace(ancla, `        run: ${linea} && npm ci --ignore-scripts`);
+      const { clases, textos } = conCopia(real, CI, texto);
+      const malas = descargasSinReintento(clases, textos).filter((h) => h.archivo === CI);
+      assert.strictEqual(malas.length, rojo ? 1 : 0, linea);
+      if (rojo) assert.match(malas[0].que, /curl` sin `--retry N`/);
+    }
+  });
+
+  await t.test('el cuerpo de un heredoc no se mira, y lo que sigue a su cierre sí (sangrado o no, o un << entre comillas)', () => {
+    const wf = '.github/workflows/heredoc-de-prueba.yml';
+    const yml = [
+      'jobs:', '  x:', '    steps:', '      - run: |',
+      "          cat > a.sh <<'EOF'", '          curl -fsSL https://example.org/dentro', '          EOF',
+      '          curl -fsSL https://example.org/despues',
+      '          echo "un <<\'EOF\' en un texto"', '          curl -fsSL https://example.org/tras-texto',
+      '          cat <<NUNCA', '          curl -fsSL https://example.org/sin-cierre',
+    ].join('\n');
+    const { clases, textos } = conCopia(real, wf, yml, 'workflows');
+    const malas = descargasSinReintento(clases, textos).filter((h) => h.archivo === wf).map((h) => h.n);
+    assert.deepStrictEqual(malas, [8, 10, 12]);
+  });
+
+  await t.test('un mensaje o un comentario que nombra curl no cuenta; un curl dentro de "$(…)" sí', () => {
+    const rel = 'scripts/ci/mensajes-de-prueba.sh';
+    const sh = [
+      '#!/usr/bin/env bash',
+      'echo "no hubo respuesta (curl salió $rc)"',
+      'f() { # <salida de curl>',
+      'TAM=1   # lo que cuenta curl',
+      'R="$(curl -s https://example.org/x)"',
+    ].join('\n');
+    const { clases, textos } = conCopia(real, rel, sh, 'guiones');
+    assert.deepStrictEqual(descargasSinReintento(clases, textos).filter((h) => h.archivo === rel).map((h) => h.n), [5]);
+  });
+
+  await t.test('un guion de scripts/ci/ con un docker pull sin reintento da rojo', () => {
+    const rel = 'scripts/ci/bajar-imagen-de-prueba.sh';
+    const { clases, textos } = conCopia(real, rel, '#!/usr/bin/env bash\ndocker pull public.ecr.aws/x/y@sha256:' + 'a'.repeat(64) + '\n', 'guiones');
+    const malas = descargasSinReintento(clases, textos).filter((h) => h.archivo === rel);
+    assert.deepStrictEqual(malas.map((h) => h.n), [2]);
+  });
+
+  await t.test('el paso de shfmt dice que la red no contestó; el control de forma rechaza el paso viejo', () => {
+    assert.deepStrictEqual(check(real.textos[CI]), [], 'el ci.yml real no cumple el control de forma');
+    const nuevo = /^ *if \[ "\$\{intento\}" = 3 \]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt \$\{SHFMT_VERSION\}"; exit 1; fi$/gm;
+    assert.strictEqual((real.textos[CI].match(nuevo) || []).length, 2, 'los dos pasos de shfmt (checks y windows-pr) dicen que la red no contestó');
+    const viejo = real.textos[CI].replace(nuevo, (l) => l.replace(/echo "[^"]*"; /, ''));
+    assert.notStrictEqual(viejo, real.textos[CI]);
+    const rotas = check(viejo).map((x) => x.rule);
+    assert.ok(rotas.includes('shape'), `el paso viejo pasó el control de forma: ${rotas.join(', ') || 'ninguna regla rota'}`);
+  });
+});
+
+test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
+  const real = revisarElArbol(RAIZ);
+  t.diagnostic(`imágenes no seguidas: ${real.imgs.noSeguidas.length}`);
+
+  await t.test('los archivos reales pasan, con las imágenes armadas en el mismo archivo sin juzgar', () => {
+    assert.deepStrictEqual(real.nuevos.filter((x) => !x.startsWith('descargas')), [], 'imágenes que la línea de base no tiene');
+    assert.deepStrictEqual(real.sobran.filter((x) => !x.startsWith('descargas')), [], `la línea de base sólo baja (${BASE})`);
+    const armadas = new Set(real.imgs.armadas.map((a) => a.archivo));
+    for (const rel of ['.github/workflows/site-image.yml', 'scripts/tests/clean-machine.test.sh',
+      'scripts/tests/clean-machine/Dockerfile.bizuit', 'scripts/tests/clean-machine/Dockerfile.copy']) {
+      assert.ok(armadas.has(rel), `${rel}: esperaba al menos una imagen armada en el mismo archivo`);
+    }
+    assert.ok(real.imgs.buenas.length > 0, 'ninguna imagen juzgada: la regla no está mirando');
+  });
+
+  const site = 'scripts/site/Dockerfile';
+  const copia = (rel, texto, clase) => {
+    const { clases, textos } = conCopia(real, rel, texto, clase);
+    return revisarImagenes(clases, textos);
+  };
+
+  await t.test('FROM node:24 (Docker Hub) da rojo', () => {
+    const r = copia(site, real.textos[site].replace(/^FROM .*$/m, 'FROM node:24'));
+    assert.ok(r.malas.some((m) => m.archivo === site && m.imagen === 'node:24' && /Docker Hub/.test(m.que)), JSON.stringify(r.malas));
+  });
+
+  await t.test('public.ecr.aws sin @sha256: da rojo', () => {
+    const r = copia(site, real.textos[site].replace(/^FROM (\S+)@sha256:\S+/m, 'FROM $1'));
+    assert.ok(r.malas.some((m) => m.archivo === site && /huella/.test(m.que)), JSON.stringify(r.malas));
+  });
+
+  await t.test('FROM ${BASE} sin ARG ni quien la arme suma una a «no seguidas»', () => {
+    const rel = 'scripts/tests/clean-machine/Dockerfile.otra-de-prueba';
+    const r = copia(rel, 'FROM ${BASE}\nRUN true\n', 'dockerfiles');
+    assert.strictEqual(r.noSeguidas.length, real.imgs.noSeguidas.length + 1);
+    assert.ok(r.noSeguidas.some((x) => x.archivo === rel));
+  });
+
+  await t.test('un docker run de un nombre que nadie arma en el archivo da rojo', () => {
+    const rel = 'scripts/tests/clean-machine.test.sh';
+    const r = copia(rel, `${real.textos[rel]}\ndocker run --rm -e A=1 imagen-suelta-de-prueba:1 true\n`);
+    assert.ok(r.malas.some((m) => m.archivo === rel && m.imagen === 'imagen-suelta-de-prueba:1'), JSON.stringify(r.malas.filter((m) => m.archivo === rel)));
+  });
+
+  await t.test('una imagen escrita entre comillas en un texto de prueba no cuenta', () => {
+    const rel = 'scripts/tests/texto-de-prueba.sh';
+    const r = copia(rel, "casos=('docker run -i img bash' \"docker pull node:24\")\n", 'guionesDePrueba');
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === rel), []);
+  });
+});
+
+test('T28 SiteImage_TrivyDesdeElEspejo @story-10.33 @ac-25 @ac-26', () => {
+  const real = revisarElArbol(RAIZ);
+  const rel = '.github/workflows/site-image.yml';
+  const trivy = real.imgs.buenas.filter((b) => b.archivo === rel && /\/trivy:/.test(b.literal));
+  assert.strictEqual(trivy.length, 1, `esperaba una imagen de Trivy en ${rel}: ${JSON.stringify(real.imgs.buenas.filter((b) => b.archivo === rel))}`);
+  assert.match(trivy[0].literal, /^public\.ecr\.aws\/aquasecurity\/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+  const guion = fs.readFileSync(path.join(RAIZ, 'scripts/ci/public-ci.sh'), 'utf8');
+  const comentarios = guion.split(/\r?\n/).filter((l) => l.trim().startsWith('#')).join('\n');
+  assert.doesNotMatch(comentarios, /docker hub|docker\.io|hub\.docker/i, 'un comentario de public-ci.sh nombra Docker Hub como origen de las imágenes');
+});
+
+module.exports = { renglones, tokens, llamadasADocker, revisarImagenes, descargasSinReintento, juzgarImagen, contraLaBase, archivosDeLaCi };

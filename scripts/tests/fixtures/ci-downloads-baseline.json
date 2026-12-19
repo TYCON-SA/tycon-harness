@@ -1,0 +1,43 @@
+{
+  "__nota": "Lo que la CI del arnés ya bajaba el 2026-12-19 sin reintento, de un registro con corte o sin poder seguirse (la prueba: scripts/tests/ci-downloads.test.js). Por archivo, cuántas y por qué. La lista sólo puede achicarse: si un archivo tiene menos de lo anotado, o ya no existe, la prueba pide bajar o sacar su entrada. Una descarga nueva no entra acá: va dentro de un bucle de intentos o por scripts/ci/with-retry.js; una imagen nueva baja de public.ecr.aws, mcr.microsoft.com o ghcr.io, fijada por huella.",
+  "descargas": [
+    {
+      "archivo": "scripts/ci/deploy-plugin.sh",
+      "cuantas": 2,
+      "motivo": "llamadas a la API del host del producto al desplegar: el ingreso (149, dentro de su propio bucle de cuatro intentos) y la función api() (190), que también sube y activa el plugin, así que un reintento ciego podría repetir un despliegue"
+    },
+    {
+      "archivo": "scripts/ci/recompute-zip-notes.sh",
+      "cuantas": 1,
+      "motivo": "el ingreso a la API del host del producto, con su tope (--max-time) y el código HTTP juzgado por el guion; no es una descarga de la CI del arnés"
+    },
+    {
+      "archivo": "scripts/ci/release-notes.sh",
+      "cuantas": 3,
+      "motivo": "llamadas a la API del host del producto (el ingreso, con su propio bucle; las versiones; la lista de plugins), cada una con su tope (--max-time) y el código HTTP juzgado por el guion"
+    },
+    {
+      "archivo": "scripts/ci/rollback-guard.sh",
+      "cuantas": 3,
+      "motivo": "llamadas a la API del host del producto (el ingreso y dos listas), cada una con su tope (--max-time) y el código HTTP juzgado por el guion"
+    },
+    {
+      "archivo": "scripts/ci/smoke-forms.sh",
+      "cuantas": 4,
+      "motivo": "el humo de los formularios contra el host del producto: cuatro llamadas a su API (143, 170, 232, 252), cada una con su tope (--max-time) y sus intentos propios, porque mide si el host contesta"
+    },
+    {
+      "archivo": "scripts/ci/smoke-plugin.sh",
+      "cuantas": 5,
+      "motivo": "el humo del plugin contra el host del producto: llamadas a su API, cada una con su tope (--max-time), porque mide si el host contesta"
+    }
+  ],
+  "imagenes": [],
+  "no_seguidas": [
+    {
+      "archivo": "scripts/tests/clean-machine.test.sh",
+      "cuantas": 2,
+      "motivo": "run_scenario recibe la imagen como parámetro de la función ($3): son las imágenes que la misma prueba arma con docker build, pero el texto no se puede seguir hasta ahí"
+    }
+  ]
+}
