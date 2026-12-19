@@ -395,6 +395,18 @@ test('QuickSuite_SinCarpetaTemporal_NoCorreYLoDice @story-10.33 @ac-10', () => {
   assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')));
 });
 
+// 🔴 mutación: dar por verde la suite que se quedó sin su carpeta cuando otra de la misma corrida sí la tuvo.
+test('QuickSuite_UnaSuiteSinCarpeta_RojaYLoDice @story-10.33 @ac-10', { skip: process.platform === 'win32' && 'Windows no deja borrar la carpeta en uso' }, () => {
+  const c = armar();
+  const f = path.join(c.watch, 'tests', 'borratodo.test.js');
+  fs.writeFileSync(f, "'use strict';\nconst fs = require('fs');\nconst os = require('os');\nconst path = require('path');\nrequire('node:test').test('borratodo', () => { fs.rmSync(path.dirname(os.tmpdir()), { recursive: true, force: true }); });\n");
+  const { env } = maquina(c);
+  assert.strictEqual(correr(c, [f, suiteInforme(c, 'segunda')], { ...env, TYCON_QUICK_SUITE_CORES: '2' }).status, 1);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /tests\/segunda\.test\.js no corrió: .*ENOENT/);
+  assert.ok(!fs.existsSync(path.join(c.base, 'segunda.json')), 'la suite corrió sin su carpeta');
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')));
+});
+
 // 🔴 mutación: callar la carpeta que no se pudo borrar.
 test('QuickSuite_CarpetaQueNoSeBorra_SeDice @story-10.33 @ac-3', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no impide borrar acá' }, () => {
   const c = armar();

@@ -626,6 +626,7 @@ function runAll(opts, d) {
     }
     if (!opts.prePush) {
       const r = d.runRules();
+      for (const nota of r.notes || []) say(`⚠️  ${nota}`);
       if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
       else if (!r.ran) sinMedir = sinMedir || 'no encontré ninguna de las reglas del repo en este árbol';
       else say(`✅ reglas del repo: ${r.ran} en verde`);
@@ -915,6 +916,7 @@ function realDeps(repo, env) {
     runRules: () => {
       const base = LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')).suites;
       let ran = 0;
+      const notes = [];
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
         const carpeta = LAB.carpetaDeSuite(tmpRoot, path.basename(s));
@@ -922,13 +924,15 @@ function realDeps(repo, env) {
         const suyo = LAB.entornoDeSuite(LAB.sinMarcasDeLaSesion(cleanEnv(env)), carpeta.dir);
         const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
         const queda = LAB.juzgarLoQueQueda(carpeta.dir, s.replace(/^(scripts|skills)\//, ''), base);
-        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
-        if (queda.rojo) return { code: 1, failed: s, tail: LAB.detalleDeLoQueDejo(queda) };
+        if (queda.noBorrada) notes.push(`no pude borrar la carpeta temporal de ${s} (${carpeta.dir}): ${queda.noBorrada}`);
+        if (r.error) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
+        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        if (queda.rojo) return { code: 1, failed: s, notes, tail: LAB.detalleDeLoQueDejo(queda) };
         // un filtro que no encuentra su caso sale 0 sin correr nada
-        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
+        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, notes, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
         ran += 1;
       }
-      return { code: 0, ran };
+      return { code: 0, ran, notes };
     },
     laneRecord: realLaneRecord(repo, env),
     turn: turnApi,

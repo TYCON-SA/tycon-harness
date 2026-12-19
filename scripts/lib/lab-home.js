@@ -223,13 +223,22 @@ const sinIdentidadDeLaSesion = (env) => sinLas(env, MARCAS_DE_IDENTIDAD);
 const VARIABLES_TEMPORALES = ['TMPDIR', 'TEMP', 'TMP'];
 /**
  * La carpeta con el `mktemp` que mira TMPDIR, un enlace a mac-temp-file.sh al lado de la carpeta de la suite (se va con la
- * del corredor). null si no se pudo armar: la suite corre con el del sistema.
+ * del corredor). null si no se pudo armar: la suite corre con el del sistema, y se dice una vez por proceso.
  */
+let sinMktempDicho = false;
 function mktempDeMac(dir) {
   const bin = path.join(path.dirname(dir), 'mac-bin');
   const guion = path.join(__dirname, 'mac-temp-file.sh');
-  if (!fs.existsSync(guion)) return null;
-  try { fs.mkdirSync(bin, { recursive: true }); fs.symlinkSync(guion, path.join(bin, 'mktemp')); } catch (e) { if (e.code !== 'EEXIST') return null; }
+  try {
+    fs.accessSync(guion, fs.constants.X_OK);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.symlinkSync(guion, path.join(bin, 'mktemp'));
+  } catch (e) {
+    if (e.code === 'EEXIST') return bin;
+    if (!sinMktempDicho) process.stderr.write(`⚠️  un mktemp sin plantilla escribe en la carpeta temporal de la persona, no en la de la suite: no pude armar el de Mac (${e.code || e.message}: ${e.path || guion})\n`);
+    sinMktempDicho = true;
+    return null;
+  }
   return bin;
 }
 /**

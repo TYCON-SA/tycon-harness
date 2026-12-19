@@ -260,6 +260,20 @@ test('EntornoDeSuite_MktempEnMac_CaeEnLaDeLaSuite @story-10.33 @ac-1 @ac-2', { s
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: seguir callado cuando no se pudo armar el `mktemp` de Mac → la suite escribe en la carpeta de la persona
+//    y nadie se entera.
+test('EntornoDeSuite_SinMktempDeMac_LoDiceUnaVez @story-10.33 @ac-10', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  try {
+    fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'), path.join(raiz, 'lab-home.js')); // sin mac-temp-file.sh al lado
+    const r = spawnSync(process.execPath, ['-e', `const L = require(${JSON.stringify(path.join(raiz, 'lab-home.js'))});
+      for (const n of ['a', 'b']) console.log(L.entornoDeSuite({ PATH: '/bin' }, require('path').join(${JSON.stringify(raiz)}, n), { plataforma: 'darwin' }).PATH);`], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(r.stdout.trim().split('\n'), ['/bin', '/bin']);
+    assert.strictEqual(r.stderr.match(/mktemp sin plantilla escribe en la carpeta temporal de la persona/g).length, 1, r.stderr);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: tragar el error al listar → una carpeta que no se pudo mirar cuenta como limpia.
 test('JuzgarLoQueQueda_SinPoderListar_NoEsLimpia @story-10.33 @ac-2', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no saca el permiso de lectura acá' }, () => {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));

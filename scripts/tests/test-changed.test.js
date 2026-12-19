@@ -852,6 +852,30 @@ test('T10h Reglas_ConSuCarpetaYSinMarcas @story-10.33 @ac-1 @ac-2 @ac-4', (t) =>
   fs.rmSync(d.tmpRoot, { recursive: true, force: true });
 });
 
+// 🔴 mutación: callar la carpeta de una regla que no se pudo borrar, o dejar sin motivo la regla que no se pudo lanzar.
+test('T10i Reglas_LoQueNoSePudo_SeDice @story-10.33 @ac-3', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no impide borrar acá' }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  fs.writeFileSync(path.join(repo, regla), "require('fs').chmodSync(require('path').dirname(require('os').tmpdir()), 0o500);\n");
+  const d = tc.realDeps(repo, process.env);
+  t.after(() => { fs.chmodSync(d.tmpRoot, 0o700); fs.rmSync(d.tmpRoot, { recursive: true, force: true }); });
+  const r = d.runRules();
+  assert.strictEqual(r.code, 0, r.tail);
+  assert.match(r.notes.join('\n'), /no pude borrar la carpeta temporal de .*(EACCES|EPERM)/);
+  fs.chmodSync(d.tmpRoot, 0o700);
+  const roto = tc.realDeps(path.join(repo), process.env);
+  t.after(() => fs.rmSync(roto.tmpRoot, { recursive: true, force: true }));
+  const bin = process.execPath;
+  process.execPath = path.join(repo, 'no-hay-node');
+  try {
+    const sinLanzar = roto.runRules();
+    assert.strictEqual(sinLanzar.code, 1);
+    assert.match(sinLanzar.tail, /no pude lanzarla: .*ENOENT/);
+  } finally { process.execPath = bin; }
+});
+
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true, all: false } });
   assert.match(tc.parseArgs(['--all']).error, /--all va con --lane/);
