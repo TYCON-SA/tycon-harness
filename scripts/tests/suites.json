@@ -6730,6 +6730,12 @@
       "requiere": []
     },
     {
+      "__nota": "la consola de cada freno en Windows: con --launch el banco lanza un freno con el comando que registra el instalador (el de la entrada única para los frenos de consola), y lanza como siempre un gancho que la lista no registra o un caso con su guion o sus argumentos; en Windows un 0 con la respuesta «deny» cuenta como el 2 esperado y un 0 sin respuesta no; negar con «deny» en un caso que debe pasar es rojo; el contador del laboratorio lee el intérprete por la extensión del guion. Windows se inyecta: corre en cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-hook-shell.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T23): scripts/setup/windows-support.json, la lista declarada de lo que el arnés promete en Windows — estados cerrados, agent-measured sólo con una corrida de un agente, supported sólo con una máquina real, recommended: native sólo con supported, y cada excluido y cada no medido con su motivo. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/windows-support.test.js",

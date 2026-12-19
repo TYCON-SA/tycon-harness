@@ -731,12 +731,13 @@ test('T19d5 Bench_Portable_DenyWithExitZeroIsABlockOnWindows @fix-T-1482 — en 
   const cartel = '⛔ FRENADO: así no';
   const deny = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: cartel } })}\n`;
   const win = { platform: 'win32' };
-  const visto = runner.deniedAsExitTwo({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, win);
+  const juzgar = (res, expect, ctx) => runner.judgedResult(res, { expect }, ctx, null);
+  const visto = juzgar({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, win);
   assert.strictEqual(visto.status, 2);
   assert.strictEqual(visto.stderr, cartel, 'el motivo es lo que el caso busca en la salida de error');
   assert.strictEqual(visto.stdout, deny, 'la salida real no se toca');
   // lo que NO es ese freno queda como salió: sin «deny», con «ask», con el motivo vacío de forma, con otra salida, sin pedir salida 2
-  const igual = (res, expect, ctx, por) => assert.strictEqual(runner.deniedAsExitTwo(res, expect, ctx), res, por);
+  const igual = (res, expect, ctx, por) => assert.strictEqual(juzgar(res, expect, ctx), res, por);
   igual({ status: 0, stdout: '', stderr: '' }, { exit: 2 }, win, 'no frenó: sigue en rojo');
   igual({ status: 0, stdout: deny.replace('"deny"', '"ask"'), stderr: '' }, { exit: 2 }, win, 'preguntar no es frenar');
   igual({ status: 0, stdout: 'el texto nombra "permissionDecision":"deny" sin ser la respuesta\n', stderr: '' }, { exit: 2 }, win, 'nombrarlo no es contestarlo');

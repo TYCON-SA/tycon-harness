@@ -884,12 +884,12 @@ test('T26 PreBash_Report_OnlyWrittenMembers @story-10.27 @ac-15 @ac-16', (t) => 
 /** La línea de la entrada única en settings.json, o null. */
 const entradaDe = (C) => { const e = antes(leer(C)).find((x) => ah.isPreBashCmd(x.command)); return e ? e.command : null; };
 /** Corre el aplicador de Windows con otra carpeta de frenos (la de un enlace, una versión o una ruta con `$`). */
-function aplicarWindows(C, hooksDir) {
+function aplicarWindows(C, hooksDir, salida = 0) {
   const r = spawnSync(process.execPath, [APPLY, '--settings', C.settings, '--hooks-dir', hooksDir, '--skills', path.join(ROOT, 'skills'), '--platform', 'windows',
     '--list', LIST, '--effects', EFFECTS, '--report-out', path.join(C.base, 'r.txt'), '--json-out', path.join(C.base, 'r.json')], {
     encoding: 'utf8', timeout: 120000, env: { PATH: process.env.PATH, ...fakeHomeEnv(C.home), TYCON_PROFILE: '0', TYCON_NO_NIGHTLY_EXAM: '1' },
   });
-  assert.strictEqual(r.status, 0, `el aplicador: ${r.stderr}`);
+  assert.strictEqual(r.status, salida, `el aplicador: ${r.stderr}`);
   return r;
 }
 
@@ -920,8 +920,14 @@ test('T27 PreBash_Windows_UnsafeTree_OldEntryOut_NoDoubleRun @story-10.27 @ac-15
   assert.ok(entradaDe(C), 'la entrada quedó registrada por la ruta sana');
   const insegura = path.join(C.base, 'lab$x', 'scripts', 'hooks');
   fs.cpSync(path.join(ROOT, 'scripts', 'hooks'), insegura, { recursive: true });
-  aplicarWindows(C, insegura);
-  assert.strictEqual(entradaDe(C), null, 'la entrada vieja sale: sus frenos van sueltos');
+  const antesDeLaInsegura = fs.readFileSync(C.settings, 'utf8');
+  // en Windows un freno JS con la ruta insegura no puede ir por el lanzador: no se escribe nada y se nombra cada uno
+  const r = aplicarWindows(C, insegura, 1);
+  assert.match(r.stderr, /no escribo nada/);
+  assert.match(r.stderr, /background-question-guard\.js: su ruta trae «\$»/);
+  assert.strictEqual((r.stderr.match(/· background-question-guard\.js:/g) || []).length, 1, 'cada freno se nombra una vez');
+  assert.strictEqual(fs.readFileSync(C.settings, 'utf8'), antesDeLaInsegura, 'la configuración queda como estaba');
+  assert.ok(entradaDe(C), 'la entrada de la ruta sana sigue');
   const veces = antes(leer(C)).filter((x) => alcanzaConsola(x.matcher) && /on-bash-write-gate\.js"/.test(x.command)).length;
   assert.strictEqual(veces, 1, 'el freno de las skills corre una vez antes de cada comando');
   assert.ok(!antes(leer(C)).some((x) => /\$/.test(x.command)), 'ningún comando con la ruta insegura');

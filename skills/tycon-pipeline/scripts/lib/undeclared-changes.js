@@ -14,6 +14,8 @@
  * la que el repo declara (`lib/trunk-branch.js`), o main.
  * La memoria que exporta el cierre antes del commit (los trozos de `.engram/chunks/` y su índice) tampoco cuenta: es la
  * misma regla que la huella de guardar (`save-ok.js esPapeleoDeLaHuella`), y sale como aviso con la cuenta.
+ * La constancia de un cambio de controles que escribe la firma de una persona tampoco cuenta, si está entera y se llama
+ * por su huella (`constanciaFirmada`); sale como aviso.
  * Sin commit de arranque o sin git, no se mide y se dice: «no pude mirar» no es «no sobra nada».
  */
 const fs = require('fs');
@@ -104,6 +106,26 @@ function firmaDelArnes(repoReal, rel) {
     JSON.parse(renglon);
     return path.posix.basename(rel) === SRF.nombreDe(renglon);
   } catch (_) { return false; }
+}
+
+/**
+ * ¿`rel` (relativa a la carpeta de la ejecución, que está en `prefijo` dentro del repo) es una constancia nueva de un
+ * cambio de controles, como la escribe la firma de una persona (`run-base-controls.sh approve`)? Un archivo común, entero
+ * y nombrado por su huella (la regla de lib/control-change-prints.js `constanciaEntera`, la misma del camino corto), que
+ * el commit de arranque no tenía: una ya guardada y editada después conserva su nombre aunque cambie lo que firma. Un
+ * enlace, uno a medias, con otro nombre o cualquier otro archivo de la carpeta sigue contando (T-1722).
+ */
+function constanciaFirmada(repo, repoReal, baseSha, prefijo, rel) {
+  const CCP = require('./control-change-prints.js');
+  const enElRepo = `${prefijo}${rel}`;
+  if (!CCP.CARPETAS.includes(path.posix.dirname(enElRepo))) return false;
+  try {
+    const abs = path.join(repoReal, rel);
+    if (!fs.lstatSync(abs).isFile() || !CCP.constanciaEntera(enElRepo, fs.readFileSync(abs, 'utf8'))) return false;
+  } catch (_) { return false; }
+  // nueva: el arranque no la tiene (git contesta que no está); si git no contesta, cuenta
+  const t = git(repo, ['ls-tree', '--name-only', '--full-tree', baseSha, '--', enElRepo]);
+  return !t.error && lineas(t.out).length === 0;
 }
 
 function lockDeclarado(rel, declarados) {
@@ -203,7 +225,12 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   // las firmas que el arnés escribió en la carpeta de una constancia (la exención en vivo de un criterio)
   const firmas = cambiados.filter((f) => firmaDelArnes(repoReal, f));
   if (firmas.length) avisos.push(`firma(s) escrita(s) por el arnés (no cuenta(n)): ${firmas.join(', ')}`);
-  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f)
+  // las constancias de un cambio de controles que escribió la firma de una persona: nadie las edita a mano
+  const prefijo = git(repo, ['rev-parse', '--show-prefix']);
+  const constancias = prefijo.error ? [] : cambiados.filter((f) => constanciaFirmada(repo, repoReal, baseSha, toPosix(prefijo.out.trim()), f));
+  if (prefijo.error) avisos.push(`no pude ubicar la carpeta de la ejecución en su repo (${prefijo.error}): las constancias de cambio de control cuentan`);
+  if (constancias.length) avisos.push(`constancia(s) de cambio de control firmada(s) (no cuenta(n)): ${constancias.join(', ')}`);
+  const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f) && !constancias.includes(f)
     && !declarados.has(f) && !lockDeclarado(f, declarados) && !(path.posix.basename(f) === '.gitignore' && gitignoreDelArranque(repo, baseSha)));
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
