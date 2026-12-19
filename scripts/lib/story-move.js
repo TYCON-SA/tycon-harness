@@ -31,7 +31,8 @@ const { execFileSync } = require('child_process');
 
 // la carpeta de los manifiestos; el nombre sale en la salida del portón: sólo letras, números, punto, guion y guion bajo
 const CARPETA = '.tycon/story-moves';
-const CARPETA_DE_MUDANZAS = new RegExp(`^${CARPETA.replace(/\./g, '\\.')}/[A-Za-z0-9._-]+\\.json$`);
+// la misma carpeta, escrita entera: una prueba ata las dos
+const CARPETA_DE_MUDANZAS = /^\.tycon\/story-moves\/[A-Za-z0-9._-]+\.json$/;
 const HUELLA_SHA256 = /^[0-9a-f]{64}$/;
 
 // la evidencia de una historia en el repo: `<carpeta del producto>/.advisors/<tipo>/<nombre>[/…]` (la misma forma que el portón)

@@ -876,4 +876,9 @@ test('T19 LintDelCommit_HistoriaMudada_NoNace @story-10.35 @ac-19', () => {
   assert.deepStrictEqual([...mud.aceptados.keys()], [rel]);
   assert.deepStrictEqual(mud.hallazgos, []);
   assert.deepStrictEqual([...SM.mudadasDelIndice(proj)], [rel]);
+  // la carpeta de los manifiestos y la expresión que la reconoce dicen lo mismo
+  assert.ok(SM.CARPETA_DE_MUDANZAS.test(`${SM.CARPETA}/acme.json`), 'la expresión reconoce un manifiesto de CARPETA');
+  for (const otra of [`${SM.CARPETA}/sub/acme.json`, `${SM.CARPETA}/acme.yaml`, 'xtycon/story-moves/acme.json', '.tycon/story-movesX/acme.json', `otra/${SM.CARPETA}/acme.json`]) {
+    assert.ok(!SM.CARPETA_DE_MUDANZAS.test(otra), `no es un manifiesto: ${otra}`);
+  }
 });
