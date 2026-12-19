@@ -1015,13 +1015,17 @@ function reserveToday(home, r) {
     notas.push(v.ambigua || v.ciclo);
     return s;
   };
-  const sid = follow(r.sid);
-  const to = r.to ? follow(r.to) : r.to;
-  if (sid === r.sid && to === r.to && !notas.length) return r;
+  // sólo traduce los números de sesión por la cadena: de quién es la reserva lo sigue diciendo reserveRelation
+  const { sid: quien, to: para } = r;
+  const sid = follow(quien);
+  const to = para ? follow(para) : para;
+  const cambioQuien = sid !== quien;
+  const cambioPara = to !== para;
+  if (!cambioQuien && !cambioPara && !notas.length) return r;
   return {
     ...r,
-    ...(sid !== r.sid ? { sid, session: sessionName(home, sid), retomadaDe: r.sid } : {}),
-    ...(to !== r.to ? { to, toSession: sessionName(home, to), paraRetomadaDe: r.to } : {}),
+    ...(cambioQuien ? { sid, session: sessionName(home, sid), retomadaDe: quien } : {}),
+    ...(cambioPara ? { to, toSession: sessionName(home, to), paraRetomadaDe: para } : {}),
     ...(notas.length ? { cadena: `no sigo la cadena de retomadas: ${notas.join('; ')}` } : {}),
   };
 }
