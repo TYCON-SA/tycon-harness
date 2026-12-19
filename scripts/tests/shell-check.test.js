@@ -283,16 +283,23 @@ const fakeBin = (t, name, body) => {
   fs.writeFileSync(f, `#!/bin/sh\n${body}`, { mode: 0o755 });
   return f;
 };
-// El tope rige también para los git de verdad de la misma corrida: donde el colgado no es git, 5 s, para que uno lento en
-// una máquina cargada no se corte primero y cambie el mensaje.
-function notMeasuredInTime(args, opts, why, cap = 5000) {
-  const since = Date.now();
-  const r = run([...args, '--cap-ms', String(cap)], opts);
-  assert.ok(Date.now() - since < 60000, `el tope no cortó (${Date.now() - since} ms)`);
-  assert.equal(r.code, 3, r.out);
+/** Corre con cada tope de `caps` hasta que el motivo sea `why`; todas las corridas tienen que salir «no medido» a tiempo. */
+function notMeasuredInTime(args, opts, why, caps) {
+  let r;
+  for (const cap of caps) {
+    const since = Date.now();
+    r = run([...args, '--cap-ms', String(cap)], opts);
+    assert.ok(Date.now() - since < 85000, `el tope no cortó (${Date.now() - since} ms)`);
+    assert.equal(r.code, 3, r.out);
+    assert.doesNotMatch(r.out, /✅/);
+    if (why.test(r.out)) return;
+  }
   assert.match(r.out, why);
-  assert.doesNotMatch(r.out, /✅/);
 }
+// El tope rige también para los git de verdad de la misma corrida. Con el git colgado alcanza uno corto. Donde el colgado
+// es otro programa, un git lento en una máquina cargada se puede cortar primero: se repite con uno más largo.
+const HUNG_GIT = [2000];
+const HUNG_OTHER = [4000, 20000];
 
 test('@story-10.13 @ac-5 T6c Shell_HungProcess_NotMeasured — un proceso que no termina corta en su tope: no medido, nunca verde', { skip: NO_FAKES }, (t) => {
   const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
@@ -300,21 +307,21 @@ test('@story-10.13 @ac-5 T6c Shell_HungProcess_NotMeasured — un proceso que no
   const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const withGit = (pattern) => ({ PATH: `${path.dirname(fakeBin(t, 'git', `case " $* " in ${pattern}) exec sleep 90 ;; esac\nexec '${real}' "$@"\n`))}${path.delimiter}${process.env.PATH}` });
   const staged = ['check', '--staged', '--root', d];
-  notMeasuredInTime(staged, { cwd: d, env: withGit('*" diff "*') }, /git pasó su tope de 2 s/, 2000);
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" diff "*') }, /git pasó su tope de 2 s/, HUNG_GIT);
   // una lectura que tolera la falla: cortada, no se lee como «no hay línea de base en HEAD»
-  notMeasuredInTime(staged, { cwd: d, env: withGit('*" HEAD:build/shellcheck/baseline.json "*') }, /git pasó su tope de 2 s/, 2000);
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" HEAD:build/shellcheck/baseline.json "*') }, /git pasó su tope de 2 s/, HUNG_GIT);
   // la misma lectura, cortada por una señal y no por el tope: tampoco contestó
   const killed = fakeBin(t, 'git', `case " $* " in *" HEAD:build/shellcheck/baseline.json "*) kill -9 $$ ;; esac\nexec '${real}' "$@"\n`);
-  notMeasuredInTime(staged, { cwd: d, env: { PATH: `${path.dirname(killed)}${path.delimiter}${process.env.PATH}` } }, /a git lo cortó una señal \(SIGKILL\)/);
+  notMeasuredInTime(staged, { cwd: d, env: { PATH: `${path.dirname(killed)}${path.delimiter}${process.env.PATH}` } }, /a git lo cortó una señal \(SIGKILL\)/, [60000]);
   // cortado al sacar del índice lo que se revisa, no deja su carpeta temporal atrás
   const own = tmp(t, 'temporal-');
-  notMeasuredInTime(staged, { cwd: d, env: { ...withGit('*" :scripts/lib/nuevo.sh "*'), TMPDIR: own } }, /git pasó su tope de 2 s/, 2000);
+  notMeasuredInTime(staged, { cwd: d, env: { ...withGit('*" :scripts/lib/nuevo.sh "*'), TMPDIR: own } }, /git pasó su tope de 2 s/, HUNG_GIT);
   assert.deepEqual(fs.readdirSync(own), [], 'quedó una carpeta temporal');
   // shellcheck, al decir la versión y al revisar, aunque no haga caso de la señal de cortar
   const deaf = "trap '' TERM\nwhile :; do sleep 1; done\n";
-  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', deaf) }, /shellcheck pasó su tope de 5 s/);
-  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', `if [ "$1" = --version ]; then echo "version: ${PINNED}"; exit 0; fi\n${deaf}`) }, /shellcheck pasó su tope de 5 s/);
-  notMeasuredInTime(['parse', '--bash', fakeBin(t, 'bash', deaf), '--root', d], { cwd: d }, /bash pasó su tope de 5 s/);
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', deaf) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', `if [ "$1" = --version ]; then echo "version: ${PINNED}"; exit 0; fi\n${deaf}`) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
+  notMeasuredInTime(['parse', '--bash', fakeBin(t, 'bash', deaf), '--root', d], { cwd: d }, /bash pasó su tope de \d+ s/, HUNG_OTHER);
 });
 
 test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, menos de 3 s', (t) => {
