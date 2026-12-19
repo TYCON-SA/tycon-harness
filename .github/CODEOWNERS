@@ -268,6 +268,7 @@
 /scripts/lib/repo-proposal.js @TYCON-SA/harness-owners
 /scripts/lib/repos-root.js @TYCON-SA/harness-owners
 /scripts/lib/result-travel.js @TYCON-SA/harness-owners
+/scripts/lib/resumed-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/retro-coverage.js @TYCON-SA/harness-owners
 /scripts/lib/review-load.js @TYCON-SA/harness-owners
 /scripts/lib/rules-catalog-count.js @TYCON-SA/harness-owners
@@ -537,6 +538,7 @@
 /skills/tycon-pipeline/scripts/lib/adhoc-foreign-save.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-list.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-screen.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/adhoc-take.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-skip.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-verdict.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/advisor-ledger.js @TYCON-SA/harness-owners
@@ -802,6 +804,7 @@
 /skills/tycon-pipeline/scripts/lib/waiver-display.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/waiver-merge-union.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/window-args.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/work-id.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/zero-tests.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/marker.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/mockup.js @TYCON-SA/harness-owners

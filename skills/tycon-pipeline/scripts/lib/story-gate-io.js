@@ -134,7 +134,20 @@ function readMarker(stateDir, sessionId) {
 
 // El arreglo rápido vence a las STALE_HOURS sin tocarse, salvo que la sesión haya anotado que espera su turno: como a
 // las ejecuciones, la espera lo protege hasta su tope (WAIT_TURN_MAX_MS). Si no, al llegar el turno pide otra firma.
-function readAdhoc(stateDir, sessionId) {
+// Con `tomar`, la sesión del evento (el portón, el freno de guardar) toma antes su carril por la cadena de retomadas, si
+// no tiene uno propio (adhoc-take.js, @story-10.34): una sesión retomada con otro número sigue con su trabajo. Sólo lo
+// pide quien lee el carril de su propia sesión; una lectura de otra sesión nunca toma.
+function readAdhoc(stateDir, sessionId, { tomar = false } = {}) {
+  if (tomar) {
+    // el gancho no puede mostrar por qué no tomó: queda anotado (adhoc-take.js `anotarNegativa`) y `adhoc get` lo dice
+    try {
+      const toma = require('./adhoc-take.js');
+      const r = toma.tomarPorLaCadena(stateDir, sessionId);
+      if (r && r.motivo) toma.anotarNegativa(stateDir, sessionId, r.motivo);
+    } catch (e) {
+      appendLog(stateDir, 'adhoc.log', sessionId, { kind: 'ADHOC_TAKE_REFUSED', motivo: `la toma falló: ${String((e && e.message) || e).slice(0, 300)}` });
+    }
+  }
   const a = readJson(adhocPath(stateDir, sessionId));
   if (!a || !a.reason) return null;
   if (isStale(a) && !waitingTurn(stateDir, sessionId)) return null;
@@ -168,8 +181,9 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
       txt = buf.toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch (e) { return { ok: false, motivo: `no pude leer el registro de firmas (${e.code || e.message})` }; }
-  // un carril adoptado (`adhoc adopt`, T-880) conserva la firma que dio el dueño: su renglón nombra a la sesión que lo
-  // pidió, y el carril dice de qué sesiones viene. Sólo `adhoc adopt` escribe esos campos, y sólo de una sesión que no vive
+  // un carril tomado (adhoc-take.js, @story-10.34) conserva la firma que dio el dueño: su renglón nombra a la sesión que
+  // lo pidió, y el carril dice de qué sesiones viene. Esos campos los escribe sólo la toma, por la cadena de retomadas o
+  // por la clave del trabajo
   const sesiones = new Set([String(sessionId), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
   for (const linea of txt.split('\n')) {
@@ -1161,7 +1175,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const realFilePath = constanciaDelMismoArchivo(abs, [cwd || process.cwd()]) || installedTree.realPath(abs);
   const realStateDir = installedTree.realPath(stateDir);
   const marker = readMarker(stateDir, sessionId);
-  const declarado = readAdhoc(stateDir, sessionId);
+  const declarado = readAdhoc(stateDir, sessionId, { tomar: true });
   const firma = firmaDelAdhoc(stateDir, sessionId, declarado);
   // un carril sin un número que se pueda leer se mide con el tope de la organización, no con el de fábrica: se lee sólo
   // en ese caso, así una edición común no paga la lectura

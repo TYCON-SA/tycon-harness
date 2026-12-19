@@ -118,7 +118,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     const esperado = a.revisoresEsperados;
     if (!esperado || !Array.isArray(esperado.expected)) salir('el camino rápido todavía no pidió sus revisores: corré `pipeline.js advisors --adhoc` y lanzá los que devuelve.');
     const desde = Date.parse(esperado.desde);
-    // el registro de cada sesión por la que pasó el carril: después de `adhoc adopt`, lo que lanzó la sesión vieja
+    // el registro de cada sesión por la que pasó el carril: después de la toma (adhoc-take.js), lo que lanzó la sesión vieja
     // desde el pedido también cuenta. Uno de la cadena que no se puede leer falla cerrado, como en una corrida.
     // La hora de la adopción parte los registros: de las sesiones de antes, sólo lo anterior (una sesión retomada con su
     // id puede abrir otro carril y lanzar revisores que no son de éste); de la actual, sólo lo posterior (antes el carril
