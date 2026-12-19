@@ -319,7 +319,10 @@ function decidir(event, opts = {}) {
     // sin poder armar las zonas no se deja de mirar: quedan las carpetas de siempre de la casa
     logHookError(e);
     const casa = opts.home || os.homedir();
-    zonas = [path.join(casa, '.claude', '.tycon-pipeline'), path.join(casa, '.tycon')];
+    // (la carpeta del estado de antes la nombra la pieza de las rutas del arnés; sin ella, la del estado de hoy)
+    let deAntes;
+    try { deAntes = require(path.join(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(casa); } catch { deAntes = stateDirOf(casa); }
+    zonas = [deAntes, path.join(casa, '.tycon')];
   }
   return noSePorFormaSinLeer(event, { zonas, home: opts.home || os.homedir(), lector: opts.lectorComun }) || r;
 }
