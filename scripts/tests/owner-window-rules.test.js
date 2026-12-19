@@ -75,6 +75,13 @@ function pedir(casa, o = {}, reemplazos = {}, llamadas = []) {
 }
 
 const enSigo = (excepto) => Object.fromEntries(Object.keys(R.REGLAS).filter((n) => n !== excepto).map((n) => [n, () => R.SIGO]));
+// las reglas con nombre en el orden en que `decidir` las llama, para un pedido que pasa por todas
+const ORDEN = ['comandoIlegible', 'sinFirmaPedida', 'firmaDesconocida', 'herramientaQueNoEsConsola', 'codexSinVentana',
+  'powerShellSinComando', 'sesionPorVariable', 'eventoSinSesion', 'citaReenvioOk', 'firmaEnSuFormaExacta', 'firmaYEscapeJuntos',
+  'terminalFueraDeWindows', 'entradaDeNodeFueraDeWindows', 'guionSinPermiso', 'guionDeBashEnWindows', 'guionDeControlDeCopia',
+  'controlSinSuLista', 'escapeEscondido', 'soloPorTerminalEnWindows', 'arbolIlegible', 'sinLaHerramienta', 'consolaDeOtraFormaCerca',
+  'sesionDeFondo', 'otraHerramientaArriba', 'rutaConTilde', 'destinoIlegible', 'nombreYForSessionDistintos', 'sinSesionComoDestino',
+  'propiaConOtrasMayusculas', 'nombreEnVezDelId', 'otraSesionSinForSession', 'coordinadoraSinSesionDestino', 'noSeCorreDesdeOtraSesion'];
 const CORTE = 'corte de la prueba: la regla siguiente';
 const corta = () => R.niego(CORTE);
 
@@ -119,8 +126,7 @@ test('T11 ReglasDeConsola_ConNombreYEnOrden @story-10.35 @ac-11 @ac-15', async (
     const llamadas = [];
     const r = pedir(casaNueva(tt), {}, {}, llamadas);
     assert.strictEqual(r.decision, 'ask', r.texto);
-    assert.deepStrictEqual(llamadas, ['herramientaQueNoEsConsola', 'codexSinVentana', 'powerShellSinComando', 'arbolIlegible',
-      'sinLaHerramienta', 'consolaDeOtraFormaCerca', 'sesionDeFondo', 'otraHerramientaArriba']);
+    assert.deepStrictEqual(llamadas, ORDEN);
   });
   // la firma de trámite la da el arnés, sin persona: la regla de «otra herramienta arriba» se mira después del trámite, y
   // sólo si el trámite cae. Llamarla siempre antes negaría esas firmas sin que nada más diera rojo
@@ -202,13 +208,17 @@ function conSesiones(casa, sesiones) {
 }
 const sinPerfil = (casa) => { const a = path.join(casa, 'arnes-vacio'); fs.mkdirSync(a, { recursive: true }); return { arnes: a, env: {} }; };
 
-/** Lo que el caso necesita en la casa de prueba; devuelve los textos que varían de una corrida a otra, para escribirlos fijos. */
-function preparar(t, casa, p = {}, pedido) {
+/**
+ * Lo que el caso necesita en la casa de prueba. Devuelve los textos que varían de una corrida a otra, para escribirlos
+ * fijos, y lo que hay que deshacer al terminar el caso: el lector del comando que se cae vale sólo para ese pedido.
+ */
+function preparar(casa, p = {}, pedido) {
   const variables = [];
+  const deshacer = [];
   if (p.lectorQueSeCae) {
     const antes = markerCommand.llamadas;
     markerCommand.llamadas = () => { throw new Error('el lector del comando se cayó (prueba)'); };
-    t.after(() => { markerCommand.llamadas = antes; });
+    deshacer.push(() => { markerCommand.llamadas = antes; });
   }
   if (p.guionSinPermiso) {
     fs.mkdirSync(path.join(casa, 'g'), { recursive: true });
@@ -236,19 +246,26 @@ function preparar(t, casa, p = {}, pedido) {
     const d = { name: 'relay-designation', status: 'ok', ts: '2026-10-27T08:00:00.000Z', sesion: 'ses-coord', rol: 'coordinadora', quien: 'dueño', cita: 'Esta sesión es la coordinadora' };
     fs.writeFileSync(path.join(casa, '.claude', '.tycon-pipeline', 'gates.log'), `${[d, DS.confirmationRecord(d, '2026-10-27T08:01:00.000Z')].map((l) => JSON.stringify(l)).join('\n')}\n`);
   }
-  return variables;
+  return { variables, deshacer };
 }
 
-/** El caso corrido con todas las reglas reales: la respuesta entera, con los textos que varían escritos fijos. */
-function correrCaso(t, caso) {
+/**
+ * El caso corrido con todas las reglas reales, o con `reemplazos` por nombre: la respuesta entera, con los textos que
+ * varían escritos fijos, las reglas llamadas en orden y la casa de prueba.
+ */
+function correrCaso(t, caso, reemplazos = {}, llamadas = []) {
   const casa = casaNueva(t);
   const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
   const pedido = { ...caso.pedido, cmd: conRaiz(caso.pedido.cmd) };
   const ev = { tool_input: { command: pedido.cmd } };
   for (const [k, v] of Object.entries(pedido.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
-  const variables = preparar(t, casa, caso.preparar, pedido);
-  const llamadas = [];
-  const r = pedir(casa, { evento: ev, escapes: pedido.escapes, plataforma: pedido.plataforma, lista: sinPerfil(casa) }, {}, llamadas);
+  const { variables, deshacer } = preparar(casa, caso.preparar, pedido);
+  let r;
+  try {
+    r = pedir(casa, { evento: ev, escapes: pedido.escapes, plataforma: pedido.plataforma, lista: sinPerfil(casa) }, reemplazos, llamadas);
+  } finally {
+    for (const d of deshacer) d();
+  }
   const fijo = (s) => {
     let x = String(s);
     for (const [de, a] of variables) x = x.split(de).join(a);
@@ -258,7 +275,7 @@ function correrCaso(t, caso) {
   };
   const respuesta = { decision: r.decision, firmas: r.firmas };
   if (r.texto !== undefined) respuesta.texto = fijo(r.texto);
-  return { respuesta, llamadas };
+  return { respuesta, llamadas, casa };
 }
 
 test('T15b CasosDeFormaYSesion_MismaRespuestaAntesYDespues @story-10.35 @ac-15 @ac-26', async (t) => {
@@ -283,5 +300,104 @@ test('T15b CasosDeFormaYSesion_MismaRespuestaAntesYDespues @story-10.35 @ac-15 @
       assert.deepStrictEqual(respuesta, caso.esperado, caso.id);
       if (caso.marca) assert.match(respuesta.texto, new RegExp(caso.marca), `${caso.id}: el texto es el de ${caso.regla}`);
     });
+  }
+});
+
+// --- cada regla de forma y de sesión, con su nombre -------------------------------------------------------------------
+
+/**
+ * La regla del caso, sola: con las demás en «sigo» la niega ella, con la respuesta entera de la tabla; `decidir` usa lo
+ * que contesta (una respuesta inyectada sale tal cual); y sin ella el pedido llega a la regla siguiente, sin su texto.
+ */
+function soloSuRegla(tt, caso) {
+  const { regla } = caso;
+  const siguiente = ORDEN[ORDEN.indexOf(regla) + 1] || null;
+  const llamadas = [];
+  const { respuesta } = correrCaso(tt, caso, enSigo(regla), llamadas);
+  assert.deepStrictEqual(respuesta, caso.esperado, `${caso.id}: con las demás en «sigo»`);
+  assert.strictEqual(llamadas[llamadas.length - 1], regla, `${caso.id}: la última regla llamada es la que contesta (${llamadas.join(' → ')})`);
+  const marca = correrCaso(tt, caso, { ...enSigo(regla), [regla]: () => R.niego('respuesta inyectada') }).respuesta;
+  assert.match(String(marca.texto || ''), /respuesta inyectada/, caso.id);
+  const sin = correrCaso(tt, caso, { ...enSigo(regla), [regla]: () => R.SIGO, ...(siguiente ? { [siguiente]: corta } : {}) }).respuesta;
+  if (caso.marca) assert.doesNotMatch(String(sin.texto || ''), new RegExp(caso.marca), `${caso.id}: sin la regla, su texto no sale`);
+  else assert.notStrictEqual(sin.decision, 'none', `${caso.id}: sin la regla, el pedido sigue`);
+  if (siguiente) assert.match(String(sin.texto || ''), new RegExp(CORTE), `${caso.id}: sin la regla, el pedido llega a ${siguiente}`);
+}
+
+const casosDe = (tanda) => JSON.parse(fs.readFileSync(TABLA, 'utf8')).casos.filter((c) => c.tanda === tanda);
+const omitir = (caso) => ({ skip: caso.soloPosix && process.platform === 'win32' ? caso.soloPosix : false });
+// el cambio de controles con el guion de bash, en Windows: lo que va sólo por la terminal deja su renglón en la lista
+const BASH_EN_WINDOWS = {
+  id: 'renglon-de-windows', regla: 'soloPorTerminalEnWindows', preparar: { sesiones: [['ses-a', 'ses-a']] },
+  pedido: { cmd: `bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect ${'a'.repeat(64)}`, plataforma: 'win32' },
+};
+
+test('T12 ReglasDeForma_ConNombre @story-10.35 @ac-12 @ac-15', async (t) => {
+  for (const caso of casosDe('C')) await t.test(`${caso.id} ${caso.regla}`, omitir(caso), (tt) => soloSuRegla(tt, caso));
+  // en Windows, la firma que va sólo por la terminal deja su renglón en la lista antes de negar: owner-next no arma el
+  // cuadro. Con todas las reglas reales lo niega antes el guion de bash de los controles; acá, con las demás en «sigo»
+  await t.test('el renglón de lo que va sólo por la terminal', (tt) => {
+    const { respuesta, casa } = correrCaso(tt, BASH_EN_WINDOWS, enSigo('soloPorTerminalEnWindows'));
+    assert.strictEqual(respuesta.decision, 'deny', respuesta.texto);
+    assert.match(respuesta.texto, /^en Windows un guion de consola no se puede comprobar en la pestaña\./);
+    const filas = JSON.parse(fs.readFileSync(sl.archivo(casa), 'utf8'));
+    assert.strictEqual(filas.length, 1, JSON.stringify(filas));
+    assert.strictEqual(filas[0].windows, 'solo-terminal');
+    assert.strictEqual(filas[0].firma, 'control-change');
+    assert.strictEqual(filas[0].destino, 'ses-a');
+    assert.ok(String(filas[0].comando).includes('run-base-controls.sh approve --root /r'), filas[0].comando);
+    // sin la regla, nada queda en la lista
+    const sin = correrCaso(tt, BASH_EN_WINDOWS, { ...enSigo('soloPorTerminalEnWindows'), soloPorTerminalEnWindows: () => R.SIGO });
+    assert.ok(!fs.existsSync(sl.archivo(sin.casa)) || JSON.parse(fs.readFileSync(sl.archivo(sin.casa), 'utf8')).length === 0);
+  });
+});
+
+test('T14 ReglasDeSesion_ConNombre @story-10.35 @ac-14 @ac-15', async (t) => {
+  for (const caso of casosDe('D')) await t.test(`${caso.id} ${caso.regla}`, omitir(caso), (tt) => soloSuRegla(tt, caso));
+  // la sesión de la terminal: hasta el nombre en vez del id, la del evento; después, la sesión destino. Sólo se ve con un
+  // escape que va siempre a la terminal junto al guion, que con todas las reglas reales se niega antes por ir juntos
+  const MARKER_RAIZ = '<raiz>/skills/tycon-pipeline/scripts/marker.js';
+  const PLAN_PARA = (s) => `node ${MARKER_RAIZ} complete-step approve-plan --approved "dale" --for-session ${s}`;
+  const conTerminal = [
+    ['nombreYForSessionDistintos', `node ${MARKER_RAIZ} clear-session ses-b --lost --for-session ses-c`, 'ses-a', null],
+    ['sinSesionComoDestino', PLAN_PARA('_NOSESSION'), 'ses-a', null],
+    ['propiaConOtrasMayusculas', PLAN_PARA('SES-A'), 'ses-a', null],
+    ['nombreEnVezDelId', PLAN_PARA('Nombre-1'), 'ses-a', { sesiones: [['ses-x', 'Nombre-1']] }],
+    ['noSeCorreDesdeOtraSesion', `node ${MARKER_RAIZ} sign-adversarial-skip --story s --reason r --for-session ses-b`, 'ses-b', null],
+  ];
+  for (const [regla, cmd, terminal, prep] of conTerminal) {
+    await t.test(`la terminal de ${regla}`, (tt) => {
+      const caso = { id: regla, regla, preparar: prep || {}, pedido: { cmd, escapes: ['escape:TYCON_SAFETY_OFF'] } };
+      const llamadas = [];
+      const { respuesta } = correrCaso(tt, caso, { ...enSigo(regla), firmaYEscapeJuntos: () => R.SIGO, escapeEscondido: () => R.SIGO }, llamadas);
+      assert.strictEqual(llamadas[llamadas.length - 1], regla, llamadas.join(' → '));
+      assert.match(respuesta.texto, new RegExp(`Esta firma se da en tu terminal: .*, con --for-session ${terminal}\\.$`), respuesta.texto);
+    });
+  }
+});
+
+test('T13 ReglaSacada_DevuelveUnaDeTres @story-10.35 @ac-13', async (t) => {
+  assert.deepStrictEqual(Object.keys(R.REGLAS).sort(), [...ORDEN].sort(), 'las reglas con nombre son las del orden de decidir');
+  // lo que contesta cada regla en todos los casos de la tabla y en los de T11, con todas las reglas reales
+  const vistas = new Map(Object.keys(R.REGLAS).map((n) => [n, []]));
+  const espia = Object.fromEntries(Object.keys(R.REGLAS).map((n) => [n, (ctx) => { const r = R.REGLAS[n](ctx); vistas.get(n).push(r); return r; }]));
+  for (const caso of JSON.parse(fs.readFileSync(TABLA, 'utf8')).casos) {
+    if (caso.soloPosix && process.platform === 'win32') continue;
+    await t.test(caso.id, (tt) => { correrCaso(tt, caso, espia); });
+  }
+  await t.test('los de la consola y el árbol', (tt) => {
+    for (const [, o] of CASOS) pedir(casaNueva(tt), o, espia);
+    pedir(casaNueva(tt), { arbol: ARBOL_DE_FONDO }, espia);
+    pedir(casaNueva(tt), {}, espia);
+  });
+  const tres = new Set(['sigo', 'niego', 'no-hace-falta']);
+  // las dos que nunca niegan: «la dispara» es decir que la sesión corre de fondo, o mirar la consola
+  const sinNegar = new Set(['consolaDeOtraFormaCerca', 'sesionDeFondo']);
+  for (const [nombre, rs] of vistas) {
+    assert.ok(rs.length, `${nombre}: ningún caso la llamó`);
+    for (const r of rs) assert.ok(r && tres.has(r.que), `${nombre}: devolvió ${JSON.stringify(r)}`);
+    assert.ok(rs.some((r) => r.que === 'sigo'), `${nombre}: ningún caso la dejó seguir`);
+    if (nombre === 'sesionDeFondo') assert.ok(rs.some((r) => r.datos && r.datos.deFondo) && rs.some((r) => r.datos && !r.datos.deFondo), nombre);
+    else if (!sinNegar.has(nombre)) assert.ok(rs.some((r) => r.que !== 'sigo'), `${nombre}: ningún caso la disparó`);
   }
 });
