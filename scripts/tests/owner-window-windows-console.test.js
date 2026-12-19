@@ -17,6 +17,7 @@ const path = require('path');
 const ow = require('../lib/owner-window.js');
 const rw = require('../../skills/tycon-pipeline/scripts/lib/runtime-waiver.js');
 const R = require('../lib/owner-window-rules.js');
+const { tiempoDeProcesador } = require('./lib/time-budget.js');
 
 const CASA = 'C:\\Users\\dev';
 const GIT = 'C:\\Program Files\\Git';
@@ -347,4 +348,17 @@ test('T10c ConsolaDeMac_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t
   }
   // y lo que no es una consola, aunque nombre la foto, tampoco
   assert.strictEqual(R.consolaConOtraForma(`/usr/bin/vim ${casa}/.claude/shell-snapshots/snapshot-zsh-1-a.sh`, { casa }), false);
+  // un guion lanzado con la consola no es la consola con `-c`: lo que va después del guion son sus palabras
+  const foto = `${casa}/.claude/shell-snapshots/snapshot-zsh-1-a.sh`;
+  assert.strictEqual(R.consolaConOtraForma(`/bin/bash run.sh -exec ${foto}`, { casa }), false);
+  // una línea con muchas opciones y sin `-c` se contesta enseguida, con las marcas o sin ellas
+  for (const cola of ['x', `x ${foto}`]) {
+    for (const prefijo of ['/bin/zsh', '/usr/bin/env', '/usr/bin/env /bin/bash']) {
+      const larga = `${prefijo} ${'-a '.repeat(40)}${cola}`;
+      let dio;
+      const ms = tiempoDeProcesador(() => { dio = R.consolaConOtraForma(larga, { casa }); });
+      assert.strictEqual(dio, false, larga.slice(0, 40));
+      assert.ok(ms < 200, `tardó ${ms} ms de procesador con ${prefijo}`);
+    }
+  }
 });
