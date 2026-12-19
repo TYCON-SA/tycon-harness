@@ -252,3 +252,42 @@ test('T16 EscapeCompleto — el escape de los nombres cubre la barra invertida y
   assert.ok(NOMBRA.test('.tycon\\work-mode-choices\\x.json'));
   assert.ok(!NOMBRA.test('.tycon/runtimeXwaivers/a.json'));
 });
+
+/** Un guion con `n` funciones que se pasan la ruta en ronda (cada parámetro sale de otro) y escribe un archivo con cada una. */
+function guionEnRonda(n) {
+  const l = ["const fs = require('fs');", "const path = require('path');", 'const root = process.cwd();'];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const k = (i + 7) % n;
+    l.push(`function paso${i}(ruta${i}, resto${i}) {`, `  if (resto${i}) paso${j}(ruta${i}, resto${i});`, `  else paso${k}(path.join(ruta${i}, 'd${i}'), ruta${i});`, `  fs.writeFileSync(ruta${i}, 'x');`, '}');
+  }
+  l.push("paso0(path.join(root, 'scripts'), 'a');");
+  return `${l.join('\n')}\n`;
+}
+
+// 🔴 Falla con: buscar un nombre en el texto entero cada vez que se lo pregunta. Un guion de 500 KB con 160 nombres que se
+// refieren entre sí se recorría 1.605 veces por cada búsqueda, el freno tardaba 20 s por comando y con la máquina cargada
+// vencía (T-1695). Cuenta recorridos, no tiempo: da lo mismo en cualquier máquina
+test('T17 GuionLargoConNombresEnRonda_CadaNombreSeBuscaUnaVez @fix-T-1695', () => {
+  const { rutasArmadasDelGuion } = require(path.join(__dirname, '..', 'lib', 'bash-gate-signed-folders.js'));
+  const medir = (n) => {
+    const texto = guionEnRonda(n);
+    const original = String.prototype.matchAll;
+    let recorridos = 0;
+    // eslint-disable-next-line no-extend-native
+    String.prototype.matchAll = function contado(...a) { if (String(this).length === texto.length) recorridos++; return original.apply(this, a); };
+    try {
+      const rutas = rutasArmadasDelGuion({ texto, argv: ['x.md'], interprete: 'node', archivo: path.join(CASA, 'g.js') }, CASA, 'node g.js x.md', false);
+      return { recorridos, rutas };
+    } finally {
+      // eslint-disable-next-line no-extend-native
+      String.prototype.matchAll = original;
+    }
+  };
+  const uno = medir(12);
+  const doble = medir(24);
+  assert.ok(uno.rutas.includes(path.join(CASA, 'scripts')), `la ruta armada se sigue viendo: ${uno.rutas.slice(0, 5).join(', ')}`);
+  // 3 búsquedas por nombre (dos nombres por función), una por función y las fijas del guion
+  for (const [n, m] of [[12, uno], [24, doble]]) assert.ok(m.recorridos <= n * 2 * 4 + 60, `con ${n} funciones el texto se recorrió ${m.recorridos} veces`);
+  assert.ok(doble.recorridos <= uno.recorridos * 2.5, `con el doble de nombres, el doble de recorridos: ${uno.recorridos} y ${doble.recorridos}`);
+});

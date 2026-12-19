@@ -63,9 +63,10 @@ const join = (parts) => parts.map((s) => String(s).trim()).filter(Boolean).join(
 
 /**
  * La respuesta del grupo a partir de los resultados, en el orden de la línea: `{ code, stdout, stderr }`.
- * Un freno vencido cuya política frena al vencer cuenta como uno que frenó; también uno que murió sin código (no arrancó o lo
- * mató una señal). Sin esa política, el que murió pasa como hoy un gancho suelto que no corre, pero con su aviso: de
- * afuera no se confunde con uno que dejó pasar.
+ * Un freno vencido cuya política frena al vencer (`frenaAlVencer`) cuenta como uno que frenó, y el cartel dice que fue por
+ * tiempo y qué hacer. Uno que murió sin código (no arrancó o lo mató una señal) va por `frenaAlMorir` (sin ese dato, por
+ * la de vencer); si no frena, pasa como hoy un gancho suelto que no corre, pero con su aviso: de afuera no se confunde con
+ * uno que dejó pasar.
  */
 function combine(results, { platform = process.platform } = {}) {
   const avisosDe = (r) => {
@@ -87,11 +88,11 @@ function combine(results, { platform = process.platform } = {}) {
     return h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string' ? h.permissionDecisionReason : null;
   };
   const murio = (r) => r.code === null && !r.timedOut;
-  const frena = (r) => r.code === 2 || ((r.timedOut || murio(r)) && r.frenaAlVencer);
+  const frena = (r) => r.code === 2 || (r.timedOut && r.frenaAlVencer) || (murio(r) && (r.frenaAlMorir === undefined ? r.frenaAlVencer : r.frenaAlMorir));
   const frenaron = results.filter(frena);
   if (frenaron.length) {
     const texto = join([
-      ...frenaron.map((r) => (r.timedOut && r.code !== 2 ? `⛔ tycon: el freno ${path.basename(r.file)} no decidió a tiempo y su regla es frenar: el comando no corre.` : murio(r) ? `⛔ tycon: el freno ${path.basename(r.file)} no pudo correr y su regla es frenar: el comando no corre.` : (String(r.stderr || '').trim() || `⛔ tycon: el freno ${path.basename(r.file)} frenó este comando, sin decir el motivo.`))),
+      ...frenaron.map((r) => (r.timedOut && r.code !== 2 ? `⛔ tycon: el freno ${path.basename(r.file)} no decidió a tiempo: el comando no corrió. Fue por tiempo, no por lo que hace el comando; suele pasar con la máquina muy cargada. Repetí el comando; si se repite, decíselo a la persona.` : murio(r) ? `⛔ tycon: el freno ${path.basename(r.file)} no pudo correr y su regla es frenar: el comando no corre.` : (String(r.stderr || '').trim() || `⛔ tycon: el freno ${path.basename(r.file)} frenó este comando, sin decir el motivo.`))),
       ...results.filter((r) => !frena(r)).map(negoEnJson).filter(Boolean),
       ...results.filter((r) => !frena(r)).flatMap(avisosDe),
     ]);
@@ -214,7 +215,9 @@ async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, pla
         const ms = p ? (p.reloj ? Math.max(p.ms, 60 * 1000) : p.ms) : undefined;
         const r = await g.runApart(m, i, Object.assign({ env }, o, ms ? { ms } : {}));
         // la misma regla que en el grupo; sin la tabla, frena
-        return Object.assign({}, r, { frenaAlVencer: tabla ? Boolean(p && p.frenaAlVencer) : true });
+        if (!tabla) return Object.assign({}, r, { frenaAlVencer: true });
+        const alVencer = Boolean(p) && (r.timedOut && typeof g.frenaVencido === 'function' ? g.frenaVencido(p, m, i) : Boolean(p.frenaAlVencer));
+        return Object.assign({}, r, { frenaAlVencer: alVencer, frenaAlMorir: p && p.frenaAlMorir });
       };
     }
   } catch { /* el grupo no carga: el respaldo propio */ }

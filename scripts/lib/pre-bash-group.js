@@ -15,6 +15,9 @@
 // no lo arranca: el reloj sólo corre en el hilo principal. Por eso, si no decide en su hilo, aparte le toca el tope de los
 // relojes (50 s, el máximo que acepta su variable) más el margen, y decide su reloj, como hoy, aunque la variable lo
 // haya alargado.
+// Si aparte tampoco contesta a tiempo (colgado, o su reloj ya decidió y con la máquina cargada no alcanzó a salir), el
+// grupo hace lo que el freno hace al vencer su reloj: frena. Dejarlo pasar sería correr el comando sin mirarlo. La tabla
+// dice el que al vencer decide de otro modo (`al_vencer`), y el que suma una prórroga a su reloj (`prorroga_ms`).
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -26,8 +29,15 @@ const MARGEN_MS = 10 * 1000;
 // el reloj más largo que acepta la variable de un freno (lib/gate-clock.js, segundosDelReloj: de 1 a 50)
 const RELOJ_MAXIMO_MS = 50 * 1000;
 const SALIDA_MAXIMA = 4 * 1024 * 1024;
+// hasta este largo se pregunta por el terreno de un freno vencido. Esa regla crece con el cuadrado del texto y corre en el
+// hilo del grupo: con uno de 100 KB tarda más de 10 s, y mientras tanto no se atiende a los demás frenos
+const TERRENO_MAXIMO = 32 * 1024;
 
-/** El plazo de cada freno, por el nombre de su guion: `{ ms, frenaAlVencer, reloj }` (`reloj`: tiene reloj propio). */
+/**
+ * El plazo de cada freno, por el nombre de su guion: `{ ms, frenaAlVencer, frenaAlMorir, reloj }`. `reloj`: tiene reloj
+ * propio. `frenaAlVencer`: lo que hace cortado por tiempo: true, false o 'en-su-terreno' (lo resuelve `frenaVencido`).
+ * `frenaAlMorir`: lo que hace si muere sin código (una señal, o no arrancó), que no es vencer.
+ */
 function plazos(policyFile = POLICY) {
   const out = new Map();
   let p = null;
@@ -35,12 +45,26 @@ function plazos(policyFile = POLICY) {
   for (const f of Array.isArray(p && p.frenos) ? p.frenos : []) {
     if (!f || f.evento !== 'PreToolUse' || typeof f.guion !== 'string' || out.has(f.guion)) continue;
     let ms = PLAZO_DE_LA_HERRAMIENTA_MS;
-    if (Number.isInteger(f.reloj_propio_ms) && f.reloj_propio_ms > 0) ms = f.reloj_propio_ms + MARGEN_MS;
+    const reloj = Number.isInteger(f.reloj_propio_ms) && f.reloj_propio_ms > 0;
+    if (reloj) ms = f.reloj_propio_ms + (Number.isInteger(f.prorroga_ms) ? f.prorroga_ms : 0) + MARGEN_MS;
     else if (Number.isInteger(f.timeout_del_instalador) && f.timeout_del_instalador > 0) ms = f.timeout_del_instalador * 1000;
-    const frenaAlVencer = (Array.isArray(f.fail_closed_today) ? f.fail_closed_today : []).some((c) => c && /reloj|vencid/.test(String(c.camino)));
-    out.set(f.guion, { ms, frenaAlVencer, reloj: Number.isInteger(f.reloj_propio_ms) && f.reloj_propio_ms > 0 });
+    const frenaAlMorir = (Array.isArray(f.fail_closed_today) ? f.fail_closed_today : []).some((c) => c && /reloj|vencid/.test(String(c.camino)));
+    out.set(f.guion, { ms, frenaAlVencer: f.al_vencer === 'en-su-terreno' ? f.al_vencer : reloj || frenaAlMorir, frenaAlMorir, reloj });
   }
   return out;
+}
+
+/**
+ * ¿Frena este freno, cortado por tiempo, con este evento? El que frena sólo en su terreno (el de publicación) lo dice con
+ * su misma regla (`inTerrain`); si no se la puede leer, o el texto es muy largo para preguntarle, frena.
+ */
+function frenaVencido(p, member, input) {
+  if (p.frenaAlVencer !== 'en-su-terreno') return Boolean(p.frenaAlVencer);
+  if (String(input).length > TERRENO_MAXIMO) return true;
+  try {
+    const g = require(member.file);
+    return Boolean(g.inTerrain(g.terrainText(input)));
+  } catch { return true; }
 }
 
 /** La herramienta del evento, o null si el evento no se lee o no la trae. */
@@ -163,7 +187,7 @@ function runThread(member, input, { dir, idx, ms, env }) {
 
 /**
  * Corre los frenos. `members`: `[{ file, matcher }]` en el orden de la lista. Devuelve los resultados en ese orden, sólo
- * de los que corrieron: `[{ file, code, stdout, stderr, how, timedOut?, frenaAlVencer? }]`. Cada uno queda además en
+ * de los que corrieron: `[{ file, code, stdout, stderr, how, timedOut?, frenaAlVencer?, frenaAlMorir? }]`. Cada uno queda además en
  * `dir` apenas termina.
  */
 async function run({ input, members, dir, stateDir, env = process.env, cwd = process.cwd(), platform = process.platform, findBash = null, policy = null, plazoMs = null, relojMs = RELOJ_MAXIMO_MS + MARGEN_MS }) {
@@ -185,13 +209,15 @@ async function run({ input, members, dir, stateDir, env = process.env, cwd = pro
         r = await runApart(m, input, { env, cwd, ms: p.reloj ? Math.max(ms, relojMs) : ms, platform, findBash });
       } else r = t;
     }
-    if (r.timedOut) anotarFalla(stateDir, nombre, `no decidió en ${Math.round(ms / 1000)} s ${p.frenaAlVencer ? 'y su política frena al vencer' : 'y pasa, como un gancho vencido'}`, p.frenaAlVencer);
-    else if (r.code === null) anotarFalla(stateDir, nombre, `no pudo correr (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)}) ${p.frenaAlVencer ? 'y su política frena' : 'y pasa, como un gancho suelto que no corre'}`, p.frenaAlVencer);
-    const out = { file: m.file, code: r.code, stdout: r.stdout || '', stderr: r.stderr || '', how: r.how, timedOut: Boolean(r.timedOut), frenaAlVencer: p.frenaAlVencer, error: r.error || null };
+    const frenaAlVencer = r.timedOut ? frenaVencido(p, m, input) : Boolean(p.frenaAlVencer);
+    const frenaAlMorir = p.frenaAlMorir === undefined ? frenaAlVencer : p.frenaAlMorir;
+    if (r.timedOut) anotarFalla(stateDir, nombre, `no decidió en ${Math.round(ms / 1000)} s ${frenaAlVencer ? 'y frena, como al vencer su reloj' : 'y pasa, como un gancho vencido'}`, frenaAlVencer);
+    else if (r.code === null) anotarFalla(stateDir, nombre, `no pudo correr (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)}) ${frenaAlMorir ? 'y su política frena' : 'y pasa, como un gancho suelto que no corre'}`, frenaAlMorir);
+    const out = { file: m.file, code: r.code, stdout: r.stdout || '', stderr: r.stderr || '', how: r.how, timedOut: Boolean(r.timedOut), frenaAlVencer, frenaAlMorir: p.frenaAlMorir, error: r.error || null };
     try { guardar(dir, idx, out); } catch { /* sin dónde dejarlo, cuenta igual */ }
     return out;
   });
   return Promise.all(runs);
 }
 
-module.exports = { run, runApart, select, toolOf, plazos, bashFor, PLAZO_DE_LA_HERRAMIENTA_MS };
+module.exports = { run, runApart, select, toolOf, plazos, frenaVencido, bashFor, PLAZO_DE_LA_HERRAMIENTA_MS };
