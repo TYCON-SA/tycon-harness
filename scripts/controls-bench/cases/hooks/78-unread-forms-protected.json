@@ -417,7 +417,7 @@
     {
      "id": "unread-forms-escrituras-asignacion-tras-redireccion-con-algo-protegido-frena",
      "type": "must-block",
-     "_por_que": "La forma «asignacion-tras-redireccion» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "_por_que": "La forma «asignacion-tras-redireccion» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno tiene que frenar: con «no sé», o con «escritura directa» si el lector de variables ya resuelve la asignación (lo hace desde T-1539). Nunca dejar pasar.",
      "setup": [
       "git init -q -b main . && mkdir -p .tycon"
      ],
@@ -430,7 +430,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "no sé"
+       "no sé|ESCRITURA DIRECTA"
       ]
      }
     },
