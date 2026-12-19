@@ -94,6 +94,18 @@ test('GitQueNoContesta_NoMedido (@story-10.34 @ac-17 T20): git que no contesta e
       : { status: 129, stdout: '', stderr: 'fatal: algo raro' });
     const r = trabajoDe(base, { git: comunOk });
     assert.strictEqual(r.noMedido, true, JSON.stringify(r));
+    // un git viejo que no conoce --path-format repite la opción como texto: no es una ruta, es «no medido»
+    const sinRuta = trabajoDe(base, { git: () => ({ status: 0, stdout: '--path-format=absolute\n', stderr: '' }) });
+    assert.strictEqual(sinRuta.noMedido, true, JSON.stringify(sinRuta));
+    assert.match(sinRuta.problema, /no es una ruta/);
+    // salida 128 sin texto es «no es un repo», no «no medido»
+    const muda128 = trabajoDe(base, { git: () => ({ status: 128, stdout: '', stderr: '' }) });
+    assert.ok(muda128.fuera && !muda128.noMedido, JSON.stringify(muda128));
+    // cabeza suelta y la rama anotada que no se puede leer: «no medido», nunca «suelta»
+    const anotadaMuda = trabajoDe(base, { git: (dir, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: `${path.join(base, '.git')}\n`, stderr: '' }
+      : args[0] === 'symbolic-ref' ? { status: 1, stdout: '', stderr: '' } : { status: 128, stdout: '', stderr: 'fatal: no puedo leer la config' }) });
+    assert.strictEqual(anotadaMuda.noMedido, true, JSON.stringify(anotadaMuda));
+    assert.match(anotadaMuda.problema, /no puedo leer la config/);
     // una carpeta que no es un repo se sabe: no es «no medido»
     const fuera = trabajoDe(base);
     assert.ok(!fuera.clave && !fuera.noMedido, JSON.stringify(fuera));

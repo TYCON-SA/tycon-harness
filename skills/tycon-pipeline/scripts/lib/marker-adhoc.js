@@ -334,7 +334,9 @@ function tomarAlLeer({ conClave = true } = {}) {
   const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave: t.clave, trabajoDe, vida: sessionLiveness });
   if (!candidatos.length) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
   // se cuentan los que se pueden tomar, como en adhoc set (paraTomar): el de una sesión viva sigue siendo suyo
-  const negativa = (c) => toma.negativaDeVida(c.sid, { vida: sessionLiveness, deClaude: conversacionDeClaude });
+  // el motivo se calcula una vez: lo que se dice después de la toma es lo que decidió qué tomar
+  const motivos = new Map(candidatos.map((c) => [c, toma.negativaDeVida(c.sid, { vida: sessionLiveness, deClaude: conversacionDeClaude })]));
+  const negativa = (c) => motivos.get(c);
   const tomables = candidatos.filter((c) => !negativa(c));
   if (tomables.length > 1) return { motivo: `tu trabajo (${t.rama}) tiene más de un camino corto, de ${tomables.map(toma.quienLoLleva).join(' y de ')}: no tomo ninguno; cerrá el que sobra con adhoc clear-orphan <sesión>` };
   if (!tomables.length) return { motivo: `el camino corto de tu trabajo lo lleva ${toma.quienLoLleva(candidatos[0])}: ${negativa(candidatos[0])}` };
