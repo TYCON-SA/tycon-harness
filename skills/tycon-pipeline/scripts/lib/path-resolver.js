@@ -39,8 +39,11 @@ const modulo = (platform) => (platform === 'win32' ? path.win32 : path.posix);
 // frenos le piden a este archivo las funciones de forma (nativePath, nativeEvent, nativeRecord, slashPath), no a
 // path-shape.js: una instalación a medias, sin esa pieza, sigue cargando y trabaja con las barras dadas vuelta. Un freno
 // que se cae al cargar no frena.
+// Si la pieza está pero no carga (un archivo a medio copiar), se usa el mismo respaldo y se dice.
 let shape;
-try { shape = require('./path-shape.js'); } catch (_) {
+try { shape = require('./path-shape.js'); } catch (e) {
+  const falta = e && e.code === 'MODULE_NOT_FOUND' && String(e.message).includes('path-shape.js');
+  if (!falta) process.stderr.write(`path-resolver: path-shape.js no cargó (${String((e && e.message) || e).split('\n')[0]}): las rutas se comparan con las barras dadas vuelta\n`);
   shape = {
     nativePath: (p, platform = process.platform) => (platform === 'win32' && typeof p === 'string' ? p.replace(/\//g, '\\') : p),
     nativeEvent: (event) => event,

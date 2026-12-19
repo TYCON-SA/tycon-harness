@@ -175,7 +175,8 @@ const OPCIONES_CON_VALOR = {
   exec: /^-a$/,
 };
 const constancia = require('../lib/guard-record.js');
-const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+// la regla de rutas, al leer el evento; si no carga, la carpeta como llegó (la lectura de antes)
+const nativeEvent = (evento) => { try { return require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js').nativeEvent(evento); } catch (_) { return evento; } };
 let cwdDelEvento = ''; try { cwdDelEvento = String(nativeEvent(JSON.parse(payload || '{}')).cwd || ''); } catch { /* sin cwd */ }
 
 // Un `gh pr create`, o la capa de plataforma abriendo un pedido (`platform.js change-request open`). En GitHub la lista

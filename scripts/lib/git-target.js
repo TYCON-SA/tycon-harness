@@ -33,7 +33,7 @@ const SEPARADOR = /\s*(?:&&|\|\||;|\||\n)\s*/;
 // las de `shell-parse.js`. Dos copias del mismo criterio divergen solas. Una definición,
 // tres consumidores (el freno de sesiones, el registro de retrospectivas y el freno de producción).
 const { expandir, variablesDelComando, SIN_RESOLVER } = require(path.join(__dirname, 'shell-parse.js'));
-const { nativePath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js'));
+const { nativePath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 
 /**
  * Envoltorios que dejan a un `git` siendo un `git`: `time git push`, `sudo git commit`,

@@ -112,7 +112,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
-const { nativeEvent, nativeRecord } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+const { nativeEvent, nativeRecord } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
 // Criterio ÚNICO de "repo del arnés", compartido con retro-pending.js y el portón de carril.
 // Copiado al sandbox del banco junto con el hook (setups).
 const { esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));

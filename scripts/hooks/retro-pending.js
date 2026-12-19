@@ -177,7 +177,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
-const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+const { nativeEvent, nativeRecord } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
 const { isInside } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
 // Lector COMPARTIDO de `az repos pr`: un regex propio que sólo entienda `--target-branch main` no
 // registraría un merge por PR con la forma corta `-t main`, y no habría retrospectiva — en silencio.
@@ -246,7 +246,7 @@ const esPrincipal = (r) => /^(main|master)$/.test(ramaCorta(r));
 const LATIDO = path.resolve(__dirname, '..', 'metrics', 'retro-heartbeat.js');
 
 function readJsonl(file) {
-  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); }
+  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return nativeRecord(JSON.parse(l)); } catch { return null; } }).filter(Boolean); }
   catch { return []; }
 }
 // Memo por proceso: el aviso de arranque resuelve las mismas rutas cientos de veces

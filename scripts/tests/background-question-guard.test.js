@@ -438,6 +438,8 @@ test('T14 Formas_LasQueFrenoElChequeo — cada forma medida, y el interruptor', 
   assert.strictEqual(B.formaQuePidePermiso('H=$(mktemp -d /private/tmp/m.XXXX) && rm -rf $H', { tmpdir }).forma, 'sustitucion');
   assert.strictEqual(B.formaQuePidePermiso('S=/private/tmp/x; rm -f $S/*.png', { tmpdir }).forma, 'variable-con-comodin');
   assert.strictEqual(B.formaQuePidePermiso('rm -rf /srv/acme/SourceCode/repo/tmpd/*', { tmpdir }).forma, 'comodin-fuera-de-temporal');
+  // 🔴 Falla con (en Windows): volver nativa la ruta antes de expandir el `~` (`~/x` pasa a `~\x` y deja de ser la casa)
+  assert.strictEqual((B.formaQuePidePermiso('rm -rf ~/proyectos/*', { tmpdir, home: '/srv/acme' }) || {}).forma, 'comodin-fuera-de-temporal', 'el ~ es la casa');
   assert.strictEqual(B.formaQuePidePermiso(`r=echo; bash -c "$r hola"; rm -rf ${TMP}/sub`, { tmpdir }).forma, 'bash-c-armado');
   const toy = maquina(t);
   assert.strictEqual(decidir(toy, evento(LANZADA, 'Bash', { command: CASO_A }), { TYCON_BG_QUESTION_GUARD: '0' }), null, 'apagado');

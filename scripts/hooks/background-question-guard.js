@@ -112,7 +112,10 @@ const SELLO = /\bfirma ([\w:.-]+) · sesi[oó]n ([\w-]+) · c[oó]digo [\w-]+/;
 const CODIGO_DEL_GUION = /\b(?:firma|permiso) [\w:.-]+ · sesi[oó]n [\w-]+ · c[oó]digo [\w-]+/;
 const NOMBRE = 'background-question-guard';
 
-const { nativeEvent, slashPath } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+// la regla de rutas, al usarla (como el reloj): sin skills/ el freno no se cae al cargar
+const formas = () => require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
+const nativeEvent = (evento) => formas().nativeEvent(evento);
+const slashPath = (p) => formas().slashPath(p);
 const stateDirOf = (home) => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
 
 function logError(home, message) {
@@ -596,7 +599,10 @@ if (require.main === module) {
     logError(os.homedir(), `la entrada del gancho no es JSON (${e.message})`);
     process.exit(0);
   }
-  d = nativeEvent(d);
+  try { d = nativeEvent(d); } catch (e) {
+    logError(os.homedir(), `no cargó la regla de rutas (${e.message})`);
+    process.exit(0);
+  }
   const r = decidir(d);
   if (r) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.reason } }));
   process.exit(0);

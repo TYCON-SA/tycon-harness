@@ -80,7 +80,7 @@ const path = require('path');
 const C = require('../tools/coordination.js');
 const FS = require('../lib/free-slots.js');
 const { stateDir } = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js');
-const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
 
 const MAX_BLOCKS = 3;
 const TAG = 'coordination-fill-gate';

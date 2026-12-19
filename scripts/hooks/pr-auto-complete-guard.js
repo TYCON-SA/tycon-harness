@@ -120,7 +120,8 @@ const puedeSerUnPedido = (texto) => {
   return /(^|[^\w-])(az|gh)(\.exe|\.cmd)?([^\w-]|$)/i.test(t) || /azure\.cli/i.test(t) || /\brepos\b[\s\S]*\bpr\b/i.test(t) || /\bpr\s+merge\b/i.test(t);
 };
 const constanciaFreno = require('../lib/guard-record.js');
-const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+// la regla de rutas, al leer el evento: si no carga, el freno lo dice como con una entrada ilegible
+const nativeEvent = (evento) => require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js').nativeEvent(evento);
 
 const TAG = '[pr-sin-auto-complete]';
 

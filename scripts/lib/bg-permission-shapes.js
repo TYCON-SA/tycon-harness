@@ -23,7 +23,7 @@ const os = require('os');
 const path = require('path');
 const sp = require('./shell-parse.js');
 const PIPELINE_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const { nativePath } = require(path.join(PIPELINE_LIB, 'path-shape.js'));
+const { nativePath } = require(path.join(PIPELINE_LIB, 'path-resolver.js'));
 const rutas = () => require(path.join(PIPELINE_LIB, 'path-resolver.js'));
 
 const COMODIN = /[*?[]/;
@@ -141,7 +141,8 @@ function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = fal
       // lo que va entre comillas simples es literal: ni variables ni sustituciones
       const vivo = crudo.replace(/'[^']*'/g, '');
       if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
-      const ruta = nativePath(sinComillas(crudo));
+      // el `~` se expande antes de volver nativa la ruta: en Windows `~/x` pasa a `~\x`, y ahí ya no se lo reconoce
+      const ruta = nativePath(sinComillas(crudo).replace(/^~(?=\/|$)/, home));
       // un comodín sólo vale fuera de comillas
       // en el texto de un trap o un ssh, el `?` de `${T:?}` y el `[` de `${a[@]}` son de la variable, no comodines
       const sinLlaves = soloArmadas ? crudo.replace(/\$\{[^}]*\}/g, '$V') : crudo;
