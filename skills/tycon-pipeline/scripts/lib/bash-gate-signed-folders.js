@@ -31,10 +31,11 @@ const fs = require('fs');
 const path = require('path');
 
 const { expandirRuta } = require('./command-vars.js');
-const { BORRA_O_MUEVE, PREFIJO, expandirLlaves, nativePath, palabras } = require('./bash-gate-words.js');
+const { BORRA_O_MUEVE, GUION_TOPE, PREFIJO, expandirLlaves, nativePath, palabras } = require('./bash-gate-words.js');
 const { expandirComodin, nombreDeComando, palabrasEnteras, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCdDeConstancias, origenesMovidos, quitarCuerposDeHeredoc, tramos } = require('./bash-gate-targets.js');
 const { comandosAnidados } = require('./bash-gate-commands.js');
+const { realPath } = require('./installed-tree.js');
 
 // las carpetas de un archivo por firma o por constancia, por su nombre (el `.jsonl` viejo va al lado, con el mismo
 // nombre), con el cartel de cada una. Es la única lista: las expresiones de abajo se arman de ella. `work-mode-choices`
@@ -410,35 +411,265 @@ function rutasQueElLectorNoVe(cmd, cwd, guionesDeShell = []) {
 
 /**
  * Las rutas escritas a la vista en el texto de un guion que no se lee entero (`scripts/lib/x.js`, `.githooks/pre-commit`):
- * hasta 5000. Lo que arma a pedazos no se ve, como en uno chico que el lector no termina de leer.
+ * hasta `tope`. Lo que arma a pedazos lo busca rutasPorPiezas.
  */
-function rutasNombradasEnTexto(texto) {
+function rutasNombradasEnTexto(texto, tope = 5000) {
   const out = new Set();
-  for (const m of String(texto || '').matchAll(/(?:~\/|\.{1,2}\/|\/)?(?:[\w.@+-]+\/)+[\w.@+-]+/g)) {
+  // cada palabra se prueba sólo desde su principio: una de cien mil letras sin barras se recorría una vez por letra
+  for (const m of String(texto || '').matchAll(/(?:~\/|\.{1,2}\/|\/)?(?<![\w.@+-])(?:[\w.@+-]+\/)+[\w.@+-]+/g)) {
     out.add(m[0]);
-    if (out.size >= 5000) break;
+    if (out.size >= tope) break;
   }
   return [...out];
+}
+
+// cuántas carpetas mira rutasPorPiezas: las del arnés entero que nombra un guion de 5 MB de código son unas 150
+const TOPE_DE_CARPETAS = 4000;
+// lo más largo que un disco acepta como ruta (Linux; en Mac es menos)
+const RUTA_MAS_LARGA = 4096;
+
+/** ¿Es una carpeta, también por un enlace? Lo que el disco no contesta (un argumento larguísimo) no lo es. */
+function esCarpeta(p) {
+  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+}
+
+/** La raíz del repo donde está la carpeta, o ella misma si no está en uno. */
+const raizOLaMisma = (carpeta) => raizDelRepo(path.join(carpeta, 'x')) || carpeta;
+
+/** El texto sin lo que carga (`require(…)`, `from '…'`): nombrar un módulo para leerlo no es escribirlo. */
+function sinCargas(texto) {
+  const re = /\brequire(?:\.resolve)?\s*\(/g;
+  let out = '';
+  let desde = 0;
+  for (let m = re.exec(texto); m; m = re.exec(texto)) {
+    let j = re.lastIndex;
+    let abiertos = 1;
+    for (const fin = Math.min(texto.length, j + 400); j < fin && abiertos; j++) abiertos += texto[j] === '(' ? 1 : texto[j] === ')' ? -1 : 0;
+    if (abiertos) continue;
+    // `require('fs').writeFile(…)` sigue siendo una llamada de fs
+    const esFs = /^\s{0,8}(['"])(?:node:)?(?:fs|fs\/promises|fs-extra|graceful-fs)\1\s{0,8}\)$/.test(texto.slice(m.index + m[0].length, j));
+    out += `${texto.slice(desde, m.index)}${esFs ? 'fs' : ' '}`;
+    desde = j;
+    re.lastIndex = j;
+  }
+  return (out + texto.slice(desde)).replace(/\bfrom\s{1,8}(['"])[^'"\n]{1,400}\1/g, ' ');
+}
+
+// las llamadas que escriben, borran o mueven. Sin `Sync`, sólo sueltas o de algo que se llama como `fs`: `html.link(x)` no es
+const ESCRITURA = /(?:(?<![\w$])(writeFile|appendFile|createWriteStream|unlink|rm|rename|copyFile|cp|open|truncate|symlink|link|chmod)Sync|(?:(?<![\w$.])|(?<=(?:\bfs\w{0,10}|\bpromises)\.))(writeFile|appendFile|createWriteStream|unlink|rm|rename|copyFile|cp|open|truncate|symlink|link|chmod))\s{0,8}\(/g;
+const SOLO_EL_DESTINO = new Set(['copyFile', 'cp', 'symlink', 'link']);
+// lo que puede haber entre el principio de un valor y la ruta: otra opción antes (`x || `, `x ?? `, `x ? y : `) y llamadas
+// que devuelven una ruta. `JSON.parse(fs.readFileSync(LISTA))` o `path.basename(LISTA)` no dan la de LISTA
+const OTRA_ANTES = '(?:[^;\\n{]{0,200}(?:\\|\\||\\?\\?|[?:])\\s{0,80})?';
+const DA_RUTA = '(?:(?:[\\w$]{1,20}\\.){0,2}(?:join|resolve|normalize|dirname|realpathSync(?:\\.native)?|fileURLToPath|String)\\(\\s{0,80}){0,8}';
+const ABIERTAS = new RegExp(`${DA_RUTA}$`);
+const ES_EL_VALOR = new RegExp(`^\\s{0,80}${OTRA_ANTES}(?:\`\\$\\{\\s{0,8})?${DA_RUTA}$`);
+const GUARDA = new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s{0,8}=(?![=>])\\s{0,80}${OTRA_ANTES}(?:\`\\$\\{\\s{0,8})?${DA_RUTA}$`);
+// cuánto trabaja rutasDesdeSuCarpeta antes de dejar de buscar: cada vez que aparece la carpeta cuenta uno, y cada 500
+// letras recorridas, otro. Son pasos y no tiempo: con la máquina cargada contesta lo mismo
+const TOPE_DE_TRABAJO = 100000;
+
+/**
+ * ¿Lo que sigue a `previo` es lo que escribe una llamada? La llamada tiene que seguir abierta y la ruta ser el argumento que
+ * escribe: el segundo de una copia, cualquiera de los dos de un cambio de nombre, el primero de las demás. `despues` es lo
+ * que sigue a la ruta: un `open` sin modo, o con `'r'`, lee.
+ */
+function escribeAhi(previo, despues) {
+  const t = previo.replace(/'[^'\n]*'|"[^"\n]*"/g, "''");
+  const escrituras = new Map([...t.matchAll(ESCRITURA)].map((m) => [m.index + m[0].length - 1, m[1] || m[2]]));
+  if (!escrituras.size) return false;
+  const abiertos = [];
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '(' || c === '[' || c === '{') abiertos.push({ llamada: escrituras.get(i), argumento: 0, desde: i + 1 });
+    else if (c === ')' || c === ']' || c === '}') abiertos.pop();
+    else if (c === ';') abiertos.length = 0;
+    else if (c === ',' && abiertos.length) { const a = abiertos[abiertos.length - 1]; a.argumento++; a.desde = i + 1; }
+  }
+  const de = abiertos.reverse().find((a) => a.llamada);
+  if (!de || !ES_EL_VALOR.test(t.slice(de.desde))) return false;
+  if (de.llamada === 'open' && !/^[\s)]{0,40},(?!\s{0,40}['"]r['"])/.test(despues)) return false;
+  return de.llamada === 'rename' ? de.argumento < 2 : de.argumento === (SOLO_EL_DESTINO.has(de.llamada) ? 1 : 0);
+}
+
+/**
+ * Las rutas que un guion que no se lee entero escribe desde su propia carpeta (`path.join(__dirname, '..', 'setup', 'x.json')`,
+ * `${__dirname}/x.json`), también por una variable que las guarda (`const RAIZ = …`). Con un pedazo que no está escrito
+ * (`path.join(__dirname, nombre)`) cuenta lo que hay de ahí para abajo y el guion nombra (`bajar`). Sólo lo que llega a una
+ * llamada que escribe: un guion grande del repo nombra controles en sus carteles, los carga, los lee y los corre, y correrlo
+ * desde afuera no los escribe. Pasado el tope de trabajo cuenta la raíz de su repo: lo que no se terminó de mirar no pasa
+ * callado. No se ven una carpeta entera, una ruta que pasa por una función propia ni el `__file__` de Python (en un guion
+ * chico tampoco se sigue).
+ */
+function rutasDesdeSuCarpeta(t, archivo, bajar) {
+  const suya = path.dirname(archivo);
+  const desde = new Map([['__dirname', suya], ['import.meta.dirname', suya], ['__filename', archivo], ['import.meta.filename', archivo], ['import.meta.url', archivo]]);
+  const out = new Set();
+  // lo que el disco contestó de cada ruta, por si el guion la escribe miles de veces
+  const carpetas = new Map();
+  const carpeta = (p) => { if (!carpetas.has(p)) carpetas.set(p, esCarpeta(p)); return carpetas.get(p); };
+  const bajadas = new Set();
+  const unidos = /(?:(?:\s{0,80},|[\s)]{0,80}\+)\s{0,80}(?:'[^'\n]{0,400}'|"[^"\n]{0,400}"|`[^`\n]{0,400}`|[A-Za-z_$][\w$.]{0,80})){1,40}/y;
+  const pegados = /[\s)]{0,40}\}((?:\/[\w.@+-]{1,200}){1,40})/y;
+  const cierre = /\s{0,80}\)/y;
+  let trabajo = 0;
+  // una variable puede salir de otra (`RAIZ`, después `LIB`): hasta que no aparece ninguna nueva
+  for (let antes = 0; desde.size !== antes;) {
+    antes = desde.size;
+    trabajo += t.length / 500;
+    const ancla = new RegExp(`(?<![\\w$.])(?:${[...desde.keys()].map((k) => k.replace(/[$.]/g, '\\$&')).join('|')})(?![\\w$])`, 'g');
+    for (const m of t.matchAll(ancla)) {
+      if (++trabajo > TOPE_DE_TRABAJO) return [raizOLaMisma(suya)];
+      const previo = t.slice(Math.max(0, m.index - 400), m.index);
+      const llamadas = ABIERTAS.exec(previo)[0];
+      let hasta = m.index + m[0].length;
+      let lugar = desde.get(m[0]);
+      for (let i = (llamadas.match(/dirname\(/g) || []).length; i > 0; i--) lugar = path.dirname(lugar);
+      let sinEscribir = false;
+      // las llamadas de adentro de la unión se cierran antes de los pedazos: `join(dirname(x), 'y')`
+      const union = /^[\s\S]*(?:join|resolve)\(/.exec(llamadas);
+      for (let i = union ? llamadas.slice(union[0].length).split('(').length - 1 : 0; i > 0; i--) {
+        cierre.lastIndex = hasta;
+        if (!cierre.test(t)) break;
+        hasta = cierre.lastIndex;
+      }
+      if (union || /^[\s)]{0,80}\+/.test(t.slice(hasta, hasta + 100))) {
+        unidos.lastIndex = hasta;
+        const pedazos = unidos.exec(t);
+        if (pedazos) hasta = unidos.lastIndex;
+        for (const c of (pedazos?.[0] || '').matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`\n]*)`|[A-Za-z_$][\w$.]*/g)) {
+          const escrito = c[1] ?? c[2] ?? c[3];
+          if (escrito === undefined || escrito.includes('${')) { sinEscribir = true; break; }
+          lugar = path.join(lugar, escrito);
+        }
+      }
+      // adentro de una plantilla, lo que le sigue pegado: `${path.join(__dirname, '..')}/setup/x.json`
+      if (!sinEscribir && /\$\{\s{0,8}$/.test(previo.slice(0, previo.length - llamadas.length))) {
+        pegados.lastIndex = hasta;
+        const pegado = pegados.exec(t);
+        if (pegado) { lugar = path.join(lugar, pegado[1]); hasta = pegados.lastIndex; }
+      }
+      const sigue = t.slice(hasta, hasta + 120);
+      // sólo si el valor termina ahí: `fin = cierre[2]` no guarda la ruta que tiene `cierre`
+      const guarda = !sinEscribir && /^`?(?:[\s)]{0,80}(?:[;,:{}]|\|\||\?\?|$)|[ \t)]{0,16}\r?\n)/.test(sigue) && GUARDA.exec(previo);
+      if (guarda && !desde.has(guarda[1])) desde.set(guarda[1], lugar);
+      if (!escribeAhi(previo, sigue)) continue;
+      if (!carpeta(lugar)) out.add(lugar);
+      else if (sinEscribir) bajadas.add(lugar);
+    }
+  }
+  return [...out, ...bajar([...bajadas])];
+}
+
+/**
+ * Las rutas que un guion que no se lee entero puede armar con los pedazos que trae escritos (T-1711). Seguir sus variables
+ * como en uno chico (rutasArmadasDelGuion) no termina a tiempo con uno de varios MB; esto lo recorre una sola vez:
+ *  - los pedazos escritos uno al lado del otro (`path.join(d, 'scripts', 'x.json')`, `raiz / 'scripts' / 'x.json'`)
+ *    cuentan como una ruta escrita entera desde cada base, exista o no el archivo;
+ *  - los repartidos por el guion (la carpeta en una variable, el nombre en otra): desde cada carpeta de `bases` se baja
+ *    sólo por las carpetas cuyo nombre está escrito, y cuenta cada archivo que hay ahí y que también está nombrado.
+ *  - lo que escribe desde su propia carpeta (rutasDesdeSuCarpeta).
+ * Es de más: que nombre los pedazos no prueba que escriba ahí, igual que con una ruta escrita entera. Un archivo que
+ * todavía no existe y tiene los pedazos repartidos no se ve. Con más carpetas que el tope cuentan las bases mismas: lo que
+ * no se terminó de mirar no pasa callado.
+ */
+function rutasPorPiezas(texto, bases, archivo) {
+  // `'hooks-' + 'list.json'` es un solo nombre
+  const t = sinCargas(String(texto || '')).replace(/(['"`]) {0,8}\+ {0,8}(['"`])/g, '');
+  const armadas = new Set();
+  const enFila = t.replace(/(['"`])\s{0,40}[,/]\s{0,40}(['"`])/g, '/');
+  const out = new Set();
+  // cada carpeta se lista una vez. La que no existe o es un archivo no tiene nada adentro; la que existe y no se deja leer
+  // cuenta ella misma
+  const listadas = new Map();
+  const listar = (carpeta) => {
+    if (!listadas.has(carpeta)) {
+      let entradas = [];
+      try { entradas = fs.readdirSync(carpeta, { withFileTypes: true }); } catch (e) { if (!['ENOENT', 'ENOTDIR', 'ENAMETOOLONG'].includes(e.code)) out.add(carpeta); }
+      listadas.set(carpeta, entradas);
+    }
+    return listadas.get(carpeta);
+  };
+  // sólo las que empiezan en algo que existe en la base: juzgar miles que no van a ningún lado tarda segundos. Una que
+  // empieza con barra puede venir detrás de la carpeta en una plantilla (`${raiz}/scripts/x.json`). Más larga que lo que
+  // un disco acepta no es una ruta: es una lista de palabras
+  const porPrimera = new Map();
+  for (const r of rutasNombradasEnTexto(enFila, Infinity)) {
+    if (r.length > RUTA_MAS_LARGA) continue;
+    const suelta = r.replace(/^\//, '');
+    const primera = suelta.slice(0, suelta.indexOf('/')).toLowerCase();
+    if (!porPrimera.has(primera)) porPrimera.set(primera, []);
+    porPrimera.get(primera).push(suelta);
+  }
+  for (const base of bases) for (const primera of ['.', '..', ...listar(base).map((e) => e.name.toLowerCase())]) {
+    for (const suelta of porPrimera.get(primera) || []) armadas.add(resolveTarget(suelta, base, process.platform, { homeVariable: true }));
+  }
+  const nombres = new Set();
+  // en minúsculas: en Mac y Windows `Scripts/Hooks` es la misma carpeta
+  for (const m of t.matchAll(/(?<=['"`/\\])[\w.@+-]+(?=['"`/\\])/g)) nombres.add(m[0].toLowerCase());
+  // los archivos que hay bajo esas carpetas y están nombrados, bajando sólo por carpetas nombradas
+  const bajar = (raices) => {
+    const hay = new Set();
+    const vistas = new Set();
+    const pendientes = [...raices];
+    while (pendientes.length) {
+      const carpeta = pendientes.pop();
+      const real = realPath(carpeta) || carpeta;
+      if (vistas.has(real)) continue;
+      if (vistas.size >= TOPE_DE_CARPETAS) { for (const b of raices) hay.add(b); break; }
+      vistas.add(real);
+      for (const e of listar(carpeta)) {
+        if (!nombres.has(e.name.toLowerCase())) continue;
+        const p = path.join(carpeta, e.name);
+        if (e.isDirectory() || (e.isSymbolicLink() && esCarpeta(p))) pendientes.push(p); else hay.add(p);
+      }
+    }
+    return [...hay];
+  };
+  const desdeLasBases = bajar(bases);
+  const desdeLaSuya = rutasDesdeSuCarpeta(t, archivo, bajar);
+  // primero los archivos que existen
+  return [...new Set([...out, ...desdeLasBases, ...armadas, ...desdeLaSuya])];
 }
 
 /**
  * La primera ruta grave (por `primeraGrave`) que el comando escribe, borra o mueve por un camino que el lector de destinos
  * no ve, o null. `porNombre`: lo que escriben los guiones corridos por nombre (`{ abs }`) y los que no se leen enteros
- * (`{ g, aqui, escribe }`: cuentan las rutas que nombran a la vista si escriben); `guionesDeShell`, los de shell que corre
+ * (`{ g, aqui, escribe }`: si escriben, cuentan las rutas que nombran a la vista y las que pueden armar con sus pedazos,
+ * desde donde corren, desde el repo, desde su carpeta y desde cada argumento); `guionesDeShell`, los de shell que corre
  * (de uno grande, las rutas que nombra a la vista: cualquier renglón puede escribir). `dondeCae(raw, carpeta)` da las rutas
  * absolutas donde puede caer un destino crudo.
  */
 function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave, dondeCae }) {
   const abs = [];
+  const grandes = [];
   const nombradas = (texto, base) => { for (const r of rutasNombradasEnTexto(texto)) abs.push(resolveTarget(r, base, process.platform, { homeVariable: true })); };
   for (const p of porNombre) {
     if (p.abs) abs.push(...p.abs);
-    else if (p.escribe) nombradas(p.g.texto, p.aqui);
+    else if (p.escribe) {
+      nombradas(p.g.texto, p.aqui);
+      // un módulo chico que quedó más allá del recorrido también llega sin leer: de ése cuenta sólo lo que está a la vista
+      if (Buffer.byteLength(p.g.texto) > GUION_TOPE) grandes.push(p);
+    }
   }
   for (const g of guionesDeShell) if (g.grande && g.texto) nombradas(g.texto, g.carpeta || cwd);
   const textos = guionesDeShell.filter((g) => !g.grande && g.texto).map((g) => ({ texto: g.texto, carpeta: g.carpeta || null }));
   for (const { raw, carpeta } of rutasQueElLectorNoVe(cmd, cwd, textos)) abs.push(...dondeCae(raw, carpeta));
-  return primeraGrave([...new Set(abs)]);
+  const grave = primeraGrave([...new Set(abs)]);
+  if (grave) return grave;
+  // lo que un guion grande arma por partes, sólo si nada de lo que está a la vista frenó, y de a tandas: juzgar cada ruta
+  // consulta el disco, y la primera que es grave alcanza
+  for (const { g, aqui } of grandes) {
+    const deArgumentos = (g.argv || []).map((a) => resolveTarget(String(expandirRuta(cmd, String(a)).valor ?? a).replace(/^--?[\w-]+=/, ''), aqui, process.platform, { homeVariable: true }));
+    // un archivo que le llega por argumento puede ser el destino; una carpeta, desde donde arma la ruta
+    const bases = [...new Set([aqui, raizOLaMisma(aqui), ...deArgumentos.filter(esCarpeta)])];
+    const piezas = [...deArgumentos.filter((a) => !esCarpeta(a)), ...rutasPorPiezas(g.texto, bases, g.archivo)];
+    for (let i = 0; i < piezas.length; i += 100) {
+      const armada = primeraGrave(piezas.slice(i, i + 100));
+      if (armada) return armada;
+    }
+  }
+  return null;
 }
 
 // lo que el shell alcanza desde una ruta: con un comodín, lo que expande en el disco (también en una carpeta:
@@ -525,13 +756,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const W = require('./bash-gate-words.js');
   const T = require('./bash-gate-targets.js');
   const texto = String(g.texto || '');
-  const raiz = (() => {
-    for (let d = aqui, i = 0; i < 40; i++, d = path.dirname(d)) {
-      if (fs.existsSync(path.join(d, '.git'))) return d;
-      if (path.dirname(d) === d) break;
-    }
-    return aqui;
-  })();
+  const raiz = raizOLaMisma(aqui);
   const resolver = (v) => resolveTarget(v, aqui, process.platform, { homeVariable: true });
   const deArgumento = (a) => {
     if (a == null) return null;
