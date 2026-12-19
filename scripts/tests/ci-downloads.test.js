@@ -42,6 +42,9 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const BASE = 'scripts/tests/fixtures/ci-downloads-baseline.json';
 const CATEGORIAS = ['descargas', 'imagenes', 'no_seguidas'];
 const REGISTROS = ['public.ecr.aws', 'mcr.microsoft.com', 'ghcr.io'];
+// el registro se compara entero contra cada conjunto (igualdad exacta), nunca como parte de un texto
+const SIN_CORTE = new Set(REGISTROS);
+const DOCKER_HUB = new Set(['docker.io', 'index.docker.io', 'registry-1.docker.io']);
 const HUELLA = /@sha256:[0-9a-f]{64}$/;
 
 // ── los archivos ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -321,8 +324,8 @@ function juzgarImagen(img) {
   const primero = img.split('/')[0];
   const conRegistro = img.includes('/') && (/[.:]/.test(primero) || primero === 'localhost');
   const registro = conRegistro ? primero : 'docker.io';
-  if (['docker.io', 'index.docker.io', 'registry-1.docker.io'].includes(registro)) return 'baja de Docker Hub, que corta sin cuenta («429 Too Many Requests»): usá su copia de public.ecr.aws, mcr.microsoft.com o ghcr.io';
-  if (!REGISTROS.includes(registro)) return `baja de ${registro}, que no está entre los registros sin corte anónimo (${REGISTROS.join(', ')})`;
+  if (DOCKER_HUB.has(registro)) return 'baja de Docker Hub, que corta sin cuenta («429 Too Many Requests»): usá su copia de public.ecr.aws, mcr.microsoft.com o ghcr.io';
+  if (!SIN_CORTE.has(registro)) return `baja de ${registro}, que no está entre los registros sin corte anónimo (${REGISTROS.join(', ')})`;
   if (!HUELLA.test(img)) return 'no está fijada por huella: escribila con `@sha256:<64 hex>`';
   return null;
 }
