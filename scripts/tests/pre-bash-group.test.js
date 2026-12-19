@@ -730,6 +730,14 @@ test('T28 PreBash_VenceEnSuHilo_AparteDecide_ValeLoQueDecide @fix-T-1696', async
   assert.deepStrictEqual(combine([r], { platform: process.platform }), { code: 0, stdout: '', stderr: '' }, 'el comando pasa, sin cartel');
 });
 
+/** La ruta de un grupo de juguete: el de verdad con `cambios`, para el respaldo, que lo carga en este proceso con `require`. */
+function grupoDeJuguete(L, nombre, cambios) {
+  const archivo = path.join(L.base, `${nombre}.js`);
+  fs.writeFileSync(archivo, 'module.exports = {};\n');
+  Object.assign(require(archivo), require(GROUP), cambios);
+  return archivo;
+}
+
 // 🔴 Falla con: el freno de publicación, que al vencer su reloj frena sólo lo que puede publicar, cortado por el grupo
 // dejando pasar un `gh pr create`, o frenando un `ls`.
 test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t) => {
@@ -749,8 +757,7 @@ test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t
   // con un texto muy largo no se pregunta por el terreno (tardaría más que el plazo): frena
   assert.match(String(textoDe(await correr(`echo ${'a '.repeat(20000)}`, 'p3'))), /no decidió a tiempo/);
   // aparte, sin el grupo, la misma regla
-  const vence = path.join(L.base, 'vence.js');
-  fs.writeFileSync(vence, `const g = require(${JSON.stringify(GROUP)}); module.exports = Object.assign({}, g, { runApart: async () => ({ code: null, stdout: '', stderr: '', timedOut: true }) });\n`);
+  const vence = grupoDeJuguete(L, 'vence', { runApart: async () => ({ code: null, stdout: '', stderr: '', timedOut: true }) });
   const aparte = (command) => asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', command), groupPath: vence, spawn: () => ({ status: 1, signal: null }) });
   assert.match((await aparte('git push origin x')).stdout, /"permissionDecision":"deny"/);
   assert.doesNotMatch((await aparte('ls')).stdout, /"deny"/);
@@ -763,18 +770,18 @@ test('T28 PreBash_Respaldo_SinTablaFrenaYDaElPlazoDeLosRelojes @fix-T-1696', asy
   const L = lab(t);
   const { asChild } = require(LAUNCHER);
   const guion = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
-  const visto = path.join(L.base, 'ms.txt');
-  const aparte = async (nombre, plazosDe, timedOut = true) => {
-    const grupo = path.join(L.base, `${nombre}.js`);
-    fs.writeFileSync(grupo, `const g = require(${JSON.stringify(GROUP)}); module.exports = Object.assign({}, g, { plazos: () => ${plazosDe}, runApart: async (m, i, o) => { require('fs').writeFileSync(${JSON.stringify(visto)}, String(o.ms)); return { code: null, stdout: '', stderr: '', timedOut: ${timedOut} }; } });\n`);
+  let visto = null;
+  const aparte = async (nombre, tabla, timedOut = true) => {
+    visto = null;
+    const grupo = grupoDeJuguete(L, nombre, { plazos: () => tabla, runApart: async (m, e, o) => { visto = o.ms; return { code: null, stdout: '', stderr: '', timedOut }; } });
     return (await asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', 'ls'), groupPath: grupo, spawn: () => ({ status: 1, signal: null }) })).stdout;
   };
-  assert.match(await aparte('sin-tabla', 'null'), /"permissionDecision":"deny"/);
-  assert.strictEqual(fs.readFileSync(visto, 'utf8'), '60000', 'con el plazo de la herramienta, ella lo cortaría antes');
+  assert.match(await aparte('sin-tabla', null), /"permissionDecision":"deny"/);
+  assert.strictEqual(visto, 60000, 'con el plazo de la herramienta, ella lo cortaría antes');
   // el que muere por una señal pasa y se dice, como en el grupo
-  assert.doesNotMatch(await aparte('sin-tabla-muere', 'null', false), /"deny"/);
-  assert.match(await aparte('reloj-corto', "new Map([['pr-one-per-repo-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])"), /"permissionDecision":"deny"/);
-  assert.strictEqual(fs.readFileSync(visto, 'utf8'), '60000');
+  assert.doesNotMatch(await aparte('sin-tabla-muere', null, false), /"deny"/);
+  assert.match(await aparte('reloj-corto', new Map([['pr-one-per-repo-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])), /"permissionDecision":"deny"/);
+  assert.strictEqual(visto, 60000);
 });
 
 // 🔴 Falla con: la tabla de los frenos rota o ausente leída como «ninguno frena al vencer»: el freno cortado dejaba pasar callado.
