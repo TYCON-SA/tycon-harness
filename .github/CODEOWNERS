@@ -206,6 +206,7 @@
 /scripts/lib/lint-story-frontmatter.js @TYCON-SA/harness-owners
 /scripts/lib/live-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/loose-logs.js @TYCON-SA/harness-owners
+/scripts/lib/mac-temp-file.sh @TYCON-SA/harness-owners
 /scripts/lib/machine-id.js @TYCON-SA/harness-owners
 /scripts/lib/maintainers-sync.js @TYCON-SA/harness-owners
 /scripts/lib/manifest-engram.js @TYCON-SA/harness-owners

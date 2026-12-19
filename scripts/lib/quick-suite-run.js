@@ -7,7 +7,9 @@
  * las corre con tres reglas:
  *   · versión: si lo vigilado (`--watch`, una o más carpetas) no cambió desde la última corrida VERDE, no corre. Una
  *     corrida roja, cortada o muerta no cuenta: el arranque siguiente la vuelve a correr;
- *   · tope: a lo sumo la mitad de los núcleos a la vez, mínimo 1;
+ *   · tope: a lo sumo la mitad de los núcleos a la vez, mínimo 1. Cada suite corre aparte (`node --test <suite>`), en su
+ *     propio grupo de procesos, con su carpeta temporal propia, sin las marcas de la sesión y con el tope de tiempo que
+ *     le pone la puerta: pasado, se corta su grupo entero. La que deja algo en su carpeta temporal es roja;
  *   · candado: una sola corrida por máquina. Con el candado tomado por un proceso vivo, sale 0 sin esperar ni correr y
  *     lo deja escrito en `<state-dir>/quick-suite.log`. Un candado de un proceso muerto se toma;
  *   · turno: en una máquina con coordinadora pide el turno de las ejecuciones grandes, el de la suite completa
@@ -115,51 +117,156 @@ function cap() {
   return Math.max(1, Math.floor(cpus / 2));
 }
 
-/** `--test-concurrency` llegó en Node 20.10 y 21. */
-function knowsConcurrency() {
-  const [maj, min] = process.versions.node.split('.').map(Number);
-  return maj > 20 || (maj === 20 && min >= 10);
+const LAB = require('./lab-home.js');
+const WIN = process.platform === 'win32';
+// Sin el corredor de la puerta (una copia parcial), el tope de cada suite es éste.
+const TOPE_SIN_CORREDOR_MS = 10 * 60000;
+// Después del SIGTERM al grupo de una suite cortada por su tope, el SIGKILL.
+const GRACIA_MS = 5000;
+const duracion = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 1000)} s`);
+
+/**
+ * La ruta de una suite como la escribe suites.json (y como la anota el registro de tiempos), con barras. Una suite de
+ * las skills (las del arranque) va relativa a la carpeta `skills` (la raíz `agent-skills` de suites.json); otra, a la
+ * carpeta `scripts` (la raíz `arnes`) de la primera carpeta hacia arriba con `.git`, y sin ninguna, de la de arriba de lo
+ * vigilado.
+ */
+function rutaDeSuite(file, watch) {
+  const abs = path.resolve(file);
+  const rel = (d) => path.relative(d, abs).split(path.sep).join('/').replace(/^scripts\//, '');
+  for (let d = path.dirname(abs); d !== path.dirname(d); d = path.dirname(d)) if (path.basename(d) === 'skills') return rel(d);
+  for (let d = path.dirname(abs); d !== path.dirname(d); d = path.dirname(d)) if (fs.existsSync(path.join(d, '.git'))) return rel(d);
+  return rel(path.dirname(path.resolve(watch[0])));
 }
 
-let child = null;
-// la casa propia de la corrida en curso: la borra el final de la corrida, y también el corte (`cut` de main)
+/**
+ * El tope de cada suite: el mismo que le pone la puerta (run-suites-json.js, `topeDeSuite`), con el registro de tiempos
+ * de la máquina. Sin ese corredor al lado, TOPE_SIN_CORREDOR_MS.
+ */
+function topes(env) {
+  try {
+    const rs = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-suites-json.js'));
+    const runs = rs.historialDeTiempos(env);
+    return (ruta) => rs.topeDeSuite(ruta, runs, env);
+  } catch (_) {
+    return () => ({ ms: TOPE_SIN_CORREDOR_MS, por: 'sin el corredor de la puerta al lado' });
+  }
+}
+
+// Lo que corre en este momento, para el corte (`cut` de main): cada suite viva, la casa y la carpeta de la corrida.
+const vivas = new Set();
 let casa = null;
-function borrarCasa() {
-  if (!casa) return;
-  try { fs.rmSync(casa, { recursive: true, force: true }); } catch { /* la limpia el sistema */ }
+let tmps = null;
+function borrar(dir) {
+  if (!dir) return;
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* la limpia el sistema */ }
+}
+/** Mata el grupo entero de una suite: en Windows, su árbol. */
+function matarGrupo(pid, sig) {
+  if (WIN) { try { require('child_process').spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 15000 }); } catch (_) { /* ya murió */ } return; }
+  try { process.kill(-pid, sig); } catch (_) { /* ya murió */ }
+}
+function cortarTodo() {
+  for (const v of vivas) matarGrupo(v.pid, 'SIGKILL');
+  vivas.clear();
+  borrar(tmps);
+  tmps = null;
+  borrar(casa);
   casa = null;
 }
-function run(args) {
+
+/** El ambiente común de las suites: sin las marcas de la sesión y con la casa propia. */
+function ambienteBase() {
+  // corrido desde dentro de otro `node --test`, la variable le diría a este que reporte al de afuera en vez de correr
+  const env = LAB.sinMarcasDeLaSesion(process.env);
+  delete env.NODE_TEST_CONTEXT;
+  // Las suites corren con una casa propia, vacía, que se borra al terminar: lo que escriben en la carpeta del estado
+  // (los renglones de las fallas que provocan a propósito en hook-errors.log, file-events/, el caché de carpetas de
+  // historias) no cae en la de la persona que arranca la sesión. TYCON_HOME se saca: con ella puesta, la carpeta del
+  // estado sale de ahí y no de la casa (scripts/setup/harness/tycon-home.js).
+  env.HOME = casa;
+  env.USERPROFILE = casa;
+  delete env.TYCON_HOME;
+  // En la casa vacía no está el enlace del arnés instalado, que es como lo encuentran las skills de un clon aparte
+  // (lib/harness-path.js); sin él, el freno de escrituras de consola no tiene el lector común de comandos y tira al
+  // cargar. Este guion es parte de un arnés: se les dice ese. Una variable que ya trae quien lo lanza no se pisa
+  if (!env.TYCON_GUIDES_DIR && !env.TCG) env.TYCON_GUIDES_DIR = path.resolve(__dirname, '..', '..');
+  return env;
+}
+
+/**
+ * Corre UNA suite: `node --test <archivo>` en su propio grupo de procesos, con su carpeta temporal propia y su tope.
+ * Devuelve 0 o 1 y deja escrito en el registro lo que la hizo roja: su tope, o lo que dejó en su carpeta temporal.
+ */
+function runOne(file, ruta, { env, tope, base, stateDir }) {
   return new Promise((resolve) => {
-    // corrido desde dentro de otro `node --test`, la variable le diría a este que reporte al de afuera en vez de correr
-    const env = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
-    // Las suites corren con una casa propia, vacía, que se borra al terminar: lo que escriben en la carpeta del estado
-    // (los renglones de las fallas que provocan a propósito en hook-errors.log, file-events/, el caché de carpetas de
-    // historias) no cae en la de la persona que arranca la sesión. TYCON_HOME se saca: con ella puesta, la carpeta del
-    // estado sale de ahí y no de la casa (scripts/setup/harness/tycon-home.js).
-    try { casa = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-casa-')); } catch { casa = null; }
-    if (!casa) { resolve(1); return; }
-    env.HOME = casa;
-    env.USERPROFILE = casa;
-    delete env.TYCON_HOME;
-    // En la casa vacía no está el enlace del arnés instalado, que es como lo encuentran las skills de un clon aparte
-    // (lib/harness-path.js); sin él, el freno de escrituras de consola no tiene el lector común de comandos y tira al
-    // cargar. Este guion es parte de un arnés: se les dice ese. Una variable que ya trae quien lo lanza no se pisa
-    if (!env.TYCON_GUIDES_DIR && !env.TCG) env.TYCON_GUIDES_DIR = path.resolve(__dirname, '..', '..');
-    const fin = (rc) => { borrarCasa(); resolve(rc); };
-    child = spawn(process.execPath, args, { windowsHide: true, stdio: 'ignore', env });
+    const carpeta = LAB.carpetaDeSuite(tmps, path.basename(file));
+    if (carpeta.problem) { logLine(stateDir, `${ruta} no corrió: ${carpeta.problem}`); resolve(1); return; }
+    const child = spawn(process.execPath, ['--test', file], { windowsHide: true, stdio: 'ignore', detached: !WIN, env: LAB.entornoDeSuite(env, carpeta.dir) });
+    const v = { pid: child.pid };
+    if (child.pid) vivas.add(v);
+    let cortada = false;
+    let gracia = null;
+    const timer = tope.ms ? setTimeout(() => {
+      cortada = true;
+      matarGrupo(child.pid, 'SIGTERM');
+      gracia = setTimeout(() => matarGrupo(child.pid, 'SIGKILL'), GRACIA_MS);
+    }, tope.ms) : null;
+    let listo = false;
+    const fin = (code) => {
+      if (listo) return;
+      listo = true;
+      clearTimeout(timer);
+      clearTimeout(gracia);
+      // lo que la suite dejó corriendo en su grupo no sigue después de ella. En Windows no hay grupo: terminada la suite,
+      // su número de proceso puede ser ya de otro programa, y no se corta nada
+      if (child.pid && !WIN) matarGrupo(child.pid, 'SIGKILL');
+      vivas.delete(v);
+      const j = LAB.juzgarLoQueQueda(carpeta.dir, ruta, base);
+      if (j.noBorrada) logLine(stateDir, `no pude borrar la carpeta temporal de ${ruta} (${carpeta.dir}): ${j.noBorrada}`);
+      if (cortada) {
+        logLine(stateDir, `${ruta} cortada por el tope de ${duracion(tope.ms)} (${tope.por})${j.dejo ? `: dejó ${j.dejo} entradas, no se juzgan` : ''}`);
+        resolve(1);
+        return;
+      }
+      if (j.pideSalir) logLine(stateDir, `${ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json`);
+      if (j.rojo) {
+        logLine(stateDir, `${ruta} ${LAB.detalleDeLoQueDejo(j)}`);
+        resolve(1);
+        return;
+      }
+      resolve(code === 0 ? 0 : 1);
+    };
     child.on('error', () => fin(1));
-    child.on('exit', (code) => fin(code === 0 ? 0 : 1));
+    child.on('exit', (code) => fin(code));
   });
 }
 
-async function runSuites(files) {
-  const n = cap();
-  if (knowsConcurrency()) return run(['--test', `--test-concurrency=${n}`, ...files]);
-  // un Node sin el tope: de a una
+/** Corre las suites de a `cap()` a la vez, cada una aparte. 0 si todas salieron verdes y limpias. */
+async function runSuites(files, { stateDir, watch }) {
+  try {
+    casa = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-casa-'));
+    tmps = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-tmps-'));
+  } catch (e) {
+    logLine(stateDir, `no pude crear la casa o la carpeta temporal de la corrida en ${os.tmpdir()} (${e.code || e.message}): no corre`);
+    cortarTodo();
+    return 1;
+  }
+  const env = ambienteBase();
+  const topeDe = topes(process.env);
+  const leida = LAB.leerBaseDeLoQueQueda(path.join(__dirname, '..', 'tests', 'fixtures', 'leftover-tmp-baseline.json'));
+  if (leida.problem) logLine(stateDir, `la línea de base de lo que dejan las suites no se deja leer: ${leida.problem}`);
+  const cola = files.slice();
   let rc = 0;
-  for (const f of files) rc = (await run(['--test', f])) || rc;
+  const trabajador = async () => {
+    while (cola.length) {
+      const file = cola.shift();
+      const ruta = rutaDeSuite(file, watch);
+      rc = (await runOne(file, ruta, { env, tope: topeDe(ruta), base: leida.suites, stateDir })) || rc;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(cap(), files.length) }, trabajador));
+  cortarTodo();
   return rc;
 }
 
@@ -203,12 +310,13 @@ async function main() {
     releaseLock(o.stateDir);
     return 0;
   }
-  const cut = (sig) => { if (child) child.kill(sig); borrarCasa(); soltarTurno(turno); releaseLock(o.stateDir); process.exit(1); };
-  process.on('SIGTERM', () => cut('SIGTERM'));
-  process.on('SIGINT', () => cut('SIGINT'));
-  process.on('SIGHUP', () => cut('SIGHUP'));
+  // el corte mata el grupo de CADA suite viva (no sólo el último hijo) y borra sus carpetas
+  const cut = () => { cortarTodo(); soltarTurno(turno); releaseLock(o.stateDir); process.exit(1); };
+  process.on('SIGTERM', cut);
+  process.on('SIGINT', cut);
+  process.on('SIGHUP', cut);
   try {
-    const rc = await runSuites(o.files);
+    const rc = await runSuites(o.files, o);
     if (rc === 0) fs.writeFileSync(path.join(o.stateDir, STAMP), `${print}\n`);
     else { try { fs.rmSync(path.join(o.stateDir, STAMP), { force: true }); } catch (_) { /* no estaba */ } }
     return rc;
@@ -220,4 +328,4 @@ async function main() {
 
 if (require.main === module) main().then((rc) => process.exit(rc), (e) => { process.stderr.write(`quick-suite-run: ${e.message}\n`); process.exit(1); });
 
-module.exports = { fingerprint, cap };
+module.exports = { fingerprint, cap, rutaDeSuite };

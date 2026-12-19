@@ -80,6 +80,17 @@ fake_home_create() {
   if [ "$modo" = "--installer" ]; then
     export LAUNCHCTL_BIN="$abs/.fake-bin/launchctl" TYCON_NO_NIGHTLY_EXAM=1 TYCON_NO_GUI_ENV=1
   fi
+  # La carpeta temporal de la casa, adentro de ella: lo que la suite deja con `mktemp` u `os.tmpdir()` queda en su
+  # laboratorio y se va con él. Adentro y no al lado: al lado quedaría suelta cuando la casa es una carpeta de mktemp -d.
+  if ! mkdir -p "$abs/.tmp" 2>/dev/null; then
+    echo "fake-home: no pude crear «${abs}/.tmp» — HOME queda como estaba" >&2; return 1
+  fi
+  # TMP sólo si quien llama no tiene una variable con ese nombre: varias suites llaman TMP a su propia carpeta de
+  # trabajo, y pisarla les cambiaría dónde escriben y qué borran al salir. No hace falta para la carpeta temporal:
+  # `os.tmpdir()` lee TMPDIR (Mac y Linux) o TEMP antes que TMP (Windows), y `mktemp` lee TMPDIR (el de Mac sin
+  # plantilla, no: ahí lo arregla el corredor, scripts/lib/mac-temp-file.sh).
+  export TMPDIR="$abs/.tmp" TEMP="$abs/.tmp"
+  if [ -z "${TMP+x}" ]; then export TMP="$abs/.tmp"; fi
   export REAL_HOME="$real" FAKE_HOME="$abs" HOME="$abs"
   # En Windows, Node saca la carpeta de la persona de USERPROFILE y no de HOME: sin esto, los guiones de node que
   # lance la suite escribirían en la casa real (como en harness-lab.sh)
