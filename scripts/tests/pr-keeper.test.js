@@ -450,7 +450,8 @@ test('PrKeeper_RequeueRule_NeverForAPrThatNeverAskedToEnter', () => {
   // el re-encolado que conserva el cuidador (decisión del 30/11): sólo uno que ya pidió entrar
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const repos = [{ platform: 'github', org: 'acme', repo: 'harness' }];
-  const listo = { reviewDecision: 'APPROVED', mergeStatus: 'CLEAN', ciState: 'SUCCESS', nodeId: 'PR_x', headCommittedAt: '2026-11-30T10:00:00Z' };
+  const listo = { reviewDecision: 'APPROVED', mergeStatus: 'CLEAN', ciState: 'SUCCESS', nodeId: 'PR_x', headCommittedAt: '2026-11-30T10:00:00Z',
+    constancia: { estado: 'no-hace-falta', punta: 'a'.repeat(40) } };
   // el autor de `pr` es `alguien`: para re-encolar tiene que figurar en el equipo (T-529)
   // y main sin hallazgos de calidad abiertos (T-1002)
   const equipo = { equipo: { cuentas: ['alguien'] }, calidad: { [REPO]: { ok: true, value: [] } } };

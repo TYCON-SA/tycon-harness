@@ -465,9 +465,10 @@ Lo que tiene que cumplir esa aprobación:
   control lo lleva.) Las demás firmas
   mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
   `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
-  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
-  está en `shadow` hasta el 5/1/2027: la CI anota «habría frenado» y deja pasar. En el último mes, 197 de los 615
-  pedidos con ese renglón entraron sin constancia. Pasarla a frenar, o sacarla, lo decidís vos al vencer.
+  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. El
+  inventario del arnés la trae así, por tu decisión del 19/12/2026. Empieza junto con la exigencia de la constancia, el
+  23/12/2026 a las 00:00 de la Argentina (`control_change_paused_until`). Hasta esa hora la CI no deja en rojo un pedido
+  por la firma que le falta, pero el arnés no lo da por listo ni lo vuelve a encolar sin ella.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.

@@ -72,6 +72,12 @@
 // main en cero, cualquiera es nuevo: el renglón nombra el más nuevo, que apunta al último pedido que entró. Con alguno
 // abierto, o sin poder leerlos, el re-encolado de fondo no encola y dice por qué (T-1002).
 //
+// LA CONSTANCIA DEL DUEÑO (T-1596, T-1688): un pedido que cambia controles puede estar en verde y limpio sin la firma, porque
+// la CI no siempre la exige (una pausa con fecha). Antes de re-encolar, la lectura de fondo le pregunta al guion de la CI por
+// la punta de cada pedido que ya pasa todo lo demás (`medirConstancia` de scripts/lib/ready-to-queue.js) y deja la respuesta
+// en `control-approvals.json`. Si falta, o si no se pudo saber, no se re-encola y se dice; y ni el arranque ni el turno de la
+// coordinadora piden encolarlo. La de una punta anterior no cuenta. En Azure no se mide: ahí el aviso no dice «listo».
+//
 // EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
 // vuelta. El arranque y el turno de la coordinadora leen su foto de hoy sin salir a la red ni lanzar otra lectura, y el
 // arranque dice de hace cuánto es si pasó de 10 minutos. Sin cuidador vivo, todo sigue como arriba.
@@ -477,6 +483,9 @@ async function refrescar(tree, home = os.homedir()) {
       // sin foto, el arranque callaría: se deja una que dice «no medido» con el motivo
       try { escribirJson(reglasDe(dir), { at: new Date(ahora).toISOString(), r: { resultado: 'no-medido', faltan: [], motivo: limpio(e && e.message, 160) } }); } catch { /* la carpeta del estado no se escribe: lo dicen los demás avisos */ }
     }
+    // medir las constancias puede tardar otro minuto: el candado se renueva para que no arranque otra lectura en el medio
+    try { escribirJson(candadoDe(dir), { at: new Date().toISOString() }); } catch { /* vence solo */ }
+    medirConstancias(declarados.repos, leidas, dir);
     // la calidad de main recién leída: con un hallazgo abierto, o sin saberlo, no se re-encola (T-1002)
     reencolarLosListos(dir, declarados.repos, leidas, ahora, { home, calidad: alertas.calidad });
   } finally {
@@ -515,12 +524,15 @@ const prioridadesDe = (dir) => path.join(dir, 'priority-prs.json');
 const RETIENE_MS = HORA_MS;
 const conPrioridadTexto = (pr) => `(prioridad, modo ${limpio(pr.nombre, 40)})`;
 
-/** Listo para entrar a la cola, con las condiciones de re-encolar: limpio, aprobado o sin revisión exigida, en verde. */
+/**
+ * Listo para entrar a la cola, con las condiciones de re-encolar: limpio, aprobado o sin revisión exigida, en verde y sin
+ * que le falte la constancia del dueño (uno que no puede entrar no retiene a los demás).
+ */
 function listoParaEntrar(p) {
   if (!p || p.draft || p.inQueue === true || esBot(p.author) || p.mergeState !== 'clean') return false;
   if (p.reviewDecision != null && p.reviewDecision !== 'APPROVED') return false;
   if (p.ciState != null && p.ciState !== 'SUCCESS') return false;
-  return !analisisNoVerde(p);
+  return !analisisNoVerde(p) && !RTQ().constanciaQueFalta(p);
 }
 
 /**
@@ -724,6 +736,13 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
           linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) con los controles requeridos en verde hace ${haceDe(ms)}, pero no está listo: ${sinAnalisis}. No lo encoles hasta que su análisis de seguridad esté en verde y sin alertas · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
+      // en verde pero sin la constancia del dueño, o sin saberlo: la CI no siempre la exige, y no se pide encolarlo
+      const sinFirma = RTQ().porQueNoEncolar(p);
+      if (sinFirma) {
+        trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
+          linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) en verde hace ${haceDe(ms)}, pero no lo encoles: ${sinFirma} · ${limpio(p.sourceBranch, 120)}` });
+        continue;
+      }
       const deLaFoto = Number.isFinite(vieja) && vieja >= FOTO_MS;
       // con prioridad, su modo; retenido por el de prioridad de su repo, espera en lugar del comando
       const quien = `pedido ${p.number} (${limpio(repo.repo, 60)})${prio ? ` ${conPrioridadTexto(prio)}` : ''}`;
@@ -813,8 +832,76 @@ function lineaDeCaida(repo, p, ahora, motivos = {}) {
   const por = `${CAUSAS[d.cause] || `la plataforma dice «${limpio(d.reason, 40)}»`}${detalle ? ` (${limpio(detalle, 220)})` : ''}`;
   const caida = decisionDeCaida(p);
   const porQueNo = caida && !caida.vuelve && repo.platform === 'github'
-    ? `. No lo re-encolo: ${caida.porQueNo}${caida.aMano ? ` con ${comandoParaEncolar(repo, p.number, p.nodeId)}` : ''}` : '';
+    ? `. No lo re-encolo: ${caida.porQueNo}${caida.aMano && RTQ().porQueNoEncolar(p) ? `, pero todavía no: ${RTQ().porQueNoEncolar(p)}` : caida.aMano ? ` con ${comandoParaEncolar(repo, p.number, p.nodeId)}` : ''}` : '';
   return { ms, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) se cayó de la cola hace ${haceDe(ms)}: ${por}${porQueNo} · ${limpio(p.sourceBranch, 120)}` };
+}
+
+// LA CONSTANCIA DEL DUEÑO de cada pedido, medida por la lectura de fondo: `control-approvals.json`, `<repo>#<n>` → lo que
+// contestó `medirConstancia`, con la punta y la base que midió, y cuándo (`at`).
+const constanciasDe = (dir) => path.join(dir, 'control-approvals.json');
+// el tope de medirlas todas en una vuelta: lo que no llegó queda como «no se pudo» y se mide en la próxima
+const CONSTANCIAS_MS = 60000;
+
+/** Le pone a cada pedido de las lecturas lo medido (`constancia`). El veredicto mira si es de la punta de ahora. */
+function conConstancias(repos, leidas, dir) {
+  const guardado = leerJson(constanciasDe(dir));
+  const medidas = guardado && typeof guardado === 'object' && !Array.isArray(guardado) ? guardado : {};
+  for (const repo of repos) {
+    const r = leidas[claveDe(repo)];
+    if (!r || !r.ok || !Array.isArray(r.value)) continue;
+    for (const p of r.value) if (p && medidas[`${claveDe(repo)}#${p.number}`]) p.constancia = medidas[`${claveDe(repo)}#${p.number}`];
+  }
+  return leidas;
+}
+
+// al pedido no le falta otra cosa para entrar: es el único en que la constancia decide algo
+const soloLaConstancia = (p) => Boolean(p) && !esBot(p.author) && !RTQ().veredicto(p).motivos.some((m) => m.codigo !== 'constancia');
+
+/** Si hay un pedido listo que todavía no se midió en la punta que tiene ahora. */
+function faltaMedir(repos, leidas) {
+  return repos.some((repo) => {
+    const r = leidas[claveDe(repo)];
+    return seReencola(repo) && Boolean(r && r.ok && Array.isArray(r.value))
+      && r.value.some((p) => soloLaConstancia(p) && !(p.constancia && p.constancia.punta === p.sourceCommit));
+  });
+}
+
+/**
+ * Mide la constancia de los pedidos a los que no les falta otra cosa para entrar, la guarda y se la pone a cada uno. Con la
+ * misma punta y la misma base vale lo medido; si no, mide de nuevo. Van primero los que nunca se midieron y después los de
+ * la medición más vieja: con muchos listos, el tope de una vuelta no deja siempre afuera a los mismos. `medir` se pasa en
+ * las pruebas.
+ */
+function medirConstancias(repos, leidas, dir, { medir = RTQ().medirConstancia, reposRoot = raizDeLosRepos(), tope = CONSTANCIAS_MS } = {}) {
+  const hasta = Date.now() + tope;
+  const guardado = leerJson(constanciasDe(dir));
+  const antes = guardado && typeof guardado === 'object' && !Array.isArray(guardado) ? guardado : {};
+  const medidas = {};
+  const faltan = [];
+  for (const repo of repos) {
+    if (!seReencola(repo)) continue;
+    const r = leidas[claveDe(repo)];
+    if (!r || !r.ok || !Array.isArray(r.value)) continue;
+    for (const p of porNumero(r.value)) {
+      if (!p) continue;
+      delete p.constancia;
+      const clave = `${claveDe(repo)}#${p.number}`;
+      if (soloLaConstancia(p)) faltan.push({ repo, p, clave, previa: antes[clave] || null });
+    }
+  }
+  const cuando = ({ previa }) => (previa && Date.parse(previa.at)) || 0;
+  for (const { repo, p, clave, previa } of faltan.sort((a, b) => cuando(a) - cuando(b))) {
+    let c;
+    const sinTiempo = Date.now() >= hasta;
+    try { c = medir(repo, p, { reposRoot, previa, topeMs: Math.max(0, hasta - Date.now()) }); } catch (e) { c = { estado: 'no-se-pudo', punta: p.sourceCommit, motivo: limpio(e.message, 160) }; }
+    // la que no llegó a empezar queda sin fecha y va primera en la próxima vuelta; la que se intentó, con la suya: una que
+    // siempre tarda más que el tope no les saca el lugar a las demás
+    c = { ...c, at: sinTiempo ? null : new Date().toISOString() };
+    medidas[clave] = c;
+    p.constancia = c;
+  }
+  try { escribirJson(constanciasDe(dir), medidas); } catch { /* sin guardarla, el aviso dice que no se midió: nunca «listo» */ }
+  return leidas;
 }
 
 /** Los pedidos de una lectura por número: el orden de la respuesta de la plataforma no decide el del aviso. */
@@ -1088,6 +1175,7 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   // lo mismo con un repo que la última lectura no pudo leer
   // (una plataforma sin la operación no es una lectura fallida: se calla, como en el arranque)
   const leida = (r) => { const x = foto.lecturas[claveDe(r)]; return Boolean(x && (x.ok || x.reason === 'no_soportado')); };
+  conConstancias(declarados.repos, foto.lecturas, dir);
   const sinLeer = declarados.repos.filter((r) => (r.platform === 'github' || r.platform === 'azure') && !leida(r))
     .map((r) => `${limpio(r.repo, 60)} (${motivoBreve(foto.lecturas[claveDe(r)])})`);
   const relojArchivo = path.join(dir, 'green-prs.json');
@@ -1156,6 +1244,9 @@ async function main() {
   // lo que no llegó a leerse sigue de fondo; mientras tanto vale la foto anterior, con su edad, si tiene esa lectura
   const deFondo = incompleta && lanzarRefresco(tree, dir);
   const { fotoVieja, lecturaDeHace } = conLaFotoAnterior(declarados.repos, leidas, anterior, ahora);
+  conConstancias(declarados.repos, leidas, dir);
+  // un pedido listo sin medir en su punta: lo mide la lectura de fondo, y el próximo arranque ya lo sabe
+  if (!deFondo && faltaMedir(declarados.repos, leidas)) lanzarRefresco(tree, dir);
   const horas = (() => { const v = Number(readVar('TYCON_STUCK_PR_HOURS')); return Number.isFinite(v) && v > 0 ? v : 1; })();
 
   const estadoArchivo = path.join(dir, 'stuck-prs.json');
@@ -1246,7 +1337,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { compararReglas, lineaDeReglas, ramaDeEstaMaquina, raizDeLosRepos, leerEsperas, esperarAProposito, retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { compararReglas, lineaDeReglas, ramaDeEstaMaquina, raizDeLosRepos, leerEsperas, esperarAProposito, retencion, colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos, medirConstancias, conConstancias };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--hold' || process.argv[2] === '--unhold') {
   // la espera a propósito: `--hold <org/repo> <número> --reason "<motivo>" --hours <h>` · `--unhold <org/repo> <número>`
   const a = process.argv.slice(3);

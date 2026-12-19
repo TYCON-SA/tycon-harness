@@ -974,9 +974,9 @@ R="${T}/t575m"; t575_base "${R}" '{"mode":"shadow"}'; t575_change "${R}" "${DECL
 run "${R}" "${T}/t575m.out"
 is "T-575 la regla mal escrita: no pude correr" "9" "${RC}"
 has "T-575 …y dice qué va" "${T}/t575m.out" "«declared_control_change» del inventario de la base no se entiende"
-# el inventario real del arnés la trae en sombra, con fecha y quién decide
-REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=j.declared_control_change||{};console.log(d.mode==="shadow"&&/^\d{4}-\d{2}-\d{2}$/.test(d.until||"")&&!!d.decides?"sombra":JSON.stringify(d))' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "T-575 el inventario real trae la regla en sombra, con su fecha y quién decide" "sombra" "${REAL575}"
+# el inventario real del arnés la trae frenando (la decisión del dueño del 19/12); hasta que vence la pausa, no la cobra
+REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((j.declared_control_change||{}).mode)' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T-575 el inventario real trae la regla frenando" "block" "${REAL575}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # PAUSA · «control_change_paused_until» del inventario de la base apaga la exigencia de la constancia hasta esa hora UTC.
@@ -1027,6 +1027,115 @@ has "PAUSA el pedido que la alarga: dice que la pausa no lo cubre" "${T}/pausa-a
 R="${T}/pausa-acorta"; pause_change "${R}" '"2000-01-01T00:00Z"'
 run "${R}" "${T}/pausa-acorta.out"
 is "PAUSA el pedido que la acorta: entra" "0" "${RC}"
+# durante la pausa, dejarle la aprobación a la plataforma es una pausa sin hora: tampoco entra sin constancia
+pause_platform() { # pause_platform <carpeta>: la base en pausa, y el pedido que deja la aprobación a la plataforma
+  pause_change "$1" '"2999-01-01T00:00Z"'; inv "$1" 'j.control_change_approval = "platform"'; commit "$1" "a la plataforma"
+}
+R="${T}/pausa-plataforma"; pause_platform "${R}"
+run "${R}" "${T}/pausa-plataforma.out"
+is "PAUSA el pedido que le deja la aprobación a la plataforma: rojo sin constancia" "1" "${RC}"
+has "PAUSA el pedido que le deja la aprobación a la plataforma: la pausa no lo cubre" "${T}/pausa-plataforma.out" "la pausa no lo cubre"
+# Lo que sigue corre el guion muchas veces sobre repos que no se tocan entre sí: de a cuatro a la vez, cada uno en su repo.
+# `lanzar <hora UTC, o «-»> <nombre> <subcomando> <repo> [<punta>]` deja la salida en ${T}/<nombre>.out y el código en
+# ${T}/<nombre>.rc; `juntar` espera a todos. El reloj se fija cargando un guion en el Node de la prueba: el de producción no
+# tiene cómo cambiarlo, así que un pedido tampoco.
+. "${ROOT}/scripts/tests/lib/native-path.sh"
+RELOJ_JS="$(native_path "${T}")/reloj.js"
+printf '%s\n' 'const t = Date.parse(process.env.TEST_CLOCK); if (Number.isNaN(t)) throw new Error("TEST_CLOCK"); Date.now = () => t;' > "${T}/reloj.js"
+LANZADOS=0
+juntar() { wait; LANZADOS=0; }
+lanzar() {
+  [ "${LANZADOS}" -lt 4 ] || juntar
+  LANZADOS=$((LANZADOS + 1))
+  (
+    if [ "$1" != "-" ]; then export TEST_CLOCK="$1" NODE_OPTIONS="--require ${RELOJ_JS}"; fi
+    bash "${SCRIPT}" "$3" --root "$4" --base main --range "main...${5:-pedido}" > "${T}/$2.out" 2>&1; echo "$?" > "${T}/$2.rc"
+  ) &
+}
+salio() { cat "${T}/$1.rc" 2>/dev/null; }
+
+# ni el que saca, para cuando venza, algo que la base cuida: la marca de una ruta que firma en cada cambio, la regla del que
+# declara, una lista sin marca, una pasada o su «not_covered_by_approval». El que suma un control, sí entra
+R="${T}/pausa-saca"; make_base "${R}"
+inv "${R}" 'j.control_change_paused_until = "2999-01-01T00:00Z"; j.declared_control_change = { mode: "block" }; j.passes.push({ name: "segunda", mode: "index", cmd: ["bash", ".githooks/pre-commit-checks"], not_covered_by_approval: true }); j.controls.find((c) => c.name === "base-controls").rules = [{ path: "scripts/ci/controls-from-base.json", sign_on_change: true }]'
+commit "${R}" "la pausa en la base"
+N=0
+for CASO in 'j.controls.find((c) => c.name === "base-controls").rules = ["scripts/ci/controls-from-base.json"]' 'delete j.declared_control_change' 'j.declared_control_change = { mode: "shadow", until: "2999-01-01", decides: "x" }' \
+  'j.controls.find((c) => c.name === "toy").rules = ["scripts/ci/toy-rules.json"]; j.content = ["scripts/ci/toy-names.json"]' \
+  'j.passes.pop()' 'delete j.passes[1].not_covered_by_approval' 'j.controls.find((c) => c.name === "toy").rules.push("docs/leeme.txt")'; do
+  N=$((N + 1)); cp -R "${R}" "${R}-${N}"; pr "${R}-${N}"; inv "${R}-${N}" "${CASO}"; commit "${R}-${N}"
+  lanzar - "pausa-saca-${N}" run "${R}-${N}"
+done
+juntar
+for N in 1 2 3 4 5 6; do
+  is "PAUSA el pedido que saca algo que la base cuida (caso ${N}): rojo sin constancia" "1" "$(salio "pausa-saca-${N}")"
+  has "PAUSA el pedido que saca algo que la base cuida (caso ${N}): la pausa no lo cubre" "${T}/pausa-saca-${N}.out" "la pausa no lo cubre"
+done
+is "PAUSA el pedido que suma una regla al inventario: entra" "0" "$(salio pausa-saca-7)"
+
+# la hora del inventario real, con el reloj puesto a mano: un minuto antes entra; en la hora justa y después, rojo. Vale para
+# el que afloja y para el que declara el cambio (`Cambia-control:`). 🔴 Falla con: `<=` en vez de `<` en pausedUntil,
+# la pausa sin cubrir al que declara, o el inventario real con otra hora o con la aprobación en la plataforma.
+REAL_HASTA="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).control_change_paused_until)' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "VENCE el inventario real vence el 23/12 a las 00:00 de la Argentina" "2026-12-23T03:00Z" "${REAL_HASTA}"
+AFLOJA="${T}/vence-afloja"; pause_case "${AFLOJA}" "\"${REAL_HASTA}\""
+DECLARADO="${T}/vence-declara"; make_base "${DECLARADO}"
+inv "${DECLARADO}" "j.control_change_paused_until = \"${REAL_HASTA}\"; j.declared_control_change = { mode: 'block' }"; commit "${DECLARADO}" "la pausa y la regla en la base"
+pr "${DECLARADO}"; t575_change "${DECLARADO}" "${DECLARA}"
+for CASO in "un minuto antes|2026-12-23T02:59:00Z|0" "en la hora|2026-12-23T03:00:00Z|1" "un minuto después|2026-12-23T03:01:00Z|1"; do
+  CUANDO="${CASO%%|*}"; HORA="${CASO#*|}"; ESPERA="${HORA##*|}"; HORA="${HORA%|*}"
+  # los dos a la vez, cada uno en su repo
+  lanzar "${HORA}" vence-afloja run "${AFLOJA}"; lanzar "${HORA}" vence-declara run "${DECLARADO}"; juntar
+  is "VENCE ${CUANDO}, el que afloja sin constancia" "${ESPERA}" "$(salio vence-afloja)"
+  is "VENCE ${CUANDO}, el que declara un cambio de control sin constancia" "${ESPERA}" "$(salio vence-declara)"
+done
+has "VENCE después, el que afloja pide la constancia" "${T}/vence-afloja.out" "afloja un control sin la constancia del dueño"
+has "VENCE después, el que declara pide la constancia" "${T}/vence-declara.out" "el pedido declara un cambio de control"
+
+# CODEOWNERS dice quién aprueba un control: es un control más, y firma en cada cambio. 🔴 Falla con: sacarlo del inventario
+REALCO="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const r=j.controls.find((c)=>c.script==="scripts/ci/run-base-controls.sh").rules.find((x)=>x.path===".github/CODEOWNERS");console.log(r&&r.sign_on_change===true?"firma":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "CODEOWNERS está en el inventario real y firma en cada cambio" "firma" "${REALCO}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# APPROVAL-STATE · a quién le preguntan el re-encolado y «¿listo para encolar?» si a la punta le falta la constancia: la
+# misma cuenta que `run`, también durante la pausa, cuando el verde de la revisión no lo dice.
+# 🔴 Falla con: «firmada» con la constancia de una punta anterior, o «no-hace-falta» para el que cambia un control.
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# estado <nombre> <campo>…: esos campos del renglón que dejó `lanzar … <nombre> approval-state`, separados por un espacio
+estado() { node -e 'const [f,...c]=process.argv.slice(1);const j=JSON.parse(require("fs").readFileSync(f,"utf8"));console.log(c.map((k)=>String(j[k])).join(" "))' "${T}/$1.out" "${@:2}"; }
+firmar_todo() { # firmar_todo <carpeta>: la constancia de lo que `pending` pide, en la punta
+  pendiente "$1" "${T}/estado-pending.out"
+  mkdir -p "$1/.tycon"
+  firma "$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/estado-pending.out" | head -n 1)" >> "$1/.tycon/control-changes.jsonl"; commit "$1" "constancia"
+}
+ACORTA="${T}/pausa-acorta"; lab_git -C "${ACORTA}" branch sin-firmar
+firmar_todo "${ACORTA}"; lab_git -C "${ACORTA}" branch firmado
+inv "${ACORTA}" 'j.content = ["docs/"]'; commit "${ACORTA}" "otro cambio después de la firma"
+DOCS="${T}/estado-docs"; make_base "${DOCS}"; pr "${DOCS}"; printf 'limpio\n' > "${DOCS}/docs/otro.txt"; commit "${DOCS}"
+SIN="${T}/estado-sin-inventario"; make_base "${SIN}"; rm "${SIN}/scripts/ci/controls-from-base.json"; commit "${SIN}" "sin inventario"
+pr "${SIN}"; printf 'limpio\n' > "${SIN}/docs/otro.txt"; commit "${SIN}"
+lanzar - e-sin-firmar approval-state "${ACORTA}" sin-firmar
+lanzar - e-firmado approval-state "${ACORTA}" firmado
+lanzar - e-despues approval-state "${ACORTA}"
+lanzar - e-afloja approval-state "${T}/pausa-antes"
+lanzar - e-afloja-vencida approval-state "${T}/pausa-despues"
+lanzar 2026-12-23T02:59:00Z e-declara approval-state "${DECLARADO}"
+lanzar 2026-12-23T03:00:00Z e-declara-vencida approval-state "${DECLARADO}"
+lanzar - e-sombra approval-state "${T}/t575v"
+lanzar - e-docs approval-state "${DOCS}"
+lanzar - e-sin-inventario approval-state "${SIN}"
+juntar
+is "APPROVAL-STATE en la pausa, lo que firma siempre sin constancia: falta, nombra el archivo y dice que hoy la revisión no la exige" "falta scripts/ci/controls-from-base.json false" "$(estado e-sin-firmar estado archivos exige)"
+is "APPROVAL-STATE con la constancia de la punta: firmada" "firmada" "$(estado e-firmado estado)"
+is "APPROVAL-STATE con la constancia de una punta anterior: falta" "falta" "$(estado e-despues estado)"
+is "APPROVAL-STATE en la pausa, el que afloja lo que no firma siempre: depende" "depende false" "$(estado e-afloja estado exige)"
+is "APPROVAL-STATE vencida la pausa, depende de la revisión, que la exige" "depende true" "$(estado e-afloja-vencida estado exige)"
+is "APPROVAL-STATE el que declara el cambio, en la pausa: falta, aunque la revisión no la exige" "falta false" "$(estado e-declara estado exige)"
+is "APPROVAL-STATE el que declara el cambio, en la hora: falta, y la exige" "falta true" "$(estado e-declara-vencida estado exige)"
+is "APPROVAL-STATE el que declara, con la regla en sombra: falta" "falta" "$(estado e-sombra estado)"
+is "APPROVAL-STATE sin cambiar ningún control: no hace falta" "no-hace-falta" "$(estado e-docs estado)"
+is "APPROVAL-STATE la base sin inventario de controles: no aplica" "no-aplica" "$(estado e-sin-inventario estado)"
+
 # el inventario real: sin la clave, o con una hora que se entiende
 REALPAUSE="$(node -e 'const u=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).control_change_paused_until;console.log(u===undefined||(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(u)&&!Number.isNaN(Date.parse(u)))?"ok":JSON.stringify(u))' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "PAUSA el inventario real no la trae, o trae una hora UTC que se entiende" "ok" "${REALPAUSE}"
