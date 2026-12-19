@@ -1010,7 +1010,11 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   const contadores = contadoresSeguros(s);
   if (aritmeticaQueAsigna(s, leidas, contadores, true) || asignaEnLlaves(sinComillasSimples(s))
     || /\$\{(?:\([^)]*\))?[A-Za-z_][A-Za-z0-9_]*(?:\[[^}]*\])?:{0,2}=/.test(s)) return true;
+  // la indirecta (`${!x}`): bash la lee y zsh corta la línea con «bad substitution». No se sabe con qué shell corre
+  if (/\$\{!/.test(sinComillasSimples(s))) return true;
   const f = fueraDeComillas(s);
+  // una asignación sola en segundo plano (`VAR=/a &`): bash la corre en un subshell y zsh no la lee («parse error»)
+  if (/(^|[\s;&|(!{])[A-Za-z_][A-Za-z0-9_]*\+?=[^\s;&|]*[ \t]*&(?![&>])/.test(f)) return true;
   return /<<</.test(f)                                   // here-string
     || aritmeticaQueAsigna(f, leidas && new Map(), contadores, true) // aritmética que asigna
     || /(^|[\s;&|(])[{}](?=\s|;|$)/.test(f)              // llaves: bloque o cuerpo de función
