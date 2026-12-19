@@ -114,12 +114,14 @@ const runsSuites = (scenario) => Boolean(brakePart(scenario) || suitePart(scenar
 /**
  * Las rutas de suites.json de las portables de los frenos (BRAKE_SUITES): todas, o las de una parte (`{ i, n }`), con el
  * reparto por peso de suites-shard.js y su juego de pesos `windows`. Tira si no se puede leer la lista o los pesos: el
- * escenario queda en «no pude ensayar», nunca con suites de menos.
+ * escenario queda en «no pude ensayar», nunca con suites de menos. Sin las de NOT_ON_WINDOWS: el corredor las saltea
+ * antes de mirar la lista, y una ruta de la lista que ya no es portable lo pone en rojo.
  */
 function brakeSuites(part = null) {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
   const all = [...(cfg.diarias || []), ...(cfg.semanales || [])]
     .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0 && BRAKE_SUITES.test(path.posix.basename(e.ruta)))
+    .filter((e) => !Object.prototype.hasOwnProperty.call(NOT_ON_WINDOWS, e.ruta))
     .map((e) => e.ruta);
   if (!part) return all;
   const shard = require('./suites-shard.js');
