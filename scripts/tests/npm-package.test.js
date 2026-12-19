@@ -174,7 +174,7 @@ test('T5 NpmPackage_SinNumeroNiDependencias @story-8.80 @ac-4', (t) => {
   } finally { fs.rmSync(box, { recursive: true, force: true }); }
 });
 
-test('8.40 T3 NpmPackage_Shebang_Floor_Help', () => {
+test('8.40 T3 NpmPackage_Shebang_Floor_Help', (t) => {
   const src = read(INDEX);
   assert.strictEqual(src.split('\n')[0], '#!/usr/bin/env node', 'el shebang en la línea 1');
   assert.strictEqual((src.match(/^const REPO = '[^']+';/gm) || []).length, 1, 'el repo de fábrica, una sola vez');
@@ -188,7 +188,10 @@ test('8.40 T3 NpmPackage_Shebang_Floor_Help', () => {
   assert.ok(/process\.execPath/.test(src), 'el hijo corre con process.execPath');
   assert.ok(!/(spawnSync|launch)\([^)]*?['"]tar['"]\s*,/.test(src), 'tar nunca por nombre suelto: siempre tarCmd()');
   // --help: sale 0 sin red ni HOME (una HOME que no existe y la red apuntada a un puerto cerrado), corto y propio
-  const none = path.join(os.tmpdir(), 'no-existe-npm-help');
+  // la HOME que no existe va adentro de una carpeta propia: con un nombre fijo en la temporal, la dejaba otra corrida
+  const propia = tmp('npm-help-');
+  t.after(() => fs.rmSync(propia, { recursive: true, force: true }));
+  const none = path.join(propia, 'no-existe');
   const dead = { TYCON_RELEASE_API: 'http://127.0.0.1:9', TYCON_RELEASE_GIT: 'http://127.0.0.1:9', TYCON_RELEASE_ARCHIVE: 'http://127.0.0.1:9' };
   const h = spawnSync(process.execPath, [INDEX, '--help'], { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: none, USERPROFILE: none }, dead) });
   assert.strictEqual(h.status, 0, h.stderr);
@@ -343,19 +346,30 @@ test('T35b NpxInstaller_HttpsProxy_SpeaksTls', async (t) => {
     const proxy = tls.createServer(pem, (sock) => {
       sock.on('error', (e) => note(`proxy ← cliente error: ${e.code || ''} ${e.message}`));
       sock.on('close', () => note('proxy ← cliente cerró'));
-      sock.once('data', (d) => {
-        const head = d.toString('latin1'); const [method, where] = head.split('\r\n')[0].split(' '); lines.push(`${method} ${where}`);
-        if (!head.endsWith('\r\n\r\n')) note(`el pedido llegó partido (${d.length} bytes)`);
+      // el pedido se junta hasta su fin de cabecera (puede llegar en varios pedazos) y el socket queda en pausa mientras se
+      // conecta al destino: lo que llegue en ese rato no se pierde, y lo que vino detrás de la cabecera se reenvía
+      let junto = Buffer.alloc(0);
+      const alLlegar = (d) => {
+        junto = Buffer.concat([junto, d]);
+        const fin = junto.indexOf('\r\n\r\n');
+        if (fin < 0) { note(`el pedido llega partido (${junto.length} bytes hasta acá)`); return; }
+        sock.removeListener('data', alLlegar);
+        sock.pause();
+        const head = junto.subarray(0, fin + 4).toString('latin1');
+        const resto = junto.subarray(fin + 4);
+        const [method, where] = head.split('\r\n')[0].split(' '); lines.push(`${method} ${where}`);
+        const unir = (up) => { if (resto.length) up.write(resto); up.pipe(sock); sock.pipe(up); };
         if (method === 'CONNECT') {
           const [h, p] = where.split(':');
-          const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(sock); sock.pipe(up); });
+          const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); unir(up); });
           up.on('close', () => note('proxy → destino cerró'));
           return up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
         }
         const u = new URL(where);
-        const up = net.connect(Number(u.port), u.hostname, () => { up.write(`${method} ${u.pathname} HTTP/1.1\r\n${head.slice(head.indexOf('\r\n') + 2)}`); up.pipe(sock); sock.pipe(up); });
+        const up = net.connect(Number(u.port), u.hostname, () => { up.write(`${method} ${u.pathname} HTTP/1.1\r\n${head.slice(head.indexOf('\r\n') + 2)}`); unir(up); });
         up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
-      });
+      };
+      sock.on('data', alLlegar);
     });
     proxy.on('tlsClientError', (e) => note(`proxy tls: ${e.code || ''} ${e.message}`));
     const [tp, pp, hp] = [await listen(target), await listen(proxy), await listen(plain)];

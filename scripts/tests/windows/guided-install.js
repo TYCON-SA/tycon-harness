@@ -110,8 +110,12 @@ const stepEnv = (env, tokens, uses) => {
 const githubServing = (ctx) => (ctx.tokens && ctx.tokens.github ? 'privado, con un permiso de juguete' : 'público, sin permiso (la línea npx baja el arnés sin credencial)');
 const round = (ms) => Math.round(ms / 100) / 10;
 
-/** «No pude ensayar»: el resultado del paso cuando falta algo sin lo cual no hay ensayo. Nunca «no medido». */
-const notReady = (problem) => ({ status: L.STATUS.error, reason: `no pude ensayar: ${problem}` });
+/**
+ * El resultado del paso cuando falta algo sin lo cual no hay ensayo: «no pude ensayar: …», o «no medido: … no pasó en
+ * <tope>» tal como lo dice una espera vencida. El estado es siempre error: con `notMeasured` el ensayo entero saldría con
+ * un aviso, y uno que no arrancó tiene que salir en rojo.
+ */
+const notReady = (problem) => ({ status: L.STATUS.error, reason: /^no medido: /.test(problem) ? problem : `no pude ensayar: ${problem}` });
 
 /** Los argumentos de un comando de la capa del equipo (`harness.js …`), con la dirección del repo en su hueco. */
 function teamArgs(text, { teamUrl = TL.TEAM_URL } = {}) {

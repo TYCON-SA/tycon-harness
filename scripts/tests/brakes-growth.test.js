@@ -24,6 +24,7 @@
  *    corrida sin poner la suite en rojo, y al arreglarlos se sacan de la lista.
  *
  * stable-data: el reloj de procesador sólo mide cuánto tarda cada freno; ninguna fecha entra en lo que se compara.
+ * tmp-de-la-maquina: los `/tmp/…` son texto de los comandos que el freno juzga; ninguno se corre ni escribe ahí.
  *
  * Correr: node --test scripts/tests/brakes-growth.test.js
  *         TYCON_BRAKES_GROWTH_ONLY=<parte del nombre del freno> para uno solo.
@@ -137,9 +138,11 @@ function procesador(freno, herramienta, entrada) {
   return medir(freno, herramienta, entrada).ms;
 }
 
+let mediciones = 0;
 /** Corre el freno una vez: `{ ms, salida, codigo }` (salida: lo que dijo por stderr; codigo: con qué salió). */
 function medir(freno, herramienta, entrada) {
-  const anota = path.join(casa, `cpu-${process.hrtime.bigint()}.txt`);
+  mediciones += 1;
+  const anota = path.join(casa, `cpu-${mediciones}.txt`);
   const json = JSON.stringify({ session_id: 'brakes-growth', cwd: path.join(casa, 'repo'), hook_event_name: 'PreToolUse', tool_name: herramienta, tool_input: entrada });
   const programa = freno.archivo.endsWith('.sh') ? 'bash' : process.execPath;
   const [cmd, args] = CON_BASH ? ['bash', [path.join(casa, 'envoltura.sh'), programa, freno.archivo]] : [programa, [freno.archivo]];
