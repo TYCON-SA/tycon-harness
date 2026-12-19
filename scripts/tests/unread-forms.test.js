@@ -16,6 +16,8 @@
  *   T10 — un comodín con barra invertida sobre la carpeta del estado, en Windows: frena
  *   T15 — el lector que tira o que no trae la lista: con mención frena con «no sé»; sin mención, como antes
  *   T23 — la comparación contra comandos reales lista el comando que pasa a frenar; sin corpus, «no medido»
+ *   y además: las zonas que no se pueden armar dejan las dos carpetas de la casa, y la falla se anota
+ *   y la pieza del «no sé» vacía, sin compilar o que tira: el freno de escrituras frena
  *
  * 🔴 Las mutaciones que más pesan: T1 (una forma que deja de detectarse), T8 (la regla frena sin mención) y T15 (un
  * lector roto que deja pasar).
@@ -402,4 +404,49 @@ test('WriteGate_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-7',
       tool_input: { command: `echo ${estado}/active/x.json > l; touch $(cat ./l)` } }, { stateDir: estado, installedRoots: [instalado], home: casa });
     assert.match(r && r.block ? r.block : '', NO_SE, `con cwd ${JSON.stringify(cwd)}: «no sé»`);
   } } finally { process.chdir(antes); }
+});
+
+// las zonas que no se pueden armar no dejan de mirarse: quedan la carpeta del estado de antes y la de la casa
+test('WriteGate_ZonasSinArmar_QuedanLasDeLaCasa @story-10.32 @ac-7', () => {
+  const { zonasProtegidas } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-unread-forms.js'));
+  const { legacyStateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'zonas-'));
+  try {
+    const fallas = [];
+    const opts = { get stateDir() { throw new Error('sin carpeta del estado'); } };
+    const zonas = zonasProtegidas(opts, { home: casa, alFallar: (e) => fallas.push(e.message) });
+    assert.deepStrictEqual(zonas, [legacyStateDir(casa), path.join(casa, '.tycon')], 'las dos de la casa');
+    assert.deepStrictEqual(fallas, ['sin carpeta del estado'], 'la falla se anota');
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: la pieza del «no sé» vacía o sin compilar, o un «no sé» que tira, y el freno de escrituras que deja pasar
+// el comando por su red de fallas. Tiene que frenar (y nombrar la pieza, si es la que falta).
+test('WriteGate_PiezaDelNoSeRotaOQueTira_Frena @story-10.32 @ac-14', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'no-se-roto-'));
+  try {
+    const scripts = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(scripts, copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    for (const d of ['scripts/lib', 'scripts/setup']) fs.cpSync(path.join(ROOT, d), path.join(raiz, d), { recursive: true });
+    const pieza = path.join(copia, 'lib', 'bash-gate-unread-forms.js');
+    const sana = fs.readFileSync(pieza, 'utf8');
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'no-se-roto', cwd: raiz, tool_input: { command: 'ls' } });
+    const correr = () => spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', timeout: 60000, env: { ...process.env, ...fakeHomeEnv(raiz) } });
+    const entera = correr();
+    assert.equal(entera.status, 0, `con la pieza sana, un comando que no escribe pasa (${entera.stderr})`);
+    for (const roto of ['', 'module.exports = {']) {
+      fs.writeFileSync(pieza, roto);
+      const r = correr();
+      assert.equal(r.status, 2, `${JSON.stringify(roto)}: frena (${r.stderr})`);
+      assert.match(r.stderr, /bash-gate-unread-forms\.js/, `${JSON.stringify(roto)}: dice cuál`);
+    }
+    // un «no sé» que tira por dentro (las zonas que tiran y su anotación también): frena igual
+    fs.writeFileSync(pieza, sana.replace('function mencionaZona(', "function mencionaZona() { throw new Error('mención rota'); }\nfunction mencionaZonaSana("));
+    const r = correr();
+    assert.equal(r.status, 2, `un «no sé» que tira frena (${r.stderr})`);
+    assert.match(r.stderr, /el «no sé» del freno de escrituras falló/, 'y lo dice');
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
 });

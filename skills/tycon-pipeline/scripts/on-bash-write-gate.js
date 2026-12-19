@@ -241,7 +241,8 @@ const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-froz
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
-const { mencionaZona, noSe } = parte(() => require('./lib/bash-gate-unread-forms.js'));
+const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
+  throw Object.assign(new Error('bash-gate-unread-forms.js rota'), { code: 'MODULE_NOT_FOUND' }); });
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -301,7 +302,6 @@ function handle(event, opts = {}) {
   return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
-// las reglas primero (su cartel dice más); si ninguna frenó, el «no sé» de lib/bash-gate-unread-forms.js
 function decidir(event, opts = {}) {
   const r = decidirPorLasReglas(event, opts);
   if ((r && r.block) || !deConsola(event) || !event?.tool_input?.command) return r;
@@ -1277,20 +1277,8 @@ if (require.main === module) {
   }
   yaDecidio = true;
   paso('armando los avisos para la persona');
-  // Lo que se le muestra a la persona (el plan, el crítico, los criterios, la oferta de la prueba con navegador), en un aviso
-  const avisos = [];
-  // el código deprecado que se escribe por la terminal con `deprecated.edit: warn`
-  if (r && r.aviso) avisos.push({ systemMessage: r.aviso, anotar() {} });
-  if (sinMirar) avisos.push({ systemMessage: sinMirar, anotar() {} });
-  const pedido = {
-    command: event && event.tool_input && event.tool_input.command,
-    sessionId: resolveSessionId(event && event.session_id), stateDir: require('./lib/story-gate-io.js').DEFAULT_STATE_DIR,
-  };
-  try { const pd = require('./lib/plan-display.js').planParaMostrar(pedido); if (pd) avisos.push(pd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el plan para mostrarlo (${e.message})\n`); }
-  try { const cd = require('./lib/critical-display.js').paraMostrar(pedido); if (cd) avisos.push(cd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el crítico para mostrarlo (${e.message})\n`); }
-  try { const mc = require('./lib/manual-checks.js').paraMostrar(pedido); if (mc) avisos.push(mc); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los criterios para mostrarlos (${e.message})\n`); }
-  try { const wd = require('./lib/waiver-display.js').paraMostrar(pedido); if (wd) avisos.push(wd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el criterio para mostrarlo (${e.message})\n`); }
-  try { const of = require('./lib/browser-test.js').offerToShow(pedido); if (of) avisos.push(of); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude decidir si va la oferta de la prueba con navegador (${e.message})\n`); }
+  let avisos = [];
+  try { avisos = require('./lib/bash-gate-notices.js').avisosParaLaPersona(r, sinMirar, event, logHookError); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los avisos para mostrarlos (${e.message})\n`); }
   if (avisos.length) {
     process.stdout.write(JSON.stringify({ systemMessage: avisos.map((a) => a.systemMessage).join('\n\n') }));
     for (const a of avisos) { try { a.anotar(); } catch (e) { logHookError(e); } }

@@ -5,6 +5,8 @@
 const os = require('os');
 const path = require('path');
 const { NOMBRA } = require('./bash-gate-signed-folders.js');
+// quien no pasa dónde anotar una falla atrapada la ve igual, en la salida de errores: una falla callada no se pierde
+const avisar = (e) => { try { process.stderr.write(`tycon-pipeline: falla atrapada en el «no sé» del freno de escrituras: ${(e && e.stack) || e}\n`); } catch { /* sin salida */ } };
 
 // El freno lee el comando con código propio, y bash tiene cientos de formas de armar una ruta. En vez de seguir cada una,
 // el lector común dice cuáles no lee (`FORMAS_SIN_LEER` de scripts/lib/shell-parse.js). Si el comando usa una y además
@@ -75,7 +77,7 @@ const noSeYaMirado = new Map();
  * El «no sé» del freno de escrituras: `{ block }` si el comando nombra una zona protegida y usa una forma que el lector
  * común no lee, o si con esa mención el lector no pudo contestar; null si no.
  */
-function noSePorFormaSinLeer(event, { zonas, home, lector, alFallar = () => {} } = {}) {
+function noSePorFormaSinLeer(event, { zonas, home, lector, alFallar = avisar } = {}) {
   const cmd = String(event?.comandoTalCual || event?.tool_input?.command || '');
   if (!cmd) return null;
   // la carpeta del comando: con ella el lector reconoce el mismo archivo escrito `l` y leído `./l` o `"$PWD/l"`
@@ -121,7 +123,7 @@ function noSePorFormaSinLeer(event, { zonas, home, lector, alFallar = () => {} }
  * (las mismas de `zonaProtegida`, en bash-gate-zones.js), cada una también por su ruta real. Si no se pueden armar, no se
  * deja de mirar: quedan las carpetas de siempre de la casa.
  */
-function zonasProtegidas(opts = {}, { home = os.homedir(), alFallar = () => {} } = {}) {
+function zonasProtegidas(opts = {}, { home = os.homedir(), alFallar = avisar } = {}) {
   try {
     const io = require('./story-gate-io.js');
     const installedTree = require('./installed-tree.js');
@@ -139,10 +141,18 @@ function zonasProtegidas(opts = {}, { home = os.homedir(), alFallar = () => {} }
   }
 }
 
-/** El «no sé» del freno, con sus zonas: `{ block }` o null. `alFallar` anota una falla atrapada en el registro del freno. */
-function noSe(event, opts = {}, alFallar = () => {}) {
-  const home = opts.home || os.homedir();
-  return noSePorFormaSinLeer(event, { zonas: zonasProtegidas(opts, { home, alFallar }), home, lector: opts.lectorComun, alFallar });
+/**
+ * El «no sé» del freno, con sus zonas: `{ block }` o null. `alFallar` anota una falla atrapada en el registro del freno.
+ * No tira: si algo de adentro falla, frena (la red del freno deja pasar lo que tira, y esto es un freno).
+ */
+function noSe(event, opts = {}, alFallar = avisar) {
+  try {
+    const home = opts.home || os.homedir();
+    return noSePorFormaSinLeer(event, { zonas: zonasProtegidas(opts, { home, alFallar }), home, lector: opts.lectorComun, alFallar });
+  } catch (e) {
+    alFallar(e, 'FRENÓ POR FALLA');
+    return { block: '⛔ tycon-pipeline — el «no sé» del freno de escrituras falló y no pudo mirar el comando: el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n' };
+  }
 }
 
 module.exports = { mencionaZona, noSe, noSePorFormaSinLeer, zonasProtegidas };
