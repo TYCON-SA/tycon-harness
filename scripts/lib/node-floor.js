@@ -5,7 +5,8 @@
  * Qué hace. Mira con qué Node arrancó. Con 20 o más, corre el guion acá mismo, como guion principal. Con uno más viejo,
  * lo vuelve a lanzar con el Node propio del arnés (`~/.tycon/node/current`), con los mismos argumentos, la misma entrada
  * y su código de salida. Si el arnés no tiene Node propio, lo dice en una línea y sale: 1 en un comando, 2 en un freno
- * (`--gate`: falla cerrado), y 0 en un hook que no frena, con el aviso una sola vez por sesión.
+ * (`--gate`: falla cerrado; en Windows, la respuesta «deny» y 0, porque PowerShell cambia el 2 por 1), y 0 en un hook
+ * que no frena, con el aviso una sola vez por sesión.
  *
  * Por qué. Con Node 12 en el PATH, cada hook y cada comando del pipeline moría con un `SyntaxError` antes de poder decir
  * nada, y Claude Code lo toma como un error que no frena: los frenos no corrían y nadie se enteraba.
@@ -21,7 +22,8 @@
  *   - un hook registrado sin el Node del arnés:   node "<…>/node-floor.js" [--gate] "<guion>" [args…]
  *
  * `TYCON_NODE_FLOOR_FAKE_VERSION` existe sólo para las pruebas: hace de cuenta que el Node es otro. Con una versión vieja
- * sólo puede volver a lanzar con el Node del arnés o negarse; no abre nada.
+ * sólo puede volver a lanzar con el Node del arnés o negarse; no abre nada. `TYCON_NODE_FLOOR_FAKE_PLATFORM`, también
+ * sólo para las pruebas, elige la forma en que se niega un freno (la de Windows u otra); tampoco abre nada.
  */
 
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -156,13 +158,32 @@ function guard(opts) {
   onOldNode(d, process.argv[1], process.argv.slice(2), opts || {}, version);
 }
 
+/**
+ * Un freno (`--gate`) que no puede correr se niega. En Windows PowerShell cambia el 2 de un programa por 1, que el
+ * asistente toma como aviso y deja pasar el comando: ahí contesta la respuesta «deny» en la salida estándar y sale 0.
+ * En Mac y Linux, la línea por la salida de error y 2. `TYCON_NODE_FLOOR_FAKE_PLATFORM` existe sólo para las pruebas,
+ * y sólo fuera de Windows: en una Windows de verdad la respuesta es siempre la «deny», que PowerShell no cambia.
+ */
+function gateExit(line) {
+  var platform = process.platform === 'win32' ? 'win32' : (process.env.TYCON_NODE_FLOOR_FAKE_PLATFORM || process.platform);
+  if (platform === 'win32') {
+    var deny = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line } };
+    fs.writeSync(1, JSON.stringify(deny) + '\n');
+    process.exit(0);
+  }
+  process.stderr.write(line + '\n');
+  process.exit(2);
+}
+
 function onOldNode(d, mainFile, args, o, version) {
   var env = process.env;
   var shown = String(version).replace(/^v/, '');
   var input = readStdin();
   if (input && input.error) {
-    process.stderr.write('Node ' + shown + ': no pude leer la entrada del evento (' + input.error + ')\n');
-    process.exit(o.gate ? 2 : 1);
+    var unread = 'Node ' + shown + ': no pude leer la entrada del evento (' + input.error + ')';
+    if (o.gate) gateExit(unread);
+    process.stderr.write(unread + '\n');
+    process.exit(1);
   }
   // ya relanzado una vez y el Node sigue siendo viejo (el «Node del arnés» también lo es): sin bucle, se dice y se sale
   if (d.action === 'relaunch' && env.TYCON_NODE_FLOOR_RELAUNCHED === '1') {
@@ -180,17 +201,21 @@ function onOldNode(d, mainFile, args, o, version) {
     // EPIPE: el hijo arrancó y salió sin leer toda la entrada (en Linux, escribírsela falla así). No es una falla al
     // lanzar: cuenta cómo salió el hijo
     if (r.error && !(r.error.code === 'EPIPE' && (r.status !== null || r.signal))) {
-      process.stderr.write('Node ' + shown + ': no pude lanzar el Node del arnés (' + (r.error.code || r.error.message) + '); corré `' + repairCommand(env) + '`\n');
-      process.exit(o.gate ? 2 : 1);
+      var unlaunched = 'Node ' + shown + ': no pude lanzar el Node del arnés (' + (r.error.code || r.error.message) + '); corré `' + repairCommand(env) + '`';
+      if (o.gate) gateExit(unlaunched);
+      process.stderr.write(unlaunched + '\n');
+      process.exit(1);
     }
     if (r.status === null) {
       // cortado por una señal: un freno no queda abierto
-      process.stderr.write('Node ' + shown + ': el Node del arnés se cortó (señal ' + (r.signal || '?') + ')\n');
-      process.exit(o.gate ? 2 : 1);
+      var cut = 'Node ' + shown + ': el Node del arnés se cortó (señal ' + (r.signal || '?') + ')';
+      if (o.gate) gateExit(cut);
+      process.stderr.write(cut + '\n');
+      process.exit(1);
     }
     process.exit(r.status);
   }
-  if (o.gate) { process.stderr.write(d.line + '\n'); process.exit(2); }
+  if (o.gate) gateExit(d.line);
   if (o.hook) {
     if (firstTimeThisSession(env, input)) process.stderr.write(d.line + '\n');
     process.exit(0);
@@ -207,6 +232,10 @@ if (require.main === module) {
   var gate = false;
   if (argv[0] === '--gate') { gate = true; argv.shift(); }
   var script = argv.shift();
-  if (!script) { process.stderr.write('node-floor.js: falta el guion\n'); process.exit(gate ? 2 : 1); }
+  if (!script) {
+    if (gate) gateExit('node-floor.js: falta el guion');
+    process.stderr.write('node-floor.js: falta el guion\n');
+    process.exit(1);
+  }
   launch(path.resolve(script), { args: argv, gate: gate, hook: true, via: [__filename].concat(gate ? ['--gate'] : []) });
 }
