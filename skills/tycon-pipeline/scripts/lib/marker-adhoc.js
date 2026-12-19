@@ -349,6 +349,8 @@ function paraTomar(clave, trabajoDe) {
   const toma = require('./adhoc-take.js');
   const R = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'resumed-sessions.js'));
   const filas = R.leer(STATE_DIR);
+  // sin poder leer el registro no se sabe si hay uno que tomar: no se abre otro a ciegas
+  if (filas.problema) return `una sesión anterior (no sé cuál: ${filas.problema})`;
   for (const s of R.anteriores(STATE_DIR, PROPIA, filas)) {
     const c = io.readAdhoc(STATE_DIR, s);
     if (c && R.vigenteDe(STATE_DIR, s, filas).vigente === PROPIA) return toma.quienLoLleva({ sid: s, carril: c });

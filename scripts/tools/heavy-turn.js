@@ -1047,7 +1047,9 @@ const reserveWho = (home, r) => (r.to ? oneLine(r.toSession) || sessionName(home
  */
 function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
-  const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}${r.cadena ? `; ${oneLine(r.cadena)}` : ''}`;
+  // el trabajo de la reserva (la carpeta de la que salió su clave), o que es por sesión
+  const deQue = r.trabajo && r.trabajo.carpeta ? `, trabajo en ${oneLine(r.trabajo.carpeta)}` : '';
+  const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)}${deQue} (${by}desde las ${hhmm(r.at)}${r.cadena ? `; ${oneLine(r.cadena)}` : ''}`;
   if (r.inForce === false) {
     const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + reserveSpan(home, r))}` : 'porque se cerró su sesión';
     return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;

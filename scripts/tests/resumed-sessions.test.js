@@ -86,5 +86,12 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
     // la toma por la cadena lo dice en lugar de callar
     const toma = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-take.js'));
     assert.match(String((toma.tomarPorLaCadena(dir, 'S2') || {}).motivo), /no pude leer el registro de retomadas/);
+    // el portón, que lee con la toma, no lo puede mostrar: queda anotado, una vez aunque lea dos
+    const IO = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js'));
+    assert.strictEqual(IO.readAdhoc(dir, 'S2', { tomar: true }), null);
+    assert.strictEqual(IO.readAdhoc(dir, 'S2', { tomar: true }), null);
+    assert.match(JSON.parse(fs.readFileSync(path.join(dir, 'adhoc', 'S2.json.toma-negada'), 'utf8')).motivo, /no pude leer el registro de retomadas/);
+    const negadas = fs.readFileSync(path.join(dir, 'adhoc.log'), 'utf8').split('\n').filter((l) => l.includes('ADHOC_TAKE_REFUSED'));
+    assert.strictEqual(negadas.length, 1, 'una vez, no en cada lectura');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

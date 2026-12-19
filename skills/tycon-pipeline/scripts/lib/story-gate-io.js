@@ -139,7 +139,14 @@ function readMarker(stateDir, sessionId) {
 // pide quien lee el carril de su propia sesión; una lectura de otra sesión nunca toma.
 function readAdhoc(stateDir, sessionId, { tomar = false } = {}) {
   if (tomar) {
-    try { require('./adhoc-take.js').tomarPorLaCadena(stateDir, sessionId); } catch (_) { /* sin toma, se lee lo que hay */ }
+    // el gancho no puede mostrar por qué no tomó: queda anotado (adhoc-take.js `anotarNegativa`) y `adhoc get` lo dice
+    try {
+      const toma = require('./adhoc-take.js');
+      const r = toma.tomarPorLaCadena(stateDir, sessionId);
+      if (r && r.motivo) toma.anotarNegativa(stateDir, sessionId, r.motivo);
+    } catch (e) {
+      appendLog(stateDir, 'adhoc.log', sessionId, { kind: 'ADHOC_TAKE_REFUSED', motivo: `la toma falló: ${String((e && e.message) || e).slice(0, 300)}` });
+    }
   }
   const a = readJson(adhocPath(stateDir, sessionId));
   if (!a || !a.reason) return null;

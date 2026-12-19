@@ -228,6 +228,26 @@ test('GitQueNoContesta_NoMedido_NoAbreCarril (@story-10.34 T20)', { skip: proces
   assert.equal(r.status, 2, r.stderr + r.stdout);
   assert.match(r.stderr, /no sé de qué trabajo es este camino corto: git no contestó.*\(no medido\)/);
   assert.ok(!fs.existsSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034t20b.json')), 'el carril no se abre');
+  // con git que no contesta a nada, el freno de guardar frena el pedido del carril abierto: su lista queda sin medir
+  const mudo = tmp('git-mudo-del-todo-');
+  fs.writeFileSync(path.join(mudo, 'git'), '#!/bin/sh\necho "fatal: algo raro" >&2\nexit 129\n', { mode: 0o755 });
+  const antes = process.env.PATH;
+  process.env.PATH = `${mudo}${path.delimiter}${antes}`;
+  let d;
+  try { d = require('../lib/save-brake.js').decidir({ command: 'gh pr create --fill', cwd: E.dir, sid: 's1034t20', home: E.home }); } finally { process.env.PATH = antes; }
+  assert.match(String(d && d.texto), /no pude medir este camino corto .*fatal: algo raro.*Sin medir no guarda/);
+});
+
+// 🔴 Falla con: con el registro de retomadas ilegible, `adhoc set` abría otro carril a ciegas y dejaba huérfano el viejo
+test('AdhocSet_RegistroDeRetomadasIlegible_NoAbreACiegas (@story-10.34)', () => {
+  const E = escenario('s1034ri');
+  fs.mkdirSync(path.join(E.home, '.claude', '.tycon-pipeline', 'coordination', 'resumed.jsonl'), { recursive: true });
+  const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
+  const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034rib' });
+  const r = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', pedido], { cwd: E.dir, encoding: 'utf8', input: '', timeout: 60000, env });
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  assert.match(r.stderr, /no pude leer el registro de retomadas/);
+  assert.ok(!fs.existsSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034rib.json')));
 });
 
 // 🔴 Falla con: la sesión que seguía el trabajo tenía que correr `adhoc adopt`, o esperar a que la coordinadora la
@@ -296,6 +316,24 @@ test('Toma_FallaAMitad_VuelveAtrasYLoDice (@story-10.34)', { skip: process.platf
   assert.ok(fs.existsSync(path.join(T.state, 'adhoc', 's1034fa-pase', 'resultado.json')), 'la carpeta del pase volvió');
   assert.ok(!fs.existsSync(path.join(T.state, 'adhoc', 's1034fb-pase')));
   assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_FAILED' && l.de === 's1034fa'), 'queda anotado');
+});
+
+// 🔴 Falla con: la toma cortada que no se podía terminar quedaba a medias sin que nadie lo supiera
+test('TomaCortada_NoSePuedeTerminar_LoDice (@story-10.34)', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'sin permisos de carpeta que frenen el renombre' : false }, () => {
+  const T = trabajo('s1034tca');
+  const toma = require('../lib/adhoc-take.js');
+  // la toma se cortó después de escribir el carril nuevo y antes de mudar el estante
+  fs.writeFileSync(T.archivo('s1034tcb'), JSON.stringify({ ...T.leerCarril('s1034tca'), adoptedFrom: 's1034tca', adoptedAt: new Date().toISOString() }));
+  const estante = path.join(T.state, 'adhoc-shelf');
+  fs.chmodSync(estante, 0o500);
+  let r;
+  try { r = toma.tomarPorLaCadena(T.state, 's1034tcb'); } finally { fs.chmodSync(estante, 0o755); }
+  assert.match(String(r && r.motivo), /no pude terminar de tomar el camino corto de s1034tca .*sigue a medias, y nadie más lo toma/);
+  assert.ok(fs.existsSync(T.archivo('s1034tca')), 'el viejo sigue, nadie lo pierde');
+  assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_DONE' && l.ok === false && l.de === 's1034tca'));
+  // con el estante libre, la próxima lectura la termina
+  assert.strictEqual(toma.tomarPorLaCadena(T.state, 's1034tcb'), null);
+  assert.ok(!fs.existsSync(T.archivo('s1034tca')));
 });
 
 // 🔴 Falla con: un candado de una toma muerta trababa para siempre el carril

@@ -84,6 +84,15 @@ function tomarCandado(stateDir, viejo, propio) {
     }
     const apartado = `${f}.vencido-${process.pid}`;
     try { fs.renameSync(f, apartado); } catch (_) { continue; }
+    // entre mirarlo y apartarlo, otra toma pudo reemplazar el vencido por el suyo: lo apartado es lo que hay que mirar.
+    // Si está vivo, era el de ella: vuelve a su lugar y la toma es suya
+    if (candadoVivo(apartado)) {
+      const c = leerCrudo(apartado) || {};
+      // con un enlace, que no pisa: si ya hay otro en su lugar, también hay una toma en curso
+      try { fs.linkSync(apartado, f); } catch (_) { /* ya hay otro en su lugar */ }
+      try { fs.unlinkSync(apartado); } catch (_) { /* queda apartado, no estorba */ }
+      return { ok: false, enCurso: true, motivo: `otra toma del camino corto de ${viejo} está en curso${c.a ? ` (hacia ${c.a})` : ''}` };
+    }
     try { fs.unlinkSync(apartado); } catch (_) { /* queda apartado, no estorba */ }
   }
   return { ok: false, enCurso: true, motivo: `otra toma del camino corto de ${viejo} está en curso` };
@@ -222,7 +231,7 @@ function tomarTrabajo({ stateDir, propio, viejo, via, vida = null, deClaude = nu
 /**
  * Termina una toma cortada a la mitad: el carril de `propio` dice `adoptedFrom: V`, y `adhoc/V.json` sigue ahí con la
  * misma firma. Muda lo que falte (el pase, el estante), borra el viejo y el candado, y deja ADHOC_TAKE_DONE. `true` si
- * terminó una.
+ * terminó una, `false` si no había ninguna, `{ motivo }` si la había y no se pudo terminar.
  */
 function terminarTomaCortada(stateDir, propio, { avisar = null } = {}) {
   const IO = io();
@@ -240,8 +249,9 @@ function terminarTomaCortada(stateDir, propio, { avisar = null } = {}) {
     mudar(estanteDe(stateDir, viejo), estanteDe(stateDir, propio), hechos, ahora);
     fs.unlinkSync(archivoViejo);
   } catch (e) {
-    IO.appendLog(stateDir, 'adhoc.log', propio, { kind: 'ADHOC_TAKE_DONE', de: viejo, a: propio, ok: false, motivo: String((e && e.message) || e).slice(0, 300) });
-    return false;
+    const motivo = String((e && e.message) || e).slice(0, 300);
+    IO.appendLog(stateDir, 'adhoc.log', propio, { kind: 'ADHOC_TAKE_DONE', de: viejo, a: propio, ok: false, motivo });
+    return { motivo: `no pude terminar de tomar el camino corto de ${viejo} (${motivo}): sigue a medias, y nadie más lo toma` };
   }
   soltarCandado(stateDir, viejo);
   try { require('./adhoc-foreign-save.js').borrarPermiso(stateDir, viejo); } catch (_) { /* sin permiso */ }
@@ -263,8 +273,8 @@ function tomarPorLaCadena(stateDir, sid, { avisar = null } = {}) {
   const propio = limpio(sid);
   if (!propio || propio === '_nosession') return null;
   if (fs.existsSync(IO.adhocPath(stateDir, propio))) {
-    terminarTomaCortada(stateDir, propio, { avisar });
-    return null;
+    const fin = terminarTomaCortada(stateDir, propio, { avisar });
+    return fin && fin.motivo ? { motivo: fin.motivo } : null;
   }
   const R = retomadas();
   const filas = R.leer(stateDir);
@@ -284,6 +294,25 @@ function tomarPorLaCadena(stateDir, sid, { avisar = null } = {}) {
     return r.codigo === 0 ? { tomado: r.carril } : { motivo: r.motivo };
   }
   return null;
+}
+
+/**
+ * Anota por qué la toma por la cadena no se hizo, para quien lee el carril desde un gancho y no puede mostrarlo (el
+ * portón y el freno de guardar dicen «sin camino corto»): el motivo queda en `adhoc/<sid>.json.toma-negada` y una vez
+ * en `adhoc.log` (ADHOC_TAKE_REFUSED), sólo cuando cambia, para no llenar el registro en cada edición. `adhoc get` lo
+ * dice entero.
+ */
+function anotarNegativa(stateDir, sid, motivo) {
+  const IO = io();
+  const f = `${IO.adhocPath(stateDir, sid)}.toma-negada`;
+  let antes = null;
+  try { antes = JSON.parse(fs.readFileSync(f, 'utf8')).motivo; } catch (_) { /* sin anotar */ }
+  if (antes === motivo) return;
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ motivo, ts: new Date().toISOString() }));
+  } catch (_) { /* el registro igual lo dice */ }
+  IO.appendLog(stateDir, 'adhoc.log', sid, { kind: 'ADHOC_TAKE_REFUSED', motivo: String(motivo).slice(0, 600) });
 }
 
 /**
@@ -330,6 +359,6 @@ function quienLoLleva({ sid, carril }) {
 }
 
 module.exports = {
-  tomarTrabajo, terminarTomaCortada, tomarPorLaCadena, candidatosPorLaClave, quienLoLleva, tomadoPor, carrilesEnDisco, negativaDeVida, sesionQueAbrio,
+  tomarTrabajo, terminarTomaCortada, tomarPorLaCadena, anotarNegativa, candidatosPorLaClave, quienLoLleva, tomadoPor, carrilesEnDisco, negativaDeVida, sesionQueAbrio,
   candadoDe, CANDADO_VENCE_MS,
 };

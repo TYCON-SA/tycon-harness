@@ -2007,6 +2007,8 @@ test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 T11)', () => {
   assert.strictEqual(hoy.to, 's-uma2');
   assert.strictEqual(HT.reserveRelation(hoy, 's-uma2'), 'for');
   assert.strictEqual(HT.turnView({ home: m.home, sid: 's-uma2' }).reserveIs, 'for');
+  // lo que se muestra dice el trabajo y la sesión que lo lleva hoy
+  assert.ok(HT.describeReserve(m.home, hoy).includes(`trabajo en ${repo}`), HT.describeReserve(m.home, hoy));
   assert.strictEqual(escrita().to, 's-uma', 'el archivo no se reescribe');
   assert.strictEqual(HT.moveReserve, undefined, 'ya no hay traspaso a mano');
   // una cadena ambigua no se sigue, y se dice
