@@ -97,13 +97,11 @@ test('T2 FrenoDeNodeAntesDeLaHerramienta_CorreConElRelojComun @T-994 — todo fr
 // T3 FrenoDeShell_DeclaraSuReloj
 // 🔴 Falla con: un freno de shell que arma su reloj (`X_CLOCK_S="${TYCON_…_TIMEOUT_S:-50}"`) y figura en la tabla sin
 // reloj, o con otro; o un freno de shell de PreToolUse sin reloj.
-// test-scope-guard-pre.sh queda fuera: lo lleva el pedido del lector común de ese freno (U1c), que lo cambia entero.
-const SHELL_EN_OTRO_PEDIDO = new Set(['test-scope-guard-pre.sh']);
 test('T3 FrenoDeShell_DeclaraSuReloj @T-994 — la tabla dice el reloj de cada freno de shell', () => {
   const mal = [];
   let vistos = 0;
   for (const freno of POLICY.frenos) {
-    if (!/\.sh$/.test(freno.guion) || SHELL_EN_OTRO_PEDIDO.has(freno.guion)) continue;
+    if (!/\.sh$/.test(freno.guion)) continue;
     const f = path.join(ROOT, 'scripts', 'hooks', freno.guion);
     if (!fs.existsSync(f)) continue;
     const m = /^[A-Z_]+_CLOCK_S="\$\{TYCON_[A-Z_]+_TIMEOUT_S:-(\d+)\}"$/m.exec(fs.readFileSync(f, 'utf8'));
@@ -231,4 +229,33 @@ test('T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno @T-994 — sin el reloj co
   assert.match(dentro.err, /falta el reloj común/);
   const fuera = L.correr(L.evento('ls'), { guion: L.sola });
   assert.strictEqual(fuera.code, 0, fuera.err);
+});
+
+// ── T-1696: lo que hace el grupo con un freno que corta por tiempo ──────────────────────────────────────────────────
+// Los que pasan su propio `alVencer` al reloj común, que puede contestar 0, con lo que dice la tabla de cada uno.
+const DECIDEN_AL_VENCER = {
+  // frena un `gh` que publica o un `push`, y deja pasar lo demás (onClockExpired)
+  'public-push-guard.js': 'en-su-terreno',
+};
+
+// T8 FrenoConReloj_CortadoPorElGrupo_HaceLoMismoQueAlVencer
+// 🔴 Falla con: un freno que al vencer su reloj sale 2 y que la tabla deja pasar cuando lo corta el grupo; uno nuevo que
+// decide al vencer y no lo dice en la tabla; o un plazo del grupo más corto que el reloj del freno con su prórroga.
+test('T8 FrenoConReloj_CortadoPorElGrupo_HaceLoMismoQueAlVencer @fix-T-1696', () => {
+  const tabla = require(path.join(ROOT, 'scripts', 'lib', 'pre-bash-group.js')).plazos();
+  const lista = require(path.join(ROOT, 'scripts', 'setup', 'hooks-list.json')).hooks.filter((h) => h.group === 'pre-bash' && h.effect === 'blocks');
+  assert.ok(lista.length >= 10, 'pocos frenos en el grupo');
+  for (const h of lista) {
+    const nombre = path.basename(h.spec).replace(/^@tcg:/, '');
+    const freno = POLICY.frenos.find((f) => f.spec === h.spec && f.matcher === h.matcher);
+    const f = nombre.endsWith('.sh') ? path.join(ROOT, 'scripts', 'hooks', nombre) : guionDe(freno);
+    const texto = fs.readFileSync(f, 'utf8');
+    const p = tabla.get(nombre);
+    assert.ok(p && p.reloj, `${nombre}: la tabla dice su reloj`);
+    assert.strictEqual(p.frenaAlVencer, DECIDEN_AL_VENCER[nombre] ?? true, `${nombre}: lo que hace cortado por el grupo`);
+    if (/\balVencer\b/.test(texto)) assert.ok(nombre in DECIDEN_AL_VENCER, `${nombre}: decide al vencer su reloj y nadie dijo qué`);
+    const extra = /_EXTRA_S=\$\(\( [A-Z_]+ \* (\d+) \)\)/.exec(texto);
+    const reloj = freno.reloj_propio_ms * (1 + (extra ? Number(extra[1]) : 0));
+    assert.ok(p.ms > reloj, `${nombre}: el grupo espera ${p.ms} ms y su reloj, con la prórroga, llega a ${reloj}`);
+  }
 });
