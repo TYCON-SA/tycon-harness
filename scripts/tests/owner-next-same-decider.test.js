@@ -15,9 +15,11 @@
  *   T5 en Windows el freno no delega: la lista tampoco le da nada a la coordinadora como suyo
  *   T6 el renglón que el freno desvió a la coordinadora (`delegable`, el que comprueba owner-next) también le pregunta
  *      al freno: la refirma con el cuadro en la CI va a una persona; con la CI en aviso, a la coordinadora
+ *   T16b el freno contesta lo mismo que antes de preguntarle al lugar único, caso por caso (delegation-before.json)
  *
  * Mutaciones que las ponen en rojo: volver a preguntarle sólo al perfil (`delegaSinVentana`) en `viaQueAnda` (T1, T3, T4);
- * no pasarle la plataforma (T5); sacar la pregunta al freno de `delegable` (T6).
+ * no pasarle la plataforma (T5); sacar la pregunta al freno de `delegable` (T6);
+ * tragarse el error de la delegación o de la medición del camino corto, o preguntar sin `contexto.solo` (T16b).
  *
  * Una HOME de laboratorio y carpetas temporales; nada toca la casa real.
  * Correr: node --test scripts/tests/owner-next-same-decider.test.js < /dev/null
@@ -28,6 +30,11 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
+// primero lo de git recordado y el arnés sin el perfil del equipo: las bibliotecas los toman al cargarse
+const M = require('./fixtures/who-signs/modes.js');
+M.recordarLoDeGit();
+require('./lib/without-team-profile.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const sl = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
@@ -133,4 +140,20 @@ test('T6 RenglonDesviado_LePreguntaAlFreno_ConCuadroVaAUnaPersona (T-1452)', () 
     const sinCuadro = conModo('aviso', pregunta);
     assert.strictEqual(sinCuadro.ok, true, `con la CI en aviso, el freno la delega: ${JSON.stringify(sinCuadro)}`);
   });
+});
+
+test('T16b DelegacionDelFreno_MismaRespuestaAntesYDespues @story-10.35 @ac-16 @ac-26', () => {
+  const grabada = M.delegacionGrabada();
+  const esc = M.armar();
+  creadas.push(path.dirname(esc.repo), ...Object.values(esc.modos).map((m) => m.casa));
+  const casos = M.casosDeLaDelegacion(esc);
+  assert.deepStrictEqual(casos.map((c) => c.id).filter((id) => !(id in grabada)), [], 'casos sin grabar: node scripts/tests/fixtures/who-signs/modes.js --write-delegation');
+  assert.deepStrictEqual(Object.keys(grabada).filter((id) => !casos.some((c) => c.id === id)), [], 'casos grabados de más: se borran a mano');
+  const distintos = [];
+  for (const caso of casos) {
+    const ahora = JSON.stringify(M.delegacionDe(esc, caso));
+    const antes = JSON.stringify(grabada[caso.id]);
+    if (ahora !== antes) distintos.push(`${caso.id}\n  antes: ${antes}\n  ahora: ${ahora}`);
+  }
+  assert.deepStrictEqual(distintos, [], `cambió la respuesta de ${distintos.length} casos:\n${distintos.slice(0, 12).join('\n')}`);
 });
