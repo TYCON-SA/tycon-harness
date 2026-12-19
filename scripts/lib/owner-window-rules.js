@@ -15,6 +15,7 @@
  * con la versión en que se midió y un ejemplo real sin el comando de la persona. `reconocerConsola` arma con ella la
  * expresión de cada sistema: una forma que no está en la tabla no se reconoce, y la firma no pasa (NFR4).
  */
+const os = require('os');
 const path = require('path');
 
 const SIGO = Object.freeze({ que: 'sigo' });
@@ -249,9 +250,210 @@ function otraHerramientaArriba({ arriba, i, tool, casa, enWindows }) {
   return motivo ? niego(motivo, { terminal: true }) : SIGO;
 }
 
+// --- la forma del comando ---------------------------------------------------------------------------------------------
+// lo que la ventana usa para leer el comando y no ofrece afuera (owner-window.js `AYUDAS_DE_LAS_REGLAS`)
+const A = () => OW().AYUDAS_DE_LAS_REGLAS;
+
+/** El lector del comando se cayó y el comando nombra un guion de firma: no se sabe qué pide. */
+function comandoIlegible({ ilegible }) {
+  return ilegible ? niego('no se pudo leer el comando, y nombra un guion de firma') : SIGO;
+}
+
+/** El comando no pide ninguna firma: no hace falta la ventana. */
+function sinFirmaPedida({ pedidas }) {
+  return pedidas.length ? SIGO : NO_HACE_FALTA;
+}
+
+/** Una firma que no es de las que se piden por consola (un guion o un escape del freno). */
+function firmaDesconocida({ pedidas }) {
+  const { firmaDe } = A();
+  const desconocida = pedidas.find((id) => { const s = firmaDe(id); return !s || !['guion', 'freno'].includes(s.kind); });
+  return desconocida ? niego(`«${desconocida}» no es una firma que se pida por consola`) : SIGO;
+}
+
+/** La cita, el reenvío o el `--ok`: el guion los niega sin mirar la ventana, y pedirla le haría aprobar algo que no firma. */
+function citaReenvioOk({ guiones, mirado }) {
+  if (!guiones.length || !/(^|\s)--(quote|relayed-by|ok)(\s|=|$)/.test(mirado)) return SIGO;
+  return niego('la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok');
+}
+
+/** Una firma `guion` va sólo en su forma canónica, y sola. */
+function firmaEnSuFormaExacta({ guiones, guion, can, enWindows }) {
+  if (guiones.length <= 1 && !(guion && (!can || can.id !== guion))) return SIGO;
+  const s = A().firmaDe(guion);
+  return niego(`la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${(enWindows && s.windowsCommand) || s.command} …)`);
+}
+
+/** Una firma y un escape en el mismo comando: van por separado. */
+function firmaYEscapeJuntos({ guion, escapes }) {
+  return guion && escapes.length ? niego('una firma y un escape en el mismo comando: van por separado') : SIGO;
+}
+
+/**
+ * `--terminal` firma en la terminal de la persona: fuera de Windows, el guion corrido desde una pestaña no la tiene y
+ * niega aunque la persona haya dado el click. Se niega antes del cuadro, con la forma de la pestaña. En Windows,
+ * `--terminal` abre su ventana nueva y sigue como siempre.
+ */
+function terminalFueraDeWindows({ guion, enWindows, pedidas, can }) {
+  if (!guion || enWindows || A().vaATerminal(pedidas) || !can.palabras.some((w) => w === '--terminal' || /^--terminal=/.test(w))) return SIGO;
+  return niego(`--terminal es para la terminal de la persona, y el guion corrido desde esta pestaña no la tiene: el click no serviría. No se pidió ni se gastó ninguna aprobación: corré, solo, el mismo comando sin --terminal: ${una(OW().sinTerminal(can.palabras), 900)}`);
+}
+
+/** La entrada de node del guion de los controles es la forma de Windows: en Mac y Linux la firma va con el de bash. */
+function entradaDeNodeFueraDeWindows({ enWindows, guion, can, casa }) {
+  if (enWindows || !guion || !A().esEntradaDeControl(can.palabras[0])) return SIGO;
+  return niego(`la entrada de node del guion de los controles firma sólo en Windows: en esta máquina la firma va con bash. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(OW().controlEnLaOtraForma(can.palabras, { casa }), 900)}`);
+}
+
+/** Un guion sin permiso de ejecución no corre: se niega antes de gastar la aprobación. */
+function guionSinPermiso({ guion, comando, plataforma, cwd }) {
+  const motivo = guion ? A().sinPermisoDeEjecucion(comando, { plataforma, cwd }) : null;
+  return motivo ? niego(motivo) : SIGO;
+}
+
+/**
+ * En Windows, el cambio de controles escrito con el guion de bash: la misma firma pasa por la pestaña con su entrada de
+ * node. Se niega con ese comando, sin gastar la aprobación y sin el renglón de sólo terminal.
+ */
+function guionDeBashEnWindows({ enWindows, guion, can, casa }) {
+  const { DE_CONTROL, GUION_DE_CONTROL, base } = A();
+  if (!enWindows || !guion || !DE_CONTROL.has(guion) || base(can.palabras[0]) !== GUION_DE_CONTROL) return SIGO;
+  return niego(`${OW().noPasaEnWindows({ palabras: can.palabras })}: en Windows la firma de un cambio de control entra por node. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(OW().controlEnLaOtraForma(can.palabras, { casa }), 900)}`);
+}
+
+/** La firma de control con el guion de una copia: otro freno la niega después de gastar el click. */
+function guionDeControlDeCopia({ guion, comando, cwd, casa, plataforma }) {
+  const motivo = guion && A().DE_CONTROL.has(guion) ? OW().firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma }) : null;
+  return motivo ? niego(motivo) : SIGO;
+}
+
+/**
+ * La constancia de un cambio de control sin su lista (ni --entries, ni --file, ni --range con --expect): el guion la
+ * niega antes de firmar, y el click se perdía. Va después de lo que pide otra forma del comando.
+ */
+function controlSinSuLista({ guion, can }) {
+  const motivo = guion === A().CONTROL ? OW().constanciaRecortada(can.palabras) : null;
+  return motivo ? niego(`${motivo}. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con \`pending\` y corré ése, solo`) : SIGO;
+}
+
+/** Un escape tiene que venir a la vista, en su forma de siempre: armado, con env, export o una envoltura, se niega. */
+function escapeEscondido({ escapes, comando }) {
+  const a = A();
+  for (const id of escapes) {
+    const nombre = id.slice('escape:'.length);
+    const s = a.firmaDe(id);
+    const porVariable = /^[A-Za-z_]\w*=\S+ <comando>$/.test(s.command);
+    const aLaVista = id === a.MERGE_BYPASS ? a.mergeALaVista(comando)
+      : id === a.PEDIDO_DE_AFUERA ? a.pedidoDeAfueraALaVista(comando)
+      : id === a.CAMBIO_DE_ORIGIN ? a.cambioDeOriginALaVista(comando)
+      : id === a.CONFIG_GLOBAL ? a.configGlobalALaVista(comando)
+      : porVariable ? a.variableALaVista(nombre, s.command.split('=')[1].split(' ')[0], comando) : a.nombreALaVista(comando);
+    if (!aLaVista) return niego(`el escape ${nombre} viene escondido (un nombre armado, env, export o una envoltura)`);
+  }
+  return SIGO;
+}
+
+/**
+ * En Windows, lo que no pasa por la pestaña (un escape, un guion de consola) va sólo por la terminal. `porQueNoPasa()`
+ * da el motivo (la ventana lo calcula con `noPasaEnWindows`, el mismo que usa el texto del freno; null fuera de Windows o
+ * si pasa), y `anotar(marca)` deja el renglón de la lista que lo dice, antes de negar: owner-next no arma el cuadro.
+ */
+function soloPorTerminalEnWindows({ porQueNoPasa, anotar }) {
+  const motivo = porQueNoPasa();
+  if (!motivo) return SIGO;
+  anotar({ windows: 'solo-terminal' });
+  return niego(motivo);
+}
+
+// --- la sesión destino ------------------------------------------------------------------------------------------------
+
+/** La sesión destino va con --for-session, no con una variable de sesión en el comando. */
+function sesionPorVariable({ mirado }) {
+  return A().VARIABLES_DE_SESION.test(mirado) ? niego('la sesión destino va con --for-session, no con una variable de sesión en el comando') : SIGO;
+}
+
+/** Sin la sesión del evento no se sabe para quién es el pedido. */
+function eventoSinSesion({ sesion }) {
+  return A().SESION.test(sesion) ? SIGO : niego('el evento no dice de qué sesión es el pedido');
+}
+
+/**
+ * Una ruta escrita con «~» en la firma de los controles: el freno y el cuadro leen el comando tal como está escrito, y
+ * ese «~» no es una carpeta. Se niega antes del cuadro, con la ruta absoluta que va cuando es la de la propia cuenta.
+ */
+function rutaConTilde({ guion, can, casa }) {
+  const a = A();
+  const tilde = guion && can && Array.isArray(can.palabras) && a.esGuionDeControl(can.palabras[0]) ? a.pathWithTilde(can.palabras) : null;
+  if (!tilde) return SIGO;
+  const own = /^~(?:[\\/]|$)/.test(tilde.value) ? ` (${una(path.join(casa || os.homedir(), tilde.value.replace(/^~[\\/]?/, '')), 300)})` : '';
+  return niego(`${tilde.option} ${una(tilde.value, 200)} empieza con «~», y ni el cuadro ni el guion lo leen como la carpeta de una cuenta: escribí la ruta absoluta${own} y repetí el comando`);
+}
+
+/** La sesión destino no tiene forma de sesión: la que nombra el comando, o la de --for-session. */
+function destinoIlegible({ destino, guion, can }) {
+  const a = A();
+  if (a.SESION.test(destino)) return SIGO;
+  return niego(a.sesionNombrada(guion, can && can.palabras) !== null ? 'la sesión que nombra el comando no se puede leer' : 'la sesión de --for-session no se puede leer');
+}
+
+/** El comando nombra una sesión y --for-session otra: van con la misma. */
+function nombreYForSessionDistintos({ destino, pedida, guion, can }) {
+  if (A().sesionNombrada(guion, can && can.palabras) === null || pedida === null || pedida === destino) return SIGO;
+  return niego(`el comando nombra la sesión ${una(destino, 80)} y --for-session ${una(pedida, 80)}: van con la misma sesión`);
+}
+
+/** «_nosession» (con cualquier mayúscula) es «sin sesión», no una sesión a la que pedirle una firma. */
+function sinSesionComoDestino({ destino, sesion }) {
+  const a = A();
+  return destino.toLowerCase() === a.SIN_SESION && destino !== sesion ? niego(a.NO_ES_SESION) : SIGO;
+}
+
+/**
+ * La propia escrita con otras mayúsculas: en un disco que no las distingue es el mismo marcador, y entraría por el
+ * camino de «otra sesión» (la delegación, el cuadro para otra).
+ */
+function propiaConOtrasMayusculas({ destino, sesion }) {
+  if (destino === sesion || destino.toLowerCase() !== String(sesion || '').toLowerCase()) return SIGO;
+  return niego(`la sesión que nombra el comando (${una(destino, 80)}) es la tuya (${una(sesion, 80)}) escrita con otras mayúsculas: escribila igual que la tuya y repetí el comando`);
+}
+
+/** --for-session con el nombre de una sesión y no su id: el guion guardaría lo firmado a nombre, y el click se perdía. */
+function nombreEnVezDelId({ pedida, destino, sesion, casa }) {
+  if (pedida === null || destino !== pedida || destino === sesion) return SIGO;
+  const ids = OW().idsDelNombre(destino, { casa });
+  if (!ids.length) return SIGO;
+  return niego(`--for-session ${una(destino, 80)} es el nombre de una sesión, y va su id: ${ids.length === 1 ? `el de ${una(destino, 80)} es ${ids[0]}` : `hay ${ids.length} sesiones con ese nombre (${ids.join(', ')}): elegí la que va`}. No se pidió ni se gastó ninguna aprobación: repetí el comando con el id`);
+}
+
+/** Una firma sobre un archivo que pidió otra sesión, repetida sin --for-session: el comando que sirve es el de la dueña. */
+function otraSesionSinForSession({ guion, pedida, destino, sesion, can, cwd, casa, lista, ahora }) {
+  if (!guion || pedida !== null || destino !== sesion) return SIGO;
+  const duena = OW().pedidoDeOtraSesion({ firma: guion, palabras: can && can.palabras, cwd: cwd || null, casa, sesion, lista, ahora });
+  return duena ? niego(OW().sinForSessionDeOtra(duena)) : SIGO;
+}
+
+/** La coordinadora no escribe en los repos: una firma sobre un archivo a su nombre no le sirve a nadie. */
+function coordinadoraSinSesionDestino({ guion, destino, sesion, can, cwd, casa }) {
+  if (!guion || destino !== sesion) return SIGO;
+  const sinDestino = OW().coordinadoraSinDestino({ firma: guion, palabras: can && can.palabras, cwd: cwd || null, casa, sesion });
+  return sinDestino ? niego(OW().sinForSessionDeLaCoordinadora(sinDestino, guion, { casa })) : SIGO;
+}
+
+/** Una firma que no se corre desde la pestaña de otra sesión. */
+function noSeCorreDesdeOtraSesion({ destino, sesion, guion }) {
+  if (destino === sesion || !guion) return SIGO;
+  const s = A().firmaDe(guion);
+  return s.otherSession !== 'yes' ? niego(`«${s.approves}» no se corre desde la pestaña de otra sesión`) : SIGO;
+}
+
 const REGLAS = Object.freeze({
   herramientaQueNoEsConsola, codexSinVentana, powerShellSinComando,
   arbolIlegible, sinLaHerramienta, consolaDeOtraFormaCerca, sesionDeFondo, otraHerramientaArriba,
+  comandoIlegible, sinFirmaPedida, firmaDesconocida, citaReenvioOk, firmaEnSuFormaExacta, firmaYEscapeJuntos,
+  terminalFueraDeWindows, entradaDeNodeFueraDeWindows, guionSinPermiso, guionDeBashEnWindows, guionDeControlDeCopia,
+  controlSinSuLista, escapeEscondido, soloPorTerminalEnWindows,
+  sesionPorVariable, eventoSinSesion, rutaConTilde, destinoIlegible, nombreYForSessionDistintos, sinSesionComoDestino,
+  propiaConOtrasMayusculas, nombreEnVezDelId, otraSesionSinForSession, coordinadoraSinSesionDestino, noSeCorreDesdeOtraSesion,
 });
 
 module.exports = {
