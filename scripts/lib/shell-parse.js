@@ -3033,6 +3033,8 @@ function quienRecibe(recibe) {
   // (partido como el shell: un valor entre comillas con un espacio, `A="b c"`, es una sola palabra; una palabra con
   // una variable no se sabe y queda null)
   let items;
+  // (null = «no sé quién recibe»: no anota la lectura acá. lexWords no tira con ningún texto; si alguna vez tirara, la
+  // etapa que recibe se lee en su propio turno, y un comando que no se puede leer ahí queda como duda, que frena)
   try { items = lexWords(String(recibe || '').trim()); } catch { return null; }
   const ws = [];
   for (let j = 0; j < items.length; j++) {
@@ -3525,7 +3527,8 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
 function soloRedirecciones(texto) {
   const t = String(texto).trim();
   if (!t) return true;
-  // (la marca de un heredoc cuenta como redirección: `{ …; } <<E | x`)
+  // (la marca de un heredoc cuenta como redirección: `{ …; } <<E | x`. Si no se puede partir, no es «sólo
+  // redirecciones»: ese segmento se lee en su propio turno, y un comando que no se puede leer ahí queda como duda)
   try { const p = parseSimpleCommand(t); return !p.words.some((w) => !MARCA_DE_HEREDOC.test(w)) && !p.assignments.length && (p.redirections.length > 0 || p.words.length > 0); } catch { return false; }
 }
 
@@ -3774,7 +3777,11 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   }
   const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })), heredoc: heredoc ? heredoc.cuerpo : null };
   // (si una forma ni se pudo mirar, queda del lado que frena)
-  try { formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia: seg.sep === '|' || seg.sep === '|&', recibe, previo }); } catch { anotarForma(est, 'eval', seg.texto); }
+  // (la causa queda entre las dudas, para que un error del lector no se vea sólo como un «eval» que no está)
+  try { formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia: seg.sep === '|' || seg.sep === '|&', recibe, previo }); } catch (e) {
+    anotarForma(est, 'eval', seg.texto);
+    est.dudas.push(`no se pudieron mirar las formas de un comando (${e && e.message ? e.message : e})`);
+  }
   const dudasAntes = est.dudas.length;
   const r = clasificar(palabras, crudasDe, { via, viaDelTexto: via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
   // un texto que corre y no se sabe, con cualquier corredor que el lector conoce (`trap`, `watch`, `ssh`, `su -c`,
