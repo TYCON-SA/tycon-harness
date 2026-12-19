@@ -631,6 +631,7 @@
 /skills/tycon-pipeline/scripts/lib/first-story.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/first-time-record.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/fix-scope.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/frontmatter-list.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/frozen-tree.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/gate-clock.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/gate-read.js @TYCON-SA/harness-owners
