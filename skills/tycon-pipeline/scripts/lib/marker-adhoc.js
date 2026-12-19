@@ -950,7 +950,7 @@ function cmdAdhoc(sub, payloadJson) {
       if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
       const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
-        && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
+        && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegadaDeFabrica('adhoc-lane');
       const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida });
       if (negativa) return { codigo: 1, motivo: negativa };
       const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
@@ -1063,7 +1063,7 @@ function cmdAdhoc(sub, payloadJson) {
     // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma (T-949): validarApertura ya lo ató al pedido
     // que ESTA sesión vio en rojo, al control que falló y al tope, y la CI lo vuelve a juzgar. Queda su renglón en
     // gates.log, que el portón lee como la firma del carril. Para otra sesión, o desde la terminal, la firma de siempre
-    const soloDelDueno = () => require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).soloDelDueno(firmas.CI_ROJO);
+    const soloDelDueno = () => require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.soloDelDueno(firmas.CI_ROJO);
     if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal') && !soloDelDueno()) {
       // en el chequeo antes de la ventana no se abre nada: sale como sale `exigir`
       if (process.env[ow.PRECHEQUEO] === '1') { process.stdout.write(`${ow.PRECHEQUEO_OK}\n`); process.exit(0); }

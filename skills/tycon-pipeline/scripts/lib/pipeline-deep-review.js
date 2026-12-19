@@ -222,7 +222,7 @@ function riesgoQueNoSaltea(args) {
 }
 // ¿La suspensión rige en la carpeta `repo`? La regla vive en scripts/lib/suspension.js; sin esa biblioteca, no rige.
 function suspendidoEn(susp, repo) {
-  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'suspension.js')).rigeEn(susp, repo); } catch (_) { return false; }
+  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.rigeEn(susp, repo); } catch (_) { return false; }
 }
 
 // La matriz de la organización (lib/review-policy.js `codeReview`): delicada o no, chica o grande, con la densidad.
