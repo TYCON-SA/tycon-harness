@@ -280,6 +280,42 @@ test('SesionViva_NoLeSacanElTrabajo (@story-10.34 T10)', () => {
   assert.match(directa.motivo, /ya tiene un camino corto abierto: no tomo otro/);
 });
 
+// 🔴 Falla con: una toma que fallaba a mitad dejaba la carpeta del pase a nombre de la nueva, sin decirlo
+test('Toma_FallaAMitad_VuelveAtrasYLoDice (@story-10.34)', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'sin permisos de carpeta que frenen el renombre' : false }, () => {
+  const T = trabajo('s1034fa');
+  const toma = require('../lib/adhoc-take.js');
+  const estante = path.join(T.state, 'adhoc-shelf');
+  // el estante no se puede mudar: la carpeta del pase ya se mudó y tiene que volver
+  fs.chmodSync(estante, 0o500);
+  let r;
+  try { r = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034fb', viejo: 's1034fa', via: 'cadena' }); } finally { fs.chmodSync(estante, 0o755); }
+  assert.equal(r.codigo, 1);
+  assert.match(r.motivo, /no pude mudar el camino corto de s1034fa .*no lo tomé/);
+  assert.ok(fs.existsSync(T.archivo('s1034fa')), 'el carril sigue de la vieja');
+  assert.ok(!fs.existsSync(T.archivo('s1034fb')), 'la nueva no queda con uno a medias');
+  assert.ok(fs.existsSync(path.join(T.state, 'adhoc', 's1034fa-pase', 'resultado.json')), 'la carpeta del pase volvió');
+  assert.ok(!fs.existsSync(path.join(T.state, 'adhoc', 's1034fb-pase')));
+  assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_FAILED' && l.de === 's1034fa'), 'queda anotado');
+});
+
+// 🔴 Falla con: un candado de una toma muerta trababa para siempre el carril
+test('Toma_CandadoVencido_SeReemplaza (@story-10.34)', () => {
+  const T = trabajo('s1034ca');
+  const toma = require('../lib/adhoc-take.js');
+  const candado = toma.candadoDe(T.state, 's1034ca');
+  // uno vivo (este proceso, recién) frena la toma y lo dice
+  fs.writeFileSync(candado, JSON.stringify({ pid: process.pid, hora: new Date().toISOString(), de: 's1034ca', a: 'otra' }));
+  const frenada = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034cb', viejo: 's1034ca', via: 'cadena' });
+  assert.deepEqual([frenada.codigo, frenada.enCurso], [1, true]);
+  assert.match(frenada.motivo, /otra toma del camino corto de s1034ca está en curso \(hacia otra\)/);
+  // uno de una toma vieja (fuera de hora) se reemplaza y la toma sigue
+  fs.writeFileSync(candado, JSON.stringify({ pid: process.pid, hora: new Date(Date.now() - toma.CANDADO_VENCE_MS - 1000).toISOString(), de: 's1034ca', a: 'otra' }));
+  const r = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034cb', viejo: 's1034ca', via: 'cadena' });
+  assert.equal(r.codigo, 0, r.motivo);
+  assert.ok(fs.existsSync(T.archivo('s1034cb')));
+  assert.ok(!fs.existsSync(candado), 'el candado se suelta al terminar');
+});
+
 // 🔴 Falla con: un carril del formato de antes, sin clave, no lo encontraba nadie por el trabajo
 test('CarrilViejoSinClave_LaRecibeAlTomarlo (@story-10.34 T15)', () => {
   const T = trabajo('s1034t15a', { conClave: false });
