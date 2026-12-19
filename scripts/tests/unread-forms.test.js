@@ -360,8 +360,8 @@ test('LeerComando_VariantesDeLaSegundaVuelta_TambienLasNombra @story-10.32 @ac-1
   assert.ok(!formasDe('echo "$X" > s.sh; for f in a b; do bash $f; done').includes('archivo-intermedio'), 'el corrido dudoso no es archivo intermedio');
 });
 
-// Las que encontró la tercera vuelta del pase: un heredoc sin comillas con algo que no se sabe, un `cd` entre lo que se
-// escribe y lo que se lee, y un filtro que lee el archivo dentro de una sustitución.
+// Las que encontró la tercera vuelta del pase: un heredoc sin comillas con algo que no se sabe y un `cd` entre lo que se
+// escribe y lo que se lee. (Un filtro que lee el archivo dentro de una sustitución queda como límite, T-1680.)
 test('LeerComando_VariantesDeLaTerceraVuelta_TambienLasNombra @story-10.32 @ac-1', () => {
   const formasDe = (cmd) => [...new Set(sp.leerComando(cmd, { cwd: '/w', home: '/home/x' }).formasSinLeer.map((f) => f.forma))];
   const variantes = {
@@ -369,18 +369,17 @@ test('LeerComando_VariantesDeLaTerceraVuelta_TambienLasNombra @story-10.32 @ac-1
       'D=$(dirname /x/a.json); cat > /tmp/s.sh <<EOF\necho x > $D/x.json\nEOF\nbash /tmp/s.sh',
       'cat <<EOF > s.sh\necho $(date) > x\nEOF\nbash s.sh', 'cat > s.sh <<-EOF\n\techo x > `pwd`/x\n\tEOF\nsource s.sh',
       'cd /tmp; ls > l; xargs rm < /tmp/l', 'ls > /tmp/l; cd /tmp; xargs rm < l', 'ls > l; cd sub; xargs rm < ../l',
-      'cd /tmp; find . > l; while read f; do : > "$f"; done < /tmp/l',
-      'ls > /tmp/l; rm $(head -1 /tmp/l)', 'ls > /tmp/l; rm $(grep x /tmp/l)', 'ls > /tmp/l; rm $(sed -n 1p /tmp/l)'],
+      'cd /tmp; find . > l; while read f; do : > "$f"; done < /tmp/l'],
     'shell-c': ['D=$(cat /tmp/d); bash <<EOF\nrm $D/production.json\nEOF', 'bash <<EOF\n$1 x\nEOF'],
   };
   for (const [forma, comandos] of Object.entries(variantes)) {
     for (const cmd of comandos) assert.ok(formasDe(cmd).includes(forma), `«${cmd}» tiene que dar la forma ${forma}; dio ${JSON.stringify(formasDe(cmd))}`);
   }
   // gemelos: el heredoc con comillas, con una variable del comando o del entorno, un `$` suelto; otro archivo detrás
-  // del `cd`; el filtro que lee otro archivo
+  // del `cd`; un filtro que cuenta lo escrito dentro de una sustitución (el caso común que no se anota)
   const noSon = ["cat > /tmp/s.sh <<'EOF'\necho x > $D/x.json\nEOF\nbash /tmp/s.sh",
     'D=/tmp/q; cat > /tmp/s.sh <<EOF\necho x > $D/x.json\nEOF\nbash /tmp/s.sh', 'cat > /tmp/s.sh <<EOF\necho $HOME \\$X\nEOF\nbash /tmp/s.sh',
-    'cat > n.sh <<EOF\necho cuesta $ 5\nEOF\nbash n.sh', 'cd /tmp; ls > l; xargs rm < /tmp/m', 'ls > /tmp/l; rm $(head -1 /tmp/m)'];
+    'cat > n.sh <<EOF\necho cuesta $ 5\nEOF\nbash n.sh', 'cd /tmp; ls > l; xargs rm < /tmp/m', 'node t.js > o.txt; echo "pass=$(grep -c pass o.txt)"'];
   for (const cmd of noSon) assert.deepStrictEqual(formasDe(cmd), [], `«${cmd}» no usa una forma sin leer`);
   // el heredoc con una variable conocida se lee como lo que va a correr: la escritura adentro se ve
   const r = sp.leerComando('D=/tmp/q; cat > /tmp/s.sh <<EOF\necho x > $D/x.json\nEOF\nbash /tmp/s.sh', { cwd: '/w', home: '/home/x' });

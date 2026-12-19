@@ -2990,8 +2990,6 @@ const DECLARAN = new Set(['declare', 'local', 'typeset']);
 // los que vuelven palabras o comandos lo que leen por la entrada. `done`, `fi`, `esac` y `}`: el bucle, el `if` o el
 // grupo que lee con un `read` adentro; `exec`: el descriptor que abre lo lee después un `read -u`
 const CONVIERTEN_LA_ENTRADA = new Set(['xargs', 'parallel', 'read', 'mapfile', 'readarray', 'done', 'fi', 'esac', '}', 'exec', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'source', '.', 'eval']);
-// los que, dentro de una sustitución, imprimen lo que leen de los archivos que nombran: eso vuelve como palabras
-const LEEN_EN_UNA_SUSTITUCION = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'cut', 'sort', 'uniq', 'tac', 'nl', 'paste']);
 // los que leen de un descriptor dado por opción (`read -u $fd`)
 const LEEN_DE_UN_DESCRIPTOR = new Set(['read', 'mapfile', 'readarray']);
 // las palabras de control y los envoltorios que pueden ir delante del programa que recibe una tubería
@@ -3150,10 +3148,10 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
       }
     }
   }
-  // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera; lo mismo con un
-  // filtro que lee el archivo (`$(head -1 f)`, `$(grep x f)`, `$(sed -n 1p f)`). Su patrón o el número de una opción
-  // también se toman por nombres: sólo cuentan si coinciden con un archivo escrito en el mismo comando
-  if (LEEN_EN_UNA_SUSTITUCION.has(prog) && via === 'sustitucion' && !haciaTuberia) {
+  // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera. Un filtro
+  // (`$(grep -c x f)`, `$(tail -1 f)`) no cuenta: casi siempre cuenta o resume, y medido sumaba 48 frenos de más en 28
+  // días (límite escrito, T-1680)
+  if (prog === 'cat' && via === 'sustitucion' && !haciaTuberia) {
     for (const raw of parsed.words.slice(n + 1)) if (!String(raw).startsWith('-') && !MARCA_DE_HEREDOC.test(raw)) lee(raw, tramo);
     for (const t of porLaEntrada) lee(t, tramo);
   }
