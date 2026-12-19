@@ -1933,6 +1933,8 @@ test('T84 CopiaOficial_SeMideLoQueSale_NoLaCarpeta (T-1731)', () => {
   git(m.d, 'add', '.');
   commitear(m.d, 'otro archivo');
   assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'un commit distinto más atrás');
+  // el pedido mide lo mismo: todo lo que la rama le lleva a main
+  assert.match((empujar(m, 'gh pr create --fill') || {}).texto || '', NO_SALE_GANCHO, 'el pedido con un commit distinto');
   // commiteada la copia, la carpeta cambiada después: sale lo commiteado
   m = altaDeProducto('t84c-');
   commitearGancho(m.d, PLANTILLA);
@@ -2031,7 +2033,8 @@ test('T86 CopiaOficial_ReemplazaOBorraUnGancho_Frena (T-1731)', () => {
 // 🔴 Falla con: un comando que hace otra cosa antes de empujar (trae commits, los rehace o corre otro programa) y deja
 // salir la copia medida antes de ese paso (revisión de seguridad del carril).
 test('T88 CopiaOficial_ComandoQueHaceOtraCosaAntes_Frena (T-1731)', () => {
-  for (const antes of ['git pull -q origin main', 'git am -q cambio.patch', 'git revert --no-edit HEAD', './paso.sh', 'git stash pop']) {
+  for (const antes of ['git pull -q origin main', 'git am -q cambio.patch', 'git revert --no-edit HEAD', './paso.sh', 'git stash pop',
+    'git fetch -q origin +otra:refs/heads/alta', 'git fetch origin otra:alta']) {
     const m = altaDeProducto('t88-');
     commitearGancho(m.d, PLANTILLA);
     assert.match((empujar(m, `${antes} && git push origin alta`) || {}).texto || '', NO_SALE_GANCHO, antes);
@@ -2059,6 +2062,17 @@ test('T89 CopiaOficial_RangosYMerges_Frenan (T-1731)', () => {
   commitearGancho(m.d, PLANTILLA);
   git(m.d, '-c', 'user.email=a@b', '-c', 'user.name=a', 'merge', '-q', '-s', 'ours', '--no-edit', 'otra');
   assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'merge con otro gancho');
+});
+
+// 🔴 Falla con: un clon superficial, donde el commit del borde no deja ver qué había antes, que exime la copia
+// (revisión de fallas silenciosas del carril).
+test('T91 CopiaOficial_ClonSuperficial_Frena (T-1731)', () => {
+  const m = altaDeProducto('t91-');
+  const clon = path.join(m.raiz, 'historias-superficial');
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${path.join(m.raiz, 'historias-origen.git')}`, clon], { windowsHide: true });
+  git(clon, 'switch', '-qc', 'alta');
+  commitearGancho(clon, PLANTILLA);
+  assert.match((empujar({ ...m, d: clon }) || {}).texto || '', NO_SALE_GANCHO);
 });
 
 // 🔴 Falla con: dos paquetes con la plantilla, uno alterado, en que la copia del alterado sale; o un sello con ids de 64

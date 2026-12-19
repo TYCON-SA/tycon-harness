@@ -208,6 +208,8 @@ function esCopiaOficial(raiz, rel, salida) {
   const incluye = Array.isArray(salida.incluye) ? salida.incluye.map(String) : [];
   const excluye = Array.isArray(salida.excluye) ? salida.excluye.map(String) : [];
   if (!incluye.length || incluye.some((x) => !x || x.startsWith('-'))) return false;
+  // en un clon superficial, el commit del borde no deja ver qué había antes de él
+  if ((gitDe(raiz, ['rev-parse', '--is-shallow-repository']) || '').trim() !== 'false') return false;
   const plantillas = plantillasVerificadas(copia.plantilla, salida.arnes || ARNES_INSTALADO);
   if (!plantillas.length) return false;
   // el id de cada plantilla con el formato de objetos de este repo
