@@ -321,6 +321,11 @@ test('T10c ConsolaDeMac_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t
     (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh --login -c '),
     (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env zsh -c '),
     (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env -i /bin/zsh -c '),
+    // `env` sin ruta, una variable delante del programa, las letras juntas y una opción con su valor
+    (l) => l.replace(/^\/bin\/zsh -c /, 'env zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env FOO=1 /bin/zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -lc '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -o errexit -c '),
   ];
   for (const variar of variantes) {
     const casa = casaTemporal(t);

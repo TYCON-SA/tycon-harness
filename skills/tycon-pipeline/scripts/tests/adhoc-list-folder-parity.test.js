@@ -323,6 +323,21 @@ test('T29b RutaDelRepo_SinCasa_LaDeLaCuenta_EnLosTresLugares @story-10.35 @ac-29
   const ruteo = require(path.join(RAIZ, 'scripts', 'lib', 'delegation-routing.js'));
   ruteo.deUnaPersona({ firma: 'adhoc-lane', destino: 'ses-d', palabras: [MARKER, 'adhoc', 'set', PEDIDO, '--repo', '~/copia'], cwd: aca, soloRiesgoBajo: false });
   assert.deepStrictEqual(llamadas, ['~/copia', '~/copia']);
+  // el sello del cuadro, sin casa, también resuelve `~/…` contra la casa de la cuenta y no contra la del proceso
+  const RH = require(path.join(RAIZ, 'scripts', 'lib', 'real-home.js'));
+  const casaReal = RH.casaDeLaCuenta;
+  const deLaCuenta = E.carpeta('de-la-cuenta');
+  const nombre = path.basename(fs.mkdtempSync(path.join(deLaCuenta, 'copia-')));
+  fs.mkdirSync(path.join(deLaCuenta, nombre, 'a'), { recursive: true });
+  fs.writeFileSync(path.join(deLaCuenta, nombre, 'a', 'b.js'), 'module.exports = 1;\n');
+  RH.casaDeLaCuenta = () => deLaCuenta;
+  t.after(() => { RH.casaDeLaCuenta = casaReal; });
+  const sello = fuentes.partesDe({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', PEDIDO, '--repo', `~/${nombre}`], cwd: aca, topes: TOPES, sesion: 'ses-a' });
+  assert.ok(String(sello.fuente).includes(path.join(deLaCuenta, nombre, 'a', 'b.js')), String(sello.fuente).slice(0, 300));
+  // sin poder leer la casa de la cuenta, el cuadro no ofrece firmar: no cae a la del proceso
+  RH.casaDeLaCuenta = sinCuenta;
+  const sinSello = fuentes.partesDe({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', PEDIDO, '--repo', `~/${nombre}`], cwd: aca, topes: TOPES, sesion: 'ses-a' });
+  assert.ok(!String(sinSello.fuente).includes(path.join(deLaCuenta, nombre, 'a', 'b.js')), String(sinSello.fuente).slice(0, 300));
 });
 
 // 🔴 Falla con: el guion leía la carpeta de la otra sesión al armar la lista y otra vez al abrir; si la sesión se movía
