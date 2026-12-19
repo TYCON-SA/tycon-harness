@@ -174,9 +174,35 @@ function perfilSandbox(escribibles, { red = false, fatales = [], mensaje = null,
     + ` (with send-signal SIGKILL)${mensaje ? ` (with message ${sbplString(mensaje)})` : ''})`;
 }
 
+/** La carpeta de las herramientas de Apple que usa la máquina: `DEVELOPER_DIR` si está puesta, o la elegida. null si no hay. */
+function herramientasDeApple(env = process.env) {
+  const r = spawnSync('/usr/bin/xcode-select', ['-p'], { windowsHide: true, encoding: 'utf8', timeout: 5000, env });
+  return !r.error && r.status === 0 ? String(r.stdout).trim() || null : null;
+}
+/**
+ * El git para una corrida encerrada. En macOS /usr/bin/git es un lanzador de Apple: con un Xcode activo pregunta por la
+ * licencia con `xcodebuild` (segundos) y guarda la respuesta por casa. La corrida estrena una casa y el encierro no la
+ * deja guardar, así que cada git la preguntaría otra vez. Se usa el git al que llama el lanzador, el mismo programa; abrir
+ * esa caché al encierro dejaría que un guion cambie lo que corren los git de la cuenta. Con las herramientas sueltas, sin
+ * `xcodebuild`, no hay licencia que preguntar: queda el de siempre. Se llama por su ruta entera, nunca por un enlace: de
+ * ahí saca dónde están sus ayudantes. Lo que se pierde: el lanzador les deja SDKROOT, CPATH, LIBRARY_PATH y MANPATH a los
+ * hijos de git (un gancho, un alias). Uno que compila con /usr/bin/clang no los necesita: ése también es un lanzador y los
+ * pone. Para las pruebas: `platform` y `activa`.
+ */
+function gitSinLanzador(git, { env = process.env, platform = process.platform, activa = herramientasDeApple } = {}) {
+  if (platform !== 'darwin' || git !== '/usr/bin/git') return git;
+  const dir = activa(env);
+  if (!dir) return git;
+  const suyo = path.join(dir, 'usr', 'bin', 'git');
+  try {
+    for (const p of [suyo, path.join(dir, 'usr', 'bin', 'xcodebuild')]) fs.accessSync(p, fs.constants.X_OK);
+    return suyo;
+  } catch (_) { return git; }
+}
+
 /** El git de verdad, para los reemplazos: el primero del PATH que no es el de compare-shims. */
-function gitDeVerdad() {
-  for (const d of String(process.env.PATH || '').split(path.delimiter)) {
+function gitDeVerdad(env = process.env) {
+  for (const d of String(env.PATH || '').split(path.delimiter)) {
     if (!d || real(d) === real(SHIMS)) continue;
     const p = path.join(d, 'git');
     try { fs.accessSync(p, fs.constants.X_OK); return p; } catch (_) { /* el siguiente */ }
@@ -535,7 +561,7 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   entrada.sello = c.sello;
   const rel = path.relative(repo, real(cwd));
   const cwdRel = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : '';
-  const gitReal = gitDeVerdad();
+  const gitReal = enc.nombre === 'sandbox-exec' ? gitSinLanzador(gitDeVerdad()) : gitDeVerdad();
   // las casas se borran al terminar, salga como salga la comparación
   const casas = [];
   try {
@@ -1223,7 +1249,7 @@ function freno({ storyPath, repos, runDir, stateDir, story, marker = null }) {
   return { medido: true, candidatos: c.candidatos, sinRepo: c.sinRepo, noMedidos: c.noMedidos || [], bloquea: !!(j.faltan.length || j.noDeclaradas.length), lineas, avisos, juicio: j };
 }
 
-module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
+module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, gitDeVerdad, gitSinLanzador, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
   candidatos, archivosDeLaTanda, rutaDeLaLista, juicio, freno, rutasAModificar, alcanceDe, analizar, declara, cambiosDeclarados, ultimas, delCodigoDeAhora, leerInformeDetallado, seguro, INFORME, AVISOS };
 
 // La línea de comando, para smoke-run.sh:
