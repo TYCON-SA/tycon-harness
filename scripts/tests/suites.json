@@ -5008,7 +5008,7 @@
       "requiere": []
     },
     {
-      "__nota": "owner-next le da a la coordinadora como suya sólo lo que el freno le deja firmar: los dos le preguntan a la misma regla (owner-window.js delegacionDelFreno). La constancia de un cambio de control, que la CI pide con el cuadro del dueño, no va como delegada (T-1452).",
+      "__nota": "owner-next le da a la coordinadora como suya sólo lo que el freno le deja firmar: los dos le preguntan a la misma función (owner-window.js delegacionDelFreno), y ella al lugar único (who-signs.js quienFirma). La constancia de un cambio de control, que la CI pide con el cuadro del dueño, no va como delegada (T-1452). Cada firma en cada modo contesta lo mismo que antes de preguntarle al lugar único (fixtures/who-signs/delegation-before.json, historia 10.35).",
       "raiz": "arnes",
       "ruta": "tests/owner-next-same-decider.test.js",
       "requiere": []

@@ -6,7 +6,7 @@
  * en «suspendido por la llave»), la marca de dueño ausente (sólo en ese modo) y las listas del perfil. El repo de juguete
  * se llama `juguete` por su origin: es el que nombra la suspensión. Cada firma se pide como la pide el arnés (`pedido`).
  *
- * `hoy(pedido)` es lo que decide el arnés sin el lugar único: la regla de la firma que no se corre desde otra sesión, la
+ * `hoy(pedido)` es lo que decide la ventana, pieza por pieza: la regla de la firma que no se corre desde otra sesión, la
  * de trámite y la delegación del freno (owner-window.js `delegacionDelFreno`, con su regla del click y del cuadro de la
  * CI), compuestas como en `decidir`. Lo usa la prueba de la tabla para que una celda distinta de lo de hoy lleve su marca
  * `corregida`, y el guion que llena la tabla (`node modes.js --write`).
@@ -123,6 +123,9 @@ function pedido(esc, modo, firma, extra = {}) {
  * aprobación anotada) y contesta qué hace la ventana, no quién firma. Las dos piezas que deciden quién firma sí son las
  * de verdad: `esDeTramite` y `delegacionDelFreno`, con su regla del click y del cuadro de la CI. Lo único rearmado acá es
  * el orden en que `decidir` las mira y la regla de la firma que no se corre desde otra sesión.
+ *
+ * `delegacionDelFreno` le pregunta al lugar único, así que en la mitad de la delegación esta función no es una referencia
+ * aparte: ahí la referencia fija son table.json y delegation-before.json. La del trámite sí lo es.
  */
 function hoy(p) {
   const cat = require(path.join(LIB, 'signatures.js'));

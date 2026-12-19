@@ -2457,65 +2457,59 @@ function rojoPropio({ pedidas, comando, can, casa, env }) {
 }
 
 /**
- * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Sin poder leerlo,
- * sí: así ninguna se da sin una persona (una lista de repuesto se queda vieja y deja afuera las que la CI pide hoy).
+ * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Lo contesta el lugar
+ * único (who-signs.js `pideCuadro`); sin poder leerlo, sí: así ninguna se da sin una persona.
  */
 function pideCuadroDe(pendientes) {
-  try { return pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { return pendientes.length === 1; }
+  return pendientes.length === 1 && WS().pideCuadro(pendientes[0]);
 }
 
 /**
- * La delegación del freno: ¿la sesión `sesion` firma sin persona `pendientes`, pedidas para `destino`? La única regla.
+ * La delegación del freno: ¿la sesión `sesion` firma sin persona `pendientes`, pedidas para `destino`? Lo decide el lugar
+ * único (who-signs.js `quienFirma`), una pregunta por firma; acá se traduce su respuesta a lo que usa la ventana.
  * La usan el freno (`decidir`, cuando la coordinadora corre el comando) y owner-next (signature-list.js `viaQueAnda`,
  * antes de darle la firma a la coordinadora como suya): lo que la lista le da es lo que el freno le deja firmar, y no
  * pueden contradecirse (T-1452). Devuelve `{ delegada, sinDelegar, soloClick, clickDelDueno }`: `delegada`, lo que
  * contestó la delegación del perfil (o null); `sinDelegar`, el motivo para decir cuando el perfil la delega y no salió.
- * Tira si la delegación no se pudo consultar. `firmaGuion`: la firma del guion (para el tope y el camino corto);
- * `palabras` y `cwd`, las del comando que corre quien firma; `repo`, la carpeta donde se mira el modo suspendido (sin él,
- * la de la sesión que trabaja: la propia, o la de destino).
+ * Tira si la delegación no se pudo consultar o el camino corto no se pudo medir: la ventana niega. `firmaGuion`: la firma
+ * del guion, siempre la primera de `pendientes` (para el camino corto); `palabras` y `cwd`, las del comando que corre quien
+ * firma; `repo`, la carpeta donde se mira el modo suspendido (sin él, la de la sesión que trabaja: la propia, o la de
+ * destino).
  */
 function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, casa, palabras = null, cwd = null, topes = null, delegacion, enWindows = false, repo } = {}) {
-  if (delegacion === undefined) delegacion = (o) => WS().delegacion.delegaSinVentana(o);
-  // en Windows no se delega: sólo firman el click y el «aprobado»
-  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; se delega sólo si es una excepción de
-  // trámite que el perfil nombra (pasar el tope del camino corto), pedida por la coordinadora para otra sesión
+  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; el click del dueño vale también en la
+  // pestaña de la coordinadora
   const soloClick = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).soloClick;
-  // lo que aprueba sólo el click del dueño tampoco va a la ventana; su click vale también en la coordinadora, y se
-  // delega con la misma condición (el guardado ajeno; el freno de los datos, nunca: delegated-signing.js)
   const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
-  let delegada = null;
-  let sinDelegar = null;
-  // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
-  // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
-  // en el modo suspendido (suspension.js) toda firma le pregunta a la delegación, que dice cuáles siguen del dueño; lo que
-  // pide el cuadro del dueño en la CI sigue sin delegarse
-  // rige sólo en los repos que nombra, mirados en la carpeta de la sesión que trabaja (la propia, o la de destino)
-  let repoDelPedido = repo === undefined ? null : repo;
-  if (repo === undefined) {
-    try {
-      repoDelPedido = destino === sesion ? cwd : ((require('./signature-list.js').sesiones(casa).mapa.get(destino) || {}).cwd || null);
-    } catch (_) { repoDelPedido = null; }
+  const sale = (delegada, sinDelegar) => ({ delegada, sinDelegar, soloClick, clickDelDueno });
+  const donde = WS().repoDeLaSesion({ repo, sesion, destino, cwd, casa });
+  const enGrupo = pendientes.length > 1;
+  // varias firmas en un comando: con una que es sólo del dueño aunque se pida para otra sesión no se pregunta por ninguna,
+  // salvo con la suspensión
+  if (enGrupo && pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id))) {
+    let suspendido = false;
+    try { const M = WS().modo; suspendido = M.rigeEn(M.suspension({ home: casa }), donde); } catch (_) { suspendido = false; }
+    if (!suspendido) return sale(null, null);
   }
-  let suspendido = false;
-  try { const M = WS().modo; suspendido = M.rigeEn(M.suspension({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
-  const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadroDe(pendientes);
-  if (!enWindows && clickDelegable) {
-    const estado = stateDir(casa);
-    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, ...(repoDelPedido ? { repo: repoDelPedido } : {}) }));
-    if (rs.every((r) => r && r.ok)) delegada = rs[0];
-    // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
-    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !WS().delegacion.callarSinCoordinadora(r) && r.motivo)
-      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
-  }
-  // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
-  // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
-  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
-    : delegada && firmaGuion === 'adhoc-lane'
-      ? adhocDeUnaPersona({ palabras, cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
-  if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
-  return { delegada, sinDelegar, soloClick, clickDelDueno };
+  const estado = stateDir(casa);
+  const preguntar = (firma, carril = null) => {
+    const r = WS().quienFirma({ firma, sesion, destino, repo: donde, cwd, casa, estado, delegacion, plataforma: enWindows ? 'win32' : 'linux',
+      contexto: { solo: 'delegacion', ...(enGrupo ? { enGrupo } : {}), ...(carril ? { carril } : {}) } });
+    if (r.fallo) throw r.fallo;
+    return r;
+  };
+  const laDelega = (r) => Boolean(r.delegacion && r.delegacion.ok);
+  // la del guion, al final: el camino corto se mide con su pedido entero sólo si las demás salen delegadas
+  const demas = pendientes.slice(1).map((id) => preguntar(id));
+  const primera = preguntar(pendientes[0], firmaGuion === 'adhoc-lane' && demas.every(laDelega) ? { palabras, cwd, topes } : null);
+  const rs = [primera, ...demas];
+  if (rs.every((r) => r.quien === 'coordinadora')) return sale(primera.delegacion, null);
+  // el perfil las delega todas y una no salió igual (el tope, el camino corto que abre una persona): va su motivo
+  if (rs.every(laDelega)) return sale(null, rs.find((r) => r.quien !== 'coordinadora').crudo);
+  // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal), ni
+  // las que la coordinadora firma de fábrica en un equipo sin coordinadora acá (T-949)
+  const motivos = rs.map((r) => r.delegacion).filter((d) => d && !d.ok && d.motivo && !WS().delegacion.callarSinCoordinadora(d)).map((d) => d.motivo);
+  return sale(null, motivos.find((m) => !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null);
 }
 
 function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.pid, casa, ahora = Date.now(), delegacion, tramite, huellaDeLaMaquina, clasificar = clasificarConElGuion, comprobar = comprobarConElGuion, userInfo, aprobador = approverOf, aprobaciones, plataforma = process.platform, gitBash = buscarGitBash, lista, topes, sinAviso = [], env = process.env } = {}) {

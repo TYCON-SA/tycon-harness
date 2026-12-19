@@ -15,10 +15,11 @@
  *   T5 en Windows el freno no delega: la lista tampoco le da nada a la coordinadora como suyo
  *   T6 el renglón que el freno desvió a la coordinadora (`delegable`, el que comprueba owner-next) también le pregunta
  *      al freno: la refirma con el cuadro en la CI va a una persona; con la CI en aviso, a la coordinadora
+ *   T16a el freno y owner-next dan la respuesta del lugar único (who-signs.js `quienFirma`), diga lo que diga el perfil
  *   T16b el freno contesta lo mismo que antes de preguntarle al lugar único, caso por caso (delegation-before.json)
  *
  * Mutaciones que las ponen en rojo: volver a preguntarle sólo al perfil (`delegaSinVentana`) en `viaQueAnda` (T1, T3, T4);
- * no pasarle la plataforma (T5); sacar la pregunta al freno de `delegable` (T6);
+ * no pasarle la plataforma (T5); sacar la pregunta al freno de `delegable` (T6); decidir la delegación en la ventana (T16a);
  * tragarse el error de la delegación o de la medición del camino corto, o preguntar sin `contexto.solo` (T16b).
  *
  * Una HOME de laboratorio y carpetas temporales; nada toca la casa real.
@@ -37,6 +38,7 @@ M.recordarLoDeGit();
 require('./lib/without-team-profile.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
+const WS = require(path.join(RAIZ, 'scripts', 'lib', 'who-signs.js'));
 const sl = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
 const ow = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
 const sra = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
@@ -140,6 +142,43 @@ test('T6 RenglonDesviado_LePreguntaAlFreno_ConCuadroVaAUnaPersona (T-1452)', () 
     const sinCuadro = conModo('aviso', pregunta);
     assert.strictEqual(sinCuadro.ok, true, `con la CI en aviso, el freno la delega: ${JSON.stringify(sinCuadro)}`);
   });
+});
+
+// corre `fn` con `quienFirma` reemplazada por una que contesta siempre `r`, y devuelve lo que le preguntaron
+function conQuienFirma(r, fn) {
+  const antes = WS.quienFirma;
+  const pedidos = [];
+  WS.quienFirma = (p) => { pedidos.push(p); return r; };
+  try { fn(); } finally { WS.quienFirma = antes; }
+  return pedidos;
+}
+
+test('T16a DelegacionDelFreno_PreguntaAlLugarUnico @story-10.35 @ac-16', () => {
+  const E = escenario();
+  const fila = { ...E.fila, id: 'firma-lost-run', firma: 'lost-run' };
+  const pedido = { pendientes: ['lost-run'], firmaGuion: 'lost-run', sesion: 'ses-coord', destino: 'ses-rattin', casa: E.casa };
+  const enContra = () => ({ ok: false, motivo: 'el perfil, en contra' });
+  // el perfil contesta al revés que el lugar único: si la ventana decidiera por su cuenta, se vería
+  const deLaCoordinadora = { quien: 'coordinadora', regla: 'delegacion', motivo: 'de juguete', crudo: 'de juguete', delegacion: { ok: true, maquina: 'juguete' } };
+  let pedidos = conQuienFirma(deLaCoordinadora, () => {
+    assert.deepStrictEqual(ow.delegacionDelFreno({ ...pedido, delegacion: enContra }).delegada, { ok: true, maquina: 'juguete' }, 'el freno da lo que dijo el lugar único');
+    const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: enContra });
+    assert.ok(v && v.delegada, `owner-next, lo mismo: ${JSON.stringify(v)}`);
+  });
+  assert.deepStrictEqual(pedidos.map((p) => [p.firma, p.sesion, p.destino]), [['lost-run', 'ses-coord', 'ses-rattin'], ['lost-run', 'ses-coord', 'ses-rattin']]);
+  const delDueno = { quien: 'dueno', regla: 'delegacion', motivo: 'de juguete', crudo: 'de juguete', delegacion: { ok: false, motivo: 'lo dice el lugar único' } };
+  pedidos = conQuienFirma(delDueno, () => {
+    const r = ow.delegacionDelFreno({ ...pedido, delegacion: aFavor });
+    assert.strictEqual(r.delegada, null, 'el freno no la delega');
+    assert.strictEqual(r.sinDelegar, 'lo dice el lugar único');
+    const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Rattin', delegacion: aFavor });
+    assert.ok(!(v && v.delegada), `owner-next, tampoco: ${JSON.stringify(v)}`);
+  });
+  assert.strictEqual(pedidos.length, 2);
+  // el cuadro de la CI también lo contesta el lugar único
+  const antes = WS.pideCuadro;
+  WS.pideCuadro = () => true;
+  try { assert.strictEqual(ow.pideCuadroDe(['lost-run']), true, 'pideCuadroDe pregunta al lugar único'); } finally { WS.pideCuadro = antes; }
 });
 
 test('T16b DelegacionDelFreno_MismaRespuestaAntesYDespues @story-10.35 @ac-16 @ac-26', () => {
