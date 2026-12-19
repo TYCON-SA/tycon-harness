@@ -4,7 +4,13 @@
  * editor o un guion (T-1234, decisión del dueño del 15/12: se frena al guardar, no al escribir). El portón de edición no
  * ve lo que escribe un intérprete; el freno de guardar lo compara con la lista en el repo del carril y también en un repo
  * que el carril no mide.
+ * Con el carril abierto en una copia, la otra copia del trabajo no es del carril (@story-10.34, criterios 14 y 15, T-1574):
+ * guardar en la del carril no cuenta los borradores de la otra, y en la otra frena sólo lo escrito con el carril abierto
+ * (lo anotado, lo de fecha nueva, lo que no se puede fechar, lo preparado distinto del disco). Lo de riesgo alto de la
+ * otra se decide como sin carril: el commit guarda con el aviso, y el empuje y el pedido no salen.
  * stable-data: la firma del carril es la del momento, para que el freno la lea vigente; ninguna prueba compara la hora.
+ * Los borradores previos se escriben antes de abrir el carril, con una espera real: la fecha de cambio de estado de un
+ * archivo no se puede atrasar.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -49,14 +55,15 @@ function escribir(dir, rel, txt = 'x\n') {
 /** Escribe como un guion: un intérprete aparte, no la herramienta de edición. */
 const porGuion = (dir, rel, txt) => spawnSync(process.execPath, ['-e', 'const fs = require("fs"); fs.mkdirSync(require("path").dirname(process.argv[1]), { recursive: true }); fs.writeFileSync(process.argv[1], process.argv[2])', path.join(dir, rel), txt],
   { windowsHide: true });
-function conCarril(home, sid, dir, archivo) {
+function conCarril(home, sid, dir, archivo, extra = {}) {
   const state = path.join(home, '.claude', '.tycon-pipeline');
   fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
   const ts = new Date().toISOString();
   fs.writeFileSync(path.join(state, 'adhoc', `${sid}.json`), JSON.stringify({ reason: 'arreglo del combo de clientes', maxFiles: 5,
     files: [archivo], allowedFiles: [archivo], declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio',
-    bases: { [dir]: { sha: git(dir, 'rev-parse', 'HEAD') } } }));
+    bases: { [dir]: { sha: git(dir, 'rev-parse', 'HEAD') } }, ...extra }));
   fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: sid })}\n`);
+  return state;
 }
 const guardar = (dir, sid, home, command = 'git commit -m x') => saveBrake.decidir({ command, cwd: dir, sid, home });
 const frena = (g, archivo) => Boolean(g && g.texto && g.texto.includes(archivo) && /lista/.test(g.texto));
@@ -105,4 +112,139 @@ test('@ficha-T-1234 Guardar_OtroRepoSoloEvidencia_NoFrena', (t) => {
   git(otro, 'add', '-f', '.advisors/e.json');
   const g = guardar(otro, 's4', home);
   assert.ok(!g || !g.texto || !/no están en la lista/.test(g.texto), JSON.stringify(g));
+});
+
+// ── T17: la otra copia del trabajo no es del carril ────────────────────────────────────────────────────────────────
+const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
+const adhocBase = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+const leerCarril = (state, sid) => JSON.parse(fs.readFileSync(path.join(state, 'adhoc', `${sid}.json`), 'utf8'));
+const esperar = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+const enBases = (carril, dir) => Object.keys(carril.bases || {}).some((k) => real(k) === real(dir));
+const fueraDeLaLista = (g) => Boolean(g && g.texto && /no están en la lista|fuera de la lista/.test(g.texto));
+const nombra = (g, archivo) => Boolean(g && g.texto && g.texto.includes(archivo));
+
+/**
+ * Dos copias del trabajo: la pública, con el carril abierto, y la privada, con borradores escritos antes de abrirlo: uno
+ * cambiado sin preparar, uno nuevo preparado, uno de riesgo alto (una migración) preparado y uno sin seguir.
+ */
+function dosCopias(t, sid) {
+  const { raiz, home } = casa(t);
+  const publica = repo(raiz, 'publica');
+  const privada = repo(raiz, 'privada');
+  for (const rel of ['docs/viejo.md', 'docs/seguido.md', 'docs/indice.md', 'docs/cambiado-antes.md']) escribir(privada, rel, `${rel}\n`);
+  git(privada, 'add', '.');
+  commitear(privada, 'base de la privada');
+  git(privada, 'push', '-q', 'origin', 'main');
+  git(privada, 'checkout', '-q', '-b', 'trabajo');
+  escribir(privada, 'docs/cambiado-antes.md', 'borrador previo\n');
+  escribir(privada, 'docs/borrador.md', 'borrador previo\n');
+  escribir(privada, 'db/migrations/001.sql', 'select 1;\n');
+  git(privada, 'add', 'docs/borrador.md', 'db/migrations/001.sql');
+  escribir(privada, 'notas/previo.md', 'borrador previo\n');
+  // más que el margen de la regla de la fecha (2 s)
+  esperar(2600);
+  const a = escribir(publica, 'src/a.js');
+  const state = conCarril(home, sid, publica, a);
+  return { home, publica, privada, a, state, decidir: (command, cwd) => saveBrake.decidir({ command, cwd, sid, home }) };
+}
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada @story-10.34 @ac-14 @ac-15', async (t) => {
+  const e = dosCopias(t, 's17');
+  const p = (r) => path.join(e.privada, r);
+  const previos = ['docs/borrador.md', 'db/migrations/001.sql', 'notas/previo.md'].map(p);
+
+  await t.test('a. una edición en la privada se anota sin traer la privada al carril', () => {
+    // lo que hace on-edit.js con una edición (acá, una que se deshizo: el archivo quedó igual)
+    io.anotarRutaDelCarril(e.state, 's17', p('README.md'));
+    const c = leerCarril(e.state, 's17');
+    assert.ok((c.rutas || []).some((f) => real(f) === real(p('README.md'))), 'la ruta queda anotada');
+    assert.ok(!enBases(c, e.privada), `la privada no entra a las bases: ${JSON.stringify(c.bases)}`);
+    assert.ok(!c.riesgoAlto, JSON.stringify(c.riesgoAlto));
+  });
+
+  await t.test('b. commit en la pública: guarda sin «fuera de la lista»', () => {
+    git(e.publica, 'add', 'src/a.js');
+    const g = e.decidir('git commit -m arreglo', e.publica);
+    assert.ok(!fueraDeLaLista(g), JSON.stringify(g));
+    assert.ok(!previos.some((f) => nombra(g, f)), JSON.stringify(g));
+    assert.ok(!enBases(leerCarril(e.state, 's17'), e.privada));
+  });
+
+  await t.test('c. commit en la privada sólo con borradores previos: guarda, el de riesgo alto con el aviso', () => {
+    const g = e.decidir('git commit -m borradores', e.privada);
+    assert.ok(!g || (!g.texto && !g.pregunta), JSON.stringify(g));
+    assert.ok(g && g.aviso && g.aviso.includes('001.sql'), `el aviso del riesgo alto: ${JSON.stringify(g)}`);
+    const c = leerCarril(e.state, 's17');
+    assert.ok(!enBases(c, e.privada), JSON.stringify(c.bases));
+    assert.ok(!c.riesgoAlto, JSON.stringify(c.riesgoAlto));
+    commitear(e.privada, 'borradores');
+  });
+
+  await t.test('d. el empuje y el pedido de la privada con lo de riesgo alto no salen', () => {
+    for (const command of ['git push -u origin trabajo', 'gh pr create --fill']) {
+      const g = e.decidir(command, e.privada);
+      assert.ok(g && g.texto && /NO SALE/.test(g.texto) && g.texto.includes('001.sql'), `${command}: ${JSON.stringify(g)}`);
+      assert.ok(!/allow-foreign-save/.test(g.texto), command);
+    }
+    assert.ok(!enBases(leerCarril(e.state, 's17'), e.privada));
+  });
+
+  await t.test('e. el comando con los dos repos no saca lo de riesgo alto; con dudas, el riesgo de la privada frena sin traerla', () => {
+    const dosRepos = ['git', '-C', e.publica, 'commit', '-m', 'arreglo', '&&', 'git', '-C', e.privada, 'push', '-u', 'origin', 'trabajo'].join(' ');
+    const g = e.decidir(dosRepos, e.publica);
+    assert.ok(g && g.texto && /NO SALE/.test(g.texto) && g.texto.includes('001.sql'), JSON.stringify(g));
+    const u = e.decidir('eval "$GUARDAR"', e.privada);
+    assert.ok(u && (u.texto || u.pregunta), `un comando que no se lee no guarda solo: ${JSON.stringify(u)}`);
+    // la rama de las dudas del riesgo: la medida trae la privada, como hoy con un comando que no se lee
+    const carril = leerCarril(e.state, 's17');
+    const m = adhocBase.medirLoPropio(carril, { repos: [e.publica, e.privada] });
+    const r = saveBrake.frenoDelRiesgo(carril, 's17', e.home, [e.publica, e.privada], { medida: m, registrar: true });
+    assert.ok(r && r.texto && r.texto.includes('001.sql'), JSON.stringify(r));
+    assert.ok(!/allow-foreign-save/.test(r.texto));
+    const despues = leerCarril(e.state, 's17');
+    assert.ok(!enBases(despues, e.privada), JSON.stringify(despues.bases));
+    assert.ok(!despues.riesgoAlto, JSON.stringify(despues.riesgoAlto));
+  });
+
+  await t.test('f. en la privada, lo escrito con el carril abierto frena y se nombra; los borradores previos no', () => {
+    porGuion(e.privada, 'docs/cambiado-antes.md', 'cambiado por un guion con el carril abierto\n');
+    porGuion(e.privada, 'src/nuevo.js', 'nuevo, sin seguir\n');
+    escribir(e.privada, 'db/migrations/002.sql', 'select 2;\n');
+    io.anotarRutaDelCarril(e.state, 's17', p('db/migrations/002.sql'));
+    const c = leerCarril(e.state, 's17');
+    assert.ok(!enBases(c, e.privada) && !c.riesgoAlto, `la edición de riesgo alto de la privada no marca el carril: ${JSON.stringify(c)}`);
+    fs.unlinkSync(p('docs/viejo.md'));
+    git(e.privada, 'rm', '-q', '--cached', 'docs/seguido.md');
+    const blob = execFileSync('git', ['-C', e.privada, 'hash-object', '-w', '--stdin'], { input: 'sólo en el índice\n', encoding: 'utf8' }).trim();
+    git(e.privada, 'update-index', '--cacheinfo', `100644,${blob},docs/indice.md`);
+    const escritos = ['docs/cambiado-antes.md', 'src/nuevo.js', 'db/migrations/002.sql', 'docs/viejo.md', 'docs/seguido.md', 'docs/indice.md'];
+    if (process.platform !== 'win32') {
+      // un enlace nuevo a un archivo viejo: la fecha que cuenta es la del enlace
+      fs.symlinkSync(p('notas/previo.md'), p('docs/enlace.md'));
+      escritos.push('docs/enlace.md');
+    }
+    const g = e.decidir('git add -A && git commit -m todo', e.privada);
+    assert.ok(fueraDeLaLista(g), JSON.stringify(g));
+    for (const r of escritos) assert.ok(nombra(g, p(r)), `nombra ${r}: ${g.texto}`);
+    assert.ok(!nombra(g, p('notas/previo.md')), `no nombra el borrador previo: ${g.texto}`);
+  });
+
+  await t.test('g. con lo escrito en la privada, commit en la pública: guarda igual', () => {
+    const g = e.decidir('git commit -m arreglo', e.publica);
+    assert.ok(!fueraDeLaLista(g), JSON.stringify(g));
+    assert.ok(!enBases(leerCarril(e.state, 's17'), e.privada));
+  });
+});
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, el carril espera sus revisores @story-10.34 @ac-15', (t) => {
+  const e = dosCopias(t, 's17b');
+  // el carril de la pública con su marca de riesgo alto y sin constancias
+  const auth = escribir(e.publica, 'src/auth/login.js');
+  conCarril(e.home, 's17b', e.publica, auth, { rutas: [auth], riesgoAlto: { regla: 'rutas-sensibles', archivo: auth, motivo: 'de prueba', ts: new Date().toISOString() } });
+  commitear(e.privada, 'borradores');
+  const g = e.decidir('git push -u origin trabajo', e.privada);
+  assert.ok(g && g.texto && /NO SALE/.test(g.texto) && g.texto.includes('001.sql'), JSON.stringify(g));
+  assert.ok(!/allow-foreign-save/.test(g.texto), 'no se ofrece el click del guardado ajeno');
+  assert.ok(!enBases(leerCarril(e.state, 's17b'), e.privada));
 });
