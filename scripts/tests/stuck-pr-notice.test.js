@@ -469,7 +469,9 @@ test('Notice_Registered_BothTools @story-8.131 @ac-8', () => {
 // ── listo y sin entrar, en GitHub: limpio, sin auto-merge y fuera de la cola ────────────────────────────────────────────
 const SPN = () => require(HOOK);
 const ghRepo = { platform: 'github', org: 'acme', repo: 'harness' };
-const verde = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: `c${n}`, sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z', ...o });
+// la constancia del dueño, medida en la punta de cada uno: no cambia ningún control
+const verde = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: `c${n}`, sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z',
+  constancia: { estado: 'no-hace-falta', punta: o.sourceCommit || `c${n}`, archivos: [], exige: true }, ...o });
 
 test('GreenIdle_TenMinutes_SaysHowToQueue — un pedido listo sin auto-merge fuera de la cola avisa a los 10 min, con el comando para encolarlo', () => {
   const ahora = Date.parse('2026-11-01T22:00:00Z');
@@ -913,6 +915,70 @@ test('Requeue_CoordinatorSeesItEveryTurn — la caída, el re-encolado y el que 
     /pedido 1039 \(harness\) quedó fuera de la cola después del empuje de hace \d+ (?:min|h): no pude re-encolarlo \(gh: boom\); encolalo a mano con gh api graphql -f query='mutation.*enqueuePullRequest.*' -f id=PR_kw1039/);
 });
 
+// LA CONSTANCIA DEL DUEÑO (T-1596, T-1688): con la exigencia en pausa, un cambio de controles sin firmar queda en verde y
+// limpio. 🔴 Falla con: re-encolarlo, o pedir que se encole, sin la constancia de esa punta o sin haber podido saberlo.
+test('Requeue_OwnerApproval_OnlyWithTheOneOfThisHead — con la de la punta vuelve a la cola; con la de otra, sin ella o sin poder leerla, no, y lo dice', () => {
+  const dir = tmp('spn-constancia-');
+  const contesta = {
+    71: (p) => ({ estado: 'firmada', punta: p.sourceCommit, archivos: ['scripts/ci/x.sh'], exige: false }),
+    72: () => ({ estado: 'firmada', punta: 'anterior', archivos: ['scripts/ci/x.sh'], exige: false }),
+    73: (p) => ({ estado: 'falta', punta: p.sourceCommit, archivos: ['scripts/ci/x.sh'], exige: false }),
+    74: () => { throw new Error('no pude leer'); },
+  };
+  const medidos = [];
+  const medir = (_repo, p) => { medidos.push(p.number); return contesta[p.number](p); };
+  const sin = (n, o = {}) => listo(n, { constancia: undefined, ...o });
+  // el 75 no tiene la CI en verde: no se mide, porque no puede entrar igual
+  const leidas = leidasDe(sin(71), sin(72), sin(73), sin(74), sin(75, { ciState: 'PENDING' }));
+  SPN().medirConstancias([ghRepo], leidas, dir, { medir, reposRoot: dir });
+  assert.deepStrictEqual(medidos, [71, 72, 73, 74]);
+  const r = reenc([ghRepo], leidas, {});
+  assert.deepStrictEqual(r.encolar.map((e) => e.number), [71], 'sólo el que tiene la constancia de su punta');
+  const linea = (n) => r.esperan.map((e) => e.linea).find((l) => l.includes(`pedido ${n} `)) || '';
+  assert.match(linea(72), /no lo re-encolo porque no sé si le falta la constancia del dueño \(lo medido es de otra punta\)/);
+  assert.match(linea(73), /no lo re-encolo porque cambia controles y le falta la constancia del dueño en esta punta \(scripts\/ci\/x\.sh\)/);
+  assert.match(linea(74), /no lo re-encolo porque no sé si le falta la constancia del dueño \(no pude leer\)/);
+  // quien lee la foto después (el arranque, la coordinadora) toma lo medido; con una punta nueva, ya no vale
+  const otra = SPN().conConstancias([ghRepo], leidasDe(sin(71), sin(73)), dir);
+  assert.deepStrictEqual(reenc([ghRepo], otra, {}).encolar.map((e) => e.number), [71]);
+  const empujado = SPN().conConstancias([ghRepo], leidasDe(sin(71, { sourceCommit: 'nueva' })), dir);
+  assert.deepStrictEqual(reenc([ghRepo], empujado, {}).encolar, [], 'la constancia era de la punta de antes');
+  // sin tiempo en la vuelta, ninguno se da por firmado
+  const conClon = (tope) => { const l = leidasDe(sin(71, { sourceCommit: clon().punta })); SPN().medirConstancias([ghRepo], l, tmp('spn-constancia-'), { reposRoot: clon().repos, tope }); return reenc([ghRepo], l, {}); };
+  assert.deepStrictEqual(conClon(60000).encolar.map((e) => e.number), [71]);
+  assert.deepStrictEqual(conClon(0).encolar, []);
+  assert.match(conClon(0).esperan[0].linea, /no hubo tiempo de medirla/);
+  // la vuelta que sigue empieza por el que no llegó a medirse, después por la medición más vieja, y le pasa lo que ya se
+  // sabía: uno que siempre falla o tarda (el 74) no les saca el lugar a los demás
+  const guardado = path.join(dir, 'control-approvals.json');
+  const g = JSON.parse(fs.readFileSync(guardado, 'utf8'));
+  for (const [n, at] of [[71, '2026-12-19T10:01:00Z'], [73, null], [74, '2026-12-19T10:02:00Z']]) g[`acme/harness#${n}`] = { ...g[`acme/harness#${n}`], at };
+  fs.writeFileSync(guardado, JSON.stringify(g));
+  medidos.length = 0;
+  const previas = [];
+  SPN().medirConstancias([ghRepo], leidasDe(sin(71), sin(73), sin(74)), dir, { reposRoot: dir, medir: (r0, p, o) => { previas.push(o.previa && o.previa.estado); return medir(r0, p); } });
+  assert.deepStrictEqual(medidos, [73, 71, 74]);
+  assert.deepStrictEqual(previas, ['falta', 'firmada', 'no-se-pudo']);
+  const fechas = JSON.parse(fs.readFileSync(guardado, 'utf8'));
+  assert.ok(fechas['acme/harness#74'].at, 'la que se intentó y falló queda fechada');
+  SPN().medirConstancias([ghRepo], leidasDe(sin(71)), dir, { reposRoot: dir, medir, tope: 0 });
+  assert.strictEqual(JSON.parse(fs.readFileSync(guardado, 'utf8'))['acme/harness#71'].at, null, 'la que no llegó a empezar, sin fecha');
+});
+
+test('GreenIdle_WithoutOwnerApproval_NeverSaysReady — el aviso de los que están listos no pide encolarlo', () => {
+  const ahora = Date.parse('2026-12-19T12:00:00Z');
+  const falta = (n) => ({ constancia: { estado: 'falta', punta: `c${n}`, archivos: ['scripts/ci/x.sh'], exige: false } });
+  // el 83 no se midió porque le falta otra cosa: se dice ésa
+  const leidas = leidasDe(verde(81, falta(81)), verde(82), listo(83, { lastQueueDrop: null, mergeStatus: 'UNSTABLE', constancia: undefined }));
+  const previo = SPN().verdesSinEntrar([ghRepo], leidas, {}, ahora - 3600000).estado;
+  const r = SPN().verdesSinEntrar([ghRepo], leidas, previo, ahora);
+  const l = (n) => r.trabados.map((t) => t.linea).find((x) => x.includes(`pedido ${n} `)) || '';
+  assert.match(l(81), /no lo encoles: cambia controles y le falta la constancia del dueño en esta punta/);
+  assert.doesNotMatch(l(81), /gh pr merge|enqueuePullRequest/, 'no da el comando');
+  assert.match(l(82), /gh pr merge 82/, 'el que no la necesita, como siempre');
+  assert.match(l(83), /no lo encoles: no está limpio \(UNSTABLE\)/);
+});
+
 test('Requeue_FromGithubRead_SaysWhyNot — de la lectura de GitHub de punta a punta: caído, empujado después y sin verde', () => {
   const w = mundo([]);
   ponerGh(w, [ghPull(1038, { mergeable_state: 'clean', ci_state: 'PENDING', committed_at: HACE(10),
@@ -924,9 +990,27 @@ test('Requeue_FromGithubRead_SaysWhyNot — de la lectura de GitHub de punta a p
   assert.doesNotMatch(r.out, /pedido 1038 \(harness\) se cayó de la cola/, 'con una punta nueva, la caída ya no es la noticia');
 });
 
+// el clon del repo en la máquina, para que la lectura de fondo mida la constancia del dueño: una base sin inventario de
+// controles no la pide. `punta` es un commit de verdad, el que tienen que llevar los pedidos que se re-encolan
+let clonDeJuguete = null;
+function clon() {
+  if (clonDeJuguete) return clonDeJuguete;
+  const raiz = tmp('spn-clon-');
+  const origen = path.join(raiz, 'origen', 'acme', 'harness');
+  const repos = path.join(raiz, 'repos');
+  fs.mkdirSync(origen, { recursive: true }); fs.mkdirSync(repos);
+  const env = { ...ENV912, GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: mail('x'), GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: mail('x') };
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env }).trim();
+  git(origen, 'init', '-q', '-b', 'main');
+  git(origen, 'commit', '-q', '--allow-empty', '-m', 'base');
+  git(repos, 'clone', '-q', origen, 'harness');
+  clonDeJuguete = { repos, punta: git(origen, 'rev-parse', 'HEAD') };
+  return clonDeJuguete;
+}
+
 function refrescarYa(w) {
   const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
-    TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+    TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TYCON_REPOS_ROOT: clon().repos };
   const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
 }
@@ -934,7 +1018,7 @@ const ghEstado = (w) => JSON.parse(fs.readFileSync(w.ghState, 'utf8'));
 
 test('Requeue_BackgroundReadQueuesOncePerHead — la lectura de fondo lo encola, lo anota y no repite con la misma punta', () => {
   const w = mundo([]);
-  const p = ghPull(1039, { node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
+  const p = ghPull(1039, { head: { ref: 'fix/1039', sha: clon().punta }, node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
     queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: 'cola'.padStart(40, '0'),
       before_parents: ['main'.padStart(40, '0'), 'vieja'.padStart(40, '0')] } });
   ponerGh(w, [p], { user: 'quien' });
@@ -1131,7 +1215,7 @@ test('Requeue_FailedChecksSameHead_NotRequeued — se cayó por pruebas y la pun
     assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(7, { lastQueueDrop: caidaCon({ cause, commit: 'c7' }) })), {}), { encolar: [], esperan: [] }, cause);
   }
   // le empujan una punta nueva: se re-encola, como siempre
-  ponerGh(w, [{ ...pull, head: { ...pull.head, sha: 'f'.repeat(40) }, committed_at: HACE(5) }], { user: 'quien' });
+  ponerGh(w, [{ ...pull, head: { ...pull.head, sha: clon().punta }, committed_at: HACE(5) }], { user: 'quien' });
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'con otra punta se re-encola');
 });
@@ -1150,7 +1234,7 @@ test('Requeue_ConflictOrQueueTimeout_OncePerHead — por choque o porque la cola
   assert.match(r.esperan[0].linea, /pedido 7 \(harness\) quedó fuera de la cola porque choca con main: no lo re-encolo porque no está limpio \(DIRTY\)/);
   // de la lectura de GitHub: la cola venció esperando sus controles (`checks_timed_out`), se re-encola y lo dice
   const w = mundo([]);
-  const punta = 'e'.repeat(40);
+  const punta = clon().punta;
   const pull = ghPull(1365, { node_id: 'PR_kw1365', ci_state: 'SUCCESS', head: { ref: 'fix/1365', sha: punta }, committed_at: HACE(90),
     queue_drop: { kind: 'removed', reason: 'checks_timed_out', at: HACE(30), before_sha: '9'.repeat(40), before_parents: ['1'.repeat(40), punta] } });
   ponerGh(w, [pull], { user: 'quien' });
@@ -1176,8 +1260,8 @@ test('Requeue_DropCommitUnknown_NotGuessedByDates — sin saber con qué punta c
   // de la lectura de GitHub: una salida a mano (sin commit) y un commit de la cola que no es un merge de dos padres
   const w = mundo([]);
   ponerGh(w, [
-    ghPull(1537, { node_id: 'PR_kw1537', ci_state: 'SUCCESS', committed_at: HACE(10), queue_drop: { kind: 'removed', reason: 'manual', at: HACE(30) } }),
-    ghPull(1538, { node_id: 'PR_kw1538', ci_state: 'SUCCESS', committed_at: HACE(10),
+    ghPull(1537, { head: { ref: 'fix/1537', sha: clon().punta }, node_id: 'PR_kw1537', ci_state: 'SUCCESS', committed_at: HACE(10), queue_drop: { kind: 'removed', reason: 'manual', at: HACE(30) } }),
+    ghPull(1538, { head: { ref: 'fix/1538', sha: clon().punta }, node_id: 'PR_kw1538', ci_state: 'SUCCESS', committed_at: HACE(10),
       queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: '7'.repeat(40), before_parents: ['1'.repeat(40)] } }),
   ]);
   refrescarYa(w);
@@ -1890,7 +1974,7 @@ test('Requeue_BackgroundRead_QualityOfTheSameRound @T-1002 — con un hallazgo a
   const dir = stateDir(w.home);
   // la foto anterior decía main en cero
   fs.writeFileSync(path.join(dir, 'main-security-alerts.json'), JSON.stringify({ at: HACE(5), lecturas: {}, calidad: { 'acme/harness': { ok: true, value: [] } } }));
-  const p = ghPull(1039, { node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
+  const p = ghPull(1039, { head: { ref: 'fix/1039', sha: clon().punta }, node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
     queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: 'cola'.padStart(40, '0'),
       before_parents: ['main'.padStart(40, '0'), 'vieja'.padStart(40, '0')] } });
   const hallazgo = { number: 1040, state: 'open', rule: { id: 'js/unused-local-variable', severity: 'note' }, location: { path: 'scripts/tests/owner-window.test.js', start_line: 12 }, created_at: HACE(20) };
