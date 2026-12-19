@@ -14,6 +14,9 @@
 // Un tope opcional tampoco alcanza: si el `timeout` sale de un parámetro desestructurado sin valor por omisión, quien
 // llama puede olvidarlo y el proceso corre sin tope (así era el caso de T-1585). Esa forma cuenta como sin tope.
 //
+// Un atajo de un nombre viejo (los conserva el repo privado hasta su retiro) no se mide: sólo corre su destino, que es el
+// que se mide. Cuenta como atajo el que es idéntico a la plantilla que lo genera (`isGeneratedShim`), no el que lleva la marca.
+//
 // Lo que ya estaba al escribir la prueba queda en PENDIENTES, con su ficha y la cuenta de cada archivo. La lista sólo
 // baja: un archivo que suma una llamada sin tope frena, y uno que ya bajó pide bajar su número (o salir de la lista).
 //
@@ -26,6 +29,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
+const { isGeneratedShim } = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
 const FICHA = 'T-1589';
 
 // archivo → llamadas sin tope que ya estaban (17/12). Se arreglan con FICHA; la cuenta sólo baja.
@@ -140,9 +144,13 @@ function argumentos(src, i) {
   return src.slice(i + 1);
 }
 
-/** Cada lanzamiento del archivo con su clase: 'ok', 'fondo', 'declarado', 'opcional' o 'sin'. */
-function lanzamientos(src) {
+/**
+ * Cada lanzamiento del archivo con su clase: 'ok', 'fondo', 'declarado', 'opcional' o 'sin'. Con `rel` (su ruta en el
+ * repo), un atajo generado no tiene ninguno propio.
+ */
+function lanzamientos(src, rel = null) {
   if (!/child_process/.test(src)) return [];
+  if (rel && isGeneratedShim(rel, src)) return [];
   const renglones = src.split('\n');
   // un parámetro desestructurado con `timeout` sin valor por omisión: `{ …, timeout } = {}`
   const topeOpcional = /\{[^{}]*\btimeout\b(?!\s*[=:])[^{}]*\}\s*=\s*\{\s*\}/.test(src);
@@ -184,13 +192,32 @@ test('ProcessTimeouts_Reader — distingue con tope, de fondo, declarado, opcion
   assert.deepStrictEqual(clases("const proc = require('child_process');\nproc.spawnSync('git', []);\nproc.spawn('x', [], { timeout: 2 });\n"), ['sin', 'ok']);
 });
 
+// 🔴 Falla con: medir los atajos de nombres viejos del repo privado como guiones del arnés (T-1704), o con un archivo que
+// se escapa de la medición por llevar la marca escrita a mano
+test('ProcessTimeouts_Shim — un atajo generado no se mide; uno tocado o en otra ruta, sí', () => {
+  const L = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
+  const raiz = fs.mkdtempSync(path.join(require('os').tmpdir(), 'process-timeouts-'));
+  try {
+    const viejo = 'scripts/ci/guion-viejo.js';
+    fs.mkdirSync(path.join(raiz, 'scripts', 'ci'), { recursive: true });
+    fs.writeFileSync(path.join(raiz, 'scripts', 'ci', 'new-script.js'), '// el destino\n');
+    L.writeShims({ map: { entries: [{ kind: 'file', old: viejo, new: 'scripts/ci/new-script.js', batch: 'X', callers: ['docs', 'machine'] }] }, root: raiz, skillsRoot: raiz });
+    const atajo = fs.readFileSync(path.join(raiz, viejo), 'utf8');
+    assert.match(atajo, /spawnSync\(/, 'el atajo lanza un proceso: sin eso esta prueba no mira nada');
+    assert.deepStrictEqual(lanzamientos(atajo, viejo), []);
+    const clases = (src, rel) => lanzamientos(src, rel).map((l) => l.clase);
+    assert.deepStrictEqual(clases(atajo, 'scripts/ci/otra-ruta/guion.js'), ['sin'], 'en otra ruta no es el atajo que se generó');
+    assert.deepStrictEqual(clases(`${atajo}require('child_process').spawnSync('git', ['x']);\n`, viejo), ['sin', 'sin'], 'tocado a mano, se mide entero');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 test(`ProcessTimeouts_Family — todo proceso de los ganchos y la CI lleva tope (lo de antes, en la lista con ${FICHA})`, () => {
   const archivos = familia();
   assert.ok(archivos.length > 50, `la familia salió con ${archivos.length} archivos: el recorrido no encontró las carpetas`);
   const nuevos = []; const bajaron = []; const hoy = {};
   for (const f of archivos) {
     const rel = path.relative(RAIZ, f).split(path.sep).join('/');
-    const sin = lanzamientos(fs.readFileSync(f, 'utf8')).filter((l) => l.clase === 'sin' || l.clase === 'opcional');
+    const sin = lanzamientos(fs.readFileSync(f, 'utf8'), rel).filter((l) => l.clase === 'sin' || l.clase === 'opcional');
     if (sin.length) hoy[rel] = sin.length;
     const antes = PENDIENTES[rel] || 0;
     if (sin.length > antes) nuevos.push(`${rel}: ${sin.map((l) => `${l.renglon} ${l.funcion}${l.clase === 'opcional' ? ' (tope opcional)' : ''}`).join(', ')}${antes ? ` (la lista admite ${antes})` : ''}`);
