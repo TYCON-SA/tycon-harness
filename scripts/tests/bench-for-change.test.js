@@ -137,6 +137,7 @@ const READERS = {
   'scripts/lib/harness-audit.js': 'una prueba de skills/ (no de scripts/tests/)',
   'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',
   'scripts/lib/test-house-rule.js': 'scripts/tests/fixtures/test-house-baseline*.json (sueltos: disparan)',
+  'scripts/lib/test-machine-rules.js': 'scripts/tests/fixtures/test-machine-baseline*.json (sueltos: disparan)',
   'scripts/setup/harness/layer.js': 'archivos sueltos de scripts/tests/fixtures/ (disparan)',
   'scripts/setup/harness/managed.js': 'scripts/tests/fixtures/harness-managed-pieces.json (suelto: dispara)',
   'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',

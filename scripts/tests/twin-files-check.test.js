@@ -8,6 +8,7 @@
  *
  * 🔴 Falla con: un gemelo tocado solo que pasa sin la marca, un par nuevo que la tabla no cuenta.
  * stable-data: repos de juguete con su propio git en el temporal; sin red.
+ * reloj: se prueba que el tope de reloj corte un git colgado (tope de 2 s; 60 s de margen para una máquina cargada).
  * 0 deps (node:test).
  */
 const test = require('node:test');

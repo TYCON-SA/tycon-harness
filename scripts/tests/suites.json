@@ -7219,6 +7219,18 @@
       "requiere": []
     },
     {
+      "__nota": "Una prueba no depende de la máquina donde corre: no abre un puerto que no es el 0, no usa /tmp ni un nombre fijo en la temporal, no mide el reloj de pared (scripts/lib/test-machine-rules.js). Las que ya existían están en fixtures/test-machine-baseline.json (y, en el repo del equipo, en …baseline.team.json), con su regla, en una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-machine-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El ayudante único de los tiempos de una prueba (scripts/tests/lib/time-budget.js): espera por la condición con un tope en intentos y sale «no medido» al vencer; mide tiempo de procesador. Y el servidor de juguete del ensayo de Windows esperado con él. Sin red ni herramientas de afuera; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/time-budget.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El freno de antes del commit que mira las tres reglas que antes sólo veía la CI pública (2026-10-15): `| grep -q` con pipefail en un .sh, una prueba que depende de un sha o de una hora, y el conteo del catálogo de reglas si el commit toca agents/ o el catálogo. Mira el índice, con repos de juguete; la lógica es la de los módulos que usan grep-q-pipefail, stable-test-data y rules-catalog. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/check-staged-ci-rules.test.js",
