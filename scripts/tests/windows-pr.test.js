@@ -455,6 +455,7 @@ test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suit
     'suites-portables: parte 1 de 8 …',
     '✅ a.test.js (2s)',
     'SUITE-TIMES {"v":1,"wall_ms":61000,"suites":[{"s":"tests/a.test.js","ms":2000,"exit":0},{"s":"tests/b.test.sh","ms":9000,"exit":1}]}',
+    'LEFTOVER-TMP {"tests/a.test.js":3}',
     '',
     'suites-portables: 2 corridas · 1 verdes · 1 rojas · 0 no medidas · 61s con 4 a la vez',
     '❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere`…',
@@ -466,6 +467,9 @@ test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suit
   assert.strictEqual(o.wallMs, 61000);
   assert.deepStrictEqual(o.times.map((t) => t.name), ['b.test.sh', 'a.test.js']);
   assert.deepStrictEqual(o.green, ['a.test.js']);
+  // cuánto dejó cada suite en su carpeta temporal, tal como lo escribió el corredor
+  assert.strictEqual(o.leftover, 'LEFTOVER-TMP {"tests/a.test.js":3}');
+  assert.strictEqual(W.suitesOutcome(out.replace(/LEFTOVER-TMP.*/, '')).leftover, null);
   // la lista de rojas termina donde termina: los renglones del control del árbol que vienen después no son suites
   const conArbol = W.suitesOutcome(`${out}\n❌ suites-portables: una suite cambió skills/…\n   · apareció: /x/skills/y.txt`);
   assert.deepStrictEqual(conArbol.red.map((x) => x.name), ['b.test.sh']);

@@ -1117,8 +1117,8 @@ const ICON = { ok: '✅', finding: '🔴', not_measured: '⚪' };
 // ── las suites (T-1053) ─────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Lo que dejó una parte del corredor de portables: `{ summary, red, times, wallMs }`, o `{ problem }` si no llegó a su
- * renglón final (no corrió, se cortó). `red`: una entrada por suite roja, `{ name, line }`. `times`: los segundos de cada
+ * Lo que dejó una parte del corredor de portables: `{ summary, red, times, wallMs, leftover }`, o `{ problem }` si no
+ * llegó a su renglón final (no corrió, se cortó). `leftover`: el renglón con cuánto dejó cada suite en su carpeta temporal. `red`: una entrada por suite roja, `{ name, line }`. `times`: los segundos de cada
  * suite, del renglón marcado del registro de tiempos (`st.MARK`), de la más lenta a la más rápida.
  */
 function suitesOutcome(out, { mark = '' } = {}) {
@@ -1146,7 +1146,8 @@ function suitesOutcome(out, { mark = '' } = {}) {
     return { name: path.posix.basename(line.split(' ')[0].replace(/\\/g, '/')), line };
   });
   const { green } = partialSuites(out);
-  return { summary: summary.replace(/^suites-portables: /, ''), red, green: green.map((g) => g.name), times, wallMs };
+  const leftover = lines.find((l) => l.startsWith('LEFTOVER-TMP ')) || null;
+  return { summary: summary.replace(/^suites-portables: /, ''), red, green: green.map((g) => g.name), times, wallMs, leftover };
 }
 
 /**
@@ -1237,6 +1238,8 @@ async function scenarioSuites(report, work, { i, n, only }, known = [], { run = 
   const o = suitesOutcome(r.stdout, { mark });
   // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
   for (const x of partialSuites(r.stdout).red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
+  // con este renglón se rehace leftover-tmp-baseline.json: va a la salida del trabajo por lo mismo
+  if (o.leftover) console.log(o.leftover);
   report.suites = { part: `${i}/${n}`, brakes: Boolean(only), wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
   if (r.timedOut) {
     // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
