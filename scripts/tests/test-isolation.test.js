@@ -153,6 +153,16 @@ test('CarpetaDeSuite_SinCarpeta_DiceElMotivo @story-10.33 @ac-10', () => {
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: armar la carpeta con el nombre entero de la suite.
+test('CarpetaDeSuite_NombreLargo_QuedaCorta @story-10.33 @ac-1 — el nombre de la suite no alarga la ruta temporal', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aisla-'));
+  try {
+    const { dir } = LAB.carpetaDeSuite(raiz, 'coordination-notice.test.js');
+    assert.strictEqual(path.dirname(dir), raiz);
+    assert.ok(path.basename(dir).length <= 13, `quedó larga: ${path.basename(dir)}`);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: no contar adentro de las carpetas, no borrar, perdonar con un número menor de la base, o no pedir que
 //    salga una de la base que ya no deja nada.
 test('JuzgarLoQueQueda_CuentaBorraYMiraLaBase @story-10.33 @ac-2 @ac-3', () => {

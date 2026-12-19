@@ -261,9 +261,11 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
 /**
  * Una carpeta temporal nueva para una suite, adentro de `raiz` (la del corredor): `{ dir }`, o `{ problem }` si no se
  * pudo crear. Sin carpeta, la suite no corre (no se le da la de la máquina). `mkdtemp` se inyecta en las pruebas.
+ * Del nombre quedan las primeras letras: la temporal de una Mac ya es larga, y con una ruta de más de 100 caracteres
+ * una suite que mira un mensaje que se corta a un largo fijo sale roja sin motivo.
  */
 function carpetaDeSuite(raiz, nombre, { mkdtemp = fs.mkdtempSync } = {}) {
-  try { return { dir: mkdtemp(path.join(raiz, `${String(nombre).replace(/[^\w.-]+/g, '-')}-`)) }; } catch (e) {
+  try { return { dir: mkdtemp(path.join(raiz, `${String(nombre).replace(/[^\w.-]+/g, '-').slice(0, 6)}-`)) }; } catch (e) {
     return { problem: `no pude crear su carpeta temporal en ${raiz} (${e.code || e.message})` };
   }
 }
