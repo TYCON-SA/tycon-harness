@@ -3011,7 +3011,8 @@ function dondeEstaElPrograma(palabras, delante) {
       n++;
       if (w === 'timeout' || w === 'gtimeout') {
         while (n < palabras.length - 1 && palabras[n] !== null && palabras[n].startsWith('-')) n += ENVOLTORIOS.get(w).has(palabras[n]) ? 2 : 1;
-        if (n < palabras.length - 1 && palabras[n] !== null && /^\d/.test(palabras[n])) n++;   // la duración
+        // la duración (`5`, `.5`, o una que no se sabe: `"$T"`)
+        if (n < palabras.length - 1 && (palabras[n] === null || /^\.?\d/.test(palabras[n]))) n++;
       }
       continue;
     }
@@ -3029,14 +3030,19 @@ function dondeEstaElPrograma(palabras, delante) {
  */
 function quienRecibe(recibe) {
   if (/^\s*__COMPUESTO__\d+__/.test(String(recibe || ''))) return 'done';
-  const todas = String(recibe || '').trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/['"\\]/g, ''));
+  // (partido como el shell: un valor entre comillas con un espacio, `A="b c"`, es una sola palabra; una palabra con
+  // una variable no se sabe y queda null)
+  let items;
+  try { items = lexWords(String(recibe || '').trim()); } catch { return null; }
   const ws = [];
-  for (let j = 0; j < todas.length; j++) {
-    if (/^(?:\d*|&)(?:>>?|<|>&|<&|&>>?)$/.test(todas[j])) { j++; continue; }
-    if (/^(?:\d*|&)(?:>>?|<|>&|<&|&>>?)\S/.test(todas[j])) continue;
-    ws.push(todas[j]);
+  for (let j = 0; j < items.length; j++) {
+    if (items[j].type === 'redir') { if (items[j + 1] && items[j + 1].type === 'word') j++; continue; }
+    const raw = String(items[j].raw);
+    ws.push(/[$`]/.test(raw) && !ASIGNACION.test(raw) ? null : raw.replace(/['"\\]/g, ''));
   }
-  return ws.length ? nombreDePrograma(ws[dondeEstaElPrograma(ws, DELANTE_DEL_QUE_RECIBE)]) : null;
+  if (!ws.length) return null;
+  const k = dondeEstaElPrograma(ws, DELANTE_DEL_QUE_RECIBE);
+  return ws[k] === null ? null : nombreDePrograma(ws[k]);
 }
 
 /**

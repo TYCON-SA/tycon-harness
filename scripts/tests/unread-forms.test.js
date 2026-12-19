@@ -106,7 +106,9 @@ test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () =>
   // el costo: miles de corchetes sin cerrar no hacen esperar al lector ni a la mención del freno de escrituras, que
   // corren en cada comando
   for (const cmd of [`ls a\\b${'['.repeat(40000)}`, `echo [${'\\'.repeat(60)}`, `ls ${'[a '.repeat(20000)}\\x`,
-    `declare -${'n'.repeat(32000)}1 x`, `ls a\\b${'[[:'.repeat(40000)}`, `ls ${'doa-'.repeat(16000)}`, `ls ${'thena.'.repeat(16000)}`]) {
+    `declare -${'n'.repeat(32000)}1 x`, `ls a\\b${'[[:'.repeat(40000)}`,
+    // (del largo justo para que la forma cuadrática de antes pase el tope: 160 KB y 192 KB, unos 4 s cada una)
+    `ls ${'doa-'.repeat(40000)}`, `ls ${'thena.'.repeat(32000)}`]) {
     const t0 = Date.now();
     sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
     require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')).mencionaZona(cmd, { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' });
@@ -330,13 +332,16 @@ test('LeerComando_VariantesDeLaSegundaVuelta_TambienLasNombra @story-10.32 @ac-1
   const formasDe = (cmd) => [...new Set(sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' }).formasSinLeer.map((f) => f.forma))];
   const variantes = {
     'shell-c': ['trap "$X" EXIT', 'ssh h "$X"', 'watch -n1 "$X"', 'bash <(curl -s "$U")', 'tmux new "$X"'],
-    'archivo-intermedio': ['echo "$X" > s.sh; bash s.sh', 'echo "$X" > s.sh; chmod +x s.sh; ./s.sh',
+    'archivo-intermedio': ['echo "$X" > s.sh; bash s.sh', 'echo "$X" > s.sh; chmod +x s.sh; ./s.sh', 'echo "$X" > s.sh; source s.sh',
       'echo "$X" > /tmp/s; timeout 5 bash < /tmp/s', 'echo "$X" > /tmp/s; cat /tmp/s | timeout 5 bash',
       'ls > /tmp/l; cat /tmp/l | 2>/dev/null xargs touch', 'ls > /tmp/l; cat /tmp/l | LC_ALL=C xargs rm',
-      'ls > /tmp/l; sudo -u root xargs rm < /tmp/l', 'ls > /tmp/l; nice -n 5 xargs rm < /tmp/l', 'ls > /tmp/l; env -u X xargs rm < /tmp/l',
+      'ls > /tmp/l; sudo -u root xargs rm < /tmp/l', 'ls > /tmp/l; cat /tmp/l | timeout .5 xargs rm',
+      // un valor entre comillas con un espacio delante del que recibe, y una duración que no se sabe
+      'echo "$X" > l; cat l | A="b c" bash', 'echo "$X" > l; cat l | sudo -u "a b" bash', 'ls > /tmp/l; timeout "$T" xargs rm < /tmp/l', 'ls > /tmp/l; nice -n 5 xargs rm < /tmp/l', 'ls > /tmp/l; env -u X xargs rm < /tmp/l',
       'ls > /tmp/l; xargs -ra /tmp/l rm', 'ls > /tmp/l; xargs -0a /tmp/l rm', 'ls > /tmp/l; xargs -a/tmp/l rm'],
     'grupo-en-tuberia': ['for d in a; do echo $d; done | xargs touch', 'if true; then echo a; fi | xargs touch',
-      'while :; do echo a; break; done 2>/dev/null | xargs touch', 'case x in x) echo a;; esac | xargs touch', 'for d in a; do echo $d; done | bash'],
+      'while :; do echo a; break; done 2>/dev/null | xargs touch', 'case x in x) echo a;; esac | xargs touch', 'for d in a; do echo $d; done | bash',
+      'for f in a; do echo $f; done | A="b c" xargs touch'],
     indirecta: ['read -ru $fd x', 'read -ru"$fd" x', 'mapfile -tu $fd a'],
   };
   for (const [forma, comandos] of Object.entries(variantes)) {
@@ -345,8 +350,14 @@ test('LeerComando_VariantesDeLaSegundaVuelta_TambienLasNombra @story-10.32 @ac-1
   // los gemelos que no son la forma: un bucle hacia un filtro, un envoltorio sin nada raro, la opción `-n1` de xargs
   // (su valor se come la palabra) y un descriptor escrito
   const noSon = ['for f in a b; do echo $f; done | sort', 'nice -n 5 ls', 'timeout 5 ls', 'sudo -u root ls', 'command -v git',
-    'xargs -n1 echo < /dev/null', 'read -ru 3 x', "trap 'rm -f /tmp/x' EXIT", "ssh h 'ls'"];
+    'xargs -n1 echo < /dev/null', 'read -ru 3 x', "trap 'rm -f /tmp/x' EXIT", "ssh h 'ls'",
+    // un envoltorio delante de un filtro que lee el archivo escrito, y una opción con valor que se come la `a`
+    'ls > /tmp/l; timeout 5 grep x < /tmp/l', 'ls > x; xargs -Iax echo < /dev/null',
+    // un guion escrito que corre un intérprete: es código, queda la duda (límite escrito, T-1680)
+    'echo "$X" > p.js; node p.js'];
   for (const cmd of noSon) assert.deepStrictEqual(formasDe(cmd), [], `«${cmd}» no usa una forma sin leer`);
+  // un corrido que puede no ser el escrito (`bash $f` en un bucle): no es archivo intermedio
+  assert.ok(!formasDe('echo "$X" > s.sh; for f in a b; do bash $f; done').includes('archivo-intermedio'), 'el corrido dudoso no es archivo intermedio');
 });
 
 test('WriteGate_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-7', () => {

@@ -38,11 +38,17 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ARGS = process.argv.slice(2);
-// el valor de una opción: la palabra siguiente, salvo que sea otra opción (`--reason --repo x` no tiene motivo)
+// el valor de una opción: la palabra siguiente. Una opción escrita sin su valor (al final, o seguida de otra opción:
+// `--reason --repo x`) es un error a la vista, no un valor ni el de por defecto
 const valueOf = (flag) => {
   const i = ARGS.indexOf(flag);
-  const v = i >= 0 ? ARGS[i + 1] : undefined;
-  return v === undefined || v.startsWith('--') ? null : v;
+  if (i < 0) return null;
+  const v = ARGS[i + 1];
+  if (v === undefined || v.startsWith('--')) {
+    process.stderr.write(`guard-libs-check: ${flag} va sin su valor\n`);
+    process.exit(2);
+  }
+  return v;
 };
 // lo que no es una opción (ni el valor de --repo): el subcomando y la copia
 const CON_VALOR = ['--repo', '--reason', '--until'];

@@ -534,7 +534,8 @@ test('AgujerosViejos — formas de escribir sobre el catálogo que el freno no l
     "printf 'guides/a.md\\n' | xargs rm",
     `printf '${CATALOGO}\\n' | xargs cat`,
     'for x in guides/a.md; do echo $x; done | xargs rm',
-    `for x in ${CATALOGO}; do echo $x; done | xargs wc -l`,
+    // (un lazo hacia xargs es la forma grupo-en-tuberia: con el catálogo nombrado, «no sé» aunque sólo lea; 10.32 A)
+    noSe(`for x in ${CATALOGO}; do echo $x; done | xargs wc -l`),
     noSe(`coproc git ls-files ${DIR}; read -u \${COPROC[0]} y; cat "$y"`),
     'exec 3< <(git ls-files guides); xargs rm <&3',
     `exec 3< <(git ls-files ${DIR}); xargs cat <&3`,
