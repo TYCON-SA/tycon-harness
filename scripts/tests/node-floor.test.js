@@ -90,7 +90,7 @@ test('T7 NodeFloor_SinNodeDelArnes_LineaLegible @story-8.93 @ac-4', (t) => {
 });
 
 // ── T10 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('T10 NodeFloor_FrenoConNodeViejo_SaleDos @story-8.93 @ac-5', (t) => {
+test('T10 NodeFloor_FrenoConNodeViejo_SaleDos @story-8.93 @ac-5', { skip: process.platform === 'win32' && 'en Windows el freno niega en JSON con 0: lo mide NodeFloor_FrenoConNodeViejoEnWindows_NiegaConCero' }, (t) => {
   const H = home(t, { withNode: false });
   const script = path.join(H.base, 'hook.js');
   fs.writeFileSync(script, 'process.exit(0);\n');
@@ -111,6 +111,44 @@ test('T10 NodeFloor_FrenoConNodeViejo_SaleDos @story-8.93 @ac-5', (t) => {
   // otra sesión vuelve a avisar
   const other = spawnSync(process.execPath, [FLOOR, script], { encoding: 'utf8', input: JSON.stringify({ session_id: 'otra' }), env });
   assert.match(other.stderr, /Node 12\.11\.1/);
+});
+
+// En Windows PowerShell cambia el 2 de un freno por 1 y el asistente lo toma como aviso: el piso, con `--gate`, niega
+// con la respuesta «deny» y sale 0. Un hook que no frena sigue igual.
+test('T18 NodeFloor_FrenoConNodeViejoEnWindows_NiegaConCero @story-10.25 @ac-19', (t) => {
+  const H = home(t, { withNode: false });
+  const script = path.join(H.base, 'hook.js');
+  fs.writeFileSync(script, 'process.exit(0);\n');
+  const env = Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1' });
+  // fuera de Windows el proceso cree estar en una: lo dice un módulo que se carga antes que el piso, no una perilla suya
+  const enWindows = path.join(H.base, 'en-windows.js');
+  fs.writeFileSync(enWindows, "Object.defineProperty(process, 'platform', { value: 'win32' });\n");
+  const piso = (...args) => ['--require', enWindows, FLOOR, ...args];
+  const evento = JSON.stringify({ session_id: 'sesion-windows', hook_event_name: 'PreToolUse' });
+  const gate = spawnSync(process.execPath, piso('--gate', script), { encoding: 'utf8', input: evento, env });
+  assert.strictEqual(gate.status, 0, gate.stderr);
+  const out = JSON.parse(gate.stdout);
+  assert.strictEqual(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.strictEqual(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /Node 12\.11\.1: el arnés necesita Node 20 o más/);
+  const plain = spawnSync(process.execPath, piso(script), { encoding: 'utf8', input: evento, env });
+  assert.strictEqual(plain.status, 0);
+  assert.strictEqual(plain.stdout, '', 'sin --gate no hay respuesta «deny»');
+  // las otras salidas de un freno que no corre niegan igual: sin el guion, y con la entrada del evento ilegible
+  const sinGuion = spawnSync(process.execPath, piso('--gate'), { encoding: 'utf8', input: evento, env });
+  assert.strictEqual(sinGuion.status, 0, sinGuion.stderr);
+  assert.match(JSON.parse(sinGuion.stdout).hookSpecificOutput.permissionDecisionReason, /falta el guion/);
+  // una carpeta como entrada: leerla falla (EISDIR). En Windows no se abre una carpeta como archivo
+  if (process.platform !== 'win32') {
+    const carpeta = fs.openSync(H.base, 'r');
+    t.after(() => fs.closeSync(carpeta));
+    const ilegible = spawnSync(process.execPath, piso('--gate', script), { encoding: 'utf8', stdio: [carpeta, 'pipe', 'pipe'], env });
+    assert.strictEqual(ilegible.status, 0, ilegible.stderr);
+    assert.match(JSON.parse(ilegible.stdout).hookSpecificOutput.permissionDecisionReason, /no pude leer la entrada del evento/);
+  }
+  // el gemelo, sin la precarga: en una Windows de verdad niega igual con 0; en otro sistema vuelve al 2
+  const comoEs = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', input: evento, env });
+  assert.strictEqual(comoEs.status, process.platform === 'win32' ? 0 : 2);
 });
 
 // ── T10 (bordes: señal, bucle, versión falsa, sin sesión) ───────────────────────────────────────────────────────────
