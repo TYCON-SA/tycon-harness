@@ -7,8 +7,9 @@
  *   T-783  la sesión relanzada con otro id cuenta la vuelta lanzada con el id anterior (las sesiones del marcador)
  *          · una vuelta de otra historia, de antes de que arrancara la ejecución, no cuenta
  *          · un registro de la cadena que no se puede leer: falla cerrado y lo dice
- *   T-880  `adopt-session` de una sesión que sólo tenía un camino corto lo adopta: la firma del dueño sigue valiendo y
- *          no pide otra; con la sesión vieja viva, o con un camino corto propio abierto, no adopta
+ *   T-880  el camino corto de una sesión que terminó lo toma la que sigue su trabajo (adhoc-take.js, @story-10.34): la
+ *          firma del dueño sigue valiendo y no pide otra; con la sesión vieja viva, o con un camino corto propio
+ *          abierto, no lo toma. `adopt-session`, `adhoc adopt` y `adhoc successor` ya no lo pasan
  *   T-756  el camino corto pedido con `--repo` de otra carpeta anota esa carpeta, no la de quien lo pidió
  *   T-891  el gancho de lanzamientos ve la vuelta partida (la sella y anota el lanzamiento en el registro de críticos), y
  *          el cruce de críticos cuenta todas las sesiones de la ejecución
@@ -161,119 +162,93 @@ function conCamino(sid, { vivo = false, registro = true, conversacion = false, h
   return { home, estado, carril, marker };
 }
 
+// La toma por la clave, en proceso, con la vida de la casa de juguete: lo que hacía `adhoc adopt` lo hace ahora la toma
+// (adhoc-take.js, @story-10.34), con las mismas reglas de vida
+const toma = require(path.join(SCRIPTS, 'lib', 'adhoc-take.js'));
+const { liveness } = require(path.join(SCRIPTS, 'lib', 'session-liveness.js'));
+const tomarPorLaClave = (C, propio, viejo) => toma.tomarTrabajo({ stateDir: C.estado, propio, viejo, via: 'clave',
+  vida: (s) => liveness(s, { home: C.home }),
+  deClaude: (s) => fs.existsSync(path.join(C.home, '.claude', 'projects', '-r', `${s}.jsonl`)) });
+
 // 🔴 Falla con: adopt-session buscaba sólo el marcador de una historia y decía que no existía; la sesión que retomaba
-// tenía que pedir un camino corto nuevo, con otro click del dueño (T-880)
-test('T5 AdoptSession_AdoptaElCaminoCorto_SinOtraFirma (T-880)', () => {
+// tenía que pedir un camino corto nuevo, con otro click del dueño (T-880). Ahora la que sigue el trabajo lo toma sola
+test('T5 TomaDelCaminoCorto_SinOtraFirma (T-880, @story-10.34)', () => {
   const C = conCamino('s-880-a');
-  const r = C.marker('s-880-b', ['adopt-session', 's-880-a']);
-  assert.strictEqual(r.status, 0, salida(r));
+  const r = tomarPorLaClave(C, 's-880-b', 's-880-a');
+  assert.strictEqual(r.codigo, 0, r.motivo);
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880-a.json')), 'la sesión vieja queda sin el camino corto');
   const nuevo = JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880-b.json'), 'utf8'));
   assert.strictEqual(nuevo.adoptedFrom, 's-880-a');
   assert.deepStrictEqual(nuevo.allowedFiles, C.carril.allowedFiles);
-  // la firma del dueño era para la sesión vieja y sigue valiendo para la que adoptó
-  assert.ok(io.adhocFirmado(C.estado, 's-880-b', nuevo), 'la firma del carril adoptado vale');
+  // la firma del dueño era para la sesión vieja y sigue valiendo para la que tomó
+  assert.ok(io.adhocFirmado(C.estado, 's-880-b', nuevo), 'la firma del carril tomado vale');
   // la firma no se transfiere a un carril que no dice de quién viene
   assert.strictEqual(io.adhocFirmado(C.estado, 's-880-b', { ...nuevo, adoptedFrom: undefined, sesionesAnteriores: undefined }), null);
 });
 
-test('T6 AdoptSession_CaminoCortoDeUnaSesionViva_NoAdopta (T-880)', () => {
+// adopt-session sobre un camino corto ya no adopta: dice que lo toma sola la sesión que sigue el trabajo
+test('T5b AdoptSession_DeUnCaminoCorto_DiceQueLoTomaSola (@story-10.34)', () => {
+  const C = conCamino('s-880z-a');
+  const r = C.marker('s-880z-b', ['adopt-session', 's-880z-a']);
+  assert.strictEqual(r.status, 2, salida(r));
+  assert.match(r.stderr, /lo toma sola con adhoc get/);
+  assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880z-a.json')));
+});
+
+test('T6 Toma_CaminoCortoDeUnaSesionViva_NoToma (T-880)', () => {
   const C = conCamino('s-880v-a', { vivo: true });
-  const r = C.marker('s-880v-b', ['adopt-session', 's-880v-a']);
-  assert.notStrictEqual(r.status, 0, salida(r));
-  assert.match(salida(r), /viva/);
+  const r = tomarPorLaClave(C, 's-880v-b', 's-880v-a');
+  assert.notStrictEqual(r.codigo, 0);
+  assert.match(r.motivo, /viva/);
   assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880v-a.json')), 'no se tocó el de la sesión viva');
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880v-b.json')));
 });
 
-test('T7 AdoptSession_ConCaminoCortoPropioAbierto_NoAdopta (T-880)', () => {
+test('T7 Toma_ConCaminoCortoPropioAbierto_NoToma (T-880)', () => {
   const C = conCamino('s-880p-a');
   const propio = { ...C.carril, reason: 'el propio, abierto' };
   fs.writeFileSync(path.join(C.estado, 'adhoc', 's-880p-b.json'), JSON.stringify(propio));
-  const r = C.marker('s-880p-b', ['adopt-session', 's-880p-a']);
-  assert.notStrictEqual(r.status, 0, salida(r));
+  const r = tomarPorLaClave(C, 's-880p-b', 's-880p-a');
+  assert.notStrictEqual(r.codigo, 0);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880p-b.json'), 'utf8')).reason, 'el propio, abierto');
   assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880p-a.json')));
 });
 
-test('T7b AdoptSession_SinRegistroNiConversacionDeClaude_NoAdopta (T-880) — puede ser de Codex, viva', () => {
+test('T7b Toma_SinRegistroNiConversacionDeClaude_NoToma (T-880) — puede ser de Codex, viva', () => {
   const C = conCamino('s-880c-a', { registro: false });
-  const r = C.marker('s-880c-b', ['adopt-session', 's-880c-a']);
-  assert.notStrictEqual(r.status, 0, salida(r));
-  assert.match(salida(r), /Codex/);
+  const r = tomarPorLaClave(C, 's-880c-b', 's-880c-a');
+  assert.notStrictEqual(r.codigo, 0);
+  assert.match(r.motivo, /Codex/);
   assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880c-a.json')));
 });
 
-test('T7c AdoptSession_SinRegistroConConversacionDeClaude_Adopta (T-880) — la sesión de Claude que terminó', () => {
+test('T7c Toma_SinRegistroConConversacionDeClaude_Toma (T-880) — la sesión de Claude que terminó', () => {
   const C = conCamino('s-880t-a', { registro: false, conversacion: true });
-  const r = C.marker('s-880t-b', ['adopt-session', 's-880t-a']);
-  assert.strictEqual(r.status, 0, salida(r));
+  const r = tomarPorLaClave(C, 's-880t-b', 's-880t-a');
+  assert.strictEqual(r.codigo, 0, r.motivo);
   assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880t-b.json')));
 });
 
 // 🔴 Falla con: adoptar leía el carril crudo y le ponía la hora de ahora: un carril vencido, firmado hace días, volvía a
 // abrir el portón sin un click nuevo
-test('T7d AdoptSession_CaminoCortoVencido_NoLoRevive (T-880)', () => {
+test('T7d Toma_CaminoCortoVencido_NoLoRevive (T-880)', () => {
   const C = conCamino('s-880x-a', { hora: '2026-01-01T00:00:00.000Z' });
-  const r = C.marker('s-880x-b', ['adopt-session', 's-880x-a']);
-  assert.notStrictEqual(r.status, 0, salida(r));
-  assert.match(salida(r), /venció/);
+  const r = tomarPorLaClave(C, 's-880x-b', 's-880x-a');
+  assert.notStrictEqual(r.codigo, 0);
+  assert.match(r.motivo, /venció/);
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc', 's-880x-b.json')));
 });
 
-// ── T-880: la sucesora que nombra la coordinadora ────────────────────────────────────────────────────────────────────
-// Sin coordinadora viva, la sesión adopta sola como antes, y su nombre queda en el carril y en el registro de la adopción
-test('T7e AdoptSession_SinCoordinadora_AnotaLaSucesora (T-880)', () => {
-  const C = conCamino('s-880s-a');
-  const r = C.marker('s-880s-b', ['adhoc', 'adopt', 's-880s-a']);
-  assert.strictEqual(r.status, 0, salida(r));
-  const nuevo = JSON.parse(fs.readFileSync(path.join(C.estado, 'adhoc', 's-880s-b.json'), 'utf8'));
-  assert.strictEqual(nuevo.sucesora, 's-880s-b');
-  assert.strictEqual(nuevo.nombradaPor, undefined, 'sin coordinadora, nadie la nombró');
-  const adopcion = lineasDe(path.join(C.estado, 'adhoc.log')).find((d) => d.kind === 'ADHOC_ADOPT');
-  assert.deepStrictEqual([adopcion.sucesora, adopcion.nombradaPor], ['s-880s-b', null]);
-  const enGates = lineasDe(path.join(C.estado, 'gates.log')).find((d) => d.name === 'adopt-session');
-  assert.strictEqual(enGates.sucesora, 's-880s-b');
-});
-
-// 🔴 Falla con: con una coordinadora viva, cualquier sesión adoptaba el camino corto de la que se quedó sin contexto; la
-// decisión es que lo adopte la sucesora que ella nombra
-test('T7f SucesoraQueAdopta_ConCoordinadora_SoloLaNombrada (T-880)', () => {
-  const adhoc = require(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'));
-  const d = { de: 'vieja', a: 'nueva', nombradaPor: 'coord', firma: '2026-12-12T10:00:00.000Z' };
-  const carril = { firmadaEn: '2026-12-12T10:00:00.000Z' };
-  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: null }, designacion: null, propio: 'nueva', viejo: 'vieja', carril }), { designacion: null }, 'sin coordinadora, adopta sola');
-  assert.deepStrictEqual(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril }), { designacion: d });
-  assert.ok(adhoc.sucesoraQueAdopta({ coord: { sid: 'coord' }, designacion: d, propio: 'nueva', viejo: 'vieja', carril: { firmadaEn: '2026-12-12T11:00:00.000Z' } }).motivo,
-    'otro carril de la misma sesión, con otra firma, pide otra designación');
-  for (const [que, o] of [
-    ['sin designación', { coord: { sid: 'coord' }, designacion: null, propio: 'nueva', viejo: 'vieja' }],
-    ['nombró a otra', { coord: { sid: 'coord' }, designacion: { ...d, a: 'otra' }, propio: 'nueva', viejo: 'vieja' }],
-    ['de otra sesión vieja', { coord: { sid: 'coord' }, designacion: { ...d, de: 'otra' }, propio: 'nueva', viejo: 'vieja' }],
-    ['la nombró otra coordinadora', { coord: { sid: 'coord2' }, designacion: d, propio: 'nueva', viejo: 'vieja' }],
-    ['sin saber si hay coordinadora', { coord: { error: 'x' }, designacion: d, propio: 'nueva', viejo: 'vieja' }],
-  ]) assert.ok(adhoc.sucesoraQueAdopta(o).motivo, que);
-});
-
-test('T7g AdhocSuccessor_SinSerLaCoordinadora_NoNombra (T-880)', () => {
+// `adhoc adopt` y `adhoc successor` ya no existen: salen 2 y no anotan nada
+test('T7g AdhocAdoptYSuccessor_YaNoExisten (@story-10.34)', () => {
   const C = conCamino('s-880n-a');
-  const r = C.marker('s-880n-b', ['adhoc', 'successor', JSON.stringify({ de: 's-880n-a', a: 's-880n-b' })]);
-  assert.strictEqual(r.status, 1, salida(r));
-  assert.match(r.stderr, /la nombra la coordinadora/);
+  for (const args of [['adhoc', 'successor', JSON.stringify({ de: 's-880n-a', a: 's-880n-b' })], ['adhoc', 'adopt', 's-880n-a']]) {
+    const r = C.marker('s-880n-b', args);
+    assert.strictEqual(r.status, 2, salida(r));
+    assert.match(r.stderr, /ya no existe/);
+  }
   assert.ok(!fs.existsSync(path.join(C.estado, 'adhoc-successors')), 'no anotó nada');
-  const mal = C.marker('s-880n-b', ['adhoc', 'successor', '{"de":"s-880n-a"}']);
-  assert.strictEqual(mal.status, 2, salida(mal));
-});
-
-// una designación que quedó de antes no sirve para otra adopción: la adopción sin coordinadora también la borra
-test('T7h AdoptSession_SinCoordinadora_BorraLaDesignacionVieja (T-880)', () => {
-  const C = conCamino('s-880d-a');
-  const f = path.join(C.estado, 'adhoc-successors', 's-880d-a.json');
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify({ de: 's-880d-a', a: 'otra', nombradaPor: 'coord', firma: 'x' }));
-  const r = C.marker('s-880d-b', ['adhoc', 'adopt', 's-880d-a']);
-  assert.strictEqual(r.status, 0, salida(r));
-  assert.ok(!fs.existsSync(f), 'la designación vieja no queda');
+  assert.ok(fs.existsSync(path.join(C.estado, 'adhoc', 's-880n-a.json')));
 });
 
 // 🔴 Lo que confirmó el pase de T-880: con el registro de la designación ilegible, la coordinadora se tomaba como «no hay»

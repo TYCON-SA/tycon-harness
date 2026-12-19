@@ -1131,8 +1131,21 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
   return { firmadaEn: ahora, ...(previas ? { ampliaciones: previas } : {}) };
 }
 
+/**
+ * ¿La carpeta de la lista de otra sesión sigue siendo `antes`? El guion la resuelve una vez para armar la lista; si
+ * después de la firma la misma pregunta da otra carpeta (la sesión se movió mientras el dueño miraba el cuadro), lo que
+ * abriría no es lo que se firmó. `{ ok: true }`, o `{ problema }`. Con `--repo`, o para la propia sesión, la carpeta no
+ * depende de otra sesión y no cambia (T-1629).
+ */
+function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = null, casa = os.homedir() } = {}) {
+  if ((repo !== null && repo !== undefined) || !forSession || forSession === sesion) return { ok: true };
+  const ahora = carpetaDeLaLista({ repo, forSession, sesion, cwd, casa });
+  if (ahora.carpeta && antes && path.resolve(ahora.carpeta) === path.resolve(antes)) return { ok: true };
+  return { problema: `la carpeta de la sesión ${forSession} cambió entre la firma y la corrida (se firmó con ${antes}; ahora ${ahora.carpeta || ahora.problema})` };
+}
+
 module.exports = {
-  ampliacionSinFirma, camposDeLaFirma,
+  ampliacionSinFirma, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
