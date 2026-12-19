@@ -155,21 +155,21 @@ jobs:
           done
           grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
           echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
-      # shellcheck con la versión de build/shellcheck/version (otra cuenta distinto) y su suma, y la imagen oficial de
-      # bash 3.2 por su huella: los usan el paso shell de public-ci.sh (en checks), que no usa la red, y la prueba de
-      # shell-check (en las partes de suites), que sin ellos deja sus casos pendientes
+      # shellcheck con la versión de build/shellcheck/version (otra cuenta distinto), el binario de la página de versiones
+      # del proyecto fijado por su suma, y la imagen oficial de bash 3.2 por su huella: los usan el paso shell de
+      # public-ci.sh (en checks), que no usa la red, y la prueba de shell-check (en las partes de suites), que sin ellos
+      # deja sus casos pendientes
       - name: Shellcheck y bash 3.2, con las versiones fijas
         if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')
         run: |
           mkdir -p "${RUNNER_TEMP}/shellcheck"
           for intento in 1 2 3; do
-            docker pull koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 && docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break
-            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar las imágenes de shellcheck y de bash 3.2"; exit 1; fi
+            curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.tar.xz" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" && docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break
+            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shellcheck ni la imagen de bash 3.2"; exit 1; fi
             sleep $((intento * 20))
           done
-          docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
-          docker cp shellcheck-fijo:/bin/shellcheck "${RUNNER_TEMP}/shellcheck/shellcheck"
-          docker rm shellcheck-fijo
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  ${RUNNER_TEMP}/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "${RUNNER_TEMP}/shellcheck.tar.xz" -C "${RUNNER_TEMP}/shellcheck" --strip-components=1 shellcheck-v0.12.0/shellcheck
           echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"
       - name: Los pasos de la CI pública que le tocan a esta parte
         env:

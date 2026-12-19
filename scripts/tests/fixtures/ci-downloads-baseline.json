@@ -35,15 +35,9 @@
   "imagenes": [
     {
       "archivo": ".github/workflows/ci.yml",
-      "cuantas": 3,
-      "motivo": "el paso de shellcheck y bash 3.2, con sus tres intentos. koalaman/shellcheck (el pull y el create que saca el binario) no tiene copia en public.ecr.aws ni en ghcr.io (comprobado el 2026-12-19): sale cuando shellcheck baje de su publicación en GitHub con su suma. bash:3.2 sí tiene copia con la misma huella (public.ecr.aws/docker/library/bash), pero scripts/ci/public-ci.sh de la base la pide por este nombre con --pull never: se muda cambiando public-ci.sh en un pedido y el ci.yml en el siguiente (T-1706)"
+      "cuantas": 1,
+      "motivo": "el pull de bash:3.2, con sus tres intentos. Tiene copia con la misma huella (public.ecr.aws/docker/library/bash), pero el public-ci.sh de la base que corre en la CI la pedía por este nombre con --pull never: desde T-1706 acepta los dos, y el pedido siguiente baja la copia y saca esta entrada"
     }
   ],
-  "no_seguidas": [
-    {
-      "archivo": "scripts/tests/clean-machine.test.sh",
-      "cuantas": 2,
-      "motivo": "run_scenario recibe la imagen como parámetro de la función ($3): son las imágenes que la misma prueba arma con docker build, pero el texto no se puede seguir hasta ahí"
-    }
-  ]
+  "no_seguidas": []
 }
