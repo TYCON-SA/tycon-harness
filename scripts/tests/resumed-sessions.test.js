@@ -71,6 +71,31 @@ test('Retomadas_DatosQueFaltan_NoSeAnotan (@story-10.34)', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: con el registro de más de 256 KB, si el corte de la cola caía justo al principio de un renglón, ese
+// renglón entero se descartaba como cortado, y la retomada que anotaba no existía (pase adversarial, orden)
+test('Retomadas_ColaCortadaEnElBorde_NoPierdeUnRenglonEntero (@story-10.34)', () => {
+  const dir = estado();
+  try {
+    const f = path.join(dir, 'coordination', 'resumed.jsonl');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const fila = (de, a) => {
+      const base = JSON.stringify({ de, a, por: 'C', cwd: '/x', ts: '2026-12-19T00:00:00Z', r: '' });
+      return `${JSON.stringify({ de, a, por: 'C', cwd: '/x', ts: '2026-12-19T00:00:00Z', r: 'x'.repeat(127 - base.length) })}\n`;
+    };
+    const una = fila('A000', 'B000');
+    assert.strictEqual(Buffer.byteLength(una), 128);
+    // 2053 renglones de 128 bytes: la cola de 256 KB empieza justo en el renglón 6, que es el que importa
+    const filas = [];
+    for (let i = 0; i < 2053; i += 1) filas.push(i === 5 ? fila('VIEJA000', 'NUEVA000') : fila(`R${String(i).padStart(4, '0')}`, `S${String(i).padStart(4, '0')}`));
+    fs.writeFileSync(f, filas.join(''));
+    assert.strictEqual(R.leer(dir).length, 2048);
+    assert.strictEqual(R.retomadaDe(dir, 'NUEVA000'), 'VIEJA000');
+    // cortada a mitad de un renglón (el último, un byte más largo, corre el corte), ése sí se descarta
+    fs.writeFileSync(f, `${filas.join('')}${fila('ULTI0000', 'ULTI0001').replace('"}\n', 'x"}\n')}`);
+    assert.strictEqual(R.leer(dir).length, 2047);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // 🔴 Falla con: un registro que está y no se puede leer se tomaba como «no hubo retomadas», sin rastro: la reserva
 // quedaba a nombre de la sesión parada y la retomada sin su camino corto
 test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {

@@ -318,6 +318,69 @@ test('Toma_FallaAMitad_VuelveAtrasYLoDice (@story-10.34)', { skip: process.platf
   assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_FAILED' && l.de === 's1034fa'), 'queda anotado');
 });
 
+// 🔴 Falla con: cortada la toma S1 → S2 y relanzada S2 como S3, la que tomaba S3 nunca terminaba la de S1, y el carril de
+// S1 se podía volver a tomar por la clave con la firma vieja, sin un click nuevo (pase adversarial, recorrido de la historia)
+test('TomaCortadaYRelanzada_LaTerminaLaUltima_YNadieMasTomaElViejo (@story-10.34 @ac-6)', () => {
+  const T = trabajo('s1034hca');
+  const toma = require('../lib/adhoc-take.js');
+  const R = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'resumed-sessions.js'));
+  fs.writeFileSync(T.archivo('s1034hcb'), JSON.stringify({ ...T.leerCarril('s1034hca'), adoptedFrom: 's1034hca', adoptedAt: new Date().toISOString() }));
+  R.anotarRetomada(T.state, { de: 's1034hca', a: 's1034hcb' });
+  R.anotarRetomada(T.state, { de: 's1034hcb', a: 's1034hcc' });
+  const r = toma.tomarPorLaCadena(T.state, 's1034hcc');
+  assert.ok(r && r.tomado, JSON.stringify(r));
+  // mientras queda el de S1, ya es de S3: nadie lo toma por la clave
+  if (fs.existsSync(T.archivo('s1034hca'))) assert.strictEqual(toma.tomadoPor(T.state, 's1034hca', T.leerCarril('s1034hca')), 's1034hcc');
+  // la próxima lectura de S3 termina la toma cortada de S1
+  assert.strictEqual(toma.tomarPorLaCadena(T.state, 's1034hcc'), null);
+  assert.ok(!fs.existsSync(T.archivo('s1034hca')), 'el de S1 no queda para tomar con su firma vieja');
+  assert.ok(fs.existsSync(path.join(T.state, 'adhoc', 's1034hcc-pase', 'resultado.json')), 'la carpeta del pase llegó a S3');
+});
+
+// 🔴 Falla con: con la toma en curso (el carril nuevo escrito y el viejo todavía sin borrar), otra lectura la daba por
+// cortada y la terminaba en paralelo (pase adversarial, contratos)
+test('TomaEnCurso_ConSuCandadoVivo_NoSeDaPorCortada (@story-10.34 @ac-6)', () => {
+  const T = trabajo('s1034eca');
+  const toma = require('../lib/adhoc-take.js');
+  fs.writeFileSync(T.archivo('s1034ecb'), JSON.stringify({ ...T.leerCarril('s1034eca'), adoptedFrom: 's1034eca', adoptedAt: new Date().toISOString() }));
+  fs.writeFileSync(toma.candadoDe(T.state, 's1034eca'), JSON.stringify({ pid: process.pid, hora: new Date().toISOString(), de: 's1034eca', a: 's1034ecb' }));
+  assert.strictEqual(toma.terminarTomaCortada(T.state, 's1034ecb'), false);
+  assert.ok(fs.existsSync(T.archivo('s1034eca')), 'la toma en curso la termina quien la empezó');
+  assert.ok(fs.existsSync(path.join(T.state, 'adhoc', 's1034eca-pase')));
+  // sin el candado, sí está cortada
+  fs.unlinkSync(toma.candadoDe(T.state, 's1034eca'));
+  assert.strictEqual(toma.terminarTomaCortada(T.state, 's1034ecb'), true);
+  assert.ok(!fs.existsSync(T.archivo('s1034eca')));
+});
+
+// 🔴 Falla con: el carril que volvía a la sesión que lo abrió (S1 → S2 → S1) la sacaba de su historia, y la constancia
+// del salteo del pase cambiaba de nombre (pase adversarial, orden y contratos)
+test('CarrilQueVuelveAQuienLoAbrio_SiguieNombradoPorElla (@story-10.34 @ac-9)', () => {
+  const T = trabajo('s1034vaa');
+  const toma = require('../lib/adhoc-take.js');
+  assert.strictEqual(toma.tomarTrabajo({ stateDir: T.state, propio: 's1034vab', viejo: 's1034vaa', via: 'cadena' }).codigo, 0);
+  assert.strictEqual(toma.sesionQueAbrio(T.leerCarril('s1034vab'), 's1034vab'), 's1034vaa');
+  const vuelta = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034vaa', viejo: 's1034vab', via: 'cadena' });
+  assert.strictEqual(vuelta.codigo, 0, vuelta.motivo);
+  assert.strictEqual(toma.sesionQueAbrio(T.leerCarril('s1034vaa'), 's1034vaa'), 's1034vaa');
+  // y con una tercera en el medio (S1 → S2 → S3 → S1), también
+  assert.strictEqual(toma.tomarTrabajo({ stateDir: T.state, propio: 's1034vac', viejo: 's1034vaa', via: 'cadena' }).codigo, 0);
+  assert.strictEqual(toma.tomarTrabajo({ stateDir: T.state, propio: 's1034vaa', viejo: 's1034vac', via: 'cadena' }).codigo, 0);
+  assert.strictEqual(toma.sesionQueAbrio(T.leerCarril('s1034vaa'), 's1034vaa'), 's1034vaa');
+});
+
+// 🔴 Falla con: adhoc get contaba como dos caminos cortos el de una sesión viva y el de una terminada, y no tomaba
+// ninguno; adhoc set, con la misma copia, decía que había uno para tomar (pase adversarial, falsos positivos)
+test('DosCarrilesUnoVivo_GetTomaElQueSePuede_ComoSet (@story-10.34 @ac-7)', () => {
+  const T = trabajo('s1034dva');
+  fs.writeFileSync(T.archivo('s1034dvb'), JSON.stringify({ ...T.leerCarril('s1034dva'), reason: 'el de la sesión viva', declaredAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(T.home, '.claude', 'sessions', '2.json'), JSON.stringify({ sessionId: 's1034dvb', pid: process.pid }));
+  const r = T.como('s1034dvc', ['adhoc', 'get']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.strictEqual(T.leerCarril('s1034dvc').adoptedFrom, 's1034dva', 'toma el de la sesión terminada');
+  assert.ok(fs.existsSync(T.archivo('s1034dvb')), 'el de la viva sigue suyo');
+});
+
 // 🔴 Falla con: la toma cortada que no se podía terminar quedaba a medias sin que nadie lo supiera
 test('TomaCortada_NoSePuedeTerminar_LoDice (@story-10.34)', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'sin permisos de carpeta que frenen el renombre' : false }, () => {
   const T = trabajo('s1034tca');

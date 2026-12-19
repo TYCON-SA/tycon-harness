@@ -333,8 +333,12 @@ function tomarAlLeer({ conClave = true } = {}) {
   if (!t.clave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
   const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave: t.clave, trabajoDe, vida: sessionLiveness });
   if (!candidatos.length) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
-  if (candidatos.length > 1) return { motivo: `tu trabajo (${t.rama}) tiene más de un camino corto, de ${candidatos.map(toma.quienLoLleva).join(' y de ')}: no tomo ninguno; cerrá el que sobra con adhoc clear-orphan <sesión>` };
-  const [c] = candidatos;
+  // se cuentan los que se pueden tomar, como en adhoc set (paraTomar): el de una sesión viva sigue siendo suyo
+  const negativa = (c) => toma.negativaDeVida(c.sid, { vida: sessionLiveness, deClaude: conversacionDeClaude });
+  const tomables = candidatos.filter((c) => !negativa(c));
+  if (tomables.length > 1) return { motivo: `tu trabajo (${t.rama}) tiene más de un camino corto, de ${tomables.map(toma.quienLoLleva).join(' y de ')}: no tomo ninguno; cerrá el que sobra con adhoc clear-orphan <sesión>` };
+  if (!tomables.length) return { motivo: `el camino corto de tu trabajo lo lleva ${toma.quienLoLleva(candidatos[0])}: ${negativa(candidatos[0])}` };
+  const [c] = tomables;
   const r = toma.tomarTrabajo({ stateDir: STATE_DIR, propio: PROPIA, viejo: c.sid, via: 'clave', vida: sessionLiveness, deClaude: conversacionDeClaude, trabajo: c.migrar, avisar: avisarDeLaToma });
   if (r.codigo === 0) return { tomado: r.carril, via: 'clave' };
   return { motivo: `el camino corto de tu trabajo lo lleva ${toma.quienLoLleva(c)}: ${r.motivo}` };

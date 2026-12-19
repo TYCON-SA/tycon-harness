@@ -45,11 +45,13 @@ function leer(stateDir) {
     const fd = fs.openSync(f, 'r');
     try {
       const n = Math.min(size, COLA_BYTES);
-      const buf = Buffer.alloc(n);
-      fs.readSync(fd, buf, 0, n, size - n);
-      txt = buf.toString('utf8');
+      // con la cola cortada se lee también el byte de antes: si es un salto de línea, la primera línea está entera
+      const extra = n < size ? 1 : 0;
+      const buf = Buffer.alloc(n + extra);
+      fs.readSync(fd, buf, 0, n + extra, size - n - extra);
+      txt = buf.toString('utf8', extra);
       // cortada por la mitad, la primera línea no se entiende: se descarta
-      if (n < size) txt = txt.slice(txt.indexOf('\n') + 1);
+      if (extra && buf[0] !== 0x0a) txt = txt.slice(txt.indexOf('\n') + 1);
     } finally { fs.closeSync(fd); }
   } catch (e) {
     if (e && e.code === 'ENOENT') return [];

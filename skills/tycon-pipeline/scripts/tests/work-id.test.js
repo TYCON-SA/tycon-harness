@@ -101,17 +101,45 @@ test('GitQueNoContesta_NoMedido (@story-10.34 @ac-17 T20): git que no contesta e
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: una copia cuya carpeta de git no se llama `.git` (--separate-git-dir, un submódulo) contaba como «fuera
+// de un repo» y abría el carril sin clave; una etiqueta con el nombre de la rama daba la rama «heads/<rama>» (pase adversarial)
+test('CopiaConGitAparte_YEtiquetaConElNombreDeLaRama_MismoTrabajo (@story-10.34 @ac-5)', () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'work-id-sep-')));
+  try {
+    const copia = path.join(base, 'copia');
+    const gitAparte = path.join(base, 'git-aparte');
+    fs.mkdirSync(copia);
+    assert.strictEqual(gitReal(copia, ['init', '-q', '--template=', '-b', 'feat/x', `--separate-git-dir=${gitAparte}`]).status, 0);
+    fs.writeFileSync(path.join(copia, 'a.txt'), 'a\n');
+    gitReal(copia, ['add', '.']);
+    assert.strictEqual(gitReal(copia, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'base']).status, 0);
+    const t = trabajoDe(copia);
+    assert.ok(t.clave && !t.fuera, JSON.stringify(t));
+    assert.strictEqual(t.rama, 'feat/x');
+    // una etiqueta que se llama igual que la rama no cambia la rama ni la clave
+    assert.strictEqual(gitReal(copia, ['tag', 'feat/x']).status, 0);
+    const conEtiqueta = trabajoDe(copia);
+    assert.strictEqual(conEtiqueta.rama, 'feat/x', JSON.stringify(conEtiqueta));
+    assert.strictEqual(conEtiqueta.clave, t.clave);
+    // un repo pelado sí está fuera: no hay copia donde trabajar
+    const pelado = path.join(base, 'pelado.git');
+    assert.strictEqual(gitReal(base, ['init', '-q', '--bare', pelado]).status, 0);
+    const p = trabajoDe(pelado);
+    assert.ok(!p.clave && !p.noMedido, JSON.stringify(p));
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
 test('Windows_TresFormasDeLaRuta_UnSoloTrabajo (@story-10.34 @ac-19 T22)', () => {
   const claves = ['D:\\a', 'D:/a', '/d/a', 'd:\\A\\'].map((forma) => {
     const git = (dir, args) => (args.includes('--git-common-dir')
       ? { status: 0, stdout: `${forma.replace(/[\\/]+$/, '')}/.git\n`, stderr: '' }
-      : { status: 0, stdout: 'story/x\n', stderr: '' });
+      : { status: 0, stdout: 'refs/heads/story/x\n', stderr: '' });
     const t = trabajoDe(forma, { plataforma: 'win32', git });
     assert.ok(t.clave, JSON.stringify(t));
     return t.clave;
   });
   assert.strictEqual(new Set(claves).size, 1, `una sola clave: ${claves.join(' · ')}`);
   // otra rama, otro trabajo
-  const otra = trabajoDe('D:\\a', { plataforma: 'win32', git: (d, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: 'D:/a/.git\n' } : { status: 0, stdout: 'main\n' }) });
+  const otra = trabajoDe('D:\\a', { plataforma: 'win32', git: (d, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: 'D:/a/.git\n' } : { status: 0, stdout: 'refs/heads/main\n' }) });
   assert.notStrictEqual(otra.clave, claves[0]);
 });

@@ -57,17 +57,25 @@ function checkoutPrincipal(carpeta, git) {
     return { noMedido: true, motivo: `git contestó algo que no es una ruta (${comun.slice(0, 60)})` };
   }
   const base = comun.split(/[\\/]/).pop();
-  // un repo pelado no tiene checkout principal: no hay una copia donde trabajar
-  if (base !== '.git') return { fuera: true };
-  return { repo: comun.slice(0, comun.length - '.git'.length).replace(/[\\/]+$/, '') };
+  if (base === '.git') return { repo: comun.slice(0, comun.length - '.git'.length).replace(/[\\/]+$/, '') };
+  // la carpeta de git fuera de la copia (un submódulo, --separate-git-dir): sólo un repo pelado no tiene dónde trabajar;
+  // en los demás, la carpeta común de git es la misma desde todas sus copias y sirve de repo
+  const pelado = git(carpeta, ['rev-parse', '--is-bare-repository']);
+  if (pelado.error || pelado.status !== 0) return { noMedido: true, motivo: motivoDeGit(pelado) };
+  const p = String(pelado.stdout || '').trim();
+  if (p === 'true') return { fuera: true };
+  if (p !== 'false') return { noMedido: true, motivo: `git no dijo si el repo es pelado (${p.slice(0, 60)})` };
+  return { repo: comun };
 }
 
 /** La rama de la copia: `{ rama }`, `{ suelta }` (commit suelto sin la rama anotada) o `{ noMedido, motivo }`. */
 function ramaDeLaCopia(carpeta, git) {
-  const r = git(carpeta, ['symbolic-ref', '-q', '--short', 'HEAD']);
+  // el nombre entero: el corto sale «heads/<rama>» cuando una etiqueta se llama igual que la rama
+  const r = git(carpeta, ['symbolic-ref', '-q', 'HEAD']);
   if (!r.error && r.status === 0) {
-    const rama = String(r.stdout || '').trim();
-    return rama ? { rama } : { noMedido: true, motivo: 'git no dijo el nombre de la rama' };
+    const ref = String(r.stdout || '').trim();
+    const rama = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : '';
+    return rama ? { rama } : { noMedido: true, motivo: `git no dijo el nombre de la rama (${ref.slice(0, 60)})` };
   }
   // salida 1 con -q es una cabeza suelta; cualquier otra cosa es git que no contestó
   if (r.error || r.status !== 1) return { noMedido: true, motivo: motivoDeGit(r) };

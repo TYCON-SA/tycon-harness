@@ -116,10 +116,19 @@ function carrilesEnDisco(stateDir) {
   return out;
 }
 
-/** La sesión que ya tomó el carril de `viejo` (uno cuyo `adoptedFrom` lo nombra, con su misma firma), o null. */
+/** Las sesiones que llevaron el carril antes de la que lo lleva hoy, de la más vieja a la última. */
+function historia(carril) {
+  const antes = Array.isArray(carril && carril.sesionesAnteriores) ? carril.sesionesAnteriores : [];
+  return [...new Set([...antes, ...(carril && carril.adoptedFrom ? [carril.adoptedFrom] : [])].map(limpio).filter(Boolean))];
+}
+
+/**
+ * La sesión que ya tomó el carril de `viejo` (una cuya historia lo nombra, con su misma firma), o null. Se mira la
+ * historia entera y no sólo el último paso: tomado por S2 y retomado por S3, el de S1 sigue siendo de S3.
+ */
 function tomadoPor(stateDir, viejo, carril, carriles = carrilesEnDisco(stateDir)) {
   const firma = firmaDe(carril);
-  const hit = carriles.find((x) => x.sid !== viejo && limpio(x.carril.adoptedFrom) === viejo && firma && firmaDe(x.carril) === firma);
+  const hit = carriles.find((x) => x.sid !== viejo && historia(x.carril).includes(viejo) && firma && firmaDe(x.carril) === firma);
   return hit ? hit.sid : null;
 }
 
@@ -193,7 +202,9 @@ function tomarTrabajo({ stateDir, propio, viejo, via, vida = null, deClaude = nu
     }
     const anteriores = [...new Set([...(Array.isArray(carril.sesionesAnteriores) ? carril.sesionesAnteriores : []), ...(carril.adoptedFrom ? [carril.adoptedFrom] : [])]
       .map(limpio).filter((s) => s && s !== viejo && s !== propio))];
-    const nuevo = { ...carril, adoptedFrom: viejo, adoptedAt: ahora, llevaDesde: ahora, lastTouch: ahora, ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}),
+    // quién lo abrió se anota en la primera toma y no cambia: si el carril vuelve a esa sesión, la historia la saca
+    const abiertoPor = sesionQueAbrio(carril, viejo);
+    const nuevo = { ...carril, abiertoPor, adoptedFrom: viejo, adoptedAt: ahora, llevaDesde: ahora, lastTouch: ahora, ...(anteriores.length ? { sesionesAnteriores: anteriores } : {}),
       ...(trabajo && !(carril.trabajo && carril.trabajo.clave) ? { trabajo } : {}) };
     // la sucesora nombrada era de la adopción de antes: no pasa
     delete nuevo.sucesora;
@@ -237,11 +248,26 @@ function terminarTomaCortada(stateDir, propio, { avisar = null } = {}) {
   const IO = io();
   propio = limpio(propio);
   const mio = leerCrudo(IO.adhocPath(stateDir, propio));
-  const viejo = mio && mio.adoptedFrom ? limpio(mio.adoptedFrom) : '';
-  if (!viejo || viejo === propio) return false;
+  if (!mio || !firmaDe(mio)) return false;
+  // cualquier sesión de la historia puede haber quedado a medias: cortada S1 → S2 y relanzada S2 como S3, la que sobra
+  // es la de S1, que ya no es la del último paso
+  let hizo = false;
+  for (const viejo of historia(mio).reverse()) {
+    if (viejo === propio) continue;
+    const r = terminarUna(stateDir, propio, viejo, mio, { avisar });
+    if (r && r.motivo) return r;
+    if (r) hizo = true;
+  }
+  return hizo;
+}
+
+function terminarUna(stateDir, propio, viejo, mio, { avisar }) {
+  const IO = io();
   const archivoViejo = IO.adhocPath(stateDir, viejo);
   const suyo = leerCrudo(archivoViejo);
-  if (!suyo || !firmaDe(suyo) || firmaDe(suyo) !== firmaDe(mio)) return false;
+  if (!suyo || firmaDe(suyo) !== firmaDe(mio)) return false;
+  // con su candado vivo, la toma sigue en curso (escribió el carril nuevo y todavía no borró el viejo): no está cortada
+  if (candadoVivo(candadoDe(stateDir, viejo))) return false;
   const ahora = new Date().toISOString();
   const hechos = [];
   try {
@@ -344,12 +370,13 @@ function candidatosPorLaClave({ stateDir, propio, clave, trabajoDe, vida = null 
 }
 
 /**
- * La sesión que abrió el carril: la más vieja de las que lo llevaron (`sesionesAnteriores`, en orden, y `adoptedFrom`),
- * o `sid` si nunca cambió de manos. Lo que se nombra por el carril (la constancia del salteo del pase) no cambia al tomarlo.
+ * La sesión que abrió el carril: la que anotó la primera toma (`abiertoPor`), o la más vieja de las que lo llevaron, o
+ * `sid` si nunca cambió de manos. Lo que se nombra por el carril (la constancia del salteo del pase) no cambia al
+ * tomarlo, tampoco cuando vuelve a la sesión que lo abrió.
  */
 function sesionQueAbrio(carril, sid) {
-  const antes = Array.isArray(carril && carril.sesionesAnteriores) ? carril.sesionesAnteriores.filter((s) => typeof s === 'string' && s) : [];
-  return limpio(antes[0] || (carril && carril.adoptedFrom) || sid);
+  if (carril && typeof carril.abiertoPor === 'string' && carril.abiertoPor) return limpio(carril.abiertoPor);
+  return historia(carril)[0] || limpio(sid);
 }
 
 /** Texto de un carril para una negativa: la sesión que lo lleva y desde cuándo. */
