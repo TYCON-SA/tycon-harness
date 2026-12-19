@@ -35,14 +35,14 @@ port_of() { # port_of <archivo>
 }
 # un servidor de juguete en el puerto 0: <archivo del puerto> <mudo|403> [archivo del conteo de pedidos]. Se lanza con
 # `&`: el `exec` hace que el número que da `$!` sea el de node y no el del subshell, así el `kill` lo apaga a él; y no
-# hereda la salida de la suite, que si no queda abierta mientras viva.
+# hereda la salida de la suite, que si no queda abierta mientras viva. Su salida de error queda en <archivo del puerto>.err.
 toy_server() {
   exec node -e '
 const [file, kind, count] = process.argv.slice(1); const fs = require("fs");
 const s = kind === "403"
   ? require("http").createServer((q, r) => { fs.appendFileSync(count, "1\n"); r.writeHead(403); r.end("prohibido"); })
   : require("net").createServer(() => {});
-s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>&1 </dev/null
+s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>"$1.err" </dev/null
 }
 # hash de árbol de git del contenido de una carpeta en disco (sin tocar la carpeta)
 tree_of() {
@@ -245,7 +245,7 @@ PROXY_PORT="$(port_of "$BASE/proxy.port")"
 toy_server "$BASE/mudo.port" mudo & SRV_PID=$!
 PORT="$(port_of "$BASE/mudo.port")"
 if [ -z "$PROXY_PORT" ] || [ -z "$PORT" ]; then
-  bad "T17 no pude arrancar los servidores de juguete (mudo: «${PORT}», proxy: «${PROXY_PORT}»)"
+  bad "T17 no pude arrancar los servidores de juguete (mudo: «${PORT}», proxy: «${PROXY_PORT}»): $(cat "$BASE/mudo.port.err" "$BASE/proxy.port.err" 2>/dev/null)"
 else
   : > "$BASE/proxy.count"
   H="$BASE/h17"; mkdir -p "$H"; R="$BASE/r17"; without_history "$R"; M="$BASE/m17.json"; manifest "$M" done "http://127.0.0.1:$PORT/acme/skills.git" "$C1" "$T1"
@@ -255,13 +255,18 @@ else
   unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
   kill "$SRV_PID" 2>/dev/null; SRV_PID=""
   pedidos="$(grep -c . "$BASE/proxy.count")"
+  # un proxy muerto también deja el conteo en 0: un pedido de la prueba tiene que sumarle uno
+  node -e 'require("http").get({ host: "127.0.0.1", port: process.argv[1] }, (r) => r.resume()).on("error", () => {});' "$PROXY_PORT"
+  cuenta="$(grep -c . "$BASE/proxy.count")"
   manifest "$M" done "$ORIGIN" "$C1" "$T1"
   out2="$(step "$H" "$R" "$M" 2>&1)"; rc2=$?
   if [ "$rc" -eq 0 ] && grep -q 'skills/acme-helper' <<<"$out" && grep -qi 'tiempo' <<<"$out" \
      && [ "$rc2" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ]; then
     ok "T17 un origen que no contesta corta en su tope de 2 s nombrando lo pendiente; el siguiente arranque lo completa"
   else bad "T17 (rc=$rc, siguiente rc=$rc2): $out | $out2"; fi
-  if [ "$pedidos" = 0 ]; then ok "T20 con las variables de proxy en el ambiente, el paso no le pidió nada al proxy"
+  if [ "$cuenta" != "$((pedidos + 1))" ]; then
+    bad "T20 no medido: el proxy de juguete no contó el pedido de la prueba ($pedidos → $cuenta): $(cat "$BASE/proxy.port.err" 2>/dev/null)"
+  elif [ "$pedidos" = 0 ]; then ok "T20 con las variables de proxy en el ambiente, el paso no le pidió nada al proxy"
   else bad "T20 el paso le pidió $pedidos cosa(s) al proxy de las variables del ambiente: $out"; fi
 fi
 kill "$PROXY_PID" 2>/dev/null; PROXY_PID=""

@@ -64,6 +64,15 @@ test('T19 TimeBudget_TiempoDeProcesador @story-10.33 @ac-16', async () => {
   assert.ok(typeof asinc === 'number' && asinc < 50, `asíncrona: ${asinc}`);
 });
 
+test('T19b TimeBudget_VecesMas_TienePiso @story-10.33 @ac-16', () => {
+  const { vecesMas } = TB;
+  assert.strictEqual(vecesMas(800, 100), 8, 'con un corto medible, la proporción es la de siempre');
+  // en Windows el tiempo de procesador avanza de a ~15 ms: un corto que sale 0 o 15 no convierte a lo lineal en cuadrático
+  assert.ok(vecesMas(31, 0) < 1, 'un corto que salió 0');
+  assert.ok(vecesMas(125, 15) < 8, 'un corto de un solo paso del reloj');
+  assert.ok(vecesMas(700, 45) >= 8, 'lo cuadrático no se esconde detrás del piso');
+});
+
 test('T22 ToyLab_ServidorLento_SeEspera @story-10.33 @ac-19', (t) => {
   const { startServer } = require('./windows/toy-lab.js');
   const dir = carpeta(t);

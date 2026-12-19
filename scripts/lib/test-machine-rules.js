@@ -30,19 +30,26 @@ const DECLARACION = { puerto: 'puerto-fijo', tmp: 'tmp-de-la-maquina', reloj: 'r
 const declarada = (lineas, marca) => lineas.some((l) => new RegExp(`^\\s*(?:\\/\\/+|\\/?\\*+|#+)\\s*${marca}:[ \\t]*\\S`).test(l));
 
 // ── puerto ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-// El primer argumento de cada `.listen(`: vacío, el 0, una ruta de socket o un objeto con `port: 0` no son la regla.
-const LISTEN = /\.listen\(\s*([^,)]*)/g;
-const NOMBRA_UN_PUERTO = /port|puerto/i;
+// El primer argumento de cada `.listen(`. No son la regla: vacío, el 0, un objeto con `port: 0`, una ruta de socket (un
+// texto, o un nombre que lo dice) y la función que se llama al abrir. Cualquier otra cosa es un puerto elegido antes, se
+// llame como se llame la variable.
+const LISTEN = /\.listen\(\s*(\{[^}]*\}?|[^,)]*)/g;
+const RUTA_DE_SOCKET = /sock|ruta|path|pipe|enlace/i;
+const AL_ABRIR = /^(?:\(|function\b|async\b|(?:resolve|res|r|done|cb|listo)$)|=>/;
 function puertoElegido(arg) {
   const a = arg.trim();
   if (!a || a === '0') return false;
   if (a.startsWith('{')) {
-    const m = /\bport\s*:\s*([^,}]+)/.exec(a);
-    return m ? puertoElegido(m[1]) : false;
+    const m = /\bport\b\s*(?::\s*([^,}]+))?/.exec(a);
+    return m ? puertoElegido(m[1] || 'port') : false;
   }
-  return /^\d+$/.test(a) || a.startsWith('+') || NOMBRA_UN_PUERTO.test(a);
+  if (/^['"`]/.test(a)) return /^['"`][1-9]\d*['"`]$/.test(a);
+  return !AL_ABRIR.test(a) && !RUTA_DE_SOCKET.test(a);
 }
 const abrePuertoElegido = (texto) => [...texto.matchAll(LISTEN)].some((m) => puertoElegido(m[1]));
+// Un `.listen(` que termina el renglón se lee con los dos de abajo, donde está su argumento.
+const conLoDeAbajo = (lineas) => lineas.map((l, i) => (/\.listen\(\s*\{?\s*$/.test(l.text)
+  ? { line: l.line, text: [l, ...lineas.slice(i + 1, i + 3)].map((x) => x.text.trim()).join(' ') } : l));
 
 // ── tmp ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // `/tmp` como principio de una ruta (después de un espacio, una comilla, un `=`, un paréntesis, `:` o `,`). No cuenta
@@ -89,7 +96,7 @@ function faltas(text, rel) {
   const mira = { puerto: abrePuertoElegido, tmp: usaLaTemporal, reloj: (t) => mideElReloj(t, esShell) };
   for (const k of REGLAS) {
     if (declarada(coms, DECLARACION[k])) continue;
-    const hit = lineas.find((l) => mira[k](l.text));
+    const hit = (k === 'puerto' ? conLoDeAbajo(lineas) : lineas).find((l) => mira[k](l.text));
     if (hit) { out[k] = true; out[`${k}Line`] = hit.line; }
   }
   return out;

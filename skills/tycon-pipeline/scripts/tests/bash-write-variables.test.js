@@ -28,7 +28,7 @@ const RUTA_CONSTANCIA = ['.github', 'control-changes', 'n.md'].join('/');
 const RUTA_CONSTANCIA_JSON = ['.github', 'control-changes', 'abc.json'].join('/');
 
 const SCRIPTS = path.join(__dirname, '..');
-const { tiempoDeProcesador } = require('../../../../scripts/tests/lib/time-budget.js');
+const { tiempoDeProcesador, vecesMas } = require('../../../../scripts/tests/lib/time-budget.js');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
@@ -1155,7 +1155,7 @@ test('T38b BashWrite_LoQueAsignaElCuerpoDeUnHeredocOZsh_SigueSinResolver (T-1334
       };
       const procesador = (n) => Math.min(...[0, 1, 2].map(() => tiempoDeProcesador(recorrido(n))));
       const [chico, grande] = [procesador(5000), procesador(20000)];
-      assert.ok(grande < 8 * Math.max(chico, 1), `${nombre}: el recorrido no es lineal: ${chico.toFixed(1)} ms de procesador con n y ${grande.toFixed(1)} ms con 4n`);
+      assert.ok(vecesMas(grande, chico) < 8, `${nombre}: el recorrido no es lineal: ${chico.toFixed(1)} ms de procesador con n y ${grande.toFixed(1)} ms con 4n`);
     }
     const b = bash.handle(ev(`R=/tmp/x; echo <<EOF\n$((R=7))\nEOF\nR=${repo}; cat > $R/src/x.cs <<'EOF'\nint x;\nEOF`, repo), { stateDir: estado });
     assert.ok(b && b.block && /EDICIÓN INVISIBLE/.test(b.block), 'una escritura al repo por variable sigue frenada');

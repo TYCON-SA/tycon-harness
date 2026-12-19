@@ -44,6 +44,10 @@ test('T13 Reglas_PuertoNoCero_Frena @story-10.33 @ac-12', () => {
     ["const puerto = await puertoLibre();\nsitio.server.listen(puerto, '127.0.0.1', r);", 'lab.test.js'],
     ['const s = http.createServer(h).listen({ port: 3000 });', 'lab.test.js'],
     ['srv.listen(PORT);', 'lab.test.js'],
+    ['const p = await libre();\nsrv.listen(p, "127.0.0.1");', 'lab.test.js'],          // elegido antes, con cualquier nombre
+    ['srv.listen(opciones.n);', 'lab.test.js'],
+    ['srv.listen({ port: n });', 'lab.test.js'],
+    ["srv.listen(\n  8080,\n  '127.0.0.1',\n);", 'lab.test.js'],                       // el puerto, en el renglón de abajo
     ["node -e 'require(\"net\").createServer(()=>{}).listen(+process.argv[1],\"127.0.0.1\")' \"$PORT\" &", 'lab.test.sh'],
   ]) {
     assert.deepStrictEqual(da(texto, ruta), ['puerto'], `no vio: ${texto}`);
@@ -54,6 +58,11 @@ test('T13 Reglas_PuertoNoCero_Frena @story-10.33 @ac-12', () => {
     ["server.listen(0, '127.0.0.1', () => res(server.address().port));", 'lab.test.js'],
     ['server.listen();', 'lab.test.js'],
     ['server.listen(sockPath);', 'lab.test.js'],
+    ["server.listen(path.join(dir, 's.sock'));", 'lab.test.js'],
+    ["server.listen('/var/run/x.sock');", 'lab.test.js'],
+    ['server.listen(ruta, r);', 'lab.test.js'],
+    ['server.listen(() => listo());', 'lab.test.js'],
+    ["server.listen(\n  0,\n  '127.0.0.1',\n);", 'lab.test.js'],
     ['server.listen({ port: 0, host: "127.0.0.1" });', 'lab.test.js'],
     ['const port = srv.address().port; http.get({ port, path: "/" });', 'lab.test.js'],
     ['// antes hacía server.listen(8080)', 'lab.test.js'],

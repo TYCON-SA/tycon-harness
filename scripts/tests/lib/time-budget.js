@@ -63,4 +63,12 @@ function tiempoDeProcesador(fn) {
   return ms(process.cpuUsage(antes));
 }
 
-module.exports = { TOPE_MS, INTERVALO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, noMedido };
+/**
+ * Cuántas veces más tardó lo largo que lo corto, con un piso para lo corto: en Windows el tiempo de procesador avanza de
+ * a ~15 ms, y con un corto que sale 0 un recorrido lineal parece cuadrático. Quien la usa elige un largo que, si el
+ * recorrido fuera cuadrático, pase los 400 ms (8 veces el piso): con menos, el piso lo esconde.
+ */
+const PISO_MS = 50;
+const vecesMas = (grande, chico) => grande / Math.max(chico, PISO_MS);
+
+module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido };
