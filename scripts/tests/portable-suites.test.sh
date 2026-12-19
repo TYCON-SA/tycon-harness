@@ -29,6 +29,22 @@
 #     a ese descriptor; lo usa test-changed.js para mostrar el avance mientras corre.
 #
 # Dice cuántas corrió: CERO portables es un rojo, no un verde (una lista sin `requiere` daría 0 y silencio).
+#
+# LAS PRUEBAS QUE NO CORRIERON. Un verde tiene que decir que algo se midió:
+#   · de cada suite de node que deja el resumen de node:test («ℹ tests N», o «# tests N» en TAP) se leen sus ejecutadas y
+#     sus salteadas (skipped + todo). Una suite que no ejecutó NINGUNA es roja aunque salga 0. Un resumen que no cuadra,
+#     o una suite que usa node:test y no dejó ninguno, tampoco es verde. Las suites sin node:test se juzgan por su salida.
+#   · una suite que sale 77, o que sale 0 con «⏭ <suite>: NO MEDIDO — <motivo>» en su última línea (la marca de los
+#     corredores de suites), es NO MEDIDA: no es verde. También la de node que no ejecutó ninguna porque cada salto dice
+#     «NO MEDIDO — <motivo>» (la copia pública sin los pipelines del equipo): declaró que no midió. En la CI, un 77 sigue
+#     rojo: la CI trae lo que la suite necesita. Una no medida no entra en la cuenta de salteadas ni en la línea de base.
+#   · al final se publica el total de salteadas de la plataforma, y cada suite se compara con su línea de base
+#     (skips-baseline.json, al lado de este corredor, por plataforma). Si una suma saltos sin que el pedido toque esa
+#     línea, la corrida es roja y dice cuáles. Una suite que en la plataforma no ejecuta ninguna a propósito va en
+#     `sin_ejecutar` de esa línea: cuenta aparte, nunca como verde. Sin línea de base para la plataforma, sólo se publica.
+#     Una línea de base que no se deja leer es rojo. --write-skips-baseline escribe en ella lo medido en la corrida
+#     (sólo las suites que dieron verde o que no ejecutaron ninguna y salieron 0), para armarla o ponerla al día en un pedido.
+#
 # Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
 # trae se nombra aparte, con cada caso y su motivo. En la CI, un pendiente cuyo motivo empieza con «no medido» es rojo: la
 # CI instala lo que la prueba necesita (shfmt, ESLint), y si igual no midió, algo de la CI no llegó.
@@ -72,6 +88,9 @@ SUITES="$RAIZ/scripts/tests/suites.json"
 # --progress-fd <n>: el descriptor del avance (ver arriba); sin la opción, no hay avance
 PROGRESS_FD=""
 if [ "${1:-}" = "--progress-fd" ]; then PROGRESS_FD="${2:-}"; fi
+# --write-skips-baseline: escribe la línea de base de salteadas con lo medido (ver la cabecera), en cualquier lugar
+ESCRIBIR_SALTEADAS=0
+for _arg in "$@"; do if [ "$_arg" = "--write-skips-baseline" ]; then ESCRIBIR_SALTEADAS=1; fi; done
 T="$(mktemp -d)"
 # 🔴 La HOME vacía NO va bajo /tmp ni /var/folders: va bajo .advisors/ del clon (git la ignora: `**/.advisors/*`).
 #    Motivo: deploy-codex-copies.test.sh distingue «un Codex temporal» de «el de la máquina» por la ruta
@@ -150,7 +169,7 @@ skills_foto() { local d; for d in "$RAIZ/skills" ${SK_REPO:+"$SK_REPO/skills"} "
 skills_foto > "$T/skills-antes.txt"
 
 # ── correr las portables, de a 4, con tope ────────────────────────────────────────────────────────
-node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" "$PROGRESS_FD" <<'JS'
+node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" "$PROGRESS_FD" "$ESCRIBIR_SALTEADAS" <<'JS'
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -159,7 +178,7 @@ const { spawn } = require('child_process');
 // En Windows cada carpeta va con su nombre largo: la temporal de la máquina puede venir corta (C:\Users\RUNNER~1, en la
 // CI de GitHub) y git devuelve la larga, así que una suite que compara su carpeta con la de git no la reconocería
 const largo = (p) => { if (process.platform !== 'win32' || !p) return p; try { return fs.realpathSync.native(p); } catch (_) { return p; } };
-const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD] = process.argv.slice(2).map((v, k) => ([2, 7, 8].includes(k) ? v : largo(v)));
+const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD, ESCRIBIR_SALTEADAS] = process.argv.slice(2).map((v, k) => ([2, 7, 8, 9].includes(k) ? v : largo(v)));
 // En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
 // herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
 const WIN = process.platform === 'win32';
@@ -372,6 +391,67 @@ function vivosDelGrupo(pgid) {
 }
 const raizDe = (e) => (e.raiz === 'arnes' ? path.join(RAIZ, 'scripts') : path.join(SK || '', 'skills'));
 
+// ── las pruebas que no corrieron (ver la cabecera) ──────────────────────────────────────────────────────────────
+const PLATAFORMA = process.platform;
+const BASE_ARCHIVO = path.join(RAIZ, 'scripts', 'tests', 'skips-baseline.json');
+const BASE_NOMBRE = 'scripts/tests/skips-baseline.json';
+const ESCRIBIR_BASE = ESCRIBIR_SALTEADAS === '1';
+let BASE_DOC = null;
+let BASE_PROBLEMA = null;
+try { BASE_DOC = JSON.parse(fs.readFileSync(BASE_ARCHIVO, 'utf8')); } catch (e) {
+  if (e.code !== 'ENOENT') BASE_PROBLEMA = `no se deja leer (${String(e.message).split('\n')[0]})`;
+}
+/** La línea de base de una plataforma, normalizada: `{ salteadas: {ruta: n}, sin_ejecutar: Set }`, o el motivo de por qué no sirve. */
+function lineaDeBase(doc, plataforma) {
+  if (!doc) return { linea: null };
+  if (typeof doc !== 'object' || Array.isArray(doc)) return { problema: 'no es un objeto' };
+  const todas = doc.plataformas === undefined ? {} : doc.plataformas;
+  if (!todas || typeof todas !== 'object' || Array.isArray(todas)) return { problema: '«plataformas» no es un objeto' };
+  if (!Object.prototype.hasOwnProperty.call(todas, plataforma)) return { linea: null };
+  const p = todas[plataforma];
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return { problema: `la de ${plataforma} no es un objeto` };
+  // sin «salteadas», la plataforma declara sólo sus `sin_ejecutar`: las salteadas se publican y no se comparan
+  const s = p.salteadas === undefined ? null : p.salteadas;
+  if (s !== null && (!s || typeof s !== 'object' || Array.isArray(s))) return { problema: `«salteadas» de ${plataforma} no es un objeto` };
+  const mal = Object.entries(s || {}).find(([, v]) => !Number.isInteger(v) || v < 0);
+  if (mal) return { problema: `«salteadas» de ${mal[0]} en ${plataforma} no es un entero desde 0` };
+  const se = p.sin_ejecutar === undefined ? [] : p.sin_ejecutar;
+  if (!Array.isArray(se) || se.some((x) => typeof x !== 'string')) return { problema: `«sin_ejecutar» de ${plataforma} no es una lista de rutas` };
+  return { linea: { salteadas: s, sin_ejecutar: new Set(se) } };
+}
+const LEIDA = BASE_PROBLEMA ? { problema: BASE_PROBLEMA } : lineaDeBase(BASE_DOC, PLATAFORMA);
+if (LEIDA.problema) BASE_PROBLEMA = LEIDA.problema;
+const BASE = LEIDA.linea || null;
+/**
+ * El resumen de node:test de una suite: `{ tests, salteadas, ejecutadas }`, `{ ilegible }` si no cuadra, o null si no hay.
+ * Vale la ÚLTIMA aparición de cada clave: el resumen de la suite va al final, después del de cualquier proceso hijo.
+ */
+function resumenNode(salida) {
+  const txt = sinAnsi(salida);
+  const ult = (k) => {
+    const m = [...txt.matchAll(new RegExp(`^\\s*(?:ℹ|#)\\s*${k}\\s+(\\d+)\\s*$`, 'gm'))];
+    return m.length ? Number(m[m.length - 1][1]) : null;
+  };
+  const tests = ult('tests');
+  if (tests === null) return null;
+  const v = { pass: ult('pass'), fail: ult('fail'), skipped: ult('skipped') };
+  const faltan = Object.keys(v).filter((k) => v[k] === null);
+  if (faltan.length) return { ilegible: `su resumen de node:test no trae ${faltan.join(', ')}` };
+  // todo y cancelled no los trae cualquier Node: sin ellos, 0
+  const todo = ult('todo') || 0;
+  const suma = v.pass + v.fail + v.skipped + todo + (ult('cancelled') || 0);
+  if (suma !== tests) return { ilegible: `su resumen de node:test no cuadra (${tests} pruebas, y pass + fail + cancelled + skipped + todo da ${suma})` };
+  return { tests, salteadas: v.skipped + todo, ejecutadas: tests - v.skipped - todo };
+}
+/** Los motivos de los saltos que dicen «NO MEDIDO» («﹣ <caso> (…) # NO MEDIDO — …», o «ok N - <caso> # SKIP NO MEDIDO — …» en TAP). */
+function saltosNoMedidos(salida) {
+  // el motivo va después de la duración («(0.4ms) # »): un «# NO MEDIDO» escrito en el nombre del caso no cuenta
+  return sinAnsi(salida).split('\n').map((l) => /^\s*(?:﹣ .*?\([\d.]+m?s\)\s*#|ok \d+ .*?# SKIP)\s*(NO MEDIDO\b.*)$/.exec(l)).filter(Boolean).map((m) => m[1].trim());
+}
+const usaNodeTest = (abs) => { try { return /['"]node:test['"]/.test(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; } };
+const medidas = [];
+const sinEjecutar = [];
+
 const cola = portables.slice();
 const rojas = [];
 const noMedidas = [];
@@ -546,7 +626,9 @@ function siguiente() {
     const abs = path.join(raizDe(e), e.ruta);
     if (!fs.existsSync(abs)) { rojas.push(`${e.ruta} (no existe en disco)`); console.log(`❌ ${path.basename(e.ruta)} — no existe en disco`); continue; }
     vivos++;
-    const ej = /\.js$/.test(e.ruta) ? (WIN ? process.execPath : 'node') : BASH_SUITES;
+    const esNode = /\.js$/.test(e.ruta);
+    const conNodeTest = esNode && usaNodeTest(abs);
+    const ej = esNode ? (WIN ? process.execPath : 'node') : BASH_SUITES;
     const t0 = Date.now();
     let salida = '';
     let agotado = false;
@@ -588,17 +670,59 @@ function siguiente() {
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
-      const cargaAlTerminar = agotado || (code === 0 && !agotado) || e.reintento ? null : saturada();
-      const pend = code === 0 && !agotado && /\.js$/.test(e.ruta) ? pendientesNode(salida) : { n: 0, casos: [] };
+      // lo que la suite dice de sus pruebas (ver la cabecera): sólo las de node dejan un resumen que se lee
+      const lectura = esNode ? resumenNode(salida) : null;
+      if (lectura && !lectura.ilegible) {
+        // una suite repetida (la máquina saturada) cuenta una vez: vale la segunda lectura
+        const i = medidas.findIndex((x) => x.s === e.ruta);
+        if (i >= 0) medidas[i] = { s: e.ruta, ...lectura }; else medidas.push({ s: e.ruta, ...lectura });
+      }
+      const ultima = (salida.trim().split('\n').pop() || '').trim();
+      // en la CI un 77 sigue rojo, como antes de contar las no medidas: la CI trae lo que la suite necesita
+      let noMedida = !agotado && ((code === 77 && !CI_DECLARADA) || (code === 0 && /^⏭ .*: NO MEDIDO/.test(ultima)));
+      let porQueNoMedida = noMedida ? `${code === 77 ? 'salió 77' : 'salió 0 con la marca de no medida'} (${Array.from(ultima).slice(0, 200).join('') || 'sin motivo'})` : '';
+      // una suite que no ejecutó ninguna porque cada salto dice «NO MEDIDO — <motivo>» (la copia pública sin los pipelines
+      // del equipo, una herramienta que falta) declaró que no midió: es NO MEDIDA, ni verde ni rojo
+      if (!noMedida && code === 0 && !agotado && lectura && !lectura.ilegible && lectura.ejecutadas === 0 && lectura.salteadas > 0) {
+        const nm = saltosNoMedidos(salida);
+        if (nm.length >= lectura.salteadas) { noMedida = true; porQueNoMedida = `sus ${lectura.salteadas} pruebas se saltean como no medidas (${Array.from(nm[0]).slice(0, 200).join('')})`; }
+      }
+      let sinVerde = code === 77 && !agotado && CI_DECLARADA ? 'salió 77 (no medida), y en la CI eso es rojo: la CI trae lo que la suite necesita' : null;
+      let declarada = false;
+      if (code === 0 && !agotado && !noMedida) {
+        if (lectura && lectura.ilegible) sinVerde = `${lectura.ilegible}: no la doy por verde`;
+        else if (!lectura && conNodeTest) sinVerde = 'usa node:test y no dejó su resumen («ℹ tests N»): no la doy por verde';
+        else if (lectura && lectura.ejecutadas === 0) {
+          if (ESCRIBIR_BASE || (BASE && BASE.sin_ejecutar.has(e.ruta))) declarada = true;
+          else sinVerde = `no ejecutó ninguna prueba (${lectura.tests} en su resumen, ${lectura.salteadas} salteadas)`;
+        }
+      }
+      const cargaAlTerminar = agotado || code === 0 || noMedida || e.reintento ? null : saturada();
+      const pend = code === 0 && !agotado && !noMedida && esNode ? pendientesNode(salida) : { n: 0, casos: [] };
       const sinMedir = pend.casos.filter(noMidio);
       // en la CI, un pendiente que no pude leer (otro formato del informe) tampoco pasa callado: puede ser un «no medido»
       if (pend.n > pend.casos.length) sinMedir.push({ caso: `${pend.n - pend.casos.length} caso(s) pendiente(s)`, motivo: 'no medido: no pude leer su renglón en la salida de la suite' });
-      if (code === 0 && !agotado && CI_DECLARADA && sinMedir.length) {
+      // la línea de base sólo lleva lo que se midió: una no medida no se compara ni se escribe, y una roja no se escribe
+      const medida = medidas.find((x) => x.s === e.ruta);
+      if (noMedida) {
+        if (medida) medidas.splice(medidas.indexOf(medida), 1);
+        noMedidas.push(e.ruta);
+        const l = `⏭ ${b} — NO MEDIDA: ${porQueNoMedida}`;
+        console.log(l);
+        avance(l);
+      } else if (code === 0 && !agotado && CI_DECLARADA && sinMedir.length) {
         const primero = `${recorte(sinMedir[0].caso, 200)} # ${recorte(sinMedir[0].motivo, 200)}`;
         rojas.push(`${e.ruta} (en la CI, ${sinMedir.length} caso(s) pendiente(s) que no midieron) — ${primero}`);
         console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
         avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
-      } else if (code === 0 && !agotado) {
+      } else if (declarada) {
+        if (medida) medida.ok = true;
+        sinEjecutar.push(e.ruta);
+        const l = `⏭ ${b} — no ejecutó ninguna prueba en ${PLATAFORMA}, ${ESCRIBIR_BASE ? 'y la anoto en' : 'como lo declara'} su línea de base (${BASE_NOMBRE}): no cuenta como verde`;
+        console.log(l);
+        avance(l);
+      } else if (code === 0 && !agotado && !sinVerde) {
+        if (medida) medida.ok = true;
         verdes++;
         const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
         if (pend.n) conPendientes.push({ ruta: e.ruta, n: pend.n, casos: pend.casos });
@@ -617,7 +741,7 @@ function siguiente() {
       } else {
         const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
           : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
-            : `exit ${code}`;
+            : sinVerde || `exit ${code}`;
         // Los renglones de falla de la suite (los de sus casos rojos), además de la cola: en una suite de mil casos, las
         // últimas ocho líneas son casos verdes y el conteo, y el registro de la CI decía sólo «exit 1» (T-954). Las
         // marcas: ❌ y «MAL  —» de las suites de bash, ✖ y ✗ de las de node, «not ok» de TAP (sin los # TODO ni # SKIP).
@@ -673,22 +797,68 @@ function anotarTiempos(sinTerminar = null) {
     if (!r.ok) console.log(`⚠️  suites-portables: no pude anotar los tiempos: ${r.reason}`);
   } catch (e) { console.log(`⚠️  suites-portables: no pude anotar los tiempos: ${e.message}`); }
 }
+/**
+ * Las salteadas de la plataforma (ver la cabecera): las publica y, con línea de base, devuelve las suites que sumaron
+ * saltos («ruta: antes → ahora»). Con --write-skips-baseline escribe lo medido en la línea de base en vez de comparar.
+ */
+function salteadasDeLaPlataforma() {
+  const total = medidas.reduce((a, m) => a + m.salteadas, 0);
+  const conSaltos = medidas.filter((m) => m.salteadas > 0).sort((a, b) => (a.s < b.s ? -1 : 1));
+  console.log(`suites-portables: salteadas en ${PLATAFORMA}: ${total} prueba(s) en ${conSaltos.length} suite(s), de ${medidas.length} con resumen de node:test`);
+  if (conSaltos.length) console.log(`suites-portables: salteadas por suite en ${PLATAFORMA}: ${JSON.stringify(Object.fromEntries(conSaltos.map((m) => [m.s, m.salteadas])))}`);
+  if (sinEjecutar.length) console.log(`suites-portables: sin ejecutar ninguna en ${PLATAFORMA}: ${JSON.stringify(sinEjecutar.slice().sort())}`);
+  if (BASE_PROBLEMA) return [];
+  if (ESCRIBIR_BASE) {
+    const doc = BASE_DOC && typeof BASE_DOC === 'object' ? BASE_DOC : {};
+    if (!doc.__doc) doc.__doc = 'La línea de base de las pruebas salteadas de las suites portables, por plataforma: la lee y la escribe scripts/tests/portable-suites.test.sh (cabecera).';
+    doc.plataformas = doc.plataformas || {};
+    const antes = BASE || { salteadas: {}, sin_ejecutar: new Set() };
+    const s = { ...(antes.salteadas || {}) };
+    const se = new Set(antes.sin_ejecutar);
+    // sólo las que dieron verde o se declararon sin ejecutar: una roja no fija su número
+    const escritas = medidas.filter((m) => m.ok);
+    for (const m of escritas) {
+      if (m.salteadas > 0) s[m.s] = m.salteadas; else delete s[m.s];
+      if (m.ejecutadas === 0) se.add(m.s); else se.delete(m.s);
+    }
+    doc.plataformas[PLATAFORMA] = { salteadas: Object.fromEntries(Object.keys(s).sort().map((k) => [k, s[k]])), sin_ejecutar: [...se].sort() };
+    try {
+      fs.writeFileSync(BASE_ARCHIVO, `${JSON.stringify(doc, null, 2)}\n`);
+      console.log(`suites-portables: escribí en ${BASE_NOMBRE} la línea de base de ${PLATAFORMA} con las ${escritas.length} suite(s) medidas (--write-skips-baseline)`);
+    } catch (e) { BASE_PROBLEMA = `no pude escribirla (${e.code || e.message})`; }
+    return [];
+  }
+  if (!BASE || !BASE.salteadas) {
+    console.log(`suites-portables: ${BASE_NOMBRE} no tiene línea de base de salteadas de ${PLATAFORMA}: publico las salteadas y no comparo (--write-skips-baseline la arma)`);
+    return [];
+  }
+  const bajaron = medidas.filter((m) => m.salteadas < (BASE.salteadas[m.s] || 0));
+  if (bajaron.length) console.log(`suites-portables: bajaron las salteadas de ${bajaron.length} suite(s) en ${PLATAFORMA} (${bajaron.map((m) => `${m.s}: ${BASE.salteadas[m.s]} → ${m.salteadas}`).join(', ')}): su línea de base se puede bajar`);
+  return medidas.filter((m) => m.salteadas > (BASE.salteadas[m.s] || 0)).map((m) => `${m.s}: ${BASE.salteadas[m.s] || 0} → ${m.salteadas}`);
+}
 function fin() {
   anotarTiempos();
   escribirCobertura();
   const corridas = verdes + rojas.length;
-  console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes${conPendientes.length ? ` (${conPendientes.length} con casos pendientes)` : ''} · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);
+  console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes${conPendientes.length ? ` (${conPendientes.length} con casos pendientes)` : ''} · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}${sinEjecutar.length ? ` · ${sinEjecutar.length} sin ejecutar ninguna (declaradas en la línea de base)` : ''}`);
   // las verdes con casos pendientes, nombradas: node:test los cuenta como pasados, y lo que no se midió no es verde
   if (conPendientes.length) {
     console.log('⏳ verdes con casos pendientes (no los midieron; en la CI, uno que dice «no medido» es rojo):');
     for (const p of conPendientes) console.log(`   · ${p.ruta}: ${p.n} pendiente(s)${p.casos.length ? ` — ${p.casos.slice(0, 3).map((c) => `${recorte(c.caso, 120)} # ${recorte(c.motivo, 120)}`).join(' · ')}` : ''}`);
   }
+  const subieron = salteadasDeLaPlataforma();
   if (rojas.length) {
     console.log('❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere` en suites.json (o la suite, si depende del HOME de quien la corre), nunca esta prueba:');
     for (const r of rojas) console.log(`   · ${r}`);
     process.exit(1);
   }
   if (!corridas) { console.log('❌ suites-portables: no se corrió ninguna (todas NO MEDIDAS): cero no es verde'); process.exit(1); }
+  if (BASE_PROBLEMA) { console.log(`❌ suites-portables: la línea de base de salteadas (${BASE_NOMBRE}) ${BASE_PROBLEMA}: sin ella no sé si subieron, y eso no es verde`); process.exit(1); }
+  if (subieron.length) {
+    console.log(`❌ suites-portables: subieron las salteadas en ${PLATAFORMA} y el pedido no tocó su línea de base (${BASE_NOMBRE}). Si el salto es a propósito, se sube ahí su número; si no, la suite dejó de medir algo:`);
+    for (const s of subieron) console.log(`   · ${s}`);
+    process.exit(1);
+  }
   console.log(`✅ suites-portables: las ${corridas} portables dan verde en una HOME vacía sin az/engram/codegraph/codex/claude`);
   process.exit(0);
 }
