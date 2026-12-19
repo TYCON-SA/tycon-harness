@@ -134,6 +134,7 @@ const READERS = {
   'scripts/hooks/pre-push-repo-rules.js': 'las suites de PRE_PUSH_SUITES (y dos de skills/)',
   'scripts/lib/codex-typed-verdict.js': 'scripts/tests/fixtures/codex-typed/',
   'scripts/lib/quick-suite-run.js': 'scripts/tests/fixtures/leftover-tmp-baseline.json, lo que dejan hoy las suites en su carpeta temporal (suelto: dispara)',
+  'scripts/lib/lab-home.js': 'scripts/tests/fixtures/leftover-tmp-baseline.json, para nombrarla en el mensaje de la suite que dejó algo (suelto: dispara)',
   'scripts/lib/harness-audit.js': 'una prueba de skills/ (no de scripts/tests/)',
   'scripts/lib/stable-test-data.js': 'scripts/tests/fixtures/stable-test-data-baseline*.json (sueltos: disparan)',
   'scripts/lib/test-house-rule.js': 'scripts/tests/fixtures/test-house-baseline*.json (sueltos: disparan)',
