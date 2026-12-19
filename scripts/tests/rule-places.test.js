@@ -66,20 +66,42 @@ function carga(texto, base) {
   return false;
 }
 
+const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** ¿El texto usa `nombre` fuera de un comentario y fuera de una definición suya? */
+function usa(texto, nombre) {
+  const sinDefinir = sinComentarios(texto).replace(new RegExp(`\\b(?:function\\s*\\*?\\s*|(?:const|let|var)\\s+)${escapar(nombre)}\\b`, 'g'), ' ');
+  return new RegExp(`(?<![\\w$])${escapar(nombre)}(?![\\w$])`).test(sinDefinir);
+}
+
+/** ¿El texto define `nombre` (`function nombre`, `const|let|var nombre =`) fuera de un comentario? Cargarlo no es definirlo. */
+function define(texto, nombre) {
+  return texto != null && new RegExp(`(?:\\bfunction\\s*\\*?\\s*|\\b(?:const|let|var)\\s+)${escapar(nombre)}\\s*[=(]`).test(sinComentarios(texto));
+}
+
 /**
- * Lo que no cumple `config` sobre el árbol `raiz`: lugares que no cargan la función de su regla, lectores sueltos de una
- * parte fuera de la lista y de la base, la base que pasa su tope, y entradas de la base o de los lugares que ya no
- * existen. Una lista de textos; vacía si todo cumple.
+ * Lo que no cumple `config` sobre el árbol `raiz`: lugares que no cargan la función de su regla o no usan lo que su
+ * lugar nombra (`places` como objeto `{ archivo: [nombres] }`; como lista, sólo cargarla), archivos que definen por su
+ * cuenta lo que la regla dice que sólo define su función (`owns`), lectores sueltos de una parte fuera de la lista y de
+ * la base, la base que pasa su tope, y entradas de la base o de los lugares que ya no existen. Una lista de textos;
+ * vacía si todo cumple.
  */
 function revisar(config, raiz = ROOT, archivos = archivosDelArnes(raiz)) {
   const out = [];
   const leer = (rel) => { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_) { return null; } };
   for (const [nombre, regla] of Object.entries(config.rules || {})) {
     const funcion = path.basename(regla.function);
-    for (const lugar of regla.places || []) {
+    const lugares = Array.isArray(regla.places) ? regla.places.map((l) => [l, []]) : Object.entries(regla.places || {});
+    for (const [lugar, nombres] of lugares) {
       const t = leer(lugar);
       if (t === null) out.push(`regla ${nombre}: el lugar ${lugar} no existe`);
       else if (!carga(t, funcion)) out.push(`regla ${nombre}: ${lugar} está listado y no carga ${regla.function}`);
+      else for (const n of nombres) if (!usa(t, n)) out.push(`regla ${nombre}: ${lugar} carga ${regla.function} y no usa ${n}`);
+    }
+    for (const rel of archivos) {
+      if (rel === regla.function) continue;
+      const t = leer(rel);
+      for (const n of regla.owns || []) if (define(t, n)) out.push(`regla ${nombre}: ${rel} define ${n} por su cuenta: que la cargue de ${regla.function}`);
     }
     const base = (regla.baseline && regla.baseline.files) || {};
     const tope = regla.baseline && Number.isInteger(regla.baseline.max) ? regla.baseline.max : 0;
@@ -160,6 +182,80 @@ test('T22 LectoresSueltos_FueraDelLugarUnico_Rojo @story-10.35 @ac-21', () => {
     'una ruta que no se carga': "const ds = path.join(X, 'suspension.js');\nconsole.log(ds);",
   };
   for (const [forma, texto] of Object.entries(noCargas)) assert.strictEqual(carga(texto, 'suspension.js'), false, `no carga: ${forma}`);
+});
+
+// T20 ReglaConLugares_LugarQueNoLaAplica_Rojo
+// 🔴 Falla con: un lugar listado que deja de usar la función de su regla, o un archivo que vuelve a escribir la regla por
+// su cuenta (el portón y el lint del commit decidiendo la mudanza cada uno con su copia).
+test('T20 ReglaConLugares_LugarQueNoLaAplica_Rojo @story-10.35 @ac-20', () => {
+  // en el árbol de verdad: la regla de la historia mudada con sus tres lugares, sin rojos
+  const mud = CONFIG.rules['story-move'];
+  assert.ok(mud, 'rule-places.json lista la regla de la historia mudada');
+  assert.strictEqual(mud.function, 'scripts/lib/story-move.js');
+  assert.deepStrictEqual(Object.keys(mud.places).sort(), ['scripts/ci/tycon-ci-gate.js', 'scripts/lib/lint-story-frontmatter.js', 'scripts/tools/story-move-manifest.js']);
+  assert.deepStrictEqual(revisar({ rules: { 'story-move': mud } }), []);
+  // en uno de juguete, cada forma de romperlo da su rojo
+  const raiz = tmp('rule-places-f-');
+  const config = { rules: { mudanza: { function: 'scripts/lib/move.js', owns: ['decidirMudanza'], places: { 'scripts/ci/gate.js': ['decidirMudanza'] } } } };
+  escribir(raiz, 'scripts/lib/move.js', 'function decidirMudanza() { return 1; }\nmodule.exports = { decidirMudanza };\n');
+  escribir(raiz, 'scripts/ci/gate.js', "const M = require('../lib/move.js');\nM.decidirMudanza();\n");
+  assert.deepStrictEqual(revisar(config, raiz), []);
+  // un lugar listado que no carga la función de su regla: rojo que nombra regla y archivo
+  escribir(raiz, 'scripts/ci/gate.js', 'const x = 1;\n');
+  assert.deepStrictEqual(revisar(config, raiz), ['regla mudanza: scripts/ci/gate.js está listado y no carga scripts/lib/move.js']);
+  // la carga y no usa la función que su lugar nombra (la decide con otro nombre; en un comentario no cuenta)
+  escribir(raiz, 'scripts/ci/gate.js', "const M = require('../lib/move.js');\n// antes: M.decidirMudanza()\nfunction otra() { return M; }\n");
+  assert.deepStrictEqual(revisar(config, raiz), ['regla mudanza: scripts/ci/gate.js carga scripts/lib/move.js y no usa decidirMudanza']);
+  // otra copia de la regla, en cualquier archivo del arnés: rojo que la nombra; cargarla desestructurada no es definirla
+  escribir(raiz, 'scripts/ci/gate.js', "const { decidirMudanza } = require('../lib/move.js');\ndecidirMudanza();\n");
+  escribir(raiz, 'scripts/tools/copia.js', 'const decidirMudanza = () => 2;\n');
+  assert.deepStrictEqual(revisar(config, raiz), ['regla mudanza: scripts/tools/copia.js define decidirMudanza por su cuenta: que la cargue de scripts/lib/move.js']);
+  escribir(raiz, 'scripts/tools/copia.js', 'function decidirMudanza(x) { return x; }\n');
+  assert.deepStrictEqual(revisar(config, raiz), ['regla mudanza: scripts/tools/copia.js define decidirMudanza por su cuenta: que la cargue de scripts/lib/move.js']);
+  // y en una prueba no cuenta
+  fs.rmSync(path.join(raiz, 'scripts/tools/copia.js'));
+  escribir(raiz, 'scripts/tests/copia.test.js', 'function decidirMudanza() {}\n');
+  assert.deepStrictEqual(revisar(config, raiz), []);
+});
+
+// T21 ReglaConLugares_CorteDeConsumoEnSusPasos
+// Un paso que se cierra con una bandera y no con `complete-step` no tiene hora de cierre en `stepTimings`: el consumo de
+// ese paso se corta con la hora que le da `conHoraDeBandera`. La regla lista esos pasos.
+// 🔴 Falla con: un paso nuevo que se cierra con una bandera y no está listado, o uno listado que `conHoraDeBandera` no corta.
+const STEPS_LIB = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
+const TD = require(path.join(ROOT, 'scripts', 'metrics', 'tokens-digest.js'));
+const hora = (hhmm) => `2026-12-01T${hhmm}:00.000Z`;
+// un volcado de esquema 2 que sólo trae la huella con la que cada paso se cierra
+const VOLCADO_DE = {
+  'adversarial-pass': () => ({ marker: { stepScheme: 2, stepTimings: {}, adversarialPasses: [{ ts: hora('10:20'), tipo: '5b' }] }, gates: [] }),
+  'live-check': () => ({ marker: { stepScheme: 2, stepTimings: {}, dodRuntime: { verdict: 'PASS', timestamp: hora('10:40') } }, gates: [] }),
+  [STEPS_LIB.CLOSE_STEP.id]: () => ({ marker: { stepScheme: 2, stepTimings: { 'prepare-commit': { completedAt: hora('10:50') } } }, gates: [], archivedAt: hora('11:00') }),
+};
+/** Lo que no cumple la regla del corte por consumo: pasos con bandera sin listar, y listados sin hora de corte. */
+function revisarPasos(regla) {
+  const out = [];
+  const listados = regla.steps || [];
+  const conBandera = [...STEPS_LIB.STEPS.filter((s) => s.flag).map((s) => s.id), STEPS_LIB.CLOSE_STEP.id];
+  for (const p of conBandera) if (!listados.includes(p)) out.push(`regla del corte por consumo: el paso ${p} se cierra con una bandera y no está listado`);
+  for (const p of listados) {
+    const corte = VOLCADO_DE[p] ? (TD.conHoraDeBandera(VOLCADO_DE[p]())[p] || {}).completedAt : null;
+    if (!corte) out.push(`regla del corte por consumo: el paso ${p} está listado y conHoraDeBandera no lo corta`);
+  }
+  return out;
+}
+test('T21 ReglaConLugares_CorteDeConsumoEnSusPasos @story-10.35 @ac-20', () => {
+  const regla = CONFIG.rules['consumption-cut'];
+  assert.ok(regla, 'rule-places.json lista la regla del corte por consumo');
+  assert.strictEqual(regla.function, 'scripts/metrics/tokens-digest.js');
+  assert.deepStrictEqual([...regla.steps].sort(), ['adversarial-pass', 'close-work-item', 'live-check']);
+  assert.deepStrictEqual(revisarPasos(regla), []);
+  assert.deepStrictEqual(revisar({ rules: { 'consumption-cut': regla } }), []);
+  // una copia sin un paso: rojo que lo nombra
+  assert.deepStrictEqual(revisarPasos({ ...regla, steps: regla.steps.filter((p) => p !== 'live-check') }),
+    ['regla del corte por consumo: el paso live-check se cierra con una bandera y no está listado']);
+  // un paso listado que no se corta: rojo que lo nombra
+  assert.deepStrictEqual(revisarPasos({ ...regla, steps: [...regla.steps, 'paso-de-juguete'] }),
+    ['regla del corte por consumo: el paso paso-de-juguete está listado y conHoraDeBandera no lo corta']);
 });
 
 module.exports = { revisar, carga, archivosDelArnes };
