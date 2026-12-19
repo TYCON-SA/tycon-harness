@@ -664,6 +664,21 @@ test('T19c @fix-T-1544 una roja sin anotar se corre otra vez, sola, antes de fre
   assert.deepStrictEqual([calls, W.verdict(plain, { known, isWin: true }).code], [1, 0]);
 });
 
+// 🔴 Falla con: leer el renglón y no imprimirlo. El registro del corredor queda en la máquina, que se borra: sin el renglón
+// en la salida del trabajo, la lista de lo que dejan las suites no se puede rehacer para Windows
+test('T19d @story-10.33 @ac-2 el renglón con cuánto dejó cada suite sale en la salida del trabajo, una vez y tal cual', { skip: process.platform === 'win32' && 'el corredor de mentira es de la prueba: en Windows corre el de verdad' }, async (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-pr-leftover-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const line = 'LEFTOVER-TMP {"tests/safety-guard-fine.test.js":3}';
+  const stdout = ['✅ safety-guard-fine.test.js (2s)', line, 'suites-portables: 1 corridas · 1 verdes · 0 rojas · 0 no medidas · 2s con 4 a la vez'].join('\n');
+  const printed = [];
+  t.mock.method(console, 'log', (...a) => { printed.push(a.join(' ')); });
+  const r = W.newReport(W.BRAKE_SCENARIOS[0], 'warn');
+  await W.scenarioSuites(r, work, { i: 1, n: 4, only: ['tests/safety-guard-fine.test.js'] }, [], { run: async () => ({ code: 0, stdout, out: stdout, ms: 5, timedOut: false }) });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(printed.filter((l) => l.startsWith('LEFTOVER-TMP')), [line]);
+});
+
 test('T20 @fix-T-1053 revisión de Fable: lo no medido no es verde, una corrida cortada no mide y la firma de las anotadas es la salida de la suite', () => {
   // un paso no medido en Windows pone rojo aunque el escenario avise
   const r = W.newReport(W.BRAKE_SCENARIOS[0], 'warn');
