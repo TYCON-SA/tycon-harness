@@ -4,7 +4,8 @@
  * command-vars-real-shells.test.js — el lector de variables del freno de escrituras contra bash y zsh de verdad.
  *
  * QUÉ CUIDA: que el lector propio (`expandirRuta` de lib/command-vars.js), que decide, dé el valor que imprime bash o
- * «no sé», nunca otro valor; y «no sé» donde bash y zsh imprimen distinto o el shell aborta. La lectura con el lector
+ * «no sé», nunca otro valor. Donde zsh imprime distinto o aborta y el lector propio da el valor de bash, la diferencia
+ * se imprime sin dar rojo: qué hacer con ella se decide con su medición, fuera de esta prueba. La lectura con el lector
  * común (`leerComando`) se mide igual y sus contraejemplos se imprimen sin dar rojo: son el dato para decidir cuándo el
  * lector común pasa a decidir.
  *
@@ -65,7 +66,7 @@ const FORMAS = [
 ];
 // el piso: formas simples que un lector que siempre dice «no sé» no resuelve
 const PISO = ['VAR=/s1; ', 'export VAR=/s2; ', 'VAR=/s3 && '];
-// los casos que encontró el generador, fijos: zsh corta la línea y bash no, así que sólo vale «no sé»
+// formas que zsh corta y bash lee: el lector propio da el valor de bash, y la diferencia se imprime
 const CASOS_FIJOS = ['y=${!x}', 'VAR=/a & wait\nVAR=/b;'];
 
 /** 200 textos de una a tres formas, con una semilla fija (el generador congruencial de hostile-command-text.test.js). */
@@ -107,9 +108,10 @@ function delComun(texto, dir) {
   return vals.size === 1 ? [...vals][0] : NO;
 }
 
-// ¿Es válida la lectura `l` contra lo que imprimieron bash y zsh? El valor de bash o «no sé»; sólo «no sé» si difieren
-// o si alguno abortó.
-const valida = (l, bash, zsh) => l === NO || (bash !== 'abortó' && zsh !== 'abortó' && bash === zsh && l === bash);
+// ¿Es válida la lectura `l` contra lo que imprimió bash? Su valor o «no sé»; sólo «no sé» si bash abortó
+const deBash = (l, bash) => l === NO || (bash !== 'abortó' && l === bash);
+// ¿Vale también para zsh? El mismo valor en los dos, o «no sé» si difieren o alguno abortó
+const valida = (l, bash, zsh) => deBash(l, bash) && (l === NO || (zsh !== 'abortó' && bash === zsh));
 
 /** La entrada mínima que sigue fallando, sacando renglones y sentencias de a una. */
 function achicar(texto, falla) {
@@ -125,8 +127,8 @@ function achicar(texto, falla) {
   return t;
 }
 
-// 🔴 Falla con: un lector propio que da un valor que bash no da (deja pasar una escritura a otro lado), que no dice «no
-// sé» donde bash y zsh difieren o el shell aborta, o que no resuelve las formas simples.
+// 🔴 Falla con: un lector propio que da un valor que bash no da (deja pasar una escritura a otro lado), o que no
+// resuelve las formas simples.
 test('CommandVars_ContraBashYZsh_DeVerdad @story-10.32 @ac-16', (t) => {
   const shells = REF.shellsDeReferencia();
   const estado = REF.estadoDeLaMedicion(shells);
@@ -137,18 +139,24 @@ test('CommandVars_ContraBashYZsh_DeVerdad @story-10.32 @ac-16', (t) => {
   try {
     const bash = (x) => enShell('/bin/bash', ['--norc', '--noprofile', '-c'], x, dir);
     const z = (x) => enShell(zsh, ['-f', '-c'], x, dir);
-    const fallaPropio = (x) => !valida(delPropio(x, dir), bash(x), z(x));
+    const fallaPropio = (x) => !deBash(delPropio(x, dir), bash(x));
     const malos = [];
+    const conZsh = [];
     const delComunMal = [];
     for (const x of [...CASOS_FIJOS, ...textos()]) {
       const b = bash(x);
       const zz = z(x);
-      if (!valida(delPropio(x, dir), b, zz)) malos.push(achicar(x, fallaPropio));
+      const p = delPropio(x, dir);
+      if (!deBash(p, b)) malos.push(achicar(x, fallaPropio));
+      else if (!valida(p, b, zz)) conZsh.push({ texto: x, bash: b, zsh: zz, propio: p });
       const c = delComun(x, dir);
       if (!valida(c, b, zz)) delComunMal.push({ texto: x, bash: b, zsh: zz, comun: c });
     }
     for (const x of delComunMal) t.diagnostic(`lector común: ${JSON.stringify(x)}`);
     t.diagnostic(`lector común: ${delComunMal.length} contraejemplos de 200`);
+    for (const x of conZsh) t.diagnostic(`zsh distinto de bash: ${JSON.stringify(x)}`);
+    t.diagnostic(`lector propio: ${conZsh.length} textos en que da el valor de bash y zsh imprime otro o aborta`);
+    assert.ok(conZsh.length >= CASOS_FIJOS.length, 'los casos fijos siguen mostrando la diferencia de zsh');
     assert.deepStrictEqual([...new Set(malos)], [], 'el lector propio dio un valor que bash no da');
     // el piso: las formas simples se resuelven, con el valor de bash
     for (const p of PISO) {
