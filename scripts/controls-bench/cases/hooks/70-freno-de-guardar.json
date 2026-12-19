@@ -675,6 +675,8 @@
         },
         {
           "id": "freno-de-guardar-gemelo-fuera-de-una-corrida-pasa",
+          "tools": ["claude"],
+          "asymmetry": "En Codex la pregunta de un gancho sale como negativa con la pregunta y cómo aprobarlo a mano (medición 562: Codex no soporta «ask» y corre el comando). La dirección codex la cubre freno-de-guardar-push-fuera-de-una-corrida-en-codex-niega.",
           "type": "must-not-block",
           "_por_que": "el gemelo: fuera de una corrida y sin registro, el push no frena: pregunta en la ventana de permiso y la salida es 0.",
           "setup": [
@@ -689,6 +691,33 @@
           },
           "expect": {
             "exit": 0
+          }
+        },
+        {
+          "id": "freno-de-guardar-push-fuera-de-una-corrida-en-codex-niega",
+          "tools": ["codex"],
+          "asymmetry": "Formato exclusivo de Codex: Claude Code sí muestra la ventana de permiso y su dirección es freno-de-guardar-gemelo-fuera-de-una-corrida-pasa.",
+          "type": "must-emit",
+          "_por_que": "en Codex no hay ventana de permiso: el push fuera de una corrida sale como negativa con la pregunta, nunca como «ask», que Codex no soporta y deja correr el comando.",
+          "setup": [
+            "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js"
+          ],
+          "stdin": {
+            "session_id": "bench-freno",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin HEAD"
+            }
+          },
+          "expect": {
+            "stdout_re": [
+              "\"permissionDecision\":\"deny\"",
+              "¿EMPUJO\\? «git push»",
+              "Codex no muestra la ventana de permiso"
+            ],
+            "stdout_not_re": [
+              "\"permissionDecision\":\"ask\""
+            ]
           }
         },
         {
