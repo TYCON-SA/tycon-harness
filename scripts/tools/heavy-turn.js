@@ -150,6 +150,12 @@ const turnFile = (home) => path.join(stateDir(home), 'coordination', 'suite-turn
 const slotFilesIn = (state) => ['suite-turn.json', 'suite-turn-2.json'].map((n) => path.join(state, 'coordination', n));
 const slotFiles = (home) => slotFilesIn(stateDir(home));
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 80);
+// una ruta en un renglón, con la misma limpieza que oneLine: si es larga, «…» y su final, que es lo que la distingue de
+// sus hermanas (dos copias del mismo repo comparten el principio)
+const finalDeRuta = (s) => {
+  const limpia = String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim();
+  return limpia.length <= 80 ? limpia : `…${limpia.slice(-79)}`;
+};
 const hhmm = (ms) => { const d = new Date(ms); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const alive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -1048,7 +1054,7 @@ const reserveWho = (home, r) => (r.to ? oneLine(r.toSession) || sessionName(home
 function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
   // el trabajo de la reserva (la carpeta de la que salió su clave), o que es por sesión
-  const deQue = r.trabajo && r.trabajo.carpeta ? `, trabajo en ${oneLine(r.trabajo.carpeta)}` : '';
+  const deQue = r.trabajo && r.trabajo.carpeta ? `, trabajo en ${finalDeRuta(r.trabajo.carpeta)}` : '';
   const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)}${deQue} (${by}desde las ${hhmm(r.at)}${r.cadena ? `; ${oneLine(r.cadena)}` : ''}`;
   if (r.inForce === false) {
     const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + reserveSpan(home, r))}` : 'porque se cerró su sesión';
