@@ -81,21 +81,28 @@ function cierreAnsiC(s, i) {
   return -1;
 }
 
+// 🔴 Los textos que estas funciones devuelven se arman por tramos (lo que queda igual se copia entero y lo que se blanquea
+// se reemplaza de una vez), nunca de a una letra: `out += c`, o un `replace` que encuentra cada letra por separado, deja
+// en memoria un pedazo por letra hasta el final, y el recolector los copia una y otra vez: el tiempo crece más que el
+// largo del comando (T25 y T26 de bash-write-unresolved-path).
+const blanqueado = (t, tramo = /[^\n]+/g) => t.replace(tramo, (m) => ' '.repeat(m.length));
+
 /** El texto con cada `$(…)` en blanco (mismo largo): lo que corre adentro va en otro shell. */
 function sinSubcomandos(s) {
   let out = '';
-  let prof = 0;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '$' && s[i + 1] === '(') { prof++; out += '$('; i++; continue; }
-    if (prof > 0) {
-      if (s[i] === '(') prof++;
-      else if (s[i] === ')') prof--;
-      out += prof === 0 ? ')' : (s[i] === '\n' ? '\n' : ' ');
-      continue;
-    }
-    out += s[i];
+  let desde = 0;    // lo que va de acá en adelante todavía no se copió
+  for (let i = s.indexOf('$('); i >= 0; i = s.indexOf('$(', i + 1)) {
+    // su cierre: el `)` que deja en cero los paréntesis abiertos desde el suyo (sin cierre, el final del texto)
+    let prof = 1;
+    let k = i + 2;
+    for (; k < s.length; k++) { if (s[k] === '(') prof++; else if (s[k] === ')' && --prof === 0) break; }
+    // adentro, en blanco salvo los saltos de línea y los `$(` de otros adentro, que quedan
+    const adentro = s.slice(i + 2, k);
+    out += s.slice(desde, i + 2) + adentro.split('$(').map((t) => blanqueado(t)).join('$(');
+    desde = k;
+    i = k;
   }
-  return out;
+  return out + s.slice(desde);
 }
 const BLOQUE_ABRE = new Set(['if', 'while', 'until', 'for', 'case', 'select']);
 const BLOQUE_CIERRA = new Set(['fi', 'done', 'esac']);
@@ -399,20 +406,20 @@ const LECTURA_EN_LLAVES = /(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(?:\[[^\]=
 // El comando con lo de adentro de las comillas simples en blanco (no se expande); entre comillas dobles, `'` es letra
 function sinComillasSimples(s) {
   let out = '';
+  let desde = 0;    // lo que va de acá en adelante todavía no se copió
   let dobles = false;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '"') dobles = !dobles;
-    if (c === "'" && !dobles) {
+    else if (c === "'" && !dobles) {
       const fin = s.indexOf("'", i + 1);
       if (fin < 0) return s;
-      out += `'${' '.repeat(fin - i - 1)}'`;
+      out += s.slice(desde, i + 1) + ' '.repeat(fin - i - 1);
+      desde = fin;
       i = fin;
-      continue;
     }
-    out += c;
   }
-  return out;
+  return out + s.slice(desde);
 }
 function asignaEnLlaves(s) {
   if (s.includes('$[')) return true;
@@ -454,14 +461,20 @@ function asignaEnLlaves(s) {
  */
 function fueraDeComillas(s, expansiones = false) {
   let out = '';
-  let q = null;
+  let desde = 0;    // lo que va de acá en adelante todavía no se copió
   for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) { if (c === q) { q = null; out += c; } else out += c === '\n' ? '\n' : (expansiones && q === '"' && c === '$' ? '$' : ' '); continue; }
-    if (c === '"' || c === "'" || c === '`') q = c;
-    out += c;
+    const q = s[i];
+    if (q !== '"' && q !== "'" && q !== '`') continue;
+    // hasta su cierre (sin cierre, hasta el final), en blanco salvo los saltos de línea y, con `expansiones`, los `$`
+    // de unas comillas dobles
+    let fin = s.indexOf(q, i + 1);
+    if (fin < 0) fin = s.length;
+    const adentro = s.slice(i + 1, fin);
+    out += s.slice(desde, i + 1) + blanqueado(adentro, expansiones && q === '"' ? /[^\n$]+/g : undefined);
+    desde = fin;
+    i = fin;
   }
-  return out;
+  return out + s.slice(desde);
 }
 
 /**

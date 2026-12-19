@@ -24,7 +24,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -649,7 +649,27 @@ test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', ()
     let a = procesador(cmd(k));
     while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k)); }
     if (a < 100) continue;
-    const b = procesador(cmd(2 * k));
+    let b = procesador(cmd(2 * k));
+    // pasada del tope, cuatro lecturas más de cada largo antes de darla por mala: otro proceso de la máquina sólo suma
+    // tiempo, así que la mejor de seis se acerca a lo que cuesta la lectura; lo que crece de más sigue pasado del tope
+    if (b / a > 2.5) { a = Math.min(a, procesador(cmd(k), 4)); b = Math.min(b, procesador(cmd(2 * k), 4)); }
     assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
+  }
+});
+
+// 🔴 Falla con: un texto del lector armado de a una letra (`out += c`, o un `replace` que encuentra cada letra). Cada letra
+// deja un pedazo en memoria, y el recolector los copia una y otra vez: en Windows, pasar de 16.000 a 32.000 nombres costaba 2,9×.
+// Se prueba por memoria y no por tiempo, para que no dependa de la máquina: con 64 MB, una línea de cuatro millones de
+// letras se lee entera; armada de a una letra pide más de 100 MB y el proceso se cae.
+test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () => {
+  const guion = `const { expandirRuta } = require(process.argv[1]);
+    const largo = 'a'.repeat(4e6);
+    const relleno = { suelto: largo, comillas: '"' + largo + '"', simples: "'" + largo + "'", subcomando: '$(echo ' + largo + ')' }[process.argv[2]];
+    expandirRuta('D=/tmp/x; n=1; m=$((n + 1)); echo ' + relleno + '; cat > $D/f', '$D/f', { env: {} });
+    console.log('leído');`;
+  for (const caso of ['suelto', 'comillas', 'simples', 'subcomando']) {
+    const r = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', guion, path.join(SCRIPTS, 'lib', 'command-vars.js'), caso],
+      { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.strictEqual(r.stdout.trim(), 'leído', `${caso}: salida ${r.status} ${r.signal || ''} ${r.error ? r.error.code : ''} ${(r.stderr.match(/FATAL.*/) || [''])[0]}`);
   }
 });
