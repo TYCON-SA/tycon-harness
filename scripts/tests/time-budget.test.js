@@ -98,4 +98,11 @@ test('T22 ToyLab_ServidorLento_SeEspera @story-10.33 @ac-19', (t) => {
   const mudo = servidor('mudo', 'setInterval(() => {}, 1000);');
   const c = startServer({ script: mudo, args: [], portFile: path.join(dir, 'mudo.env'), key: 'API', env: process.env, waitMs: 400, what: 'el GitHub de juguete' });
   assert.match(String(c.problem), /^no medido: que el GitHub de juguete deje su archivo de puertos no pasó en 400 ms — el GitHub de juguete no dejó su archivo de puertos: seguía vivo/);
+  // y quien arma el ensayo los dice distinto: el que murió, «no pude ensayar»; el techo vencido, «no medido». Los dos
+  // dejan el paso en error: con el estado «no medido» el ensayo entero saldría con un aviso y no en rojo
+  const { notReady } = require('./windows/guided-install.js');
+  const [murio, vencio] = [notReady(b.problem), notReady(c.problem)];
+  assert.match(murio.reason, /^no pude ensayar: el GitHub de juguete/);
+  assert.match(vencio.reason, /^no medido: que el GitHub de juguete deje su archivo de puertos no pasó en 400 ms/);
+  assert.deepStrictEqual([murio.status, vencio.status], ['error', 'error']);
 });
