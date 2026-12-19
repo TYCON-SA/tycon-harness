@@ -22,8 +22,7 @@
  *   - un hook registrado sin el Node del arnés:   node "<…>/node-floor.js" [--gate] "<guion>" [args…]
  *
  * `TYCON_NODE_FLOOR_FAKE_VERSION` existe sólo para las pruebas: hace de cuenta que el Node es otro. Con una versión vieja
- * sólo puede volver a lanzar con el Node del arnés o negarse; no abre nada. `TYCON_NODE_FLOOR_FAKE_PLATFORM`, también
- * sólo para las pruebas, elige la forma en que se niega un freno (la de Windows u otra); tampoco abre nada.
+ * sólo puede volver a lanzar con el Node del arnés o negarse; no abre nada.
  */
 
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
@@ -161,12 +160,10 @@ function guard(opts) {
 /**
  * Un freno (`--gate`) que no puede correr se niega. En Windows PowerShell cambia el 2 de un programa por 1, que el
  * asistente toma como aviso y deja pasar el comando: ahí contesta la respuesta «deny» en la salida estándar y sale 0.
- * En Mac y Linux, la línea por la salida de error y 2. `TYCON_NODE_FLOOR_FAKE_PLATFORM` existe sólo para las pruebas,
- * y sólo fuera de Windows: en una Windows de verdad la respuesta es siempre la «deny», que PowerShell no cambia.
+ * En Mac y Linux, la línea por la salida de error y 2.
  */
 function gateExit(line) {
-  var platform = process.platform === 'win32' ? 'win32' : (process.env.TYCON_NODE_FLOOR_FAKE_PLATFORM || process.platform);
-  if (platform === 'win32') {
+  if (process.platform === 'win32') {
     var deny = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line } };
     fs.writeSync(1, JSON.stringify(deny) + '\n');
     process.exit(0);

@@ -94,8 +94,7 @@ test('T10 NodeFloor_FrenoConNodeViejo_SaleDos @story-8.93 @ac-5', { skip: proces
   const H = home(t, { withNode: false });
   const script = path.join(H.base, 'hook.js');
   fs.writeFileSync(script, 'process.exit(0);\n');
-  // fuera de Windows (en Windows el freno niega en JSON con 0: NodeFloor_FrenoConNodeViejoEnWindows_NiegaConCero)
-  const env = Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1', TYCON_NODE_FLOOR_FAKE_PLATFORM: 'linux' });
+  const env = Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1' });
   const evento = JSON.stringify({ session_id: 'sesion-de-juguete', hook_event_name: 'PreToolUse' });
   // un freno antes de una herramienta: cerrado
   const gate = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', input: evento, env });
@@ -120,35 +119,39 @@ test('T18 NodeFloor_FrenoConNodeViejoEnWindows_NiegaConCero @story-10.25 @ac-19'
   const H = home(t, { withNode: false });
   const script = path.join(H.base, 'hook.js');
   fs.writeFileSync(script, 'process.exit(0);\n');
-  const env = Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1', TYCON_NODE_FLOOR_FAKE_PLATFORM: 'win32' });
+  const env = Object.assign({}, process.env, { TYCON_HOME: H.tyconHome, TYCON_NODE_FLOOR_FAKE_VERSION: 'v12.11.1' });
+  // fuera de Windows el proceso cree estar en una: lo dice un módulo que se carga antes que el piso, no una perilla suya
+  const enWindows = path.join(H.base, 'en-windows.js');
+  fs.writeFileSync(enWindows, "Object.defineProperty(process, 'platform', { value: 'win32' });\n");
+  const piso = (...args) => ['--require', enWindows, FLOOR, ...args];
   const evento = JSON.stringify({ session_id: 'sesion-windows', hook_event_name: 'PreToolUse' });
-  const gate = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', input: evento, env });
+  const gate = spawnSync(process.execPath, piso('--gate', script), { encoding: 'utf8', input: evento, env });
   assert.strictEqual(gate.status, 0, gate.stderr);
   const out = JSON.parse(gate.stdout);
   assert.strictEqual(out.hookSpecificOutput.hookEventName, 'PreToolUse');
   assert.strictEqual(out.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /Node 12\.11\.1: el arnés necesita Node 20 o más/);
-  const plain = spawnSync(process.execPath, [FLOOR, script], { encoding: 'utf8', input: evento, env });
+  const plain = spawnSync(process.execPath, piso(script), { encoding: 'utf8', input: evento, env });
   assert.strictEqual(plain.status, 0);
   assert.strictEqual(plain.stdout, '', 'sin --gate no hay respuesta «deny»');
   // las otras salidas de un freno que no corre niegan igual: sin el guion, y con la entrada del evento ilegible
-  const sinGuion = spawnSync(process.execPath, [FLOOR, '--gate'], { encoding: 'utf8', input: evento, env });
+  const sinGuion = spawnSync(process.execPath, piso('--gate'), { encoding: 'utf8', input: evento, env });
   assert.strictEqual(sinGuion.status, 0, sinGuion.stderr);
   assert.match(JSON.parse(sinGuion.stdout).hookSpecificOutput.permissionDecisionReason, /falta el guion/);
   // una carpeta como entrada: leerla falla (EISDIR). En Windows no se abre una carpeta como archivo
   if (process.platform !== 'win32') {
     const carpeta = fs.openSync(H.base, 'r');
     t.after(() => fs.closeSync(carpeta));
-    const ilegible = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', stdio: [carpeta, 'pipe', 'pipe'], env });
+    const ilegible = spawnSync(process.execPath, piso('--gate', script), { encoding: 'utf8', stdio: [carpeta, 'pipe', 'pipe'], env });
     assert.strictEqual(ilegible.status, 0, ilegible.stderr);
     assert.match(JSON.parse(ilegible.stdout).hookSpecificOutput.permissionDecisionReason, /no pude leer la entrada del evento/);
   }
-  // la perilla de prueba no saca a una Windows de verdad de la respuesta «deny»: fuera de Windows, «linux» vuelve al 2
-  const linux = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', input: evento, env: Object.assign({}, env, { TYCON_NODE_FLOOR_FAKE_PLATFORM: 'linux' }) });
-  assert.strictEqual(linux.status, process.platform === 'win32' ? 0 : 2);
+  // el gemelo, sin la precarga: en una Windows de verdad niega igual con 0; en otro sistema vuelve al 2
+  const comoEs = spawnSync(process.execPath, [FLOOR, '--gate', script], { encoding: 'utf8', input: evento, env });
+  assert.strictEqual(comoEs.status, process.platform === 'win32' ? 0 : 2);
 });
 
-// ── T10 (bordes: señal, bucle, versión falsa, sin sesión)───────────────────────────────────────────────────────────
+// ── T10 (bordes: señal, bucle, versión falsa, sin sesión) ───────────────────────────────────────────────────────────
 test('T10 NodeFloor_FrenoRelanzado_MuertoPorSenal_BucleYVersionFalsa @story-8.93 @ac-5', { skip: process.platform === 'win32' && 'las señales y el envoltorio de shell se miden en la 182' }, (t) => {
   const H = home(t, { withNode: false });
   const bin = H.bin;
