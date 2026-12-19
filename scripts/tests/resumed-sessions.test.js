@@ -70,3 +70,21 @@ test('Retomadas_DatosQueFaltan_NoSeAnotan (@story-10.34)', () => {
     assert.ok(r.motivo);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con: un registro que está y no se puede leer se tomaba como «no hubo retomadas», sin rastro: la reserva
+// quedaba a nombre de la sesión parada y la retomada sin su camino corto
+test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
+  const dir = estado();
+  try {
+    assert.deepStrictEqual([...R.leer(dir)], [], 'sin archivo, ninguna');
+    assert.strictEqual(R.leer(dir).problema, undefined, 'sin archivo no hay problema');
+    // el registro es una carpeta: está, y no se lee
+    fs.mkdirSync(path.join(dir, 'coordination', 'resumed.jsonl'), { recursive: true });
+    const filas = R.leer(dir);
+    assert.strictEqual(filas.length, 0);
+    assert.match(String(filas.problema), /no pude leer el registro de retomadas/);
+    // la toma por la cadena lo dice en lugar de callar
+    const toma = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-take.js'));
+    assert.match(String((toma.tomarPorLaCadena(dir, 'S2') || {}).motivo), /no pude leer el registro de retomadas/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -21,7 +21,8 @@ const { pathKey } = require('./path-resolver.js');
 const RAMA_DE_LA_CORRIDA = 'tycon.runBranch';
 
 function gitDeVerdad(dir, args) {
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' };
+  // el idioma de git fijo: «not a git repository» se reconoce por su texto en inglés
+  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo(process.env, { GIT_OPTIONAL_LOCKS: '0' });
   return spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
 }
 

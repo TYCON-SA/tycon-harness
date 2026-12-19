@@ -1005,7 +1005,8 @@ function reserveToday(home, r) {
   try {
     R = require(path.join(__dirname, '..', 'lib', 'resumed-sessions.js'));
     filas = R.leer(stateDir(home));
-  } catch { return r; }
+  } catch (e) { return { ...r, cadena: `no sigo la cadena de retomadas: no pude cargar su lector (${(e && e.message) || e})` }; }
+  if (filas.problema) return { ...r, cadena: `no sigo la cadena de retomadas: ${filas.problema}` };
   if (!filas.length) return r;
   const notas = [];
   const follow = (s) => {

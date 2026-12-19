@@ -184,8 +184,15 @@ test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 T8)', ()
   const E = escenario('s1034t8');
   const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
   const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t8b' });
+  // el marcador de la ejecución (`active/`) no cambia al abrir un carril con clave (T22, criterio 21)
+  const activos = path.join(E.home, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  fs.writeFileSync(path.join(activos, 's1034t8b.json'), '{"storyId":"9.9"}');
+  const foto = () => fs.readdirSync(activos).map((f) => `${f}:${fs.readFileSync(path.join(activos, f), 'utf8')}`).sort();
+  const antes = foto();
   const r = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', pedido], { cwd: E.dir, encoding: 'utf8', input: '', timeout: 60000, env });
   assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.deepEqual(foto(), antes, 'active/ queda igual');
   const c = JSON.parse(fs.readFileSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034t8b.json'), 'utf8'));
   const t = trabajoDe(E.dir);
   assert.deepEqual(c.trabajo, { clave: t.clave, repo: t.repo, rama: 'feat/x' });
@@ -202,6 +209,25 @@ test('CabezaSuelta_NoAbreCarril (@story-10.34 T19): adhoc set en un commit suelt
   assert.match(r.stderr, /no sé de qué trabajo es/);
   assert.match(r.stderr, /rama/);
   assert.ok(!fs.existsSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034t19b.json')), 'no hay archivo por sesión');
+});
+
+/** Un git que no contesta al leer el repo y deja pasar lo demás al de verdad: una carpeta para poner primera en el PATH. */
+function gitQueNoContesta() {
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const dir = tmp('git-mudo-');
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ncase "$*" in *--git-common-dir*) echo "fatal: algo raro" >&2; exit 129;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  return dir;
+}
+
+// 🔴 Falla con: git que no contesta se tomaba como «no es un repo» y el carril se abría sin clave
+test('GitQueNoContesta_NoMedido_NoAbreCarril (@story-10.34 T20)', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
+  const E = escenario('s1034t20');
+  const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
+  const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t20b', PATH: `${gitQueNoContesta()}${path.delimiter}${process.env.PATH}` });
+  const r = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', pedido], { cwd: E.dir, encoding: 'utf8', input: '', timeout: 60000, env });
+  assert.equal(r.status, 2, r.stderr + r.stdout);
+  assert.match(r.stderr, /no sé de qué trabajo es este camino corto: git no contestó.*\(no medido\)/);
+  assert.ok(!fs.existsSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034t20b.json')), 'el carril no se abre');
 });
 
 // 🔴 Falla con: la sesión que seguía el trabajo tenía que correr `adhoc adopt`, o esperar a que la coordinadora la
@@ -228,11 +254,15 @@ test('SesionRetomada_EncuentraSuCarril_SinAdoptar (@story-10.34 T9)', () => {
 });
 
 test('SesionViva_NoLeSacanElTrabajo (@story-10.34 T10)', () => {
-  for (const [vida, dice] of [['viva', /s1034t10a.*viva.*cerrala primero/], ['ilegible', /no pude saber si la sesión s1034t10a sigue viva/]]) {
+  for (const [vida, dice] of [['viva', /s1034t10a.*viva.*cerrala primero/], ['ilegible', /no pude saber si la sesión s1034t10a sigue viva/],
+    // sin registro de vida ni conversación de Claude: puede ser de Codex y seguir viva
+    ['sin', /s1034t10a no tiene registro ni conversación de Claude/]]) {
     const T = trabajo('s1034t10a', { vida });
     const r = T.como('s1034t10b', ['adhoc', 'get']);
     assert.equal(r.status, 1, `${vida}: ${r.stderr}`);
     assert.match(r.stderr, dice, vida);
+    // dice qué sesión lo lleva y desde cuándo
+    assert.ok(r.stderr.includes(`s1034t10a (desde ${T.leerCarril('s1034t10a').llevaDesde})`), `${vida}: ${r.stderr}`);
     assert.ok(fs.existsSync(T.archivo('s1034t10a')), `${vida}: el carril sigue de la vieja`);
     assert.ok(!fs.existsSync(T.archivo('s1034t10b')), vida);
   }

@@ -144,10 +144,13 @@ function mudar(desde, hacia, hechos, ahora) {
   hechos.push({ desde, hacia });
 }
 
+/** Vuelve atrás lo mudado; devuelve lo que no pudo volver (`hacia → desde (error)`), para decirlo en el motivo. */
 function deshacer(hechos) {
+  const quedo = [];
   for (const h of [...hechos].reverse()) {
-    try { fs.renameSync(h.hacia, h.desde); } catch (_) { /* se dice en el motivo de quien llama */ }
+    try { fs.renameSync(h.hacia, h.desde); } catch (e) { quedo.push(`${h.hacia} → ${h.desde} (${(e && e.code) || (e && e.message) || e})`); }
   }
+  return quedo;
 }
 
 /**
@@ -194,9 +197,11 @@ function tomarTrabajo({ stateDir, propio, viejo, via, vida = null, deClaude = nu
       mudar(estanteDe(stateDir, viejo), estanteDe(stateDir, propio), hechos, ahora);
       fs.unlinkSync(archivo);
     } catch (e) {
-      deshacer(hechos);
-      try { fs.unlinkSync(IO.adhocPath(stateDir, propio)); } catch (_) { /* queda dicho */ }
-      return { codigo: 1, motivo: `no pude mudar el camino corto de ${viejo} (${(e && e.message) || e}): no lo tomé` };
+      const quedo = deshacer(hechos);
+      try { fs.unlinkSync(IO.adhocPath(stateDir, propio)); } catch (e2) { if (e2 && e2.code !== 'ENOENT') quedo.push(`${IO.adhocPath(stateDir, propio)} sin borrar (${e2.code || e2.message})`); }
+      const motivo = `no pude mudar el camino corto de ${viejo} (${(e && e.message) || e}): no lo tomé${quedo.length ? `; y no pude volver atrás: ${quedo.join('; ')}` : ''}`;
+      IO.appendLog(stateDir, 'adhoc.log', propio, { kind: 'ADHOC_TAKE_FAILED', de: viejo, a: propio, via, motivo: motivo.slice(0, 600) });
+      return { codigo: 1, motivo };
     }
     // el permiso de un guardado ajeno lo firmó la sesión vieja, para su carril: no pasa
     try { require('./adhoc-foreign-save.js').borrarPermiso(stateDir, viejo); } catch (_) { /* sin permiso que borrar */ }
@@ -263,6 +268,7 @@ function tomarPorLaCadena(stateDir, sid, { avisar = null } = {}) {
   }
   const R = retomadas();
   const filas = R.leer(stateDir);
+  if (filas.problema) return { motivo: filas.problema };
   if (!filas.length) return null;
   for (const s of R.anteriores(stateDir, propio, filas)) {
     if (!IO.readAdhoc(stateDir, s)) continue;

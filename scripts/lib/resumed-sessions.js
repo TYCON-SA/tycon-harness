@@ -33,7 +33,10 @@ function anotarRetomada(stateDir, { de, a, por = null, cwd = null } = {}) {
   }
 }
 
-/** Los renglones legibles de la cola del registro, en orden. Sin archivo, ninguno. */
+/**
+ * Los renglones legibles de la cola del registro, en orden. Sin archivo, ninguno. Un archivo que está y no se puede leer
+ * (permisos, disco) no es «no hubo retomadas»: la lista vuelve vacía con `problema`, y quien la lee lo dice.
+ */
 function leer(stateDir) {
   const f = archivoDe(stateDir);
   let txt = '';
@@ -48,7 +51,10 @@ function leer(stateDir) {
       // cortada por la mitad, la primera línea no se entiende: se descarta
       if (n < size) txt = txt.slice(txt.indexOf('\n') + 1);
     } finally { fs.closeSync(fd); }
-  } catch (_) { return []; }
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return [];
+    return Object.assign([], { problema: `no pude leer el registro de retomadas (${(e && (e.code || e.message)) || e})` });
+  }
   const filas = [];
   for (const linea of txt.split('\n')) {
     if (!linea.trim()) continue;
