@@ -41,7 +41,8 @@ const citar = (s) => s.replace(/^/gm, '| ');
 // casa-de-prueba: el corredor arma una HOME vacía por suite; ésta, dentro de la raíz de juguete, sólo lo aparta de la real.
 function correr(root, extra = {}) {
   const env = { ...process.env };
-  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'TYCON_PORTABLE_SKIPS_WRITE']) delete env[k];
+  // sin las marcas de la CI: en la CI un 77 es rojo (T11), y la prueba tiene que decir lo mismo en una máquina y en la CI
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'TYCON_PORTABLE_SKIPS_WRITE', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
   Object.assign(env, { HOME: path.join(root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' }, extra);
   fs.mkdirSync(env.HOME, { recursive: true });
   const r = spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh')], { env, encoding: 'utf8', timeout: 120000 });
@@ -173,5 +174,44 @@ test('T10 SaltosNoMedidos_NoMedida — una suite que saltea todo diciendo «NO M
     assert.ok(/⏭ nm\.test\.js — NO MEDIDA: sus 2 pruebas se saltean como no medidas \(NO MEDIDO — la copia pública/.test(r.salida), citar(r.salida));
     assert.ok(/· tests\/mezcla\.test\.js \(no ejecutó ninguna prueba/.test(r.salida), `la que mezcla motivos no salió roja:\n${citar(r.salida)}`);
     assert.ok(/2 corridas · 1 verdes · 1 rojas · 1 no medidas/.test(r.salida), citar(r.salida));
+  });
+});
+
+test('T11 EnLaCI_77EsRojo — en la CI un guion que sale 77 sigue rojo; la marca con 0 sigue no medida', () => {
+  // 🔴 mutación: contar el 77 como no medido también en la CI (la CI pública de Linux no lee las no medidas: sería verde).
+  const sale77 = 'echo "⏭ pwsh-a: NO MEDIDO — no hay pwsh en esta máquina"\nexit 77\n';
+  const marca = 'echo "⏭ pwsh-b: NO MEDIDO — no hay pwsh en esta máquina"\nexit 0\n';
+  conJuguete({ 'a.test.sh': sale77, 'b.test.sh': marca, 'verde.test.js': VERDE }, undefined, (root) => {
+    const r = correr(root, { CI: 'true' });
+    assert.strictEqual(r.status, 1, citar(r.salida));
+    assert.ok(/· tests\/a\.test\.sh \(salió 77 \(no medida\), y en la CI eso es rojo/.test(r.salida), citar(r.salida));
+    assert.ok(/⏭ b\.test\.sh — NO MEDIDA: salió 0 con la marca de no medida/.test(r.salida), citar(r.salida));
+  });
+});
+
+test('T12 LineaDeBase_SoloLoMedido — una no medida no se compara ni se escribe, y una roja no fija su número', () => {
+  // 🔴 mutación: dejar en la cuenta de salteadas a la no medida (sube de 0 a 2 y sale roja) o escribir la roja.
+  const noMedida = "const { test } = require('node:test');\nconst NO = 'NO MEDIDO — falta x';\ntest('uno', { skip: NO }, () => {});\ntest('dos', { skip: NO }, () => {});\n";
+  const roja = "const { test } = require('node:test');\ntest('uno', () => { throw new Error('mal'); });\ntest('dos', { skip: 'y' }, () => {});\n";
+  const base = { plataformas: { [PLATAFORMA]: { salteadas: {}, sin_ejecutar: [] } } };
+  conJuguete({ 'nm.test.js': noMedida, 'verde.test.js': VERDE }, base, (root) => {
+    const r = correr(root);
+    assert.strictEqual(r.status, 0, citar(r.salida));
+    assert.ok(!/subieron las salteadas/.test(r.salida), `comparó una no medida:\n${citar(r.salida)}`);
+  });
+  conJuguete({ 'nm.test.js': noMedida, 'roja.test.js': roja, 'verde.test.js': VERDE }, undefined, (root) => {
+    correr(root, { TYCON_PORTABLE_SKIPS_WRITE: '1' });
+    const doc = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'tests', 'skips-baseline.json'), 'utf8'));
+    assert.deepStrictEqual(doc.plataformas[PLATAFORMA], { salteadas: {}, sin_ejecutar: [] });
+  });
+});
+
+test('T13 NombreConLaMarca_NoCuenta — un «# NO MEDIDO» escrito en el nombre de un caso salteado sin motivo no es no medido', () => {
+  // 🔴 mutación: aceptar la marca en cualquier lugar del renglón (el nombre del caso alcanza para no ser rojo).
+  const enElNombre = "const { test } = require('node:test');\ntest('b # NO MEDIDO — raro', { skip: true }, () => {});\n";
+  conJuguete({ 'nombre.test.js': enElNombre, 'verde.test.js': VERDE }, undefined, (root) => {
+    const r = correr(root);
+    assert.strictEqual(r.status, 1, citar(r.salida));
+    assert.ok(/· tests\/nombre\.test\.js \(no ejecutó ninguna prueba/.test(r.salida), citar(r.salida));
   });
 });

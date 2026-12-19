@@ -36,13 +36,14 @@
 #     o una suite que usa node:test y no dejó ninguno, tampoco es verde. Las suites sin node:test se juzgan por su salida.
 #   · una suite que sale 77, o que sale 0 con «⏭ <suite>: NO MEDIDO — <motivo>» en su última línea (la marca de los
 #     corredores de suites), es NO MEDIDA: no es verde. También la de node que no ejecutó ninguna porque cada salto dice
-#     «NO MEDIDO — <motivo>» (la copia pública sin los pipelines del equipo): declaró que no midió.
+#     «NO MEDIDO — <motivo>» (la copia pública sin los pipelines del equipo): declaró que no midió. En la CI, un 77 sigue
+#     rojo: la CI trae lo que la suite necesita. Una no medida no entra en la cuenta de salteadas ni en la línea de base.
 #   · al final se publica el total de salteadas de la plataforma, y cada suite se compara con su línea de base
 #     (skips-baseline.json, al lado de este corredor, por plataforma). Si una suma saltos sin que el pedido toque esa
 #     línea, la corrida es roja y dice cuáles. Una suite que en la plataforma no ejecuta ninguna a propósito va en
 #     `sin_ejecutar` de esa línea: cuenta aparte, nunca como verde. Sin línea de base para la plataforma, sólo se publica.
 #     Una línea de base que no se deja leer es rojo. TYCON_PORTABLE_SKIPS_WRITE=1 escribe en ella lo medido en la corrida
-#     (sólo las suites que corrieron), para armarla o ponerla al día en un pedido.
+#     (sólo las suites que dieron verde o que no ejecutaron ninguna y salieron 0), para armarla o ponerla al día en un pedido.
 #
 # Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
 # trae se nombra aparte, con cada caso y su motivo. En la CI, un pendiente cuyo motivo empieza con «no medido» es rojo: la
@@ -441,7 +442,8 @@ function resumenNode(salida) {
 }
 /** Los motivos de los saltos que dicen «NO MEDIDO» («﹣ <caso> (…) # NO MEDIDO — …», o «ok N - <caso> # SKIP NO MEDIDO — …» en TAP). */
 function saltosNoMedidos(salida) {
-  return sinAnsi(salida).split('\n').map((l) => /^\s*(?:﹣ .*?|ok \d+ .*?# SKIP)\s*#?\s*(NO MEDIDO\b.*)$/.exec(l)).filter(Boolean).map((m) => m[1].trim());
+  // el motivo va después de la duración («(0.4ms) # »): un «# NO MEDIDO» escrito en el nombre del caso no cuenta
+  return sinAnsi(salida).split('\n').map((l) => /^\s*(?:﹣ .*?\([\d.]+m?s\)\s*#|ok \d+ .*?# SKIP)\s*(NO MEDIDO\b.*)$/.exec(l)).filter(Boolean).map((m) => m[1].trim());
 }
 const usaNodeTest = (abs) => { try { return /['"]node:test['"]/.test(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; } };
 const medidas = [];
@@ -673,7 +675,8 @@ function siguiente() {
         if (i >= 0) medidas[i] = { s: e.ruta, ...lectura }; else medidas.push({ s: e.ruta, ...lectura });
       }
       const ultima = (salida.trim().split('\n').pop() || '').trim();
-      let noMedida = !agotado && (code === 77 || (code === 0 && /^⏭ .*: NO MEDIDO/.test(ultima)));
+      // en la CI un 77 sigue rojo, como antes de contar las no medidas: la CI trae lo que la suite necesita
+      let noMedida = !agotado && ((code === 77 && !CI_DECLARADA) || (code === 0 && /^⏭ .*: NO MEDIDO/.test(ultima)));
       let porQueNoMedida = noMedida ? `${code === 77 ? 'salió 77' : 'salió 0 con la marca de no medida'} (${Array.from(ultima).slice(0, 200).join('') || 'sin motivo'})` : '';
       // una suite que no ejecutó ninguna porque cada salto dice «NO MEDIDO — <motivo>» (la copia pública sin los pipelines
       // del equipo, una herramienta que falta) declaró que no midió: es NO MEDIDA, ni verde ni rojo
@@ -681,7 +684,7 @@ function siguiente() {
         const nm = saltosNoMedidos(salida);
         if (nm.length >= lectura.salteadas) { noMedida = true; porQueNoMedida = `sus ${lectura.salteadas} pruebas se saltean como no medidas (${Array.from(nm[0]).slice(0, 200).join('')})`; }
       }
-      let sinVerde = null;
+      let sinVerde = code === 77 && !agotado && CI_DECLARADA ? 'salió 77 (no medida), y en la CI eso es rojo: la CI trae lo que la suite necesita' : null;
       let declarada = false;
       if (code === 0 && !agotado && !noMedida) {
         if (lectura && lectura.ilegible) sinVerde = `${lectura.ilegible}: no la doy por verde`;
@@ -696,7 +699,10 @@ function siguiente() {
       const sinMedir = pend.casos.filter(noMidio);
       // en la CI, un pendiente que no pude leer (otro formato del informe) tampoco pasa callado: puede ser un «no medido»
       if (pend.n > pend.casos.length) sinMedir.push({ caso: `${pend.n - pend.casos.length} caso(s) pendiente(s)`, motivo: 'no medido: no pude leer su renglón en la salida de la suite' });
+      // la línea de base sólo lleva lo que se midió: una no medida no se compara ni se escribe, y una roja no se escribe
+      const medida = medidas.find((x) => x.s === e.ruta);
       if (noMedida) {
+        if (medida) medidas.splice(medidas.indexOf(medida), 1);
         noMedidas.push(e.ruta);
         const l = `⏭ ${b} — NO MEDIDA: ${porQueNoMedida}`;
         console.log(l);
@@ -707,11 +713,13 @@ function siguiente() {
         console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
         avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
       } else if (declarada) {
+        if (medida) medida.ok = true;
         sinEjecutar.push(e.ruta);
         const l = `⏭ ${b} — no ejecutó ninguna prueba en ${PLATAFORMA}, ${ESCRIBIR_BASE ? 'y la anoto en' : 'como lo declara'} su línea de base (${BASE_NOMBRE}): no cuenta como verde`;
         console.log(l);
         avance(l);
       } else if (code === 0 && !agotado && !sinVerde) {
+        if (medida) medida.ok = true;
         verdes++;
         const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
         if (pend.n) conPendientes.push({ ruta: e.ruta, n: pend.n, casos: pend.casos });
@@ -804,14 +812,16 @@ function salteadasDeLaPlataforma() {
     const antes = BASE || { salteadas: {}, sin_ejecutar: new Set() };
     const s = { ...(antes.salteadas || {}) };
     const se = new Set(antes.sin_ejecutar);
-    for (const m of medidas) {
+    // sólo las que dieron verde o se declararon sin ejecutar: una roja no fija su número
+    const escritas = medidas.filter((m) => m.ok);
+    for (const m of escritas) {
       if (m.salteadas > 0) s[m.s] = m.salteadas; else delete s[m.s];
       if (m.ejecutadas === 0) se.add(m.s); else se.delete(m.s);
     }
     doc.plataformas[PLATAFORMA] = { salteadas: Object.fromEntries(Object.keys(s).sort().map((k) => [k, s[k]])), sin_ejecutar: [...se].sort() };
     try {
       fs.writeFileSync(BASE_ARCHIVO, `${JSON.stringify(doc, null, 2)}\n`);
-      console.log(`suites-portables: escribí en ${BASE_NOMBRE} la línea de base de ${PLATAFORMA} con las ${medidas.length} suite(s) medidas (TYCON_PORTABLE_SKIPS_WRITE=1)`);
+      console.log(`suites-portables: escribí en ${BASE_NOMBRE} la línea de base de ${PLATAFORMA} con las ${escritas.length} suite(s) medidas (TYCON_PORTABLE_SKIPS_WRITE=1)`);
     } catch (e) { BASE_PROBLEMA = `no pude escribirla (${e.code || e.message})`; }
     return [];
   }
