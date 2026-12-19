@@ -1691,6 +1691,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, el comodín con barra invertida ya resuelto (`[e\\]]`) se lee también como lo lee el bash de Git en todos los lectores del freno de escrituras, y la carpeta del estado frena igual que en Mac",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1486.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/replace-section.test.js",
       "requiere": []
