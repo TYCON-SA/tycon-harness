@@ -32,12 +32,6 @@
       "motivo": "el humo del plugin contra el host del producto: llamadas a su API, cada una con su tope (--max-time), porque mide si el host contesta"
     }
   ],
-  "imagenes": [
-    {
-      "archivo": ".github/workflows/ci.yml",
-      "cuantas": 1,
-      "motivo": "el pull de bash:3.2, con sus tres intentos. Tiene copia con la misma huella (public.ecr.aws/docker/library/bash), pero el public-ci.sh de la base que corre en la CI la pedía por este nombre con --pull never: desde T-1706 acepta los dos, y el pedido siguiente baja la copia y saca esta entrada"
-    }
-  ],
+  "imagenes": [],
   "no_seguidas": []
 }
