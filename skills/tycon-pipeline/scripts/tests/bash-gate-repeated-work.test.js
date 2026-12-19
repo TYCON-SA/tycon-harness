@@ -28,8 +28,8 @@ function laboratorio(t) {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'repeated-work-casa-'));
   t.after(() => { for (const d of [raiz, casa]) fs.rmSync(d, { recursive: true, force: true }); });
   const poner = (rel, texto) => { const f = path.join(raiz, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
-  const juzgar = (command) => conCarpetaPersonal(casa, () => bash.handle(
-    { tool_name: 'Bash', session_id: 'repeated-work', cwd: raiz, tool_input: { command } }, { stateDir: path.join(casa, 'estado') }));
+  const juzgar = (command, cwd = raiz) => conCarpetaPersonal(casa, () => bash.handle(
+    { tool_name: 'Bash', session_id: 'repeated-work', cwd, tool_input: { command } }, { stateDir: path.join(casa, 'estado') }));
   return { raiz, poner, juzgar };
 }
 
@@ -213,6 +213,57 @@ test('GuionesGrandes_LaCarpetaTyconCreadaEnElMedio_SeVe', (t) => {
   const l = conGuionesGrandes(t, 2);
   const { salida } = recorridosDe(() => l.juzgar(l.command), () => { fs.mkdirSync(path.join(l.raiz, '.tycon'), { recursive: true }); return {}; });
   assert.ok(salida && salida.block, 'si hay `.tycon/` se mira en el disco cada vez: sólo se guarda el recorrido');
+});
+
+// ── los archivos de control, una vez por comando (T-1698) ────────────────────────────────────────────────────────────
+
+/** Un repo del arnés de juguete (lo es por el nombre de su carpeta: no tiene remoto), con su constancia de controles. */
+function repoDelArnes(t) {
+  const l = laboratorio(t);
+  const nombre = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js')).SEGMENTOS_DEL_ARNES[0];
+  const raiz = path.join(l.raiz, nombre, 'clon');
+  const poner = (rel, texto) => l.poner(path.join(nombre, 'clon', rel), texto);
+  fs.mkdirSync(path.join(raiz, '.git'), { recursive: true });
+  poner('scripts/ci/controls-from-base.json', JSON.stringify({ controls: [{ script: 'lib/freno.js' }] }));
+  poner('lib/freno.js', "require('./uno.js');\n");
+  poner('lib/uno.js', '1;\n');
+  // de lo grave por su nombre, pero sólo mientras sea un archivo de control
+  poner('lib/nueva-signature.js', '2;\n');
+  return { raiz, poner, juzgar: (command) => l.juzgar(command, raiz) };
+}
+
+// 🔴 Falla con: los archivos de control mirados de nuevo por cada destino del comando. Con cientos de archivos y un guion
+//    que nombra muchas rutas eran casi un millón de miradas, y con la máquina cargada el freno se acercaba a su plazo
+test('ArchivosDeControl_UnComandoConMuchosDestinos_SeMiranUnaVez', (t) => {
+  const l = repoDelArnes(t);
+  // un guion que escribe muchas notas y al final un control: el riesgo se pregunta ruta por ruta hasta encontrarlo
+  l.poner('lib/uno.js', "require('./nueva-signature.js');\n");
+  l.poner('notas.js', `const fs = require('fs');\n${Array.from({ length: 12 }, (_, i) => `fs.appendFileSync('docs/${i}.txt', 'x');\n`).join('')}fs.appendFileSync('lib/nueva-signature.js', 'x');\n`);
+  const muchos = Array.from({ length: 12 }, (_, i) => `rm docs/${i}.md; echo x >> docs/${i}.txt`).join('; ');
+  for (const [cual, command, frena] of [['muchos destinos', muchos, false], ['el guion', 'node notas.js', true], ['el guion otra vez', 'node notas.js', true]]) {
+    const orig = fs.statSync;
+    const veces = {};
+    fs.statSync = function (p, ...r) {
+      const rel = path.relative(l.raiz, String(p)).split(path.sep).join('/');
+      if (r[0] && r[0].bigint && /^lib\/(freno|uno)\.js$/.test(rel)) veces[rel] = (veces[rel] || 0) + 1;
+      return orig.call(this, p, ...r);
+    };
+    let r;
+    try { r = l.juzgar(command); } finally { fs.statSync = orig; }
+    assert.strictEqual(/RUTA DE RIESGO ALTO DEL ARNÉS/.test((r || {}).block || ''), frena, `${cual}: ${r && r.block}`);
+    assert.deepStrictEqual(veces, { 'lib/freno.js': 1, 'lib/uno.js': 1 }, cual);
+  }
+});
+
+// 🔴 Falla con: lo mirado para un comando usado en el siguiente: un archivo que pasó a ser de control se escribiría sin freno
+test('ArchivosDeControl_UnoQueCambiaEntreDosComandos_ElSegundoLoVe', (t) => {
+  const l = repoDelArnes(t);
+  const command = 'echo x >> lib/nueva-signature.js';
+  assert.strictEqual(l.juzgar(command), null, 'todavía no es un archivo de control');
+  l.poner('lib/freno.js', "require('./uno.js');\nrequire('./nueva-signature.js');\n");
+  assert.match((l.juzgar(command) || {}).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, 'ahora lo carga un guion de control');
+  l.poner('lib/freno.js', "require('./uno.js');\n");
+  assert.strictEqual(l.juzgar(command), null, 'dejó de serlo');
 });
 
 // ── lo guardado de un guion ──────────────────────────────────────────────────────────────────────────────────────────

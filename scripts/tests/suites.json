@@ -1691,6 +1691,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, el comodín con barra invertida ya resuelto (`[e\\]]`) se lee también como lo lee el bash de Git en todos los lectores del freno de escrituras, y la carpeta del estado frena igual que en Mac",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1486.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/replace-section.test.js",
       "requiere": []
@@ -2786,7 +2792,7 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-real-commands.test.js",
-      "requiere": []
+      "requiere": ["hilos"]
     },
     {
       "raiz": "agent-skills",
@@ -4119,6 +4125,18 @@
       "__nota": "T-737: cuándo una parte de la CI de un pedido hereda el verde de la ejecución de la punta anterior (integrations/github/scripts/ci-fast-path.js): sólo un pedido de una rama del repo en synchronize, con una única constancia nueva y bien formada, y el verde de la ejecución de ESA punta y de ESE pedido, terminada, reciente y con lo heredable en verde; un fork, otro cambio, un empuje forzado, un merge y toda lectura que falla corren enteros. Repo de juguete con git de verdad y la API falsa con la forma de respuestas reales, sin red. ~3 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/ci-fast-path.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.33 (tanda C), criterio 23: el ayudante único de reintento de la CI (scripts/ci/with-retry.js) repite el comando que falla o que pasa su tope, dice cada intento y sale con el código del último; mal llamado sale 2 sin correr nada. Con un comando de juguete (node -e) en una carpeta propia que se borra; sin red. ~3 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/with-retry.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.33 (tanda C), criterios 22, 24, 25 y 26: lo que la CI del arnés baja de la red pasa por un reintento, y las imágenes de contenedores bajan de un registro sin corte anónimo y fijadas por huella; lo que ya estaba, en fixtures/ci-downloads-baseline.json, que sólo baja. Lee el árbol, sin red ni docker. ~1 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-downloads.test.js",
       "requiere": []
     },
     {
@@ -6712,6 +6730,12 @@
       "requiere": []
     },
     {
+      "__nota": "la consola de cada freno en Windows: con --launch el banco lanza un freno con el comando que registra el instalador (el de la entrada única para los frenos de consola), y lanza como siempre un gancho que la lista no registra o un caso con su guion o sus argumentos; en Windows un 0 con la respuesta «deny» cuenta como el 2 esperado y un 0 sin respuesta no; negar con «deny» en un caso que debe pasar es rojo; el contador del laboratorio lee el intérprete por la extensión del guion. Windows se inyecta: corre en cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-hook-shell.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T23): scripts/setup/windows-support.json, la lista declarada de lo que el arnés promete en Windows — estados cerrados, agent-measured sólo con una corrida de un agente, supported sólo con una máquina real, recommended: native sólo con supported, y cada excluido y cada no medido con su motivo. No usa bash.",
       "raiz": "arnes",
       "ruta": "tests/windows-support.test.js",
@@ -6861,6 +6885,18 @@
       "__nota": "story 10.4 (T1 a T23 menos T17): el lint de corrección (scripts/ci/lint-baseline.js) contra su línea de base: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, la instalación de las herramientas una vez por máquina (atómica, con tope, y en sólo lectura no instala), no medido nunca es verde, las reglas de la base mandan con --config-from, y el tramo del pre-commit. Repos de juguete y un npm de mentira; sin red. Las que necesitan ESLint lo toman de build/lint/node_modules (lo instala el workflow) o de la carpeta compartida de la máquina; sin ninguno salen NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/lint-baseline.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.13 (T1 a T9 y T16): los guiones de shell contra su línea de base de shellcheck y las formas de bash 4: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, sin shellcheck o con otra versión el pre-commit pasa «no revisado» y la CI no mide nunca en verde, la regla «tolera» sobre los renglones que cambian, y el bash 3.2 que lee cada guion. Las que necesitan shellcheck lo toman del PATH; sin él salen NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.13 (T10, T12 y T13): la tabla de gemelos .sh/.ps1 contra el árbol y los commits que tocan un solo gemelo sin «Twin-not-needed: <motivo>». Repos de juguete; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/twin-files-check.test.js",
       "requiere": []
     },
     {
@@ -7050,6 +7086,12 @@
       "requiere": []
     },
     {
+      "__nota": "la regla de lectura de secretos del freno de seguridad (SEC-C1, bash y PowerShell) decide igual que su expresión de antes, `<programa>[[:space:]]+.*<ruta>`, sin el `.*` que en Linux crecía con el cuadrado del comando (mil `cat`): cada caso corre el freno y lo compara con la expresión de antes — el programa antes y después de la ruta, en otra sentencia o renglón, pegado a otra palabra, en mayúsculas, con barras de Windows.",
+      "raiz": "arnes",
+      "ruta": "tests/secret-read-linear.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el reloj propio del freno de seguridad: con un jq que se queda esperando (y un nieto que deja la salida abierta), el freno frena a su tope en vez de dejar que venza el de la herramienta, que correría el comando sin mirar; un comando común no espera y un tope fuera de rango usa el de fábrica. Salteada en Windows: el jq de mentira no se lanza sin .exe.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-clock.test.js",
@@ -7198,6 +7240,18 @@
       "__nota": "Una sola casa de prueba (informe de unificación, 12/12/2026): isolated-run.js no tiene copias de lab-home.js; casaDePrueba() da HOME, repos y git sin la máquina; una prueba nueva que cambia HOME a mano frena antes del commit (scripts/lib/test-house-rule.js). Las que ya existían están en fixtures/test-house-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/test-house.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Una prueba no depende de la máquina donde corre: no abre un puerto que no es el 0, no usa /tmp ni un nombre fijo en la temporal, no mide el reloj de pared (scripts/lib/test-machine-rules.js). Las que ya existían están en fixtures/test-machine-baseline.json (y, en el repo del equipo, en …baseline.team.json), con su regla, en una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-machine-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El ayudante único de los tiempos de una prueba (scripts/tests/lib/time-budget.js): espera por la condición con un tope en intentos y sale «no medido» al vencer; mide tiempo de procesador. Y el servidor de juguete del ensayo de Windows esperado con él. Sin red ni herramientas de afuera; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/time-budget.test.js",
       "requiere": []
     },
     {
@@ -7848,10 +7902,28 @@
       "requiere": []
     },
     {
+      "__nota": "historia 10.6: el corredor de las portables cuenta las pruebas que no corrieron: cero ejecutadas es rojo, un resumen de node:test que no se lee no es verde, 77 o la marca de no medida cuentan como no medidas, y las salteadas se publican y se comparan con su línea de base por plataforma. Lanza el corredor sobre raíces de juguete (~1 min).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-skips.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las sondas del arreglo rápido del ensayo de Windows (scripts/tests/windows/waiver-probe.js) traen lo que exige marker.js adhoc set y llegan a la firma; corre en cualquier máquina con el chequeo previo de la firma, sin firmar ni escribir.",
       "raiz": "arnes",
       "ruta": "tests/windows-probe-adhoc.test.js",
       "requiere": []
+    },
+    {
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-growth.test.js",
+      "requiere": [],
+      "exclusive": true,
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "skills/tycon-pipeline/scripts/**",
+        "scripts/lib/**"
+      ]
     }
   ],
   "semanales": [

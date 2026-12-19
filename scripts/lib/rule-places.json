@@ -1,5 +1,5 @@
 {
-  "_": "Cada regla que tiene que valer en varios lugares, con la función que la decide y los archivos que la tienen que aplicar. rule-places.test.js frena un lugar listado que no carga la función de su regla, y un archivo fuera de las pruebas que carga por su cuenta una parte de la regla sin estar listado ni en la línea de base.",
+  "_": "Cada regla que tiene que valer en varios lugares, con la función que la decide y los archivos que la tienen que aplicar. rule-places.test.js frena un lugar listado que no carga la función de su regla (o que deja de usar lo que su lugar nombra, con `places` como objeto), un archivo fuera de las pruebas que carga por su cuenta una parte de la regla sin estar listado ni en la línea de base, y un archivo que define por su cuenta lo que la regla dice que sólo define su función (`owns`).",
   "rules": {
     "who-signs": {
       "what": "quién firma: el dueño, la coordinadora, el arnés solo (trámite) o nadie, con la suspensión, la delegación y el dueño ausente",
@@ -38,6 +38,40 @@
           "scripts/ci/run-base-controls.sh": "nombra al firmante en la constancia de un cambio de control (signerOf): no decide quién firma"
         }
       }
+    },
+    "story-move": {
+      "what": "la historia mudada de otro repo: qué archivos acepta el manifiesto de la mudanza, y qué números de historia ya estaban; el portón de la CI la mira en el pedido y el lint del commit en el índice",
+      "function": "scripts/lib/story-move.js",
+      "owns": [
+        "mudanzasDelPedido",
+        "cambiosConEstado",
+        "numerosEn",
+        "leerManifiesto",
+        "CARPETA_DE_MUDANZAS",
+        "mudadasDelIndice"
+      ],
+      "places": {
+        "scripts/ci/tycon-ci-gate.js": [
+          "mudanzasDelPedido",
+          "numerosEn"
+        ],
+        "scripts/lib/lint-story-frontmatter.js": [
+          "mudadasDelIndice"
+        ],
+        "scripts/tools/story-move-manifest.js": [
+          "CARPETA"
+        ]
+      }
+    },
+    "consumption-cut": {
+      "what": "el corte del consumo por paso: los pasos que se cierran con una bandera y no con complete-step reciben su hora de corte de conHoraDeBandera; el consumo por paso se calcula sólo ahí",
+      "function": "scripts/metrics/tokens-digest.js",
+      "steps": [
+        "adversarial-pass",
+        "live-check",
+        "close-work-item"
+      ],
+      "places": []
     }
   }
 }

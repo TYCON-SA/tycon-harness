@@ -33,6 +33,11 @@
  *     de Claude Code que arrancó antes de instalar Git lanza los hooks por PowerShell, no encuentra `bash` y FRENA todo.
  *     Sin el Node propio va `bash "<guion>"`. Un `.sh` con `\r\n` en el disco, o que no se pudo leer, no se
  *     registra. Lo que `platforms.windows: false` excluye no se toca.
+ *     Un freno JS suelto antes de una herramienta va también por el lanzador con `--gate` (`<node> "<lanzador>" --gate
+ *     "<guion>"`, o detrás del piso de Node sin el Node propio): PowerShell cambia el 2 de un freno por 1, y el
+ *     lanzador niega con la respuesta «deny» y 0. Si un freno así no puede quedar en esa forma (falta el lanzador, o una
+ *     ruta trae un carácter que un shell leería mal), no se escribe nada y sale 1 nombrándolo. La entrada única de los
+ *     frenos de consola ya contesta así y no se envuelve.
  *   · las dos: una ruta con `$`, acento grave o comilla doble no se escribe en un comando (lo lee un shell) y se dice.
  *
  * ── SALIDAS ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -858,6 +863,65 @@ const ENV_CANONICAL = { CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1' };
  * @param {object} settings
  * @param {{list, decision, platform, hooksDir, skills, check, env, settingsPath}} o
  */
+/**
+ * Cómo empieza el comando de un hook (el intérprete y lo que va delante del guion), según la plataforma, el Node del
+ * arnés (`o.interp`), el piso de Node (`o.floor`) y el lanzador de Windows (`o.runSh`). Lo usan el aplicador y el banco
+ * de controles, que lanza un freno con el mismo comando que queda registrado.
+ */
+function hookHeads(o) {
+  const windows = o.platform === 'windows';
+  // con qué se escribe un hook `.js`: lo decide harness-node.js#interpreter mirando el disco; quien no
+  // lo pasa (una prueba, un llamador viejo) queda con `node`
+  const jsPrefix = (o.interp && o.interp.prefix) || 'node';
+  // sin el Node del arnés, un `.js` no se registra con `node` pelado: va por el piso de Node, que con un Node viejo
+  // vuelve a lanzar con el del arnés o lo dice, y en un freno antes de una herramienta falla cerrado (`--gate`)
+  const ownNode = Boolean(o.interp && o.interp.own);
+  const floorAbs = o.floor === undefined ? NODE_FLOOR : o.floor;
+  // apagado a propósito (TYCON_HARNESS_NODE=0): el dev pidió el Node del PATH y queda `node` a secas
+  const switchedOff = Boolean(o.interp && o.interp.switch === 'off');
+  const useFloor = !ownNode && !switchedOff && Boolean(floorAbs) && fs.existsSync(floorAbs);
+  const isGate = (h) => h.event === 'PreToolUse' && h.effect === 'blocks';
+  const jsHead = (h) => (useFloor ? `node "${windows ? fwd(floorAbs) : floorAbs}"${isGate(h) ? ' --gate' : ''}` : jsPrefix);
+  // un freno con lanzador (`launcher` en la lista) va detrás de él: `bash "<lanzador>" <intérprete> "<guion>"`. En
+  // Windows no: la herramienta lanza ahí los ganchos con el bash de Git y el lanzador no está medido (límite declarado)
+  const launcherOf = (h) => {
+    if (windows || !h.launcher || !o.hooksDir) return null;
+    const l = path.join(o.hooksDir, h.launcher);
+    return fs.existsSync(l) ? l : null;
+  };
+  const runShAbs = o.runSh === undefined ? RUN_SH : o.runSh;
+  const runShOk = Boolean(runShAbs) && fs.existsSync(runShAbs) && !unsafeChar(fwd(runShAbs));
+  // En Windows un freno JS suelto antes de una herramienta va por el lanzador (run-sh-hook.js) con `--gate`: el 2 sale
+  // como la respuesta «deny» con 0. PowerShell cambia el 2 de un programa por 1, que el asistente toma como aviso, y el
+  // freno dejaba pasar el comando. La entrada única de los frenos de consola (`members`) ya contesta así sola
+  const jsGateWin = (h) => windows && isGate(h) && runnerFor(h.spec) === 'node' && !h.members;
+  const headFor = (h) => {
+    if (jsGateWin(h)) return `${jsHead(h)} "${fwd(runShAbs)}" --gate`;
+    return launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}` : jsHead(h);
+  };
+  // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
+  // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
+  // encuentra `bash` y lo toma como falla que frena (sin Git Bash «sólo 0 o 2 cuentan»): se traba toda la sesión. Un
+  // freno va con `--gate`: el 2 sale como la respuesta «deny» con 0, que PowerShell no cambia por 1.
+  // Sólo con el Node propio del arnés, por su ruta absoluta: con `node` a secas, esa misma sesión tampoco encuentra
+  // `node`, y en una con Git Bash y sin `node` en el PATH el freno no correría y el comando pasaría sin revisar. Sin ese
+  // Node, o sin el lanzador en el árbol, va `bash "<guion>"`
+  const shViaNode = windows && ownNode && Boolean(runShAbs) && fs.existsSync(runShAbs);
+  const shHead = (h) => (shViaNode ? `${jsHead(h)} "${fwd(runShAbs)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
+  const headOf = (h, runner) => (runner === 'node' ? headFor(h) : runner === 'bash' ? shHead(h) : runner);
+  return { jsHead, launcherOf, headFor, runShAbs, runShOk, shViaNode, shHead, headOf, jsGateWin };
+}
+
+/**
+ * El comando con que el aplicador registra en Windows el hook `h` (una entrada de la lista, o la entrada única con sus
+ * `members: [{ file, matcher }]`) cuyo guion está en `script`. `o`: `interp`, `floor` y `runSh`, como al aplicar.
+ */
+function windowsHookCommand(h, script, o = {}) {
+  const heads = hookHeads(Object.assign({}, o, { platform: 'windows' }));
+  const members = (h.members || []).map((m) => ` --member "${fwd(m.file)}" "${m.matcher}"`).join('');
+  return `${heads.headOf(h, runnerFor(h.spec))} "${fwd(script)}"${members}`;
+}
+
 function applyToSettings(settings, o) {
   const windows = o.platform === 'windows';
   const env = o.env || {};
@@ -906,37 +970,23 @@ function applyToSettings(settings, o) {
   const r = { added: [], existed: [], removed: [], missing: [], notInstalled: [], deferred: [], normalized: [], reformed: [], retimed: [], present: [], topAdded: [], envAdded: [] };
   // lo que se guarda en la lista del gancho único al prender: las formas de antes, con las de ahora encima
   r.shapes = keptShapes;
-  // con qué se escribe un hook `.js`: lo decide harness-node.js#interpreter mirando el disco; quien no
-  // lo pasa (una prueba, un llamador viejo) queda con `node`
-  const jsPrefix = (o.interp && o.interp.prefix) || 'node';
-  // sin el Node del arnés, un `.js` no se registra con `node` pelado: va por el piso de Node, que con un Node viejo
-  // vuelve a lanzar con el del arnés o lo dice, y en un freno antes de una herramienta falla cerrado (`--gate`)
-  const ownNode = Boolean(o.interp && o.interp.own);
-  const floorAbs = o.floor === undefined ? NODE_FLOOR : o.floor;
-  // apagado a propósito (TYCON_HARNESS_NODE=0): el dev pidió el Node del PATH y queda `node` a secas
-  const switchedOff = Boolean(o.interp && o.interp.switch === 'off');
-  const useFloor = !ownNode && !switchedOff && Boolean(floorAbs) && fs.existsSync(floorAbs);
-  const isGate = (h) => h.event === 'PreToolUse' && h.effect === 'blocks';
-  const jsHead = (h) => (useFloor ? `node "${windows ? fwd(floorAbs) : floorAbs}"${isGate(h) ? ' --gate' : ''}` : jsPrefix);
-  // un freno con lanzador (`launcher` en la lista) va detrás de él: `bash "<lanzador>" <intérprete> "<guion>"`. En
-  // Windows no: la herramienta lanza ahí los ganchos con el bash de Git y el lanzador no está medido (límite declarado)
-  const launcherOf = (h) => {
-    if (windows || !h.launcher || !o.hooksDir) return null;
-    const l = path.join(o.hooksDir, h.launcher);
-    return fs.existsSync(l) ? l : null;
-  };
-  const headFor = (h) => (launcherOf(h) ? `bash "${launcherOf(h)}" ${jsHead(h)}` : jsHead(h));
-  // En Windows un `.sh` va por Node y el lanzador (run-sh-hook.js), que encuentra el bash de Git en su carpeta de
-  // instalación. Con `bash` a secas, una sesión de Claude Code que arrancó sin Git lanza el hook por PowerShell, no
-  // encuentra `bash` y lo toma como falla que frena (sin Git Bash «sólo 0 o 2 cuentan»): se traba toda la sesión. Un
-  // freno va con `--gate`: el 2 sale como la respuesta «deny» con 0, que PowerShell no cambia por 1.
-  // Sólo con el Node propio del arnés, por su ruta absoluta: con `node` a secas, esa misma sesión tampoco encuentra
-  // `node`, y en una con Git Bash y sin `node` en el PATH el freno no correría y el comando pasaría sin revisar. Sin ese
-  // Node, o sin el lanzador en el árbol, va `bash "<guion>"`
-  const runShAbs = o.runSh === undefined ? RUN_SH : o.runSh;
-  const shViaNode = windows && ownNode && Boolean(runShAbs) && fs.existsSync(runShAbs);
-  const shHead = (h) => (shViaNode ? `${jsHead(h)} "${fwd(runShAbs)}"${isGate(h) ? ' --gate' : ''}` : 'bash');
-  const headOf = (h, runner) => (runner === 'node' ? headFor(h) : runner === 'bash' ? shHead(h) : runner);
+  const { jsHead, launcherOf, headFor, runShAbs, shViaNode, shHead, headOf, jsGateWin, runShOk } = hookHeads(o);
+  // En Windows, un freno JS que no puede ir por el lanzador (falta en el árbol, o su ruta o la del freno traen un
+  // carácter que un shell leería mal) no se registra en otra forma: esa avisaría y no frenaría por PowerShell. No se
+  // escribe nada, como con una lista rota, y se nombra cada uno
+  if (windows) {
+    const bad = [];
+    for (const h of o.decision.active) {
+      if (!jsGateWin(h)) continue;
+      const abs = resolve(h.spec);
+      if (!fs.existsSync(abs)) continue;
+      const ch = unsafeChar(fwd(abs));
+      if (ch) bad.push(`${nameOf(h.spec)}: su ruta trae «${ch}», que un shell leería como otra cosa (${fwd(abs)})`);
+      else if (!runShOk) bad.push(`${nameOf(h.spec)}: el lanzador ${runShAbs ? `(${fwd(runShAbs)}) no está en el árbol o su ruta trae un carácter que un shell leería mal` : 'no tiene ruta'}`);
+    }
+    // un freno registrado en varios eventos se nombra una vez
+    if (bad.length) throw new ApplyError(`en Windows estos frenos no pueden quedar con la forma que frena por cualquier consola — no escribo nada:\n  · ${[...new Set(bad)].join('\n  · ')}\nMové el arnés a una carpeta sin «$», acento grave ni comilla doble, o volvé a instalarlo entero.`);
+  }
   // se copia: un hook que queda como está pero cuyo archivo de antes ya no existe vuelve en su ruta nueva (abajo)
   const active = o.decision.active.slice();
   const activeSpecs = new Set(active.map((h) => h.spec));
@@ -1573,6 +1623,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
+module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

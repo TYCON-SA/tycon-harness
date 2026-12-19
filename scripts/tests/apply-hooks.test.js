@@ -443,6 +443,117 @@ test('W4 ApplyHooks_Windows_OwnNode_ShViaLauncher_GateFlag_OldFormRewrittenInPla
   assert.ok(mod.invokesRepoPath(want, 'scripts/hooks/freno.sh'), 'la forma nueva es el mismo hook');
 });
 
+// En Windows un freno JS suelto antes de una herramienta va por el lanzador con `--gate`, que
+// niega en JSON con 0: PowerShell cambia el 2 por 1 y el freno avisaba sin frenar (T-1463). Con el Node del arnés, sin
+// él (por el piso) y con el Node apagado a propósito. El `.sh` sin el Node del arnés sigue con `bash` (la razón está en
+// el aplicador, junto a `shViaNode`); un cierre de turno, un aviso y la entrada única no cambian; Mac y Linux tampoco.
+// 🔴 Atrapa: un freno JS registrado en Windows con `node "<guion>"` o `node "<piso>" --gate "<guion>"` a secas.
+test('T18 Instalador_FrenoEnWindows_RegistraLaFormaQueNoDependeDeLaConsola @story-10.25 @ac-19', (t) => {
+  const list = LIST_OF([
+    H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }),
+    H('PreToolUse', 'Bash|PowerShell', '@tcg:freno.sh', { effect: 'blocks' }),
+    H('Stop', '', '@tcg:cierre.js', { effect: 'blocks' }),
+    H('PostToolUse', 'Edit|Write', '@tcg:aviso.js'),
+  ]);
+  const L = lab(t, { list, files: ['@tcg:freno.js', '@tcg:freno.sh', '@tcg:cierre.js', '@tcg:aviso.js'] });
+  fs.writeFileSync(L.abs('@tcg:freno.sh'), '#!/bin/bash\nexit 0\n');
+  const fwd = (p) => p.replace(/\\/g, '/');
+  const cargada = mod.loadList(L.listPath);
+  const d = mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const NODE = 'C:/Users/dev/.tycon/node/current/node.exe';
+  const opts = (interp, platform = 'windows') => ({ list: cargada, decision: d, platform, hooksDir: L.hooksDir, skills: L.skills, env: {}, check: false, settingsPath: L.settingsPath, floor: FLOOR, runSh: RUN_SH, interp });
+  const OWN = { own: true, prefix: NODE, switch: 'on' };
+  const NONE = { own: false, prefix: 'node', switch: 'on' };
+  const OFF = { own: false, prefix: 'node', switch: 'off' };
+  const [fl, rs] = [fwd(FLOOR), fwd(RUN_SH)];
+  const [js, sh, cierre, aviso] = ['@tcg:freno.js', '@tcg:freno.sh', '@tcg:cierre.js', '@tcg:aviso.js'].map((s) => fwd(L.abs(s)));
+  const pre = (s) => commandsOf(s, 'PreToolUse');
+  // con el Node del arnés
+  const s = { hooks: {} };
+  mod.applyToSettings(s, opts(OWN));
+  assert.deepStrictEqual(pre(s), [`${NODE} "${rs}" --gate "${js}"`, `${NODE} "${rs}" --gate "${sh}"`], 'los dos frenos por el lanzador con --gate');
+  assert.deepStrictEqual(commandsOf(s, 'Stop'), [`${NODE} "${cierre}"`], 'un cierre de turno no cambia');
+  assert.deepStrictEqual(commandsOf(s, 'PostToolUse'), [`${NODE} "${aviso}"`], 'un aviso no cambia');
+  const once = JSON.stringify(s);
+  mod.applyToSettings(s, opts(OWN));
+  assert.strictEqual(JSON.stringify(s), once, 'la segunda pasada no cambia nada');
+  // sin el Node del arnés: el JS por el piso y el lanzador, los dos con --gate; el .sh vuelve a bash, en su lugar
+  const r = mod.applyToSettings(s, opts(NONE));
+  assert.deepStrictEqual(pre(s), [`node "${fl}" --gate "${rs}" --gate "${js}"`, `bash "${sh}"`]);
+  assert.deepStrictEqual(commandsOf(s, 'Stop'), [`node "${fl}" "${cierre}"`]);
+  assert.ok(r.reformed.some((x) => x.relpath === '@tcg:freno.js'), 'el cambio de forma se informa');
+  const twice = JSON.stringify(s);
+  mod.applyToSettings(s, opts(NONE));
+  assert.strictEqual(JSON.stringify(s), twice, 'sin el Node del arnés, la segunda pasada tampoco cambia nada');
+  // la forma vieja (por el piso, sin el lanzador) se reescribe en su lugar, sin duplicar
+  const viejo = { hooks: { PreToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: `node "${fl}" --gate "${js}"` }] }] } };
+  mod.applyToSettings(viejo, opts(NONE));
+  assert.deepStrictEqual(pre(viejo).filter((c) => c.endsWith(`"${js}"`)), [`node "${fl}" --gate "${rs}" --gate "${js}"`]);
+  // apagado a propósito: el Node del PATH, también por el lanzador
+  const off = { hooks: {} };
+  mod.applyToSettings(off, opts(OFF));
+  assert.strictEqual(pre(off)[0], `node "${rs}" --gate "${js}"`);
+  for (const c of [...pre(s), ...pre(off)]) assert.ok(c !== `node "${js}"` && !c.startsWith(`node "${fl}" --gate "${js}"`), `ningún freno JS a secas: ${c}`);
+  assert.ok(mod.invokesRepoPath(pre(s)[0], 'scripts/hooks/freno.js'), 'la forma nueva es el mismo hook');
+  // en Mac y Linux, como siempre
+  const posix = { hooks: {} };
+  mod.applyToSettings(posix, Object.assign(opts(NONE, 'posix'), { decision: mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'posix', has: () => true }) }));
+  assert.strictEqual(pre(posix)[0], `node "${FLOOR}" --gate "${L.abs('@tcg:freno.js')}"`);
+  // el lanzador, con un freno de juguete que sale 2: la respuesta «deny» y 0, directo y por el piso
+  const juguete = path.join(L.base, 'juguete.js');
+  fs.writeFileSync(juguete, "process.stderr.write('frené por el motivo del juguete');\nprocess.exit(2);\n");
+  for (const argv of [[RUN_SH, '--gate', juguete], [FLOOR, '--gate', RUN_SH, '--gate', juguete]]) {
+    const x = spawnSync(process.execPath, argv, { encoding: 'utf8', input: '{}' });
+    assert.strictEqual(x.status, 0, `${path.basename(argv[0])}: ${x.stderr}`);
+    const out = JSON.parse(x.stdout);
+    assert.strictEqual(out.hookSpecificOutput.permissionDecision, 'deny');
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /motivo del juguete/);
+  }
+});
+
+// La entrada única de los frenos de consola ya niega en JSON con 0 en Windows (pre-bash.js): no se envuelve.
+test('T18 Instalador_EntradaUnicaEnWindows_NoPasaPorElLanzador @story-10.25 @ac-19', (t) => {
+  const list = LIST_OF([H('PreToolUse', 'Bash|PowerShell', '@tcg:miembro.js', { effect: 'blocks', group: 'pre-bash' })]);
+  const L = lab(t, { list, files: ['@tcg:miembro.js', '@tcg:pre-bash.js'] });
+  const fwd = (p) => p.replace(/\\/g, '/');
+  const cargada = mod.loadList(L.listPath);
+  const decided = mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const { decision } = mod.withPreBashGroup(decided, { list: cargada });
+  const s = { hooks: {} };
+  mod.applyToSettings(s, { list: cargada, decision, platform: 'windows', hooksDir: L.hooksDir, skills: L.skills, env: {}, check: false, settingsPath: L.settingsPath, floor: FLOOR, runSh: RUN_SH, interp: { own: false, prefix: 'node', switch: 'on' } });
+  const cmds = commandsOf(s, 'PreToolUse');
+  assert.strictEqual(cmds.length, 1, JSON.stringify(cmds));
+  assert.ok(cmds[0].startsWith(`node "${fwd(FLOOR)}" --gate "${fwd(L.abs('@tcg:pre-bash.js'))}" --member "${fwd(L.abs('@tcg:miembro.js'))}"`), cmds[0]);
+  assert.ok(!cmds[0].includes('run-sh-hook'), 'la entrada única no pasa por el lanzador');
+});
+
+// Un freno JS que en Windows no puede quedar por el lanzador (falta el
+// lanzador en el árbol, o su ruta trae un carácter que un shell leería mal): el aplicador no escribe nada y sale 1
+// nombrando el freno. 🔴 Atrapa: el freno registrado con una forma que avisa y no frena, o dejado afuera en silencio.
+test('T20 Instalador_FrenoSinFormaSegura_LoDiceYNoLoRegistra @story-10.25 @ac-21', (t) => {
+  const list = LIST_OF([H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }), H('Stop', '', '@tcg:s.js')]);
+  // sin el lanzador en el árbol
+  const L = lab(t, { list, files: ['@tcg:freno.js', '@tcg:s.js'] });
+  const cargada = mod.loadList(L.listPath);
+  const d = mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const s = { hooks: {} };
+  assert.throws(() => mod.applyToSettings(s, { list: cargada, decision: d, platform: 'windows', hooksDir: L.hooksDir, skills: L.skills, env: {}, check: false, settingsPath: L.settingsPath, floor: FLOOR, runSh: path.join(L.base, 'no-esta', 'run-sh-hook.js'), interp: { own: false, prefix: 'node', switch: 'on' } }),
+    (e) => e instanceof mod.ApplyError && /freno\.js/.test(e.message) && /no escribo nada/.test(e.message));
+  assert.deepStrictEqual(s, { hooks: {} }, 'no toca la configuración');
+  // una carpeta del clon con un carácter que un shell leería mal: sale 1, lo nombra y settings.json queda como estaba
+  for (const ch of EN_WINDOWS ? ['$'] : ['$', '"']) {
+    const L2 = lab(t, { list, settings: { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo de-la-persona' }] }] } } });
+    L2.hooksDir = path.join(L2.base, `clon${ch}raro`, 'scripts', 'hooks');
+    fs.mkdirSync(L2.hooksDir, { recursive: true });
+    for (const f of ['freno.js', 's.js']) fs.writeFileSync(path.join(L2.hooksDir, f), '// hook\n');
+    const antes = sha(L2.settingsPath);
+    const r = run(L2, ['--platform', 'windows']);
+    assert.strictEqual(r.status, 1, `${ch}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /freno\.js/, `${ch}: nombra el freno`);
+    assert.strictEqual(sha(L2.settingsPath), antes, `${ch}: settings.json queda como estaba`);
+  }
+});
+
 // ── Casos del pase adversarial y de los revisores ─────────────────────────────
 test('W3W4 ApplyHooks_SettingsWithBom_IsRead_ModeKept_DuplicateTokenMatcherIsTheSame @story-8.115 @ac-6', (t) => {
   // un settings.json con BOM (válido en Windows) no hace caer al instalador entero; al escribir conserva los permisos
@@ -823,6 +934,7 @@ function withHarnessNode(L) {
   return bin;
 }
 const FLOOR = path.join(ROOT, 'scripts', 'lib', 'node-floor.js');
+const RUN_SH = path.join(ROOT, 'scripts', 'lib', 'run-sh-hook.js');
 const LIST_A = () => LIST_OF([
   H('PreToolUse', 'Bash|PowerShell', 'tycon-pipeline/scripts/freno.js', { effect: 'blocks' }),
   H('PostToolUse', 'Edit|Write', 'tycon-pipeline/scripts/anota.js'),
@@ -854,7 +966,9 @@ test('T2 ApplyHooks_SinNodeDelArnes_LanzadorYLineaRoja @story-8.93 @ac-2', (t) =
     const fl = platform === 'windows' ? FLOOR.replace(/\\/g, '/') : FLOOR;
     const ab = (spec) => (platform === 'windows' ? L.abs(spec).replace(/\\/g, '/') : L.abs(spec));
     const s = settingsOf(L);
-    assert.deepStrictEqual(commandsOf(s, 'PreToolUse'), [`node "${fl}" --gate "${ab('tycon-pipeline/scripts/freno.js')}"`], `${platform}: el freno antes de una herramienta, por el piso y cerrado`);
+    // en Windows el freno va además por el lanzador con --gate: niega en JSON con 0
+    const via = platform === 'windows' ? ` "${RUN_SH.replace(/\\/g, '/')}" --gate` : '';
+    assert.deepStrictEqual(commandsOf(s, 'PreToolUse'), [`node "${fl}" --gate${via} "${ab('tycon-pipeline/scripts/freno.js')}"`], `${platform}: el freno antes de una herramienta, por el piso y cerrado`);
     assert.deepStrictEqual(commandsOf(s, 'PostToolUse'), [`node "${fl}" "${ab('tycon-pipeline/scripts/anota.js')}"`], `${platform}: un hook que no frena, por el piso`);
     assert.deepStrictEqual(commandsOf(s, 'Stop'), [`node "${fl}" "${ab('tycon-pipeline/scripts/cierre.js')}"`], `${platform}: un Stop no falla cerrado`);
     assert.match(r.stderr, /✗ tycon: los hooks \.js quedan por el piso de Node: sin Node del arnés \(.+\): corré `.+install-tycon-hooks\.(sh|ps1)/);

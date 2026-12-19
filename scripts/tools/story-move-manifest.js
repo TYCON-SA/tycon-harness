@@ -28,7 +28,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const CARPETA = '.tycon/story-moves';
+// la carpeta de los manifiestos es la que lee la regla de la mudanza (el portón y el lint del commit)
+const { CARPETA } = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
 
 function git(repo, args, opts) {
   return execFileSync('git', ['-C', repo, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...(opts || {}), windowsHide: true });
