@@ -64,6 +64,8 @@ test('T25 WithRetry_ReintentaYPropaga @story-10.33 @ac-23', async (t) => {
       ['sin comando', () => ['--tries', '3', '--']],
       ['sin --tries', (c) => ['--pause', '0', '--', ...c.argv]],
       ['una opción que no conoce', (c) => ['--tries', '3', '--quiet', '--', ...c.argv]],
+      ['--tries que no es un número', (c) => ['--tries', 'abc', '--pause', '0', '--', ...c.argv]],
+      ['--pause sin valor', (c) => ['--tries', '3', '--pause', '--', ...c.argv]],
     ]) {
       const c = contador(dir, 1);
       const r = correr(args(c));
@@ -73,10 +75,31 @@ test('T25 WithRetry_ReintentaYPropaga @story-10.33 @ac-23', async (t) => {
     }
   });
 
-  await t.test('un comando que no existe sale 127 y lo dice', () => {
-    const r = correr(['--tries', '1', '--pause', '0', '--', 'comando-que-no-existe-10-33']);
+  await t.test('un comando que no existe sale 127, lo dice y no se reintenta', () => {
+    const r = correr(['--tries', '3', '--pause', '0', '--', 'comando-que-no-existe-de-prueba']);
     assert.strictEqual(r.status, 127, r.stderr);
-    assert.match(r.stderr, /no encontré «comando-que-no-existe-10-33»/);
+    assert.match(r.stderr, /no encontré «comando-que-no-existe-de-prueba»/);
+    assert.strictEqual(intentosDichos(r.stderr), 1, r.stderr);
+  });
+
+  await t.test('un comando que no se puede lanzar (sin permiso) sale 126, dice la causa y no se reintenta', (t) => {
+    if (process.platform === 'win32') return t.skip('el permiso de ejecución no existe en Windows');
+    const dir = carpeta(t);
+    const sinPermiso = path.join(dir, 'sin-permiso');
+    fs.writeFileSync(sinPermiso, '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+    const r = correr(['--tries', '3', '--pause', '0', '--', sinPermiso]);
+    assert.strictEqual(r.status, 126, r.stderr);
+    assert.match(r.stderr, /no pude lanzar «[^»]*sin-permiso»: EACCES/);
+    assert.strictEqual(intentosDichos(r.stderr), 1, r.stderr);
+  });
+
+  await t.test('un comando cortado por una señal sale 128 + la señal y lo dice', () => {
+    const { run } = require(SCRIPT);
+    const dichos = [];
+    const code = run({ tries: 2, pause: 0, cmd: 'x', args: [] },
+      { spawn: () => ({ status: null, signal: 'SIGKILL' }), sleep: () => {}, err: (t) => dichos.push(t) });
+    assert.strictEqual(code, 128 + os.constants.signals.SIGKILL);
+    assert.ok(dichos.some((d) => /lo cortó la señal SIGKILL/.test(d)), dichos.join('\n'));
   });
 
   await t.test('un comando colgado pasa el tope, cuenta como intento fallido (124) y se reintenta', (t) => {

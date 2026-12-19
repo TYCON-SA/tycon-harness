@@ -32,7 +32,13 @@
       "motivo": "el humo del plugin contra el host del producto: llamadas a su API, cada una con su tope (--max-time), porque mide si el host contesta"
     }
   ],
-  "imagenes": [],
+  "imagenes": [
+    {
+      "archivo": ".github/workflows/ci.yml",
+      "cuantas": 2,
+      "motivo": "koalaman/shellcheck (el pull, con sus tres intentos, y el create que saca el binario): no tiene copia en public.ecr.aws ni en ghcr.io (comprobado el 2026-12-19); sale cuando shellcheck baje de su publicación en GitHub con su suma, en vez de la imagen"
+    }
+  ],
   "no_seguidas": [
     {
       "archivo": "scripts/tests/clean-machine.test.sh",

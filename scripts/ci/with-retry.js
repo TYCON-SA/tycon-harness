@@ -17,8 +17,9 @@
 //
 // El comando corre sin una consola en el medio: los argumentos le llegan tal cual. En Windows eso pide un ejecutable
 // (`go.exe`, `node.exe`, `curl.exe`): `npm`, `npx` y cualquier `.cmd` o `.bat` van con `cmd /c` (Node no los busca ni los
-// lanza sin consola), y el mensaje lo dice. Un comando que no existe sale 127; uno cortado por una señal, 128 más el
-// número de la señal.
+// lanza sin consola), y el mensaje lo dice. Un comando que no existe sale 127, y uno que existe y no se puede lanzar (sin
+// permiso de ejecución, por ejemplo), 126: los dos lo dicen y no se reintentan, porque esperar no los arregla. Uno
+// cortado por una señal sale 128 más el número de la señal, y lo dice.
 const { spawnSync } = require('child_process');
 const os = require('os');
 
@@ -57,13 +58,21 @@ function sleepSeconds(s) {
   if (s > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
 }
 
-/** El código de salida de un intento: el del proceso, 124 si pasó el tope, 127 si no existe, 128 + señal si lo cortaron. */
+/**
+ * El código de salida de un intento: el del proceso, 124 si pasó el tope, 127 si no existe, 126 si existe y no se pudo
+ * lanzar (sin permiso, por ejemplo), 128 + señal si lo cortaron.
+ */
 function exitCodeOf(r) {
   if (r.error && r.error.code === 'ETIMEDOUT') return 124;
-  if (r.error) return r.error.code === 'ENOENT' ? 127 : 1;
+  if (r.error) return r.error.code === 'ENOENT' ? 127 : 126;
   if (r.status !== null && r.status !== undefined) return r.status;
   const n = r.signal && os.constants.signals[r.signal];
   return n ? 128 + n : 1;
+}
+
+/** Si el intento ni siquiera arrancó: eso no lo arregla esperar, y no se reintenta. */
+function couldNotLaunch(r) {
+  return Boolean(r.error && r.error.code !== 'ETIMEDOUT');
 }
 
 /** Por qué falló un intento, dicho para una persona. */
@@ -72,6 +81,8 @@ function whyFailed(r, cmd, code, timeout, platform = process.platform) {
   if (e === 'ETIMEDOUT') return `pasó el tope de ${timeout} s sin terminar`;
   if ((e === 'ENOENT' || e === 'EINVAL') && platform === 'win32') return `no pude lanzar «${cmd}»: en Windows, npm, npx y los .cmd o .bat van con \`cmd /c\``;
   if (e === 'ENOENT') return `no encontré «${cmd}»`;
+  if (r.error) return `no pude lanzar «${cmd}»: ${e || 'sin código'}${r.error.message ? ` (${r.error.message})` : ''}`;
+  if ((r.status === null || r.status === undefined) && r.signal) return `lo cortó la señal ${r.signal}`;
   return `salió ${code}`;
 }
 
@@ -91,6 +102,10 @@ function run({ tries, pause, timeout = DEFAULT_TIMEOUT, cmd, args }, deps = {}) 
     code = exitCodeOf(r);
     if (code === 0) return 0;
     const why = whyFailed(r, cmd, code, timeout, deps.platform);
+    if (couldNotLaunch(r)) {
+      err(`with-retry: ${why}; no lo reintento, porque no es un corte de la red; salgo con ${code}`);
+      return code;
+    }
     if (i < tries) {
       err(`with-retry: el intento ${i} ${why}; espero ${pause} s y vuelvo a probar`);
       sleep(pause);

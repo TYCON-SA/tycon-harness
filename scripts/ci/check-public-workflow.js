@@ -247,17 +247,24 @@ const SHFMT_STEP = [
   '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
 ];
 // shellcheck con su versión y su suma, y la imagen de bash 3.2 por su huella, sin token: en la parte `checks` (el paso
-// shell) y en las de suites (la prueba de shell-check, que sin ellos deja sus casos pendientes)
+// shell) y en las de suites (la prueba de shell-check, que sin ellos deja sus casos pendientes). Las dos imágenes bajan
+// con tres intentos, como shfmt y por lo mismo: el paso corre antes del public-ci.sh de la base. bash 3.2 baja de su
+// copia en public.ecr.aws (la misma huella que en Docker Hub, que corta sin cuenta); shellcheck no tiene copia en un
+// registro sin corte y sigue en Docker Hub, anotada en la línea de base de las imágenes de la CI
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
   "        if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')",
   '        run: |',
   '          mkdir -p "${RUNNER_TEMP}/shellcheck"',
+  '          for intento in 1 2 3; do',
+  '            docker pull koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 && docker pull public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break',
+  '            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar las imágenes de shellcheck y de bash 3.2"; exit 1; fi',
+  '            sleep $((intento * 20))',
+  '          done',
   '          docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149',
   '          docker cp shellcheck-fijo:/bin/shellcheck "${RUNNER_TEMP}/shellcheck/shellcheck"',
   '          docker rm shellcheck-fijo',
   '          echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
-  '          docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643',
 ];
 // los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
 const FAST_PATH_BETWEEN = {
@@ -1089,10 +1096,18 @@ function qualityStep(lines) {
 // corre antes del public-ci.sh de la base (el parser de referencia) usa el bucle: ahí no corre código del pedido. La usan
 // esta regla, en todos los workflows, y la prueba de las descargas de la CI (scripts/tests/ci-downloads.test.js), sobre
 // toda la CI del arnés. La ruta del ayudante no va entre comillas en este archivo: run-base-controls.sh tomaría todo
-// archivo nombrado así por parte de la regla
+// archivo nombrado así por parte de la regla.
+// Un reintento es de dos intentos o más: `--retry 0`, `--tries=1` o `-MaximumRetryCount 0` no cuentan. El bucle cuenta
+// sólo si sale con error en el último intento (`exit` o `return` distinto de 0 antes del `done`): sin eso termina en 0 y
+// el paso sigue sin lo que no bajó. El ayudante exime sólo su comando, no lo que va después de un `;`, `&&`, `||` o `|`.
 const RETRY_LOOP_HEAD = /^for intento in [^;\s]+(?:\s+[^;\s]+)+; do\b/; // dos intentos o más
 const VIA_HELPER = /(?:^|[\s/])with-retry\.js\s+--tries\s+(?:[2-9]|[1-9]\d+)\b/; // dos intentos o más
 const HELPER = 'el ayudante de reintento de scripts/ci («with-retry», con --tries N --pause S --)';
+const LOOP = 'dentro de `for intento in 1 2 3; do … && break`, con una salida con error en el último intento,';
+// un texto entre comillas corre como comando cuando es el de `-c`, `-Command`, `eval` o un `run:` de una línea, o cuando
+// empieza con una descarga
+const RUNS_QUOTED_AFTER = /(?:^|\s)(?:-c|-Command|eval|run:)\s*$/;
+const STARTS_WITH_DOWNLOAD = /^\s*(?:curl|wget|go\s+install|docker\s+pull|Invoke-WebRequest|iwr)\b/;
 /** De un texto entre comillas dobles, sólo lo que corre: cada `$( … )` y cada `` ` … ` ``, separados por un espacio. */
 function runsInside(s) {
   const parts = [];
@@ -1117,7 +1132,9 @@ function runsInside(s) {
 /**
  * Lo que corre de un renglón: sin el comentario del final (un `#` después de un espacio, fuera de comillas) y sin el
  * texto entre comillas que no ejecuta nada (el de un `echo`); de un texto entre comillas dobles quedan sólo sus `$( … )`
- * y sus comillas invertidas, que corren. Así un mensaje o un comentario que nombra curl no cuenta como una descarga.
+ * y sus comillas invertidas, que corren. Así un mensaje o un comentario que nombra curl no cuenta como una descarga. Un
+ * texto entre comillas que corre como comando (RUNS_QUOTED_AFTER, STARTS_WITH_DOWNLOAD) queda entero, y una comilla sin
+ * cerrar queda como un carácter más: no tapa lo que sigue.
  */
 function commandText(body) {
   let out = '';
@@ -1128,7 +1145,10 @@ function commandText(body) {
     if (c === "'" || c === '"') {
       let j = k + 1;
       while (j < body.length && body[j] !== c) j += c === '"' && body[j] === '\\' ? 2 : 1;
-      out += c === '"' ? `"${runsInside(body.slice(k + 1, j))}"` : "''";
+      if (j >= body.length) { out += c; continue; }
+      const inner = body.slice(k + 1, j);
+      if (RUNS_QUOTED_AFTER.test(out) || STARTS_WITH_DOWNLOAD.test(inner)) out += `${c}${commandText(inner)}${c}`;
+      else out += c === '"' ? `"${runsInside(inner)}"` : "''";
       k = j;
       continue;
     }
@@ -1136,17 +1156,53 @@ function commandText(body) {
   }
   return out;
 }
-/** Qué le falta a un renglón de código que baja algo de la red, o null. `previous`: los renglones de código de antes. */
-function downloadWithoutRetry(raw, previous = []) {
+/** Los comandos de un texto ya limpio: lo separado por `;`, `&&`, `||` o `|` fuera de comillas. */
+function commandsOf(text) {
+  const out = [];
+  let cur = '';
+  let quote = null;
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (quote) { cur += c; if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (c === ';' || c === '|' || (c === '&' && text[k + 1] === '&')) {
+      out.push(cur);
+      cur = '';
+      if ((c === '&' || c === '|') && text[k + 1] === c) k++;
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+/** Si los renglones que siguen al reintento salen con error antes de cerrar el bucle. */
+function lastTryFails(following) {
+  for (const f of following.slice(0, 3)) {
+    const t = commandText(f);
+    if (/\b(?:exit|return)\s+[1-9]/.test(t)) return true;
+    if (/^\s*done\b/.test(t)) return false;
+  }
+  return false;
+}
+/**
+ * Qué le falta a un renglón de código que baja algo de la red, o null. `previous` y `following`: los renglones de código
+ * de antes y de después (el bucle de intentos se juzga con los dos).
+ */
+function downloadWithoutRetry(raw, previous = [], following = []) {
   const body = commandText(raw);
-  if (VIA_HELPER.test(body)) return null;
-  const inLoop = / && break\b/.test(body) && (RETRY_LOOP_HEAD.test(body) || previous.slice(-3).some((p) => RETRY_LOOP_HEAD.test(p)));
-  if (inLoop) return null;
-  if (/\bgo install\b/.test(body)) return `\`go install\` sin reintento: va dentro de \`for intento in 1 2 3; do … && break\` o por ${HELPER}`;
-  if (/\bdocker pull\b/.test(body)) return `\`docker pull\` sin reintento: va dentro de \`for intento in 1 2 3; do … && break\` o por ${HELPER}`;
-  if (/\bcurl\b/.test(body) && !/\s--retry\s+\d/.test(body)) return `\`curl\` sin \`--retry N\` (o por ${HELPER})`;
-  if (/\bwget\b/.test(body) && !/\s--tries=\d/.test(body)) return `\`wget\` sin \`--tries=N\` (o por ${HELPER})`;
-  if (/\b(Invoke-WebRequest|iwr)\b/.test(body) && !/\s-MaximumRetryCount\s+\d/.test(body)) return `\`Invoke-WebRequest\` sin \`-MaximumRetryCount N\` (o por ${HELPER})`;
+  const brk = body.indexOf(' && break');
+  if (brk >= 0 && (RETRY_LOOP_HEAD.test(body) || previous.slice(-3).some((p) => RETRY_LOOP_HEAD.test(p)))) {
+    if (lastTryFails([body.slice(brk + ' && break'.length), ...following])) return null;
+  }
+  for (const cmd of commandsOf(body)) {
+    if (VIA_HELPER.test(cmd)) continue;
+    if (/\bgo install\b/.test(cmd)) return `\`go install\` sin reintento: va ${LOOP} o por ${HELPER}`;
+    if (/\bdocker pull\b/.test(cmd)) return `\`docker pull\` sin reintento: va ${LOOP} o por ${HELPER}`;
+    if (/\bcurl\b/.test(cmd) && !/\s--retry\s+[1-9]/.test(cmd)) return `\`curl\` sin \`--retry N\` de 1 o más (o por ${HELPER})`;
+    if (/\bwget\b/.test(cmd) && !/\s--tries=(?:[2-9]|[1-9]\d+)\b/.test(cmd)) return `\`wget\` sin \`--tries=N\` de 2 o más (o por ${HELPER})`;
+    if (/\b(Invoke-WebRequest|iwr)\b/.test(cmd) && !/\s-MaximumRetryCount\s+[1-9]/.test(cmd)) return `\`Invoke-WebRequest\` sin \`-MaximumRetryCount N\` de 1 o más (o por ${HELPER})`;
+  }
   return null;
 }
 const NETWORK_RETRY = {
@@ -1154,7 +1210,7 @@ const NETWORK_RETRY = {
   check(lines) {
     const code = lines.filter((l) => l.code);
     for (let i = 0; i < code.length; i++) {
-      const falta = downloadWithoutRetry(code[i].body, code.slice(Math.max(0, i - 3), i).map((l) => l.body));
+      const falta = downloadWithoutRetry(code[i].body, code.slice(Math.max(0, i - 3), i).map((l) => l.body), code.slice(i + 1, i + 4).map((l) => l.body));
       if (falta) return `${falta} (línea ${code[i].n}); un corte de la red del otro lado tira el pedido de la cola (T-1555)`;
     }
     return null;

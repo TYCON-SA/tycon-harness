@@ -40,6 +40,7 @@ const { downloadWithoutRetry, check } = require('../ci/check-public-workflow.js'
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const BASE = 'scripts/tests/fixtures/ci-downloads-baseline.json';
+const CATEGORIAS = ['descargas', 'imagenes', 'no_seguidas'];
 const REGISTROS = ['public.ecr.aws', 'mcr.microsoft.com', 'ghcr.io'];
 const HUELLA = /@sha256:[0-9a-f]{64}$/;
 
@@ -133,7 +134,7 @@ function descargasSinReintento(clases, textos) {
   for (const rel of [...clases.workflows, ...clases.guiones]) {
     const code = renglones(textos[rel]);
     for (let i = 0; i < code.length; i++) {
-      const que = downloadWithoutRetry(code[i].body, code.slice(Math.max(0, i - 3), i).map((l) => l.body));
+      const que = downloadWithoutRetry(code[i].body, code.slice(Math.max(0, i - 3), i).map((l) => l.body), code.slice(i + 1, i + 4).map((l) => l.body));
       if (que) out.push({ archivo: rel, n: code[i].n, que });
     }
   }
@@ -194,7 +195,14 @@ function llamadasADocker(body) {
   const ts = tokens(body);
   const out = [];
   for (let i = 0; i < ts.length; i++) {
-    if (ts[i].comillas || ts[i].crudo !== 'docker') continue;
+    // lo que corre dentro de un texto entre comillas: cada `$( … )` de unas dobles, y unas invertidas enteras
+    if (ts[i].comillas) {
+      const dobles = (ts[i].crudo.match(/"[^"]*"/g) || []).flatMap((s) => (s.match(/\$\([^()]*\)/g) || []).map((x) => x.slice(2, -1)));
+      const invertidas = (ts[i].crudo.match(/`[^`]*`/g) || []).map((s) => s.slice(1, -1));
+      for (const c of [...dobles, ...invertidas]) out.push(...llamadasADocker(c));
+      continue;
+    }
+    if (ts[i].crudo !== 'docker' && !/\/docker$/.test(ts[i].crudo)) continue;
     let j = i + 1;
     let sub = ts[j] && ts[j].v;
     // `docker buildx build` arma igual que `docker build` (el subcomando es de docker)
@@ -353,12 +361,21 @@ function revisarImagenes(clases, textos) {
   }
   for (const rel of [...clases.workflows, ...clases.guiones, ...clases.guionesDePrueba]) {
     const texto = textos[rel];
-    if (!/docker|image:/.test(texto)) continue;
+    if (!/docker|image:|container:/.test(texto)) continue;
     const armadas = armadasEn(texto);
     for (const { n, body } of renglones(texto)) {
-      if (!/docker|image:/.test(body)) continue;
-      const yaml = body.match(/^-?\s*image:\s*(\S+)\s*$/) || body.match(/^-?\s*uses:\s*docker:\/\/(\S+)\s*$/);
-      if (yaml && clases.workflows.includes(rel)) juzgar(rel, n, yaml[1].replace(/^(['"])(.*)\1$/, '$2'), resolver(yaml[1].replace(/^(['"])(.*)\1$/, '$2'), texto, armadas));
+      if (!/docker|image:|container:/.test(body)) continue;
+      if (clases.workflows.includes(rel)) {
+        // `image:`, `container:` corto o `uses: docker://`, con o sin comentario al final; una que no se puede leer
+        // (una expresión `${{ … }}`, por ejemplo) cuenta como no seguida, no se salta
+        const clave = body.match(/^-?\s*(image|container|uses):\s*(\S.*)$/);
+        const valor = clave && clave[2].replace(/\s+#.*$/, '').trim();
+        if (clave && (clave[1] !== 'uses' || valor.startsWith('docker://'))) {
+          const img = valor.replace(/^docker:\/\//, '').replace(/^(['"])(.*)\1$/, '$2');
+          if (/\s|\$\{\{/.test(img)) r.noSeguidas.push({ archivo: rel, n, imagen: img });
+          else juzgar(rel, n, img, resolver(img, texto, armadas));
+        }
+      }
       for (const d of llamadasADocker(body)) {
         if (!['run', 'create', 'pull'].includes(d.sub)) continue;
         const img = primerArgumento(d.args);
@@ -379,6 +396,16 @@ function revisarImagenes(clases, textos) {
 function contraLaBase(hallazgos, base, existe) {
   const nuevos = [];
   const sobran = [];
+  // una entrada mal escrita no exime nada en silencio: es un rojo
+  for (const [cat, entradas] of Object.entries(base)) {
+    if (cat.startsWith('__')) continue;
+    if (!CATEGORIAS.includes(cat) || !Array.isArray(entradas)) { nuevos.push(`línea de base mal escrita: «${cat}» no es una de ${CATEGORIAS.join(', ')}`); continue; }
+    for (const e of entradas) {
+      const ok = e && typeof e.archivo === 'string' && e.archivo !== '' && Number.isInteger(e.cuantas) && e.cuantas >= 1 &&
+        typeof e.motivo === 'string' && e.motivo.trim() !== '';
+      if (!ok) nuevos.push(`línea de base mal escrita en «${cat}»: ${JSON.stringify(e)} (pide archivo, cuantas entero de 1 o más, y motivo)`);
+    }
+  }
   for (const [cat, lista] of Object.entries(hallazgos)) {
     const anotados = new Map((base[cat] || []).map((e) => [e.archivo, e]));
     const porArchivo = new Map();
@@ -493,6 +520,44 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     assert.deepStrictEqual(descargasSinReintento(clases, textos).filter((h) => h.archivo === rel).map((h) => h.n), [5]);
   });
 
+  await t.test('una descarga que corre entre comillas, tras una comilla sin cerrar o después del ayudante da rojo', () => {
+    const ayudante = 'node scripts/ci/with-retry.js --tries 3 --pause 5 --';
+    for (const [linea, rojo] of [
+      ['- run: "curl -fsSL https://example.org/x"', true],
+      ["run: 'go install example.org/x@v1'", true],
+      ['bash -c "curl -fsSL https://example.org/x"', true],
+      ['echo "sin cerrar; curl -fsSL https://example.org/x', true],
+      [`${ayudante} true; curl -fsSL https://example.org/x`, true],
+      [`${ayudante} true && docker pull public.ecr.aws/x/y`, true],
+      [`${ayudante} bash -c "curl -fsSL https://example.org/x; curl -fsSL https://example.org/y"`, false],
+      ['echo "no pude bajar con curl; probá de nuevo"', false],
+    ]) {
+      assert.strictEqual(downloadWithoutRetry(linea) !== null, rojo, linea);
+    }
+  });
+
+  await t.test('un reintento de cero no cuenta como reintento', () => {
+    for (const [linea, rojo] of [
+      ['curl --retry 0 -fsSL https://example.org/x', true],
+      ['wget --tries=1 https://example.org/x', true],
+      ['Invoke-WebRequest -MaximumRetryCount 0 -Uri https://example.org/x', true],
+      ['curl --retry 2 -fsSL https://example.org/x', false],
+      ['wget --tries=3 https://example.org/x', false],
+      ['Invoke-WebRequest -MaximumRetryCount 3 -Uri https://example.org/x', false],
+    ]) {
+      assert.strictEqual(downloadWithoutRetry(linea) !== null, rojo, linea);
+    }
+  });
+
+  await t.test('un bucle de intentos sin salida con error en el último intento no cuenta', () => {
+    const cabeza = ['for intento in 1 2 3; do'];
+    const linea = 'go install example.org/x@v1 && break';
+    assert.notStrictEqual(downloadWithoutRetry(linea, cabeza, ['sleep $((intento * 20))', 'done']), null, 'sin salida: el bucle termina en 0');
+    assert.notStrictEqual(downloadWithoutRetry(linea, cabeza), null, 'sin los renglones de después no se sabe si sale con error');
+    assert.strictEqual(downloadWithoutRetry(linea, cabeza, ['if [ "${intento}" = 3 ]; then exit 1; fi', 'sleep 5', 'done']), null);
+    assert.strictEqual(downloadWithoutRetry(linea, cabeza, ['[ "${intento}" = 3 ] && return 1', 'done']), null);
+  });
+
   await t.test('un guion de scripts/ci/ con un docker pull sin reintento da rojo', () => {
     const rel = 'scripts/ci/bajar-imagen-de-prueba.sh';
     const { clases, textos } = conCopia(real, rel, '#!/usr/bin/env bash\ndocker pull public.ecr.aws/x/y@sha256:' + 'a'.repeat(64) + '\n', 'guiones');
@@ -531,6 +596,35 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     const { clases, textos } = conCopia(real, rel, texto, clase);
     return revisarImagenes(clases, textos);
   };
+
+  await t.test('las formas de imagen que se escapaban se juzgan, o cuentan como no seguidas', () => {
+    const wf = '.github/workflows/imagenes-de-prueba.yml';
+    const yml = [
+      'jobs:', '  x:', '    container: node:24', '    services:', '      db:',
+      '        image: node:22 # la del servicio', '  y:', '    container:', '      image: ${{ matrix.imagen }}',
+    ].join('\n');
+    const sh = 'scripts/ci/imagenes-de-prueba.sh';
+    const guion = ['#!/usr/bin/env bash', 'R="$(docker run --rm node:20 true)"', '/usr/bin/docker pull node:18'].join('\n');
+    let x = conCopia(real, wf, yml, 'workflows');
+    x = conCopia({ clases: x.clases, textos: x.textos }, sh, guion, 'guiones');
+    const r = revisarImagenes(x.clases, x.textos);
+    const malas = r.malas.filter((m) => m.archivo === wf || m.archivo === sh).map((m) => `${m.archivo}:${m.n}`);
+    assert.deepStrictEqual(malas.sort(), [`${sh}:2`, `${sh}:3`, `${wf}:3`, `${wf}:6`].sort(), JSON.stringify(r.malas));
+    assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9]);
+  });
+
+  await t.test('una entrada mal escrita en la línea de base es un rojo, no una exención', () => {
+    for (const base of [
+      { descargas: [{ archivo: 'scripts/ci/x.sh' }] },
+      { descargas: [{ archivo: 'scripts/ci/x.sh', cuantas: 0, motivo: 'm' }] },
+      { descargas: [{ cuantas: 2, motivo: 'm' }] },
+      { descargas: [{ archivo: 'scripts/ci/x.sh', cuantas: 2 }] },
+      { otra: [{ archivo: 'scripts/ci/x.sh', cuantas: 1, motivo: 'm' }] },
+    ]) {
+      const { nuevos } = contraLaBase({ descargas: [] }, base, () => true);
+      assert.ok(nuevos.some((n) => /línea de base mal escrita/.test(n)), JSON.stringify(base));
+    }
+  });
 
   await t.test('FROM node:24 (Docker Hub) da rojo', () => {
     const r = copia(site, real.textos[site].replace(/^FROM .*$/m, 'FROM node:24'));
