@@ -224,6 +224,10 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada @story-10.34 @ac-14 @
       fs.symlinkSync(p('notas/previo.md'), p('docs/enlace.md'));
       escritos.push('docs/enlace.md');
     }
+    // un commit que no sube lo sin seguir no lo cuenta: lo nuevo sin seguir y el enlace no se nombran
+    const solo = e.decidir('git commit -m solo', e.privada);
+    assert.ok(fueraDeLaLista(solo) && nombra(solo, p('docs/cambiado-antes.md')), JSON.stringify(solo));
+    assert.ok(!nombra(solo, p('src/nuevo.js')) && !nombra(solo, p('docs/enlace.md')), `lo sin seguir no sube: ${solo.texto}`);
     const g = e.decidir('git add -A && git commit -m todo', e.privada);
     assert.ok(fueraDeLaLista(g), JSON.stringify(g));
     for (const r of escritos) assert.ok(nombra(g, p(r)), `nombra ${r}: ${g.texto}`);
@@ -247,4 +251,15 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, el carril espera sus
   assert.ok(g && g.texto && /NO SALE/.test(g.texto) && g.texto.includes('001.sql'), JSON.stringify(g));
   assert.ok(!/allow-foreign-save/.test(g.texto), 'no se ofrece el click del guardado ajeno');
   assert.ok(!enBases(leerCarril(e.state, 's17b'), e.privada));
+});
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, con la maqueta en la privada @story-10.34 @ac-14', (t) => {
+  const e = dosCopias(t, 's17c');
+  // la maqueta vive en la otra copia: esa copia entera no pasa a ser del carril
+  const maqueta = escribir(e.privada, 'docs/maqueta.html', '<p>maqueta</p>\n');
+  conCarril(e.home, 's17c', e.publica, e.a, { mockup: { file: maqueta, at: new Date().toISOString() } });
+  git(e.publica, 'add', 'src/a.js');
+  const g = e.decidir('git commit -m arreglo', e.publica);
+  assert.ok(!fueraDeLaLista(g), JSON.stringify(g));
+  assert.ok(!enBases(leerCarril(e.state, 's17c'), e.privada));
 });
