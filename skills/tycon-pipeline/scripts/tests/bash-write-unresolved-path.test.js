@@ -665,7 +665,9 @@ test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () 
   const guion = `const { expandirRuta } = require(process.argv[1]);
     const largo = 'a'.repeat(4e6);
     const relleno = { suelto: largo, comillas: '"' + largo + '"', simples: "'" + largo + "'", subcomando: '$(echo ' + largo + ')' }[process.argv[2]];
-    expandirRuta('D=/tmp/x; n=1; m=$((n + 1)); echo ' + relleno + '; cat > $D/f', '$D/f', { env: {} });
+    // con una cuenta y un subcomando juntos el lector contesta «no sé» antes de blanquear el subcomando: ese caso va sin cuenta
+    const cuenta = process.argv[2] === 'subcomando' ? '' : 'n=1; m=$((n + 1)); ';
+    expandirRuta('D=/tmp/x; ' + cuenta + 'echo ' + relleno + '; cat > $D/f', '$D/f', { env: {} });
     console.log('leído');`;
   for (const caso of ['suelto', 'comillas', 'simples', 'subcomando']) {
     const r = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', guion, path.join(SCRIPTS, 'lib', 'command-vars.js'), caso],
