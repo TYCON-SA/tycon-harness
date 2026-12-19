@@ -430,6 +430,22 @@ test('T-608 BigScript_BetweenOldAndNewCap_ReadWhole', () => {
   assert.ok(r2 && r2.block, 'escribir la historia sigue frenando');
 });
 
+// T-1711 BigScript_RecordBuiltFromPieces_BlocksAtEverySize
+// 🔴 Falla con: que una constancia o una historia que existe, con la ruta armada por partes, se vea en un guion de un
+//    tamaño y no en otro: el chico y el de entre el tope viejo (256 KB) y el de hoy se leen enteros, el más grande no.
+test('T-1711 BigScript_RecordBuiltFromPieces_BlocksAtEverySize', () => {
+  const linea = `// ${'x'.repeat(200)}\n`;
+  for (const [que, piezas] of [['constancia', "'.tycon', 'control-changes', 'aprobado.json'"], ['historia', "'specs', 'story-1.1.md'"]]) {
+    const { estado, dir } = repo('specs');
+    for (const kb of [0, 310, Math.ceil(MAS_QUE_EL_TOPE / 1024)]) {
+      fs.writeFileSync(path.join(dir, 'scripts', 'arma.js'),
+        `const fs = require('fs');\nconst path = require('path');\n${linea.repeat(Math.ceil((kb * 1024) / linea.length))}fs.writeFileSync(path.join(process.cwd(), ${piezas}), 'x');\n`);
+      const r = conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: 'sesion-t1711', cwd: dir, tool_input: { command: 'node scripts/arma.js' } }, { stateDir: estado, installedRoots: [] }));
+      assert.ok(r && r.block, `${que}, ${kb} KB: frena`);
+    }
+  }
+});
+
 // T-608 BigScript_BenchCasesStayOverTheCap
 // 🔴 Falla con: subir el tope sin agrandar los guiones de los casos del banco que prueban la regla gruesa. El banco arma
 //    sus guiones con un tamaño fijo y lo comprueba con `test … -gt N`; si N queda por debajo del tope, el freno lee el

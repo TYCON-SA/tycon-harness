@@ -185,4 +185,34 @@ function frenoDe({ dir: desde, cuando, stateDir, comoFirmar, refs = ['HEAD'] }) 
   ].join('\n');
 }
 
-module.exports = { NOMBRE, CARPETAS, REGISTROS, huellaDe, anotar, conocidas, sinCommitear, delEmpuje, frenoDe };
+/**
+ * ¿`texto` es una constancia entera de una carpeta de constancias, como la escribe `approve` y la lee el juez de firmas
+ * (run-base-controls.sh, `readApprovalDir`)? `rel` es su ruta relativa al repo, con «/». Entera es: hija directa de una
+ * de las CARPETAS, `.json`, un objeto con `rules` no vacío (cada regla con `path` relativa dentro del repo y `blob`), cuyo
+ * `hash` es el sha256 de sus reglas ordenadas, cuyo nombre es `<hash>.json` y cuya vía y clase son las que el juez
+ * acepta. Devuelve la constancia leída, o null: una a medias, con otro nombre, con un hash que sus reglas no dan, con una
+ * vía o una clase que el juez no conoce o cualquier otro archivo de la carpeta no lo es.
+ * La usan el camino corto (lib/adhoc-list.js) y el cierre de los cambios sin declarar (lib/undeclared-changes.js).
+ */
+function constanciaEntera(rel, texto) {
+  const r = String(rel || '');
+  if (!r.endsWith('.json') || !CARPETAS.includes(path.posix.dirname(r))) return null;
+  let c;
+  try { c = JSON.parse(String(texto)); } catch (_) { return null; }
+  if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.hash !== 'string') return null;
+  const reglas = c.rules;
+  const dentro = (p) => typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.replace(/\\/g, '/').split('/').includes('..');
+  if (!Array.isArray(reglas) || !reglas.length) return null;
+  if (!reglas.every((x) => x && typeof x === 'object' && !Array.isArray(x) && dentro(x.path) && typeof x.blob === 'string')) return null;
+  const suyo = crypto.createHash('sha256').update(reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('')).digest('hex');
+  if (suyo !== c.hash || path.posix.basename(r) !== `${c.hash}.json`) return null;
+  // la vía y la clase, como las pide el juez (`approvalProblem`): la del dueño no lleva ninguna; la delegada, sus campos
+  const lleno = (k) => typeof c[k] === 'string' && c[k].trim() !== '';
+  if (c.via === undefined) return c.clase === undefined ? c : null;
+  if (c.via !== 'delegacion') return null;
+  if (c.clase === 'refresh-after-main') return c.quote === undefined && ['refirma_de', 'maquina', 'signed_by_session'].every(lleno) ? c : null;
+  if (c.clase !== undefined) return null;
+  return ['quote', 'maquina', 'signed_by_session'].every(lleno) ? c : null;
+}
+
+module.exports = { NOMBRE, CARPETAS, REGISTROS, huellaDe, constanciaEntera, anotar, conocidas, sinCommitear, delEmpuje, frenoDe };
