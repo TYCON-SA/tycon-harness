@@ -26,6 +26,8 @@
  * Correr: node --test scripts/tests/unread-forms.test.js
  */
 'use strict';
+// tmp-de-la-maquina: «/tmp» aparece sólo como texto de comandos que el lector lee (y como su carpeta de trabajo de
+// juguete); nada se escribe ahí. Las carpetas de verdad de la prueba salen de os.tmpdir() con mkdtemp.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -109,10 +111,13 @@ test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () =>
     `declare -${'n'.repeat(32000)}1 x`, `ls a\\b${'[[:'.repeat(40000)}`,
     // (del largo justo para que la forma cuadrática de antes pase el tope: 160 KB y 192 KB, unos 4 s cada una)
     `ls ${'doa-'.repeat(40000)}`, `ls ${'thena.'.repeat(32000)}`]) {
-    const t0 = Date.now();
+    // (tiempo de procesador, no de reloj: con la máquina cargada la espera de turno no cuenta)
+    const c0 = process.cpuUsage();
     sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
     require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')).mencionaZona(cmd, { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' });
-    assert.ok(Date.now() - t0 < 3000, `tardó ${Date.now() - t0} ms con ${cmd.length} letras (${cmd.slice(0, 12)}…)`);
+    const usado = process.cpuUsage(c0);
+    const ms = Math.round((usado.user + usado.system) / 1000);
+    assert.ok(ms < 3000, `gastó ${ms} ms de procesador con ${cmd.length} letras (${cmd.slice(0, 12)}…)`);
   }
   // adentro de un texto escrito entero, una forma sin leer sí cuenta
   const adentro = sp.leerComando("bash -c 'f() { echo a; }; f'", { cwd: '/tmp' });

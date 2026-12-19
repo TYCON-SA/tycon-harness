@@ -21,6 +21,8 @@
  * stable-data: el corpus y el inventario son archivos fijos; la referencia es una versión fija de shfmt.
  */
 'use strict';
+// tmp-de-la-maquina: «/tmp» aparece sólo como texto de comandos y carpeta de trabajo de juguete que los lectores leen;
+// nada se escribe ahí. La carpeta de verdad de la prueba sale de os.tmpdir() con mkdtemp.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
