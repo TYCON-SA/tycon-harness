@@ -25,14 +25,15 @@ const LAB = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
 const MEDIDAS = ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_BRIDGE_SESSION_ID',
   'CLAUDE_CODE_CHILD_NOTES_DIR', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_EMIT_STARTUP_TIMING',
   'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING', 'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
-  'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS',
+  'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_CHROME',
+  'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'CLAUDE_EFFORT',
   'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER',
   'CLAUDE_AGENT_SDK_VERSION', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID'];
 const DE_LA_CORRIDA = ['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO',
   'TYCON_TEST_GATE_CROSS_REPO', 'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS',
-  'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN'];
+  'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_OUT_FILE'];
 // La identidad que la coordinadora le saca a las sesiones que abre: exactamente ésta.
 const IDENTIDAD_DE_HOY = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
   'CLAUDE_CODE_BRIDGE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
@@ -118,15 +119,18 @@ test('T8 CasaDePrueba_TraeSuCarpetaTemporal @story-10.33 @ac-6 — casaDePrueba 
 // 🔴 mutación: poner TEMP/TMP sólo en Windows, o no borrar las variantes en minúscula de Windows →
 //    `os.tmpdir()` de la suite sale de la variable vieja.
 test('T3 Portables_CadaSuiteSuTEMPyTMP @story-10.33 @ac-1 @ac-10 — la carpeta de la suite, en Windows y fuera de él', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  const suya = path.join(raiz, 't1');
   for (const plataforma of ['win32', 'linux', 'darwin']) {
     const env = { PATH: '/bin', Temp: 'C:\\vieja', tmp: '/vieja', TMPDIR: '/vieja' };
-    const out = LAB.entornoDeSuite(env, '/lab/t1', { plataforma });
-    for (const k of ['TMPDIR', 'TEMP', 'TMP']) assert.strictEqual(out[k], '/lab/t1', `${plataforma}: ${k}`);
+    const out = LAB.entornoDeSuite(env, suya, { plataforma });
+    for (const k of ['TMPDIR', 'TEMP', 'TMP']) assert.strictEqual(out[k], suya, `${plataforma}: ${k}`);
     const variantes = Object.keys(out).filter((k) => /^(tmpdir|temp|tmp)$/i.test(k));
     if (plataforma === 'win32') assert.deepStrictEqual(variantes.sort(), ['TEMP', 'TMP', 'TMPDIR'], 'en Windows una variante en minúscula ganaría');
-    assert.strictEqual(out.PATH, '/bin');
+    assert.match(out.PATH, /(^|:)\/bin$/);
     assert.strictEqual(env.TMPDIR, '/vieja', 'no cambia el ambiente que recibe');
   }
+  fs.rmSync(raiz, { recursive: true, force: true });
   // el corredor de la CI (`casaVacia`, dentro del heredoc de Node de portable-suites.test.sh) arma la carpeta con esta
   // pieza y juzga lo que queda con ella: sin eso, la prueba de arriba no vería al corredor
   const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'portable-suites.test.sh'), 'utf8');
@@ -212,4 +216,76 @@ test('LeftoverBaseline_DelRepo_SeLee @story-10.33 @ac-2', () => {
   const r = LAB.leerBaseDeLoQueQueda(path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json'));
   assert.strictEqual(r.problem, undefined, r.problem);
   assert.ok(fs.existsSync(path.join(RAIZ, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')));
+});
+
+// ── Lo que encontró el pase adversarial ──
+
+// 🔴 mutación: dejar prendida la caché de compilación de Node → `npm` deja cientos de archivos en la carpeta temporal y
+//    la suite que lo llama sale roja sin haber ensuciado nada.
+test('EntornoDeSuite_SinCacheDeCompilacion @story-10.33 @ac-2 — la caché de Node no cae en la carpeta de la suite', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  const { dir } = LAB.carpetaDeSuite(raiz, 't');
+  try {
+    const env = LAB.entornoDeSuite({ ...process.env, NODE_COMPILE_CACHE: path.join(dir, 'cache-de-quien-corre') }, dir);
+    assert.ok(!('NODE_COMPILE_CACHE' in env), 'la caché de quien corre no llega a la suite');
+    const r = spawnSync(process.execPath, ['-e', "const m = require('module'); if (m.enableCompileCache) m.enableCompileCache(); require('url'); if (m.flushCompileCache) m.flushCompileCache();"], { env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(fs.readdirSync(dir), [], 'queda la caché de compilación');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: no poner el `mktemp` del arnés adelante en el PATH → en Mac, `mktemp -d` sin plantilla escribe en la
+//    carpeta temporal de la persona aunque TMPDIR diga otra, y lo que deja no se ve.
+test('EntornoDeSuite_MktempEnMac_CaeEnLaDeLaSuite @story-10.33 @ac-1 @ac-2', { skip: process.platform !== 'darwin' && 'sólo el mktemp de Mac no mira TMPDIR' }, () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-')));
+  const { dir } = LAB.carpetaDeSuite(raiz, 't');
+  try {
+    const env = LAB.entornoDeSuite({ ...process.env, PATH: '/usr/bin:/bin' }, dir);
+    const correr = (cmd) => {
+      const r = spawnSync('/bin/sh', ['-c', cmd], { env, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `${cmd}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    for (const cmd of ['mktemp', 'mktemp -d', 'mktemp -d -t caso', 'mktemp -dt caso', 'mktemp -t caso']) {
+      const p = correr(cmd);
+      assert.strictEqual(path.dirname(p), dir, `${cmd} → ${p}`);
+      assert.strictEqual(fs.statSync(p).isDirectory(), / -d/.test(cmd), cmd);
+    }
+    // con su plantilla, la de quien llama manda
+    assert.match(correr(`mktemp -d "${dir}/propia.XXXXXX"`), /\/propia\.\w{6}$/);
+    // un enlace al del arnés (una suite que arma su PATH con `command -v`) no se llama a sí mismo sin fin
+    fs.mkdirSync(path.join(dir, 'bin'));
+    correr(`ln -s "$(command -v mktemp)" "${dir}/bin/mktemp"`);
+    assert.strictEqual(path.dirname(correr(`PATH="${dir}/bin" /bin/sh -c 'mktemp -d'`)), dir);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: tragar el error al listar → una carpeta que no se pudo mirar cuenta como limpia.
+test('JuzgarLoQueQueda_SinPoderListar_NoEsLimpia @story-10.33 @ac-2', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no saca el permiso de lectura acá' }, () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  const d = LAB.carpetaDeSuite(raiz, 't').dir;
+  try {
+    fs.writeFileSync(path.join(d, 'a.txt'), 'x');
+    fs.chmodSync(d, 0o000);
+    const j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 0 }, { rm: () => {} });
+    assert.ok(j.rojo, 'lo que no se pudo mirar no es limpio');
+    assert.ok(!j.pideSalir);
+    assert.match(j.rutas.join(' '), /no se pudo listar: EACCES/);
+    // una de adentro se cuenta una sola vez, con el motivo
+    const d3 = LAB.carpetaDeSuite(raiz, 'otra').dir;
+    fs.mkdirSync(path.join(d3, 'cerrada'), { mode: 0o000 });
+    const j3 = LAB.juzgarLoQueQueda(d3, 'tests/x.test.js', { 'tests/x.test.js': 1 }, { rm: () => {} });
+    fs.chmodSync(path.join(d3, 'cerrada'), 0o700);
+    assert.deepStrictEqual([j3.dejo, j3.rojo], [1, false]);
+    assert.deepStrictEqual(j3.rutas, ['cerrada (no se pudo listar: EACCES)']);
+    // la suite que borró su propia carpeta no dejó nada
+    const j2 = LAB.juzgarLoQueQueda(path.join(raiz, 'no-esta'), 'tests/x.test.js', {});
+    assert.strictEqual(j2.dejo, 0);
+  } finally { fs.chmodSync(d, 0o700); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: callar en Windows que la suite corrió dentro del árbol de quien lanza, o decirlo en los demás.
+test('AvisoDeWindows_SoloEnWindows @story-10.33 @ac-10', () => {
+  assert.match(LAB.avisoDeWindows('win32'), /corrió dentro del árbol de quien lanza/);
+  for (const p of ['linux', 'darwin']) assert.strictEqual(LAB.avisoDeWindows(p), null);
 });

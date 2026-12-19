@@ -1187,7 +1187,7 @@ function main(argv, env = process.env) {
         if (j.dejo) leftover.cut.push({ suite, entries: j.dejo });
       } else if (j.rojo) {
         leftover.red.push({ suite, entries: j.dejo, paths: j.rutas });
-        salida += `\n❌ dejó ${j.dejo} entradas en su carpeta temporal: ${j.rutas.join(', ')}${j.dejo > j.rutas.length ? ' …' : ''}\n`;
+        salida += LAB.casoDeLoQueDejo(j);
         if (exit === 0) exit = 1;
       } else if (j.dejo) leftover.in_baseline.push({ suite, entries: j.dejo });
       if (j.pideSalir && !vencida && !interrupted) leftover.leave_baseline.push(suite);
@@ -1223,8 +1223,12 @@ function main(argv, env = process.env) {
       resumen.unmeasured_suites.push(s);
       resumen.ausentes.push(s.suite);
     }
-    // En Windows no hay grupo de procesos aparte: la suite corre dentro del árbol de quien la lanza.
-    if (process.platform === 'win32') leftover.windows = 'corrió dentro del árbol de quien lanza: en Windows no hay grupo de procesos aparte';
+    const deWindows = LAB ? LAB.avisoDeWindows() : null;
+    if (deWindows) leftover.windows = deWindows;
+    // en el orden de la lista de suites, no en el que terminaron: con varias a la vez cambiaría de una corrida a la otra
+    const lugar = new Map(plan.map((p) => [p.entrada.ruta, p.idx]));
+    const rutaDe = (x) => (typeof x === 'string' ? x : x.suite);
+    for (const l of Object.values(leftover)) if (Array.isArray(l)) l.sort((a, b) => lugar.get(rutaDe(a)) - lugar.get(rutaDe(b)));
     resumen.leftover = leftover;
     if (leftover.baseline_problem) console.log(`[suites.json] ⚠️  la línea de base de lo que dejan las suites no se deja leer: ${leftover.baseline_problem} — no perdona nada`);
     for (const c of leftover.cut) console.log(`[suites.json] ${c.suite} cortada por el tope: dejó ${c.entries} entradas, no se juzgan`);

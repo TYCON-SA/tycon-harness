@@ -58,6 +58,9 @@
 # usa la parte installer-floor de la CI pública (el Node más viejo que acepta el instalador). Una ruta que no es una
 # portable declarada es rojo.
 #
+# LA SALIDA ENTERA DE LAS ROJAS (TYCON_PORTABLE_REDS_FILE=<archivo>): un renglón JSON `{ruta, salida}` por cada suite
+# roja, para quien juzga si la falla ya estaba (test-changed.js). La pantalla sigue trayendo el extracto.
+#
 # MENOS ALGUNAS (TYCON_PORTABLE_SKIP=<ruta>,<ruta>…): no corre esas portables, y las nombra (con el motivo de
 # TYCON_PORTABLE_SKIP_WHY, si quien las saltea trae otro: Windows en cada pedido, las que no corren en Windows). Lo usa la CI pública en un
 # pedido para las del instalador que el cambio no toca (scripts/ci/public-ci.sh); las corre el banco nocturno. Se
@@ -550,6 +553,16 @@ if (process.platform !== 'win32') {
 const esperas = { veces: 0, ms: 0 };
 let esperaDesde = null;
 let timerEspera = null;
+// Las que no corrieron por no tener su carpeta temporal: a diferencia de las demás no medidas, dejan la corrida en rojo.
+const sinCarpeta = [];
+// TYCON_PORTABLE_REDS_FILE: a ese archivo va, por cada suite roja, un renglón JSON con su ruta y su salida ENTERA, con lo
+// que la hizo roja escrito como un caso. Lo lee test-changed.js: el bloque de la pantalla trae sólo los primeros diez
+// casos, y con esa lista el juez de los rojos heredados no vería el caso nuevo que viene después.
+const ROJAS_A = process.env.TYCON_PORTABLE_REDS_FILE || '';
+function anotarRoja(e, salida) {
+  if (!ROJAS_A) return;
+  try { fs.appendFileSync(ROJAS_A, `${JSON.stringify({ ruta: e.ruta, salida })}\n`); } catch (err) { console.log(`⚠️  suites-portables: no pude anotar la salida entera de ${e.ruta} en ${ROJAS_A} (${err.code || err.message})`); }
+}
 function siguiente() {
   while (vivos < POOL && cola.length) {
     if (DECISION.wait && vivos >= (DECISION.floor || 1) && ST.overloaded(MAQUINA.nucleos, ST.loadNow(process.env))) {
@@ -563,7 +576,7 @@ function siguiente() {
     const abs = path.join(raizDe(e), e.ruta);
     if (!fs.existsSync(abs)) { rojas.push(`${e.ruta} (no existe en disco)`); console.log(`❌ ${path.basename(e.ruta)} — no existe en disco`); continue; }
     const casa = casaVacia();
-    if (casa.problem) { noMedidas.push(e.ruta); console.log(`⏭ ${path.basename(e.ruta)} — NO MEDIDA: ${casa.problem}`); continue; }
+    if (casa.problem) { noMedidas.push(e.ruta); sinCarpeta.push(e.ruta); console.log(`⏭ ${path.basename(e.ruta)} — NO MEDIDA: ${casa.problem}`); continue; }
     vivos++;
     const ej = /\.js$/.test(e.ruta) ? (WIN ? process.execPath : 'node') : BASH_SUITES;
     const t0 = Date.now();
@@ -607,7 +620,10 @@ function siguiente() {
       // tiene su veredicto: lo que dejó se dice y no se juzga.
       const queda = LAB.juzgarLoQueQueda(casa.tmp, e.ruta, BASE_QUEDA.suites);
       if (queda.noBorrada) console.log(`⚠️  no pude borrar la carpeta temporal de ${e.ruta} (${casa.tmp}): ${queda.noBorrada} — no cuenta como limpia; el resultado de la suite no cambia`);
-      const dejo = queda.rojo && !agotado ? `dejó ${queda.dejo} entradas en su carpeta temporal: ${queda.rutas.join(', ')}${queda.dejo > queda.rutas.length ? ' …' : ''}` : null;
+      const dejo = queda.rojo && !agotado ? LAB.detalleDeLoQueDejo(queda) : null;
+      // la salida entera para quien juzga, con los motivos que no están en ella como un caso más
+      const entera = () => salida + (agotado ? `\n❌ cortada por tiempo: pasó su tope de ${seg(TOPE_MS)}\n` : '')
+        + (retenida !== null && !agotado ? '\n❌ terminó y su salida quedó abierta\n' : '') + (dejo ? LAB.casoDeLoQueDejo(queda) : '');
       if (agotado && queda.dejo) console.log(`   ${e.ruta} cortada por el tope: dejó ${queda.dejo} entradas, no se juzgan`);
       if (queda.pideSalir && !agotado) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       if (dirCobertura) medirCobertura(dirCobertura);
@@ -625,6 +641,7 @@ function siguiente() {
         avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
       } else if (code === 0 && !agotado && dejo) {
         rojas.push(`${e.ruta} (${dejo})`);
+        anotarRoja(e, entera());
         console.log(`❌ ${b} — ${dejo} (${seg(Date.now() - t0)})`);
         avance(`❌ ${b} — ${dejo}`);
       } else if (code === 0 && !agotado) {
@@ -662,6 +679,7 @@ function siguiente() {
         const errorPrimera = /:$/.test(deLaPrimera[0] || '') ? deLaPrimera.slice(0, 2).join(' ') : deLaPrimera[0];
         const primera = fallas.length ? ` — ${corte(fallas[0], 200)}${errorPrimera ? ` — ${corte(errorPrimera, 200)}` : ''}` : '';
         rojas.push(`${e.ruta} (${motivo})${primera}`);
+        anotarRoja(e, entera());
         const cola8 = renglones.slice(-8).map((l) => `     ${l}`).join('\n');
         const conMotivo = (l) => [`       ${corte(l, 300)}`, ...(motivos.get(l) || []).map((m) => `         ${corte(m, 300)}`)].join('\n');
         const bloqueFallas = fallas.length
@@ -677,10 +695,13 @@ function siguiente() {
         }
       }
       siguiente();
-      if (!vivos && !cola.length && repetir.length) { cola.push(...repetir.splice(0)); siguiente(); }
-      if (!vivos && !cola.length) fin();
     });
   }
+  // la cola vacía y ninguna viva: primero las que se repiten, y después el final. Se mira acá y no al cerrar cada suite:
+  // si las últimas (o todas) salieron no medidas, no se lanzó ninguna que cierre, y la corrida terminaba en 0 sin resumen
+  if (vivos || cola.length) return;
+  if (repetir.length) { cola.push(...repetir.splice(0)); siguiente(); return; }
+  fin();
 }
 // Los segundos de cada suite al registro de tiempos (skills/tycon-pipeline/scripts/lib/suite-times.js): a
 // TYCON_SUITE_TIMES, o al de la máquina si las corre una persona. En la CI de GitHub, además, el renglón marcado al
@@ -715,8 +736,9 @@ function fin() {
   if (rojas.length) {
     console.log('❌ portables que en una HOME vacía y sin herramientas NO dieron verde — se corrige su `requiere` en suites.json (o la suite, si depende del HOME de quien la corre), nunca esta prueba:');
     for (const r of rojas) console.log(`   · ${r}`);
-    process.exit(1);
   }
+  if (sinCarpeta.length) console.log(`❌ suites-portables: ${sinCarpeta.length} sin su carpeta temporal, no corrieron: no medido no es verde — ${sinCarpeta.slice(0, 20).join(', ')}${sinCarpeta.length > 20 ? ' …' : ''}`);
+  if (corridas && (rojas.length || sinCarpeta.length)) process.exit(1);
   if (!corridas) { console.log('❌ suites-portables: no se corrió ninguna (todas NO MEDIDAS): cero no es verde'); process.exit(1); }
   console.log(`✅ suites-portables: las ${corridas} portables dan verde en una HOME vacía sin az/engram/codegraph/codex/claude`);
   process.exit(0);

@@ -128,11 +128,12 @@ const duracion = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Mat
 /**
  * La ruta de una suite como la escribe suites.json (y como la anota el registro de tiempos), con barras. Una suite de
  * las skills (las del arranque) va relativa a la carpeta `skills` (la raíz `agent-skills` de suites.json); otra, a la
- * primera carpeta hacia arriba con `.git`, y sin ninguna, a la de arriba de lo vigilado.
+ * carpeta `scripts` (la raíz `arnes`) de la primera carpeta hacia arriba con `.git`, y sin ninguna, de la de arriba de lo
+ * vigilado.
  */
 function rutaDeSuite(file, watch) {
   const abs = path.resolve(file);
-  const rel = (d) => path.relative(d, abs).split(path.sep).join('/');
+  const rel = (d) => path.relative(d, abs).split(path.sep).join('/').replace(/^scripts\//, '');
   for (let d = path.dirname(abs); d !== path.dirname(d); d = path.dirname(d)) if (path.basename(d) === 'skills') return rel(d);
   for (let d = path.dirname(abs); d !== path.dirname(d); d = path.dirname(d)) if (fs.existsSync(path.join(d, '.git'))) return rel(d);
   return rel(path.dirname(path.resolve(watch[0])));
@@ -217,8 +218,9 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       listo = true;
       clearTimeout(timer);
       clearTimeout(gracia);
-      // lo que la suite dejó corriendo en su grupo no sigue después de ella
-      if (child.pid) matarGrupo(child.pid, 'SIGKILL');
+      // lo que la suite dejó corriendo en su grupo no sigue después de ella. En Windows no hay grupo: terminada la suite,
+      // su número de proceso puede ser ya de otro programa, y no se corta nada
+      if (child.pid && !WIN) matarGrupo(child.pid, 'SIGKILL');
       vivas.delete(v);
       const j = LAB.juzgarLoQueQueda(carpeta.dir, ruta, base);
       if (j.noBorrada) logLine(stateDir, `no pude borrar la carpeta temporal de ${ruta} (${carpeta.dir}): ${j.noBorrada}`);
@@ -229,7 +231,7 @@ function runOne(file, ruta, { env, tope, base, stateDir }) {
       }
       if (j.pideSalir) logLine(stateDir, `${ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json`);
       if (j.rojo) {
-        logLine(stateDir, `${ruta} dejó ${j.dejo} entradas en su carpeta temporal: ${j.rutas.join(', ')}${j.dejo > j.rutas.length ? ' …' : ''}`);
+        logLine(stateDir, `${ruta} ${LAB.detalleDeLoQueDejo(j)}`);
         resolve(1);
         return;
       }
@@ -326,4 +328,4 @@ async function main() {
 
 if (require.main === module) main().then((rc) => process.exit(rc), (e) => { process.stderr.write(`quick-suite-run: ${e.message}\n`); process.exit(1); });
 
-module.exports = { fingerprint, cap };
+module.exports = { fingerprint, cap, rutaDeSuite };

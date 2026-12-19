@@ -22,6 +22,12 @@ const RUNNER = path.join(__dirname, '..', 'lib', 'run-suites-json.js');
 // del recorte; los que la prueban la ponen ellos en su propio entorno.
 delete process.env.TYCON_GATE_ALL_SUITES;
 
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+const mkdtempReal = fs.mkdtempSync;
+fs.mkdtempSync = (...a) => { const d = mkdtempReal(...a); creadas.push(d); return d; };
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+
 function armar(suites, { conSkills = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-json-'));
   const repo = path.join(root, 'repo');
@@ -2108,6 +2114,35 @@ test('T4 Corredor_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 @ac-5 — deja algo, 
     }
     assert.ok(!vivo, `queda un proceso del grupo ${g} de la cortada`);
   }
+});
+
+// 🔴 mutación: poner las rutas adentro del nombre del caso → una suite que deja una carpeta de nombre al azar parece traer
+//    un caso nuevo en cada corrida, y un rojo que ya estaba en la base frena a quien no lo tocó.
+test('T4b Corredor_LoQueDejo_ConNombreFijo @story-10.33 @ac-2 @ac-8 — el nombre del caso no cambia entre corridas', () => {
+  const { nombreDeCaso } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'ci', 'pr-verdict.js'));
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/azar.test.js', requiere: [] }] });
+  f.escribir('arnes', 'tests/azar.test.js', "require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'azar-'));");
+  const { env } = maquinaDe(f);
+  const casos = [1, 2].map(() => {
+    const r = runWith(f, { env });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    const c = r.resumen.fallas[0].casos;
+    assert.strictEqual(c.length, 1, JSON.stringify(c));
+    assert.match(c[0], /dejó 1 entradas en su carpeta temporal: azar-/);
+    return c[0];
+  });
+  assert.notStrictEqual(casos[0], casos[1], 'las rutas, en el detalle');
+  assert.strictEqual(nombreDeCaso(casos[0]), nombreDeCaso(casos[1]));
+});
+
+// 🔴 mutación: anotar en el orden en que terminan → el resumen de la misma corrida cambia de una vez a la otra.
+test('T4c Corredor_LoQueDejan_EnElOrdenDeLaLista @story-10.33 @ac-2', () => {
+  const f = armar({ diarias: ['lenta', 'rapida'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] })) });
+  const deja = "require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'x'), 'x');";
+  f.escribir('arnes', 'tests/lenta.test.js', `${deja} setTimeout(() => {}, 1500);`);
+  f.escribir('arnes', 'tests/rapida.test.js', deja);
+  const r = runWith(f, { env: { ...maquinaDe(f).env, TYCON_SUITES_MAX_WORKERS: '2' } });
+  assert.deepStrictEqual(r.resumen.leftover.red.map((x) => x.suite), ['tests/lenta.test.js', 'tests/rapida.test.js'], r.stdout);
 });
 
 // 🔴 mutación: callar la carpeta que no se pudo borrar, o cambiar el veredicto de la suite por eso.

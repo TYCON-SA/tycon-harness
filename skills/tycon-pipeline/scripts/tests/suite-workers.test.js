@@ -38,7 +38,10 @@ function envWith(extra) {
   for (const k of CLEAN) delete env[k];
   return { ...env, ...extra };
 }
-const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+const tmp = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); creadas.push(d); return d; };
 const HALF = (n) => Math.max(1, Math.floor(n / 2));
 
 /** Un sueño de mentira: no espera de verdad, cuenta el tiempo que habría dormido. */

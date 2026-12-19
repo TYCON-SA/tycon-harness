@@ -87,7 +87,8 @@ fake_home_create() {
   fi
   # TMP sólo si quien llama no tiene una variable con ese nombre: varias suites llaman TMP a su propia carpeta de
   # trabajo, y pisarla les cambiaría dónde escriben y qué borran al salir. No hace falta para la carpeta temporal:
-  # `os.tmpdir()` lee TMPDIR (Mac y Linux) o TEMP antes que TMP (Windows), y `mktemp` lee TMPDIR.
+  # `os.tmpdir()` lee TMPDIR (Mac y Linux) o TEMP antes que TMP (Windows), y `mktemp` lee TMPDIR (el de Mac sin
+  # plantilla, no: ahí lo arregla el corredor, scripts/lib/mac-temp-file.sh).
   export TMPDIR="$abs/.tmp" TEMP="$abs/.tmp"
   if [ -z "${TMP+x}" ]; then export TMP="$abs/.tmp"; fi
   export REAL_HOME="$real" FAKE_HOME="$abs" HOME="$abs"

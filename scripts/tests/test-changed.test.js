@@ -727,6 +727,131 @@ test('T10 TestChangedLane_RojoHeredado_NoFrena @story-10.33 @ac-8 — lo rojo an
   assert.deepStrictEqual(j4.pedidos, []);
 });
 
+// ── El juez de verdad, con el corredor de verdad, sobre un clon de juguete ──
+/**
+ * Un clon de juguete con `origin/main` y una suite, `tests/h.test.js`, que imprime los casos rojos de `casos.txt`. Los
+ * módulos que el comando busca en el clon (el juez y el lector de casos) son los de este árbol.
+ */
+function clonDeJuguete(t, casos) {
+  const T = fs.realpathSync(tmpDir(t, 'tc-juez-'));
+  const repo = path.join(T, 'repo');
+  const poner = (rel, texto) => { const f = path.join(repo, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  const copiar = (rel) => poner(rel, fs.readFileSync(path.join(RAIZ, rel)));
+  copiar('scripts/tests/portable-suites.test.sh');
+  copiar('scripts/lib/lab-home.js');
+  for (const m of ['inherited-reds.js', 'run-suites-json.js']) {
+    const rel = `skills/tycon-pipeline/scripts/lib/${m}`;
+    poner(rel, `module.exports = require(${JSON.stringify(path.join(RAIZ, rel))});\n`);
+  }
+  poner('scripts/tests/suites.json', JSON.stringify({ diarias: [{ raiz: 'arnes', ruta: 'tests/h.test.js', requiere: [] }], semanales: [] }));
+  poner('scripts/tests/h.test.js', `const fs = require('fs'), path = require('path');
+const casos = fs.readFileSync(path.join(__dirname, 'casos.txt'), 'utf8').split('\\n').filter(Boolean);
+for (const c of casos) { if (c === 'DEJA') fs.writeFileSync(path.join(require('os').tmpdir(), 'quedo.txt'), 'x'); else console.log('✖ ' + c); }
+process.exit(casos.length ? 1 : 0);\n`);
+  const conCasos = (l) => poner('scripts/tests/casos.txt', `${l.join('\n')}\n`);
+  conCasos(casos);
+  const remoto = path.join(T, 'remoto.git');
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remoto], { env: envGit() });
+  git(repo, ['init', '-q', '-b', 'main']);
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'base']);
+  git(repo, ['remote', 'add', 'origin', remoto]); git(repo, ['push', '-q', 'origin', 'main']);
+  git(repo, ['checkout', '-q', '-b', 'trabajo']);
+  return { repo, conCasos, poner };
+}
+/** Corre el corredor y el juez de verdad sobre el clon: `{ corrida, juicio }`. */
+function juzgar(t, repo, extra) {
+  const antes = { ...process.env };
+  Object.assign(process.env, { TYCON_SUITE_TIMES: 'off', TMPDIR: path.dirname(repo), TEMP: path.dirname(repo), TMP: path.dirname(repo) });
+  delete process.env.NODE_TEST_CONTEXT;
+  try {
+    const d = tc.realDeps(repo, process.env);
+    t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+    const corrida = d.runPortables(['tests/h.test.js'], null);
+    return { corrida, juicio: d.inheritedReds(corrida.red, extra) };
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+    Object.assign(process.env, antes);
+  }
+}
+const SIN_BASH_POSIX = process.platform === 'win32' && 'el clon de juguete corre el corredor con el bash de la máquina';
+const DOCE = Array.from({ length: 12 }, (_, i) => `caso viejo ${i + 1}`);
+
+// 🔴 mutación: leer la clave `suites` de suites.json (no existe: son `diarias` y `semanales`) → nunca se mide en la base.
+test('T10d Lane_RojoDeLaBase_AvisaConElJuezDeVerdad @story-10.33 @ac-8', { skip: SIN_BASH_POSIX }, (t) => {
+  const { repo, poner } = clonDeJuguete(t, DOCE);
+  poner('otro.txt', 'el cambio no toca la suite\n');
+  const { corrida, juicio } = juzgar(t, repo);
+  assert.deepStrictEqual(corrida.red.map((r) => r.ruta), ['tests/h.test.js'], corrida.message);
+  assert.strictEqual(juicio.code, 0, juicio.lines.join('\n'));
+  assert.deepStrictEqual(juicio.inherited, [{ ruta: 'tests/h.test.js', measured_on: 'base' }]);
+});
+
+// 🔴 mutación: darle al juez los casos del extracto (los primeros diez) o sin lo que la suite dejó → lo nuevo se perdona.
+test('T10e Lane_CasoNuevoDespuesDelDecimo_Frena @story-10.33 @ac-8 — un caso nuevo, o algo que ahora deja, no es heredado', { skip: SIN_BASH_POSIX }, (t) => {
+  const { repo, conCasos } = clonDeJuguete(t, DOCE);
+  conCasos([...DOCE, 'NUEVO roto por el cambio']);
+  let { juicio } = juzgar(t, repo);
+  assert.strictEqual(juicio.code, 1, juicio.lines.join('\n'));
+  assert.deepStrictEqual(juicio.inherited, []);
+  assert.match(juicio.lines.join('\n'), /NUEVO roto por el cambio/);
+  conCasos([...DOCE, 'DEJA']);
+  ({ juicio } = juzgar(t, repo));
+  assert.strictEqual(juicio.code, 1, juicio.lines.join('\n'));
+  assert.match(juicio.lines.join('\n'), /deja algo en su carpeta temporal/);
+});
+
+// 🔴 mutación: callar las no medidas, o seguir sin la salida entera o sin el lector de casos → se perdona sin saber.
+test('T10f Lane_SinSaberlo_NoPerdona @story-10.33 @ac-8 — suites sin medir, sin la salida entera o sin el lector de casos', { skip: SIN_BASH_POSIX }, (t) => {
+  const { repo, poner } = clonDeJuguete(t, DOCE);
+  poner('otro.txt', 'x\n');
+  const conSinMedir = juzgar(t, repo, { notMeasured: ['z.test.js'] }).juicio;
+  assert.strictEqual(conSinMedir.code, 2, conSinMedir.lines.join('\n'));
+  const d = tc.realDeps(repo, process.env);
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const sinSalida = d.inheritedReds([{ ruta: 'tests/h.test.js', tail: '✖ caso viejo 1' }]);
+  assert.notStrictEqual(sinSalida.code, 0);
+  assert.match(sinSalida.lines.join('\n'), /tests\/h\.test\.js: no tengo su salida entera/);
+  poner('skills/tycon-pipeline/scripts/lib/run-suites-json.js', "throw new Error('roto');\n");
+  delete require.cache[path.join(repo, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-suites-json.js')];
+  const sinLector = d.inheritedReds([{ ruta: 'tests/h.test.js', tail: 'x', salida: '✖ caso viejo 1' }]);
+  assert.strictEqual(sinLector.code, 10);
+  assert.match(sinLector.lines.join('\n'), /roto/);
+});
+
+// 🔴 mutación: que runAll no le pase al juez las no medidas del corredor.
+test('T10g Lane_ElJuezRecibeLasNoMedidas @story-10.33 @ac-8', () => {
+  let extra = null;
+  tc.runAll({ ...OPTS, lane: true }, deps({
+    laneSuites: () => ({ run: ['tests/a.test.js', 'tests/b.test.js'] }),
+    runPortables: () => ({ code: 1, red: [{ ruta: 'tests/a.test.js', tail: 'falló' }], notMeasured: ['b.test.js'] }),
+    inheritedReds: (_, e) => { extra = e; return { code: 2, lines: [], inherited: [] }; },
+  }));
+  assert.deepStrictEqual(extra, { notMeasured: ['b.test.js'] });
+});
+
+// 🔴 mutación: lanzar las reglas del repo con la carpeta temporal de la máquina o con las marcas de la sesión.
+test('T10h Reglas_ConSuCarpetaYSinMarcas @story-10.33 @ac-1 @ac-2 @ac-4', (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  const informe = path.join(repo, 'informe.json');
+  const cuerpo = `require('fs').writeFileSync(${JSON.stringify(informe)}, JSON.stringify({ tmp: require('os').tmpdir(), marca: process.env.CLAUDE_CODE_SESSION_ID || null }));\n`;
+  fs.writeFileSync(path.join(repo, regla), cuerpo);
+  const d = tc.realDeps(repo, { ...process.env, CLAUDE_CODE_SESSION_ID: '1' });
+  const r = d.runRules();
+  assert.strictEqual(r.code, 0, r.tail);
+  const v = JSON.parse(fs.readFileSync(informe, 'utf8'));
+  assert.strictEqual(v.marca, null);
+  assert.ok(v.tmp.startsWith(fs.realpathSync(d.tmpRoot) + path.sep) || v.tmp.startsWith(d.tmpRoot + path.sep), v.tmp);
+  assert.ok(!fs.existsSync(v.tmp), 'se borra al terminar');
+  fs.writeFileSync(path.join(repo, regla), `${cuerpo}require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'quedo.txt'), 'x');\n`);
+  const sucia = d.runRules();
+  assert.strictEqual(sucia.code, 1);
+  assert.match(sucia.tail, /dejó 1 entradas en su carpeta temporal: quedo\.txt/);
+  fs.rmSync(d.tmpRoot, { recursive: true, force: true });
+});
+
 test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.deepStrictEqual(tc.parseArgs(['--lane']), { ok: true, opts: { base: 'origin/main', budget: 120, repo: null, prePush: false, lane: true, all: false } });
   assert.match(tc.parseArgs(['--all']).error, /--all va con --lane/);
