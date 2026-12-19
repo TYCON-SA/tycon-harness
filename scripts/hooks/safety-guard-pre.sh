@@ -2735,6 +2735,7 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
   # su JSON, que un segundo documento rompería, y la persona ya mira el comando en ella.
   if [[ -n "$GIT_C4_BLIND" && -z "$OW_ASK_JSON" && -z "$OW_AVISO_JSON" ]]; then
     # reemplaza la trampa de salida: la medición y lo lento se anotan antes del aviso
+    _sg_rc=0   # la trampa lo pisa con el código de salida; declarado acá para que se lea asignado
     trap '_sg_rc=$?; sg_fin "$_sg_rc"; git_c4_blind_notice "$_sg_rc"' EXIT
   fi
 fi
@@ -3000,7 +3001,58 @@ shopt -u nocasematch
 # --- Secret reading ----------------------------------------------------------
 # Lectura de secretos vía cat / less. Read tool de Claude es harder to block from Bash
 # matcher — eso requiere matcher=Read (v2).
-if [[ "$CMD" =~ (^|[[:space:]])(cat|less|more|head|tail)[[:space:]]+.*(\~/\.ssh/|/\.ssh/id_|/\.aws/credentials|/\.aws/config) ]]; then
+# SEC-C1 frena un programa que lee (`cat`, `less`…) escrito ANTES de una ruta de secretos, en cualquier parte del comando:
+# en bash, `(^|[[:space:]])(cat|less|more|head|tail)[[:space:]]+.*(~/.ssh/|/.ssh/id_|/.aws/credentials|/.aws/config)`; en
+# PowerShell (más abajo), lo mismo con Get-Content y sus alias, sin distinguir mayúsculas y con las dos barras. Esa
+# expresión no se evalúa con `=~`: con el `.*`, la de Linux (glibc, la que usa bash) recorre hasta el final del comando
+# desde cada `cat`, y con mil `cat` crece con el cuadrado del largo (brakes-growth.test.js, forma «variables»); cortar
+# el texto en bash (`${x%"$ruta"*}`, `${x//\\//}`) también crece con el cuadrado en el bash de la Mac (T-1011).
+# La decide sec_lee: una sola pasada de awk, renglón por renglón, con `index` y `match`. Un renglón con una ruta
+# frena si en uno anterior ya apareció el programa, o si lo tiene antes de la ruta (el salto de renglón cuenta como
+# espacio, igual que en la expresión). Sólo corre si el comando nombra `.ssh` o `.aws` (con cualquier barra y en
+# mayúsculas o minúsculas): si no, ninguna de las dos formas puede frenar. Sin awk, o si no contesta, se usan las
+# expresiones de siempre: frenan igual, sólo pueden tardar. Diferencia con la expresión: awk toma como separador sólo
+# los espacios de ASCII; la expresión, con un idioma UTF-8, también los de Unicode (un espacio duro), que bash no usa
+# para separar palabras: ese comando no lee nada.
+# Casos: scripts/tests/secret-read-linear.test.js.
+SEC_BASH=1; SEC_PS=1
+if [[ "$CMD" == *[.][Ss][Ss][Hh][\\/]* || "$CMD" == *[.][Aa][Ww][Ss][\\/]* ]]; then
+  _sec_esp=$' \t\r\f\v'
+  _sec_out="$(printf '%s' "$CMD" | awk -v SP="$_sec_esp" '
+    BEGIN {
+      PB = "(^|[" SP "])(cat|less|more|head|tail)[" SP "]"
+      PP = "(^|[" SP "])(get-content|gc|type|cat)[" SP "]"
+      nb = split("~/.ssh/ /.ssh/id_ /.aws/credentials /.aws/config", TB, " ")
+      np = split("~/.ssh/ $home/.ssh/ $env:userprofile/.ssh/ /.ssh/id_ /.aws/credentials /.aws/config", TP, " ")
+    }
+    # ¿alguna ruta en el texto?
+    function hay(s, T, n,    i) { for (i = 1; i <= n; i++) if (index(s, T[i])) return 1; return 0 }
+    # el renglón frena si el programa ya apareció antes, o si aparece en él con una ruta después; deja visto en VISTO
+    function mira(l, P, T, n, visto) {
+      VISTO = visto
+      if (visto) return hay(l, T, n)
+      if (!match(l, P)) return 0
+      VISTO = 1
+      return hay(substr(l, RSTART + RLENGTH), T, n)
+    }
+    {
+      l = $0 " "
+      if (!fb && mira(l, PB, TB, nb, vb)) fb = 1
+      vb = VISTO
+      lp = tolower(l); gsub(/\\/, "/", lp)
+      if (!fp && mira(lp, PP, TP, np, vp)) fp = 1
+      vp = VISTO
+    }
+    END { printf "sec %d %d\n", fb, fp }' 2>/dev/null)" || _sec_out=""
+  if [[ "$_sec_out" =~ ^sec\ ([01])\ ([01])$ ]]; then
+    [[ "${BASH_REMATCH[1]}" == "1" ]] && SEC_BASH=0
+    [[ "${BASH_REMATCH[2]}" == "1" ]] && SEC_PS=0
+  else
+    [[ "$CMD" =~ (^|[[:space:]])(cat|less|more|head|tail)[[:space:]]+.*(\~/\.ssh/|/\.ssh/id_|/\.aws/credentials|/\.aws/config) ]] && SEC_BASH=0
+    ps_match '(^|[[:space:]])(get-content|gc|type|cat)[[:space:]]+(-(literal)?path[[:space:]]+)?.*((~|\$home|\$env:userprofile)[\\/]\.ssh[\\/]|[\\/]\.ssh[\\/]id_|[\\/]\.aws[\\/](credentials|config))' && SEC_PS=0
+  fi
+fi
+if [[ "$SEC_BASH" == "0" ]]; then
   block "SEC-C1" \
     "Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear." \
     "Si necesitás verificar la existencia: ls -la ~/.ssh/. Para el contenido: usá un wrapper que no exponga."
@@ -3016,7 +3068,8 @@ fi
 # …y sus formas de PowerShell: Get-Content (o sus alias gc / type, o cat) con las rutas escritas con
 # cualquiera de las dos barras.
 _PS_READ='(^|[[:space:]])(get-content|gc|type|cat)[[:space:]]+(-(literal)?path[[:space:]]+)?'
-if ps_match "${_PS_READ}"'.*((~|\$home|\$env:userprofile)[\\/]\.ssh[\\/]|[\\/]\.ssh[\\/]id_|[\\/]\.aws[\\/](credentials|config))'; then
+# SEC-C1 de PowerShell: la decidió sec_lee, arriba, junto con la de bash.
+if [[ "$SEC_PS" == "0" ]]; then
   block "SEC-C1" \
     "Lectura de secretos (.ssh keys / .aws/credentials). Aunque sea para 'mirar', queda en el contexto de la sesión y puede leakear." \
     "Si necesitás verificar la existencia: Get-ChildItem \$HOME\\.ssh. Para el contenido: usá un wrapper que no exponga."

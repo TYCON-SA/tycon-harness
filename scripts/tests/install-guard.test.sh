@@ -1836,7 +1836,7 @@ caso('T13 GuardLibs_LectorComunCambiado_KeepDeSieteDias @story-10.32 @ac-12', ()
   if (leer().files.length !== fuentes.length || !/^ {4}\{ "copy": "lib\/shell-parse\.js", /m.test(fs.readFileSync(SOURCES, 'utf8'))) throw new Error('sources.json perdió entradas o su forma');
 });
 
-// T14 · las otras piezas se miden como antes: su diferencia querida sigue decidida, y su keep no pide motivo ni vence
+// T14 · las otras piezas se miden como antes: su diferencia querida sigue decidida, y su keep pide motivo y piezas (no espera ni vence)
 caso('T14 GuardLibs_OtrasPiezas_ComoHoy @story-10.32 @ac-11', () => {
   chk.useRoot(AQUI);
   const enRepo = chk.examine(chk.readSources()).results;
@@ -1846,10 +1846,11 @@ caso('T14 GuardLibs_OtrasPiezas_ComoHoy @story-10.32 @ac-11', () => {
   fs.writeFileSync(otra, fs.readFileSync(otra, 'utf8').replace(/^(function resolveReposRoot\(.*\{)$/m, '$1\n  const cambioDePrueba = 1; void cambioDePrueba;'));
   chk.useRoot(LAB);
   igual(chk.examine(chk.readSources()).results.find((r) => r.copy === 'lib/repos-root.js').state, 'decide', 'otra pieza cambiada en lo que el freno usa');
-  igual(cli('keep', 'lib/repos-root.js').status, 0, 'keep de otra pieza, sin motivo');
+  igual(cli('keep', 'lib/repos-root.js', '--reason', 'una prueba', '--pieces', 'resolveReposRoot').status, 0, 'keep de otra pieza, con motivo y piezas');
   const f = leer().files.find((x) => x.copy === 'lib/repos-root.js');
   igual(f.reviewed, chk.blobOf(fs.readFileSync(otra)), 'reviewed de la otra pieza tras keep');
   if (f.keep) throw new Error('la otra pieza quedó con una espera');
+  if (!f.kept || f.kept.reason !== 'una prueba' || JSON.stringify(f.kept.pieces) !== '["resolveReposRoot"]') throw new Error(`la otra pieza no anotó lo que no trae: ${JSON.stringify(f.kept)}`);
 });
 
 fs.rmSync(LAB, { recursive: true, force: true });
@@ -1890,13 +1891,28 @@ rc="$(chk34)"
 if [ "$rc" = 0 ] && grep -q "sólo en lo que el freno no usa" "$TMP/chk34" && grep -q "describir (cambió)" "$TMP/chk34" && grep -q "nuevaSinUsoEnElFreno" "$TMP/chk34"; then
   ok "T34d · la compartida cambió sólo en lo que el freno no usa: lo dice (describir, la función nueva) y no frena"
 else no "T34d · cambio en lo que el freno no usa: rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-400)"; fi
+# T34m · lo que exporta cada una se parte por las comas de primer nivel: un argumento distinto dentro de un valor
+# (`a: wrap(f, 1)` contra `a: wrap(f, 2)`) es otro valor, y el freno que usa `a` lo ve (segundo pase)
+if node -e 'const { compare } = require(process.argv[1]); const c = "function f(){}\nmodule.exports = { a: wrap(f, 1), b };";
+  const d = compare(c, c.replace("wrap(f, 1)", "wrap(f, 2)"), "lib.a()"); const igual = compare(c, c, "lib.a()");
+  process.exit(d.inUse.join() === "a (se exporta distinto)" && !igual.inUse.length && !igual.notInUse.length ? 0 : 1)' "$CHECK34"; then
+  ok "T34m · @story-10.13 @ac-14 un argumento distinto dentro de lo que se exporta es otro valor: el freno que lo usa lo ve"
+else no "T34m · lo exportado con una llamada de varios argumentos no se compara por valor"; fi
 # keep: con el cambio en lo usado, se deja la copia → queda anotado, la copia no cambia y deja de frenar
 cp "$ORIG34" "$COMP34"
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace(/^(function resolveReposRoot\(.*\{)$/m,"$1\n  const cambioDePrueba = 1; void cambioDePrueba;"))' "$COMP34"
 cp "$COPIA34" "$TMP/copia-34.js"
-rc_keep="$(chk34 keep lib/repos-root.js)"; rc="$(chk34)"
-if [ "$rc_keep" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$TMP/copia-34.js" && grep -q "ya se decidió dejar la copia" "$TMP/chk34" && grep -q "\"reviewed\": \"$(git hash-object "$COMP34")\"" "$LAB34/$GL34/sources.json"; then
-  ok "T34e · «keep»: la copia queda como estaba, se anota el blob de la compartida y deja de frenar"
+# T34k · «keep» sin el motivo o sin las piezas no escribe nada (sale 2); una pieza que no difiere tampoco
+cp "$LAB34/$GL34/sources.json" "$TMP/sources-34k.json"
+rc_k1="$(chk34 keep lib/repos-root.js --pieces resolveReposRoot)"; rc_k2="$(chk34 keep lib/repos-root.js --reason "prueba")"; rc_k3="$(chk34 keep lib/repos-root.js --reason "prueba" --pieces noExiste)"
+if [ "$rc_k1" = 2 ] && [ "$rc_k2" = 2 ] && [ "$rc_k3" = 2 ] && cmp -s "$LAB34/$GL34/sources.json" "$TMP/sources-34k.json"; then
+  ok "T34k · @story-10.13 @ac-15 «keep» pide --reason y --pieces (con piezas que difieren de verdad), y sin ellos no escribe"
+else no "T34k · keep sin motivo o sin piezas: rc=$rc_k1/$rc_k2/$rc_k3 — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
+# el motivo lleva `$&` y `$$`: escrito como texto de reemplazo, se expandían y cambiaban el motivo (pase adversarial)
+rc_keep="$(chk34 keep lib/repos-root.js --reason 'el cambio de prueba no es del freno: $& y $$' --pieces resolveReposRoot)"; rc="$(chk34)"
+if [ "$rc_keep" = 0 ] && [ "$rc" = 0 ] && cmp -s "$COPIA34" "$TMP/copia-34.js" && grep -q "ya se decidió dejar la copia" "$TMP/chk34" && grep -qF "\"reviewed\": \"$(git hash-object "$COMP34")\", \"kept\": {\"reason\":\"el cambio de prueba no es del freno: \$& y \$\$\",\"pieces\":[\"resolveReposRoot\"]}" "$LAB34/$GL34/sources.json" \
+  && node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$LAB34/$GL34/sources.json"; then
+  ok "T34e · @story-10.13 @ac-15 «keep»: la copia queda como estaba, se anota el blob, el motivo (tal cual, aunque traiga \$& o \$\$) y las piezas, y deja de frenar"
 else no "T34e · keep: rc=$rc_keep, después rc=$rc — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"; fi
 # …hasta que la compartida vuelve a cambiar en lo que el freno usa
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace("const cambioDePrueba = 1;","const cambioDePrueba = 3;"))' "$COMP34"

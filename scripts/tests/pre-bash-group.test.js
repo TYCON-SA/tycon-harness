@@ -683,6 +683,141 @@ test('T13 PreBash_OwnClock_DecidesApart_HungThreadDoesNotHold @story-10.27 @ac-1
   assert.strictEqual(tr.how, 'aparte');
 });
 
+// 🔴 Falla con: un freno que frena al vencer su propio reloj y que, cortado por el grupo, deja pasar el comando sin mirarlo
+// (T-1696: con carga 140 el freno de escrituras anotó FRENÓ, tardó 8 s en salir, el grupo lo cortó y el comando corrió).
+// La tabla es la de verdad; los frenos, de juguete con su nombre.
+const FRENAN_AL_VENCER = ['on-bash-write-gate.js', 'on-pre-commit.js', 'on-bash-write-after.js', 'pr-one-per-repo-guard.js', 'pr-auto-complete-guard.js',
+  'session-cap-guard.js', 'session-collision-guard.js', 'background-question-guard.js'];
+const textoDe = (r) => blockText({ code: r.code, stdout: r.stdout, stderr: r.stderr });
+for (const [caso, cuerpo] of [
+  ['Colgado', 'setInterval(() => {}, 1000);'],
+  ['ContestaTarde', "if (require('worker_threads').threadId === 0) { process.stderr.write('FRENO-TARDE\\n'); setTimeout(() => process.exit(2), 20000); } else setInterval(() => {}, 1000);"],
+]) {
+  test(`T28 PreBash_CortadoPorElGrupo_${caso}_Frena @fix-T-1696`, async (t) => {
+    const L = lab(t);
+    const group = require(GROUP);
+    const { combine } = require(LAUNCHER);
+    const stateDir = path.join(L.home, 'estado');
+    // de a cuatro: cada uno corre en su hilo y después aparte
+    for (let i = 0; i < FRENAN_AL_VENCER.length; i += 4) {
+      const members = FRENAN_AL_VENCER.slice(i, i + 4).map((n) => ({ file: L.toy(n, cuerpo), matcher: 'Bash' }));
+      const results = await group.run({ input: ev('Bash', 'touch x'), members, dir: path.join(L.base, `e${i}`), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, plazoMs: 600, relojMs: 1500 });
+      for (const r of results) {
+        const nombre = path.basename(r.file);
+        assert.ok(r.timedOut, `${nombre}: lo cortó el grupo`);
+        const texto = textoDe(combine([r], { platform: process.platform }));
+        assert.ok(texto, `${nombre}: cortado por tiempo, frena`);
+        assert.ok(texto.includes(`${nombre} no decidió a tiempo`), 'dice cuál');
+        assert.match(texto, /por tiempo, no por lo que hace el comando/, 'dice que fue por tiempo');
+        assert.match(texto, /Repetí el comando/, 'dice qué hacer');
+      }
+    }
+    const vistos = renglones(fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8')).map(clasificar).filter(Boolean);
+    for (const n of FRENAN_AL_VENCER) assert.ok(vistos.some((v) => v.control === n.replace(/\.js$/, '') && v.frena === true), `${n}: anotado como FRENÓ POR FALLA`);
+  });
+}
+
+// 🔴 Falla con: frenar por vencer en el hilo sin correrlo aparte. Pasa seguido y casi siempre aparte decide: en una máquina,
+// 37 de 37 demoras de 60 s en el grupo.
+test('T28 PreBash_VenceEnSuHilo_AparteDecide_ValeLoQueDecide @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const { combine } = require(LAUNCHER);
+  const lento = L.toy('on-bash-write-gate.js', "if (require('worker_threads').threadId !== 0) setInterval(() => {}, 1000); else process.exit(0);");
+  const [r] = await group.run({ input: ev('Bash', 'touch x'), members: [{ file: lento, matcher: 'Bash' }], dir: path.join(L.base, 'e'), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, plazoMs: 600, relojMs: 30000 });
+  assert.strictEqual(r.how, 'aparte');
+  assert.strictEqual(r.code, 0, JSON.stringify(r));
+  assert.deepStrictEqual(combine([r], { platform: process.platform }), { code: 0, stdout: '', stderr: '' }, 'el comando pasa, sin cartel');
+});
+
+/** La ruta de un grupo de juguete: el de verdad con `cambios`, para el respaldo, que lo carga en este proceso con `require`. */
+function grupoDeJuguete(L, nombre, cambios) {
+  const archivo = path.join(L.base, `${nombre}.js`);
+  fs.writeFileSync(archivo, 'module.exports = {};\n');
+  Object.assign(require(archivo), require(GROUP), cambios);
+  return archivo;
+}
+
+// 🔴 Falla con: el freno de publicación, que al vencer su reloj frena sólo lo que puede publicar, cortado por el grupo
+// dejando pasar un `gh pr create`, o frenando un `ls`.
+test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const { combine, asChild } = require(LAUNCHER);
+  const guion = path.join(ROOT, 'scripts', 'hooks', 'public-push-guard.js');
+  const correr = async (command, n) => {
+    const [r] = await group.run({ input: ev('Bash', command), members: [{ file: guion, matcher: 'Bash' }], dir: path.join(L.base, n), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home) }, plazoMs: 1, relojMs: 1 });
+    assert.ok(r.timedOut, JSON.stringify(r));
+    return combine([r], { platform: process.platform });
+  };
+  assert.match(String(textoDe(await correr('gh pr create --title t --body b', 'p1'))), /no decidió a tiempo/);
+  const fuera = await correr('ls -la', 'p2');
+  assert.strictEqual(textoDe(fuera), null, 'lo que no publica pasa');
+  assert.match(JSON.parse(fuera.stdout).systemMessage, /no decidió a tiempo y pasa/, 'y lo dice');
+  // con un texto muy largo no se pregunta por el terreno (tardaría más que el plazo): frena
+  assert.match(String(textoDe(await correr(`echo ${'a '.repeat(20000)}`, 'p3'))), /no decidió a tiempo/);
+  // aparte, sin el grupo, la misma regla
+  const vence = grupoDeJuguete(L, 'vence', { runApart: async () => ({ code: null, stdout: '', stderr: '', timedOut: true }) });
+  const aparte = (command) => asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', command), groupPath: vence, spawn: () => ({ status: 1, signal: null }) });
+  assert.match((await aparte('git push origin x')).stdout, /"permissionDecision":"deny"/);
+  assert.doesNotMatch((await aparte('ls')).stdout, /"deny"/);
+  // si no se le puede preguntar por su terreno, frena
+  assert.strictEqual(group.frenaVencido({ frenaAlVencer: 'en-su-terreno' }, { file: path.join(L.base, 'no-esta.js') }, ev('Bash', 'ls')), true);
+});
+
+// 🔴 Falla con: el respaldo sin tabla que deja pasar al vencido, o que corta a un freno con reloj propio antes de los 60 s.
+test('T28 PreBash_Respaldo_SinTablaFrenaYDaElPlazoDeLosRelojes @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const { asChild } = require(LAUNCHER);
+  const guion = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
+  let visto = null;
+  const aparte = async (nombre, tabla, timedOut = true) => {
+    visto = null;
+    const grupo = grupoDeJuguete(L, nombre, { plazos: () => tabla, runApart: async (m, e, o) => { visto = o.ms; return { code: null, stdout: '', stderr: '', timedOut }; } });
+    return (await asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', 'ls'), groupPath: grupo, spawn: () => ({ status: 1, signal: null }) })).stdout;
+  };
+  assert.match(await aparte('sin-tabla', null), /"permissionDecision":"deny"/);
+  assert.strictEqual(visto, 60000, 'con el plazo de la herramienta, ella lo cortaría antes');
+  // el que muere por una señal pasa y se dice, como en el grupo
+  assert.doesNotMatch(await aparte('sin-tabla-muere', null, false), /"deny"/);
+  assert.match(await aparte('reloj-corto', new Map([['pr-one-per-repo-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])), /"permissionDecision":"deny"/);
+  assert.strictEqual(visto, 60000);
+});
+
+// 🔴 Falla con: la tabla de los frenos rota o ausente leída como «ninguno frena al vencer»: el freno cortado dejaba pasar callado.
+test('T28 PreBash_TablaIlegible_ElVencidoFrena @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const { combine } = require(LAUNCHER);
+  const colgado = L.toy('on-bash-write-gate.js', 'setInterval(() => {}, 1000);');
+  const rota = path.join(L.base, 'rota.json');
+  fs.writeFileSync(rota, '{');
+  const vacia = path.join(L.base, 'vacia.json');
+  fs.writeFileSync(vacia, '{"frenos":[]}');
+  for (const [n, policyFile] of [['rota', rota], ['vacia', vacia], ['falta', path.join(L.base, 'no-esta.json')]]) {
+    assert.strictEqual(group.plazos(policyFile), null, n);
+    const stateDir = path.join(L.home, `estado-${n}`);
+    const [r] = await group.run({ input: ev('Bash', 'touch x'), members: [{ file: colgado, matcher: 'Bash' }], dir: path.join(L.base, `e-${n}`), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, policyFile, plazoMs: 600, relojMs: 600 });
+    assert.match(String(textoDe(combine([r], { platform: process.platform }))), /no decidió a tiempo/, n);
+    assert.match(fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8'), /on-bash-write-gate\.js FRENÓ POR FALLA: .* y frena, como al vencer su reloj \(no pude leer la tabla de los frenos/, n);
+  }
+});
+
+// 🔴 Falla con: que frenar al vencer cambie lo que hace un freno de calidad que se cae (lo mata una señal): eso pasa y se
+// dice, como un gancho suelto que no corre.
+test('T28 PreBash_MuertoNoEsVencido_ElDeCalidadPasa @fix-T-1696', { skip: EN_WINDOWS ? 'sin señales' : false }, async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const { combine } = require(LAUNCHER);
+  const muere = L.toy('on-pre-commit.js', "if (require('worker_threads').threadId !== 0) throw new Error('en su hilo no'); process.kill(process.pid, 'SIGKILL');");
+  const [r] = await group.run({ input: ev('Bash'), members: [{ file: muere, matcher: 'Bash' }], dir: path.join(L.base, 'e'), stateDir: path.join(L.home, 'estado'), env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks } });
+  assert.strictEqual(r.code, null);
+  assert.ok(!r.timedOut);
+  const c = combine([r], { platform: 'darwin' });
+  assert.strictEqual(c.code, 0, c.stderr);
+  assert.match(JSON.parse(c.stdout).systemMessage, /no pudo correr/);
+});
+
 // 🔴 Falla con: que, sin Node, el lanzador corra un freno en bash para una herramienta que su matcher no nombra, o
 // aplique la regla de publicación a una herramienta que no es del freno de publicación.
 test('T14 PreBash_NoNode_RespectsEachMatcher @story-10.27 @ac-3 @ac-14', { skip: EN_WINDOWS ? 'el lanzador sin Node no se registra en Windows' : false }, (t) => {
