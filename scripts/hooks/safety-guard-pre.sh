@@ -2735,6 +2735,7 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
   # su JSON, que un segundo documento rompería, y la persona ya mira el comando en ella.
   if [[ -n "$GIT_C4_BLIND" && -z "$OW_ASK_JSON" && -z "$OW_AVISO_JSON" ]]; then
     # reemplaza la trampa de salida: la medición y lo lento se anotan antes del aviso
+    _sg_rc=0   # la trampa lo pisa con el código de salida; declarado acá para que se lea asignado
     trap '_sg_rc=$?; sg_fin "$_sg_rc"; git_c4_blind_notice "$_sg_rc"' EXIT
   fi
 fi

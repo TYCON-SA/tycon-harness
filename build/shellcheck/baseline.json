@@ -1,0 +1,67 @@
+{
+  "_doc": "Los avisos de shellcheck (y las formas de bash 4) que ya estaban, por archivo y regla: no frenan. Sólo baja; subir es un cambio a la vista (node scripts/ci/shell-check.js update --allow-increase). «motivos» dice por qué se quedan los que se miraron uno por uno. Ver scripts/ci/shell-check.js.",
+  "version": 1,
+  "motivos": {
+    "SC1007": "`VAR= comando` a propósito: la variable vacía sólo para ese comando.",
+    "SC1083": "una llave literal dentro de un patrón de [[ == ]] del freno de seguridad: es texto, no un bloque.",
+    "SC2034": "variables que lee otro guion que carga éste (source) o que quedan para la lectura de quien mantiene; shellcheck no sigue el source con ruta variable.",
+    "SC2046": "las listas de archivos extra que se pasan a git archive se parten a propósito en palabras (rutas sin espacios del propio arnés).",
+    "SC2088": "un ~ entre comillas que es texto: un mensaje para la persona o el patrón de un case que reconoce el ~ escrito en un comando; nunca una ruta que se abre.",
+    "SC2155": "local x=$(…) donde el código de salida del comando no decide nada.",
+    "SC2164": "un cd dentro de un subshell de un guion de humo del banco: si falla, el paso siguiente falla igual y el humo da rojo.",
+    "SC2166": "[ p -o q ] con dos condiciones simples, que todo bash lee igual.",
+    "SC2195": "un patrón '' de un case que nunca coincide; el que importa es el de al lado y lo cubre.",
+    "SC2337": "grep -q o -m1 detrás de una tubería con pipefail, sobre una entrada chica (un renglón o una lista corta de archivos): el comando de adelante termina antes de que grep cierre la tubería. Con una entrada grande el riesgo es real: un sitio nuevo frena.",
+    "bash4": "scripts/production/node-shim.sh:43 es una expresión regular dentro de un documento para otro programa: el | y el & son texto."
+  },
+  "files": {
+    ".githooks/pre-commit-checks": {
+      "SC2337": 4
+    },
+    "scripts/ci/deploy-plugin.sh": {
+      "SC2034": 1
+    },
+    "scripts/ci/nightly-dod-notice.sh": {
+      "SC2195": 1
+    },
+    "scripts/ci/run-base.sh": {
+      "SC2034": 4
+    },
+    "scripts/controls-bench/exam-smoke.sh": {
+      "SC1007": 1,
+      "SC2164": 1
+    },
+    "scripts/hooks/git-pre-commit-global.sh": {
+      "SC2034": 1
+    },
+    "scripts/hooks/safety-guard-pre.sh": {
+      "SC1083": 1,
+      "SC2034": 2,
+      "SC2088": 5,
+      "SC2155": 1
+    },
+    "scripts/hooks/test-scope-guard-pre.sh": {
+      "SC2155": 1
+    },
+    "scripts/install-tycon-hooks.sh": {
+      "SC1007": 1,
+      "SC2034": 9,
+      "SC2088": 1,
+      "SC2337": 1
+    },
+    "scripts/production/install-guard.sh": {
+      "SC2046": 2,
+      "SC2166": 1
+    },
+    "scripts/production/node-shim.sh": {
+      "bash4": 1
+    },
+    "scripts/setup/install-instinct-mining.sh": {
+      "SC2034": 1
+    },
+    "skills/tycon-pipeline/scripts/test-gate.sh": {
+      "SC1007": 4,
+      "SC2155": 1
+    }
+  }
+}
