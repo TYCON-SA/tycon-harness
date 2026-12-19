@@ -754,6 +754,41 @@ test('T28 PreBash_PublicacionCortada_FrenaSoloEnSuTerreno @fix-T-1696', async (t
   const aparte = (command) => asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', command), groupPath: vence, spawn: () => ({ status: 1, signal: null }) });
   assert.match((await aparte('git push origin x')).stdout, /"permissionDecision":"deny"/);
   assert.doesNotMatch((await aparte('ls')).stdout, /"deny"/);
+  // si no se le puede preguntar por su terreno, frena
+  assert.strictEqual(group.frenaVencido({ frenaAlVencer: 'en-su-terreno' }, { file: path.join(L.base, 'no-esta.js') }, ev('Bash', 'ls')), true);
+});
+
+// 🔴 Falla con: el respaldo sin tabla que deja pasar al vencido, o que corta a un freno con reloj propio antes de los 60 s.
+test('T28 PreBash_Respaldo_SinTablaFrenaYDaElPlazoDeLosRelojes @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const { asChild } = require(LAUNCHER);
+  const guion = path.join(ROOT, 'scripts', 'hooks', 'pr-one-per-repo-guard.js');
+  const visto = path.join(L.base, 'ms.txt');
+  const aparte = async (nombre, plazosDe) => {
+    const grupo = path.join(L.base, `${nombre}.js`);
+    fs.writeFileSync(grupo, `const g = require(${JSON.stringify(GROUP)}); module.exports = Object.assign({}, g, { plazos: () => ${plazosDe}, runApart: async (m, i, o) => { require('fs').writeFileSync(${JSON.stringify(visto)}, String(o.ms)); return { code: null, stdout: '', stderr: '', timedOut: true }; } });\n`);
+    return (await asChild({ argv: ['node', LAUNCHER, ...argsOf([[guion, 'Bash']])], platform: 'win32', home: L.home, env: {}, cwd: L.base, readInput: () => ev('Bash', 'ls'), groupPath: grupo, spawn: () => ({ status: 1, signal: null }) })).stdout;
+  };
+  assert.match(await aparte('sin-tabla', 'null'), /"permissionDecision":"deny"/);
+  assert.match(await aparte('reloj-corto', "new Map([['pr-one-per-repo-guard.js', { ms: 15000, reloj: true, frenaAlVencer: true, frenaAlMorir: false }]])"), /"permissionDecision":"deny"/);
+  assert.strictEqual(fs.readFileSync(visto, 'utf8'), '60000');
+});
+
+// 🔴 Falla con: la tabla de los frenos rota o ausente leída como «ninguno frena al vencer»: el freno cortado dejaba pasar callado.
+test('T28 PreBash_TablaIlegible_ElVencidoFrena @fix-T-1696', async (t) => {
+  const L = lab(t);
+  const group = require(GROUP);
+  const { combine } = require(LAUNCHER);
+  const colgado = L.toy('on-bash-write-gate.js', 'setInterval(() => {}, 1000);');
+  const rota = path.join(L.base, 'rota.json');
+  fs.writeFileSync(rota, '{');
+  for (const [n, policyFile] of [['rota', rota], ['falta', path.join(L.base, 'no-esta.json')]]) {
+    assert.strictEqual(group.plazos(policyFile), null, n);
+    const stateDir = path.join(L.home, `estado-${n}`);
+    const [r] = await group.run({ input: ev('Bash', 'touch x'), members: [{ file: colgado, matcher: 'Bash' }], dir: path.join(L.base, `e-${n}`), stateDir, env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: L.marks }, policyFile, plazoMs: 600, relojMs: 600 });
+    assert.match(String(textoDe(combine([r], { platform: process.platform }))), /no decidió a tiempo/, n);
+    assert.match(fs.readFileSync(path.join(stateDir, 'hook-errors.log'), 'utf8'), /no pude leer la tabla de los frenos/, n);
+  }
 });
 
 // 🔴 Falla con: que frenar al vencer cambie lo que hace un freno de calidad que se cae (lo mata una señal): eso pasa y se

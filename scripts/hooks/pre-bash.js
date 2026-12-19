@@ -222,7 +222,7 @@ async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, pla
     }
   } catch { /* el grupo no carga: el respaldo propio */ }
   const results = await fallback({ input, members, dir, env, cwd, platform, apart });
-  for (const r of results) if (r && r.code === null && !r.timedOut) anotar(stateDir, `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
+  for (const r of results) if (r && r.code === null) anotar(stateDir, r.timedOut ? `el freno ${path.basename(r.file)} no decidió a tiempo aparte ${r.frenaAlVencer ? 'y frena' : 'y pasa'}` : `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
   return combine(results, { platform });
 }

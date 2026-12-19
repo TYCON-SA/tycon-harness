@@ -252,8 +252,8 @@ test('T8 FrenoConReloj_CortadoPorElGrupo_HaceLoMismoQueAlVencer @fix-T-1696', ()
     const texto = fs.readFileSync(f, 'utf8');
     const p = tabla.get(nombre);
     assert.ok(p && p.reloj, `${nombre}: la tabla dice su reloj`);
-    assert.strictEqual(p.frenaAlVencer, DECIDEN_AL_VENCER[nombre] || true, `${nombre}: lo que hace cortado por el grupo`);
-    if (/\balVencer\b/.test(texto)) assert.ok(DECIDEN_AL_VENCER[nombre], `${nombre}: decide al vencer su reloj y nadie dijo qué`);
+    assert.strictEqual(p.frenaAlVencer, DECIDEN_AL_VENCER[nombre] ?? true, `${nombre}: lo que hace cortado por el grupo`);
+    if (/\balVencer\b/.test(texto)) assert.ok(nombre in DECIDEN_AL_VENCER, `${nombre}: decide al vencer su reloj y nadie dijo qué`);
     const extra = /_EXTRA_S=\$\(\( [A-Z_]+ \* (\d+) \)\)/.exec(texto);
     const reloj = freno.reloj_propio_ms * (1 + (extra ? Number(extra[1]) : 0));
     assert.ok(p.ms > reloj, `${nombre}: el grupo espera ${p.ms} ms y su reloj, con la prórroga, llega a ${reloj}`);

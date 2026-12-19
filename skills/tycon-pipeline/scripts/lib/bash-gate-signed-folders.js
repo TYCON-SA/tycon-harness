@@ -686,7 +686,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     .map((m) => ({ nombres: String(m[1] != null ? m[1] : m[2]).split(',').map((x) => x.trim()), primero: Number(m[3] || m[4] || 0) - (/sys\.argv/.test(m[0]) ? 1 : 2) })));
   // los nombres que recibe la función de un `forEach`, `map`, `filter`, `some` o `every`: la búsqueda de su lista es la más
   // cara (mira cada `[` del texto), y sólo se hace para ellos
-  const recorridosPorFuncion = () => guardado(delTexto, 'recorridos', () => new Set([...texto.matchAll(/\.[ \t]*(?:forEach|map|filter|some|every)[ \t]*\([ \t]*(?:async[ \t]+)?\(?[ \t]*(\$?[A-Za-z_][\w$]*)[ \t]*[,)=]/g)].map((m) => m[1])));
+  const recorridosPorFuncion = () => guardado(delTexto, 'recorridos', () => new Set([...texto.matchAll(/\.[ \t]*(?:forEach|map|filter|some|every)[ \t]*\([ \t]*(?:async[ \t]+)?(?:\([ \t]*)?(\$?[A-Za-z_][\w$]*)[ \t]*[,)=]/g)].map((m) => m[1])));
   const llamadas = new Map();
   const llamadasA = (funcion) => guardado(llamadas, funcion, () => [...texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${escRe(funcion)}[ \\t]*\\(`, 'g'))]
     .map((c) => W.argumentosDeLlamada(texto, c.index + c[0].length)));
@@ -716,7 +716,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
       if (recorrido.length >= 4096) cortado = true;
       hallados.push({ expr: recorrido.replace(/[:{][\s\S]*$/, '') });
     }
-    if (recorridosPorFuncion().has(e)) for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?\\(?[ \\t]*${n}[ \\t]*[,)=]`, 'g'))) hallados.push({ expr: m[1] });
+    if (recorridosPorFuncion().has(e)) for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?(?:\\([ \\t]*)?${n}[ \\t]*[,)=]`, 'g'))) hallados.push({ expr: m[1] });
     // el parámetro de una función propia: lo que le pasa cada llamada en ese lugar
     for (const f of funcionesDelGuion()) {
       const k = f.parametros.indexOf(e);
