@@ -1815,7 +1815,7 @@ test('T77 OtraSesionCommiteaLoRevisadoEnElSegundoRepo_NoVenceLasConstancias (T-1
 
 // 🔴 Falla con: las constancias de revisores y pase y la carpeta del pase eran de la sesión; retomada con otro número, el
 // freno de guardar pedía los revisores y el pase de nuevo sobre la misma punta (@story-10.34 T12)
-test('SelloDelPase_SobreviveAlCambioDeSesion (@story-10.34 T12)', () => {
+test('SelloDelPase_SobreviveAlCambioDeSesion (@story-10.34 @ac-9 T12)', () => {
   const c = carrilSellado('t1034-12', 's1034s1');
   fs.mkdirSync(path.join(c.state, 'adhoc', 's1034s1-pase'));
   fs.writeFileSync(path.join(c.state, 'adhoc', 's1034s1-pase', 'veredicto.json'), '{"confirmados":0}');

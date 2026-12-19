@@ -252,7 +252,7 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
 // 🔴 Falla con: retomar con otro modelo a mano (claude --bg --resume --model) le daba otro número de sesión, y la sesión
 //    nueva perdía su camino corto y su reserva del turno; relaunch no tenía --model (T-1553). Relanzada, la nueva sigue
 //    con su trabajo sola: relaunch anota la retomada y no nombra sucesora ni mueve la reserva (@story-10.34)
-test('Relaunch_NoTraspasaNada (@story-10.34 T14): retoma con --model, anota la retomada y no traspasa nada a mano', () => {
+test('Relaunch_NoTraspasaNada (@story-10.34 @ac-11 T14): retoma con --model, anota la retomada y no traspasa nada a mano', () => {
   const t = toy();
   coordTranscript(t, 'bypassPermissions');
   const work = path.join(t.root, 'work');

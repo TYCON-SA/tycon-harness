@@ -41,7 +41,7 @@ function repoConDosCopias() {
   return { base, repo, a, b, g };
 }
 
-test('Trabajo_Clave_RepoPrincipalYRama (@story-10.34 T7)', () => {
+test('Trabajo_Clave_RepoPrincipalYRama (@story-10.34 @ac-5 T7)', () => {
   const { base, repo, a, b } = repoConDosCopias();
   try {
     const ta = trabajoDe(a);
@@ -65,7 +65,7 @@ test('Trabajo_Clave_RepoPrincipalYRama (@story-10.34 T7)', () => {
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
-test('CabezaSuelta_NoAbreCarril (@story-10.34 T19): sin rama ni rama anotada no hay trabajo; con la anotada, sí', () => {
+test('CabezaSuelta_NoAbreCarril (@story-10.34 @ac-16 T19): sin rama ni rama anotada no hay trabajo; con la anotada, sí', () => {
   const { base, a, g } = repoConDosCopias();
   try {
     g(a, 'checkout', '-q', '--detach');
@@ -80,7 +80,7 @@ test('CabezaSuelta_NoAbreCarril (@story-10.34 T19): sin rama ni rama anotada no 
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
-test('GitQueNoContesta_NoMedido (@story-10.34 T20): git que no contesta es «no medido», nunca un trabajo', () => {
+test('GitQueNoContesta_NoMedido (@story-10.34 @ac-17 T20): git que no contesta es «no medido», nunca un trabajo', () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'work-id-nm-')));
   try {
     const sinRespuesta = () => ({ error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '', stderr: '' });
@@ -101,7 +101,7 @@ test('GitQueNoContesta_NoMedido (@story-10.34 T20): git que no contesta es «no 
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
-test('Windows_TresFormasDeLaRuta_UnSoloTrabajo (@story-10.34 T22)', () => {
+test('Windows_TresFormasDeLaRuta_UnSoloTrabajo (@story-10.34 @ac-19 T22)', () => {
   const claves = ['D:\\a', 'D:/a', '/d/a', 'd:\\A\\'].map((forma) => {
     const git = (dir, args) => (args.includes('--git-common-dir')
       ? { status: 0, stdout: `${forma.replace(/[\\/]+$/, '')}/.git\n`, stderr: '' }

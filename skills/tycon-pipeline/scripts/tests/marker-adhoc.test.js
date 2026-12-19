@@ -180,7 +180,7 @@ function trabajo(vieja, { vida = 'muerta', conClave = true, cwd = null } = {}) {
 }
 
 // 🔴 Falla con: el carril no decía de qué trabajo era, sólo de qué sesión; la sesión retomada con otro número lo perdía
-test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 T8)', () => {
+test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 @ac-5 T8)', () => {
   const E = escenario('s1034t8');
   const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
   const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t8b' });
@@ -199,7 +199,7 @@ test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 T8)', ()
   assert.ok(Date.parse(c.llevaDesde), 'dice desde cuándo lo lleva la sesión');
 });
 
-test('CabezaSuelta_NoAbreCarril (@story-10.34 T19): adhoc set en un commit suelto sale 2 y no escribe', () => {
+test('CabezaSuelta_NoAbreCarril (@story-10.34 @ac-16 T19): adhoc set en un commit suelto sale 2 y no escribe', () => {
   const E = escenario('s1034t19');
   git(E.dir, 'checkout', '-q', '--detach');
   const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
@@ -220,7 +220,7 @@ function gitQueNoContesta() {
 }
 
 // 🔴 Falla con: git que no contesta se tomaba como «no es un repo» y el carril se abría sin clave
-test('GitQueNoContesta_NoMedido_NoAbreCarril (@story-10.34 T20)', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
+test('GitQueNoContesta_NoMedido_NoAbreCarril (@story-10.34 @ac-17 T20)', { skip: process.platform === 'win32' ? 'el git de juguete es un guion de shell' : false }, () => {
   const E = escenario('s1034t20');
   const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
   const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t20b', PATH: `${gitQueNoContesta()}${path.delimiter}${process.env.PATH}` });
@@ -252,7 +252,7 @@ test('AdhocSet_RegistroDeRetomadasIlegible_NoAbreACiegas (@story-10.34)', () => 
 
 // 🔴 Falla con: la sesión que seguía el trabajo tenía que correr `adhoc adopt`, o esperar a que la coordinadora la
 // nombrara sucesora; si no, pedía otro click por lo que el dueño ya había aprobado
-test('SesionRetomada_EncuentraSuCarril_SinAdoptar (@story-10.34 T9)', () => {
+test('SesionRetomada_EncuentraSuCarril_SinAdoptar (@story-10.34 @ac-6 T9)', () => {
   const T = trabajo('s1034t9a');
   const r = T.como('s1034t9b', ['adhoc', 'get']);
   assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -273,7 +273,7 @@ test('SesionRetomada_EncuentraSuCarril_SinAdoptar (@story-10.34 T9)', () => {
   }
 });
 
-test('SesionViva_NoLeSacanElTrabajo (@story-10.34 T10)', () => {
+test('SesionViva_NoLeSacanElTrabajo (@story-10.34 @ac-7 T10)', () => {
   for (const [vida, dice] of [['viva', /s1034t10a.*viva.*cerrala primero/], ['ilegible', /no pude saber si la sesión s1034t10a sigue viva/],
     // sin registro de vida ni conversación de Claude: puede ser de Codex y seguir viva
     ['sin', /s1034t10a no tiene registro ni conversación de Claude/]]) {
@@ -355,7 +355,7 @@ test('Toma_CandadoVencido_SeReemplaza (@story-10.34)', () => {
 });
 
 // 🔴 Falla con: un carril del formato de antes, sin clave, no lo encontraba nadie por el trabajo
-test('CarrilViejoSinClave_LaRecibeAlTomarlo (@story-10.34 T15)', () => {
+test('CarrilViejoSinClave_LaRecibeAlTomarlo (@story-10.34 @ac-12 T15)', () => {
   const T = trabajo('s1034t15a', { conClave: false });
   assert.ok(io.readAdhoc(T.state, 's1034t15a'), 'la vieja lo seguía leyendo como hoy');
   const r = T.como('s1034t15b', ['adhoc', 'get']);
@@ -373,7 +373,7 @@ test('CarrilViejoSinClave_LaRecibeAlTomarlo (@story-10.34 T15)', () => {
   assert.match(aviso, /adhoc clear-orphan s1034t15c/);
 });
 
-test('RamaRenombrada_TrabajoHuerfanoNombrado (@story-10.34 T21)', () => {
+test('RamaRenombrada_TrabajoHuerfanoNombrado (@story-10.34 @ac-18 T21)', () => {
   const T = trabajo('s1034t21a');
   git(T.dir, 'branch', '-m', 'feat/x', 'feat/y');
   const r = T.como('s1034t21b', ['adhoc', 'get']);
@@ -392,7 +392,7 @@ test('RamaRenombrada_TrabajoHuerfanoNombrado (@story-10.34 T21)', () => {
 });
 
 // 🔴 Falla con: relaunch dejaba a la vieja con su registro de vida y la retomada no podía tomar nada: «está viva»
-test('Relaunch_ViejaAunFiguraViva_LaRetomadaToma (@story-10.34 T24)', () => {
+test('Relaunch_ViejaAunFiguraViva_LaRetomadaToma (@story-10.34 @ac-6 @ac-7 T24)', () => {
   const T = trabajo('s1034t24a', { vida: 'viva' });
   assert.ok(retomadas.anotarRetomada(T.state, { de: 's1034t24a', a: 's1034t24b', por: 'coord' }).ok);
   const r = T.como('s1034t24b', ['adhoc', 'get'], { cwd: T.home });
@@ -401,7 +401,7 @@ test('Relaunch_ViejaAunFiguraViva_LaRetomadaToma (@story-10.34 T24)', () => {
   assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE' && l.via === 'cadena'));
 });
 
-test('RetomadaEnCadena_TomaSuCarril (@story-10.34 T29)', () => {
+test('RetomadaEnCadena_TomaSuCarril (@story-10.34 @ac-6 T29)', () => {
   const otra = tmp('tycon-adhoc-otra-copia-');
   const T = trabajo('s1034t29a', { vida: 'viva', cwd: otra });
   retomadas.anotarRetomada(T.state, { de: 's1034t29a', a: 's1034t29b' });
@@ -423,7 +423,7 @@ test('RetomadaEnCadena_TomaSuCarril (@story-10.34 T29)', () => {
   assert.equal(U.leerCarril('s1034t29e').adoptedFrom, 's1034t29d');
 });
 
-test('TomaCortadaAMitad_LaTerminaLaRetomada_YNadieMasTomaElViejo (@story-10.34 T30)', async () => {
+test('TomaCortadaAMitad_LaTerminaLaRetomada_YNadieMasTomaElViejo (@story-10.34 @ac-6 T30)', async () => {
   const T = trabajo('s1034t30a');
   // la toma de S1 a S2 se cortó después de escribir el carril nuevo y antes de borrar el viejo
   const c = T.leerCarril('s1034t30a');

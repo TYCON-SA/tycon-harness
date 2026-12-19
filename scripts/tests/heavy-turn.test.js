@@ -1990,7 +1990,7 @@ function copiaDeUma(m) {
 
 // 🔴 Falla con: la reserva quedaba a nombre del número viejo; retomada con otro número, la sesión no la tenía y, cerrada
 // la vieja, vencía a los 10 minutos. relaunch la movía a mano, y sin relaunch se perdía
-test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 T11)', () => {
+test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 @ac-8 T11)', () => {
   const m = toy();
   const repo = copiaDeUma(m);
   const r = HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'el pase de Uma', to: 's-uma' });
@@ -2028,7 +2028,7 @@ test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 T11)', () => {
   assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma2' } }), true);
 });
 
-test('Reserva_SinTrabajo_QuedaPorSesionYLoDice (@story-10.34 T23)', () => {
+test('Reserva_SinTrabajo_QuedaPorSesionYLoDice (@story-10.34 @ac-8 T23)', () => {
   const m = toy();
   const r = HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'revisores', cwd: m.root });
   assert.strictEqual(r.ok, true, r.message);
