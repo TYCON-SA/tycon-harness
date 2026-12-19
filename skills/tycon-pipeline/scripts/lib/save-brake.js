@@ -2234,7 +2234,7 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
     if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
     // lo que el comando guarda antes cuenta en el repo donde lo guarda: el `add` de otro repo no suma nada a éste (T-1466)
-    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir))), { soloEmpuja: soloEmpuja && !gits.some(escribeUnaRama) }); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
+    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir))), { soloEmpuja: soloEmpuja && !gits.some(otroGitQueElEmpuje) }); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
     // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
     // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
@@ -2305,10 +2305,11 @@ function loQueGuardaAntes(gits) {
   }
   return g0;
 }
-// ¿el comando tiene un `git fetch`? Con un destino (`x:rama`) o con la configuración del remoto puede mover lo que sale
-// después de medirlo: cuenta cualquiera, sin leer sus opciones
-function escribeUnaRama(g) {
-  return !g.otro && g.sub === 'fetch';
+// ¿el comando corre otro git además del empuje? Hasta uno que sólo mira puede mover lo que sale después de medirlo (un
+// fetch, o un `-c` que ejecuta un programa): cuenta cualquiera, sin leer sus opciones. Los otros programas (el del pedido)
+// los decide `esSoloEmpujar`
+function otroGitQueElEmpuje(g) {
+  return !g.otro && g.sub !== 'push';
 }
 function riesgoQueSale(c, guardaAntes = {}, { soloEmpuja = false } = {}) {
   const raiz = RAIZ(c.dir);

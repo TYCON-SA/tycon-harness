@@ -2035,7 +2035,7 @@ test('T86 CopiaOficial_ReemplazaOBorraUnGancho_Frena (T-1731)', () => {
 test('T88 CopiaOficial_ComandoQueHaceOtraCosaAntes_Frena (T-1731)', () => {
   for (const antes of ['git pull -q origin main', 'git am -q cambio.patch', 'git revert --no-edit HEAD', './paso.sh', 'git stash pop',
     'git fetch -q origin +otra:refs/heads/alta', 'git fetch origin otra:alta', 'git fetch origin', 'git fetch -n origin otra:alta',
-    'git fetch --dry-run --no-dry-run origin otra:alta']) {
+    'git fetch --dry-run --no-dry-run origin otra:alta', 'git -c core.fsmonitor=./paso.sh status', 'git log -1']) {
     const m = altaDeProducto('t88-');
     commitearGancho(m.d, PLANTILLA);
     assert.match((empujar(m, `${antes} && git push origin alta`) || {}).texto || '', NO_SALE_GANCHO, antes);
