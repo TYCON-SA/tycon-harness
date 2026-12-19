@@ -133,11 +133,12 @@ function zonasProtegidas(opts = {}, { home = os.homedir(), alFallar = avisar } =
   } catch (e) {
     alFallar(e);
     // la carpeta del estado de antes la nombra la pieza de las rutas del arnés, la misma que el freno ya carga para la
-    // carpeta del estado de hoy; sin ella, la de siempre
+    // carpeta del estado de hoy; sin ella queda sólo la de hoy, con su falla anotada (la ruta vieja no se escribe a mano:
+    // lo mide T3 de tycon-home.test.js)
     const pieza = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js');
-    let deAntes;
-    try { deAntes = require(pieza).legacyStateDir(home); } catch { deAntes = path.join(home, '.claude', '.tycon-pipeline'); }
-    return [deAntes, path.join(home, '.tycon')];
+    let deAntes = null;
+    try { deAntes = require(pieza).legacyStateDir(home); } catch (e2) { alFallar(e2); }
+    return [deAntes, path.join(home, '.tycon')].filter(Boolean);
   }
 }
 
