@@ -1800,6 +1800,9 @@ caso('T13 GuardLibs_LectorComunCambiado_KeepDeSieteDias @story-10.32 @ac-12', ()
   conKeep(null);
   igual(cli('keep', LECTOR).status, 2, 'keep sin --reason');
   if (entrada().keep) throw new Error('keep sin motivo anotó una espera');
+  // (`--reason` seguido de otra opción tampoco tiene motivo: la opción no se toma como motivo)
+  igual(cli('keep', LECTOR, '--reason', '--until', '2099-01-01').status, 2, 'keep con --reason seguido de otra opción');
+  if (entrada().keep) throw new Error('keep con otra opción como motivo anotó una espera');
   const hoy = new Date().toISOString().slice(0, 10);
   // (el motivo lleva comillas y una llave: lo escrito lo conserva tal cual)
   igual(cli('keep', LECTOR, '--reason', 'una "semana" } más').status, 0, 'keep con --reason');

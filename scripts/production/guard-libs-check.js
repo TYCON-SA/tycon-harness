@@ -38,7 +38,12 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ARGS = process.argv.slice(2);
-const valueOf = (flag) => { const i = ARGS.indexOf(flag); return i >= 0 ? ARGS[i + 1] : null; };
+// el valor de una opción: la palabra siguiente, salvo que sea otra opción (`--reason --repo x` no tiene motivo)
+const valueOf = (flag) => {
+  const i = ARGS.indexOf(flag);
+  const v = i >= 0 ? ARGS[i + 1] : undefined;
+  return v === undefined || v.startsWith('--') ? null : v;
+};
 // lo que no es una opción (ni el valor de --repo): el subcomando y la copia
 const CON_VALOR = ['--repo', '--reason', '--until'];
 const POSITIONAL = ARGS.filter((a, i) => !a.startsWith('--') && !CON_VALOR.includes(ARGS[i - 1]));

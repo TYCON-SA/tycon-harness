@@ -526,7 +526,11 @@ const noSeYaMirado = new Map();
 function noSePorFormaSinLeer(event, { zonas, home, lector } = {}) {
   const cmd = String(event?.comandoTalCual || event?.tool_input?.command || '');
   if (!cmd) return null;
-  const clave = `${zonas.join('\n')}\n${home}\n${cmd}`;
+  // la carpeta del comando: con ella el lector reconoce el mismo archivo escrito `l` y leído `./l` o `"$PWD/l"`
+  // (sin carpeta en el evento, `undefined`: el lector usa la del proceso, que es la de la sesión; con `null` compararía
+  // los nombres como están escritos)
+  const cwd = typeof event?.cwd === 'string' && event.cwd ? event.cwd : undefined;
+  const clave = `${zonas.join('\n')}\n${home}\n${cwd}\n${cmd}`;
   if (!lector && noSeYaMirado.has(clave)) return noSeYaMirado.get(clave);
   const decidir = () => {
     const mencion = mencionaZona(cmd, { zonas, home });
@@ -542,7 +546,7 @@ function noSePorFormaSinLeer(event, { zonas, home, lector } = {}) {
     try {
       const sp = typeof lector === 'function' ? lector() : require('./lib/bash-gate-expansions.js').partidorComun();
       if (!sp || !Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector común no trae la lista de formas sin leer');
-      formas = sp.leerComando(cmd, { cwd: null, home }).formasSinLeer;
+      formas = sp.leerComando(cmd, { cwd, home }).formasSinLeer;
       if (!Array.isArray(formas)) throw new Error('el lector común no dijo qué formas no lee');
     } catch (e) {
       logHookError(e, 'FRENÓ POR FALLA DEL LECTOR');
@@ -553,7 +557,7 @@ function noSePorFormaSinLeer(event, { zonas, home, lector } = {}) {
     const una = formas[0];
     const mas = formas.length > 1 ? ` (y ${formas.length - 1} más: ${[...new Set(formas.slice(1).map((f) => f.forma))].join(', ')})` : '';
     return cartel(`usa una forma que el freno no lee, «${una.forma}» en «${una.tramo}»${mas}`,
-      'partí el comando en pasos que no usen esa forma, o escribí el archivo con el editor (Edit/Write). Una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion.');
+      'partí el comando en pasos que no usen esa forma, o escribí el archivo con el editor (Edit/Write). Una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion en otro comando, con su ruta escrita.');
   };
   const r = decidir();
   if (!lector) { if (noSeYaMirado.size > 64) noSeYaMirado.clear(); noSeYaMirado.set(clave, r); }

@@ -224,6 +224,10 @@ const SERVIDOR = 'x.database.windows.net';
     'T-1413': `${funciones(260)}g() { rm "$L"; }; L=$(git ls-files .tycon); g`,
     'T-1423': `v=$(echo .); printf -v v "%s/%s" "$v" ${CAT_R}; rm "$v"`,
     'T-1551': 'find .tycon -type f > /tmp/l; xargs rm < /tmp/l',
+    // (con un envoltorio delante: con su duración, con su opción y su valor, o con una asignación)
+    'T-1551 con timeout': 'find .tycon -type f > /tmp/l; timeout 5 xargs rm < /tmp/l',
+    'T-1551 con sudo -u': 'find .tycon -type f > /tmp/l; sudo -u root xargs rm < /tmp/l',
+    'T-1551 por la tubería': 'find .tycon -type f > /tmp/l; cat /tmp/l | LC_ALL=C nice xargs rm',
     'T-1571': `g(){ echo ${CAT_R}; }; h=g; $h | xargs rm`,
     'T-1573': `{ echo ${CAT_R}; echo; } | xargs rm`,
   };
@@ -244,6 +248,16 @@ const SERVIDOR = 'x.database.windows.net';
   }
   if (!mal.length) ok(`T15 Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14 (${Object.keys(fallas).length} fallas, con y sin mención)`);
   else no(`T15 Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14: ${mal.join(' · ')}`);
+}
+
+{
+  // sin la carpeta en el evento el lector usa la del proceso: `l` y `./l` siguen siendo el mismo archivo intermedio
+  const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', tool_input: { command: `ls ${CAT_R} > /dev/null; ls > l; xargs echo < ./l` } });
+  const r = spawnSync('node', [HOOK], { input: payload, encoding: 'utf8', timeout: 15000, cwd: TMP,
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0' } });
+  const motivo = ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '';
+  if (r.status === 2 && /^no sé: /.test(motivo) && motivo.includes('archivo-intermedio')) ok('T17 ProdGuard_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-4');
+  else no(`T17 ProdGuard_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-4: rc=${r.status} ${motivo.slice(0, 160)}`);
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });

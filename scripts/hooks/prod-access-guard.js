@@ -943,7 +943,8 @@ function noSePorFormaSinLeer(cmd) {
     if (dePrueba === 'throws') throw new Error('el lector tiró');
     const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
     if (dePrueba === 'no-list' || !Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector de comandos no trae la lista de formas sin leer');
-    formas = sp.leerComando(cmd, { cwd: carpetaDelComando, home: process.env.HOME }).formasSinLeer;
+    // sin carpeta del comando, la del proceso (`undefined`): con `null` el lector compara los nombres tal como están escritos
+    formas = sp.leerComando(cmd, { cwd: carpetaDelComando || undefined, home: process.env.HOME }).formasSinLeer;
     if (!Array.isArray(formas)) throw new Error('el lector de comandos no dijo qué formas no lee');
   } catch (e) {
     frenar(`no sé: no pude leer el comando con el lector de comandos (${String((e && e.message) || e).slice(0, 120)}), y el comando menciona algo protegido («${mencion}»).`, [
@@ -957,7 +958,7 @@ function noSePorFormaSinLeer(cmd) {
   frenar(`no sé: el comando usa una forma del shell que el freno no lee («${una.forma}», en «${una.tramo}»)${mas} y menciona algo protegido («${mencion}»).`, [
     'El freno no sigue cada forma del shell: ante una que no lee y algo protegido, frena en vez de adivinar.',
     'Si es una consulta o un cambio a producción, va por la puerta. Si no lo es, partí el comando en pasos que no usen esa',
-    'forma; una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion.',
+    'forma; una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion en otro comando, con su ruta escrita.',
   ], { cmd }, 'no-pude-mirar');
 }
 

@@ -105,7 +105,8 @@ test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () =>
   assert.ok(r.comandos.some((c) => c.programa === 'rm' && c.via === 'eval'), 'el rm del eval se lee como comando');
   // el costo: miles de corchetes sin cerrar no hacen esperar al lector ni a la mención del freno de escrituras, que
   // corren en cada comando
-  for (const cmd of [`ls a\\b${'['.repeat(40000)}`, `echo [${'\\'.repeat(60)}`, `ls ${'[a '.repeat(20000)}\\x`]) {
+  for (const cmd of [`ls a\\b${'['.repeat(40000)}`, `echo [${'\\'.repeat(60)}`, `ls ${'[a '.repeat(20000)}\\x`,
+    `declare -${'n'.repeat(32000)}1 x`, `ls a\\b${'[[:'.repeat(40000)}`, `ls ${'doa-'.repeat(16000)}`, `ls ${'thena.'.repeat(16000)}`]) {
     const t0 = Date.now();
     sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' });
     require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')).mencionaZona(cmd, { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' });
@@ -184,6 +185,18 @@ test('WriteGate_FormaSinLeerSinProtegido_ComoHoy @story-10.32 @ac-7 @ac-8', () =
   const historia = freno('f() { echo x; }; f > specs/story-1.1.md');
   assert.ok(historia.length > 0, 'la historia escrita por consola sigue frenando');
   assert.doesNotMatch(historia, /no sé adónde escribe/, 'y con su cartel de siempre');
+});
+
+test('WriteGate_ArchivoIntermedioConOtroNombreEnLaMismaCarpeta_NoSe @story-10.32 @ac-7', () => {
+  const { estado, freno } = casaDePrueba();
+  // el mismo archivo escrito `l` y leído `./l` o `"$PWD/l"`, sin `cd` ni `cp`: el freno le pasa al lector la carpeta
+  for (const cmd of [
+    `echo ${estado}/active/x.json > l; while read f; do echo x >> "$f"; done < ./l`,
+    `echo ${estado}/active/x.json > l; touch $(cat ./l)`,
+    `echo ${estado}/active/x.json > l; read -r f < "$PWD/l"; touch "$f"`,
+  ]) assert.match(freno(cmd), NO_SE, `tiene que frenar con «no sé»: ${cmd}`);
+  // con xargs ya lo frena la regla que sigue lo que xargs recibe, con su cartel de siempre
+  assert.ok(freno(`echo ${estado}/active/x.json > ./l; xargs touch < l`).length > 0, 'xargs con el archivo por otro nombre frena');
 });
 
 test('WriteGate_T1538_Frena @story-10.32 @ac-9', () => {
@@ -309,4 +322,42 @@ test('LeerComando_LaMismaFormaEscritaDistinto_TambienLaNombra @story-10.32 @ac-1
   const z = { zonas: ['/home/x/.claude/.tycon-pipeline'], home: '/home/x' };
   assert.strictEqual(gate.mencionaZona('ls /home/x/.claude/.tycon-pipel[]i]ne', z), z.zonas[0]);
   assert.strictEqual(gate.mencionaZona('ls /home/x/.claude/.tycon-pipelin${X}[e\\]]', z), z.zonas[0]);
+});
+
+// Las que encontró la segunda vuelta del pase: otros corredores de texto, un guion escrito y corrido por su nombre, un
+// bucle que entra a quien vuelve palabras lo que lee, los envoltorios delante del programa y las opciones juntas.
+test('LeerComando_VariantesDeLaSegundaVuelta_TambienLasNombra @story-10.32 @ac-1', () => {
+  const formasDe = (cmd) => [...new Set(sp.leerComando(cmd, { cwd: '/tmp', home: '/home/x' }).formasSinLeer.map((f) => f.forma))];
+  const variantes = {
+    'shell-c': ['trap "$X" EXIT', 'ssh h "$X"', 'watch -n1 "$X"', 'bash <(curl -s "$U")', 'tmux new "$X"'],
+    'archivo-intermedio': ['echo "$X" > s.sh; bash s.sh', 'echo "$X" > s.sh; chmod +x s.sh; ./s.sh',
+      'echo "$X" > /tmp/s; timeout 5 bash < /tmp/s', 'echo "$X" > /tmp/s; cat /tmp/s | timeout 5 bash',
+      'ls > /tmp/l; cat /tmp/l | 2>/dev/null xargs touch', 'ls > /tmp/l; cat /tmp/l | LC_ALL=C xargs rm',
+      'ls > /tmp/l; sudo -u root xargs rm < /tmp/l', 'ls > /tmp/l; nice -n 5 xargs rm < /tmp/l', 'ls > /tmp/l; env -u X xargs rm < /tmp/l',
+      'ls > /tmp/l; xargs -ra /tmp/l rm', 'ls > /tmp/l; xargs -0a /tmp/l rm', 'ls > /tmp/l; xargs -a/tmp/l rm'],
+    'grupo-en-tuberia': ['for d in a; do echo $d; done | xargs touch', 'if true; then echo a; fi | xargs touch',
+      'while :; do echo a; break; done 2>/dev/null | xargs touch', 'case x in x) echo a;; esac | xargs touch', 'for d in a; do echo $d; done | bash'],
+    indirecta: ['read -ru $fd x', 'read -ru"$fd" x', 'mapfile -tu $fd a'],
+  };
+  for (const [forma, comandos] of Object.entries(variantes)) {
+    for (const cmd of comandos) assert.ok(formasDe(cmd).includes(forma), `«${cmd}» tiene que dar la forma ${forma}; dio ${JSON.stringify(formasDe(cmd))}`);
+  }
+  // los gemelos que no son la forma: un bucle hacia un filtro, un envoltorio sin nada raro, la opción `-n1` de xargs
+  // (su valor se come la palabra) y un descriptor escrito
+  const noSon = ['for f in a b; do echo $f; done | sort', 'nice -n 5 ls', 'timeout 5 ls', 'sudo -u root ls', 'command -v git',
+    'xargs -n1 echo < /dev/null', 'read -ru 3 x', "trap 'rm -f /tmp/x' EXIT", "ssh h 'ls'"];
+  for (const cmd of noSon) assert.deepStrictEqual(formasDe(cmd), [], `«${cmd}» no usa una forma sin leer`);
+});
+
+test('WriteGate_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-7', () => {
+  const { casa, estado, instalado, repo } = casaDePrueba();
+  // sin `cwd` (o vacío) el lector usa la carpeta del proceso: `l` y `./l` siguen siendo el mismo archivo. (La del
+  // proceso es una carpeta cualquiera: la de las pruebas es la del arnés, y ahí frena antes otra regla)
+  const antes = process.cwd();
+  process.chdir(repo);
+  try { for (const cwd of [undefined, '']) {
+    const r = gate.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'unread-forms', ...(cwd === undefined ? {} : { cwd }),
+      tool_input: { command: `echo ${estado}/active/x.json > l; touch $(cat ./l)` } }, { stateDir: estado, installedRoots: [instalado], home: casa });
+    assert.match(r && r.block ? r.block : '', NO_SE, `con cwd ${JSON.stringify(cwd)}: «no sé»`);
+  } } finally { process.chdir(antes); }
 });

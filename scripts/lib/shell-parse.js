@@ -2947,7 +2947,8 @@ function corcheteConBarra(raw) {
       if (d === ']') { cerro = true; break; }
       if (d === ' ' || d === '\t' || d === '\n') break;
       // una clase adentro (`[[:alpha:]\]]`): su `]` no cierra el corchete
-      if (d === '[' && t[k + 1] === ':') { const f = t.indexOf(':]', k + 2); if (f > 0) { k = f + 1; continue; } }
+      // (el nombre de una clase es corto: se mira sólo ese tramo, no hasta el final de la palabra)
+      if (d === '[' && t[k + 1] === ':') { const m = /^\[:[A-Za-z]{1,12}:\]/.exec(t.slice(k, k + 17)); if (m) { k += m[0].length - 1; continue; } }
       if (d === '\\') { raro = true; k++; continue; }
       if (d === "'" || d === '"') { raro = true; const f = t.indexOf(d, k + 1); if (f < 0) return false; k = f; }
     }
@@ -3001,12 +3002,41 @@ const DELANTE_DEL_QUE_RECIBE = new Set(['while', 'until', 'if', 'time', '!', ...
  */
 function dondeEstaElPrograma(palabras, delante) {
   let n = 0;
+  let envoltorio = null;                                  // el último envoltorio salteado: sus opciones con valor
   while (n < palabras.length - 1 && palabras[n] !== null) {
     const w = nombreDePrograma(palabras[n]);
-    if (delante.has(w) || (n > 0 && (w.startsWith('-') || ASIGNACION.test(palabras[n])))) n++;
-    else break;
+    // (también los envoltorios con su opción y su valor: `sudo -u root`, `timeout 5`, `nice -n 5`, `env -u X`)
+    if (delante.has(w) || ENVOLTORIOS.has(w)) {
+      envoltorio = ENVOLTORIOS.has(w) ? w : null;
+      n++;
+      if (w === 'timeout' || w === 'gtimeout') {
+        while (n < palabras.length - 1 && palabras[n] !== null && palabras[n].startsWith('-')) n += ENVOLTORIOS.get(w).has(palabras[n]) ? 2 : 1;
+        if (n < palabras.length - 1 && palabras[n] !== null && /^\d/.test(palabras[n])) n++;   // la duración
+      }
+      continue;
+    }
+    if (ASIGNACION.test(palabras[n])) { n++; continue; }
+    if (n > 0 && w.startsWith('-')) { n += envoltorio && ENVOLTORIOS.get(envoltorio).has(w) ? 2 : 1; continue; }
+    break;
   }
-  return n;
+  return Math.min(n, Math.max(palabras.length - 1, 0));
+}
+
+/**
+ * El programa de la etapa que recibe una tubería, por su texto: sin sus redirecciones (`| 2>/dev/null xargs`) ni sus
+ * envoltorios (`| timeout 5 bash`). La que es un bucle o un grupo llega como su marca, y cuenta como `done`: adentro
+ * puede haber un `read`.
+ */
+function quienRecibe(recibe) {
+  if (/^\s*__COMPUESTO__\d+__/.test(String(recibe || ''))) return 'done';
+  const todas = String(recibe || '').trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/['"\\]/g, ''));
+  const ws = [];
+  for (let j = 0; j < todas.length; j++) {
+    if (/^(?:\d*|&)(?:>>?|<|>&|<&|&>>?)$/.test(todas[j])) { j++; continue; }
+    if (/^(?:\d*|&)(?:>>?|<|>&|<&|&>>?)\S/.test(todas[j])) continue;
+    ws.push(todas[j]);
+  }
+  return ws.length ? nombreDePrograma(ws[dondeEstaElPrograma(ws, DELANTE_DEL_QUE_RECIBE)]) : null;
 }
 
 /**
@@ -3054,9 +3084,11 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
   // un descriptor que sale de una variable, dado por opción: `read -u $fd`, `read -u"$fd"`
   if (prog !== null && LEEN_DE_UN_DESCRIPTOR.has(prog)) {
     const ws = parsed.words.slice(n + 1).map(String);
-    if (ws.some((w, k) => (w === '-u' && /[$`]/.test(ws[k + 1] || '')) || (/^-u./.test(w) && /[$`]/.test(w)))) anotarForma(est, 'indirecta', tramo);
+    // (también con las opciones juntas: `read -ru $fd`, `mapfile -tu"$fd"`)
+    const conU = (w) => /^-[A-Za-z]*u/.exec(w);
+    if (ws.some((w, k) => { const m = conU(w); return !!m && (m[0].length === w.length ? /[$`]/.test(ws[k + 1] || '') : /[$`]/.test(w.slice(m[0].length))); })) anotarForma(est, 'indirecta', tramo);
   }
-  if (prog !== null && DECLARAN.has(prog) && sabidas.some((x) => /^-[A-Za-z]*n[A-Za-z]*$/.test(x))) anotarForma(est, 'indirecta', tramo);
+  if (prog !== null && DECLARAN.has(prog) && sabidas.some((x) => /^-[A-Za-z]*$/.test(x) && x.includes('n'))) anotarForma(est, 'indirecta', tramo);
   const escritas = [...parsed.words, ...parsed.assignments.map((a) => a.raw), ...parsed.redirections.map((r) => r.target || '')];
   if (escritas.some(conIndirecta)) anotarForma(est, 'indirecta', tramo);
   // un descriptor que sale de una variable: `<&${C[0]}`, `>&$fd`
@@ -3096,6 +3128,18 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
       if (deArchivos) { lee(parsed.words[k], tramo); continue; }
       if ((w === '-a' || w === '--arg-file') && parsed.words[k + 1] !== undefined && !String(parsed.words[k + 1]).startsWith('<(')) lee(parsed.words[k + 1], tramo);
       else if (w.startsWith('--arg-file=') && !w.includes('<(')) lee(w.slice('--arg-file='.length), tramo);
+      else if (/^-[^-]/.test(w)) {
+        // las opciones cortas juntas (`-ra f`, `-0a f`) o pegadas a su valor (`-a/tmp/l`): la `a` lleva el archivo, y
+        // otra opción con valor antes que ella (`-n1`, `-I{}`) se come el resto de la palabra
+        for (let j = 1; j < w.length; j++) {
+          if (w[j] === 'a') {
+            const valor = j + 1 < w.length ? w.slice(j + 1) : parsed.words[k + 1];
+            if (valor !== undefined && valor !== null && !String(valor).startsWith('<(')) lee(valor, tramo);
+            break;
+          }
+          if ('dEeIiLlnPsS'.includes(w[j])) break;
+        }
+      }
     }
   }
   // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera
@@ -3105,13 +3149,7 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
   }
   if (prog === 'cat' && haciaTuberia) {
     // (lo que recibe la tubería y es un bucle o un grupo llega como su marca: adentro puede haber un `read`)
-    let quien = null;
-    if (/^\s*__COMPUESTO__\d+__/.test(String(recibe || ''))) quien = 'done';
-    else {
-      const ws = String(recibe || '').trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/['"\\]/g, ''));
-      const k = dondeEstaElPrograma(ws, DELANTE_DEL_QUE_RECIBE);
-      quien = ws.length ? nombreDePrograma(ws[k]) : null;
-    }
+    const quien = quienRecibe(recibe);
     if (consume(quien)) {
       const donde = `${tramo} | ${String(recibe).trim()}`;
       for (const raw of parsed.words.slice(n + 1)) if (!String(raw).startsWith('-') && !MARCA_DE_HEREDOC.test(raw)) lee(raw, donde);
@@ -3165,7 +3203,13 @@ function leerComando(cmd, opciones) {
     // commitea con execSync)
     else if (typeof x.escritura.texto === 'string') dudaDeCodigo(est.interpreteDe.get(x.corrido) || 'un intérprete', x.escritura.texto, est);
     // escrito con un texto que no se sabe entero (`echo "… $MSG" > c.sh && bash c.sh`, una descarga): no se puede leer
-    else est.dudas.push('un guion escrito con un texto que no se sabe entero, y corrido');
+    else {
+      est.dudas.push('un guion escrito con un texto que no se sabe entero, y corrido');
+      // (`echo "$X" > s; bash s`, `chmod +x s; ./s`: el archivo que escribe y después corre un shell). Lo que corre un
+      // intérprete (`node probe.js`) es código, y un corrido que puede no ser el escrito (`for f …; bash $f`) es una
+      // duda: medido en los comandos reales, eran casi todos y frenaban de más
+      if (x.corrido.porShell && !x.dudoso) anotarForma(est, 'archivo-intermedio', x.nombre || x.ruta);
+    }
   }
   formasDelCruce(est);
   const { comandos, escrituras, corridos, copias } = est;
@@ -3324,7 +3368,9 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
   if (est.formas) {
     // la definición, con cualquier cuerpo: `f() { …; }`, `f() if …; fi`, `f() echo x` (zsh), `function f g { …; }`
     // (zsh) y la función sin nombre de zsh, `() { …; }`. Sólo en posición de comando: `echo f()` es una palabra
-    for (const m of afuera.matchAll(/(?:^|[;&|\n{(]|\b(?:then|do|else))[ \t]*(?:function[ \t]+([^\s(){};&|]+)|([A-Za-z_][\w.:-]*)[ \t]*\([ \t]*\)|\([ \t]*\)[ \t]*\{)/g)) {
+    // `then`, `do` y `else` cuentan como palabra suelta: adentro de otra palabra (`a-do-b`) no abren un comando, y
+    // probarlos ahí volvía cuadrática la lectura de una palabra larga con guiones
+    for (const m of afuera.matchAll(/(?:^|[;&|\n{(]|(?<![^\s;&|(){])(?:then|do|else)(?=[ \t]))[ \t]*(?:function[ \t]+([^\s(){};&|]+)|([A-Za-z_][\w.:-]*)[ \t]*\([ \t]*\)|\([ \t]*\)[ \t]*\{)/g)) {
       const nombre = m[1] || m[2];
       if (nombre) est.funciones.add(nombre);
       anotarForma(est, 'funcion', sin.slice(m.index, m.index + TRAMO_DE_FORMA_MAX));
@@ -3336,6 +3382,13 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
       const medio = marcaDeCompuesto(segs[k].texto);
       if (medio && (segs[k].sep === '|' || segs[k].sep === '|&') && compuestos.escritos && /^\s*[{(]/.test(String(compuestos.escritos[medio.n] || ''))) {
         anotarForma(est, 'grupo-en-tuberia', `${compuestos.escritos[medio.n]} | ${segs[k + 1] ? segs[k + 1].texto : ''}`);
+      }
+      // un bucle, un `if` o un `case` cuya salida entra a quien la vuelve palabras o comandos (`for …; done | xargs`,
+      // `fi | bash`). Hacia un filtro (`done | sort`) no: lo que imprime el bucle lo sigue el lector
+      if ((segs[k].sep === '|' || segs[k].sep === '|&') && /^(?:done|fi|esac)$/.test(String(segs[k].texto).trim().split(/\s+/)[0])
+        && soloRedirecciones(String(segs[k].texto).trim().replace(/^\S+/, '')) && segs[k + 1]
+        && CONVIERTEN_LA_ENTRADA.has(quienRecibe(segs[k + 1].texto))) {
+        anotarForma(est, 'grupo-en-tuberia', `${segs[k].texto} | ${segs[k + 1].texto}`);
       }
       if (!suyos.length) continue;
       // un grupo cuya salida va a una sustitución de proceso (`{ …; } > >(xargs rm)`) es la misma tubería
@@ -3673,7 +3726,15 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   const escrito = { crudas: escritas, asignaciones: parsed.assignments.filter((a) => !a.builtin).map((a) => ({ nombre: a.name, valor: a.raw })), heredoc: heredoc ? heredoc.cuerpo : null };
   // (si una forma ni se pudo mirar, queda del lado que frena)
   try { formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia: seg.sep === '|' || seg.sep === '|&', recibe, previo }); } catch { anotarForma(est, 'eval', seg.texto); }
+  const dudasAntes = est.dudas.length;
   const r = clasificar(palabras, crudasDe, { via, viaDelTexto: via, hondo, est, alEntrar, hayGrupo, sep: seg.sep, previo, cuerpos, escrito, porTuberia: !!porTuberia }) || {};
+  // un texto que corre y no se sabe, con cualquier corredor que el lector conoce (`trap`, `watch`, `ssh`, `su -c`,
+  // `pwsh -c`, `bash <(…)`…): la duda es la forma. `eval` y `source` tienen la suya; los demás, la de `bash -c`
+  for (const d of est.dudas.slice(dudasAntes)) {
+    const m = /^el texto que corre (.+) no se sabe$/.exec(d);
+    if (m) anotarForma(est, m[1] === 'eval' ? 'eval' : m[1] === 'source' ? 'source' : 'shell-c', seg.texto);
+    else if (/^el guion que corre .+ sale de una sustitución/.test(d)) anotarForma(est, 'shell-c', seg.texto);
+  }
   const imprime = r.imprime || null;
   // un comando sin programa detrás del `)` es la redirección de un grupo: escribe lo que imprimieron los de adentro
   const grupo = !palabras.length && previo === ')' && impresos && impresos.length ? impresos : null;
