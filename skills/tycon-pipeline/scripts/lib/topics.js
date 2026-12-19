@@ -37,6 +37,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const SS = require('./source-signals.js');
 const { matchGlob } = require('./match-glob.js');
+const { recordado } = require('./bash-gate-decision-memo.js');
 
 const NUCLEO = 'núcleo';
 const TEXTO_MAX = 200;
@@ -105,17 +106,28 @@ const LISTAS_DE_CONTROLES = new Map();
  *
  * El riesgo se pregunta archivo por archivo, y leer los cientos de guiones en cada pregunta corta el freno del commit por
  * tiempo: se leen una vez, y mientras ninguno cambie se contesta lo mismo. Cada uno recibe su copia.
+ *
+ * Saber si alguno cambió es mirarlos a todos, y el freno de escrituras pregunta cientos de veces por un comando: mientras
+ * decide uno se miran una sola vez (lib/bash-gate-decision-memo.js): el freno no escribe guiones mientras decide, así que
+ * la lista no cambia. Fuera de una decisión se miran en cada pregunta.
  */
 function archivosDeControles(raiz) {
   const clave = path.resolve(raiz);
+  // sin constancia, o con una lectura que falló de pasada, la próxima pregunta de la decisión vuelve a mirar
+  const { lista } = recordado('lista-de-controles', clave, () => listaDeControles(clave), (r) => !!r.lista && !r.incierta);
+  return lista && new Set(lista);
+}
+
+/** `{ lista, incierta }` de un repo: la última si ninguno de los archivos que se miraron para armarla cambió, o la del disco. */
+function listaDeControles(clave) {
   const previa = LISTAS_DE_CONTROLES.get(clave);
-  if (previa && [...previa.sellos].every(([abs, sello]) => selloDe(abs) === sello)) return new Set(previa.lista);
+  if (previa && [...previa.sellos].every(([abs, sello]) => selloDe(abs) === sello)) return { lista: previa.lista, incierta: false };
   LISTAS_DE_CONTROLES.delete(clave);
   const sellos = new Map();
   const lista = leerArchivosDeControles(clave, sellos);
   // con una lectura que falló por otra cosa que no estar, la lista puede venir incompleta: se contesta y no se recuerda
   if (lista && !sellos.incierta) LISTAS_DE_CONTROLES.set(clave, { lista, sellos });
-  return lista && new Set(lista);
+  return { lista, incierta: !!sellos.incierta };
 }
 
 /** La lista leída del disco. Anota en `sellos` cada archivo que mira, antes de leerlo: si cambia en el medio, se relee. */
