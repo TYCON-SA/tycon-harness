@@ -254,58 +254,51 @@ test('T3 @fila-269 CheckInventory_ReadsTheTreeOnce — las llamadas a git no cre
 
 // T-1585 (17/12): la comparación le daba el tope sólo a check-inventory; sus git corrían sin tope y uno se colgó 22 min en
 // un commit. Ahora cada git recibe lo que queda del tope: con un git que no termina en cualquiera de sus pasos, la
-// comparación sale «cortada» a tiempo y nombra el paso. El git falso cuelga sólo el paso pedido, deja pasar los demás y
-// marca que llegó a colgarse: sin esa marca, el corte habría caído antes y el paso no quedaría probado. Para que la máquina
-// cargada no corte antes, el tope sale de medir primero cuánto tardan todos los git sin colgar ninguno (el doble, más 1 s).
-// En Windows node no corre un git falso de bash (busca git.exe): ahí lo cubre T1, con check-inventory colgado.
-const SIN_GIT_FALSO = process.platform === 'win32' ? 'el git falso de bash no corre en Windows: lo cubre T1' : false;
+// comparación sale «cortada» y nombra el paso. Se cuelga sólo el paso pedido (un proceso que no termina nunca, en lugar de
+// ese git) y los demás corren de verdad. El proceso colgado se corta por el tope que le dio la comparación, achicado
+// para no esperarlo entero: sin tope, la prueba falla ahí mismo. No hay una carrera contra el reloj (T-1652): con un
+// tope medido al principio, la máquina cargada cortaba en un git de antes, o el git colgado terminaba antes que el tope.
 const PASOS_GIT = ['cat-file -e', 'rev-parse', 'log', 'show', 'write-tree', 'read-tree', 'ls-tree', 'cat-file blob', 'hash-object', 'update-index', 'commit-tree'];
-function gitQueCuelga() {
-  const bin = tmpdir('pinv-cuelga-');
-  const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-  put(bin, 'git', `#!/usr/bin/env bash
-a=("$@"); i=0; sub=""
-while [ "$i" -lt "\${#a[@]}" ]; do case "\${a[$i]}" in -C|-c) i=$((i+2)) ;; *) sub="\${a[$i]}"; break ;; esac; done
-clave="$sub"; if [ "$sub" = cat-file ]; then clave="$sub \${a[$((i+1))]}"; fi
-if [ -n "\${TEST_GIT_STALL_STEP:-}" ] && [ "$clave" = "$TEST_GIT_STALL_STEP" ]; then : > "$TEST_GIT_REACHED_FILE"; exec sleep 30; fi
-if [ -n "\${TEST_GIT_MARK_STEP:-}" ] && [ "$clave" = "$TEST_GIT_MARK_STEP" ]; then : > "$TEST_GIT_REACHED_FILE"; fi
-exec '${real}' "$@"
-`);
-  fs.chmodSync(path.join(bin, 'git'), 0o755);
-  return bin;
+
+/** La comparación con un git que se cuelga en `cual.paso`: otra copia del módulo, que lanza sus procesos por acá. */
+function inventarioQueCuelga(cual) {
+  const cp = require('child_process');
+  const real = cp.spawnSync;
+  const ruta = require.resolve(path.join(RAIZ, 'scripts', 'lib', 'private-inventory.js'));
+  const deSiempre = require.cache[ruta];
+  cp.spawnSync = (cmd, args, opts) => {
+    if (cmd !== 'git') return real(cmd, args, opts);
+    let i = 0;
+    while (args[i] === '-C' || args[i] === '-c') i += 2;
+    const paso = args[i] === 'cat-file' ? `cat-file ${args[i + 1]}` : args[i];
+    assert.ok(opts.timeout > 0 && opts.timeout <= PI.DEFAULT_TIMEOUT_MS, `git ${paso} corre sin tope de tiempo (${opts.timeout})`);
+    if (paso !== cual.paso) return real(cmd, args, opts);
+    cual.veces += 1;
+    return real(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { ...opts, timeout: Math.min(opts.timeout, 50) });
+  };
+  try {
+    delete require.cache[ruta];
+    return require(ruta);
+  } finally {
+    cp.spawnSync = real;
+    require.cache[ruta] = deSiempre;
+  }
 }
 
-test('T4 T-1585 PrivateInventory_EveryGitHasTheCap — un git colgado en cualquier paso sale «cortado» a tiempo, nunca espera sin fin', { skip: SIN_GIT_FALSO }, () => {
-  const bin = gitQueCuelga();
+test('T4 T-1585 PrivateInventory_EveryGitHasTheCap — un git colgado en cualquier paso sale «cortado», nunca espera sin fin', () => {
   const pub = publico();
   put(pub, '.githooks/pre-commit-checks', `${HOOK_CON}# otra línea\n`);
   git(pub, 'add', '-A');
   const priv = privado(HOOK_CON);
-  const llego = path.join(bin, 'llego');
-  const antes = { PATH: process.env.PATH, TEST_GIT_STALL_STEP: process.env.TEST_GIT_STALL_STEP, TEST_GIT_REACHED_FILE: process.env.TEST_GIT_REACHED_FILE, TEST_GIT_MARK_STEP: process.env.TEST_GIT_MARK_STEP };
-  try {
-    process.env.PATH = `${bin}${path.delimiter}${antes.PATH}`;
-    process.env.TEST_GIT_REACHED_FILE = llego;
-    // cuánto tardan los git hasta el último (commit-tree) en esta máquina, ahora: de eso sale el tope de cada caso
-    delete process.env.TEST_GIT_STALL_STEP;
-    process.env.TEST_GIT_MARK_STEP = 'commit-tree';
-    fs.rmSync(llego, { force: true });
-    const t0 = Date.now();
-    assert.strictEqual(PI.comparar({ repo: pub, privado: priv, env: ENV }).estado, 'cuadra');
-    const gits = fs.statSync(llego).mtimeMs - t0;
-    delete process.env.TEST_GIT_MARK_STEP;
-    const topeMs = Math.round(2 * Math.max(gits, 300) + 1000);
-    for (const paso of PASOS_GIT) {
-      process.env.TEST_GIT_STALL_STEP = paso;
-      fs.rmSync(llego, { force: true });
-      const t = Date.now();
-      const r = PI.comparar({ repo: pub, privado: priv, env: { ...ENV, TYCON_PRIVATE_INVENTORY_TIMEOUT_MS: String(topeMs) } });
-      assert.ok(Date.now() - t < topeMs + 10000, `${paso}: el tope de ${topeMs} ms no cortó (${Date.now() - t} ms)`);
-      assert.strictEqual(r.estado, 'cortado', `${paso}: ${JSON.stringify(r)}`);
-      assert.ok(fs.existsSync(llego), `${paso}: el corte cayó antes de llegar a ese paso (${r.motivo}); la máquina está muy cargada`);
-      assert.match(r.motivo, new RegExp(`git ${paso.split(' ')[0]} cortado`), paso);
-    }
-  } finally {
-    for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  const cual = { paso: null, veces: 0 };
+  const inventario = inventarioQueCuelga(cual);
+  const entera = inventario.comparar({ repo: pub, privado: priv, env: ENV });
+  assert.strictEqual(entera.estado, 'cuadra', `sin colgar ninguno, la comparación anda: ${JSON.stringify(entera)}`);
+  for (const paso of PASOS_GIT) {
+    Object.assign(cual, { paso, veces: 0 });
+    const r = inventario.comparar({ repo: pub, privado: priv, env: ENV });
+    assert.strictEqual(cual.veces, 1, `${paso}: la comparación no llegó a ese paso, o siguió después del corte`);
+    assert.strictEqual(r.estado, 'cortado', `${paso}: ${JSON.stringify(r)}`);
+    assert.match(r.motivo, new RegExp(`git ${paso.split(' ')[0]} cortado`), paso);
   }
 });

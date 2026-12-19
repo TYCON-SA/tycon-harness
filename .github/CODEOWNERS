@@ -302,6 +302,7 @@
 /scripts/lib/team-repos.js @TYCON-SA/harness-owners
 /scripts/lib/terminal-offer.js @TYCON-SA/harness-owners
 /scripts/lib/test-house-rule.js @TYCON-SA/harness-owners
+/scripts/lib/test-machine-rules.js @TYCON-SA/harness-owners
 /scripts/lib/test-output-cut.js @TYCON-SA/harness-owners
 /scripts/lib/test-scope-options.json @TYCON-SA/harness-owners
 /scripts/lib/test-scope.js @TYCON-SA/harness-owners
