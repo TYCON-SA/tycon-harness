@@ -2008,7 +2008,13 @@ test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 @ac-8 T11)', () => {
   assert.strictEqual(HT.reserveRelation(hoy, 's-uma2'), 'for');
   assert.strictEqual(HT.turnView({ home: m.home, sid: 's-uma2' }).reserveIs, 'for');
   // lo que se muestra dice el trabajo y la sesión que lo lleva hoy
-  assert.ok(HT.describeReserve(m.home, hoy).includes(`trabajo en ${repo}`), HT.describeReserve(m.home, hoy));
+  // la carpeta va en un renglón de hasta 80 caracteres (mostrar su final es T-1730): con una ruta corta se ve entera; con
+  // una larga, como la carpeta temporal del portón, se ve su principio
+  const visto = repo.length <= 80 ? repo : repo.slice(0, 80);
+  assert.ok(HT.describeReserve(m.home, hoy).includes(`trabajo en ${visto}`), HT.describeReserve(m.home, hoy));
+  // y lo que se ve distingue esta carpeta de una hermana: si el corte las igualara, la prueba da rojo, nunca pasa en falso
+  const hermana = { ...hoy, trabajo: { ...hoy.trabajo, carpeta: path.join(path.dirname(repo), 'otra') } };
+  assert.notStrictEqual(HT.describeReserve(m.home, hermana), HT.describeReserve(m.home, hoy), 'el texto no distingue la carpeta de su hermana');
   assert.strictEqual(escrita().to, 's-uma', 'el archivo no se reescribe');
   assert.strictEqual(HT.moveReserve, undefined, 'ya no hay traspaso a mano');
   // una cadena ambigua no se sigue, y se dice
