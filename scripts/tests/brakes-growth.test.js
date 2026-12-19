@@ -107,7 +107,8 @@ function formasDe(freno) {
 // hijos: el freno y todo lo que lanza y espera (node, jq, git, un .sh entero). En Windows, sin bash, la sonda: cada
 // proceso de node del freno anota, al salir, el procesador que gastó (ms) en el archivo de la corrida.
 const CON_BASH = process.platform !== 'win32';
-const ENVOLTURA = '"$@"; rc=$?; times > "$TYCON_BRAKES_USAGE_FILE"; exit $rc';
+// la envoltura va en un guion propio de la casa de prueba (no `bash -c`): el freno y su programa le llegan como argumentos
+const ENVOLTURA = '"$@"; rc=$?; times > "$TYCON_BRAKES_USAGE_FILE"; exit $rc\n';
 const SONDA = "const fs=require('fs');process.on('exit',()=>{const u=process.cpuUsage();try{fs.appendFileSync(process.env.TYCON_BRAKES_USAGE_FILE,Math.round((u.user+u.system)/1000)+'\\n')}catch{}});\n";
 
 // La casa de prueba del arnés (scripts/lib/lab-home.js): HOME, repos y git propios, sin ver la máquina
@@ -119,6 +120,7 @@ test.before(() => {
   fs.mkdirSync(path.join(lab.home, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(casa, 'repo'), { recursive: true });
   fs.writeFileSync(path.join(casa, 'sonda.js'), SONDA);
+  fs.writeFileSync(path.join(casa, 'envoltura.sh'), ENVOLTURA);
   spawnSync('git', ['init', '-q', path.join(casa, 'repo')], { env: lab.env });
 });
 test.after(() => { if (lab) lab.limpiar(); });
@@ -140,7 +142,7 @@ function medir(freno, herramienta, entrada) {
   const anota = path.join(casa, `cpu-${process.hrtime.bigint()}.txt`);
   const json = JSON.stringify({ session_id: 'brakes-growth', cwd: path.join(casa, 'repo'), hook_event_name: 'PreToolUse', tool_name: herramienta, tool_input: entrada });
   const programa = freno.archivo.endsWith('.sh') ? 'bash' : process.execPath;
-  const [cmd, args] = CON_BASH ? ['bash', ['-c', ENVOLTURA, 'brakes-growth', programa, freno.archivo]] : [programa, [freno.archivo]];
+  const [cmd, args] = CON_BASH ? ['bash', [path.join(casa, 'envoltura.sh'), programa, freno.archivo]] : [programa, [freno.archivo]];
   const r = spawnSync(cmd, args, {
     input: json, encoding: 'utf8', timeout: RELOJ_MS, maxBuffer: 1 << 26, cwd: path.join(casa, 'repo'),
     // TYCON_GUIDES_DIR: el freno carga el arnés de este árbol; sin él, en la casa de juguete no lo encuentra y sale sin juzgar
