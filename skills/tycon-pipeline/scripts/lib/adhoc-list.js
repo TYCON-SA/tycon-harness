@@ -835,16 +835,13 @@ const relSegura = (r) => typeof r === 'string' && r !== '' && !path.isAbsolute(r
  * hash, como la lee el juez de firmas, y se llama `<hash>.json`) y el blob de cada una es el de esa ruta en `HEAD`
  * (`borrado` si no está): así firma un cambio ya hecho, y no deja entrar uno nuevo. Lo que no se puede leer no pasa.
  */
-function firmaLoGuardado(c, ajenas, raiz, rel) {
-  const reglas = c.rules;
-  if (typeof c.hash !== 'string' || path.posix.basename(rel) !== `${c.hash}.json`) return false;
-  if (!reglas.every((x) => typeof x.blob === 'string')) return false;
+function firmaLoGuardado(texto, ajenas, raiz, rel) {
+  // entera y nombrada por su huella: la regla de control-change-prints.js, la misma del cierre de los cambios sin declarar
+  if (!require('./control-change-prints.js').constanciaEntera(rel, texto)) return false;
   // git contesta un renglón por ruta: una ruta con un salto de línea correría las respuestas de las que siguen
   if (ajenas.some((x) => /[\r\n\0]/.test(x.path))) return false;
   // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
   if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
-  const texto = reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('');
-  if (require('crypto').createHash('sha256').update(texto).digest('hex') !== c.hash) return false;
   const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
   const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
   if (r.error || r.status !== 0) return false;
@@ -865,12 +862,13 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
   const set = new Set(lista.map(sinEnlaces));
   const esta = (r) => set.has(sinEnlaces(path.join(raiz, r)));
   if (CONSTANCIA.test(rel)) {
+    let texto;
     let c;
-    try { c = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
+    try { texto = fs.readFileSync(abs, 'utf8'); c = JSON.parse(texto); } catch (_) { return false; }
     const reglas = esObjeto(c) && Array.isArray(c.rules) ? c.rules : [];
     if (!reglas.length || !reglas.every((x) => esObjeto(x) && relSegura(x.path))) return false;
     const ajenas = reglas.filter((x) => !esta(norm(x.path)));
-    return !ajenas.length || firmaLoGuardado(c, ajenas, raiz, rel);
+    return !ajenas.length || firmaLoGuardado(texto, ajenas, raiz, rel);
   }
   if (rel !== SUITES) return false;
   let ahora;

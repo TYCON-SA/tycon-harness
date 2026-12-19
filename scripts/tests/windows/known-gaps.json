@@ -153,37 +153,7 @@
       "note": "@tcg:coordination-fill-gate.js frena (el banco le pide frenar) y el banco no trae, para Stop, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
     },
     {
-      "id": "fire:pwsh:safety-guard-pre.sh",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:test-scope-guard-pre.sh",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:hook-pre-edit.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:on-bash-write-gate.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
       "id": "fire:pwsh:engram-pre-commit.sh",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:on-pre-commit.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
@@ -192,101 +162,31 @@
       "id": "fire:pwsh:retro-pending.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Su caso es uno de PostToolUse que sale con 2 (no un freno antes de una herramienta): la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:unpushed-work-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Su caso es uno de PostToolUse que sale con 2 (no un freno antes de una herramienta): la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:missing-path-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:pr-auto-complete-guard.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:session-collision-guard.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:failed-query-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:public-push-guard.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:correr.sh",
       "step": "brakes-by-shell",
       "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:session-cap-guard.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:on-advisor-cap.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:pwsh:pre-bash.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1463",
-      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
-    },
-    {
-      "id": "fire:gitbash:pre-bash.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1618",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo sigue T-1618: el arreglo de T-1482 no lo cierra)."
-    },
-    {
-      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-advisors",
-      "step": "bench",
-      "closes": "T-1618",
-      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-evidencia-runtime",
-      "step": "bench",
-      "closes": "T-1618",
-      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-advisors",
-      "step": "bench",
-      "closes": "T-1618",
-      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-evidencia-runtime",
-      "step": "bench",
-      "closes": "T-1618",
-      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 llega como 1. correr.sh es el guion de un caso del vigilante (cases/hooks/31-vigilante.json), no un gancho de la lista: el banco lo lanza como lo escribe el caso, no con un comando registrado. Medido en la CI del pedido 2964."
     }
   ]
 }

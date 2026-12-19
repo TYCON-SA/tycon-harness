@@ -246,25 +246,24 @@ const SHFMT_STEP = [
   '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
   '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
 ];
-// shellcheck con su versión y su suma, y la imagen de bash 3.2 por su huella, sin token: en la parte `checks` (el paso
-// shell) y en las de suites (la prueba de shell-check, que sin ellos deja sus casos pendientes). Las dos imágenes bajan
-// con tres intentos, como shfmt y por lo mismo: el paso corre antes del public-ci.sh de la base. Las dos siguen en
-// Docker Hub, anotadas en la línea de base de las imágenes de la CI: shellcheck no tiene copia en un registro sin corte,
-// y bash 3.2 sí (public.ecr.aws, la misma huella), pero el public-ci.sh de la base la pide por su nombre de Docker Hub
-// y sin bajarla: mudarla pide cambiar los dos en un pedido y el ci.yml en el siguiente
+// shellcheck con su versión, el binario de la página de versiones del proyecto fijado por su suma, y la imagen de bash
+// 3.2 por su huella, sin token: en la parte `checks` (el paso shell) y en las de suites (la prueba de shell-check, que sin ellos
+// deja sus casos pendientes). Las dos bajan con tres intentos, como shfmt y por lo mismo: el paso corre antes del
+// public-ci.sh de la base. bash 3.2 sigue en Docker Hub, anotado en la línea de base de las imágenes de la CI: tiene
+// copia en public.ecr.aws con la misma huella, pero el public-ci.sh de la base la pide por su nombre de Docker Hub y
+// sin bajarla; se muda en el pedido siguiente, cuando la base ya acepte las dos (T-1706)
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
-  "        if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')",
+  '        if: matrix.part == \'checks\' || startsWith(matrix.part, \'suites-\')',
   '        run: |',
   '          mkdir -p "${RUNNER_TEMP}/shellcheck"',
   '          for intento in 1 2 3; do',
-  '            docker pull koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 && docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break',
-  '            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar las imágenes de shellcheck y de bash 3.2"; exit 1; fi',
+  '            curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.tar.xz" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" && docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break',
+  '            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shellcheck ni la imagen de bash 3.2"; exit 1; fi',
   '            sleep $((intento * 20))',
   '          done',
-  '          docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149',
-  '          docker cp shellcheck-fijo:/bin/shellcheck "${RUNNER_TEMP}/shellcheck/shellcheck"',
-  '          docker rm shellcheck-fijo',
+  '          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  ${RUNNER_TEMP}/shellcheck.tar.xz" | sha256sum -c -',
+  '          tar -xJf "${RUNNER_TEMP}/shellcheck.tar.xz" -C "${RUNNER_TEMP}/shellcheck" --strip-components=1 shellcheck-v0.12.0/shellcheck',
   '          echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
 ];
 // los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
