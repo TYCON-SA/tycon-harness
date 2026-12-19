@@ -1278,7 +1278,10 @@ if (require.main === module) {
   yaDecidio = true;
   paso('armando los avisos para la persona');
   let avisos = [];
-  try { avisos = require('./lib/bash-gate-notices.js').avisosParaLaPersona(r, sinMirar, event, logHookError); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los avisos para mostrarlos (${e.message})\n`); }
+  try { avisos = require('./lib/bash-gate-notices.js').avisosParaLaPersona(r, sinMirar, event, logHookError); } catch (e) {
+    logHookError(e); process.stderr.write(`⚠️  no pude armar los avisos para mostrarlos (${e.message})\n`);
+    avisos = [r && r.aviso, sinMirar].filter(Boolean).map((m) => ({ systemMessage: m, anotar() {} }));
+  }
   if (avisos.length) {
     process.stdout.write(JSON.stringify({ systemMessage: avisos.map((a) => a.systemMessage).join('\n\n') }));
     for (const a of avisos) { try { a.anotar(); } catch (e) { logHookError(e); } }

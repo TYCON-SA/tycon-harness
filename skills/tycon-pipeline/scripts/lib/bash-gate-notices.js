@@ -13,10 +13,16 @@ function avisosParaLaPersona(r, sinMirar, event, logHookError) {
   // el código deprecado que se escribe por la terminal con `deprecated.edit: warn`
   if (r && r.aviso) avisos.push({ systemMessage: r.aviso, anotar() {} });
   if (sinMirar) avisos.push({ systemMessage: sinMirar, anotar() {} });
-  const pedido = {
-    command: event && event.tool_input && event.tool_input.command,
-    sessionId: resolveSessionId(event && event.session_id), stateDir: require('./story-gate-io.js').DEFAULT_STATE_DIR,
-  };
+  let pedido;
+  try {
+    pedido = {
+      command: event && event.tool_input && event.tool_input.command,
+      sessionId: resolveSessionId(event && event.session_id), stateDir: require('./story-gate-io.js').DEFAULT_STATE_DIR,
+    };
+  } catch (e) {
+    logHookError(e); process.stderr.write(`⚠️  no pude armar los avisos para mostrarlos (${e.message})\n`);
+    return avisos;
+  }
   try { const pd = require('./plan-display.js').planParaMostrar(pedido); if (pd) avisos.push(pd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el plan para mostrarlo (${e.message})\n`); }
   try { const cd = require('./critical-display.js').paraMostrar(pedido); if (cd) avisos.push(cd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el crítico para mostrarlo (${e.message})\n`); }
   try { const mc = require('./manual-checks.js').paraMostrar(pedido); if (mc) avisos.push(mc); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los criterios para mostrarlos (${e.message})\n`); }

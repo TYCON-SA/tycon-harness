@@ -17,7 +17,8 @@
  *   T15 — el lector que tira o que no trae la lista: con mención frena con «no sé»; sin mención, como antes
  *   T23 — la comparación contra comandos reales lista el comando que pasa a frenar; sin corpus, «no medido»
  *   y además: las zonas que no se pueden armar dejan las dos carpetas de la casa, y la falla se anota
- *   y la pieza del «no sé» vacía, sin compilar o que tira: el freno de escrituras frena
+ *   y la pieza del «no sé» vacía, sin compilar o que tira: el freno de escrituras frena (y lo anota); la de los avisos
+ *   rota: el comando pasa y lo dice; sin dónde anotar, la falla sale a la salida de errores
  *
  * 🔴 Las mutaciones que más pesan: T1 (una forma que deja de detectarse), T8 (la regla frena sin mención) y T15 (un
  * lector roto que deja pasar).
@@ -446,7 +447,53 @@ test('WriteGate_PiezaDelNoSeRotaOQueTira_Frena @story-10.32 @ac-14', () => {
     const r = correr();
     assert.equal(r.status, 2, `un «no sé» que tira frena (${r.stderr})`);
     assert.match(r.stderr, /el «no sé» del freno de escrituras falló/, 'y lo dice');
+    assert.match(registrosDeFallas(raiz), /FRENÓ POR FALLA: Error: mención rota/, 'y la falla queda en el registro del freno');
   } finally {
     fs.rmSync(raiz, { recursive: true, force: true });
   }
+});
+
+/** Los registros de fallas del freno (`hook-errors*.log`) que quedaron debajo de `raiz`, juntos. */
+function registrosDeFallas(raiz) {
+  const textos = [];
+  const buscar = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) buscar(p);
+      else if (/^hook-errors.*\.log$/.test(e.name)) textos.push(fs.readFileSync(p, 'utf8'));
+    }
+  };
+  buscar(raiz);
+  return textos.join('\n');
+}
+
+// 🔴 Falla con: la pieza de los avisos para la persona rota y el freno que frena el comando (los avisos no deciden), o
+// que lo deja pasar sin decir que no pudo armarlos.
+test('WriteGate_PiezaDeLosAvisosRota_PasaYLoDice @story-10.32 @ac-14', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'avisos-rotos-'));
+  try {
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts'), copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    for (const d of ['scripts/lib', 'scripts/setup']) fs.cpSync(path.join(ROOT, d), path.join(raiz, d), { recursive: true });
+    fs.writeFileSync(path.join(copia, 'lib', 'bash-gate-notices.js'), '');
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'avisos-rotos', cwd: raiz, tool_input: { command: 'ls' } });
+    const r = spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', timeout: 60000, env: { ...process.env, ...fakeHomeEnv(raiz) } });
+    assert.equal(r.status, 0, `el comando pasa igual (${r.stderr})`);
+    assert.match(r.stderr, /no pude armar los avisos para mostrarlos/, 'y dice que no pudo armar los avisos');
+    assert.match(registrosDeFallas(raiz), /falla atrapada: TypeError/, 'y la falla queda en el registro del freno');
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+// 🔴 Falla con: quien llama al «no sé» sin decirle dónde anotar una falla y la falla que se pierde callada.
+test('NoSe_SinDondeAnotar_LaFallaSaleALaSalidaDeErrores @story-10.32 @ac-14', () => {
+  const { noSe } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-unread-forms.js'));
+  const escrito = [];
+  const antes = process.stderr.write;
+  process.stderr.write = (t) => { escrito.push(String(t)); return true; };
+  try {
+    noSe({ tool_input: { command: 'ls' } }, { get stateDir() { throw new Error('sin carpeta del estado'); } });
+  } finally { process.stderr.write = antes; }
+  assert.match(escrito.join(''), /falla atrapada en el «no sé» del freno de escrituras: Error: sin carpeta del estado/);
 });
