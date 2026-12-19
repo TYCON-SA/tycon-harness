@@ -1691,6 +1691,12 @@
       "requiere": []
     },
     {
+      "__nota": "en Windows, el comodín con barra invertida ya resuelto (`[e\\]]`) se lee también como lo lee el bash de Git en todos los lectores del freno de escrituras, y la carpeta del estado frena igual que en Mac",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1486.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/replace-section.test.js",
       "requiere": []
@@ -2786,7 +2792,7 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-real-commands.test.js",
-      "requiere": []
+      "requiere": ["hilos"]
     },
     {
       "raiz": "agent-skills",
@@ -6858,6 +6864,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.13 (T1 a T9 y T16): los guiones de shell contra su línea de base de shellcheck y las formas de bash 4: lo nuevo frena, lo de antes no, la línea de base sube sólo a la vista, sin shellcheck o con otra versión el pre-commit pasa «no revisado» y la CI no mide nunca en verde, la regla «tolera» sobre los renglones que cambian, y el bash 3.2 que lee cada guion. Las que necesitan shellcheck lo toman del PATH; sin él salen NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.13 (T10, T12 y T13): la tabla de gemelos .sh/.ps1 contra el árbol y los commits que tocan un solo gemelo sin «Twin-not-needed: <motivo>». Repos de juguete; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/twin-files-check.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.40, el cierre (T48 y T49): lo que el paquete tiene PUBLICADO en npm. La versión del package.json está publicada con su constancia de procedencia y es la latest; con una sesión de npm, la cuenta pide el segundo factor también para escribir y la latest no es el marcador 0.0.0-stage. Sin red, con la versión sin aprobar o sin sesión: NO MEDIDO, nunca verde. Pide red: corre de noche, no en cada pedido.",
       "raiz": "arnes",
       "ruta": "tests/npm-published.test.js",
@@ -7041,6 +7059,12 @@
       "__nota": "T-1093: las reglas de borrado del freno de seguridad (FS-C1…FS-C5) no leen como comandos el texto de un heredoc entre comillas que un cat o un tee escriben a un documento (.md, .txt): una nota con «(del pase de …): … su -c / bash …» pasa. Lo que borra sigue frenado: el heredoc que alimenta a un shell, un python o un | sh, el que no lleva comillas, el guion escrito y corrido, el documento que se vuelve a nombrar (también dentro de comillas dobles), el tee sin > /dev/null en un grupo que va a un shell, el heredoc sin cierre, el << dentro de un pwsh -c y el borrado fuera de todo heredoc.",
       "raiz": "arnes",
       "ruta": "tests/fs-heredoc-text.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la regla de lectura de secretos del freno de seguridad (SEC-C1, bash y PowerShell) decide igual que su expresión de antes, `<programa>[[:space:]]+.*<ruta>`, sin el `.*` que en Linux crecía con el cuadrado del comando (mil `cat`): cada caso corre el freno y lo compara con la expresión de antes — el programa antes y después de la ruta, en otra sentencia o renglón, pegado a otra palabra, en mayúsculas, con barras de Windows.",
+      "raiz": "arnes",
+      "ruta": "tests/secret-read-linear.test.js",
       "requiere": []
     },
     {
@@ -7848,10 +7872,28 @@
       "requiere": []
     },
     {
+      "__nota": "historia 10.6: el corredor de las portables cuenta las pruebas que no corrieron: cero ejecutadas es rojo, un resumen de node:test que no se lee no es verde, 77 o la marca de no medida cuentan como no medidas, y las salteadas se publican y se comparan con su línea de base por plataforma. Lanza el corredor sobre raíces de juguete (~1 min).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-skips.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las sondas del arreglo rápido del ensayo de Windows (scripts/tests/windows/waiver-probe.js) traen lo que exige marker.js adhoc set y llegan a la firma; corre en cualquier máquina con el chequeo previo de la firma, sin firmar ni escribir.",
       "raiz": "arnes",
       "ruta": "tests/windows-probe-adhoc.test.js",
       "requiere": []
+    },
+    {
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-growth.test.js",
+      "requiere": [],
+      "exclusive": true,
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "skills/tycon-pipeline/scripts/**",
+        "scripts/lib/**"
+      ]
     }
   ],
   "semanales": [

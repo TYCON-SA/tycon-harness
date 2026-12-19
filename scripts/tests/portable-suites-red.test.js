@@ -302,6 +302,22 @@ test('T10 SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — dice cuántas entradas y 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: mirar primero si la suite midió → una que se declara no medida deja archivos y nadie lo ve.
+test('T10b NoMedidaQueDejaAlgo_Roja @story-10.33 @ac-2 — no medir no tapa lo que dejó; la no medida limpia sigue no medida', () => {
+  const root = juguete({
+    'nm-deja.sh': 'echo x > "$TMPDIR/quedo.txt"\necho "⏭ nm: NO MEDIDO — falta algo"\nexit 0\n',
+    'nm-limpia.sh': 'echo "⏭ nm: NO MEDIDO — falta algo"\nexit 0\n',
+    'verde.sh': 'exit 0\n',
+  });
+  try {
+    const r = correr(root, {});
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/❌ nm-deja\.sh — .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
+    assert.ok(/⏭ nm-limpia\.sh — NO MEDIDA/.test(r.stdout), aviso);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: no mirar las que quedaron sin carpeta al cerrar, o no cerrar cuando no se lanzó ninguna → la CI termina
 //    verde con suites que no corrieron.
 test('T11 SuiteSinCarpetaTemporal_LaCorridaNoEsVerde @story-10.33 @ac-10 — todas, y sólo algunas', () => {

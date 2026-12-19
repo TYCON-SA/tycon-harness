@@ -114,12 +114,14 @@ const runsSuites = (scenario) => Boolean(brakePart(scenario) || suitePart(scenar
 /**
  * Las rutas de suites.json de las portables de los frenos (BRAKE_SUITES): todas, o las de una parte (`{ i, n }`), con el
  * reparto por peso de suites-shard.js y su juego de pesos `windows`. Tira si no se puede leer la lista o los pesos: el
- * escenario queda en «no pude ensayar», nunca con suites de menos.
+ * escenario queda en «no pude ensayar», nunca con suites de menos. Sin las de NOT_ON_WINDOWS: el corredor las saltea
+ * antes de mirar la lista, y una ruta de la lista que ya no es portable lo pone en rojo.
  */
 function brakeSuites(part = null) {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
   const all = [...(cfg.diarias || []), ...(cfg.semanales || [])]
     .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0 && BRAKE_SUITES.test(path.posix.basename(e.ruta)))
+    .filter((e) => !Object.prototype.hasOwnProperty.call(NOT_ON_WINDOWS, e.ruta))
     .map((e) => e.ruta);
   if (!part) return all;
   const shard = require('./suites-shard.js');
@@ -133,6 +135,7 @@ function brakeSuites(part = null) {
  */
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
+  'tests/prod-guard-session-start.test.sh': 'le pregunta al shell de login de macOS (/bin/zsh), que Windows no tiene, y el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
 });
 const MODES = Object.freeze(['warn', 'block']);
 // Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
