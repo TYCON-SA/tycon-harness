@@ -123,35 +123,307 @@ function readPruned(stateDir, sessionId) {
 function markerPath(stateDir, sessionId) {
   return path.join(stateDir, 'active', `${safeSid(sessionId)}.json`);
 }
-function adhocPath(stateDir, sessionId) {
-  return path.join(stateDir, 'adhoc', `${safeSid(sessionId)}.json`);
-}
 
 function readMarker(stateDir, sessionId) {
   const m = readJson(markerPath(stateDir, sessionId));
   return m && m.storyId ? m : null;
 }
 
+// ── el almacén del camino corto (@story-10.34 B4) ───────────────────────────────────────────────
+//
+// Cada carril tiene su número. El primero de una sesión tiene el de la sesión y vive en `adhoc/<sesión>.json`. Uno a
+// la par, en otra copia, tiene el número `<sesión>~<copia>` (12 letras de la huella de la raíz de su copia) y vive en
+// `adhoc/trabajos/<sesión>/<copia>.json`. Lo que va al lado del carril sale del número: la carpeta del pase
+// (`adhoc/<número>-pase`), el estante de copias, el permiso del guardado ajeno y el candado de la toma. La firma, los
+// registros y la cadena de retomadas son de la sesión (`sesionDelNumero`). Este archivo y adhoc-take.js son los únicos que arman la ruta de un carril o recorren `adhoc/`.
+
+const SEPARADOR_DE_COPIA = '~';
+
+function partesDelNumero(numero) {
+  const s = safeSid(numero);
+  const i = s.indexOf(SEPARADOR_DE_COPIA);
+  return i < 0 ? { sesion: s, copia: null } : { sesion: s.slice(0, i), copia: s.slice(i + 1) };
+}
+
+/** La sesión que lleva el carril de `numero` (el mismo número, si es su primer carril). */
+function sesionDelNumero(numero) {
+  return partesDelNumero(numero).sesion;
+}
+
+/** El archivo del carril de `numero`: `adhoc/<sesión>.json` para el primero, `adhoc/trabajos/<sesión>/<copia>.json` para otro. */
+function archivoDelCarril(stateDir, numero) {
+  const { sesion, copia } = partesDelNumero(numero);
+  return copia ? path.join(stateDir, 'adhoc', 'trabajos', sesion, `${copia}.json`) : path.join(stateDir, 'adhoc', `${sesion}.json`);
+}
+// el otro nombre de archivoDelCarril, para quien lo llama con un número de sesión
+const adhocPath = archivoDelCarril;
+
+/** La carpeta del pase del carril de `numero`, al lado de los carriles. */
+function carpetaDelPase(stateDir, numero) {
+  return path.join(stateDir, 'adhoc', `${safeSid(numero)}-pase`);
+}
+
+/** Las carpetas donde viven los carriles, para quien las vigila (la oficina): `adhoc`, `adhoc/trabajos` y cada sesión de adentro. */
+function carpetasQueVigilar(stateDir) {
+  const raiz = path.join(stateDir, 'adhoc');
+  const trabajos = path.join(raiz, 'trabajos');
+  const out = [raiz, trabajos];
+  let nombres = [];
+  try { nombres = fs.readdirSync(trabajos, { withFileTypes: true }); } catch (_) { /* sin segundos carriles */ }
+  for (const e of nombres) if (e.isDirectory()) out.push(path.join(trabajos, e.name));
+  return out;
+}
+
+/**
+ * Borra el archivo del carril de `numero` (y la carpeta de su sesión en `trabajos/`, si queda vacía): true si lo borró,
+ * false si no estaba. Otro error tira: quien llama decide.
+ */
+function borrarCarril(stateDir, numero) {
+  const f = archivoDelCarril(stateDir, numero);
+  try { fs.unlinkSync(f); } catch (e) {
+    if (e && e.code === 'ENOENT') return false;
+    throw e;
+  }
+  if (partesDelNumero(numero).copia) { try { fs.rmdirSync(path.dirname(f)); } catch (_) { /* quedan otros carriles de la sesión */ } }
+  return true;
+}
+
+// En Windows, `/d/x` (la forma de Git Bash) es `D:\x`, como en work-id.js
+function rutaDeWindows(p) {
+  if (process.platform !== 'win32') return String(p);
+  const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(p));
+  return m ? `${m[1].toUpperCase()}:${(m[2] || '\\').replace(/\//g, '\\')}` : String(p);
+}
+
+/** Una ruta real y su forma para comparar, la misma con que work-id.js compara rutas. */
+function comoSeCompara(p) {
+  const PR = require('./path-resolver.js');
+  const real = PR.realPath(rutaDeWindows(p));
+  return { real, clave: PR.pathKey(real) };
+}
+
+/**
+ * La copia de una ruta, sin git: la raíz de su repo (subiendo por `.git`), con `repo: true`; o, para una carpeta fuera
+ * de todo repo y si `sinRepo`, la carpeta misma. null si no hay ninguna.
+ */
+function copiaDeLaRuta(ruta, { sinRepo = false } = {}) {
+  if (!ruta) return null;
+  const raiz = require('./path-resolver.js').nearestGitFolder(rutaDeWindows(ruta));
+  if (raiz) return { ...comoSeCompara(raiz), repo: true };
+  return sinRepo ? { ...comoSeCompara(ruta), repo: false } : null;
+}
+
+/** Las 12 letras de la huella de una copia, para el número de un carril a la par. */
+function huellaDeCopia(copia) {
+  return require('crypto').createHash('sha256').update(String(copia && copia.clave)).digest('hex').slice(0, 12);
+}
+
+/**
+ * Las copias de un carril: la de su carpeta de la lista (`cwd`; sin repo, la carpeta misma) y la raíz de cada archivo de
+ * su lista. Sin `cwd` ni lista, ninguna.
+ */
+function copiasDelCarril(carril) {
+  const out = [];
+  const sumar = (c) => { if (c && !out.some((x) => x.clave === c.clave)) out.push(c); };
+  if (carril && carril.cwd) sumar(copiaDeLaRuta(carril.cwd, { sinRepo: true }));
+  for (const f of (carril && Array.isArray(carril.allowedFiles) ? carril.allowedFiles : [])) sumar(copiaDeLaRuta(f));
+  return out;
+}
+
+/** La copia que da el número de un carril a la par: la de su carpeta de la lista, o la del primer archivo de su lista. */
+function copiaPrincipal(carril) {
+  return copiasDelCarril(carril)[0] || null;
+}
+
+/**
+ * ¿La ruta (un archivo o una carpeta) es del carril? La de un repo, si la raíz de su repo es una de sus copias; la de
+ * fuera de todo repo, si cae dentro de una copia sin repo del carril (la carpeta de una lista sin repo).
+ */
+function carrilContiene(carril, ruta, copias = copiasDelCarril(carril)) {
+  if (!ruta) return false;
+  const deRepo = copiaDeLaRuta(ruta);
+  if (deRepo) return copias.some((c) => c.repo && c.clave === deRepo.clave);
+  const { clave } = comoSeCompara(ruta);
+  const PR = require('./path-resolver.js');
+  return copias.some((c) => !c.repo && PR.isInside(clave, c.clave));
+}
+
 // El arreglo rápido vence a las STALE_HOURS sin tocarse, salvo que la sesión haya anotado que espera su turno: como a
 // las ejecuciones, la espera lo protege hasta su tope (WAIT_TURN_MAX_MS). Si no, al llegar el turno pide otra firma.
-// Con `tomar`, la sesión del evento (el portón, el freno de guardar) toma antes su carril por la cadena de retomadas, si
-// no tiene uno propio (adhoc-take.js, @story-10.34): una sesión retomada con otro número sigue con su trabajo. Sólo lo
-// pide quien lee el carril de su propia sesión; una lectura de otra sesión nunca toma.
-function readAdhoc(stateDir, sessionId, { tomar = false } = {}) {
-  if (tomar) {
-    // el gancho no puede mostrar por qué no tomó: queda anotado (adhoc-take.js `anotarNegativa`) y `adhoc get` lo dice
-    try {
-      const toma = require('./adhoc-take.js');
-      const r = toma.tomarPorLaCadena(stateDir, sessionId);
-      if (r && r.motivo) toma.anotarNegativa(stateDir, sessionId, r.motivo);
-    } catch (e) {
-      appendLog(stateDir, 'adhoc.log', sessionId, { kind: 'ADHOC_TAKE_REFUSED', motivo: `la toma falló: ${String((e && e.message) || e).slice(0, 300)}` });
+function esVigente(stateDir, sesion, a) {
+  if (!a || !a.reason) return false;
+  return !(isStale(a) && !waitingTurn(stateDir, sesion));
+}
+
+/** El carril del número tal cual, si está vigente (con motivo y sin vencer), o null. No elige ni toma. */
+function carrilVigente(stateDir, numero) {
+  const a = readJson(archivoDelCarril(stateDir, numero));
+  return esVigente(stateDir, sesionDelNumero(numero), a) ? a : null;
+}
+
+/**
+ * Lee un archivo de carril: `{ carril }`, `{ falta: true }` si no está, o `{ ilegible: true }` si está y no se lee o no
+ * es un objeto.
+ */
+function leerArchivoDeCarril(f) {
+  let txt;
+  try { txt = fs.readFileSync(f, 'utf8'); } catch (e) { return e && e.code === 'ENOENT' ? { falta: true } : { ilegible: true }; }
+  let c;
+  try { c = JSON.parse(txt); } catch (_) { return { ilegible: true }; }
+  return c && typeof c === 'object' && !Array.isArray(c) ? { carril: c } : { ilegible: true };
+}
+
+/**
+ * Los carriles que lleva la sesión: `{ carriles: [{ numero, archivo, carril, vigente }], ilegibles }`, primero el de su
+ * número y después los de `trabajos/<sesión>/`. Sin `todos`, sólo los vigentes. `ilegibles`: las rutas que no se pudieron
+ * leer (un carril roto, o la carpeta de sus carriles), que no son «no lleva».
+ */
+function carrilesQueLleva(stateDir, sesion, { todos = false } = {}) {
+  const s = sesionDelNumero(sesion);
+  const carriles = [];
+  const ilegibles = [];
+  const sumar = (numero, archivo) => {
+    const r = leerArchivoDeCarril(archivo);
+    if (r.falta) return;
+    if (r.ilegible) { ilegibles.push(archivo); return; }
+    const vigente = esVigente(stateDir, s, r.carril);
+    if (todos || vigente) carriles.push({ numero, archivo, carril: r.carril, vigente });
+  };
+  sumar(s, archivoDelCarril(stateDir, s));
+  const dir = path.join(stateDir, 'adhoc', 'trabajos', s);
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir).sort(); } catch (e) { if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) ilegibles.push(dir); }
+  for (const n of nombres) if (n.endsWith('.json')) sumar(`${s}${SEPARADOR_DE_COPIA}${n.slice(0, -'.json'.length)}`, path.join(dir, n));
+  return { carriles, ilegibles };
+}
+
+/**
+ * Todos los carriles en disco, de todas las sesiones: `{ carriles: [{ sesion, numero, archivo, carril, vigente }],
+ * ilegibles, problema }`, crudos (también los vencidos). `ilegibles`: los carriles rotos y las carpetas que no se
+ * pudieron listar; `problema`, el texto de las carpetas que no se pudieron listar. Lo que no se lee no es «no hay».
+ */
+function todosLosCarriles(stateDir) {
+  const raiz = path.join(stateDir, 'adhoc');
+  const carriles = [];
+  const ilegibles = [];
+  const carpetas = [];
+  const listar = (dir) => {
+    try { return fs.readdirSync(dir).sort(); } catch (e) {
+      if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return [];
+      ilegibles.push(dir);
+      carpetas.push(`${dir} (${(e && e.code) || (e && e.message) || e})`);
+      return [];
+    }
+  };
+  const sumar = (sesion, numero, archivo) => {
+    const r = leerArchivoDeCarril(archivo);
+    if (r.falta) return;
+    if (r.ilegible) { ilegibles.push(archivo); return; }
+    carriles.push({ sesion, numero, archivo, carril: r.carril, vigente: esVigente(stateDir, sesion, r.carril) });
+  };
+  for (const n of listar(raiz)) {
+    if (!n.endsWith('.json')) continue;
+    const s = n.slice(0, -'.json'.length);
+    sumar(s, s, path.join(raiz, n));
+  }
+  const trabajos = path.join(raiz, 'trabajos');
+  for (const s of listar(trabajos)) {
+    const dir = path.join(trabajos, s);
+    try { if (!fs.statSync(dir).isDirectory()) continue; } catch (_) { continue; }
+    for (const n of listar(dir)) if (n.endsWith('.json')) sumar(s, `${s}${SEPARADOR_DE_COPIA}${n.slice(0, -'.json'.length)}`, path.join(dir, n));
+  }
+  return { carriles, ilegibles, problema: carpetas.length ? `no pude leer la carpeta de los carriles: ${carpetas.join(', ')}` : null };
+}
+
+/**
+ * El carril de la sesión que corresponde: `{ numero, archivo, carril }`, `{ problema }` o null (no lleva ninguno).
+ * - un solo carril: ése, mire lo que mire (lo de siempre);
+ * - dos o más, con `archivo` o `cwd`: el carril cuyas copias los contienen. De ninguno, o de dos, es un problema (si uno
+ *   de los dos es el primero, gana el primero: el otro es un sobrante). Nunca cae a otro carril;
+ * - dos o más, sin nada: un problema, salvo `paraMostrar` (sólo para mostrar, nunca para escribir): el más reciente.
+ */
+function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMostrar = false } = {}) {
+  const s = sesionDelNumero(sesion);
+  const { carriles } = carrilesQueLleva(stateDir, s);
+  if (!carriles.length) return null;
+  const elegido = ({ numero, archivo: f, carril }) => ({ numero, archivo: f, carril });
+  if (carriles.length === 1) return elegido(carriles[0]);
+  const n = carriles.length;
+  const ruta = archivo || cwd;
+  if (ruta) {
+    const son = carriles.filter((c) => carrilContiene(c.carril, ruta));
+    if (son.length === 1) return elegido(son[0]);
+    const primero = son.find((c) => c.numero === s);
+    if (primero) return elegido(primero);
+    if (!paraMostrar) {
+      return { problema: `esta sesión lleva ${n} caminos cortos y ${ruta} ${son.length ? 'es de más de uno' : 'no es de ninguno'}: corré el comando desde la copia del que querés, o con --repo` };
     }
   }
-  const a = readJson(adhocPath(stateDir, sessionId));
-  if (!a || !a.reason) return null;
-  if (isStale(a) && !waitingTurn(stateDir, sessionId)) return null;
-  return a;
+  if (paraMostrar) {
+    const hora = (c) => Date.parse(c.carril.lastTouch || c.carril.declaredAt || '') || 0;
+    return elegido([...carriles].sort((x, y) => hora(y) - hora(x))[0]);
+  }
+  return { problema: `llevás ${n} caminos cortos: decí cuál (corré el comando desde la copia del que querés, o con --repo)` };
+}
+
+/**
+ * El carril de la sesión en la copia de `carpeta`, estricta: `{ numero, carril }` con el que lleva en esa copia, o el
+ * número que tendría uno nuevo ahí (`carril: null`): el de la sesión si su primer lugar está libre, si no
+ * `<sesión>~<copia>`. Nunca «el único que hay».
+ */
+function carrilDeLaCopia(stateDir, sesion, carpeta) {
+  const s = sesionDelNumero(sesion);
+  const { carriles } = carrilesQueLleva(stateDir, s);
+  const son = carriles.filter((c) => carrilContiene(c.carril, carpeta));
+  const hit = son.find((c) => c.numero === s) || son[0];
+  if (hit) return { numero: hit.numero, carril: hit.carril };
+  if (!carriles.some((c) => c.numero === s)) return { numero: s, carril: null };
+  return { numero: `${s}${SEPARADOR_DE_COPIA}${huellaDeCopia(copiaDeLaRuta(carpeta, { sinRepo: true }))}`, carril: null };
+}
+
+/**
+ * El carril al que escribe quien eligió por `archivo` o `cwd`: un número de carril va tal cual; uno de sesión, el carril
+ * que corresponde (carrilDeLaSesion). `{ numero, carril }`, `{ problema }` o null.
+ */
+function carrilParaEscribir(stateDir, numero, { archivo = null, cwd = null } = {}) {
+  if (partesDelNumero(numero).copia) {
+    const carril = carrilVigente(stateDir, numero);
+    return carril ? { numero: safeSid(numero), carril } : null;
+  }
+  return carrilDeLaSesion(stateDir, numero, { archivo, cwd });
+}
+
+// Con `tomar`, la sesión del evento (el portón, el freno de guardar) toma antes por la cadena de retomadas los carriles
+// de su trabajo (adhoc-take.js, @story-10.34): una sesión retomada con otro número sigue con su trabajo. Sólo lo pide
+// quien lee el carril de su propia sesión; una lectura de otra sesión nunca toma.
+function tomarAntesDeLeer(stateDir, numero) {
+  const sesion = sesionDelNumero(numero);
+  // el gancho no puede mostrar por qué no tomó: queda anotado (adhoc-take.js `anotarNegativa`) y `adhoc get` lo dice
+  try {
+    const toma = require('./adhoc-take.js');
+    const r = toma.tomarPorLaCadena(stateDir, sesion);
+    if (r && r.motivo) toma.anotarNegativa(stateDir, sesion, r.motivo);
+  } catch (e) {
+    appendLog(stateDir, 'adhoc.log', sesion, { kind: 'ADHOC_TAKE_REFUSED', motivo: `la toma falló: ${String((e && e.message) || e).slice(0, 300)}` });
+  }
+}
+
+/**
+ * El carril vigente del número, o null. Un número de carril se lee tal cual. Uno de sesión: con `archivo` o `cwd`, el
+ * carril de la sesión que corresponde (carrilDeLaSesion); sin ellos, el primero de la sesión, salvo que lleve dos o más:
+ * entonces null, porque no se adivina. Quien relee para reescribir toma el número de carrilDeLaSesion.
+ */
+function readAdhoc(stateDir, numero, { tomar = false, cwd = null, archivo = null } = {}) {
+  if (tomar) tomarAntesDeLeer(stateDir, numero);
+  const { sesion, copia } = partesDelNumero(numero);
+  if (!copia) {
+    if (archivo || cwd) {
+      const el = carrilDeLaSesion(stateDir, sesion, { archivo, cwd });
+      return el && el.numero ? el.carril : null;
+    }
+    if (carrilesQueLleva(stateDir, sesion).carriles.length > 1) return null;
+  }
+  return carrilVigente(stateDir, numero);
 }
 
 // La declaración del arreglo rápido abre el portón sólo con su firma: el renglón `adhoc-lane-signed` que deja
@@ -160,12 +432,15 @@ function readAdhoc(stateDir, sessionId, { tomar = false } = {}) {
 const FIRMA_ADHOC_MARGEN_MS = 2 * 60 * 1000;
 const GATES_COLA_BYTES = 4 * 1024 * 1024;
 
-function adhocFirmado(stateDir, sessionId, adhoc) {
-  return firmaDelAdhoc(stateDir, sessionId, adhoc).ok ? adhoc : null;
+function adhocFirmado(stateDir, numero, adhoc) {
+  return firmaDelAdhoc(stateDir, numero, adhoc).ok ? adhoc : null;
 }
 
-/** `{ ok: true }`, o `{ ok: false, motivo }` con lo que le falta a la declaración para abrir el portón. */
-function firmaDelAdhoc(stateDir, sessionId, adhoc) {
+/**
+ * `{ ok: true }`, o `{ ok: false, motivo }` con lo que le falta a la declaración para abrir el portón. La firma es de la
+ * sesión: el renglón nombra a la sesión del número.
+ */
+function firmaDelAdhoc(stateDir, numero, adhoc) {
   if (!adhoc) return { ok: false, motivo: null };
   const hasta = Date.parse(adhoc.firmadaEn || '');
   if (Number.isNaN(hasta)) return { ok: false, motivo: 'no trae la hora de su firma (no la escribió `marker.js adhoc set`)' };
@@ -184,7 +459,7 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
   // un carril tomado (adhoc-take.js, @story-10.34) conserva la firma que dio el dueño: su renglón nombra a la sesión que
   // lo pidió, y el carril dice de qué sesiones viene. Esos campos los escribe sólo la toma, por la cadena de retomadas o
   // por la clave del trabajo
-  const sesiones = new Set([String(sessionId), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
+  const sesiones = new Set([sesionDelNumero(numero), ...[adhoc.adoptedFrom, ...(Array.isArray(adhoc.sesionesAnteriores) ? adhoc.sesionesAnteriores : [])]
     .filter((s) => typeof s === 'string' && s).map((s) => s.replace(/[/\\]/g, '_'))]);
   for (const linea of txt.split('\n')) {
     if (!linea.includes('adhoc-lane')) continue;
@@ -200,9 +475,9 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
   return { ok: false, motivo: 'no está el renglón de su firma (adhoc-lane-signed de esta sesión, a esa hora) en el registro' };
 }
 
-/** Escritura atómica del ad-hoc (tmp + rename). Devuelve el objeto escrito. */
-function writeAdhoc(stateDir, sessionId, obj) {
-  const file = adhocPath(stateDir, sessionId);
+/** Escritura atómica del carril de `numero` (tmp + rename). Devuelve el objeto escrito. */
+function writeAdhoc(stateDir, numero, obj) {
+  const file = archivoDelCarril(stateDir, numero);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
@@ -211,28 +486,35 @@ function writeAdhoc(stateDir, sessionId, obj) {
 }
 
 /**
- * Anota en el carril de la sesión que se lanzó un pase sobre el cambio de `huella` (`paseLanzado: { huella, at }`) y
- * devuelve lo anotado, o null sin carril. Sobre la misma huella conserva la hora: pedir los args otra vez para repetir
- * una lente no vence lo que midieron las demás. Lo anotan los dos lanzadores (`marker.js freeze-adversarial --adhoc` y
- * workflow-lite.js); `juntar` (adversarial-verdict.js) compara contra esto, no contra la huella que trae un resultado.
+ * Anota en el carril que se lanzó un pase sobre el cambio de `huella` (`paseLanzado: { huella, at }`) y devuelve lo
+ * anotado, o null sin carril. Con dos carriles en la sesión, elige por `cwd` (por defecto, la carpeta del proceso).
+ * Sobre la misma huella conserva la hora: pedir los args otra vez para repetir una lente no vence lo que midieron las
+ * demás. Lo anotan los dos lanzadores (`marker.js freeze-adversarial --adhoc` y workflow-lite.js); `juntar`
+ * (adversarial-verdict.js) compara contra esto, no contra la huella que trae un resultado.
  */
-function anotarPaseLanzado(stateDir, sessionId, huella, ahora = new Date().toISOString()) {
-  const a = readAdhoc(stateDir, sessionId);
-  if (!a) return null;
+function anotarPaseLanzado(stateDir, numero, huella, ahora = new Date().toISOString(), { cwd = process.cwd() } = {}) {
+  const el = carrilParaEscribir(stateDir, numero, { cwd });
+  if (!el || !el.numero) return null;
+  const a = el.carril;
   if (a.paseLanzado && a.paseLanzado.huella === huella) return a.paseLanzado;
   const paseLanzado = { huella, at: ahora };
   // lanzar el pase renueva el carril, como editar uno de sus archivos (T-1562)
-  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado, lastTouch: ahora });
+  writeAdhoc(stateDir, el.numero, { ...a, paseLanzado, lastTouch: ahora });
   return paseLanzado;
 }
 
-/** Registra un archivo editado bajo el ad-hoc de la sesión (lo llama on-edit.js en PostToolUse). */
-function recordAdhocFile(stateDir, sessionId, filePath) {
-  const a = readAdhoc(stateDir, sessionId);
-  if (!a) return null;
+/**
+ * Registra un archivo editado en el cupo del carril que lo contiene (lo llama on-edit.js en PostToolUse). Con dos
+ * carriles en la sesión y un archivo de ninguno, no suma al cupo de ninguno: anotarRutaDelCarril lo anota como ruta
+ * ajena en cada uno.
+ */
+function recordAdhocFile(stateDir, numero, filePath) {
+  const el = carrilParaEscribir(stateDir, numero, { archivo: String(filePath) });
+  if (!el || !el.numero) return null;
+  const a = el.carril;
   const files = Array.isArray(a.files) ? a.files : [];
   if (!files.some((f) => gate.sameFile(f, filePath))) files.push(String(filePath));
-  return writeAdhoc(stateDir, sessionId, { ...a, files, lastTouch: new Date().toISOString() });
+  return writeAdhoc(stateDir, el.numero, { ...a, files, lastTouch: new Date().toISOString() });
 }
 
 /**
@@ -710,18 +992,32 @@ function riesgoDeLaRutaYSuReal(abs, repo, { carril = null } = {}) {
  * Anota una ruta escrita por el carril de la sesión (lo llama on-edit.js en PostToolUse, en cualquier repo y sea código
  * o no): la suma a `rutas`, trae la base de su repo al primer toque (lib/adhoc-base.js) y, si la ruta es de riesgo alto
  * (lib/risk-paths.js), marca el carril con la regla y el archivo. El cupo (`files`) no cambia. Devuelve
- * `{ adhoc, avisos }`, o null sin carril. Lo que no se puede leer sigue y avisa.
+ * `{ adhoc, avisos }`, o null sin carril. Lo que no se puede leer sigue y avisa. El carril es el que contiene la ruta;
+ * con dos carriles en la sesión y una ruta de ninguno, queda anotada como ruta ajena en cada uno (sin base ni marca),
+ * así el freno de guardar de cada uno ve lo que se escribió en otro repo.
  */
-function anotarRutaDelCarril(stateDir, sessionId, filePath) {
-  const a = readAdhoc(stateDir, sessionId);
-  if (!a) return null;
+function anotarRutaDelCarril(stateDir, numero, filePath) {
+  const abs = String(filePath);
+  const el = carrilParaEscribir(stateDir, numero, { archivo: abs });
+  if (!el) return null;
+  const sumarRuta = (c) => {
+    const rutas = Array.isArray(c.rutas) ? [...c.rutas] : [];
+    if (!rutas.some((f) => gate.sameFile(f, abs))) rutas.push(abs);
+    return rutas;
+  };
+  if (!el.numero) {
+    let ultimo = null;
+    for (const c of carrilesQueLleva(stateDir, numero).carriles) {
+      ultimo = writeAdhoc(stateDir, c.numero, { ...c.carril, rutas: sumarRuta(c.carril), lastTouch: new Date().toISOString() });
+    }
+    return ultimo ? { adhoc: ultimo, avisos: [] } : null;
+  }
+  const a = el.carril;
+  const sessionId = sesionDelNumero(el.numero);
   const base = require('./adhoc-base.js');
   const avisos = [];
-  const abs = String(filePath);
   let nuevo = { ...a };
-  const rutas = Array.isArray(a.rutas) ? [...a.rutas] : [];
-  if (!rutas.some((f) => gate.sameFile(f, abs))) rutas.push(abs);
-  nuevo.rutas = rutas;
+  nuevo.rutas = sumarRuta(a);
   const repo = base.raizDe(abs);
   // con lista, una edición en un repo que no es de la lista (la otra copia del mismo trabajo) queda anotada, y es la
   // prueba de que se escribió con el carril abierto, pero no suma su repo al carril ni lo marca: al guardar ahí, se
@@ -729,7 +1025,7 @@ function anotarRutaDelCarril(stateDir, sessionId, filePath) {
   const deLaLista = repo ? base.reposDeLaLista(nuevo) : null;
   if (deLaLista && deLaLista.repos.length && !deLaLista.repos.some((r) => base.mismoRepo(r, repo))) {
     nuevo.lastTouch = new Date().toISOString();
-    writeAdhoc(stateDir, sessionId, nuevo);
+    writeAdhoc(stateDir, el.numero, nuevo);
     return { adhoc: nuevo, avisos };
   }
   if (repo) {
@@ -747,7 +1043,7 @@ function anotarRutaDelCarril(stateDir, sessionId, filePath) {
     if (r && r.value) nuevo.riesgoAlto = { regla: r.rule, archivo: abs, motivo: r.reason, ts: new Date().toISOString() };
   }
   nuevo.lastTouch = new Date().toISOString();
-  writeAdhoc(stateDir, sessionId, nuevo);
+  writeAdhoc(stateDir, el.numero, nuevo);
   for (const aviso of avisos) appendLog(stateDir, 'gates.log', sessionId, { name: 'adhoc-base', status: 'warn', file: abs, reason: aviso });
   return { adhoc: nuevo, avisos };
 }
@@ -1169,6 +1465,22 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
       return { verdict, message: or.cartel(p), ctx: { filePath: abs, perdida: p, via } };
     }
   }
+  // el carril de la sesión: primero la toma por la cadena, una vez, y después el que contiene el archivo. Con dos
+  // carriles y un archivo de ninguno, se evalúa contra cada uno y gana el más estricto: si la lista de cualquiera lo
+  // frena, frena (@story-10.34 B4)
+  tomarAntesDeLeer(stateDir, sessionId);
+  const elegido = carrilDeLaSesion(stateDir, sessionId, { archivo: abs });
+  const numeros = !elegido ? [] : elegido.problema ? carrilesQueLleva(stateDir, sessionId).carriles.map((c) => c.numero) : [elegido.numero];
+  let res = null;
+  for (const numero of numeros.length ? numeros : [null]) {
+    res = evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installedRoots, grupoDeps, toolInput });
+    if (res.verdict.action === 'block') return res;
+  }
+  return res;
+}
+
+/** El portón para el archivo `abs` con el carril de `numero` (o sin carril, con null). */
+function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installedRoots, grupoDeps, toolInput }) {
   // repoContext se llama hasta tres veces: lo que no pudo mirar queda en UN renglón de gates.log por llamada a evaluate
   const fallos = new Set();
   const contextoDelRepo = (p) => {
@@ -1184,8 +1496,8 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const realFilePath = constanciaDelMismoArchivo(abs, [cwd || process.cwd()]) || installedTree.realPath(abs);
   const realStateDir = installedTree.realPath(stateDir);
   const marker = readMarker(stateDir, sessionId);
-  const declarado = readAdhoc(stateDir, sessionId, { tomar: true });
-  const firma = firmaDelAdhoc(stateDir, sessionId, declarado);
+  const declarado = numero ? carrilVigente(stateDir, numero) : null;
+  const firma = firmaDelAdhoc(stateDir, numero || sessionId, declarado);
   // un carril sin un número que se pueda leer se mide con el tope de la organización, no con el de fábrica: se lee sólo
   // en ese caso, así una edición común no paga la lectura
   const conCupo = firma.ok && declarado && gate.cupoDelCarril(declarado, null) === null
@@ -1272,7 +1584,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   }
 
   anotarFallos();
-  const ctx = { filePath: abs, marker, adhoc, repo, via };
+  const ctx = { filePath: abs, marker, adhoc, repo, via, numero };
   // el choque de un merge en las exenciones en vivo se cierra con la unión de los renglones firmados de las dos puntas,
   // y con nada más (T-508): lib/waiver-merge-union.js. `toolInput`: la entrada de la herramienta, para saber qué deja
   if (verdict.action === 'block' && verdict.kind === 'runtime-waivers' && toolInput && typeof toolInput === 'object') {
@@ -1330,4 +1642,7 @@ module.exports = {
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
+  // el almacén del camino corto (@story-10.34 B4)
+  sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,
+  carrilDeLaSesion, carrilDeLaCopia, copiasDelCarril, copiaPrincipal, carrilContiene, huellaDeCopia, SEPARADOR_DE_COPIA,
 };

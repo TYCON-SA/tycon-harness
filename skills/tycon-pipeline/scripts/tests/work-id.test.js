@@ -473,8 +473,12 @@ test('CarrilDeHoy_SeLeeIgual_YElPrimeroNoSeMuda (@story-10.34 @ac-12 @ac-13 T32)
     const archivo2 = io.archivoDelCarril(state, otra.numero);
     assert.strictEqual(archivo2, path.join(state, 'adhoc', 'trabajos', S, `${m[2]}.json`));
     assert.strictEqual(io.carpetaDelPase(state, otra.numero), path.join(state, 'adhoc', `${otra.numero}-pase`));
-    const estante = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js')).estanteDe(state, otra.numero);
-    assert.strictEqual(estante, path.join(state, 'adhoc-shelf', `${otra.numero}.json`));
+    // el estante sale del número (adhoc-base.js cambia el `~` por `_`): es otro archivo que el de la sesión, y ninguna
+    // sesión de verdad (un uuid) se llama así
+    const { estanteDe } = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+    const estante = estanteDe(state, otra.numero);
+    assert.strictEqual(estante, path.join(state, 'adhoc-shelf', `${S}_${m[2]}.json`));
+    assert.notStrictEqual(estante, estanteDe(state, S));
     // quien recorre adhoc/ con el filtro de hoy (sólo `.json`, sin bajar a subcarpetas) no los ve como una sesión
     fs.mkdirSync(path.dirname(archivo2), { recursive: true });
     fs.writeFileSync(archivo2, JSON.stringify({ reason: 'el segundo carril de S', cwd: b }));
