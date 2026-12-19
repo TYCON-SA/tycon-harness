@@ -745,6 +745,75 @@ test('T23 Topics_ListaDeControles_CadaUnoLaSuya @T-899', (t) => {
   assert.ok(T().archivosDeControles(d).has('lib/freno.js'));
 });
 
+/** Cuántas veces se mira en el disco (sin leerlo) cada archivo de `d` mientras corre `hacer`. */
+function miradasDe(d, hacer) {
+  const veces = {};
+  const mirar = fs.statSync;
+  fs.statSync = function (f, ...r) {
+    const rel = path.relative(d, String(f)).split(path.sep).join('/');
+    // la mirada que arma el sello de un archivo es la única de esta lista que pide la fecha en nanosegundos
+    if (!rel.startsWith('..') && r[0] && r[0].bigint) veces[rel] = (veces[rel] || 0) + 1;
+    return mirar.call(this, f, ...r);
+  };
+  try { hacer(); } finally { fs.statSync = mirar; }
+  return veces;
+}
+const enUnaDecision = (fn) => require(path.join(SCRIPTS, 'lib', 'bash-gate-decision-memo.js')).unaDecision(fn);
+
+// 🔴 Falla con: los archivos de control mirados otra vez en cada pregunta de riesgo. Un comando que corre una suite larga
+// miraba 1.922 veces los 504 archivos de control: 968.688 miradas, que acercaban el freno a su plazo.
+test('T25 Topics_ListaDeControles_UnaMiradaPorDecision @T-1698', (t) => {
+  const d = conConstancia(t);
+  const { riesgoDeArchivos } = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  const preguntar = () => { for (let i = 0; i < 20; i++) assert.strictEqual(riesgoDeArchivos([`guias/${i}.md`], { repo: d }).value, false); };
+  for (const cual of ['la primera decisión, que arma la lista', 'la siguiente, que la recibe armada']) {
+    const veces = miradasDe(d, () => enUnaDecision(preguntar));
+    for (const f of [CONSTANCIA, 'lib/freno.js', 'lib/uno.js']) assert.strictEqual(veces[f], 1, `${cual}: ${f}: ${JSON.stringify(veces)}`);
+    assert.ok(Object.values(veces).every((n) => n === 1), `${cual}: ${JSON.stringify(veces)}`);
+  }
+});
+
+// 🔴 Falla con: lo mirado en una decisión usado en la siguiente, también si la primera terminó en error: un guion de control
+// que cambia entre dos comandos no se vería en el segundo, y lo que empezó a cargar pasaría por riesgo bajo.
+test('T26 Topics_ListaDeControles_LaDecisionSiguienteVeElCambio @T-1698', (t) => {
+  const d = conConstancia(t);
+  const tiene = (rel) => enUnaDecision(() => [1, 2].map(() => T().archivosDeControles(d).has(rel)));
+  assert.deepStrictEqual(tiene('lib/dos.js'), [false, false]);
+  escribir(d, 'lib/freno.js', "require('./uno.js');\nrequire('./dos.js');\n");
+  assert.deepStrictEqual(tiene('lib/dos.js'), [true, true], 'un guion que cambió entre dos decisiones');
+  assert.throws(() => enUnaDecision(() => { T().archivosDeControles(d); throw new Error('cae'); }), /cae/);
+  fs.rmSync(path.join(d, 'lib/dos.js'));
+  assert.deepStrictEqual(tiene('lib/dos.js'), [false, false], 'uno que se borró después de una decisión que terminó en error');
+  // cada pregunta de una decisión recibe su copia
+  enUnaDecision(() => { T().archivosDeControles(d).clear(); assert.ok(T().archivosDeControles(d).has('lib/freno.js')); });
+});
+
+// 🔴 Falla con: una respuesta a medias recordada por el resto de la decisión: una lista armada con una lectura que falló de
+// pasada, o «este repo no tiene constancia» cuando no se la pudo ver. Las preguntas que siguen darían riesgo bajo.
+test('T27 Topics_ListaDeControles_LoIncompletoNoSeRecuerdaEnLaDecision @T-1698', (t) => {
+  const d = conConstancia(t);
+  const leer = fs.readFileSync;
+  let falta = 1;
+  fs.readFileSync = function (f, ...r) {
+    if (falta && String(f) === path.join(d, 'lib/freno.js')) { falta -= 1; throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' }); }
+    return leer.call(this, f, ...r);
+  };
+  try {
+    enUnaDecision(() => {
+      assert.ok(!T().archivosDeControles(d).has('lib/uno.js'), 'la lectura tiene que haber fallado');
+      assert.ok(T().archivosDeControles(d).has('lib/uno.js'), 'la pregunta siguiente vuelve a leer');
+    });
+  } finally { fs.readFileSync = leer; }
+  const sin = tmp(t, 'sin-constancia-');
+  enUnaDecision(() => {
+    assert.strictEqual(T().archivosDeControles(sin), null);
+    escribir(sin, CONSTANCIA, JSON.stringify({ controls: [{ script: 'lib/freno.js' }] }));
+    assert.ok(T().archivosDeControles(sin).has('lib/freno.js'), '«no tiene constancia» no se recuerda');
+  });
+  escribir(sin, CONSTANCIA, '{"x":1}');
+  enUnaDecision(() => { for (const _ of [1, 2]) assert.throws(() => T().archivosDeControles(sin), /no tiene «controls»/, 'una constancia rota tira siempre'); });
+});
+
 // ── no-regresión ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: algo de la corrida, del camino corto o de los ganchos que carga topics.js (lo nuevo entra apagado). Lo
