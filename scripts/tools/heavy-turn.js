@@ -503,7 +503,7 @@ const queueText = (q) => `${q.length === 1 ? 'espera' : 'esperan'} ${q.map((w) =
 function suspendedHere({ home, env, arnes, now, note = true, cwd, detail } = {}) {
   try {
     if (path.resolve(home || '') !== path.resolve(require('os').homedir())) return null;
-    const S = require(path.join(__dirname, '..', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).modo;
     const r = S.rigeAqui({ env, home, arnes, ahora: new Date(now || Date.now()), ...(cwd ? { cwd } : {}) });
     if (r && note) S.anotarSalteado({ freno: 'turno-pesado', home, ...(cwd ? { cwd } : {}), ...(detail ? { detalle: detail } : {}) });
     return r;

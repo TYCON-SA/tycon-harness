@@ -95,7 +95,7 @@ test('T3 AdhocSet_ForSession_RelativeFromDestinationFolder @story-8.276 @ac-4', 
   assert.strictEqual(ow.carpetaDelPedido({ palabras: palabras('ses-coord'), cwd: E.ajena, casa: E.home, sesion: 'ses-coord' }), E.ajena);
 });
 
-test('T4 AdhocSet_ForSession_UnknownFolder_Exit2 @story-8.276 @ac-5', () => {
+test('T4 AdhocSet_ForSession_UnknownFolder_Exit2 @story-8.276 @ac-5 @story-10.34 @ac-3', () => {
   const E = entorno();
   // sin transcripción, con dos, o sin cwd (una sesión de Codex, por ejemplo)
   E.transcripcion('ses-dos', [{ type: 'user', cwd: E.destino }]);
@@ -137,7 +137,7 @@ test('T5 AdhocSet_AbsoluteOrOwnSession_AsToday @story-8.276 @ac-6 @ac-7', () => 
   assert.match(fuera.stderr, SIN_REPO);
 });
 
-test('T6 AdhocSet_TerminalForSession_AnchorsInSessionFolder', () => {
+test('T6 AdhocSet_TerminalForSession_AnchorsInSessionFolder @story-10.34 @ac-1', () => {
   const E = entorno();
   E.transcripcion('ses-d', [{ type: 'user', cwd: E.destino }]);
   // la terminal de la persona, sin sesión propia, parada en otra carpeta: la lista cae en la carpeta de la sesión destino

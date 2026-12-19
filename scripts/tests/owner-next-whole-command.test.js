@@ -88,6 +88,8 @@ test('T3 Terminal_ConservaElRepoDelPedido (T-879)', () => {
 
 test('T4 Delegada_RepoConLaCasa_SeResuelveContraLaCasa (T-879)', () => {
   const E = escenario();
+  // la copia existe en la casa: una carpeta que no existe no la abre el guion, y el cuadro tampoco la ofrece (10.34)
+  fs.mkdirSync(path.join(E.casa, 'copia-de-trabajo'), { recursive: true });
   const fila = { ...E.fila, comando: E.comando.replace(`--repo ${E.copia}`, '--repo ~/copia-de-trabajo') };
   const v = sl.viaQueAnda(fila, { casa: E.casa, sesion: 'ses-coord', nombre: 'Loustau', delegacion: () => ({ ok: true }) });
   const w = ow.canonica(ultimaLinea(v.texto));

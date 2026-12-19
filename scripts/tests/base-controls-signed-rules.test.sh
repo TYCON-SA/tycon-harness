@@ -233,7 +233,7 @@ done
 # `optional`). Todo lo que cargan las dos, con lo que cargan ellas, son ~250 archivos; firmar cada uno no se sostiene,
 # así que la lista es la de los que deciden el click (revisión de la fila 283, S1 y S2, y la de Fable del 27/11).
 # 🔴 mutación: sin la marca, un cambio en state-dir.js que muda dónde se anotan los clicks entra sin constancia
-DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harness/tycon-home.js scripts/lib/approver.js scripts/lib/machine-id.js scripts/lib/file-zones.js scripts/lib/claude-versions.js scripts/lib/harness-sign.js skills/tycon-pipeline/scripts/lib/critical-waivers.js skills/tycon-pipeline/scripts/lib/marker-command.js scripts/lib/git-bash.js skills/tycon-pipeline/scripts/lib/autonomy-decision.js scripts/lib/hook-ask.js scripts/lib/renames.json scripts/lib/delegation-routing.js scripts/lib/ci-bypass.js scripts/lib/external-pr.js"
+DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harness/tycon-home.js scripts/lib/approver.js scripts/lib/machine-id.js scripts/lib/file-zones.js scripts/lib/claude-versions.js scripts/lib/harness-sign.js skills/tycon-pipeline/scripts/lib/critical-waivers.js skills/tycon-pipeline/scripts/lib/marker-command.js scripts/lib/git-bash.js skills/tycon-pipeline/scripts/lib/autonomy-decision.js scripts/lib/hook-ask.js scripts/lib/renames.json scripts/lib/delegation-routing.js scripts/lib/ci-bypass.js scripts/lib/external-pr.js scripts/lib/who-signs.js"
 # Cada carga directa de las dos bibliotecas tiene que estar marcada o en esta lista: una carga nueva da rojo hasta que
 # alguien decide si firma. SIN_MARCA_DECIDIDO: deciden algo del click y quedan sin marca por su costo en firmas: son las
 # dos que más cambian (unos 40 cambios por mes entre las dos). Decisión del dueño del 27/11: se marcan las tres que menos
@@ -285,11 +285,13 @@ for p in ${DECIDEN_CLICK}; do
   case "${p}" in *.json) ;; *) [ -f "${ROOT}/${p}" ] && ok "T115c …y ${p} existe" || no "T115c ${p} no existe: la marca no protege nada" ;; esac
 done
 # la lista no se queda vieja sin que se note: cada biblioteca la carga todavía alguna de las dos (dónde vive el estado,
-# a través de state-dir.js)
+# a través de state-dir.js; el desvío a la coordinadora, a través del lugar único de quién firma, who-signs.js)
 for p in ${DECIDEN_CLICK}; do
   case "${p}" in *.json) continue ;; esac
   if printf '%s\n' ${CARGAS} | grep -xF "${p}" >/dev/null \
-     || { [ "${p}" = scripts/setup/harness/tycon-home.js ] && grep -q "'setup', 'harness', 'tycon-home.js'" "${ROOT}/skills/tycon-pipeline/scripts/lib/state-dir.js"; }; then
+     || { [ "${p}" = scripts/setup/harness/tycon-home.js ] && grep -q "'setup', 'harness', 'tycon-home.js'" "${ROOT}/skills/tycon-pipeline/scripts/lib/state-dir.js"; } \
+     || { [ "${p}" = scripts/lib/delegation-routing.js ] && printf '%s\n' ${CARGAS} | grep -xF scripts/lib/who-signs.js >/dev/null \
+          && grep -q "require('./delegation-routing.js')" "${ROOT}/scripts/lib/who-signs.js"; }; then
     ok "T115c ${p} lo carga una biblioteca del click"
   else no "T115c ${p} ya no lo carga owner-approvals.js ni owner-window.js: sacalo de la lista o mirá quién decide ahora"; fi
 done

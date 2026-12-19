@@ -993,6 +993,29 @@ function doorAdmits(row, f) {
 // la historia de una ficha de la puerta de los pendientes: el último renglón «historia <id>» de su nota, que la puerta
 // escribe al final
 const DOOR_STORY = /^historia (\S+)$/;
+// una nota de la oficina en una ficha de la puerta, como la escribe doorNote
+const OFFICE_NOTE = /^\[nota \d\d\/\d\d \d\d:\d\d, oficina\] /;
+
+// los pedidos de la clave de un «sin-declarar»: «sin-declarar:repo-a#901,repo-b#77»; null si la clave es de otro hecho
+const UNDECLARED = 'sin-declarar:';
+const undeclaredPrs = (clave) => (typeof clave === 'string' && clave.startsWith(UNDECLARED) ? clave.slice(UNDECLARED.length).split(',').filter(Boolean) : null);
+/**
+ * ¿La fila ya sabe de este «sin-declarar»? Cada máquina arma la clave con los pedidos que ella recuerda de la fila, así
+ * que el mismo hecho llega al sitio con claves distintas («#3003» de una, «#3001,#3003» de otra). Comparadas enteras, cada
+ * foto de una máquina deshacía la de la otra y la fila se reescribía sin fin (T-1633). Lo ya dicho son los pedidos del
+ * último «sin-declarar» de la fila: un hecho que no trae ninguno nuevo no la mueve.
+ */
+function alreadyUndeclared(r, f) {
+  const antes = undeclaredPrs(r.ultimoHecho && r.ultimoHecho.clave);
+  const ahora = f.tipo === 'sin-declarar' ? undeclaredPrs(f.clave) : null;
+  return !!antes && !!ahora && ahora.every((p) => antes.includes(p));
+}
+/** La clave que queda en la fila: la del hecho, y en un «sin-declarar» que sigue a otro, los pedidos de los dos. */
+function factKey(r, f) {
+  const antes = undeclaredPrs(r.ultimoHecho && r.ultimoHecho.clave);
+  const ahora = f.tipo === 'sin-declarar' ? undeclaredPrs(f.clave) : null;
+  return antes && ahora ? `${UNDECLARED}${[...new Set([...antes, ...ahora])].sort().join(',')}` : f.clave;
+}
 /**
  * La nota de una ficha de la puerta de los pendientes con el aviso de un hecho como una nota más, firmada por la oficina,
  * antes de la historia: el detalle, las notas de antes y la historia siguen (T-1616). Pisar la nota desataba la ficha
@@ -1004,7 +1027,10 @@ function doorNote(antes, texto, at, tz) {
   let i = partes.length - 1;
   while (i >= 0 && !DOOR_STORY.test(partes[i])) i--;
   const cola = i >= 0 ? ` · ${partes[i]}` : '';
-  const cuerpo = Array.from((i >= 0 ? [...partes.slice(0, i), ...partes.slice(i + 1)] : partes).join(' · '));
+  const resto = i >= 0 ? [...partes.slice(0, i), ...partes.slice(i + 1)] : partes;
+  // el mismo aviso de la oficina ya está en la nota: decirlo otra vez sólo le saca lugar al detalle
+  if (resto.some((x) => OFFICE_NOTE.test(x) && x.slice(x.indexOf('] ') + 2) === texto)) return typeof antes === 'string' ? antes : '';
+  const cuerpo = Array.from(resto.join(' · '));
   const iso = localIso(at, tz);
   const linea = `[nota ${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11)}, oficina] ${texto}`;
   const sobra = cuerpo.length + 3 + Array.from(linea).length + cola.length - TEXT_MAX;
@@ -1019,6 +1045,7 @@ function applyFact(r, f, { tz = null, maquina = null } = {}) {
   const quien = f.quien && !sameSession(r.quien, f.quien) ? f.quien : null;
   // en una ficha de la puerta el aviso es una nota más; en una fila de trabajo, la nota
   const door = str(r.tema).startsWith('pendiente/');
+  const clave = factKey(r, f);
   const avisar = (texto) => { r.nota = door ? doorNote(r.nota, texto, f.at, tz) : texto; };
   if (f.tipo === 'curso') { r.estado = 'curso'; if (quien) r.quien = quien; } else if (f.tipo === 'firma') { r.estado = 'firma'; if (quien) r.quien = quien; } else if (f.tipo === 'merge') { r.estado = 'hecho'; r.realIso = localIso(f.at, tz); } else if (f.tipo === 'sin-declarar') { r.estado = 'riesgo'; avisar(`entró #${f.pedido.numero} sin declararla: cerrala o seguila`); } else if (f.tipo === 'abandonado') { r.estado = 'riesgo'; avisar(`pedido abandonado a las ${hhmm(f.at, tz)}`); } else if (f.tipo === 'cortada') { r.estado = 'riesgo'; avisar(`la ejecución se cortó a las ${hhmm(f.at, tz)}`); } else if (f.tipo === 'reabierta') {
     r.estado = 'curso';
@@ -1028,7 +1055,7 @@ function applyFact(r, f, { tz = null, maquina = null } = {}) {
     if (door) r.nota = doorNote(r.nota, marca, f.at, tz);
     else if (!antes.startsWith(marca)) r.nota = Array.from(`${marca}${antes ? ` · ${antes}` : ''}`).slice(0, TEXT_MAX).join('');
   } else return false;
-  r.ultimoHecho = { clave: f.clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
+  r.ultimoHecho = { clave, at: localIso(f.at, tz), ...(maquina ? { maquina } : {}) };
   return true;
 }
 
@@ -1062,6 +1089,7 @@ function factsChange(raw, usable, { complete = false, maquina = null, now = Date
     }
     const row = target;
     if (row.ultimoHecho && row.ultimoHecho.clave === f.clave) continue;
+    if (alreadyUndeclared(row, f)) continue;
     if (f.tipo === 'reabierta' ? !reopens(row, f) : row.estado === 'hecho') continue;
     // ya está como ese hecho la deja: no se reescribe
     if ((f.tipo === 'curso' || f.tipo === 'firma') && row.estado === f.tipo && (!f.quien || sameSession(row.quien, f.quien))) continue;

@@ -3011,6 +3011,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.34: el cuadro de la firma, el guion del camino corto y el cupo delegado resuelven la carpeta de la lista con una sola función (carpetaDeLaLista), y nadie más lee la carpeta de la transcripción por su cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list-folder-parity.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.276, tanda A: cerrar una ejecución que la partición de su historia dejó sin objeto pide lost-run:particion (rutina), comprobado contra la historia de antes de la apertura; lo demás sigue en lost-run.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-partition.test.js",
@@ -4837,6 +4843,18 @@
       "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Con la suspensión, el motivo de varios temas del carril delegado tampoco va al dueño (T-1567). Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "quién firma cada firma del catálogo en cada modo (normal, suspendido por el perfil o por la llave, delegado con la coordinadora confirmada o sin confirmar, dueño ausente): el lugar único contesta lo que fija la tabla, igual que lo que deciden hoy los frenos, y no depende de la máquina que corre la prueba. En proceso, con casas y un repo de juguete; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/who-signs-table.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-places.test.js",
       "requiere": []
     },
     {

@@ -45,13 +45,13 @@ let installedRootsMemo = null;
 function suspensionDelCarrilDelegado(abs, repoRoot, riesgo) {
   if (!repoRoot) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
     const regla = riesgo && riesgo.value ? riesgo.rule : 'porton-instalador-migracion';
     const instalador = require('./risk-paths.js').RE_PORTON.test(rel);
     if (!(riesgo && riesgo.value) && !instalador) return null;
     if (!S.cubreElRiesgo(regla, [rel])) return null;
-    const susp = S.delPerfil();
+    const susp = S.suspension();
     return susp.activa && S.rigeEn(susp, repoRoot) ? { hasta: susp.hasta, instalador } : null;
   } catch (_) { return null; }
 }

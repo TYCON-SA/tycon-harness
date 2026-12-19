@@ -1,0 +1,440 @@
+{
+  "_": "quién firma cada firma del catálogo en cada modo (who-signs.js quienFirma). Lo llena `node scripts/tests/fixtures/who-signs/modes.js --write` con lo que decide hoy el arnés; una celda que cambia lleva `corregida` con su motivo y su fuente, y `hoy` con lo de antes.",
+  "modos": [
+    "normal",
+    "suspended-by-profile",
+    "suspended-by-key",
+    "delegated-confirmed",
+    "delegated-unconfirmed",
+    "owner-away"
+  ],
+  "filas": {
+    "plan-approval": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "extra-round": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "refresh-after-main": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "control-change": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "critical-waiver": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "runtime-waiver": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "compare-waiver": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "write-after-release": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "manual-test": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "browser-test": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "lost-run": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "lost-run:particion": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "adversarial-skip": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "atdd-skip": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "review-skip": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "adhoc-lane": {
+      "normal": "dueno",
+      "suspended-by-profile": {
+        "quien": "coordinadora",
+        "fuente": "decisión del dueño del 15/12: con la suspensión vigente, el camino corto lo da la coordinadora aunque el motivo nombre varias fichas"
+      },
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "adhoc-lane:sobre-cupo": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "adhoc-lane:ci-rojo": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "adhoc-lane:datos": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "adhoc-lane:guardado-ajeno": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "autonomy-resume": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "save": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "designation-confirm": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "designation-set": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "designation-withdraw": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "owner-key": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_SAFETY_OFF": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_PROD_LINT": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_NEW_NAMES": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_TEST_GATE": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:DOD_BYPASS": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_NO_DEEP_REVIEW": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_STATUS_GATE": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "escape:TYCON_MUTATION_CHECK": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:TYCON_STORY_REVIEW": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:story-skill-bypass": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:red-control-test-edit": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:set-autonomous": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "escape:cerrar-la-ejecucion": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:cerrar-como-deuda": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:rojo-esperado-de-la-matriz": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "coordinadora",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "coordinadora"
+    },
+    "escape:force-manual": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:trust-ran": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:no-mutation": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:ALLOW_DOD_EVIDENCE_WRITE": {
+      "normal": "dueno",
+      "suspended-by-profile": "coordinadora",
+      "suspended-by-key": "coordinadora",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:dod_runtime_exempt": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:advisors_exempt": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:no-deep-review": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:cambiar-el-estado": {
+      "normal": "dueno",
+      "suspended-by-profile": "tramite",
+      "suspended-by-key": "tramite",
+      "delegated-confirmed": "tramite",
+      "delegated-unconfirmed": "tramite",
+      "owner-away": "tramite"
+    },
+    "escape:merge-bypass": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:external-pr": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:origin-change": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
+    "escape:global-git-config": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    }
+  }
+}
