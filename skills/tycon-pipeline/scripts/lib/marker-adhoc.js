@@ -716,7 +716,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (!actual && destino === PROPIA && trabajoDelCarril.clave) {
       const deOtra = paraTomar(trabajoDelCarril.clave, trabajoDe);
       if (deOtra) {
-        console.error(`marker.js adhoc set: tu trabajo (${trabajoDelCarril.rama}) ya tiene un camino corto de ${deOtra}: corré adhoc get desde esta copia y lo toma, con la firma que ya dio el dueño. No declaré nada.`);
+        console.error(`marker.js adhoc set: tu trabajo (${trabajoDelCarril.rama}) ya tiene un camino corto de ${deOtra}: corré adhoc get desde esta copia y lo toma, con la firma que ya tiene. No declaré nada.`);
         process.exit(1);
       }
     }
