@@ -340,7 +340,15 @@ function tomarAlLeer({ conClave = true } = {}) {
   if (!tomables.length) return { motivo: `el camino corto de tu trabajo lo lleva ${toma.quienLoLleva(candidatos[0])}: ${negativa(candidatos[0])}` };
   const [c] = tomables;
   const r = toma.tomarTrabajo({ stateDir: STATE_DIR, propio: PROPIA, viejo: c.sid, via: 'clave', vida: sessionLiveness, deClaude: conversacionDeClaude, trabajo: c.migrar, avisar: avisarDeLaToma });
-  if (r.codigo === 0) return { tomado: r.carril, via: 'clave' };
+  if (r.codigo === 0) {
+    // los que quedaron sin tomar (una sesión viva, o una de la que no se sabe si vive) se dicen: siguen en el mismo trabajo
+    const dejados = candidatos.filter((x) => x !== c).map((x) => `${toma.quienLoLleva(x)}: ${negativa(x)}`);
+    if (dejados.length) {
+      require('./story-gate-io.js').appendLog(STATE_DIR, 'adhoc.log', PROPIA, { kind: 'ADHOC_TAKE_LEFT', de: c.sid, dejados: dejados.map((d) => d.slice(0, 300)) });
+      return { tomado: r.carril, via: 'clave', dejados };
+    }
+    return { tomado: r.carril, via: 'clave' };
+  }
   return { motivo: `el camino corto de tu trabajo lo lleva ${toma.quienLoLleva(c)}: ${r.motivo}` };
 }
 
@@ -379,6 +387,7 @@ function cmdAdhoc(sub, payloadJson) {
     // la propia sesión, sin carril, toma el de su trabajo (por la cadena de retomadas o por la clave de su copia)
     const toma = tomarAlLeer();
     if (toma.tomado) console.error(`adhoc: esta sesión tomó el camino corto de su trabajo de ${toma.tomado.adoptedFrom} («${toma.tomado.reason || ''}»), con su firma.`);
+    if (toma.dejados) console.error(`adhoc: en el mismo trabajo quedan otros caminos cortos, que no tomé: ${toma.dejados.join('; ')}`);
     else if (toma.motivo) console.error(`adhoc: no tomé el camino corto: ${toma.motivo}`);
     const existing = io.readAdhoc(STATE_DIR, estado.SID);
     process.stdout.write(JSON.stringify(existing, null, 2) + '\n');

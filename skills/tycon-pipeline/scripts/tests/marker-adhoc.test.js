@@ -330,7 +330,8 @@ test('TomaCortadaYRelanzada_LaTerminaLaUltima_YNadieMasTomaElViejo (@story-10.34
   const r = toma.tomarPorLaCadena(T.state, 's1034hcc');
   assert.ok(r && r.tomado, JSON.stringify(r));
   // mientras queda el de S1, ya es de S3: nadie lo toma por la clave
-  if (fs.existsSync(T.archivo('s1034hca'))) assert.strictEqual(toma.tomadoPor(T.state, 's1034hca', T.leerCarril('s1034hca')), 's1034hcc');
+  assert.ok(fs.existsSync(T.archivo('s1034hca')), 'la toma de S2 no terminó la cortada de S1: queda para la próxima lectura');
+  assert.strictEqual(toma.tomadoPor(T.state, 's1034hca', T.leerCarril('s1034hca')), 's1034hcc');
   // la próxima lectura de S3 termina la toma cortada de S1
   assert.strictEqual(toma.tomarPorLaCadena(T.state, 's1034hcc'), null);
   assert.ok(!fs.existsSync(T.archivo('s1034hca')), 'el de S1 no queda para tomar con su firma vieja');
@@ -379,6 +380,17 @@ test('DosCarrilesUnoVivo_GetTomaElQueSePuede_ComoSet (@story-10.34 @ac-7)', () =
   assert.equal(r.status, 0, r.stderr);
   assert.strictEqual(T.leerCarril('s1034dvc').adoptedFrom, 's1034dva', 'toma el de la sesión terminada');
   assert.ok(fs.existsSync(T.archivo('s1034dvb')), 'el de la viva sigue suyo');
+  // el que dejó se dice, en la salida y en el registro
+  assert.match(r.stderr, /quedan otros caminos cortos, que no tomé: s1034dvb.*viva/);
+  assert.ok(fs.readFileSync(path.join(T.state, 'adhoc.log'), 'utf8').includes('ADHOC_TAKE_LEFT'));
+  // con dos que se pueden tomar (dos sesiones terminadas en el mismo trabajo), no toma ninguno y lo dice
+  const D = trabajo('s1034dtA');
+  fs.writeFileSync(D.archivo('s1034dtB'), JSON.stringify({ ...D.leerCarril('s1034dtA'), reason: 'el otro de la sesión terminada', declaredAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(D.home, '.claude', 'sessions', '2.json'), JSON.stringify({ sessionId: 's1034dtB', pid: MUERTO }));
+  const dos = D.como('s1034dtC', ['adhoc', 'get']);
+  assert.equal(dos.status, 1, dos.stderr);
+  assert.match(dos.stderr, /más de un camino corto, de s1034dt[AB].* y de s1034dt[AB].*no tomo ninguno/);
+  assert.ok(!fs.existsSync(D.archivo('s1034dtC')));
 });
 
 // 🔴 Falla con: la toma cortada que no se podía terminar quedaba a medias sin que nadie lo supiera

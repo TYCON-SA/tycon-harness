@@ -126,6 +126,19 @@ test('CopiaConGitAparte_YEtiquetaConElNombreDeLaRama_MismoTrabajo (@story-10.34 
     assert.strictEqual(gitReal(base, ['init', '-q', '--bare', pelado]).status, 0);
     const p = trabajoDe(pelado);
     assert.ok(!p.clave && !p.noMedido, JSON.stringify(p));
+    // con la carpeta de git aparte, git que no dice si es pelado (o dice otra cosa) es «no medido», nunca «fuera»
+    const aparte = (pelo) => (dir, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: `${gitAparte}\n`, stderr: '' }
+      : args.includes('--is-bare-repository') ? pelo : { status: 0, stdout: 'refs/heads/feat/x\n', stderr: '' });
+    for (const pelo of [{ status: 129, stdout: '', stderr: 'fatal: algo raro' }, { status: 0, stdout: 'quizás\n', stderr: '' }]) {
+      const r = trabajoDe(copia, { git: aparte(pelo) });
+      assert.strictEqual(r.noMedido, true, JSON.stringify(r));
+      assert.ok(!r.clave && !r.fuera);
+    }
+    // una cabeza que no apunta a una rama local tampoco se adivina
+    const otraRef = trabajoDe(copia, { git: (dir, args) => (args.includes('--git-common-dir') ? { status: 0, stdout: `${path.join(copia, '.git')}\n`, stderr: '' }
+      : { status: 0, stdout: 'refs/remotes/origin/x\n', stderr: '' }) });
+    assert.strictEqual(otraRef.noMedido, true, JSON.stringify(otraRef));
+    assert.match(otraRef.problema, /refs\/remotes\/origin\/x/);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
