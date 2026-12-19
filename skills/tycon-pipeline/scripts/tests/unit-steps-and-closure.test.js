@@ -239,6 +239,54 @@ test('detector UI: sin listas de archivos, el título que nombra el frente sigue
     'sin listas, una ruta HTTP como única mención no es pantalla');
 });
 
+// La regla 5 (escenarios de navegador) mira sólo el CUERPO: una prueba de navegador que ya existe, listada en el
+// encabezado de una story de backend, no la vuelve de pantalla. Los dos caminos (la story entera y por partes) dan
+// lo mismo, y la baja se dice en una línea.
+test('detector UI: una prueba de navegador existente en files_to_modify no hace de pantalla a una story de backend', () => {
+  const ui = require(path.join(SCRIPTS, 'lib', 'ui-signal.js'));
+  const s = uiStory('files_to_modify:\n  - src/AcmeBackend/Estado.cs\n  - tests/e2e/estado.spec.ts\n');
+  const cuerpo = s.split(/^---\s*$/m).slice(2).join('---');
+  assert.equal(uiDetect(s), false, 'la story entera');
+  assert.equal(ui.touchesUiParts(fmOf(s), cuerpo), false, 'por partes');
+  assert.equal(ui.touchesUiParts(fmOf(s), s), false, 'por partes, con la story entera en el lugar del cuerpo');
+  assert.equal(qaGuide.isUiStory(s, fmOf(s)), false, 'la guía del tester');
+  const detalle = ui.uiSignalDetail(s);
+  assert.deepEqual([detalle.ui, detalle.proseDropped, detalle.dropReason], [false, true, 'navegador']);
+  assert.match(ui.proseDropNotice(detalle), /SIN pantalla: la prueba de navegador sólo aparece en su encabezado/);
+});
+
+test('detector UI: con tests/e2e/ nombrado en el cuerpo, o con un .tsx en la lista, la story sigue siendo de pantalla', () => {
+  const ui = require(path.join(SCRIPTS, 'lib', 'ui-signal.js'));
+  const backend = 'files_to_modify:\n  - src/AcmeBackend/Estado.cs\n  - tests/e2e/estado.spec.ts\n';
+  const enCuerpo = uiStory(backend, '## Tests\n\nCorre tests/e2e/estado.spec.ts contra el panel.\n');
+  assert.equal(uiDetect(enCuerpo), true, 'la story entera');
+  assert.equal(ui.uiSignalDetail(enCuerpo).signal, 'cuerpo');
+  assert.equal(ui.touchesUiParts(fmOf(enCuerpo), enCuerpo.split(/^---\s*$/m).slice(2).join('---')), true, 'por partes');
+  assert.equal(qaGuide.isUiStory(enCuerpo, fmOf(enCuerpo)), true, 'la guía del tester');
+  const conTsx = uiStory(backend + '  - src/components/Estado.tsx\n');
+  assert.equal(uiDetect(conTsx), true, 'la story entera');
+  assert.equal(ui.uiSignalDetail(conTsx).signal, 'extension');
+  assert.equal(qaGuide.isUiStory(conTsx, fmOf(conTsx)), true, 'la guía del tester');
+  assert.equal(ui.proseDropNotice(ui.uiSignalDetail(conTsx)), null, 'sin baja que decir');
+});
+
+test('detector UI: una prueba de navegador que la story CREA sigue contando; la del encabezado que no cuenta se avisa', () => {
+  const ui = require(path.join(SCRIPTS, 'lib', 'ui-signal.js'));
+  const crea = uiStory('files_to_create:\n  - projects/admin/panel.component.ts\n  - tests/e2e/panel.spec.ts\n');
+  assert.deepEqual([uiDetect(crea), ui.uiSignalDetail(crea).signal], [true, 'lista'], 'la crea: es un escenario suyo');
+  assert.equal(qaGuide.isUiStory(crea, fmOf(crea)), true, 'la guía del tester');
+  const idEnEncabezado = uiStory(LISTAS_CS + 'scenarios:\n  - E2E-1 login en el panel\n');
+  const d = ui.uiSignalDetail(idEnEncabezado);
+  assert.deepEqual([d.ui, d.dropReason], [false, 'navegador'], 'un E2E-n del encabezado no cuenta, y la baja se dice');
+  assert.ok(ui.proseDropNotice(d));
+  // CRLF y la marca de orden de bytes (BOM): el encabezado se reconoce igual por los dos caminos
+  const backend = uiStory('files_to_modify:\n  - src/AcmeBackend/Estado.cs\n  - tests/e2e/estado.spec.ts\n');
+  const crlf = backend.replace(/\n/g, '\r\n');
+  assert.equal(uiDetect(crlf), false, 'CRLF, la story entera');
+  assert.equal(qaGuide.isUiStory(crlf, (crlf.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1]), false, 'CRLF, la guía del tester');
+  assert.equal(uiDetect('﻿' + backend), false, 'con BOM');
+});
+
 test('detector UI: una tanda de pipelines que nombra el frente marca pantalla aunque las listas sean de backend', () => {
   const casos = [
     'pipelines:\n  B-frontend:\n    status: pending\n',
