@@ -728,6 +728,8 @@ test('T10 TestChangedLane_RojoHeredado_NoFrena @story-10.33 @ac-8 — lo rojo an
 });
 
 // ── El juez de verdad, con el corredor de verdad, sobre un clon de juguete ──
+// tmp-de-la-maquina: la suite de juguete deja un archivo a propósito, en la carpeta temporal que le da el corredor bajo
+// prueba: se mira que el juez lo cuente como un caso propio.
 /**
  * Un clon de juguete con `origin/main` y una suite, `tests/h.test.js`, que imprime los casos rojos de `casos.txt`. Los
  * módulos que el comando busca en el clon (el juez y el lector de casos) son los de este árbol.

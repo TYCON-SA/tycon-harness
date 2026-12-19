@@ -275,6 +275,8 @@ test('arnes', () => { fs.writeFileSync(${JSON.stringify(visto)}, process.env.TYC
 
 // ── La carpeta temporal y el entorno de cada suite ──
 const SIN_GRUPOS = process.platform === 'win32' && 'Windows no tiene grupos de procesos: la suite corre dentro del árbol de quien la lanza';
+// tmp-de-la-maquina: la suite de juguete deja un archivo a propósito, en la carpeta temporal que le da el corredor bajo
+// prueba: se mira que el corredor lo cuente y la dé roja.
 /** Una suite que anota su carpeta temporal, sus tres variables, su grupo de procesos y su ambiente en `<nombre>.json`. */
 function suiteInforme(c, nombre, { deja = false, duerme = false } = {}) {
   const f = path.join(c.watch, 'tests', `${nombre}.test.js`);
