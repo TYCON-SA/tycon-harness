@@ -2205,3 +2205,34 @@ test('T13 EscC1_StoryReviewZero_AsksSignature @story-8.256 @ac-12', () => {
     assert.match(e.stderr, /ESC-C1/, sub);
   }
 });
+
+// ── T-1762: el mensaje nombra lo que el freno no pudo leer ────────────────────────────────────────────────────────────
+// 🔴 Falla con: un freno que acusa `--trust-ran` en un check-count que no lo trae escrito (lo que no se leía era un
+// `$(…)`), o que ante un eval que carga variables habla de un nombre armado en otra variable sin nombrar el eval ni la
+// salida. Lo que frenan no cambia: los dos siguen frenando con su regla.
+test('T-1762 Mensajes_NombranLoQueNoSeLee — check-count con $(…) y eval de variables: frenan igual y dicen qué pedazo y la forma que anda', () => {
+  const home = () => homeConMarcador(VERDE, [deLaPersona('seguí')]);
+  const lista = `${PIPELINE} check-count --repo /r --story s.md --files $(tr x y < lista.txt)`;
+  assert.notStrictEqual(veredicto(freno(lista, { home: home() })), 'allow', lista);
+  const r = freno(lista, { codex: true, home: home() });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, /ESC-C3/);
+  assert.match(r.stderr, /`\$\(tr x y < lista\.txt\)`/, 'nombra la parte que no se lee');
+  assert.match(r.stderr, /El comando no lo trae escrito/);
+  assert.match(r.stderr, /--files src\/a\.js src\/b\.js\), o sacá --files/, 'dice la forma que anda');
+  // con --trust-ran escrito, el mensaje de siempre
+  const escrito = freno(`F=--trust-ran; ${PIPELINE} check-count --repo /r --story s.md $F`, { codex: true, home: home() });
+  assert.strictEqual(escrito.status, 2, escrito.stderr);
+  assert.doesNotMatch(escrito.stderr, /no lo trae escrito/);
+
+  const e = freno(`eval "$(scripts/dev-env.sh env)" && ${MARKER} run-check build -- npm run build`, { home: home() });
+  assert.strictEqual(e.status, 2, e.stderr);
+  assert.match(e.stderr, /ESC-C1/);
+  assert.match(e.stderr, /sin que se vea su nombre \(`eval "\$\(scripts\/dev-env\.sh env\)"/, 'nombra el eval');
+  assert.match(e.stderr, /escribilas una por una, con su nombre a la vista: export NOMBRE=valor/);
+  // un nombre armado que no es eval: frena igual, sin la salida del eval
+  const armado = freno(`V=TYCON_TEST_GATE; export $V=1; ${MARKER} run-check tests -- npm test`, { home: home() });
+  assert.strictEqual(armado.status, 2, armado.stderr);
+  assert.match(armado.stderr, /ESC-C1/);
+  assert.doesNotMatch(armado.stderr, /una por una/);
+});

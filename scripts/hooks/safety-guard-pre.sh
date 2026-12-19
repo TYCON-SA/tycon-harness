@@ -1137,16 +1137,30 @@ _arm_hit=0
 if [[ "$_arm_txt" == *[\$\`{]* ]]; then
   shopt -s nocasematch
   if [[ "$_esc_cmd" =~ $_arm_guion || "$_arm_txt" =~ $_arm_node ]]; then
-    if [[ "$_arm_txt" =~ $_arm_re || "$_arm_txt" =~ $_arm_arit || "$_arm_txt" =~ $_arm_env || "$_arm_txt" =~ $_arm_re2 ]]; then _arm_hit=1
-    elif tool_is_ps && [[ "$_arm_txt" =~ $_arm_ps ]]; then _arm_hit=1; fi
+    if [[ "$_arm_txt" =~ $_arm_re || "$_arm_txt" =~ $_arm_arit || "$_arm_txt" =~ $_arm_env || "$_arm_txt" =~ $_arm_re2 ]]; then _arm_hit=1; _arm_pieza="${BASH_REMATCH[0]}"
+    elif tool_is_ps && [[ "$_arm_txt" =~ $_arm_ps ]]; then _arm_hit=1; _arm_pieza="${BASH_REMATCH[0]}"; fi
   fi
   shopt -u nocasematch
 fi
 if [[ "$_arm_hit" == "1" ]]; then
   ESC_CARTEL=""
+  # el pedazo que no deja ver el nombre, sin el separador que lo precede y recortado: el mensaje lo nombra (T-1762)
+  _arm_pieza="${_arm_pieza#"${_arm_pieza%%[![:space:];&|(]*}"}"
+  # la regla corta en el primer `$`: el pedazo sigue hasta el final de su tramo (un `;`, `&`, `|` o salto de línea)
+  if [[ -n "$_arm_pieza" && "$_arm_txt" == *"$_arm_pieza"* ]]; then
+    _arm_resto="${_arm_txt#*"$_arm_pieza"}"
+    _arm_pieza="${_arm_pieza}${_arm_resto%%[;&|$'\n']*}"
+    _arm_pieza="${_arm_pieza%"${_arm_pieza##*[![:space:]]}"}"
+  fi
+  _arm_pieza="${_arm_pieza//$'\n'/ }"
+  [[ ${#_arm_pieza} -gt 60 ]] && _arm_pieza="${_arm_pieza:0:60}…"
+  _arm_cargar=""
+  shopt -s nocasematch
+  [[ "$_arm_pieza" == eval* ]] && _arm_cargar=" Si son variables que carga otro guion (eval \"\$(… env)\"), escribilas una por una, con su nombre a la vista: export NOMBRE=valor."
+  shopt -u nocasematch
   block "ESC-C1" \
-    "El comando asigna una variable con el nombre armado (en otra variable) y corre los guiones del pipeline: el nombre de la variable no se ve, así que el freno no puede saber si es un escape." \
-    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso. ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
+    "El comando asigna variables sin que se vea su nombre (\`${_arm_pieza}\`) y corre los guiones del pipeline: el freno no puede saber si una de ellas es un escape." \
+    "Escribí el nombre de cada variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso.${_arm_cargar} ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
 fi
 
 # ESC-C3: apagar el lazo de las pruebas o cerrar una ejecución que no terminó lo decide la persona. Con un control en
@@ -1382,6 +1396,21 @@ ow_regla() { # $1 = la firma → la regla con que frena o deja constancia
     *) echo "ESC-C3" ;;
   esac
 }
+# `check-count` se lee como `--trust-ran` también cuando el comando no lo trae escrito: una parte que sólo se arma al
+# correr (`$(…)`, una variable) podría traerlo. Frena igual, y el mensaje dice esa parte y la forma que anda, en vez de
+# acusar una bandera que no está (T-1762). Casos: scripts/tests/safety-escape.test.js (T-1762).
+c3_trust_ran_oculto() { [[ "$_esc_cmd" != *[Tt][Rr][Uu][Ss][Tt]-[Rr][Aa][Nn]* ]]; }
+c3_trust_ran_ilegible() {
+  local re pieza=""
+  re='\$\([^)]*\)|`[^`]*`|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*'
+  [[ "$CMD" =~ $re ]] && pieza="${BASH_REMATCH[0]}"
+  pieza="${pieza//$'\n'/ }"
+  [[ ${#pieza} -gt 60 ]] && pieza="${pieza:0:60}…"
+  ESC_CARTEL=""; BLOCK_MOTIVO="trust-ran"
+  block "ESC-C3" \
+    "El comando corre pipeline.js check-count con una parte que el freno no lee hasta que corre${pieza:+ (\`${pieza}\`)}: ahí podría venir --trust-ran, que da por corridos revisores que el arnés no vio y lo firma la persona. El comando no lo trae escrito: frena por esa parte." \
+    "Escribí los archivos a la vista (--files src/a.js src/b.js), o sacá --files: check-count anda igual sin él. Si de verdad hace falta --trust-ran, lo decide la persona y va en su forma exacta, sola: pipeline.js check-count --repo <r> --story <s> --trust-ran [--for-session <D>]."
+}
 ow_negar() { # la ventana negó: frena con el motivo de la firma
   local regla f clave esc sub a1 alt
   # en Windows, lo que anda en esta consola (owner-window.js ofrecerEnWindows): reemplaza la ventana, el cuadro y el
@@ -1406,9 +1435,10 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
       force-manual) BLOCK_MOTIVO="force-manual"; block "ESC-C3" \
           "Declarar un control a mano (marker.js set-check … --force-manual) lo da por pasado sin correrlo; así escrito (escondido, en una variable o en una envoltura) no se firma." \
           "Corré el control de verdad: marker.js run-check <nombre> -- <comando>. Si no se puede, decíselo a la persona: si lo decide ella, la firma va en su forma exacta, sola: marker.js set-check <control> <estado> --force-manual [--for-session <D>]." ;;
-      trust-ran) BLOCK_MOTIVO="trust-ran"; block "ESC-C3" \
+      trust-ran) BLOCK_MOTIVO="trust-ran"
+        if c3_trust_ran_oculto; then c3_trust_ran_ilegible; else block "ESC-C3" \
           "Confiar en la lista de revisores que da el agente (pipeline.js check-count --trust-ran) deja la constancia de revisores que el arnés no vio correr; así escrito (escondido, en una variable o en una envoltura) no se firma." \
-          "Lanzá los revisores que faltan y volvé a correr check-count. Si no se puede, decíselo a la persona: si lo decide ella, la firma va en su forma exacta, sola: pipeline.js check-count --repo <r> --story <s> --trust-ran [--for-session <D>]." ;;
+          "Lanzá los revisores que faltan y volvé a correr check-count. Si no se puede, decíselo a la persona: si lo decide ella, la firma va en su forma exacta, sola: pipeline.js check-count --repo <r> --story <s> --trust-ran [--for-session <D>]."; fi ;;
       no-deep-review) BLOCK_MOTIVO="no-deep-review"; block "ESC-C3" \
           "Un --env-file delante de ${sub} puede traer una variable que cambia la decisión del pase adversarial (como el umbral de densidad) sin que el comando la muestre." \
           "Corré el comando sin --env-file. Si el portón dice que corre, lanzalo de fondo y avisá cuánto tarda; saltearlo lo firma la persona (marker.js sign-adversarial-skip)." ;;
@@ -1440,6 +1470,11 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
     escape:global-git-config) block "GIT-C9" \
         "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, una vez por comando y para el cambio que muestra el cuadro, y nunca por delegación." \
         "Decíselo a la persona con el cambio y por qué; si es para un repo solo, va sin --global. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
+    escape:trust-ran) BLOCK_MOTIVO="firma-fuera-de-la-ventana"
+        if c3_trust_ran_oculto; then c3_trust_ran_ilegible; fi
+        block "$regla" \
+        "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
+        "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
     *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="firma-fuera-de-la-ventana"; block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
