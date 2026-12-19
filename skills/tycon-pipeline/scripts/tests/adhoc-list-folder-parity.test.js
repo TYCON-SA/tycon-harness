@@ -221,3 +221,76 @@ test('T5 ResolucionPropiaSembrada_DaRojo @story-10.34 @ac-4', () => {
   fs.writeFileSync(path.join(lib, 'homonima.js'), 'const carpetaDeLaSesion = (a, b) => a + b;\nmodule.exports = carpetaDeLaSesion(1, 2);\n');
   assert.deepStrictEqual(llamadasDirectas(base), ['scripts/lib/resuelve-solo.js']);
 });
+
+// --- la causa sin la carpeta y `~/…` contra la casa -------------------------------------------------------------------
+
+// 🔴 Falla con: el cupo delegado y el ruteo de la delegación descartan el motivo de `carpetaDeLaLista` y dicen un texto
+//    genérico («sin la carpeta del pedido no sé de qué repo es la lista»): no se sabe qué arreglar.
+test('T-1628 CupoDelegado_SinCarpeta_DiceLaCausa @story-10.35 @T-1628', () => {
+  const E = entorno();
+  const ajena = E.carpeta('coordinadora');
+  const casos = [
+    { flags: ['--for-session', 'ses-nadie'], destino: 'ses-nadie' },
+    { flags: ['--repo', path.join(E.base, 'no-existe')], destino: 'ses-d' },
+  ];
+  for (const k of casos) {
+    const palabras = [MARKER, 'adhoc', 'set', PEDIDO, ...k.flags];
+    const causa = LISTA.carpetaDeLaLista({ palabras, sesion: 'ses-coord', cwd: ajena, casa: E.home }).problema;
+    assert.ok(causa, `${k.flags.join(' ')}: carpetaDeLaLista no da carpeta`);
+    const cupo = ow.adhocDeUnaPersona({ palabras, cwd: ajena, casa: E.home, sesion: 'ses-coord', topes: TOPES, porDelegacion: true });
+    assert.ok(JSON.stringify(cupo).includes(causa), `${k.flags.join(' ')} · cupo: ${JSON.stringify(cupo)}`);
+    assert.deepStrictEqual(ow.carpetaYMotivoDelPedido({ palabras, cwd: ajena, casa: E.home, sesion: 'ses-coord' }), { carpeta: null, problema: causa });
+  }
+  // el ruteo de la delegación mide el comando que correría la coordinadora: la causa de su carpeta, no el texto genérico
+  const ruteo = require(path.join(RAIZ, 'scripts', 'lib', 'delegation-routing.js'));
+  const r = ruteo.deUnaPersona({ firma: 'adhoc-lane', casa: E.home, destino: 'ses-nadie', palabras: [MARKER, 'adhoc', 'set', PEDIDO], cwd: ajena, soloRiesgoBajo: false });
+  assert.match(String(r), /no sé la carpeta de la sesión ses-nadie/, r);
+});
+
+// 🔴 Falla con: un cuadro del camino corto que ofrece firmar una lista que el guion no puede resolver.
+test('T-1628 CuadroDelCaminoCorto_ListaMalFormada_ErrorConMotivo @story-10.35 @T-1628', () => {
+  const E = entorno();
+  const aca = E.carpeta('aca');
+  const malas = {
+    'una ruta absoluta': [path.join(aca, 'a', 'b.js')],
+    'una ruta con ..': ['../afuera.js'],
+    'un comodín': ['a/*.js'],
+  };
+  for (const [que, lista] of Object.entries(malas)) {
+    const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: lista });
+    const p = fuentes.partesDe({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', pedido], cwd: aca, topes: TOPES, casa: E.home, sesion: 'ses-p' });
+    assert.ok(p && p.error, `${que}: el cuadro no ofrece firmar (${JSON.stringify(p)})`);
+    assert.ok(String(p.error).length > 20, `${que}: dice por qué (${p.error})`);
+  }
+});
+
+// 🔴 Falla con: el cuadro resuelve `--repo ~/copia` contra la carpeta del pedido (`<cwd>/~/copia`) y el comando delegado
+//    contra la casa: el dueño firma una carpeta y se abre otra. Y `~usuario` o `~+` caen callados en una carpeta equivocada.
+test('T-1637 FormaCanonica_RepoConTilde_ContraLaCasa @story-10.35 @T-1637', () => {
+  const E = entorno();
+  const aca = E.carpeta('aca');
+  // la casa de la prueba no es la de quien la corre: una expansión contra `HOME` da otra carpeta
+  assert.notStrictEqual(E.home, require('os').homedir());
+  const copia = path.join(E.home, 'copia');
+  fs.mkdirSync(copia, { recursive: true });
+  // una carpeta que es un enlace sigue dando su ruta real, como hoy
+  const real = E.carpeta('real');
+  fs.symlinkSync(real, path.join(E.home, 'enlace'));
+  assert.strictEqual(ow.repoDelPedido('~/copia', { cwd: aca, casa: E.home }), copia);
+  assert.strictEqual(ow.repoDelPedido('~/enlace', { cwd: aca, casa: E.home }), real);
+  assert.strictEqual(ow.repoDelPedido('../real', { cwd: aca, casa: E.home }), real, 'una relativa, como hoy');
+  const palabras = (repo) => [MARKER, 'adhoc', 'set', PEDIDO, '--repo', repo];
+  // el cuadro y la lista de firmas: `~/copia` es el mismo pedido que la ruta entera
+  const cuadro = (repo) => ow.cuadroPara({ firma: 'adhoc-lane', comando: palabras(repo).join(' '), palabras: palabras(repo), destino: 'ses-p', cwd: aca, casa: E.home, sesion: 'ses-p' });
+  assert.strictEqual(cuadro('~/copia').texto, cuadro(copia).texto);
+  const lista = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
+  assert.strictEqual(lista.claveDe('adhoc-lane', 'ses-p', palabras('~/copia'), { cwd: aca, casa: E.home }), lista.claveDe('adhoc-lane', 'ses-p', palabras(copia), { cwd: aca, casa: E.home }));
+  // las formas de `~` que sólo la terminal sabe expandir no dan una carpeta: sin forma canónica, y el ruteo lo dice
+  const ruteo = require(path.join(RAIZ, 'scripts', 'lib', 'delegation-routing.js'));
+  for (const raro of ['~otro/copia', '~+/copia']) {
+    assert.strictEqual(ow.repoDelPedido(raro, { cwd: aca, casa: E.home }), null, raro);
+    assert.strictEqual(ow.formaCanonica(palabras(raro), { repo: (v) => ow.repoDelPedido(v, { cwd: aca, casa: E.home }) }), null, `${raro}: sin forma canónica`);
+    const r = ruteo.deUnaPersona({ firma: 'adhoc-lane', casa: E.home, destino: 'ses-d', palabras: palabras(raro), cwd: aca, soloRiesgoBajo: false });
+    assert.match(String(r), /pasala entera/, `${raro}: ${r}`);
+  }
+});

@@ -4864,9 +4864,15 @@
       "requiere": []
     },
     {
-      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». En proceso; milisegundos.",
+      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». La tabla de formas de la consola: la de la Mac con el bloque de rm se reconoce por su entrada, la de Windows de esa versión está medida o declarada, y una forma que no está en la tabla niega y queda anotada en la Mac y en Windows. En proceso, con casas temporales; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-windows-console.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las reglas de la consola y del árbol de procesos de la ventana del dueño, cada una con su nombre (owner-window-rules.js): con las demás en «sigo», cada una niega con el texto de siempre, y sin ella el pedido llega a la siguiente; se llaman en el orden de siempre, y la de otra herramienta arriba se mira después de una firma de trámite. La tabla de formas arma la misma expresión de antes. En proceso, con casas temporales; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-rules.test.js",
       "requiere": []
     },
     {
