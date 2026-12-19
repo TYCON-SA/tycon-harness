@@ -81,7 +81,8 @@ test('T36 Freno_MedicionComandosReales', (t) => {
   const lista = process.env.TYCON_T36_EXPECTED;
   const archivos = hilos(Number(process.env.TYCON_T36_FILES) || 400);
   if (!archivos.length || !lista || !fs.existsSync(lista)) {
-    t.skip(`no medido: ${!archivos.length ? 'no hay hilos en esta máquina' : 'sin la lista de esperados (TYCON_T36_EXPECTED)'}`);
+    // «NO MEDIDO — <motivo>»: la marca que el corredor de las portables lee como no medida (ni verde ni rojo)
+    t.skip(`NO MEDIDO — ${!archivos.length ? 'no hay hilos en esta máquina' : 'sin la lista de esperados (TYCON_T36_EXPECTED)'}`);
     return;
   }
   const esperado = esperados(lista);
