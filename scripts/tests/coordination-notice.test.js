@@ -796,19 +796,43 @@ test('Q2 Notice_QuietButWaiting_NotNamed: su pase en vuelo, una nota reciente o 
   assert.deepStrictEqual(C.status({ ...t.opts, noTranscripts: true }).quiet.map((q) => q.session), ['ConNota']);
 });
 
-test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin auto-merge, de la foto, con el comando; sin salir a la red', () => {
-  const t = toy();
-  const az = (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
+// Un pedido en verde hace 15 min y sin encolar, en la foto vigente. `medida` es lo que la lectura de fondo guardó de la
+// constancia del dueño en su punta; sin ella, no se midió.
+function greenRequest(t, medida, extra = {}) {
+  const az= (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
   fs.writeFileSync(path.join(t.arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
     profile: az('harness-team-profile'), operations: az('harness-team-operations'), maintainers: az('harness-maintainers') }));
-  const pr = { number: 882, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: 'c882', sourceBranch: 'fix/aprobado', createdAt: '2026-10-25T10:00:00Z' };
+  const pr = { number: 882, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: 'c882', sourceBranch: 'fix/aprobado', createdAt: '2026-10-25T10:00:00Z', ...extra };
   fs.writeFileSync(path.join(t.state, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(mins(1)).toISOString(), repos: ['acme/harness', 'acme/Harness/harness-team-profile', 'acme/Harness/harness-team-operations', 'acme/Harness/harness-maintainers'], lecturas: { 'acme/harness': { ok: true, value: [pr] } } }));
   fs.writeFileSync(path.join(t.state, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(mins(15)).toISOString() } }));
+  if (medida) fs.writeFileSync(path.join(t.state, 'control-approvals.json'), JSON.stringify({ 'acme/harness#882': { punta: 'c882', archivos: ['scripts/ci/x.sh'], exige: false, ...medida } }));
+}
+
+test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin auto-merge y con su constancia medida, de la foto, con el comando; sin salir a la red', () => {
+  const t = toy();
+  greenRequest(t, { estado: 'firmada' });
   const n = C.capNotice(t.opts);
   assert.ok(n, 'avisa');
   assert.match(n, /^Coordinación: pedido 882 \(harness\) listo y sin auto-merge hace 15 min, fuera de la cola/m);
   assert.match(n, /gh pr merge 882 -R acme\/harness --merge/);
   assert.ok(!fs.existsSync(path.join(t.state, 'stuck-prs-refresh.lock')), 'con la foto vigente no lanza la lectura de fondo');
+});
+
+// 🔴 mutación: sin la pregunta por la constancia, el aviso vuelve a dar el comando para un pedido que no tiene la firma.
+test('Q3b Notice_GreenRequestWithoutApproval_SaysWhyNotToQueue @T-1685: sin la constancia del dueño, o sin medirla, no da el comando y dice por qué', () => {
+  // en todo lo demás está listo: lo único que le falta es la constancia
+  const ready = { mergeStatus: 'CLEAN', ciState: 'SUCCESS', reviewDecision: null, nodeId: 'PR_kw882' };
+  const notice = (medida) => {
+    const t = toy();
+    greenRequest(t, medida, ready);
+    const n = C.capNotice(t.opts);
+    assert.ok(n, 'avisa');
+    assert.doesNotMatch(n, /gh pr merge 882|enqueuePullRequest|882 \(harness\) listo/, n);
+    return n;
+  };
+  assert.match(notice({ estado: 'falta' }), /^Coordinación: pedido 882 \(harness\) en verde hace 15 min, pero no lo encoles: cambia controles y le falta la constancia del dueño en esta punta \(scripts\/ci\/x\.sh\)/m);
+  assert.match(notice(null), /^Coordinación: pedido 882 \(harness\) en verde hace 15 min, pero no lo encoles: no sé si le falta la constancia del dueño \(todavía no se midió\)/m);
+  assert.match(notice({ estado: 'firmada', punta: 'anterior' }), /no lo encoles: no sé si le falta la constancia del dueño \(lo medido es de otra punta\)/);
 });
 
 test('Q4 AdversarialTurn_Waits_UpToAnHour @T-1351: frena con un pase en vuelo; con su sesión viva, hasta tres horas; pasadas, con una fecha ilegible o con la sesión cerrada, no', () => {

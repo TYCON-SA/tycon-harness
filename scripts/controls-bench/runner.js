@@ -393,8 +393,9 @@ function interpreterFor(script, ctx) {
 
 /**
  * Un gancho lanzado como lo lanza el asistente en Windows: por PowerShell 7 (`pwsh -NoProfile -NonInteractive -Command
- * "<comando>"`) o por el bash de Git (`<bash> -c "<comando>"`), con el comando en la forma en que queda registrado
- * (`node "<guion>"`, o `bash "<guion>"` para uno de bash). El veredicto sale de lo que devuelve la consola: así se ve un
+ * "<comando>"`) o por el bash de Git (`<bash> -c "<comando>"`), para un gancho que la lista no registra o un caso que
+ * trae su guion o sus argumentos (`node "<guion>"`, o `bash "<guion>"` para uno de bash; uno registrado va con su
+ * comando registrado: `registeredCommand`). El veredicto sale de lo que devuelve la consola: así se ve un
  * freno que sale con 2 y que la consola devuelve con otro código. `argv` es lo que se lanzaría directo
  * (`interpreterFor` y los argumentos). Null fuera de Windows o sin el bash de Git: no hay con qué lanzar.
  */
@@ -417,6 +418,128 @@ function launchArgv(launch, argv, ctx) {
     return [(ctx && ctx.pwsh) || 'pwsh', '-NoProfile', '-NonInteractive', '-Command', [head, ...rest.map(q)].join(' ')];
   }
   return null;
+}
+
+/**
+ * El comando con que el instalador registra en Windows el gancho de un caso, o null: si la lista no lo registra (el
+ * guion de un caso, como un `correr.sh` de juguete), o si el caso cambia el guion o los argumentos por su cuenta (lo
+ * lanza como lo escribe, igual que sin `--launch`). Un freno de la entrada única de los frenos de consola se lanza por
+ * la entrada, que es lo que corre en las máquinas, con ese freno solo. Lo arma la misma función que usa el aplicador
+ * (`windowsHookCommand`), con el Node del arnés de esta máquina (el de la carpeta de usuario real, no la del caso): sin
+ * él, la forma sin él. Si la lista lo registra más de una vez en el evento, va la entrada cuyo `matcher` alcanza la
+ * herramienta del caso. Una ruta con un carácter que un shell leería mal no se lanza: el instalador no la registraría
+ * (`NotMeasured`). `ctx.hooksList`, `ctx.interp` y `ctx.tree` reemplazan la lista, el Node y el árbol sólo en las
+ * pruebas.
+ */
+let registeredCache = null;
+function registeredCommand({ script, hookDef, caseDef }, ctx) {
+  if (caseDef.script || caseDef.args || hookDef.args) return null;
+  const A = require(path.join(TCG, 'scripts', 'setup', 'apply-hooks.js'));
+  if (!registeredCache) registeredCache = {};
+  const list = (ctx && ctx.hooksList) || registeredCache.list || (registeredCache.list = A.loadList(path.join(TCG, 'scripts', 'setup', 'hooks-list.json')));
+  const file = toSlash(script).toLowerCase();
+  const entries = (list.hooks || []).filter((h) => h.event === hookDef.event && !(h.platforms && h.platforms.windows === false)
+    && file.endsWith(`/${A.specRepoPath(h.spec)}`.toLowerCase()));
+  if (!entries.length) return null;
+  const toolName = caseDef.stdin && caseDef.stdin.tool_name;
+  const reaches = (m) => { try { return !m || new RegExp(`^(?:${m})$`).test(String(toolName || '')); } catch (_) { return false; } };
+  // ninguna entrada alcanza la herramienta del caso: no hay comando registrado que la reciba, va armado aparte
+  const entry = toolName ? entries.find((h) => reaches(h.matcher)) : entries[0];
+  if (!entry) return null;
+  const tree = (ctx && ctx.tree) || TCG;
+  for (const p of [script, tree]) {
+    const ch = A.unsafeChar(toSlash(p));
+    if (ch) throw new NotMeasured(`NO MEDIDO: la ruta ${toSlash(p)} trae «${ch}», que un shell leería mal: el instalador no registraría este freno así`);
+  }
+  const interp = (ctx && ctx.interp) || registeredCache.interp
+    || (registeredCache.interp = require(path.join(TCG, 'scripts', 'setup', 'harness', 'harness-node.js')).interpreter({ env: Object.assign({}, process.env, { HOME: REAL_HOME, USERPROFILE: REAL_HOME }), platform: 'win32' }));
+  const o = { interp, floor: path.join(tree, 'scripts', 'lib', 'node-floor.js'), runSh: path.join(tree, 'scripts', 'lib', 'run-sh-hook.js') };
+  if (A.isPreBashMember(entry)) {
+    const entrada = { event: 'PreToolUse', effect: 'blocks', spec: A.PRE_BASH_SPEC, members: [{ file: script, matcher: entry.matcher || '' }] };
+    return A.windowsHookCommand(entrada, path.join(tree, 'scripts', 'hooks', 'pre-bash.js'), o);
+  }
+  return A.windowsHookCommand(entry, script, o);
+}
+
+/** Un comando ya armado (el registrado), lanzado por PowerShell 7 o por el bash de Git como lo lanza el asistente. */
+function launchCommand(launch, command, ctx) {
+  if (platformOf(ctx) !== 'win32') return null;
+  if (launch === 'gitbash') {
+    const shell = benchShell(ctx);
+    return shell.path ? [shell.path, '-c', command] : null;
+  }
+  if (launch === 'pwsh') return [(ctx && ctx.pwsh) || 'pwsh', '-NoProfile', '-NonInteractive', '-Command', command];
+  return null;
+}
+
+/**
+ * Lo que un gancho dijo en JSON por la salida estándar: si frenó (la respuesta «deny» o `decision: block`) con su motivo,
+ * y los avisos que el asistente muestra (`systemMessage`, `additionalContext`).
+ */
+function saidInJson(stdout) {
+  const out = { denied: false, deny: false, reason: '', notices: [] };
+  const text = String(stdout || '');
+  // el asistente lee la salida entera como un JSON: uno escrito en varios renglones cuenta igual que uno por renglón
+  let whole = null;
+  try { whole = JSON.parse(text); } catch (_) { /* no es un solo JSON: se lee renglón por renglón */ }
+  for (const line of whole ? [text] : text.split('\n')) {
+    let j = null;
+    try { j = JSON.parse(line); } catch (_) { continue; }
+    if (!j || typeof j !== 'object') continue;
+    const h = j.hookSpecificOutput || {};
+    if (h.permissionDecision === 'deny') { out.denied = true; out.deny = true; out.reason = [out.reason, h.permissionDecisionReason || ''].filter(Boolean).join('\n'); }
+    if (j.decision === 'block') { out.denied = true; out.reason = [out.reason, j.reason || ''].filter(Boolean).join('\n'); }
+    for (const t of [j.systemMessage, h.additionalContext]) if (typeof t === 'string' && t) out.notices.push(t);
+  }
+  return out;
+}
+
+/**
+ * En un caso que no es de frenar (debe callar, debe correr, debe avisar), negar con la respuesta «deny» es frenar:
+ * rojo, salvo que el caso la espere en su salida (`stdout_re` que la nombra). Sin esto, en Windows un freno que niega
+ * con 0 pasaría por un caso que sólo mira el código de salida. `decision: block` no entra: en un cierre de turno o de
+ * subagente es pedir que siga, no frenar una herramienta.
+ */
+function negoSinEsperarlo(seen, expect, failures) {
+  const said = saidInJson(seen.stdout);
+  if (!said.deny) return;
+  const loEspera = (expect.stdout_re || []).some((re) => /deny|permissionDecision/.test(String(re)));
+  if (!loEspera) failures.push(`negó con «deny» y el caso no lo espera · motivo: ${sinClaves(said.reason).slice(0, 200)}`);
+}
+
+/**
+ * El motivo de una negativa que no viene del freno sino de quien lo lanza: el lanzador (`run-sh-hook.js`: «el freno X
+ * no pudo correr: …») o el piso de Node (un Node viejo, que no corre el freno). Null si la negativa es del freno, o
+ * si no hubo negativa.
+ */
+function launcherDenial(said) {
+  if (!said || !said.deny) return null;
+  const r = String(said.reason || '');
+  // el lanzador (`no pudo correr: …`), la entrada única con el freno que murió (`… y su regla es frenar`) o que venció
+  // (`no decidió a tiempo: el comando no corrió`) y el piso de Node con un Node viejo
+  return /el freno \S+ (?:no pudo correr(?::| y su regla es frenar)|no decidió a tiempo: el comando no corrió)/.test(r)
+    || /^Node [^:\n]+: (el arnés necesita Node|el Node del arnés también es viejo|no pude)/m.test(r) ? r : null;
+}
+
+/**
+ * Lo que se juzga de un gancho. En Windows un freno dice «frené» de dos formas: salir con 2, o salir con 0 y la
+ * respuesta «deny» o `decision: block` (el lanzador con `--gate`, la entrada única y el piso de Node contestan así,
+ * porque PowerShell cambia el 2 por 1). Ahí, en un caso que espera 2, ese 0 con la respuesta cuenta como el 2, y su
+ * motivo como la salida de error. Es una equivalencia exacta: un 0 sin la respuesta sigue rojo, la respuesta con otro
+ * código sigue roja, y un caso que espera 0 no cambia. Con `launch`, lo que el asistente ve (el motivo y los avisos del
+ * JSON) cuenta también como la salida de error. Fuera de Windows, el 2 es el 2.
+ */
+function judgedResult(res, caseDef, ctx, launch) {
+  const said = saidInJson(res.stdout);
+  const expect = caseDef.expect || {};
+  const extra = [];
+  let status = res.status;
+  if (platformOf(ctx) === 'win32' && said.denied && res.status === 0 && expect.exit === 2) { status = 2; extra.push(said.reason); }
+  else if (launch && said.denied) extra.push(said.reason);
+  if (launch) extra.push(...said.notices);
+  const text = extra.filter(Boolean);
+  if (!text.length && status === res.status) return res;
+  return Object.assign({}, res, { status, stderr: [res.stderr || '', ...text].filter(Boolean).join('\n') });
 }
 
 /**
@@ -696,7 +819,7 @@ function checkExpect(expect, res, vars, failures) {
     }
   }
   if ('exit' in expect && res.status !== expect.exit)
-    failures.push(`exit=${res.status} esperado=${expect.exit}${stderr ? ` · stderr: ${stderr.slice(0, 200)}` : ''}`);
+    failures.push(`exit=${res.status} esperado=${expect.exit}${stderr ? ` · stderr: ${sinClaves(stderr).slice(0, 200)}` : ''}`);
   for (const re of expect.stderr_re || [])
     if (!new RegExp(subst(re, vars), 'im').test(stderr)) failures.push(`stderr no matchea /${re}/`);
   for (const re of expect.stdout_re || [])
@@ -769,26 +892,6 @@ function wayForwardDebt() {
 }
 const SIN_SALIDA = 'frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el archivo o a quién pedirle';
 
-/**
- * En Windows, la entrada única de los frenos de consola (scripts/hooks/pre-bash.js) no frena con salida 2 y el cartel
- * por la salida de error: contesta `permissionDecision: deny` con el cartel adentro y sale 0, a propósito. Es el mismo
- * freno dicho de otra forma. Para un caso que pide `exit: 2`, esa respuesta se mira como la de las otras plataformas:
- * salida 2 y el motivo sumado a la salida de error (lo que el caso busca con `stderr_re`). La salida real no se toca:
- * `stdout_re` y `stdout_not_re` siguen mirando el JSON. Fuera de Windows, o sin ese `deny` con su motivo, devuelve `res`.
- */
-function deniedAsExitTwo(res, expect, ctx) {
-  if (platformOf(ctx) !== 'win32' || res.status !== 0 || expect.exit !== 2) return res;
-  let reason = null;
-  for (const line of String(res.stdout || '').split('\n')) {
-    let doc;
-    try { doc = JSON.parse(line); } catch (_) { continue; }
-    const h = doc && doc.hookSpecificOutput;
-    if (h && h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string') reason = h.permissionDecisionReason;
-  }
-  if (reason === null) return res;
-  return Object.assign({}, res, { status: 2, stderr: `${res.stderr || ''}${res.stderr ? '\n' : ''}${reason}` });
-}
-
 function runCase(tool, hookDef, caseDef, ctx) {
   const sandbox = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-'));
   const SANDBOX_HOME = path.join(sandbox, 'home');
@@ -818,6 +921,8 @@ function runCase(tool, hookDef, caseDef, ctx) {
   const failures = [];
   let leftover = null;   // la carpeta del caso que quedó ocupada en Windows (ver el borrado, al final)
   let res = { status: null, stdout: '', stderr: '' };
+  let launchedAs = null;
+  let seen = null;        // lo que se juzga (judgedResult): también el cartel, no la salida cruda
   try {
     mkFixture(caseDef, vars, ctx);
     const script = subst(caseDef.script || hookDef.script, vars);
@@ -827,8 +932,10 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // un hook como lo registra el aplicador, por ejemplo el piso de Node con `--gate <freno>`
     const direct = [...interpreterFor(script, ctx), ...(caseDef.args || hookDef.args || []).map((a) => subst(String(a), vars))];
     const launch = (ctx && ctx.launch) || LAUNCH;
-    const viaShell = launch ? launchArgv(launch, direct, ctx) : null;
+    const registered = launch ? registeredCommand({ script, hookDef, caseDef }, ctx) : null;
+    const viaShell = launch ? (registered ? launchCommand(launch, registered, ctx) : launchArgv(launch, direct, ctx)) : null;
     if (launch && !viaShell) throw new NotMeasured(`NO MEDIDO: no hay con qué lanzar el gancho por ${launch} en este sistema`);
+    if (launch) launchedAs = registered ? 'comando registrado' : 'armado aparte (sin registro para su herramienta, o el caso trae su guion o sus argumentos)';
     const [bin, ...pre] = viaShell || direct;
     const opciones = {
       input: JSON.stringify(stdin),
@@ -865,26 +972,34 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // cualquier otro.
     if (res.error && res.error.code === 'EPIPE' && res.status !== null) res.error = null;
     if (res.error) throw res.error;
+    // por el comando registrado, el lanzador y el piso de Node también niegan cuando el freno NO corrió (sin Git Bash,
+    // sin el archivo, con un Node viejo): esa negativa no dice nada del freno, y contarla como «frenó» daría un verde sin medir
+    const negadoSinCorrer = registered ? launcherDenial(saidInJson(res.stdout)) : null;
+    if (negadoSinCorrer) throw new NotMeasured(`NO MEDIDO: el freno no corrió por el comando registrado — ${sinClaves(negadoSinCorrer).slice(0, 200)}`);
 
     const expect = caseDef.expect || {};
+    // lo que se juzga: en Windows, un 0 con la respuesta «deny» cuenta como el 2 que el caso espera (judgedResult)
+    seen = judgedResult(res, caseDef, ctx, launch);
     switch (caseDef.type) {
       case 'must-block': {
-        const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(res.stdout || '');
-        if (res.status !== 2 && !jsonBlock)
-          failures.push(`NO bloqueó (exit=${res.status}, sin decision:block)`);
-        checkExpect(expect, deniedAsExitTwo(res, expect, ctx), vars, failures);
+        const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(seen.stdout || '');
+        if (seen.status !== 2 && !jsonBlock)
+          failures.push(`NO bloqueó (exit=${seen.status}, sin decision:block)`);
+        checkExpect(expect, seen, vars, failures);
         break;
       }
       case 'must-not-block': {
-        if (res.status === 2) failures.push(`bloqueó y no debía · stderr: ${(res.stderr || '').slice(0, 200)}`);
-        else if (res.status !== 0) failures.push(`exit=${res.status} (esperado 0)`);
-        if (/"decision"\s*:\s*"block"/.test(res.stdout || '')) failures.push('emitió decision:block y no debía');
-        checkExpect(expect, res, vars, failures);
+        if (seen.status === 2) failures.push(`bloqueó y no debía · stderr: ${sinClaves(seen.stderr).slice(0, 200)}`);
+        else if (seen.status !== 0) failures.push(`exit=${seen.status} (esperado 0)`);
+        if (/"decision"\s*:\s*"block"/.test(seen.stdout || '')) failures.push('emitió decision:block y no debía');
+        // simétrico con «debe frenar», que acepta la respuesta «deny»: negar con ella y 0 también es frenar
+        if (saidInJson(seen.stdout).deny) failures.push(`negó con «deny» y no debía · motivo: ${sinClaves(saidInJson(seen.stdout).reason).slice(0, 200)}`);
+        checkExpect(expect, seen, vars, failures);
         break;
       }
       case 'must-run':
       case 'must-emit': {
-        if (res.status !== 0 && !('exit' in expect)) failures.push(`exit=${res.status} (esperado 0)`);
+        if (seen.status !== 0 && !('exit' in expect)) failures.push(`exit=${seen.status} (esperado 0)`);
         // `stderr_re` TAMBIÉN es evidencia: los avisos de varios hooks salen por stderr, y rechazar como "sin
         // constancia" un must-run que los asserta obligaría a inventar un archivo para probar algo que el stderr ya
         // prueba.
@@ -892,12 +1007,14 @@ function runCase(tool, hookDef, caseDef, ctx) {
           (k) => (expect[k] || []).length > 0
         );
         if (!hasEvidence) failures.push('caso sin aserción de evidencia — "salió limpio" sin constancia = falla del CASO');
-        checkExpect(expect, res, vars, failures);
+        checkExpect(expect, seen, vars, failures);
+        negoSinEsperarlo(seen, expect, failures);
         break;
       }
       case 'must-stay-quiet': {
-        if (res.status !== 0) failures.push(`exit=${res.status} (esperado 0)`);
-        checkExpect(Object.assign({ stdout_empty: !expect.stdout_not_re && !expect.stdout_re }, expect), res, vars, failures);
+        if (seen.status !== 0) failures.push(`exit=${seen.status} (esperado 0)`);
+        checkExpect(Object.assign({ stdout_empty: !expect.stdout_not_re && !expect.stdout_re }, expect), seen, vars, failures);
+        negoSinEsperarlo(seen, expect, failures);
         break;
       }
       default:
@@ -928,9 +1045,13 @@ function runCase(tool, hookDef, caseDef, ctx) {
     }
   }
   // cómo frena el cartel de un caso que frena: se mide, no se juzga
-  const cartel = caseDef.type === 'must-block' && res ? clasificarCartel(`${res.stderr || ''}\n${res.stdout || ''}`) : undefined;
+  // sobre lo juzgado: en Windows el motivo de la respuesta «deny» ya viene decodificado, sin las comillas escapadas del JSON
+  const juzgado = seen || res;
+  const cartel = caseDef.type === 'must-block' && juzgado ? clasificarCartel(`${juzgado.stderr || ''}\n${juzgado.stdout || ''}`) : undefined;
   const muestra = muestraDeLaSalida(failures, res);
-  return { pass: failures.length === 0, failures, exit: res.status, ...(cartel ? { cartel } : {}), ...(muestra ? { muestra } : {}), ...(leftover ? { leftover } : {}) };
+  // con `--launch`, con qué comando corrió: el registrado, o el armado aparte (gancho sin registro, o caso con su guion)
+  const lanzado = launchedAs ? { lanzado: launchedAs } : {};
+  return { pass: failures.length === 0, failures, exit: res.status, ...lanzado, ...(cartel ? { cartel } : {}), ...(muestra ? { muestra } : {}), ...(leftover ? { leftover } : {}) };
 }
 
 /**
@@ -1146,7 +1267,8 @@ function correrBanco(ctx) {
         const why = gap ? `ROJO CONOCIDO (lo cierra ${gap.closes}: ${gap.note}) | `
           : (listed ? `está en known-gaps.json y falla por OTRO motivo (el declarado: /${listed.match.source}/): es un rojo nuevo | ` : '');
         const salio = r.muestra ? ` · salió: ${Object.entries(r.muestra).map(([k, v]) => `${k} «${v}»`).join(' · ')}` : '';
-        console.log(`${mark} [${t}] ${key}${r.pass ? '' : ' — ' + why + r.failures.join(' | ') + salio}`);
+        const como = r.lanzado ? ` · lanzado: ${r.lanzado}` : '';
+        console.log(`${mark} [${t}] ${key}${r.pass ? '' : ' — ' + why + r.failures.join(' | ') + salio}${como}`);
       }
     }
   }
@@ -1312,7 +1434,7 @@ function correrBanco(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { deniedAsExitTwo, runCase, lanzarGancho, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
+module.exports = { runCase, lanzarGancho, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, registeredCommand, launchCommand, saidInJson, judgedResult, launcherDenial, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso

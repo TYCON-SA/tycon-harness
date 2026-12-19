@@ -1419,6 +1419,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/grant-permissions-collection-profile.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/hooks-messages-dont-run.test.sh",
       "requiere": []
     },
@@ -6733,6 +6738,12 @@
       "__nota": "el banco de controles en la CI de Windows: --part reparte los casos sin repetir ni perder ninguno, --launch arma el lanzamiento por PowerShell 7 y por el bash de Git como lo hace el asistente, --one-per-guard corre un caso por freno y cuenta los frenos medidos, un caso que frena en Linux y no en Windows da rojo, y un hueco de Windows tapa sólo con su motivo y lo que lo cierra. Windows se inyecta: corre en cualquier sistema.",
       "raiz": "arnes",
       "ruta": "tests/bench-windows-ci.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la consola de cada freno en Windows: con --launch el banco lanza un freno con el comando que registra el instalador (el de la entrada única para los frenos de consola), y lanza como siempre un gancho que la lista no registra o un caso con su guion o sus argumentos; en Windows un 0 con la respuesta «deny» cuenta como el 2 esperado y un 0 sin respuesta no; negar con «deny» en un caso que debe pasar es rojo; el contador del laboratorio lee el intérprete por la extensión del guion. Windows se inyecta: corre en cualquier sistema.",
+      "raiz": "arnes",
+      "ruta": "tests/windows-hook-shell.test.js",
       "requiere": []
     },
     {
