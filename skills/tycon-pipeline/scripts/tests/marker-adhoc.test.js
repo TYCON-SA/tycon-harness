@@ -266,6 +266,18 @@ test('SesionViva_NoLeSacanElTrabajo (@story-10.34 T10)', () => {
     assert.ok(fs.existsSync(T.archivo('s1034t10a')), `${vida}: el carril sigue de la vieja`);
     assert.ok(!fs.existsSync(T.archivo('s1034t10b')), vida);
   }
+  // una sesión que ya lleva un carril no toma otro: ni por la cadena ni por la clave, y la toma directa se niega
+  const T = trabajo('s1034t10c');
+  const propio = { ...T.leerCarril('s1034t10c'), reason: 'otro arreglo de la sesión nueva' };
+  fs.writeFileSync(T.archivo('s1034t10d'), JSON.stringify(propio));
+  require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'resumed-sessions.js')).anotarRetomada(T.state, { de: 's1034t10c', a: 's1034t10d' });
+  const r = T.como('s1034t10d', ['adhoc', 'get']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(T.leerCarril('s1034t10d').reason, 'otro arreglo de la sesión nueva', 'sigue con el suyo');
+  assert.ok(fs.existsSync(T.archivo('s1034t10c')), 'el de la vieja no se toca');
+  const directa = require('../lib/adhoc-take.js').tomarTrabajo({ stateDir: T.state, propio: 's1034t10d', viejo: 's1034t10c', via: 'cadena' });
+  assert.equal(directa.codigo, 1);
+  assert.match(directa.motivo, /ya tiene un camino corto abierto: no tomo otro/);
 });
 
 // 🔴 Falla con: un carril del formato de antes, sin clave, no lo encontraba nadie por el trabajo
