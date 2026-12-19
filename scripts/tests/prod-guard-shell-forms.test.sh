@@ -170,9 +170,9 @@ else {
 // El freno no sigue cada forma del shell: si el comando usa una de `FORMAS_SIN_LEER` (scripts/lib/shell-parse.js) y
 // menciona algo protegido, frena con «no sé». Sin mención, decide como antes.
 mundo();
-function juicio(cmd, env = {}) {
+function juicio(cmd, env = {}, hook = HOOK) {
   const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: R, tool_input: { command: cmd } });
-  const r = spawnSync('node', [HOOK], {
+  const r = spawnSync('node', [hook], {
     input: payload, encoding: 'utf8', timeout: 15000,
     env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...env },
   });
@@ -236,14 +236,30 @@ const SERVIDOR = 'x.database.windows.net';
   else no(`T6 ProdGuard_FichasQueDejanPasar_Frenan @story-10.32 @ac-6: pasan ${mal.join(' ')}`);
 }
 {
-  // el freno que no pudo leer: un lector que tira, uno sin la lista (una copia vieja)
-  // y el reloj vencido. Con mención frena con «no sé»; sin mención decide como sin la falla
-  const fallas = { 'el lector tira': { TYCON_PROD_GUARD_TEST_READER: 'throws' }, 'el lector no trae la lista': { TYCON_PROD_GUARD_TEST_READER: 'no-list' }, 'el reloj vencido': { TYCON_PROD_GUARD_TEST_CLOCK: 'expired' } };
+  // el freno que no pudo leer: un lector que tira, uno sin la lista (una copia vieja) y el reloj vencido mientras lee.
+  // Con mención frena con «no sé»; sin mención decide como sin la falla. Cada falla es una copia del freno con su
+  // lector cambiado (el freno no trae variables para fingirlas: una costura de prueba en el freno es una puerta más)
+  const LECTOR = JSON.stringify(path.join(AQUI, 'scripts', 'lib', 'shell-parse.js'));
+  const fallas = {
+    'el lector tira': "throw new Error('el lector tiró');",
+    'el lector no trae la lista': `const l = require(${LECTOR}); module.exports = { ...l, FORMAS_SIN_LEER: undefined };`,
+    // el reloj vencido: lo que el lector tarda, sin esperarlo (al terminar de leer, el reloj del freno adelanta un minuto)
+    'el reloj vencido': `const l = require(${LECTOR}); module.exports = { ...l, leerComando(...a) { const r = l.leerComando(...a); const antes = Date.now; Date.now = () => antes() + 60000; return r; } };`,
+  };
+  const copiaConLector = (cuerpo) => {
+    const raiz = fs.mkdtempSync(path.join(TMP, 'lector-'));
+    for (const d of ['scripts/lib', 'scripts/setup', 'scripts/production']) fs.cpSync(path.join(AQUI, d), path.join(raiz, d), { recursive: true });
+    fs.mkdirSync(path.join(raiz, 'scripts', 'hooks'), { recursive: true });
+    fs.copyFileSync(HOOK, path.join(raiz, 'scripts', 'hooks', 'prod-access-guard.js'));
+    fs.writeFileSync(path.join(raiz, 'scripts', 'lib', 'shell-parse.js'), `'use strict';\n${cuerpo}\n`);
+    return path.join(raiz, 'scripts', 'hooks', 'prod-access-guard.js');
+  };
   const mal = [];
-  for (const [nombre, env] of Object.entries(fallas)) {
-    const con = juicio(`ls ${CAT_R}`, env);
+  for (const [nombre, cuerpo] of Object.entries(fallas)) {
+    const hook = copiaConLector(cuerpo);
+    const con = juicio(`ls ${CAT_R}`, {}, hook);
     if (con.rc !== 2 || !/^no sé: /.test(con.motivo)) mal.push(`${nombre}, con mención: rc=${con.rc} ${con.motivo.slice(0, 120)}`);
-    const sin = juicio('ls /tmp', env); const sano = juicio('ls /tmp');
+    const sin = juicio('ls /tmp', {}, hook); const sano = juicio('ls /tmp');
     if (sin.rc !== sano.rc || sin.rc !== 0) mal.push(`${nombre}, sin mención: rc=${sin.rc} (sin la falla, ${sano.rc})`);
   }
   if (!mal.length) ok(`T15 Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14 (${Object.keys(fallas).length} fallas, con y sin mención)`);
