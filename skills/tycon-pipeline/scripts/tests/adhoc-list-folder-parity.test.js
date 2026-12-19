@@ -226,7 +226,7 @@ test('T5 ResolucionPropiaSembrada_DaRojo @story-10.34 @ac-4', () => {
 
 // 🔴 Falla con: el cupo delegado y el ruteo de la delegación descartan el motivo de `carpetaDeLaLista` y dicen un texto
 //    genérico («sin la carpeta del pedido no sé de qué repo es la lista»): no se sabe qué arreglar.
-test('T-1628 CupoDelegado_SinCarpeta_DiceLaCausa @story-10.35 @T-1628', () => {
+test('T27 CupoDelegado_SinCarpeta_DiceLaCausa @story-10.35 @ac-28', () => {
   const E = entorno();
   const ajena = E.carpeta('coordinadora');
   const casos = [
@@ -248,7 +248,7 @@ test('T-1628 CupoDelegado_SinCarpeta_DiceLaCausa @story-10.35 @T-1628', () => {
 });
 
 // 🔴 Falla con: un cuadro del camino corto que ofrece firmar una lista que el guion no puede resolver.
-test('T-1628 CuadroDelCaminoCorto_ListaMalFormada_ErrorConMotivo @story-10.35 @T-1628', () => {
+test('T28 CuadroDelCaminoCorto_ListaMalFormada_ErrorConMotivo @story-10.35 @ac-28', () => {
   const E = entorno();
   const aca = E.carpeta('aca');
   const malas = {
@@ -266,7 +266,7 @@ test('T-1628 CuadroDelCaminoCorto_ListaMalFormada_ErrorConMotivo @story-10.35 @T
 
 // 🔴 Falla con: el cuadro resuelve `--repo ~/copia` contra la carpeta del pedido (`<cwd>/~/copia`) y el comando delegado
 //    contra la casa: el dueño firma una carpeta y se abre otra. Y `~usuario` o `~+` caen callados en una carpeta equivocada.
-test('T-1637 FormaCanonica_RepoConTilde_ContraLaCasa @story-10.35 @T-1637', () => {
+test('T29 FormaCanonica_RepoConTilde_ContraLaCasa @story-10.35 @ac-29', () => {
   const E = entorno();
   const aca = E.carpeta('aca');
   // la casa de la prueba no es la de quien la corre: una expansión contra `HOME` da otra carpeta

@@ -1286,8 +1286,10 @@ function historiaDelPedido(palabras, { cwd, casa, destino } = {}) {
 function repoDelPedido(ruta, { cwd, casa } = {}) {
   if (!ruta) return null;
   let deLaCuenta = casa;
-  if (!deLaCuenta) { try { deLaCuenta = casaDeLaCuenta(); } catch (_) { deLaCuenta = require('os').homedir(); } }
-  const r = require(path.join(LIB, 'adhoc-list.js')).rutaDelRepo(String(ruta), { cwd: cwd || process.cwd(), casa: deLaCuenta });
+  // sin la casa de la cuenta, `~/…` no se resuelve: sin forma canónica, como cuando la ruta no se puede leer (la de
+  // este proceso puede ser otra que la del guion). Las demás rutas no la usan.
+  if (!deLaCuenta && String(ruta).startsWith('~')) { try { deLaCuenta = casaDeLaCuenta(); } catch (_) { return null; } }
+  const r = require(path.join(LIB, 'adhoc-list.js')).rutaDelRepo(String(ruta), { cwd: cwd || process.cwd(), casa: deLaCuenta || undefined });
   if (!r.ruta) return null;
   return real(r.ruta) || r.ruta;
 }
