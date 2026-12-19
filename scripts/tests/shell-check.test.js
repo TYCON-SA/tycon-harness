@@ -33,9 +33,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-// bash 3.2 por su huella, con sus dos nombres (public-ci.sh): la copia de public.ecr.aws y el de Docker Hub
+// bash 3.2 por su huella (public-ci.sh): su copia de public.ecr.aws
 const BASH32_ECR = 'public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643';
-const BASH32_HUB = 'bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643';
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'shell-check.js');
 const PINNED = fs.readFileSync(path.join(ROOT, 'build', 'shellcheck', 'version'), 'utf8').trim();
 const lib = () => require(SCRIPT);
@@ -197,10 +196,10 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   // en Linux (la CI) /bin/bash no es 3.2: ahí lee la imagen de bash 3.2 que baja el workflow, la misma que usa el paso
   // shell de public-ci.sh (de ahí se toma, para que sea una sola)
   const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
-  // la misma huella con dos nombres (T-1706): su copia de public.ecr.aws y el de Docker Hub, tal cual y nada más
+  // bash 3.2 de su copia en public.ecr.aws, tal cual y nada más (T-1706)
   const imgs = [...new Set(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8').match(/[\w./-]*bash:3\.2@sha256:[0-9a-f]+/g) || [])];
   // la imagen es del repo, no de la máquina: si public-ci.sh cambió de forma y no se encuentra, es un rojo, no un pendiente
-  assert.deepEqual(imgs.sort(), [BASH32_HUB, BASH32_ECR].sort(), `public-ci.sh nombra bash 3.2 así: ${imgs.join(', ') || 'de ninguna forma'}`);
+  assert.deepEqual(imgs, [BASH32_ECR], `public-ci.sh nombra bash 3.2 así: ${imgs.join(', ') || 'de ninguna forma'}`);
   let how = null;
   if (/^3\.2\./.test(v)) how = ['--bash', '/bin/bash'];
   else {
