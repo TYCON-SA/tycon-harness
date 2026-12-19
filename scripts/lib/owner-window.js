@@ -457,11 +457,14 @@ function consolaBashDeWindows(linea, casa) {
 /**
  * ¿La línea es la consola Bash de Git de la herramienta con una forma que la tabla no tiene? Es lo que se ve cuando la
  * herramienta cambia la forma de su consola en Windows: sin decirlo, el click del dueño se gasta sin que nadie sepa por qué.
+ * El cambio puede estar adentro del texto de `-c` o en las palabras de arranque (`-l -c`, `-c -l`, una de más): con otras
+ * palabras, basta que alguna traiga las marcas de la herramienta, aunque su texto sea uno medido.
  */
 function consolaBashDeWindowsConOtraForma(linea, casa) {
   const w = palabrasDeWindows(linea);
-  if (!w || w.length !== 3 || w[1] !== '-c' || !gitBashDe(w[0])) return false;
-  return R.consolaConOtraForma(w[2], { casa, sistema: 'windows' });
+  if (!w || w.length < 2 || !gitBashDe(w[0])) return false;
+  if (w.length === 3 && w[1] === '-c') return R.consolaConOtraForma(w[2], { casa, sistema: 'windows' });
+  return w.slice(1).some((p) => R.consolaConOtraForma(p, { casa, sistema: 'windows' }) || R.reconocerConsola(p, { casa, sistema: 'windows' }) !== null);
 }
 
 /** El comando que corre una consola Bash de la herramienta en Windows, o null: como `desenvolver`, con esa forma. */

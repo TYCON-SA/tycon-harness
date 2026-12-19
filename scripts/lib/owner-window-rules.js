@@ -172,7 +172,8 @@ function consolaConOtraForma(linea, { casa, sistema = 'mac', formas } = {}) {
     if (!/\/\.claude\/shell-snapshots\/snapshot-bash-|pwd -P >\| \S*\/AppData\/Local\/Temp\/claude-[0-9a-f]+-cwd/.test(l)) return false;
     return reconocerConsola(l, { casa, sistema, formas }) === null;
   }
-  if (!/^(?:\/[\w.+-]+)*\/(?:zsh|bash) -c /.test(l)) return false;
+  // la consola, con cualquier palabra de arranque antes del `-c` (`-l -c`, `--login -c`) o lanzada con `env`
+  if (!/^(?:(?:\/[\w.+-]+)*\/env(?: +-[-\w]+)* +)?(?:(?:\/[\w.+-]+)*\/)?(?:zsh|bash)(?: +-[-\w]+)*? +-c /.test(l)) return false;
   if (!/\/\.claude\/shell-snapshots\/snapshot-|pwd -P >\| (?:\/private)?\/tmp\/claude-[0-9a-f]+-cwd/.test(l)) return false;
   return reconocerConsola(l, { casa, formas }) === null;
 }

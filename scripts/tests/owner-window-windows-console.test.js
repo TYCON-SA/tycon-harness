@@ -261,3 +261,85 @@ test('T10 ReconocerConsola_FormaDesconocida_Niega @story-10.35 @ac-10', (t) => {
     assert.strictEqual(hookErrors(casa2), '');
   }
 });
+
+// 🔴 Falla con: en Windows sólo se anotaba la forma nueva adentro del texto de `-c`; si la herramienta cambiaba las
+//    palabras de arranque (como hizo la Mac con `-c -l`), se negaba con el motivo genérico y nadie se enteraba.
+test('T10b ConsolaDeWindows_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t) => {
+  const plan = `node ${MARKER} mark-tested --acs 3`;
+  const OTRA = ' && \\builtin typeset -g CLAUDE_NUEVO=1 2>/dev/null || true && { \\builtin unalias';
+  const formas = [
+    (txt) => `"${W_USR}" -l -c ${citar(txt)}`,
+    (txt) => `"${W_USR}" -c -l ${citar(txt)}`,
+    (txt) => `"${W_USR}" --login -c ${citar(txt)}`,
+    (txt) => `"${W_USR}" -c ${citar(txt)} sobra`,
+  ];
+  for (const armar of formas) {
+    for (const nuevo of [false, true]) {
+      const casa = casaTemporal(t);
+      const medido = lineaDelEjemplo(forma('windows-builtin'), casa, plan);
+      const texto = nuevo ? medido.replace(' && { \\builtin unalias', OTRA) : medido;
+      const l = armar(texto);
+      assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(l, casa), true, `${l.slice(0, 60)}: es la consola con otra forma`);
+      const { m, yo } = cadena([[W_USR, texto]]);
+      m.get(300).comando = l;
+      const c = ow.consolaDeWindows(m, yo, casa);
+      assert.strictEqual(c.otraForma, true, c.motivo);
+      assert.match(c.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/);
+      const arbol = [...m.values()].map((p) => ({ inicio: '2026-12-17T16:00:00.0000000Z', ...p }));
+      const v = ow.verificar({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '3'], pid: 400, arbol, casa, ahora: AHORA, plataforma: 'win32', gitBash: () => ({ path: W_BIN }) });
+      assert.strictEqual(v.ok, false);
+      assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
+      assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+      assert.doesNotMatch(hookErrors(casa), /mark-tested|CLAUDE_NUEVO/, 'sin la línea de comando');
+    }
+  }
+  // la forma medida sigue firmando: tres palabras con `-c` y un texto de la tabla
+  {
+    const casa = casaTemporal(t);
+    const medida = linea(W_USR, lineaDelEjemplo(forma('windows-builtin'), casa, plan));
+    assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(medida, casa), false);
+    assert.strictEqual(ow.desenvolverWindows(medida, casa), plan);
+  }
+  // Git Bash con otras palabras y sin las marcas de la herramienta no es su consola: el motivo de siempre, sin anotar
+  for (const ajena of [`"${W_USR}" -l -c "echo hola"`, `"${W_USR}" --login -i`, `"${W_USR}"`]) {
+    const casa = casaTemporal(t);
+    assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(ajena, casa), false, ajena);
+    const { m, yo } = cadena([[W_USR, 'echo hola']]);
+    m.get(300).comando = ajena;
+    assert.doesNotMatch(ow.consolaDeWindows(m, yo, casa).motivo, /cambió la forma/);
+    assert.strictEqual(hookErrors(casa), '');
+  }
+});
+
+// 🔴 Falla con: en la Mac sólo contaba como consola de la herramienta la línea que arranca con `zsh -c `: con `zsh -l -c`
+//    o lanzada con `env`, la forma nueva se negaba con el motivo genérico y no se anotaba.
+test('T10c ConsolaDeMac_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t) => {
+  const plan = `node ${MARKER} complete-step approve-plan --approved "dale"`;
+  const variantes = [
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -l -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -c -l '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh --login -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env -i /bin/zsh -c '),
+  ];
+  for (const variar of variantes) {
+    const casa = casaTemporal(t);
+    const otra = variar(lineaDelEjemplo(forma('mac-foto'), casa, plan));
+    assert.notStrictEqual(otra, lineaDelEjemplo(forma('mac-foto'), casa, plan), 'la variante cambia la línea');
+    assert.strictEqual(R.reconocerConsola(otra, { casa }), null, otra.slice(0, 40));
+    assert.strictEqual(R.consolaConOtraForma(otra, { casa }), true, otra.slice(0, 40));
+    const arbol = [MAC_TOOL, { pid: 300, ppid: 100, inicio: INICIO, comando: otra }, { pid: 301, ppid: 300, inicio: INICIO, comando: plan }];
+    const v = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale'], pid: 301, arbol, casa, ahora: AHORA, plataforma: 'darwin' });
+    assert.strictEqual(v.ok, false);
+    assert.match(v.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/, otra.slice(0, 40));
+    assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+    assert.doesNotMatch(hookErrors(casa), /approve-plan/, 'sin la línea de comando');
+  }
+  // una consola de la persona sin las marcas de la herramienta no es una forma nueva
+  const casa = casaTemporal(t);
+  for (const ajena of ['/bin/zsh -l -c echo hola', '/usr/bin/env zsh -c ls', '/bin/zsh -c source ~/.zshrc']) {
+    assert.strictEqual(R.consolaConOtraForma(ajena, { casa }), false, ajena);
+  }
+  // y lo que no es una consola, aunque nombre la foto, tampoco
+  assert.strictEqual(R.consolaConOtraForma(`/usr/bin/vim ${casa}/.claude/shell-snapshots/snapshot-zsh-1-a.sh`, { casa }), false);
+});
