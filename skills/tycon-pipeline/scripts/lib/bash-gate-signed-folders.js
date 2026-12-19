@@ -517,7 +517,7 @@ function rutasDesdeSuCarpeta(t, archivo, bajar) {
   for (let antes = 0; desde.size !== antes;) {
     antes = desde.size;
     trabajo += t.length / 500;
-    const ancla = new RegExp(`(?<![\\w$.])(?:${[...desde.keys()].map((k) => k.replace(/[$.]/g, '\\$&')).join('|')})(?![\\w$])`, 'g');
+    const ancla = new RegExp(`(?<![\\w$.])(?:${[...desde.keys()].map(escRe).join('|')})(?![\\w$])`, 'g');
     for (const m of t.matchAll(ancla)) {
       if (++trabajo > TOPE_DE_TRABAJO) return [raizOLaMisma(suya)];
       const previo = t.slice(Math.max(0, m.index - 400), m.index);

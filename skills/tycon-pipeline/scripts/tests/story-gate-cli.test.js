@@ -1241,6 +1241,8 @@ function bigScriptLab() {
     'scripts/ci/own-lines.js': `${js}fs.writeFileSync(\n          path.join(\n            __dirname,\n            '..',\n            'setup',\n            'hooks-list.json',\n          ),\n          'x',\n);\n`,
     'scripts/ci/own-middle.js': `${js}const sub = 'setup';\nfs.writeFileSync(path.join(__dirname, '..', sub, 'hooks-list.json'), 'x');\n`,
     'scripts/ci/own-joined.js': `${js}fs.writeFileSync(\`\${path.join(__dirname, '..')}/setup/hooks-list.json\`, 'x');\n`,
+    // con signos que una expresión regular lee distinto: `$` en los nombres y barras invertidas alrededor
+    'scripts/ci/own-dollar.js': `${js}const note = 'C:\\\\tmp\\\\';\nconst $root$ = path.join(__dirname, '..');\nconst re = /\\$root\\$\\\\/;\nfs.writeFileSync(path.join($root$, 'setup', 'hooks-list.json'), note + re);\n`,
     // la ruta como valor de respaldo
     'scripts/ci/own-or.js': `${js}const target = process.env.MISSING || path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.writeFileSync(target, 'x');\n`,
     'scripts/ci/own-nullish.js': `${js}const target = process.env.MISSING ?? path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.writeFileSync(target, 'x');\n`,
