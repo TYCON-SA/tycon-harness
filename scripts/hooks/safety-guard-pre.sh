@@ -1159,7 +1159,7 @@ if [[ "$_arm_hit" == "1" ]]; then
   [[ "$_arm_pieza" == eval* ]] && _arm_cargar=" Si son variables que carga otro guion (eval \"\$(… env)\"), escribilas una por una, con su nombre a la vista: export NOMBRE=valor."
   shopt -u nocasematch
   block "ESC-C1" \
-    "El comando asigna variables sin que se vea su nombre (\`${_arm_pieza}\`) y corre los guiones del pipeline: el freno no puede saber si una de ellas es un escape." \
+    "El comando asigna variables y el nombre de la variable no se ve (\`${_arm_pieza}\`), y corre los guiones del pipeline: el freno no puede saber si una de ellas es un escape." \
     "Escribí el nombre de cada variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso.${_arm_cargar} ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
 fi
 

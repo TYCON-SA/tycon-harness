@@ -2228,7 +2228,7 @@ test('T-1762 Mensajes_NombranLoQueNoSeLee — check-count con $(…) y eval de v
   const e = freno(`eval "$(scripts/dev-env.sh env)" && ${MARKER} run-check build -- npm run build`, { home: home() });
   assert.strictEqual(e.status, 2, e.stderr);
   assert.match(e.stderr, /ESC-C1/);
-  assert.match(e.stderr, /sin que se vea su nombre \(`eval "\$\(scripts\/dev-env\.sh env\)"/, 'nombra el eval');
+  assert.match(e.stderr, /el nombre de la variable no se ve \(`eval "\$\(scripts\/dev-env\.sh env\)"/, 'nombra el eval');
   assert.match(e.stderr, /escribilas una por una, con su nombre a la vista: export NOMBRE=valor/);
   // un nombre armado que no es eval: frena igual, sin la salida del eval
   const armado = freno(`V=TYCON_TEST_GATE; export $V=1; ${MARKER} run-check tests -- npm test`, { home: home() });
