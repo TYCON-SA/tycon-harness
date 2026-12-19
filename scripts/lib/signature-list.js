@@ -881,7 +881,7 @@ function comandoDelegado(f, casa) {
  * desde la que se pidió (`cwd`). null si es relativa y no se sabe desde dónde se pidió.
  */
 function carpetaDelRepo(dir, cwd, casa) {
-  const r = require(path.join(SKILL_LIB, 'adhoc-list.js')).rutaDelRepo(String(dir), { cwd, casa: casa || require('os').homedir() });
+  const r = ow().rutaDelRepoDeLaCuenta(String(dir), { cwd, casa });
   return r.ruta || null;
 }
 
@@ -1114,4 +1114,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };

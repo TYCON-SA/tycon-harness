@@ -163,7 +163,7 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
         if (!dir) return sinCarpeta;
         // la misma resolución que el comando delegado y el guion (adhoc-list.js `rutaDelRepo`): `~/…` contra la casa,
         // una relativa contra cwd, y lo que no se puede resolver sin la terminal, con su motivo
-        const ruta = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-list.js')).rutaDelRepo(dir, { cwd, casa: casa || require('os').homedir() });
+        const ruta = ow().rutaDelRepoDeLaCuenta(dir, { cwd, casa });
         if (!ruta.ruta) return `${sinCarpeta} (${ruta.problema})`;
         comoLaCoordinadora[r + 1] = ruta.ruta;
       }

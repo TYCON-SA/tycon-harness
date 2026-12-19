@@ -294,3 +294,33 @@ test('T29 FormaCanonica_RepoConTilde_ContraLaCasa @story-10.35 @ac-29', () => {
     assert.match(String(r), /pasala entera/, `${raro}: ${r}`);
   }
 });
+
+// 🔴 Falla con: un lugar que, sin la casa del pedido, resuelve `~/…` contra la casa del proceso (puede ser otra que la de
+//    la cuenta, con la que corre el guion), o que no pasa por la misma función que los demás.
+test('T29b RutaDelRepo_SinCasa_LaDeLaCuenta_EnLosTresLugares @story-10.35 @ac-29', (t) => {
+  const E = entorno();
+  const aca = E.carpeta('aca');
+  const copia = path.join(E.home, 'copia');
+  fs.mkdirSync(copia, { recursive: true });
+  const cuenta = () => E.home;
+  const sinCuenta = () => { throw new Error('sin la casa de la cuenta'); };
+  // sin la casa del pedido, `~/…` va contra la de la cuenta; si no se puede leer, es un problema, nunca otra carpeta
+  assert.deepStrictEqual(ow.rutaDelRepoDeLaCuenta('~/copia', { cwd: aca, cuenta }), { ruta: copia });
+  const sinLeer = ow.rutaDelRepoDeLaCuenta('~/copia', { cwd: aca, cuenta: sinCuenta });
+  assert.strictEqual(sinLeer.ruta, undefined);
+  assert.match(sinLeer.problema, /casa de la cuenta/);
+  // una ruta que no empieza con `~` no usa la casa: no cambia aunque no se pueda leer
+  assert.deepStrictEqual(ow.rutaDelRepoDeLaCuenta(copia, { cwd: aca, cuenta: sinCuenta }), { ruta: copia });
+  // la casa del pedido manda sobre la de la cuenta
+  assert.deepStrictEqual(ow.rutaDelRepoDeLaCuenta('~/copia', { cwd: aca, casa: E.home, cuenta: sinCuenta }), { ruta: copia });
+  // la lista de firmas y la delegación pasan por esa función (el cuadro, `repoDelPedido`, la usa adentro: T29)
+  const llamadas = [];
+  const original = ow.rutaDelRepoDeLaCuenta;
+  ow.rutaDelRepoDeLaCuenta = (d, o = {}) => { llamadas.push(d); return original(d, { ...o, cuenta }); };
+  t.after(() => { ow.rutaDelRepoDeLaCuenta = original; });
+  const lista = require(path.join(RAIZ, 'scripts', 'lib', 'signature-list.js'));
+  assert.strictEqual(lista.carpetaDelRepo('~/copia', aca), copia, 'la lista de firmas, sin casa');
+  const ruteo = require(path.join(RAIZ, 'scripts', 'lib', 'delegation-routing.js'));
+  ruteo.deUnaPersona({ firma: 'adhoc-lane', destino: 'ses-d', palabras: [MARKER, 'adhoc', 'set', PEDIDO, '--repo', '~/copia'], cwd: aca, soloRiesgoBajo: false });
+  assert.deepStrictEqual(llamadas, ['~/copia', '~/copia']);
+});

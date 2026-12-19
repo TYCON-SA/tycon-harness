@@ -1285,13 +1285,25 @@ function historiaDelPedido(palabras, { cwd, casa, destino } = {}) {
  */
 function repoDelPedido(ruta, { cwd, casa } = {}) {
   if (!ruta) return null;
-  let deLaCuenta = casa;
-  // sin la casa de la cuenta, `~/…` no se resuelve: sin forma canónica, como cuando la ruta no se puede leer (la de
-  // este proceso puede ser otra que la del guion). Las demás rutas no la usan.
-  if (!deLaCuenta && String(ruta).startsWith('~')) { try { deLaCuenta = casaDeLaCuenta(); } catch (_) { return null; } }
-  const r = require(path.join(LIB, 'adhoc-list.js')).rutaDelRepo(String(ruta), { cwd: cwd || process.cwd(), casa: deLaCuenta || undefined });
+  // sin forma canónica si no se resuelve (un `~` sin la casa de la cuenta, una forma que sólo expande la terminal)
+  const r = rutaDelRepoDeLaCuenta(String(ruta), { cwd: cwd || process.cwd(), casa });
   if (!r.ruta) return null;
   return real(r.ruta) || r.ruta;
+}
+
+/**
+ * `--repo` resuelto como lo resuelve el guion (`rutaDelRepo` de adhoc-list.js), con `~` contra `casa` y, sin ella,
+ * contra la casa de la cuenta: nunca la del proceso, que puede ser otra. La usan el cuadro, la lista de firmas y la
+ * delegación. Sin poder leer la casa de la cuenta, una ruta con `~` es un problema; las demás no la usan.
+ * `cuenta`: de dónde sale la casa de la cuenta (para las pruebas). Devuelve `{ ruta }` o `{ problema }`.
+ */
+function rutaDelRepoDeLaCuenta(dicha, { cwd = null, casa, cuenta = casaDeLaCuenta } = {}) {
+  const d = String(dicha);
+  let deLaCuenta = casa;
+  if (!deLaCuenta && d.startsWith('~')) {
+    try { deLaCuenta = cuenta(); } catch (e) { return { problema: `--repo con «~»: ${(e && e.message) || 'no pude leer la casa de la cuenta'}` }; }
+  }
+  return require(path.join(LIB, 'adhoc-list.js')).rutaDelRepo(d, { cwd, casa: deLaCuenta || undefined });
 }
 
 /**
@@ -3794,7 +3806,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { carpetaYMotivoDelPedido, sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
