@@ -7056,6 +7056,12 @@
       "requiere": []
     },
     {
+      "__nota": "la regla de lectura de secretos del freno de seguridad (SEC-C1, bash y PowerShell) decide igual que su expresión de antes, `<programa>[[:space:]]+.*<ruta>`, sin el `.*` que en Linux crecía con el cuadrado del comando (mil `cat`): cada caso corre el freno y lo compara con la expresión de antes — el programa antes y después de la ruta, en otra sentencia o renglón, pegado a otra palabra, en mayúsculas, con barras de Windows.",
+      "raiz": "arnes",
+      "ruta": "tests/secret-read-linear.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el reloj propio del freno de seguridad: con un jq que se queda esperando (y un nieto que deja la salida abierta), el freno frena a su tope en vez de dejar que venza el de la herramienta, que correría el comando sin mirar; un comando común no espera y un tope fuera de rango usa el de fábrica. Salteada en Windows: el jq de mentira no se lanza sin .exe.",
       "raiz": "arnes",
       "ruta": "tests/safety-guard-clock.test.js",
@@ -7864,6 +7870,18 @@
       "raiz": "arnes",
       "ruta": "tests/windows-probe-adhoc.test.js",
       "requiere": []
+    },
+    {
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-growth.test.js",
+      "requiere": [],
+      "exclusive": true,
+      "gate_only_when_touching": [
+        "scripts/hooks/**",
+        "skills/tycon-pipeline/scripts/**",
+        "scripts/lib/**"
+      ]
     }
   ],
   "semanales": [
