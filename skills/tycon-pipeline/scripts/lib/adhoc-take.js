@@ -308,6 +308,15 @@ function candidatosPorLaClave({ stateDir, propio, clave, trabajoDe, vida = null 
   return out;
 }
 
+/**
+ * La sesión que abrió el carril: la más vieja de las que lo llevaron (`sesionesAnteriores`, en orden, y `adoptedFrom`),
+ * o `sid` si nunca cambió de manos. Lo que se nombra por el carril (la constancia del salteo del pase) no cambia al tomarlo.
+ */
+function sesionQueAbrio(carril, sid) {
+  const antes = Array.isArray(carril && carril.sesionesAnteriores) ? carril.sesionesAnteriores.filter((s) => typeof s === 'string' && s) : [];
+  return limpio(antes[0] || (carril && carril.adoptedFrom) || sid);
+}
+
 /** Texto de un carril para una negativa: la sesión que lo lleva y desde cuándo. */
 function quienLoLleva({ sid, carril }) {
   const d = desdeCuando(carril);
@@ -315,6 +324,6 @@ function quienLoLleva({ sid, carril }) {
 }
 
 module.exports = {
-  tomarTrabajo, terminarTomaCortada, tomarPorLaCadena, candidatosPorLaClave, quienLoLleva, tomadoPor, carrilesEnDisco, negativaDeVida,
+  tomarTrabajo, terminarTomaCortada, tomarPorLaCadena, candidatosPorLaClave, quienLoLleva, tomadoPor, carrilesEnDisco, negativaDeVida, sesionQueAbrio,
   candadoDe, CANDADO_VENCE_MS,
 };

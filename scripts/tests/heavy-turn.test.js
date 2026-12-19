@@ -1974,3 +1974,58 @@ test('Turno_Ask_AnotaEnLaFilaSinCorrer (T-1458)', (t) => {
   assert.deepStrictEqual([sinFilaAqui.ok, sinFilaAqui.queued], [true, false]);
   assert.match(sinFilaAqui.message, /no hay fila/);
 });
+
+// ── @story-10.34: la reserva sigue al trabajo ───────────────────────────────────────────────────────────────────────
+const retomadas = require(path.join(ROOT, 'scripts', 'lib', 'resumed-sessions.js'));
+const { trabajoDe } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'work-id.js'));
+// la copia de trabajo de Uma, en la rama feat/x, y su conversación de Claude diciendo que trabaja ahí
+function copiaDeUma(m) {
+  const repo = path.join(m.root, 'copia');
+  fs.mkdirSync(repo);
+  spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', 'init', '-q', '-b', 'feat/x', repo], { encoding: 'utf8' });
+  fs.mkdirSync(path.join(m.home, '.claude', 'projects', '-copia'), { recursive: true });
+  fs.writeFileSync(path.join(m.home, '.claude', 'projects', '-copia', 's-uma.jsonl'), `${JSON.stringify({ type: 'user', cwd: repo, sessionId: 's-uma' })}\n`);
+  return repo;
+}
+
+// 🔴 Falla con: la reserva quedaba a nombre del número viejo; retomada con otro número, la sesión no la tenía y, cerrada
+// la vieja, vencía a los 10 minutos. relaunch la movía a mano, y sin relaunch se perdía
+test('Reserva_SigueAlTrabajo_SinMoveReserve (@story-10.34 T11)', () => {
+  const m = toy();
+  const repo = copiaDeUma(m);
+  const r = HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'el pase de Uma', to: 's-uma' });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.doesNotMatch(r.message, /reserva por sesión/);
+  const escrita = () => JSON.parse(fs.readFileSync(path.join(stateDir(m.home), 'coordination', 'suite-reserve.json'), 'utf8'));
+  assert.deepStrictEqual(escrita().trabajo, { clave: trabajoDe(repo).clave, carpeta: repo });
+  // Uma se retoma con otro número; la vieja se cierra
+  addSession(m, 's-uma', 'Uma', 2147483646);
+  addSession(m, 's-uma2', 'Uma');
+  assert.ok(retomadas.anotarRetomada(stateDir(m.home), { de: 's-uma', a: 's-uma2', por: COORD }).ok);
+  const hoy = HT.reserveInForce({ home: m.home, now: Date.now() + 11 * 60000 });
+  assert.ok(hoy, 'sigue vigente: vive la sesión de hoy');
+  assert.strictEqual(hoy.to, 's-uma2');
+  assert.strictEqual(HT.reserveRelation(hoy, 's-uma2'), 'for');
+  assert.strictEqual(HT.turnView({ home: m.home, sid: 's-uma2' }).reserveIs, 'for');
+  assert.strictEqual(escrita().to, 's-uma', 'el archivo no se reescribe');
+  assert.strictEqual(HT.moveReserve, undefined, 'ya no hay traspaso a mano');
+  // una cadena ambigua no se sigue, y se dice
+  assert.ok(retomadas.anotarRetomada(stateDir(m.home), { de: 's-uma', a: 's-otra' }).ok);
+  const ambigua = HT.lastReserve({ home: m.home });
+  assert.strictEqual(ambigua.to, 's-uma');
+  assert.match(HT.describeReserve(m.home, ambigua), /no sigo la cadena de retomadas: s-uma figura retomada por/);
+  // la suelta la sesión de hoy
+  fs.rmSync(retomadas.archivoDe(stateDir(m.home)));
+  retomadas.anotarRetomada(stateDir(m.home), { de: 's-uma', a: 's-uma2' });
+  assert.strictEqual(HT.releaseReserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma2' } }), true);
+});
+
+test('Reserva_SinTrabajo_QuedaPorSesionYLoDice (@story-10.34 T23)', () => {
+  const m = toy();
+  const r = HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'revisores', cwd: m.root });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.match(r.message, /reserva por sesión: no sé de qué trabajo es, .*no está dentro de un repo.*; si la sesión cambia de número, la pierde/);
+  const escrita = JSON.parse(fs.readFileSync(path.join(stateDir(m.home), 'coordination', 'suite-reserve.json'), 'utf8'));
+  assert.strictEqual(escrita.trabajo, undefined);
+  assert.strictEqual(escrita.sid, COORD);
+});
