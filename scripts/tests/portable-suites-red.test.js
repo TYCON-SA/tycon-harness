@@ -293,6 +293,9 @@ test('T10 SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — dice cuántas entradas y 
     assert.ok(/❌ deja\.sh — .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
     assert.ok(/❌ doble\.sh — exit 1; además .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
     assert.ok(/✅ limpia\.sh/.test(r.stdout), aviso);
+    // el renglón con lo que dejó cada una: con él se arma la lista en una sola corrida de la CI
+    const cuentas = /^LEFTOVER-TMP (.*)$/m.exec(r.stdout);
+    assert.deepStrictEqual(cuentas && JSON.parse(cuentas[1]), { 'tests/deja.sh': 1, 'tests/doble.sh': 1 }, aviso);
     const rojas = new Map(fs.readFileSync(rojasA, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((x) => [x.ruta, x.salida]));
     assert.deepStrictEqual([...rojas.keys()].sort(), ['tests/deja.sh', 'tests/doble.sh']);
     for (const salida of rojas.values()) assert.ok(/^❌ deja algo en su carpeta temporal$/m.test(salida), citar(salida));

@@ -1457,8 +1457,8 @@ test('T20c RunSuites_PortableSuite_OrphanTmpSwept — la carpeta temporal de un 
 test('T20d RunSuites_PortableSuite_LockedTmpRemoved — una carpeta sin permisos en la temporal no tumba la corrida', () => {
   const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/cerrada.test.js', requiere: [] }] });
   f.escribir('arnes', 'tests/cerrada.test.js', `const os=require('os'),fs=require('fs'),path=require('path');const d=path.join(os.tmpdir(),'sandbox','home','.claude','skills');fs.mkdirSync(d,{recursive:true});fs.chmodSync(d,0);fs.writeFileSync(${JSON.stringify(path.join(f.root, 'tmp.json'))},JSON.stringify({tmp:os.tmpdir()}));`);
-  // lo que deja (las cuatro carpetas) está en la línea de base: sale verde y su carpeta se borra igual
-  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/cerrada.test.js': 4 } }));
+  // lo que deja (una carpeta, con otras adentro) está en la línea de base: sale verde y su carpeta se borra igual
+  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/cerrada.test.js': 1 } }));
   const r = runWith(f);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.ok(r.resumen, `el resumen se escribe: ${r.stderr}`);
@@ -2276,5 +2276,9 @@ test('Corredor_ReporteDeParidad_FueraDeLaCarpetaDeLaSuite @story-10.33 @ac-2 —
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const [paridad, tmp] = fs.readFileSync(vio, 'utf8').split('\n');
   assert.ok(!LAB_ADENTRO(paridad, tmp), `el reporte de paridad (${paridad}) cae adentro de la carpeta de la suite (${tmp})`);
+  // el proceso de fondo termina de escribir antes de que la prueba borre lo suyo: si escribe después, la carpeta vuelve a nacer
+  const reporte = path.join(paridad, 'r.json');
+  for (let i = 0; i < 100 && !fs.existsSync(reporte); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert.ok(fs.existsSync(reporte), 'el proceso de fondo no llegó a escribir su reporte en 10 s');
 });
 const LAB_ADENTRO = (p, base) => path.resolve(p) === path.resolve(base) || path.resolve(p).startsWith(path.resolve(base) + path.sep);

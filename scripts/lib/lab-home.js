@@ -268,39 +268,23 @@ function carpetaDeSuite(raiz, nombre, { mkdtemp = fs.mkdtempSync } = {}) {
   }
 }
 
-// Más que esto no se cuenta: una suite que deja tanto ya es roja, y contar no traba al corredor.
-const CUENTA_MAX = 100000;
 /**
- * Lo que hay adentro de `dir`, entrada por entrada (archivos, carpetas y enlaces), con su ruta relativa. La carpeta que
- * no se puede listar lo dice en su entrada, y si es la propia `dir` cuenta como una: no se sabe qué hay, y eso no es
- * estar limpia. La que no existe, no cuenta.
+ * Lo que hay en el primer nivel de `dir` (archivos, carpetas y enlaces), por nombre. Una carpeta cuenta como una entrada,
+ * tenga lo que tenga adentro: lo de adentro cambia solo entre dos corridas iguales (las carpetas de objetos de git salen
+ * de la huella de cada commit) y no dice si la suite olvidó algo más. La que no se puede listar cuenta como una: no se
+ * sabe qué hay, y eso no es estar limpia. La que no existe, no cuenta.
  */
 function loQueHay(dir) {
-  const rutas = [];
-  const pendientes = [''];
-  while (pendientes.length && rutas.length < CUENTA_MAX) {
-    const rel = pendientes.shift();
-    let entradas = [];
-    try { entradas = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (e) {
-      const aviso = `${rel || '.'} (no se pudo listar: ${e.code || e.message})`;
-      // una de adentro ya está contada: se le suma el motivo, no otra entrada
-      if (e.code !== 'ENOENT') { if (rel) rutas[rutas.indexOf(rel)] = aviso; else rutas.push(aviso); }
-      continue;
-    }
-    entradas.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const e of entradas) {
-      const r = rel ? path.join(rel, e.name) : e.name;
-      rutas.push(r);
-      if (e.isDirectory()) pendientes.push(r);
-    }
+  try { return fs.readdirSync(dir).sort(); } catch (e) {
+    return e.code === 'ENOENT' ? [] : [`. (no se pudo listar: ${e.code || e.message})`];
   }
-  return rutas;
 }
 
 /**
  * Juzga lo que dejó una suite en su carpeta temporal y la borra: `{ dejo, rutas, rojo, pideSalir, noBorrada }`. `dejo`
- * es cuántas entradas quedaron, `rutas` las primeras cinco. Es roja si dejó algo y la línea de base (`base`, ruta de
- * la suite → entradas) no la perdona con un número igual o mayor; `pideSalir` si está en la base y ya no deja nada.
+ * es cuántas entradas quedaron en el primer nivel, `rutas` las primeras cinco. Es roja si dejó algo y la línea de base
+ * (`base`, ruta de la suite → entradas) no la perdona con un número igual o mayor; `pideSalir` si está en la base y ya no
+ * deja nada.
  * `noBorrada` es el motivo si la carpeta no se pudo borrar (el veredicto no cambia por eso). `rm` se inyecta.
  */
 function juzgarLoQueQueda(dir, ruta, base, { rm = (d) => fs.rmSync(d, { recursive: true, force: true }) } = {}) {
@@ -323,7 +307,7 @@ const detalleDeLoQueDejo = (j) => `dejó ${j.dejo} entradas en su carpeta tempor
  * Lo mismo como un caso rojo en la salida de la suite. El nombre del caso es fijo y las rutas van en el renglón de abajo:
  * una carpeta de nombre al azar no puede parecer un caso nuevo en cada corrida a quien compara por nombre.
  */
-const casoDeLoQueDejo = (j) => `\n❌ deja algo en su carpeta temporal\n     ${detalleDeLoQueDejo(j)}\n`;
+const casoDeLoQueDejo = (j) => `\n❌ deja algo en su carpeta temporal\n     ${detalleDeLoQueDejo(j)}\n     La suite tiene que borrarlo al terminar. Si ya lo dejaba antes, se anota en «suites» de scripts/tests/fixtures/leftover-tmp-baseline.json, un renglón con su ruta de suites.json y ese número: "<ruta>": <número>\n`;
 
 /** En Windows no hay grupo de procesos aparte: la suite corre dentro del árbol de quien la lanza, y se dice. null en los demás. */
 const avisoDeWindows = (plataforma = process.platform) => (plataforma === 'win32'
@@ -331,8 +315,8 @@ const avisoDeWindows = (plataforma = process.platform) => (plataforma === 'win32
 
 /**
  * La línea de base de lo que dejan las suites (`scripts/tests/fixtures/leftover-tmp-baseline.json`): `{ suites }`, ruta
- * de la suite (la de suites.json) → entradas que deja hoy. Sin archivo, vacía. Ilegible o con otra forma, vacía y con
- * `problem`: no perdona nada y se dice.
+ * de la suite (la de suites.json) → entradas del primer nivel que deja hoy. Sin archivo, vacía. Ilegible o con otra forma,
+ * vacía y con `problem`: no perdona nada y se dice.
  */
 function leerBaseDeLoQueQueda(archivo) {
   let texto;

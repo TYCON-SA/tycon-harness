@@ -914,6 +914,8 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
     `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
   ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  // con el permiso de vuelta: sin él, el borrado del final choca con ella y la suite deja su carpeta temporal entera
+  fs.chmodSync(bloqueada, 0o700);
   // hacia una carpeta, el cartel no manda a firmar la carpeta (`adhoc set` la rechaza) ni un archivo de al lado: pide
   // cada archivo que cae en ella
   const aCarpeta = consola('cp /tmp/*.js scripts/hooks/').block || '';

@@ -399,6 +399,8 @@ const repetir = [];
 let verdes = 0, vivos = 0;
 const inicio = Date.now();
 const tiempos = [];
+// cuántas entradas dejó cada suite en su carpeta temporal: de acá sale y se achica leftover-tmp-baseline.json
+const dejaron = {};
 function seg(ms) { return `${Math.round(ms / 1000)}s`; }
 // El avance, a un descriptor aparte (--progress-fd): quien lanza el corredor lee su salida al final, y una
 // corrida de cientos de suites no decía cuánto faltaba. Si no se puede escribir, se deja de avisar; no cambia el veredicto.
@@ -619,6 +621,7 @@ function siguiente() {
       // Lo que dejó en su carpeta temporal: roja si deja algo que la línea de base no perdona. La cortada por el tope ya
       // tiene su veredicto: lo que dejó se dice y no se juzga.
       const queda = LAB.juzgarLoQueQueda(casa.tmp, e.ruta, BASE_QUEDA.suites);
+      if (queda.dejo && !agotado) dejaron[e.ruta] = queda.dejo;
       if (queda.noBorrada) console.log(`⚠️  no pude borrar la carpeta temporal de ${e.ruta} (${casa.tmp}): ${queda.noBorrada} — no cuenta como limpia; el resultado de la suite no cambia`);
       const dejo = queda.rojo && !agotado ? LAB.detalleDeLoQueDejo(queda) : null;
       // la salida entera para quien juzga, con los motivos que no están en ella como un caso más
@@ -725,6 +728,7 @@ function anotarTiempos(sinTerminar = null) {
 }
 function fin() {
   anotarTiempos();
+  console.log(`LEFTOVER-TMP ${JSON.stringify(dejaron)}`);
   escribirCobertura();
   const corridas = verdes + rojas.length;
   console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes${conPendientes.length ? ` (${conPendientes.length} con casos pendientes)` : ''} · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}`);

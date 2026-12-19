@@ -101,16 +101,16 @@ test('T8 CasaDePrueba_TraeSuCarpetaTemporal @story-10.33 @ac-6 — casaDePrueba 
     const fh = path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-home.sh');
     const sinTmp = { ...c.env };
     delete sinTmp.TMP;
-    const r = spawnSync('bash', ['-c', 'source "$1" && fake_home_create "$2/" && printf "%s\\n%s\\n%s\\n" "$TMPDIR" "$TEMP" "$TMP" && [ -d "$TMPDIR" ]',
-      '_', fh, casa], { encoding: 'utf8', env: sinTmp });
+    const r = spawnSync('bash', ['-c', 'source "$FH" && fake_home_create "$CASA/" && printf "%s\\n%s\\n%s\\n" "$TMPDIR" "$TEMP" "$TMP" && [ -d "$TMPDIR" ]'],
+      { encoding: 'utf8', env: { ...sinTmp, FH: fh, CASA: casa } });
     assert.strictEqual(r.status, 0, r.stderr);
     const [tmpdir, temp, tmp] = r.stdout.trim().split('\n');
     assert.strictEqual(tmpdir, `${casa}/.tmp`, 'adentro de la casa que recibe, sin doble barra');
     assert.strictEqual(temp, tmpdir);
     assert.strictEqual(tmp, tmpdir);
     // la suite que llama TMP a su propia carpeta la conserva: TMPDIR y TEMP ya llevan la carpeta temporal a la casa
-    const r2 = spawnSync('bash', ['-c', 'TMP="$2/mia"; source "$1" && fake_home_create "$2/casa2" && printf "%s\\n%s\\n" "$TMP" "$TMPDIR"',
-      '_', fh, c.dir], { encoding: 'utf8', env: sinTmp });
+    const r2 = spawnSync('bash', ['-c', 'TMP="$RAIZ_T/mia"; source "$FH" && fake_home_create "$RAIZ_T/casa2" && printf "%s\\n%s\\n" "$TMP" "$TMPDIR"'],
+      { encoding: 'utf8', env: { ...sinTmp, FH: fh, RAIZ_T: c.dir } });
     assert.strictEqual(r2.status, 0, r2.stderr);
     assert.deepStrictEqual(r2.stdout.trim().split('\n'), [path.join(c.dir, 'mia'), `${c.dir}/casa2/.tmp`]);
   } finally { c.limpiar(); }
@@ -167,16 +167,16 @@ test('JuzgarLoQueQueda_CuentaBorraYMiraLaBase @story-10.33 @ac-2 @ac-3', () => {
     };
     let d = sembrar();
     let j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', {});
-    assert.strictEqual(j.dejo, 3);
+    assert.strictEqual(j.dejo, 2, 'la carpeta cuenta una vez, sin lo de adentro');
     assert.ok(j.rojo);
-    assert.deepStrictEqual([...j.rutas].sort(), ['a.txt', 'sub', path.join('sub', 'b.txt')].sort());
+    assert.deepStrictEqual(j.rutas, ['a.txt', 'sub']);
     assert.ok(!fs.existsSync(d), 'la carpeta se borra');
     assert.strictEqual(j.noBorrada, null);
     d = sembrar();
-    j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 3 });
+    j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 2 });
     assert.ok(!j.rojo, 'con la base igual, no es rojo');
     d = sembrar();
-    j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 2 });
+    j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 1 });
     assert.ok(j.rojo, 'con la base menor, es rojo');
     d = LAB.carpetaDeSuite(raiz, 't').dir;
     j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', { 'tests/x.test.js': 2 });
@@ -190,7 +190,7 @@ test('JuzgarLoQueQueda_CuentaBorraYMiraLaBase @story-10.33 @ac-2 @ac-3', () => {
     d = sembrar();
     j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', {}, { rm: () => { const e = new Error('ocupada'); e.code = 'EBUSY'; throw e; } });
     assert.match(j.noBorrada, /EBUSY/);
-    assert.strictEqual(j.dejo, 3);
+    assert.strictEqual(j.dejo, 2);
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
@@ -285,17 +285,25 @@ test('JuzgarLoQueQueda_SinPoderListar_NoEsLimpia @story-10.33 @ac-2', { skip: (p
     assert.ok(j.rojo, 'lo que no se pudo mirar no es limpio');
     assert.ok(!j.pideSalir);
     assert.match(j.rutas.join(' '), /no se pudo listar: EACCES/);
-    // una de adentro se cuenta una sola vez, con el motivo
+    // una de adentro cuenta como una, se pueda entrar o no
     const d3 = LAB.carpetaDeSuite(raiz, 'otra').dir;
     fs.mkdirSync(path.join(d3, 'cerrada'), { mode: 0o000 });
     const j3 = LAB.juzgarLoQueQueda(d3, 'tests/x.test.js', { 'tests/x.test.js': 1 }, { rm: () => {} });
     fs.chmodSync(path.join(d3, 'cerrada'), 0o700);
     assert.deepStrictEqual([j3.dejo, j3.rojo], [1, false]);
-    assert.deepStrictEqual(j3.rutas, ['cerrada (no se pudo listar: EACCES)']);
+    assert.deepStrictEqual(j3.rutas, ['cerrada']);
     // la suite que borró su propia carpeta no dejó nada
     const j2 = LAB.juzgarLoQueQueda(path.join(raiz, 'no-esta'), 'tests/x.test.js', {});
     assert.strictEqual(j2.dejo, 0);
   } finally { fs.chmodSync(d, 0o700); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: sacar del mensaje de la roja en qué archivo y con qué número se anota.
+test('CasoDeLoQueDejo_DiceDondeAnotarla @story-10.33 @ac-2', () => {
+  const texto = LAB.casoDeLoQueDejo({ dejo: 7, rutas: ['a', 'b'] });
+  assert.match(texto, /dejó 7 entradas/);
+  assert.match(texto, /leftover-tmp-baseline\.json/);
+  assert.strictEqual(texto.match(/^❌/gm).length, 1, 'la ayuda no es otro caso rojo');
 });
 
 // 🔴 mutación: callar en Windows que la suite corrió dentro del árbol de quien lanza, o decirlo en los demás.
