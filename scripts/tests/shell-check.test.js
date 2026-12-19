@@ -1,0 +1,339 @@
+'use strict';
+/**
+ * shell-check.test.js — los guiones de shell leídos antes de correr: shellcheck con línea de base, las formas de bash 4
+ * y los `|| true` sin motivo en los guiones de control.
+ *
+ *   T1  Shell_NewWarning_Red — un aviso nuevo de shellcheck da rojo con archivo, renglón y código
+ *   T2  Shell_InBaseline_Green — el mismo aviso, ya en la línea de base, no frena
+ *   T3  Shell_UpdateRefusesIncrease — `update` no sube la línea de base sin --allow-increase
+ *   T4  Shell_Bash4Form_Red — `${x,,}` en código da rojo; en un comentario o entre comillas simples, no
+ *   T6  Shell_NoShellcheck_NotReviewed — sin shellcheck, u otra versión: sale 4 («no revisado») y con --ci sale 3
+ *   T7  Shell_RealTree_BaselineGreen — el árbol del repo contra su línea de base: verde, sin SC2154, y cada regla con su motivo
+ *   T8  Tolerate_NewOrTrue_Red — un `|| true` nuevo en un guion de control frena sin `# tolera:`; con la marca, no
+ *   T9  Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian
+ *   T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, termina en menos de 3 s
+ *   T5  Shell_Bash32Parse_NotOtherBash — `bash -n` con un bash 3.2 de verdad: otro intérprete no mide nunca en verde
+ *   (T17 vive en public-ci.test.sh)
+ *
+ * 🔴 Falla con: un aviso nuevo que pasa, uno viejo que frena, una forma de bash 4 que pasa, un `|| true` nuevo sin
+ *    motivo que pasa, o un «no pude mirar» que sale verde.
+ * Las pruebas que necesitan shellcheck usan el de la máquina con la versión de build/shellcheck/version, y T5 el bash
+ * 3.2 de /bin/bash (macOS) o la imagen de bash 3.2 que baja el workflow. Sin ellos quedan pendientes («no medido»,
+ * t.todo) y la suite lo dice al final; la CI los instala también en las partes de suites, así que ahí se miden.
+ * stable-data: repos de juguete con su propio git en el temporal; sin red.
+ * 0 deps (node:test).
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'shell-check.js');
+const PINNED = fs.readFileSync(path.join(ROOT, 'build', 'shellcheck', 'version'), 'utf8').trim();
+const lib = () => require(SCRIPT);
+
+// Sin el shellcheck fijado (o sin un bash 3.2 en /bin/bash) esos casos quedan pendientes y lo dicen: no cuentan como
+// verdes ni tiran la corrida de una máquina sin herramientas (la de las suites portables de la CI), como la referencia de
+// shfmt en shell-readers-differential. Los mide cada máquina con shellcheck antes de guardar (test-changed --lane).
+let skipped = 0;
+process.on('exit', () => { if (skipped) console.log(`no medido shell-check: ${skipped} caso(s) sin shellcheck ${PINNED} o sin bash 3.2 (quedan pendientes)`); });
+
+function realShellcheck() {
+  for (const dir of String(process.env.PATH || '').split(path.delimiter).concat(['/opt/homebrew/bin', '/usr/local/bin'])) {
+    const p = path.join(dir, process.platform === 'win32' ? 'shellcheck.exe' : 'shellcheck');
+    if (!fs.existsSync(p)) continue;
+    const r = spawnSync(p, ['--version'], { encoding: 'utf8' });
+    const m = /^version:\s*(\S+)/m.exec(r.stdout || '');
+    if (m && m[1] === PINNED) return p;
+  }
+  return null;
+}
+function needsShellcheck(t) {
+  const p = realShellcheck();
+  if (!p) { skipped++; t.todo(`no medido: sin shellcheck ${PINNED} en el PATH`); return null; }
+  return p;
+}
+
+const tmp = (t, p = 'shell-check-') => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+};
+const put = (dir, rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+const git = (dir, ...a) => {
+  const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+};
+function toyRepo(t, { baseline = {}, files = {}, version = PINNED } = {}) {
+  const d = tmp(t);
+  git(d, 'init', '-q', '-b', 'main');
+  put(d, 'build/shellcheck/version', `${version}\n`);
+  put(d, 'build/shellcheck/baseline.json', JSON.stringify({ version: 1, files: baseline }, null, 2) + '\n');
+  for (const [rel, text] of Object.entries(files)) put(d, rel, text);
+  git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'base');
+  return d;
+}
+function run(args, { cwd, bin, env = {} } = {}) {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args, ...(bin ? ['--shellcheck', bin] : [])], {
+    cwd, encoding: 'utf8', timeout: 120000,
+    env: { ...process.env, ...env },
+  });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+}
+const stage = (d, rel, text) => { put(d, rel, text); git(d, 'add', rel); };
+const UNASSIGNED = '#!/usr/bin/env bash\necho "$no_asignada"\n';
+
+test('@story-10.13 @ac-1 T1 Shell_NewWarning_Red — un aviso nuevo de shellcheck da rojo con archivo, renglón y código', (t) => {
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t);
+  stage(d, 'scripts/lib/nuevo.sh', UNASSIGNED);
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /scripts\/lib\/nuevo\.sh:2:\d+\s+SC2154/);
+  assert.match(r.out, /← renglón del cambio/);
+});
+
+test('@story-10.13 @ac-2 T2 Shell_InBaseline_Green — el mismo aviso, ya en la línea de base, no frena', (t) => {
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t, { baseline: { 'scripts/lib/nuevo.sh': { SC2154: 1 } } });
+  stage(d, 'scripts/lib/nuevo.sh', UNASSIGNED);
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 0, r.out);
+});
+
+test('@story-10.13 @ac-2 T3 Shell_UpdateRefusesIncrease — `update` no sube la línea de base sin --allow-increase', (t) => {
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t, { files: { 'scripts/lib/nuevo.sh': UNASSIGNED } });
+  const before = fs.readFileSync(path.join(d, 'build/shellcheck/baseline.json'), 'utf8');
+  const r = run(['update', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 1, r.out);
+  assert.equal(fs.readFileSync(path.join(d, 'build/shellcheck/baseline.json'), 'utf8'), before);
+  const r2 = run(['update', '--allow-increase', '--root', d], { cwd: d, bin });
+  assert.equal(r2.code, 0, r2.out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'build/shellcheck/baseline.json'), 'utf8')).files, { 'scripts/lib/nuevo.sh': { SC2154: 1 } });
+  // bajar, siempre: arreglado el aviso, `update` baja la cuenta sin pedir permiso
+  fs.writeFileSync(path.join(d, 'scripts/lib/nuevo.sh'), '#!/usr/bin/env bash\necho hola\n');
+  assert.equal(run(['update', '--root', d], { cwd: d, bin }).code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'build/shellcheck/baseline.json'), 'utf8')).files, {});
+});
+
+test('@story-10.13 @ac-2 T3b Shell_RenameCarriesBaseline — un guion que se mueve con `git mv` se lleva su línea de base', (t) => {
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t, { baseline: { 'scripts/lib/viejo.sh': { SC2154: 1 } }, files: { 'scripts/lib/viejo.sh': UNASSIGNED } });
+  git(d, 'mv', 'scripts/lib/viejo.sh', 'scripts/lib/nuevo.sh');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 0, r.out);
+});
+
+test('@story-10.13 @ac-5 T6b Shell_EmptyExitOne_NotMeasured — shellcheck que sale 1 sin decir nada no miró: nunca verde', (t) => {
+  const fake = path.join(tmp(t, 'sc-mudo-'), 'shellcheck');
+  fs.writeFileSync(fake, `#!/bin/sh\n[ "$1" = --version ] && { echo "version: ${PINNED}"; exit 0; }\nexit 1\n`, { mode: 0o755 });
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
+  const r = run(['check', '--ci', '--root', d], { cwd: d, bin: fake });
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /salió 1 sin decir qué encontró/);
+});
+
+test('@story-10.13 @ac-3 T4 Shell_Bash4Form_Red — una forma de bash 4 en código da rojo; en un comentario o entre comillas simples, no', (t) => {
+  const { bash4Findings } = lib();
+  assert.equal(bash4Findings('x="${y,,}"\n').length, 1);
+  assert.equal(bash4Findings('x=${y^^}\n').length, 1);
+  assert.equal(bash4Findings('declare -A m\n').length, 1);
+  assert.equal(bash4Findings('  local -n ref=$1\n').length, 1);
+  assert.equal(bash4Findings('mapfile -t a < f\n').length, 1);
+  assert.equal(bash4Findings('cmd |& tee log\n').length, 1);
+  assert.equal(bash4Findings('# nada de ${v,,} ni declare -A\n').length, 0);
+  assert.equal(bash4Findings("re='[;|&]|&&'\n").length, 0);
+  assert.equal(bash4Findings('echo "a |& b"\n').length, 0);
+  assert.equal(bash4Findings('declare -a lista\n').length, 0);
+  assert.equal(bash4Findings("echo '${y,,}'\n").length, 0, 'entre comillas simples es texto');
+  assert.equal(bash4Findings('declare -r -A m=()\n').length, 1, 'la A en un segundo grupo de opciones');
+  assert.equal(bash4Findings('x="${1,,}"\n').length, 1, 'un posicional');
+  assert.equal(bash4Findings('x="${@^^}"\n').length, 1, 'todos los argumentos');
+  assert.equal(bash4Findings('a=${!y^^}\n').length, 1, 'la indirección');
+  assert.equal(bash4Findings('echo "$(mapfile -t a)"\n').length, 1, 'dentro de una sustitución entre comillas dobles');
+  assert.equal(bash4Findings('x=`mapfile a`\n').length, 1, 'entre comillas invertidas');
+  assert.equal(bash4Findings('if x; then mapfile a; fi\n').length, 1, 'después de then');
+  // lo que abre un comando también va antes de mapfile: el bash 3.2 lo parsea y recién falla al correr (pase adversarial)
+  for (const s of ['if mapfile -t a < f; then :; fi', 'elif readarray a; then', 'while mapfile -t a; do :; done',
+    'until mapfile a; do :; done', '! mapfile -t a < f', '{ mapfile -t a < f; }', 'case x in a) mapfile a;; esac',
+    'time mapfile -t a', 'command mapfile a', 'if ! mapfile a; then :; fi',
+    // con asignaciones delante, con exec o pegado a `f()` sigue siendo el comando (segundo pase)
+    'FOO=1 mapfile -t a', 'IFS= mapfile -t a < f', 'LC_ALL=C readarray -t b < f', 'X="a b" mapfile a', 'exec mapfile -t a',
+    'f(){ mapfile -t x; }']) {
+    assert.equal(bash4Findings(`${s}\n`).length, 1, `como comando: ${s}`);
+  }
+  for (const s of ['echo mapfile is not available', 'grep -q mapfile file.sh', 'command -v mapfile >/dev/null', 'git log --grep readarray',
+    'echo ${mapfile}', 'ifmapfile x', 'echo "while mapfile"', 'echo FOO=1 mapfile', 'x=mapfile', 'FOO=1 echo mapfile']) {
+    assert.equal(bash4Findings(`${s}\n`).length, 0, `como argumento no es el comando: ${s}`);
+  }
+  assert.equal(bash4Findings('echo "${y^^}"\n').length, 1, 'entre comillas dobles se expande: es código');
+  assert.equal(bash4Findings("[[ $a =~ ^[a-z]+$ ]] && grep -E 'x|&y' f\n").length, 0, 'una expresión regular entre comillas simples');
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t);
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\ny="${1:-}"\nx="${y,,}"\necho "$x"\n');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /scripts\/lib\/nuevo\.sh:3:1\s+bash4/);
+});
+
+test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete que no es bash 3.2 no mide: nunca verde', (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
+  const fake = path.join(tmp(t, 'bash5-'), 'bash');
+  fs.writeFileSync(fake, '#!/bin/sh\necho "bash 5.2.15(1)-release"\nexit 0\n', { mode: 0o755 });
+  const r = run(['parse', '--bash', fake, '--root', d], { cwd: d });
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /no es bash 3\.2: bash 5\.2/);
+  // con un bash 3.2 de verdad (el de macOS): verde si todos se leen, rojo con el archivo si uno no
+  // en Linux (la CI) /bin/bash no es 3.2: ahí lee la imagen de bash 3.2 que baja el workflow, la misma que usa el paso
+  // shell de public-ci.sh (de ahí se toma, para que sea una sola)
+  const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
+  const img = (/parse --docker "([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8')) || [])[1];
+  // la imagen es del repo, no de la máquina: si public-ci.sh cambió de forma y no se encuentra, es un rojo, no un pendiente
+  assert.ok(img && img.startsWith('bash:3.2@sha256:'), 'no encontré en public-ci.sh la imagen de bash 3.2 (parse --docker "bash:3.2@sha256:…")');
+  let how = null;
+  if (/^3\.2\./.test(v)) how = ['--bash', '/bin/bash'];
+  else if (img && spawnSync('docker', ['image', 'inspect', img], { encoding: 'utf8' }).status === 0) how = ['--docker', img];
+  if (!how) { skipped++; t.todo('no medido: sin bash 3.2 en /bin/bash ni la imagen de bash 3.2'); return; }
+  assert.equal(run(['parse', ...how, '--root', d], { cwd: d }).code, 0);
+  put(d, 'scripts/lib/roto.sh', '#!/usr/bin/env bash\nif true; then\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'roto');
+  const red = run(['parse', ...how, '--root', d], { cwd: d });
+  assert.equal(red.code, 1, red.out);
+  assert.match(red.out, /scripts\/lib\/roto\.sh/);
+});
+
+test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u otra versión: «no revisado» (4); con --ci, no medido (3)', (t) => {
+  // el shellcheck que instala la CI es el de build/shellcheck/version: con otro, la CI deja estos casos pendientes y el
+  // paso shell no mide. Esto corre en cualquier máquina, con o sin shellcheck
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const tags = [...ci.matchAll(/koalaman\/shellcheck:v([0-9][^@\s]*)@sha256:/g)].map((m) => m[1]);
+  assert.ok(tags.length > 0, 'ci.yml no instala koalaman/shellcheck con su versión y su huella');
+  assert.deepEqual([...new Set(tags)], [PINNED], `ci.yml instala shellcheck ${tags.join(', ')} y build/shellcheck/version dice ${PINNED}`);
+  const d = toyRepo(t);
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
+  const none = path.join(d, 'no-esta', 'shellcheck');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin: none });
+  assert.equal(r.code, 4, r.out);
+  assert.match(r.out, /no revisado: no encuentro shellcheck/);
+  assert.doesNotMatch(r.out, /✅/);
+  assert.equal(run(['check', '--staged', '--ci', '--root', d], { cwd: d, bin: none }).code, 3);
+  // la segunda mitad pide el shellcheck fijado: sin él, el salteo se cuenta (NO MEDIDO), no pasa callado
+  const bin = needsShellcheck(t); if (!bin) return;
+  const old = toyRepo(t, { version: '0.1.0' });
+  stage(old, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
+  const r2 = run(['check', '--staged', '--root', old], { cwd: old, bin });
+  assert.equal(r2.code, 4, r2.out);
+  assert.match(r2.out, /cuenta distinto que la 0\.1\.0/);
+});
+
+test('@story-10.13 @ac-6 T7 Shell_RealTree_BaselineGreen — el árbol del repo contra su línea de base: verde, sin variables sin asignar, y cada regla con su motivo', (t) => {
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shellcheck', 'baseline.json'), 'utf8'));
+  for (const [file, rules] of Object.entries(base.files)) {
+    assert.equal(rules.SC2154, undefined, `${file} todavía lee una variable sin asignar`);
+    for (const rule of Object.keys(rules)) assert.ok(base.motivos[rule], `la regla ${rule} está en la línea de base sin motivo`);
+  }
+  const bin = needsShellcheck(t); if (!bin) return;
+  const r = run(['check', '--root', ROOT], { cwd: ROOT, bin });
+  assert.equal(r.code, 0, r.out);
+});
+
+test('@story-10.13 @ac-7 T8 Tolerate_NewOrTrue_Red — un `|| true` nuevo en un guion de control frena sin `# tolera:`', (t) => {
+  const { tolerateFindings, isControl } = lib();
+  const text = 'a || true\nb 2>/dev/null   # tolera: puede no estar\n# tolera: el directorio puede no existir\nrm -r x 2>/dev/null\necho "|| true"\n';
+  assert.deepEqual(tolerateFindings(text, new Set([1, 2, 4, 5])).map((f) => f.line), [1]);
+  // el motivo de un renglón de código es suyo: no cubre al siguiente (segundo pase)
+  assert.deepEqual(tolerateFindings('a 2>/dev/null # tolera: x\nb 2>/dev/null\nc || true\n', new Set([1, 2, 3])).map((f) => f.line), [2, 3]);
+  // adentro de una sustitución de comando, entre comillas dobles, también tapa la falla
+  assert.deepEqual(tolerateFindings('x="$(ls 2>/dev/null)"\ny="$(ls || true)"\nz="`ls || true`"\necho "nada || true acá"\n', new Set([1, 2, 3, 4])).map((f) => f.line), [1, 2, 3]);
+  assert.ok(isControl('scripts/hooks/x.sh') && isControl('.githooks/pre-commit-checks') && isControl('scripts/install-tycon-hooks.sh'));
+  assert.ok(!isControl('scripts/lib/x.sh') && !isControl('scripts/hooks/sub/x.sh'));
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t);
+  stage(d, 'scripts/hooks/freno.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true\n');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /scripts\/hooks\/freno\.sh:2\s+tolera/);
+  stage(d, 'scripts/hooks/freno.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true   # tolera: el archivo puede no estar\n');
+  assert.equal(run(['check', '--staged', '--root', d], { cwd: d, bin }).code, 0);
+  stage(d, 'scripts/lib/otro.sh', '#!/usr/bin/env bash\nrm -f /tmp/x || true\n');
+  assert.equal(run(['check', '--staged', '--root', d], { cwd: d, bin }).code, 0, 'fuera de los guiones de control no se mira');
+});
+
+test('@story-10.13 @ac-8 T9 Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian', (t) => {
+  const bin = needsShellcheck(t); if (!bin) return;
+  const d = toyRepo(t, { files: { 'scripts/ci/viejo.sh': '#!/usr/bin/env bash\nrm -f /tmp/a || true\nrm -f /tmp/b 2>/dev/null\necho uno\n' } });
+  stage(d, 'scripts/ci/viejo.sh', '#!/usr/bin/env bash\nrm -f /tmp/a || true\nrm -f /tmp/b 2>/dev/null\necho dos\n');
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 0, r.out);
+  // con --base: una base que no resuelve no mide (nunca verde); con una que resuelve, mira desde el ancestro común
+  git(d, 'commit', '-q', '-m', 'dos');
+  const blind = run(['check', '--ci', '--root', d, '--base', 'no-existe'], { cwd: d, bin });
+  assert.equal(blind.code, 3, blind.out);
+  assert.equal(run(['check', '--ci', '--root', d, '--base', 'HEAD~1'], { cwd: d, bin }).code, 0);
+});
+
+// En Windows node no corre un git ni un bash falsos de shell: ahí no hay cómo colgarlos desde la prueba.
+const NO_FAKES = process.platform === 'win32' ? 'los programas falsos de shell no corren en Windows' : false;
+const fakeBin = (t, name, body) => {
+  const f = path.join(tmp(t, 'cuelga-'), name);
+  fs.writeFileSync(f, `#!/bin/sh\n${body}`, { mode: 0o755 });
+  return f;
+};
+/** Corre con cada tope de `caps` hasta que el motivo sea `why`; todas las corridas tienen que salir «no medido» a tiempo. */
+function notMeasuredInTime(args, opts, why, caps) {
+  let r;
+  for (const cap of caps) {
+    const since = Date.now();
+    r = run([...args, '--cap-ms', String(cap)], opts);
+    assert.ok(Date.now() - since < 85000, `el tope no cortó (${Date.now() - since} ms)`);
+    assert.equal(r.code, 3, r.out);
+    assert.doesNotMatch(r.out, /✅/);
+    if (why.test(r.out)) return;
+  }
+  assert.match(r.out, why);
+}
+// El tope rige también para los git de verdad de la misma corrida. Con el git colgado alcanza uno corto. Donde el colgado
+// es otro programa, un git lento en una máquina cargada se puede cortar primero: se repite con uno más largo.
+const HUNG_GIT = [2000];
+const HUNG_OTHER = [4000, 20000];
+
+test('@story-10.13 @ac-5 T6c Shell_HungProcess_NotMeasured — un proceso que no termina corta en su tope: no medido, nunca verde', { skip: NO_FAKES }, (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const withGit = (pattern) => ({ PATH: `${path.dirname(fakeBin(t, 'git', `case " $* " in ${pattern}) exec sleep 90 ;; esac\nexec '${real}' "$@"\n`))}${path.delimiter}${process.env.PATH}` });
+  const staged = ['check', '--staged', '--root', d];
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" diff "*') }, /git pasó su tope de 2 s/, HUNG_GIT);
+  // una lectura que tolera la falla: cortada, no se lee como «no hay línea de base en HEAD»
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" HEAD:build/shellcheck/baseline.json "*') }, /git pasó su tope de 2 s/, HUNG_GIT);
+  // la misma lectura, cortada por una señal y no por el tope: tampoco contestó
+  const killed = fakeBin(t, 'git', `case " $* " in *" HEAD:build/shellcheck/baseline.json "*) kill -9 $$ ;; esac\nexec '${real}' "$@"\n`);
+  notMeasuredInTime(staged, { cwd: d, env: { PATH: `${path.dirname(killed)}${path.delimiter}${process.env.PATH}` } }, /a git lo cortó una señal \(SIGKILL\)/, [60000]);
+  // cortado al sacar del índice lo que se revisa, no deja su carpeta temporal atrás
+  const own = tmp(t, 'temporal-');
+  notMeasuredInTime(staged, { cwd: d, env: { ...withGit('*" :scripts/lib/nuevo.sh "*'), TMPDIR: own } }, /git pasó su tope de 2 s/, HUNG_GIT);
+  assert.deepEqual(fs.readdirSync(own), [], 'quedó una carpeta temporal');
+  // shellcheck, al decir la versión y al revisar, aunque no haga caso de la señal de cortar
+  const deaf = "trap '' TERM\nwhile :; do sleep 1; done\n";
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', deaf) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', `if [ "$1" = --version ]; then echo "version: ${PINNED}"; exit 0; fi\n${deaf}`) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
+  notMeasuredInTime(['parse', '--bash', fakeBin(t, 'bash', deaf), '--root', d], { cwd: d }, /bash pasó su tope de \d+ s/, HUNG_OTHER);
+});
+
+test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, menos de 3 s', (t) => {
+  const d = toyRepo(t);
+  stage(d, 'scripts/lib/x.js', 'module.exports = 1;\n');
+  const quiet = run(['check', '--staged', '--root', d], { cwd: d, bin: '' });
+  assert.equal(quiet.code, 0);
+  assert.equal(quiet.out.trim(), '');
+  const bin = needsShellcheck(t); if (!bin) return;
+  for (let i = 0; i < 10; i++) stage(d, `scripts/lib/g${i}.sh`, '#!/usr/bin/env bash\nset -euo pipefail\necho "hola ${1:-}"\n');
+  const t0 = Date.now();
+  const r = run(['check', '--staged', '--root', d], { cwd: d, bin });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(Date.now() - t0 < (process.env.CI ? 6000 : 3000), `tardó ${Date.now() - t0} ms`);
+});

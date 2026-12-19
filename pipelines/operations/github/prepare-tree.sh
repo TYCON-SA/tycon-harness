@@ -122,7 +122,7 @@ if git -C "${S}" config --get-regexp 'extraheader' > /dev/null 2>&1; then red "q
 
 # 5. la huella, de dónde salió el arnés y qué commit corre
 HT="$(node "${S}/scripts/ci/harness-tree.js" --tree --repo "${S}")" || red "no pude dejar dicha la huella del árbol que se mide"
-printf '%s' "${HT}" | grep -Eqx '[0-9a-f]{64}@[0-9a-f]{40}([0-9a-f]{24})?' || red "la huella del árbol no tiene su forma"
+grep -Eqx '[0-9a-f]{64}@[0-9a-f]{40}([0-9a-f]{24})?' <<< "${HT}" || red "la huella del árbol no tiene su forma"
 SOURCE="$(printf '%s' "${OLD}" | sed -E 's#://[^/@]*@#://#')"
 {
   echo "HARNESS_TREE=${HT}"
