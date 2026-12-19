@@ -1558,7 +1558,8 @@ function reposParaComparar(m) {
   return so.reposDeLaCorrida({ marker: { ...m, storyPath: resolveStoryPath(m.storyPath, m) || m.storyPath }, hermanos: hermanosDeLaCorrida(m) });
 }
 
-const delegatedSigning = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js'));
+// la delegación del perfil, por el lugar único de quién firma (scripts/lib/who-signs.js)
+const delegatedSigning = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion;
 
 // ============================================================
 // Carril AD-HOC — hotfix / ajuste chico SIN story, declarado por sesión.
