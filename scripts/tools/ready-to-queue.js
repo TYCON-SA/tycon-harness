@@ -8,7 +8,9 @@
  * esto y encola sólo con «sí». Lee el pedido por la capa de plataforma (la misma lista de pedidos que la lectura de fondo
  * del aviso de arranque, `change-request.list`) y la calidad de main de su repo (`quality-findings.list`), y decide con
  * `veredicto` de scripts/lib/ready-to-queue.js. Si la CI de la punta está en rojo, pregunta por qué (`ci.why`) para decir
- * si es por la constancia del dueño.
+ * si es por la constancia del dueño. Si a la punta le falta esa constancia lo mide con el guion de la CI
+ * (`medirConstancia`), aunque la CI esté en verde: con la exigencia en pausa, su verde no lo dice. Pide el clon del repo en
+ * esta máquina; sin él, no sabe, y eso es «no».
  *
  * Uso: node scripts/tools/ready-to-queue.js --repo <org>/<repo> --number <n> [--json]
  *   --repo   la clave del repo como la muestra pr-keeper.js status (uno de los repos del arnés de team-repos.json)
@@ -40,11 +42,18 @@ function argumentos(argv) {
   return out;
 }
 
+/** La constancia del dueño de la punta, medida con el clon de esta máquina. */
+function medirAca(repo, p) {
+  const { raizDeLosRepos } = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  return RTQ.medirConstancia(repo, p, { reposRoot: raizDeLosRepos() });
+}
+
 /**
  * El veredicto de un pedido: `{ code, listo, motivos }` o `{ code: 3, noMedido }`. `run(op, args, repo)` es la capa de
- * plataforma (en las pruebas, respuestas armadas) y `repos` los repos del arnés declarados.
+ * plataforma (en las pruebas, respuestas armadas), `repos` los repos del arnés declarados y `medir(repo, pedido)` quien
+ * contesta por la constancia del dueño.
  */
-async function decidir({ repo: pedida, number, repos, run }) {
+async function decidir({ repo: pedida, number, repos, run, medir = medirAca }) {
   const baja = String(pedida).toLowerCase();
   let elegidos = repos.filter((r) => claveDe(r).toLowerCase() === baja);
   if (!elegidos.length) elegidos = repos.filter((r) => `${r.org}/${r.repo}`.toLowerCase() === baja);
@@ -59,7 +68,9 @@ async function decidir({ repo: pedida, number, repos, run }) {
   if (p.codeScanning && p.codeScanning.sinTiempo) return { code: 3, noMedido: 'la lectura del análisis de seguridad se cortó por tiempo: volvé a preguntar' };
   let calidad;
   try { calidad = await run('quality-findings.list', {}, repo); } catch (e) { calidad = { ok: false, detail: e.message }; }
-  const v = RTQ.veredicto(p, { calidad: calidad || null, nombre });
+  let constancia;
+  try { constancia = medir(repo, p); } catch (e) { constancia = { estado: 'no-se-pudo', punta: p.sourceCommit, motivo: e.message }; }
+  const v = RTQ.veredicto({ ...p, constancia }, { calidad: calidad || null, nombre });
   const ci = v.motivos.find((x) => x.codigo === 'ci');
   if (ci && ['FAILURE', 'ERROR'].includes(String(p.ciState || '').toUpperCase()) && /^[0-9a-f]{40}$/i.test(String(p.sourceCommit || ''))) {
     let por;
@@ -78,7 +89,7 @@ function texto(r, number) {
   return [`¿listo para encolar el pedido ${number}? no:`, ...r.motivos.map((m) => `  · ${m.texto} [${m.codigo}]`)].join('\n');
 }
 
-async function main(argv, { run, repos } = {}) {
+async function main(argv, { run, repos, medir } = {}) {
   const a = argumentos(argv);
   if (a.error) return { code: 2, out: `ready-to-queue: ${a.error}. Uso: --repo <org>/<repo> --number <n> [--json]` };
   let declarados = repos;
@@ -97,7 +108,7 @@ async function main(argv, { run, repos } = {}) {
       return { code: 3, out: a.json ? JSON.stringify({ listo: false, noMedido: r.noMedido }) : texto(r, a.number) };
     }
   }
-  const r = await decidir({ repo: a.repo, number: a.number, repos: declarados, run: correr });
+  const r = await decidir({ repo: a.repo, number: a.number, repos: declarados, run: correr, ...(medir ? { medir } : {}) });
   const out = a.json ? JSON.stringify(r.noMedido ? { listo: false, noMedido: r.noMedido } : { listo: r.listo, motivos: r.motivos }) : texto(r, a.number);
   return { code: r.code, out };
 }

@@ -56,7 +56,8 @@
 #     «shadow» anota lo que habría frenado y deja pasar, también vencida: decide quien nombra la regla. Sin la clave no
 #     aplica. Lo que trajo main no cuenta; declarar sin cambiar ningún archivo de control avisa y no frena;
 #   · «control_change_paused_until» del inventario de la base (una hora UTC) apaga la exigencia de la constancia hasta
-#     esa hora: cada ejecución lo imprime, lo aprobado se mide igual que con una constancia, y después vuelve sola;
+#     esa hora: cada ejecución lo imprime, lo aprobado se mide igual que con una constancia, y después vuelve sola. No
+#     cubre al pedido que la alarga, ni al que le deja la aprobación a la plataforma o saca algo que la base cuida;
 #   · «control_change_approval»: "platform" del inventario de la base deja la aprobación a la plataforma (el dueño del
 #     código, por el CODEOWNERS que escribe `code-owners`): lo mismo que la pausa, sin hora. La constancia no se pide, lo
 #     aprobado se mide igual y cada cambio queda listado;
@@ -75,6 +76,9 @@
 #   bash scripts/ci/run-base-controls.sh pending --root <pedido> --base <rev> --range <base>...<punta> [--approvals-out <ruta>]
 #        (si el pedido toca un gancho con casos en el banco de la base, avisa que el banco puede pedir otra firma sobre
 #        los archivos del pedido que el dueño todavía no firmó y da también ese comando: scripts/ci/bench-against-base.js)
+#   bash scripts/ci/run-base-controls.sh approval-state --root <dir> --base <rev> --range <base>...<punta>
+#        (¿le falta a esa punta la constancia del dueño? en JSON, con la cuenta de `run`: se lo preguntan el re-encolado de
+#        fondo y «¿listo para encolar?», por scripts/lib/ready-to-queue.js)
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> [--base <rev>] --entries '<json>' [--out <ruta>] [--terminal]
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> --file <ruta> --rev <commit> [--out <ruta>] [--terminal]
 #   bash scripts/ci/run-base-controls.sh approve --root <dir> --base <rev> --range <base>...<punta> --expect <huella> [--out <ruta>] [--terminal]
@@ -160,7 +164,7 @@ const [cmd, ...rest] = enLaVentana ? JSON.parse(process.env.BASE_CONTROLS_WINDOW
 delete process.env.BASE_CONTROLS_WINDOW_ARGS;
 
 function usage(code) {
-  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo> · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
+  console.error('uso: bash scripts/ci/run-base-controls.sh run|pending|approval-state --root <pedido> --base <rev> --range <base>...<punta> · check-inventory --root <dir> [--ref <rev>] · approve --root <dir> [--base <rev>] --entries <json> | --file <ruta> --rev <commit> | --base <rev> --range <base>...<punta> --expect <huella> · entries --root <dir> --base <rev> --range <base>...<punta> --expect <huella> · classify --root <dir> --base <rev> --entries <json> | --range … --expect <huella> · removed-approvals --root <dir> --ref <rev> (--from <commit> | --since <fecha>) [--until <fecha>] · unnamed --hook <copia> --harness <arnés> [--public-hook <archivo>] · sensitive --root <dir> --ref <rev> --files-from <archivo> · code-owners --root <dir> [--ref <rev>] [--check <archivo>]');
   process.exit(code);
 }
 // las opciones que son rutas: ninguna empieza con «~»
@@ -182,7 +186,7 @@ for (const name of PATH_OPTIONS) { const i = rest.indexOf(name); if (i >= 0 && S
 // git sin las variables que un hook le pasa a lo que lanza: decide la carpeta
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(k)));
 function git(root, args, { input, env, allowFail } = {}) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', input, env: { ...GIT_ENV, ...(env || {}) }, maxBuffer: 512 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', windowsHide: true, input, env: { ...GIT_ENV, ...(env || {}) }, maxBuffer: 512 * 1024 * 1024 });
   if (r.error) throw new Error(`git ${args[0]}: ${r.error.message}`);
   if (r.status !== 0 && !allowFail) throw new Error(`git ${args.join(' ')}: ${(r.stderr || '').trim().split('\n')[0]}`);
   return r;
@@ -255,7 +259,7 @@ function textos(root, t, carpeta) {
   t.leidas.add(carpeta);
   const shas = [...new Set(t.porCarpeta.get(carpeta) || [])].filter((s) => !t.textos.has(s));
   if (!shas.length) return;
-  const r = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: `${shas.join('\n')}\n`, env: GIT_ENV, maxBuffer: 1024 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { windowsHide: true, input: `${shas.join('\n')}\n`, env: GIT_ENV, maxBuffer: 1024 * 1024 * 1024 });
   if (r.error || r.status !== 0) return;
   const out = r.stdout;
   let i = 0;
@@ -288,7 +292,7 @@ function show(root, rev, p) {
 function blobsOf(root, ids) {
   const out = new Map();
   if (!ids.length) return out;
-  const r = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: `${ids.join('\n')}\n`, env: GIT_ENV, maxBuffer: 512 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { windowsHide: true, input: `${ids.join('\n')}\n`, env: GIT_ENV, maxBuffer: 512 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   const b = r.stdout;
   for (let i = 0; i < b.length;) {
@@ -1227,10 +1231,31 @@ function approvalByPlatform(inv) {
   if (m === 'platform') return true;
   return notRun('«control_change_approval» del inventario de la base no se entiende: va "constancia" o "platform"');
 }
-// la pausa no cubre al pedido que la alarga: un inventario que no se lee, o una hora posterior a la de la base o que no
-// se entiende. Acortarla o sacarla sí entra.
-function extendsPause(tipRead, paused) {
+// lo que un inventario cuida, con cuánta firma pide: 1, sólo si afloja (una regla, un guion, un workflow); 2, si apaga
+// («turns-off»); 3, en cada cambio («sign_on_change»)
+function loQueCuida(inv) {
+  const out = new Map([[inv.hook, 1]]);
+  const poner = (ruta, n) => { if (ruta) out.set(ruta, Math.max(n, out.get(ruta) || 0)); };
+  for (const c of inv.controls) poner(c && c.script, 1);
+  for (const r of [...inv.controls.flatMap((c) => (c && Array.isArray(c.rules) ? c.rules : [])), ...(Array.isArray(inv.workflows) ? inv.workflows : [])]) {
+    poner(asPath(r), signsOnChange(r) ? 3 : signsOnTurnOff(r) ? 2 : 1);
+  }
+  return out;
+}
+// la pausa no cubre al pedido que deja algo sin firma para cuando vence: un inventario que no se lee, una hora posterior a
+// la de la base o que no se entiende, la aprobación dejada a la plataforma (una pausa sin hora), o algo que la base cuida y
+// el pedido saca o pide con menos firma (una ruta, una pasada, o la regla del pedido que declara). Entraría sin firma
+// durante la pausa y la exigencia no volvería nunca. Sumar controles, y acortar o sacar la pausa, sí entra.
+function extendsPause(baseInv, tipRead, paused) {
   if (!tipRead.inv) return true;
+  const cuida = loQueCuida(tipRead.inv);
+  for (const [ruta, n] of loQueCuida(baseInv)) if ((cuida.get(ruta) || 0) < n) return true;
+  const pasadas = new Set((Array.isArray(tipRead.inv.passes) ? tipRead.inv.passes : []).map((x) => JSON.stringify(x)));
+  if ((baseInv.passes || []).some((x) => !pasadas.has(JSON.stringify(x)))) return true;
+  const declara = (inv) => (inv.declared_control_change || {}).mode;
+  if (declara(baseInv) === 'block' && declara(tipRead.inv) !== 'block') return true;
+  const aprueba = tipRead.inv.control_change_approval;
+  if (aprueba !== undefined && aprueba !== 'constancia') return true;
   const until = tipRead.inv.control_change_paused_until;
   if (until === undefined) return false;
   const ms = typeof until === 'string' && PAUSE_FORMAT.test(until) ? Date.parse(until) : NaN;
@@ -1438,6 +1463,89 @@ function cmdUnnamed() {
   process.exit(0);
 }
 
+/**
+ * La cuenta única de la firma de un pedido: qué tiene que firmar el dueño y si lo firmó. La usan la revisión (`run`) y
+ * `approval-state`, que es a quien le preguntan el re-encolado de fondo y «¿listo para encolar?». Con dos cuentas, uno
+ * daba por listo lo que al otro le faltaba firmar (T-1596, T-1685, T-1688).
+ *
+ *   inBase              las huellas de las constancias que ya están en la base
+ *   unproven, ajenas    las constancias que no cuentan: por delegación y sin probar, y las nuevas de una copia ajena
+ *   faltan, signed      lo que falta firmar, y si está firmado entero
+ *   viaMain()           la constancia del dueño que cubre lo que trajo main, o null (corre el clasificador de la base)
+ *   firmaSiempre        lo cambiado que firma en cada cambio; `mustSign`, todo, si el pedido lo declara y la regla frena
+ */
+function firmaDelPedido(a, work) {
+  // una aprobación por delegación nueva (su hash no está en la base) ya no vale, salvo la refirma tras traer main que el
+  // clasificador de la base comprueba sobre el pedido, para estas mismas entradas y a partir de esa constancia del dueño
+  const approvals = readApprovals(a.root, a.tip, approvalFiles(a.inv));
+  const inBase = baseApprovalHashes(a.root, a.base);
+  let classifier;
+  const refreshHolds = (x) => {
+    if (x.clase !== REFRESH || x.hash !== a.hash || !inBase) return false;
+    if (classifier === undefined) classifier = classifierOfBase(a.root, a.base, work);
+    if (!classifier || typeof classifier.classify !== 'function') return false;
+    const c = classifier.classify({ root: a.root, base: a.base, tip: a.prHead || a.tip, entries: a.entries, approvals, baseHashes: inBase });
+    return !!c && c.clase === REFRESH && c.refirma_de === x.refirma_de;
+  };
+  const unproven = approvals.filter((x) => x.via === 'delegacion' && !(inBase && inBase.has(x.hash)) && !refreshHolds(x));
+  // en un pedido de una copia ajena, todas las que no están en la base, también las por delegación (su motivo de siempre
+  // no sale en un pedido así)
+  const ajenas = deCopiaAjena ? approvals.filter((x) => !(inBase && inBase.has(x.hash))) : [];
+  unproven.push(...ajenas.filter((x) => !unproven.includes(x)));
+  const valen = approvals.filter((x) => !unproven.includes(x));
+  // firmado: la constancia de la lista entera (la línea tiene que cuadrar: el hash del cambio, y sus reglas son las que dan
+  // ese hash), o cada archivo cubierto por las firmas por archivo (T-1025). Lo que falta firmar es lo único que la refirma
+  // tras traer main tiene que explicar
+  const faltan = faltanFirmar(a.entries, firmasPorArchivo(valen, inBase, fichasDelPedido(a.root, a.mb, a.prHead || a.tip), a.entries));
+  const signed = (a.entries.length > 0 && !faltan.length)
+    || valen.some((x) => x && x.hash === a.hash && Array.isArray(x.rules) && hashOf(x.rules) === a.hash);
+  const viaMain = () => (signed ? null : refreshedFrom(a, work, valen, inBase, faltan));
+  // el pedido que declara un cambio de control (`Cambia-control:`) anuncia la constancia: con la regla del inventario de
+  // la base en «block» se exige para todo lo que cambia; en «shadow», sólo se anota lo que habría frenado
+  const reglaDeclarada = declaredRule(a.inv);
+  const declara = a.declara.length > 0 && a.changed.length > 0 && !!reglaDeclarada;
+  const declarado = declara && reglaDeclarada.block;
+  const firmaSiempre = a.changed.filter((p) => a.signOnChange.has(p));
+  const mustSign = declarado ? a.changed.slice() : firmaSiempre;
+  return { inBase, unproven, ajenas, faltan, signed, viaMain, reglaDeclarada, declara, declarado, firmaSiempre, mustSign };
+}
+
+/**
+ * `approval-state`: ¿le falta a esta punta la constancia del dueño? Un renglón JSON, `{ estado, archivos, exige, motivo? }`,
+ * con la misma cuenta que `run` y sin correr ninguna pasada:
+ *
+ *   no-aplica       la base no trae inventario de controles
+ *   no-hace-falta   el pedido no cambia ningún archivo de control
+ *   firmada         cada archivo de control está firmado tal como está en la punta
+ *   falta           cambia algo que firma siempre, o declara un cambio de control, y no está firmado
+ *   depende         cambia controles sin firma, y la revisión la pide sólo si la base frena: eso lo mide `run`
+ *
+ * `exige`: si la revisión exige hoy la constancia (sin la pausa y sin la aprobación en la plataforma). Con `depende` y
+ * `exige`, el verde de la CI ya contestó que no hacía falta; sin `exige`, ese verde no dice nada de la firma. Un pedido que
+ * declara el cambio es `falta` aunque su regla esté en sombra: él mismo anunció la firma. Sale 0 con el renglón; lo que no
+ * se pudo medir sale sin él, como en los demás comandos (9, o 1 con un choque).
+ */
+function cmdApprovalState() {
+  const rootArg = opt('--root'); const baseArg = opt('--base');
+  if (!rootArg || !baseArg || !opt('--range')) usage(2);
+  const decir = (o) => console.log(JSON.stringify(o));
+  const base = fs.existsSync(rootArg) ? resolveCommit(path.resolve(rootArg), baseArg) : null;
+  if (base && readInventory(path.resolve(rootArg), base).missing) { decir({ estado: 'no-aplica', archivos: [], exige: false }); return; }
+  const a = analyze();
+  const exige = !approvalByPlatform(a.inv) && !pausedUntil(a.inv);
+  if (!a.changed.length) { decir({ estado: 'no-hace-falta', archivos: [], exige }); return; }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'base-controls-'));
+  try {
+    const f = firmaDelPedido(a, work);
+    const pide = f.firmaSiempre.length > 0 || f.declara;
+    if (a.desparejos.length && pide) decir({ estado: 'falta', archivos: a.desparejos, exige, motivo: DESPAREJOS(a.desparejos) });
+    else if (f.signed || f.viaMain()) decir({ estado: 'firmada', archivos: a.changed, exige });
+    else decir({ estado: pide ? 'falta' : 'depende', archivos: f.faltan.map((e) => e.path), exige });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 function cmdRun() {
   const a = analyze();
   const outArg = opt('--out');
@@ -1453,8 +1561,8 @@ function cmdRun() {
     // con la aprobación en la plataforma, lo cubre la regla de la base sin hora: el pedido que la prende lo mide la base
     const platform = approvalByPlatform(a.inv);
     if (platform) console.log('⚠️ base-controls: un cambio de control no pide la constancia del dueño: lo aprueba el dueño del código en la plataforma (CODEOWNERS), por «control_change_approval» del inventario de la base');
-    const pauseCovers = platform || (!!paused && !extendsPause(tipRead, paused));
-    if (paused && !platform && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
+    const pauseCovers = platform || (!!paused && !extendsPause(a.inv, tipRead, paused));
+    if (paused && !platform && !pauseCovers) console.log(`⚠️ base-controls: el pedido alarga la pausa de la constancia, le deja la aprobación a la plataforma, saca algo que la base cuida o deja el inventario sin leer: la pausa no lo cubre, y un cambio de control pide la constancia del dueño.`);
     // Un problema de la base que el pedido deja bien no frena: cuando el público suma un control que la copia propia del
     // hook del privado no llama, todo pedido del privado frenaría, también el que lo arregla. Se mira con el inventario
     // DE LA BASE sobre el árbol del pedido: sacar el control del inventario del pedido no lo arregla. Sin un inventario
@@ -1529,49 +1637,22 @@ function cmdRun() {
     const rojoSinConstancia = baseRes.filter((r) => !r.ok && sinConstancia.has(r.name)).map((r) => r.name);
     // mezclado con la base, el pedido trae también lo que main endureció: el rojo puede venir de ahí, no del pedido
     if (prRed) reasons.push(`la pasada del pedido frena: ${prRes.filter((r) => !r.ok).map((r) => r.name).join(', ')}${a.mezclado ? ' (se midió mezclado con la base: el rojo puede venir de una regla que main endureció; traé main para verlo en tu rama)' : ''}`);
-    // una aprobación por delegación nueva (su hash no está en la base) ya no vale, salvo la refirma tras traer main que el
-    // clasificador de la base comprueba sobre el pedido, para estas mismas entradas y a partir de esa constancia del dueño
-    const approvals = readApprovals(a.root, a.tip, approvalFiles(a.inv));
-    const inBase = baseApprovalHashes(a.root, a.base);
-    let classifier;
-    const refreshHolds = (x) => {
-      if (x.clase !== REFRESH || x.hash !== a.hash || !inBase) return false;
-      if (classifier === undefined) classifier = classifierOfBase(a.root, a.base, work);
-      if (!classifier || typeof classifier.classify !== 'function') return false;
-      const c = classifier.classify({ root: a.root, base: a.base, tip: a.prHead || a.tip, entries: a.entries, approvals, baseHashes: inBase });
-      return !!c && c.clase === REFRESH && c.refirma_de === x.refirma_de;
-    };
-    const unproven = approvals.filter((x) => x.via === 'delegacion' && !(inBase && inBase.has(x.hash)) && !refreshHolds(x));
+    // qué falta firmar y qué constancia no cuenta: la misma cuenta que contesta `approval-state`
+    const firma = firmaDelPedido(a, work);
+    const { inBase, unproven, ajenas } = firma;
     // un pedido de una copia ajena del repo (un fork; lo marca la CI con TYCON_FROM_FORK): su constancia se escribió en
     // la máquina de otra persona, con su freno o sin ninguno, y no hay llave que diga quién la aprobó. Sólo valen las que ya
     // están en la base; una nueva no firma nada y es rojo: la firma del dueño va por una rama del repo
-    if (deCopiaAjena) {
-      // todas las que no están en la base, también las por delegación (su motivo de siempre no sale en un pedido así)
-      const ajenas = approvals.filter((x) => !(inBase && inBase.has(x.hash)));
-      unproven.push(...ajenas.filter((x) => !unproven.includes(x)));
-      if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
-    }
+    if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
     else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro (${unproven.map((x) => short(x.hash)).join(', ')})`);
     if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
-    // firmado: la constancia de la lista entera (su hash), o cada archivo cubierto por las firmas por archivo (T-1025).
-    // Lo que falta firmar es lo único que la refirma tras traer main tiene que explicar
-    const faltan = faltanFirmar(a.entries, firmasPorArchivo(approvals.filter((x) => !unproven.includes(x)), inBase, fichasDelPedido(a.root, a.mb, a.prHead || a.tip), a.entries));
-    const firmadoEntero = (lista, sinProbar) => (a.entries.length > 0 && !faltan.length)
-      || lista.some((x) => x && x.hash === a.hash && Array.isArray(x.rules) && hashOf(x.rules) === a.hash && !sinProbar.includes(x));
     let approved = false;
     let refreshedOf = null;
     let approvedByPause = false;
-    // el pedido que declara un cambio de control (`Cambia-control:`) anuncia la constancia: con la regla del inventario de
-    // la base en «block» se exige para todo lo que cambia; en «shadow», sólo se anota lo que habría frenado
-    const reglaDeclarada = declaredRule(a.inv);
-    const declara = a.declara.length > 0 && a.changed.length > 0 && !!reglaDeclarada;
-    const declarado = declara && reglaDeclarada.block;
-    const firmaSiempre = a.changed.filter((p) => a.signOnChange.has(p));
-    const mustSign = declarado ? a.changed.slice() : firmaSiempre;
+    const { signed, reglaDeclarada, declara, declarado, firmaSiempre, mustSign } = firma;
     if (declara && !declarado && !baseRed && !prRed && !firmaSiempre.length && !pauseCovers) {
-      const signed = firmadoEntero(approvals, unproven);
-      const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase, faltan);
+      const viaMain = firma.viaMain();
       if (!signed && !viaMain) console.log(`⚠️ base-controls: sombra (T-575) — habría frenado: el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. ${shadowNote(reglaDeclarada)}`);
     }
     if ((baseRed || mustSign.length) && !prRed && deCopiaAjena && a.changed.length) {
@@ -1582,10 +1663,8 @@ function cmdRun() {
       reasons.push(DESPAREJOS(a.desparejos));
     } else if ((baseRed || mustSign.length) && !prRed) {
       if (a.changed.length) {
-        // la línea tiene que cuadrar entera: el hash del cambio, y sus reglas son las que dan ese hash
-        const signed = firmadoEntero(approvals, unproven);
         // sin línea para este hash: la constancia del dueño cubre lo que trajo main, si el clasificador de la base lo comprueba
-        const viaMain = signed ? null : refreshedFrom(a, work, approvals.filter((x) => !unproven.includes(x)), inBase, faltan);
+        const viaMain = firma.viaMain();
         if (viaMain) refreshedOf = viaMain;
         // la pausa hace lo que haría la constancia: sigue a la pasada de la base con lo del pedido, que tiene que dar verde
         const byPause = !signed && !viaMain && pauseCovers;
@@ -2386,6 +2465,7 @@ try {
   if (cmd === 'run') cmdRun();
   else if (cmd === 'check-inventory') cmdCheckInventory();
   else if (cmd === 'pending') cmdPending();
+  else if (cmd === 'approval-state') cmdApprovalState();
   else if (cmd === 'approve') cmdApprove();
   else if (cmd === 'classify') cmdClassify();
   else if (cmd === 'entries') cmdEntries();

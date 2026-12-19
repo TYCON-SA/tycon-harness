@@ -1108,9 +1108,10 @@ if ((Test-Path $LegacyNames) -and (Get-Command node -ErrorAction SilentlyContinu
 # Lo que hace en Windows, además de lo de Mac y Linux (detalle en la cabecera de apply-hooks.js): un hook es «el mismo» por
 # la ruta del guion dentro de su repo (con cualquier raíz: el clon, el enlace, /c/…); un .sh va como `bash "<ruta>"` (no
 # con la ruta absoluta del bash de Git: lanzado por PowerShell sería un error de sintaxis, y Claude Code lanza los hooks
-# con el bash de Git, donde `bash` ya es ése); un .sh con \r\n en
-# el disco, o que no se pudo leer, no se registra; una ruta con `$`, acento grave o comilla doble tampoco; y lo que
-# la lista excluye de Windows (platforms.windows: false, con el motivo en scripts/setup/windows-support.json) no se toca.
+# con el bash de Git, donde `bash` ya es ése); un .sh con \r\n en el disco, o que no se pudo leer, no se registra; una
+# ruta con `$`, acento grave o comilla doble tampoco, y si es la de un freno JS suelto (o la de su lanzador) no se
+# registra nada: el aplicador nombra cada freno y sale 1; y lo que la lista excluye de Windows
+# (platforms.windows: false, con el motivo en scripts/setup/windows-support.json) no se toca.
 # Lista rota o settings.json roto: el aplicador sale distinto de 0 nombrando el archivo, no escribe nada, y este instalador
 # sale 1 acá. Las piezas y el plan los anota el propio aplicador en TYCON_REPORT_PIECES y TYCON_PLAN_PIECES.
 if (-not $ApplyOut) {

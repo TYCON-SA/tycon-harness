@@ -679,7 +679,8 @@ JS
 cat > "$T/shape.js" <<'JS'
 'use strict';
 // shape.js <settings.json> <trozo de ruta> → de los comandos que nombran ese trozo (los del arnés en ese laboratorio),
-// los que NO tienen la forma `node "<ruta>"` o `bash "<ruta>"` sin `$`, sin acento grave y sin comillas adentro.
+// los que NO tienen la forma `node "<ruta>"` (o `node "<lanzador>" --gate "<ruta>"`) o `bash "<ruta>"` sin `$`, sin
+// acento grave y sin comillas adentro.
 // Todos cumplen: «<n> <cuántos con bash>» y exit 0.
 const fs = require('fs');
 const [file, needle] = process.argv.slice(2);
@@ -695,7 +696,9 @@ for (const bucket of Object.values(s.hooks || {})) for (const entry of bucket) f
     for (const m of h.command.matchAll(/--member "([^"]*)"/g)) cmds.push(`${m[1].endsWith('.sh') ? 'bash' : 'node'} "${m[1]}"`);
     continue;
   }
-  cmds.push(h.command);
+  // un freno JS suelto va detrás del lanzador, que niega sin depender de la consola (historia 10.25): cuenta como su comando
+  const launched = /^node "[^"$`]+\/scripts\/lib\/run-sh-hook\.js" --gate ("[^"$`]+\.js")$/.exec(h.command);
+  cmds.push(launched ? `node ${launched[1]}` : h.command);
 }
 const viaBash = (c) => /^bash "[^"$`]+"$/.test(c);
 bad.push(...cmds.filter((c) => !/^node "[^"$`]+"$/.test(c) && !viaBash(c)));
@@ -750,18 +753,16 @@ lab_env "$GUARD" "${TEAM[@]}" -- node "$CLONE/scripts/lib/tycon-config.js" integ
 # nacen prendidos. No es una cuenta escrita a mano: un hook nuevo en la lista la mueve sola (si fuera fija, un hook nuevo la dejaría
 # roja sin que nada estuviera mal).
 ON_BY_DEFAULT=(TYCON_SAFETY_GUARD TYCON_TEST_SCOPE_GUARD)
-# Tres números: el total, los guiones del clon (`@tcg:…`) y los de las skills (su ruta pasa por ~/.claude).
-read -r TEAM_HOOKS CLONE_HOOKS SKILL_HOOKS <<< "$(node -e '
+TEAM_HOOKS="$(node -e '
 const [lista, integ, ...prendidos] = process.argv.slice(1);
 const hooks = require(lista).hooks;
 const on = require(integ);
 const vale = (w) => w === "always" || (w.startsWith("integration:") && (on[w.slice(12)] === true || on[w.slice(12)] === "detect"))
   || (w.startsWith("optin:") && prendidos.includes(w.slice(6)));
 const suyos = hooks.filter((h) => !(h.platforms && h.platforms.windows === false) && vale(h.when));
-const delClon = suyos.filter((h) => String(h.spec).startsWith("@tcg:")).length;
-process.stdout.write(`${suyos.length} ${delClon} ${suyos.length - delClon}`);
+process.stdout.write(String(suyos.length));
 ' "$CLONE/scripts/setup/hooks-list.json" "$T/integrations-team.json" "${ON_BY_DEFAULT[@]}")"
-case "$TEAM_HOOKS$CLONE_HOOKS$SKILL_HOOKS" in ''|*[!0-9]*) echo "❌ installer-ps1: no pude contar los hooks del equipo de la lista declarada: «${TEAM_HOOKS} ${CLONE_HOOKS} ${SKILL_HOOKS}»"; exit 1 ;; esac
+case "$TEAM_HOOKS" in ''|*[!0-9]*) echo "❌ installer-ps1: no pude contar los hooks del equipo de la lista declarada: «${TEAM_HOOKS}»"; exit 1 ;; esac
 
 if suite_part 1; then   # ── parte 1 de 2: de (n) a (r) ──
 
@@ -827,7 +828,8 @@ for rel in safety-guard-pre.sh test-scope-guard-pre.sh engram-pre-commit.sh; do
 done
 same_cmd "$ST" Stop '' large-read-meter.js "node \"$CLONE/scripts/hooks/large-read-meter.js\"" || BAD="$BAD large-read-meter.js(«$(hook_cmd "$ST" Stop '' large-read-meter.js)»)"
 same_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js "node \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/on-bash-write-gate.js\"" || BAD="$BAD on-bash-write-gate.js(«$(hook_cmd "$ST" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js)»)"
-if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda como bash \"<ruta>\" y un .js como node \"<ruta>\""
+same_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js "node \"$CLONE/scripts/lib/run-sh-hook.js\" --gate \"$HT/.claude/agent-skills/skills/tycon-pipeline/scripts/hook-pre-edit.js\"" || BAD="$BAD hook-pre-edit.js(«$(hook_cmd "$ST" PreToolUse 'Edit|Write' tycon-pipeline/scripts/hook-pre-edit.js)»)"
+if [ -z "$BAD" ]; then ok "(o) T91 el intérprete sale de la extensión: un .sh queda como bash \"<ruta>\", un .js como node \"<ruta>\" y un freno .js suelto detrás del lanzador"
 else no "(o) T91 el comando no es <intérprete> \"<ruta>\":$BAD"; fi
 cp "$ST" "$T/t.settings.json"
 installer "$HT" "${HELD[@]}" "${TEAM[@]}" > "$T/t2.out" 2>&1; RC=$?
@@ -1062,41 +1064,41 @@ if [ "$RC" -eq 0 ] && cmp -s "$SQ" "$T/q.settings.json" && [ "$(hook_n "$SQ" Pre
 else no "(s) un .sh ya registrado que deja de poder leerse (rc $RC): está $(hook_n "$SQ" PreToolUse "$BRAKE_M" safety-guard-pre.sh) vez/veces, $(unread_notice "$T/q3.out") aviso(s) · $(grep 'safety-guard-pre\.sh' "$T/q3.out" | head -1 | cut -c1-240)"; fi
 make_readable
 
-# ── (t) Ps1_UnsafePathChar_HookNotRegistered_Named ────────────────────────
-# El comando se escribe `node "<ruta>"` o `bash "<ruta>"` y Claude Code se lo pasa a un shell: con `$`, acento grave o
-# comilla doble en la ruta del clon o de la carpeta de usuario, el shell leería OTRA cosa. Ese hook no se registra y una
-# línea lo dice (el guion y qué carácter); nunca un comando roto. El espejo —un espacio en la carpeta, que sí se
-# registra— es el caso de (o).
-unsafe_cmds() { node -e 'const s=require(process.argv[1]);let n=0,all=0;for(const b of Object.values(s.hooks||{}))for(const e of b)for(const h of e.hooks||[]){const c=String(h.command||"");if(/\/pre-bash\.js" /.test(c)){if(/[$`]/.test(c)||!/^node "[^"]+"( --member "[^"]+" "[^"]+")+$/.test(c))n++;for(const m of c.matchAll(/--member "([^"]*)"/g)){all++;if(/[$`]/.test(m[1]))n++;}continue;}all++;if(/[$`]/.test(c)||(c.match(/"/g)||[]).length!==2)n++;}console.log(n+" de "+all)' "$1" 2>&1; }   # <settings>: «<comandos con $, acento grave o comillas de más> de <todos>»
-unsafe_notice() { grep 'NO quedó registrado' "$1" | grep 'su ruta trae' | grep -c "$2"; }   # <salida> <texto>: las líneas de ruta insegura que traen ese texto
+# ── (t) Ps1_UnsafePathChar_NothingWritten_GatesNamed ──────────────────────
+# Con `$`, acento grave o comilla doble en la ruta del clon o de la carpeta de usuario, un shell leería OTRA cosa. Un
+# freno JS suelto que no puede quedar detrás del lanzador avisaría y no frenaría por PowerShell: el instalador no
+# registra nada, deja los hooks como estaban, sale 1 y nombra cada freno con su carácter (historia 10.25, criterio 21).
+# El espejo —un espacio en la carpeta, que sí se registra— es el caso de (o).
 DOLLAR_DIR="$T/lab\$usr"; mkdir -p "$DOLLAR_DIR"
-# (1) la carpeta de usuario trae `$`: los guiones de las skills (su ruta pasa por ~/.claude) no se registran; los del clon,
-# sí (también los de las integraciones, que viven en el clon)
-HP="$(mktemp -d "$DOLLAR_DIR/home.XXXXXX")"; SP="$HP/.claude/settings.json"
+SKILL_GATES=(tycon-pipeline/scripts/hook-pre-edit.js tycon-pipeline/scripts/on-bash-write-after.js tycon-pipeline/scripts/on-advisor-cap.js)
+CLONE_GATES=(background-question-guard.js agile-pass-turn.js)
+FOREIGN='{"Stop":[{"hooks":[{"type":"command","command":"echo lab-own-stop"}]}]}'
+seed_foreign() { mkdir -p "$1/.claude" && printf '{"hooks":%s}\n' "$FOREIGN" > "$1/.claude/settings.json"; }   # <home>: un settings.json con un hook ajeno y nada más
+hooks_of() { node -e 'process.stdout.write(JSON.stringify(require(process.argv[1]).hooks))' "$1" 2>&1; }   # <settings>: sus hooks, en un renglón
+# <salida> <motivo> <guion>…: los guiones que NO están nombrados una sola vez con ese motivo; vacío = todos
+not_named() { local out="$1" why="$2" g n bad=""; shift 2; for g in "$@"; do n="$(grep -F "· $g: " "$out" | grep -cF "$why")"; [ "$n" = 1 ] || bad="$bad $g($n)"; done; printf '%s' "$bad"; }
+# (1) la carpeta de usuario trae `$`: los frenos de las skills (su ruta pasa por ~/.claude) no pueden quedar bien
+HP="$(mktemp -d "$DOLLAR_DIR/home.XXXXXX")"; SP="$HP/.claude/settings.json"; seed_foreign "$HP"
 installer "$HP" "${HELD[@]}" "${TEAM[@]}" > "$T/p.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(unsafe_cmds "$SP")" = "0 de $CLONE_HOOKS" ] && [ "$(hook_n "$SP" PreToolUse '*' tycon-pipeline/scripts/on-bash-write-gate.js)$(hook_n "$SP" UserPromptSubmit '*' clocki/scripts/on-prompt.js)" = 00 ]; then
-  ok "(t) con \$ en la carpeta de usuario: los guiones cuya ruta lo trae NO se registran (ningún comando con \$ en settings.json; quedan los $CLONE_HOOKS del clon)"
-else no "(t) con \$ en la carpeta de usuario (rc $RC): comandos inseguros «$(unsafe_cmds "$SP")» (esperaba «0 de ${CLONE_HOOKS}»), on-bash-write-gate $(hook_n "$SP" PreToolUse '*' tycon-pipeline/scripts/on-bash-write-gate.js) · $(brief "$T/p.out" 200)"; fi
-if [ "$(unsafe_notice "$T/p.out" '«\$»')" = "$SKILL_HOOKS" ] && [ "$(unsafe_notice "$T/p.out" 'tycon-pipeline/scripts/on-bash-write-gate\.js (PreToolUse)')" = 1 ] && [ "$(unsafe_notice "$T/p.out" 'clockify/scripts/on-prompt\.js')" = 0 ]; then
-  ok "(t) …y una línea por cada uno lo dice: el guion y el carácter (\$)"
-else no "(t) con \$ en la carpeta de usuario: $(unsafe_notice "$T/p.out" '«\$»') línea(s) que nombran el carácter (esperaba $SKILL_HOOKS) · $(grep 'su ruta trae' "$T/p.out" | head -1 | cut -c1-240)"; fi
-if [ "$(hook_n "$SP" PreToolUse "$BRAKE_M" safety-guard-pre.sh)$(hook_n "$SP" Stop '*' large-read-meter.js)" = 11 ] && ! grep 'su ruta trae' "$T/p.out" | grep 'safety-guard-pre\.sh' >/dev/null; then
-  ok "(t) el espejo, en la misma ejecución: los guiones del clon (su ruta no trae \$) se registran sin aviso, .sh y .js"
-else no "(t) el espejo en la misma corrida: safety-guard $(hook_n "$SP" PreToolUse "$BRAKE_M" safety-guard-pre.sh), large-read-meter $(hook_n "$SP" Stop '*' large-read-meter.js)"; fi
-cp "$SP" "$T/p.settings.json"
-installer "$HP" "${HELD[@]}" "${TEAM[@]}" > "$T/p2.out" 2>&1; RC=$?
+if [ "$RC" -eq 1 ] && [ "$(hooks_of "$SP")" = "$FOREIGN" ] && grep -q 'no escribo nada' "$T/p.out" && grep -q 'no registré los hooks' "$T/p.out"; then
+  ok "(t) con \$ en la carpeta de usuario: no registra ningún hook, el ajeno queda como estaba, lo dice y sale 1"
+else no "(t) con \$ en la carpeta de usuario (rc $RC, esperaba 1): hooks «$(hooks_of "$SP" | cut -c1-200)» · $(brief "$T/p.out" 200)"; fi
+BAD="$(not_named "$T/p.out" 'su ruta trae «$»' "${SKILL_GATES[@]}")"
+N="$(grep -c 'su ruta trae' "$T/p.out")"
+if [ -z "$BAD" ] && [ "$N" = "${#SKILL_GATES[@]}" ]; then ok "(t) …y nombra una vez cada freno de las skills con el carácter (\$), y a ninguno del clon"
+else no "(t) con \$ en la carpeta de usuario, frenos sin nombrar una vez:${BAD:- —} · $N línea(s) de ruta insegura (esperaba ${#SKILL_GATES[@]}) · $(grep 'su ruta trae' "$T/p.out" | head -1 | cut -c1-240)"; fi
 installer "$HP" "${HELD[@]}" "${TEAM[@]}" -- -Check > "$T/p3.out" 2>&1; RC3=$?
-if [ "$RC" -eq 0 ] && [ "$RC3" -eq 0 ] && cmp -s "$SP" "$T/p.settings.json" && [ "$(unsafe_notice "$T/p2.out" '«\$»')" = "$SKILL_HOOKS" ] && [ "$(unsafe_notice "$T/p3.out" '«\$»')" = "$SKILL_HOOKS" ] && ! grep -q 'hooks faltan' "$T/p3.out"; then
-  ok "(t) la segunda ejecución no cambia settings.json y lo vuelve a decir; -Check lo dice y no los cuenta entre los que faltan"
-else no "(t) la segunda ejecución o -Check con \$ en la carpeta de usuario (rc $RC y $RC3): $(unsafe_notice "$T/p2.out" '«\$»') y $(unsafe_notice "$T/p3.out" '«\$»') línea(s) · $(grep -c 'hooks faltan' "$T/p3.out") aviso(s) de faltantes"; fi
-# (2) el clon trae `$` en su ruta: los guiones del clon —los tres .sh entre ellos— no se registran; los de las skills, sí
+BAD="$(not_named "$T/p3.out" 'su ruta trae «$»' "${SKILL_GATES[@]}")"
+if [ "$RC3" -eq 1 ] && [ -z "$BAD" ] && [ "$(hooks_of "$SP")" = "$FOREIGN" ]; then ok "(t) -Check dice lo mismo, sale 1 y no escribe nada"
+else no "(t) -Check con \$ en la carpeta de usuario (rc $RC3, esperaba 1), frenos sin nombrar una vez:${BAD:- —} · $(brief "$T/p3.out" 200)"; fi
+# (2) el clon trae `$` en su ruta: además de sus frenos, el lanzador vive ahí, así que tampoco pueden quedar los de las skills
 cp -R "$CLONE" "$DOLLAR_DIR/clone"
-HPC="$(new_home dollar-clone)"; SPC="$HPC/.claude/settings.json"
+HPC="$(new_home dollar-clone)"; SPC="$HPC/.claude/settings.json"; seed_foreign "$HPC"
 LAB_INSTALLER="$DOLLAR_DIR/clone/scripts/install-tycon-hooks.ps1" installer "$HPC" "${HELD[@]}" "${TEAM[@]}" > "$T/pc.out" 2>&1; RC=$?
-if [ "$RC" -eq 0 ] && [ "$(unsafe_cmds "$SPC")" = "0 de $SKILL_HOOKS" ] && [ "$(hook_n "$SPC" PreToolUse '*' safety-guard-pre.sh)$(hook_n "$SPC" PreToolUse '*' test-scope-guard-pre.sh)$(hook_n "$SPC" PreToolUse '*' engram-pre-commit.sh)" = 000 ] \
-   && [ "$(unsafe_notice "$T/pc.out" '«\$»')" = "$CLONE_HOOKS" ] && [ "$(unsafe_notice "$T/pc.out" 'safety-guard-pre\.sh (PreToolUse)')" = 1 ] && [ "$(hook_n "$SPC" PreToolUse 'Bash|PowerShell|Monitor' tycon-pipeline/scripts/on-bash-write-gate.js)" = 1 ]; then
-  ok "(t) con \$ en la ruta del clon: sus $CLONE_HOOKS guiones —los tres .sh entre ellos— no se registran y cada uno se nombra; los $SKILL_HOOKS de las skills (ruta sin \$) quedan"
-else no "(t) con \$ en la ruta del clon (rc $RC): comandos inseguros «$(unsafe_cmds "$SPC")» (esperaba «0 de ${SKILL_HOOKS}»), $(unsafe_notice "$T/pc.out" '«\$»') línea(s) (esperaba $CLONE_HOOKS), safety-guard $(hook_n "$SPC" PreToolUse '*' safety-guard-pre.sh) · $(brief "$T/pc.out" 200)"; fi
+BAD="$(not_named "$T/pc.out" 'su ruta trae «$»' "${CLONE_GATES[@]}")$(not_named "$T/pc.out" 'el lanzador' "${SKILL_GATES[@]}")"
+if [ "$RC" -eq 1 ] && [ "$(hooks_of "$SPC")" = "$FOREIGN" ] && [ -z "$BAD" ]; then
+  ok "(t) con \$ en la ruta del clon: no registra ningún hook y nombra sus frenos por la ruta y los de las skills por el lanzador"
+else no "(t) con \$ en la ruta del clon (rc $RC, esperaba 1): hooks «$(hooks_of "$SPC" | cut -c1-200)», frenos sin nombrar una vez:${BAD:- —} · $(brief "$T/pc.out" 200)"; fi
 
 # ── (r) Ps1_LegacyEngramHookRemoved_OwnLookalikeKept · las formas viejas de engram-pre-commit.sh ────────────────
 # El .sh las saca (LEGACY_FRAGMENTS): la copia suelta en ~/.claude/hooks/ y la variante escrita a mano con
