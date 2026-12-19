@@ -14,7 +14,9 @@
  *   · `clase(regla, { prefijos })`: 'seguridad' | 'datos' | null.
  *   · `abiertos(hallazgos, opts)`: los hallazgos abiertos o diferidos, con `bloquea` en los críticos de esas clases.
  *   · `vueltas(marker)`: cuántas vueltas lanzaron revisores.
- *   · `extras({ stateDir, story })`: las vueltas extra que autorizó una persona (`extra-round` en gates.log).
+ *   · `extras({ stateDir, story, sesiones, desde })`: las vueltas extra que autorizó una persona (`extra-round` en gates.log).
+ *   · `deLaCorrida(marker, sid)`: `{ sesiones, desde }`, lo que separa los renglones de una corrida de los de otra corrida
+ *     de la misma historia. Lo lleva todo el que lee el registro de las vueltas.
  *   · `linea(...)`: «N vueltas de revisores (tope M); quedó abierto: …», la del cierre.
  */
 const fs = require('fs');
@@ -188,44 +190,85 @@ function vueltas(marker) {
 /** ¿La vuelta N llegó a lanzar revisores? */
 function lanzada(marker, n) { return !!(marker && marker.iterations && marker.iterations[n]); }
 
-/** Las vueltas extra que autorizó una persona para esta historia: `[{ iter, quien, cita, ts }]`. */
-function extras({ stateDir, story }) {
+/**
+ * Lo que identifica a la corrida en el registro: las sesiones por las que pasó (la de ahora, y las de antes si la adoptó
+ * o la relanzaron con otro id) y la hora en que arrancó. Dos tandas de una historia corren a la vez con el mismo número
+ * de vuelta, así que la historia y la vuelta no alcanzan.
+ */
+function deLaCorrida(marker, sid) {
+  // «sin sesión» es el mismo nombre para todas las que no tienen una: lo anotado así no es de ninguna corrida
+  const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, sid).filter((s) => s !== '_nosession');
+  return { sesiones, desde: (marker && marker.startedAt) || null };
+}
+
+/** Los renglones de gates.log con uno de esos `nombres`, de esta historia, en orden. Sin el registro, ninguno. */
+function renglonesDe({ stateDir, story, nombres }) {
   let txt = '';
   try { txt = fs.readFileSync(path.join(stateDir, 'gates.log'), 'utf8'); } catch (_) { return []; }
   const out = [];
   for (const l of txt.split('\n')) {
-    if (!l.trim()) continue;
+    if (!nombres.some((n) => l.includes(n))) continue;
     let g; try { g = JSON.parse(l); } catch (_) { continue; }
-    if (g && g.name === 'extra-round' && String(g.story) === String(story) && Number.isInteger(g.iter)) out.push(g);
+    if (g && nombres.includes(g.name) && String(g.story) === String(story)) out.push(g);
   }
   return out;
 }
 
 /**
- * ¿La próxima vuelta extra sería la primera de la ejecución? Sin renglón `extra-round` de esta historia desde `desde` (la
- * hora en que arrancó la corrida; sin ella, ninguno de la historia): la primera sale sin firma, desde la segunda la firma
- * el dueño (T-1026). Un registro que no se lee no es «ninguna»: en duda, con firma.
+ * ¿El renglón es de la corrida? Por la sesión para la que se anotó (`destino`). Uno sin `destino`, de antes de que se
+ * anotara, vale para toda corrida que ya estaba abierta a su hora: no se sabe de cuál es, y una corrida viva no pierde lo
+ * que ya tenía autorizado. Sin la hora de arranque o la del renglón, no vale: no se sabe si es de esta corrida. Sin
+ * `sesiones` ni `desde` no hay corrida que acote, y vale el de cualquiera.
  */
-function primeraExtraDeLaCorrida({ stateDir, story, desde = null }) {
-  try { fs.accessSync(path.join(stateDir, 'gates.log')); } catch (e) { if (e.code !== 'ENOENT') return false; }
-  const corte = desde ? Date.parse(desde) : NaN;
-  return !extras({ stateDir, story }).some((g) => Number.isNaN(corte) || !g.ts || !(Date.parse(g.ts) < corte));
+function esDeLaCorrida(g, { sesiones = null, desde = null } = {}) {
+  if (!sesiones && !desde) return true;
+  if (g.destino) return !sesiones || sesiones.includes(g.destino);
+  const t = Date.parse(g.ts);
+  const d = Date.parse(desde);
+  return Number.isFinite(t) && Number.isFinite(d) && t >= d;
 }
 
 /**
- * Las vueltas de main de esta historia (`main-merge-round` en gates.log): las que sólo revisaron lo que trajo una mezcla
+ * Las vueltas extra autorizadas para esta corrida: `[{ iter, quien, via, destino, ts }]`. Una firmada antes de que el
+ * renglón llevara `destino` lo toma del de su firma (`extra-round-signed`), que se escribe justo antes.
+ */
+function extras({ stateDir, story, sesiones = null, desde = null }) {
+  const out = [];
+  const firmada = new Map();
+  for (const g of renglonesDe({ stateDir, story, nombres: ['extra-round', 'extra-round-signed'] })) {
+    if (!Number.isInteger(g.iter)) continue;
+    if (g.name === 'extra-round-signed') { firmada.set(g.iter, g.destino); continue; }
+    const destino = g.destino || (g.via !== 'primera-sin-firma' && firmada.get(g.iter)) || null;
+    firmada.delete(g.iter);
+    const suya = destino ? { ...g, destino } : g;
+    if (esDeLaCorrida(suya, { sesiones, desde })) out.push(suya);
+  }
+  return out;
+}
+
+/**
+ * ¿La próxima vuelta extra sería la primera de la ejecución? Sin renglón `extra-round` de esta corrida desde `desde` (la
+ * hora en que arrancó; sin ella, ninguno de sus sesiones): la primera sale sin firma, desde la segunda la firma
+ * el dueño (T-1026). Un registro que no se lee no es «ninguna»: en duda, con firma.
+ */
+function primeraExtraDeLaCorrida({ stateDir, story, sesiones = null, desde = null }) {
+  try { fs.accessSync(path.join(stateDir, 'gates.log')); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  const corte = desde ? Date.parse(desde) : NaN;
+  // sin la hora de arranque no se puede separar lo de esta corrida: cuenta cualquiera de la historia
+  if (Number.isNaN(corte)) return !extras({ stateDir, story }).length;
+  return !extras({ stateDir, story, sesiones, desde }).some((g) => Number.isNaN(corte) || !g.ts || !(Date.parse(g.ts) < corte));
+}
+
+/**
+ * Las vueltas de main de esta corrida (`main-merge-round` en gates.log): las que sólo revisaron lo que trajo una mezcla
  * limpia de main en archivos de la rama. No cuentan para el tope: `[n, …]`, sin repetidos. Con `desde` (la hora en que
  * arrancó la corrida), sólo las de esa corrida: una de una corrida anterior de la misma historia no cuenta.
  */
-function vueltasDeMain({ stateDir, story, desde = null }) {
+function vueltasDeMain({ stateDir, story, sesiones = null, desde = null }) {
   const corte = desde ? Date.parse(desde) : NaN;
-  let txt = '';
-  try { txt = fs.readFileSync(path.join(stateDir, 'gates.log'), 'utf8'); } catch (_) { return []; }
   const out = new Set();
-  for (const l of txt.split('\n')) {
-    if (!l.trim()) continue;
-    let g; try { g = JSON.parse(l); } catch (_) { continue; }
-    if (!(g && g.name === 'main-merge-round' && g.status === 'ok' && String(g.story) === String(story) && Number.isInteger(g.iter))) continue;
+  for (const g of renglonesDe({ stateDir, story, nombres: ['main-merge-round'] })) {
+    if (g.status !== 'ok' || !Number.isInteger(g.iter) || !esDeLaCorrida(g, { sesiones, desde })) continue;
     if (Number.isFinite(corte) && !(Date.parse(g.ts) >= corte)) continue;
     out.add(g.iter);
   }
@@ -235,19 +278,12 @@ function vueltasDeMain({ stateDir, story, desde = null }) {
 const { fotoDeLaVuelta, rondaVistaEntera } = require('./round-seen.js');
 
 /**
- * El último aviso del tope que el arnés le mostró para esa vuelta de esa historia (`review-cap-shown`), o null. El tope
+ * El último aviso del tope que el arnés le mostró a esta corrida para esa vuelta (`review-cap-shown`), o null. El tope
  * sin nada abierto (status `ok`) no mostró nada que decidir: no cuenta como aviso para una vuelta extra.
  */
-function avisoDelTope({ stateDir, story, iter }) {
-  let txt = '';
-  try { txt = fs.readFileSync(path.join(stateDir, 'gates.log'), 'utf8'); } catch (_) { return null; }
-  let ultimo = null;
-  for (const l of txt.split('\n')) {
-    if (!l.trim()) continue;
-    let g; try { g = JSON.parse(l); } catch (_) { continue; }
-    if (g && g.name === 'review-cap-shown' && g.status !== 'ok' && String(g.story) === String(story) && g.iter === iter) ultimo = g;
-  }
-  return ultimo;
+function avisoDelTope({ stateDir, story, iter, sesiones = null, desde = null }) {
+  return renglonesDe({ stateDir, story, nombres: ['review-cap-shown'] })
+    .filter((g) => g.status !== 'ok' && g.iter === iter && esDeLaCorrida(g, { sesiones, desde })).pop() || null;
 }
 
 // el sí a otra vuelta: nombra la vuelta («otra vuelta», «una vuelta más», «vuelta extra», «tercera vuelta», «3ra vuelta»)
@@ -284,4 +320,4 @@ function linea({ n, max, abiertos: ab, noMirado }) {
   return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
 
-module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, extras, primeraExtraDeLaCorrida, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };
+module.exports = { FABRICA, MINIMO, MAXIMO, PREFIJOS_FABRICA, delYaml, tope, topeSinMaquina, prefijos, clase, abiertos, hallazgosDe, vueltas, lanzada, deLaCorrida, extras, primeraExtraDeLaCorrida, vueltasDeMain, fotoDeLaVuelta, rondaVistaEntera, avisoDelTope, juezDeLaVuelta, resumen, linea };
