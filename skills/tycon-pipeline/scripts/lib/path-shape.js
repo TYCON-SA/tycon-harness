@@ -88,8 +88,8 @@ function slashPath(p, platform = process.platform) {
 }
 
 // Las claves que guardan rutas en lo que el arnés escribe en disco: el marcador de una ejecución, la declaración del
-// camino corto, las aperturas y cierres de `gates.log` y el registro de empujes.
-const PATH_KEYS = new Set(['repoPath', 'storyPath', 'runDir', 'repo', 'cwd', 'allowedFiles', 'files', 'rutas', 'filesTouched']);
+// camino corto, las aperturas y cierres de `gates.log`, el registro de empujes y el de retrospectivas (`principal`).
+const PATH_KEYS = new Set(['repoPath', 'storyPath', 'runDir', 'repo', 'cwd', 'allowedFiles', 'files', 'rutas', 'filesTouched', 'principal']);
 // claves con un nombre común, que son una ruta sólo adentro de la suya: `{ fileEvents: [{ path }], mockup: { file } }`
 const NESTED_PATH_KEYS = { fileEvents: 'path', mockup: 'file', capture: 'file', riesgoAlto: 'archivo' };
 const ABSOLUTE = /^(?:[A-Za-z]:)?[\\/]/;
