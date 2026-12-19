@@ -276,6 +276,47 @@ test('@story-10.13 @ac-8 T9 Tolerate_OldLines_Green — los `|| true` de antes n
   assert.equal(run(['check', '--ci', '--root', d, '--base', 'HEAD~1'], { cwd: d, bin }).code, 0);
 });
 
+// En Windows node no corre un git ni un bash falsos de shell: ahí no hay cómo colgarlos desde la prueba.
+const NO_FAKES = process.platform === 'win32' ? 'los programas falsos de shell no corren en Windows' : false;
+const fakeBin = (t, name, body) => {
+  const f = path.join(tmp(t, 'cuelga-'), name);
+  fs.writeFileSync(f, `#!/bin/sh\n${body}`, { mode: 0o755 });
+  return f;
+};
+// El tope rige también para los git de verdad de la misma corrida: donde el colgado no es git, 5 s, para que uno lento en
+// una máquina cargada no se corte primero y cambie el mensaje.
+function notMeasuredInTime(args, opts, why, cap = 5000) {
+  const since = Date.now();
+  const r = run([...args, '--cap-ms', String(cap)], opts);
+  assert.ok(Date.now() - since < 60000, `el tope no cortó (${Date.now() - since} ms)`);
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, why);
+  assert.doesNotMatch(r.out, /✅/);
+}
+
+test('@story-10.13 @ac-5 T6c Shell_HungProcess_NotMeasured — un proceso que no termina corta en su tope: no medido, nunca verde', { skip: NO_FAKES }, (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
+  stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const withGit = (pattern) => ({ PATH: `${path.dirname(fakeBin(t, 'git', `case " $* " in ${pattern}) exec sleep 90 ;; esac\nexec '${real}' "$@"\n`))}${path.delimiter}${process.env.PATH}` });
+  const staged = ['check', '--staged', '--root', d];
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" diff "*') }, /git pasó su tope de 2 s/, 2000);
+  // una lectura que tolera la falla: cortada, no se lee como «no hay línea de base en HEAD»
+  notMeasuredInTime(staged, { cwd: d, env: withGit('*" HEAD:build/shellcheck/baseline.json "*') }, /git pasó su tope de 2 s/, 2000);
+  // la misma lectura, cortada por una señal y no por el tope: tampoco contestó
+  const killed = fakeBin(t, 'git', `case " $* " in *" HEAD:build/shellcheck/baseline.json "*) kill -9 $$ ;; esac\nexec '${real}' "$@"\n`);
+  notMeasuredInTime(staged, { cwd: d, env: { PATH: `${path.dirname(killed)}${path.delimiter}${process.env.PATH}` } }, /a git lo cortó una señal \(SIGKILL\)/);
+  // cortado al sacar del índice lo que se revisa, no deja su carpeta temporal atrás
+  const own = tmp(t, 'temporal-');
+  notMeasuredInTime(staged, { cwd: d, env: { ...withGit('*" :scripts/lib/nuevo.sh "*'), TMPDIR: own } }, /git pasó su tope de 2 s/, 2000);
+  assert.deepEqual(fs.readdirSync(own), [], 'quedó una carpeta temporal');
+  // shellcheck, al decir la versión y al revisar, aunque no haga caso de la señal de cortar
+  const deaf = "trap '' TERM\nwhile :; do sleep 1; done\n";
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', deaf) }, /shellcheck pasó su tope de 5 s/);
+  notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', `if [ "$1" = --version ]; then echo "version: ${PINNED}"; exit 0; fi\n${deaf}`) }, /shellcheck pasó su tope de 5 s/);
+  notMeasuredInTime(['parse', '--bash', fakeBin(t, 'bash', deaf), '--root', d], { cwd: d }, /bash pasó su tope de 5 s/);
+});
+
 test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, menos de 3 s', (t) => {
   const d = toyRepo(t);
   stage(d, 'scripts/lib/x.js', 'module.exports = 1;\n');

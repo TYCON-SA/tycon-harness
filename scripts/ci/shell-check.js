@@ -31,6 +31,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Salida: 0 verde · 1 hay algo nuevo · 2 argumentos · 3 no medido · 4 sin shellcheck (o con otra versión) fuera de la
  * CI: el pre-commit lo dice como «no revisado» y deja pasar, porque la CI lo mira siempre.
  *
+ * Cada proceso que lanza lleva tope de tiempo: git, 60 s; la versión de shellcheck, 60 s; shellcheck y el intérprete de
+ * `parse`, 5 min (el árbol entero tarda medio minuto). Uno que lo pasa es «no medido» (3), nunca verde. `--cap-ms <ms>`
+ * los cambia todos (lo usan las pruebas; el gancho y la CI corren sin él).
+ *
  * Casos: scripts/tests/shell-check.test.js · scripts/tests/public-ci.test.sh
  */
 const fs = require('fs');
@@ -47,6 +51,22 @@ const GITHOOKS = ['.githooks/pre-commit', '.githooks/pre-commit-checks', '.githo
 
 class NotMeasured extends Error {}
 class NoTool extends NotMeasured {}
+
+const SHORT_CAP_MS = 60000;
+const LONG_CAP_MS = 300000;
+let capOverride = null;
+
+/**
+ * Un proceso con tope. El que lo pasa, o el que corta una señal, no contestó: es «no medido» acá mismo, para que quien
+ * tolera una falla de git («ese archivo no está en esa revisión») no lea un git cortado como si hubiera contestado.
+ */
+function launch(cmd, args, capMs, opts = {}) {
+  const cap = capOverride || capMs;
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true, ...opts, timeout: cap });
+  if (r.error && r.error.code === 'ETIMEDOUT') throw new NotMeasured(`${path.basename(cmd)} pasó su tope de ${cap / 1000} s`);
+  if (r.signal) throw new NotMeasured(`a ${path.basename(cmd)} lo cortó una señal (${r.signal})`);
+  return r;
+}
 
 const norm = (rel) => String(rel).replace(/\\/g, '/');
 
@@ -168,7 +188,7 @@ function shellcheckTool(opts, pinned) {
   const bin = shellcheckBin(opts.shellcheck);
   const Err = opts.ci ? NotMeasured : NoTool;
   if (!bin) throw new Err(`no revisado: no encuentro shellcheck; ${INSTALL_HINT}`);
-  const r = spawnSync(bin, ['--version'], { encoding: 'utf8', windowsHide: true });
+  const r = launch(bin, ['--version'], SHORT_CAP_MS, { killSignal: 'SIGKILL' });
   const m = /version:\s*(\S+)/.exec(String(r.stdout || ''));
   if (r.status !== 0 || !m) throw new Err(`no revisado: shellcheck (${bin}) no dice su versión`);
   if (m[1] !== pinned) throw new Err(`no revisado: shellcheck ${m[1]} cuenta distinto que la ${pinned} de la línea de base; ${INSTALL_HINT}`);
@@ -182,8 +202,8 @@ function shellcheckFindings(bin, items) {
   const out = [];
   for (let i = 0; i < items.length; i += 200) {
     const batch = items.slice(i, i + 200);
-    const r = spawnSync(bin, ['--norc', '-s', 'bash', '-S', 'warning', '-e', EXCLUDED.join(','), '-f', 'json1', ...batch.map((b) => b.abs)],
-      { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+    const r = launch(bin, ['--norc', '-s', 'bash', '-S', 'warning', '-e', EXCLUDED.join(','), '-f', 'json1', ...batch.map((b) => b.abs)],
+      LONG_CAP_MS, { killSignal: 'SIGKILL' });
     // 0 sin avisos, 1 con avisos; cualquier otro código o una salida que no es JSON es «no medido»
     if (r.error || (r.status !== 0 && r.status !== 1)) throw new NotMeasured(`shellcheck no pudo correr: ${String(r.stderr || (r.error && r.error.message) || r.status).trim().split('\n')[0]}`);
     let doc;
@@ -251,7 +271,9 @@ function writeBaseline(root, counts, previous) {
 }
 
 function git(root, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  // sin SIGKILL: con la señal de siempre git borra su candado del índice antes de salir
+  const r = launch('git', ['-C', root, '-c', 'core.quotepath=false', ...args], SHORT_CAP_MS);
+  if (r.error) throw new NotMeasured(`no pude correr git ${args[0]}: ${r.error.message}`);
   if (r.status !== 0) {
     if (allowFail) return null;
     throw new NotMeasured(`git ${args[0]} falló: ${String(r.stderr).trim().split('\n')[0]}`);
@@ -322,12 +344,17 @@ function check(opts) {
     changed = changedLines(git(root, ['diff', '--cached', '-U0', '--no-color', '--no-ext-diff']));
     baseFiles = carryRenames(baseFiles, git(root, ['diff', '--cached', '--name-status', '-M', '-z', '--diff-filter=R']));
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-check-'));
-    items = files.map((f) => {
-      const abs = path.join(tmp, f);
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, git(root, ['show', `:${f}`]));
-      return { rel: f, abs };
-    });
+    try {
+      items = files.map((f) => {
+        const abs = path.join(tmp, f);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, git(root, ['show', `:${f}`]));
+        return { rel: f, abs };
+      });
+    } catch (e) { // un git cortado a mitad de camino no deja la carpeta atrás
+      fs.rmSync(tmp, { recursive: true, force: true });
+      throw e;
+    }
   } else {
     files = trackedInScope(root);
     if (!fs.existsSync(baselinePath(root))) throw new NotMeasured('falta la línea de base (build/shellcheck/baseline.json)');
@@ -403,7 +430,7 @@ function parse(opts) {
   if (opts.docker) { cmd = 'docker'; args = ['run', '--rm', '--pull', 'never', '--network', 'none', '-v', `${root}:/w:ro`, '-w', '/w', opts.docker, 'bash', '-c', script, '_', ...files]; }
   else if (opts.bash) { cmd = opts.bash; args = ['-c', script, '_', ...files.map((f) => path.join(root, f))]; }
   else throw new NotMeasured('parse pide --docker <imagen> o --bash <ruta>');
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, cwd: root });
+  const r = launch(cmd, args, LONG_CAP_MS, { cwd: root, killSignal: 'SIGKILL' });
   const out = `${r.stdout || ''}${r.stderr || ''}`.trim();
   if (r.error) throw new NotMeasured(`no pude correr ${cmd}: ${r.error.message}`);
   // sin el renglón «bash <versión>» el intérprete ni arrancó (docker sin servicio, la imagen que no está)
@@ -427,6 +454,7 @@ function parseArgs(argv) {
     else if (a === '--docker' && argv[i + 1]) opts.docker = argv[++i];
     else if (a === '--bash' && argv[i + 1]) opts.bash = argv[++i];
     else if (a === '--shellcheck' && argv[i + 1] !== undefined) opts.shellcheck = argv[++i];
+    else if (a === '--cap-ms' && /^[1-9]\d{0,8}$/.test(argv[i + 1] || '')) opts.capMs = Number(argv[++i]);
     else return null;
   }
   if (opts.staged && opts.base) return null;
@@ -439,6 +467,7 @@ function main(argv) {
     console.error('uso: shell-check.js check [--staged | --base <rev>] [--ci] [--root <repo>] · update [--allow-increase] [--root <repo>] · parse (--docker <imagen> | --bash <ruta>) [--root <repo>]');
     return 2;
   }
+  capOverride = opts.capMs || null;
   try {
     if (opts.cmd === 'parse') return parse(opts);
     return opts.cmd === 'update' ? update(opts) : check(opts);

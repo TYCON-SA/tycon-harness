@@ -31,8 +31,8 @@ const git = (dir, ...a) => {
   if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`);
   return r.stdout.trim();
 };
-const run = (args, cwd) => {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' });
+const run = (args, cwd, env = {}) => {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 };
 const { PAIRS } = require(SCRIPT);
@@ -79,4 +79,17 @@ test('@story-10.13 @ac-13 T13 Twin_TableMatchesTree — un par del árbol que la
   assert.equal(run(['--root', gone], gone).code, 1);
   const own = run(['--root', ROOT], ROOT);
   assert.equal(own.code, 0, own.out);
+});
+
+// En Windows node no corre un git falso de shell: ahí no hay cómo colgarlo desde la prueba.
+test('@story-10.13 @ac-12 T12b Twin_HungGit_NotMeasured — un git que no termina corta en su tope: no medido, nunca verde', { skip: process.platform === 'win32' ? 'el git falso de shell no corre en Windows' : false }, (t) => {
+  const d = toyRepo(t);
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = tmp(t);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ls-files "*) exec sleep 90 ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const since = Date.now();
+  const r = run(['--root', d, '--git-timeout-ms', '2000'], d, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  assert.ok(Date.now() - since < 60000, `el tope no cortó (${Date.now() - since} ms)`);
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /no medido — git ls-files pasó su tope de 2 s/);
 });

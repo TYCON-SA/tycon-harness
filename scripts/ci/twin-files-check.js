@@ -14,7 +14,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *     commits que tocan ese lado trae en su mensaje un renglón «Twin-not-needed: <motivo>».
  *
  * Uso: node scripts/ci/twin-files-check.js [--range <base>..<punta>] [--root <repo>]
- * Salida: 0 verde · 1 rojo · 2 argumentos · 3 no medido (git que falla).
+ * Salida: 0 verde · 1 rojo · 2 argumentos · 3 no medido (git que falla o que pasa su tope de 60 s; `--git-timeout-ms
+ * <ms>` lo cambia: lo usa la prueba, la CI corre sin él).
  *
  * Casos: scripts/tests/twin-files-check.test.js
  */
@@ -26,8 +27,11 @@ const MARK = /^Twin-not-needed:[ \t]*\S/m;
 
 class NotMeasured extends Error {}
 
+let gitCapMs = 60000;
 function git(root, args) {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout: gitCapMs });
+  if (r.error && r.error.code === 'ETIMEDOUT') throw new NotMeasured(`git ${args[0]} pasó su tope de ${gitCapMs / 1000} s`);
+  if (r.error) throw new NotMeasured(`no pude correr git ${args[0]}: ${r.error.message}`);
   if (r.status !== 0) throw new NotMeasured(`git ${args[0]} falló: ${String(r.stderr).trim().split('\n')[0]}`);
   return r.stdout;
 }
@@ -110,6 +114,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--root' && argv[i + 1]) opts.root = path.resolve(argv[++i]);
     else if (argv[i] === '--range' && /^[^\s]+\.\.[^\s]+$/.test(argv[i + 1] || '')) opts.range = argv[++i];
+    else if (argv[i] === '--git-timeout-ms' && /^[1-9]\d{0,8}$/.test(argv[i + 1] || '')) gitCapMs = Number(argv[++i]);
     else { console.error('uso: twin-files-check.js [--range <base>..<punta>] [--root <repo>]'); return 2; }
   }
   try { return check(opts); } catch (e) {
