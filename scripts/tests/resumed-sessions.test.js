@@ -120,3 +120,19 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
     assert.strictEqual(negadas.length, 1, 'una vez, no en cada lectura');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 @ac-10', () => {
+  // el click heredado lee el registro entero: una retomada vieja que la cola ya no ve no puede esconder a otra sesión
+  // que también retomó a S1, ni dejar sin cadena a la que la retomó
+  const st = estado();
+  R.anotarRetomada(st, { de: 'S1', a: 'S2' });
+  const relleno = `${JSON.stringify({ ts: '2026-12-19T12:00:00.000Z', de: 'X0', a: 'Y0', por: 'c', cwd: null, nota: 'x'.repeat(200) })}\n`;
+  fs.appendFileSync(R.archivoDe(st), relleno.repeat(Math.ceil((300 * 1024) / relleno.length)));
+  R.anotarRetomada(st, { de: 'S1', a: 'S4' });
+  // con la cola, S1 → S2 quedó afuera: S4 parece la única
+  assert.deepStrictEqual(R.vigenteDe(st, 'S1'), { vigente: 'S4' });
+  const entero = R.leer(st, { entero: true });
+  assert.ok(!entero.problema);
+  assert.ok(R.vigenteDe(st, 'S1', entero).ambigua, 'con el registro entero se ve que S1 tiene dos retomadas');
+  assert.deepStrictEqual(R.anteriores(st, 'S2', entero), ['S1']);
+});

@@ -286,7 +286,8 @@ test('Relaunch_NoTraspasaNada (@story-10.34 @ac-11 T14): retoma con --model, ano
   assert.ok(fs.existsSync(path.join(t.state, 'adhoc', `${RESUMED_SID}.json`)), 'el carril queda donde estaba: lo toma la nueva');
   assert.doesNotMatch(r.message, /adhoc adopt|adhoc successor|pasó a la sesión nueva/);
   assert.match(r.message, /coordinadora\. Anoté que es la retomada de dddddddd-/);
-  assert.match(r.message, /Un click del dueño no pasa/);
+  // el click sin usar pasa sólo en las firmas del camino corto y del pipeline; las demás piden el cuadro otra vez (10.34 B3)
+  assert.match(r.message, /Un click del dueño sin usar pasa sólo en las firmas del camino corto y del pipeline; las demás piden el cuadro otra vez/);
   // con el modelo que ya tenía: respawn tal cual, sin traspaso
   const t2 = toy();
   coordTranscript(t2, 'auto');

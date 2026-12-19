@@ -35,16 +35,18 @@ function anotarRetomada(stateDir, { de, a, por = null, cwd = null } = {}) {
 
 /**
  * Los renglones legibles de la cola del registro, en orden. Sin archivo, ninguno. Un archivo que está y no se puede leer
- * (permisos, disco) no es «no hubo retomadas»: la lista vuelve vacía con `problema`, y quien la lee lo dice.
+ * (permisos, disco) no es «no hubo retomadas»: la lista vuelve vacía con `problema`, y quien la lee lo dice. Con
+ * `entero`, el archivo entero y no sólo la cola: lo pide quien decide con el registro (el click que pasa a la retomada),
+ * para que una retomada vieja no quede fuera de la cuenta.
  */
-function leer(stateDir) {
+function leer(stateDir, { entero = false } = {}) {
   const f = archivoDe(stateDir);
   let txt = '';
   try {
     const { size } = fs.statSync(f);
     const fd = fs.openSync(f, 'r');
     try {
-      const n = Math.min(size, COLA_BYTES);
+      const n = entero ? size : Math.min(size, COLA_BYTES);
       // con la cola cortada se lee también el byte de antes: si es un salto de línea, la primera línea está entera
       const extra = n < size ? 1 : 0;
       const buf = Buffer.alloc(n + extra);
