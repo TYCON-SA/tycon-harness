@@ -24,7 +24,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
@@ -585,5 +585,93 @@ test('T23 LectorLineal_ConMilesDeCuentasCorchetesYAperturas', () => {
     const t = Date.now();
     expandirRuta(`${cmd}cat > $D/f`, '$D/f', { env: {} });
     assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms: ${cmd.slice(0, 40)}`);
+  }
+});
+
+// 🔴 Falla con (T-1538): una asignación detrás de una redirección al principio de la sentencia (`>s E=/etc`) o entre
+// asignaciones (`F=1 2>&1 E=/etc`) no se veía, ni detrás de un prefijo de zsh (`repeat 1`, `noglob`, `-`) o de una orden
+// de zsh que asigna (`integer`, `float`, `private`, `emulate -c`): el lector seguía con la ruta de antes y el shell
+// escribía en /etc. Con una redirección, zsh no asigna si la redirección falla (bash sí): queda en «no sé».
+test('T24 AsignacionTrasRedireccionOPrefijoDeZsh_NoSigueConLaRutaDeAntes', () => {
+  const v = (cmd) => expandirRuta(cmd, '$E/f', { env: {} });
+  for (const c of ['>s E=/etc', '>|s E=/etc', '2>&1 E=/etc', '>s 2>&1 E=/etc', '<x E=/etc', 'F=1 >s E=/etc', 'F=1 2>/dev/null E=/etc',
+    '>"s p" E=/etc', '&>s E=/etc', '>>s E=/etc', '{fd}>s E=/etc', 'repeat 1 E=/etc', 'repeat $N E=/etc', 'integer E=5', 'float E=5',
+    'private E=/etc', '- export E=/etc', 'emulate zsh -c E=/etc', "emulate zsh -c 'E=/etc'", 'noglob E=/etc', 'nocorrect E=/etc',
+    // un destino o una cuenta con `$(…)`, `$((…))`, `${…}` o `<(…)` adentro: se leen hasta su cierre
+    '>$(x) E=/etc', '>$((1))x E=/etc', '< <(true) E=/etc', '2> >(cat) E=/etc', '>${q:-a b} E=/etc', 'repeat $((1)) E=/etc',
+    'repeat $(echo 1) E=/etc', 'repeat ${N:-1} E=/etc']) {
+    const r = v(`E=/tmp/x; ${c}; cat > $E/f`);
+    assert.notStrictEqual(r.valor, '/tmp/x/f', c);
+    assert.deepStrictEqual(r.sinResolver, ['E'], c);
+  }
+  // lo que no asigna se sigue leyendo
+  for (const c of ['echo hola >s', 'cat <x >y', '>s', 'echo E=/etc', 'ls 2>/dev/null', 'echo <(cat a) E=/etc']) {
+    assert.deepStrictEqual(v(`E=/tmp/x; ${c}; cat > $E/f`), { valor: '/tmp/x/f', sinResolver: [] }, c);
+  }
+});
+
+// 🔴 Falla con (T-1539): buscar cada nombre en todo el comando (los contadores, los nombres sueltos, los gemelos de zsh) o
+// cruzar cada asignación con cada cuenta. Con miles de nombres distintos el lector crecía con el cuadrado: 20.000 cuentas
+// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos, duplicada, cuesta a lo sumo 2,5
+// veces (lo lineal ~2×, lo cuadrático ~4×). Se mide procesador, no reloj, y vale la mejor de dos lecturas.
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', () => {
+  const varias = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('; ');
+  const formas = {
+    'orden de cuenta': (k) => varias(k, (i) => `v${i}=0; (( v${i}++ ))`),
+    'cuenta expandida': (k) => varias(k, (i) => `v${i}=0; echo $((v${i}++))`),
+    'cuenta que usa otro nombre': (k) => varias(k, (i) => `a${i}=1; b${i}=$((a${i} + 1))`),
+    asignaciones: (k) => varias(k, (i) => `V${i}=/tmp/v${i}`),
+    'asignaciones leídas': (k) => varias(k, (i) => `V${i}=/tmp/v${i}; echo $V${i}`),
+    subindices: (k) => varias(k, (i) => `curl -d u${i}[n]=b h`),
+    'para cada nombre': (k) => varias(k, (i) => `for x${i} in a; do :; done`),
+    'en cadena': (k) => varias(k, (i) => `true && V${i}=/tmp/v${i}`),
+  };
+  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
+  let otra = 0;
+  const procesador = (cmd, veces = 2) => {
+    let mejor = Infinity;
+    for (let vez = 0; vez < veces; vez++) {
+      const texto = cmd.replace('D=/tmp/x;', `D=/tmp/x${++otra};`);
+      const u0 = process.cpuUsage();
+      expandirRuta(texto, '$D/f', { env: {} });
+      const u = process.cpuUsage(u0);
+      mejor = Math.min(mejor, (u.user + u.system) / 1000);
+    }
+    return mejor;
+  };
+  for (const [forma, armar] of Object.entries(formas)) {
+    const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
+    // se duplica hasta que la mejor de dos lecturas gasta 100 ms, y con esa se compara: así lo fijo de cada lectura no tapa
+    // el crecimiento, y en Windows, donde el reloj de procesador cuenta de a 15,6 ms, la comparación abarca muchos pasos
+    // de ese reloj y no dos o tres. Una sola lectura no decide el tamaño: la primera, en frío, tarda más que las demás
+    let k = 1000;
+    let a = procesador(cmd(k));
+    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k)); }
+    if (a < 100) continue;
+    let b = procesador(cmd(2 * k));
+    // pasada del tope, cuatro lecturas más de cada largo antes de darla por mala: otro proceso de la máquina sólo suma
+    // tiempo, así que la mejor de seis se acerca a lo que cuesta la lectura; lo que crece de más sigue pasado del tope
+    if (b / a > 2.5) { a = Math.min(a, procesador(cmd(k), 4)); b = Math.min(b, procesador(cmd(2 * k), 4)); }
+    assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
+  }
+});
+
+// 🔴 Falla con: un texto del lector armado de a una letra (`out += c`, o un `replace` que encuentra cada letra). Cada letra
+// deja un pedazo en memoria, y el recolector los copia una y otra vez: en Windows, pasar de 16.000 a 32.000 nombres costaba 2,9×.
+// Se prueba por memoria y no por tiempo, para que no dependa de la máquina: con 64 MB, una línea de cuatro millones de
+// letras se lee entera; armada de a una letra pide más de 100 MB y el proceso se cae.
+test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () => {
+  const guion = `const { expandirRuta } = require(process.argv[1]);
+    const largo = 'a'.repeat(4e6);
+    const relleno = { suelto: largo, comillas: '"' + largo + '"', simples: "'" + largo + "'", subcomando: '$(echo ' + largo + ')' }[process.argv[2]];
+    // con una cuenta y un subcomando juntos el lector contesta «no sé» antes de blanquear el subcomando: ese caso va sin cuenta
+    const cuenta = process.argv[2] === 'subcomando' ? '' : 'n=1; m=$((n + 1)); ';
+    expandirRuta('D=/tmp/x; ' + cuenta + 'echo ' + relleno + '; cat > $D/f', '$D/f', { env: {} });
+    console.log('leído');`;
+  for (const caso of ['suelto', 'comillas', 'simples', 'subcomando']) {
+    const r = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', guion, path.join(SCRIPTS, 'lib', 'command-vars.js'), caso],
+      { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.strictEqual(r.stdout.trim(), 'leído', `${caso}: salida ${r.status} ${r.signal || ''} ${r.error ? r.error.code : ''} ${(r.stderr.match(/FATAL.*/) || [''])[0]}`);
   }
 });
