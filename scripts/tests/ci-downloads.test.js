@@ -617,6 +617,17 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     const rotas = check(viejo).map((x) => x.rule);
     assert.ok(rotas.includes('shape'), `el paso viejo pasó el control de forma: ${rotas.join(', ') || 'ninguna regla rota'}`);
   });
+
+  await t.test('el control de forma rechaza el paso de shellcheck y bash 3.2 sin el aviso o sin el bucle', () => {
+    const texto = real.textos[CI];
+    const sinAviso = texto.replace(/(if \[ "\$\{intento\}" = 3 \]; then )echo "::error::la red no contestó después de 3 intentos: no pude bajar las imágenes de shellcheck y de bash 3\.2"; (exit 1; fi)/, '$1$2');
+    const sinBucle = texto.replace(/for intento in 1 2 3; do\n(\s+docker pull koalaman)/, 'for intento in 1; do\n$1');
+    for (const [nombre, alterado] of [['sin el aviso', sinAviso], ['sin el bucle de tres', sinBucle]]) {
+      assert.notStrictEqual(alterado, texto, `${nombre}: el reemplazo no encontró el paso`);
+      const rotas = check(alterado).map((x) => x.rule);
+      assert.ok(rotas.includes('shape'), `${nombre}: pasó el control de forma (${rotas.join(', ') || 'ninguna regla rota'})`);
+    }
+  });
 });
 
 test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
@@ -702,6 +713,26 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
   await t.test('FROM node:24 (Docker Hub) da rojo', () => {
     const r = copia(site, real.textos[site].replace(/^FROM .*$/m, 'FROM node:24'));
     assert.ok(r.malas.some((m) => m.archivo === site && m.imagen === 'node:24' && /Docker Hub/.test(m.que)), JSON.stringify(r.malas));
+  });
+
+  await t.test('docker.io escrito y un registro fuera de la lista dan rojo, aun con huella', () => {
+    const huella = '@sha256:' + 'b'.repeat(64);
+    for (const img of [`docker.io/library/node:24${huella}`, `quay.io/acme/herramienta:1${huella}`]) {
+      const r = copia(site, real.textos[site].replace(/^FROM .*$/m, `FROM ${img}`));
+      assert.ok(r.malas.some((m) => m.archivo === site && m.imagen === img), `${img}: ${JSON.stringify(r.malas)}`);
+    }
+  });
+
+  await t.test('la línea de base sólo baja: un archivo con menos de lo anotado o que ya no existe pide bajarla', () => {
+    const base = { descargas: [
+      { archivo: 'scripts/ci/con-menos.sh', cuantas: 2, motivo: 'm' },
+      { archivo: 'scripts/ci/ya-no-existe.sh', cuantas: 1, motivo: 'm' },
+    ] };
+    const hallazgos = { descargas: [{ archivo: 'scripts/ci/con-menos.sh', n: 3, que: 'curl' }] };
+    const { nuevos, sobran } = contraLaBase(hallazgos, base, (rel) => rel !== 'scripts/ci/ya-no-existe.sh');
+    assert.deepStrictEqual(nuevos, []);
+    assert.ok(sobran.some((s) => /con-menos\.sh tiene 1 y la línea de base anota 2: bajala a 1/.test(s)), JSON.stringify(sobran));
+    assert.ok(sobran.some((s) => /ya-no-existe\.sh ya no existe: sacá su entrada/.test(s)), JSON.stringify(sobran));
   });
 
   await t.test('public.ecr.aws sin @sha256: da rojo', () => {
