@@ -392,7 +392,7 @@ test('QuickSuite_SinCarpetaTemporal_NoCorreYLoDice @story-10.33 @ac-10', () => {
   const f = suiteInforme(c, 'sincarpeta');
   const falta = path.join(c.base, 'no-existe');
   assert.strictEqual(correr(c, [f], { TMPDIR: falta, TEMP: falta, TMP: falta }).status, 1);
-  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /no pude crear la casa o la carpeta temporal de la corrida/);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /no pude crear la casa o la carpeta temporal de esta ejecución/);
   assert.ok(!fs.existsSync(path.join(c.base, 'sincarpeta.json')), 'la suite corrió sin su carpeta');
   assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')));
 });

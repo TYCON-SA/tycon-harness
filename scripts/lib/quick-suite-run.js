@@ -248,7 +248,7 @@ async function runSuites(files, { stateDir, watch }) {
     casa = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-casa-'));
     tmps = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-tmps-'));
   } catch (e) {
-    logLine(stateDir, `no pude crear la casa o la carpeta temporal de la corrida en ${os.tmpdir()} (${e.code || e.message}): no corre`);
+    logLine(stateDir, `no pude crear la casa o la carpeta temporal de esta ejecución en ${os.tmpdir()} (${e.code || e.message}): no corre`);
     cortarTodo();
     return 1;
   }
