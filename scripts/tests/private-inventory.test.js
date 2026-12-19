@@ -274,7 +274,7 @@ function inventarioQueCuelga(cual) {
     assert.ok(opts.timeout > 0 && opts.timeout <= PI.DEFAULT_TIMEOUT_MS, `git ${paso} corre sin tope de tiempo (${opts.timeout})`);
     if (paso !== cual.paso) return real(cmd, args, opts);
     cual.veces += 1;
-    return real(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { ...opts, timeout: Math.min(opts.timeout, 300) });
+    return real(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { ...opts, timeout: Math.min(opts.timeout, 50) });
   };
   try {
     delete require.cache[ruta];
