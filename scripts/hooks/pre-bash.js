@@ -210,19 +210,20 @@ async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, pla
     if (typeof g.runApart === 'function') {
       const tabla = typeof g.plazos === 'function' ? g.plazos() : null;
       apart = async (m, i, o) => {
-        const p = tabla && tabla.get(path.basename(m.file));
+        // sin la tabla, lo mismo que hace el grupo: el plazo de los relojes, frena al vencer y no al morir
+        const p = tabla ? tabla.get(path.basename(m.file)) : g.SIN_TABLA;
         // con el mismo plazo que en el grupo, y el tope de los relojes para el que tiene reloj propio (aparte lo arranca)
         const ms = p ? (p.reloj ? Math.max(p.ms, 60 * 1000) : p.ms) : undefined;
         const r = await g.runApart(m, i, Object.assign({ env }, o, ms ? { ms } : {}));
-        // la misma regla que en el grupo; sin la tabla, frena
-        if (!tabla) return Object.assign({}, r, { frenaAlVencer: true });
+        if (!p && !tabla) return Object.assign({}, r, { frenaAlVencer: true });
+        // la misma regla que en el grupo
         const alVencer = Boolean(p) && (r.timedOut && typeof g.frenaVencido === 'function' ? g.frenaVencido(p, m, i) : Boolean(p.frenaAlVencer));
         return Object.assign({}, r, { frenaAlVencer: alVencer, frenaAlMorir: p && p.frenaAlMorir });
       };
     }
   } catch { /* el grupo no carga: el respaldo propio */ }
   const results = await fallback({ input, members, dir, env, cwd, platform, apart });
-  for (const r of results) if (r && r.code === null) anotar(stateDir, r.timedOut ? `el freno ${path.basename(r.file)} no decidió a tiempo aparte ${r.frenaAlVencer ? 'y frena' : 'y pasa'}` : `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`);
+  for (const r of results) if (r && r.code === null) anotar(stateDir, r.timedOut ? `el freno ${path.basename(r.file)} no decidió a tiempo aparte ${r.frenaAlVencer ? 'y frena' : 'y pasa'}` : `el freno ${path.basename(r.file)} no pudo correr aparte (${String(r.error || 'sin código de salida').split('\n')[0].slice(0, 200)})`, Boolean(r.timedOut && r.frenaAlVencer));
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* queda en la carpeta del estado */ }
   return combine(results, { platform });
 }
