@@ -250,8 +250,9 @@ test('T719d Relaunch_ConElModoDeLaCoordinadora: en otro modo se retoma con el de
 });
 
 // 🔴 Falla con: retomar con otro modelo a mano (claude --bg --resume --model) le daba otro número de sesión, y la sesión
-//    nueva perdía su camino corto y su reserva del turno; relaunch no tenía --model (T-1553)
-test('T1553 Relaunch_ConOtroModelo: retoma con --model y pasa el camino corto y la reserva a la sesión nueva', () => {
+//    nueva perdía su camino corto y su reserva del turno; relaunch no tenía --model (T-1553). Relanzada, la nueva sigue
+//    con su trabajo sola: relaunch anota la retomada y no nombra sucesora ni mueve la reserva (@story-10.34)
+test('Relaunch_NoTraspasaNada (@story-10.34 T14): retoma con --model, anota la retomada y no traspasa nada a mano', () => {
   const t = toy();
   coordTranscript(t, 'bypassPermissions');
   const work = path.join(t.root, 'work');
@@ -262,7 +263,8 @@ test('T1553 Relaunch_ConOtroModelo: retoma con --model y pasa el camino corto y 
   fs.mkdirSync(path.join(t.state, 'adhoc'), { recursive: true });
   fs.writeFileSync(path.join(t.state, 'adhoc', `${RESUMED_SID}.json`), JSON.stringify({ reason: 'arreglo del aviso', declaredAt: firmada, lastTouch: firmada, firmadaEn: firmada }));
   fs.mkdirSync(path.join(t.state, 'coordination'), { recursive: true });
-  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), JSON.stringify({ sid: COORD, session: 'COORD', what: 'pase de Vizcacha', at: NOW, to: RESUMED_SID }));
+  const reserva = { sid: COORD, session: 'COORD', what: 'pase de Vizcacha', at: NOW, to: RESUMED_SID };
+  fs.writeFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), JSON.stringify(reserva));
   const asCoord = { ...t.opts, env: { CLAUDE_CODE_SESSION_ID: COORD } };
   const r = C.relaunch({ ...asCoord, id: 'dddd0001', model: 'opus', waitMs: 2000, launcher: relauncher(t) });
   assert.strictEqual(r.ok, true, r.message);
@@ -270,18 +272,20 @@ test('T1553 Relaunch_ConOtroModelo: retoma con --model y pasa el camino corto y 
   const [c] = calls(t);
   // 🔴 mutación: con el mismo modo iba por respawn, que repite el modelo viejo
   assert.deepStrictEqual(c.argv.slice(0, -2), ['--bg', '--resume', RESUMED_SID, '-n', 'Vizcacha', '--remote-control', '--model', 'opus', '--permission-mode', 'bypassPermissions']);
-  assert.match(c.argv[c.argv.length - 1], /con el modelo «opus».*adhoc adopt dddddddd-/);
-  assert.match(c.argv[c.argv.length - 1], /pedí el cuadro otra vez/);
-  // el camino corto: la sesión nueva queda nombrada sucesora por la coordinadora, atada a la firma del carril
-  const suc = JSON.parse(fs.readFileSync(path.join(t.state, 'adhoc-successors', `${RESUMED_SID}.json`), 'utf8'));
-  assert.deepStrictEqual([suc.de, suc.a, suc.nombradaPor, suc.firma], [RESUMED_SID, 'sid-retomada', COORD, firmada]);
-  assert.match(r.message, /Su camino corto \(«arreglo del aviso»\) queda para la sesión nueva: lo adopta ella con .*adhoc adopt dddddddd-/);
-  // la reserva del turno es ahora para la sesión nueva
-  const rv = JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), 'utf8'));
-  assert.strictEqual(rv.to, 'sid-retomada');
-  assert.strictEqual(rv.sid, COORD, 'quien la puso no cambia');
-  assert.match(r.message, /Su reserva del turno pasó a la sesión nueva/);
-  // el click no pasa
+  const aviso = c.argv[c.argv.length - 1];
+  assert.match(aviso, /con el modelo «opus»/);
+  assert.doesNotMatch(aviso, /adhoc adopt/, 'la sesión nueva no tiene que adoptar nada');
+  assert.match(aviso, /tu camino corto y tu reserva del turno siguen/);
+  assert.match(aviso, /pedí el cuadro otra vez/);
+  // la retomada queda anotada: la nueva es la retomada de la vieja
+  const filas = fs.readFileSync(path.join(t.state, 'coordination', 'resumed.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(filas.map((x) => [x.de, x.a, x.por]), [[RESUMED_SID, 'sid-retomada', COORD]]);
+  // no se nombra sucesora ni se mueve la reserva: las dos siguen a la cadena de retomadas
+  assert.ok(!fs.existsSync(path.join(t.state, 'adhoc-successors')), 'no hay sucesora nombrada');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(t.state, 'coordination', 'suite-reserve.json'), 'utf8')), reserva, 'la reserva no se toca');
+  assert.ok(fs.existsSync(path.join(t.state, 'adhoc', `${RESUMED_SID}.json`)), 'el carril queda donde estaba: lo toma la nueva');
+  assert.doesNotMatch(r.message, /adhoc adopt|adhoc successor|pasó a la sesión nueva/);
+  assert.match(r.message, /coordinadora\. Anoté que es la retomada de dddddddd-/);
   assert.match(r.message, /Un click del dueño no pasa/);
   // con el modelo que ya tenía: respawn tal cual, sin traspaso
   const t2 = toy();
