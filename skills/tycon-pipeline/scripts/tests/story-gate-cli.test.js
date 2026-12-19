@@ -406,7 +406,7 @@ test('AdhocSet_PorBanderas_SoloEnLaTerminal_YQuedaIgualQueConJson', () => {
   const json = markerEnTerminal(home, ['adhoc', 'set', '{"reason":"arreglo del sp de deudas","maxFiles":3,"datos":"sin-cambio"}', '--terminal', '--for-session', 'sess-j'], 'firmo');
   assert.equal(json.status, 0, `${json.stdout}${json.stderr}`);
   // lo único que cambia entre las dos es la sesión y la hora
-  const loPedido = (d) => { const { declaredAt, lastTouch, firmadaEn, by, ...resto } = d; return resto; };
+  const loPedido = (d) => { const { declaredAt, lastTouch, firmadaEn, llevaDesde, by, ...resto } = d; return resto; };
   assert.deepStrictEqual(loPedido(declaracion(home, 'sess-b')), loPedido(declaracion(home, 'sess-j')));
   assert.equal(declaracion(home, 'sess-b').via, 'terminal');
   const no = markerEnTerminal(home, ['adhoc', 'set', '--reason', 'otro arreglo chico', '--data', 'sin-cambio', '--terminal', '--for-session', 'sess-no'], 'no');
