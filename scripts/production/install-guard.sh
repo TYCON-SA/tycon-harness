@@ -264,6 +264,7 @@ except OSError as e:
   if [ "$SIN_SUDO" = 0 ]; then chown root:wheel "$REGISTRO_AUTO" 2>/dev/null || printf '⛔ además, no pude dejar %s como root:wheel\n' "$REGISTRO_AUTO" >&2; fi
   return 0
 }
+rc=0   # la trampa lo pisa con el código de salida; declarado acá para que se lea asignado
 trap 'rc=$?; limpiar; anotar_falla "$rc"' EXIT
 # lo que eligió la organización (guard.update del perfil del equipo), leído con python y sin cargar código del árbol, como
 # ado.org → «auto», «password», «missing-key», «roto <motivo>», «ilegible <motivo>» o «ausente»
