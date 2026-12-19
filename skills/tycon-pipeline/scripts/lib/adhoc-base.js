@@ -334,11 +334,19 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
     if (typeof f !== 'string' || !path.isAbsolute(f)) continue;
     const u = ubicar(f, ubicados);
     if (u.falla) { huerfanas.push(f); continue; }
-    if (!u.raiz) continue;
-    const r = claves.find((k) => k === u.raiz) || claves.find((k) => mismoRepo(k, u.raiz)) || u.raiz;
+    // una copia retirada (ya no está en disco) sigue siendo del carril por su base anotada: quien la mide dice que no está
+    const r = u.raiz ? (claves.find((k) => k === u.raiz) || claves.find((k) => mismoRepo(k, u.raiz)) || u.raiz) : claves.find((k) => adentro(k, f));
+    if (!r) continue;
     if (!repos.includes(r)) repos.push(r);
   }
   return repos.length || huerfanas.length ? { repos, huerfanas } : null;
+}
+/** ¿`f` está adentro de la carpeta `raiz`? Por la ruta escrita y por la real: la carpeta puede no estar en disco. */
+function adentro(raiz, f) {
+  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
+    const rel = path.relative(r, x);
+    return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
 }
 
 // Las rutas que lista git, separadas por NUL (`-z`): sin comillas ni escapes en los nombres con acentos o espacios.
