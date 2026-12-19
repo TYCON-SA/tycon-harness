@@ -423,3 +423,20 @@ test('PreCommit_SinElGuionDeLaRegla_Frena @story-10.3 @ac-21 — T21 de la 10.3:
   const rp = run(parcial);
   assert.strictEqual(rp.rc, 0, rp.out);
 });
+
+// T-1585 (17/12): los git de este freno corrían sin tope; uno colgado dejaba el commit esperando sin fin. Con su tope,
+// un git que no termina sale «no pude mirar» (2) y lo dice.
+// En Windows node no corre un git falso de bash (busca git.exe): ahí no hay cómo colgar el git desde la prueba.
+test('T-1585 StagedCiRules_HungGit_IsTwoNotForever — un git que no termina corta en su tope: 2, nunca verde ni espera sin fin', { skip: process.platform === 'win32' ? 'el git falso de bash no corre en Windows' : false }, () => {
+  const d = lab();
+  stage(d, 'nota.md', 'hola\n');
+  const bin = tmpdir('staged-cuelga-');
+  const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  put(bin, 'git', `#!/usr/bin/env bash\ncase " $* " in *" diff "*) exec sleep 30 ;; esac\nexec '${real}' "$@"\n`);
+  fs.chmodSync(path.join(bin, 'git'), 0o755);
+  const t = Date.now();
+  const r = spawnSync(process.execPath, [FRENO, '--repo', d, '--git-timeout-ms', '1000'], { env: { ...ENV, PATH: `${bin}${path.delimiter}${ENV.PATH}` }, encoding: 'utf8' });
+  assert.ok(Date.now() - t < 15000, `el tope no cortó (${Date.now() - t} ms)`);
+  assert.strictEqual(r.status, 2, `${r.stdout}${r.stderr}`);
+  assert.match(`${r.stdout}${r.stderr}`, /git diff pasó su tope de 1 s[\s\S]*No medido no es verde/);
+});

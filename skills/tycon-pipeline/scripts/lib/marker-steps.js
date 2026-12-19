@@ -974,7 +974,7 @@ function cmdResumeAutonomy(argv) {
     // el tope de retomas por delegación de esta historia (T-955): lo mira también la delegación del perfil
     const id = ad.identidadDeLaCorrida(marker, estado.SID);
     if (!id.historia) return { codigo: 1, motivo: 'no sé la historia de la sesión detenida: volver al modo autónomo lo decide una persona' };
-    const tope = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).topeDeRetomas({ estado: STATE_DIR, id });
+    const tope = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.topeDeRetomas({ estado: STATE_DIR, id });
     if (tope) return { codigo: 1, motivo: tope };
     const no = ad.rechazoDe({ casa: os.homedir(), sesion: estado.SID, detencion: d });
     if (no && no.ilegible) return { codigo: 1, motivo: `no pude leer si una persona ya dijo que no (${no.ilegible}): la coordinadora no la retoma` };

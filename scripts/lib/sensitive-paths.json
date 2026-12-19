@@ -7,6 +7,7 @@
         "scripts/lib/signatures.js",
         "scripts/lib/owner-window.js",
         "scripts/lib/delegated-signing.js",
+        "scripts/lib/who-signs.js",
         "scripts/lib/signature-sources.js",
         "scripts/lib/pr-messages.js",
         "scripts/lib/work-mode-gate.js",
@@ -130,7 +131,8 @@
         "skills/tycon-pipeline/scripts/lib/marker-*.js",
         "skills/tycon-pipeline/scripts/lib/pipeline-*.js",
         "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
-        "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js"
+        "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js",
+        "skills/tycon-pipeline/scripts/lib/frontmatter-list.js"
       ]
     },
     {

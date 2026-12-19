@@ -50,18 +50,9 @@ function tabla() {
   try { return require('./test-deps.json').rules; } catch (e) { throw new Error(`test-deps.json, ${e.message.split('\n')[0]}`); }
 }
 
-/** Los ítems de una lista del frontmatter (`files_to_create:` con `- ruta`). */
+/** Los ítems de una lista del frontmatter (`files_to_create`), escrita con sangría, al margen o en línea. */
 function listaDelFrontmatter(texto, clave) {
-  const m = String(texto || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) return [];
-  const out = [];
-  let dentroDeClave = false;
-  for (const l of m[1].split(/\r?\n/)) {
-    if (/^\S/.test(l)) { dentroDeClave = new RegExp(`^${clave}\\s*:\\s*$`).test(l); continue; }
-    const im = dentroDeClave && l.match(/^\s*-\s*(.+?)\s*$/);
-    if (im) out.push(im[1].replace(/^["']|["']$/g, ''));
-  }
-  return out;
+  return require('./frontmatter-list.js').declaredPaths(texto, clave);
 }
 
 /** La sección de pruebas de la story (desde el título «Tests» hasta el próximo título del mismo nivel o más alto). */

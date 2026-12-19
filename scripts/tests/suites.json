@@ -3011,6 +3011,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.34: el cuadro de la firma, el guion del camino corto y el cupo delegado resuelven la carpeta de la lista con una sola función (carpetaDeLaLista), y nadie más lee la carpeta de la transcripción por su cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list-folder-parity.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.276, tanda A: cerrar una ejecución que la partición de su historia dejó sin objeto pide lost-run:particion (rutina), comprobado contra la historia de antes de la apertura; lo demás sigue en lost-run.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-partition.test.js",
@@ -4780,6 +4786,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1585: todo proceso que lanzan los ganchos y los controles de la CI lleva tope de tiempo (o se lanza de fondo, o declara «sin-tope: <motivo>»); lo que ya estaba queda en su lista con T-1589 y la lista sólo baja.",
+      "raiz": "arnes",
+      "ruta": "tests/process-timeouts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia propia del pre-commit del privado le pide al gancho público los controles que no nombra: el gancho corre sólo esos (y como gancho propio no filtra), `unnamed` los lista y frena si falta uno, y el control de la base acepta la delegación sólo de la copia declarada.",
       "raiz": "arnes",
       "ruta": "tests/hook-delegation.test.js",
@@ -4831,6 +4843,18 @@
       "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Con la suspensión, el motivo de varios temas del carril delegado tampoco va al dueño (T-1567). Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "quién firma cada firma del catálogo en cada modo (normal, suspendido por el perfil o por la llave, delegado con la coordinadora confirmada o sin confirmar, dueño ausente): el lugar único contesta lo que fija la tabla, igual que lo que deciden hoy los frenos, y no depende de la máquina que corre la prueba. En proceso, con casas y un repo de juguete; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/who-signs-table.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-places.test.js",
       "requiere": []
     },
     {
@@ -6296,6 +6320,24 @@
       "__nota": "story 8.45: las guías movidas a su nombre en inglés — cada ruta vieja es el reemplazo generado y lleva a la nueva (T4) y git sigue cada guía desde su nombre viejo sin reescribirla (T17). Sin el mapa (la copia pública) dice NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/guide-links.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: toda ruta de guía que cita el código (avisos, revisores, skills, controles) y el files_to_modify de las historias abiertas lleva a una guía que existe y no a su reemplazo; la lista de una historia se lee con sangría, al margen o en línea, una ilegible se nombra y cero historias da rojo. Sin el repo de mantenimiento dice NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/cited-guide-paths.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: la lista de archivos de una historia leída por una sola función (skills/tycon-pipeline/scripts/lib/frontmatter-list.js) — con sangría, al margen y en línea, ausente, vacía e ilegible con su motivo; los cinco lectores del pipeline dan las mismas rutas en las tres formas y el riesgo no depende de cómo se escribió; los frenos que leen por test-scope.js siguen con la forma de siempre. Sólo textos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/frontmatter-list.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: un patrón de comodines pasado a expresión regular por una sola función (scripts/lib/glob-to-regex.js) — `?` y `*` no cruzan una carpeta, `**` sí, lo demás es texto; la usan userStuffIn de team.js y los dos lugares de la prueba de las épicas, y team.js carga sin scripts/lib como en la copia fija del instalador. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/glob-to-regex.test.js",
       "requiere": []
     },
     {

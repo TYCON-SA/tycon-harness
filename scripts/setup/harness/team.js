@@ -1542,13 +1542,20 @@ function userStuffIn(dir, e, layerSet) {
   const out = [];
   for (const pat of [...(e.userContent || []), ...e.legacyData]) {
     if (pat.endsWith('/')) { if (exists(path.join(dir, pat.slice(0, -1)))) out.push(pat); continue; }
-    const star = pat.indexOf('*');
-    if (star < 0) { if (exists(path.join(dir, pat))) out.push(pat); continue; }
-    const sub = path.posix.dirname(pat); const re = new RegExp(`^${path.posix.basename(pat).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    if (!/[*?]/.test(pat)) { if (exists(path.join(dir, pat))) out.push(pat); continue; }
+    const sub = path.posix.dirname(pat);
+    // el comodín va en el nombre del archivo: en la parte de carpeta no se sigue, y se dice
+    if (/[*?]/.test(sub)) { out.push(`${pat} (no se pudo mirar: el comodín va sólo en el nombre del archivo, no en la carpeta)`); continue; }
+    // un patrón sin carpeta mira la raíz: su ruta es el nombre solo, como la de un patrón sin comodín
+    const rel = (n) => (sub === '.' ? n : `${sub}/${n}`);
+    // el comodín lo convierte la función común, cargada recién acá: la copia fija del instalador guarda sólo
+    // scripts/setup/ y este archivo tiene que cargar igual. Sin ella, el patrón se nombra: no se calla como «no trae nada»
+    let re;
+    try { re = lib('glob-to-regex.js').globToRegex(path.posix.basename(pat)); } catch (err) { out.push(`${pat} (no se pudo mirar: ${(err && err.code) || (err && err.message) || err})`); continue; }
     let names = [];
     // una carpeta que está y no se pudo listar se nombra igual (no se calla como «no trae nada»)
     try { names = fs.readdirSync(path.join(dir, ...sub.split('/'))); } catch (err) { names = []; if (err && err.code !== 'ENOENT' && err.code !== 'ENOTDIR') out.push(`${sub}/ (no se pudo listar: ${err.code || err.message})`); }
-    for (const n of names) if (re.test(n) && !layerSet.has(foldPath(`${e.skill}/${sub}/${n}`))) out.push(`${sub}/${n}`);
+    for (const n of names) if (re.test(n) && !layerSet.has(foldPath(`${e.skill}/${rel(n)}`))) out.push(rel(n));
   }
   return out;
 }
@@ -1877,7 +1884,7 @@ module.exports = {
   PROFILE_PATH, LEGACY_PROFILE_PATH, PROFILE_PATHS, isProfilePath, profileFileOf, profileIn, profileNameNotice,
   CLOSED_PATHS, MANIFEST_NAME, DECLARATION, TEAM_REF, MAX_TOTAL_BYTES, MAX_FILES, ROOT_NOT_STACKED, FORBIDDEN_PROFILE_KEYS, TMP_PREFIX, PENDING_NAME, isLayerTemp,
   EXTRAS_FILE, MAX_EXTRAS, validateExtras, loadExtras, extrasEntryFor, extrasPathProblem, extrasReviewDue, dataHomeOf,
-  extrasInLayer, findLegacyData, moveSkillData, extrasForeign, skillDataDoctor, blobStore,
+  extrasInLayer, findLegacyData, moveSkillData, extrasForeign, skillDataDoctor, userStuffIn, blobStore,
   layerPathProblem, contentProblems, frontmatterKeys, versionIndex, checkAgainstVersion, judgeContent, dropStaged, isContentChecked, pruneEmptyDirs,
   parseTeam, openSource, teamOf, planTeam, validateDeclaration, validateProfile, validateTeamRepos, TEAM_REPOS_PATH, validatePilotFile, PILOT_PATH, resolveTeam, planLine, collisionWith, collisionReason, fetchTeam, stackTeam, carryTeam,
   stateEntry, readTeamManifest, layerPaths, cacheDirOf, syncStateWithTree, refreshInPlace, teamStatus, keepEdited, blobOf, filesIntact,
