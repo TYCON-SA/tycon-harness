@@ -537,3 +537,188 @@ test('TomaCortadaAMitad_LaTerminaLaRetomada_YNadieMasTomaElViejo (@story-10.34 @
   assert.ok(r.enCurso, JSON.stringify(r));
   assert.ok(!fs.existsSync(V.archivo('s1034t30h')));
 });
+
+// ── @story-10.34 B4: dos trabajos por sesión, uno por copia ─────────────────────────────────────────────────────────
+
+/**
+ * Un repo `R` con dos copias en ramas propias (`R--wt-a` en `feat/a`, `R--wt-b` en `feat/b`), cada una con `src/a.js`,
+ * y una casa de juguete. `abrir(sid, cwd, pedido, args)` corre `marker.js adhoc set` con la ventana de permiso dada;
+ * `marker(sid, args, cwd)`, cualquier otro comando, sin ventana.
+ */
+function dosCopias() {
+  const base = tmp('tycon-adhoc-dos-copias-');
+  const home = path.join(base, 'home');
+  const state = path.join(home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
+  const repo = path.join(base, 'R');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '--template=', '-b', 'main');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
+  git(repo, 'add', '.');
+  git(repo, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'base');
+  const a = path.join(base, 'R--wt-a');
+  const b = path.join(base, 'R--wt-b');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat/a', a);
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat/b', b);
+  const envDe = (sid, extra = {}) => {
+    const e = { ...process.env, ...ENV_GIT, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, ...extra };
+    for (const k of Object.keys(e)) if (/^TYCON_(?!PACKS_DEFAULT)|^CODEX_SESSION_ID$|^NODE_OPTIONS$/.test(k) && !(k in extra)) delete e[k];
+    return e;
+  };
+  const abrir = (sid, cwd, pedido, args = []) => spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(pedido), ...args],
+    { cwd, encoding: 'utf8', input: '', timeout: 60000, env: conVentana(envDe(sid)) });
+  const marker = (sid, args, cwd) => spawnSync(process.execPath, [MARKER, ...args], { cwd, encoding: 'utf8', input: '', timeout: 60000, env: envDe(sid) });
+  const gancho = (script, sid, evento, cwd) => spawnSync(process.execPath, [path.join(__dirname, '..', script)], {
+    cwd, encoding: 'utf8', timeout: 60000, env: envDe(sid), input: JSON.stringify({ session_id: sid, cwd, ...evento }),
+  });
+  const primero = (sid) => path.join(state, 'adhoc', `${sid}.json`);
+  const leer = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+  return { base, home, state, repo, a, b, abrir, marker, gancho, primero, leer };
+}
+
+/** El almacén exporta el lector del carril: sin él, la prueba dice qué falta en vez de tropezar con un `undefined`. */
+function exigeElAlmacen(...nombres) {
+  const faltan = nombres.filter((n) => typeof io[n] !== 'function');
+  assert.deepStrictEqual(faltan, [], `el almacén (story-gate-io.js) no exporta: ${faltan.join(', ')}`);
+}
+
+// 🔴 Falla con: una sesión que abría un camino corto en otra copia del repo reemplazaba el primero; el segundo heredaba
+// la respuesta de datos y el tope del primero, y lo que se editaba en una copia sumaba al carril de la otra
+test('DosCopias_DosTrabajos_NoSeMezclan (@story-10.34 @ac-13 T16)', { skip: process.platform === 'win32' ? 'la carpeta sin repo y los permisos de juguete son de un sistema POSIX' : false }, () => {
+  const D = dosCopias();
+  const S = 's1034t16a';
+  const enA = path.join(D.a, 'src', 'a.js');
+  const enB = path.join(D.b, 'src', 'a.js');
+  try {
+    // A: su lista, su tope y su respuesta de datos
+    const abreA = D.abrir(S, D.a, { reason: 'arreglo del botón en la copia A', datos: 'sin-cambio', maxFiles: 2, allowedFiles: ['src/a.js'] });
+    assert.equal(abreA.status, 0, abreA.stderr + abreA.stdout);
+    // B no hereda la respuesta de datos de A: sin ella no abre, y A queda como estaba
+    const sinDatos = D.abrir(S, D.b, { reason: 'arreglo del combo en la copia B', maxFiles: 4, allowedFiles: ['src/a.js'] });
+    assert.equal(sinDatos.status, 2, `abrir B no hereda los datos de A: ${sinDatos.stderr}${sinDatos.stdout}`);
+    assert.match(sinDatos.stderr, /falta "datos"/);
+    assert.equal(D.leer(D.primero(S)).reason, 'arreglo del botón en la copia A', 'A sigue siendo A');
+    const abreB = D.abrir(S, D.b, { reason: 'arreglo del combo en la copia B', datos: 'sin-cambio', maxFiles: 4, allowedFiles: ['src/a.js'] });
+    assert.equal(abreB.status, 0, abreB.stderr + abreB.stdout);
+
+    // dos carriles: el primero en adhoc/<S>.json, el segundo en adhoc/trabajos/<S>/<copia-b>.json
+    const A = D.leer(D.primero(S));
+    assert.equal(A.reason, 'arreglo del botón en la copia A', 'abrir B no reemplaza A');
+    assert.deepEqual([A.maxFiles, A.datos, A.allowedFiles], [2, 'sin-cambio', [enA]]);
+    exigeElAlmacen('carrilesQueLleva', 'carrilDeLaCopia', 'archivoDelCarril');
+    const lleva = io.carrilesQueLleva(D.state, S);
+    assert.equal(lleva.carriles.length, 2, JSON.stringify(lleva));
+    const deB = lleva.carriles.find((c) => c.numero !== S);
+    const h = /^s1034t16a~([\w-]{12})$/.exec(deB.numero);
+    assert.ok(h, `el número del segundo es <sesión>~<copia>: ${deB.numero}`);
+    assert.equal(deB.archivo, path.join(D.state, 'adhoc', 'trabajos', S, `${h[1]}.json`));
+    assert.equal(io.carrilDeLaCopia(D.state, S, D.b).numero, deB.numero);
+    const B = D.leer(deB.archivo);
+    assert.deepEqual([B.reason, B.maxFiles, B.datos, B.allowedFiles], ['arreglo del combo en la copia B', 4, 'sin-cambio', [enB]]);
+
+    // parada en la copia A, una edición de la copia B suma al tope de B y no al de A
+    fs.writeFileSync(enB, 'module.exports = 2;\n');
+    const edita = D.gancho('on-edit.js', S, { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: enB } }, D.a);
+    assert.equal(edita.status, 0, edita.stderr);
+    assert.ok((D.leer(deB.archivo).files || []).includes(enB), 'suma a B');
+    assert.ok(!(D.leer(D.primero(S)).files || []).includes(enB), 'no suma a A');
+
+    // un archivo de ninguna de las dos copias (el checkout principal de R): lo frena la lista de cualquiera (la de B,
+    // delegado, frena aunque el portón del repo esté apagado)
+    fs.writeFileSync(deB.archivo, JSON.stringify({ ...D.leer(deB.archivo), via: 'delegacion' }));
+    const porton = D.gancho('on-story-gate.js', S, { tool_name: 'Edit', tool_input: { file_path: path.join(D.repo, 'src', 'a.js') } }, D.a);
+    assert.equal(porton.status, 2, `un archivo de ninguna copia lo frena la lista de cualquiera: ${porton.stderr}${porton.stdout}`);
+
+    // sin carpeta, con dos carriles, el carril de la sesión no se adivina
+    assert.equal(io.readAdhoc(D.state, S), null);
+
+    // adhoc clear --repo <B> cierra sólo B, aunque se corra desde A
+    const cierra = D.marker(S, ['adhoc', 'clear', '--repo', D.b], D.a);
+    assert.equal(cierra.status, 0, cierra.stderr + cierra.stdout);
+    assert.ok(!fs.existsSync(deB.archivo), 'B cerrado');
+    assert.equal(D.leer(D.primero(S)).reason, 'arreglo del botón en la copia A', 'A sigue abierto');
+
+    // abrir otro cuya lista pisa la copia de A se niega, y A queda como estaba: desde la carpeta de arriba (que no es un
+    // repo), una lista con un archivo de A tiene por copias esa carpeta y A
+    const antesA = fs.readFileSync(D.primero(S), 'utf8');
+    const pisa = D.abrir(S, D.base, { reason: 'arreglo de las dos copias a la vez', datos: 'sin-cambio', allowedFiles: ['R--wt-a/src/a.js'] });
+    assert.notEqual(pisa.status, 0, pisa.stderr + pisa.stdout);
+    assert.match(pisa.stderr, /R--wt-a/, 'dice qué copia pisa');
+    assert.equal(fs.readFileSync(D.primero(S), 'utf8'), antesA);
+    assert.deepEqual(io.carrilesQueLleva(D.state, S).carriles.map((c) => c.numero), [S]);
+
+    // un carril sin repo va a la par de uno con repo
+    const sinRepo = path.join(D.base, 'sin-repo');
+    fs.mkdirSync(sinRepo);
+    fs.writeFileSync(path.join(sinRepo, 'notas.txt'), 'x\n');
+    const abreSinRepo = D.abrir(S, sinRepo, { reason: 'arreglo de las notas sueltas', datos: 'sin-cambio', allowedFiles: ['notas.txt'] });
+    assert.equal(abreSinRepo.status, 0, abreSinRepo.stderr + abreSinRepo.stdout);
+    const dos = io.carrilesQueLleva(D.state, S).carriles;
+    assert.equal(dos.length, 2, JSON.stringify(dos));
+    const deSinRepo = dos.find((c) => c.numero !== S);
+    assert.equal(D.leer(deSinRepo.archivo).reason, 'arreglo de las notas sueltas');
+    assert.equal(D.leer(D.primero(S)).reason, 'arreglo del botón en la copia A');
+
+    // S2, retomada de S, toma los dos; el estante y la carpeta del pase de cada uno van con su carril
+    const copia = deSinRepo.numero.slice(`${S}~`.length);
+    const shelf = (n) => path.join(D.state, 'adhoc-shelf', `${n}.json`);
+    const pase = (n) => path.join(D.state, 'adhoc', `${n}-pase`);
+    fs.mkdirSync(path.join(D.state, 'adhoc-shelf'), { recursive: true });
+    fs.writeFileSync(shelf(S), '[{"marca":"A"}]');
+    fs.writeFileSync(shelf(deSinRepo.numero), '[{"marca":"sin-repo"}]');
+    for (const [n, marca] of [[S, 'A'], [deSinRepo.numero, 'sin-repo']]) {
+      fs.mkdirSync(pase(n));
+      fs.writeFileSync(path.join(pase(n), 'resultado.json'), JSON.stringify({ marca }));
+    }
+    const S2 = 's1034t16b';
+    assert.ok(retomadas.anotarRetomada(D.state, { de: S, a: S2 }).ok);
+    const get = D.marker(S2, ['adhoc', 'get'], D.a);
+    assert.equal(get.status, 0, get.stderr + get.stdout);
+    assert.deepEqual(io.carrilesQueLleva(D.state, S).carriles, [], 'S ya no lleva nada');
+    const deS2 = io.carrilesQueLleva(D.state, S2).carriles;
+    assert.deepEqual(deS2.map((c) => c.numero).sort(), [S2, `${S2}~${copia}`].sort());
+    assert.equal(D.leer(D.primero(S2)).reason, 'arreglo del botón en la copia A');
+    assert.equal(D.leer(io.archivoDelCarril(D.state, `${S2}~${copia}`)).reason, 'arreglo de las notas sueltas');
+    assert.equal(fs.readFileSync(shelf(S2), 'utf8'), '[{"marca":"A"}]');
+    assert.equal(fs.readFileSync(shelf(`${S2}~${copia}`), 'utf8'), '[{"marca":"sin-repo"}]', 'el estante del segundo va con su carril');
+    assert.equal(D.leer(path.join(pase(S2), 'resultado.json')).marca, 'A');
+    assert.equal(D.leer(path.join(pase(`${S2}~${copia}`), 'resultado.json')).marca, 'sin-repo');
+    assert.ok(!fs.existsSync(shelf(S)) && !fs.existsSync(shelf(deSinRepo.numero)));
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: un carril que no se podía leer (JSON roto, o la carpeta de carriles sin permiso) contaba como «no hay»,
+// y la búsqueda por la clave tomaba otro a ciegas: el ilegible podía ser de este mismo trabajo (T-1730)
+test('CarrilesIlegibles_NoSeTomaPorLaClave_YLoDice (@story-10.34 @ac-6 T31 T-1730)', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) ? 'sin permisos de carpeta que frenen la lectura' : false }, () => {
+  const casos = [
+    ['un carril que no es JSON en adhoc/', (state) => {
+      const f = path.join(state, 'adhoc', 's1034t31x.json');
+      fs.writeFileSync(f, 'esto no es json');
+      return f;
+    }],
+    ['un carril que no es JSON en trabajos/', (state) => {
+      const f = path.join(state, 'adhoc', 'trabajos', 's1034t31y', 'abcdefabcdef.json');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, '{ roto');
+      return f;
+    }],
+    ['trabajos/ sin permiso de lectura', (state) => {
+      const d = path.join(state, 'adhoc', 'trabajos');
+      fs.mkdirSync(d, { recursive: true });
+      fs.chmodSync(d, 0o000);
+      return d;
+    }],
+  ];
+  for (const [caso, romper] of casos) {
+    const T = trabajo('s1034t31a');
+    const ruta = romper(T.state);
+    let r;
+    try { r = T.como('s1034t31b', ['adhoc', 'get']); } finally { try { fs.chmodSync(path.join(T.state, 'adhoc', 'trabajos'), 0o755); } catch (_) { /* no estaba */ } }
+    assert.notEqual(r.status, 0, `${caso}: ${r.stderr}${r.stdout}`);
+    assert.ok(fs.existsSync(T.archivo('s1034t31a')), `${caso}: el carril de la vieja no se toma`);
+    assert.ok(!fs.existsSync(T.archivo('s1034t31b')), `${caso}: la nueva no queda con ninguno`);
+    assert.ok(r.stderr.includes(ruta), `${caso}: dice la ruta: ${r.stderr}`);
+    assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_REFUSED' && String(l.motivo).includes(ruta)), `${caso}: deja ADHOC_TAKE_REFUSED con la ruta`);
+  }
+});
