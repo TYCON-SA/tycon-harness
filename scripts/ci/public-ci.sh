@@ -24,6 +24,12 @@
 #                          entero, contra build/lint/baseline.json; frena sólo lo nuevo. Las herramientas las instala el
 #                          workflow (este guion no usa la red): sin ellas, «no pude correr». Lo que la línea de base
 #                          tiene de más sube como `::warning::`
+#   3c shell               los guiones de shell: node scripts/ci/shell-check.js check --ci (shellcheck en la versión fija de
+#                          build/shellcheck/version y las formas de bash 4, contra build/shellcheck/baseline.json; con
+#                          --base, además los `|| true` sin motivo de lo que cambia), `parse --docker` (`bash -n` con la
+#                          imagen oficial de bash 3.2, que baja el workflow) y scripts/ci/twin-files-check.js (los gemelos
+#                          .sh/.ps1; con --range, cada commit que toca uno solo sin «Twin-not-needed: <motivo>»). Sin
+#                          el shellcheck fijo, sin docker o sin la imagen, «no pude correr»
 #   4 suites-coverage      node scripts/tests/suites-coverage.test.js
 #   5 portable-suites      bash scripts/tests/portable-suites.test.sh. Con --range (fuera de installer-floor), sin las
 #                          del instalador que el cambio no toca: el criterio de la validación de Azure
@@ -290,6 +296,7 @@ run_step() {
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != escape-expiry ] || grep -E '^⚠️ escape-expiry: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != lint ] || grep -E '^⚠️ lint: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != shell ] || grep -E '^⚠️ shellcheck: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
     blocked "${name}" "$(tail -n 1 "${log}" | sed 's/^no pude correr: //')"
   else
@@ -667,6 +674,44 @@ lint_step() {
   return "${rc}"
 }
 
+# ── paso 3c · los guiones de shell: shellcheck, bash 3.2 y los gemelos ─────────────────────────────
+# Casos: scripts/tests/public-ci.test.sh, scripts/tests/shell-check.test.js y scripts/tests/twin-files-check.test.js
+# Tres miradas, todas en este paso:
+#   - shellcheck (la versión de build/shellcheck/version, que instala el workflow) y las formas de bash 4, contra
+#     build/shellcheck/baseline.json; con --base, además los `|| true` sin motivo de los renglones que el pedido cambia;
+#   - `bash -n` de cada guion con la imagen oficial de bash 3.2 (la misma huella que
+#     baja el workflow: una etiqueta sola podría cambiar de imagen). Este guion no usa la red: `--pull never`;
+#   - la tabla de gemelos .sh/.ps1 contra el árbol y, con --range, cada commit del pedido desde el ancestro común:
+#     tocar un solo gemelo pide «Twin-not-needed: <motivo>» en el mensaje.
+# Corren las tres aunque una falle. Una que no pudo mirar (sin shellcheck, sin docker o sin la imagen, un rango que no
+# resuelve) hace al paso «no pude correr», nunca verde; si no, una en rojo lo hace rojo.
+shell_step() {
+  local rc out why="" red=0 mb="" tbase="${BASE_ARG}"
+  # sin --base, la base de la regla «tolera» es la del rango: con un rango, nunca sin mirar los renglones del pedido
+  if [ -z "${tbase}" ] && [ "${WITH_RANGE}" -eq 1 ] && range_ends > "${WORK}/shell-tbase.txt" 2>&1; then tbase="${RANGE_BASE}"; fi
+  out="$(node "${ROOT}/scripts/ci/shell-check.js" check --ci --root "${ROOT}" ${tbase:+--base "${tbase}"} < /dev/null 2>&1)"; rc=$?
+  printf '%s\n' "${out}"
+  if [ "${rc}" -eq 1 ]; then red=1
+  elif [ "${rc}" -ne 0 ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="shellcheck: ${why:-no pudo medir y no dijo por qué}"; fi
+  out="$(node "${ROOT}/scripts/ci/shell-check.js" parse --docker "bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643" --root "${ROOT}" < /dev/null 2>&1)"; rc=$?
+  printf '%s\n' "${out}"
+  if [ "${rc}" -eq 1 ]; then red=1
+  elif [ "${rc}" -ne 0 ] && [ -z "${why}" ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="bash 3.2: ${why:-no pudo leer los guiones y no dijo por qué}"; fi
+  if [ "${WITH_RANGE}" -eq 1 ]; then
+    # en este mismo proceso, no en $( ): range_ends deja RANGE_BASE y RANGE_TIP
+    if ! range_ends > "${WORK}/shell-range.txt" 2>&1; then [ -n "${why}" ] || why="gemelos: $(tail -n 1 "${WORK}/shell-range.txt" | sed 's/^no pude correr: //')"
+    elif ! mb="$(git -C "${ROOT}" merge-base "${RANGE_BASE}" "${RANGE_TIP}")"; then [ -n "${why}" ] || why="gemelos: no hay ancestro común entre ${RANGE_BASE} y ${RANGE_TIP}"; fi
+  fi
+  if [ "${WITH_RANGE}" -eq 0 ] || [ -n "${mb}" ]; then
+    out="$(node "${ROOT}/scripts/ci/twin-files-check.js" --root "${ROOT}" ${mb:+--range "${mb}..${RANGE_TIP}"} < /dev/null 2>&1)"; rc=$?
+    printf '%s\n' "${out}"
+    if [ "${rc}" -eq 1 ]; then red=1
+    elif [ "${rc}" -ne 0 ] && [ -z "${why}" ]; then why="gemelos: $(printf '%s\n' "${out}" | sed -n 's/^⚠️ gemelos: no medido — //p' | tail -n 1)"; fi
+  fi
+  if [ -n "${why}" ]; then echo "no pude correr: ${why}"; return "${BLOCKED_EXIT}"; fi
+  return "${red}"
+}
+
 # ── paso 9 · el pre-commit del repo sobre lo que trae el rango ─────────────────────────────────────
 # En una copia de trabajo APARTE: el checkout de la CI no se mueve (los pasos de antes y de después miden la punta tal
 # cual). La base es el ancestro común, como el `...` del rango: lo que trae el pedido, no lo que la base avanzó.
@@ -885,6 +930,7 @@ wants node-check && run_step node-check own "" "git node" node_check
 wants build-check && run_step build-check file build/check.js "node" node build/check.js
 wants build-generate && run_step build-generate file build/generate.js "node" node build/generate.js --check
 wants lint && run_step lint own build/lint/rules.cjs "node" lint_step
+wants shell && run_step shell own build/shellcheck/baseline.json "git node" shell_step
 wants suites-coverage && run_step suites-coverage file scripts/tests/suites-coverage.test.js "node" node scripts/tests/suites-coverage.test.js
 # TYCON_PORTABLE_SHARD siempre se pasa: vacía (la corrida entera, o la parte checks) corre todas las portables, aunque
 # quien llama la tenga puesta. TYCON_PORTABLE_SKIP también: sólo con --range y fuera de installer-floor lleva algo.

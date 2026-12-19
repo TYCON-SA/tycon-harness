@@ -4,6 +4,9 @@
 // commit trae (scripts/ci/check-staged-ci-rules.js).
 // stable-data: los textos de laboratorio nombran las formas a propósito; los commits de la prueba fijan sus fechas y apagan el mantenimiento.
 // casa-de-prueba: los textos de laboratorio cambian HOME a propósito; la prueba no arma ninguna casa.
+// puerto-fijo: los textos de laboratorio abren un puerto fijo a propósito; la prueba no abre ninguno.
+// tmp-de-la-maquina: los textos de laboratorio usan /tmp a propósito; la prueba escribe sólo en carpetas de mkdtemp.
+// reloj: los textos de laboratorio miden el reloj a propósito; la prueba no mide ninguna duración.
 //
 // Lo que no se puede perder:
 //   · cada regla frena con archivo, línea y arreglo, y no frena lo que no es el caso;
@@ -241,6 +244,40 @@ test('StagedCiRules_CouldNotLook_IsTwo — fuera de un repo no es verde', () => 
   assert.match(r.stderr, /no pude mirar/);
 });
 
+const PUERTO_FIJO = "'use strict';\nconst x = 1;\nserver.listen(8080, '127.0.0.1');\n";
+
+test('T17 FrenoDelCommit_TraeLasReglasNuevas @story-10.33 @ac-12 @ac-13 @ac-14 @ac-21 — puerto, carpeta temporal y reloj de la máquina', () => {
+  const d = lab();
+  stage(d, 'scripts/tests/a.test.js', PUERTO_FIJO);
+  stage(d, 'skills/s/tests/b.test.sh', '#!/usr/bin/env bash\nset -u\ncd /tmp && ls\n');
+  stage(d, 'scripts/tests/c.test.js', "'use strict';\nconst t0 = performance.now();\n");
+  stage(d, 'scripts/lib/no-es-prueba.js', PUERTO_FIJO);
+  const r = run(d);
+  assert.strictEqual(r.rc, 1, r.out);
+  assert.match(r.out, /scripts\/tests\/a\.test\.js:3 — abre un servidor en un puerto que no es el 0\. Arreglo: abrilo en 0 y leé `address\(\)\.port`/);
+  assert.match(r.out, /skills\/s\/tests\/b\.test\.sh:3 — usa la carpeta temporal de la máquina\. Arreglo:/);
+  assert.match(r.out, /scripts\/tests\/c\.test\.js:2 — mide el reloj de pared\. Arreglo: .*time-budget\.js/);
+  assert.doesNotMatch(r.out, /no-es-prueba/, 'fuera de una carpeta tests no es una prueba');
+
+  const bien = lab();
+  stage(bien, 'scripts/tests/a.test.js', "server.listen(0, '127.0.0.1');\n");
+  stage(bien, 'scripts/tests/b.test.js', `// puerto-fijo: el puerto de descarte, que nunca contesta\n${PUERTO_FIJO}`);
+  stage(bien, 'scripts/tests/fixtures/test-machine-baseline.json', JSON.stringify({ puerto: ['scripts/tests/vieja.test.js', 'scripts/tests/ya-cumple.test.js'], tmp: [], reloj: [] }));
+  stage(bien, 'scripts/tests/vieja.test.js', PUERTO_FIJO);
+  const rb = run(bien);
+  assert.strictEqual(rb.rc, 0, rb.out);
+  stage(bien, 'scripts/tests/ya-cumple.test.js', "server.listen(0);\n");
+  const rc = run(bien);
+  assert.strictEqual(rc.rc, 1, rc.out);
+  assert.match(rc.out, /scripts\/tests\/ya-cumple\.test\.js — ya cumple la regla «puerto» y sigue en scripts\/tests\/fixtures\/test-machine-baseline\.json/);
+  // borrada y todavía en la lista
+  git(bien, 'commit', '-q', '-m', 'lista');
+  git(bien, 'rm', '-q', '--', 'scripts/tests/vieja.test.js');
+  const rd = run(bien);
+  assert.strictEqual(rd.rc, 1, rd.out);
+  assert.match(rd.out, /scripts\/tests\/vieja\.test\.js — el commit la saca y sigue en scripts\/tests\/fixtures\/test-machine-baseline\.json \(«puerto»\)/);
+});
+
 test('StagedCiRules_OneLogic — las pruebas usan el módulo del freno y el hook lo llama antes del filtro', () => {
   const t1 = fs.readFileSync(path.join(__dirname, 'grep-q-pipefail.test.js'), 'utf8');
   const t2 = fs.readFileSync(path.join(__dirname, 'stable-test-data.test.js'), 'utf8');
@@ -252,6 +289,9 @@ test('StagedCiRules_OneLogic — las pruebas usan el módulo del freno y el hook
   const t4 = fs.readFileSync(path.join(__dirname, 'test-house.test.js'), 'utf8');
   assert.match(t4, /scripts', 'lib', 'test-house-rule\.js'/, 'la prueba de la casa usa el módulo del freno');
   assert.doesNotMatch(t4, /const SETS_HOME/, 'los patrones viven en el módulo, no en la prueba');
+  const t5 = fs.readFileSync(path.join(__dirname, 'test-machine-rules.test.js'), 'utf8');
+  assert.match(t5, /'scripts', 'lib', 'test-machine-rules\.js'/, 'la prueba de las reglas de la máquina usa el módulo del freno');
+  assert.match(fs.readFileSync(FRENO, 'utf8'), /require\('\.\.\/lib\/test-machine-rules\.js'\)/, 'el freno usa el mismo módulo');
   assert.match(t3, /scripts\/lib\/rules-catalog-count\.js/);
   const { EXPECTED } = require('../lib/rules-catalog-count.js');
   assert.ok(!t3.includes(`"${EXPECTED.filas}"`) && !t3.includes(`"${EXPECTED.reglas}"`), 'los números del catálogo real viven en el módulo, no en la prueba');

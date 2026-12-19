@@ -481,6 +481,65 @@ else
   fi
 fi
 
+# ── Los guiones de shell: shellcheck, las formas de bash 4 y los `|| true` sin motivo ──
+# Un aviso nuevo de shellcheck (contra build/shellcheck/baseline.json), una forma que el bash 3.2 de macOS no entiende, o
+# un renglón nuevo de un guion de control que tapa una falla (`|| true`, `2>/dev/null`) sin «# tolera: <motivo>». Mira
+# sólo los guiones que trae el commit, leídos del índice. Si no puede mirar (sin shellcheck, con otra versión que la de
+# build/shellcheck/version, sin la línea de base) el commit pasa diciendo «no revisado», como el lint: la CI lo mira siempre con su paso, y
+# por eso en la CI este tramo no mira.
+# Casos: scripts/tests/shell-check.test.js
+SHC="${TCG:-$REPO_ROOT}/scripts/ci/shell-check.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/shell-check.js; then :
+elif [ -z "$(printf '%s\n' "$STAGED_ACMR" | grep -E '\.sh$|^\.githooks/(pre-commit|pre-commit-checks|pre-push)$' | grep -vE '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.sh$')" ]; then :
+elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "▸ pre-commit: shellcheck — en la CI lo mira el paso shell de public-ci.sh, sobre el árbol entero" >&2
+elif [ ! -f "$SHC" ]; then
+  # como sin shellcheck: pasa diciendo «no revisado», y lo mira el paso shell de la CI, que sin el guion no sale verde
+  echo "▸ pre-commit: shellcheck NO REVISADO en este commit: no encontré $SHC (si el checkout está incompleto: git checkout scripts/ci/shell-check.js); la CI lo mira igual." >&2
+else
+  echo "▸ pre-commit: shellcheck y bash 3.2 sobre los guiones que trae el commit…"
+  node "$SHC" check --staged --root "$REPO_ROOT"; SHC_RC=$?
+  if [ "$SHC_RC" = 1 ]; then
+    echo "⛔ COMMIT RECHAZADO — un guion de shell trae algo nuevo (arriba dice archivo, renglón y regla)." >&2
+    exit 1
+  elif [ "$SHC_RC" != 0 ]; then
+    # como el lint: sin la herramienta, sin su versión fija o sin la línea de base, el commit pasa diciendo «no
+    # revisado»; el paso shell de la CI lo mira siempre y ahí no poder mirar frena
+    echo "▸ pre-commit: shellcheck NO REVISADO en este commit (arriba dice por qué); la CI lo mira igual." >&2
+  fi
+fi
+
+# ── La copia propia del freno de producción ──
+# El freno instalado lleva su copia de algunas bibliotecas compartidas (scripts/production/guard-libs/). Un cambio a una
+# compartida en algo que el freno usa, sin decidir si la copia lo trae (refresh) o no (keep, con su motivo y sus
+# piezas), frena acá y no recién en la CI. Mira cuando el commit toca la copia, una de sus compartidas o lo que el
+# freno ejecuta (la lista la da el mismo control: guard-libs-check.js --watched). No poder mirar frena.
+# Casos: scripts/tests/install-guard.test.sh (T34)
+GLC="${TCG:-$REPO_ROOT}/scripts/production/guard-libs-check.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/production/guard-libs-check.js; then :
+elif [ ! -f "$REPO_ROOT/scripts/production/guard-libs/sources.json" ]; then :
+elif [ ! -f "$GLC" ]; then
+  echo "⛔ COMMIT RECHAZADO — no encontré $GLC, así que NO pude mirar la copia del freno de producción. No medido no es verde." >&2
+  exit 1
+elif ! GLC_WATCHED="$(node "$GLC" --repo "$REPO_ROOT" --watched)"; then
+  echo "⛔ COMMIT RECHAZADO — no pude saber qué archivos mira la copia del freno de producción (arriba dice por qué): no medido no es verde." >&2
+  exit 1
+else
+  # 0: el commit toca algo que la copia mira · 1: no toca nada · otro: grep no pudo mirar, y no poder mirar frena
+  grep -qxF -f <(printf '%s\n' "$GLC_WATCHED") <(printf '%s\n' "$STAGED_ALL"); GLC_HIT=$?
+  if [ "$GLC_HIT" = 0 ]; then
+    echo "▸ pre-commit: la copia del freno de producción contra sus bibliotecas compartidas…"
+    node "$GLC" --repo "$REPO_ROOT"; GLC_RC=$?
+    if [ "$GLC_RC" != 0 ]; then
+      echo "⛔ COMMIT RECHAZADO — la copia del freno de producción tiene algo sin decidir (arriba dice qué y los dos comandos para decidirlo)." >&2
+      exit 1
+    fi
+  elif [ "$GLC_HIT" != 1 ]; then
+    echo "⛔ COMMIT RECHAZADO — no pude cruzar lo que trae el commit con lo que mira la copia del freno de producción (grep salió $GLC_HIT): no medido no es verde." >&2
+    exit 1
+  fi
+fi
+
 # ── El presupuesto de lo que se carga en cada sesión ──
 # Cada bloque de claude-md-blocks/ y el README se cargan enteros en cada sesión y en cada subagente:
 # claude-md-blocks/budget.json declara el techo de cada uno y el guion lo verifica sobre el índice (pasarse frena; lo

@@ -310,7 +310,9 @@ else
   cp -R "$AQUI/scripts/lib" "$TMP/g-full/scripts/lib"; rm -f "$TMP/g-full/scripts/${OLD_RECORD_REL}"
   cp "$AQUI/scripts/hooks/prod-access-guard.js" "$TMP/g-full/scripts/hooks/"
   cp "$AQUI/scripts/production/production-index.js" "$TMP/g-full/scripts/production/"
-  ec="$(correr "$TMP/g-full/scripts/hooks/prod-access-guard.js" 'sqlcmd -S servidor-de-juguete.example -Q "select 1"')"
+  # el servidor no termina en `.example`, `.test` ni `.invalid`: ésos son nombres inventados, y con un índice que se lee
+  # sin errores (una carpeta de repos vacía, como la que arma el portón de pruebas) el freno los deja pasar a propósito
+  ec="$(correr "$TMP/g-full/scripts/hooks/prod-access-guard.js" 'sqlcmd -S servidor-de-juguete.internal -Q "select 1"')"
   reg="$(cat "$(REG)" 2>/dev/null || true)"
   if [ "$ec" = "2" ] && echo "$reg" | grep '"freno":"prod-access-guard"' >/dev/null && echo "$reg" | grep '"veredicto":"bloqueo"' >/dev/null; then
     ok "T13 un servidor sin declarar, con la biblioteca sólo bajo el nombre nuevo: frena por su función de frenar Y deja su línea"
