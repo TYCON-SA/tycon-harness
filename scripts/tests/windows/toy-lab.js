@@ -32,6 +32,7 @@ const L = require('./lab.js');
 const T = require('./team-lab.js');
 const C = require('./count-hooks.js');
 const F = require('./fire-registered.js');
+const TB = require('../lib/time-budget.js');
 
 const HERE = __dirname;
 const GITHUB_SERVER = path.join(HERE, '..', 'fixtures', 'toy-release-server.js');
@@ -220,22 +221,29 @@ function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS,
     errFd = fs.openSync(errFile, 'w');
     child = spawn(process.execPath, [script, ...args, '--port-file', portFile], { env, stdio: ['ignore', 'ignore', errFd], windowsHide: true });
   } catch (e) { return { problem: `${what} no levantó: ${e.code || e.message}` }; } finally { if (errFd !== null) { try { fs.closeSync(errFd); } catch (_) { /* nada */ } } }
-  const t0 = Date.now();
-  const until = t0 + waitMs;
   const read = () => { try { const m = new RegExp(`^${key}=(.+)$`, 'm').exec(fs.readFileSync(portFile, 'utf8')); return m ? m[1].trim() : null; } catch (_) { return null; } };
+  // se espera por intentos (el ayudante de los tiempos), no por el reloj: con la máquina cargada el reloj corre mientras
+  // el proceso espera su turno, y el techo se gastaba sin haber mirado
+  const intervalo = 100;
+  const cadaCuanto = Math.max(1, Math.round(SERVER_ALIVE_EVERY_MS / intervalo));
   let url = null;
   let died = false;
-  let looked = t0;
-  while (Date.now() < until) {
-    url = read();
-    if (url) break;
-    if (Date.now() - looked >= SERVER_ALIVE_EVERY_MS) {
-      looked = Date.now();
+  let mirados = 0;
+  let vencido = null;
+  try {
+    url = TB.esperarHastaSync(() => {
+      const u = read();
+      if (u) return u;
+      mirados += 1;
       // murió sin escribirlo: no hay nada que esperar (se lee una vez más, por si lo escribió justo antes)
-      if (child && child.pid && gone(child.pid)) { url = read(); died = !url; break; }
-    }
-    sleep(100);
+      if (mirados % cadaCuanto === 0 && child && child.pid && gone(child.pid)) { died = !read(); return died ? 'murió' : read(); }
+      return null;
+    }, { que: `que ${what} deje su archivo de puertos`, tope: waitMs, intervalo });
+  } catch (e) {
+    if (!e || e.name !== 'NoMedido') throw e;
+    vencido = e.message;
   }
+  if (died) url = null;
   if (!url) {
     kill(child);
     // de lo que dijo: el renglón del error (en un volcado de node va arriba, lejos del final) y sus últimas líneas
@@ -245,8 +253,10 @@ function startServer({ script, args, portFile, key, env, waitMs = PORTS_WAIT_MS,
       const cause = text.split('\n').map((l) => l.trim()).find((l) => /^[A-Za-z]*Error\b/.test(l)) || null;
       said = [cause, lastLines(text, 2)].filter(Boolean).join(' | ');
     } catch (_) { said = ''; }
-    const how = died ? `terminó a los ${Math.round((Date.now() - t0) / 1000)} s sin escribirlo` : `seguía vivo a los ${Math.round(waitMs / 1000)} s`;
-    return { problem: `${what} no dejó su archivo de puertos: ${how} (${portFile})${said ? ` — lo que dijo: ${L.clip(said, 400)}` : ' y no dijo nada'}` };
+    // murió: quien llama lo dice «no pude ensayar»; vivo al vencer el techo: «no medido», con el techo
+    const how = died ? `terminó a los ${Math.round((mirados * intervalo) / 1000)} s sin escribirlo` : `seguía vivo a los ${Math.round(waitMs / 1000)} s`;
+    const motivo = `${what} no dejó su archivo de puertos: ${how} (${portFile})${said ? ` — lo que dijo: ${L.clip(said, 400)}` : ' y no dijo nada'}`;
+    return { problem: died ? motivo : `${vencido} — ${motivo}` };
   }
   return { url, stop: () => kill(child) };
 }
@@ -643,7 +653,7 @@ module.exports = {
   sleep, readJson, lastLines, sha, toyToken,
   cleanBase, variantEnv, withToken, teamEnv,
   gitEnv, git, nextVersion, publish, onRehearsedCommit,
-  startGitHub, startAzure, makeTeamRepo, makeHome,
+  startServer, startGitHub, startAzure, makeTeamRepo, makeHome,
   runPage, harness, guard, secretFindings, checked, watching, savedLeaks, redactor,
   statePaths, stateOf, versionFacts, installedVersion, outOfWindow,
   detachedMarks, waitDetached, sessionFindings, fireSession,

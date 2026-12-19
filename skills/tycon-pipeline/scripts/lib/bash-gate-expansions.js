@@ -626,57 +626,8 @@ function comodinDelShell(glob) {
   };
 }
 
-/**
- * Las rutas que un comodín (`specs/*.md`, `specs/story-2.?`) nombra en el disco, desde `base` (hasta 200 en cada
- * tramo). Si se le pasa `aviso`, `aviso.recortado` queda en true cuando algún tramo pasó de 200. `plataforma`: la de la
- * máquina; otra, para las pruebas.
- *
- * Fuera de Windows la barra invertida escapa el carácter que sigue: `[1\]]` es la clase de `1` y `]`, y `/` separa
- * carpetas. En Windows el texto puede ir a PowerShell (Codex llega como `Bash`), donde la barra invertida separa
- * carpetas, o al bash de Git, donde escapa: se juntan las dos lecturas, porque lo que nombra cualquiera puede ser lo que
- * el comando escribe. En la de bash sólo el comodín se lee como bash: la carpeta de partida va tal cual.
- */
-function expandirComodin(patron, base, aviso, { ocultos = false, plataforma = process.platform } = {}) {
-  const enWindows = plataforma === 'win32';
-  const p = String(patron);
-  const partes = (path.isAbsolute(p) ? p : path.join(base, p)).split(enWindows ? /[\\/]+/ : /\/+/);
-  if (!enWindows) return tramosDelComodin(partes, aviso, ocultos);
-  return [...new Set([partes, tramosDeBash(p, base)].flatMap((t) => tramosDelComodin(t, aviso, ocultos)))];
-}
-
-// las barras con que bash separa carpetas: `/`, también escapada (`\/`), salvo la que sigue a una barra invertida escapada
-const BARRAS_DE_BASH = /(?:(?<!\\)\\)?\/+/;
-
-/** Los tramos del comodín como los lee el bash de Git: absoluto con `/`, `\/`, `C:` o `/c/`; si no, tras `base`. */
-function tramosDeBash(p, base) {
-  const tramos = p.split(BARRAS_DE_BASH);
-  if (tramos[0] === '' && /^\\?[A-Za-z]$/.test(tramos[1] || '')) return [`${tramos[1].slice(-1).toUpperCase()}:`, ...tramos.slice(2)];
-  if (tramos[0] === '' || /^[A-Za-z]:$/.test(tramos[0])) return tramos;
-  // la carpeta de partida es una ruta, no un comodín
-  const [raiz, ...resto] = String(base).split(/[\\/]+/);
-  return [raiz, ...resto.map((t) => t.replace(/[\\*?[]/g, '\\$&')), ...tramos];
-}
-
-/** Las rutas que nombran los tramos de un comodín (el primero, la raíz o la unidad), hasta 200 en cada tramo. */
-function tramosDelComodin(partes, aviso, ocultos) {
-  let actuales = [partes[0] === '' ? path.sep : `${partes[0]}${path.sep}`];
-  for (const parte of partes.slice(1)) {
-    if (!parte) continue;
-    const sig = [];
-    const comodin = /[*?[]/.test(parte) ? comodinDelShell(parte) : null;
-    for (const dir of actuales) {
-      if (!comodin) { sig.push(path.join(dir, parte.replace(/\\(.)/g, '$1'))); continue; }
-      let nombres = [];
-      try { nombres = fs.readdirSync(dir); } catch { continue; }
-      // un `\.` al comienzo pide los ocultos igual que un `.`
-      for (const n of nombres) if (comodin.test(n) && (ocultos || !n.startsWith('.') || /^\\?\./.test(parte))) sig.push(path.join(dir, n));
-    }
-    if (aviso && sig.length > 200) aviso.recortado = true;
-    actuales = sig.slice(0, 200);
-    if (!actuales.length) break;
-  }
-  return actuales.filter((p) => fs.existsSync(p));
-}
+// expandirComodin y sus tramos viven en bash-gate-zones.js (el tope de letras de este archivo); se piden al llamar
+const expandirComodin = (...a) => require('./bash-gate-zones.js').expandirComodin(...a);
 
 /** Los `.md` adentro de una carpeta cuyo nombre cumple `cumple`, hasta cuatro niveles y 500 archivos. */
 function mdAdentro(dir, cumple = () => true) {
