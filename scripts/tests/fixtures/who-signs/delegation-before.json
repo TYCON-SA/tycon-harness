@@ -145,6 +145,12 @@
       "clickDelDueno": false
     },
     {
+      "delegada": null,
+      "sinDelegar": "la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: cambia de dónde salen los datos o quién los ve, o no lo dice. Lo abre una persona",
+      "soloClick": false,
+      "clickDelDueno": false
+    },
+    {
       "error": "no pude medir"
     },
     {
@@ -1138,6 +1144,7 @@
     "suelto: par con una que pide el cuadro, a favor × delegated-confirmed": 2,
     "suelto: par con una de sólo click, a favor × delegated-confirmed": 2,
     "suelto: par en Windows, a favor × delegated-confirmed": 0,
+    "suelto: par con una que no se delega al final, a favor × normal": 0,
     "suelto: par, cada una con su respuesta × delegated-confirmed": 12,
     "suelto: par, cada una con su respuesta, al revés × delegated-confirmed": 13,
     "suelto: camino corto, una ficha, otra × delegated-confirmed": 4,
@@ -1164,21 +1171,23 @@
     "suelto: camino corto, sin lista, propia × suspended-by-profile": 0,
     "suelto: camino corto, no es JSON, otra × suspended-by-profile": 18,
     "suelto: camino corto, no es JSON, propia × suspended-by-profile": 0,
+    "suelto: camino corto que cambia datos, otra × delegated-confirmed": 19,
+    "suelto: camino corto sin --repo, propia, a favor × delegated-confirmed": 2,
     "suelto: camino corto y un escape, varias fichas × delegated-confirmed": 14,
-    "suelto: camino corto, la medición falla × delegated-confirmed": 19,
-    "suelto: camino corto, la medición falla × suspended-by-profile": 19,
+    "suelto: camino corto, la medición falla × delegated-confirmed": 20,
+    "suelto: camino corto, la medición falla × suspended-by-profile": 20,
     "suelto: camino corto sin delegar, la medición falla × delegated-unconfirmed": 3,
-    "suelto: camino corto y un escape sin delegar, la medición falla × delegated-confirmed": 20,
+    "suelto: camino corto y un escape sin delegar, la medición falla × delegated-confirmed": 21,
     "suelto: pasar el tope, a favor × delegated-confirmed": 5,
     "suelto: pasar el tope, a favor × suspended-by-profile": 6,
     "suelto: pasar el tope, a favor, propia × suspended-by-profile": 6,
-    "suelto: la delegación tira × delegated-confirmed": 21,
+    "suelto: la delegación tira × delegated-confirmed": 22,
     "suelto: niega sin motivo × delegated-confirmed": 0,
     "suelto: no contesta × delegated-confirmed": 0,
-    "suelto: niega con motivo × delegated-confirmed": 22,
+    "suelto: niega con motivo × delegated-confirmed": 23,
     "suelto: niega de fábrica, sin coordinadora × delegated-confirmed": 0,
     "suelto: niega porque el perfil no delega × delegated-confirmed": 0,
-    "suelto: dos motivos, el primero se calla × delegated-confirmed": 23,
+    "suelto: dos motivos, el primero se calla × delegated-confirmed": 24,
     "suelto: en Windows × delegated-confirmed": 0,
     "suelto: en Windows, a favor × suspended-by-profile": 0,
     "suelto: sin repo, la propia en el suspendido × suspended-by-profile": 0,
@@ -1194,7 +1203,7 @@
     "suelto: suspensión mal escrita, plan-approval × delegated-confirmed": 2,
     "suelto: suspensión mal escrita, adhoc-lane × delegated-confirmed": 14,
     "suelto: suspensión mal escrita, sin confirmar × delegated-unconfirmed": 3,
-    "suelto: perfil ilegible × delegated-confirmed": 24,
+    "suelto: perfil ilegible × delegated-confirmed": 25,
     "suelto: fuera del catálogo × delegated-confirmed": 0
   }
 }

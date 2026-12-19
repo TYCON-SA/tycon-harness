@@ -267,6 +267,8 @@ function casosDeLaDelegacion(esc) {
   suelto('par con una que pide el cuadro, a favor', 'delegated-confirmed', para(COORD, ['control-change', 'escape:TYCON_STATUS_GATE'], { delegacion: A_FAVOR }));
   suelto('par con una de sólo click, a favor', 'delegated-confirmed', para(COORD, ['adversarial-skip', 'escape:TYCON_STATUS_GATE'], { delegacion: A_FAVOR }));
   suelto('par en Windows, a favor', 'delegated-confirmed', para(COORD, comunes, { firmaGuion: null, delegacion: A_FAVOR, enWindows: true }));
+  // la compuerta del grupo mira todas las firmas, no sólo la primera
+  suelto('par con una que no se delega al final, a favor', 'normal', para(COORD, [...conSinDelegar].reverse(), { firmaGuion: null, delegacion: A_FAVOR }));
   // cada firma con su respuesta: la delegada es la de la primera
   suelto('par, cada una con su respuesta', 'delegated-confirmed', para(COORD, comunes, { firmaGuion: null, delegacion: ({ firma }) => ({ ...A_FAVOR(), firma }) }));
   suelto('par, cada una con su respuesta, al revés', 'delegated-confirmed', para(COORD, [...comunes].reverse(), { firmaGuion: null, delegacion: ({ firma }) => ({ ...A_FAVOR(), firma }) }));
@@ -280,6 +282,12 @@ function casosDeLaDelegacion(esc) {
       suelto(`camino corto, ${nombre}, propia`, modo, para(COORD, ['adhoc-lane'], carrilDe(esc, pedido, { paraOtra: false })));
     }
   }
+  // de fábrica, la coordinadora abre sólo el de riesgo bajo: uno que cambia datos no
+  suelto('camino corto que cambia datos, otra', 'delegated-confirmed', para(OBRERA, ['adhoc-lane'], carrilDe(esc, { datos: 'con-cambio' })));
+  // sin --repo, la lista se resuelve en la carpeta del comando
+  const carrilSinRepo = carrilDe(esc, {}, { paraOtra: false });
+  carrilSinRepo.palabras = carrilSinRepo.palabras.filter((w, i, a) => w !== '--repo' && a[i - 1] !== '--repo');
+  suelto('camino corto sin --repo, propia, a favor', 'delegated-confirmed', para(COORD, ['adhoc-lane'], { ...carrilSinRepo, delegacion: A_FAVOR }));
   suelto('camino corto y un escape, varias fichas', 'delegated-confirmed', para(OBRERA, ['adhoc-lane', 'escape:TYCON_STATUS_GATE'], carrilDe(esc, pedidos['varias fichas'])));
   // la medición del camino corto que falla: el error sale de la función, y la ventana niega
   const sinMedir = cambiar(AL, 'carpetaDeLaLista', tira('no pude medir'));
