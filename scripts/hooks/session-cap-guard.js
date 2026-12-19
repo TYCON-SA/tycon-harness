@@ -93,6 +93,8 @@ const nombre = (w) => path.posix.basename(String(w).replace(/\\/g, '/')).toLower
 const esOpcion = (w) => /^-/.test(w);
 
 let sp = null;
+// se carga al leer el evento: si falta, decide el respaldo, como con una entrada ilegible
+const nativeEvent = (evento) => require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(evento);
 const shell = () => sp || (sp = require('../lib/shell-parse.js'));
 
 /** Una palabra cruda del comando: su texto sin comillas y si depende de algo que sólo se sabe al correr. */
@@ -454,7 +456,7 @@ function main() {
   let payload = '';
   try { payload = fs.readFileSync(0, 'utf8'); } catch { return 0; }
   let evento;
-  try { evento = JSON.parse(payload || '{}'); } catch { evento = undefined; }
+  try { evento = nativeEvent(JSON.parse(payload || '{}')); } catch { evento = undefined; }
   // una entrada que no es un objeto (`null`, un número, una lista) tampoco se puede leer
   if (!evento || typeof evento !== 'object' || Array.isArray(evento)) {
     if (!respaldo(payload)) return 0;

@@ -175,7 +175,8 @@ const OPCIONES_CON_VALOR = {
   exec: /^-a$/,
 };
 const constancia = require('../lib/guard-record.js');
-let cwdDelEvento = ''; try { cwdDelEvento = String(JSON.parse(payload || '{}').cwd || ''); } catch { /* sin cwd */ }
+const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
+let cwdDelEvento = ''; try { cwdDelEvento = String(nativeEvent(JSON.parse(payload || '{}')).cwd || ''); } catch { /* sin cwd */ }
 
 // Un `gh pr create`, o la capa de plataforma abriendo un pedido (`platform.js change-request open`). En GitHub la lista
 // de pedidos del repo la pide la capa, que dice de cada uno si la validación de su punta está corriendo; un pedido de
@@ -685,7 +686,7 @@ if (!az.pareceAzPr(cmd)) { borrarMisEsperas(); process.exit(0); }
 const creates = [];
 { const vistos = new Set(); for (const seg of ordenes.flatMap((o) => az.segmentos(o.texto))) { const k = JSON.stringify(seg); if (!vistos.has(k) && az.verboDePr(seg) === 'create') { vistos.add(k); creates.push(seg); } } }
 if (!creates.length) { borrarMisEsperas(); process.exit(0); }
-let evCwd = ''; try { evCwd = String(JSON.parse(payload || '{}').cwd || ''); } catch { /* sin cwd */ }
+let evCwd = ''; try { evCwd = String(nativeEvent(JSON.parse(payload || '{}')).cwd || ''); } catch { /* sin cwd */ }
 
 // 🔴 Sin org/proyecto/repo en el comando NO se renuncia a preguntar: más de la mitad
 // de los `az repos pr create` reales del equipo van sin `--org`,

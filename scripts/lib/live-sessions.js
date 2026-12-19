@@ -47,6 +47,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const H = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 const PLACE = require(path.join(__dirname, '..', 'setup', 'harness', 'place.js'));
+const rutas = () => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
 
 const VENTANA_MIN_DEFAULT = 3;
 const MARKER_STALE_MS = 24 * 3600 * 1000;      // STALE_HOURS de marker.js
@@ -118,7 +119,7 @@ function carpetasDeSesiones(raiz, extras, home, selfTranscript) {
   }
   // Codex y otras herramientas no ordenan por cwd: la carpeta de la PROPIA transcripción es la pista, y se filtra por
   // cwd leyendo cada archivo (mejor esfuerzo).
-  if (selfTranscript && !selfTranscript.startsWith(base + path.sep)) dirs.push(path.dirname(selfTranscript));
+  if (selfTranscript && !rutas().insideOf(base, { strict: true })(selfTranscript)) dirs.push(path.dirname(selfTranscript));
   return { dirs: [...new Set(dirs)], problem: null };
 }
 
@@ -338,11 +339,7 @@ function copiasDelRepo(raiz) {
  * y deja afuera las paradas (`stopped: false`, ver «SIN PROCESO»).
  */
 // la misma carpeta, escrita como la anota git en Windows (C:/x) o como la devuelve realpath (C:\x), con otras mayúsculas
-const mismaCarpeta = (a, b, plataforma = process.platform) => {
-  if (plataforma !== 'win32') return a === b;
-  const n = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  return n(a) === n(b);
-};
+const mismaCarpeta = (a, b, plataforma = process.platform) => rutas().samePath(a, b, plataforma);
 
 /**
  * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`), no lo
@@ -366,7 +363,7 @@ function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
     return reales.get(slot);
   };
   // en el orden del registro: lo último que hizo cada sesión con este puesto, y quién tiene cada uno de los otros
-  const clave = (slot) => (plataforma === 'win32' ? String(slot).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : String(slot));
+  const clave = (slot) => rutas().pathKey(slot, plataforma);
   const ultima = new Map();
   const duenoDe = new Map();
   for (const l of texto.split('\n')) {

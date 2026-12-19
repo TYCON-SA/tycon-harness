@@ -100,6 +100,9 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const detector = () => require(path.join(ROOT, 'scripts', 'publishing', 'detector.js'));
 const harnessRepo = () => require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js'));
+const resolver = () => require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
+// se carga al leer el evento: si falta, el evento queda sin leer y se frena lo que publica, como con uno ilegible
+const nativeEvent = (evento) => require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(evento);
 
 const TREE_MARK = 'scripts/install-tycon-hooks.sh';
 // el perfil del equipo con su nombre de hoy o el de antes (los dos dicen «este árbol es del equipo»)
@@ -213,11 +216,11 @@ function realOf(p) {
   }
 }
 /** ¿`file` está adentro de la carpeta `dir`? Con las rutas reales de los dos lados (nunca como están escritas). */
-function isInside(file, dir) { return realOf(file).startsWith(realOf(dir) + path.sep); }
+function isInside(file, dir) { return resolver().insideOf(realOf(dir), { strict: true })(realOf(file)); }
 function treatedAsPublic(dir, env) {
   const real = realOf(dir);
   return String(env.TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC || '').split(path.delimiter).filter(Boolean).map(realOf)
-    .some((p) => real === p || real.startsWith(p + path.sep));
+    .some((p) => resolver().isInside(real, p));
 }
 /**
  * `{ kind: 'public' | 'private' | 'local' }`. Privado: Azure DevOps. Local: una carpeta de esta máquina cuya cadena de
@@ -511,8 +514,8 @@ function listClone(file, env) {
     return { why: notARepo ? 'la lista no vive en un clon de git' : 'git no contestó dónde vive la lista', clone: null };
   }
   const clone = path.resolve(top);
-  const rel = path.relative(realOf(clone), real).split(path.sep).join('/');
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { why: 'git no contestó dónde vive la lista', clone };
+  const rel = resolver().relativeInside(realOf(clone), real);
+  if (!rel) return { why: 'git no contestó dónde vive la lista', clone };
   // la rama principal del remoto, como la conoce este clon: la que `origin/HEAD` nombra; sin eso, `origin/main`
   const tipOf = (name) => { const sha = said(ask(clone, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${name}^{commit}`])); return sha && SHA.test(sha) ? sha : null; };
   let ref = said(ask(clone, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']));
@@ -1856,7 +1859,7 @@ function hookMode(payloadText, env = process.env) {
   const said = (what) => `[public-push-guard] ${what}: no freno, pero tampoco miré.`;
   if (payloadText === null) return { code: 0, lines: [said('no pude leer la entrada del hook')] };
   let payload;
-  try { payload = JSON.parse(payloadText || 'null'); } catch (_) { payload = undefined; }
+  try { payload = nativeEvent(JSON.parse(payloadText || 'null')); } catch (_) { payload = undefined; }
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.tool_input : undefined;
   const command = input && typeof input === 'object' && typeof input.command === 'string' ? input.command : null;
   if (command === null) {

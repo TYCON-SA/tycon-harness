@@ -40,6 +40,8 @@
 /** Extensiones que cuentan como CÓDIGO de implementación: los archivos fuente de `code-files.js` (sin `.md`/`.json`/
  * `.yaml`/`.sql`), más las que sume la organización (`stack.code_extensions`). */
 const codeFiles = require('./code-files.js');
+const R = require('./path-resolver.js');
+const { slashPath } = require('./path-resolver.js');
 const CODE_EXTS = new Set(codeFiles.SOURCE_EXTS);
 function esFuente(p, extra) {
   return codeFiles.isSource(p, { extra: extra !== undefined ? extra : require('./stack-config.js').orgExtra() });
@@ -58,7 +60,7 @@ function esFuente(p, extra) {
  * prueba no es escribir un test. Los patrones por NOMBRE de archivo ya traen extensión de código.
  */
 function isTestPath(p, { extra } = {}) {
-  const s = String(p || '').replace(/\\/g, '/');
+  const s = slashPath(p);
   const base = s.slice(s.lastIndexOf('/') + 1);
   if (
     /\.(test|spec)\.[cm]?[jt]sx?$/i.test(base) ||            // foo.test.ts · foo.spec.js
@@ -88,11 +90,8 @@ function adentroDelRepo(evs, repoPath) {
   // una raíz, o varias (la del repo de la story más sus hermanos declarados)
   const lista = (Array.isArray(repoPath) ? repoPath : [repoPath]).filter((r) => typeof r === 'string' && r !== '');
   if (!lista.length) return evs;
-  const raices = lista.map((r) => r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase());
-  return evs.filter((e) => {
-    const p = String((e && e.path) || '').replace(/\\/g, '/').toLowerCase();
-    return raices.some((raiz) => p === raiz || p.startsWith(`${raiz}/`));
-  });
+  const raices = lista.map((r) => R.insideOf(r, { ignoreCase: true }));
+  return evs.filter((e) => raices.some((adentro) => adentro(e && e.path)));
 }
 
 /**
@@ -103,22 +102,19 @@ function adentroDelRepo(evs, repoPath) {
  */
 function esMedicionNoDeclarada(p, repoPath, declarados) {
   const raices = (Array.isArray(repoPath) ? repoPath : [repoPath]).filter((r) => typeof r === 'string' && r !== '');
-  const s = String(p || '').replace(/\\/g, '/');
   // la story puede declarar el archivo o su carpeta, con o sin acentos graves
   const lista = (Array.isArray(declarados) ? declarados : [])
-    .map((d) => String(d).trim().replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase())
+    .map((d) => slashPath(String(d).trim().replace(/^`|`$/g, '')).replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase())
     .filter(Boolean);
   return raices.some((r) => {
-    const raiz = r.replace(/\\/g, '/').replace(/\/+$/, '');
-    if (!s.toLowerCase().startsWith(`${raiz.toLowerCase()}/`)) return false;
-    const rel = s.slice(raiz.length + 1).toLowerCase();
+    const rel = (R.relativeInside(r, p, process.platform, { ignoreCase: true }) || '').toLowerCase();
     return /^tasks\/measurement-[^/]+\//.test(rel) && !lista.some((d) => rel === d || rel.startsWith(`${d}/`));
   });
 }
 
 /** ¿El path es CÓDIGO de implementación (no test)? */
 function isImplPath(p, { extra } = {}) {
-  const s = String(p || '').replace(/\\/g, '/');
+  const s = slashPath(p);
   if (isTestPath(s, { extra })) return false;
   return esFuente(s, extra);
 }

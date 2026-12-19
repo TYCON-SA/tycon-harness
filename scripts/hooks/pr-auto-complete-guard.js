@@ -120,6 +120,7 @@ const puedeSerUnPedido = (texto) => {
   return /(^|[^\w-])(az|gh)(\.exe|\.cmd)?([^\w-]|$)/i.test(t) || /azure\.cli/i.test(t) || /\brepos\b[\s\S]*\bpr\b/i.test(t) || /\bpr\s+merge\b/i.test(t);
 };
 const constanciaFreno = require('../lib/guard-record.js');
+const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
 
 const TAG = '[pr-sin-auto-complete]';
 
@@ -133,7 +134,7 @@ let cmd = '';
 let carpeta = process.cwd();   // donde corre el comando: el repo cuya plataforma sabe la rama del pedido
 let sesion; // la del evento, para la constancia; guard-record.js descarta una de otra forma
 try {
-  const evento = JSON.parse(payload || '{}');
+  const evento = nativeEvent(JSON.parse(payload || '{}'));
   cmd = (evento.tool_input || {}).command || '';
   if (typeof evento.cwd === 'string' && evento.cwd) carpeta = evento.cwd;
   sesion = evento.session_id;

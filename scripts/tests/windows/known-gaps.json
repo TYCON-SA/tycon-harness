@@ -1,5 +1,5 @@
 {
-  "__doc": "Lo que HOY no anda en Windows, medido: un hueco por hallazgo de la corrida de base, con la tanda de la story 8.17 que lo cierra (closes: W1 a W8) y el paso que lo mide (step). Lo lee scripts/tests/windows/run.js: la corrida es roja si aparece un hallazgo que no está acá, si un hueco de acá ya no se reproduce (se borra) o si un hueco no dice su tanda. Se escribe desde una corrida (node scripts/tests/windows/run.js propose-gaps <windows-report.json>), nunca desde el análisis: por eso nace vacía y sin línea de base. La línea de base se escribió desde la corrida 11937 (measure sobre main, 2026-10-05): desde ahí, un hallazgo nuevo o un hueco que ya no se reproduce ponen roja la corrida. W7 la deja vacía. Los huecos del banco (`bench:red:<guion>::<id>`) los lee además scripts/controls-bench/runner.js, en Windows: cada uno declara en `match` el motivo con que falla su caso (una expresión que todos los motivos de la falla tienen que cumplir, medida en una corrida). Sólo por ese motivo el rojo cuenta como «conocido»; si el caso falla por otra cosa es un rojo nuevo, y si sale verde o ya no tiene caso que lo mida, el banco pide sacar el hueco.",
+  "__doc": "Lo que HOY no anda en Windows, medido: un hueco por hallazgo de la corrida de base, con la tanda de la story 8.17 que lo cierra (closes: W1 a W8) y el paso que lo mide (step). Lo lee scripts/tests/windows/run.js: la corrida es roja si aparece un hallazgo que no está acá, si un hueco de acá ya no se reproduce (se borra) o si un hueco no dice su tanda. Se escribe desde una corrida (node scripts/tests/windows/run.js propose-gaps <windows-report.json>), nunca desde el análisis: por eso nace vacía y sin línea de base. La línea de base se escribió desde la corrida 11937 (measure sobre main, 2026-10-05): desde ahí, un hallazgo nuevo o un hueco que ya no se reproduce ponen roja la corrida. W7 la deja vacía. Los huecos del banco (`bench:red:<guion>::<id>`) los lee además scripts/controls-bench/runner.js, en Windows: cada uno declara en `match` el motivo con que falla su caso (una expresión que todos los motivos de la falla tienen que cumplir, medida en una corrida). Sólo por ese motivo el rojo cuenta como «conocido»; si el caso falla por otra cosa es un rojo nuevo, y si sale verde o ya no tiene caso que lo mida, el banco pide sacar el hueco. Todo hueco que lee el banco (`bench:red:…` y `fire:<consola>:…`) lleva en `until` la fecha hasta la que vale, a 90 días como mucho: vencida, o sin ella, no tapa nada.",
   "baseline": {
     "run": "11937",
     "date": "2026-10-05T16:09:44.315Z",
@@ -10,6 +10,7 @@
       "id": "bench:red:telegram-zombie-sweep.sh::mata-launcher-huerfano-y-respeta-vivo",
       "step": "bench",
       "closes": "W4",
+      "until": "2027-03-15",
       "match": "^stdout no matchea /(huérfanos|pids: 9001 9002)/$",
       "note": "Medido en la ejecución 11694 (stdout no dice «huérfanos»): el barrido de procesos huérfanos del plugin de Telegram no anda en Windows: compara la salida de `ps` con la carpeta del plugin bajo `$HOME`, que en el bash de Git es `/c/…` y no la ruta de Windows del proceso, y el `ps` de Git Bash no ve los procesos de Windows. Queda afuera de Windows a propósito (story 8.17, «Qué queda afuera en Windows»): la tanda W4 lo declara en windows-support.json y deja de correr sus casos ahí."
     },
@@ -17,6 +18,7 @@
       "id": "bench:red:telegram-zombie-sweep.sh::mata-de-verdad",
       "step": "bench",
       "closes": "W4",
+      "until": "2027-03-15",
       "match": "^stdout no matchea /huérfanos cerrados ",
       "note": "Medido en la ejecución 11694 (no cerró el proceso de prueba): el barrido de procesos huérfanos del plugin de Telegram no anda en Windows: compara la salida de `ps` con la carpeta del plugin bajo `$HOME`, que en el bash de Git es `/c/…` y no la ruta de Windows del proceso, y el `ps` de Git Bash no ve los procesos de Windows. Queda afuera de Windows a propósito (story 8.17, «Qué queda afuera en Windows»): la tanda W4 lo declara en windows-support.json y deja de correr sus casos ahí."
     },
@@ -156,36 +158,42 @@
       "id": "fire:pwsh:engram-pre-commit.sh",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
     },
     {
       "id": "fire:pwsh:retro-pending.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Su caso es uno de PostToolUse que sale con 2 (no un freno antes de una herramienta): la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:unpushed-work-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Su caso es uno de PostToolUse que sale con 2 (no un freno antes de una herramienta): la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:missing-path-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:failed-query-notice.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
       "id": "fire:pwsh:correr.sh",
       "step": "brakes-by-shell",
       "closes": "T-1463",
+      "until": "2027-03-15",
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 llega como 1. correr.sh es el guion de un caso del vigilante (cases/hooks/31-vigilante.json), no un gancho de la lista: el banco lo lanza como lo escribe el caso, no con un comando registrado. Medido en la CI del pedido 2964."
     }
   ]

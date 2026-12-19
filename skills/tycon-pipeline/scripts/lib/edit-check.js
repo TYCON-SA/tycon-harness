@@ -19,6 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./path-resolver.js');
 
 const NAME = 'edit-check';
 const BUDGET_MS = 3000;
@@ -32,7 +33,7 @@ const LINT_NO_TOOLS = 4;
 
 /** Qué chequeo le toca a `rel` (relativa a la raíz del repo): 'js', 'sh' o null. */
 function kindOf(rel) {
-  const r = String(rel).replace(/\\/g, '/');
+  const r = slashPath(rel);
   if (!SCOPE_DIRS.some((d) => r.startsWith(d))) return null;
   if (/(^|\/)(tests?|fixtures|vendor|node_modules)\//.test(r)) return null;
   if (/\.c?js$/.test(r)) return /\.workflow\.js$/.test(r) || /\.test\.c?js$/.test(r) ? null : 'js';

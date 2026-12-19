@@ -80,6 +80,7 @@ const path = require('path');
 const C = require('../tools/coordination.js');
 const FS = require('../lib/free-slots.js');
 const { stateDir } = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js');
+const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
 
 const MAX_BLOCKS = 3;
 const TAG = 'coordination-fill-gate';
@@ -166,7 +167,7 @@ function main() {
   let payload = '';
   try { payload = fs.readFileSync(0, 'utf8'); } catch { payload = ''; }
   let event = null;
-  try { event = payload.trim() ? JSON.parse(payload) : {}; } catch { event = null; }
+  try { event = payload.trim() ? nativeEvent(JSON.parse(payload)) : {}; } catch { event = null; }
   const i = process.argv.indexOf('--memory-pct');
   const forced = i >= 0 ? Number(process.argv[i + 1]) : NaN;
   const readMemory = Number.isFinite(forced) ? () => ({ pct: forced, why: null }) : undefined;

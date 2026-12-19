@@ -119,7 +119,10 @@ if (process.env.TYCON_SESSION_GUARD === '0') process.exit(0);
 let raw = '';
 try { raw = fs.readFileSync(0, 'utf8'); } catch { process.exit(0); }
 let payload;
-try { payload = JSON.parse(raw); } catch { process.exit(0); }
+try { payload = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(JSON.parse(raw)); } catch (e) {
+  if (e && e.code === 'MODULE_NOT_FOUND') throw e;
+  process.exit(0);
+}
 if (!payload || typeof payload !== 'object') process.exit(0);
 
 const evento = payload.hook_event_name || 'PreToolUse';

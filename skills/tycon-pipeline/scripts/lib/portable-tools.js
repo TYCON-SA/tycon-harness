@@ -25,6 +25,7 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 /** El buscador de programas de cada sistema: `where` en Windows, `which` en el resto. */
 function whichCommand(platform = process.platform) {
@@ -195,7 +196,7 @@ function runCheckLaunch(cmdArgv, ctx = {}) {
   }
   // La ruta del guion sin extensión si está (no pasa por cmd.exe); si no, la del .cmd. Con barras `/`: Git Bash la
   // lee igual y no se confunde una `\` con un escape.
-  const target = (hit.shim || hit.script).replace(/\\/g, '/');
+  const target = slashPath(hit.shim || hit.script, 'win32');
   return { file: found.path, args: ['-c', 'exec "$0" "$@"', target, ...args], error: null };
 }
 
@@ -254,7 +255,7 @@ function execTool(bin, args = [], opts = {}, ctx = {}) {
  */
 function consolePath(p, platform = process.platform) {
   let s = String(p == null ? '' : p);
-  if (platform === 'win32') s = s.replace(/\\/g, '/');
+  if (platform === 'win32') s = slashPath(s, platform);
   return consoleArg(s);
 }
 

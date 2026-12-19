@@ -554,6 +554,23 @@ test('T20 Instalador_FrenoSinFormaSegura_LoDiceYNoLoRegistra @story-10.25 @ac-21
   }
 });
 
+// Mutación: no avisar, o avisar y cortar la instalación.
+test('Instalador_SinElBashDeGit_AvisaYSigue @story-10.25 @ac-19 — T-1463', (t) => {
+  const win = { platform: 'win32', env: { PATH: '' }, exists: () => false };
+  const said = mod.gitBashNotice(win);
+  assert.match(said, /^⚠ tycon: Git para Windows: no está/);
+  assert.match(said, /winget install/, 'dice cómo seguir');
+  assert.match(said, /La instalación sigue/);
+  // con el bash de Git, o fuera de Windows, no dice nada
+  assert.strictEqual(mod.gitBashNotice({ platform: 'win32', env: { CLAUDE_CODE_GIT_BASH_PATH: 'C:\\Git\\bin\\bash.exe' }, exists: () => true }), null);
+  assert.strictEqual(mod.gitBashNotice({ platform: 'darwin', env: {}, exists: () => false }), null);
+  // `--platform windows` desde otro sistema no mira esta máquina: instala y no avisa
+  const L = lab(t, { list: LIST_OF([H('Stop', '', '@tcg:s.js')]), files: ['@tcg:s.js'] });
+  const r = run(L, ['--platform', 'windows']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  if (!EN_WINDOWS) assert.doesNotMatch(r.stderr, /Git para Windows/);
+});
+
 // ── Casos del pase adversarial y de los revisores ─────────────────────────────
 test('W3W4 ApplyHooks_SettingsWithBom_IsRead_ModeKept_DuplicateTokenMatcherIsTheSame @story-8.115 @ac-6', (t) => {
   // un settings.json con BOM (válido en Windows) no hace caer al instalador entero; al escribir conserva los permisos

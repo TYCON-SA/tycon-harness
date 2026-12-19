@@ -22,6 +22,9 @@
 const os = require('os');
 const path = require('path');
 const sp = require('./shell-parse.js');
+const PIPELINE_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+const { nativePath } = require(path.join(PIPELINE_LIB, 'path-shape.js'));
+const rutas = () => require(path.join(PIPELINE_LIB, 'path-resolver.js'));
 
 const COMODIN = /[*?[]/;
 
@@ -123,7 +126,7 @@ function temporales(tmpdir) {
   if (tmpdir) base.push(path.resolve(tmpdir));
   return base;
 }
-const dentroDe = (p, dirs) => dirs.some((d) => p === d || p.startsWith(`${d.replace(/\/+$/, '')}/`));
+const dentroDe = (p, dirs) => dirs.some((d) => rutas().isInside(p, d));
 
 /** La forma de los `rm` leídos que hará pedir permiso, o null. `usaDeSustitucion`: si una palabra usa una variable armada con `$(…)`. */
 function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = false) {
@@ -138,7 +141,7 @@ function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = fal
       // lo que va entre comillas simples es literal: ni variables ni sustituciones
       const vivo = crudo.replace(/'[^']*'/g, '');
       if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
-      const ruta = sinComillas(crudo);
+      const ruta = nativePath(sinComillas(crudo));
       // un comodín sólo vale fuera de comillas
       // en el texto de un trap o un ssh, el `?` de `${T:?}` y el `[` de `${a[@]}` son de la variable, no comodines
       const sinLlaves = soloArmadas ? crudo.replace(/\$\{[^}]*\}/g, '$V') : crudo;

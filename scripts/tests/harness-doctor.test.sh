@@ -1013,7 +1013,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$T79_WLOG" "
 # (se nombra cada archivo, nunca su carpeta: el lector de dependencias de la validación cuenta entera una carpeta nombrada)
 t79_guard_into() {
   local f
-  for f in scripts/hooks/public-push-guard.js scripts/publishing/detector.js; do
+  for f in scripts/hooks/public-push-guard.js scripts/publishing/detector.js skills/tycon-pipeline/scripts/lib/path-shape.js skills/tycon-pipeline/scripts/lib/path-resolver.js; do
     mkdir -p "$(dirname "$1/$f")" && cp "$RAIZ/$f" "$1/$f" || return 1
   done
 }

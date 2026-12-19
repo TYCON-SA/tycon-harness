@@ -112,6 +112,7 @@ const SELLO = /\bfirma ([\w:.-]+) · sesi[oó]n ([\w-]+) · c[oó]digo [\w-]+/;
 const CODIGO_DEL_GUION = /\b(?:firma|permiso) [\w:.-]+ · sesi[oó]n [\w-]+ · c[oó]digo [\w-]+/;
 const NOMBRE = 'background-question-guard';
 
+const { nativeEvent, slashPath } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
 const stateDirOf = (home) => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
 
 function logError(home, message) {
@@ -497,8 +498,8 @@ function reglasQuePreguntan(administrada) {
  */
 function caeEnLaRegla(abs, patron, home) {
   let p;
-  if (patron.startsWith('//')) p = patron.slice(1);
-  else if (patron.startsWith('~/')) p = `${home.replace(/\\/g, '/').replace(/\/$/, '')}/${patron.slice(2)}`;
+  if (patron.startsWith('//')) p = slashPath(patron.slice(1));
+  else if (patron.startsWith('~/')) p = `${slashPath(home).replace(/\/$/, '')}/${patron.slice(2)}`;
   else return false;
   let re = '';
   for (let i = 0; i < p.length; i++) {
@@ -519,7 +520,7 @@ function decidirEdicion(d, { home, env, administrada }) {
   const ti = d.tool_input || {};
   const ruta = typeof ti.file_path === 'string' ? ti.file_path : (typeof ti.notebook_path === 'string' ? ti.notebook_path : '');
   if (!ruta) return null;
-  const abs = path.resolve(typeof d.cwd === 'string' ? d.cwd : process.cwd(), ruta).replace(/\\/g, '/');
+  const abs = slashPath(path.resolve(typeof d.cwd === 'string' ? d.cwd : process.cwd(), ruta));
   const regla = reglasQuePreguntan(administrada).find((p) => caeEnLaRegla(abs, p, home));
   if (!regla) return null;
   const sid = d.session_id;
@@ -595,6 +596,7 @@ if (require.main === module) {
     logError(os.homedir(), `la entrada del gancho no es JSON (${e.message})`);
     process.exit(0);
   }
+  d = nativeEvent(d);
   const r = decidir(d);
   if (r) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.reason } }));
   process.exit(0);

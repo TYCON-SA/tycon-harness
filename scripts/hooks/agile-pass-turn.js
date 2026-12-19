@@ -244,6 +244,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
 }
 
 // el módulo del turno, cargado cuando hay un pase que mirar: lo que no es pase sale antes, sin cargarlo
+const nativeEvent = (evento) => require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(evento);
 const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
 
 /**
@@ -362,6 +363,7 @@ function responder(ev, env, leer, modo = MODO) {
 function main() {
   let ev;
   try { ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return; }
+  ev = nativeEvent(ev);   // fuera del try: si la biblioteca falta, lo dice la red de arranque
   const home = os.homedir();
   const sid = ev.session_id || process.env.CLAUDE_CODE_SESSION_ID || null;
   const r = responder(ev, process.env, () => lectores(home, Date.now(), typeof ev.cwd === 'string' && ev.cwd ? ev.cwd : undefined, sid));

@@ -120,8 +120,9 @@ function porRemotoDeUnClonBorrado(m, repoPath) {
 function sameRepo(m, repoPath) {
   const repoReal = real(repoPath);
   if (path.isAbsolute(m.repoStr)) return real(m.repoStr) === repoReal || identidad(m.repoStr) === identidad(repoPath) || porRemotoDeUnClonBorrado(m, repoPath);
-  // separadores a «/» en los dos lados: con `path.sep` un relativo escrito con «/» nunca matcheaba en Windows
-  return repoReal.replace(/\\/g, '/').endsWith('/' + m.repoStr.replace(/[\\/]+$/, '').replace(/\\/g, '/'));
+  // las dos con «/»: con `path.sep` un relativo escrito con «/» nunca matcheaba en Windows
+  const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js'));
+  return slashPath(repoReal).endsWith('/' + slashPath(m.repoStr.replace(/[\\/]+$/, '')));
 }
 const sameSha = (a, b) => a.startsWith(b) || String(b).startsWith(a);
 

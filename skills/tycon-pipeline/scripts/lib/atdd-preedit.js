@@ -53,6 +53,7 @@
 const path = require('path');
 const { isTestPath, isImplPath, esMedicionNoDeclarada } = require('./atdd-order.js');
 const { homeCommand, pipelineRel } = require('./home-command.js');
+const R = require('./path-resolver.js');
 
 /**
  * ¿`file` está dentro de `root`? Comparación por segmento — `/repo-viejo` no cuenta como `/repo`.
@@ -61,11 +62,8 @@ const { homeCommand, pipelineRel } = require('./home-command.js');
  * real por una mayúscula. El costo teórico (dos dirs distintos solo por case en Linux) no existe en los
  * repos del equipo.
  */
-function isInside(root, file) {
-  if (!root || !file) return false;
-  const r = String(root).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const f = String(file).replace(/\\/g, '/').toLowerCase();
-  return f === r || f.startsWith(r + '/');
+function isInside(root, file, platform) {
+  return R.insideOf(root, { platform, ignoreCase: true })(file);
 }
 
 /**

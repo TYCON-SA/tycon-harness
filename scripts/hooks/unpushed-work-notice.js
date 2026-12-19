@@ -112,6 +112,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
+const { nativeEvent, nativeRecord } = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js');
 // Criterio ÚNICO de "repo del arnés", compartido con retro-pending.js y el portón de carril.
 // Copiado al sandbox del banco junto con el hook (setups).
 const { esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
@@ -214,7 +215,7 @@ function carrilDeSesion(sid) {
 }
 function ledgerFile(sid) { return path.join(STATE_DIR, `unpushed-commits-${String(sid).replace(/[/\\]/g, '_')}.jsonl`); }
 function readJsonl(file) {
-  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); }
+  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return nativeRecord(JSON.parse(l)); } catch { return null; } }).filter(Boolean); }
   catch { return []; }
 }
 
@@ -701,7 +702,7 @@ function main() {
   if (argv.includes('--scan')) return scanCli(argv); // el CLI ignora el kill-switch a propósito
   if (process.env.TYCON_UNPUSHED_NOTICE === '0') return;
   let event = {};
-  try { const s = fs.readFileSync(0, 'utf8'); event = s ? JSON.parse(s) : {}; } catch { event = {}; }
+  try { const s = fs.readFileSync(0, 'utf8'); event = s ? nativeEvent(JSON.parse(s)) : {}; } catch { event = {}; }
   const argMode = (argv.indexOf('--mode') >= 0) ? argv[argv.indexOf('--mode') + 1] : null;
   const evName = event.hook_event_name || '';
   const mode = argMode

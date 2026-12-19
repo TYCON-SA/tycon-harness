@@ -28,6 +28,7 @@ const ID = /^[\w-]+$/;
 
 function waivers() { return require(path.join(PIPELINE_LIB, 'critical-waivers.js')); }
 function tree() { return require(path.join(PIPELINE_LIB, 'installed-tree.js')); }
+function rutas() { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); }
 function stateDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).stateDir(home || os.homedir()); }
 function claudeDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).claudeDir(home || os.homedir()); }
 
@@ -180,10 +181,9 @@ function currentCoordinator({ home, stateDir, sessionId } = {}) {
   return { session };
 }
 
-function isInside(root, file) {
-  const r = String(root).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const f = String(file).replace(/\\/g, '/').toLowerCase();
-  return f === r || f.startsWith(`${r}/`);
+/** ¿`file` está adentro de `root`? Sin distinguir mayúsculas en ningún sistema. */
+function isInside(root, file, platform) {
+  return rutas().insideOf(root, { platform, ignoreCase: true })(file);
 }
 
 /** Las carpetas que siempre pasan: la del estado (las dos, la vigente y la de la casa propia) y la memoria de la herramienta. */
@@ -194,7 +194,7 @@ function siemprePasa(real, { home, stateDir }) {
   if (estados.some((d) => isInside(d, real) || isInside(t.realPath(d), real))) return true;
   const proyectos = t.realPath(path.join(claudeDirOf(home), 'projects'));
   if (!isInside(proyectos, real)) return false;
-  const partes = path.relative(proyectos, real).split(path.sep);
+  const partes = rutas().relativeInside(proyectos, real, process.platform, { ignoreCase: true }).split('/');
   return partes.length >= 2 && partes[1] === 'memory';
 }
 
@@ -336,4 +336,4 @@ function judge({ sessionId, files, home, stateDir, installedRoots, env = process
   return null;
 }
 
-module.exports = { currentCoordinator, insideRepo, refusal, judge, cuadroDelComando, FIRMA, MEMO };
+module.exports = { currentCoordinator, insideRepo, isInside, refusal, judge, cuadroDelComando, FIRMA, MEMO };
