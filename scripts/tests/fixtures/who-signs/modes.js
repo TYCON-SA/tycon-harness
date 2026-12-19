@@ -243,6 +243,13 @@ function casosDeLaDelegacion(esc) {
       casos.push({ id: `${firma} × ${modo} × propia`, modo, args: para(COORD, [firma]) });
       casos.push({ id: `${firma} × ${modo} × otra`, modo, args: para(OBRERA, [firma]) });
     }
+    // con la delegación del perfil a favor, para que se vean las reglas que niegan antes de preguntarle (el click, lo que
+    // es sólo del dueño, el cuadro de la CI): con el perfil de juguete casi todo sale negado por la delegación misma. La
+    // suspensión es lo único del modo que cambia la respuesta con la delegación inyectada
+    for (const modo of ['normal', 'suspended-by-profile', 'suspended-by-key']) {
+      casos.push({ id: `${firma} × ${modo} × propia × a favor`, modo, args: para(COORD, [firma], { delegacion: A_FAVOR }) });
+      casos.push({ id: `${firma} × ${modo} × otra × a favor`, modo, args: para(OBRERA, [firma], { delegacion: A_FAVOR }) });
+    }
   }
   const suelto = (id, modo, args, antes) => casos.push({ id: `suelto: ${id} × ${modo}`, modo, args, antes });
   const SRA = require(path.join(LIB, 'signed-record-approval.js'));
@@ -260,6 +267,9 @@ function casosDeLaDelegacion(esc) {
   suelto('par con una que pide el cuadro, a favor', 'delegated-confirmed', para(COORD, ['control-change', 'escape:TYCON_STATUS_GATE'], { delegacion: A_FAVOR }));
   suelto('par con una de sólo click, a favor', 'delegated-confirmed', para(COORD, ['adversarial-skip', 'escape:TYCON_STATUS_GATE'], { delegacion: A_FAVOR }));
   suelto('par en Windows, a favor', 'delegated-confirmed', para(COORD, comunes, { firmaGuion: null, delegacion: A_FAVOR, enWindows: true }));
+  // cada firma con su respuesta: la delegada es la de la primera
+  suelto('par, cada una con su respuesta', 'delegated-confirmed', para(COORD, comunes, { firmaGuion: null, delegacion: ({ firma }) => ({ ...A_FAVOR(), firma }) }));
+  suelto('par, cada una con su respuesta, al revés', 'delegated-confirmed', para(COORD, [...comunes].reverse(), { firmaGuion: null, delegacion: ({ firma }) => ({ ...A_FAVOR(), firma }) }));
 
   // el camino corto con su pedido entero
   const pedidos = { 'una ficha': {}, 'varias fichas': { reason: 'T-1; T-2; T-3: arreglo de juguete' }, 'sobre el tope': { maxFiles: 99 }, 'riesgo alto': { allowedFiles: ['scripts/ci/run-base-controls.sh'] },
@@ -282,6 +292,9 @@ function casosDeLaDelegacion(esc) {
 
   // lo que contesta la delegación
   suelto('pasar el tope, a favor', 'delegated-confirmed', para(OBRERA, ['adhoc-lane:sobre-cupo'], { delegacion: A_FAVOR }));
+  // con la suspensión, la regla del click no contesta antes: la que niega es la del tope
+  suelto('pasar el tope, a favor', 'suspended-by-profile', para(OBRERA, ['adhoc-lane:sobre-cupo'], { delegacion: A_FAVOR }));
+  suelto('pasar el tope, a favor, propia', 'suspended-by-profile', para(COORD, ['adhoc-lane:sobre-cupo'], { delegacion: A_FAVOR }));
   suelto('la delegación tira', 'delegated-confirmed', para(OBRERA, ['lost-run'], { delegacion: tira('la delegación se rompió') }));
   suelto('niega sin motivo', 'delegated-confirmed', para(OBRERA, ['lost-run'], { delegacion: () => ({ ok: false }) }));
   suelto('no contesta', 'delegated-confirmed', para(OBRERA, ['lost-run'], { delegacion: () => undefined }));
