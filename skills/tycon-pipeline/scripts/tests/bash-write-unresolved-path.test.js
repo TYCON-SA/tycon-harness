@@ -703,3 +703,222 @@ test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () 
     assert.strictEqual(r.stdout.trim(), 'leído', `${caso}: salida ${r.status} ${r.signal || ''} ${r.error ? r.error.code : ''} ${(r.stderr.match(/FATAL.*/) || [''])[0]}`);
   }
 });
+
+// ── La lectura doble ─────────────────────────────────────────────────────────────────────────────────────────────
+// El lector de variables lee cada variable dos veces: con su partidor propio, que sigue decidiendo, y con el lector
+// común (`leerComando`). Cada diferencia queda en `command-vars-dual.jsonl`, en la carpeta del estado; lo que decide el
+// freno no cambia nunca.
+
+const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
+const CV = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
+const SP = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'shell-parse.js'));
+const crypto = require('crypto');
+const { fakeHomeEnv, ponerCarpetaPersonal } = require('./lib/fake-home.js');
+const REGISTRO_DOBLE = 'command-vars-dual.jsonl';
+// un token con la forma de los de GitHub, armado en partes: no es de nadie
+const SECRETO = ['ghp', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('_');
+
+/** El lector común sin la segunda lectura (`priorReading`): las diferencias son las mismas con ella y sin ella. */
+const sinPrevia = (c, o) => { const r = SP.leerComando(c, o); delete r.priorReading; return r; };
+
+/** La lectura doble prendida hacia una carpeta del estado de prueba, con el comando del evento y un registro espía. */
+function prenderDoble({ comando, lector = sinPrevia, estado } = {}) {
+  const dir = estado || path.join(tmp('lectura-doble-'), 'estado');
+  fs.mkdirSync(dir, { recursive: true });
+  const fallas = [];
+  CV.activarLecturaDoble({ dir, registro: (e, rotulo) => fallas.push(`${rotulo || ''} ${(e && e.message) || e}`), comando, lector });
+  const archivo = path.join(dir, REGISTRO_DOBLE);
+  const renglones = () => (fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { dir, archivo, fallas, renglones };
+}
+
+/** Lo que devuelve el lector de variables con la lectura doble apagada: lo que tiene que seguir devolviendo prendida. */
+function sinDoble(fn) {
+  CV.activarLecturaDoble(null);
+  return fn();
+}
+
+const CASOS_QUE_DIFIEREN = [
+  // dos por la ruta sola: la asignación detrás de un `&&`, y la de una etapa de tubería con un secreto en el valor
+  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {} }), camino: 'ruta' },
+  { comando: `a | D=/x/${SECRETO}; cp f $D/y`, llamar: (c) => CV.expandirRuta(c, '$D/y', { env: {} }), camino: 'ruta' },
+  // uno con `alternativas` (lo pide destinosResueltos): el común no ve la rama en la que la asignación no corrió
+  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {}, alternativas: true, parcial: true }), camino: 'alternativas' },
+  // uno por `asignaciones` (lo usa el freno para los textos de las variables): el propio corta en la barra
+  { comando: 'F=~/Library/Mobile\\ Documents/x; cp f "$F"', llamar: (c) => CV.asignaciones(c), camino: 'asignacion' },
+];
+
+// 🔴 Falla con: una lectura doble que cambia lo que devuelve el lector, que anota textos que no son el comando del
+// evento, que repite renglones, que escribe un secreto o pasa del tope, que se prende al cargar el freno, o que escribe
+// sin el tapador de secretos.
+test('CommandVars_LecturaDoble_AnotaYNoDecide @story-10.32 @ac-15', () => {
+  const estado = path.join(tmp('lectura-doble-t16-'), 'estado');
+  try {
+    let doble = null;
+    for (const caso of CASOS_QUE_DIFIEREN) {
+      const antes = sinDoble(() => caso.llamar(caso.comando));
+      doble = prenderDoble({ comando: caso.comando, estado });
+      assert.deepStrictEqual(caso.llamar(caso.comando), antes, `${caso.camino}: lo que devuelve no cambia`);
+    }
+    // uno que coincide, uno repetido y una consulta sobre otro texto: no suman renglones
+    doble = prenderDoble({ comando: 'R=/a; cp f $R/y', estado });
+    CV.expandirRuta('R=/a; cp f $R/y', '$R/y', { env: {} });
+    doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando, estado });
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    CV.expandirRuta('cd x && R=/a; cp f $R/z', '$R/z', { env: {} });
+    // con `posibles` el valor viejo está en el conjunto del común: se compara y coincide
+    const comparadas = CV._interno.lecturaDoble().comparadas.posibles;
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {}, posibles: true });
+    assert.strictEqual(CV._interno.lecturaDoble().comparadas.posibles, comparadas + 1, 'con posibles también se compara');
+
+    const r = doble.renglones();
+    assert.deepStrictEqual(r.map((x) => x.camino).sort(), ['alternativas', 'asignacion', 'ruta', 'ruta'], JSON.stringify(r, null, 1));
+    for (const x of r) {
+      for (const k of ['fecha', 'camino', 'variable', 'sentencia', 'viejo', 'nuevo', 'forma', 'tipo']) assert.ok(k in x, `${k} en ${JSON.stringify(x)}`);
+      for (const k of ['sentencia', 'viejo', 'nuevo']) assert.ok(String(x[k]).length <= 200, `${k} recortado a 200`);
+      assert.ok(['otro-valor', 'nuevo-no-sabe', 'viejo-no-sabe', 'ramas-distintas'].includes(x.tipo), x.tipo);
+    }
+    assert.ok(!fs.readFileSync(doble.archivo, 'utf8').includes(SECRETO), 'el secreto sale tapado');
+    assert.strictEqual((fs.statSync(doble.archivo).mode & 0o777).toString(8), '600', 'sólo lo lee su dueño');
+    assert.deepStrictEqual(doble.fallas, []);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // al tope: un solo renglón `tope` y nada más
+  try {
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
+    const relleno = `${JSON.stringify({ relleno: 'x'.repeat(1000) })}\n`;
+    fs.writeFileSync(doble.archivo, relleno.repeat(Math.ceil((2 * 1024 * 1024) / relleno.length)), { mode: 0o600 });
+    const antes = doble.renglones().length;
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    prenderDoble({ comando: CASOS_QUE_DIFIEREN[1].comando, estado: doble.dir });
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[1].comando, '$D/y', { env: {} });
+    const nuevos = doble.renglones().slice(antes);
+    assert.strictEqual(nuevos.length, 1, JSON.stringify(nuevos));
+    assert.strictEqual(nuevos[0].tope, true);
+    assert.ok(nuevos[0].fecha);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // la carpeta del estado sin permiso de escritura: el veredicto no cambia y la falla queda anotada
+  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
+    const caso = CASOS_QUE_DIFIEREN[0];
+    const antes = sinDoble(() => caso.llamar(caso.comando));
+    const doble = prenderDoble({ comando: caso.comando });
+    fs.chmodSync(doble.dir, 0o500);
+    try {
+      assert.deepStrictEqual(caso.llamar(caso.comando), antes);
+      assert.ok(doble.fallas.length > 0, 'la falla de escritura queda anotada');
+      assert.ok(!fs.existsSync(doble.archivo));
+    } finally { fs.chmodSync(doble.dir, 0o700); CV.activarLecturaDoble(null); }
+  }
+
+  // sin activar: no se escribe nada
+  {
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
+    CV.activarLecturaDoble(null);
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    CV.asignaciones(CASOS_QUE_DIFIEREN[3].comando);
+    assert.ok(!fs.existsSync(doble.archivo));
+  }
+
+  // el freno cargado con `require` (como lo cargan otros ganchos, herramientas y pruebas) no la prende
+  {
+    const casa = tmp('lectura-doble-require-');
+    const volver = ponerCarpetaPersonal(casa);
+    try {
+      const freno = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+      freno.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: casa, tool_input: { command: CASOS_QUE_DIFIEREN[0].comando } }, { installedRoots: [] });
+      assert.strictEqual(CV._interno.lecturaDoble().prendida, false, 'cargar el freno no prende la lectura doble');
+      const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+      assert.ok(!fs.existsSync(path.join(TH.stateDir(casa), REGISTRO_DOBLE)));
+    } finally { volver(); }
+  }
+});
+
+/**
+ * Una copia del freno, sin `scripts/tools` (sin el tapador de secretos de command-replay.js). `conTapador` le suma las
+ * herramientas y los ganchos que el tapador carga.
+ */
+function copiaDelFreno(raiz, conTapador) {
+  const clon = path.join(raiz, conTapador ? 'con' : 'sin');
+  fs.cpSync(SCRIPTS, path.join(clon, 'skills', 'tycon-pipeline', 'scripts'), { recursive: true, filter: (s) => !/[\\/](?:tests|node_modules)$/.test(s) });
+  const partes = ['scripts/lib', 'scripts/setup/harness', ...(conTapador ? ['scripts/tools', 'scripts/hooks'] : [])];
+  for (const p of partes) fs.cpSync(path.join(RAIZ_ARNES, p), path.join(clon, p), { recursive: true });
+  return path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+}
+
+// 🔴 Falla con: escribir el renglón sin tapar cuando el tapador no está, o un freno que decide distinto por no tenerlo
+// (un `require` fallido de una pieza del arnés deja el freno frenando todo).
+test('CommandVars_LecturaDoble_SinTapador_NoEscribeYDecideIgual @story-10.32 @ac-15', () => {
+  const raiz = tmp('lectura-doble-tapador-');
+  const base = { ...process.env };
+  for (const k of Object.keys(base)) if (/^TYCON_|^CLAUDE_/.test(k)) delete base[k];
+  const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const correr = (freno) => {
+    const casa = tmp('lectura-doble-tapador-casa-');
+    const repo = tmp('lectura-doble-tapador-repo-');
+    const entrada = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: CASOS_QUE_DIFIEREN[1].comando } });
+    const r = spawnSync(process.execPath, [freno], { input: entrada, cwd: repo, encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...base, ...fakeHomeEnv(casa) } });
+    const estado = TH.stateDir(casa);
+    const leer = (n) => (fs.existsSync(path.join(estado, n)) ? fs.readFileSync(path.join(estado, n), 'utf8') : '');
+    return { salida: r.status, stderr: r.stderr || '', registro: leer(REGISTRO_DOBLE), fallas: leer('hook-errors.log') };
+  };
+  const sin = correr(copiaDelFreno(raiz, false));
+  const con = correr(copiaDelFreno(raiz, true));
+  assert.strictEqual(sin.registro, '', 'sin tapador no se escribe ningún renglón');
+  assert.match(sin.fallas, /tapador/, 'la falla queda anotada');
+  assert.ok(con.registro.split('\n').filter(Boolean).length >= 1, `con tapador sí anota: ${con.fallas}`);
+  assert.ok(!con.registro.includes(SECRETO), 'tapado');
+  assert.strictEqual(sin.salida, con.salida, 'el mismo veredicto');
+  assert.strictEqual(sin.stderr, con.stderr, 'el mismo texto');
+});
+
+// 🔴 Falla con: una huella que no es la del comando entero, una comparación que ignora la segunda lectura del lector
+// común (`priorReading`), o un lector común que tira y rompe lo que devuelve el lector propio.
+test('CommandVars_LecturaDoble_HuellaYLasDosLecturas @story-10.32 @ac-15', () => {
+  // un comando con un secreto y blancos al final, que deja dos diferencias: las dos con la huella del comando tal cual
+  const comando = `cd x && R=/a; a | D=/x/${SECRETO}; cp f $R/y $D/z   `;
+  const huella = crypto.createHash('sha256').update(comando, 'utf8').digest('hex');
+  try {
+    const doble = prenderDoble({ comando });
+    CV.expandirRuta(comando, '$R/y', { env: {} });
+    CV.expandirRuta(comando, '$D/z', { env: {} });
+    const r = doble.renglones();
+    assert.strictEqual(r.length, 2, JSON.stringify(r, null, 1));
+    for (const x of r) assert.strictEqual(x.huella, huella);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // el campo `priorReading`: ausente, en null, y una segunda lectura que dice «no sé» donde el resultado da un valor
+  const caso = CASOS_QUE_DIFIEREN[0];
+  const renglonesCon = (lector, comando = caso.comando) => {
+    try {
+      const doble = prenderDoble({ comando, lector });
+      CV.expandirRuta(comando, '$R/y', { env: {} });
+      return doble.renglones();
+    } finally { CV.activarLecturaDoble(null); }
+  };
+  const sinCampo = renglonesCon(sinPrevia);
+  assert.strictEqual(sinCampo.length, 1, JSON.stringify(sinCampo));
+  assert.strictEqual(sinCampo[0].nuevo, '/a', 'el valor de la variable en el lector común');
+  const enNull = renglonesCon((c, o) => ({ ...sinPrevia(c, o), priorReading: null }));
+  assert.deepStrictEqual(enNull.map((x) => x.nuevo), ['/a'], 'en null vale sólo el resultado');
+  // un comando en que las dos lecturas coinciden: con la segunda en «no sé», el común pasa a «no sé» y difiere
+  const coincide = 'R=/a; cp f $R/y';
+  assert.deepStrictEqual(renglonesCon(sinPrevia, coincide), [], 'sin la segunda lectura, coinciden');
+  const conNoSe = (c, o) => {
+    const r = sinPrevia(c, o);
+    const previa = sinPrevia(c, o);
+    for (const k of previa.comandos) if (/^__sonda_cv_/.test(String(k.programa))) k.palabras = [k.palabras[0], null];
+    return { ...r, priorReading: previa };
+  };
+  const r = renglonesCon(conNoSe, coincide);
+  assert.deepStrictEqual(r.map((x) => [x.viejo, x.nuevo, x.tipo]), [['/a', 'no sé', 'nuevo-no-sabe']], 'con la segunda lectura en «no sé», nuevo es «no sé»');
+
+  // un lector común que tira: ningún renglón, la falla anotada y lo mismo de siempre
+  const antes = sinDoble(() => caso.llamar(caso.comando));
+  try {
+    const doble = prenderDoble({ comando: caso.comando, lector: () => { throw new Error('lector común roto'); } });
+    assert.deepStrictEqual(caso.llamar(caso.comando), antes);
+    assert.deepStrictEqual(doble.renglones(), []);
+    assert.ok(doble.fallas.some((f) => /lector común roto/.test(f)), JSON.stringify(doble.fallas));
+  } finally { CV.activarLecturaDoble(null); }
+});

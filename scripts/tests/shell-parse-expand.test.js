@@ -20,9 +20,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const sp = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
 const { expandWord, splitWords, segmentos, tokens, parseSimpleCommand, commandVariables, changesShellOptions, ExpansionBudget } = sp;
@@ -39,20 +37,8 @@ const PALABRAS_T1 = [
   'q{x,y,}z', 'w{1..2}{,s}',
 ];
 
-function shellsDeReferencia() {
-  const out = [];
-  const existe = (p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } };
-  const zsh = spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8' }).stdout.trim();
-  out.push({ nombre: 'zsh -f', ok: !!zsh, correr: (w) => spawnSync(zsh, ['-f', '-c', `setopt noglob; print -rl -- ${w}`], { encoding: 'utf8' }) });
-  out.push({ nombre: 'zsh con las opciones del snapshot', ok: !!zsh,
-    correr: (w) => spawnSync(zsh, ['-f', '-c', `setopt noglob extendedglob kshglob globdots nobareglobqual; print -rl -- ${w}`], { encoding: 'utf8' }) });
-  out.push({ nombre: '/bin/bash', ok: existe('/bin/bash'), correr: (w) => spawnSync('/bin/bash', ['-c', `set -f; printf '%s\\n' ${w}`], { encoding: 'utf8' }) });
-  const bashPath = spawnSync('/bin/sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
-  if (bashPath && existe('/bin/bash') && fs.realpathSync(bashPath) !== fs.realpathSync('/bin/bash')) {
-    out.push({ nombre: `bash del PATH (${bashPath})`, ok: true, correr: (w) => spawnSync(bashPath, ['-c', `set -f; printf '%s\\n' ${w}`], { encoding: 'utf8' }) });
-  }
-  return out;
-}
+// los shells de referencia, compartidos con la prueba del lector de variables contra los shells de verdad
+const { shellsDeReferencia } = require('./lib/reference-shells.js');
 
 // La referencia son los shells de las Mac del equipo: zsh y el bash 3.2 de macOS, que es lo que el expansor modela. Donde
 // /bin/bash es otro (el agente Linux de la CI trae el 5.x, que lee distinto las llaves con paso y con ceros) no hay contra
