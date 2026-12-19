@@ -404,7 +404,39 @@ function lineasDelTermometro(tm) {
   return l;
 }
 
-/** El informe en markdown: los seis números, el termómetro (si se midió) y, abajo, la tabla de controles del mes. */
+/**
+ * La medida de la calidad al tocar del arnés en `raiz` (scripts/metrics/quality-on-touch.js), contra su línea de base:
+ * `{ filas, total }`, o `{ noMedido: motivo }` si no se pudo medir. Sin la base, las filas salen «sin base».
+ */
+function calidadDelArnes(raiz) {
+  try {
+    const q = require('./quality-on-touch.js');
+    const medida = q.medir(raiz);
+    let base;
+    try { base = q.leerBase(raiz); } catch { base = { medidas: {} }; }
+    return { filas: q.comparar(medida, base), total: medida.total };
+  } catch (e) { return { noMedido: String((e && e.message) || e) }; }
+}
+
+/** La sección «Calidad al tocar»: cada número con su base, su meta y su ficha, y el «cerrala» del que llegó a su meta. */
+function lineasDeCalidad(c) {
+  const l = ['## Calidad al tocar', '', 'Cuatro números del arnés medidos hoy (scripts/metrics/quality-on-touch.js), cada uno con su ficha, la línea de base que sólo baja y la meta con la que se cierra la ficha.', ''];
+  if (c.noMedido) { l.push(`- **Calidad al tocar: ${NO_MEDIDO}** (${c.noMedido}).`); return l; }
+  for (const f of c.filas) {
+    if (f.estado === 'noMedido') { l.push(`- **${f.ficha}: ${NO_MEDIDO}** (${f.motivo}).`); continue; }
+    const meta = f.meta === null || f.meta === undefined ? 'sin meta' : `meta ${f.meta}`;
+    const base = f.base === undefined ? 'sin base' : `base ${f.base}`;
+    let x = `- **${f.ficha}**: ${f.valor} (${base}, ${meta}).`;
+    if (f.estado === 'noComparado') x += ` No comparado: ${f.motivo}.`;
+    if (typeof f.meta === 'number' && f.valor <= f.meta) x += ` **${f.ficha} llegó a su meta: cerrala.**`;
+    l.push(x);
+  }
+  const t = c.total || {};
+  l.push(t.noMedido ? `- Bloques de código de navegador en todos los .js: ${NO_MEDIDO} (${t.noMedido}).` : `- Bloques de código de navegador en todos los .js (sin meta): ${t.valor}.`);
+  return l;
+}
+
+/** El informe en markdown: los seis números, el termómetro (si se midió), la calidad al tocar (si se pidió) y, abajo, la tabla de controles del mes. */
 function markdown({ mes, desde, hasta, ahora, n, tablaMd }) {
   const l = [`# Informe del arnés — ${mes}`, '',
     `Lo que atajó el arnés en esta máquina del ${desde} al ${hasta} (sin incluir ese día), en hora universal. Armado el ${ahora} sólo con los registros que ya existen: lleva cuentas y nombres, nunca un comando. Un registro que no está sale «${NO_MEDIDO}», nunca cero.`];
@@ -444,14 +476,18 @@ function markdown({ mes, desde, hasta, ahora, n, tablaMd }) {
   else l.push(`6. **Merges con su latido: ${m.total}, de los cuales ${m.conHistoria} con historia.**${aparte(m)}`);
 
   if (n.termometro) l.push('', ...lineasDelTermometro(n.termometro));
+  if (n.calidad) l.push('', ...lineasDeCalidad(n.calidad));
 
   // la tabla entra un nivel más abajo: su título pasa a ser una sección del informe
   l.push('', tablaMd.replace(/^#/gm, '##').trimEnd());
   return `${l.join('\n')}\n`;
 }
 
-/** El informe de un mes: `{ mes, desde, hasta, numeros, md }`, o `null` si `mes` no es un mes `AAAA-MM`. */
-function informe({ home = os.homedir(), mes, ahora = new Date().toISOString(), modelOf, clasificacion, repos = [] } = {}) {
+/**
+ * El informe de un mes: `{ mes, desde, hasta, numeros, md }`, o `null` si `mes` no es un mes `AAAA-MM`. `calidad` es la
+ * medida de `calidadDelArnes`: con ella sale su sección; sin ella no se mide.
+ */
+function informe({ home = os.homedir(), mes, ahora = new Date().toISOString(), modelOf, clasificacion, repos = [], calidad } = {}) {
   const periodo = periodoDe(mes);
   if (!periodo) return null;
   const { desde, hasta } = periodo;
@@ -461,13 +497,14 @@ function informe({ home = os.homedir(), mes, ahora = new Date().toISOString(), m
   const latidos = leerLatidos(path.join(dir, 'dashboard'), desde, hasta);
   const n = numeros({ t, bypass, latidos });
   n.termometro = termometro({ home, repos, desde, hasta });
+  if (calidad) n.calidad = calidad;
   return { mes, desde, hasta, numeros: n, md: markdown({ mes, desde, hasta, ahora, n, tablaMd: t.md }) };
 }
 
 /** Dónde queda el informe de un mes cuando no se pide otro lugar. */
 const destinoDe = (home, mes) => path.join(ct.stateDirOf(home), 'dashboard', `informe-${mes}.md`);
 
-module.exports = { periodoDe, leerLatidos, numeros, markdown, informe, destinoDe, leerArreglos, leerConsumo, claseDelPaso, termometro, BASE_AUDITORIA };
+module.exports = { periodoDe, leerLatidos, numeros, markdown, informe, destinoDe, leerArreglos, leerConsumo, claseDelPaso, termometro, BASE_AUDITORIA, calidadDelArnes, lineasDeCalidad };
 
 if (require.main === module) {
   const no = (m) => { process.stderr.write(`monthly-report: ${m}\n`); process.exit(2); };
@@ -489,7 +526,8 @@ if (require.main === module) {
   const home = opt.home || os.homedir();
   try { if (!fs.statSync(home).isDirectory()) throw Object.assign(new Error('no es una carpeta'), { code: 'ENOTDIR' }); } catch (e) { no(`--home no es una carpeta que pueda leer (${e.code || e.message})`); }
 
-  const r = informe({ home, mes: opt.month, repos: opt.repos });
+  // la calidad al tocar del arnés donde vive este guion, no de los --repo (ésos son los repos de los commits del termómetro)
+  const r = informe({ home, mes: opt.month, repos: opt.repos, calidad: calidadDelArnes(path.join(__dirname, '..', '..')) });
   if (opt.out === '-') process.stdout.write(r.md);
   else {
     const destino = opt.out || destinoDe(home, opt.month);
