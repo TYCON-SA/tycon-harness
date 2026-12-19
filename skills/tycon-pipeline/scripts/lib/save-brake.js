@@ -2333,10 +2333,10 @@ function riesgoQueSale(c, guardaAntes = {}) {
   if (listas.some((l) => !l)) return { repo: raiz, archivo: null, motivo: 'git no dijo qué guarda el comando antes de que salga' };
   const archivos = listas.flat();
   if (!archivos.length) return null;
-  // lo que sale está todo commiteado (lo que el comando guarda antes no suma archivos): la copia exacta de una plantilla
-  // oficial se mide en esos commits. Si el comando guarda algo antes, ese contenido no está en un commit que medir y
-  // cuenta como siempre
-  const salida = listas.slice(1).every((l) => !l.length) ? commitsQueSalen(rango) : null;
+  // la copia exacta de una plantilla oficial se mide en los commits que ya existen, y sólo si el comando no guarda nada
+  // antes de que salga: lo que guarda (un commit, un `add`, una rama que trae) no está en un commit que medir al decidir
+  const guarda = guardaAntes.preparado || guardaAntes.cambiado || guardaAntes.sinSeguir || rutas.length || (guardaAntes.refs || []).length;
+  const salida = guarda ? null : commitsQueSalen(rango);
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto', salida });
   return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
