@@ -7,8 +7,8 @@
  * distintas son dos trabajos; la misma copia escrita de tres formas en Windows (`D:\a`, `D:/a`, `/d/a`) es uno.
  *
  * `trabajoDe(carpeta)` devuelve `{ clave, repo, rama }`, o `{ problema }` cuando se sabe que no hay trabajo (no es un
- * repo, o la copia está en un commit suelto sin la rama de la corrida anotada), o `{ problema, noMedido: true }` cuando
- * git no contestó: no saber nunca se confunde con no haber.
+ * repo, con `fuera: true`; o la copia está en un commit suelto sin la rama de la corrida anotada), o
+ * `{ problema, noMedido: true }` cuando git no contestó: no saber nunca se confunde con no haber.
  */
 
 const crypto = require('crypto');
@@ -94,7 +94,7 @@ function trabajoDe(carpeta, { plataforma = process.platform, git = gitDeVerdad }
   const dir = plataforma === 'win32' ? rutaDeWindows(carpeta) : String(carpeta);
   const principal = checkoutPrincipal(dir, git);
   if (principal.noMedido) return { problema: `git no contestó al leer el repo de ${carpeta} (${principal.motivo})`, noMedido: true };
-  if (principal.fuera) return { problema: `${carpeta} no está dentro de un repo con una copia de trabajo` };
+  if (principal.fuera) return { problema: `${carpeta} no está dentro de un repo con una copia de trabajo`, fuera: true };
   const rama = ramaDeLaCopia(dir, git);
   if (rama.noMedido) return { problema: `git no contestó al leer la rama de ${carpeta} (${rama.motivo})`, noMedido: true };
   if (rama.suelta) return { problema: `${carpeta} está en un commit suelto, sin rama: un trabajo necesita una rama (o la rama de la corrida anotada en ${RAMA_DE_LA_CORRIDA})` };
