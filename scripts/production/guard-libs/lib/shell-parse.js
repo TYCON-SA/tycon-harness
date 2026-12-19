@@ -2990,6 +2990,8 @@ const DECLARAN = new Set(['declare', 'local', 'typeset']);
 // los que vuelven palabras o comandos lo que leen por la entrada. `done`, `fi`, `esac` y `}`: el bucle, el `if` o el
 // grupo que lee con un `read` adentro; `exec`: el descriptor que abre lo lee después un `read -u`
 const CONVIERTEN_LA_ENTRADA = new Set(['xargs', 'parallel', 'read', 'mapfile', 'readarray', 'done', 'fi', 'esac', '}', 'exec', 'bash', 'sh', 'zsh', 'dash', 'ksh', 'source', '.', 'eval']);
+// los que, dentro de una sustitución, imprimen lo que leen de los archivos que nombran: eso vuelve como palabras
+const LEEN_EN_UNA_SUSTITUCION = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'cut', 'sort', 'uniq', 'tac', 'nl', 'paste']);
 // los que leen de un descriptor dado por opción (`read -u $fd`)
 const LEEN_DE_UN_DESCRIPTOR = new Set(['read', 'mapfile', 'readarray']);
 // las palabras de control y los envoltorios que pueden ir delante del programa que recibe una tubería
@@ -3148,8 +3150,10 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
       }
     }
   }
-  // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera
-  if (prog === 'cat' && via === 'sustitucion' && !haciaTuberia) {
+  // `$(cat f)`: lo que imprime el `cat` de una sustitución se vuelve palabras del comando de afuera; lo mismo con un
+  // filtro que lee el archivo (`$(head -1 f)`, `$(grep x f)`, `$(sed -n 1p f)`). Su patrón o el número de una opción
+  // también se toman por nombres: sólo cuentan si coinciden con un archivo escrito en el mismo comando
+  if (LEEN_EN_UNA_SUSTITUCION.has(prog) && via === 'sustitucion' && !haciaTuberia) {
     for (const raw of parsed.words.slice(n + 1)) if (!String(raw).startsWith('-') && !MARCA_DE_HEREDOC.test(raw)) lee(raw, tramo);
     for (const t of porLaEntrada) lee(t, tramo);
   }
@@ -3165,12 +3169,53 @@ function formasDelComando(seg, parsed, palabras, { via, est, haciaTuberia, recib
   if (prog !== null) est.programasLeidos.push({ programa: prog, tramo });
 }
 
+/**
+ * Lo que entra por un heredoc, como lo arma el shell. Con comillas en la palabra (`<<'EOF'`) el cuerpo es texto tal
+ * cual. Sin comillas el shell expande `$X`, `${X}`, `$(…)`, `$1` y las comillas invertidas: una variable que el comando
+ * define o del entorno conocido se reemplaza; cualquier otra cosa deja el texto sin saber (`texto: null`, con el cuerpo
+ * como `parcial`), igual que `bash -c "… $D …"` o `echo "… $D …" > s.sh`.
+ */
+function cuerpoDelHeredoc(h, est) {
+  const c = h.cuerpo;
+  if (h.comillas || !/[$`]/.test(c)) return { texto: c, heredoc: true };
+  const valor = (nombre) => {
+    const vars = est.ctx.vars || {};
+    if (Object.prototype.hasOwnProperty.call(est.ctx.arrays || {}, nombre)) return null;
+    if (Object.prototype.hasOwnProperty.call(vars, nombre)) {
+      const v = Array.isArray(vars[nombre]) ? (vars[nombre].length === 1 ? vars[nombre][0] : null) : vars[nombre];
+      if (typeof v !== 'string' || v === SIN_RESOLVER || v.includes(DESCONOCIDO)) return null;
+      return v.replace(/\\(.)/g, '$1');
+    }
+    const env = est.ctx.env || {};
+    return Object.prototype.hasOwnProperty.call(env, nombre) && typeof env[nombre] === 'string' ? env[nombre] : null;
+  };
+  let sabe = true;
+  const texto = c.replace(/\\([$`\\])|`|\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)|([^\s"']))?/g, (m, esc, n1, n2, otro) => {
+    if (esc) return esc;
+    if (m === '`' || otro !== undefined) { sabe = false; return m; }
+    if (m === '$') return m;
+    const v = valor(n1 || n2);
+    if (v === null) { sabe = false; return m; }
+    return v;
+  });
+  return sabe ? { texto, heredoc: true } : { texto: null, parcial: c, heredoc: true };
+}
+
 /** Las formas que se ven cruzando el comando entero: la llamada a una función suya, y el archivo que escribe y lee. */
 function formasDelCruce(est) {
   for (const p of est.programasLeidos) if (est.funciones.has(p.programa)) anotarForma(est, 'funcion', p.tramo);
   // (sin ruta resuelta se comparan los nombres como están escritos, sin sus comillas: `> "$T"` y `< $T` son el mismo)
+  // Si a un lado le falta la ruta (detrás de un `cd x;`, que puede fallar, la carpeta no se sabe) se compara el último
+  // tramo del nombre: `> l` y `< /tmp/l` son el mismo archivo si el `cd` llegó (del lado seguro)
   const limpio = (x) => String(x).replace(/['"]/g, '');
-  const igual = (a, b) => (a.ruta && b.ruta ? a.ruta.toLowerCase() === b.ruta.toLowerCase() : !!a.nombre && !!b.nombre && limpio(a.nombre) === limpio(b.nombre));
+  const ultimo = (x) => limpio(x).replace(/\/+$/, '').split('/').pop();
+  const igual = (a, b) => {
+    if (a.ruta && b.ruta) return a.ruta.toLowerCase() === b.ruta.toLowerCase();
+    const x = a.ruta || a.nombre;
+    const y = b.ruta || b.nombre;
+    if (!x || !y) return false;
+    return limpio(x) === limpio(y) || (!!ultimo(x) && ultimo(x) === ultimo(y));
+  };
   for (const l of est.lecturasDeArchivo) {
     if (est.escrituras.some((e) => igual(e, l.lugar))) anotarForma(est, 'archivo-intermedio', l.tramo);
   }
@@ -3691,7 +3736,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   const heredoc = suyos.length ? suyos[suyos.length - 1] : null;
   for (const h of suyos.slice(0, -1)) est.textos.push(h.cuerpo);
   let alEntrar = entrada;
-  if (heredoc) alEntrar = { texto: heredoc.cuerpo, heredoc: true };
+  if (heredoc) alEntrar = cuerpoDelHeredoc(heredoc, est);
   for (const r of parsed.redirections) {
     if (r.target === null) continue;
     if (r.op === '<<<') {

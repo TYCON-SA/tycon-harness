@@ -1805,6 +1805,14 @@ caso('T13 GuardLibs_LectorComunCambiado_KeepDeSieteDias @story-10.32 @ac-12', ()
   const enTres = new Date(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10);
   igual(cli('keep', LECTOR, '--reason', '--until', enTres).status, 2, 'keep con --reason seguido de otra opción');
   if (entrada().keep) throw new Error('keep con otra opción como motivo anotó una espera');
+  // (un valor vacío, o una opción que el comando no conoce, tampoco caen callados al valor de por defecto)
+  igual(cli('keep', LECTOR, '--reason', 'x', '--until', '').status, 2, 'keep con --until vacío');
+  igual(cli('keep', LECTOR, '--reason', 'x', '--untill', enTres).status, 2, 'keep con una opción mal escrita');
+  if (entrada().keep) throw new Error('keep con un --until vacío o una opción mal escrita anotó una espera');
+  // la forma con igual vale lo mismo que la de dos palabras: la espera queda hasta esa fecha
+  igual(cli('keep', LECTOR, '--reason', 'x', `--until=${enTres}`).status, 0, 'keep con --until=FECHA');
+  igual(entrada().keep && entrada().keep.until, enTres, 'la espera de --until=FECHA');
+  conKeep(null);
   const hoy = new Date().toISOString().slice(0, 10);
   // (el motivo lleva comillas y una llave: lo escrito lo conserva tal cual)
   igual(cli('keep', LECTOR, '--reason', 'una "semana" } más').status, 0, 'keep con --reason');

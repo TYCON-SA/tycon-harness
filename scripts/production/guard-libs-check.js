@@ -40,11 +40,13 @@ const crypto = require('crypto');
 const ARGS = process.argv.slice(2);
 // el valor de una opción: la palabra siguiente. Una opción escrita sin su valor (al final, o seguida de otra opción:
 // `--reason --repo x`) es un error a la vista, no un valor ni el de por defecto
+// (la forma con igual, `--until=AAAA-MM-DD`, vale lo mismo; un valor vacío, `--until ""`, también es un error)
 const valueOf = (flag) => {
+  const conIgual = ARGS.find((a) => a.startsWith(`${flag}=`));
   const i = ARGS.indexOf(flag);
-  if (i < 0) return null;
-  const v = ARGS[i + 1];
-  if (v === undefined || v.startsWith('--')) {
+  if (i < 0 && conIgual === undefined) return null;
+  const v = conIgual !== undefined ? conIgual.slice(flag.length + 1) : ARGS[i + 1];
+  if (v === undefined || v.startsWith('--') || !v.trim()) {
     process.stderr.write(`guard-libs-check: ${flag} va sin su valor\n`);
     process.exit(2);
   }
@@ -355,6 +357,10 @@ function decide(action, { which = POSITIONAL[1], reason = valueOf('--reason'), u
 }
 
 if (require.main === module) {
+  // una opción que el comando no conoce (`--untill`) es un error a la vista, no se ignora
+  for (const a of ARGS) {
+    if (a.startsWith('--') && !['--all', '--json'].includes(a) && !['--repo', '--reason', '--until'].some((f) => a === f || a.startsWith(`${f}=`))) die(`no conozco la opción ${a}`, 2);
+  }
   const command = POSITIONAL[0] || 'check';
   if (command === 'refresh' || command === 'keep') decide(command);
   else if (command === 'check') check();
