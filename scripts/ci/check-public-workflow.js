@@ -249,16 +249,15 @@ const SHFMT_STEP = [
 // shellcheck con su versión, el binario de la página de versiones del proyecto fijado por su suma, y la imagen de bash
 // 3.2 por su huella, sin token: en la parte `checks` (el paso shell) y en las de suites (la prueba de shell-check, que sin ellos
 // deja sus casos pendientes). Las dos bajan con tres intentos, como shfmt y por lo mismo: el paso corre antes del
-// public-ci.sh de la base. bash 3.2 sigue en Docker Hub, anotado en la línea de base de las imágenes de la CI: tiene
-// copia en public.ecr.aws con la misma huella, pero el public-ci.sh de la base la pide por su nombre de Docker Hub y
-// sin bajarla; se muda en el pedido siguiente, cuando la base ya acepte las dos (T-1706)
+// public-ci.sh de la base. bash 3.2 baja de su copia en public.ecr.aws, con la misma huella que la de Docker Hub
+// (T-1706)
 const SHELL_TOOLS_STEP = [
   '      - name: Shellcheck y bash 3.2, con las versiones fijas',
   '        if: matrix.part == \'checks\' || startsWith(matrix.part, \'suites-\')',
   '        run: |',
   '          mkdir -p "${RUNNER_TEMP}/shellcheck"',
   '          for intento in 1 2 3; do',
-  '            curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.tar.xz" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" && docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break',
+  '            curl -fsSL --max-time 120 -o "${RUNNER_TEMP}/shellcheck.tar.xz" "${GITHUB_SERVER_URL}/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" && docker pull public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 && break',
   '            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shellcheck ni la imagen de bash 3.2"; exit 1; fi',
   '            sleep $((intento * 20))',
   '          done',

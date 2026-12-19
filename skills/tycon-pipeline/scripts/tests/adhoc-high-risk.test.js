@@ -1813,6 +1813,26 @@ test('T77 OtraSesionCommiteaLoRevisadoEnElSegundoRepo_NoVenceLasConstancias (T-1
   assert.ok(vence(save()), 'otro contenido en el segundo repo vence');
 });
 
+// 🔴 Falla con: las constancias de revisores y pase y la carpeta del pase eran de la sesión; retomada con otro número, el
+// freno de guardar pedía los revisores y el pase de nuevo sobre la misma punta (@story-10.34 T12)
+test('SelloDelPase_SobreviveAlCambioDeSesion (@story-10.34 @ac-9 T12)', () => {
+  const c = carrilSellado('t1034-12', 's1034s1');
+  fs.mkdirSync(path.join(c.state, 'adhoc', 's1034s1-pase'));
+  fs.writeFileSync(path.join(c.state, 'adhoc', 's1034s1-pase', 'veredicto.json'), '{"confirmados":0}');
+  const antes = leerCarril(c.state, 's1034s1');
+  // la sesión se retoma con otro número, sin tocar la rama
+  assert.ok(require('../../../../scripts/lib/resumed-sessions.js').anotarRetomada(c.state, { de: 's1034s1', a: 's1034s2' }).ok);
+  const d = guardar(c.dir, 's1034s2', c.home);
+  assert.ok(guarda(d), JSON.stringify(d));
+  const ahora = leerCarril(c.state, 's1034s2');
+  assert.strictEqual(ahora.adoptedFrom, 's1034s1');
+  assert.deepStrictEqual([ahora.revisores, ahora.pase], [antes.revisores, antes.pase], 'las constancias pasan tal cual');
+  assert.ok(fs.existsSync(path.join(c.state, 'adhoc', 's1034s2-pase', 'veredicto.json')), 'la carpeta del pase se mudó');
+  // lo que se nombra por el carril sigue con la sesión que lo abrió
+  assert.strictEqual(require('../lib/adhoc-take.js').sesionQueAbrio(ahora, 's1034s2'), 's1034s1');
+  assert.strictEqual(require('../lib/adhoc-take.js').sesionQueAbrio(antes, 's1034s1'), 's1034s1');
+});
+
 // ── T80-T86: la copia exacta de una plantilla oficial al empujar (T-1731) ────────────────────────────────────────────
 
 const PLANTILLA = '#!/bin/sh\n# gancho de historias de prueba\nnode scripts/check.js || exit 1\n';
