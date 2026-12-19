@@ -2234,7 +2234,7 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
     if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
     // lo que el comando guarda antes cuenta en el repo donde lo guarda: el `add` de otro repo no suma nada a éste (T-1466)
-    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir)))); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
+    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir))), { soloEmpuja }); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
     // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
     // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
@@ -2305,7 +2305,7 @@ function loQueGuardaAntes(gits) {
   }
   return g0;
 }
-function riesgoQueSale(c, guardaAntes = {}) {
+function riesgoQueSale(c, guardaAntes = {}, { soloEmpuja = false } = {}) {
   const raiz = RAIZ(c.dir);
   // una carpeta que no es un repo no manda nada; la que no se sabe, no se mide
   if (!raiz) { if (c.dir) return null; return { archivo: null, motivo: 'no sé en qué repo corre' }; }
@@ -2333,10 +2333,11 @@ function riesgoQueSale(c, guardaAntes = {}) {
   if (listas.some((l) => !l)) return { repo: raiz, archivo: null, motivo: 'git no dijo qué guarda el comando antes de que salga' };
   const archivos = listas.flat();
   if (!archivos.length) return null;
-  // la copia exacta de una plantilla oficial se mide en los commits que ya existen, y sólo si el comando no guarda nada
-  // antes de que salga: lo que guarda (un commit, un `add`, una rama que trae) no está en un commit que medir al decidir
+  // la copia exacta de una plantilla oficial se mide en los commits que ya existen, y sólo si el comando no hace otra cosa
+  // que empujar o pedir: lo que hace antes (un commit, un `add`, una rama que trae, cualquier otro programa) puede cambiar
+  // lo que sale después de medirlo
   const guarda = guardaAntes.preparado || guardaAntes.cambiado || guardaAntes.sinSeguir || rutas.length || (guardaAntes.refs || []).length;
-  const salida = guarda ? null : commitsQueSalen(rango);
+  const salida = soloEmpuja && !guarda ? commitsQueSalen(rango) : null;
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto', salida });
   return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }

@@ -2027,3 +2027,58 @@ test('T86 CopiaOficial_ReemplazaOBorraUnGancho_Frena (T-1731)', () => {
   commitear(m.d, 'sin gancho');
   assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'borra el gancho');
 });
+
+// 🔴 Falla con: un comando que hace otra cosa antes de empujar (trae commits, los rehace o corre otro programa) y deja
+// salir la copia medida antes de ese paso (revisión de seguridad del carril).
+test('T88 CopiaOficial_ComandoQueHaceOtraCosaAntes_Frena (T-1731)', () => {
+  for (const antes of ['git pull -q origin main', 'git am -q cambio.patch', 'git revert --no-edit HEAD', './paso.sh', 'git stash pop']) {
+    const m = altaDeProducto('t88-');
+    commitearGancho(m.d, PLANTILLA);
+    assert.match((empujar(m, `${antes} && git push origin alta`) || {}).texto || '', NO_SALE_GANCHO, antes);
+  }
+});
+
+// 🔴 Falla con: un rango armado con una opción en lugar de una revisión, un rango vacío o uno más largo que el tope que
+// se recorren como si fueran lo que sale, o un merge con un padre que trae otro gancho (revisión de pruebas del carril).
+test('T89 CopiaOficial_RangosYMerges_Frenan (T-1731)', () => {
+  let m = altaDeProducto('t89-');
+  commitearGancho(m.d, PLANTILLA);
+  for (const [nombre, salida] of [['una opción', { incluye: ['--all'], excluye: [] }], ['vacío', { incluye: ['HEAD'], excluye: ['HEAD'] }]]) {
+    const x = riskPaths.riesgoDeArchivos([GANCHO], { repo: m.d, carril: 'corto', salida: { ...salida, arnes: m.arnes } });
+    assert.deepStrictEqual([x.value, x.rule], [true, 'porton-instalador-migracion'], nombre);
+  }
+  // más commits que el tope después de la copia: no se recorren
+  for (let i = 0; i < 200; i++) git(m.d, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '--allow-empty', '-qm', `vacío ${i}`);
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'más commits que el tope');
+  // un merge cuyo otro padre, ya en el remoto, trae otro gancho
+  m = altaDeProducto('t89b-');
+  git(m.d, 'switch', '-qc', 'otra', 'main');
+  commitearGancho(m.d, '#!/bin/sh\nnode scripts/propio.js || exit 1\n');
+  git(m.d, 'push', '-q', 'origin', 'otra');
+  git(m.d, 'switch', '-q', 'alta');
+  commitearGancho(m.d, PLANTILLA);
+  git(m.d, '-c', 'user.email=a@b', '-c', 'user.name=a', 'merge', '-q', '-s', 'ours', '--no-edit', 'otra');
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'merge con otro gancho');
+});
+
+// 🔴 Falla con: dos paquetes con la plantilla, uno alterado, en que la copia del alterado sale; o un sello con ids de 64
+// caracteres que no se acepta (revisión de pruebas del carril).
+test('T90 CopiaOficial_DosPaquetesYSelloSha256 (T-1731)', () => {
+  const m = altaDeProducto('t90-');
+  const otro = REL_PLANTILLA.replace('equipo-juguete', 'otro-paquete');
+  const bueno = `${PLANTILLA}# del otro paquete\n`;
+  escribir(m.arnes, otro, bueno);
+  const sello = JSON.parse(fs.readFileSync(path.join(m.arnes, '.tycon-team.json'), 'utf8'));
+  const bytes = Buffer.from(bueno);
+  const sha256 = require('crypto').createHash('sha256').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+  sello.files.push({ path: otro, mode: '100644', blob: sha256 });
+  fs.writeFileSync(path.join(m.arnes, '.tycon-team.json'), JSON.stringify(sello));
+  // el primer paquete, alterado: su copia frena; la del otro, verificada con su id de 64 caracteres, sale
+  fs.appendFileSync(path.join(m.arnes, REL_PLANTILLA), '# alterada\n');
+  commitearGancho(m.d, fs.readFileSync(path.join(m.arnes, REL_PLANTILLA), 'utf8'));
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'la del paquete alterado');
+  const limpio = { ...altaDeProducto('t90b-'), arnes: m.arnes };
+  commitearGancho(limpio.d, bueno);
+  const r = empujar(limpio);
+  assert.ok(sale(r), JSON.stringify(r));
+});
