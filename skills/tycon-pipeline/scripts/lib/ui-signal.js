@@ -39,6 +39,11 @@
  *      id `E2E-n` que encabeza una línea (sola, tras una viñeta o tras «Escenario») o es fila de una tabla bajo un título
  *      de pruebas (o fuera de todo título). Un `E2E-n` citado a mitad de una frase, en el frontmatter o en una tabla
  *      bajo otro título (dependencias, trazabilidad) puede ser de otra story, y no cuenta.
+ *      Se mira SÓLO el cuerpo, en todos los que llaman (si pasan la story entera, el encabezado se saca): una prueba de
+ *      navegador que ya existe, listada en `files_to_modify` de una story de backend, no la vuelve de pantalla. Esa baja
+ *      tampoco es muda (`dropReason: 'navegador'`). Una que la story CREA (`files_to_create`, bajo una carpeta `e2e/`)
+ *      sí cuenta, como lista: es un escenario suyo. Medido sobre 1.653 stories: las 58 que crean una ya contaban por
+ *      otra señal, y mirar sólo el cuerpo cambia una sola, la de backend que modificaba una prueba existente.
  *
  * Por qué la prosa queda de respaldo: una story de backend con sólo `.cs` en sus listas y una ruta HTTP
  * terminada en `/frontend` en el `driver` quedaría como de pantalla, y la guía del tester la bloquearía sin
@@ -97,6 +102,8 @@ const STRUCT_KEY_RE = /^(repo|repos|target_repo|target_repos|tags|stack|layer|co
 // `filesystem` no cuente.
 const FILE_LIST_KEY_RE = /^[Ff][Ii][Ll][Ee][Ss](?:[_-]|$)|^[Ff]iles[A-Z]/;
 const TOUCH_LIST_KEY_RE = /^files(?:[_-]?to[_-]?(?:create|modify))?$/i;
+const CREATE_LIST_KEY_RE = /^files[_-]?to[_-]?create$/i;
+const E2E_DIR_RE = /(^|\/)e2e\//i;
 const BATCH_KEY_RE = /^(pipelines|tandas)$/i;
 const DOC_FILE_RE = /\.(md|txt)$/i;
 const PAGE_DIR_RE = /(^|\/)src\/(app|pages|content)\//i;
@@ -109,6 +116,25 @@ function fmOf(content) {
   const parts = String(content).split(/^---\s*$/m);
   return parts.length >= 3 ? parts[1] : '';
 }
+
+const sinFinDeLinea = (t) => String(t).replace(/\r/g, '').trim();
+/**
+ * El cuerpo sin el encabezado. Los que llaman pasan a veces la story entera en el lugar del cuerpo: si empieza con un
+ * bloque `---` … `---` igual al frontmatter que pasaron, ese bloque se saca, para que la regla 5 no lea el encabezado
+ * (una prueba de navegador listada en `files_to_modify` no es un escenario de esta story). Un cuerpo que no empieza así
+ * queda entero.
+ */
+function bodyWithoutFm(body, fm) {
+  const s = String(body || '');
+  const open = s.match(/^﻿?[ \t]*---[ \t]*\r?\n/);
+  if (!open) return s;
+  const close = /^---[ \t]*\r?$/m.exec(s.slice(open[0].length));
+  if (!close) return s;
+  const bloque = s.slice(open[0].length, open[0].length + close.index);
+  return sinFinDeLinea(bloque) === sinFinDeLinea(fm) ? s.slice(open[0].length + close.index + close[0].length) : s;
+}
+/** ¿El texto trae una señal de escenario de navegador (regla 5)? */
+const browserScenario = (t) => UI_BODY_RE.test(t) || UI_BODY_LINE_RE.test(t) || UI_BODY_ROW_RE.test(testSections(t));
 
 /** Corta el comentario YAML (` #…`) sólo FUERA de comillas: en «"Api/X.cs (AC #2)"» el `#` es texto. */
 function noComment(t) {
@@ -242,7 +268,8 @@ function entriesUnder(lines, keyRe) {
  *   - `signal`: 'extension' | 'lista' | 'campo' | 'tanda' | 'prosa' | 'cuerpo' | null.
  *   - `proseDropped`: true cuando NO es de pantalla pero la prosa sola sí la tomaría (la palabra
  *     del frente o un nombre declarado aparecen en el frontmatter, fuera de lo que manda). Es la «baja».
- *   - `dropReason`: 'documentos' (la mención está en documentos de las listas) o 'prosa'.
+ *   - `dropReason`: 'documentos' (la mención está en documentos de las listas), 'prosa' o 'navegador' (la única
+ *     señal era una prueba de navegador nombrada en el encabezado).
  */
 /** ¿El texto nombra el frente? La palabra genérica o un nombre declarado por el repo (se leen una sola vez). */
 function frontHit(f, repoRoot) {
@@ -286,14 +313,22 @@ function uiSignalParts(fm, body, repoRoot) {
     && (hit(noComment(l.text)) || l.chain.some((k) => !BATCH_KEY_RE.test(k) && hit(k))))) {
     return verdict('tanda');
   }
+  // Una prueba de navegador que la story CREA es un escenario suyo: cuenta. Una que ya existe y sólo se modifica, no.
+  if (entriesUnder(lines, CREATE_LIST_KEY_RE).some((e) => pathsOf(e).some((p) => E2E_DIR_RE.test(p) && !cannotBeScreen(p)))) {
+    return verdict('lista');
+  }
   const declaresTouch = entriesUnder(lines, TOUCH_LIST_KEY_RE)
     .some((e) => !EMPTY_VALUE_RE.test(unquote(noComment(e))) && looksLikePath(e));
   if (!declaresTouch && hit(f.replace(HTTP_ROUTE_RE, ' '))) return verdict('prosa');
-  if (UI_BODY_RE.test(body || '') || UI_BODY_LINE_RE.test(body || '') || UI_BODY_ROW_RE.test(testSections(body))) return verdict('cuerpo');
+  if (browserScenario(bodyWithoutFm(body, f))) return verdict('cuerpo');
   const dropped = !!f && hit(f);
   const dropReason = !dropped ? null
     : (fileEntries.some((e) => isDocOnly(e) && hit(noComment(e))) ? 'documentos' : 'prosa');
-  return { ui: false, signal: null, proseDropped: dropped, dropReason };
+  if (dropped) return { ui: false, signal: null, proseDropped: true, dropReason };
+  // La prueba de navegador nombrada sólo en el encabezado (una que ya existe, en la lista de archivos) no es un escenario
+  // de la story: no cuenta, y la baja se dice.
+  if (browserScenario(f)) return { ui: false, signal: null, proseDropped: true, dropReason: 'navegador' };
+  return { ui: false, signal: null, proseDropped: false, dropReason: null };
 }
 
 /** Variante por-partes, para callers que ya tienen el frontmatter separado (qa-guide). */
@@ -303,14 +338,15 @@ function touchesUiParts(fm, body, repoRoot) {
 
 /** ¿La story toca pantalla? `repoRoot` (opcional) habilita los nombres declarados en evidence.fe_paths. */
 function storyTouchesUi(content, repoRoot) {
-  if (!content) return false;
-  return touchesUiParts(fmOf(content), content, repoRoot);
+  return uiSignalDetail(content, repoRoot).ui;
 }
 
 /** El veredicto con su porqué, sobre la story entera (ver `uiSignalParts`). */
 function uiSignalDetail(content, repoRoot) {
   if (!content) return { ui: false, signal: null, proseDropped: false, dropReason: null };
-  return uiSignalParts(fmOf(content), content, repoRoot);
+  // la marca de orden de bytes (BOM) de un archivo guardado en Windows no esconde el encabezado
+  const s = String(content).replace(/^﻿/, '');
+  return uiSignalParts(fmOf(s), s, repoRoot);
 }
 
 /**
@@ -319,6 +355,11 @@ function uiSignalDetail(content, repoRoot) {
  */
 function proseDropNotice(detail) {
   if (!detail || detail.ui || !detail.proseDropped) return null;
+  if (detail.dropReason === 'navegador') {
+    return 'ℹ️  La story se trata como SIN pantalla: la prueba de navegador sólo aparece en su encabezado (por ejemplo, '
+      + 'una que ya existe en sus listas de archivos), no como escenario en el cuerpo. Si toca pantalla, declará sus archivos '
+      + 'de pantalla en files_to_modify o sus escenarios de navegador en el cuerpo.';
+  }
   const donde = detail.dropReason === 'documentos'
     ? 'sólo aparece en documentos (.md/.txt) de sus listas de archivos'
     : 'sólo aparece en la prosa del frontmatter (título, driver, comentarios), no en sus listas de archivos';

@@ -1932,7 +1932,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
 function carrilAbierto(sid, home) {
   const io = require('./story-gate-io.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
-  const a = io.readAdhoc(dir, sid);
+  // la sesión que guarda: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
+  const a = io.readAdhoc(dir, sid, { tomar: true });
   if (!a) {
     // sin archivo no hay carril; un archivo que existe y no se lee como JSON es otra cosa, y se dice
     let crudo;

@@ -123,7 +123,8 @@ test('Move_GrantOptions_OldNamesWithoutMap_UnknownRejected @story-8.85 @ac-24', 
 // Grant_HarnessNotInAzure_ReadAndReadersNotApplicable
 // Los pipelines de un producto clonan el arnés de su repo público, sin credencial. En una organización sin el proyecto o
 // sin el repo del arnés en Azure DevOps, la lectura del arnés y Readers no aplican: `--verify` no sale 2 por ese 404, y
-// la escritura propia se mide y se da igual, con la colección de la organización.
+// la escritura propia se mide y se da igual, con la colección que lleva una identidad de compilación de la organización
+// (un miembro del grupo «Project Collection Build Service Accounts»; nunca `connectionData`, que es otro número).
 // 🔴 Falla con: el 404 del arnés de por defecto tomado como «no se pudo medir», o el arnés pedido a mano que no está
 // dejado pasar.
 test('Grant_HarnessNotInAzure_ReadAndReadersNotApplicable', () => {
@@ -143,7 +144,9 @@ globalThis.fetch = async (url, o = {}) => {
   if (/\\/Producto\\/_apis\\/git\\/repositories\\?/.test(url)) return r(200, { value: [{ name: 'Backend', id: 'r1' }, { name: 'Historias', id: 'r2' }] });
   if (/_apis\\/accesscontrollists\\//.test(url)) return r(200, { value: [{ acesDictionary: { 'Microsoft.TeamFoundation.ServiceIdentity;col-1:Build:p1': { allow: bits } } }] });
   if (/_apis\\/accesscontrolentries\\//.test(url) && metodo === 'POST') { bits |= 132; return r(200, {}); }
-  if (/_apis\\/connectionData/.test(url)) return r(200, { instanceId: 'col-1' });
+  if (/_apis\\/connectionData/.test(url)) return r(200, { instanceId: 'otro-numero' });
+  if (/_apis\\/graph\\/groups\\?/.test(url)) return r(200, { value: [{ principalName: '[acme]\\\\Project Collection Build Service Accounts', descriptor: 'vssgp.compilacion' }] });
+  if (/_apis\\/graph\\/memberships\\/vssgp\\.compilacion\\?/.test(url)) return r(200, { value: [{ memberDescriptor: 'svc.' + Buffer.from('col-1:Build:col-1').toString('base64').replace(/=+$/, '') }] });
   return r(500, { message: 'pedido no previsto: ' + url });
 };
 `);

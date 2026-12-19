@@ -535,7 +535,7 @@ has "T17 @story-10.4 @ac-15 con --base, el lint lleva las reglas de la base" "${
 has "T17 @story-10.13 @ac-17 el paso shell, entre lint y suites-coverage, mira las tres cosas" "${T}/green.out" "✅ public-ci: shell ("
 SHELL_CALLS="$(cut -d' ' -f1-2 "${T}/green/.shell-calls" 2>/dev/null | tr '\n' '|')"
 is "T17 @story-10.13 @ac-17 …shellcheck, el bash 3.2 por docker y los gemelos, en ese orden" "shell-check check|shell-check parse|twins --root|" "${SHELL_CALLS}"
-has "T17 @story-10.13 @ac-17 …con el bash 3.2 por su huella" "${T}/green/.shell-calls" "parse --docker bash:3.2@sha256:"
+has "T17 @story-10.13 @ac-17 …con el bash 3.2 por su huella" "${T}/green/.shell-calls" "parse --docker public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643"
 variant shellparse; echo 1 > "${R}/shell-exit-parse"; commit_all "un guion que bash 3.2 no lee"; run_ci
 is "T5 @story-10.13 @ac-4 un guion que el bash 3.2 no lee sale 1" 1 "${RC}"
 has "T5 @story-10.13 @ac-4 …con el paso shell en rojo" "${R}.out" "❌ public-ci: shell — rojo (exit 1)"
