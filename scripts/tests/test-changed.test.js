@@ -800,6 +800,30 @@ test('T10e Lane_CasoNuevoDespuesDelDecimo_Frena @story-10.33 @ac-8 — un caso n
   assert.match(juicio.lines.join('\n'), /deja algo en su carpeta temporal/);
 });
 
+// 🔴 mutación: dar por heredado lo que main tiene verde, o lo que en main no se pudo medir.
+test('T10j Lane_MainVerdeOSinRespuesta_Frena @story-10.33 @ac-8 — con el juez de verdad, sin perdonar nada', { skip: SIN_BASH_POSIX }, (t) => {
+  const frena = (repo) => {
+    const { corrida, juicio } = juzgar(t, repo);
+    assert.deepStrictEqual(corrida.red.map((r) => r.ruta), ['tests/h.test.js'], corrida.message);
+    const r = tc.runAll({ ...OPTS, lane: true }, deps({ laneSuites: () => ({ run: ['tests/h.test.js'] }), runPortables: () => corrida, inheritedReds: () => juicio }));
+    assert.strictEqual(r.code, 1, r.lines.join('\n'));
+    assert.match(r.lines.join('\n'), /❌ tests\/h\.test\.js/);
+    return juicio;
+  };
+  // main la tiene verde
+  const verde = clonDeJuguete(t, []);
+  verde.conCasos(['roto por el cambio']);
+  assert.deepStrictEqual(frena(verde.repo).inherited, []);
+  // main la tiene roja, pero no hay de dónde leer main
+  const sinMain = clonDeJuguete(t, DOCE);
+  sinMain.poner('otro.txt', 'x\n');
+  git(sinMain.repo, ['remote', 'remove', 'origin']);
+  git(sinMain.repo, ['branch', '-D', 'main']);
+  const j = frena(sinMain.repo);
+  assert.deepStrictEqual(j.inherited, []);
+  assert.notStrictEqual(j.code, 0, j.lines.join('\n'));
+});
+
 // 🔴 mutación: callar las no medidas, o seguir sin la salida entera o sin el lector de casos → se perdona sin saber.
 test('T10f Lane_SinSaberlo_NoPerdona @story-10.33 @ac-8 — suites sin medir, sin la salida entera o sin el lector de casos', { skip: SIN_BASH_POSIX }, (t) => {
   const { repo, poner } = clonDeJuguete(t, DOCE);
