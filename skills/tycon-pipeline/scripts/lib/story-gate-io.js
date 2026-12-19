@@ -723,6 +723,15 @@ function anotarRutaDelCarril(stateDir, sessionId, filePath) {
   if (!rutas.some((f) => gate.sameFile(f, abs))) rutas.push(abs);
   nuevo.rutas = rutas;
   const repo = base.raizDe(abs);
+  // con lista, una edición en un repo que no es de la lista (la otra copia del mismo trabajo) queda anotada, y es la
+  // prueba de que se escribió con el carril abierto, pero no suma su repo al carril ni lo marca: al guardar ahí, se
+  // decide como un repo ajeno (save-brake.js `frenoDeLaListaEnOtroRepo` y el riesgo como sin carril, @story-10.34)
+  const deLaLista = repo ? base.reposDeLaLista(nuevo) : null;
+  if (deLaLista && deLaLista.repos.length && !deLaLista.repos.some((r) => base.mismoRepo(r, repo))) {
+    nuevo.lastTouch = new Date().toISOString();
+    writeAdhoc(stateDir, sessionId, nuevo);
+    return { adhoc: nuevo, avisos };
+  }
   if (repo) {
     const b = base.conBase(nuevo, repo);
     nuevo = b.adhoc;
