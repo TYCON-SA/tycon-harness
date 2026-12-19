@@ -42,7 +42,7 @@
 #     (skips-baseline.json, al lado de este corredor, por plataforma). Si una suma saltos sin que el pedido toque esa
 #     línea, la corrida es roja y dice cuáles. Una suite que en la plataforma no ejecuta ninguna a propósito va en
 #     `sin_ejecutar` de esa línea: cuenta aparte, nunca como verde. Sin línea de base para la plataforma, sólo se publica.
-#     Una línea de base que no se deja leer es rojo. TYCON_PORTABLE_SKIPS_WRITE=1 escribe en ella lo medido en la corrida
+#     Una línea de base que no se deja leer es rojo. --write-skips-baseline escribe en ella lo medido en la corrida
 #     (sólo las suites que dieron verde o que no ejecutaron ninguna y salieron 0), para armarla o ponerla al día en un pedido.
 #
 # Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
@@ -88,6 +88,9 @@ SUITES="$RAIZ/scripts/tests/suites.json"
 # --progress-fd <n>: el descriptor del avance (ver arriba); sin la opción, no hay avance
 PROGRESS_FD=""
 if [ "${1:-}" = "--progress-fd" ]; then PROGRESS_FD="${2:-}"; fi
+# --write-skips-baseline: escribe la línea de base de salteadas con lo medido (ver la cabecera), en cualquier lugar
+ESCRIBIR_SALTEADAS=0
+for _arg in "$@"; do if [ "$_arg" = "--write-skips-baseline" ]; then ESCRIBIR_SALTEADAS=1; fi; done
 T="$(mktemp -d)"
 # 🔴 La HOME vacía NO va bajo /tmp ni /var/folders: va bajo .advisors/ del clon (git la ignora: `**/.advisors/*`).
 #    Motivo: deploy-codex-copies.test.sh distingue «un Codex temporal» de «el de la máquina» por la ruta
@@ -166,7 +169,7 @@ skills_foto() { local d; for d in "$RAIZ/skills" ${SK_REPO:+"$SK_REPO/skills"} "
 skills_foto > "$T/skills-antes.txt"
 
 # ── correr las portables, de a 4, con tope ────────────────────────────────────────────────────────
-node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" "$PROGRESS_FD" <<'JS'
+node - "$RAIZ" "${SK_REPO:-}" "$HAY_SKILLS" "$CASA" "$BIN" "$T" "$SUITES" "${SK_WHY:-}" "$PROGRESS_FD" "$ESCRIBIR_SALTEADAS" <<'JS'
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -175,7 +178,7 @@ const { spawn } = require('child_process');
 // En Windows cada carpeta va con su nombre largo: la temporal de la máquina puede venir corta (C:\Users\RUNNER~1, en la
 // CI de GitHub) y git devuelve la larga, así que una suite que compara su carpeta con la de git no la reconocería
 const largo = (p) => { if (process.platform !== 'win32' || !p) return p; try { return fs.realpathSync.native(p); } catch (_) { return p; } };
-const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD] = process.argv.slice(2).map((v, k) => ([2, 7, 8].includes(k) ? v : largo(v)));
+const [RAIZ, SK, HAY_SKILLS, CASA, BIN, T, SUITES, SK_WHY, PROGRESS_FD, ESCRIBIR_SALTEADAS] = process.argv.slice(2).map((v, k) => ([2, 7, 8, 9].includes(k) ? v : largo(v)));
 // En Windows (el bash de Git) el PATH de cada suite es el de verdad menos las carpetas que traen alguna de las cinco
 // herramientas, con cualquiera de sus formas (`az`, `az.cmd`, `az.exe`…): ver el armado del PATH, arriba
 const WIN = process.platform === 'win32';
@@ -392,7 +395,7 @@ const raizDe = (e) => (e.raiz === 'arnes' ? path.join(RAIZ, 'scripts') : path.jo
 const PLATAFORMA = process.platform;
 const BASE_ARCHIVO = path.join(RAIZ, 'scripts', 'tests', 'skips-baseline.json');
 const BASE_NOMBRE = 'scripts/tests/skips-baseline.json';
-const ESCRIBIR_BASE = process.env.TYCON_PORTABLE_SKIPS_WRITE === '1';
+const ESCRIBIR_BASE = ESCRIBIR_SALTEADAS === '1';
 let BASE_DOC = null;
 let BASE_PROBLEMA = null;
 try { BASE_DOC = JSON.parse(fs.readFileSync(BASE_ARCHIVO, 'utf8')); } catch (e) {
@@ -796,7 +799,7 @@ function anotarTiempos(sinTerminar = null) {
 }
 /**
  * Las salteadas de la plataforma (ver la cabecera): las publica y, con línea de base, devuelve las suites que sumaron
- * saltos («ruta: antes → ahora»). Con TYCON_PORTABLE_SKIPS_WRITE=1 escribe lo medido en la línea de base en vez de comparar.
+ * saltos («ruta: antes → ahora»). Con --write-skips-baseline escribe lo medido en la línea de base en vez de comparar.
  */
 function salteadasDeLaPlataforma() {
   const total = medidas.reduce((a, m) => a + m.salteadas, 0);
@@ -821,12 +824,12 @@ function salteadasDeLaPlataforma() {
     doc.plataformas[PLATAFORMA] = { salteadas: Object.fromEntries(Object.keys(s).sort().map((k) => [k, s[k]])), sin_ejecutar: [...se].sort() };
     try {
       fs.writeFileSync(BASE_ARCHIVO, `${JSON.stringify(doc, null, 2)}\n`);
-      console.log(`suites-portables: escribí en ${BASE_NOMBRE} la línea de base de ${PLATAFORMA} con las ${escritas.length} suite(s) medidas (TYCON_PORTABLE_SKIPS_WRITE=1)`);
+      console.log(`suites-portables: escribí en ${BASE_NOMBRE} la línea de base de ${PLATAFORMA} con las ${escritas.length} suite(s) medidas (--write-skips-baseline)`);
     } catch (e) { BASE_PROBLEMA = `no pude escribirla (${e.code || e.message})`; }
     return [];
   }
   if (!BASE || !BASE.salteadas) {
-    console.log(`suites-portables: ${BASE_NOMBRE} no tiene línea de base de salteadas de ${PLATAFORMA}: publico las salteadas y no comparo (TYCON_PORTABLE_SKIPS_WRITE=1 la arma)`);
+    console.log(`suites-portables: ${BASE_NOMBRE} no tiene línea de base de salteadas de ${PLATAFORMA}: publico las salteadas y no comparo (--write-skips-baseline la arma)`);
     return [];
   }
   const bajaron = medidas.filter((m) => m.salteadas < (BASE.salteadas[m.s] || 0));

@@ -39,13 +39,13 @@ function juguete(suites, base) {
 const citar = (s) => s.replace(/^/gm, '| ');
 
 // casa-de-prueba: el corredor arma una HOME vacía por suite; ésta, dentro de la raíz de juguete, sólo lo aparta de la real.
-function correr(root, extra = {}) {
+function correr(root, extra = {}, args = []) {
   const env = { ...process.env };
   // sin las marcas de la CI: en la CI un 77 es rojo (T11), y la prueba tiene que decir lo mismo en una máquina y en la CI
-  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'TYCON_PORTABLE_SKIPS_WRITE', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
   Object.assign(env, { HOME: path.join(root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(root, 'casa'), TYCON_SUITE_TIMES: 'off' }, extra);
   fs.mkdirSync(env.HOME, { recursive: true });
-  const r = spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh')], { env, encoding: 'utf8', timeout: 120000 });
+  const r = spawnSync('bash', [path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'), ...args], { env, encoding: 'utf8', timeout: 120000 });
   return { status: r.status, salida: `${r.stdout}${r.stderr}` };
 }
 
@@ -140,10 +140,10 @@ test('T7 LineaDeBaseIlegible_EsRoja — una línea de base que no se deja leer n
   });
 });
 
-test('T8 EscribirLineaDeBase — con TYCON_PORTABLE_SKIPS_WRITE=1 anota lo medido de la plataforma', () => {
+test('T8 EscribirLineaDeBase — con --write-skips-baseline anota lo medido de la plataforma', () => {
   // 🔴 mutación: no escribir el archivo, o escribir también las suites sin saltos.
   conJuguete({ 'dos.test.js': DOS_DE_TRES, 'salteada.test.js': TODAS_SALTEADAS, 'verde.test.js': VERDE }, undefined, (root) => {
-    const r = correr(root, { TYCON_PORTABLE_SKIPS_WRITE: '1' });
+    const r = correr(root, {}, ['--write-skips-baseline']);
     assert.strictEqual(r.status, 0, citar(r.salida));
     const doc = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'tests', 'skips-baseline.json'), 'utf8'));
     assert.deepStrictEqual(doc.plataformas[PLATAFORMA], { salteadas: { 'tests/dos.test.js': 2, 'tests/salteada.test.js': 2 }, sin_ejecutar: ['tests/salteada.test.js'] });
@@ -200,7 +200,7 @@ test('T12 LineaDeBase_SoloLoMedido — una no medida no se compara ni se escribe
     assert.ok(!/subieron las salteadas/.test(r.salida), `comparó una no medida:\n${citar(r.salida)}`);
   });
   conJuguete({ 'nm.test.js': noMedida, 'roja.test.js': roja, 'verde.test.js': VERDE }, undefined, (root) => {
-    correr(root, { TYCON_PORTABLE_SKIPS_WRITE: '1' });
+    correr(root, {}, ['--write-skips-baseline']);
     const doc = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'tests', 'skips-baseline.json'), 'utf8'));
     assert.deepStrictEqual(doc.plataformas[PLATAFORMA], { salteadas: {}, sin_ejecutar: [] });
   });
