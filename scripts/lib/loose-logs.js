@@ -89,6 +89,7 @@ function moveOld(home, ops = {}) {
     const st = lstat(src);
     if (!st || st.isSymbolicLink()) continue;
     const dst = path.join(to, name);
+    if (lstat(dst) && linked.has(name) && st.isDirectory() && lstat(dst).isDirectory()) { join(src, dst, rename, link, out); continue; }
     if (lstat(dst)) { out.kept.push([src, dst, `${dst} ya existe`]); continue; }
     try { rename(src, dst); } catch (e) { out.kept.push([src, dst, `no pude moverlo (${e.code || e.message}); el aplicador lo reintenta la próxima vez que corra`]); continue; }
     if (!linked.has(name)) { out.moved.push([src, dst, '']); continue; }
@@ -101,6 +102,39 @@ function moveOld(home, ops = {}) {
     }
   }
   return out;
+}
+
+/**
+ * Junta una carpeta vieja de un registro con `linkOld` cuando la nueva ya existe: sin esto quedan dos lugares, los
+ * ganchos leen uno y lo escrito a mano en el otro no se ve. Lo que la nueva no tiene se muda a ella; lo que tiene las dos
+ * no se pisa: la carpeta vieja, con eso adentro, queda aparte al lado (`<nombre>.sin-juntar`), y en su lugar va el
+ * enlace. No se borra nada. Si un renombre falla, lo mudado queda en la nueva y el resto en la vieja, sin enlace: el
+ * aplicador lo reintenta la próxima vez que corre.
+ */
+function join(src, dst, rename, link, out) {
+  const left = [];
+  const walk = (from, into) => {
+    for (const e of fs.readdirSync(from)) {
+      const a = path.join(from, e);
+      const b = path.join(into, e);
+      const sb = lstat(b);
+      if (!sb) { rename(a, b); continue; }
+      const sa = lstat(a);
+      if (sa && sa.isDirectory() && !sa.isSymbolicLink() && sb.isDirectory()) walk(a, b);
+      else left.push(path.relative(src, a));
+    }
+  };
+  try { walk(src, dst); } catch (e) { out.kept.push([src, dst, `no pude juntarlo con ${dst} (${e.code || e.message}); lo que alcancé a mudar ya está ahí y el aplicador sigue la próxima vez que corra`]); return; }
+  let aside = '';
+  if (left.length) {
+    aside = `${src}.sin-juntar`;
+    for (let n = 2; lstat(aside); n++) aside = `${src}.sin-juntar-${n}`;
+    try { rename(src, aside); } catch (e) { out.kept.push([src, dst, `no pude apartar lo repetido (${e.code || e.message}); el aplicador lo reintenta la próxima vez que corra`]); return; }
+  } else {
+    try { fs.rmSync(src, { recursive: true }); } catch (e) { out.kept.push([src, dst, `quedó vacía y no pude sacarla (${e.code || e.message})`]); return; }
+  }
+  try { link(dst, src); } catch (e) { out.kept.push([src, dst, `lo junté con ${dst}, pero no pude dejar el enlace (${e.code || e.message}); el aplicador lo reintenta la próxima vez que corra`]); return; }
+  out.moved.push([src, dst, `; ya existía: lo junté sin pisar nada${left.length ? ` y lo que estaba en los dos (${left.length}: ${left.slice(0, 3).join(', ')}${left.length > 3 ? '…' : ''}) quedó aparte en ${aside}` : ''}; en ${src} queda un enlace a la carpeta nueva`]);
 }
 
 /**

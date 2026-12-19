@@ -101,18 +101,42 @@ test('T2 MoveOld_MovesClocki_LeavesLink @story-8.335 @ac-2 — la carpeta pasa e
 });
 
 // ── T3 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// 🔴 Falla con: una mudanza que pisa el destino o deja un enlace sobre el viejo.
-test('T3 MoveOld_NeverOverwrites @story-8.335 @ac-2 — con el destino ya ocupado, el viejo queda donde estaba, sin enlace', () => {
+// 🔴 Falla con: una mudanza que pisa el destino, o que con el destino ya ocupado deja dos lugares (los ganchos leen uno y
+// lo escrito a mano en el otro no se ve, T-1761).
+test('T3 MoveOld_DestExists_JoinsWithoutOverwriting @story-8.335 @ac-2 — con el destino ya ocupado, lo que falta se muda, nada se pisa y el viejo queda como enlace', () => {
   const home = toyHome('t3');
   timer(path.join(home, CLAUDE, 'clocki'), 's1');
   timer(path.join(home, '.tycon', 'state', 'clocki'), 's2');
+  fs.writeFileSync(path.join(home, CLAUDE, 'clocki', 'settings.json'), '{"idleTimeoutMinutes":20}');
   const r = spawnSync(process.execPath, [LOOSE_JS, '--move-old'], { env: envFor(home), encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const at = path.join(home, CLAUDE, 'clocki');
-  assert.ok(!isLink(at) && fs.existsSync(path.join(at, 'active', 's1.json')), 'el viejo sigue siendo la carpeta real');
-  assert.ok(fs.existsSync(path.join(home, '.tycon', 'state', 'clocki', 'active', 's2.json')), 'el destino, intacto');
-  assert.ok(!fs.existsSync(path.join(home, '.tycon', 'state', 'clocki', 'active', 's1.json')), 'nada se mezcla');
-  assert.match(r.stdout, new RegExp(`clocki quedó donde está: .*ya existe`));
+  const nueva = path.join(home, '.tycon', 'state', 'clocki');
+  assert.ok(isLink(at), 'el lugar viejo queda como enlace: un solo lugar');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(nueva, 'active', 's1.json'), 'utf8'))['/repo'].entryId, 'E1', 'el registro abierto del viejo pasa a la nueva');
+  assert.ok(fs.existsSync(path.join(nueva, 'active', 's2.json')), 'el destino, intacto');
+  assert.ok(fs.existsSync(path.join(nueva, 'settings.json')), 'lo que la nueva no tenía, mudado');
+  assert.ok(!lexists(at + '.sin-juntar'), 'sin repetidos no queda nada aparte');
+  assert.match(r.stdout, /ya existía: lo junté sin pisar nada; en .* queda un enlace/);
+});
+
+// ── T3d ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: una junta que pisa el archivo de la carpeta nueva, o que borra la copia vieja de un archivo repetido.
+test('T3d MoveOld_Join_RepeatedFileKeptAside @story-8.335 @ac-2 — un archivo en los dos lugares no se pisa ni se borra: la vieja queda aparte', () => {
+  const home = toyHome('t3d');
+  const at = path.join(home, CLAUDE, 'clocki');
+  const nueva = path.join(home, '.tycon', 'state', 'clocki');
+  timer(nueva, 's1');
+  fs.mkdirSync(path.join(at, 'active'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'active', 's1.json'), JSON.stringify({ '/viejo': { entryId: 'E-viejo' } }));
+  fs.writeFileSync(path.join(at, 'active', 's3.json'), JSON.stringify({ '/otro': { entryId: 'E3' } }));
+  const r = freshLoose().moveOld(home);
+  assert.deepStrictEqual(r.kept, []);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(nueva, 'active', 's1.json'), 'utf8'))['/repo'].entryId, 'E1', 'la nueva no se pisa');
+  assert.ok(fs.existsSync(path.join(nueva, 'active', 's3.json')), 'lo que faltaba, mudado');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(at + '.sin-juntar', 'active', 's1.json'), 'utf8'))['/viejo'].entryId, 'E-viejo', 'la copia vieja queda aparte, no se borra');
+  assert.ok(isLink(at));
+  assert.match(r.moved[0][2], /quedó aparte en .*sin-juntar/);
 });
 
 // ── T3b ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -319,4 +343,34 @@ test('T7 Gate_OldPath_NamesCommand @A68 — por el lugar viejo, el freno tambié
     { env: envFor(home), encoding: 'utf8' });
   assert.strictEqual(msg.status, 0, msg.stderr);
   assert.match(msg.stdout, /state\.js/);
+});
+
+// ── T8 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: el aviso que busca el registro sólo por la carpeta (T-1761): la sesión lo abrió con la carpeta de un
+// worktree, trabaja con otra y escribe en una temporal, y el aviso dice que no hay registro. O que cuente el de otra sesión.
+test('T8 Enforce_FindsBySessionFirst @T-1761 — el registro de la sesión cuenta aunque sea de otra carpeta; el de otra sesión, no', () => {
+  const home = toyHome('t8');
+  const worktree = path.join(home, 'worktrees', 'repo-1');
+  const otra = path.join(home, 'repo');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(otra, { recursive: true });
+  const norm = (p) => p.replace(/\\/g, '/');
+  const activa = path.join(home, '.tycon', 'state', 'clocki', 'active');
+  fs.mkdirSync(activa, { recursive: true });
+  fs.writeFileSync(path.join(activa, 'sess-a.json'), JSON.stringify({ [norm(worktree)]: { entryId: 'E-a', lastActivity: '2026-12-19T15:00:00' } }));
+  fs.writeFileSync(path.join(activa, 'sess-b.json'), JSON.stringify({ [norm(otra)]: { entryId: 'E-b', lastActivity: '2026-12-19T15:00:00' } }));
+  const enforce = (sid) => spawnSync(process.execPath, [path.join(CLOCKI, 'clocki-enforce.js')], { env: envFor(home), encoding: 'utf8',
+    input: JSON.stringify({ session_id: sid, cwd: otra, tool_name: 'Write', tool_input: { file_path: path.join(home, 'temporal', 'x.txt') } }) });
+  const a = enforce('sess-a');
+  assert.strictEqual(a.status, 0, a.stderr);
+  assert.strictEqual(a.stdout, '', 'la sesión tiene su registro abierto: no avisa');
+  const c = enforce('sess-c');
+  assert.match(c.stdout, /sin registro de horas abierto en esta sesión/, 'el registro de otra sesión en la misma carpeta no cuenta');
+  // el aviso de trabajo del núcleo y el comando del estado también la encuentran
+  const ow = spawnSync(process.execPath, [path.join(CLOCKI, 'on-work.js')], { env: envFor(home), encoding: 'utf8',
+    input: JSON.stringify({ event: 'entry', repo: otra, sessionId: 'sess-a' }) });
+  assert.strictEqual(JSON.parse(ow.stdout).entryId, 'E-a');
+  const show = spawnSync(process.execPath, [path.join(CLOCKI, 'state.js'), 'show', '--cwd', otra], { env: envFor(home, { CLAUDE_CODE_SESSION_ID: 'sess-a' }), encoding: 'utf8' });
+  assert.strictEqual(show.status, 0, show.stderr);
+  assert.strictEqual(JSON.parse(show.stdout).entryId, 'E-a');
 });
