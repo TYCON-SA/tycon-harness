@@ -613,9 +613,45 @@ test('T24 AsignacionTrasRedireccionOPrefijoDeZsh_NoSigueConLaRutaDeAntes', () =>
 // 🔴 Falla con (T-1539): buscar cada nombre en todo el comando (los contadores, los nombres sueltos, los gemelos de zsh) o
 // cruzar cada asignación con cada cuenta. Con miles de nombres distintos el lector crecía con el cuadrado: 20.000 cuentas
 // `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos, duplicada, cuesta a lo sumo 2,5
-// veces (lo lineal ~2×, lo cuadrático ~4×). Se mide procesador, no reloj, y vale la mejor de dos lecturas.
+// veces (lo lineal ~2×, lo cuadrático ~4×). Lo medido queda en el registro de la prueba, también cuando da verde.
+const TOPE_AL_DUPLICAR = 2.5;
+const JUNTA_MS = 400;
+
+/**
+ * Cuántas veces más cuesta leer el doble de nombres: `{ k, lecturas, a, b, veces }`, en milisegundos de procesador.
+ * Cada medida junta unos 400 ms, repitiendo la lectura: el reloj de procesador de Windows avanza de a 15,6 ms, y con
+ * 100 ms un solo paso mueve el resultado cerca de un 14 %. El largo corto y el doble se miden intercalados, y de cada uno
+ * vale la menor: un rato lento de la máquina alcanza a los dos, y no sólo al que se medía en ese momento.
+ * `deMas`: cuántas vueltas se suman si pasa el tope, antes de darla por mala; lo que crece de más sigue pasado.
+ */
+function creceAlDuplicar(leer, armar, deMas = 5) {
+  const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
+  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
+  let otra = 0;
+  const mide = (texto, lecturas) => {
+    const textos = Array.from({ length: lecturas }, () => texto.replace('D=/tmp/x;', `D=/tmp/x${++otra};`));
+    const u0 = process.cpuUsage();
+    for (const t of textos) leer(t);
+    const u = process.cpuUsage(u0);
+    return (u.user + u.system) / 1000;
+  };
+  // se duplica hasta que una lectura gasta 100 ms: con un texto corto, lo fijo de cada lectura taparía el crecimiento. La
+  // primera lectura, en frío, tarda más que las demás: decide la menor de dos
+  let k = 1000;
+  while (k < 64000 && Math.min(mide(cmd(k), 1), mide(cmd(k), 1)) < 100) k *= 2;
+  const [corto, largo] = [cmd(k), cmd(2 * k)];
+  const lecturas = Math.max(1, Math.ceil(JUNTA_MS / (mide(corto, 3) / 3)));
+  let a = Infinity;
+  let b = Infinity;
+  for (let vuelta = 0; vuelta < 2 || (vuelta < 2 + deMas && b / a > TOPE_AL_DUPLICAR); vuelta++) {
+    a = Math.min(a, mide(corto, lecturas));
+    b = Math.min(b, mide(largo, lecturas));
+  }
+  return { k, lecturas, a, b, veces: b / a };
+}
+
 // stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
-test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', () => {
+test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', (t) => {
   const varias = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('; ');
   const formas = {
     'orden de cuenta': (k) => varias(k, (i) => `v${i}=0; (( v${i}++ ))`),
@@ -627,34 +663,26 @@ test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', ()
     'para cada nombre': (k) => varias(k, (i) => `for x${i} in a; do :; done`),
     'en cadena': (k) => varias(k, (i) => `true && V${i}=/tmp/v${i}`),
   };
-  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
-  let otra = 0;
-  const procesador = (cmd, veces = 2) => {
-    let mejor = Infinity;
-    for (let vez = 0; vez < veces; vez++) {
-      const texto = cmd.replace('D=/tmp/x;', `D=/tmp/x${++otra};`);
-      const u0 = process.cpuUsage();
-      expandirRuta(texto, '$D/f', { env: {} });
-      const u = process.cpuUsage(u0);
-      mejor = Math.min(mejor, (u.user + u.system) / 1000);
-    }
-    return mejor;
-  };
   for (const [forma, armar] of Object.entries(formas)) {
-    const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
-    // se duplica hasta que la mejor de dos lecturas gasta 100 ms, y con esa se compara: así lo fijo de cada lectura no tapa
-    // el crecimiento, y en Windows, donde el reloj de procesador cuenta de a 15,6 ms, la comparación abarca muchos pasos
-    // de ese reloj y no dos o tres. Una sola lectura no decide el tamaño: la primera, en frío, tarda más que las demás
-    let k = 1000;
-    let a = procesador(cmd(k));
-    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k)); }
-    if (a < 100) continue;
-    let b = procesador(cmd(2 * k));
-    // pasada del tope, cuatro lecturas más de cada largo antes de darla por mala: otro proceso de la máquina sólo suma
-    // tiempo, así que la mejor de seis se acerca a lo que cuesta la lectura; lo que crece de más sigue pasado del tope
-    if (b / a > 2.5) { a = Math.min(a, procesador(cmd(k), 4)); b = Math.min(b, procesador(cmd(2 * k), 4)); }
-    assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
+    const c = creceAlDuplicar((texto) => expandirRuta(texto, '$D/f', { env: {} }), armar);
+    const dice = `${forma}: con ${c.k} nombres ${c.a.toFixed(0)} ms y con ${2 * c.k}, ${c.b.toFixed(0)} ms (${c.veces.toFixed(2)}×, ${c.lecturas} lecturas por medida)`;
+    t.diagnostic(dice);
+    assert.ok(c.veces <= TOPE_AL_DUPLICAR, dice);
   }
+});
+
+// 🔴 Falla con: una medición que deja pasar lo cuadrático. El lector de a propósito busca cada nombre en todo el comando,
+// que es lo que T25 existe para cazar.
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25b LectorCuadratico_PuestoAProposito_PasaElTope', (t) => {
+  const buscaCadaNombre = (texto) => {
+    let hallados = 0;
+    for (const m of texto.matchAll(/\bV\d+(?==)/g)) if (texto.lastIndexOf(`${m[0]}=`) === m.index) hallados++;
+    return hallados;
+  };
+  const c = creceAlDuplicar(buscaCadaNombre, (k) => Array.from({ length: k }, (_, i) => `V${i}=/tmp/v${i}`).join('; '), 0);
+  t.diagnostic(`lector cuadrático: ${c.veces.toFixed(2)}× (${c.k} nombres, ${c.a.toFixed(0)} y ${c.b.toFixed(0)} ms)`);
+  assert.ok(c.veces > TOPE_AL_DUPLICAR, `lo cuadrático tiene que pasar el tope: ${c.veces.toFixed(2)}×`);
 });
 
 // 🔴 Falla con: un texto del lector armado de a una letra (`out += c`, o un `replace` que encuentra cada letra). Cada letra

@@ -137,6 +137,14 @@
       ]
     },
     {
+      "why": "de quién es un camino corto cuando la sesión cambia de número: la clave del trabajo, la toma del carril y la cadena de retomadas. Los carga marker.js y deciden qué carril (y qué firma) hereda una sesión",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/work-id.js",
+        "skills/tycon-pipeline/scripts/lib/adhoc-take.js",
+        "scripts/lib/resumed-sessions.js"
+      ]
+    },
+    {
       "why": "dónde está el arnés visto desde las skills: en un clon de skills aparte, el freno de escrituras saca de ahí el lector común de comandos",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/harness-path.js"
