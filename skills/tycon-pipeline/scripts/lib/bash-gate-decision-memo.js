@@ -6,10 +6,12 @@
  * del guion (924 llamadas, 75 distintas, 15 s; T-1106). Mientras el freno decide no corre nada del comando, así que el
  * repo no cambia y la respuesta es la misma. Se guardan lecturas de git y lo que sale sólo de un texto ya leído
  * (`guionUnaVez`), nunca una consulta al disco: puede cambiar durante una decisión (el freno crea carpetas suyas entre
- * una lectura y otra). Hay una excepción, el recorrido que busca las historias de un repo (`repoConHistorias`): lo que el
- * freno escribe mientras decide son registros y carpetas de su estado, nunca un `.md`, así que no agrega ni saca una
- * historia. La otra es la lectura del texto que corre otro programa (lib/bash-gate-once.js), que mira si una palabra es
- * una carpeta: su porqué está ahí. Entre dos decisiones el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.
+ * una lectura y otra). Las excepciones son consultas que lo que escribe el freno mientras decide (registros y carpetas de
+ * su estado) no puede cambiar, y cada una dice su porqué donde se usa: el recorrido que busca las historias de un repo
+ * (`repoConHistorias`: el freno nunca escribe un `.md`), la lista de los archivos de control (`archivosDeControles` de
+ * lib/topics.js: nunca escribe un guion), el registro de ejecuciones (lib/open-runs.js), la ruta real de las constancias
+ * (lib/bash-gate-records.js) y la lectura del texto que corre otro programa (lib/bash-gate-once.js). Entre dos decisiones
+ * el repo cambia: fuera de `unaDecision` no se guarda nada, y cada decisión empieza vacía.
  *
  *   unaDecision(() => decidir(evento))
  *   recordado('git', clave, () => preguntarle(...))   // fuera de una decisión, pregunta siempre

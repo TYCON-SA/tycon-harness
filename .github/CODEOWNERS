@@ -34,6 +34,7 @@
 /build/lint/package.json @TYCON-SA/harness-owners
 /build/lint/rules.cjs @TYCON-SA/harness-owners
 /build/retired-reviewers.json @TYCON-SA/harness-owners
+/build/shellcheck/version @TYCON-SA/harness-owners
 /claude-md-blocks/budget.json @TYCON-SA/harness-owners
 /guides/coordination.en.md @TYCON-SA/harness-owners
 /guides/coordination.md @TYCON-SA/harness-owners
@@ -41,6 +42,7 @@
 /integrations/azure-devops/scripts/command-reader.js @TYCON-SA/harness-owners
 /integrations/azure-devops/scripts/validate-pipeline-in-ado.sh @TYCON-SA/harness-owners
 /integrations/clickup/integration.json @TYCON-SA/harness-owners
+/integrations/clockify/scripts/install-mcp.sh @TYCON-SA/harness-owners
 /integrations/gcs/integration.json @TYCON-SA/harness-owners
 /integrations/github/integration.json @TYCON-SA/harness-owners
 /integrations/github/scripts/ci-fast-path.js @TYCON-SA/harness-owners
@@ -89,12 +91,14 @@
 /scripts/ci/run-base-controls-window.js @TYCON-SA/harness-owners
 /scripts/ci/run-base-controls.sh @TYCON-SA/harness-owners
 /scripts/ci/run-capped.js @TYCON-SA/harness-owners
+/scripts/ci/shell-check.js @TYCON-SA/harness-owners
 /scripts/ci/sql-compile.js @TYCON-SA/harness-owners
 /scripts/ci/suite-deps.js @TYCON-SA/harness-owners
 /scripts/ci/suites-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/suites-shard.js @TYCON-SA/harness-owners
 /scripts/ci/tool-names.js @TYCON-SA/harness-owners
 /scripts/ci/tool-names.json @TYCON-SA/harness-owners
+/scripts/ci/twin-files-check.js @TYCON-SA/harness-owners
 /scripts/ci/tycon-ci-gate.js @TYCON-SA/harness-owners
 /scripts/ci/version-tag.js @TYCON-SA/harness-owners
 /scripts/ci/vocabulary.js @TYCON-SA/harness-owners
@@ -115,6 +119,7 @@
 /scripts/hooks/advisor-liveness-on-change.js @TYCON-SA/harness-owners
 /scripts/hooks/agile-pass-turn.js @TYCON-SA/harness-owners
 /scripts/hooks/background-question-guard.js @TYCON-SA/harness-owners
+/scripts/hooks/codegraph-session-hook.sh @TYCON-SA/harness-owners
 /scripts/hooks/coordination-fill-gate.js @TYCON-SA/harness-owners
 /scripts/hooks/cover-secrets.js @TYCON-SA/harness-owners
 /scripts/hooks/dashboard-notice.js @TYCON-SA/harness-owners
@@ -626,6 +631,7 @@
 /skills/tycon-pipeline/scripts/lib/first-story.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/first-time-record.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/fix-scope.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/frontmatter-list.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/frozen-tree.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/gate-clock.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/gate-read.js @TYCON-SA/harness-owners
