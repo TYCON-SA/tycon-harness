@@ -218,3 +218,21 @@ test('T13 NombreConLaMarca_NoCuenta — un «# NO MEDIDO» escrito en el nombre 
     assert.ok(/· tests\/nombre\.test\.js \(no ejecutó ninguna prueba/.test(r.salida), citar(r.salida));
   });
 });
+
+test('T14 SinMedirQueDejaAlgo_Roja @story-10.33 @ac-2 — declarada sin ejecutar, sin ejecutar ninguna o salida 77: lo que dejó se dice', () => {
+  // 🔴 mutación: mirar `declarada` antes que lo que dejó (la declarada no sale roja), no sumar «además» a la que no ejecutó
+  //    ninguna, o sacar `|| noMedida` de la rama de lo que dejó (la del 77 sale «exit 77» y no dice qué quedó).
+  const deja = `require('fs').writeFileSync(require('path').join(process.env.TMPDIR, 'quedo.txt'), 'x');\n${TODAS_SALTEADAS}`;
+  const base = { plataformas: { [PLATAFORMA]: {
+    salteadas: { 'tests/declarada.test.js': 2, 'tests/ninguna.test.js': 2 }, sin_ejecutar: ['tests/declarada.test.js'],
+  } } };
+  const sale77 = 'echo x > "$TMPDIR/quedo.txt"\necho "⏭ a: NO MEDIDO — falta algo"\nexit 77\n';
+  conJuguete({ 'declarada.test.js': deja, 'ninguna.test.js': deja, 'a.test.sh': sale77, 'verde.test.js': VERDE }, base, (root) => {
+    const r = correr(root);
+    assert.strictEqual(r.status, 1, citar(r.salida));
+    assert.ok(/❌ declarada\.test\.js — .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.salida), `la declarada:\n${citar(r.salida)}`);
+    assert.ok(/no ejecutó ninguna prueba \(2 en su resumen, 2 salteadas\); además .*dejó 1 entradas/.test(r.salida), `la que no ejecutó ninguna:\n${citar(r.salida)}`);
+    assert.ok(/❌ a\.test\.sh — (?!.*exit 77).*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.salida), `la del 77:\n${citar(r.salida)}`);
+    assert.ok(/1 verdes · 3 rojas/.test(r.salida), citar(r.salida));
+  });
+});
