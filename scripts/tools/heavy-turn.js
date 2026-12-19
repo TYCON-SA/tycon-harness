@@ -150,6 +150,12 @@ const turnFile = (home) => path.join(stateDir(home), 'coordination', 'suite-turn
 const slotFilesIn = (state) => ['suite-turn.json', 'suite-turn-2.json'].map((n) => path.join(state, 'coordination', n));
 const slotFiles = (home) => slotFilesIn(stateDir(home));
 const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, 80);
+// una ruta en un renglón, con la misma limpieza que oneLine: si es larga, «…» y su final, que es lo que la distingue de
+// sus hermanas (dos copias del mismo repo comparten el principio)
+const finalDeRuta = (s) => {
+  const limpia = String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim();
+  return limpia.length <= 80 ? limpia : `…${limpia.slice(-79)}`;
+};
 const hhmm = (ms) => { const d = new Date(ms); return Number.isNaN(d.getTime()) ? '?' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const alive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -990,9 +996,50 @@ const reserveAlive = (home, r) => sessionAlive(home, r.sid) || Boolean(r.to && s
 // T3). Uno colgado con la sesión abierta frena hasta ese tope, o hasta release --reserve
 const reserveSpan = (home, r) => (r.launchedAt && PARA_UN_PASE.test(String(r.what || '')) && sessionAlive(home, reserveOwner(r)) ? TURN_MAX_MS : RESERVE_MS);
 
+/**
+ * La reserva escrita, vista con las sesiones de hoy (@story-10.34): si el registro de retomadas dice que la sesión que la
+ * puso, o aquella para la que es, se retomó con otro número, la reserva es de la última de esa cadena. No reescribe el
+ * archivo. Una cadena ambigua (una sesión retomada por dos) o con un ciclo no se sigue, y queda dicho en `cadena`.
+ */
+function readReserve(home) {
+  const r = readTurn(reserveFile(home));
+  return r ? reserveToday(home, r) : r;
+}
+function reserveToday(home, r) {
+  let R;
+  let filas;
+  try {
+    R = require(path.join(__dirname, '..', 'lib', 'resumed-sessions.js'));
+    filas = R.leer(stateDir(home));
+  } catch (e) { return { ...r, cadena: `no sigo la cadena de retomadas: no pude cargar su lector (${(e && e.message) || e})` }; }
+  if (filas.problema) return { ...r, cadena: `no sigo la cadena de retomadas: ${filas.problema}` };
+  if (!filas.length) return r;
+  const notas = [];
+  const follow = (s) => {
+    if (!s) return s;
+    const v = R.vigenteDe(stateDir(home), s, filas);
+    if (v.vigente) return v.vigente;
+    notas.push(v.ambigua || v.ciclo);
+    return s;
+  };
+  // sólo traduce los números de sesión por la cadena: de quién es la reserva lo sigue diciendo reserveRelation
+  const { sid: quien, to: para } = r;
+  const sid = follow(quien);
+  const to = para ? follow(para) : para;
+  const cambioQuien = sid !== quien;
+  const cambioPara = to !== para;
+  if (!cambioQuien && !cambioPara && !notas.length) return r;
+  return {
+    ...r,
+    ...(cambioQuien ? { sid, session: sessionName(home, sid), retomadaDe: quien } : {}),
+    ...(cambioPara ? { to, toSession: sessionName(home, to), paraRetomadaDe: para } : {}),
+    ...(notas.length ? { cadena: `no sigo la cadena de retomadas: ${notas.join('; ')}` } : {}),
+  };
+}
+
 /** La reserva vigente (`{ sid, session, what, at }`): menos de `reserveSpan`, y menos de GRANT_MS si sus sesiones ya no viven. */
 function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
-  const r = readTurn(reserveFile(home));
+  const r = readReserve(home);
   if (!r || !Number.isFinite(r.at) || now - r.at >= reserveSpan(home, r)) return null;
   return now - r.at < GRANT_MS || reserveAlive(home, r) ? r : null;
 }
@@ -1006,7 +1053,9 @@ const reserveWho = (home, r) => (r.to ? oneLine(r.toSession) || sessionName(home
  */
 function describeReserve(home, r) {
   const by = r.to ? `la puso ${oneLine(r.session) || 'la coordinadora'}, ` : '';
-  const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)} (${by}desde las ${hhmm(r.at)}`;
+  // el trabajo de la reserva (la carpeta de la que salió su clave), o que es por sesión
+  const deQue = r.trabajo && r.trabajo.carpeta ? `, trabajo en ${finalDeRuta(r.trabajo.carpeta)}` : '';
+  const head = `«${oneLine(r.what)}» de ${reserveWho(home, r)}${deQue} (${by}desde las ${hhmm(r.at)}${r.cadena ? `; ${oneLine(r.cadena)}` : ''}`;
   if (r.inForce === false) {
     const when = r.vencio === 'tiempo' ? `a las ${hhmm(r.at + reserveSpan(home, r))}` : 'porque se cerró su sesión';
     return `reserva para ${head}) vencida ${when} sin soltarse: ya no frena a los portones, pero lo reservado puede seguir corriendo (release --reserve la saca)`;
@@ -1021,7 +1070,7 @@ function describeReserve(home, r) {
  * null si sigue vigente. Una vencida queda escrita hasta que la sueltan: nadie sabe si lo reservado terminó (@T-580).
  */
 function lastReserve({ home = require('os').homedir(), now = Date.now() } = {}) {
-  const r = readTurn(reserveFile(home));
+  const r = readReserve(home);
   if (!r || !Number.isFinite(r.at)) return null;
   const inForce = Boolean(reserveInForce({ home, now }));
   const span = reserveSpan(home, r);
@@ -1238,7 +1287,7 @@ function grant({ home = require('os').homedir(), env = process.env, arnes, to, n
  * coordinadora pisó callada la reserva de otra sesión. La de la misma sesión, o la propia de la coordinadora sin `--to`,
  * se cambia como siempre; la de una sesión cerrada se reemplaza diciéndolo.
  */
-function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, replace = false, now = Date.now(), priorityHead } = {}) {
+function reserve({ home = require('os').homedir(), env = process.env, arnes, what, to, replace = false, now = Date.now(), priorityHead, cwd = process.cwd() } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const c = coordinatorSession({ home, env, arnes, sid });
   // El tramo de una sesión (T-1498): pruebas, revisores y pase de corrido. La coordinadora se lo da una vez, con el turno
@@ -1285,13 +1334,31 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   }
   // renovar la reserva de la misma dueña no borra la marca de su pase ya lanzado: volvería a dar el segundo lugar
   const launched = prev && prev.inForce && ownsReserve(prev, owner) && prev.launchedAt ? { launchedAt: prev.launchedAt } : {};
-  writeWhole(reserveFile(home), { sid, session: sessionName(home, sid), what: oneLine(what), at: now, ...(para ? { to: para.sid, toSession: sessionName(home, para.sid) } : {}), ...launched });
+  // el trabajo de la sesión para la que es (@story-10.34): el repo y la rama de su carpeta. Sin trabajo, la reserva es de
+  // la sesión, como siempre, y se dice
+  const trabajo = reserveWork({ home, cwd, para, sid });
+  writeWhole(reserveFile(home), { sid, session: sessionName(home, sid), what: oneLine(what), at: now, ...(para ? { to: para.sid, toSession: sessionName(home, para.sid) } : {}), ...launched, ...(trabajo.clave ? { trabajo: { clave: trabajo.clave, carpeta: trabajo.carpeta } } : {}) });
   // la sesión para la que se reserva ya no espera: sale de la fila, o la próxima vuelta se la daría de nuevo
   if (para) dropWait(home, para.sid);
   const replaced = foreign
     ? `; reemplaza la de «${oneLine(foreign.what)}» de ${reserveWho(home, foreign)}${gone ? ', cuya sesión ya se cerró' : ': avisale que ya no tiene el turno'}`
     : prev && !ownsReserve(prev, owner) ? `; reemplaza tu reserva para «${oneLine(prev.what)}»` : '';
-  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
+  const porSesion = trabajo.clave ? '' : `; reserva por sesión: no sé de qué trabajo es, ${String(trabajo.problema || '').replace(/\s+/g, ' ').slice(0, 300)}; si la sesión cambia de número, la pierde`;
+  return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min${replaced}${porSesion}${pg.problem ? ` (no pude mirar la prioridad de la fila: ${pg.problem})` : ''}` };
+}
+
+/**
+ * El trabajo de la carpeta de la sesión para la que es la reserva: la propia (`cwd`), o con `--to` la de esa sesión.
+ * `{ clave, carpeta }` o `{ problema }`; nunca tira.
+ */
+function reserveWork({ home, cwd, para, sid }) {
+  try {
+    const lista = require(path.join(SKILL_LIB, 'adhoc-list.js'));
+    const donde = lista.carpetaDeLaLista({ forSession: para ? para.sid : undefined, sesion: sid, cwd, casa: home });
+    if (!donde.carpeta) return { problema: donde.problema || 'no sé la carpeta de la sesión' };
+    const t = require(path.join(SKILL_LIB, 'work-id.js')).trabajoDe(donde.carpeta);
+    return t.clave ? { clave: t.clave, carpeta: donde.carpeta } : { problema: t.problema };
+  } catch (e) { return { problema: oneLine((e && e.message) || String(e)) }; }
 }
 
 /**
@@ -1347,27 +1414,10 @@ function markReserveLaunched({ home = require('os').homedir(), sid, now = Date.n
   const file = reserveFile(home);
   const r = underLock(file, () => {
     const cur = readTurn(file);
-    if (!cur || !ownsReserve(cur, sid) || cur.launchedAt) return false;
+    // de quién es se mira con las sesiones de hoy; lo escrito queda como estaba, más la marca
+    if (!cur || !ownsReserve(reserveToday(home, cur), sid) || cur.launchedAt) return false;
     writeWhole(file, { ...cur, launchedAt: now });
     return true;
-  });
-  return Boolean(r.value);
-}
-
-/**
- * Pasa la reserva de la sesión `from` a la sesión `to`: la misma sesión retomada con otro número (relaunch --model,
- * T-1553). Lo de quien la puso no cambia; sí para quién es: `to` si era para `from`, o la puesta por `from` para lo suyo
- * queda puesta por `to`. true si la pasó; false sin reserva de `from`.
- */
-function moveReserve({ home = require('os').homedir(), from, to } = {}) {
-  if (!from || !to || from === to) return false;
-  const file = reserveFile(home);
-  const r = underLock(file, () => {
-    const cur = readTurn(file);
-    const rel = reserveRelation(cur, from);
-    if (rel === 'for') { writeWhole(file, { ...cur, to, toSession: sessionName(home, to) }); return true; }
-    if (rel === 'own') { writeWhole(file, { ...cur, sid: to, session: sessionName(home, to) }); return true; }
-    return false;
   });
   return Boolean(r.value);
 }
@@ -1375,7 +1425,7 @@ function moveReserve({ home = require('os').homedir(), from, to } = {}) {
 /** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */
 function releaseReserve({ home = require('os').homedir(), env = process.env, arnes } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
-  const r = readTurn(reserveFile(home));
+  const r = readReserve(home);
   if (!r) return false;
   if (reserveRelation(r, sid) === 'other' && coordinatorSession({ home, env, arnes, sid }).why) return false;
   try { fs.unlinkSync(reserveFile(home)); return true; } catch { return false; }
@@ -2208,6 +2258,6 @@ function main(argv) {
 
 // las exportaciones van antes del comando: `grant` y `reserve` piden la fila a coordination.js, que carga este módulo de
 // vuelta; con el comando primero, recibiría un módulo vacío y la prioridad no frenaría desde la consola
-module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, moveReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { waitGrant, grantWaitLook, noteMemoryDip, recentMemoryDip, MEMORY_SETTLE_MS, markExtraLaunched, grantLapsedUntaken, relayPassStarted, relayGap, designatedAlive, markReserveLaunched, WIDE_GRANT_MAX_H, wideHolders, grantEnds, releaseGrant, suspendedPass, secondTurnBlocked, queueAhead, keepNext, releaseHeld, HOLD_MS, besideReserve, passLimit, passFloor, passWaitFloor, passRoom, passesInUse, extraPass, releaseExtra, extrasInForce, describeExtra, PASS_MEMORY_GB, PASS_MIN_FREE_PCT, PASS_WAIT_FREE_PCT, turnView, reserveRelation, ownsReserve, reserveOwner, grantRelation, take, release, leaveQueue, joinQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, grantsInForce, lastGrant, grantsWritten, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, orphanHogs, GRANT_MS, RESERVE_MS, describe, describeReserve, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, passStarted, passEnded, passesRunning, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

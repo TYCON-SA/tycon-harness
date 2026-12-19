@@ -307,7 +307,8 @@ function salteoDelCaminoCorto() {
   const ab = require('./adhoc-base.js');
   const { huella, sello } = ab.constanciaDelCarril(a);
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-  const story = `camino-corto-${sid.slice(0, 8)}`;
+  // la constancia se nombra por la sesión que abrió el carril: tomado por otra (adhoc-take.js), sigue siendo la misma
+  const story = `camino-corto-${require('./adhoc-take.js').sesionQueAbrio(a, sid).slice(0, 8)}`;
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
   // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
   const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
