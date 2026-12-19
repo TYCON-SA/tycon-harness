@@ -515,9 +515,9 @@ function negoSinEsperarlo(seen, expect, failures) {
 function launcherDenial(said) {
   if (!said || !said.deny) return null;
   const r = String(said.reason || '');
-  // el lanzador (`no pudo correr: …`), la entrada única con el freno que murió o venció (`… y su regla es frenar`) y el
-  // piso de Node con un Node viejo
-  return /el freno \S+ (?:no pudo correr(?::| y su regla es frenar)|no decidió a tiempo y su regla es frenar)/.test(r)
+  // el lanzador (`no pudo correr: …`), la entrada única con el freno que murió (`… y su regla es frenar`) o que venció
+  // (`no decidió a tiempo: el comando no corrió`) y el piso de Node con un Node viejo
+  return /el freno \S+ (?:no pudo correr(?::| y su regla es frenar)|no decidió a tiempo: el comando no corrió)/.test(r)
     || /^Node [^:\n]+: (el arnés necesita Node|el Node del arnés también es viejo|no pude)/m.test(r) ? r : null;
 }
 
