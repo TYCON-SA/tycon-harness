@@ -410,7 +410,7 @@ lacks "T21 (c) el freno de nombres no se llama con un rango que no resuelve" "${
 has "T21 (c) el pre-commit del rango tampoco corre: «no pude correr»" "${R}.out" "❌ public-ci: repo-lint — no pude correr: "
 has "T21 (c) ni la versión: «no pude correr»" "${R}.out" "❌ public-ci: version — no pude correr: "
 lacks "T21 (c) el pre-commit no se llama con un rango que no resuelve" "${R}/.calls" "repo-lint"
-is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 16 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
+is "T21 (c) el resumen nombra los tres pasos del rango" "❌ public-ci: 3 de 17 pasos en rojo: spanish-names, repo-lint, version" "$(tail -n 1 "${R}.out")"
 variant badrange; run_ci --range 'HEAD'
 has "T21 (c) un rango que no es <base>...<punta> también es «no pude correr»" "${R}.out" "❌ public-ci: spanish-names — no pude correr: "
 
@@ -573,9 +573,10 @@ variant qualitynotice; mkdir -p "${R}/scripts/metrics"
 printf '%s\n' "require('fs').appendFileSync('.calls', 'quality-notice ' + process.argv.slice(2).join(' ') + '\\n');" \
   "process.stdout.write('⚠️ quality-notice: scripts/setup/harness.js (T-1439): sacá primero el bloque\\n'); process.exit(Number(process.env.QN_EXIT || 0));" \
   > "${R}/scripts/metrics/quality-on-touch.js"
-commit_all "un aviso de calidad de juguete"
+# va en el último commit del juguete, el que sube la versión: un commit nuevo sin subirla dejaría rojo el paso version
+( cd "${R}" && lab_git add -A -- . ':!scratch' ':!tools-rel' && lab_git commit -q --amend --no-edit ) > /dev/null 2>&1 || no "T9 no pude sumar el aviso al último commit"
 run_ci --range 'HEAD~1...HEAD'
-is "T9 con --range y un aviso, sale 0" 0 "${RC}"
+is "T9 PublicCi_AvisoDeCalidad_SoloConRango @story-10.36 @ac-7 — con --range y un aviso, sale 0" 0 "${RC}"
 has "T9 …lo llama con el rango" "${R}/.calls" "quality-notice notice --root ${R} --range HEAD~1...HEAD"
 has "T9 …su renglón sube como aviso del pedido" "${R}.out" "::warning::⚠️ quality-notice: scripts/setup/harness.js (T-1439): sacá primero el bloque"
 has "T9 …y el paso sigue verde" "${R}.out" "✅ public-ci: quality-notice ("

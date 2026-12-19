@@ -273,7 +273,7 @@ function archivosMedidos(root) {
 
 function leer(root, rel) {
   try { return { texto: fs.readFileSync(path.join(root, rel), 'utf8') }; } catch (e) {
-    return { noMedido: e.code === 'ENOENT' ? `no está ${rel}` : `no se deja leer ${rel} (${e.code || e.message})` };
+    return { noMedido: e.code === 'ENOENT' ? `no está ${rel}` : `no se deja leer ${rel} (${e.code || e.message})`, falta: e.code === 'ENOENT' };
   }
 }
 
@@ -313,12 +313,21 @@ function medir(root = RAIZ) {
   const nombres = new Set();
   let total = 0;
   const totalPorArchivo = {};
+  const ilegibles = [];
   for (const rel of lista.archivos) {
     const r = lexicoDe(rel);
-    if (r.noMedido) continue;   // en la lista y no en el disco (borrado sin commitear): no se mide
+    // en la lista y no en el disco (borrado sin commitear) no es parte del árbol: no se mide; uno que está y no se deja
+    // leer deja los dos números sin medir, porque contarían de menos
+    if (r.noMedido) { if (!r.falta) ilegibles.push(r.noMedido); continue; }
     for (const nombre of entornoDe(r.lex)) nombres.add(nombre);
     const b = bloques(r.lex);
     if (b) { total += b; totalPorArchivo[rel] = b; }
+  }
+  if (ilegibles.length) {
+    out['T-1441'] = { ficha: 'T-1441', noMedido: ilegibles.join('; ') };
+    out.total = { noMedido: ilegibles.join('; ') };
+    out.armado = lista.armado;
+    return out;
   }
   out['T-1441'] = { ficha: 'T-1441', valor: nombres.size, nombres: [...nombres].sort() };
   out.total = { valor: total, porArchivo: totalPorArchivo };

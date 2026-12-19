@@ -413,8 +413,9 @@ function calidadDelArnes(raiz) {
     const q = require('./quality-on-touch.js');
     const medida = q.medir(raiz);
     let base;
-    try { base = q.leerBase(raiz); } catch { base = { medidas: {} }; }
-    return { filas: q.comparar(medida, base), total: medida.total };
+    let sinBase = null;
+    try { base = q.leerBase(raiz); } catch (e) { base = { medidas: {} }; sinBase = String((e && e.message) || e); }
+    return { filas: q.comparar(medida, base), total: medida.total, ...(sinBase ? { sinBase } : {}) };
   } catch (e) { return { noMedido: String((e && e.message) || e) }; }
 }
 
@@ -422,6 +423,7 @@ function calidadDelArnes(raiz) {
 function lineasDeCalidad(c) {
   const l = ['## Calidad al tocar', '', 'Cuatro números del arnés medidos hoy (scripts/metrics/quality-on-touch.js), cada uno con su ficha, la línea de base que sólo baja y la meta con la que se cierra la ficha.', ''];
   if (c.noMedido) { l.push(`- **Calidad al tocar: ${NO_MEDIDO}** (${c.noMedido}).`); return l; }
+  if (c.sinBase) l.push(`- **Línea de base: ${NO_MEDIDO}** (${c.sinBase}): los números salen sin base.`);
   for (const f of c.filas) {
     if (f.estado === 'noMedido') { l.push(`- **${f.ficha}: ${NO_MEDIDO}** (${f.motivo}).`); continue; }
     const meta = f.meta === null || f.meta === undefined ? 'sin meta' : `meta ${f.meta}`;

@@ -137,6 +137,19 @@ test('T3 QualityOnTouch_ArchivoQueFalta_NoMedido @story-10.36 @ac-2', (t) => {
   const salida = correr(r, 'measure');
   assert.strictEqual(salida.status, 0, `measure sale 0 aunque algo no se mida: ${salida.stderr}`);
   assert.match(salida.stdout, /T-1439: no medido/);
+
+  // un .js que está y no se deja leer: T-1441 y el total no se cuentan de menos, salen «no medido» con el motivo
+  const original = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (p, ...resto) => {
+    if (String(p).endsWith(path.join('scripts', 'tools', 'x.js'))) throw Object.assign(new Error('permiso'), { code: 'EACCES' });
+    return original.call(fs, p, ...resto);
+  });
+  const ilegible = q.medir(r);
+  t.mock.restoreAll();
+  assert.strictEqual(ilegible['T-1441'].valor, undefined, 'nunca un número de menos');
+  assert.match(ilegible['T-1441'].noMedido, /scripts\/tools\/x\.js \(EACCES\)/);
+  assert.match(ilegible.total.noMedido, /scripts\/tools\/x\.js/);
+  assert.strictEqual(ilegible['T-1438'].valor, 3, 'las de un archivo propio se miden igual');
 });
 
 test('T4 QualityOnTouch_LineaDeBase_SoloBaja @story-10.36 @ac-3', () => {

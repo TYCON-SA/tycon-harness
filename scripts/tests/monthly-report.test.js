@@ -481,6 +481,20 @@ test('T5 MonthlyReport_CalidadAlTocar_NumerosMetaYFicha @story-10.36 @ac-4', (t)
   assert.match(seccion, /todos los \.js \(sin meta\): 9/);
   assert.deepStrictEqual(r.numeros.calidad, calidad, 'el --json la lleva');
 
+  // una línea de base rota: las filas salen sin base y el informe dice por qué, no sólo «sin base»
+  const arbol = fs.mkdtempSync(path.join(os.tmpdir(), 'monthly-report-calidad-'));
+  t.after(() => fs.rmSync(arbol, { recursive: true, force: true }));
+  for (const [rel, texto] of Object.entries({
+    'scripts/tools/coordination.js': '1;\n', 'scripts/setup/harness.js': '1;\n', 'scripts/metrics/quality-on-touch.json': '{roto',
+  })) {
+    fs.mkdirSync(path.dirname(path.join(arbol, rel)), { recursive: true });
+    fs.writeFileSync(path.join(arbol, rel), texto);
+  }
+  const rota = mr.calidadDelArnes(arbol);
+  assert.match(rota.sinBase, /quality-on-touch\.json no se deja leer/);
+  const renglones = mr.lineasDeCalidad(rota).join('\n');
+  assert.match(renglones, /Línea de base: no medido\*\* \(scripts\/metrics\/quality-on-touch\.json no se deja leer/);
+
   const sin = informeDe(casa);
   assert.ok(!sin.md.includes('## Calidad al tocar'), 'sin la medida no sale ni se mide');
   assert.strictEqual(sin.numeros.calidad, undefined);
