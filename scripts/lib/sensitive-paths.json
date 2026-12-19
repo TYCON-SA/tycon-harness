@@ -6,6 +6,7 @@
       "paths": [
         "scripts/lib/signatures.js",
         "scripts/lib/owner-window.js",
+        "scripts/lib/owner-window-rules.js",
         "scripts/lib/delegated-signing.js",
         "scripts/lib/who-signs.js",
         "scripts/lib/signature-sources.js",
@@ -351,6 +352,7 @@
   "requires_sensitive": [
     "signatures.js",
     "owner-window.js",
+    "owner-window-rules.js",
     "delegated-signing.js",
     "approvals.js",
     "notify.js"

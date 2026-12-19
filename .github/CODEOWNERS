@@ -236,6 +236,7 @@
 /scripts/lib/owner-presence.js @TYCON-SA/harness-owners
 /scripts/lib/owner-wait-card.js @TYCON-SA/harness-owners
 /scripts/lib/owner-window.js @TYCON-SA/harness-owners
+/scripts/lib/owner-window-rules.js @TYCON-SA/harness-owners
 /scripts/lib/pack-pieces.js @TYCON-SA/harness-owners
 /scripts/lib/pass-open-tests.js @TYCON-SA/harness-owners
 /scripts/lib/pending/*.js @TYCON-SA/harness-owners
