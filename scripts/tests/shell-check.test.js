@@ -21,6 +21,8 @@
  * 3.2 de /bin/bash (macOS) o la imagen de bash 3.2 que baja el workflow. Sin ellos quedan pendientes («no medido»,
  * t.todo) y la suite lo dice al final; la CI los instala también en las partes de suites, así que ahí se miden.
  * stable-data: repos de juguete con su propio git en el temporal; sin red.
+ * tmp-de-la-maquina: los `/tmp/…` son texto de guiones de juguete que el control lee; ninguno se corre ni escribe ahí.
+ * reloj: lo que se prueba es de reloj: que el tope corte un programa colgado (con margen: 85 s), y los 3 s del criterio de T16.
  * 0 deps (node:test).
  */
 const test = require('node:test');

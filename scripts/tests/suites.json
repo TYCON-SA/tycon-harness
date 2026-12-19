@@ -4128,6 +4128,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.33 (tanda C), criterio 23: el ayudante único de reintento de la CI (scripts/ci/with-retry.js) repite el comando que falla o que pasa su tope, dice cada intento y sale con el código del último; mal llamado sale 2 sin correr nada. Con un comando de juguete (node -e) en una carpeta propia que se borra; sin red. ~3 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/with-retry.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.33 (tanda C), criterios 22, 24, 25 y 26: lo que la CI del arnés baja de la red pasa por un reintento, y las imágenes de contenedores bajan de un registro sin corte anónimo y fijadas por huella; lo que ya estaba, en fixtures/ci-downloads-baseline.json, que sólo baja. Lee el árbol, sin red ni docker. ~1 s. Viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/ci-downloads.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-862: el freno de calidad de la CI de un pedido (integrations/github/scripts/pr-quality-gate.js): rojo con un hallazgo que el análisis anotó en verde, sin medir, cancelado, sin terminar a tiempo o sin poder leer; espera al análisis en marcha, y no confunde el otro análisis con el mismo nombre. API y reloj de mentira; un servidor en la misma máquina. ~1 s. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/pr-quality-gate.test.js",
@@ -7222,6 +7234,18 @@
       "__nota": "Una sola casa de prueba (informe de unificación, 12/12/2026): isolated-run.js no tiene copias de lab-home.js; casaDePrueba() da HOME, repos y git sin la máquina; una prueba nueva que cambia HOME a mano frena antes del commit (scripts/lib/test-house-rule.js). Las que ya existían están en fixtures/test-house-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/test-house.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Una prueba no depende de la máquina donde corre: no abre un puerto que no es el 0, no usa /tmp ni un nombre fijo en la temporal, no mide el reloj de pared (scripts/lib/test-machine-rules.js). Las que ya existían están en fixtures/test-machine-baseline.json (y, en el repo del equipo, en …baseline.team.json), con su regla, en una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-machine-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El ayudante único de los tiempos de una prueba (scripts/tests/lib/time-budget.js): espera por la condición con un tope en intentos y sale «no medido» al vencer; mide tiempo de procesador. Y el servidor de juguete del ensayo de Windows esperado con él. Sin red ni herramientas de afuera; viaja.",
+      "raiz": "arnes",
+      "ruta": "tests/time-budget.test.js",
       "requiere": []
     },
     {

@@ -1,0 +1,74 @@
+'use strict';
+// time-budget.js — los tiempos de una prueba, en un solo lugar: esperar por una condición y medir procesador.
+//
+// Por qué existe: una prueba que espera un plazo de reloj fijo, o que afirma «tardó menos de N ms» con el reloj de
+// pared, sale roja con la máquina cargada sin que nada se haya roto: el reloj sigue corriendo mientras la prueba espera
+// su turno de procesador. Dos formas reemplazan a todas las de antes:
+//   · `esperarHasta(cond, { que, tope, intervalo })` (y `esperarHastaSync`, para el código que no es asíncrono): mira la
+//     condición hasta que da algo distinto de falso. El tope se cuenta en intentos (tope / intervalo), no con el reloj;
+//     si vence, sale un error «no medido: <que> no pasó en <tope> ms» con `name: 'NoMedido'`, que no es un rojo de
+//     aserción: no se pudo medir, no se midió algo roto.
+//   · `tiempoDeProcesador(fn)`: los milisegundos de procesador de la función (`process.cpuUsage`), que la carga de la
+//     máquina casi no mueve. Para vigilar un recorrido cuadrático, compará el de n con el de 4n, no contra un número.
+// La regla que pide usarlo vive en scripts/lib/test-machine-rules.js (regla «reloj»).
+
+// El tope único: lo bastante largo para una máquina cargada, lo bastante corto para que una espera rota no cuelgue la
+// suite. Quien llama puede pasar el suyo.
+const TOPE_MS = 30000;
+const INTERVALO_MS = 50;
+
+function noMedido(que, tope) {
+  const e = new Error(`no medido: ${que} no pasó en ${tope} ms`);
+  e.name = 'NoMedido';
+  return e;
+}
+
+function opciones({ que, tope = TOPE_MS, intervalo = INTERVALO_MS } = {}) {
+  if (!que || typeof que !== 'string') throw new TypeError('esperarHasta: falta `que` (qué se espera, para el aviso)');
+  if (!(tope > 0) || !(intervalo > 0)) throw new TypeError('esperarHasta: `tope` e `intervalo` son milisegundos mayores que 0');
+  return { que, tope, intervalo, intentos: Math.max(1, Math.ceil(tope / intervalo)) };
+}
+
+/** Espera asíncrona: devuelve lo que dio la condición, o rechaza con «no medido». */
+async function esperarHasta(cond, opts) {
+  const { que, tope, intervalo, intentos } = opciones(opts);
+  for (let i = 0; i < intentos; i++) {
+    const v = await cond();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, intervalo));
+  }
+  throw noMedido(que, tope);
+}
+
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** La misma espera, sincrónica (duerme el hilo entre intento e intento): para código que no es asíncrono. */
+function esperarHastaSync(cond, opts) {
+  const { que, tope, intervalo, intentos } = opciones(opts);
+  for (let i = 0; i < intentos; i++) {
+    const v = cond();
+    if (v) return v;
+    dormir(intervalo);
+  }
+  throw noMedido(que, tope);
+}
+
+const ms = (u) => (u.user + u.system) / 1000;
+
+/** Los milisegundos de procesador de `fn` (de este proceso); con una función asíncrona, una promesa de ese número. */
+function tiempoDeProcesador(fn) {
+  const antes = process.cpuUsage();
+  const r = fn();
+  if (r && typeof r.then === 'function') return r.then(() => ms(process.cpuUsage(antes)));
+  return ms(process.cpuUsage(antes));
+}
+
+/**
+ * Cuántas veces más tardó lo largo que lo corto, con un piso para lo corto: en Windows el tiempo de procesador avanza de
+ * a ~15 ms, y con un corto que sale 0 un recorrido lineal parece cuadrático. Quien la usa elige un largo que, si el
+ * recorrido fuera cuadrático, pase los 400 ms (8 veces el piso): con menos, el piso lo esconde.
+ */
+const PISO_MS = 50;
+const vecesMas = (grande, chico) => grande / Math.max(chico, PISO_MS);
+
+module.exports = { TOPE_MS, INTERVALO_MS, PISO_MS, esperarHasta, esperarHastaSync, tiempoDeProcesador, vecesMas, noMedido };

@@ -249,6 +249,9 @@ de la fecha, sin firma. Los frenos que miran la suspensión miran el perfil y la
 
 ## Quién firma cada nivel
 
+Quién firma lo contesta un solo lugar, `scripts/lib/who-signs.js` (`quienFirma`), y `scripts/lib/rule-places.json` lista
+los lugares que le preguntan: la CI frena uno que deje de preguntarle o uno nuevo que lo decida por su cuenta.
+
 El nivel que rige es el mayor entre la tabla de arriba y lo que suba el perfil (`approvals.levels`). Quién lo firma
 depende de dos cosas: si tu máquina tiene coordinadora, y si estás para contestar. Buscá en la fila lo que hay que
 firmar, y en la columna tu situación:
