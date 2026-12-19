@@ -1031,6 +1031,13 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`🔒 marker.js adhoc set: pasar el tope lo aprueba sólo el click de la persona, nunca la delegación, y volvió por ${r.via}; no declaré nada.`);
       process.exit(1);
     }
+    // la carpeta de otra sesión se lee una vez para la lista; si después de la firma da otra, lo que se abriría no es lo
+    // firmado (T-1629)
+    const sigue = LISTA.carpetaQueSigue({ antes: carpetaDeLaLista, repo: repoPedido, forSession: pedida, sesion: PROPIA, cwd: process.cwd(), casa: os.homedir() });
+    if (sigue.problema) {
+      console.error(`🔒 marker.js adhoc set: ${sigue.problema}. No abrí nada: pedilo de nuevo.`);
+      process.exit(1);
+    }
     const via = r.via;
     const by = r.sesion || estado.SID;
     const existing = io.readAdhoc(STATE_DIR, destino);
