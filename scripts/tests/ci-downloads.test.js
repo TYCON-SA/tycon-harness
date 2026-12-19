@@ -743,9 +743,10 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     assert.ok(r.malas.some((m) => m.archivo === site && /huella/.test(m.que)), JSON.stringify(r.malas));
   });
 
-  await t.test('FROM ${BASE} sin ARG ni quien la arme suma una a «no seguidas»', () => {
+  await t.test('FROM con una variable sin ARG ni quien la arme suma una a «no seguidas»', () => {
     const rel = 'scripts/tests/clean-machine/Dockerfile.otra-de-prueba';
-    const r = copia(rel, 'FROM ${BASE}\nRUN true\n', 'dockerfiles');
+    // el Dockerfile se arma con `$` + `{IMAGEN}`: una variable de Docker escrita en una cadena de JS
+    const r = copia(rel, 'FROM $' + '{IMAGEN}\nRUN true\n', 'dockerfiles');
     assert.strictEqual(r.noSeguidas.length, real.imgs.noSeguidas.length + 1);
     assert.ok(r.noSeguidas.some((x) => x.archivo === rel));
   });
