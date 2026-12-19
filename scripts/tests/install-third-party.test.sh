@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-third-party.test.sh — el paso del instalador que restituye las skills de terceros (T7-T18).
+# install-third-party.test.sh — el paso del instalador que restituye las skills de terceros (T7-T20).
 #
 # Lo que no se puede perder:
 #   · Que restituya SIN RED desde la historia de git del clon (el contenido que el pull del retiro acaba de borrar
@@ -8,7 +8,8 @@
 #     vez no se pisen; que la red no pase su tope; que «no pude preguntar» no se confunda con «no existe».
 #   · Que el instalador real lo corra y su aviso se vea con stderr descartado (así lo corre la línea de arranque).
 #
-# Laboratorio: HOME y repos bajo `mktemp -d /tmp/tycon-terceros.XXXXXX` (nunca bajo una ruta del arnés); orígenes =
+# Laboratorio: HOME y repos bajo una carpeta propia de `mktemp -d` en la temporal de la suite (nunca bajo una ruta del
+# arnés); orígenes =
 # repos locales con commits armados acá (AcmeCorp); red bloqueada con GIT_ALLOW_PROTOCOL=file salvo donde el caso pide
 # una URL que no responde. Manifiestos SINTÉTICOS por --manifest; nunca el real. T7 corre el instalador de verdad con
 # LAUNCHCTL_BIN de mentira, TYCON_NO_NIGHTLY_EXAM=1 y TYCON_NO_GUI_ENV=1 SÓLO en esa llamada.
@@ -16,17 +17,33 @@
 set -u
 TCG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STEP="$TCG/scripts/publishing/install-third-party.js"
-BASE="$(mktemp -d /tmp/tycon-terceros.XXXXXX)"
+BASE="$(mktemp -d "${TMPDIR:-/tmp}/tycon-terceros.XXXXXX")"
 node "$TCG/scripts/tests/lib/lab-guard.js" "$BASE" install-third-party || exit 1
-SRV_PID=""
-trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$BASE"' EXIT
+SRV_PID=""; PROXY_PID=""
+trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; [ -n "$PROXY_PID" ] && kill "$PROXY_PID" 2>/dev/null; rm -rf "$BASE"' EXIT
 FALLAS=0
 ok() { echo "✅ install-third-party: $1"; }
 bad() { echo "❌ install-third-party: $1"; FALLAS=$((FALLAS + 1)); }
 g() { env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
   GIT_AUTHOR_NAME=Lab GIT_AUTHOR_EMAIL=lab@example.com GIT_COMMITTER_NAME=Lab GIT_COMMITTER_EMAIL=lab@example.com \
   git -c core.hooksPath=/dev/null "$@"; }
-ms() { node -e 'console.log(Date.now())'; }
+# espera a que un servidor de juguete deje su archivo (el puerto que le dio el sistema), por intentos y no por reloj:
+# hasta 300 intentos de 0,1 s; si no aparece, devuelve vacío y el caso lo dice
+port_of() { # port_of <archivo>
+  local i=0; while [ ! -s "$1" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+  [ -s "$1" ] && cat "$1"
+}
+# un servidor de juguete en el puerto 0: <archivo del puerto> <mudo|403> [archivo del conteo de pedidos]. Se lanza con
+# `&`: el `exec` hace que el número que da `$!` sea el de node y no el del subshell, así el `kill` lo apaga a él; y no
+# hereda la salida de la suite, que si no queda abierta mientras viva.
+toy_server() {
+  exec node -e '
+const [file, kind, count] = process.argv.slice(1); const fs = require("fs");
+const s = kind === "403"
+  ? require("http").createServer((q, r) => { fs.appendFileSync(count, "1\n"); r.writeHead(403); r.end("prohibido"); })
+  : require("net").createServer(() => {});
+s.listen(0, "127.0.0.1", () => { fs.writeFileSync(file + ".tmp", String(s.address().port)); fs.renameSync(file + ".tmp", file); });' "$@" >/dev/null 2>&1 </dev/null
+}
 # hash de árbol de git del contenido de una carpeta en disco (sin tocar la carpeta)
 tree_of() {
   local d="$1" t; t="$(mktemp -d "$BASE/tree.XXXXXX")"
@@ -105,14 +122,16 @@ if [ "$rc" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ] && ! grep
   ok "T9 destino borrado, red caída: restituido desde la historia local con el mismo árbol"
 else bad "T9 (rc=$rc): $out"; fi
 
-# ═══ T8 · al día: no escribe, no abre la red, menos de 1 s ═══════════════════════════════════════════════════════════
+# ═══ T8 · al día: no escribe, no abre la red ═════════════════════════════════════════════════════════════════════════
+# Que no abre la red lo prueba el origen inalcanzable: si preguntara, diría «no pude preguntar». No se mide en
+# milisegundos, que con la máquina cargada no dicen nada.
 touch "$BASE/stamp8"; sleep 1
-t0=$(ms); out1="$(step "$H" "$R" "$M" 2>&1)"; rc1=$?; t1=$(ms); out2="$(step "$H" "$R" "$M" 2>&1)"; rc2=$?; t2=$(ms)
+out1="$(step "$H" "$R" "$M" 2>&1)"; rc1=$?; out2="$(step "$H" "$R" "$M" 2>&1)"; rc2=$?
 nuevos="$(find "$R/skills/acme-helper" -newer "$BASE/stamp8" | wc -l | tr -d ' ')"
-if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$nuevos" = 0 ] && [ $((t1 - t0)) -lt 1000 ] && [ $((t2 - t1)) -lt 1000 ] \
+if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$nuevos" = 0 ] \
    && ! grep -qiE 'no pude preguntar|restitu' <<<"$out1$out2"; then
-  ok "T8 al día: dos ejecuciones sin escribir nada ni abrir la red ($((t1 - t0)) ms y $((t2 - t1)) ms)"
-else bad "T8 (rc $rc1/$rc2, archivos nuevos $nuevos, $((t1 - t0))/$((t2 - t1)) ms): $out1 | $out2"; fi
+  ok "T8 al día: dos ejecuciones sin escribir nada ni abrir la red"
+else bad "T8 (rc $rc1/$rc2, archivos nuevos $nuevos): $out1 | $out2"; fi
 
 # ═══ T10 · sin historia: desde el origen, sin los omitidos y con el árbol verificado ═════════════════════════════════
 H="$BASE/h10"; mkdir -p "$H"; R="$BASE/r10"; without_history "$R"; M="$BASE/m10.json"; manifest "$M" done "$ORIGIN" "$C1" "$T1"
@@ -166,11 +185,11 @@ else bad "T13b (rc=$rc): $out"; fi
 # ═══ T12b · una ruta que se escapa del destino no se escribe (estado adulterado o árbol armado a mano) ════════════════
 H="$BASE/h12b"; mkdir -p "$H/.claude/.tycon-pipeline"; R="$BASE/r12b"; without_history "$R"; M="$BASE/m12b.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1"
 node -e '
-const [file, tree] = process.argv.slice(1); const blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+const [file, tree, absolute] = process.argv.slice(1); const blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 require("fs").writeFileSync(file, JSON.stringify({ version: 1, notices: {}, entries: { "skills/acme-helper": { tree, complete: true,
-  files: { "../../escape.md": { blob, mode: "100644" }, "/tmp/absolute.md": { blob, mode: "100644" } } } } }));' "$H/.claude/.tycon-pipeline/third-party-state.json" "$T1"
+  files: { "../../escape.md": { blob, mode: "100644" }, [absolute]: { blob, mode: "100644" } } } } }));' "$H/.claude/.tycon-pipeline/third-party-state.json" "$T1" "$BASE/absolute.md"
 out="$(step "$H" "$R" "$M" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ ! -e "$R/escape.md" ] && [ ! -e "$R/skills/escape.md" ] && grep -q 'ruta insegura' <<<"$out"; then
+if [ "$rc" -eq 0 ] && [ ! -e "$R/escape.md" ] && [ ! -e "$R/skills/escape.md" ] && [ ! -e "$BASE/absolute.md" ] && grep -q 'ruta insegura' <<<"$out"; then
   ok "T12b una ruta con .. o absoluta no se escribe y se nombra como insegura"
 else bad "T12b (rc=$rc): $out"; fi
 
@@ -215,18 +234,37 @@ if [ "$rca" -eq 0 ] && [ "$rcb" -eq 0 ] && grep -q 'otro arranque' "$BASE/t16b.o
 else bad "T16 (rc $rca/$rcb, temporales $tmp_sueltos): A=$(cat "$BASE/t16a.out") B=$(cat "$BASE/t16b.out")"; fi
 
 # ═══ T17 · tope de tiempo de la red ══════════════════════════════════════════════════════════════════════════════════
-PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
-node -e 'require("net").createServer(()=>{}).listen(+process.argv[1],"127.0.0.1")' "$PORT" & SRV_PID=$!
-sleep 0.3
-H="$BASE/h17"; mkdir -p "$H"; R="$BASE/r17"; without_history "$R"; M="$BASE/m17.json"; manifest "$M" done "http://127.0.0.1:$PORT/acme/skills.git" "$C1" "$T1"
-t0=$(ms); out="$(step "$H" "$R" "$M" GIT_ALLOW_PROTOCOL=file:http TYCON_THIRD_PARTY_NETWORK_BUDGET_S=2 2>&1)"; rc=$?; t1=$(ms)
-kill "$SRV_PID" 2>/dev/null; SRV_PID=""
-manifest "$M" done "$ORIGIN" "$C1" "$T1"
-out2="$(step "$H" "$R" "$M" 2>&1)"; rc2=$?
-if [ "$rc" -eq 0 ] && [ $((t1 - t0)) -lt 3000 ] && grep -q 'skills/acme-helper' <<<"$out" && grep -qi 'tiempo' <<<"$out" \
-   && [ "$rc2" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ]; then
-  ok "T17 un origen que no contesta corta a los 2 s ($((t1 - t0)) ms) nombrando lo pendiente; el siguiente arranque lo completa"
-else bad "T17 (rc=$rc, $((t1 - t0)) ms, siguiente rc=$rc2): $out | $out2"; fi
+# El servidor mudo abre en el puerto 0 y deja el que le dio el sistema en un archivo: elegir un puerto, cerrarlo y
+# abrirlo otra vez dejaba un hueco en el que otro proceso lo tomaba. Lo que se afirma es el corte del paso (su aviso de
+# tiempo nombrando lo pendiente), no los milisegundos de reloj.
+# T20: la suite corre con las variables de proxy apuntando a un proxy de juguete que contesta 403 y cuenta los pedidos.
+# El paso arranca con el ambiente limpio (`env -i`), así que el proxy no recibe nada: si alguna vez el paso heredara el
+# ambiente, git le preguntaría al proxy, el 403 daría «no pude preguntar» en vez del corte, y T17 saldría rojo.
+toy_server "$BASE/proxy.port" 403 "$BASE/proxy.count" & PROXY_PID=$!
+PROXY_PORT="$(port_of "$BASE/proxy.port")"
+toy_server "$BASE/mudo.port" mudo & SRV_PID=$!
+PORT="$(port_of "$BASE/mudo.port")"
+if [ -z "$PROXY_PORT" ] || [ -z "$PORT" ]; then
+  bad "T17 no pude arrancar los servidores de juguete (mudo: «${PORT}», proxy: «${PROXY_PORT}»)"
+else
+  : > "$BASE/proxy.count"
+  H="$BASE/h17"; mkdir -p "$H"; R="$BASE/r17"; without_history "$R"; M="$BASE/m17.json"; manifest "$M" done "http://127.0.0.1:$PORT/acme/skills.git" "$C1" "$T1"
+  export http_proxy="http://127.0.0.1:$PROXY_PORT" https_proxy="http://127.0.0.1:$PROXY_PORT" ALL_PROXY="http://127.0.0.1:$PROXY_PORT"
+  export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy" all_proxy="$ALL_PROXY"
+  out="$(step "$H" "$R" "$M" GIT_ALLOW_PROTOCOL=file:http TYCON_THIRD_PARTY_NETWORK_BUDGET_S=2 2>&1)"; rc=$?
+  unset http_proxy https_proxy ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy
+  kill "$SRV_PID" 2>/dev/null; SRV_PID=""
+  pedidos="$(grep -c . "$BASE/proxy.count")"
+  manifest "$M" done "$ORIGIN" "$C1" "$T1"
+  out2="$(step "$H" "$R" "$M" 2>&1)"; rc2=$?
+  if [ "$rc" -eq 0 ] && grep -q 'skills/acme-helper' <<<"$out" && grep -qi 'tiempo' <<<"$out" \
+     && [ "$rc2" -eq 0 ] && [ "$(tree_of "$R/skills/acme-helper")" = "$T1" ]; then
+    ok "T17 un origen que no contesta corta en su tope de 2 s nombrando lo pendiente; el siguiente arranque lo completa"
+  else bad "T17 (rc=$rc, siguiente rc=$rc2): $out | $out2"; fi
+  if [ "$pedidos" = 0 ]; then ok "T20 con las variables de proxy en el ambiente, el paso no le pidió nada al proxy"
+  else bad "T20 el paso le pidió $pedidos cosa(s) al proxy de las variables del ambiente: $out"; fi
+fi
+kill "$PROXY_PID" 2>/dev/null; PROXY_PID=""
 
 # ═══ T18 · propietarias: una línea por día, nunca baja nada ══════════════════════════════════════════════════════════
 H="$BASE/h18"; mkdir -p "$H"; R="$BASE/r18"; with_history "$R"; M="$BASE/m18.json"; manifest "$M" done "$UNREACHABLE" "$C1" "$T1" plugin

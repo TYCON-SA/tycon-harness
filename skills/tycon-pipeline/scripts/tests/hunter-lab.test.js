@@ -13,6 +13,10 @@
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/hunter-lab.test.js
  */
+// tmp-de-la-maquina: las rutas con /tmp son textos que la prueba le pasa a la herramienta (comandos de un cazador y las
+// formas de Git Bash en Windows); ninguna se abre ni se escribe.
+// reloj: el barrido de los laboratorios viejos recibe su «ahora» como dato; la prueba lo corre al futuro desde el reloj
+// porque el ctime de un archivo no se puede atrasar. No mide ninguna duración.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -334,6 +338,39 @@ test('T15 NoEsUnHueco_RepoEnlazado — repo/ o repo/.git enlazados a otro repo: 
   assert.equal(gitOut(otro, 'rev-list', '--all', '--count'), '0');
 });
 
+/** El primer prefijo de dos letras (00…ff) que no está en `objects/`; si están los 256, lo dice y falla. */
+function prefijoLibre(objects) {
+  const usados = new Set(fs.readdirSync(objects));
+  for (let i = 0; i < 256; i++) {
+    const p = i.toString(16).padStart(2, '0');
+    if (!usados.has(p)) return p;
+  }
+  throw new Error(`no queda ningún prefijo libre en ${objects}: los 256 están usados, el caso no puede enlazar sin pisar uno`);
+}
+
+// T21 HunterLab_ObjectsAb_PrefijoLibre — @story-10.33 @ac-18
+// 🔴 Falla con: que el caso de `objects/` vuelva a un prefijo fijo (choca con EEXIST si el repo ya tiene ese prefijo).
+test('T21 HunterLab_ObjectsAb_PrefijoLibre @story-10.33 @ac-18 — con el prefijo de antes ocupado no choca, y sin ninguno libre lo dice', { skip: process.platform === 'win32' }, () => {
+  const objects = path.join(tmp('hunter-lab-objects-'), 'objects');
+  fs.mkdirSync(objects);
+  for (const p of ['00', '01', 'ab', 'info', 'pack']) fs.mkdirSync(path.join(objects, p));
+  assert.equal(prefijoLibre(objects), '02', 'el primero que no está');
+  for (let i = 0; i < 256; i++) fs.mkdirSync(path.join(objects, i.toString(16).padStart(2, '0')), { recursive: true });
+  assert.throws(() => prefijoLibre(objects), /no queda ningún prefijo libre/);
+  // el caso de verdad, con el prefijo de antes (ab) ya usado por el repo del laboratorio: no tira EEXIST y frena igual
+  const { src, ctx } = corral();
+  const otro = tmp('hunter-lab-otro-');
+  gitOut(otro, 'init', '-q', '-b', 'main');
+  const r = lab.nuevo({ from: src }, ctx);
+  const g = path.join(r.repo, '.git');
+  fs.mkdirSync(path.join(g, 'objects', 'ab'), { recursive: true });
+  const libre = prefijoLibre(path.join(g, 'objects'));
+  assert.notEqual(libre, 'ab');
+  fs.symlinkSync(path.join(otro, '.git', 'objects'), path.join(g, 'objects', libre));
+  fs.appendFileSync(path.join(r.repo, 'a.test.js'), '// cambio\n');
+  assert.match(String(lab.commitear(r.lab, 'injerto', ctx).error), new RegExp(`enlace hacia afuera de su \\.git \\(objects/${libre}\\)`));
+});
+
 // T-1100 NoEsUnHueco_GitInjertado
 // 🔴 Falla con: un laboratorio cuyo `repo/.git` es una carpeta propia pero tiene un `commondir` (o un `gitdir`, o un
 // enlace en `refs`, `logs` u `objects` fuera de su `.git`, aunque caiga en el laboratorio) hacia otro repo: `commit`
@@ -347,13 +384,17 @@ test('T-1100 NoEsUnHueco_GitInjertado — commondir, gitdir o un enlace hacia af
   gitOut(otro, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'del otro');
   const antes = gitOut(otro, 'rev-parse', 'main');
   const otroGit = path.join(otro, '.git');
+  let libre = null;
   const casos = [
     ['commondir', (g) => { fs.writeFileSync(path.join(g, 'commondir'), otroGit + '\n'); fs.writeFileSync(path.join(g, 'HEAD'), 'ref: refs/heads/main\n'); }, /tiene un commondir/],
     ['gitdir', (g) => fs.writeFileSync(path.join(g, 'gitdir'), path.join(otro, '.git') + '\n'), /tiene un gitdir/],
     ['commondir enlazado', (g) => fs.symlinkSync(path.join(otroGit, 'nada'), path.join(g, 'commondir')), /tiene un commondir/],
     ['refs', (g) => { fs.rmSync(path.join(g, 'refs'), { recursive: true, force: true }); fs.symlinkSync(path.join(otroGit, 'refs'), path.join(g, 'refs')); }, /enlace hacia afuera de su \.git \(refs\)/],
     ['logs/HEAD', (g) => { fs.mkdirSync(path.join(g, 'logs'), { recursive: true }); fs.rmSync(path.join(g, 'logs', 'HEAD'), { force: true }); fs.symlinkSync(path.join(otro, 'x.txt'), path.join(g, 'logs', 'HEAD')); }, /enlace hacia afuera de su \.git \(logs\/HEAD\)/],
-    ['objects/ab', (g) => fs.symlinkSync(path.join(otroGit, 'objects'), path.join(g, 'objects', 'ab')), /enlace hacia afuera de su \.git \(objects\/ab\)/],
+    // un prefijo de `objects/` que el repo del laboratorio no usa: uno fijo choca (EEXIST) cuando un objeto del repo
+    // cae justo en él, y eso depende de los hashes de cada corrida
+    ['objects/<prefijo libre>', (g) => { libre = prefijoLibre(path.join(g, 'objects')); fs.symlinkSync(path.join(otroGit, 'objects'), path.join(g, 'objects', libre)); },
+      () => new RegExp(`enlace hacia afuera de su \\.git \\(objects/${libre}\\)`)],
     ['enlace roto', (g) => fs.symlinkSync(path.join(otro, 'no-existe'), path.join(g, 'refs', 'heads', 'main2')), /enlace hacia afuera/],
     // un puente: el enlace cae en otra carpeta del laboratorio, y desde ahí otro enlace lleva al repo ajeno
     ['puente', (g) => {
@@ -366,9 +407,12 @@ test('T-1100 NoEsUnHueco_GitInjertado — commondir, gitdir o un enlace hacia af
       fs.writeFileSync(path.join(g, 'HEAD'), 'ref: refs/heads/main\n');
     }, /enlace hacia afuera de su \.git \(refs\)/],
   ];
-  for (const [nombre, injertar, re] of casos) {
+  for (const [caso, injertar, patron] of casos) {
     const r = lab.nuevo({ from: src }, ctx);
+    libre = null;
     injertar(path.join(r.repo, '.git'));
+    const nombre = libre ? caso.replace('<prefijo libre>', libre) : caso;
+    const re = typeof patron === 'function' ? patron() : patron;
     fs.appendFileSync(path.join(r.repo, 'a.test.js'), '// cambio\n');
     assert.match(String(lab.commitear(r.lab, 'injerto', ctx).error), re, nombre);
     assert.match(String(lab.probar(r.lab, { out: cazaDir(), comando: ['true'] }, ctx).error), re, `${nombre}: probe`);

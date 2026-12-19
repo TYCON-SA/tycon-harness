@@ -27,6 +27,11 @@
 //      scripts/lib/lab-home.js, o los ayudantes de la carpeta personal) ni declarar «casa-de-prueba: <motivo>»
 //      (scripts/lib/test-house-rule.js; la prueba: test-house.test.js). Las de la lista de las que ya existían pasan; una
 //      de la lista que ya cumple pide salir de la lista.
+//   7. Una prueba nueva o tocada que depende de la máquina donde corre: abre un servidor en un puerto que no es el 0
+//      («puerto»), usa `/tmp` o un nombre fijo en la carpeta temporal («tmp»), o mide el reloj de pared («reloj»), sin
+//      declarar «puerto-fijo:», «tmp-de-la-maquina:» o «reloj:» con su motivo (scripts/lib/test-machine-rules.js; la
+//      prueba: test-machine-rules.test.js). Las de la lista de las que ya existían pasan; una de la lista que ya cumple
+//      pide salir de la lista.
 // La lógica de cada regla vive en su módulo y la usan la prueba y este freno: no hay una segunda copia que se separe.
 //
 // Rápido a propósito, porque corre en cada commit: una sola lectura del índice (`git cat-file --batch`) para todos los
@@ -40,11 +45,12 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 // Sin sus módulos no hay reglas que aplicar: «no pude mirar» (2), no un hallazgo (1) ni un error de programa a secas.
-let grepQ, stable, house, catalogCount, privateInventory;
+let grepQ, stable, house, machine, catalogCount, privateInventory;
 try {
   grepQ = require('../lib/grep-q-pipefail.js');
   stable = require('../lib/stable-test-data.js');
   house = require('../lib/test-house-rule.js');
+  machine = require('../lib/test-machine-rules.js');
   catalogCount = require('../lib/rules-catalog-count.js');
   privateInventory = require('../lib/private-inventory.js');
 } catch (e) {
@@ -184,7 +190,7 @@ function main() {
     const pushRulesTouched = touched.some((r) => touchesPushRules(r) || stable.isTestFile(r));
     if (!shs.length && !tests.length && !gone.length && !catalogTouched && !inventoryTouched && !pushRulesTouched) return 0;
 
-    const wanted = [...new Set([...shs, ...tests, ...(tests.length || gone.length ? [...stable.BASELINES, ...house.BASELINES] : []), ...(catalogTouched ? [CATALOG_REL, THIN_LIST_REL] : [])])];
+    const wanted = [...new Set([...shs, ...tests, ...(tests.length || gone.length ? [...stable.BASELINES, ...house.BASELINES, ...machine.BASELINES] : []), ...(catalogTouched ? [CATALOG_REL, THIN_LIST_REL] : [])])];
     const index = readIndex(root, wanted);
 
     // 1. `| grep -q` con pipefail
@@ -238,6 +244,28 @@ function main() {
           findings.push(`${rel}:${f.casaLine} — arma su casa a mano (cambia HOME). Arreglo: ${house.FIX}.`);
         } else if (!f.casa && listed.has(rel)) {
           findings.push(`${rel} — ya usa la casa de prueba y sigue en ${listed.get(rel)} («casa»). Arreglo: sacala de la lista, que sólo puede achicarse.`);
+        }
+      }
+    }
+
+    // 7. puerto, carpeta temporal y reloj de la máquina en las pruebas que el commit trae
+    if (tests.length || gone.length) {
+      const listed = machine.enLista(machine.readBaselines((rel) => index.get(rel) ?? null));
+      for (const rel of gone) {
+        for (const k of machine.REGLAS) {
+          if (listed[k].has(rel)) findings.push(`${rel} — el commit la saca y sigue en ${listed[k].get(rel)} («${k}»). Arreglo: sacala también de la lista.`);
+        }
+      }
+      for (const rel of tests) {
+        const text = index.get(rel);
+        if (text == null) continue;
+        const f = machine.faltas(text, rel);
+        for (const k of machine.REGLAS) {
+          if (f[k] && !listed[k].has(rel)) {
+            findings.push(`${rel}:${f[`${k}Line`]} — ${machine.DICE[k]}. Arreglo: ${machine.FIX[k]}.`);
+          } else if (!f[k] && listed[k].has(rel)) {
+            findings.push(`${rel} — ya cumple la regla «${k}» y sigue en ${listed[k].get(rel)}. Arreglo: sacala de la lista, que sólo puede achicarse.`);
+          }
         }
       }
     }
