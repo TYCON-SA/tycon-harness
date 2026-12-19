@@ -15,6 +15,7 @@ require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpe
  * Diferencia conocida: la expresión de antes, con un idioma UTF-8, tomaba también los espacios de Unicode (un espacio
  * duro entre `cat` y la ruta) como separador; awk sólo los de ASCII. Bash no separa palabras con esos caracteres, así
  * que ese comando no lee nada.
+ * tmp-de-la-maquina: los `/tmp/…` son texto de los comandos que el freno juzga; ninguno se corre ni escribe ahí.
  *
  * Correr: node --test scripts/tests/secret-read-linear.test.js
  */

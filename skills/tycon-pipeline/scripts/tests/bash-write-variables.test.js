@@ -28,6 +28,7 @@ const RUTA_CONSTANCIA = ['.github', 'control-changes', 'n.md'].join('/');
 const RUTA_CONSTANCIA_JSON = ['.github', 'control-changes', 'abc.json'].join('/');
 
 const SCRIPTS = path.join(__dirname, '..');
+const { tiempoDeProcesador, vecesMas } = require('../../../../scripts/tests/lib/time-budget.js');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
@@ -1133,10 +1134,29 @@ test('T38b BashWrite_LoQueAsignaElCuerpoDeUnHeredocOZsh_SigueSinResolver (T-1334
       const r = bash.destinosResueltos(cmd, repo, 'linux');
       assert.ok(r.length && r.every((d) => !d.sinResolver.length), `se lee: ${JSON.stringify(cmd)} => ${JSON.stringify(r)}`);
     }
-    // miles de `${a` y `$a[` sin cerrar, en un renglón y en un cuerpo: el recorrido es lineal
-    const t0 = performance.now();
-    bash.destinosResueltos(`SP=/tmp/x; : <<EOF\n${'${a $a['.repeat(50000)}\nEOF\necho ${'${a $a['.repeat(50000)} > $SP/a.cs`, repo, 'linux');
-    assert.ok(performance.now() - t0 < 3000, `tardó ${Math.round(performance.now() - t0)} ms`);
+    // miles de expansiones seguidas, en un cuerpo y en un renglón: el recorrido es lineal. Se mide tiempo de procesador
+    // (que la carga de la máquina casi no mueve) y se compara n contra 4n: lineal da ~4 veces, cuadrático ~16. El primer
+    // texto es el que hace dar todas sus vueltas al recorrido que busca el próximo `}` (`asignaEnLlaves`): buscarlo de
+    // nuevo desde cada `${` da ~14 veces. Dos cosas dejan la medición en nada, y por eso se cuidan: con un `${` sin cerrar en
+    // el renglón el lector no lee ningún destino y no recorre, y un comando repetido sale de la memoria del lector (cada
+    // medición lleva su propio destino)
+    let vez = 0;
+    const cuerpo = (x) => `SP=/tmp/x; : <<EOF\n${x}\nEOF\necho hi > $SP/a${++vez}.cs`;
+    const renglon = (x) => `SP=/tmp/x; echo ${x} > $SP/a${++vez}.cs`;
+    for (const [nombre, armar, texto] of [
+      ['`${a:-b ` sin cerrar, en un cuerpo', cuerpo, '${a:-b '],
+      ['`${a:-b}`, en un renglón', renglon, '${a:-b} '],
+      ['`$a[1]`, en un cuerpo', cuerpo, '$a[1] '],
+      ['`${a $a[` sin cerrar, en un cuerpo', cuerpo, '${a $a['],
+    ]) {
+      const recorrido = (n) => {
+        const cmd = armar(texto.repeat(n));
+        return () => assert.strictEqual(bash.destinosResueltos(cmd, repo, 'linux').length, 1, `${nombre}: no leyó el destino, así que no se midió nada`);
+      };
+      const procesador = (n) => Math.min(...[0, 1, 2].map(() => tiempoDeProcesador(recorrido(n))));
+      const [chico, grande] = [procesador(5000), procesador(20000)];
+      assert.ok(vecesMas(grande, chico) < 8, `${nombre}: el recorrido no es lineal: ${chico.toFixed(1)} ms de procesador con n y ${grande.toFixed(1)} ms con 4n`);
+    }
     const b = bash.handle(ev(`R=/tmp/x; echo <<EOF\n$((R=7))\nEOF\nR=${repo}; cat > $R/src/x.cs <<'EOF'\nint x;\nEOF`, repo), { stateDir: estado });
     assert.ok(b && b.block && /EDICIÓN INVISIBLE/.test(b.block), 'una escritura al repo por variable sigue frenada');
   });
