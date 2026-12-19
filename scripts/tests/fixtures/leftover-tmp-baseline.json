@@ -411,7 +411,6 @@
     "tycon-pipeline/scripts/tests/story-checks-real-service.test.js": 4,
     "tycon-pipeline/scripts/tests/story-claim-check.test.js": 199,
     "tycon-pipeline/scripts/tests/story-done-needs-matrix.test.js": 238,
-    "tycon-pipeline/scripts/tests/story-gate-cli.test.js": 3229,
     "tycon-pipeline/scripts/tests/story-move.test.js": 1269,
     "tycon-pipeline/scripts/tests/story-review-record.test.js": 322,
     "tycon-pipeline/scripts/tests/story-review.test.js": 1040,
