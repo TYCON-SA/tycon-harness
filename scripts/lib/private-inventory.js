@@ -19,6 +19,9 @@
  * Salvo un corte: la comparación tiene su tope (`TYCON_PRIVATE_INVENTORY_TIMEOUT_MS`, 240 s; en reposo tarda de 20 a 40 s,
  * casi todo en `check-inventory`), y si se pasa o la corta una señal desde afuera sale «cortado». Ahí no se sabe si miró
  * algo, y quien la usa frena: un corte que avisa y deja pasar es un control que no corrió.
+ *
+ * El tope es de la comparación entera, y cada proceso que lanza (cada git y `check-inventory`) recibe lo que queda de él.
+ * `git()` no corre sin tope: un git colgado sobre el clon privado dejaba el commit esperando sin fin.
  */
 const fs = require('fs');
 const os = require('os');
@@ -55,15 +58,19 @@ function sinRepo() {
   return e;
 }
 
-function git(root, args, { input, env, ajeno = false, timeout } = {}) {
+/** Un git con tope (`timeout`, en ms, obligatorio): sin él no corre. Pasado el tope, o cortado por una señal, tira un corte. */
+/** El nombre del paso de git, sin las opciones `-c clave=valor` de adelante: lo que dice un corte o un error. */
+function paso(args) { return args.find((a, i) => a !== '-c' && args[i - 1] !== '-c') || args[0]; }
+function git(root, args, timeout, { input, env, ajeno = false } = {}) {
+  if (!(Number.isFinite(timeout) && timeout > 0)) throw new Error(`git ${paso(args)} sin tope de tiempo: no lo corro`);
   const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { input, encoding: 'utf8', env: { ...(ajeno ? sinRepo() : process.env), ...(env || {}) }, maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout });
-  if (cortado(r)) throw errorDeCorte(`git ${args[0]}`, r);
-  if (r.error) throw new Error(`git ${args[0]}: ${r.error.message}`);
+  if (cortado(r)) throw errorDeCorte(`git ${paso(args)}`, r);
+  if (r.error) throw new Error(`git ${paso(args)}: ${r.error.message}`);
   return r;
 }
-function gitOk(root, args, opts) {
-  const r = git(root, args, opts);
-  if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || '').trim().split('\n')[0]}`);
+function gitOk(root, args, timeout, opts) {
+  const r = git(root, args, timeout, opts);
+  if (r.status !== 0) throw new Error(`git ${paso(args)}: ${(r.stderr || '').trim().split('\n')[0]}`);
   return r.stdout.replace(/\n+$/, '');
 }
 
@@ -79,9 +86,9 @@ function clonPrivado(privado, env) {
   return { path: d.path };
 }
 
-/** Las rutas que el privado guarda como propias (`own` es ruta → motivo), de su `<ref>`. */
-function propias(privado, ref) {
-  const r = git(privado, ['show', `${ref}:${FORMS}`], { ajeno: true });
+/** Las rutas que el privado guarda como propias (`own` es ruta → motivo), de su `<ref>`. `resto()`: el tope que queda. */
+function propias(privado, ref, resto) {
+  const r = git(privado, ['show', `${ref}:${FORMS}`], resto(), { ajeno: true });
   if (r.status !== 0) return [];
   const own = JSON.parse(r.stdout).own;
   if (!own || typeof own !== 'object' || Array.isArray(own)) throw new Error(`${FORMS} del privado no trae la lista «own»`);
@@ -89,19 +96,20 @@ function propias(privado, ref) {
 }
 
 /** Un commit suelto (no queda en ninguna rama) con el índice del público y las copias propias del privado encima. */
-function arbolArmado(repo, privado, ref, rutas) {
+function arbolArmado(repo, privado, ref, rutas, resto) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'private-inventory-'));
   const env = { GIT_INDEX_FILE: path.join(tmp, 'index') };
   try {
-    gitOk(repo, ['read-tree', gitOk(repo, ['write-tree'])], { env });
+    gitOk(repo, ['read-tree', gitOk(repo, ['write-tree'], resto())], resto(), { env });
     for (const p of rutas) {
-      const m = /^(\d+) blob [0-9a-f]+\t/.exec(gitOk(privado, ['ls-tree', ref, '--', p], { ajeno: true }));
+      const m = /^(\d+) blob [0-9a-f]+\t/.exec(gitOk(privado, ['ls-tree', ref, '--', p], resto(), { ajeno: true }));
       if (!m) continue;
-      const blob = gitOk(repo, ['hash-object', '-w', '--stdin'], { input: git(privado, ['cat-file', 'blob', `${ref}:${p}`], { ajeno: true }).stdout });
-      gitOk(repo, ['update-index', '--add', '--cacheinfo', `${m[1]},${blob},${p}`], { env });
+      const contenido = git(privado, ['cat-file', 'blob', `${ref}:${p}`], resto(), { ajeno: true }).stdout;
+      const blob = gitOk(repo, ['hash-object', '-w', '--stdin'], resto(), { input: contenido });
+      gitOk(repo, ['update-index', '--add', '--cacheinfo', `${m[1]},${blob},${p}`], resto(), { env });
     }
-    const tree = gitOk(repo, ['write-tree'], { env });
-    return gitOk(repo, ['-c', 'user.name=inventario', '-c', 'user.email=inventario@ejemplo.test', 'commit-tree', tree, '-m', 'el inventario contra el privado']);
+    const tree = gitOk(repo, ['write-tree'], resto(), { env });
+    return gitOk(repo, ['-c', 'user.name=inventario', '-c', 'user.email=inventario@ejemplo.test', 'commit-tree', tree, '-m', 'el inventario contra el privado'], resto());
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -115,24 +123,24 @@ function arbolArmado(repo, privado, ref, rutas) {
 function comparar({ repo, privado = null, ref = DEFAULT_REF, env = process.env } = {}) {
   const base = { ref };
   repo = path.resolve(repo);
+  // un solo tope para todo, desde el primer proceso: lo que queda de él se le da a cada uno
+  const hasta = Date.now() + tope(env);
+  const resto = () => Math.max(1, hasta - Date.now());
+  const corte = (motivo) => ({ ...base, estado: 'cortado', motivo });
   try {
-    if (git(repo, ['cat-file', '-e', `:${INVENTORY}`]).status !== 0) return { ...base, estado: 'no-aplica' };
-  } catch (e) { return { ...base, estado: 'no-pude', motivo: e.message }; }
+    if (git(repo, ['cat-file', '-e', `:${INVENTORY}`], resto()).status !== 0) return { ...base, estado: 'no-aplica' };
+  } catch (e) { return e && e.corte ? corte(e.message) : { ...base, estado: 'no-pude', motivo: e.message }; }
   const c = clonPrivado(privado, env);
   if (c.none) return { ...base, estado: 'sin-clon' };
   if (c.problem) return { ...base, estado: 'no-pude', motivo: c.problem };
   const guion = path.join(repo, 'scripts', 'ci', 'run-base-controls.sh');
   if (!fs.existsSync(guion)) return { ...base, estado: 'no-pude', motivo: 'este árbol no trae scripts/ci/run-base-controls.sh' };
-  // un solo tope para todo: lo que queda de él se le da a cada proceso
-  const hasta = Date.now() + tope(env);
-  const resto = () => Math.max(1, hasta - Date.now());
-  const corte = (motivo) => ({ ...base, estado: 'cortado', motivo });
   let commit; let fecha;
   try {
-    if (git(c.path, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { ajeno: true }).status !== 0) return { ...base, estado: 'no-pude', motivo: `${ref} no está en el clon privado ${c.path}` };
-    fecha = gitOk(c.path, ['log', '-1', '--format=%cs', ref], { ajeno: true });
+    if (git(c.path, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], resto(), { ajeno: true }).status !== 0) return { ...base, estado: 'no-pude', motivo: `${ref} no está en el clon privado ${c.path}` };
+    fecha = gitOk(c.path, ['log', '-1', '--format=%cs', ref], resto(), { ajeno: true });
     // con su declaración: la copia propia del pre-commit que delega en el gancho público vale sólo si está declarada
-    commit = arbolArmado(repo, c.path, ref, [...propias(c.path, ref), FORMS]);
+    commit = arbolArmado(repo, c.path, ref, [...propias(c.path, ref, resto), FORMS], resto);
   } catch (e) { return e && e.corte ? corte(e.message) : { ...base, estado: 'no-pude', motivo: e.message }; }
   if (Date.now() >= hasta) return corte(`se pasó de su tope (${tope(env)} ms) antes de comparar`);
   const r = spawnSync('bash', [guion, 'check-inventory', '--root', repo, '--ref', commit], { encoding: 'utf8', env: sinRepo(), windowsHide: true, timeout: resto() });

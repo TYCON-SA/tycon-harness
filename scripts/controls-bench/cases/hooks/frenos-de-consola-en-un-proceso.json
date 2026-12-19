@@ -228,7 +228,7 @@
             "perfil.json": "{\"coordination\":{\"max_working\":2}}"
           },
           "setup": [
-            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&for i in 1 2; do printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
           ],
           "stdin": {
             "hook_event_name": "PreToolUse",
@@ -260,7 +260,7 @@
             "perfil.json": "{\"coordination\":{\"max_working\":2}}"
           },
           "setup": [
-            "mkdir -p \"$SANDBOX_HOME/.claude/sessions\" && for i in 1 2; do printf \"{\\\"pid\\\":1,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
+            "P=1; case \"$(uname -s)\" in MINGW*|MSYS*) P=4;; esac; mkdir -p \"$SANDBOX_HOME/.claude/sessions\" &&for i in 1 2; do printf \"{\\\"pid\\\":$P,\\\"sessionId\\\":\\\"s-$i\\\",\\\"name\\\":\\\"Sesion$i\\\",\\\"nameSource\\\":\\\"user\\\",\\\"status\\\":\\\"busy\\\",\\\"statusUpdatedAt\\\":1,\\\"cwd\\\":\\\"/x\\\"}\" > \"$SANDBOX_HOME/.claude/sessions/s-$i.json\"; done"
           ],
           "stdin": {
             "hook_event_name": "PreToolUse",

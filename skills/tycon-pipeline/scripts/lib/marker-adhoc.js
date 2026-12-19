@@ -763,34 +763,21 @@ function cmdAdhoc(sub, payloadJson) {
     const deOtraSesion = !!pedida && pedida !== PROPIA;
     // `--repo <carpeta>`: la carpeta de la lista dicha, para que la terminal de la persona pueda estar en cualquier otra
     // (@story-8.319, AC 8)
-    const repoPedido = (() => { const i = process.argv.indexOf('--repo'); return i >= 0 ? process.argv[i + 1] : null; })();
-    if (repoPedido !== null) {
-      let esCarpeta = false;
-      try { esCarpeta = !!repoPedido && fs.statSync(path.resolve(repoPedido)).isDirectory(); } catch (_) { esCarpeta = false; }
-      if (!esCarpeta) {
-        console.error(`marker.js adhoc set: --repo «${String(repoPedido).slice(0, 200)}» no es una carpeta: no declaré nada.`);
-        process.exit(2);
-      }
-    }
-    // la carpeta de la sesión destino, si todavía es una carpeta: una borrada no se reemplaza por la del proceso
-    // (la que ya no se puede abrir se nombra en el mensaje, para que se sepa por qué frena)
-    let carpetaQueNoEs = null;
-    const deLaSesion = () => {
-      const c = LISTA.carpetaDeLaSesion({ casa: os.homedir(), sesion: pedida });
-      if (!c) return null;
-      let es = false;
-      try { es = fs.statSync(c).isDirectory(); } catch (_) { es = false; }
-      if (!es) carpetaQueNoEs = c;
-      return es ? c : null;
-    };
-    const base = repoPedido ? path.resolve(repoPedido) : deOtraSesion ? deLaSesion() : process.cwd();
-    const conRelativas = Array.isArray(payload.allowedFiles) && payload.allowedFiles.some((f) => typeof f === 'string' && f.trim() && !path.isAbsolute(f.trim()) && !/^[A-Za-z]:[\\/]/.test(f.trim()));
-    if (!base && conRelativas) {
-      const porque = carpetaQueNoEs ? ` (la última que usó, ${String(carpetaQueNoEs).slice(0, 200)}, ya no es una carpeta que se pueda abrir)` : '';
-      console.error(`marker.js adhoc set: no sé la carpeta de la sesión ${pedida}${porque}: que lo pida esa sesión, o pedilo con --repo <carpeta> (la carpeta de trabajo de esa sesión).`);
+    // la carpeta sale de la misma función que usan el cuadro de la firma y el cupo delegado: el sello nombra los archivos
+    // que se abren acá. Una carpeta de otra sesión que no se ubica, o que ya no existe, no se reemplaza por la del proceso
+    const iRepo = process.argv.indexOf('--repo');
+    const repoPedido = iRepo >= 0 ? (typeof process.argv[iRepo + 1] === 'string' ? process.argv[iRepo + 1] : '') : null;
+    const resuelta = LISTA.carpetaDeLaLista({ repo: repoPedido, forSession: pedida, sesion: PROPIA, cwd: process.cwd(), casa: os.homedir() });
+    if (resuelta.problema && repoPedido !== null) {
+      console.error(`marker.js adhoc set: ${resuelta.problema}: no declaré nada.`);
       process.exit(2);
     }
-    const carpetaDeLaLista = base || process.cwd();
+    const conLista = Array.isArray(payload.allowedFiles) && payload.allowedFiles.some((f) => typeof f === 'string' && f.trim());
+    if (resuelta.problema && conLista) {
+      console.error(`marker.js adhoc set: ${resuelta.problema}: que lo pida esa sesión, o pedilo con --repo <carpeta> (la carpeta de trabajo de esa sesión).`);
+      process.exit(2);
+    }
+    const carpetaDeLaLista = resuelta.carpeta || process.cwd();
     const pedidaLista = LISTA.normalizar(payload.allowedFiles, { cwd: carpetaDeLaLista });
     if (pedidaLista.problema) {
       console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(pedidaLista.problema, { harness: enElArnes() })}`);
@@ -963,7 +950,7 @@ function cmdAdhoc(sub, payloadJson) {
       if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
       const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
-        && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegadaDeFabrica('adhoc-lane');
+        && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegadaDeFabrica('adhoc-lane');
       const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida });
       if (negativa) return { codigo: 1, motivo: negativa };
       const sinPersona = LISTA.negativaDelegada('motivo', LISTA.sinUnaPersona({ reason }) ? LISTA.sinUnaPersona({ reason, harness: enElArnes() }) : null, { suspendida });
@@ -1076,7 +1063,7 @@ function cmdAdhoc(sub, payloadJson) {
     // el arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma (T-949): validarApertura ya lo ató al pedido
     // que ESTA sesión vio en rojo, al control que falló y al tope, y la CI lo vuelve a juzgar. Queda su renglón en
     // gates.log, que el portón lee como la firma del carril. Para otra sesión, o desde la terminal, la firma de siempre
-    const soloDelDueno = () => require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).soloDelDueno(firmas.CI_ROJO);
+    const soloDelDueno = () => require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.soloDelDueno(firmas.CI_ROJO);
     if (!r && ciRojo && !deOtraSesion && !process.argv.includes('--terminal') && !soloDelDueno()) {
       // en el chequeo antes de la ventana no se abre nada: sale como sale `exigir`
       if (process.env[ow.PRECHEQUEO] === '1') { process.stdout.write(`${ow.PRECHEQUEO_OK}\n`); process.exit(0); }

@@ -1624,3 +1624,63 @@ test('T51 Pendientes_NombreSinCorcheteNiPunto @T-1607: una sesión o una máquin
   assert.deepStrictEqual((await PD.run('pending.note', { id, session: 'DiStefano-8', text: 'hola' }, { ...m, now: NOTA_AT })).value, { id });
   assert.strictEqual(require(path.join(ROOT, 'scripts', 'tools', 'pending.js')).maquina('mac]mini·1 (b)'), 'macmini1 b');
 });
+
+test('T52 Pendientes_AtadaSigueAtada_ConCualquierNotaDespues @T-1616: una ficha atada sigue atada, con su detalle, después de que la oficina la marca en riesgo (entró sin declararla, pedido abandonado), de una nota, de tomarla y de soltarla; en una ficha llena se acorta lo de antes y la historia queda', async () => {
+  const m = maquina();
+  const BOARD = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-atada', title: 'Atada', detail: 'lo que falta' }, m)).value.id;
+  assert.strictEqual((await PD.run('pending.link', { id, story: '10.36', session: 'Mas-7' }, { ...m, now: NOTA_AT })).value.linked, true);
+  const ficha = async () => (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  const atada = async (cuando) => {
+    const p = await ficha();
+    assert.deepStrictEqual([p.story, p.detail], ['10.36', 'lo que falta'], `${cuando}: ${notaDe(m, id)}`);
+    assert.match(notaDe(m, id), / · historia 10\.36$/, `${cuando}: la historia sigue al final`);
+    return p;
+  };
+  // la oficina: entró un pedido de la ficha sin declararla; el aviso es una nota más, y la ficha queda en riesgo
+  const s = BOARD.sync(m.stateDir, [{ tipo: 'sin-declarar', tarea: id, clave: 'sin-declarar:repo-a#3001', pedido: { repo: 'repo-a', numero: 3001 }, at: NOTA_AT + 60000 }], { now: NOTA_AT + 60000 });
+  assert.strictEqual(s.code, 0, JSON.stringify(s));
+  let p = await atada('con el aviso de la oficina');
+  assert.deepStrictEqual(p.notas.map((x) => [x.autor, x.texto]), [['Mas-7', 'la ató a la historia 10.36'], ['oficina', 'entró #3001 sin declararla: cerrala o seguila']]);
+  assert.strictEqual(BOARD.readBoardRaw(m.stateDir).raw.pendientes.find((r) => r.id === id).estado, 'riesgo');
+  // una nota, tomarla, otro aviso de la oficina y soltarla
+  assert.strictEqual((await PD.run('pending.note', { id, session: 'Onega-8', text: 'queda abierta' }, { ...m, now: NOTA_AT + 120000 })).ok, true);
+  await atada('con una nota');
+  assert.strictEqual((await PD.run('pending.take', { id, session: 'Aimar-4', machine: 'macmini' }, m)).ok, true);
+  await atada('tomada');
+  BOARD.sync(m.stateDir, [{ tipo: 'abandonado', tarea: id, clave: 'abandonado:repo-a#3002', pedido: { repo: 'repo-a', numero: 3002 }, at: NOTA_AT + 180000 }], { now: NOTA_AT + 180000, complete: true });
+  p = await atada('con el pedido abandonado');
+  assert.strictEqual(p.notas[p.notas.length - 1].texto, `pedido abandonado a las ${new Date(NOTA_AT + 180000).toTimeString().slice(0, 5)}`);
+  const suelta = await PD.run('pending.release', { id, session: 'Aimar-4', machine: 'macmini' }, m);
+  assert.strictEqual(suelta.ok, true, JSON.stringify(suelta));
+  await atada('soltada');
+  // el detalle de una ficha llena se acorta por el final y la historia queda
+  const llena = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-llena-atada', title: 'Llena', detail: 'enlazada a T-9 '.padEnd(1990, 'x'), story: '10.37' }, m)).value.id;
+  BOARD.sync(m.stateDir, [{ tipo: 'sin-declarar', tarea: llena, clave: 'sin-declarar:repo-a#3003', pedido: { repo: 'repo-a', numero: 3003 }, at: NOTA_AT + 300000 }], { now: NOTA_AT + 300000 });
+  const n = notaDe(m, llena);
+  assert.ok(Array.from(n).length <= 2000, `${Array.from(n).length}`);
+  assert.match(n, /^enlazada a T-9 x+… · \[nota \d\d\/\d\d \d\d:\d\d, oficina\] entró #3003 sin declararla: cerrala o seguila · historia 10\.37$/);
+  assert.strictEqual((await PD.run('pending.list', {}, m)).value.find((x) => x.id === llena).story, '10.37');
+});
+
+test('T53 Pendientes_AtadaSigueAtada_ConElMismoAvisoRepetido @T-1633: el mismo «sin-declarar» que llega otra vez con otra clave (otra máquina recuerda otros pedidos de la ficha) no suma otro aviso ni acorta el detalle; un aviso de la oficina que ya está en la nota no se repite', async () => {
+  const m = maquina();
+  const BOARD = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const CORE = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board-core.js'));
+  const id = (await PD.run('pending.create', { kind: 'deuda', key: 'DEF-vaiven', title: 'Vaivén', detail: 'enlazada a T-9 '.padEnd(1900, 'x'), story: '10.36' }, m)).value.id;
+  const hechoDe = (clave, numero) => ({ tipo: 'sin-declarar', tarea: id, clave: `sin-declarar:${clave}`, pedido: { repo: 'repo-a', numero }, at: NOTA_AT + 60000 });
+  assert.match(BOARD.sync(m.stateDir, [hechoDe('repo-a#3001,repo-a#3003', 3001)], { now: NOTA_AT + 60000 }).lines.join(' '), /moví 1 fila/);
+  const una = notaDe(m, id);
+  assert.match(una, /^enlazada a T-9 x+ · \[nota \d\d\/\d\d \d\d:\d\d, oficina\] entró #3001 sin declararla: cerrala o seguila · historia 10\.36$/);
+  for (let i = 0; i < 30; i++) {
+    const r = BOARD.sync(m.stateDir, [hechoDe(i % 2 ? 'repo-a#3001,repo-a#3003' : 'repo-a#3003', i % 2 ? 3001 : 3003)], { now: NOTA_AT + 120000 + i });
+    assert.deepStrictEqual(r.lines, ['sin hechos nuevos'], `vuelta ${i}`);
+  }
+  assert.strictEqual(notaDe(m, id), una);
+  const p = (await PD.run('pending.list', {}, m)).value.find((x) => x.id === id);
+  assert.deepStrictEqual([p.story, p.notas.length], ['10.36', 1]);
+  // el mismo aviso por otro camino (una fila sin su último hecho, como la que vuelve de una copia): no se repite
+  const raw = { pendientes: [{ id: 'T-1', titulo: 'x', estado: 'curso', tema: 'pendiente/deuda', nota: una }] };
+  const out = CORE.factsChange(raw, [hechoDe('repo-a#3001', 3001)].map((f) => ({ ...f, tarea: 'T-1' })), { now: NOTA_AT + 300000 });
+  assert.deepStrictEqual([out.applied.length, raw.pendientes[0].estado, raw.pendientes[0].nota], [1, 'riesgo', una]);
+});

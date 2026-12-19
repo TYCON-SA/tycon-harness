@@ -1114,3 +1114,52 @@ test('T718b LiveBoard_LaFotoDiceSuVersion_LaLecturaLaDevuelve @t-718', async () 
     assert.deepStrictEqual(sinConexion, { maquina: 'maquina-b', version: null, conectada: false });
   } finally { for (const ws of abiertas) ws.close(); await h.cerrar(); }
 });
+
+// ── El mismo hecho, mandado por varias máquinas con claves distintas ─────────────────────────────────────────────
+
+test('T1633a SharedBoard_Sync_SinDeclararDeVariasMaquinas_NoVaYViene @T-1633: una ficha de la puerta atada a una historia recibe el mismo «sin-declarar» de tres máquinas con claves distintas, vuelta tras vuelta: conserva su detalle y su historia, el aviso entra una vez por pedido y después el sitio no la mueve más', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ id: 'T-1', titulo: 'Una deuda', estado: 'sin-empezar', grupo: 'Más adelante', tema: 'pendiente/deuda', alta: '2026-12-01', nota: 'lo que falta · [nota 03/12 09:00, Mas-7] la ató a la historia 10.36 · historia 10.36' }]);
+  const tb = tablero(dir);
+  const corto = { tipo: 'sin-declarar', tarea: 'T-1', clave: 'sin-declarar:repo-a#3003', pedido: { repo: 'repo-a', numero: 3003 }, at: AHORA - 120000 };
+  const largo = { tipo: 'sin-declarar', tarea: 'T-1', clave: 'sin-declarar:repo-a#3001,repo-a#3003', pedido: { repo: 'repo-a', numero: 3001 }, at: AHORA - 60000 };
+  const movidas = [];
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    for (const [f, quien] of [[corto, QUIEN_A], [largo, QUIEN_B], [corto, QUIEN_A2]]) {
+      const r = await pide(tb, { comando: 'sync', facts: [f] }, quien);
+      assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+      movidas.push(r.cuerpo.movidas);
+    }
+  }
+  assert.deepStrictEqual(movidas, [1, 1, ...Array(10).fill(0)], 'cada pedido avisa una vez; lo ya dicho no mueve la fila');
+  const f = fila(dir, 'T-1');
+  assert.match(f.nota, /^lo que falta · \[nota 03\/12 09:00, Mas-7\] la ató a la historia 10\.36 · \[nota 04\/12 09:58, oficina\] entró #3003 sin declararla: cerrala o seguila · \[nota 04\/12 09:59, oficina\] entró #3001 sin declararla: cerrala o seguila · historia 10\.36$/);
+  assert.deepStrictEqual([f.estado, f.ultimoHecho.clave, f.ultimoHecho.maquina], ['riesgo', 'sin-declarar:repo-a#3001,repo-a#3003', 'maquina-b']);
+  assert.strictEqual(leer(dir, 'tablero-hechos.json').length, 2, 'el registro de hechos del sitio no se llena con el mismo hecho');
+  // la persona la sigue a mano: lo ya dicho no la vuelve a frenar, desde ninguna máquina
+  assert.strictEqual((await pide(tb, { comando: 'set', id: 'T-1', campos: { estado: 'curso' } })).status, 200);
+  for (const [h, quien] of [[corto, QUIEN_A], [largo, QUIEN_B]]) assert.strictEqual((await pide(tb, { comando: 'sync', facts: [h] }, quien)).cuerpo.movidas, 0);
+  assert.strictEqual(fila(dir, 'T-1').estado, 'curso');
+  // otro pedido que entra sin declararla sí es un hecho nuevo, aunque dos máquinas lo cuenten con listas que no se contienen
+  const otroA = { ...corto, clave: 'sin-declarar:repo-a#3003,repo-a#3050', pedido: { repo: 'repo-a', numero: 3050 }, at: AHORA - 30000 };
+  const otroB = { ...largo, clave: 'sin-declarar:repo-a#3001,repo-a#3050', pedido: { repo: 'repo-a', numero: 3050 }, at: AHORA - 30000 };
+  const tras = [];
+  for (const [h, quien] of [[otroA, QUIEN_A], [otroB, QUIEN_B], [otroA, QUIEN_A], [otroB, QUIEN_B]]) tras.push((await pide(tb, { comando: 'sync', facts: [h] }, quien)).cuerpo.movidas);
+  assert.deepStrictEqual(tras, [1, 0, 0, 0]);
+  const g = fila(dir, 'T-1');
+  assert.deepStrictEqual([g.estado, g.ultimoHecho.clave], ['riesgo', 'sin-declarar:repo-a#3001,repo-a#3003,repo-a#3050']);
+  assert.match(g.nota, /^lo que falta · .* · \[nota 04\/12 09:59, oficina\] entró #3050 sin declararla: cerrala o seguila · historia 10\.36$/);
+  assert.strictEqual(g.nota.split('entró #3050').length, 2, 'una sola vez');
+});
+
+test('T1633b SharedBoard_Sync_SinDeclararDeVariasMaquinas_FilaDeTrabajo @T-1633: en una fila de trabajo el mismo «sin-declarar» con claves distintas tampoco va y viene', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ ...F1, estado: 'curso' }]);
+  const tb = tablero(dir);
+  const hechoDe = (clave, numero) => ({ tipo: 'sin-declarar', tarea: 'T-1', clave: `sin-declarar:${clave}`, pedido: { repo: 'repo-a', numero }, at: AHORA - 60000 });
+  const movidas = [];
+  for (const [h, quien] of [[hechoDe('repo-a#7,repo-a#9', 9), QUIEN_A], [hechoDe('repo-a#9', 9), QUIEN_B], [hechoDe('repo-a#7,repo-a#9', 9), QUIEN_A], [hechoDe('repo-a#7', 7), QUIEN_B]]) movidas.push((await pide(tb, { comando: 'sync', facts: [h] }, quien)).cuerpo.movidas);
+  assert.deepStrictEqual(movidas, [1, 0, 0, 0]);
+  const f = fila(dir, 'T-1');
+  assert.deepStrictEqual([f.estado, f.nota, f.ultimoHecho.clave, f.ultimoHecho.maquina], ['riesgo', 'entró #9 sin declararla: cerrala o seguila', 'sin-declarar:repo-a#7,repo-a#9', 'maquina-a']);
+});

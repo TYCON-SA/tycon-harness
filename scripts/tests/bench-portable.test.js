@@ -727,6 +727,25 @@ test('T19d4 Bench_Portable_KnownGapOnlyForItsReason — un rojo conocido lo es s
   assert.doesNotMatch(r.stdout, /REGRESIÓN vs baseline/);
 });
 
+test('T19d5 Bench_Portable_DenyWithExitZeroIsABlockOnWindows @fix-T-1482 — en Windows, el «deny» con salida 0 de la entrada única se mira como el freno de siempre', () => {
+  const cartel = '⛔ FRENADO: así no';
+  const deny = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: cartel } })}\n`;
+  const win = { platform: 'win32' };
+  const juzgar = (res, expect, ctx) => runner.judgedResult(res, { expect }, ctx, null);
+  const visto = juzgar({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, win);
+  assert.strictEqual(visto.status, 2);
+  assert.strictEqual(visto.stderr, cartel, 'el motivo es lo que el caso busca en la salida de error');
+  assert.strictEqual(visto.stdout, deny, 'la salida real no se toca');
+  // lo que NO es ese freno queda como salió: sin «deny», con «ask», con el motivo vacío de forma, con otra salida, sin pedir salida 2
+  const igual = (res, expect, ctx, por) => assert.strictEqual(juzgar(res, expect, ctx), res, por);
+  igual({ status: 0, stdout: '', stderr: '' }, { exit: 2 }, win, 'no frenó: sigue en rojo');
+  igual({ status: 0, stdout: deny.replace('"deny"', '"ask"'), stderr: '' }, { exit: 2 }, win, 'preguntar no es frenar');
+  igual({ status: 0, stdout: 'el texto nombra "permissionDecision":"deny" sin ser la respuesta\n', stderr: '' }, { exit: 2 }, win, 'nombrarlo no es contestarlo');
+  igual({ status: 1, stdout: deny, stderr: '' }, { exit: 2 }, win, 'una salida que no es 0 no se cambia');
+  igual({ status: 0, stdout: deny, stderr: '' }, {}, win, 'el caso no pide salida 2');
+  igual({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, { platform: 'linux' }, 'fuera de Windows la entrada única sale 2: un 0 es rojo');
+});
+
 // Un gancho que dice si quien corre el banco está entre sus procesos de arriba, y anota su número de proceso (para ver
 // después que el corte por tiempo no lo dejó vivo). Sin rutas en la salida: compara y dice.
 const TREE_HOOK = [

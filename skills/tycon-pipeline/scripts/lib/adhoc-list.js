@@ -342,6 +342,65 @@ function carpetaDeLaSesion({ casa = os.homedir(), sesion } = {}) {
   }
 }
 
+/** El valor de una bandera de las palabras de un comando: null si no está, '' si está sin valor. */
+function banderaDe(palabras, nombre) {
+  const i = Array.isArray(palabras) ? palabras.indexOf(nombre) : -1;
+  if (i < 0) return null;
+  return typeof palabras[i + 1] === 'string' ? palabras[i + 1] : '';
+}
+
+/** Una ruta que no depende de la carpeta del proceso: en Windows, con unidad (`C:\x`) o de red (`\\srv\x`). */
+function esRutaEntera(r, plataforma = process.platform) {
+  return plataforma === 'win32' ? /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(r) : path.posix.isAbsolute(r);
+}
+function esCarpetaQueSeAbre(c) {
+  try { return fs.statSync(c).isDirectory(); } catch (_) { return false; }
+}
+
+/**
+ * La carpeta contra la que se resuelve la lista de un `adhoc set`. La usan el cuadro de la firma (el sello), el guion
+ * (el carril que abre) y el cupo delegado: los tres resuelven igual, y el dueño firma los archivos que después se abren.
+ * El pedido llega como `palabras` del comando o con `repo` y `forSession` sueltos; `sesion` es la que corre el pedido y
+ * `cwd` su carpeta.
+ * - `--repo <carpeta>` manda: absoluta, o relativa a `cwd`. Sin `cwd` contra qué resolverla, o que no sea una carpeta,
+ *   es un problema.
+ * - `--for-session` de otra sesión: la carpeta de trabajo de ésa (su transcripción). Sin ubicarla, o si ya no es una
+ *   carpeta, es un problema: nunca se cae a la carpeta del pedido, que es de otra sesión.
+ * - Si no, o con `--for-session` de la propia sesión: `cwd`.
+ * `{ carpeta }` o `{ problema, carpetaQueNoEs?, sinPedido? }`; `sinPedido`: no se sabe la carpeta del pedido (`cwd`).
+ */
+function carpetaDeLaLista({ palabras = null, repo, forSession, sesion = null, cwd = null, casa = os.homedir(), plataforma = process.platform } = {}) {
+  const r = repo !== undefined ? repo : banderaDe(palabras, '--repo');
+  const pedida = forSession !== undefined ? forSession : banderaDe(palabras, '--for-session');
+  if (r !== null && r !== undefined) {
+    const dicha = String(r);
+    const corta = dicha.slice(0, 200);
+    if (!dicha) return { problema: '--repo necesita la carpeta' };
+    // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
+    // contra la del pedido: el cuadro y el guion darían dos listas
+    if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(dicha)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${dicha.slice(0, 2)}\\…)` };
+    // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
+    // distintas, y resolver contra la del proceso les daría dos listas. Sin ella, sólo una ruta entera de esta máquina
+    // `~/…` en las palabras del comando (el cuadro y la delegación las leen sin la terminal que la expande) va contra la
+    // casa, como la expande la terminal antes de que corra el guion
+    const deLaCasa = dicha === '~' || dicha.startsWith('~/') ? path.join(casa, dicha.slice(1)) : null;
+    const carpeta = deLaCasa || (cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null);
+    if (!carpeta) return { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
+    if (!esCarpetaQueSeAbre(carpeta)) return { problema: `--repo «${corta}» no es una carpeta`, carpetaQueNoEs: carpeta };
+    return { carpeta };
+  }
+  if (pedida && pedida !== sesion) {
+    const c = carpetaDeLaSesion({ casa, sesion: pedida });
+    if (!c) return { problema: `no sé la carpeta de la sesión ${pedida}` };
+    if (!esCarpetaQueSeAbre(c)) {
+      return { problema: `no sé la carpeta de la sesión ${pedida} (la última que usó, ${String(c).slice(0, 200)}, ya no es una carpeta que se pueda abrir)`, carpetaQueNoEs: c };
+    }
+    return { carpeta: c };
+  }
+  if (!cwd) return { problema: 'no sé la carpeta del pedido', sinPedido: true };
+  return { carpeta: path.resolve(cwd) };
+}
+
 // lo que se lee por vuelta y el tope: el último renglón con `cwd` está cerca del final; más allá de esto, «no sé»
 const BLOQUE = 64 * 1024;
 const LECTURA_MAXIMA = 64 * 1024 * 1024;
@@ -635,7 +694,7 @@ function loQuePideUnControlNuevo(lista, { conoce = null, riesgo = null } = {}) {
 function suspensionCubreLaLista(lista, riesgo) {
   if (!riesgo || !Array.isArray(lista) || !lista.length) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
   } catch (_) { return null; }
   // lo sensible que la suspensión no cubre (`sensibleFueraDeLaSuspension`) lo deja afuera `suspensionRigeEnLaLista`
@@ -651,14 +710,14 @@ function suspensionCubreLaLista(lista, riesgo) {
 function suspensionRigeEnLaLista(lista) {
   if (!Array.isArray(lista) || !lista.length) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
     // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
     // delegado lo escriben y lo guardan (`sensibleFueraDeLaSuspension`), así no se abre un carril que después no escribe
     const sensible = (abs) => sensibleFueraDeLaSuspension(path.relative(raizDe(abs), abs), raizDe(abs));
     if (lista.some(sensible)) return null;
-    const susp = S.delPerfil();
+    const susp = S.suspension();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
 }
@@ -676,7 +735,7 @@ function sensibleFueraDeLaSuspension(rel, repoRoot) {
   const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
   if (!require('./save-ok.js').esSensible(r)) return false;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const riesgo = require('./risk-paths.js').riesgoDeRuta(path.join(repoRoot, r), { repo: repoRoot });
     return !(riesgo && riesgo.value && S.cubreElRiesgo(riesgo.rule, [r]));
   } catch (_) { return true; }
@@ -1062,7 +1121,7 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

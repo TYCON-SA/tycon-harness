@@ -1696,7 +1696,7 @@ function preparadoPorLaSuspension(m, home) {
   if (!susp) return null;
   process.stderr.write(`save-brake: modo suspendido hasta el ${susp.hasta}: sale sin «Preparar el pull request» ni su matriz; la CI del pedido es el portón (approvals.suspended_until del perfil del equipo)\n`);
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     for (const r of repos) S.anotarSalteado({ freno: 'preparar', cwd: r, home, detalle: m.storyId });
   } catch (_) { /* no poder anotar no frena */ }
   return { ok: true, repos, suspendido: susp.hasta };
@@ -3184,8 +3184,8 @@ function suspensionDelCarril(repos) {
   if (!Array.isArray(repos) || !repos.length) return null;
   const base = require('./adhoc-base.js');
   let S;
-  try { S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')); } catch (_) { return null; }
-  const susp = base.deLaDecision(null, 'suspension', () => S.delPerfil());
+  try { S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo; } catch (_) { return null; }
+  const susp = base.deLaDecision(null, 'suspension', () => S.suspension());
   if (!susp || !susp.activa) return null;
   const rige = (repo) => base.deLaDecision(null, `suspension\0${repo}`, () => S.rigeEn(susp, repo));
   return repos.every(rige) ? { hasta: susp.hasta } : null;
@@ -3195,7 +3195,7 @@ function suspensionDelCarril(repos) {
  * biblioteca, no: el riesgo alto pide sus revisores y su pase como siempre.
  */
 function cubreLaSuspension(regla, archivos) {
-  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')).cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
 }
 /**
  * ¿Lo que sale va al `origin` del repo, el que nombra la suspensión? El pedido, sí; el empuje, si nombra `origin`, o si

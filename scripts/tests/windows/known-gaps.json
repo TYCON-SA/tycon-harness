@@ -243,12 +243,6 @@
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
     },
     {
-      "id": "fire:pwsh:coordination-fill-gate.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1479",
-      "note": "su caso «debe frenar» no frena en Windows por ninguna de las dos consolas: falla igual lanzado por el bash de Git (fire:gitbash:coordination-fill-gate.js). El freno ya contesta decision:block con 0, así que la causa no es la consola. Medido en la CI del pedido 2964."
-    },
-    {
       "id": "fire:pwsh:on-advisor-cap.js",
       "step": "brakes-by-shell",
       "closes": "T-1463",
@@ -261,57 +255,38 @@
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964."
     },
     {
-      "id": "fire:gitbash:session-cap-guard.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1478",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1478)."
-    },
-    {
-      "id": "fire:gitbash:coordination-fill-gate.js",
-      "step": "brakes-by-shell",
-      "closes": "T-1479",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1479)."
-    },
-    {
       "id": "fire:gitbash:pre-bash.js",
       "step": "brakes-by-shell",
-      "closes": "T-1482",
-      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo cierra T-1482)."
+      "closes": "T-1618",
+      "note": "en Windows su caso «debe frenar» no frena (sale 0) o no dice lo que el caso espera, por cualquiera de las dos consolas: el freno no anda en Windows. Medido en la CI del pedido 2964. Sin causa propia por la consola: el mismo caso falla lanzado directo (lo sigue T-1618: el arreglo de T-1482 no lo cierra)."
     },
     {
-      "id": "bench:red:coordination-fill-gate.js::el-caso-real-lugar-memoria-e-historia-lista-frena",
+      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-advisors",
       "step": "bench",
-      "closes": "T-1479",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /2 otras trabajando de un tope de 6/. Medido en la ejecución 49940414401."
+      "closes": "T-1618",
+      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:pre-bash.js::grupo-session-cap-guard-bash-el-caso-real-claude-bg-en-el-tope-se-niega",
+      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-bash-bloquea-story-a-done-sin-evidencia-runtime",
       "step": "bench",
-      "closes": "T-1482",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /2 de 2/ | stderr no matchea /Sesion1/ | stderr no matchea /Sesion2/ | stderr no. Medido en la ejecución 49940414401."
+      "closes": "T-1618",
+      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:pre-bash.js::grupo-session-cap-guard-powershell-el-caso-real-claude-bg-en-el-tope-se-niega",
+      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-advisors",
       "step": "bench",
-      "closes": "T-1482",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /2 de 2/ | stderr no matchea /Sesion1/ | stderr no matchea /Sesion2/ | stderr no. Medido en la ejecución 49940414401."
+      "closes": "T-1618",
+      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /advisors/ | stderr no matchea /pipeline.js\" start/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo segui. Medido en la ejecución 49940414401."
     },
     {
-      "id": "bench:red:session-cap-guard.js::el-caso-real-claude-bg-en-el-tope-se-niega",
+      "id": "bench:red:pre-bash.js::grupo-on-pre-commit-powershell-bloquea-story-a-done-sin-evidencia-runtime",
       "step": "bench",
-      "closes": "T-1478",
-      "match": "^(NO bloqueó|exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: NO bloqueó (exit=0, sin decision:block) | exit=0 esperado=2 | stderr no matchea /2 de 2/ | stderr no matchea /Sesion1/ | stderr no matchea /Sesion2/ | stderr no. Medido en la ejecución 49940414401."
-    },
-    {
-      "id": "bench:red:session-collision-guard.js::al-abrir-con-una-corrida-abierta-de-la-otra-avisa",
-      "step": "bench",
-      "closes": "T-1475",
-      "match": "^((stderr|stdout) no matchea|frena sin decir cómo seguir)",
-      "note": "en la Windows de la CI el caso sale en rojo: stdout no matchea /dddd4444/ | stdout no matchea /historia 5\\.5/. Medido en la ejecución 49940414401."
+      "closes": "T-1618",
+      "match": "^(exit=\\d+ esperado=\\d+|(stderr|stdout) no matchea|frena sin decir cómo seguir)",
+      "note": "en la Windows de la CI el caso sale en rojo: exit=0 esperado=2 | stderr no matchea /DoD|runtime|evidencia/ | frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el arc. Medido en la ejecución 49940414401."
     }
   ]
 }

@@ -313,6 +313,7 @@
 /scripts/lib/validator-verdict.js @TYCON-SA/harness-owners
 /scripts/lib/vendor/intent-spec/schema.json @TYCON-SA/harness-owners
 /scripts/lib/wait-times.js @TYCON-SA/harness-owners
+/scripts/lib/who-signs.js @TYCON-SA/harness-owners
 /scripts/lib/work-mode-choice.js @TYCON-SA/harness-owners
 /scripts/lib/work-mode-gate.js @TYCON-SA/harness-owners
 /scripts/lib/work-modes.js @TYCON-SA/harness-owners
@@ -561,6 +562,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-heredoc-shell.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-inline-programs.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-merge-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-no-repo.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-once.js @TYCON-SA/harness-owners
