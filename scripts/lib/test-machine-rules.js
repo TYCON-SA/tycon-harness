@@ -4,7 +4,7 @@
 // Tres formas de depender de la máquina, cada una con su nombre:
 //   · puerto: abre un servidor en un puerto que no es el 0 — un número, o uno que eligió antes y abre después. Entre
 //     elegirlo y abrirlo, otro proceso lo puede tomar (o un proxy contestar). La forma única: abrir en 0 y leer
-//     `address().port`, como scripts/tests/lib/fake-github-api.js.
+//     `address().port`, como scripts/tests/lib/git-http-server.js.
 //   · tmp: escribe `/tmp` en su código, o arma una carpeta de nombre fijo directo en la carpeta temporal
 //     (`path.join(os.tmpdir(), 'fijo')` sin `mkdtemp`). Choca con lo que dejó otra prueba, u otra corrida de la misma.
 //   · reloj: mide reloj de pared para afirmar una duración (`performance.now()`, `process.hrtime`, `Date.now()` en una
@@ -103,7 +103,7 @@ const DICE = {
 };
 /** Cómo arreglar cada regla. */
 const FIX = {
-  puerto: 'abrilo en 0 y leé `address().port` (como scripts/tests/lib/fake-github-api.js); si de verdad hace falta un '
+  puerto: 'abrilo en 0 y leé `address().port` (como scripts/tests/lib/git-http-server.js); si de verdad hace falta un '
     + 'puerto fijo, decílo con un comentario «puerto-fijo: <motivo>»',
   tmp: 'usá una carpeta propia de `mkdtemp`, o la casa de prueba (`casaDePrueba()` de scripts/lib/lab-home.js), nunca '
     + '`/tmp` ni un nombre fijo en la temporal; si de verdad hace falta, decílo con un comentario «tmp-de-la-maquina: <motivo>»',
