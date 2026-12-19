@@ -848,3 +848,32 @@ test('Mudanza_NumeroRepetido_EvidenciaAfuera_IndiceDelCommit_VuelvenASusReglas @
     assert.strictEqual(roto.code, 1, `sin el índice del commit, ninguna historia cuenta como mudada\n${roto.out}`);
   }
 });
+
+// T19 LintDelCommit_HistoriaMudada_NoNace: la regla de la historia mudada vive en un solo lugar,
+// `mudanzasDelPedido` de story-move.js, la misma que usa el portón de la CI. El lint del commit decide con ella: una
+// historia nueva con seguimiento y sin causa frena; mudada con el manifiesto del mismo commit, no.
+// 🔴 Falla con: la decisión de la mudanza escrita otra vez fuera de story-move.js (el lint y el portón dejan de ver lo mismo).
+test('T19 LintDelCommit_HistoriaMudada_NoNace @story-10.35 @ac-19', () => {
+  const SM = require(path.join(RAIZ, 'scripts', 'lib', 'story-move.js'));
+  assert.strictEqual(typeof SM.mudanzasDelPedido, 'function', 'story-move.js exporta la decisión de la mudanza');
+  const { proj } = productoConCodigo();
+  const rel = 'specs/story-9.6-mudada.md';
+  const abs = story(proj, rel, ['story: "9.6"', 'epic: 9', 'status: ready-for-dev', 'followup_of:', '  - id: "1.1"', '    type: "fix"']);
+  gitT(proj, 'add', rel);
+  // sin manifiesto: nace, y le falta la causa del seguimiento
+  let r = run([abs], proj);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /followup_reason/);
+  // con el manifiesto del mismo commit y la huella del archivo: no nace
+  const huella = require('crypto').createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+  write(proj, '.tycon/story-moves/acme.json', JSON.stringify({ v: 1, source: { repo: 'acme/backend', commit: 'c'.repeat(40) }, files: [{ path: rel, from: rel, sha256: huella }] }));
+  gitT(proj, 'add', '.tycon');
+  r = run([abs], proj);
+  assert.strictEqual(r.code, 0, `la historia mudada no frena\n${r.out}`);
+  // y la decisión es la de la biblioteca: sobre el mismo índice, `mudanzasDelPedido` acepta esa ruta
+  const git = (args, opts) => execFileSync('git', ['-C', proj, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...(opts || {}) });
+  const mud = SM.mudanzasDelPedido({ git, viejo: 'HEAD', refNuevo: '', staged: true });
+  assert.deepStrictEqual([...mud.aceptados.keys()], [rel]);
+  assert.deepStrictEqual(mud.hallazgos, []);
+  assert.deepStrictEqual([...SM.mudadasDelIndice(proj)], [rel]);
+});
