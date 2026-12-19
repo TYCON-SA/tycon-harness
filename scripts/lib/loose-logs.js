@@ -111,6 +111,12 @@ function moveOld(home, ops = {}) {
  * enlace. No se borra nada. Si un renombre falla, lo mudado queda en la nueva y el resto en la vieja, sin enlace: el
  * aplicador lo reintenta la próxima vez que corre.
  */
+/** Saca una carpeta que sólo tiene carpetas vacías, sin borrar archivos: con un archivo adentro, tira. */
+function sacarVacias(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) sacarVacias(path.join(dir, e.name));
+  fs.rmdirSync(dir);
+}
+
 function join(src, dst, rename, link, out) {
   const left = [];
   const walk = (from, into) => {
@@ -125,15 +131,23 @@ function join(src, dst, rename, link, out) {
     }
   };
   try { walk(src, dst); } catch (e) { out.kept.push([src, dst, `no pude juntarlo con ${dst} (${e.code || e.message}); lo que alcancé a mudar ya está ahí y el aplicador sigue la próxima vez que corra`]); return; }
+  // vacía, se saca carpeta por carpeta sin borrar archivos: si algo llegó mientras tanto (un gancho de la versión
+  // anterior), la carpeta no está vacía y va aparte como lo repetido
+  let vacia = !left.length;
+  if (vacia) { try { sacarVacias(src); } catch (_) { vacia = false; } }
   let aside = '';
-  if (left.length) {
+  if (!vacia) {
     aside = `${src}.sin-juntar`;
     for (let n = 2; lstat(aside); n++) aside = `${src}.sin-juntar-${n}`;
     try { rename(src, aside); } catch (e) { out.kept.push([src, dst, `no pude apartar lo repetido (${e.code || e.message}); el aplicador lo reintenta la próxima vez que corra`]); return; }
-  } else {
-    try { fs.rmSync(src, { recursive: true }); } catch (e) { out.kept.push([src, dst, `quedó vacía y no pude sacarla (${e.code || e.message})`]); return; }
   }
-  try { link(dst, src); } catch (e) { out.kept.push([src, dst, `lo junté con ${dst}, pero no pude dejar el enlace (${e.code || e.message}); el aplicador lo reintenta la próxima vez que corra`]); return; }
+  try { link(dst, src); } catch (e) {
+    // sin enlace, la carpeta vieja vuelve a su lugar: la próxima corrida del aplicador la encuentra y vuelve a juntar
+    try { if (aside) rename(aside, src); else fs.mkdirSync(src); } catch (e2) {
+      out.kept.push([src, dst, `lo junté con ${dst}, pero no pude dejar el enlace (${e.code || e.message}) ni devolver la carpeta vieja (${e2.code || e2.message})${aside ? `: quedó en ${aside}` : ''}`]); return;
+    }
+    out.kept.push([src, dst, `lo junté con ${dst}, pero no pude dejar el enlace (${e.code || e.message}); la carpeta vieja volvió a su lugar y el aplicador lo reintenta la próxima vez que corra`]); return;
+  }
   out.moved.push([src, dst, `; ya existía: lo junté sin pisar nada${left.length ? ` y lo que estaba en los dos (${left.length}: ${left.slice(0, 3).join(', ')}${left.length > 3 ? '…' : ''}) quedó aparte en ${aside}` : ''}; en ${src} queda un enlace a la carpeta nueva`]);
 }
 

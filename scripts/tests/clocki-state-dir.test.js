@@ -139,6 +139,39 @@ test('T3d MoveOld_Join_RepeatedFileKeptAside @story-8.335 @ac-2 — un archivo e
   assert.match(r.moved[0][2], /quedó aparte en .*sin-juntar/);
 });
 
+// ── T3e ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: una junta que, si el enlace falla, deja la carpeta vieja apartada o borrada (la corrida siguiente no la
+// encuentra y no reintenta nunca), o que borra en bloque una carpeta «vacía» que recibió un archivo a último momento.
+test('T3e MoveOld_Join_LinkFails_RetriesLater @T-1761 — sin enlace la carpeta vieja vuelve a su lugar; la siguiente corrida junta y enlaza', () => {
+  const home = toyHome('t3e');
+  const at = path.join(home, CLAUDE, 'clocki');
+  const nueva = path.join(home, '.tycon', 'state', 'clocki');
+  timer(nueva, 's1');
+  fs.mkdirSync(path.join(at, 'active'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'active', 's1.json'), JSON.stringify({ '/viejo': { entryId: 'E-viejo' } }));
+  const falla = () => { const e = new Error('sin permiso'); e.code = 'EPERM'; throw e; };
+  const r1 = freshLoose().moveOld(home, { link: falla });
+  assert.ok(!isLink(at) && fs.existsSync(path.join(at, 'active', 's1.json')), 'la carpeta vieja volvió a su lugar, con lo suyo');
+  assert.ok(!lexists(at + '.sin-juntar'), 'no quedó apartada');
+  assert.ok(r1.kept.some(([src, , why]) => src === at && /EPERM/.test(why) && /reintenta/.test(why)), JSON.stringify(r1.kept));
+  const r2 = freshLoose().moveOld(home);
+  assert.deepStrictEqual(r2.kept, []);
+  assert.ok(isLink(at), 'la segunda corrida enlaza');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(at + '.sin-juntar', 'active', 's1.json'), 'utf8'))['/viejo'].entryId, 'E-viejo');
+
+  // una carpeta que queda sin nada que juntar y recibe un archivo antes de sacarla: va aparte, no se borra
+  const home2 = toyHome('t3e2');
+  const at2 = path.join(home2, CLAUDE, 'clocki');
+  timer(path.join(home2, '.tycon', 'state', 'clocki'), 's1');
+  fs.mkdirSync(at2, { recursive: true });
+  fs.writeFileSync(path.join(at2, 'settings.json'), '{}');
+  const tarde = (a, b) => { fs.renameSync(a, b); if (path.basename(a) === 'settings.json') fs.writeFileSync(path.join(at2, 'tarde.json'), '{"x":1}'); };
+  const r3 = freshLoose().moveOld(home2, { rename: tarde });
+  assert.deepStrictEqual(r3.kept, []);
+  assert.ok(isLink(at2));
+  assert.strictEqual(fs.readFileSync(path.join(at2 + '.sin-juntar', 'tarde.json'), 'utf8'), '{"x":1}', 'el que llegó tarde no se borra');
+});
+
 // ── T3b ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // 🔴 Falla con: un renombre fallido (una carpeta en uso en Windows) que tira o deja la carpeta a medias.
 test('T3b MoveOld_RenameFails_Stays @story-8.335 @ac-2 — un renombre que falla deja el viejo donde estaba y lo dice', () => {
