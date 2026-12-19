@@ -2786,7 +2786,7 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-real-commands.test.js",
-      "requiere": []
+      "requiere": ["hilos"]
     },
     {
       "raiz": "agent-skills",
@@ -7839,6 +7839,12 @@
       "__nota": "T-954: de una suite roja, el corredor de las portables dice qué caso falló, en el bloque de la suite y en el resumen final; sin un renglón de falla reconocible, salen sus últimas líneas como antes. Lanza el corredor sobre una raíz de juguete (~30 s).",
       "raiz": "arnes",
       "ruta": "tests/portable-suites-red.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "historia 10.6: el corredor de las portables cuenta las pruebas que no corrieron: cero ejecutadas es rojo, un resumen de node:test que no se lee no es verde, 77 o la marca de no medida cuentan como no medidas, y las salteadas se publican y se comparan con su línea de base por plataforma. Lanza el corredor sobre raíces de juguete (~1 min).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-skips.test.js",
       "requiere": []
     },
     {

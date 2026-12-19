@@ -1,0 +1,12 @@
+{
+  "__doc": "La línea de base de las pruebas salteadas de las suites portables, por plataforma: la lee y la escribe scripts/tests/portable-suites.test.sh (cabecera). Por plataforma (darwin, linux, win32): `salteadas` (ruta de suites.json → cuántas no corrieron, skipped + todo) y `sin_ejecutar` (las suites que en esa plataforma no ejecutan ninguna a propósito). Con `salteadas`, una suite que sube su número sin que el pedido toque esta línea pone la corrida en rojo; sin `salteadas`, el corredor sólo las publica. Se arma con la opción --write-skips-baseline del corredor.",
+  "plataformas": {
+    "win32": {
+      "sin_ejecutar": [
+        "tests/operations-github-minimal-linux.test.js",
+        "tests/portable-suites-cut.test.js",
+        "tests/release-cleanup-tasks.test.js"
+      ]
+    }
+  }
+}

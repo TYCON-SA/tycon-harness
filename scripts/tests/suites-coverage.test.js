@@ -190,9 +190,11 @@ test('no hay entradas duplicadas', () => {
 //                      la suite sale NO MEDIDO, así que no puede declararse portable
 //   docker           → el servicio de Docker andando en la máquina: la suite construye imágenes y levanta contenedores
 //                      (la máquina limpia); sin él sale NO MEDIDO, nunca verde
+//   hilos            → los hilos de las sesiones de esta máquina (~/.claude/projects) y la lista de su historia: en una
+//                      HOME vacía no hay ninguno y la suite saltea todas sus pruebas, así que no puede declararse portable
 // Una suite sin `requiere` o con un valor fuera del vocabulario hace fallar ESTA prueba nombrándola; las
 // portables las corre `portable-suites.test.sh` (T13) en una HOME vacía y sin las herramientas en el PATH.
-const VOCABULARIO_REQUIERE = Object.freeze(['agent-skills', 'ado', 'engram', 'codegraph', 'telegram', 'clockify', 'buzon', 'codex', 'modelo', 'repos-del-equipo', 'red', 'docker']);
+const VOCABULARIO_REQUIERE = Object.freeze(['agent-skills', 'ado', 'engram', 'codegraph', 'telegram', 'clockify', 'buzon', 'codex', 'modelo', 'repos-del-equipo', 'red', 'docker', 'hilos']);
 
 /** Los problemas de `requiere` en una lista de suites (vacío = todas declaran, con el vocabulario). */
 function validarRequiere(cfgSuites) {
