@@ -2305,10 +2305,10 @@ function loQueGuardaAntes(gits) {
   }
   return g0;
 }
-// ¿un `git fetch` del comando puede escribir una rama? Con un destino (`x:rama`) o con la configuración del remoto puede
-// mover lo que sale después de medirlo: cuenta cualquiera que no sea una simulación
+// ¿el comando tiene un `git fetch`? Con un destino (`x:rama`) o con la configuración del remoto puede mover lo que sale
+// después de medirlo: cuenta cualquiera, sin leer sus opciones
 function escribeUnaRama(g) {
-  return !g.otro && g.sub === 'fetch' && !(g.resto || []).map(String).includes('--dry-run');
+  return !g.otro && g.sub === 'fetch';
 }
 function riesgoQueSale(c, guardaAntes = {}, { soloEmpuja = false } = {}) {
   const raiz = RAIZ(c.dir);
