@@ -118,7 +118,7 @@ function conModelosDeLaCorrida(args) {
 
 /** El modo suspendido del perfil del equipo (scripts/lib/suspension.js); en un clon sin esa biblioteca, no rige. */
 function suspensionDelPerfil() {
-  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'suspension.js')).delPerfil(); } catch (_) { return { activa: false }; }
+  try { return require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.suspension(); } catch (_) { return { activa: false }; }
 }
 
 /**

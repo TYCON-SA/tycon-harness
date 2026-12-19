@@ -1437,7 +1437,7 @@ function procesoQueLaAnoto({ a, arbol, casa }) {
  */
 function coordinadoraConfirmada(casa, { env, arnes } = {}) {
   try {
-    const ds = require('./delegated-signing.js');
+    const ds = require('./who-signs.js').delegacion;
     if (!ds.firmaPorElDueno({ env, home: casa, arnes }).ok) return null;
     const p = ds.accountPaths(casa);
     const W = require(path.join(LIB, 'critical-waivers.js'));

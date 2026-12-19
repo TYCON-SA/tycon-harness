@@ -777,7 +777,7 @@ function cmdApproveSave(argv) {
       let sensibleDelegado = false;
       try {
         const cat = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'signatures.js'));
-        sensibleDelegado = !!require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'delegated-signing.js')).delegaSinVentana({ firma: cat.SAVE_SENSIBLE, sesion: PROPIA, destino: estado.SID, estado: STATE_DIR, home: os.homedir() }).ok;
+        sensibleDelegado = !!require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegaSinVentana({ firma: cat.SAVE_SENSIBLE, sesion: PROPIA, destino: estado.SID, estado: STATE_DIR, home: os.homedir() }).ok;
       } catch (e) { sensibleDelegado = false; }
       datos = { findings, firmasDeLaCorrida: firmas, canales: () => notify.canalesDeLaSesion(), mandar: (o) => notify.avisar(o), sensibleDelegado };
     }
