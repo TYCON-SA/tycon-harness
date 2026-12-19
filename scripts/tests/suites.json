@@ -69,7 +69,7 @@
       "requiere": []
     },
     {
-      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen; con --zone comment (T-1418), los de los comentarios del código, sin las cadenas ni el código. Arneses de juguete y una pasada sobre el árbol; unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/unenforced-rules.test.js",
       "requiere": []
@@ -571,6 +571,24 @@
       "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1102: fuera de una ejecución y sin un camino corto vigente, el empuje y el pedido que llevan una ruta de riesgo alto no salen de la máquina, en ningún modo de la pestaña; el commit guarda con un aviso. Estuvo fuera de la lista desde el 13/12 (en rojo a propósito hasta elegir el diseño) y no volvió al entrar el arreglo: el freno quedó sin ninguna prueba que corriera, y así no se vio T-1466. Repo de git temporal con origin local en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-high-risk-outside.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1466: el freno del riesgo alto sin camino corto juzga el repo donde corre el empuje (después de cd, pushd y git -C, también con las rutas del bash de Git en Windows) y mide sólo los commits que el remoto no tiene; lo que un add guarda en otro repo no cuenta. Dos repos de git temporales, uno adentro del otro, cada uno con su origin local, en una casa de prueba. La prueba @windows-push-repo corre además en el Windows de cada pedido (scripts/ci/windows-pr.js, escenario edges).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los frenos de la semana en las máquinas del equipo: bloqueos por regla y sistema, insistidos, después con firma, la marca de una regla que frena mucho más en un sistema, y lo que no se sabe. Un buzón de juguete con --dir y --now fijos.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-week.test.js",
       "requiere": []
     },
     {
@@ -1608,6 +1626,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1560: el freno de escrituras mira las constancias que trae un merge con un git por ref, no con dos por cada una; lo que main tiene igual pasa, lo de otra rama frena, y el read-tree de una subcarpeta frena como antes. Arma repos de juguete con git.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-merge-records-speed.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1130: un comando que el freno de escrituras lee de varias maneras analiza cada guion una vez por decisión, y el que edita en el lugar con muchos cd mira cada palabra una vez por carpeta; lo que escribe una historia sigue frenando. Cuenta el trabajo, no los segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-repeated-work.test.js",
@@ -1658,6 +1682,12 @@
       "__nota": "el freno de escrituras partido en un despachador y sus partes lib/bash-gate-*.js: cada archivo bajo el tope, lo nuevo que carga es sensible, y sin una parte frena y la nombra (como gancho) o tira (como biblioteca). El banco contra la foto de antes de partir (T8) corre a pedido, con BASH_GATE_BENCH=1",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-split.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el lector de variables del freno de escrituras no pierde las variables por el destino de la redirección de un printf ni por un subíndice entre comillas (seis frenos de más del corpus de comandos reales)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1504.test.js",
       "requiere": []
     },
     {
@@ -2230,6 +2260,18 @@
       "__nota": "story 7.57: el consumo de una ejecución cortada suma las conversaciones de marker.sesiones; si falta una, parcial.",
       "raiz": "arnes",
       "ruta": "tests/tokens-digest-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1540: el consumo por paso corta también en el pase adversarial, la prueba en vivo y el cierre de la historia, que se cierran con una bandera.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-step-flags.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1542: la carpeta temporal propia de un archivo de prueba, que se borra al salir el proceso.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-tmp.test.js",
       "requiere": []
     },
     {
@@ -2969,6 +3011,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.34: el cuadro de la firma, el guion del camino corto y el cupo delegado resuelven la carpeta de la lista con una sola función (carpetaDeLaLista), y nadie más lee la carpeta de la transcripción por su cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-list-folder-parity.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.276, tanda A: cerrar una ejecución que la partición de su historia dejó sin objeto pide lost-run:particion (rutina), comprobado contra la historia de antes de la apertura; lo demás sigue en lost-run.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-partition.test.js",
@@ -3102,6 +3150,12 @@
       "__nota": "story 7.35 (2026-10-19): todo archivo de prueba del arnés está en esta lista, corre por partes, o está en suites-unlisted.json con su motivo.",
       "raiz": "arnes",
       "ruta": "tests/suites-listed.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1484, T-1572: los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha; a 14 días avisa, desde su día y al cerrar su ficha con el escape puesto es rojo. Listas de juguete con la fecha inyectada, las listas de verdad con su forma y el guion entero sobre un repo de git temporal.",
+      "raiz": "arnes",
+      "ruta": "tests/escape-expiry.test.js",
       "requiere": []
     },
     {
@@ -3865,6 +3919,11 @@
       "__nota": "La lista única de las variables de entorno del arnés (scripts/lib/env-switches.json): cada lectura del código está en la lista, ESC-C1 y HARNESS-C1 coinciden con ella, sin la lista se falla cerrado, y los lectores de escapes anotan su renglón en bypass.log. Casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/env-switches.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/wait-times.test.js",
       "requiere": []
     },
     {
@@ -4727,6 +4786,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1585: todo proceso que lanzan los ganchos y los controles de la CI lleva tope de tiempo (o se lanza de fondo, o declara «sin-tope: <motivo>»); lo que ya estaba queda en su lista con T-1589 y la lista sólo baja.",
+      "raiz": "arnes",
+      "ruta": "tests/process-timeouts.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia propia del pre-commit del privado le pide al gancho público los controles que no nombra: el gancho corre sólo esos (y como gancho propio no filtra), `unnamed` los lista y frena si falta uno, y el control de la base acepta la delegación sólo de la copia declarada.",
       "raiz": "arnes",
       "ruta": "tests/hook-delegation.test.js",
@@ -4775,9 +4840,21 @@
       "requiere": []
     },
     {
-      "__nota": "T-1414: con el modo suspendido, un camino corto cuya lista nombra un archivo sensible (firmas y frenos) no se abre por delegación: va al dueño con su texto, porque el freno de edición del carril delegado no deja escribir ese archivo. Los controles que no son sensibles los sigue cubriendo. En proceso, con la suspensión reemplazada.",
+      "__nota": "T-1609: con el modo suspendido, lo sensible de los controles y del instalador lo abre, lo escribe y lo guarda el carril que la coordinadora abrió por delegación, con una sola regla para los tres frenos; lo sensible de producción sigue con una persona. Con la suspensión, el motivo de varios temas del carril delegado tampoco va al dueño (T-1567). Las listas de los cuatro cuadros del 18/12. En proceso, con la suspensión reemplazada y un repo de juguete; un par de segundos.",
       "raiz": "arnes",
       "ruta": "tests/adhoc-suspension-sensitive.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "quién firma cada firma del catálogo en cada modo (normal, suspendido por el perfil o por la llave, delegado con la coordinadora confirmada o sin confirmar, dueño ausente): el lugar único contesta lo que fija la tabla, igual que lo que deciden hoy los frenos, y no depende de la máquina que corre la prueba. En proceso, con casas y un repo de juguete; unos segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/who-signs-table.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/rule-places.test.js",
       "requiere": []
     },
     {
@@ -4955,9 +5032,15 @@
       "requiere": []
     },
     {
-      "__nota": "el informe de un mes de lo que atajó el arnés en la máquina (scripts/metrics/monthly-report.js): los seis números (bloqueos por freno con sus marcas, controles del pipeline en rojo, firmas por vía, escapes de los frenos y de bypass.log por tipo, fallas del arnés y merges con su latido) con los registros de una casa de prueba, renglones adentro y afuera del mes; el último instante del mes entra y el primero del siguiente no, un registro que no está sale «no medido», no lleva comandos y sin --out escribe sólo el informe en dashboard/. Segundos.",
+      "__nota": "el informe de un mes de lo que atajó el arnés en la máquina (scripts/metrics/monthly-report.js): los seis números (bloqueos por freno con sus marcas, controles del pipeline en rojo, firmas por vía, escapes de los frenos y de bypass.log por tipo, fallas del arnés y merges con su latido) con los registros de una casa de prueba, renglones adentro y afuera del mes; el último instante del mes entra y el primero del siguiente no, un registro que no está sale «no medido», no lleva comandos y sin --out escribe sólo el informe en dashboard/. Y el termómetro (T-1416, T-1419): los arreglos de git de repos de juguete con la línea de base de la auditoría, el consumo de los volcados del mes repartido en crear, verificar y trámite, y --repo repetido. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/monthly-report.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1417: el aviso de la CI cuando un pedido toca un archivo que describe un modelo formal (scripts/ci/modeled-files.js): avisa por cada archivo tocado con modelo y nunca frena, sin la lista sale 2, y la lista de verdad nombra archivos y modelos que existen. Repos de juguete, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modeled-files.test.js",
       "requiere": []
     },
     {
@@ -5555,6 +5638,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1557: los dos respaldos de la copia fija (bootstrap-fallback.sh y .ps1) son gemelos escritos a mano: miran los mismos archivos de estado (lo de uno solo, declarado con su motivo) y los dos miran harness.lock antes de reparar cada diario, con los plazos de acquireLock. Lee los dos archivos; no corre ninguno.",
+      "raiz": "arnes",
+      "ruta": "tests/fallback-twins.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.23 (tanda B, T8-T16, T19): la instalación release —una versión bajada de GitHub como archivos, sin git— sobre la máquina de juguete y el servidor de versiones de juguete (scripts/tests/fixtures/toy-release-server.js): install --version, update --check por la API (ref, ETag, proxy, red, 401/404/límite), la credencial siempre pegada y nunca escrita, el cambio con diario y su reparación (bootstrap.js y el respaldo en shell), la previous/ diferida, rollback, y nada fuera de ~/.tycon que nombre incoming/ ni previous/. Sin red real: todo en localhost.",
       "raiz": "arnes",
       "ruta": "tests/harness-release.test.sh",
@@ -6098,6 +6187,13 @@
       "requiere": ["red"]
     },
     {
+      "__nota": "T-1417: los modelos formales de docs/signature-model/ siguen dando lo que esperan: corre su run.sh entero, que compara la salida de TLC de cada .cfg con la que dice esperar en su primera línea. Sin el jar de TLC en la máquina baja la 1.7.4 con su huella; sin Java o sin red sale NO MEDIDO. Unos minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-model.test.sh",
+      "requiere": ["red"],
+      "gate_only_when_touching": ["docs/signature-model/**"]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/harness-doctor.test.sh",
       "requiere": []
@@ -6227,6 +6323,24 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.32, tanda D: toda ruta de guía que cita el código (avisos, revisores, skills, controles) y el files_to_modify de las historias abiertas lleva a una guía que existe y no a su reemplazo; la lista de una historia se lee con sangría, al margen o en línea, una ilegible se nombra y cero historias da rojo. Sin el repo de mantenimiento dice NO MEDIDO.",
+      "raiz": "arnes",
+      "ruta": "tests/cited-guide-paths.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: la lista de archivos de una historia leída por una sola función (skills/tycon-pipeline/scripts/lib/frontmatter-list.js) — con sangría, al margen y en línea, ausente, vacía e ilegible con su motivo; los cinco lectores del pipeline dan las mismas rutas en las tres formas y el riesgo no depende de cómo se escribió; los frenos que leen por test-scope.js siguen con la forma de siempre. Sólo textos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/frontmatter-list.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.32, tanda D: un patrón de comodines pasado a expresión regular por una sola función (scripts/lib/glob-to-regex.js) — `?` y `*` no cruzan una carpeta, `**` sí, lo demás es texto; la usan userStuffIn de team.js y los dos lugares de la prueba de las épicas, y team.js carga sin scripts/lib como en la copia fija del instalador. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/glob-to-regex.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "2026-10-02: qué suites corre el control de cada cambio en Azure (scripts/ci/suites-for-change.js) — las que declaran gate_only_when_touching corren sólo si el cambio toca su carpeta o la suite misma; sin lista de cambios, corre todo.",
       "raiz": "arnes",
       "ruta": "tests/suites-for-change.test.js",
@@ -6255,6 +6369,12 @@
       "requiere": []
     },
     {
+      "__nota": "los lectores de comandos contra un mismo corpus (scripts/tests/fixtures/shell-corpus.jsonl): cada uno coincide, dice ilegible, o la diferencia está en las excepciones de scripts/tests/fixtures/shell-readers.json con su motivo; y el corpus contra shfmt, el parser de referencia (sin shfmt en el PATH, esa parte sale NO MEDIDO).",
+      "raiz": "arnes",
+      "ruta": "tests/shell-readers-differential.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
       "raiz": "arnes",
       "ruta": "tests/bash-version-language.test.js",
@@ -6264,6 +6384,12 @@
       "__nota": "el partidor de scripts/lib/shell-parse.js con un heredoc SIN comillas: sus $(…) y comillas invertidas (que el shell corre al armar el cuerpo) quedan a la vista como comandos, también con un intérprete, una comilla suelta del texto o un $((…)); con comillas en la palabra o el $ escapado no se lee nada. Sólo lee texto.",
       "raiz": "arnes",
       "ruta": "tests/shell-parse-heredoc.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1559: el lector de scripts/lib/shell-parse.js cruza lo escrito con lo corrido sin comparar cada par de nuevo — los cruces de siempre (>>, llaves, comodines), un guion de miles de renglones que termina lejos del reloj del freno y el control de la familia: al duplicar el guion, el cruce de cada forma tarda menos de 2,7× (la forma sin nombre y la re-lectura de lo escrito, pendientes de T-1566). Sólo lee texto.",
+      "raiz": "arnes",
+      "ruta": "tests/shell-parse-cross-speed.test.js",
       "requiere": []
     },
     {
@@ -6565,6 +6691,12 @@
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el hook de arranque de Codex lanza su respaldo de PowerShell por cmd start, que en Windows corre aunque el hook salga enseguida (pwsh desprendido no corre): la forma del lanzamiento con Windows inyectado y, en un Windows de verdad, que el guion corre.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-startup.test.js",
       "requiere": []
     },
     {

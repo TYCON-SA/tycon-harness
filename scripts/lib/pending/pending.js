@@ -20,7 +20,8 @@
  * El contrato de las tres operaciones (lo cumple cada conector; los argumentos los valida esta puerta antes de llamarlo;
  * un conector de plataforma recibe además `place`, el lugar del perfil, y valida su forma):
  *   pending.create { kind, key, title, detail?, story?, short? }  → { id, created, warnings? }   (con la misma clave abierta: la misma, created:false;
- *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`)
+ *                                                             warnings: lo que una persona tiene que saber del alta, en textos; la puerta lo suma a `aviso`.
+ *                                                             El tablero avisa ahí si una abierta dice casi lo mismo con otra clave: `similarTo`)
  *   pending.list   { kind? }                              → [{ id, kind, key, title, state: 'abierto' }]   (sólo los abiertos; cada uno
  *                                                             trae además, si el conector los sabe, `story` y `detail`;
  *                                                             los de plataforma leen `story` con historiaDeLaDescripcion)
@@ -35,6 +36,9 @@
  *   pending.note    { id, session, text }                 → { id }   (una nota fechada y firmada, después del detalle: el título y el
  *                                                             detalle no cambian; al listar vuelven en `notas`; nunca se rechaza
  *                                                             por el tope: las más viejas pasan al historial de la máquina)
+ *   pending.link    { id, story: <id>|null, session }     → { id, story, linked, antes? }   (ata una ficha abierta a una historia, o la
+ *                                                             desata con null, sin cerrarla; una nota firmada por `session` lo
+ *                                                             deja dicho. linked:false si ya estaba así; antes: la historia de antes)
  * Respuestas: `{ ok:true, value }` o `{ ok:false, reason, detail }` con los motivos de la capa. Una lista que no se pudo
  * leer entera es `no_medido`, nunca una lista vacía.
  *
@@ -47,13 +51,18 @@ const KINDS = Object.freeze(['deuda', 'propuesta-guia']);
 const OUTCOMES = Object.freeze(['hecho', 'descartado']);
 const OPS = Object.freeze(['pending.create', 'pending.list', 'pending.close']);
 // las que sólo atiende el tablero: no son del contrato de la capa de plataforma
-const BOARD_OPS = Object.freeze(['pending.take', 'pending.release', 'pending.note']);
-// el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan
-const NAME = /^[^\r\n()]{1,40}$/;
+const BOARD_OPS = Object.freeze(['pending.take', 'pending.release', 'pending.note', 'pending.link']);
+// el nombre de una sesión o de una máquina en el «quien» de una ficha: un renglón, sin los paréntesis que los separan,
+// y sin «]» ni «·»: la sesión firma la nota como «[nota <hora>, <sesión>]», y las notas se separan con « · »; con ellos,
+// una sesión armaría una nota que parece de otra
+const NAME = /^[^\r\n()\]·]{1,40}$/;
 // una nota sobre una ficha: un renglón, sin el « · » que separa las notas del detalle y de la historia en la nota de la fila
 const NOTE_MAX = 500;
 // la clave identifica el pendiente en su origen (DEF-12, el id de un hallazgo): sin espacios ni separadores del título
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
+// el id de una historia: al listar se lee del último renglón de la nota, y un espacio lo corta
+const storyProblem = (v) => (typeof v === 'string' && v.trim() !== '' && v.length <= 80 && !/\s/.test(v) ? null
+  : 'story, si viene, es el id de la historia, sin espacios (al listar se lee del último renglón y un espacio lo corta)');
 const TEXT_MAX = 2000;
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
@@ -70,16 +79,22 @@ function argsProblem(op, a) {
     if (!(typeof a.key === 'string' && KEY.test(a.key))) return `key es la clave del pendiente en su origen, sin espacios (es ${JSON.stringify(a.key)})`;
     if (!texto(a.title, 300) || /[\r\n]/.test(a.title)) return 'title es un texto de una línea, de hasta 300 caracteres';
     if (a.detail != null && !texto(a.detail)) return `detail, si viene, es un texto de hasta ${TEXT_MAX} caracteres`;
-    if (a.story != null && (!texto(a.story, 80) || /\s/.test(a.story))) return 'story, si viene, es el id de la historia, sin espacios (al listar se lee del último renglón y un espacio lo corta)';
+    if (a.story != null && storyProblem(a.story)) return storyProblem(a.story);
     if (a.short != null && (!texto(a.short, 70) || /[\r\n]/.test(a.short))) return 'short, si viene, es el pendiente en castellano llano: un renglón de hasta 70 caracteres';
     return null;
   }
   if (BOARD_OPS.includes(op)) {
     if (!(typeof a.id === 'string' && a.id.trim())) return 'id es el de la ficha, como lo dio pending.create o pending.list';
     const nombre = (k) => typeof a[k] === 'string' && a[k].trim() && NAME.test(a[k]);
-    const malNombre = (k) => `${k} es un nombre de un renglón, de hasta 40 caracteres y sin paréntesis`;
+    const malNombre = (k) => `${k} es un nombre de un renglón, de hasta 40 caracteres, sin paréntesis, «]» ni «·»`;
     // la sesión que la suelta va con su máquina, como al tomarla: la del mismo nombre en otra máquina es otra sesión
     if (op === 'pending.release') return a.session == null ? null : !nombre('session') ? malNombre('session') : nombre('machine') ? null : malNombre('machine');
+    if (op === 'pending.link') {
+      if (!nombre('session')) return malNombre('session');
+      // null la desata: se dice a propósito, no se deduce de que falte
+      if (!Object.prototype.hasOwnProperty.call(a, 'story')) return 'story es la historia a la que se ata la ficha, o null para desatarla';
+      return a.story === null ? null : storyProblem(a.story);
+    }
     if (op === 'pending.note') {
       if (!nombre('session')) return malNombre('session');
       if (!texto(a.text, NOTE_MAX) || /[\r\n]/.test(a.text) || /\s·\s/.test(a.text)) return `text es la nota: un renglón de hasta ${NOTE_MAX} caracteres, sin « · » (separa las notas del detalle)`;
@@ -104,6 +119,7 @@ function valueProblem(op, v) {
   if (op === 'pending.take') return v && typeof v.id === 'string' && typeof v.quien === 'string' && typeof v.taken === 'boolean' && (v.antes == null || typeof v.antes === 'string') ? null : 'take devuelve { id, quien, taken, antes? }';
   if (op === 'pending.release') return v && typeof v.id === 'string' && typeof v.released === 'boolean' && (v.antes == null || typeof v.antes === 'string') ? null : 'release devuelve { id, released, antes? }';
   if (op === 'pending.note') return v && typeof v.id === 'string' ? null : 'note devuelve { id }';
+  if (op === 'pending.link') return v && typeof v.id === 'string' && (v.story === null || typeof v.story === 'string') && typeof v.linked === 'boolean' && (v.antes == null || typeof v.antes === 'string') ? null : 'link devuelve { id, story, linked, antes? }';
   if (!Array.isArray(v)) return 'list devuelve una lista';
   const mala = v.find((x) => !(x && typeof x.id === 'string' && KINDS.includes(x.kind) && typeof x.key === 'string' && typeof x.title === 'string' && x.state === 'abierto'));
   return mala ? `list trae un pendiente sin la forma { id, kind, key, title, state: 'abierto' }: ${JSON.stringify(mala).slice(0, 120)}` : null;
@@ -138,7 +154,8 @@ function revisada(op, r, w) {
   // es lo que quien llama le muestra a una persona: en `value.warnings` sólo lo ve quien lo busca
   // (lo mismo con lo que avisa un pase o una suelta que no quedó anotada en la ficha)
   const delAlta = r.ok && ['pending.create', 'pending.take', 'pending.release'].includes(op) && Array.isArray(r.value.warnings) ? r.value.warnings : [];
-  const avisos = [w.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
+  // lo que el conector avisa fuera del valor (el tablero que dejó de ir al sitio) también va a `aviso`
+  const avisos = [w.aviso, r.aviso, ...delAlta].filter((x) => typeof x === 'string' && x.trim());
   return { ...r, connector: w.connector, ...(avisos.length ? { aviso: avisos.join(' · ') } : {}) };
 }
 const falla = (w, e) => no('no_medido', `el conector ${w.connector} falló (${String((e && e.message) || e).split('\n')[0]})`);
@@ -152,7 +169,7 @@ async function run(op, args = {}, opts = {}) {
   if (p) return no('rechazado', p);
   const w = where(opts);
   if (w.problem) return no('sin_plataforma', `no sé dónde viven los pendientes: ${w.problem}. No escribí ni leí nada`);
-  if (BOARD_OPS.includes(op) && w.connector !== 'site') return no('no_soportado', `tomar, soltar o anotar una ficha lo hace sólo el tablero, y los pendientes viven en ${w.connector}: no escribí nada`);
+  if (BOARD_OPS.includes(op) && w.connector !== 'site') return no('no_soportado', `tomar, soltar, anotar o atar a una historia una ficha lo hace sólo el tablero, y los pendientes viven en ${w.connector}: no escribí nada`);
   let r;
   try {
     r = w.connector === 'site'
@@ -229,6 +246,43 @@ function deLaHistoria(lista, storyId) {
   return lista.filter((x) => x && (String(x.story || '') === id || re.test(String(x.key || ''))));
 }
 
+// ── Las fichas que se parecen ───────────────────────────────────────────────────────────────────────────────────────
+
+// las palabras que no dicen de qué trata una ficha
+const EMPTY_WORDS = new Set(('para pero como cuando donde desde hasta entre sobre sino esta este esto estos estas tiene tienen puede pueden '
+  + 'hace hacen queda quedan sigue dice dicen aunque porque algo otra otro otras otros cada todo toda todos todas mismo misma tambien solo sola '
+  + 'antes despues ahora nunca siempre deja dejan sale salen falta ficha fichas with that this from when').split(' '));
+// cuántas palabras en común y qué parte de la ficha más corta: sobre un tablero de 181 fichas abiertas marca 24 pares,
+// casi todos de una tanda de fichas hechas con un molde; con 3 palabras y 0,6 marcaba 81, demasiados para leerlos
+const SIMILAR_MIN_WORDS = 4;
+const SIMILAR_MIN_SHARE = 0.8;
+
+/** Las palabras de la clave y el título de una ficha: en minúscula, sin tildes, de cuatro letras o más. */
+function wordsOf(p) {
+  const t = `${(p && p.key) || ''} ${(p && p.title) || ''}`.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return new Set((t.match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length >= 4 && !EMPTY_WORDS.has(w)));
+}
+
+/**
+ * Las fichas de `lista` que dicen casi lo mismo que `p` (por las palabras de su clave y su título), de la más parecida a
+ * la menos. No cuenta la propia (mismo `id`, o mismo tipo y clave). Es un aviso para una persona, no una decisión: dos
+ * sesiones anotan la misma falla con claves distintas, y la clave sola no las junta.
+ */
+function similarTo(p, lista) {
+  const mias = wordsOf(p);
+  if (!mias.size || !Array.isArray(lista)) return [];
+  const out = [];
+  for (const x of lista) {
+    if (!x || (p.id && x.id === p.id) || (x.kind === p.kind && x.key === p.key)) continue;
+    const suyas = wordsOf(x);
+    let comunes = 0;
+    for (const w of mias) if (suyas.has(w)) comunes += 1;
+    const parte = comunes / Math.max(1, Math.min(mias.size, suyas.size));
+    if (comunes >= SIMILAR_MIN_WORDS && parte >= SIMILAR_MIN_SHARE) out.push({ x, parte, comunes });
+  }
+  return out.sort((a, b) => b.parte - a.parte || b.comunes - a.comunes).map((o) => o.x);
+}
+
 // ── Lo que el tablero lee y no copia ────────────────────────────────────────────────────────────────────────────────
 
 /** Las historias de un repo, desde su frontmatter: `[{ id, title, status, rel }]`, o no_medido si alguna no se pudo leer. */
@@ -255,4 +309,4 @@ function readSignatures(home, opts = {}) {
   }
 }
 
-module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, NOTE_MAX, argsProblem, valueProblem, where, run, listSync, deLaHistoria, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };
+module.exports = { KINDS, OUTCOMES, OPS, BOARD_OPS, KEY, NOTE_MAX, argsProblem, valueProblem, where, run, listSync, deLaHistoria, similarTo, readStories, readOpenRequests, readSignatures, historiaDeLaDescripcion };

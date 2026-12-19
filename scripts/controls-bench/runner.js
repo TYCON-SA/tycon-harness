@@ -217,6 +217,69 @@ const toSlash = (p) => String(p).replace(/\\/g, '/');
 class NotMeasured extends Error {}
 const missingGitBash = (shell) => new NotMeasured(`NO MEDIDO: falta Git for Windows — ${shell.reason}`);
 
+// 🔴 El gancho corre FUERA del árbol de procesos de quien corre el banco, como en la CI. La ventana de permiso
+// (lib/owner-window.js) busca a la herramienta —claude, codex— entre los procesos de arriba del freno: en la CI no está y
+// la firma va «a la terminal», que es lo que esperan los casos. Corrido desde una sesión (el guardado, una sesión de
+// trabajo), el gancho colgaba de ella: la ventana la encontraba y el mismo caso pedía la ventana o daba otro cartel. Así
+// salían 19 casos de firmas rojos en una Mac y verdes en la CI, sin un defecto detrás. Un proceso intermedio deja al
+// gancho huérfano y se va; el gancho espera a que se haya ido (así ya cuelga del sistema cuando mira para arriba) y deja
+// su salida, su error y su código en archivos. Lo hace `detach-hook.js` con el mismo node que corre el banco y sin
+// shell: el PATH de un caso puede ser una carpeta de enlaces sin `sleep` ni `mv`, y ninguna ruta del caso pasa por un
+// intérprete de comandos. En Windows un huérfano no cambia de padre, y el gancho se lanza como siempre.
+// Red: bench-portable.test.js, Bench_FueraDelArbol.
+const DESPRENDER = path.join(__dirname, 'detach-hook.js');
+
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** ¿`bin` se puede lanzar con ese PATH? Lo que `spawnSync` diría con ENOENT, dicho antes de dejar al gancho huérfano. */
+function lanzable(bin, env) {
+  const ejecutable = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch (_) { return false; } };
+  if (bin.includes('/')) return ejecutable(bin);
+  return String((env && env.PATH) || '').split(':').filter(Boolean).some((d) => ejecutable(path.join(d, bin)));
+}
+
+/**
+ * Lanza el gancho como `spawnSync(bin, args, opciones)` y devuelve lo mismo (`status`, `stdout`, `stderr`, `error`), con el
+ * gancho fuera del árbol de quien corre el banco. El corte por tiempo da `ETIMEDOUT` y mata al gancho y a sus hijos; un
+ * intérprete que no está da `ENOENT`, como antes.
+ */
+function lanzarGancho(bin, args, opciones, ctx) {
+  if (platformOf(ctx) === 'win32') return spawnSync(bin, args, opciones);
+  const sinLanzar = (code, detalle) => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error(`spawnSync ${bin} ${detalle || code}`), { code, path: bin }) });
+  if (!lanzable(bin, opciones.env)) return sinLanzar('ENOENT');
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+  const dir = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-lanza-'));
+  const [e, o, r, c] = ['entrada', 'salida', 'error', 'codigo'].map((n) => path.join(dir, n));
+  try {
+    fs.writeFileSync(e, opciones.input == null ? '' : opciones.input);
+    const madre = spawnSync(process.execPath, [DESPRENDER, 'madre', e, o, r, c, bin, ...args],
+      { cwd: opciones.cwd, env: opciones.env, stdio: 'ignore', detached: true, timeout: 10000 });
+    if (madre.error) return sinLanzar(madre.error.code || 'EIO', madre.error.message);
+    // el ayudante que no arrancó (no está al lado del corredor, o no carga) no deja código: se dice ya, sin esperar el tope
+    if (madre.status !== 0) return sinLanzar('EIO', `el ayudante ${path.basename(DESPRENDER)} salió con ${madre.status == null ? madre.signal : madre.status}`);
+    const hasta = Date.now() + (opciones.timeout || 20000);
+    for (;;) {
+      const codigo = leer(c);
+      if (/^\d+\n$/.test(codigo)) return { status: Number(codigo), stdout: leer(o), stderr: leer(r), error: undefined };
+      if (Date.now() >= hasta) break;
+      dormir(10);
+    }
+    // el gancho y sus hijos comparten el grupo de la madre (`detached`): se van todos, y se espera a que el sistema los
+    // haya recogido (unos milisegundos), así el corredor no vuelve con el gancho todavía a la vista. Como corre en otra
+    // sesión, cortar el banco con Ctrl-C no lo alcanza: un gancho colgado vive hasta que termina solo
+    try { process.kill(-madre.pid, 'SIGKILL'); } catch (_) { /* ya no estaba */ }
+    const recogido = Date.now() + 2000;
+    for (;;) {
+      try { process.kill(-madre.pid, 0); } catch (_) { break; }
+      if (Date.now() >= recogido) break;
+      dormir(10);
+    }
+    return { status: null, stdout: leer(o), stderr: leer(r), error: Object.assign(new Error(`spawnSync ${bin} ETIMEDOUT`), { code: 'ETIMEDOUT' }) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 let shellOfThisMachine = null;
 /** El bash con que el banco prepara los casos y corre los hooks `.sh`: `{ path, source, reason }` de `findGitBash()`. */
 function benchShell(ctx) {
@@ -410,6 +473,54 @@ function sandboxRoot(ctx) {
 }
 
 /**
+ * El ancla de /tmp del bash de Git, en Windows. El bash de Git monta /tmp sobre la temporal (TEMP) del PRIMER proceso
+ * suyo que arranca, y todos los que arrancan mientras alguno sigue vivo comparten ese montaje. Cada caso corre con TEMP
+ * en su laboratorio, que se borra al terminar el caso; un proceso que el caso deja vivo (el reloj de un freno, que duerme
+ * su tope) deja el montaje apuntando a una carpeta borrada, y cada bash que arranca después escribe «could not find
+ * /tmp, please create!» por su salida de error: un caso que debía callar sale rojo según qué caso corrió antes, y hasta
+ * el git del final del trabajo de la CI lo escribe. El ancla es un bash
+ * que arranca antes del primer caso, con TEMP en una carpeta fija que el banco nunca borra, y vive hasta el final: el
+ * montaje queda siempre sobre esa carpeta. Como en Linux y en Mac, /tmp es una sola para todos los casos; la temporal
+ * de cada caso (TMPDIR, y TEMP para los programas de Windows) sigue siendo suya.
+ * Devuelve `{ stop }`, o null fuera de Windows, sin el bash de Git o si no se pudo lanzar. `ctx.anchorSpawn` reemplaza
+ * al lanzamiento en las pruebas; sin él, sólo lanza en un Windows de verdad.
+ */
+const TMP_ANCHOR_DIR = 'tycon-bench-tmp';
+const TMP_ANCHOR_READY_MS = 15000;
+const TMP_ANCHOR_MAX_S = 4 * 60 * 60;
+function tmpAnchor(ctx) {
+  if (platformOf(ctx) !== 'win32') return null;
+  const lanzar = ctx && ctx.anchorSpawn;
+  if (!lanzar && process.platform !== 'win32') return null;
+  const shell = benchShell(ctx);
+  if (!shell.path) return null;
+  try {
+    const dir = path.join(sandboxRoot(ctx), TMP_ANCHOR_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    const mark = path.join(dir, `ancla-${process.pid}-${require('crypto').randomBytes(4).toString('hex')}`);
+    fs.writeFileSync(mark, '');
+    // vive mientras esté su marca, con un tope por si el banco muere sin sacarla; avisa que arrancó con `<marca>.listo`
+    const script = ': > "$1.listo"; i=0; while [ -e "$1" ] && [ "$i" -lt "$2" ]; do sleep 1; i=$((i+1)); done; rm -f "$1.listo"';
+    const env = Object.assign({}, process.env, { TEMP: dir, TMP: dir });
+    const opts = { env, stdio: 'ignore', windowsHide: true };
+    const args = ['-c', script, 'ancla', toSlash(mark), String(TMP_ANCHOR_MAX_S)];
+    const child = (lanzar || require('child_process').spawn)(shell.path, args, opts);
+    if (child && typeof child.on === 'function') child.on('error', () => { /* sin ancla: el banco corre como antes */ });
+    if (child && typeof child.unref === 'function') child.unref();
+    // el primer caso no arranca hasta que el ancla tenga el montaje: si no, el montaje sería el de ese caso
+    const ready = `${mark}.listo`;
+    const espera = new Int32Array(new SharedArrayBuffer(4));
+    const hasta = Date.now() + ((ctx && ctx.anchorReadyMs) || TMP_ANCHOR_READY_MS);
+    while (!fs.existsSync(ready) && Date.now() < hasta) Atomics.wait(espera, 0, 0, 50);
+    return {
+      ready: fs.existsSync(ready),
+      dir,
+      stop() { try { fs.rmSync(mark, { force: true }); } catch (_) { /* el tope la corta */ } },
+    };
+  } catch (_) { return null; }
+}
+
+/**
  * Las variables con que se escribe un archivo del caso (`files`). Fuera de Windows, las de siempre. En Windows una
  * ruta nativa trae barras invertidas, y pegada tal cual rompe el archivo: en un JSON (`"C:\Users"` no se puede leer:
  * un `_marker.json` ilegible deja casos rojos) van escapadas, que es como las escribiría el propio control;
@@ -448,13 +559,43 @@ function missingOnPath(ctx) {
  * dice); uno que sale VERDE, o que ya no tiene caso que lo mida, es una lista vieja, y también es un rojo: el hueco
  * se saca.
  *
+ * Un hueco INTERMITENTE (`"intermittent": true`) es un caso que en la Windows de la CI falla en unas ejecuciones y
+ * pasa en otras sin que nada cambie: cuando falla por su motivo es un rojo conocido, y cuando sale verde no es una
+ * lista vieja (se dice, y no pone roja la ejecución). Sin esto, el mismo renglón ponía en rojo la cola de cada pedido
+ * con el caso en verde, y sacarlo, con el caso en rojo. Sigue pidiendo lo que lo cierra: la ficha que busca la causa.
+ * Y vence, igual que un paso intermitente de la medición de Windows: lleva la fecha hasta la que vale
+ * (`"until": "AAAA-MM-DD"`, inclusive, en UTC, a 90 días como mucho). Los últimos 7 días el banco avisa que está por
+ * vencer, sin frenar; pasada la fecha deja de tapar la falla (si el caso falla es un rojo nuevo; si pasa, no frena), y
+ * lo dice. Sin fecha, con una que no es una fecha o con una a más de 90 días, el hueco está mal declarado y no tapa
+ * nada: una marca sin vencimiento taparía para siempre a un gancho que pasara a escribir en cada ejecución.
+ *
  * Un hueco sin tanda, sin `match` o con un `match` que no es una expresión válida no tapa nada (`invalid`); una lista
  * ilegible, tampoco (`problem`). Fuera de Windows no se mira: la lista es de lo que no anda en Windows.
  */
 // lo que cierra un hueco: una tanda de la medición de Windows (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>)
 const GAP_CLOSES = /^(W[1-8]|T-\d+|\d+\.\d+)$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// cuántos días antes de vencer avisa un hueco intermitente, y a cuántos días como mucho puede estar su fecha
+const INTERMITTENT_WARN_DAYS = 7;
+const INTERMITTENT_MAX_DAYS = 90;
+/**
+ * En qué está la marca de intermitente de un hueco a una hora dada (en milisegundos): `active`, `soon` (vence en 7
+ * días o menos), `expired` (pasó su fecha) o `invalid` (sin fecha, con una que no existe o con una a más de 90 días).
+ * Vale hasta el fin del día de `until`, en UTC.
+ */
+function intermittentState(until, nowMs) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof until === 'string' ? until : '');
+  if (!m) return 'invalid';
+  const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  // un día que el mes no tiene (un 31 de febrero) no es el que el calendario devuelve
+  if (new Date(start).toISOString().slice(0, 10) !== m[0]) return 'invalid';
+  const end = start + DAY_MS;
+  if (nowMs >= end) return 'expired';
+  if (end - nowMs > (INTERMITTENT_MAX_DAYS + 1) * DAY_MS) return 'invalid';
+  return end - nowMs <= INTERMITTENT_WARN_DAYS * DAY_MS ? 'soon' : 'active';
+}
 function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
-  const none = { gaps: new Map(), fire: new Map(), invalid: [], problem: null };
+  const none = { gaps: new Map(), fire: new Map(), invalid: [], expired: [], problem: null };
   if (platformOf(ctx) !== 'win32' || !file) return none;
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? none : { ...none, problem: e.message }; }
@@ -462,6 +603,9 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
   try { doc = JSON.parse(text); } catch (e) { return { ...none, problem: e.message }; }
   if (!doc || !Array.isArray(doc.gaps)) return { ...none, problem: 'no trae «gaps»' };
   const gaps = new Map();
+  // la hora contra la que vence un intermitente: la del reloj, o la que trae el contexto
+  const now = ctx && typeof ctx.now === 'number' ? ctx.now : Date.now();
+  const expired = [];
   // `fire:<consola>:<gancho>`: un freno que, lanzado por esa consola, no frena (o no se puede medir) por un motivo dicho
   const fire = new Map();
   const invalid = [];
@@ -478,10 +622,16 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
     if (!m) continue;   // un hueco de otro paso de la medición: no es del banco
     let match = null;
     try { match = typeof g.match === 'string' && g.match ? new RegExp(g.match) : null; } catch (_) { match = null; }
-    if (match && declared) gaps.set(m[1], { closes: g.closes, note: String(g.note), match });
+    // la marca de intermitente vale sólo escrita `true` y con su fecha; vencida, el hueco ya no tapa nada y se dice
+    const flaky = g.intermittent === true ? intermittentState(g.until, now) : null;
+    if (match && declared && flaky === 'expired') { expired.push({ key: m[1], closes: g.closes, until: g.until }); continue; }
+    const mark = flaky ? { intermittent: true, until: g.until, ...(flaky === 'soon' ? { soon: true } : {}) } : {};
+    // una marca escrita con algo que no es true ni false (un texto, un número) está mal declarada: no pasa por hueco común
+    const badMark = g.intermittent !== undefined && typeof g.intermittent !== 'boolean';
+    if (match && declared && flaky !== 'invalid' && !badMark) gaps.set(m[1], { closes: g.closes, note: String(g.note), match, ...mark });
     else invalid.push(m[1]);
   }
-  return { gaps, fire, invalid, problem: null };
+  return { gaps, fire, invalid, expired, problem: null };
 }
 
 /**
@@ -619,6 +769,26 @@ function wayForwardDebt() {
 }
 const SIN_SALIDA = 'frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el archivo o a quién pedirle';
 
+/**
+ * En Windows, la entrada única de los frenos de consola (scripts/hooks/pre-bash.js) no frena con salida 2 y el cartel
+ * por la salida de error: contesta `permissionDecision: deny` con el cartel adentro y sale 0, a propósito. Es el mismo
+ * freno dicho de otra forma. Para un caso que pide `exit: 2`, esa respuesta se mira como la de las otras plataformas:
+ * salida 2 y el motivo sumado a la salida de error (lo que el caso busca con `stderr_re`). La salida real no se toca:
+ * `stdout_re` y `stdout_not_re` siguen mirando el JSON. Fuera de Windows, o sin ese `deny` con su motivo, devuelve `res`.
+ */
+function deniedAsExitTwo(res, expect, ctx) {
+  if (platformOf(ctx) !== 'win32' || res.status !== 0 || expect.exit !== 2) return res;
+  let reason = null;
+  for (const line of String(res.stdout || '').split('\n')) {
+    let doc;
+    try { doc = JSON.parse(line); } catch (_) { continue; }
+    const h = doc && doc.hookSpecificOutput;
+    if (h && h.permissionDecision === 'deny' && typeof h.permissionDecisionReason === 'string') reason = h.permissionDecisionReason;
+  }
+  if (reason === null) return res;
+  return Object.assign({}, res, { status: 2, stderr: `${res.stderr || ''}${res.stderr ? '\n' : ''}${reason}` });
+}
+
 function runCase(tool, hookDef, caseDef, ctx) {
   const sandbox = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-'));
   const SANDBOX_HOME = path.join(sandbox, 'home');
@@ -640,9 +810,11 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // el nombre del lugar del arnés, de place.js: los casos gemelos con el nombre público lo usan como
   // `${PLACE_NAME}` y nunca lo escriben (el nombre del repo público vive sólo en public-repos.json)
   if (PLACE_NAME) vars.PLACE_NAME = PLACE_NAME;
-  // La misma carpeta del caso, escrita de las tres formas en que puede llegar una ruta en Windows (fuera de Windows,
-  // las tres son la de siempre): las usan los casos de los portones que deciden por ruta.
+  // La misma carpeta del caso, y la de usuario, escritas de las tres formas en que puede llegar una ruta en Windows (fuera
+  // de Windows, las tres son la de siempre): las usan los casos de los portones que deciden por ruta, y los que escriben
+  // la ruta dentro de un comando de bash, donde la nativa no sirve (su `\` es un escape: `${FIXTURE_SLASH}`).
   for (const [shape, value] of Object.entries(pathShapes(FIXTURE, platformOf(ctx)))) vars[`FIXTURE_${shape}`] = value;
+  for (const [shape, value] of Object.entries(pathShapes(SANDBOX_HOME, platformOf(ctx)))) vars[`SANDBOX_HOME_${shape}`] = value;
   const failures = [];
   let leftover = null;   // la carpeta del caso que quedó ocupada en Windows (ver el borrado, al final)
   let res = { status: null, stdout: '', stderr: '' };
@@ -665,7 +837,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
       timeout: (caseDef.timeout_s || 20) * 1000,
       env: hookEnv({ sandbox, vars, hookDef, caseDef, bash: script.endsWith('.sh'), ctx }),
     };
-    res = spawnSync(bin, [...pre], opciones);
+    res = lanzarGancho(bin, [...pre], opciones, ctx);
     // 🔴 Un TIEMPO AGOTADO no es "el control falló": es "no pude medirlo". Contarlo como rojo y como regresión vs la
     // línea de base haría que, como el corte son 20 s por caso, bastara con que la máquina estuviera cargada —la
     // corrida completa son cientos de casos, y el dev suele estar trabajando— para que dos casos del grabador de
@@ -675,7 +847,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
     // reintento del registro de avisos) y recién ahí se declara NO MEDIDO, que no es verde ni
     // rojo: es su propio estado, contado y dicho aparte.
     if (res.error && res.error.code === 'ETIMEDOUT') {
-      res = spawnSync(bin, [...pre], opciones);
+      res = lanzarGancho(bin, [...pre], opciones, ctx);
       if (res.error && res.error.code === 'ETIMEDOUT') {
         return {
           pass: false,
@@ -700,7 +872,7 @@ function runCase(tool, hookDef, caseDef, ctx) {
         const jsonBlock = /"decision"\s*:\s*"block"|"permissionDecision"\s*:\s*"deny"/.test(res.stdout || '');
         if (res.status !== 2 && !jsonBlock)
           failures.push(`NO bloqueó (exit=${res.status}, sin decision:block)`);
-        checkExpect(expect, res, vars, failures);
+        checkExpect(expect, deniedAsExitTwo(res, expect, ctx), vars, failures);
         break;
       }
       case 'must-not-block': {
@@ -762,16 +934,43 @@ function runCase(tool, hookDef, caseDef, ctx) {
 }
 
 /**
- * Lo que salió, cuando el caso buscaba un texto en una salida y no estaba: los primeros 200 caracteres de esa salida, en
- * un renglón. Va aparte del motivo del fallo, que queda igual (la lista de rojos conocidos lo reconoce por su texto).
- * Null si ningún fallo es de un texto que no apareció.
+ * Lo que salió, cuando el caso buscaba un texto en una salida y no estaba, o no lo quería y estaba (un gancho que debía
+ * callar y escribió): los primeros 200 caracteres de esa salida, en un renglón. Va aparte del motivo del fallo, que
+ * queda igual (la lista de rojos conocidos lo reconoce por su texto). Null si ningún fallo es de un texto.
  */
+/**
+ * Un texto sin lo que no puede salir a un registro: una llave privada con todo lo que le sigue, las claves con forma de
+ * proveedor y el usuario y la clave de una dirección (hasta la última arroba antes de la ruta). El banco también corre
+ * copiado a un árbol que no trae la pieza de las formas de las claves: ahí no se muestra nada, y se dice.
+ */
+const SIN_MOSTRAR = '(no se muestra: falta la pieza que tapa las claves)';
+const SIN_CLAVES_MAX = 4000;
+function sinClaves(text) {
+  let redactShapes;
+  try { ({ redactShapes } = require(path.join(__dirname, '..', 'lib', 'provider-secret-shapes.js'))); } catch (_) { return SIN_MOSTRAR; }
+  if (typeof redactShapes !== 'function') return SIN_MOSTRAR;
+  // Sólo el principio: de la muestra se ven 200 caracteres, y buscar una dirección en un texto de un mega tarda minutos.
+  // Los blancos se juntan antes de cortar, así lo que se ve queda siempre lejos del tope; y la palabra que el tope parte
+  // por la mitad (una clave, la credencial de una dirección) se descarta: sin su forma entera no se taparía.
+  const whole = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const head = whole.length > SIN_CLAVES_MAX ? whole.slice(0, SIN_CLAVES_MAX).replace(/\S+$/, '') : whole;
+  return redactShapes(head.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*/, '***'))
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1***@');
+}
 function muestraDeLaSalida(failures, res) {
   if (!res) return null;
-  const corta = (t) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, 200) : '(vacía)'; };
+  // las claves se tapan sobre el texto entero, antes de cortar: una clave partida por el corte ya no tiene su forma y
+  // saldría a la vista, y la muestra llega al resumen del pedido
+  const corta = (t) => {
+    const s = sinClaves(t).trim();
+    if (s) return s.slice(0, 200);
+    return String(t || '').trim() ? '(no se muestra: empieza con una palabra más larga que el tope)' : '(vacía)';
+  };
   const m = {};
-  if (failures.some((f) => String(f).startsWith('stdout no matchea /'))) m.stdout = corta(res.stdout);
-  if (failures.some((f) => String(f).startsWith('stderr no matchea /'))) m.stderr = corta(res.stderr);
+  const deTexto = (salida) => failures.some((f) => String(f).startsWith(`${salida} no matchea /`)
+    || (String(f).startsWith(`${salida} matchea /`) && String(f).endsWith(' y no debía')));
+  if (deTexto('stdout')) m.stdout = corta(res.stdout);
+  if (deTexto('stderr')) m.stderr = corta(res.stderr);
   return Object.keys(m).length ? m : null;
 }
 
@@ -810,7 +1009,14 @@ function loadCaseFiles() {
     });
 }
 
+/** El banco, con el ancla de /tmp prendida mientras corren los casos en Windows (`tmpAnchor`). */
 function main(ctx) {
+  if (LIST) return correrBanco(ctx);
+  const ancla = tmpAnchor(ctx);
+  try { return correrBanco(ctx); } finally { if (ancla) ancla.stop(); }
+}
+
+function correrBanco(ctx) {
   const platform = platformOf(ctx);
   const hookDefs = loadCaseFiles();
   if (LIST) {
@@ -878,7 +1084,7 @@ function main(ctx) {
   const cartelesContados = new Set();
   const declared = knownGaps(ctx);
   if (declared.problem) console.log(`⚠️ known-gaps.json no se pudo leer (${declared.problem}): ningún rojo cuenta como conocido.`);
-  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note) o sin el texto con que falla (match)— no tapan nada: ${declared.invalid.join(', ')}`);
+  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note), sin el texto con que falla (match) o intermitente sin su fecha (until: AAAA-MM-DD) o con la marca mal escrita (intermittent: true)— no tapan nada: ${declared.invalid.join(', ')}`);
   const debt = wayForwardDebt();
   if (debt.problem) console.log(`⚠️ way-forward-debt.json no se pudo leer (${debt.problem}): ningún freno sin salida cuenta como deuda.`);
 
@@ -934,7 +1140,7 @@ function main(ctx) {
         const listed = !r.pass && !r.nomedido ? declared.gaps.get(key) : null;
         const gap = listed && r.failures.length && r.failures.every((f) => listed.match.test(String(f))) ? listed : null;
         if (r.nomedido) nomedido++;
-        else if (gap) { known++; r.known_gap = { closes: gap.closes, note: gap.note }; }
+        else if (gap) { known++; r.known_gap = { closes: gap.closes, note: gap.note, ...(gap.intermittent ? { intermittent: true } : {}) }; }
         else if (!r.pass) failed++;
         const mark = r.nomedido ? '🟡' : (r.pass ? '✅' : (gap ? '🟠' : '❌'));
         const why = gap ? `ROJO CONOCIDO (lo cierra ${gap.closes}: ${gap.note}) | `
@@ -961,11 +1167,20 @@ function main(ctx) {
     else if (measured.length && measured.every((r) => r.cartel !== 'callejon')) why = 'ya dice cómo seguir';
     if (why) { staleDebt++; console.log(`🔻 DEUDA VIEJA: ${key} ${why} — sacalo de way-forward-debt.json`); }
   }
+  // un intermitente vencido ya no tapa nada: se avisa, y lo que pone rojo es su caso si falla
+  for (const e of declared.expired) {
+    if (!recortado(e.key)) console.log(`⚠️ HUECO INTERMITENTE VENCIDO: ${e.key} valía hasta el ${e.until} (lo cierra ${e.closes}) — ya no tapa su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+  }
   for (const [key, gap] of declared.gaps) {
     if (recortado(key)) continue;
     const all = Object.values((results[key] && results[key].tools) || {});
     const ranHere = all.filter((r) => r && !r.skipped && !r.nomedido);
-    if (ranHere.length && ranHere.every((r) => r.pass)) {
+    // el vencimiento de la marca se avisa y no frena: lo que pone rojo es el caso, no la fecha
+    if (gap.soon) console.log(`⚠️ HUECO INTERMITENTE POR VENCER: ${key} vale hasta el ${gap.until} (lo cierra ${gap.closes}) — después deja de tapar su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+    if (ranHere.length && ranHere.every((r) => r.pass) && gap.intermittent) {
+      // un intermitente en verde no es una lista vieja: esta vez pasó
+      console.log(`🟡 HUECO INTERMITENTE: ${key} (lo cierra ${gap.closes}) salió verde esta vez — sigue declarado en known-gaps.json`);
+    } else if (ranHere.length && ranHere.every((r) => r.pass)) {
       staleGaps++;
       console.log(`🔻 HUECO QUE YA NO SE REPRODUCE: ${key} (lo cerraba ${gap.closes}) salió verde — ya no falla: sacalo de known-gaps.json`);
     } else if (!listedCases.has(key) || (all.length && all.every((r) => r && r.skipped))) {
@@ -1097,7 +1312,7 @@ function main(ctx) {
 // script que no hace nada — un caso que pasa igual no prueba nada. Dos ejecutores del mismo caso
 // serían el drift de mañana.
 // Lo de Windows se exporta para probarlo con la plataforma inyectada (scripts/tests/bench-portable.test.js).
-module.exports = { runCase, loadCaseFiles, main, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps };
+module.exports = { deniedAsExitTwo, runCase, lanzarGancho, loadCaseFiles, main, tmpAnchor, TMP_ANCHOR_DIR, problemaDeArgumentos, clasificarCartel, interpreterFor, isolationEnv, setupEnv, hookEnv, forBash, pathShapes, benchShell, sandboxRoot, fileVars, missingOnPath, cannotMeasure, partOf, parsePart, launchArgv, knownGaps, muestraDeLaSalida, intermittentState, sinClaves };
 
 // 🔴 `process.exitCode`, NO `process.exit()`. Este guión lo ejecuta otro proceso y le parsea la
 // salida; en Node las escrituras a una tubería son ASINCRÓNICAS y `process.exit()` mata el proceso

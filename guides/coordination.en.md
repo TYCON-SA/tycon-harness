@@ -52,6 +52,21 @@ much time, how many tokens and what it found. She brings it to the hourly batch 
 the cut is in her hands, she applies it and says so; if not, she proposes it with her recommendation. Every batch carries
 the section "what cost too much and what I changed", even if it says nothing.
 
+### The brakes of the week
+
+**Once a week, the coordinator looks at the brakes of every machine.** A brake that blocks too much on a single machine
+is seen only by whoever suffers it, and if that person carries on by hand instead of writing, the false positive lasts
+for days. Every machine already uploads its brake record to the mailbox, with no private data: the brake, the rule,
+whether it blocked or let through, and the fingerprint of the command, never the command or the repo; and apart, its
+system and harness version. Download the latest (`node scripts/metrics/download-runs.js`) and look with
+`node scripts/tools/brakes-week.js`: the blocks of the last 7 days by rule and system, how many on how many machines,
+how many commands were blocked more than once (someone insisted), how many went through afterwards with a signature,
+and the mark «mucho más en <system>» on a rule that blocks three times as much on one system as on the others. At the
+end it says which machines sent no news and which did not measure their brakes: nothing is known about those. What it
+finds goes to the batch as a ticket (a false positive, a rule nobody triggers) or as «nothing odd this week». The record
+does not say whether the person then did it by hand: a block with no signature and no retry was dropped or done another
+way.
+
 ## What goes to the owner
 
 Four things go to the owner, always the same ones:
@@ -187,7 +202,12 @@ copy sweep does not remove the copy of a session stopped in the last 72 hours (`
 changes that on the machine). If its folder is a slot, it takes it again in its name before launching
 it: if it had released it, it keeps working there, and free it would be given to another session. If another session
 already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
-`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. A session relaunched by hand with
+`--mode <mode>` chooses it, and without `--mode` it keeps the one it had. `--model <model>` resumes it with another model
+(for example, when the one it had ran out), with `claude --bg --resume` and `--model` changed, because `respawn` repeats
+the old one. Resumed, it comes back with another session number, and what was in the old one's name passes to the new
+one: `relaunch` names it successor of its short path (it adopts it with `marker.js adhoc adopt`, with the signature the
+owner already gave) and hands it its turn reservation. An owner's click does not pass: it was for the old session, and
+the new one asks for the box again (T-1553). The same holds when it resumes it with another mode. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
@@ -252,7 +272,7 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 ## Closing a session
 
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`. Before
-closing it checks four things, and if one is missing it does not close and says which:
+closing it checks five things, and if one is missing it does not close and says which:
 
 1. That it is idle: one running a command is not closed either.
 2. That its folder has nothing uncommitted or unpushed.
@@ -266,6 +286,13 @@ closing it checks four things, and if one is missing it does not close and says 
    It holds if the keeper is alive, if the handoff recorded that branch from this same folder and if the branch is
    pushed. The close says so.
 4. That it has no open run and no open quick fix.
+5. That it set no work aside: a clean folder does not show it. It counts a stash entry of its own (one carrying its mark
+   `[sesión <short id>]`, or one saved since it started on one of its branches) and a patch (`.patch` or `.diff`) in
+   its background folder that can be applied in its working folder: closing it removes that background folder. It is
+   solved by applying and committing it, or by deleting it if it is no longer needed. A patch that is already applied
+   does not count. One that cannot be compared (from another repo, an old one) does not stop it: closing copies it to
+   `closed-backups/` in the state folder and says where. It does not look at commits
+   without a branch that nothing names: the harness leaves some on every commit and they cannot be attributed.
 
 When `close` does not close, its «no» is recorded for the turn notice: while the session does not move, the notice
 does not ask you to close it again, and says why it cannot be closed.
@@ -578,6 +605,22 @@ The harness controls this, not anyone's memory:
   with its pass in flight the second does not start. Unused for ten minutes it frees itself, and the next take says so.
   The session frees it earlier with `heavy-turn.js release --held`. A coordinator who tries to reserve the
   next step for a session that is running gets this same path in the message.
+- **The «go» reaches the session that waits, and a stretch is given once.** On 16/12 the coordinator gave Pinola-14 the
+  «go» by itself, and the session kept waiting for "the coordinator's yes": the «go» sits in a file, expires after ten
+  minutes and nobody told it (T-1498). A session left in the queue keeps `heavy-turn.js wait-grant` running in the
+  background: it ends as soon as the «go», the reservation or the extra pass is in its name, and says what to do. The
+  gate's "wait" already prints the command. That same day Varela-14 could not chain tests, reviewers and pass: the turn
+  is released when each run ends, and by the time it repeated the tests the turn belonged to another session. For such
+  a stretch the coordinator gives the session turn with its hours
+  (`heavy-turn.js grant --to <session> --session-wide --hours 1`). While it is in force, the session reserves by itself
+  for its reviewers or its pass (`heavy-turn.js reserve --for "<what>"`, without `--to` or `--replace`) and releases it
+  when done. The rules of every reservation apply: not with a large run going, not over another session's, not ahead of
+  a session with priority.
+- **The second place is not offered while memory goes up and down.** On 17/12 three «go» in a row to Cubilla-15 came out
+  77: memory was at 58 % when it was offered and at 32 % when it was taken, with 134 suites of another session running
+  (T-1507). Every time memory is not enough for the second place it is written down. For five minutes after the last
+  drop the notice says the second turn is closed, with the time it will be offered again, and `grant` does not give
+  that «go» unless `--replace` is passed. With the turn completely free nothing changes.
 - **A reservation that expires warns, and the free turn is given by itself.** On 6/12 Pinola-2 had the turn reserved for
   its pass: the reservation expired after 90 minutes without anyone knowing, and the session stayed stuck for 63 minutes
   believing it was waiting. Now `owner-wait` wakes the coordinator when a reservation expires without being released or
@@ -1026,6 +1069,13 @@ owner, and a repo that is not in the group gets in by no route. The box starts w
 one has. Tests go per repo, each in its folder:
 `marker.js adhoc test --repo <Name> -- <command>`. When saving, every repo that changed code needs its green run.
 
+**A repo that is not next to this one does not get into the list.** If the first segment of an entry is the name of
+another repo on the machine that is not next to this one, `adhoc set` rejects it before asking for the signature: its fix
+is requested from a session standing in that repo. One exception: the story of the fix. A story that already exists, in a
+repo the list does not name (the stories repo), is edited and saved without naming it; a new one, another text or that
+repo's code follow the list. And returning a file to the last commit with no signature (`git restore`) only works in the
+session's folder.
+
 **Declaring it again keeps everything.** With another quota or another reason, the lane keeps its list, its high-risk mark
 and its records, which hold while what they measured does not change. A new task goes to a new session (above, «One task per
 session»); if it still goes in the same one, on a new branch from `main`: on the previous task's branch, its commits
@@ -1137,6 +1187,11 @@ stop it, it still records the green run, says «las pruebas pasaron, pero…» w
 asking for reviewers, because fixing it afterwards changes what was reviewed. In the harness repo it also runs the CI
 test that stops new platform names in the core.
 
+**On a high-risk short path, Fable reviews first.** In the harness repo, Fable's review runs before the reviewers and
+the pass, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
+saved without another round of reviewers and pass. A later fix in another lane, once the first one is saved, is measured
+from what was already reviewed, even if the pass left its paperwork uncommitted in the folder.
+
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
 reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc
@@ -1160,7 +1215,8 @@ through is decided as outside the lane: the commit passes and the push asks.
 text of the mockup is not in the fix's screens or in the other screens of its repos, it does not save. A text that already
 exists in another screen passes, even if the fix did not build it. A difference is declared in `<mockup>-diferencias.md`,
 with `- «<text>» — differs: <why>`, or `mockup-compare: no — <reason>` if it cannot be compared. The agent declares it,
-with no signature: it stays visible in the save question and in `gates.log`.
+with no signature: it stays visible in the save question and in `gates.log`. That file, the one of the recorded mockup,
+does not need to be named in the list.
 
 **If the fix touches a screen, it does not save without three things.** What a screen is comes from the pipeline's own
 criterion (`lib/ui-signal.js`, with the organization's `screen_test` rule), file by file. A test does not count.

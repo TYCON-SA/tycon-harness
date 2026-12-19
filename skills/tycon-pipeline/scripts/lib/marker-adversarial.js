@@ -76,11 +76,47 @@ function cmdFreezeAdversarial() {
   if (Object.keys(sellos).length) marker.adversarialFrozen = { sellos, copias, at: nowIso() };
   marker.lastTouch = nowIso();
   writeMarker(marker);
+  // un pase nuevo arranca con las carpetas de sus lentes limpias; con uno lanzado y todavía sin resultado no se tocan:
+  // pueden ser las de sus cazadores, que siguen corriendo
+  const apartado = require('./adversarial-verdict.js').apartarAlCongelar(marker, carpetaDeLaCorrida(marker));
+  if (apartado.enVuelo) {
+    console.error('⚠️  marker.js freeze-adversarial: hay un pase lanzado sin resultado: no aparté las pruebas de sus lentes. Si ese pase murió, '
+      + 'las de su carpeta step-05b-probes son viejas: un cazador nuevo que no pueda escribir su constancia ahí queda sin medir.');
+  } else {
+    avisarApartadas(apartado, 'freeze-adversarial');
+  }
   // cada repo con su sello y la base de su rama principal (historia 8.330): con ellos el paso arma la lista del pase. Un
   // repo sin base sale igual, con el motivo: si tiene código en el diff, el paso no lanza el pase
   const ft = require('./frozen-tree.js');
   const repos = Object.keys(sellos).map((repo) => ({ repo, sello: sellos[repo], copia: copias[repo], ...ft.baseDelPase(repo) }));
   process.stdout.write(JSON.stringify({ sellos, copias, repos, laboratorio: rutaDelLaboratorio() }, null, 2) + '\n');
+}
+
+// Lo que apartó `apartarPruebas` (lib/adversarial-verdict.js), en una línea; nada si no apartó nada.
+function avisarApartadas(r, quien) {
+  if (r.apartadas.length) console.error(`ℹ️  marker.js ${quien}: aparté las pruebas viejas (${r.apartadas.join(', ')}) en ${r.destino}: cada lente arranca en una carpeta limpia.`);
+  if (r.falla) console.error(`⚠️  marker.js ${quien}: ${r.falla}. Las pruebas viejas que quedaron pueden dejar su lente sin medir.`);
+}
+
+/**
+ * Un pase anotado con lentes sin medir se completa repitiéndolas: sus carpetas se apartan ahora, para que el cazador de
+ * la repetición arranque en una limpia. Sólo lo que no cambió desde que se escribió el resultado: lo que ya escribió una
+ * repetición queda. Sin la hora del resultado no se aparta nada.
+ */
+function apartarLasSinMedir(medicion, ruta, quien) {
+  if (!medicion || medicion.medido || !Array.isArray(medicion.lentes_sin_medir) || !medicion.lentes_sin_medir.length) return;
+  let hora;
+  try {
+    const mtime = fs.statSync(ruta).mtimeMs;
+    const escrito = require('./adversarial-verdict.js').horaDeEscrito(fs.readFileSync(ruta, 'utf8'));
+    hora = Number.isFinite(escrito) ? Math.min(escrito, mtime) : mtime;
+  } catch (_) { hora = NaN; }
+  if (!Number.isFinite(hora)) {
+    console.error(`⚠️  marker.js ${quien}: no aparté las pruebas de ${medicion.lentes_sin_medir.join(', ')}: no pude leer la hora de ${ruta}. `
+      + 'Si la repetición encuentra la constancia vieja en su carpeta, esa lente puede volver a salir «de un pase anterior».');
+    return;
+  }
+  avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(path.dirname(ruta), { lentes: medicion.lentes_sin_medir, anterioresA: hora }), quien);
 }
 
 // La herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js). Va a los args del
@@ -114,7 +150,11 @@ function argsDelPaseDelCarril(marker) {
   const repos = enVuelo && mismosRepos(enVuelo.repos) ? enVuelo.repos : raices.map((repo) => ({ repo, ...ft.baseDelPase(repo) }));
   if (!enVuelo) {
     const { sello } = ab.constanciaDelCarril(a);
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() } });
+    // lanzar el pase renueva el carril (T-1562): sin esto, un pase largo lo dejaba vencer
+    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() }, lastTouch: nowIso() });
+    // la carpeta del pase de un camino corto es siempre la misma: un pase nuevo arranca con las de sus lentes limpias. El
+    // pedido otra vez sobre el mismo cambio (para repetir una lente) no las toca: lo medido por las demás sigue valiendo
+    avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(carpetaDelPaseDelCarril(repos)), 'freeze-adversarial --adhoc');
   }
   process.stdout.write(JSON.stringify({ repos, laboratorio: rutaDelLaboratorio(), runDir: carpetaDelPaseDelCarril(repos), huella_del_carril: enVuelo ? enVuelo.huella : huella }, null, 2) + '\n');
 }
@@ -229,7 +269,32 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
  * sesión, su carpeta de estado, la hora de su firma y la huella del cambio. Sin la firma se anota el pedido y salen los
  * comandos; con ella, la constancia queda como el pase del carril, con la huella de ahora. Un cambio de código después la
  * vence como a un pase corrido, y saltearlo otra vez pide otra firma. Sale 2 sin camino corto firmado, o sin la firma.
+ *
+ * Antes de pedir la firma se le pregunta al portón (`pipeline.js deep-review-gate --adhoc`), como en una ejecución: si
+ * dice que el pase no corre (por ejemplo, con el modo suspendido del perfil), no hay nada que firmar y el salteo es el
+ * que el portón deja anotado en el carril (T-1610). La firma se pide si el portón dice que corre, si pregunta o espera a
+ * la persona, si no se pudo mirar, o si ya se lanzó un pase sobre este mismo cambio: dejarlo es abandonarlo.
  */
+/**
+ * Lo que dice el portón del carril de la sesión (`pipeline.js deep-review-gate --adhoc`), como proceso, igual que en una
+ * ejecución. `{ salteado: true, motivo }` si el pase no corre: el portón ya dejó el salteo anotado en el carril. Si no,
+ * `{ salteado: false, aviso? }`, con el aviso cuando no se pudo mirar: «no pude mirar» no es «se puede saltear».
+ */
+function salteoDelPortonDelCarril() {
+  const r = require('child_process').spawnSync(process.execPath, [path.join(SCRIPTS_DIR, 'pipeline.js'), 'deep-review-gate', '--adhoc'],
+    { windowsHide: true, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let gate = null;
+  if (r.status === 0) { try { gate = JSON.parse(r.stdout); } catch (_e) { gate = null; } }
+  if (!gate || typeof gate !== 'object') {
+    const detalle = String(r.stderr || '').trim().split('\n')[0] || (r.error && r.error.message) || `salió ${r.status}`;
+    return { salteado: false, aviso: `no pude preguntarle al portón del pase (${detalle}): el salteo lo firma una persona` };
+  }
+  // con varios repos en el carril, cada uno decide: uno que corre, pregunta o espera no deja saltear sin firma
+  const sinSalteo = (v) => !v || v.run !== false || v.decision === 'ask' || v.decision === 'wait';
+  if (sinSalteo(gate) || (Array.isArray(gate.por_repo) && gate.por_repo.some(sinSalteo))) return { salteado: false };
+  return { salteado: true, motivo: gate.reason || null };
+}
+
 function salteoDelCaminoCorto() {
   const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
   const io = require('./story-gate-io.js');
@@ -246,6 +311,13 @@ function salteoDelCaminoCorto() {
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
   // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
   const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
+  const delPorton = paseEnVuelo(ab, a, huella) ? null : salteoDelPortonDelCarril();
+  if (delPorton && delPorton.salteado) {
+    appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, porton: true, motivo: delPorton.motivo });
+    console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, porton: true, motivo: delPorton.motivo }, null, 2));
+    return;
+  }
+  if (delPorton && delPorton.aviso) console.error(`marker.js mark-adversarial-skipped: ${delPorton.aviso}`);
   const p = sk.pedirFirma({ story, carpeta, ejecucion, camino: 'mark-adversarial-skipped en el camino corto' });
   if (!p.ok) {
     process.stderr.write(p.texto);
@@ -253,7 +325,7 @@ function salteoDelCaminoCorto() {
   }
   io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
     huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
-  } });
+  }, lastTouch: nowIso() });
   appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, constancia: p.linea.huella });
   console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, constancia: p.linea.huella }, null, 2));
 }
@@ -438,6 +510,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   }
   if (medicion.confirmados !== confirmados) salir(`<N> = ${confirmados} pero el resultado trae ${medicion.confirmados} confirmado(s) — no se anotó nada.`);
   if (!medicion.medido) {
+    apartarLasSinMedir(medicion, path.resolve(ruta), 'mark-adversarial-result --adhoc');
     salir(`el pase quedó sin medir (${medicion.motivo}): un pase que no revisó todo no deja constancia. Relanzalo con el mismo `
       + `comando con que lo corriste (step-08-adversarial-pass.md §Acción: la herramienta Workflow, o workflow-lite.js con --out) `
       + `y anotá el resultado nuevo con ${homeCommand(pipelineRel('scripts/marker.js'))} mark-adversarial-result <N> --adhoc --result <archivo>.`);
@@ -468,7 +541,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
     ...constancia, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
-  } });
+  }, lastTouch: nowIso() });
   if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
   console.log(JSON.stringify({ ok: true, adhoc: true, confirmados, huella: constancia.huella, ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}) }, null, 2));
 }
@@ -595,6 +668,7 @@ function cmdMarkAdversarialResult(countRaw) {
       process.exit(2);
     }
     medicion.ruta = abs;
+    if (tipo === '5b') apartarLasSinMedir(medicion, abs, 'mark-adversarial-result');
   }
   // 🔴 CADA CONFIRMADO TERMINA EN LA SUITE O SE DIFIERE CON MOTIVO.
   // El paso «Pase adversarial» pide un test de regresión por cada bug confirmado, y este comando lo verifica: si el

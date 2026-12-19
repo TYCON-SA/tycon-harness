@@ -506,3 +506,51 @@ test('5.3 RunCheck_ArgumentoConElNombreDelPorton_NoSalteaElCandado — sólo el 
   await cortar(bg);
   assert.equal(r.status, 75, `con otra corrida en marcha tenía que negarse: ${r.out}`);
 });
+
+// T-1543 — la cola de gates.log guarda el final de las DOS salidas, llegue primero la que llegue. run-check juntaba la
+// salida normal y la de errores en el orden de llegada y guardaba los últimos 700 caracteres: en la Windows de la CI la
+// línea de error llegaba antes que el final de la salida normal y quedaba afuera (el caso del banco
+// rojo-guarda-la-cola-saneada-y-el-exit-real, rojo de una corrida a otra). Acá el orden de llegada se fuerza con una
+// pausa, así la prueba ve lo mismo en cualquier sistema. 🔴 Falla con: la cola armada en el orden de llegada.
+const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
+const colaDelUltimoRojo = (home) => {
+  const rojos = lineasGates(home).filter((g) => /^red:/.test(String(g.status)));
+  assert.ok(rojos.length, 'gates.log no tiene la corrida en rojo');
+  const ultimo = rojos[rojos.length - 1];
+  assert.equal(typeof ultimo.cola, 'string', `sin cola: ${JSON.stringify(ultimo)}`);
+  return ultimo;
+};
+
+test('T-1543 RunCheck_ErrorArrivesFirst_KeptInTheTail — el error que llega antes que el final de la salida normal queda en la cola', () => {
+  const home = casa(); const d = repo();
+  fs.writeFileSync(path.join(d, '_falla.sh'), [
+    'echo "FALLA en /Users/fulano/SourceCode/ClienteSecretoSA/a.cs de fulano@ejemplo.invalid" >&2',
+    'sleep 0.3',
+    'for i in $(seq 1 2000); do echo linea-$i; done',
+    'echo VEREDICTO-ROJO-4471',
+    'exit 3', ''].join('\n'));
+  const r = correr(home, d, 'tests', ['bash', '_falla.sh'], { extra: { TYCON_GUIDES_DIR: RAIZ_ARNES } });
+  assert.equal(r.status, 3, 'el código de salida del comando no se conservó');
+  const g = colaDelUltimoRojo(home);
+  assert.match(g.cola, /FALLA en <ruta> de <correo>/, `la línea de error no quedó en la cola: ${g.cola}`);
+  assert.match(g.cola, /VEREDICTO-ROJO-4471$/m, `el final de la salida normal no quedó en la cola: ${g.cola}`);
+  assert.doesNotMatch(g.cola, /ClienteSecretoSA|fulano@/, 'la cola no se saneó');
+  assert.doesNotMatch(g.cola, /linea-1\n/, 'se guardó el principio y no el final');
+  assert.ok(g.cola.length <= 700, `la cola pasa del largo de siempre: ${g.cola.length}`);
+});
+
+test('T-1543 RunCheck_LongErrorOutput_KeepsTheVerdict — una salida de errores larga no se come el veredicto de la salida normal', () => {
+  const home = casa(); const d = repo();
+  fs.writeFileSync(path.join(d, '_falla.sh'), [
+    'echo VEREDICTO-ROJO-8812',
+    'sleep 0.3',
+    'for i in $(seq 1 2000); do echo aviso-$i >&2; done',
+    'echo FALLA-FINAL-3307 >&2',
+    'exit 4', ''].join('\n'));
+  const r = correr(home, d, 'tests', ['bash', '_falla.sh'], { extra: { TYCON_GUIDES_DIR: RAIZ_ARNES } });
+  assert.equal(r.status, 4);
+  const g = colaDelUltimoRojo(home);
+  assert.match(g.cola, /VEREDICTO-ROJO-8812/, `el veredicto de la salida normal no quedó en la cola: ${g.cola}`);
+  assert.match(g.cola, /FALLA-FINAL-3307$/, `el final de la salida de errores no quedó al final de la cola: ${g.cola}`);
+  assert.ok(g.cola.length <= 700, `la cola pasa del largo de siempre: ${g.cola.length}`);
+});

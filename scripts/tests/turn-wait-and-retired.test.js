@@ -206,6 +206,42 @@ test('T37 Retiradas_QuietaHorasYMotivoDesconocido_SeCuentan @story-8.202 @ac-31'
   ]);
 });
 
+test('T-1517 Retiradas_ConLaVersionDelProceso_SeCuentan @T-1517', () => {
+  const t = toy();
+  daemon(t, [
+    `[${iso(mins(50))}] [bg] bg retire aaaabbbb: idle-prompt, idle 8h, worker 2.1.348`,
+    `[${iso(mins(40))}] [bg] bg retire ccccdddd: idle-prompt, idle 2h, worker 2.1.348 [low memory]`,
+    `[${iso(mins(30))}] [bg] bg retire eeeeffff: settled, idle 3m, worker 2.1.348, pool fleet`,
+  ]);
+  const r = R.retiredSessions({ home: t.home, now: NOW });
+  assert.strictEqual(r.measured, true, r.why);
+  assert.deepStrictEqual(r.retired.map((x) => [x.short, x.idleMin, x.reason]), [
+    ['aaaabbbb', 480, 'llevar horas quieta'],
+    ['ccccdddd', 120, 'falta de memoria'],
+    ['eeeeffff', 3, 'settled'],
+  ]);
+  job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
+  assert.ok(C.ownerWaitOnce(t.opts).lines.some((l) => /^trabajo-norte: la cerró Claude Code a las \d\d:\d\d por llevar horas quieta, quieta 480 min/.test(l)), 'owner-wait la avisa con el comando para levantarla');
+  // lo que viene detrás del tiempo quieta con otra forma sigue sin entenderse
+  daemon(t, [`[${iso(mins(5))}] [bg] bg retire aaaabbbb: idle-prompt, idle 8h; worker 2.1.348`]);
+  assert.strictEqual(R.retiredSessions({ home: t.home, now: NOW }).measured, false);
+});
+
+test('T-1517 OwnerWait_RetirosIlegibles_LoDiceUnaVez_YCuandoVuelve @T-1517', () => {
+  const t = toy();
+  daemon(t, [`[${iso(mins(5))}] [bg] bg retire aaaabbbb por algo nuevo`]);
+  const first = C.ownerWaitOnce(t.opts).lines;
+  assert.strictEqual(first.filter((l) => /^no puedo leer qué sesiones cerró Claude Code \(no entiendo un retiro/.test(l)).length, 1, first.join(' | '));
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, [], 'el mismo motivo no se repite');
+  daemon(t, [retire(mins(13 * 60), 'aaaabbbb', 27)]);
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, ['ya puedo leer de nuevo qué sesiones cerró Claude Code.']);
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, []);
+  // sin registro (otra máquina, Codex) no es una falla: nada que decir
+  fs.rmSync(path.join(t.home, '.claude', 'daemon.log'));
+  assert.deepStrictEqual(C.ownerWaitOnce(t.opts).lines, []);
+});
+
 test('Adv5 Wip_Retiradas_VivaFueraEIlegibleDicho @story-8.202 @ac-30 @ac-31', () => {
   const t = toy();
   daemon(t, [retire(mins(40), 'aaaabbbb', 27), retire(mins(40), 'ccccdddd', 15)]);
@@ -629,4 +665,31 @@ test('OwnerWait_MilesDeVueltas_LaMemoriaNoCrece', () => {
   const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length / 1048576;
   const crecio = promedio(heap.slice(-quinto)) - promedio(heap.slice(quinto, 2 * quinto));
   assert.ok(crecio < 8, `la memoria de JavaScript creció ${crecio.toFixed(1)} MB entre la primera y la última parte de las vueltas`);
+});
+
+// T-1458: una sesión nombró el turno en su espera con palabras sueltas (o lo pidió sólo por mensaje): no estaba en la
+// fila, la espera la callaba como quieta, y con el turno libre nadie se lo dio en 139 minutos.
+// 🔴 mutación: sin el aviso, la coordinadora no se entera de que esa sesión cree haber pedido el turno.
+test('T-1458 TurnWait_NombraElTurnoSinDeclararlo_LaCoordinadoraLoLeeUnaVez', () => {
+  const t = toy();
+  const ses = (sid, name) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', kind: 'bg', status: 'idle', statusUpdatedAt: mins(20), cwd: t.root }));
+  ses('ses-suelta', 'Suelta');
+  ses('ses-fila', 'Fila');
+  ses('ses-pase', 'Pase');
+  ses('ses-empuje', 'Empuje');
+  note(t, 'ses-suelta', { text: '10.25: espera', at: recien(), waitingFor: 'el turno de la coordinadora para el portón', waitingSince: recien() });
+  note(t, 'ses-fila', { text: '10.26: espera', at: recien(), waitingFor: 'el turno del portón', waitingSince: recien(), waitingKind: 'turno' });
+  note(t, 'ses-pase', { text: '10.27: espera', at: recien(), waitingFor: 'el turno para su pase adversarial', waitingSince: recien() });
+  note(t, 'ses-empuje', { text: '10.28: espera', at: recien(), waitingFor: 'su turno de empuje', waitingSince: recien() });
+  const s = C.status(t.opts);
+  assert.deepStrictEqual((s.turnOutsideQueue || []).map((x) => x.sid), ['ses-suelta']);
+  assert.ok(s.suiteWaiting.some((x) => x.sid === 'ses-fila'), 'la declarada está en la fila');
+  assert.match(C.statusText(s), /Nombran un turno en su espera y no están en la fila: Suelta \(«el turno de la coordinadora para el portón», desde las \d\d:\d\d\)/);
+  const aviso = C.capNotice(t.opts) || '';
+  assert.match(aviso, /Coordinación: Suelta anotó a las \d\d:\d\d que espera «el turno de la coordinadora para el portón» y no está en la fila del turno: si pide el turno pesado, anotala \(heavy-turn\.js ask --to ses-suelta --for "<qué corre>"\)/);
+  assert.doesNotMatch(aviso, /Fila anotó|Pase anotó|Empuje anotó/);
+  assert.doesNotMatch(C.capNotice(t.opts) || '', /Suelta anotó/, 'una vez por espera');
+  // sin ninguna, el estado no trae el campo
+  const limpio = toy();
+  assert.ok(!('turnOutsideQueue' in C.status(limpio.opts)));
 });

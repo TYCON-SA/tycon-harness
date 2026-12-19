@@ -240,6 +240,14 @@ La salida del portón lista las historias mudadas con su origen, y en `--json` v
 verificación es «ejecución registrada», nunca «verificado por el servidor»: que lo que llega coincide con el manifiesto
 lo comprueba el servidor; que el manifiesto dice la verdad sobre el origen lo vale la aprobación del pedido.
 
+**El commit de la mudanza también la reconoce.** El lint de historias del commit
+(`scripts/lib/lint-story-frontmatter.js`, el que corre el `pre-commit` del repo destino) lee el mismo manifiesto con el
+mismo criterio (`scripts/lib/story-move.js`): una historia que nombra un manifiesto agregado en ese commit, nueva en el
+repo y con su huella, con un número que el repo no tenía y sin evidencia suya fuera del manifiesto, no «nace» en ese
+commit. Cuenta el manifiesto que entra en ese commit: con `git commit -- <archivo>`, el preparado aparte no. Las reglas de una historia nueva (la causa de un seguimiento, los archivos
+a modificar, una tanda cerrada en `done` con pendientes) se le avisan como a una vieja, en vez de frenar el commit. Sin
+el manifiesto en el commit, o con un archivo que no coincide, la historia vuelve a sus reglas.
+
 **Lo que no se muda así.** Los `approvals.jsonl` con líneas manuales son constancias firmadas: en el repo nuevo
 piden su cuadro (`constancia-sin-cuadro`), y esa regla no la tapa ningún manifiesto. Una historia mudada no los
 necesita, porque el portón no le pide el registro de aprobaciones: se quedan en el origen.
@@ -538,8 +546,10 @@ deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta co
 
 **Las firmas por delegación.** La delegación clásica (`via: delegacion`) y las refirmas viejas tras traer main
 (`refresh-after-main`) van sin cuadro. La refirma ya no se pide: la revisión acepta la constancia del dueño más lo que
-trajo `main`, con fusión limpia. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
-cuadro.
+trajo `main`, con fusión limpia. Dos choques por renglones cuentan como fusión limpia, porque los dos lados sólo suman a
+una lista que va entera en un renglón: las reglas de un control en el inventario, y los nombres de
+`module.exports = { … }` de un módulo, si la punta tiene los de `main` más los que sumó lo firmado y el resto del archivo
+se fusiona solo. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su cuadro.
 
 **Sin la base.** Si la base no se lee, toda constancia de la punta cuenta como nueva, y el portón dice «no se pudo leer la
 base: las constancias no se miraron». Lo mismo con un clon superficial, si el pedido trae constancias nuevas: sin el

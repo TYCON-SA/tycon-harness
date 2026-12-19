@@ -1111,4 +1111,5 @@ function pareceGh(cmd) {
 }
 
 // `programas`: los que este lector lee; por ellos lo encuentra el núcleo
-module.exports = { programas: ['gh'], comandosGh, pareceGh, repoDe, repoDeRuta, GRUPOS_DE_LECTURA, VERBOS_DE_LECTURA, ARMADO };
+// `segmentosConCorte` se exporta para la prueba diferencial de los lectores de comandos (Casos: scripts/tests/shell-readers-differential.test.js)
+module.exports = { programas: ['gh'], comandosGh, segmentosConCorte, pareceGh, repoDe, repoDeRuta, GRUPOS_DE_LECTURA, VERBOS_DE_LECTURA, ARMADO };

@@ -410,3 +410,66 @@ test('T44 ForSessionConElNombre_SeNiegaConElId (T-1258) — el carril no queda a
   assert.deepStrictEqual(ow.idsDelNombre('a', { sesiones: new Map([['a', { name: 'z' }], ['b', { name: 'a' }]]) }), []);
   assert.deepStrictEqual(ow.idsDelNombre(ID, { sesiones: new Map([['b', { name: ID }]]) }), [], 'con forma de id no se buscan nombres');
 });
+
+// ── la lista del camino corto, resuelta donde la resuelve el guion (T-1426) ─────────────────────────────────────────
+// El guion (marker-adhoc.js) resuelve la lista contra `--repo` si lo trae, contra la carpeta de la sesión destino si el
+// pedido es para otra, y si no contra la del proceso, también con `--for-session` de la propia sesión. El cuadro tiene que
+// resolverla igual: si no, el sello lleva otros archivos que los que abre el guion.
+// 🔴 Falla con: `--for-session` de la propia sesión resuelto contra la carpeta de su transcripción.
+test('T-1426 Cuadro_ResuelveLaListaComoElGuion @T-1426', (t) => {
+  const c = tresRepos(t, 't1426');
+  const casa = casaNueva(t);
+  const lista = ['B/src/A.cs', 'F/src/x.tsx'];
+  const conPropia = [MARKER, 'adhoc', 'set', pedidoDe(lista), '--for-session', 'ses-a'];
+  const topes = { delegado: 5, maximo: 8 };
+  const partes = (palabras, cwd, sesion) => fuentes().partesDe({ firma: 'adhoc-lane', palabras, cwd, topes, casa, destino: 'ses-a', sesion });
+  // sin su carpeta ubicada: la propia sesión resuelve en la del pedido; pedida por otra, no hay cuadro, porque el guion
+  // tampoco abre nada sin la carpeta de la sesión destino (@story-10.34 @ac-3)
+  assert.match(partes(conPropia, c.R, 'ses-a').queHace[0], /^Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\),/);
+  assert.match(String(partes(conPropia, c.R, 'ses-coord').error), /no sé la carpeta de la sesión ses-a/);
+  // la transcripción de ses-a la ubica en una carpeta vacía, que no es la del proceso
+  const vacia = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't1426-vacia-')));
+  t.after(() => fs.rmSync(vacia, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(casa, '.claude', 'projects', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'projects', 'x', 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: vacia })}\n`);
+  // --for-session de la propia sesión: la carpeta del pedido, como el guion, aunque la transcripción diga otra
+  assert.match(partes(conPropia, c.R, 'ses-a').queHace[0], /^Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\),/);
+  // pedida por otra sesión: la carpeta de la destino, donde la lista no nombra ningún repo
+  assert.match(partes(conPropia, c.R, 'ses-coord').queHace[0], /^Abre un arreglo rápido sin historia/);
+  // --repo manda, como en el guion: la lista va relativa a esa carpeta aunque el pedido corra en otra
+  const conRepo = [MARKER, 'adhoc', 'set', pedidoDe(lista), '--repo', c.R];
+  assert.match(partes(conRepo, c.raiz, 'ses-a').queHace[0], /^Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\),/);
+  // y el cuadro entero, armado por la ventana con la sesión que corre
+  const q = ow.cuadroPara({ firma: 'adhoc-lane', palabras: conPropia, destino: 'ses-a', casa, sesion: 'ses-a', cwd: c.R });
+  assert.match(q.pregunta, /Qué hace: Abre un arreglo rápido en 2 repos, B \(1\) y F \(1\)/);
+});
+
+// La fila de la lista de firmas rearma el cuadro como el freno (T-1426): el click que la persona da en la fila es el que
+// el freno busca al repetir el comando. La fila guarda la sesión que corrió el pedido (`sesion`) y su destino; con
+// `--for-session` de otra sesión, las dos resuelven la lista en la carpeta de la destino.
+// 🔴 Falla con: la fila que pasa la destino como la sesión que corre (con la coordinadora, el sello sale distinto).
+test('T-1426 Fila_MismoSelloQueElFreno_ConForSessionDeOtra @T-1426', (t) => {
+  const c = tresRepos(t, 't1426f');
+  const casa = casaNueva(t);
+  const lista = ['B/src/A.cs', 'F/src/x.tsx'];
+  const comando = `node "${MARKER}" adhoc set '${pedidoDe(lista)}' --for-session ses-a`;
+  const sl = require('../lib/signature-list.js');
+  // la transcripción de ses-a la ubica en una carpeta vacía, que no es la del pedido: así la carpeta depende de quién
+  // corrió el pedido, y una fila que la rearma con otra sesión arma otro cuadro
+  const vacia = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't1426f-vacia-')));
+  t.after(() => fs.rmSync(vacia, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(casa, '.claude', 'projects', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(casa, '.claude', 'projects', 'x', 'ses-a.jsonl'), `${JSON.stringify({ type: 'user', cwd: vacia })}\n`);
+  const preguntas = {};
+  for (const corre of ['ses-coord', 'ses-a']) {
+    const freno = ow.cuadroPara({ firma: 'adhoc-lane', comando, palabras: ow.canonica(comando), destino: 'ses-a', sesion: corre, casa, cwd: c.R });
+    const fila = sl.cuadroDeLaFila({ firma: 'adhoc-lane', comando, destino: 'ses-a', sesion: corre, cwd: c.R }, casa);
+    assert.strictEqual(fila.pregunta, freno.pregunta, `pedido por ${corre}: la fila y el freno, el mismo cuadro`);
+    preguntas[corre] = freno.pregunta;
+  }
+  // el caso distingue: pedido por la coordinadora, la carpeta de ses-a; por ses-a, la del pedido
+  assert.notStrictEqual(preguntas['ses-coord'], preguntas['ses-a'], 'el caso tiene que distinguir quién corrió el pedido');
+  // una fila vieja, sin la sesión que corrió: la de la destino, como antes
+  const vieja = sl.cuadroDeLaFila({ firma: 'adhoc-lane', comando, destino: 'ses-a', cwd: c.R }, casa);
+  assert.strictEqual(vieja.pregunta, ow.cuadroPara({ firma: 'adhoc-lane', comando, palabras: ow.canonica(comando), destino: 'ses-a', sesion: 'ses-a', casa, cwd: c.R }).pregunta);
+});

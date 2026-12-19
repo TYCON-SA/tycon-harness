@@ -82,6 +82,7 @@ function normalizar(entradas, { cwd = process.cwd() } = {}) {
   if (!Array.isArray(entradas) || !entradas.length) return { problema: 'la lista de archivos ("allowedFiles") está vacía: nombrá los archivos que va a tocar, uno por uno' };
   const out = new Set();
   const sinRepo = [];
+  const sinCarpeta = [];
   const hermanos = new Map();
   for (const e of entradas) {
     const s = typeof e === 'string' ? e.trim() : '';
@@ -112,10 +113,81 @@ function normalizar(entradas, { cwd = process.cwd() } = {}) {
     // pedida desde una carpeta que no es la del repo (la personal, por ejemplo), la lista nombra archivos que nadie va a
     // editar, y cada edición real frena como fuera de la lista: se avisa, con la ruta completa
     if (!raizDe(abs)) sinRepo.push(abs);
+    // una entrada de varios tramos cuyo primer tramo no es una carpeta de `cwd`, de un archivo que no existe: una
+    // carpeta nueva, o el nombre de otro repo que no está al lado de éste (`deOtroRepo` lo mira antes de la firma, T-1519)
+    const tramos = norm(s).split('/').filter((t) => t && t !== '.');
+    if (!h && tramos.length > 1 && !existe(pedida) && !existe(path.resolve(cwd, tramos[0]))) sinCarpeta.push({ entrada: s, carpeta: tramos[0] });
     // el nombre como se escribió (con sus carpetas reales): si es un enlace, la lista lo nombra a él, no a su destino
     out.add(escritoDe(pedida));
   }
-  return { lista: [...out].sort(), sinRepo, hermanos };
+  return { lista: [...out].sort(), sinRepo, hermanos, sinCarpeta };
+}
+
+// ¿hay algo en esa ruta? Un enlace colgante cuenta: está
+const existe = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
+
+/**
+ * De las entradas de `sinCarpeta` (`normalizar`), las que nombran otro repo de la máquina: la carpeta del primer tramo
+ * no existe en `cwd`, pero bajo la raíz de los repos (scripts/lib/repos-root.js) hay un repo con ese nombre, en ella o
+ * un nivel más abajo. Un repo así no está al lado de éste, y la entrada se tomaba en silencio por una carpeta nueva de
+ * `cwd`: la firma salía con rutas que nadie edita (T-1519). `[{ entrada, carpeta, repo }]`. Sin raíz, ninguna: una carpeta
+ * nueva de verdad sigue como siempre. Si la raíz no se puede leer, tampoco, y el motivo queda en `avisos`.
+ */
+function deOtroRepo(sinCarpeta, { raiz, avisos = [] } = {}) {
+  if (!Array.isArray(sinCarpeta) || !sinCarpeta.length) return [];
+  let bases = raiz === undefined ? null : [raiz];
+  if (!bases) {
+    try {
+      const r = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'repos-root.js')).resolveReposRoot();
+      bases = Array.isArray(r.roots) && r.roots.length ? r.roots : [r.root];
+    } catch (e) {
+      avisos.push(`no pude leer la raíz de los repos (${String((e && e.message) || e).split('\n')[0]}): no miré si una entrada nombra otro repo`);
+      bases = [];
+    }
+  }
+  bases = bases.filter(Boolean);
+  if (!bases.length) return [];
+  const RG = require('./repo-group.js');
+  const esRepo = (d) => { try { fs.statSync(path.join(d, '.git')); return true; } catch (_) { return false; } };
+  // cada carpeta se lee una vez, aunque la lista traiga varios nombres; la que no se puede leer se dice
+  const leidas = new Map();
+  const carpetas = (d) => {
+    if (!leidas.has(d)) {
+      try { leidas.set(d, fs.readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name)); } catch (e) {
+        if (bases.includes(d)) avisos.push(`no pude leer la raíz de los repos ${d} (${(e && e.code) || e}): no miré si una entrada nombra otro repo`);
+        leidas.set(d, []);
+      }
+    }
+    return leidas.get(d);
+  };
+  const hallar = (nombre) => {
+    for (const base of bases) {
+      const primeras = carpetas(base);
+      for (const n of primeras) if (RG.clave(n) === RG.clave(nombre) && esRepo(path.join(base, n))) return path.join(base, n);
+      for (const n of primeras) {
+        if (esRepo(path.join(base, n))) continue;
+        const m = carpetas(path.join(base, n)).find((x) => RG.clave(x) === RG.clave(nombre) && esRepo(path.join(base, n, x)));
+        if (m) return path.join(base, n, m);
+      }
+    }
+    return null;
+  };
+  const vistos = new Map();
+  const out = [];
+  for (const x of sinCarpeta) {
+    if (!vistos.has(x.carpeta)) vistos.set(x.carpeta, hallar(x.carpeta));
+    if (vistos.get(x.carpeta)) out.push({ ...x, repo: vistos.get(x.carpeta) });
+  }
+  return out;
+}
+
+/** El rechazo de una lista con entradas de otro repo (`deOtroRepo`). Dice la salida. `cwd`: desde dónde se pidió. */
+function textoDeOtroRepo(ajenas, { cwd = process.cwd() } = {}) {
+  const cuales = ajenas.slice(0, 5).map((x) => `«${x.entrada}»`).join(', ');
+  const repos = [...new Set(ajenas.map((x) => x.repo))].slice(0, 3).join(', ');
+  return `${cuales}: ${ajenas.length === 1 ? 'no existe' : 'no existen'} en ${cwd}, y su primer tramo es el nombre de otro repo (${repos}) que no está al lado de éste. ` +
+    'Un repo así no entra en esta lista, tampoco como <Nombre>/<ruta>: su arreglo se pide desde una sesión parada en ese repo. ' +
+    'Si es una carpeta nueva de este repo que se llama igual, creala antes y repetí el pedido';
 }
 
 /**
@@ -177,6 +249,9 @@ function repoVecinoFueraDelGrupo({ repoRoot, cwd }) {
     const principal = RG.checkoutPrincipal(cwd);
     const raiz = sinEnlaces(repoRoot);
     if (!principal || raiz === principal || path.dirname(raiz) !== path.dirname(principal)) return null;
+    // otra copia del mismo repo (un puesto, la carpeta de trabajo de la sesión) no es un repo de al lado: ampliar la
+    // lista alcanza
+    if (RG.checkoutPrincipal(raiz) === principal) return null;
     const h = RG.hermanoDeEdicion(cwd, path.basename(raiz));
     return h.problema ? `el repo ${path.basename(raiz)}, que no vale como hermano de ${path.basename(principal)} (${h.problema})` : null;
   } catch (_) { return null; }
@@ -265,6 +340,65 @@ function carpetaDeLaSesion({ casa = os.homedir(), sesion } = {}) {
   } finally {
     try { fs.closeSync(fd); } catch (_) { /* ya cerrado */ }
   }
+}
+
+/** El valor de una bandera de las palabras de un comando: null si no está, '' si está sin valor. */
+function banderaDe(palabras, nombre) {
+  const i = Array.isArray(palabras) ? palabras.indexOf(nombre) : -1;
+  if (i < 0) return null;
+  return typeof palabras[i + 1] === 'string' ? palabras[i + 1] : '';
+}
+
+/** Una ruta que no depende de la carpeta del proceso: en Windows, con unidad (`C:\x`) o de red (`\\srv\x`). */
+function esRutaEntera(r, plataforma = process.platform) {
+  return plataforma === 'win32' ? /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(r) : path.posix.isAbsolute(r);
+}
+function esCarpetaQueSeAbre(c) {
+  try { return fs.statSync(c).isDirectory(); } catch (_) { return false; }
+}
+
+/**
+ * La carpeta contra la que se resuelve la lista de un `adhoc set`. La usan el cuadro de la firma (el sello), el guion
+ * (el carril que abre) y el cupo delegado: los tres resuelven igual, y el dueño firma los archivos que después se abren.
+ * El pedido llega como `palabras` del comando o con `repo` y `forSession` sueltos; `sesion` es la que corre el pedido y
+ * `cwd` su carpeta.
+ * - `--repo <carpeta>` manda: absoluta, o relativa a `cwd`. Sin `cwd` contra qué resolverla, o que no sea una carpeta,
+ *   es un problema.
+ * - `--for-session` de otra sesión: la carpeta de trabajo de ésa (su transcripción). Sin ubicarla, o si ya no es una
+ *   carpeta, es un problema: nunca se cae a la carpeta del pedido, que es de otra sesión.
+ * - Si no, o con `--for-session` de la propia sesión: `cwd`.
+ * `{ carpeta }` o `{ problema, carpetaQueNoEs?, sinPedido? }`; `sinPedido`: no se sabe la carpeta del pedido (`cwd`).
+ */
+function carpetaDeLaLista({ palabras = null, repo, forSession, sesion = null, cwd = null, casa = os.homedir(), plataforma = process.platform } = {}) {
+  const r = repo !== undefined ? repo : banderaDe(palabras, '--repo');
+  const pedida = forSession !== undefined ? forSession : banderaDe(palabras, '--for-session');
+  if (r !== null && r !== undefined) {
+    const dicha = String(r);
+    const corta = dicha.slice(0, 200);
+    if (!dicha) return { problema: '--repo necesita la carpeta' };
+    // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
+    // contra la del pedido: el cuadro y el guion darían dos listas
+    if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(dicha)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${dicha.slice(0, 2)}\\…)` };
+    // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
+    // distintas, y resolver contra la del proceso les daría dos listas. Sin ella, sólo una ruta entera de esta máquina
+    // `~/…` en las palabras del comando (el cuadro y la delegación las leen sin la terminal que la expande) va contra la
+    // casa, como la expande la terminal antes de que corra el guion
+    const deLaCasa = dicha === '~' || dicha.startsWith('~/') ? path.join(casa, dicha.slice(1)) : null;
+    const carpeta = deLaCasa || (cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null);
+    if (!carpeta) return { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
+    if (!esCarpetaQueSeAbre(carpeta)) return { problema: `--repo «${corta}» no es una carpeta`, carpetaQueNoEs: carpeta };
+    return { carpeta };
+  }
+  if (pedida && pedida !== sesion) {
+    const c = carpetaDeLaSesion({ casa, sesion: pedida });
+    if (!c) return { problema: `no sé la carpeta de la sesión ${pedida}` };
+    if (!esCarpetaQueSeAbre(c)) {
+      return { problema: `no sé la carpeta de la sesión ${pedida} (la última que usó, ${String(c).slice(0, 200)}, ya no es una carpeta que se pueda abrir)`, carpetaQueNoEs: c };
+    }
+    return { carpeta: c };
+  }
+  if (!cwd) return { problema: 'no sé la carpeta del pedido', sinPedido: true };
+  return { carpeta: path.resolve(cwd) };
 }
 
 // lo que se lee por vuelta y el tope: el último renglón con `cwd` está cerca del final; más allá de esto, «no sé»
@@ -393,6 +527,38 @@ function sinUnaPersona({ reason, harness = true } = {}) {
 }
 
 /**
+ * Las negativas del camino corto delegado: cada razón por la que lo abre una persona y no la coordinadora por delegación,
+ * con lo que hace el modo suspendido del perfil (approvals.suspended_until). `coordinadora`: con la suspensión vigente en
+ * el repo de la lista, lo firma la coordinadora (el dueño lo decidió el 15/12, T-1567). `persona`: sigue siendo del
+ * dueño aunque rija la suspensión, por lo que dice `porque`. Toda negativa del camino delegado pasa por
+ * `negativaDelegada`, en el freno (owner-window.js `pasaDelCupoDelegado`) y en el guion (marker-adhoc.js): la prueba de la
+ * familia (adhoc-suspension-sensitive.test.js) falla si aparece una que decide sola o una clave sin declarar.
+ */
+const NEGATIVAS_DELEGADAS = Object.freeze({
+  'riesgo-alto': { conLaSuspension: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
+  'de-fabrica': { conLaSuspension: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo' },
+  motivo: { conLaSuspension: 'coordinadora', porque: 'el motivo con varios temas o vago: la coordinadora lo lee al firmar' },
+  'ampliar-sacando': { conLaSuspension: 'coordinadora', porque: 'la lista nueva saca una entrada ya firmada' },
+  'otro-carril': { conLaSuspension: 'coordinadora', porque: 'ya hay otro camino corto delegado en el mismo repo' },
+  'tope-delegado': { conLaSuspension: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
+  'sobre-cupo': { conLaSuspension: 'persona', porque: 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación (T-1335)' },
+  'no-pude-saber': { conLaSuspension: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
+  'sin-aviso': { conLaSuspension: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo' },
+});
+
+/**
+ * El texto de una negativa del camino delegado, o null si con la suspensión la firma la coordinadora. `clave`: una de
+ * `NEGATIVAS_DELEGADAS`; una sin declarar no se levanta nunca (en duda, una persona). `texto`: el de la negativa, o null
+ * si no aplica. `suspendida`: lo que midió la suspensión para esta lista (`suspensionRigeEnLaLista`, o
+ * `suspensionCubreLaLista` para el riesgo alto), o null.
+ */
+function negativaDelegada(clave, texto, { suspendida = null } = {}) {
+  if (!texto) return null;
+  const n = Object.prototype.hasOwnProperty.call(NEGATIVAS_DELEGADAS, clave) ? NEGATIVAS_DELEGADAS[clave] : null;
+  return n && n.conLaSuspension === 'coordinadora' && suspendida ? null : texto;
+}
+
+/**
  * La primera ruta de riesgo alto que nombra una lista ya normalizada (la regla de `risk-paths.js`, repo por repo), o
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
@@ -476,6 +642,50 @@ function riesgoDeLoDeLaRama(faltan) {
   return null;
 }
 
+// Lo que las pruebas del arnés piden junto con un control nuevo: su clasificación en el inventario de controles y el
+// archivo de los dueños del código, que se genera del inventario
+const INVENTARIO_DE_CONTROLES = 'scripts/ci/controls-from-base.json';
+const DUENOS_DEL_CODIGO = '.github/CODEOWNERS';
+// un gancho nuevo todavía no está en ningún registro, y la regla de los controles no lo reconoce por su ruta
+const GANCHO = /^(scripts\/hooks\/[^/]+\.(js|sh)|\.githooks\/[^/]+)$/;
+
+/**
+ * Lo que va a pedir un control nuevo de la lista y la lista no nombra (T-1459), o null: `{ controles, faltan }`, con
+ * rutas enteras. Un control nuevo es un archivo que su repo todavía no conoce (`conoce`, de adhoc-base.js `repoConoce`),
+ * que no es prueba ni guía, y que cae en la regla «controles» del riesgo o es un gancho. Sólo en un repo que tiene
+ * inventario de controles. Lo que no se puede medir no avisa: el aviso ahorra una firma, no decide nada. Nunca tira.
+ */
+function loQuePideUnControlNuevo(lista, { conoce = null, riesgo = null } = {}) {
+  const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  if (typeof conoce !== 'function') return null;
+  const medir = riesgo || ((rels, repo) => require('./risk-paths.js').riesgoDeArchivos(rels, { repo }));
+  const controles = [];
+  const faltan = new Set();
+  for (const repo of reposDeLaLista(archivos)) {
+    let conInventario = false;
+    try { conInventario = fs.statSync(path.join(repo, INVENTARIO_DE_CONTROLES)).isFile(); } catch (_) { conInventario = false; }
+    if (!conInventario) continue;
+    const delRepo = archivos.filter((f) => f.startsWith(repo + path.sep));
+    const nuevos = [];
+    for (const abs of delRepo) {
+      const rel = norm(path.relative(repo, abs));
+      if (rel === INVENTARIO_DE_CONTROLES || rel === DUENOS_DEL_CODIGO || esPruebaODocumentacion(abs)) continue;
+      let esNuevo = false;
+      try { esNuevo = !conoce(repo, rel); } catch (_) { esNuevo = false; }
+      if (!esNuevo) continue;
+      let esControl = GANCHO.test(rel);
+      if (!esControl) { try { const r = medir([rel], repo); esControl = !!(r && r.value && r.rule === 'controles'); } catch (_) { esControl = false; } }
+      if (esControl) nuevos.push(abs);
+    }
+    if (!nuevos.length) continue;
+    const pedidos = [INVENTARIO_DE_CONTROLES, DUENOS_DEL_CODIGO].map((rel) => path.join(repo, rel)).filter((abs) => !delRepo.includes(abs));
+    if (!pedidos.length) continue;
+    controles.push(...nuevos);
+    for (const abs of pedidos) faltan.add(abs);
+  }
+  return controles.length ? { controles, faltan: [...faltan] } : null;
+}
+
 /**
  * ¿El modo suspendido del perfil (scripts/lib/suspension.js) cubre el riesgo alto `riesgo` de la lista? Rige en todos sus
  * repos, la regla es de las que suspende (los controles o el instalador) y la lista no nombra nada de producción.
@@ -484,20 +694,51 @@ function riesgoDeLoDeLaRama(faltan) {
 function suspensionCubreLaLista(lista, riesgo) {
   if (!riesgo || !Array.isArray(lista) || !lista.length) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     if (!S.cubreElRiesgo(riesgo.regla, lista)) return null;
+  } catch (_) { return null; }
+  // lo sensible que la suspensión no cubre (`sensibleFueraDeLaSuspension`) lo deja afuera `suspensionRigeEnLaLista`
+  return suspensionRigeEnLaLista(lista);
+}
+
+/**
+ * ¿El modo suspendido del perfil rige en todos los repos de la lista, sin un archivo sensible que no cubre
+ * (`sensibleFueraDeLaSuspension`)? `{ hasta }` o null. Es la
+ * medida de `suspensionCubreLaLista` sin el riesgo: la usan las negativas del camino delegado (`negativaDelegada`), que
+ * miran el pedido aunque la lista no tenga una ruta de riesgo alto. Lo que no se pudo leer es null: en duda, una persona.
+ */
+function suspensionRigeEnLaLista(lista) {
+  if (!Array.isArray(lista) || !lista.length) return null;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const raices = [...new Set(lista.map(raizDe))];
     if (raices.some((r) => !r)) return null;
-    // lo sensible (firmas y frenos, save-ok.js `esSensible`) no lo cubre: el carril delegado no lo puede escribir (el
-    // freno de edición lo niega), así que el pedido va al dueño con su texto (T-1414). Lo del instalador sí: con la
-    // suspensión, los frenos del carril delegado lo exceptúan (story-gate-io.js `sinElInstalador`)
-    const { esSensible } = require('./save-ok.js');
-    const { RE_PORTON } = require('./risk-paths.js');
-    const sensible = (abs) => { const rel = path.relative(raizDe(abs), abs).split(path.sep).join('/'); return !RE_PORTON.test(rel) && esSensible(rel); };
+    // lo sensible que la suspensión no cubre va al dueño con su texto: la misma regla con la que los frenos del carril
+    // delegado lo escriben y lo guardan (`sensibleFueraDeLaSuspension`), así no se abre un carril que después no escribe
+    const sensible = (abs) => sensibleFueraDeLaSuspension(path.relative(raizDe(abs), abs), raizDe(abs));
     if (lista.some(sensible)) return null;
-    const susp = S.delPerfil();
+    const susp = S.suspension();
     return susp.activa && raices.every((r) => S.rigeEn(susp, r)) ? { hasta: susp.hasta } : null;
   } catch (_) { return null; }
+}
+
+/**
+ * ¿`rel` (relativo a `repoRoot`) es sensible y sigue fuera del carril delegado aunque el modo suspendido rija en su repo?
+ * Una sola regla para abrir el carril (`suspensionCubreLaLista`), escribir (story-gate-io.js) y guardar (save-brake.js):
+ * lo sensible cuyo riesgo cubre la suspensión (los controles o el instalador, sin producción) lo abre, lo escribe y lo
+ * guarda también el carril delegado, como el ok de guardar de una historia, que suspendido la coordinadora firma también
+ * con lo sensible (delegated-signing.js, `save:sensible`). Sigue con una persona lo sensible de otra regla (producción,
+ * rutas sensibles, la superficie compartida) o cuya regla no se pudo medir (T-1609). Quien llama ya sabe que la
+ * suspensión rige en el repo. Sin la lista de lo sensible tira, como `esSensible`: quien llama dice que falta.
+ */
+function sensibleFueraDeLaSuspension(rel, repoRoot) {
+  const r = String(rel).split(path.sep).join('/').replace(/\\/g, '/');
+  if (!require('./save-ok.js').esSensible(r)) return false;
+  try {
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
+    const riesgo = require('./risk-paths.js').riesgoDeRuta(path.join(repoRoot, r), { repo: repoRoot });
+    return !(riesgo && riesgo.value && S.cubreElRiesgo(riesgo.rule, [r]));
+  } catch (_) { return true; }
 }
 
 // la documentación de un producto: un texto que lee una persona, nunca algo que se ejecuta, se despliega o dirige a un
@@ -741,9 +982,12 @@ function reposEscritos(lista) {
  * frena salvo la carpeta temporal; la carpeta personal frena al carril delegado y no al de una persona. `estricta` (el
  * arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa por su nombre.
  */
-function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false }) {
+function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false, maqueta = null }) {
   if (!Array.isArray(lista)) return null;
   const abs = sinEnlaces(real || filePath);
+  // las diferencias declaradas de la maqueta anotada (adhoc-screen.js): el freno de guardar las pide en ese archivo, y
+  // pasan sin nombrarlo, como la evidencia. Sólo por su nombre de verdad: un enlace con ese nombre no es ese archivo
+  if (esDiferenciasDeLaMaqueta(maqueta, abs, filePath)) return null;
   // la ruta escrita, con sus carpetas reales pero sin seguir el enlace del final: un enlace con otro nombre no es la entrada
   const escrito = escritoDe(filePath);
   // cada entrada vale por su nombre y por su destino: un enlace de la lista se edita por cualquiera de los dos
@@ -766,7 +1010,53 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   if (esPapeleo(rel)) return null;
   if (!estricta && esPruebaDe(lista, abs, raiz)) return null;
   if (esPapeleoDeLaLista(lista, abs, raiz, rel)) return null;
+  if (esHistoriaDeOtroRepo(lista, abs, raiz)) return null;
   return { archivo: abs, motivo: 'no está en la lista' };
+}
+
+/**
+ * ¿`abs` es el archivo de diferencias de la maqueta anotada en el carril (`<maqueta>-diferencias.md`, al lado de ella)?
+ * `maqueta`: la ruta anotada (`adhoc.mockup.file`). La ruta escrita y la real tienen que ser ese archivo.
+ */
+function esDiferenciasDeLaMaqueta(maqueta, abs, filePath) {
+  if (typeof maqueta !== 'string' || !path.isAbsolute(maqueta) || !/\.html?$/i.test(maqueta)) return false;
+  // el mismo nombre que arma adhoc-screen.js (`archivoDeDiferencias`): la maqueta sin su extensión, más `-diferencias.md`
+  const dif = sinEnlaces(`${maqueta.replace(/\.html?$/i, '')}-diferencias.md`);
+  return unidadEnMayuscula(abs) === unidadEnMayuscula(dif) && unidadEnMayuscula(escritoDe(filePath)) === unidadEnMayuscula(dif);
+}
+
+// lo que se lee de un archivo para saber si es una historia: su identidad va en el encabezado
+const TOPE_DE_HISTORIA = 256 * 1024;
+
+/**
+ * ¿`abs` es una historia que ya existe, en un repo que la lista no nombra? La lista cierra lo que el camino corto cambia
+ * en sus repos; la historia del arreglo vive muchas veces en otro (el de las historias), que no siempre vale como hermano,
+ * y corregirla no agranda el arreglo. Sólo un `.md` común (no un enlace) que ya declara su identidad de historia: uno
+ * nuevo (su repo todavía no lo tiene en el último commit), otro texto o cualquier archivo de un repo de la lista siguen la
+ * lista. Lo que no se puede leer no pasa.
+ */
+function esHistoriaDeOtroRepo(lista, abs, raiz) {
+  if (!raiz || !/\.md$/i.test(abs)) return false;
+  const propios = new Set([...reposEscritos(lista), ...lista.map(raizDe).filter(Boolean)].map(unidadEnMayuscula));
+  // una lista que no cae en ningún repo no dice cuáles son los suyos: no exime nada
+  if (!propios.size || propios.has(unidadEnMayuscula(raiz))) return false;
+  // primero lo que no cuesta: el archivo, y que declare su identidad
+  try {
+    const st = fs.lstatSync(abs);
+    if (!st.isFile() || st.size > TOPE_DE_HISTORIA) return false;
+    if (require('./story-discovery.js').declaresStoryIdentity(fs.readFileSync(abs, 'utf8')) !== true) return false;
+  } catch (_) { return false; }
+  // «ya existe» es «su repo ya la tiene guardada»: un `.md` creado recién por otra vía, con un encabezado de historia,
+  // no pasa al guardar por historia
+  const rel = norm(path.relative(raiz, abs));
+  if (!rel || rel.startsWith('..') || /[\r\n\0]/.test(rel)) return false;
+  const enLaPunta = require('child_process').spawnSync('git', ['-C', raiz, '--literal-pathspecs', 'cat-file', '-e', `HEAD:${rel}`], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  if (enLaPunta.error || enLaPunta.status !== 0) return false;
+  // otra copia de un repo de la lista sigue siendo ese repo
+  const RG = require('./repo-group.js');
+  const principal = RG.checkoutPrincipal(raiz);
+  if (!principal) return false;
+  return ![...propios].some((r) => RG.checkoutPrincipal(r) === principal);
 }
 
 // Ampliar la lista firmada sin otra firma: sobre una lista que firmó una persona o la
@@ -831,6 +1121,7 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
 
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, suspensionCubreLaLista, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

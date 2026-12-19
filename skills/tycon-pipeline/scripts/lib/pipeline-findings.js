@@ -897,7 +897,17 @@ function writeFindings(args) {
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
   const outPath = path.join(runDir, 'findings.json');
-  fs.writeFileSync(outPath, JSON.stringify(records, null, 2) + '\n', 'utf8');
+  const texto = JSON.stringify(records, null, 2) + '\n';
+  // la huella del texto, en el registro que el agente no escribe: el freno del commit cuenta sólo el findings.json que la
+  // trae (reported-criticals.js findingsFileStatus). Va antes que el archivo: una huella sin archivo no hace nada, y un
+  // archivo sin huella no vale como constancia
+  try {
+    require('./reported-criticals.js').recordFindingsPrint({ stateDir: stateDirOf(os.homedir()), runDir, text: texto, story: storyId });
+  } catch (e) {
+    normWarnings.push(`no pude anotar la huella de findings.json (${String((e && (e.code || e.message)) || e).split('\n')[0]}): `
+      + 'el freno del commit no lo va a contar como constancia de revisión. Arreglá la causa y volvé a escribirlo con write-findings.');
+  }
+  fs.writeFileSync(outPath, texto, 'utf8');
   // Story en otro repo → el portón de CI de ESE repo va a pedir esta constancia.
   const proyeccion = projectRunToStoryRepo(runDir, args.story);
   // La tasa de falsas alarmas por revisor (últimas 20 corridas del repo): sólo cuentan los «falsos» que un verificador

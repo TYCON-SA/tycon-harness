@@ -288,7 +288,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Qué es:** El guion que despliega un plugin en su servidor: sube sin marcar, pregunta, migra, activa y recién al final marca como actual.
 
-**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. Frena si a la versión le faltan opciones de configuración, también en la re-corrida; si el servidor no puede decirlo, avisa que no pudo medir en vez de dar verde.
+**Por qué existe:** Cada orden distinto dejaba producción rota con la corrida en verde. No frena por opciones de configuración vacías: el servidor las crea vacías y la versión enciende igual, así que termina en verde y avisa cuáles quedaron vacías, para cargarlas en el panel del plugin.
 
 **Quién la usa:** Los pipelines de despliegue de cada producto, que publican `scripts/ci` desde `main`.
 
@@ -383,3 +383,13 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 **Quién la usa:** La lectura de fondo del aviso de arranque, una vez por día; el arranque dice el rojo o el «no medido». A mano: `node scripts/ci/check-branch-rules.js`.
 
 **Dónde se prueba:** `scripts/tests/check-branch-rules.test.js`
+
+## scripts/ci/check-escape-expiry.js
+
+**Qué es:** El control de que los escapes vencen. Cada variable que apaga o afloja un control y cada suite excluida traen fecha y ficha. Sin ellas, o desde su fecha, es rojo; a 14 días avisa. También es rojo un pedido que cierra la ficha de un escape y lo deja puesto, incluidos los huecos de Windows.
+
+**Por qué existe:** Un escape sin fecha puede quedar para siempre: una suite excluida «hasta elegir el diseño» siguió afuera después del arreglo y escondió un freno roto. En las máquinas no cambia nada; vence la declaración.
+
+**Quién la usa:** La CI pública, en cada pedido (el paso `escape-expiry`). A mano: `node scripts/ci/check-escape-expiry.js`.
+
+**Dónde se prueba:** `scripts/tests/escape-expiry.test.js`

@@ -80,8 +80,9 @@ EOF
 }
 # mundo <nombre> — un repo git propio en su carpeta padre propia; imprime la ruta del repo.
 mundo(){ local r="$TMP/$1/repo"; mkdir -p "$r/.advisors/pipeline-runs" "$r/.advisors/dod-runtime"; git -C "$r" init -q -b trabajo; echo "$r"; }
-# corrida <repo> <nombre> — una carpeta de corrida con un findings.json (lo que el freno acepta como constancia).
-corrida(){ mkdir -p "$1/.advisors/pipeline-runs/$2"; echo '[]' > "$1/.advisors/pipeline-runs/$2/findings.json"; }
+# corrida <repo> <nombre> — una carpeta de corrida con un findings.json y la huella que anota write-findings (lo que el
+# freno acepta como constancia, T-1578).
+corrida(){ mkdir -p "$1/.advisors/pipeline-runs/$2" && node -e 'const [lib,run]=process.argv.slice(1);const t="[]\n";require("fs").writeFileSync(run+"/findings.json",t);require(lib+"/reported-criticals.js").recordFindingsPrint({stateDir:require(lib+"/state-dir.js").stateDir(require("os").homedir()),runDir:run,text:t})' "$SK/lib" "$1/.advisors/pipeline-runs/$2"; }
 # verde <repo> — una suite verde: sin ella la matriz no acepta la declaración de un criterio no verificable
 # («ningún test lo cubre»), y entonces ninguna aprobación podría aplicar y las pruebas de aprobaciones no medirían nada.
 verde(){ printf '{"suite_green":true,"ts":"2026-10-06T00:00:00Z"}\n' > "$1/.advisors/tests-result.json"; }

@@ -121,12 +121,20 @@ function leeDeLaEntrada(ps) {
 
 const casa = () => process.env.HOME || os.homedir();
 // una ruta escrita, con la tilde de la casa resuelta; null si sale de una variable o de otra casa
-function rutaEscrita(p) {
+// En Windows, la forma de Git Bash (`/c/a/b`, `/tmp/a`) pasa a la nativa: para Node `/c/a/b` es `C:\c\a\b`, una carpeta
+// que no existe, y un `cd` a ella dejaba el empuje en la carpeta de la sesión y un `git -C` sin medir (T-1466)
+function rutaEscrita(p, plataforma = process.platform) {
   if (conVariable(p)) return null;
-  if (p === '~') return casa();
-  if (p.startsWith('~/')) return path.join(casa(), p.slice(2));
+  const nativa = (r) => {
+    if (plataforma !== 'win32') return r;
+    const forma = require('./path-shape.js');
+    return forma.montajeDeGitBash(r, plataforma) || forma.nativePath(r, plataforma);
+  };
+  // la casa puede llegar con la forma del bash de Git (`HOME=/c/Users/x`)
+  if (p === '~') return nativa(casa());
+  if (p.startsWith('~/')) return path.join(nativa(casa()), p.slice(2));
   if (p.startsWith('~')) return null;
-  return p;
+  return nativa(p);
 }
 
 const esCarpeta = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } };
@@ -1570,14 +1578,17 @@ function preparado(m, salientes = [], home) {
   }
   let repos;
   try { repos = reposDe(m); } catch (e) { return { texto: textoNoComprobado(`los repos de la corrida: ${e.message}`) }; }
-  const enLaFoto = new Set(fotos.map((f) => f.repo));
-  for (const r of repos) if (!enLaFoto.has(r) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
+  // la foto y la corrida pueden nombrar el mismo repo escrito de otra forma (en Windows, `D:/a/…` y `D:\a\…`): se
+  // comparan como las compara el sistema
+  const { pathKey, samePath } = require('./path-resolver.js');
+  const enLaFoto = new Set(fotos.map((f) => pathKey(f.repo)));
+  for (const r of repos) if (!enLaFoto.has(pathKey(r)) && so.tieneCambios(r)) return { texto: textoFueraDeLaFoto(r) };
   for (const s of salientes) {
     if (!s || (!s.origen && !s.remoto)) continue;
     let raiz = null;
     try { raiz = s.dir ? so.raizDe(s.dir) : null; } catch (_) { raiz = null; }
     // un pull request sale del repo donde se abre; sin ubicarlo, de cualquiera de la foto
-    const deLaFoto = fotos.filter((f) => !raiz || f.repo === raiz);
+    const deLaFoto = fotos.filter((f) => !raiz || samePath(f.repo, raiz));
     // la rama remota que se lee es la del repo de la foto: un pedido que se abre desde otro repo no sale de esa rama
     if (s.remoto && raiz && !deLaFoto.length) continue;
     for (const f of deLaFoto.length ? deLaFoto : fotos) {
@@ -1685,7 +1696,7 @@ function preparadoPorLaSuspension(m, home) {
   if (!susp) return null;
   process.stderr.write(`save-brake: modo suspendido hasta el ${susp.hasta}: sale sin «Preparar el pull request» ni su matriz; la CI del pedido es el portón (approvals.suspended_until del perfil del equipo)\n`);
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     for (const r of repos) S.anotarSalteado({ freno: 'preparar', cwd: r, home, detalle: m.storyId });
   } catch (_) { /* no poder anotar no frena */ }
   return { ok: true, repos, suspendido: susp.hasta };
@@ -2202,9 +2213,10 @@ function decidirFuera({ command, cwd, home }) {
  * Sin un camino corto vigente (ninguno, o vencido), lo que lleva una ruta de riesgo alto no sale de la máquina (T-1102,
  * opción D del dueño): el empuje y el pedido frenan en cualquier modo de la pestaña, porque en una que no pide permisos
  * la ventana se aprobaría sola y la pestaña contaría como el sí de una persona. El commit guarda, con un aviso: el
- * trabajo queda a salvo en la máquina. Lo que sale se mide contra la rama principal del remoto (lo que la rama le trae,
- * `base...origen`), así que lo ya empujado cuenta igual: es lo que el pedido le lleva a main. Sin esa rama, los commits
- * que ningún remoto tiene. Lo que no se puede medir no sale. Devuelve `{ texto }`, `{ aviso }` o null. No ve lo mismo que
+ * trabajo queda a salvo en la máquina. Del empuje se miden los commits que su remoto no tiene (T-1466), en el repo donde
+ * corre (después de `cd`, `pushd` y `git -C`), más lo que el mismo comando guarda antes en ese repo. Del pedido, todo lo
+ * que la rama le trae a la rama principal del remoto (`base...origen`): lo ya empujado cuenta igual, es lo que el pedido
+ * le lleva a main. Sin esa rama, los commits que ningún remoto tiene. Lo que no se puede medir no sale. Devuelve `{ texto }`, `{ aviso }` o null. No ve lo mismo que
  * no ve el freno de guardar (arriba): un comando que no se lee, o un pedido de otra rama, se mide por la rama actual.
  */
 function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
@@ -2221,7 +2233,8 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid }) {
     // traer main a una rama ya empujada no pide carril (T-1303): lo de riesgo alto ya salió con el suyo, la CI prueba
     if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
-    try { r = riesgoQueSale(c, guardaAntes); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
+    // lo que el comando guarda antes cuenta en el repo donde lo guarda: el `add` de otro repo no suma nada a éste (T-1466)
+    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir)))); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
     // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
     // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
@@ -2251,6 +2264,16 @@ const RAIZ = (dir) => { const r = dir ? SO().raizDe(dir) : null; return r || nul
 /** La primera ruta de riesgo alto de lo que manda un empuje o un pedido: `{ repo, archivo, motivo }`, o null. */
 // los subcomandos que, antes del empuje del mismo comando, traen a la rama lo de otra rama o de otro commit
 const TRAEN_OTRA_RAMA = new Set(['merge', 'cherry-pick', 'switch', 'checkout', 'rebase', 'reset']);
+// Los `git` del comando que corren en el repo `raiz`. El que no se sabe dónde corre (un `cd` que no se pudo leer, una
+// carpeta que no existe o que sale de una variable) cuenta en todos: nunca se descarta lo que no se pudo ubicar.
+function gitsDelRepo(gits, raiz) {
+  if (!raiz) return gits;
+  return gits.filter((g) => {
+    if (g.otro) return false;
+    if (g.cdOpaco || !Array.isArray(g.dirs) || !g.dirs.length) return true;
+    return g.dirs.some((d) => { const r = esCarpeta(d) ? RAIZ(d) : null; return !r || r === raiz || mismoLugarEnElDisco(lugarEnElDisco(r), lugarEnElDisco(raiz)); });
+  });
+}
 /**
  * Lo que el mismo comando guarda antes de que salga, porque el empuje se mide con el estado de antes: con un `commit` o un
  * `add`, lo preparado; con `commit -a` o `add -A`/`-u`/`.`, lo cambiado; con `add -A`/`.`, lo que git no sigue; las rutas
@@ -2312,6 +2335,27 @@ function riesgoQueSale(c, guardaAntes = {}) {
   const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
   return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
+/**
+ * Lo que el remoto ya tiene de un empuje, como lo excluye `git log`: su rama de destino y la principal, o todas sus
+ * ramas si la de destino es nueva. null si no se puede saber (se mide como antes): el remoto es una dirección o no se
+ * lee, el destino no se sabe, o del remoto no se conoce ninguna rama.
+ */
+function rangoDelEmpuje(raiz, c) {
+  const conNombre = (r) => typeof r === 'string' && /^[\w.-]+$/.test(r);
+  // un remoto escrito que no es un nombre (una dirección, una ruta) no es el de la rama: no se adivina otro
+  if (c.remoto && !conNombre(c.remoto)) return null;
+  const actual = c.remoto ? null : gitEn(raiz, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  const remoto = c.remoto || (actual ? gitEn(raiz, ['for-each-ref', '--format=%(push:remotename)', `refs/heads/${actual}`]) : null) || 'origin';
+  if (!conNombre(remoto) || !gitEn(raiz, ['for-each-ref', '--count=1', '--format=%(refname)', `refs/remotes/${remoto}/`])) return null;
+  let destino;
+  try { destino = destinoDelEmpuje(c); } catch (_) { return null; }
+  if (!destino || !destino.rama || destino.pista) return null;
+  const rama = String(destino.rama).replace(/^(refs\/)?heads\//, '');
+  const existe = (ref) => gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]) !== null;
+  if (!existe(`refs/remotes/${remoto}/${rama}`)) return [`--remotes=${remoto}`];
+  const principal = [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`].find(existe);
+  return [`refs/remotes/${remoto}/${rama}`, ...(principal ? [principal] : [])];
+}
 // los nombres de una salida de git con `-z`, o null si git no la dio
 const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
 function archivosQueSalen(raiz, c) {
@@ -2319,13 +2363,27 @@ function archivosQueSalen(raiz, c) {
   // una rama escrita con lo que el shell expande (`"$(git branch --show-current)"`) es casi siempre la actual: se mide HEAD
   if (origen && /[$`]/.test(origen)) origen = 'HEAD';
   if (origen && origen.startsWith('-')) return null;
+  const ver = ['-c', 'core.quotepath=false'];
+  // Un empuje manda los commits que su rama de destino en el remoto no tiene: se miden sus archivos, no todo lo que la
+  // rama le lleva a main (T-1466: una rama `dev` de larga vida arrastraba un archivo empujado meses antes). Lo que ya
+  // está en la rama principal del remoto tampoco cuenta: traer main no es mandarlo. A una rama que el remoto no conoce,
+  // lo que el remoto no tiene en ninguna. De una mezcla cuenta lo propio: lo que difiere de la mezcla que git haría solo
+  // (un choque resuelto, un cambio sumado a mano, lo de un padre descartado con `-s ours`); con un git que no sabe
+  // rehacerla, lo que difiere de cualquiera de sus padres. Se mide como antes (todo lo que le lleva a main) el pedido, el
+  // empuje a una dirección o a un remoto que no se lee, el de destino incierto y el de un remoto del que no se conoce
+  // ninguna rama.
+  const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
+  if (medido) {
+    const rango = ['--name-only', '--no-renames', '-z', '--format=', origen, '--not', ...medido, '--'];
+    const propio = gitEn(raiz, [...ver, 'log', '--remerge-diff', ...rango]);
+    return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...rango]));
+  }
   const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
   let base = null;
   for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
     base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
     if (base) break;
   }
-  const ver = ['-c', 'core.quotepath=false'];
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
 }
@@ -2413,7 +2471,7 @@ function textoNoSale(c, r) {
   try { rama = c.tipo === 'push' ? destinoDelEmpuje(c).rama : null; } catch (_) { rama = null; }
   const donde = r.repo ? `${path.basename(r.repo)}${rama ? `, rama ${rama}` : ''}` : 'un repo';
   const que = r.archivo ? `lleva ${r.archivo}, de riesgo alto (${r.motivo})` : `puede llevar algo de riesgo alto: ${r.motivo}`;
-  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y esta sesión no tiene un camino corto vigente. Lo de riesgo alto sale de la máquina con el click de la persona: pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista); con sus revisores y su pase, sale. Lo commiteado queda guardado en la máquina.`;
+  return `🔒 NO SALE: «${c.forma}» (${donde}) ${que}, y esta sesión no tiene un camino corto vigente. Lo de riesgo alto sale de la máquina con el click de la persona. Lo commiteado queda guardado en la máquina.\nCómo seguir: pedí el carril (marker.js adhoc set '<json>', con el archivo en su lista); con sus revisores y su pase, sale.`;
 }
 
 
@@ -2556,18 +2614,22 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
     return { texto: `🔒 GUARDAR: no pude medir qué cambió este camino corto (${m.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
   }
   const esSensible = cargarEsSensible();
+  // sin poder medirlo, lo sensible sigue con una persona
+  const fueraDeLaSuspension = (rel, repo) => { try { return LISTA.sensibleFueraDeLaSuspension(rel, repo); } catch (_) { return true; } };
   const fuera = [];
   const sensibles = [];
   for (const [repo, r] of Object.entries(m.porRepo || {})) {
     // un renombre cambia las dos rutas: la vieja se borra, y también tiene que estar en la lista (y no ser sensible)
     const rels = new Set([...(r.cambios || []).flatMap((c) => [c.ruta, c.vieja]), ...(sinSeguir ? (r.sinSeguir || []) : []), ...(r.anotados || [])].filter(Boolean));
-    // con el modo suspendido en el repo, lo sensible del instalador (la lista de ganchos) lo guarda también el delegado
-    const instaladorSuspendido = delegado && suspensionDelCarril([repo]) ? (rel) => require('./risk-paths.js').RE_PORTON.test(rel) && cubreLaSuspension('porton-instalador-migracion', [rel]) : () => false;
+    // con el modo suspendido en el repo, lo sensible que la suspensión cubre lo guarda también el delegado: la misma regla
+    // con la que se abre el carril y se escribe (adhoc-list.js `sensibleFueraDeLaSuspension`, T-1609)
+    // sólo el que abrió la coordinadora, como el freno de edición: el de «hecho y avisado» no escribe lo sensible
+    const suspendido = a.via === 'delegacion' && esSensible && suspensionDelCarril([repo]);
     for (const rel of rels) {
       const abs = path.join(repo, rel);
       // sin la lista de lo sensible, el delegado no guarda nada: lo firma una persona
-      if (delegado && (!esSensible || esSensible(rel)) && !instaladorSuspendido(rel)) sensibles.push(abs);
-      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+      if (delegado && (!esSensible || (suspendido ? fueraDeLaSuspension(rel, repo) : esSensible(rel)))) sensibles.push(abs);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: repo, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
   const nombres = (fs_) => fs_.slice(0, gate.TOPE_DE_NOMBRES).map((f) => `   · ${f}`).join('\n');
@@ -2578,7 +2640,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   if (!fuera.length) return null;
   if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
-  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera, copia: a.cwd }) };
 }
 
 /**
@@ -2609,13 +2671,13 @@ function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
     }
     for (const rel of new Set([...preparados.split('\0'), ...cambiados.split('\0')].filter(Boolean))) {
       const abs = path.join(r, rel);
-      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo) })) fuera.push(abs);
+      if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
     }
   }
   if (!fuera.length) return null;
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${fuera.length} archivo(s) fuera de la lista en otro repo`, archivos: fuera.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(fuera[0]) !== false; } catch (_) { return true; } })();
-  return { texto: textoFueraDeLaLista({ harness, archivos: fuera }) };
+  return { texto: textoFueraDeLaLista({ harness, archivos: fuera, copia: a.cwd }) };
 }
 
 // ── las pruebas y la rama del camino corto ──────────────────────────────────────────────────────────────────────────
@@ -2868,7 +2930,22 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
 }
 
 /** El freno de la lista al guardar, en los dos perfiles: en un producto aprueba el dev, y no nombra la delegación. */
-function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
+function textoFueraDeLaLista({ harness = true, archivos = [], copia = null } = {}) {
+  // lo de otra carpeta que la de la sesión: ahí `git restore` sin firma no pasa (borraría lo que otra sesión no guardó),
+  // y decirlo como salida mandaba a un comando que frena (T-1519)
+  const deOtraCopia = (() => {
+    if (!copia) return [];
+    try {
+      const LISTA = require('./adhoc-list.js');
+      const propia = LISTA.raizDe(LISTA.sinEnlaces(copia));
+      return propia ? [...new Set(archivos.map((f) => LISTA.raizDe(f)).filter((r) => r && r !== propia))] : [];
+    } catch (_) { return []; }
+  })();
+  const ajenos = deOtraCopia.length
+    ? `\n  Los de ${deOtraCopia.slice(0, 3).join(', ')} están en otra carpeta que la de esta sesión: ahí el \`git restore\` sin firma no vale.\n` +
+      '  Si son de otro repo, su arreglo se pide desde una sesión parada en ese repo (o en la lista como <Nombre>/<ruta>, si es un\n' +
+      '  repo hermano); si no son de este arreglo, los devuelve quien los cambió, desde su carpeta.'
+    : '';
   const tope = require('./story-gate.js').TOPE_DE_NOMBRES;
   const nombres = archivos.slice(0, tope).map((f) => `   · ${f}`).join('\n');
   const salida = harness
@@ -2880,7 +2957,7 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
     '  corrido solo, sin otros comandos en la línea. El camino corto deja volver al último commit aunque no esté en la lista,\n' +
     '  sin otra firma. Si lo preparaste con `git add`, `git restore --staged --worktree -- <ruta>`. Un archivo nuevo (sin\n' +
     '  seguir por git, o preparado sin estar en el último commit) no tiene a dónde volver: se borra o se mueve fuera de la copia.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n${sacar}${ajenos}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────
@@ -3043,6 +3120,8 @@ function textoFaltanRevisoresYPase({ harness, regla, archivo, choques = null }) 
     `🔒 GUARDAR: faltan los revisores y el pase. Este camino rápido toca una ruta de riesgo alto: ${que}.`,
     '  Antes de guardar corren los revisores y el pase adversarial sobre el diff del camino rápido contra su base, y quedan',
     '  sus dos constancias en el registro del carril (sin ok firmado: con las dos, guardar sigue como siempre).',
+    '   0. Primero la revisión de Fable (el agente tycon-single-review con el modelo Fable), y lo que pida se arregla ahora:',
+    '      un arreglo hecho después de las constancias las vence.',
     `   1. node ${pipeline} advisors --adhoc     → lanzá los revisores que devuelve; después: node ${pipeline} check-count --adhoc`,
     `   2. node ${pipeline} deep-review-gate --adhoc → si corre, el pase; después: node ${marker} mark-adversarial-result <N> --adhoc --result <archivo>`,
     '  Un cambio de código después de las constancias las vence. Si no lo abrió una persona, este camino rápido no se',
@@ -3105,8 +3184,8 @@ function suspensionDelCarril(repos) {
   if (!Array.isArray(repos) || !repos.length) return null;
   const base = require('./adhoc-base.js');
   let S;
-  try { S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')); } catch (_) { return null; }
-  const susp = base.deLaDecision(null, 'suspension', () => S.delPerfil());
+  try { S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo; } catch (_) { return null; }
+  const susp = base.deLaDecision(null, 'suspension', () => S.suspension());
   if (!susp || !susp.activa) return null;
   const rige = (repo) => base.deLaDecision(null, `suspension\0${repo}`, () => S.rigeEn(susp, repo));
   return repos.every(rige) ? { hasta: susp.hasta } : null;
@@ -3116,7 +3195,7 @@ function suspensionDelCarril(repos) {
  * biblioteca, no: el riesgo alto pide sus revisores y su pase como siempre.
  */
 function cubreLaSuspension(regla, archivos) {
-  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js')).cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo.cubreElRiesgo(regla, archivos || []); } catch (_) { return false; }
 }
 /**
  * ¿Lo que sale va al `origin` del repo, el que nombra la suspensión? El pedido, sí; el empuje, si nombra `origin`, o si
@@ -3285,4 +3364,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { frenoDeLaLista, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

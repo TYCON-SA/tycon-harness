@@ -52,6 +52,8 @@ const { casaDeLaCuenta } = require('./real-home.js');
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
+// quién firma, la suspensión, la delegación y la firma de trámite se le preguntan al lugar único (rule-places.json)
+const WS = () => require('./who-signs.js');
 
 // lo que el dueño aprueba no vence por tiempo: un plazo sólo hacía perder clicks. Cada pedido y cada constancia valen
 // una sola vez, para el comando exacto que se aprobó. VENCE_MIN es el de las constancias de la terminal (owner-approvals.js)
@@ -360,14 +362,23 @@ function saleElCuadro({ arbol, pid = process.pid, casa, plataforma = process.pla
  * `shopt` en bash) es obligatorio, porque es el ancla que queda en lugar de la foto. El bloque propio puede ir con `\builtin`
  * delante, como lo lanza la extensión del editor: sin aceptarlo, el guion no reconoce la consola, el click del dueño se
  * gasta, y el freno no ve las consolas de fondo ni las de un agente.
+ * Antes del `eval` puede ir el bloque que protege `rm` (la extensión del editor 2.1.351, medida el 17/12): prueba y
+ * antepone al PATH la carpeta `rm-guard/<hash>` de la herramienta en la cuenta, siempre la misma en las tres apariciones.
+ * Sin poder leer dónde está esa carpeta (tycon-home.js `claudeDir`), ese bloque no se reconoce: la consola queda
+ * desconocida y el click no vale, como antes de medirlo.
  */
 function desenvolver(linea, casa) {
+  let deLaHerramienta = null;
+  try { deLaHerramienta = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).claudeDir(casa); } catch (_) { deLaHerramienta = null; }
+  const guardia = deLaHerramienta ? escRe(deLaHerramienta) + '/rm-guard/' : null;
   const re = new RegExp('^(?:/[\\w.+-]+)*/(?<consola>zsh|bash) -c (?:source ' + escRe(casa)
     + '/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && '
     + '(?:(?:\\\\builtin )?setopt(?: [A-Z_]+)+ 2>/dev/null \\|\\| true && )?'
     + '(?:(?:\\\\builtin )?shopt -u extglob 2>/dev/null \\|\\| true && )?'
     + '|-l (?:\\\\builtin )?(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && )'
     + "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*"
+    + (guardia === null ? '' : '(?:\\{ \\{ \\\\builtin test -x ' + guardia + '(?<guardia>[0-9a-f]{8,64})/rm && PATH="/bin:\\$\\{PATH-\\}" ' + guardia + '\\k<guardia>/rm -f >/dev/null'
+    + ' && \\\\builtin test -x /bin/sh && \\\\builtin export PATH=' + guardia + '\\k<guardia>"\\$\\{PATH:\\+:\\$PATH\\}" && \\\\builtin shopt -s checkhash; \\} 2>/dev/null \\|\\| :; \\} && )?')
     + "eval '(?<comando>[\\s\\S]*)'(?: < /dev/null)? && pwd -P >\\| (?:/private)?/tmp/claude-[0-9a-f]+-cwd$");
   const m = re.exec(String(linea || ''));
   if (!m) return null;
@@ -396,10 +407,14 @@ function consolaDesconocida(linea, casa) {
  * arranque (hook-failures-notice.js): FAILED CLOSED si un click no valió, FAILED OPEN si el freno no ve una consola. Sin
  * la línea de comando: puede llevar lo que la persona escribió.
  */
-function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now()) {
+function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now(), env = process.env) {
   try {
     const dir = stateDir(casa === undefined ? casaDeLaCuenta() : casa);
-    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date(ahora).toISOString()}] owner-window ${marca}: la herramienta cambió la forma de su consola y el arnés no la reconoce: ${efecto}. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`);
+    // la versión de la herramienta, si la dice: el aviso de arranque la nombra (hook-failures-notice.js)
+    let version = null;
+    try { version = require('./claude-versions.js').runningVersion(env); } catch (_) { version = null; }
+    const de = version ? ` (versión ${version})` : '';
+    fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date(ahora).toISOString()}] owner-window ${marca}: la herramienta cambió la forma de su consola${de} y el arnés no la reconoce: ${efecto}. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js)\n`);
   } catch (_) { /* sin registro tampoco */ }
 }
 
@@ -1439,7 +1454,7 @@ function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = 
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
  * las opciones. Sin forma canónica, del texto como se escribió. `{ pregunta, sello, opciones }` o `{ error }`.
  */
-function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo }) {
+function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corre = sesion, memo }) {
   const s = firmaDe(firma);
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
@@ -1459,7 +1474,9 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   // lee el comando entero con el lector del freno
   const palabrasDeLaFuente = palabras || (['escape:rojo-esperado-de-la-matriz', 'escape:cerrar-como-deuda'].includes(firma) ? canonica(comando) : null);
   // el cuadro dice el tope con la misma lectura que usa el freno para decidir
-  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa });
+  // `corre`, la sesión que corre el pedido (la de la ventana, o la que guarda la fila de la lista): con `--for-session` de
+  // sí misma, la lista se resuelve en su carpeta, como en el guion
+  let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa, sesion: corre });
   // una fuente que dice que no hay nada que firmar: sin cuadro, el pedido se niega
   if (partes && partes.error) return { error: partes.error };
   if (firma === 'runtime-waiver') {
@@ -2102,8 +2119,8 @@ const PRECHEQUEO_OK = 'tycon-sign-precheck: ok';
 // cerrar en deuda, el rojo esperado y apagar el modo autónomo sobre la ejecución de OTRA sesión no salen por trámite: la
 // firma de trámite no mira quién la pide, y cualquier sesión le apagaría el lazo a otra. Los pide la coordinadora por
 // delegación, o los firma el dueño. Liberar a una sesión frenada (write-after-release) también: el trámite no mira lo
-// que escribió el comando que no se pudo mirar
-const SIN_TRAMITE_PARA_OTRA = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous', 'write-after-release']);
+// que escribió el comando que no se pudo mirar. La lista vive en el lugar único de quién firma
+const { SIN_TRAMITE_PARA_OTRA } = require('./who-signs.js');
 // por dónde llegó la aprobación que el freno va a gastar (`click` o `mensaje`), para el chequeo previo; vacía sin aprobación
 const PRECHEQUEO_VIA = 'TYCON_SIGN_PRECHECK_VIA';
 // las firmas de guion con requisitos propios; el carril y las firmas sobre un archivo no comprueban nada antes de firmar
@@ -2129,9 +2146,10 @@ const CON_PRECHEQUEO = new Set(['extra-round', 'save', 'atdd-skip', 'plan-approv
 // la sesión los agregaría después del click, el cuadro cambiaría y la firma vencería. El camino corto también: sin
 // «datos», con una lista inválida o un cupo menor que lo tocado, `adhoc set` lo niega después del click. Cerrar una
 // ejecución reemplazada por una partición: con la bandera mal puesta, el guion la niega igual. La exención de la prueba
-// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256)
+// en vivo también: con criterios sin correr, el guion la niega después del click (T-1256). El salteo del pase adversarial
+// también: pedido con una historia que no tiene su muestra anotada, el guion lo niega después del click (T-1526)
 const CHEQUEO_ANTES_DEL_CUADRO = new Set(['designation-set', 'designation-withdraw', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno', SOBRE_CUPO, 'extra-round',
-  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver']);
+  'adhoc-lane', LOST_RUN_PARTICION, 'escape:no-mutation', 'autonomy-resume', 'runtime-waiver', 'adversarial-skip']);
 // lo que espera el chequeo: el ok de guardar corre además los controles del commit de cada repo, con su propio plazo de
 // 210 s (lib/save-ok.js)
 // la exención de los criterios calcula la matriz entera, y con la máquina cargada pasa los 12 s del resto: sin respuesta,
@@ -2260,13 +2278,9 @@ function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, t
  * trabajo de esa sesión (su transcripción), o null si no se sabe (el guion lo niega igual); si no, `cwd`, la del evento.
  */
 function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
-  // `--repo <carpeta>` manda, como en marker.js: la lista va relativa a ella (@story-8.319)
-  const r = (palabras || []).indexOf('--repo');
-  if (r >= 0 && palabras[r + 1]) return path.resolve(cwd || process.cwd(), palabras[r + 1]);
-  const i = (palabras || []).indexOf('--for-session');
-  const pedida = i >= 0 ? palabras[i + 1] : null;
-  if (!pedida || pedida === sesion) return cwd;
-  return require(path.join(LIB, 'adhoc-list.js')).carpetaDeLaSesion({ casa: casa || casaDeLaCuenta(), sesion: pedida });
+  // la misma función que el guion y el cuadro de la firma: la lista se resuelve en la misma carpeta en los tres
+  const r = require(path.join(LIB, 'adhoc-list.js')).carpetaDeLaLista({ palabras, cwd, casa: casa || casaDeLaCuenta(), sesion });
+  return r.carpeta || null;
 }
 
 /**
@@ -2276,8 +2290,12 @@ function carpetaDelPedido({ palabras, cwd, casa, sesion }) {
  */
 function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cwd = null, { soloRiesgoBajo = false, sobreCupo = false, porDelegacion = false } = {}) {
   if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set') return null;
+  // cada negativa pasa por `negativaDelegada` (adhoc-list.js), que dice cuáles levanta el modo suspendido del perfil y
+  // cuáles siguen del dueño: la misma lista que mira el guion (marker-adhoc.js), así lo que se le ofrece a la coordinadora
+  // no lo niega el guion (T-1287, T-1567)
+  const L = require(path.join(LIB, 'adhoc-list.js'));
   // lo que no se pudo leer no se midió: sin saber si es de riesgo alto, lo abre una persona (T-852)
-  const sinMedir = (porQue) => `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`;
+  const sinMedir = (porQue) => L.negativaDelegada('no-pude-saber', `no pude leer el camino corto que se pide${porQue ? ` (${porQue})` : ''}, y sin saber si es de riesgo alto lo abre una persona`);
   let pedido;
   // con banderas (la forma de la terminal) se lee con el mismo lector que marker.js
   if (String(palabras[3] || '').startsWith('--')) {
@@ -2293,31 +2311,35 @@ function pasaDelCupoDelegado(palabras, tope = topesDelCaminoCorto().delegado, cw
   if (pedido.maxFiles !== undefined && !(typeof pedido.maxFiles === 'number' && Number.isInteger(pedido.maxFiles))) return sinMedir('el tope de archivos no es un número entero');
   // pasar el tope (`adhoc-lane:sobre-cupo`) es su propia firma, que el perfil puede delegar: el tope no la niega, el
   // riesgo y la lista sí, como en `adhoc set` (T-1287)
-  if (!sobreCupo && Number(pedido.maxFiles) > tope) return `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`;
-  const L = require(path.join(LIB, 'adhoc-list.js'));
+  if (!sobreCupo && Number(pedido.maxFiles) > tope) return L.negativaDelegada('tope-delegado', `pedir ${Number(pedido.maxFiles)} archivos supera los ${tope} archivos que se abren sin una persona`);
   // sin lista no se abre: `adhoc set` la niega igual, y sin una persona no se delega un pedido que se va a negar
   if (!Array.isArray(pedido.allowedFiles) || !pedido.allowedFiles.length) return 'falta la lista de archivos ("allowedFiles"): sin ella el camino corto no se abre';
-  // la lista: su código cuenta como el cupo pedido, y el motivo con varios temas o vago no se abre sin una persona
+  // la lista: su código cuenta como el cupo pedido
   const codigo = Array.isArray(pedido.allowedFiles) ? pedido.allowedFiles.filter((f) => typeof f === 'string' && L.esCodigoRel(f, { cwd })).length : 0;
-  if (!sobreCupo && codigo > tope) return `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`;
-  // una ruta de riesgo alto en la lista: sin una persona no se abre. Sin la carpeta del pedido (una sesión pedida cuya
-  // carpeta no se sabe) el riesgo no se midió, y en el freno no hay otra red: lo abre una persona
+  if (!sobreCupo && codigo > tope) return L.negativaDelegada('tope-delegado', `la lista nombra ${codigo} archivos de código y sin una persona se abren hasta ${tope}`);
+  // sin la carpeta del pedido (una sesión pedida cuya carpeta no se sabe) el riesgo no se midió, y en el freno no hay
+  // otra red: lo abre una persona
   if (!cwd) return sinMedir('sin la carpeta del pedido no sé de qué repo es la lista');
   const n = L.normalizar(pedido.allowedFiles, { cwd });
   if (!n || !n.lista) return sinMedir(`no pude normalizar la lista${n && n.problema ? `: ${n.problema}` : ''}`);
   // con lo que la rama ya cambió, la misma medida que `adhoc set` y el freno de guardar (T-1279)
   const conLaRama = L.riesgoConLaRama(n.lista, { ciRojo: pedido.ciRojo !== undefined && pedido.ciRojo !== null && pedido.ciRojo !== false });
   const riesgo = conLaRama.riesgo;
-  // con el modo suspendido del perfil, el riesgo alto de los controles o del instalador lo abre la coordinadora por
-  // delegación: la misma medida que `adhoc set`, para que lo que se le ofrece no lo niegue el guion (T-1287)
-  const suspendido = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
-  if (riesgo && !suspendido) return `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`;
-  // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
-  if (soloRiesgoBajo && !suspendido) {
-    const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
-    if (c.nivel !== 'bajo') return `la coordinadora abre por su cuenta sólo un camino corto de riesgo bajo (pruebas, documentación o guiones del arnés, sin cambio de datos), y éste no lo es: ${c.motivo}. Lo abre una persona`;
+  // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto, con las reglas que cubre; lo demás,
+  // con que rija en los repos de la lista
+  const suspendidoElRiesgo = porDelegacion && riesgo ? L.suspensionCubreLaLista(conLaRama.lista, riesgo) : null;
+  const suspendida = porDelegacion ? L.suspensionRigeEnLaLista(conLaRama.lista) : null;
+  if (riesgo) {
+    const r = L.negativaDelegada('riesgo-alto', `la lista nombra una ruta de ${L.textoDelRiesgo(riesgo, { cwd })}: un camino corto de riesgo alto lo abre una persona`, { suspendida: suspendidoElRiesgo });
+    if (r) return r;
   }
-  return L.sinUnaPersona({ reason: pedido.reason });
+  // de fábrica, la coordinadora abre sólo el de riesgo bajo: lo clasifica la máquina con la lista y los datos (T-1026)
+  if (soloRiesgoBajo) {
+    const c = L.clasificarCarril({ lista: n.lista, datos: pedido.datos, cwd, riesgo: () => null });
+    const f = L.negativaDelegada('de-fabrica', L.negativaDeFabrica({ via: 'delegacion', clasificacion: c, deFabrica: true }), { suspendida: suspendidoElRiesgo || suspendida });
+    if (f) return f;
+  }
+  return L.negativaDelegada('motivo', L.sinUnaPersona({ reason: pedido.reason }), { suspendida });
 }
 
 /**
@@ -2431,15 +2453,15 @@ function consumirRojoPropio({ dir, sesion, argv = process.argv.slice(1), cwd = p
 function rojoPropio({ pedidas, comando, can, casa, env }) {
   if (pedidas.length !== 1 || pedidas[0] !== CI_ROJO || !can || can.id !== CI_ROJO) return false;
   if (VARIABLES_DE_SESION.test(comando) || can.palabras.some((w) => w === '--for-session' || w === '--terminal' || /^--(for-session|terminal)=/.test(w))) return false;
-  return !require('./delegated-signing.js').soloDelDueno(CI_ROJO, { home: casa, env });
+  return !WS().delegacion.soloDelDueno(CI_ROJO, { home: casa, env });
 }
 
 /**
  * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Sin poder leerlo,
- * sí para las dos de los controles: así no se dan sin una persona.
+ * sí: así ninguna se da sin una persona (una lista de repuesto se queda vieja y deja afuera las que la CI pide hoy).
  */
 function pideCuadroDe(pendientes) {
-  try { return pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { return pendientes.length === 1 && [REFIRMA, 'control-change'].includes(pendientes[0]); }
+  try { return pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { return pendientes.length === 1; }
 }
 
 /**
@@ -2453,7 +2475,7 @@ function pideCuadroDe(pendientes) {
  * la de la sesión que trabaja: la propia, o la de destino).
  */
 function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, casa, palabras = null, cwd = null, topes = null, delegacion, enWindows = false, repo } = {}) {
-  if (delegacion === undefined) delegacion = (o) => require('./delegated-signing.js').delegaSinVentana(o);
+  if (delegacion === undefined) delegacion = (o) => WS().delegacion.delegaSinVentana(o);
   // en Windows no se delega: sólo firman el click y el «aprobado»
   // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; se delega sólo si es una excepción de
   // trámite que el perfil nombra (pasar el tope del camino corto), pedida por la coordinadora para otra sesión
@@ -2475,7 +2497,7 @@ function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, ca
     } catch (_) { repoDelPedido = null; }
   }
   let suspendido = false;
-  try { const SUS = require('./suspension.js'); suspendido = SUS.rigeEn(SUS.delPerfil({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
+  try { const M = WS().modo; suspendido = M.rigeEn(M.suspension({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
   const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadroDe(pendientes);
   if (!enWindows && clickDelegable) {
     const estado = stateDir(casa);
@@ -2483,7 +2505,7 @@ function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, ca
     if (rs.every((r) => r && r.ok)) delegada = rs[0];
     // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
     // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !require('./delegated-signing.js').callarSinCoordinadora(r) && r.motivo)
+    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !WS().delegacion.callarSinCoordinadora(r) && r.motivo)
       .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
   }
   // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
@@ -2625,7 +2647,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let pendientes = pedidas;
   // la firma de trámite la da el arnés solo (automatic-signing.js): un guion sin escapes, o un escape sin guion
   const deTramite = (ids) => {
-    try { return (tramite || require('./automatic-signing.js').todasDeTramite)(ids, { home: casa }); } catch (e) { return { ok: false, motivo: `no pude leer qué firmas son de trámite (${e.message})` }; }
+    try { return (tramite || WS().tramite.todas)(ids, { home: casa }); } catch (e) { return { ok: false, motivo: `no pude leer qué firmas son de trámite (${e.message})` }; }
   };
   // un solo escape: la constancia del freno de seguridad es una por comando, y un segundo quedaría sin la suya
   let automatica = (guion && !escapes.length) || (!guion && escapes.length === 1) ? deTramite(pendientes) : { ok: false, motivo: null };
@@ -2771,7 +2793,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const pideParaSi = Boolean(guion) && pendientes.length === 1 && pendientes[0] === firmaGuion && !escapes.length && destino === sesion
     && forSessionDe(can && can.palabras) === null && !enWindows && !soloClick && !clickDelDueno && !delegada && !pideCuadro;
   if (pideParaSi) {
-    const DR = require('./delegation-routing.js');
+    const DR = WS().delegacion.desvio();
     let d;
     try { d = DR.delegable({ firma: firmaGuion, destino, casa, palabras: can.palabras, cwd: evento.cwd || null, delegacion, plataforma, ...(lista || {}) }); } catch (e) { d = { ok: false, motivo: `no pude consultar el desvío (${e.message})` }; }
     if (d.ok && !/^[\w-]{1,80}$/.test(String(evento.tool_use_id == null ? '' : evento.tool_use_id))) d = { ok: false, motivo: 'el evento no dice qué pedido es: sin eso la coordinadora no lo puede comprobar' };
@@ -2965,7 +2987,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // la delegación que cierra un renglón desviado a la coordinadora lo dice en el registro común (`routed`)
   let routed = false;
   if (guion && delegada) {
-    try { routed = Boolean(require('./delegation-routing.js').renglonDesviado({ casa, key: require('./signature-list.js').claveDe(firmaGuion, destino, can.palabras, { cwd: evento.cwd || null, casa }), ahora, ...(lista || {}) })); } catch (e) {
+    try { routed = Boolean(WS().delegacion.desvio().renglonDesviado({ casa, key: require('./signature-list.js').claveDe(firmaGuion, destino, can.palabras, { cwd: evento.cwd || null, casa }), ahora, ...(lista || {}) })); } catch (e) {
       try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date(ahora).toISOString()}] owner-window: no pude saber si la delegación cierra un renglón desviado (${e.message}): queda sin routed\n`); } catch (_) { /* sin registro tampoco */ }
     }
   }
@@ -3232,7 +3254,7 @@ function firmar({ firma, via, sesion = null, destino = null, resumen = '', key =
   }
   // por la revisión que lanzó la propia sesión (sin coordinadora): firma la revisión, no una coordinadora
   const propia = via === 'revision' && sesion && sesion === destino;
-  let quien = via === 'automatica' ? require('./automatic-signing.js').FIRMANTE : via === 'delegacion' ? `coordinadora (sesión ${sesion})` : propia ? `revisión automática (sesión ${sesion})`
+  let quien = via === 'automatica' ? WS().tramite.FIRMANTE : via === 'delegacion' ? `coordinadora (sesión ${sesion})` : propia ? `revisión automática (sesión ${sesion})`
     : via === 'revision' ? `coordinadora (sesión ${sesion}), vía revisión automática`
     : via === 'avisado' ? `sesión ${sesion}, en una pestaña sin permisos (hecho y avisado)` : persona;
   if (quien === undefined) { try { quien = os.userInfo().username; } catch (_) { quien = null; } }
@@ -3695,7 +3717,7 @@ function exigir({ firma, argv = process.argv.slice(1), resumen = '', pid = proce
   // la firma de trámite avisa en una línea, y el guion la trata como la delegación: lo que sale sin persona pasa por sus
   // controles más estrictos (el cupo del camino corto, el riesgo de cada ruta). `automatica` dice que no firmó nadie
   if (automatica) {
-    (avisarSinAprobacion || ((t) => process.stderr.write(t)))(`${require('./automatic-signing.js').aviso({ firma, destino: v.registro.destino, que })}\n`);
+    (avisarSinAprobacion || ((t) => process.stderr.write(t)))(`${WS().tramite.aviso({ firma, destino: v.registro.destino, que })}\n`);
     return { codigo: 0, via: 'delegacion', automatica: true, destino: v.registro.destino, sesion: v.registro.sesion, registro: v.registro };
   }
   // `firmada`: sólo cuando no es la que se pidió (la refirma que se firmó como el cambio de control que aprobó el dueño)
@@ -3745,7 +3767,7 @@ function fijarDestino({ r, propia, necesitaMarcador = false, leerMarcador, casa,
  */
 function coordinadoraVivaDe(casa) {
   const L = require('./signature-list.js');
-  const dir = require('./delegated-signing.js').accountPaths(casa).state;
+  const dir = WS().delegacion.accountPaths(casa).state;
   const W = require(path.join(LIB, 'critical-waivers.js'));
   const d = W.designacionVigente({ dir });
   if (d && d.error) return { error: `no pude leer la designación de la coordinadora (${d.error})` };
@@ -3760,7 +3782,7 @@ function coordinadoraVivaDe(casa) {
 }
 
 function quienFirmo({ via, sesion, automatica } = {}, persona) {
-  if (automatica) return { tipo: 'automatica', quien: require('./automatic-signing.js').FIRMANTE, via: 'firma de trámite · arnés' };
+  if (automatica) return { tipo: 'automatica', quien: WS().tramite.FIRMANTE, via: 'firma de trámite · arnés' };
   if (via === 'delegacion') return { tipo: 'automatica', quien: `coordinadora (sesión ${sesion})`, delegacion: persona, via: 'delegada · coordinadora' };
   if (via === 'revision') return { tipo: 'automatica', quien: `coordinadora (sesión ${sesion}), vía revisión automática`, delegacion: persona, via: 'revisión automática · coordinadora' };
   if (via === 'avisado') return { tipo: 'automatica', quien: `sesión ${sesion}, en una pestaña sin permisos`, delegacion: persona, via: 'hecho y avisado' };

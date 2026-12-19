@@ -39,24 +39,21 @@ let installedRootsMemo = null;
 /**
  * El modo suspendido del perfil (scripts/lib/suspension.js) para lo que escribe un carril delegado en `abs`: `{ hasta,
  * instalador }` si rige en su repo y cubre su riesgo (los controles o el instalador, sin producción), o null. `instalador`
- * dice si el archivo es del instalador: lo sensible de él (la lista de ganchos) también lo escribe el delegado. Nunca tira.
+ * dice si el archivo es del instalador. Lo sensible que escribe el delegado lo decide adhoc-list.js
+ * `sensibleFueraDeLaSuspension`, la misma regla con la que se abre el carril y se guarda (T-1609). Nunca tira.
  */
 function suspensionDelCarrilDelegado(abs, repoRoot, riesgo) {
   if (!repoRoot) return null;
   try {
-    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+    const S = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).modo;
     const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
     const regla = riesgo && riesgo.value ? riesgo.rule : 'porton-instalador-migracion';
     const instalador = require('./risk-paths.js').RE_PORTON.test(rel);
     if (!(riesgo && riesgo.value) && !instalador) return null;
     if (!S.cubreElRiesgo(regla, [rel])) return null;
-    const susp = S.delPerfil();
+    const susp = S.suspension();
     return susp.activa && S.rigeEn(susp, repoRoot) ? { hasta: susp.hasta, instalador } : null;
   } catch (_) { return null; }
-}
-/** Lo sensible del arnés (save-ok.js) sin el instalador: con el modo suspendido, el delegado escribe la lista de ganchos. */
-function sinElInstalador(rel) {
-  return !require('./risk-paths.js').RE_PORTON.test(rel) && require('./save-ok.js').esSensible(rel);
 }
 
 function defaultInstalledRoots() {
@@ -210,7 +207,8 @@ function anotarPaseLanzado(stateDir, sessionId, huella, ahora = new Date().toISO
   if (!a) return null;
   if (a.paseLanzado && a.paseLanzado.huella === huella) return a.paseLanzado;
   const paseLanzado = { huella, at: ahora };
-  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado });
+  // lanzar el pase renueva el carril, como editar uno de sus archivos (T-1562)
+  writeAdhoc(stateDir, sessionId, { ...a, paseLanzado, lastTouch: ahora });
   return paseLanzado;
 }
 
@@ -1190,7 +1188,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
         riesgoAlto = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` };
       }
       // con el modo suspendido del perfil en el repo, el riesgo alto de los controles o del instalador lo escribe también
-      // el carril delegado, y lo sensible del instalador (la lista de ganchos) también
+      // el carril delegado, y lo sensible que la suspensión cubre también (adhoc-list.js `sensibleFueraDeLaSuspension`)
       suspendido = suspensionDelCarrilDelegado(abs, adhocRepoRoot, riesgoAlto);
       if (suspendido && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
     }
@@ -1228,7 +1226,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, ...(suspendido && suspendido.instalador ? { sensitiveCheck: sinElInstalador } : {}),
+    extraActionStop, controlGrave, ...(suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;

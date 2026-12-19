@@ -72,31 +72,22 @@ function globMatch(file, pattern) {
 }
 
 /**
- * Los archivos que declara la story en `files_to_create` y `files_to_modify`, leídos del frontmatter. Acepta la lista
- * en renglones (`- ruta  # comentario`), la lista en línea (`[a, b]`) y un comentario después de la clave: el lector
- * general del pipeline se salteaba las dos últimas y una story con código saldría liviana.
+ * Los archivos que declara la story en `files_to_create` y `files_to_modify`, leídos del frontmatter con la función
+ * común: la lista con sangría, al margen o en línea, con o sin comentario después de la clave. Un texto suelto después
+ * de la clave (`files_to_modify: a.js`) no es una lista, pero acá cuenta como un archivo: una story con código no sale
+ * liviana por estar mal escrita. Van en el orden en que las dos claves aparecen.
  */
 function declaredFiles(content) {
-  const m = String(content || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) return [];
+  const FL = require('./frontmatter-list.js');
+  const fm = FL.frontmatterOf(content);
+  if (fm === null) return [];
   const out = [];
-  let inList = false;
-  for (const line of m[1].split(/\r?\n/)) {
-    const key = line.match(/^(files_to_create|files_to_modify)\s*:\s*(.*)$/);
-    if (key) {
-      const rest = key[2].replace(/\s+#.*$/, '').replace(/^#.*$/, '').trim();
-      inList = !rest;
-      if (rest.startsWith('[')) {
-        out.push(...rest.replace(/^\[|\]$/g, '').split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean));
-      } else if (rest) out.push(rest.replace(/^["']|["']$/g, ''));
-      continue;
-    }
-    // la lista puede ir con sangría o pegada al margen (`- ruta` debajo de la clave); un comentario o un renglón
-    // vacío en el medio no la corta
-    if (inList && /^\s*(#.*)?$/.test(line)) continue;
-    const item = inList && line.match(/^\s*-\s+(.*)$/);
-    if (!item && /^\S/.test(line)) { inList = false; continue; }
-    if (item) out.push(item[1].replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, ''));
+  const claves = ['files_to_create', 'files_to_modify']
+    .map((clave) => ({ clave, en: fm.search(new RegExp(`^${clave}\\s*:`, 'm')) }))
+    .filter((c) => c.en >= 0)
+    .sort((a, b) => a.en - b.en);
+  for (const { clave } of claves) {
+    out.push(...FL.declaredPathsIn(fm, clave));
   }
   return out.filter(Boolean);
 }

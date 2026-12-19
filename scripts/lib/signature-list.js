@@ -674,7 +674,8 @@ function textoDeHuerfanos(huerfanos) {
  */
 function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
   // el cambio de origin no es un guion: el freno arma su cuadro sin palabras, y el sello tiene que ser el mismo (T-546)
-  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
+  // `corre`: la sesión que corrió el pedido, la que tenía la ventana del freno; la lista del camino corto se resuelve con ella
+  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino, corre: f.sesion || f.destino });
 }
 
 /**
@@ -771,7 +772,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   const saltados = [];
   const sale = (o) => ({ faltaRepetir, problemas, saltados, huerfanos, ...o });
   // lo desviado a la coordinadora (delegation-routing.js): suyo mientras ella viva y no pase el plazo; después, del dueño
-  const DR = require('./delegation-routing.js');
+  const DR = require('./who-signs.js').delegacion.desvio();
   const plazo = firmas.some((f) => f.delegable) ? DR.plazoMs({ casa, arnes, env }) : 0;
   const viva = plazo ? coordinadoraViva(casa, s) : null;
 
@@ -908,13 +909,13 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
     const can = ow().canonicaDe(listo || f.comando);
     let cwdCoord = null;
     try { cwdCoord = (sesiones(casa).mapa.get(sesion) || {}).cwd || null; } catch (_) { cwdCoord = null; }
-    const base = (delegacion || ((o) => require('./delegated-signing.js').delegaSinVentana(o)));
+    const base = (delegacion || ((o) => require('./who-signs.js').delegacion.delegaSinVentana(o)));
     const conPerfil = (o) => base({ ...o, ...(arnes ? { arnes } : {}), ...(env ? { env } : {}) });
     d = ow().delegacionDelFreno({ pendientes: [f.firma], firmaGuion: f.firma, sesion, destino: f.destino, casa, palabras: can ? can.palabras : null, cwd: cwdCoord, delegacion: conPerfil, enWindows: plataforma === 'win32' }).delegada;
   } catch (_) { d = null; }
   // el plan de una historia delicada, o el camino corto que el freno no deja abrir por delegación (T-813), lo da una
   // persona aunque el perfil lo delegue: le llega su cuadro, como siempre
-  if (d && d.ok && require('./delegation-routing.js').deUnaPersona({ firma: f.firma, casa, destino: f.destino, palabras: ow().canonica(f.comando), cwd: f.cwd || null, soloRiesgoBajo: !!d.soloRiesgoBajo })) d = null;
+  if (d && d.ok && require('./who-signs.js').delegacion.desvio().deUnaPersona({ firma: f.firma, casa, destino: f.destino, palabras: ow().canonica(f.comando), cwd: f.cwd || null, soloRiesgoBajo: !!d.soloRiesgoBajo })) d = null;
   if (d && d.ok && s.otherSession === 'yes') {
     // el comando va entero y listo, en su propio renglón al final: cortado, la coordinadora lo rearmaba a mano y podía
     // perder una parte (el `--repo` de otra copia), y el cuadro y la repetición de la sesión eran de dos pedidos (T-879)

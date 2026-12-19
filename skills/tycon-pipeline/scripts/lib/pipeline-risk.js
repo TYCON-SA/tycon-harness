@@ -9,28 +9,12 @@
 const { estadoPipeline, companionLib, deepReviewConfig, esLaStoryDelMarcador, fs, matchGlob, parseFrontmatterPipeline, path, readSessionMarker, readText } = require('./pipeline-shared.js');
 
 // ── Frontmatter helpers para next/start/risk-class ───────────────────────────
-// parseFrontmatterPipeline (más abajo) es single-line; esto extrae LISTAS yaml
-// (`files_to_modify:` seguido de `  - path`) del frontmatter.
+// parseFrontmatterPipeline (más abajo) es single-line; esto da las LISTAS del frontmatter (`files_to_modify`,
+// `files_to_create`). Las lee la función común, igual escritas con sangría, al margen o en línea: con un lector propio
+// que entendía sólo la primera, una historia escrita de las otras dos se clasificaba sin sus archivos.
+const { declaredPaths } = require('./frontmatter-list.js');
 function parseFrontmatterList(content, key) {
-  const m = (content || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) return [];
-  const lines = m[1].split(/\r?\n/);
-  const out = [];
-  let inKey = false;
-  let keyIndent = 0;
-  for (const line of lines) {
-    const indent = line.length - line.trimStart().length;
-    if (!inKey) {
-      const km = line.match(new RegExp(`^(\\s*)${key}\\s*:\\s*$`));
-      if (km) { inKey = true; keyIndent = km[1].length; }
-      continue;
-    }
-    if (line.trim() === '') continue;
-    if (indent <= keyIndent) break;
-    const im = line.match(/^\s*-\s*(.+?)\s*$/);
-    if (im) out.push(im[1].replace(/^["']|["']$/g, ''));
-  }
-  return out;
+  return declaredPaths(content, key);
 }
 
 // ── pipeline.js risk-class ───

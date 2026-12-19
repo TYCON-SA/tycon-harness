@@ -132,6 +132,18 @@ _(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
 
 **Where it is tested:** `scripts/tests/command-corpus.test.js`, `command-replay.test.js`
 
+## scripts/tests/fixtures/shell-corpus.jsonl
+
+_(scripts/tests/fixtures/shell-corpus.jsonl + scripts/tests/fixtures/shell-readers.json + scripts/tests/lib/shell-readers.js)_
+
+**What it is:** The shared corpus of the command readers: about 400 commands with their correct split, Windows paths included. Each reader splits it with its own code, and the test requires a match, an «unreadable», or a difference listed in the exceptions with its reason. The corpus is also compared with `shfmt`, which only the CI installs (Linux and Windows).
+
+**Why it exists:** A reading fix in one brake did not reach the others: the corpus merges the expected truth, not the code.
+
+**Who uses it:** Whoever fixes or moves a reader: adds the command and the test says which readers differ.
+
+**Where it is tested:** `scripts/tests/shell-readers-differential.test.js`
+
 ## scripts/metrics/sdlc-stage-metrics.js
 
 _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_

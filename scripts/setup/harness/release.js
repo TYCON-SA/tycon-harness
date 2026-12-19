@@ -2183,6 +2183,10 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   const bv = bmadVariant(ctx, c, d.dir, { log });
   tp.notes.push(...bv.notes);
   const before = src.version;
+  // la salud y la vuelta atrás que juzgan el cambio son las de la versión que estaba (la que se sabe sana), cargadas
+  // ANTES del cambio: después, el `require` por ruta de harness.js carga las que trae la versión nueva, que se juzgaría
+  // sola (T-1529). Un programa sin la precarga deja la salud de antes: la carga perezosa
+  const rec = typeof H.preloadRecovery === 'function' ? H.preloadRecovery(log) : {};
   const snap = snapshot && snapshot.created ? snapshot : H.takeSnapshot(ctx, own.harness, { reason: 'update', from: before, to: `harness@${sha7(t.commit)}`, log, force: true, state });
   const sw = swap(ctx, { incomingDir: d.dir, version: t.version, log });
   if (!sw.ok) {
@@ -2227,7 +2231,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
       const again = H.runApplier(ctx, own.harness, { log, snapshotDir: snap && snap.dir });
       // el informe deja afuera los hooks que el juez no entiende: se quita sólo lo que el aplicador declaró informar
       const declared = typeof H.applierReportEnv === 'function' ? H.applierReportEnv(log) : null;
-      const q = again && again.ok ? require('./rollback.js').dropUnreported(state, again, { home: ctx.home, env: ctx.env, tree: own.harness, log, version: previousSrc.version, declared }) : null;
+      const q = again && again.ok ? (rec.rollback || require('./rollback.js')).dropUnreported(state, again, { home: ctx.home, env: ctx.env, tree: own.harness, log, version: previousSrc.version, declared }) : null;
       if (log && !q) log(`update: el aplicador de ${previousSrc.version} no salió bien en la vuelta: no quité lo que agregó ${t.version}`);
       if (log && q && !q.ok) log(`update: la vuelta no pudo quitar lo que agregó ${t.version}: ${q.lines.join(' · ')}`);
     }
@@ -2237,7 +2241,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   H.recordPieces(ctx, state, a.report, a.shared);
   state.failed = { commit: t.version, sources: { harness: t.commit }, at: nowIso(), log: S.paths(ctx.home).log, reason: 'interrupted', pending: 'health' };
   try { S.write(ctx.home, state); } catch (e) { if (e && e.code === 'TYCON_LOCK_LOST') throw e; if (log) log(`update: no pude grabar el estado antes de la salud (${e.message})`); }
-  const h = H.runHealth(ctx, state, { report: a.report, applierOut: a.out, log });
+  const h = H.runHealth(ctx, state, { report: a.report, applierOut: a.out, log, health: rec.health || null });
   if (!h.ok) return fail(h.failures.length ? h.failures : ['la salud no pasó'], 'health');
   state.failed = null;
   state.version.installed_at = nowIso();
@@ -2430,6 +2434,10 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
       log(`startup: salud pendiente: ${notice}`);
     }
   }
+  // la copia fija con la lista de esta versión: la armó el programa de la anterior, con la suya (T-1530)
+  try {
+    if (typeof H.catchUpFixedCopy === 'function' && H.catchUpFixedCopy(ctx, state, { tree: own.harness, version: state.version && state.version.number, log: (l) => log(`startup: ${l}`) })) S.write(ctx.home, state);
+  } catch (e) { if (e && e.code === 'TYCON_LOCK_LOST') throw e; log(`startup: no pude poner al día la copia fija: ${e.message}`); }
   // engram, sólo con la integración prendida (como en un clon)
   // si la memoria del equipo no entró, la persona lo lee en la línea del arranque (no sólo en el registro); se suma al
   // final, así no lo pisa lo que diga la actualización

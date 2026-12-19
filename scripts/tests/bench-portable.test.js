@@ -17,7 +17,9 @@
  *   · el marcador de `live-fire.js` es un guion de Node, no un `.sh`;
  *   · las tres formas de una ruta de Windows, y que `missing-path-notice.js` no le pide la carpeta de usuario a la
  *     variable `HOME` (con un testigo sobre el entorno del proceso, no leyendo el fuente);
- *   · un caso que no se pudo medir vuelve «no medido», y el auditor de vacuidad no lo cuenta como «prueba algo».
+ *   · un caso que no se pudo medir vuelve «no medido», y el auditor de vacuidad no lo cuenta como «prueba algo»;
+ *   · fuera de Windows el gancho no cuelga de quien corre el banco (la ventana de permiso mira los procesos de arriba, y
+ *     la CI no tiene una sesión arriba), y el corte por tiempo lo mata con sus hijos.
  *
  * La plataforma se inyecta por parámetro (`ctx.platform`): no se toca `process.platform`. No usa bash para armar
  * nada; el bash que lanza es el que el propio banco encuentra. En un Windows de verdad no inyecta: mide el real.
@@ -461,6 +463,154 @@ test('T19d3 Bench_Portable_KnownGaps — en Windows un rojo declarado en known-g
   assert.match('stdout no matchea /huérfanos cerrados \\(pids: [0-9]+/', realGap('mata-de-verdad'));
 });
 
+// 🔴 Falla con: un caso que en la Windows de la CI falla en unas ejecuciones y pasa en otras pone en rojo la cola en
+// los dos sentidos: declarado y en verde es «un hueco que ya no se reproduce»; sin declarar y en rojo, un rojo nuevo
+// (17/12: dos casos del gancho de empujes sacaron de la cola a tres pedidos que no lo tocaban).
+test('Bench_HuecoIntermitente_NoPoneRojoNiVerdeNiRojo @fix-T-1520 — un hueco intermitente vale cuando falla y cuando pasa, y dice lo que el caso escribió', () => {
+  const cases = tempDir('tycon-bench-flaky-cases-');
+  const hooks = hookFiles();
+  const noisy = path.join(hooks.dir, 'noisy.js');
+  fs.writeFileSync(noisy, "require('fs').readFileSync(0); console.error('bash.exe: warning:\\n  algo que nadie esperaba');\n");
+  fs.writeFileSync(path.join(cases, '01-toy.json'), JSON.stringify({ hooks: [
+    { hook: 'noisy', script: noisy, event: 'PreToolUse', cases: [
+      { id: 'should-be-quiet', type: 'must-stay-quiet', stdin: {}, expect: { exit: 0, stderr_not_re: ['.'] } }] },
+    { hook: 'probe', script: hooks.probe, event: 'PreToolUse', cases: [
+      { id: 'green-this-time', type: 'must-emit', stdin: {}, expect: { stdout_re: ['HOME-IS-LAB'] } }] },
+  ] }));
+  const out = tempDir('tycon-bench-flaky-out-');
+  const gaps = path.join(out, 'known-gaps.json');
+  const report = path.join(out, 'report.json');
+  const write = (list) => fs.writeFileSync(gaps, JSON.stringify({ baseline: null, gaps: list }));
+  const w = injectedWindows();
+  // la hora del banco va fija: el vencimiento de la marca se mide contra ella y no contra el reloj de la máquina
+  const NOW = Date.UTC(2026, 11, 17, 12);
+  const ctxSource = w.ctx ? `{ platform: 'win32', env: Object.assign({}, process.env, { ${JSON.stringify(ENV_VAR)}: ${JSON.stringify(w.witness)} }), exists: () => true, now: ${NOW} }` : `{ now: ${NOW} }`;
+  const run = () => spawnSync(process.execPath, ['-e',
+    `process.argv.push('-', '--json', ${JSON.stringify(report)}); const r = require(${JSON.stringify(RUNNER)}); process.exitCode = r.main(${ctxSource});`],
+  { encoding: 'utf8', env: { ...process.env, TYCON_BENCH_CASES_DIR: cases, TYCON_BENCH_KNOWN_GAPS: gaps } });
+  const gap = (id, extra) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'T-1520', note: 'a veces escribe en stderr y debía callar', match: '^(stderr matchea .* y no debía)$', ...extra });
+  const FLAKY = { intermittent: true, until: '2027-01-16' };
+
+  // 1 · los dos declarados como intermitentes: uno falla por su motivo y el otro pasa. El banco sale verde.
+  write([gap('noisy.js::should-be-quiet', FLAKY), gap('probe.js::green-this-time', FLAKY)]);
+  let r = run();
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /🟠 \[claude\] noisy\.js::should-be-quiet — ROJO CONOCIDO \(lo cierra T-1520/);
+  assert.match(r.stdout, /🟡 HUECO INTERMITENTE: probe\.js::green-this-time \(lo cierra T-1520\) salió verde esta vez/);
+  assert.doesNotMatch(r.stdout, /HUECO QUE YA NO SE REPRODUCE|POR VENCER|VENCIDO/);
+  let j = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepStrictEqual([j.failed, j.knownGaps, j.staleGaps], [0, 1, 0]);
+  // lo que escribió el caso que debía callar va al registro y al reporte, y el motivo queda igual
+  const caso = j.results['noisy.js::should-be-quiet'].tools.claude;
+  assert.deepStrictEqual(caso.failures, ['stderr matchea /./ y no debía']);
+  assert.deepStrictEqual(caso.muestra, { stderr: 'bash.exe: warning: algo que nadie esperaba' });
+  assert.deepStrictEqual(caso.known_gap, { closes: 'T-1520', note: 'a veces escribe en stderr y debía callar', intermittent: true });
+  assert.strictEqual(runner.knownGaps({ platform: 'win32', now: NOW }, gaps).gaps.get('noisy.js::should-be-quiet').until, '2027-01-16');
+  assert.match(r.stdout, /noisy\.js::should-be-quiet[^\n]*salió: stderr «bash\.exe: warning: algo que nadie esperaba»/);
+  // 2 · sin la marca, el que pasa es una lista vieja, como siempre
+  write([gap('noisy.js::should-be-quiet', FLAKY), gap('probe.js::green-this-time')]);
+  r = run();
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /HUECO QUE YA NO SE REPRODUCE: probe\.js::green-this-time/);
+  // 3 · la marca vale sólo escrita `true`: un texto no es la marca
+  // (ni un número): el hueco queda mal declarado y no tapa nada, tampoco como hueco común sin fecha
+  for (const bad of ['true', 1]) {
+    write([gap('noisy.js::should-be-quiet', { intermittent: bad, until: '2027-01-16' }), gap('probe.js::green-this-time', FLAKY)]);
+    r = run();
+    assert.strictEqual(r.status, 1, `intermittent ${JSON.stringify(bad)}`);
+    assert.match(r.stdout, /known-gaps\.json: 1 hueco\(s\) mal declarado\(s\)[^\n]*marca mal escrita[^\n]*noisy\.js::should-be-quiet/);
+    assert.match(r.stdout, /❌ \[claude\] noisy\.js::should-be-quiet — stderr matchea/);
+  }
+  // escrita `false` es un hueco común
+  write([gap('noisy.js::should-be-quiet', FLAKY), gap('probe.js::green-this-time', { intermittent: false })]);
+  r = run();
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /HUECO QUE YA NO SE REPRODUCE: probe\.js::green-this-time/);
+  // 4 · un intermitente que falla por OTRO motivo es un rojo nuevo: la marca no tapa más que su motivo
+  write([gap('noisy.js::should-be-quiet', { ...FLAKY, match: '^exit=' }), gap('probe.js::green-this-time', FLAKY)]);
+  r = run();
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /❌ \[claude\] noisy\.js::should-be-quiet — está en known-gaps\.json y falla por OTRO motivo/);
+  // las claves se tapan sobre el texto entero, antes de cortar: una clave que el corte partiría no sale a la vista
+  const key = ['gh', 'p_', 'a'.repeat(36)].join('');
+  const cut = runner.muestraDeLaSalida(['stderr matchea /./ y no debía'], { stderr: `${'x'.repeat(190)} ${key}` }).stderr;
+  assert.doesNotMatch(cut, /ghp_/);
+  assert.strictEqual(cut.length <= 200, true);
+  assert.doesNotMatch(runner.sinClaves(`https://user:p@ss@example.invalid/x ${['-----BEGIN', 'PRIVATE KEY-----'].join(' ')}\nMIIEcuerpo`), /user|ss@|MIIE|PRIVATE/);
+  assert.strictEqual(runner.sinClaves(undefined), '');
+  // una salida enorme no deja al banco buscando minutos: se mira sólo el principio
+  assert.strictEqual(runner.sinClaves(`${'ab '.repeat(400000)}`).length <= 4000, true);
+  assert.strictEqual(runner.muestraDeLaSalida(['stderr matchea /./ y no debía'], { stderr: 'ab '.repeat(400000) }).stderr.length, 200);
+  // lo que el tope parte por la mitad no se muestra: ni una clave, ni la credencial de una dirección, aunque antes
+  // vengan miles de blancos que al juntarse la dejarían entre los 200 que se ven
+  for (const tail of [key, `https://user:${'p'.repeat(60)}@example.invalid/x`]) {
+    for (const pad of [' '.repeat(3990), '\n'.repeat(3975), `${'x '.repeat(1990)}`, `x${' '.repeat(3999 - 20)}`]) {
+      const shown = runner.muestraDeLaSalida(['stderr matchea /./ y no debía'], { stderr: `inicio${pad}${tail} fin` }).stderr;
+      assert.doesNotMatch(shown, /ghp_|aaaa|user:|pppp/, `${JSON.stringify(pad.slice(0, 4))}… × ${pad.length}`);
+    }
+  }
+  // una credencial larguísima queda en «***»: el texto se achica y la clave que el tope parte quedaría entre los 200
+  const shrunk = runner.muestraDeLaSalida(['stderr matchea /./ y no debía'], { stderr: `https://${'c'.repeat(3950)}@example.invalid/x ${key} fin` }).stderr;
+  assert.doesNotMatch(shrunk, /ghp_|aaaa|cccc/);
+  assert.match(shrunk, /^https:\/\/\*\*\*@example\.invalid\/x/);
+  // una sola palabra más larga que el tope no se muestra, y se dice; no es «(vacía)»
+  assert.match(runner.muestraDeLaSalida(['stderr matchea /./ y no debía'], { stderr: 'a'.repeat(1000000) }).stderr, /^\(no se muestra: /);
+  // 5 · a 7 días o menos de su fecha sigue valiendo y avisa, sin frenar
+  write([gap('noisy.js::should-be-quiet', { intermittent: true, until: '2026-12-20' }), gap('probe.js::green-this-time', FLAKY)]);
+  r = run();
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /⚠️ HUECO INTERMITENTE POR VENCER: noisy\.js::should-be-quiet vale hasta el 2026-12-20 \(lo cierra T-1520\)/);
+  assert.doesNotMatch(r.stdout, /POR VENCER: probe\.js/);
+  // 6 · vencida, la marca ya no tapa: el que falla es un rojo nuevo, el que pasa no frena, y los dos se avisan
+  write([gap('noisy.js::should-be-quiet', { intermittent: true, until: '2026-12-16' }), gap('probe.js::green-this-time', { intermittent: true, until: '2026-12-16' })]);
+  r = run();
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /❌ \[claude\] noisy\.js::should-be-quiet — stderr matchea/);
+  assert.match(r.stdout, /⚠️ HUECO INTERMITENTE VENCIDO: noisy\.js::should-be-quiet valía hasta el 2026-12-16 \(lo cierra T-1520\) — ya no tapa su falla/);
+  assert.match(r.stdout, /⚠️ HUECO INTERMITENTE VENCIDO: probe\.js::green-this-time/);
+  assert.doesNotMatch(r.stdout, /HUECO QUE YA NO SE REPRODUCE/, 'pasar con la marca vencida no frena');
+  j = JSON.parse(fs.readFileSync(report, 'utf8'));
+  assert.deepStrictEqual([j.failed, j.knownGaps, j.staleGaps], [1, 0, 0]);
+  // el día de la fecha todavía vale
+  write([gap('noisy.js::should-be-quiet', { intermittent: true, until: '2026-12-17' }), gap('probe.js::green-this-time', FLAKY)]);
+  assert.strictEqual(run().status, 0);
+  // 7 · sin fecha, con una que no existe o a más de 90 días, el hueco está mal declarado y no tapa nada
+  for (const until of [undefined, '2027-02-31', 'pronto', '2027-03-18']) {
+    write([gap('noisy.js::should-be-quiet', { intermittent: true, until }), gap('probe.js::green-this-time', FLAKY)]);
+    r = run();
+    assert.strictEqual(r.status, 1, `until ${until}`);
+    assert.match(r.stdout, /known-gaps\.json: 1 hueco\(s\) mal declarado\(s\)[^\n]*intermitente sin su fecha[^\n]*noisy\.js::should-be-quiet/, `until ${until}`);
+    assert.match(r.stdout, /❌ \[claude\] noisy\.js::should-be-quiet/);
+  }
+  // los cuatro estados de la fecha, contra una hora fija; a 90 días justos vale
+  const state = (until) => runner.intermittentState(until, NOW);
+  assert.deepStrictEqual(['2027-01-16', '2027-03-17', '2026-12-23', '2026-12-24', '2026-12-17', '2026-12-16'].map(state), ['active', 'active', 'soon', 'active', 'soon', 'expired']);
+  assert.deepStrictEqual([undefined, null, 20270116, '', '2027-1-16', '2027-13-01', '2027-03-18'].map(state), Array(7).fill('invalid'));
+  // la muestra vale igual para stdout, corta a 200 caracteres, dice «(vacía)» y no suma nada a un fallo que no es de texto
+  const largo = 'x'.repeat(300);
+  assert.deepStrictEqual(runner.muestraDeLaSalida(['stdout matchea /aviso/ y no debía'], { stdout: largo, stderr: 'no va' }), { stdout: 'x'.repeat(200) });
+  assert.deepStrictEqual(runner.muestraDeLaSalida(['stderr matchea /./ y no debía', 'stdout no matchea /a/'], { stdout: ' \n ', stderr: 'e' }), { stdout: '(vacía)', stderr: 'e' });
+  assert.strictEqual(runner.muestraDeLaSalida(['exit=2 esperado=0', 'stderr matchea /./ y algo más'], { stdout: 'a', stderr: 'b' }), null);
+  // 8 · la lista real: un intermitente lleva una ficha (no una tanda de la medición), su fecha, y un motivo que
+  // reconoce la falla que de verdad da un gancho que debía callar
+  const real = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts', 'tests', 'windows', 'known-gaps.json'), 'utf8'));
+  const flaky = real.gaps.filter((g) => g.intermittent !== undefined);
+  for (const g of flaky) {
+    assert.strictEqual(g.intermittent, true, `${g.id}: la marca es true`);
+    assert.match(String(g.closes), /^T-\d+$/, `${g.id}: un intermitente lo cierra la ficha que busca la causa`);
+    assert.match(String(g.until), /^\d{4}-\d{2}-\d{2}$/, `${g.id}: lleva la fecha hasta la que vale`);
+    assert.notStrictEqual(runner.intermittentState(g.until, Date.UTC(Number(g.until.slice(0, 4)), Number(g.until.slice(5, 7)) - 1, Number(g.until.slice(8)))), 'invalid', `${g.id}: su fecha existe`);
+  }
+  for (const g of flaky) {
+    assert.match('stderr matchea /./ y no debía', new RegExp(g.match), `${g.id}: su motivo reconoce un aviso donde debía callar`);
+    assert.doesNotMatch('exit=1 esperado=0 · stderr: x', new RegExp(g.match), `${g.id}: un gancho que frena no es el intermitente`);
+  }
+  // los dos del gancho de empujes eran el aviso de /tmp del bash de Git, que el ancla del banco resuelve: no vuelven
+  for (const id of ['calla-en-un-arbol-del-arnes-hacia-azure', 'calla-en-un-repo-de-producto-hacia-un-remoto-publico']) {
+    assert.ok(!real.gaps.some((x) => x.id === `bench:red:git-pre-push-global.sh::${id}`), `${id}: ya no se declara`);
+  }
+});
+
 // 🔴 Falla con: un caso que busca un texto y no lo encuentra dice sólo «stdout no matchea /…/», sin lo que salió; un
 // gancho que no arrancó («Cannot find module…») se lee igual que uno que dijo otra cosa.
 test('Bench_TextoQueNoAparece_MuestraLaSalida — el registro dice qué salió, y el motivo del fallo queda igual', () => {
@@ -575,6 +725,76 @@ test('T19d4 Bench_Portable_KnownGapOnlyForItsReason — un rojo conocido lo es s
   r = run('--only', 'fails-for-its-reason', '--baseline', 'check');
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.doesNotMatch(r.stdout, /REGRESIÓN vs baseline/);
+});
+
+test('T19d5 Bench_Portable_DenyWithExitZeroIsABlockOnWindows @fix-T-1482 — en Windows, el «deny» con salida 0 de la entrada única se mira como el freno de siempre', () => {
+  const cartel = '⛔ FRENADO: así no';
+  const deny = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: cartel } })}\n`;
+  const win = { platform: 'win32' };
+  const visto = runner.deniedAsExitTwo({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, win);
+  assert.strictEqual(visto.status, 2);
+  assert.strictEqual(visto.stderr, cartel, 'el motivo es lo que el caso busca en la salida de error');
+  assert.strictEqual(visto.stdout, deny, 'la salida real no se toca');
+  // lo que NO es ese freno queda como salió: sin «deny», con «ask», con el motivo vacío de forma, con otra salida, sin pedir salida 2
+  const igual = (res, expect, ctx, por) => assert.strictEqual(runner.deniedAsExitTwo(res, expect, ctx), res, por);
+  igual({ status: 0, stdout: '', stderr: '' }, { exit: 2 }, win, 'no frenó: sigue en rojo');
+  igual({ status: 0, stdout: deny.replace('"deny"', '"ask"'), stderr: '' }, { exit: 2 }, win, 'preguntar no es frenar');
+  igual({ status: 0, stdout: 'el texto nombra "permissionDecision":"deny" sin ser la respuesta\n', stderr: '' }, { exit: 2 }, win, 'nombrarlo no es contestarlo');
+  igual({ status: 1, stdout: deny, stderr: '' }, { exit: 2 }, win, 'una salida que no es 0 no se cambia');
+  igual({ status: 0, stdout: deny, stderr: '' }, {}, win, 'el caso no pide salida 2');
+  igual({ status: 0, stdout: deny, stderr: '' }, { exit: 2 }, { platform: 'linux' }, 'fuera de Windows la entrada única sale 2: un 0 es rojo');
+});
+
+// Un gancho que dice si quien corre el banco está entre sus procesos de arriba, y anota su número de proceso (para ver
+// después que el corte por tiempo no lo dejó vivo). Sin rutas en la salida: compara y dice.
+const TREE_HOOK = [
+  "'use strict';",
+  "const { execFileSync } = require('child_process');",
+  "const fs = require('fs');",
+  "fs.readFileSync(0);",
+  "if (process.env.PROCESS_ID_FILE) fs.writeFileSync(process.env.PROCESS_ID_FILE, String(process.pid));",
+  "const buscado = Number(process.env.BENCH_RUNNER_PROCESS);",
+  "let p = process.ppid; let arriba = false; let vueltas = 0;",
+  "while (p > 1 && vueltas++ < 64) { if (p === buscado) arriba = true; p = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(p)], { encoding: 'utf8' }).trim()) || 0; }",
+  "console.log(arriba ? 'QUIEN-CORRE-ARRIBA' : 'FUERA-DEL-ARBOL');",
+  "if (process.env.HOOK_SLEEP_MS) setTimeout(() => {}, Number(process.env.HOOK_SLEEP_MS));",
+  '',
+].join('\n');
+
+test('Bench_FueraDelArbol @fix-T-1549 — fuera de Windows el gancho no cuelga de quien corre el banco, como en la CI; el corte por tiempo lo mata', { skip: ON_WINDOWS && 'en Windows un huérfano no cambia de padre: el banco lanza el gancho como siempre' }, () => {
+  // 🔴 EL CASO. La ventana de permiso busca a la herramienta entre los procesos de arriba del freno. Corrido desde una
+  // sesión de Claude Code, el gancho colgaba de ella y 19 casos de firmas salían rojos en una Mac y verdes en la CI.
+  // Acá quien corre el banco es esta prueba: el gancho no la tiene que ver arriba
+  const dir = tempDir('tycon-bench-arbol-');
+  const script = path.join(dir, 'arbol.js');
+  fs.writeFileSync(script, TREE_HOOK);
+  const hook = { hook: 'arbol', script, event: 'PreToolUse' };
+  const r = runner.runCase('claude', hook, {
+    id: 'fuera-del-arbol', type: 'must-emit', env: { BENCH_RUNNER_PROCESS: String(process.pid) }, stdin: { tool_name: 'Bash', tool_input: { command: 'echo hola' } },
+    expect: { stdout_re: ['^FUERA-DEL-ARBOL$'] },
+  });
+  assert.deepStrictEqual(r.failures, [], 'el gancho cuelga del sistema, no de quien corre el banco');
+  // el corte por tiempo sigue siendo «no medido», y el gancho no queda vivo
+  const pidFile = path.join(dir, 'pid');
+  // stable-data: el reloj mide cuánto tardó el corte y cuánto se espera a que el sistema recoja al gancho; ninguna fecha
+  // entra en lo que se compara
+  const t = Date.now();
+  const lento = runner.runCase('claude', hook, {
+    id: 'se-pasa-del-tiempo', type: 'must-emit', timeout_s: 1, env: { BENCH_RUNNER_PROCESS: String(process.pid), PROCESS_ID_FILE: pidFile, HOOK_SLEEP_MS: '60000' }, stdin: {},
+    expect: { stdout_re: ['^FUERA-DEL-ARBOL$'] },
+  });
+  assert.strictEqual(lento.nomedido, true, `un gancho que no termina es «no medido»: ${JSON.stringify(lento)}`);
+  assert.ok(Date.now() - t < 30000, 'el corte llegó a tiempo (dos intentos de un segundo)');
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 1, 'el gancho anotó su número de proceso');
+  // el sistema lo recoge unos milisegundos después del corte: se mira hasta 5 s
+  const vivo = () => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+  const hasta = Date.now() + 5000;
+  while (vivo() && Date.now() < hasta) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  assert.strictEqual(vivo(), false, 'el gancho cortado no quedó vivo');
+  // un intérprete que no está se dice como antes: el error del lanzamiento, no un rojo del control
+  const sinInterprete = runner.lanzarGancho('no-existe-en-ningun-path', [], { input: '', cwd: dir, env: { PATH: dir }, timeout: 1000 });
+  assert.strictEqual(sinInterprete.error && sinInterprete.error.code, 'ENOENT');
 });
 
 test('T19e Bench_Portable_BaselineSame — la línea de base se escribe y se compara como siempre, y un verde que se pone rojo se ve', () => {
@@ -796,6 +1016,70 @@ test('Bench_SandboxCleanup_RestoresPermissions — el banco devuelve los permiso
 
 test.after(() => {
   for (const d of temporaries) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* un temporal que no se pudo borrar no cambia el veredicto */ } }
+});
+
+test('T19j Bench_TmpAnchor — en Windows el banco ancla /tmp del bash de Git en una temporal fija mientras corren los casos', () => {
+  const root = tempDir('bench-anchor-');
+  const bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const ctx = {
+    platform: 'win32',
+    tmpdir: root,
+    realpath: (p) => p,
+    env: { Path: 'C:\\Program Files\\Git\\cmd;C:\\Windows\\System32', SystemRoot: 'C:\\Windows' },
+    exists: (p) => [bash.toLowerCase(), 'c:\\program files\\git\\cmd\\git.exe'].includes(String(p).toLowerCase()),
+    anchorReadyMs: 2000,
+  };
+  const launched = [];
+  ctx.anchorSpawn = (bin, args, opts) => {
+    launched.push({ bin, args, opts });
+    fs.writeFileSync(`${args[3]}.listo`, '');
+    return { on() {}, unref() {} };
+  };
+  const anchor = runner.tmpAnchor(ctx);
+  assert.ok(anchor, 'con Windows y el bash de Git hay ancla');
+  assert.strictEqual(anchor.ready, true, 'espera a que el ancla arranque');
+  assert.strictEqual(launched.length, 1);
+  const { bin, args, opts } = launched[0];
+  const dir = path.join(root, runner.TMP_ANCHOR_DIR);
+  assert.strictEqual(bin, bash, 'el ancla es el bash de Git');
+  assert.strictEqual(args[0], '-c');
+  assert.strictEqual(opts.env.TEMP, dir, 'su TEMP es la carpeta fija');
+  assert.strictEqual(opts.env.TMP, dir);
+  assert.strictEqual(anchor.dir, dir);
+  assert.ok(fs.existsSync(args[3]), 'la marca que la mantiene viva está');
+  anchor.stop();
+  assert.ok(!fs.existsSync(args[3]), 'al soltarla, la marca se va y el ancla termina sola');
+  assert.ok(fs.existsSync(dir), 'la carpeta fija no se borra: un proceso que quedó vivo la sigue usando');
+
+  assert.strictEqual(runner.tmpAnchor({ ...ctx, platform: 'linux' }), null, 'fuera de Windows no hay ancla');
+  assert.strictEqual(runner.tmpAnchor({ ...ctx, exists: () => false }), null, 'sin el bash de Git no hay ancla');
+  if (!ON_WINDOWS) {
+    const sinLanzador = { ...ctx };
+    delete sinLanzador.anchorSpawn;
+    assert.strictEqual(runner.tmpAnchor(sinLanzador), null, 'con Windows inyectado y sin lanzador de prueba no lanza nada');
+  }
+});
+
+test('T19k Bench_TmpAnchor_RealWindows — un proceso vivo con su temporal borrada no le cambia /tmp a un bash nuevo', { skip: !ON_WINDOWS && 'sólo en un Windows de verdad' }, () => {
+  const shell = findGitBash();
+  if (!shell.path) return;
+  const root = tempDir('bench-anchor-real-');
+  // el ancla en su carpeta de siempre: el proceso que esta prueba deja vivo la sigue usando cuando la prueba termina
+  const anchor = runner.tmpAnchor({ platform: 'win32' });
+  assert.ok(anchor && anchor.ready, 'el ancla arrancó');
+  try {
+    const x1 = path.join(root, 'x1');
+    const x2 = path.join(root, 'x2');
+    fs.mkdirSync(x1);
+    fs.mkdirSync(x2);
+    const conTemp = (d) => ({ ...process.env, TEMP: d, TMP: d });
+    // un caso deja vivo un proceso del bash de Git (como el reloj de un freno) y su temporal se borra
+    spawnSync(shell.path, ['-c', '( ( sleep 3 ) </dev/null >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1'], { env: conTemp(x1), windowsHide: true });
+    fs.rmSync(x1, { recursive: true, force: true });
+    const r = spawnSync(shell.path, ['-c', 'cd /tmp && echo tmp-ok'], { env: conTemp(x2), encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(r.stdout.trim(), 'tmp-ok', r.stderr);
+    assert.strictEqual(r.stderr, '', 'el bash nuevo calla');
+  } finally { anchor.stop(); }
 });
 
 test('T12 Banco_SinOpcionesNuevas_IgualQueHoy @story-10.25 @ac-16 @ac-17 @ac-18', () => {

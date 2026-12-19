@@ -54,8 +54,9 @@ const CUADRO = 'AskUserQuestion';
 const APRUEBA = 'Sí, aprobar';
 const NIEGA = 'No';
 // el motivo de una aprobación sobre otra pregunta con el mismo sello: el texto cambió y el código no (el formato nuevo del
-// cuadro después de actualizar el arnés, o un texto alterado). No se reconoce el formato viejo: hace falta otro click
-const PREGUNTA_CAMBIADA = 'la pregunta cambió con el mismo código (puede ser el formato nuevo del arnés, después de actualizar): hace falta un click nuevo';
+// cuadro después de actualizar el arnés, o un texto alterado). No se reconoce el formato viejo: hace falta otro click. La
+// persona cree que su click firmó: la sesión se lo dice antes del cuadro nuevo, como con LO_MOSTRADO_CAMBIO (T-1531)
+const PREGUNTA_CAMBIADA = 'la pregunta cambió con el mismo código (puede ser el formato nuevo del arnés, después de actualizar): hace falta un click nuevo; antes del cuadro nuevo, decile a la persona en una línea que su click fue sobre una pregunta que cambió y no firmó nada';
 // las opciones se comparan letra por letra: «Sí, aprobar» con la marca de la opción recomendada («(Recommended)») ya es otra
 // el click a esta firma y sesión con otro código: lo que se pide cambió después de que la persona lo vio. Ese click no
 // firma nada y la persona cree que sí: la sesión se lo dice antes del cuadro nuevo (T-1317)
@@ -1436,7 +1437,7 @@ function procesoQueLaAnoto({ a, arbol, casa }) {
  */
 function coordinadoraConfirmada(casa, { env, arnes } = {}) {
   try {
-    const ds = require('./delegated-signing.js');
+    const ds = require('./who-signs.js').delegacion;
     if (!ds.firmaPorElDueno({ env, home: casa, arnes }).ok) return null;
     const p = ds.accountPaths(casa);
     const W = require(path.join(LIB, 'critical-waivers.js'));

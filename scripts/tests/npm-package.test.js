@@ -9,7 +9,7 @@
  *   · T3  — con un Node menor que el piso sale 1 sin un solo pedido a la red, con el comando sugerido.
  *   · T4  — un árbol bajado sin el subcomando `npx` (una punta vieja) sale 1 diciendo el motivo, sin correr nada.
  *   · T5  — el archivo tiene 200 líneas o menos, ningún `require` fuera del núcleo, no nombra su versión, el paquete
- *           trae los mismos archivos de hoy y su versión es 1.1.1.
+ *           trae los mismos archivos de hoy y su versión es 1.1.2.
  *   · 8.40 T3 — el shebang, el repo de fábrica una sola vez, el piso de Node en 22, ningún hijo lanzado como `node`,
  *           `--help` corto sin red ni HOME, y `--repo` o las variables de prueba mal escritos salen 2 sin red.
  *   · T10 / T10b / T10c — package.json: semver, bin, `files`, licencia, repo, acceso público, `engines.node` con el piso;
@@ -160,7 +160,7 @@ test('T5 NpmPackage_SinNumeroNiDependencias @story-8.80 @ac-4', (t) => {
   assert.strictEqual(pkg.devDependencies, undefined, 'sin devDependencies');
   assert.ok(!/require\(\s*['"](?!(fs|os|path|http|https|net|tls|tty|child_process|crypto|url)['"])/.test(src), 'sólo módulos del núcleo de Node');
   assert.ok(!/package\.json/.test(src) && !src.includes(pkg.version), 'no lee ni nombra el número de versión del paquete');
-  assert.strictEqual(pkg.version, '1.1.1');
+  assert.strictEqual(pkg.version, '1.1.2');
   const npm = spawnSync(npmBin, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
   if (npm.status !== 0) { t.diagnostic('NO MEDIDO: no hay npm en esta máquina (la lista del paquete)'); return; }
   const box = tmp('npm-pack-');
@@ -330,37 +330,50 @@ test('T35b NpxInstaller_HttpsProxy_SpeaksTls', async (t) => {
     if (o.status !== 0) { t.diagnostic('NO MEDIDO: sin openssl para el certificado de juguete'); return; }
     const pem = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
     const listen = (s) => new Promise((res) => s.listen(0, '127.0.0.1', () => res(s.address().port)));
-    const target = https.createServer(pem, (q, r) => { r.writeHead(200); r.end(`seguro ${q.url}`); });
-    const plain = http.createServer((q, r) => { r.writeHead(200); r.end(`plano ${q.url}`); });
+    // devuelven la ruta pedida para probar que el proxy la pasó entera; como texto plano, para que nunca se lea como HTML
+    const text = { 'Content-Type': 'text/plain; charset=utf-8' };
+    const target = https.createServer(pem, (q, r) => { r.writeHead(200, text); r.end(`seguro ${q.url}`); });
+    const plain = http.createServer((q, r) => { r.writeHead(200, text); r.end(`plano ${q.url}`); });
     const lines = [];
+    // lo que pasa en cada punta queda en `lines` y sale en el mensaje del rojo: T35b cortaba de a ratos en la cola de
+    // Linux con un ECONNRESET que no se reproduce en la Mac (T-1552), y sin esto la salida no decía de qué lado se cortó
+    const note = (what) => lines.push(what);
+    target.on('tlsClientError', (e) => note(`destino tls: ${e.code || ''} ${e.message}`));
     // el proxy habla TLS: CONNECT para https, forma absoluta para http
     const proxy = tls.createServer(pem, (sock) => {
-      sock.on('error', () => {});
+      sock.on('error', (e) => note(`proxy ← cliente error: ${e.code || ''} ${e.message}`));
+      sock.on('close', () => note('proxy ← cliente cerró'));
       sock.once('data', (d) => {
         const head = d.toString('latin1'); const [method, where] = head.split('\r\n')[0].split(' '); lines.push(`${method} ${where}`);
+        if (!head.endsWith('\r\n\r\n')) note(`el pedido llegó partido (${d.length} bytes)`);
         if (method === 'CONNECT') {
           const [h, p] = where.split(':');
           const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(sock); sock.pipe(up); });
-          return up.on('error', () => sock.destroy());
+          up.on('close', () => note('proxy → destino cerró'));
+          return up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
         }
         const u = new URL(where);
         const up = net.connect(Number(u.port), u.hostname, () => { up.write(`${method} ${u.pathname} HTTP/1.1\r\n${head.slice(head.indexOf('\r\n') + 2)}`); up.pipe(sock); sock.pipe(up); });
-        up.on('error', () => sock.destroy());
+        up.on('error', (e) => { note(`proxy → destino error: ${e.code || ''} ${e.message}`); sock.destroy(); });
       });
     });
+    proxy.on('tlsClientError', (e) => note(`proxy tls: ${e.code || ''} ${e.message}`));
     const [tp, pp, hp] = [await listen(target), await listen(proxy), await listen(plain)];
+    // del lado del instalador, cada error de socket con su mensaje entero (el instalador sólo muestra el código), a stderr
+    const spy = path.join(dir, 'spy.js');
+    fs.writeFileSync(spy, "const n=require('net');const e=n.Socket.prototype.emit;n.Socket.prototype.emit=function(ev,...a){if(ev==='error')process.stderr.write(`instalador: ${this.encrypted?'tls':'tcp'} ${this.remotePort||'?'} ${a[0]&&a[0].code} ${a[0]&&a[0].message}\\n`);return e.call(this,ev,...a)};\n");
     const probe = "const I=require(process.argv[1]);I.get(process.argv[2],{env:process.env,accept:'*/*'}).then((r)=>console.log(`${r.status} ${r.body}`),(e)=>{console.log(`ERR ${e.message}`);process.exit(1)})";
     const run = (url) => new Promise((res) => {
-      const c = require('child_process').spawn(process.execPath, ['-e', probe, INDEX, url], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert, HTTPS_PROXY: `https://127.0.0.1:${pp}`, HTTP_PROXY: `https://127.0.0.1:${pp}` }, stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
-      c.on('close', (code) => res({ code, out: out.trim() }));
+      const c = require('child_process').spawn(process.execPath, ['-r', spy, '-e', probe, INDEX, url], { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: cert, HTTPS_PROXY: `https://127.0.0.1:${pp}`, HTTP_PROXY: `https://127.0.0.1:${pp}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
+      c.on('close', (code) => res({ code, out: out.trim(), why: `${out.trim()} — instalador: ${err.trim().slice(-1500) || '(nada)'} — proxy y destino: ${lines.join(' · ')}` }));
     });
     try {
       const a = await run(`https://127.0.0.1:${tp}/tunel`);
-      assert.strictEqual(a.out, '200 seguro /tunel', a.out);
+      assert.strictEqual(a.out, '200 seguro /tunel', a.why);
       assert.ok(lines.includes(`CONNECT 127.0.0.1:${tp}`), JSON.stringify(lines));
       const b = await run(`http://127.0.0.1:${hp}/directo`);
-      assert.strictEqual(b.out, '200 plano /directo', b.out);
+      assert.strictEqual(b.out, '200 plano /directo', b.why);
       assert.ok(lines.includes(`GET http://127.0.0.1:${hp}/directo`), JSON.stringify(lines));
     } finally { target.close(); proxy.close(); plain.close(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

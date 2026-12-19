@@ -48,6 +48,20 @@ cuánto tiempo, cuántos tokens y qué encontró. Lo lleva a la tanda de la hora
 recorte está en su mano, lo aplica y avisa; si no, lo propone con su recomendación. Toda tanda trae la sección «qué
 costó de más y qué cambio», aunque diga que nada.
 
+### Los frenos de la semana
+
+**Una vez por semana, la coordinadora mira los frenos de todas las máquinas.** Un freno que frena de más en una sola
+máquina no lo ve nadie más que quien lo sufre, y si esa persona sigue a mano en vez de escribir, el falso positivo dura
+días. Cada máquina ya sube al buzón su registro de frenos, sin datos privados: el freno, la regla, si frenó o pasó y la
+huella del comando, nunca el comando ni el repo; y aparte, su sistema y la versión del arnés. Se baja lo último
+(`node scripts/metrics/download-runs.js`) y se mira con `node scripts/tools/brakes-week.js`: los bloqueos de los últimos
+7 días por regla y sistema, cuántos en cuántas máquinas, cuántos comandos se frenaron más de una vez (alguien insistió),
+cuántos pasaron después con una firma, y la marca «mucho más en <sistema>» de una regla que frena el triple en un
+sistema que en los otros. Al final dice qué máquinas no mandaron noticias y cuáles no midieron sus frenos: de ésas no se
+sabe nada. Lo que encuentra va a la tanda como una ficha (un falso positivo, una regla que nadie dispara) o como «nada
+raro esta semana». El registro no dice si la persona después lo hizo a mano: un bloqueo sin firma ni reintento se dejó
+o se hizo por otro camino.
+
 ## Qué va al dueño
 
 Al dueño van cuatro cosas, siempre las mismas:
@@ -182,7 +196,12 @@ como abierta por la coordinadora. Desde la coordinadora, `relaunch` la vuelve a 
 mismo modo corre `claude respawn <id>`, y con otro la retoma con `claude --bg --resume <conversación>` y las mismas
 opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando sólo `--permission-mode`, porque
 `respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Antes de lanzarla mira lo mismo que `open`: relanzada es una sesión más que trabaja, así que en el tope no la relanza, ni si otra sesión viva o recién abierta ya usa su nombre (T-1379, T-1378). Si su carpeta ya no existe, o se volvió a crear después de abrirse la sesión (es la copia de otra con el mismo nombre), no la relanza y lo dice (T-1380). El barrido de copias no borra la de una sesión parada en las últimas 72 horas (`TYCON_WORKTREE_SWEEP_STOPPED_HOURS` lo cambia en la máquina). Si su carpeta es un puesto, antes de lanzarla lo vuelve a tomar a su nombre: si lo había soltado, sigue trabajando ahí, y libre se lo darían a otra sesión. Si otra sesión ya lo tomó, no la relanza y dice quién lo tiene. La coordinadora no elige otro modo
-que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía. Una sesión
+que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía.
+`--model <modelo>` la retoma con otro modelo (por ejemplo, cuando se agotó el que tenía), con `claude --bg --resume` y
+`--model` cambiado, porque `respawn` repite el viejo. Retomada, vuelve con otro número de sesión, y lo que estaba a nombre
+del viejo pasa al nuevo: `relaunch` la nombra sucesora de su camino corto (lo adopta ella con `marker.js adhoc adopt`, con
+la firma que ya dio el dueño) y le pasa su reserva del turno. Un click del dueño no pasa: era para la sesión vieja, y la
+nueva pide el cuadro otra vez (T-1553). Lo mismo vale cuando la retoma con otro modo. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y
 `claude rm <id>` piden el id que muestra `claude agents`: ni el nombre ni el ref que muestra ListAgents (los seis
@@ -243,7 +262,7 @@ vuelve a quedar libre. Al cerrar, un puesto se suelta, no se borra. Nada crea pu
 ## Cerrar una sesión
 
 La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`. Antes de
-cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
+cerrar mira cinco cosas, y si falta una no cierra y dice cuál:
 
 1. Que esté quieta: una con un comando corriendo tampoco se cierra.
 2. Que en su carpeta no quede nada sin commitear ni sin empujar.
@@ -256,6 +275,13 @@ cerrar mira cuatro cosas, y si falta una no cierra y dice cuál:
    abrirlo»): la rama del pedido no tiene que haber entrado, porque la sigue el cuidador. Vale si el cuidador está vivo,
    si el traspaso anotó esa rama desde esta misma carpeta y si la rama está empujada. El cierre lo dice.
 4. Que no tenga una corrida ni un arreglo rápido abiertos.
+5. Que no haya guardado trabajo a un costado: una carpeta limpia no lo muestra. Cuenta una entrada suya en la pila de
+   stash (la que lleva su marca `[sesión <id corto>]`, o la que guardó desde que arrancó sobre una de sus ramas) y un
+   parche (`.patch` o `.diff`) en su carpeta de fondo que se puede aplicar en su carpeta de trabajo: cerrarla borra esa
+   carpeta de fondo. Se resuelve aplicándolo y commiteándolo, o borrándolo si ya no hace falta. El parche que ya está
+   aplicado no cuenta. El que no se puede comparar (el de otro repo, uno viejo) no frena: el cierre lo copia a
+   `closed-backups/` de la carpeta del estado y dice dónde. No mira los commits sin
+   rama que nadie nombra: el arnés deja de ésos en cada commit y no se pueden atribuir.
 
 Cuando `close` no cierra, su «no» queda anotado para el aviso de cada turno: mientras la sesión no se mueva, el aviso no
 vuelve a pedir que la cierres, y dice por qué no se puede.
@@ -575,6 +601,21 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   pase en vuelo la segunda no arranca. Sin usarse en diez minutos se libera solo, y la toma siguiente lo dice. La sesión lo
   suelta antes con `heavy-turn.js release --held`. La coordinadora que quiere reservarle el paso
   siguiente a una sesión que corre recibe ese mismo camino en el mensaje.
+- **El «arrancá» le llega a la que espera, y el tramo se da una vez.** El 16/12 la coordinadora le dio el «arrancá» sola a
+  Pinola-14, y la sesión siguió esperando «el sí de la coordinadora»: el «arrancá» queda en un archivo, vence a los diez
+  minutos y nadie se lo decía (T-1498). La sesión que quedó en la fila deja corriendo de fondo
+  `heavy-turn.js wait-grant`: termina apenas tiene a su nombre el «arrancá», la reserva o el pase extra, y dice qué hacer.
+  El «esperá» del portón ya le dice el comando. Ese mismo día Varela-14 no pudo encadenar pruebas, revisores y pase: el
+  turno se suelta al terminar cada ejecución, y al repetir las pruebas ya era de otra sesión. Para un tramo así la
+  coordinadora da el turno de sesión con sus horas (`heavy-turn.js grant --to <sesión> --session-wide --hours 1`). Con él
+  vigente, la sesión reserva sola para sus revisores o su pase (`heavy-turn.js reserve --for "<qué>"`, sin `--to` ni
+  `--replace`) y la suelta al terminar. Valen las reglas de toda reserva: no con una ejecución grande corriendo, ni encima
+  de la de otra sesión, ni delante de una sesión con prioridad.
+- **El segundo lugar no se ofrece con la memoria que sube y baja.** El 17/12 tres «arrancá» seguidos a Cubilla-15 salieron
+  77: la memoria estaba en 58 % al ofrecerlo y en 32 % al tomarlo, con 134 suites de otra sesión corriendo (T-1507). Cada
+  vez que la memoria no alcanza para el segundo lugar queda anotada. Durante cinco minutos desde la última baja el aviso
+  dice «segundo turno cerrado» con la hora en que vuelve a ofrecerse, y `grant` no da ese «arrancá» salvo con
+  `--replace`. Con el turno libre del todo no cambia nada.
 - **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
   reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
   Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra
@@ -1005,6 +1046,12 @@ cuántos archivos de cada uno. Las pruebas van por repo, cada una en su
 carpeta: `marker.js adhoc test --repo <Nombre> -- <comando>`. Al guardar, cada repo que cambió código pide sus pruebas en
 verde.
 
+**Un repo que no está al lado no entra en la lista.** Si el primer tramo de una entrada es el nombre de otro repo de la
+máquina que no está al lado de este, `adhoc set` la rechaza antes de pedir la firma: su arreglo se pide desde una sesión
+parada en ese repo. Una excepción: la historia del arreglo. Una historia que ya existe, en un repo que la lista no
+nombra (el de las historias), se edita y se guarda sin nombrarla; una nueva, otro texto o el código de ese repo siguen
+la lista. Y devolver un archivo al último commit sin firma (`git restore`) vale sólo en la carpeta de la sesión.
+
 **Declararlo de nuevo conserva todo.** Con otro cupo o con otro motivo, el carril sigue con su lista, su marca de riesgo
 y sus constancias, que valen mientras no cambie lo que miden. Una tarea nueva va en una sesión nueva (arriba, «Una
 ficha por sesión»); si igual va en la misma, en una rama nueva desde `main`: en la rama de la anterior, sus commits
@@ -1122,6 +1169,11 @@ el cambio. Si frenan, anota el verde igual, dice «las pruebas pasaron, pero…�
 de pedir revisores, porque arreglarlo después cambia lo revisado. En el repo del arnés corre además la prueba de la CI
 que frena nombres de plataforma nuevos en el núcleo.
 
+**En el camino corto de riesgo alto, Fable revisa primero.** En el repo del arnés, la revisión de Fable corre antes de
+los revisores y del pase, y lo que pide se arregla ahí. Un arreglo hecho después de las dos constancias las vence, y no
+hay firma que deje guardarlo sin otra vuelta de revisores y pase. Un arreglo posterior en otro carril, ya guardado el
+primero, se mide desde lo ya revisado, aunque el pase haya dejado su papeleo sin commitear en la carpeta.
+
 **Un guardado ajeno, con el carril esperando sus revisores, pide el click.** Mientras un camino corto de riesgo alto espera
 sus revisores y el pase, la sesión no guarda nada, tampoco en otro repo u otro worktree. Si lo que guarda no es del carril
 y se puede ver entero, el freno anota el pedido y le da a la sesión `marker.js adhoc allow-foreign-save`. Ese comando
@@ -1145,7 +1197,8 @@ del carril: el commit pasa y el empuje pregunta.
 maqueta no está en las pantallas del carril ni en las demás de sus repos, no guarda. Un texto que ya existe en otra pantalla
 pasa, aunque el arreglo no lo haya construido. Una diferencia se declara en `<maqueta>-diferencias.md`, con
 `- «<texto>» — differs: <por qué>`, o `mockup-compare: no — <motivo>` si no se puede comparar. Lo declara el agente, sin
-firma: queda a la vista en la pregunta de guardar y en `gates.log`.
+firma: queda a la vista en la pregunta de guardar y en `gates.log`. Ese archivo, el de la maqueta anotada, no hace falta
+nombrarlo en la lista.
 
 **Si el arreglo toca una pantalla, no guarda sin tres cosas.** Qué es una pantalla lo dice el mismo criterio del pipeline
 (`lib/ui-signal.js`, con la regla `screen_test` de la organización), archivo por archivo. Una prueba no cuenta.

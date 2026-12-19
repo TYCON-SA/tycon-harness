@@ -5893,7 +5893,7 @@
           "stdin": {
             "tool_name": "Bash",
             "tool_input": {
-              "command": "cd ${FIXTURE}/r && git reset --hard"
+              "command": "cd ${FIXTURE_SLASH}/r && git reset --hard"
             },
             "cwd": "${FIXTURE}"
           },

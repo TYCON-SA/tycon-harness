@@ -46,6 +46,10 @@
  * archivo en `notices/` hasta que el turno de la coordinadora lo entrega: de a 20 por turno, y lo que no entró sale en el
  * siguiente, nunca se pierde.
  *
+ * LAS FICHAS DEL PEDIDO QUE ENTRÓ: al ver que un pedido entró, cierra como hechas las fichas que declara con «Cierra: T-n»
+ * (`cerrarFichasDelPedido`), y avisa a la coordinadora cada una que no pudo cerrar. Lo hacía sólo el latido de la retro,
+ * que en un pedido traspasado no corre: su sesión ya terminó.
+ *
  * LO QUE NO PUDO LEER también se avisa, una vez mientras siga igual: una vuelta sin foto nueva (la lectura se cayó o no
  * terminó) no procesa la foto vieja como de ahora; un repo que la lectura no trae, o cuya plataforma no lista pedidos, se
  * nombra. Callar se leería como «no hay nada».
@@ -90,6 +94,10 @@ const SIN_COORDINADORA_MAX = 3;
 const POR_TURNO = 20;
 // los pedidos que dejaron de estar abiertos que se leen uno por uno en una vuelta; los demás, en la siguiente
 const CERRADOS_POR_VUELTA = 10;
+// lo que puede durar, en una vuelta, leer los que entraron y cerrar sus fichas; lo que falta, en la siguiente
+const CIERRES_MS = 120000;
+// las vueltas que se vuelve a leer un pedido que entró sin los mensajes de sus commits, antes de avisar que no se pudo
+const SIN_MENSAJES_MAX = 3;
 // los arreglos: tres por vuelta, uno por pedido por hora
 const ARREGLOS_POR_VUELTA = 3;
 const ARREGLO_CADA_MS = 3600000;
@@ -239,6 +247,40 @@ function leerUno(repo, number, tree) {
   return platform.run('change-request.read', { number }, { env: process.env, repo, tree });
 }
 
+/**
+ * Las fichas que declara un pedido que entró (un renglón «Cierra: T-n» en sus commits), cerradas como hechas por la puerta
+ * de los pendientes, con los mensajes de los commits que dio la plataforma (`valor`, lo que contestó `change-request.read`).
+ * Devuelve los renglones para la coordinadora: cada ficha que no pudo cerrar, una marca que no se entendió, o que la
+ * plataforma no dio los mensajes. Una ficha que ya estaba cerrada no se avisa: la cerró el latido o una persona.
+ * Sin esto, las fichas de un pedido cuya sesión terminó al traspasarlo quedaban abiertas sin ningún aviso.
+ * Avisa también las fichas abiertas que el pedido nombra (en su título o en sus commits) y no declara: nombrarla no la
+ * cierra, y un pedido que la resolvió sin el renglón la deja abierta sin que nadie lo vea.
+ */
+async function cerrarFichasDelPedido({ home, number, valor, run = null }) {
+  if (!valor || !Array.isArray(valor.commitMessages)) {
+    return ['no pude leer qué fichas declara con «Cierra:» (la plataforma no dio los mensajes de sus commits): si declaraba alguna, cerrala con pending.js close'];
+  }
+  const CM = require(path.join(ROOT, 'scripts', 'lib', 'pending', 'close-from-merge.js'));
+  // `run`: la puerta de los pendientes, inyectada en las pruebas; sin pasarla, la de verdad
+  const r = await CM.cerrarDelMerge({ home, merge: valor.mergeCommit || 'sin-commit', textos: valor.commitMessages, pedido: number, run });
+  const yaCerradas = r.fallas.filter((f) => f.yaCerrada).map((f) => `${f.id}: no la cerré`);
+  const lineas = r.notas.filter((n) => !yaCerradas.some((p) => n.startsWith(p)));
+  const declaradas = new Set([...CM.fichasDe(valor.commitMessages), ...r.cerradas, ...r.fallas.map((f) => f.id)]);
+  const nombradas = [...new Set([valor.title || '', ...valor.commitMessages].join('\n').match(/\bT-\d+\b/g) || [])]
+    .map((x) => `T-${Number(x.slice(2))}`).filter((id) => !declaradas.has(id));
+  if (!nombradas.length) return lineas;
+  let l;
+  try { l = await (run || require(path.join(ROOT, 'scripts', 'lib', 'pending', 'pending.js')).run)('pending.list', {}, { home }); } catch (e) { l = { ok: false, detail: (e && e.message) || String(e) }; }
+  if (!l || !l.ok || !Array.isArray(l.value)) {
+    lineas.push(`nombra ${nombradas.join(', ')} sin «Cierra:», y no pude ver si siguen abiertas (${limpio((l && (l.detail || l.reason)) || 'sin respuesta', 120)}): si las resolvió, cerralas con pending.js close`);
+    return lineas;
+  }
+  const abiertas = new Set(l.value.filter((p) => p && p.id).map((p) => p.id));
+  const siguen = nombradas.filter((id) => abiertas.has(id));
+  if (siguen.length) lineas.push(`nombra ${siguen.join(', ')} sin «Cierra:» y siguen abiertas: si las resolvió, cerralas con pending.js close; si no, no hace falta nada`);
+  return lineas;
+}
+
 /** Las operaciones con que arregla, por la capa de plataforma: cada una `(repo, args) => resultado del contrato`. */
 function opsDe(tree) {
   const platform = () => require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
@@ -384,7 +426,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
  * ni que la otra esté prendida: pasado CALLA_MS con la misma punta, se avisa y se arregla acá. Con un cuidador designado para la organización
  * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada, ramaDe = ramaDeLaCarpeta } = {}) {
+async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada, ramaDe = ramaDeLaCarpeta, cerrarFichas = cerrarFichasDelPedido } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
   const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home, arnes: tree }).designada) : designada;
@@ -425,6 +467,8 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
   let abiertos = 0;
   let cerrados = 0;
   let lecturasDeCerrados = 0;
+  // cuándo empezó a leer los que dejaron de estar abiertos en esta vuelta (el tope CIERRES_MS)
+  let cierresDesde = null;
   const conQue = ops || opsDe(tree);
   // los pedidos de la persona de esta máquina, de la misma lectura: una lista de antes de esta vuelta no sirve
   const propios = leerJson(path.join(stateDir(home), 'own-prs.json'));
@@ -519,13 +563,34 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
         try { fs.rmSync(traspasoArchivo(home, clave, n), { force: true }); } catch { /* lo borra la vuelta siguiente */ }
         continue;
       }
-      // con tope por vuelta: el resto sigue abierto y se lee en la siguiente
-      if (lecturasDeCerrados >= CERRADOS_POR_VUELTA) continue;
+      // con tope por vuelta: el resto sigue abierto y se lee en la siguiente. Cerrar las fichas de cada uno puede tardar
+      // (la puerta, sin red, hasta ~45 s por pedido): pasado CIERRES_MS desde el primero de la vuelta, lo que falta espera
+      // a la siguiente, así la vuelta no se estira hasta que el cuidador parezca muerto. Se cuenta desde el primero, no
+      // desde el comienzo de la vuelta: con una lectura lenta, cada vuelta lee igual al menos uno y nada queda sin leer
+      if (lecturasDeCerrados >= CERRADOS_POR_VUELTA || (cierresDesde !== null && Date.now() - cierresDesde > CIERRES_MS)) continue;
+      if (cierresDesde === null) cierresDesde = Date.now();
       lecturasDeCerrados += 1;
       let x;
       try { x = await readOne(repo, Number(n), tree); } catch (err) { x = { ok: false, detail: (err && err.message) || String(err) }; }
       const estado = x && x.ok && x.value ? x.value.state : null;
       if (estado === 'merged' || estado === 'closed') {
+        // las fichas que declara se cierran antes de anotarlo cerrado: si la vuelta se corta en el medio, la siguiente lo
+        // vuelve a leer y a cerrar, y lo ya cerrado vuelve como «ya estaba cerrada», que no se avisa
+        // con los mensajes en null (la plataforma no los pudo leer: un corte) no se sabe qué declara: se vuelve a leer en las
+        // vueltas siguientes, y recién a la tercera se avisa y se anota
+        const sinMensajes = estado === 'merged' && x.value.commitMessages === null;
+        if (sinMensajes && (Number(e.unreadMessages) || 0) < SIN_MENSAJES_MAX - 1) {
+          escribirJson(archivoDe(home, clave, n), { ...e, unreadMessages: (Number(e.unreadMessages) || 0) + 1 });
+          continue;
+        }
+        if (estado === 'merged') {
+          let lineas;
+          try { lineas = await cerrarFichas({ home, number: Number(n), valor: x.value }); } catch (err) { lineas = [`el cierre de sus fichas se cayó (${limpio((err && err.message) || err, 120)}): cerralas con pending.js close`]; }
+          for (const l of lineas || []) {
+            const linea = `pedido ${Number(n)} (${limpio(repo.repo, 60)}) entró, y sus fichas: ${limpio(l, 300)}`;
+            try { avisar(`${clave}#${Number(n)}:fichas:${linea}`, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+          }
+        }
         escribirJson(archivoDe(home, clave, n), { ...e, state: estado, closedAt: new Date(now).toISOString(), mergeCommit: x.value.mergeCommit || null, causes: [] });
         try { fs.rmSync(traspasoArchivo(home, clave, n), { force: true }); } catch { /* lo borra la vuelta siguiente */ }
         cerrados += 1;
@@ -627,7 +692,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   const seguirSin = 'no lo traspasé: seguí vos con tu pedido hasta que quede en verde o encolado';
   if (!pedida || !pedida.includes('/')) return { code: 2, text: `--repo va con la clave del repo como la muestra pr-keeper.js status (<org>/<repo>, o <org>/<proyecto>/<repo>): ${seguirSin}` };
   if (!Number.isInteger(n) || n <= 0) return { code: 2, text: `--number va con el número del pedido: ${seguirSin}` };
-  const carpeta = path.resolve(String(folder));
+  let carpeta = path.resolve(String(folder));
   if (!fs.existsSync(carpeta)) return { code: 2, text: `la carpeta ${carpeta} no existe: ${seguirSin}` };
   const seguirCon = (k) => `${seguirSin} (la CI, de fondo: node "${path.join(__dirname, 'coordination.js')}" pr-wait --repo "${k}" --number ${n} --ci)`;
   let seguir = seguirCon(pedida);
@@ -659,14 +724,25 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
   if (x.value.state === 'merged' || x.value.state === 'closed') return { code: 0, text: `el pedido ${n} ya está ${x.value.state === 'merged' ? 'adentro' : 'cerrado'}: no hay nada que traspasar; terminá` };
   if (x.value.state !== 'open') return { code: 1, text: `no sé si el pedido ${n} de ${clave} está abierto: ${seguir}` };
   if (x.value.draft === true) return { code: 1, text: `el pedido ${n} es borrador y el cuidador no mira borradores: ${seguir}` };
+  // la carpeta que se anota es la copia del pedido: si la sesión traspasa desde otra copia del mismo repo (la suya, con
+  // otra rama), se busca la que tiene la rama del pedido. Sin eso, el aviso de un rojo mandaba la sesión nueva a una
+  // carpeta que no tiene el pedido (T-1545)
+  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
+  const desde = carpeta;
+  let enCarpeta = ramaDeLaCarpeta(carpeta);
+  if (delPedido && enCarpeta !== delPedido) {
+    const suya = copiaConLaRama(carpeta, delPedido);
+    if (suya) { carpeta = suya; enCarpeta = delPedido; }
+  }
   // el repo principal de la carpeta: si la carpeta cambia de rama (un puesto que se soltó), el aviso ofrece una copia nueva
   let principal = null;
   try { principal = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).mainOf(carpeta) || null; } catch { principal = null; }
   // la rama de la carpeta al traspasar: con ella, `coordination.js close` deja cerrar la sesión aunque la rama no haya
   // entrado a main, porque la sigue el cuidador (T-1127). Sólo si es la rama del pedido: otra no la sigue nadie
-  const enCarpeta = ramaDeLaCarpeta(carpeta);
-  const delPedido = typeof x.value.sourceBranch === 'string' ? x.value.sourceBranch.replace(/^refs\/heads\//, '') : null;
   const rama = enCarpeta && (!delPedido || delPedido === enCarpeta) ? enCarpeta : null;
+  // la sesión traspasó desde otra carpeta: se dice cuál quedó, y si no hay copia con la rama del pedido, que no la hay
+  const donde = carpeta !== desde ? ` Quedó anotada ${limpio(carpeta, 300)}, la copia que tiene la rama ${limpio(delPedido, 200)} del pedido, no la carpeta desde la que lo traspasaste.`
+    : delPedido && enCarpeta !== delPedido ? ` Esta carpeta no está en la rama ${limpio(delPedido, 200)} del pedido y ninguna copia de este repo la tiene: el arreglo iría a una copia nueva de esa rama. Si el pedido salió de otra carpeta, repetí el traspaso con --folder <esa carpeta>.` : '';
   escribirJson(traspasoArchivo(home, clave, n), {
     repo: clave, number: n, folder: carpeta, main: principal, branch: rama ? limpio(rama, 200) : null, session: session ? limpio(session, 80) : null, sid: sid ? limpio(sid, 80) : null,
     task: task ? limpio(task, 40) : null, at: new Date(now).toISOString(),
@@ -682,7 +758,7 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
     // y lo entregado de antes no sale al lado del aviso nuevo
     podarEntregados(home, (k) => k.startsWith(pre));
   } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
-  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo. Avisale el número a la coordinadora y terminá.` };
+  return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo.${donde} Avisale el número a la coordinadora y terminá.` };
 }
 
 /** El traspaso anotado de un pedido, o null. */
@@ -703,6 +779,23 @@ function handoffs({ home = os.homedir(), now = Date.now() } = {}) {
     out.push(t);
   }
   return out;
+}
+
+/**
+ * La carpeta de la copia de trabajo del repo de `carpeta` que tiene `rama`, o null: ninguna la tiene, la que la tiene ya
+ * no está en el disco, o git no contestó.
+ */
+function copiaConLaRama(carpeta, rama) {
+  try {
+    const r = require(path.join(ROOT, 'scripts', 'lib', 'sibling-copy.js')).gitIn(carpeta, ['worktree', 'list', '--porcelain']);
+    if (r.code !== 0 || !r.out) return null;
+    for (const bloque of String(r.out).split(/\n\n+/)) {
+      const c = /^worktree (.+)$/m.exec(bloque);
+      const b = /^branch refs\/heads\/(.+)$/m.exec(bloque);
+      if (c && b && b[1].trim() === rama && fs.existsSync(c[1].trim())) return path.resolve(c[1].trim());
+    }
+  } catch { /* sin copia que ofrecer */ }
+  return null;
 }
 
 /** La rama en que está ahora una carpeta, o null. */
@@ -852,5 +945,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, peekNotices, takeNotices, currentNotices, prState, run, status, statusText, dirDe, archivoDe, handoff, handoffs, INTERVALO_S };
+module.exports = { CALLA_MS, reserve, alive, maquinaDelCuidador, causesOf, lineaDe, pass, cerrarFichasDelPedido, peekNotices, takeNotices, currentNotices, prState, run, status, statusText, dirDe, archivoDe, handoff, handoffs, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

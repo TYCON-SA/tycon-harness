@@ -1339,6 +1339,40 @@ test('OwnerWindow_ConBuiltin_LaConsolaDeFondoNoFrena', (t) => {
   assert.strictEqual(r.decision, 'ask', r.texto);
 });
 
+/**
+ * La envoltura de la extensión del editor 2.1.351 (Mac, medida el 17/12 en la pestaña de la coordinadora): antes del
+ * `eval`, un bloque que protege `rm` con la carpeta `~/.claude/rm-guard/<hash>` de la cuenta (T-1568).
+ */
+const HASH_RM = '6e9de61c98d4beed9ed040b26edbfc14';
+const bloqueRm = (casa, [a, b, c] = [HASH_RM, HASH_RM, HASH_RM]) => `{ { \\builtin test -x ${casa}/.claude/rm-guard/${a}/rm && PATH="/bin:\${PATH-}" ${casa}/.claude/rm-guard/${b}/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=${casa}/.claude/rm-guard/${c}"\${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && `;
+const envolverConRm = (casa, cmd, o, bloque = bloqueRm(casa)) => envolverConBuiltin(casa, cmd, o).replace(' && eval ', ` && ${bloque}eval `);
+
+test('OwnerWindow_ConElBloqueDeRm_SeDesenvuelveTalCual', (t) => {
+  const casa = casaNueva(t);
+  for (const cmd of ['x', `echo 'a' "b"`, GUIONES[4][1]]) {
+    assert.strictEqual(ow.desenvolver(envolverConRm(casa, cmd), casa), cmd, `zsh: ${cmd}`);
+    assert.strictEqual(ow.desenvolver(envolverConRm(casa, cmd, { bash: true }), casa), cmd, `bash: ${cmd}`);
+  }
+  // el bloque es ése y nada más: con otra carpeta, otra casa o algo agregado, la consola no se reconoce
+  const noVale = {
+    'otra carpeta en una de las tres': envolverConRm(casa, 'x', {}, bloqueRm(casa, [HASH_RM, 'ffffffffffffffff', HASH_RM])),
+    'la carpeta de otra cuenta': envolverConRm(casa, 'x', {}, bloqueRm('/Users/otro')),
+    'un comando dentro del bloque': envolverConRm(casa, 'x', {}, bloqueRm(casa).replace('checkhash;', 'checkhash; echo y;')),
+    'el bloque dos veces': envolverConRm(casa, 'x', {}, bloqueRm(casa) + bloqueRm(casa)),
+  };
+  for (const [que, linea] of Object.entries(noVale)) assert.strictEqual(ow.desenvolver(linea, casa), null, que);
+});
+
+test('OwnerWindow_ConElBloqueDeRm_LaFirmaPasa', (t) => {
+  // el caso medido: la firma de la coordinadora corrida en su pestaña; antes decía que la consola cambió de forma
+  const [firma, cmd, argv] = GUIONES[4];
+  const casa = casaNueva(t);
+  assert.strictEqual(pedir(casa, cmd).decision, 'ask');
+  const v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: envolverConRm(casa, cmd) }), casa, ahora: AHORA + 60000 });
+  assert.ok(v.ok, v.motivo);
+  assert.strictEqual(vigentes(casa).length, 0, 'el registro quedó consumido');
+});
+
 test('OwnerWindow_SinFoto_WindowsIgual', (t) => {
   const casa = casaNueva(t);
   assert.strictEqual(ow.desenvolverWindows(envolverSinFoto('x'), casa), null);
@@ -2703,6 +2737,37 @@ test('Cuadro_CaminoCorto_NoCambiaAlCerrarLaCorrida_OtroPedidoSigueSiendoOtro (T-
     assert.doesNotMatch(q.pregunta, /Historia 9\.99/, `${firma}: ${q.pregunta}`);
   }
   assert.ok(armadas >= 2, `se armaron ${armadas} cuadros del camino corto`);
+});
+
+// 🔴 Falla con (T-1408): la huella del arreglo rápido lleva la raíz resuelta sólo con repos hermanos; con una lista
+// relativa de un solo repo, el mismo pedido desde otro repo daba el mismo sello y el click dado en uno servía en el otro
+test('Cuadro_CaminoCorto_ListaDeUnSoloRepo_OtroRepoEsOtroSello (T-1408)', (t) => {
+  const casa = casaNueva(t);
+  const repo = (nombre) => {
+    const raiz = path.join(casa, nombre);
+    fs.mkdirSync(path.join(raiz, 'scripts'), { recursive: true });
+    execFileSync('git', ['init', '-q', raiz], { windowsHide: true });
+    return raiz;
+  };
+  const json = JSON.stringify({ reason: 'arreglar el aviso del carril', datos: 'sin-cambio', allowedFiles: ['scripts/a.js'] });
+  const desde = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  const a = desde(repo('repo-a'));
+  const b = desde(repo('repo-b'));
+  assert.ok(!a.error && !b.error, a.error || b.error);
+  assert.notStrictEqual(a.sello, b.sello, 'el mismo pedido en otro repo es otra aprobación');
+  // el mismo repo, el mismo sello
+  assert.strictEqual(desde(path.join(casa, 'repo-a')).sello, a.sello);
+  // otra carpeta del mismo repo abre otros archivos: otro sello (Fable)
+  fs.mkdirSync(path.join(casa, 'repo-a', 'paquete', 'scripts'), { recursive: true });
+  assert.notStrictEqual(desde(path.join(casa, 'repo-a', 'paquete')).sello, a.sello, 'otra carpeta es otra aprobación');
+  // con --repo, la lista se resuelve contra ese repo, como en el guion: el cwd no cambia el sello (Fable)
+  const conRepo = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json, '--repo', path.join(casa, 'repo-b')], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.strictEqual(conRepo(path.join(casa, 'repo-a')).sello, conRepo(path.join(casa, 'repo-b')).sello);
+  assert.notStrictEqual(conRepo(path.join(casa, 'repo-a')).sello, a.sello, '--repo de otro repo es otra aprobación');
+  // --for-session de la propia sesión, sin su carpeta ubicada: se resuelve contra la del pedido, como el guion (Fable)
+  fs.rmSync(path.join(casa, '.claude', 'projects'), { recursive: true, force: true });
+  const propia = (cwd) => ow.cuadroPara({ firma: 'adhoc-lane', palabras: [MARKER, 'adhoc', 'set', json, '--for-session', 'ses-a'], cwd, destino: 'ses-a', casa, sesion: 'ses-a' });
+  assert.notStrictEqual(propia(path.join(casa, 'repo-a')).sello, propia(path.join(casa, 'repo-b')).sello, '--for-session propio en otro repo es otra aprobación');
 });
 
 test('Cuadro_ElMismoComandoDaElMismoCuadro_DesdeLaSesionODesdeLaCoordinadora', (t) => {
@@ -4238,6 +4303,24 @@ test('T1 OwnerWindow_AdhocSetWouldBeDenied_NoBoxNoRow @story-8.276 @ac-1 @ac-18'
   for (const otra of ['save', 'plan-approval', 'critical-waiver', 'control-change', 'lost-run']) assert.ok(!ow.CHEQUEO_ANTES_DEL_CUADRO.has(otra), otra);
   // la exención de la prueba en vivo se suma (T-1256): con criterios sin correr, el guion la niega después del click
   assert.ok(ow.CHEQUEO_ANTES_DEL_CUADRO.has('runtime-waiver'));
+});
+
+// 🔴 Falla con: el salteo del pase pedido de fondo con una historia sin muestra, que deja el cuadro en la lista del dueño;
+// el dueño hace click y el guion lo niega después (T-1526).
+test('OwnerWindow_SalteoDelPaseQueElGuionNiega_SinCuadroNiRenglon (T-1526)', (t) => {
+  let casa = casaDeLista(t);
+  let visto = null;
+  const r = pedirConLista(casa, SKIP_T, { comprobar: (o) => { visto = o; return { niega: 'no hay una muestra del pedido para la story s' }; } });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /ni te doy el cuadro.*no hay una muestra del pedido para la story s/);
+  assert.strictEqual(visto && visto.firma, 'adversarial-skip', 'el chequeo corre antes del cuadro');
+  assert.strictEqual(renglones(casa).length, 0, 'sin renglón en la lista del dueño');
+  // con la muestra anotada el guion lo acepta: el cuadro y el renglón, como siempre
+  casa = casaDeLista(t);
+  const pasa = pedirConLista(casa, SKIP_T, { comprobar: () => ({ ok: true }) });
+  assert.strictEqual(pasa.decision, 'deny');
+  assert.match(pasa.texto, AVISAN);
+  assert.strictEqual(renglones(casa)[0].firma, 'adversarial-skip');
 });
 
 test('T2 OwnerWindow_AdhocSetAccepted_SameFingerprint + OwnerWindow_AdhocPrecheckTimeout_BoxAsToday @story-8.276 @ac-2 @ac-3', (t) => {

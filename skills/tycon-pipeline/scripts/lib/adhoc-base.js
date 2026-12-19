@@ -70,6 +70,28 @@ function gitMasCercano(d) {
   return R.nearestGitFolder(d);
 }
 
+// La raíz de la carpeta temporal (la de los laboratorios de los cazadores, hunter-lab.js `raizDeLaboratorios`, y la del
+// sistema) nunca es el repo de una ruta de adentro. Un repo copiado en esa raíz, con su `.git`, haría que git ubique ahí
+// cada laboratorio y cada carpeta temporal, o que conteste «dubious ownership» (la raíz es de otro usuario) y el carril
+// de toda sesión de la máquina quede sin medir. Con GIT_CEILING_DIRECTORIES git no sube hasta esa raíz; un repo de
+// verdad en una subcarpeta de la temporal se ubica igual.
+let techos = null;
+function techosDeLaTemporal() {
+  if (techos !== null) return techos;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+  // sin la herramienta del laboratorio, su misma regla: /tmp fuera de Windows (en macOS la temporal del sistema es otra)
+  let laboratorios = null;
+  try { laboratorios = require('../hunter-lab.js').raizDeLaboratorios(); } catch (_) { laboratorios = process.platform === 'win32' ? null : '/tmp'; }
+  const tmp = require('os').tmpdir();
+  techos = [...new Set([laboratorios, laboratorios && real(laboratorios), tmp, real(tmp)].filter(Boolean))].join(path.delimiter);
+  return techos;
+}
+function gitSinSubirALaTemporal(d, args) {
+  const techo = techosDeLaTemporal();
+  if (!techo) return git(d, args);
+  return execFileSync('git', ['-C', d, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, env: { ...entornoDeGit(), GIT_CEILING_DIRECTORIES: techo }, maxBuffer: SALIDA_MAX }).trim();
+}
+
 /**
  * `{ raiz }` con la raíz real del repo de una ruta; `{ fuera: true }` si la ruta no está en un repo (la carpeta temporal
  * de la sesión, por ejemplo); `{ falla }` si git no contestó. La respuesta de cada carpeta que existe se guarda y se
@@ -88,10 +110,16 @@ function ubicar(p, ubicados) {
     return recordada.u;
   }
   let u;
-  try { u = { raiz: fs.realpathSync(git(d, ['rev-parse', '--show-toplevel'])) }; } catch (e) {
-    const err = String((e && (e.stderr || e.message)) || e);
-    // adentro de `.git` o de un repo pelado no hay árbol de trabajo: tampoco hay nada que medir
-    u = /not a git repository|must be run in a work tree/i.test(err) ? { fuera: true } : { falla: primeraLinea(e) };
+  // git mira igual la carpeta de la que arranca aunque sea un techo: la raíz de la temporal misma (un archivo suelto ahí, o
+  // un laboratorio ya borrado, sube hasta ella) no es de ningún repo, sin preguntarle
+  if (techosDeLaTemporal().split(path.delimiter).some((t) => t && R.samePath(t, d))) {
+    u = { fuera: true };
+  } else {
+    try { u = { raiz: fs.realpathSync(gitSinSubirALaTemporal(d, ['rev-parse', '--show-toplevel'])) }; } catch (e) {
+      const err = String((e && (e.stderr || e.message)) || e);
+      // adentro de `.git` o de un repo pelado no hay árbol de trabajo: tampoco hay nada que medir
+      u = /not a git repository|must be run in a work tree/i.test(err) ? { fuera: true } : { falla: primeraLinea(e) };
+    }
   }
   // un git que no contestó puede contestar en la próxima ruta: sólo se guarda lo que no cambia en la corrida
   if (!u.falla) {
@@ -664,6 +692,8 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
       return blobs.get(sha);
     };
     const validas = new Map();
+    // si una ruta cuenta para la huella, una vez por ruta: se pregunta por cada guardado y cada commit de la rama
+    const cuentan = new Map();
     const valida = (sha, vuelta) => {
       if (deLaFoto.has(sha) || deLaVuelta.has(sha)) return true;
       if (validas.has(sha)) return validas.get(sha);
@@ -674,7 +704,11 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
         const coincide = Object.entries(x.archivos).every(([r, c]) => {
           const b = ahi.get(r) || null;
           // en una rama apilada vale sólo el disco: es lo que vieron los revisores y el pase
-          return b === c.disco || (!x.marca && !soloRevisados && b === c.indice);
+          if (b === c.disco || (!x.marca && !soloRevisados && b === c.indice)) return true;
+          // lo que no cuenta para la huella no decide la punta: el papeleo que el pase deja en la carpeta y nunca se
+          // commitea (T-1421). Con riesgo alto se exigía en el commit, y el arreglo que venía después medía la rama entera
+          if (!cuentan.has(r)) cuentan.set(r, cuentaParaLaHuella(repo, r));
+          return !cuentan.get(r);
         });
         if (!coincide) return false;
         const cambiados = git(repo, ['-c', 'core.quotepath=false', 'diff', '-z', '--name-only', '--no-renames', x.base, sha, '--']).split('\0').filter(Boolean);
