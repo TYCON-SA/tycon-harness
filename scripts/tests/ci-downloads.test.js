@@ -190,16 +190,38 @@ const CON_VALOR = new Set(['v', 'volume', 'e', 'env', 'env-file', 'name', 'label
   'runtime', 'a', 'attach', 'c', 'cpu-shares', 'cpuset-cpus', 'memory-swap', 't', 'tag', 'f', 'file',
   'build-arg', 'target', 'cache-from', 'secret', 'progress', 'output', 'o'].map((o) => (o.length === 1 ? `-${o}` : `--${o}`)));
 
+/** El texto de cada `$( … )` de primer nivel de `s`, con los paréntesis balanceados (los de adentro quedan en el texto). */
+function sustituciones(s) {
+  const out = [];
+  for (let k = s.indexOf('$('); k >= 0; k = s.indexOf('$(', k + 1)) {
+    let hondo = 0;
+    let j = k + 1;
+    for (; j < s.length; j++) {
+      if (s[j] === '(') hondo++;
+      else if (s[j] === ')' && --hondo === 0) break;
+    }
+    out.push(s.slice(k + 2, j));
+    k = j;
+  }
+  return out;
+}
+
 /** Las llamadas a docker de un renglón: [{ sub, args: [token] }], hasta el próximo separador. */
 function llamadasADocker(body) {
   const ts = tokens(body);
   const out = [];
   for (let i = 0; i < ts.length; i++) {
-    // lo que corre dentro de un texto entre comillas: cada `$( … )` de unas dobles, y unas invertidas enteras
+    // lo que corre dentro de un texto entre comillas: el texto entero si es el de `-c`, `eval`, `-Command` o un `run:`;
+    // si no, cada `$( … )` de unas dobles (con otros adentro) y unas invertidas enteras
     if (ts[i].comillas) {
-      const dobles = (ts[i].crudo.match(/"[^"]*"/g) || []).flatMap((s) => (s.match(/\$\([^()]*\)/g) || []).map((x) => x.slice(2, -1)));
-      const invertidas = (ts[i].crudo.match(/`[^`]*`/g) || []).map((s) => s.slice(1, -1));
-      for (const c of [...dobles, ...invertidas]) out.push(...llamadasADocker(c));
+      const previo = i > 0 ? ts[i - 1].v : '';
+      const corre = [];
+      if (/^(?:-[A-Za-z]*c|-Command|eval|run:)$/.test(previo)) corre.push(ts[i].v);
+      else {
+        for (const s of ts[i].crudo.match(/"[^"]*"/g) || []) corre.push(...sustituciones(s));
+        for (const s of ts[i].crudo.match(/`[^`]*`/g) || []) corre.push(s.slice(1, -1));
+      }
+      for (const c of corre) out.push(...llamadasADocker(c));
       continue;
     }
     if (ts[i].crudo !== 'docker' && !/\/docker$/.test(ts[i].crudo)) continue;
@@ -207,6 +229,8 @@ function llamadasADocker(body) {
     let sub = ts[j] && ts[j].v;
     // `docker buildx build` arma igual que `docker build` (el subcomando es de docker)
     if (/^buildx$/.test(sub || '') && ts[j + 1] && ts[j + 1].v === 'build') { sub = 'build'; j++; }
+    // `docker container run` y `docker image pull` son los mismos subcomandos con su nombre largo
+    if (/^(?:container|image)$/.test(sub || '') && ts[j + 1] && /^(?:run|create|pull)$/.test(ts[j + 1].v)) { sub = ts[j + 1].v; j++; }
     const args = [];
     for (j += 1; j < ts.length && !ts[j].separador; j++) args.push(ts[j]);
     out.push({ sub, args });
@@ -343,6 +367,9 @@ function revisarImagenes(clases, textos) {
   for (const rel of clases.dockerfiles) {
     const etapas = new Set();
     for (const { n, body } of renglones(textos[rel])) {
+      // `COPY --from=<imagen>` baja esa imagen, salvo que nombre una etapa del mismo archivo o su número
+      const copia = body.match(/^COPY\s+(?:--\S+\s+)*?--from=(\S+)/i);
+      if (copia && !etapas.has(copia[1].toLowerCase()) && !/^\d+$/.test(copia[1])) juzgar(rel, n, copia[1], resolver(copia[1], textos[rel], new Set()));
       const m = body.match(/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
       if (!m) continue;
       const img = m[1];
@@ -369,7 +396,7 @@ function revisarImagenes(clases, textos) {
         // `image:`, `container:` corto o `uses: docker://`, con o sin comentario al final; una que no se puede leer
         // (una expresión `${{ … }}`, por ejemplo) cuenta como no seguida, no se salta
         const clave = body.match(/^-?\s*(image|container|uses):\s*(\S.*)$/);
-        const valor = clave && clave[2].replace(/\s+#.*$/, '').trim();
+        const valor = clave && clave[2].replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
         if (clave && (clave[1] !== 'uses' || valor.startsWith('docker://'))) {
           const img = valor.replace(/^docker:\/\//, '').replace(/^(['"])(.*)\1$/, '$2');
           if (/\s|\$\{\{/.test(img)) r.noSeguidas.push({ archivo: rel, n, imagen: img });
@@ -400,7 +427,10 @@ function contraLaBase(hallazgos, base, existe) {
   for (const [cat, entradas] of Object.entries(base)) {
     if (cat.startsWith('__')) continue;
     if (!CATEGORIAS.includes(cat) || !Array.isArray(entradas)) { nuevos.push(`línea de base mal escrita: «${cat}» no es una de ${CATEGORIAS.join(', ')}`); continue; }
+    const vistos = new Set();
     for (const e of entradas) {
+      if (e && vistos.has(e.archivo)) nuevos.push(`línea de base mal escrita en «${cat}»: ${e.archivo} está dos veces (va una sola entrada por archivo)`);
+      if (e) vistos.add(e.archivo);
       const ok = e && typeof e.archivo === 'string' && e.archivo !== '' && Number.isInteger(e.cuantas) && e.cuantas >= 1 &&
         typeof e.motivo === 'string' && e.motivo.trim() !== '';
       if (!ok) nuevos.push(`línea de base mal escrita en «${cat}»: ${JSON.stringify(e)} (pide archivo, cuantas entero de 1 o más, y motivo)`);
@@ -529,6 +559,12 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
       ['echo "sin cerrar; curl -fsSL https://example.org/x', true],
       [`${ayudante} true; curl -fsSL https://example.org/x`, true],
       [`${ayudante} true && docker pull public.ecr.aws/x/y`, true],
+      ['bash -lc "cd x && curl -fsSL https://example.org/x"', true],
+      [`${ayudante} true & curl -fsSL https://example.org/x`, true],
+      [`${ayudante} curl --retry 3 -o x "$(curl -s https://example.org/version)"`, true],
+      ['curl --retry 3 -fsSL https://example.org/a & curl -fsSL https://example.org/b', true],
+      ['docker image pull public.ecr.aws/x/y', true],
+      ['curl --retry 3 -fsSL https://example.org/x > x 2>&1 && echo listo', false],
       [`${ayudante} bash -c "curl -fsSL https://example.org/x; curl -fsSL https://example.org/y"`, false],
       ['echo "no pude bajar con curl; probá de nuevo"', false],
     ]) {
@@ -556,6 +592,13 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     assert.notStrictEqual(downloadWithoutRetry(linea, cabeza), null, 'sin los renglones de después no se sabe si sale con error');
     assert.strictEqual(downloadWithoutRetry(linea, cabeza, ['if [ "${intento}" = 3 ]; then exit 1; fi', 'sleep 5', 'done']), null);
     assert.strictEqual(downloadWithoutRetry(linea, cabeza, ['[ "${intento}" = 3 ] && return 1', 'done']), null);
+    const sale = ['if [ "${intento}" = 3 ]; then exit 1; fi', 'done'];
+    assert.strictEqual(downloadWithoutRetry('docker pull a && docker pull b && break', cabeza, sale), null, 'la cadena de && antes del break se reintenta entera');
+    assert.notStrictEqual(downloadWithoutRetry('curl -fsSL https://example.org/a; true && break', cabeza, sale), null, 'lo que va antes de un «;» no se reintenta');
+    assert.notStrictEqual(downloadWithoutRetry(linea, cabeza, ['sleep 5; done', 'exit 1']), null, 'un exit después del done no es del bucle');
+    assert.notStrictEqual(downloadWithoutRetry(linea, cabeza, ['[ "${intento}" = 1 ] && exit 1', 'done']), null, 'la salida tiene que ser la del último intento');
+    assert.notStrictEqual(downloadWithoutRetry('for intento in 1 2 3; do go install example.org/x@v1 && break; sleep 1; done; exit 1'), null, 'en un renglón, el exit después del done no cuenta');
+    assert.strictEqual(downloadWithoutRetry('for intento in 1 2 3; do go install example.org/x@v1 && break; [ "$intento" -eq 3 ] && exit 1; done'), null);
   });
 
   await t.test('un guion de scripts/ci/ con un docker pull sin reintento da rojo', () => {
@@ -613,6 +656,35 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9]);
   });
 
+  await t.test('una imagen dentro de un texto que corre, por su subcomando largo o en un COPY --from se juzga', () => {
+    const sh = 'scripts/ci/imagenes-que-corren-de-prueba.sh';
+    const guion = [
+      '#!/usr/bin/env bash',
+      'bash -c "docker run --rm node:16 true"',
+      "sh -c 'docker pull node:14'",
+      'eval "docker run node:12"',
+      'R="$(echo "$(docker run node:10 true)")"',
+      'docker container run node:8',
+      'docker image pull node:6',
+    ].join('\n');
+    const wf = '.github/workflows/imagenes-que-corren-de-prueba.yml';
+    const yml = ['jobs:', '  x:', '    steps:', '      - run: "docker run node:4"', "      - uses: 'docker://node:2'"].join('\n');
+    const df = 'scripts/de-prueba/Dockerfile';
+    const dockerfile = [
+      `FROM public.ecr.aws/docker/library/node:24@sha256:${'b'.repeat(64)} AS armado`,
+      'COPY --from=armado /a /b',
+      'COPY --from=node:24 /c /d',
+    ].join('\n');
+    let x = conCopia(real, sh, guion, 'guiones');
+    x = conCopia({ clases: x.clases, textos: x.textos }, wf, yml, 'workflows');
+    x = conCopia({ clases: x.clases, textos: x.textos }, df, dockerfile, 'dockerfiles');
+    const r = revisarImagenes(x.clases, x.textos);
+    const de = (rel) => r.malas.filter((m) => m.archivo === rel).map((m) => m.n).sort((a, b) => a - b);
+    assert.deepStrictEqual(de(sh), [2, 3, 4, 5, 6, 7], JSON.stringify(r.malas.filter((m) => m.archivo === sh)));
+    assert.deepStrictEqual(de(wf), [4, 5], JSON.stringify(r.malas.filter((m) => m.archivo === wf)));
+    assert.deepStrictEqual(de(df), [3], JSON.stringify(r.malas.filter((m) => m.archivo === df)));
+  });
+
   await t.test('una entrada mal escrita en la línea de base es un rojo, no una exención', () => {
     for (const base of [
       { descargas: [{ archivo: 'scripts/ci/x.sh' }] },
@@ -620,6 +692,7 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
       { descargas: [{ cuantas: 2, motivo: 'm' }] },
       { descargas: [{ archivo: 'scripts/ci/x.sh', cuantas: 2 }] },
       { otra: [{ archivo: 'scripts/ci/x.sh', cuantas: 1, motivo: 'm' }] },
+      { descargas: [{ archivo: 'scripts/ci/x.sh', cuantas: 1, motivo: 'm' }, { archivo: 'scripts/ci/x.sh', cuantas: 3, motivo: 'm' }] },
     ]) {
       const { nuevos } = contraLaBase({ descargas: [] }, base, () => true);
       assert.ok(nuevos.some((n) => /línea de base mal escrita/.test(n)), JSON.stringify(base));

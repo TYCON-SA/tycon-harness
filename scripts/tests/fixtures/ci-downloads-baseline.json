@@ -35,8 +35,8 @@
   "imagenes": [
     {
       "archivo": ".github/workflows/ci.yml",
-      "cuantas": 2,
-      "motivo": "koalaman/shellcheck (el pull, con sus tres intentos, y el create que saca el binario): no tiene copia en public.ecr.aws ni en ghcr.io (comprobado el 2026-12-19); sale cuando shellcheck baje de su publicación en GitHub con su suma, en vez de la imagen"
+      "cuantas": 3,
+      "motivo": "el paso de shellcheck y bash 3.2, con sus tres intentos. koalaman/shellcheck (el pull y el create que saca el binario) no tiene copia en public.ecr.aws ni en ghcr.io (comprobado el 2026-12-19): sale cuando shellcheck baje de su publicación en GitHub con su suma. bash:3.2 sí tiene copia con la misma huella (public.ecr.aws/docker/library/bash), pero scripts/ci/public-ci.sh de la base la pide por este nombre con --pull never: se muda cambiando public-ci.sh en un pedido y el ci.yml en el siguiente (T-1706)"
     }
   ],
   "no_seguidas": [

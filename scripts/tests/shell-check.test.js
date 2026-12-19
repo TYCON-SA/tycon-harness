@@ -194,7 +194,7 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
   const img = (/parse --docker "([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8')) || [])[1];
   // la imagen es del repo, no de la máquina: si public-ci.sh cambió de forma y no se encuentra, es un rojo, no un pendiente
-  assert.ok(img && img.startsWith('public.ecr.aws/docker/library/bash:3.2@sha256:'), 'no encontré en public-ci.sh la imagen de bash 3.2 (parse --docker "public.ecr.aws/docker/library/bash:3.2@sha256:…")');
+  assert.ok(img && img.startsWith('bash:3.2@sha256:'), 'no encontré en public-ci.sh la imagen de bash 3.2 (parse --docker "bash:3.2@sha256:…")');
   let how = null;
   if (/^3\.2\./.test(v)) how = ['--bash', '/bin/bash'];
   else if (img && spawnSync('docker', ['image', 'inspect', img], { encoding: 'utf8' }).status === 0) how = ['--docker', img];

@@ -693,7 +693,7 @@ shell_step() {
   printf '%s\n' "${out}"
   if [ "${rc}" -eq 1 ]; then red=1
   elif [ "${rc}" -ne 0 ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="shellcheck: ${why:-no pudo medir y no dijo por qué}"; fi
-  out="$(node "${ROOT}/scripts/ci/shell-check.js" parse --docker "public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643" --root "${ROOT}" < /dev/null 2>&1)"; rc=$?
+  out="$(node "${ROOT}/scripts/ci/shell-check.js" parse --docker "bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643" --root "${ROOT}" < /dev/null 2>&1)"; rc=$?
   printf '%s\n' "${out}"
   if [ "${rc}" -eq 1 ]; then red=1
   elif [ "${rc}" -ne 0 ] && [ -z "${why}" ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="bash 3.2: ${why:-no pudo leer los guiones y no dijo por qué}"; fi
