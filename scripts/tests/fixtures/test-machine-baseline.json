@@ -465,7 +465,6 @@
     "scripts/tests/script-output.test.js",
     "scripts/tests/sdlc-transitions.test.js",
     "scripts/tests/session-cap-guard.test.js",
-    "scripts/tests/shell-parse-cross-speed.test.js",
     "scripts/tests/shell-parse-expand.test.js",
     "scripts/tests/sibling-copy-live.smoke.sh",
     "scripts/tests/signature-list.test.js",
