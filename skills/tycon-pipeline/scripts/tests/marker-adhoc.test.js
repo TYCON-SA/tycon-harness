@@ -99,7 +99,8 @@ test('T-822 AdhocTestVerde_RepoDelCarrilQueYaNoEsta_AvisaYSigue @T-822', () => {
   const ido = tmp('tycon-adhoc-ido-');
   git(ido, 'init', '-q', '--template=', '-b', 'feat/x');
   const c = E.carril();
-  E.guardar({ ...c, bases: { ...c.bases, [ido]: { sha: 'abc', traida: true } } });
+  // la copia retirada es de la lista del carril: los repos del carril son los de su lista
+  E.guardar({ ...c, allowedFiles: [...c.allowedFiles, path.join(ido, 'src', 'b.js')], bases: { ...c.bases, [ido]: { sha: 'abc', traida: true } } });
   fs.rmSync(ido, { recursive: true, force: true });
   const r = E.correr(VERDE);
   assert.equal(r.status, 0, r.stderr + r.stdout);

@@ -2013,7 +2013,7 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   // trabajo, @story-10.34): no entra a la medida ni al riesgo del carril, y su riesgo alto se decide como sin carril. Un
   // comando que no se lee entero mide todos sus repos, como siempre
   const lista = base.reposDeLaLista(a);
-  const ajenos = lista && lista.repos.length ? delComando.filter((r) => !repos.includes(r) && !repos.some((l) => mismaRamaQueElCarril(r, l))) : [];
+  const ajenos = lista && lista.repos.length ? delComando.filter((r) => !repos.some((l) => l === r || base.mismoRepo(l, r)) && !repos.some((l) => mismaRamaQueElCarril(r, l))) : [];
   const leido = !dudas.length && !cs.some((c) => c.opaco);
   const medidos = leido ? delComando.filter((r) => !ajenos.includes(r)) : delComando;
   // lo que git todavía no sigue puede subir en un solo comando que empuja después de hacer otra cosa, y este freno corre antes:
@@ -2060,14 +2060,22 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   const conAvisoAjeno = (r) => (riesgoAjeno && riesgoAjeno.aviso ? { ...(r || {}), aviso: [r && r.aviso, riesgoAjeno.aviso].filter(Boolean).join(' ') } : r);
   // un guardado ajeno al carril que sólo frena porque el carril espera sus revisores: con lo que guarda a la vista, se
   // ofrece el click de la persona (una vez, para eso que se vio); lo que no se puede ver entero frena como siempre
-  if (v.freno && !esDelCarril && v.freno.faltanRevisores) return guardadoAjeno({ freno: v.freno, a, sid, home, command, cwd: donde, cs, dudas, raiz });
+  if (v.freno && !esDelCarril && v.freno.faltanRevisores) return conAvisoAjeno(guardadoAjeno({ freno: v.freno, a, sid, home, command, cwd: donde, cs, dudas, raiz }));
   if (v.freno) return v.freno;
   // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
   // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
   // siempre con el carril abierto (abajo)
   // un commit en un repo que el carril no mide, con archivos fuera de la lista (escritos por un guion: el portón de edición
   // no los vio), tampoco pasa (T-1234)
-  const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz) : null;
+  // lo que git no sigue cuenta si el comando lo sube en ese repo (un `add -A`, un `add .`, el `add` que lo nombra), o
+  // si no se lee entero
+  const gitsDelComando = leido ? gitsDelShell(command, donde, home) : null;
+  const subeSinSeguir = (r) => {
+    if (!gitsDelComando) return { todo: true, rutas: [] };
+    const g = loQueGuardaAntes(gitsDelRepo(gitsDelComando, r));
+    return { todo: g.sinSeguir, rutas: g.rutas };
+  };
+  const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz, subeSinSeguir) : null;
   if (enOtro) return enOtro;
   if (!esDelCarril && !cs.some((c) => c.tipo === 'pr')) { const f = decidirFuera({ command, cwd: donde, home }); return conAvisoAjeno(f && f.pregunta ? { pregunta: f.pregunta } : null); }
   const { pantalla, datos } = v;
@@ -2671,7 +2679,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
  * Cuenta sólo lo escrito con el carril abierto (@story-10.34): los borradores de antes, en la otra copia del mismo
  * trabajo, no son del carril. Ver `escritoConElCarril`.
  */
-function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
+function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeguir = () => ({ todo: true, rutas: [] })) {
   if (!a || !Array.isArray(a.allowedFiles) || !commits.length) return null;
   const LISTA = require('./adhoc-list.js');
   const io = require('./story-gate-io.js');
@@ -2695,7 +2703,12 @@ function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz) {
     }
     const partes = (x) => x.split('\0').filter(Boolean);
     const escrito = escritoConElCarril(a, { preparados: new Set(partes(preparados)), cambiados: new Set(partes(cambiados)), sinSeguir: new Set(partes(sinSeguir)) });
-    for (const rel of new Set([...partes(preparados), ...partes(cambiados), ...partes(sinSeguir)])) {
+    const sube = subeSinSeguir(r);
+    const loSinSeguirQueSube = partes(sinSeguir).filter((rel) => sube.todo || sube.rutas.some((x) => {
+      const dentro = path.relative(path.resolve(x), path.join(r, rel));
+      return dentro === '' || (!dentro.startsWith('..') && !path.isAbsolute(dentro));
+    }));
+    for (const rel of new Set([...partes(preparados), ...partes(cambiados), ...loSinSeguirQueSube])) {
       const abs = path.join(r, rel);
       if (!escrito(rel, abs)) continue;
       if (LISTA.fueraDeLaLista({ lista: a.allowedFiles, filePath: abs, real: abs, repoRoot: r, home, delegado, estricta: Boolean(a.ciRojo), maqueta: a.mockup && a.mockup.file })) fuera.push(abs);
@@ -3299,7 +3312,10 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     // con lista, un repo medido que no es de ella (un comando que no se lee entero lo trae) es ajeno: su riesgo alto no
     // marca el carril ni lo suma a sus bases, y frena con su texto, sin el click del guardado ajeno (@story-10.34)
     const lista = base.reposDeLaLista(a);
-    const esAjeno = lista && lista.repos.length ? (repo) => !lista.repos.some((r) => r === repo || base.mismoRepo(r, repo)) : () => false;
+    // un repo que mueve la rama del carril (T-985) es del carril, como lo cuenta quien decide los repos del guardado
+    const esAjeno = lista && lista.repos.length
+      ? (repo) => !lista.repos.some((r) => r === repo || base.mismoRepo(r, repo)) && !lista.repos.some((r) => mismaRamaQueElCarril(repo, r))
+      : () => false;
     let nueva = null;
     let ajeno = null;
     for (const repo of Object.keys(porRepo)) {
