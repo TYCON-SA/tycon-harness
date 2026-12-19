@@ -203,7 +203,7 @@ function newEventDir(stateDir) { return path.join(stateDir, 'pre-bash', `${proce
 
 /** El respaldo: los frenos que no dejaron su resultado en `dir`, aparte, y la respuesta juntada. Anota los que no corren. */
 async function runApartAndCombine({ input, members, dir, stateDir, env, cwd, platform, groupPath = GROUP_PATH }) {
-  // sin la política de plazos, un freno que muere aparte frena: no se sabe si su regla es pasar
+  // si el grupo no carga, un freno que muere aparte frena: no se sabe si su regla es pasar
   let apart = async (m, i, o) => Object.assign(await apartSinGrupo(m, i, o), { frenaAlVencer: true });
   try {
     const g = require(groupPath);

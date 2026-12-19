@@ -1068,7 +1068,7 @@
         "windows": true
       },
       "limites": [
-        "sin ps (Git Bash) su reloj no actúa: decide igual"
+        "sin ps (Git Bash) su reloj no actúa: decide igual, y si se cuelga lo corta la herramienta"
       ],
       "owner": {},
       "fail_closed_today": [],
