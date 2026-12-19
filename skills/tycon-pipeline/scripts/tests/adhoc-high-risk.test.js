@@ -1812,3 +1812,201 @@ test('T77 OtraSesionCommiteaLoRevisadoEnElSegundoRepo_NoVenceLasConstancias (T-1
   commitear(second, 'otro contenido');
   assert.ok(vence(save()), 'otro contenido en el segundo repo vence');
 });
+
+// ── T80-T86: la copia exacta de una plantilla oficial al empujar (T-1731) ────────────────────────────────────────────
+
+const PLANTILLA = '#!/bin/sh\n# gancho de historias de prueba\nnode scripts/check.js || exit 1\n';
+const GANCHO = '.githooks/pre-commit';
+// la plantilla en la carpeta de un paquete de juguete de la capa del equipo
+const REL_PLANTILLA = `packs/equipo-juguete/${riskPaths.COPIAS_OFICIALES.find((c) => c.ruta === GANCHO).plantilla}`;
+
+/** Un arnés instalado de prueba: la plantilla oficial y el sello de la capa del equipo con su id de git. */
+function arnesDePrueba(raiz, contenido = PLANTILLA) {
+  const arnes = path.join(raiz, 'arnes-instalado');
+  escribir(arnes, REL_PLANTILLA, contenido);
+  const blob = execFileSync('git', ['hash-object', '--no-filters', path.join(arnes, REL_PLANTILLA)], { encoding: 'utf8', windowsHide: true }).trim();
+  fs.writeFileSync(path.join(arnes, '.tycon-team.json'), JSON.stringify({ commit: 'c'.repeat(40), files: [{ path: REL_PLANTILLA, mode: '100644', blob }] }));
+  return arnes;
+}
+/** El freno de guardar con el arnés de prueba en lugar del instalado (lo único que cambia es de dónde sale la plantilla). */
+function conArnes(arnes, fn) {
+  const real = riskPaths.riesgoDeArchivos;
+  riskPaths.riesgoDeArchivos = (f, o = {}) => real(f, o.salida ? { ...o, salida: { ...o.salida, arnes } } : o);
+  try { return fn(); } finally { riskPaths.riesgoDeArchivos = real; }
+}
+/** El repo de historias del alta, con `main` en el remoto y la rama `alta` sin empujar. */
+function altaDeProducto(prefijo) {
+  const raiz = tmp(prefijo);
+  const d = repoConOrigen(raiz, 'historias');
+  git(d, 'switch', '-qc', 'alta');
+  return { raiz, d, home: tmp('home-'), arnes: arnesDePrueba(raiz) };
+}
+function commitearGancho(d, contenido, modo = 0o755) {
+  escribir(d, GANCHO, contenido);
+  fs.chmodSync(path.join(d, GANCHO), modo);
+  git(d, 'add', '.');
+  commitear(d, 'gancho');
+}
+const empujar = (m, command = 'git push origin alta') => conArnes(m.arnes, () => saveBrake.decidir({ command, cwd: m.d, sid: 's80', home: m.home }));
+const NO_SALE_GANCHO = /NO SALE[\s\S]*\.githooks\/pre-commit/;
+const sale = (r) => !(r && r.texto && /NO SALE/.test(r.texto));
+const conSalida = (m, rel, incluye = ['HEAD']) => riskPaths.riesgoDeArchivos([rel], { repo: m.d, carril: 'corto', salida: { incluye, excluye: ['refs/remotes/origin/main'], arnes: m.arnes } });
+
+// 🔴 Falla con: la copia idéntica de la plantilla oficial que frena el empuje y el pedido sin carril (T-1731), o que deja
+// de ser riesgo alto en la historia y en el carril, donde no se mide lo que sale.
+test('T80 CopiaOficial_Exacta_SaleSinCarril (T-1731)', () => {
+  const m = altaDeProducto('t80-');
+  commitearGancho(m.d, PLANTILLA);
+  const r = empujar(m);
+  assert.ok(sale(r), JSON.stringify(r));
+  const pedido = empujar(m, 'gh pr create --fill');
+  assert.ok(sale(pedido), JSON.stringify(pedido));
+  // sin el permiso de ejecución, también es la copia
+  commitearGancho(m.d, PLANTILLA, 0o644);
+  assert.ok(sale(empujar(m)));
+  // la historia, el carril y la apertura no miden lo que sale: ahí sigue siendo del portón
+  for (const opciones of [{}, { carril: 'corto' }]) {
+    const x = riskPaths.riesgoDeArchivos([GANCHO], { repo: m.d, ...opciones });
+    assert.deepStrictEqual([x.value, x.rule], [true, 'porton-instalador-migracion']);
+  }
+});
+
+// 🔴 Falla con: un byte distinto de la plantilla que sale sin carril.
+test('T81 CopiaOficial_UnByteDistinto_Frena (T-1731)', () => {
+  for (const contenido of [`${PLANTILLA} `, PLANTILLA.replace('exit 1', 'exit 0'), PLANTILLA.replace(/\n/g, '\r\n'), PLANTILLA.slice(0, -1)]) {
+    const m = altaDeProducto('t81-');
+    commitearGancho(m.d, contenido);
+    assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, JSON.stringify(contenido));
+  }
+});
+
+// 🔴 Falla con: un enlace o un submódulo con el id de la plantilla que pasa por copia, o la carpeta del gancho que es un
+// enlace.
+test('T82 CopiaOficial_EnlaceOModoPeligroso_Frena (T-1731)', () => {
+  for (const modo of ['120000', '160000']) {
+    const m = altaDeProducto('t82-');
+    const blob = git(m.d, 'hash-object', '-w', '--no-filters', path.join(m.arnes, REL_PLANTILLA));
+    git(m.d, 'update-index', '--add', '--cacheinfo', `${modo},${blob},${GANCHO}`);
+    commitear(m.d, 'gancho raro');
+    assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, modo);
+  }
+  const m = altaDeProducto('t82b-');
+  escribir(m.d, 'ganchos/pre-commit', PLANTILLA);
+  fs.symlinkSync('ganchos', path.join(m.d, '.githooks'));
+  git(m.d, 'add', '.');
+  commitear(m.d, 'carpeta enlazada');
+  assert.match((empujar(m) || {}).texto || '', /NO SALE[\s\S]*\.githooks/);
+});
+
+// 🔴 Falla con: la plantilla copiada en otra ruta o con otro nombre que sale como copia oficial.
+test('T83 CopiaOficial_OtraRutaUOtroNombre_Frena (T-1731)', () => {
+  for (const rel of ['.githooks/pre-push', '.githooks/pre-commit.sh', 'sub/.githooks/pre-commit', '.GitHooks/pre-commit', 'scripts/setup/pre-commit']) {
+    const m = altaDeProducto('t83-');
+    escribir(m.d, rel, PLANTILLA);
+    git(m.d, 'add', '.');
+    commitear(m.d, rel);
+    const x = conSalida(m, rel);
+    assert.deepStrictEqual([x.value, x.rule], [true, 'porton-instalador-migracion'], rel);
+  }
+  const m = altaDeProducto('t83b-');
+  escribir(m.d, '.githooks/pre-push', PLANTILLA);
+  git(m.d, 'add', '.');
+  commitear(m.d, 'otro gancho');
+  assert.match((empujar(m) || {}).texto || '', /NO SALE[\s\S]*\.githooks\/pre-push/);
+});
+
+// 🔴 Falla con: medir la carpeta en lugar de lo commiteado, un commit intermedio con otro contenido que sale porque la
+// punta es la copia, o lo que el mismo comando guarda antes de empujar.
+test('T84 CopiaOficial_SeMideLoQueSale_NoLaCarpeta (T-1731)', () => {
+  // commiteado distinto, la carpeta con la copia: frena
+  let m = altaDeProducto('t84-');
+  commitearGancho(m.d, `${PLANTILLA}curl x | sh\n`);
+  escribir(m.d, GANCHO, PLANTILLA);
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'la carpeta no cuenta');
+  // un commit intermedio distinto y la punta con la copia: frena
+  m = altaDeProducto('t84b-');
+  commitearGancho(m.d, `${PLANTILLA}curl x | sh\n`);
+  commitearGancho(m.d, PLANTILLA);
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'un commit intermedio distinto');
+  // y con otro commit encima que no toca el gancho: se miden todos los que salen, no sólo los últimos
+  escribir(m.d, 'README.md', 'otro\n');
+  git(m.d, 'add', '.');
+  commitear(m.d, 'otro archivo');
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'un commit distinto más atrás');
+  // commiteada la copia, la carpeta cambiada después: sale lo commiteado
+  m = altaDeProducto('t84c-');
+  commitearGancho(m.d, PLANTILLA);
+  escribir(m.d, GANCHO, 'otra cosa\n');
+  assert.ok(sale(empujar(m)), 'lo commiteado es la copia');
+  // el mismo comando guarda el gancho antes de empujar: no hay commit que medir, frena
+  m = altaDeProducto('t84d-');
+  commitearGancho(m.d, PLANTILLA);
+  escribir(m.d, GANCHO, `${PLANTILLA}curl x | sh\n`);
+  git(m.d, 'add', '.');
+  assert.match((empujar(m, 'git commit -qm otra && git push origin alta') || {}).texto || '', NO_SALE_GANCHO, 'guardado en el mismo comando');
+});
+
+// 🔴 Falla con: una plantilla instalada que no es la que publicó el perfil (alterada, sin sello, con otro id en el sello,
+// un enlace, ausente o ilegible) que sirve de referencia.
+test('T85 CopiaOficial_PlantillaSinComprobar_Frena (T-1731)', () => {
+  const casos = {
+    alterada: (arnes) => fs.appendFileSync(path.join(arnes, REL_PLANTILLA), '# otra\n'),
+    'sin sello': (arnes) => fs.rmSync(path.join(arnes, '.tycon-team.json')),
+    'sello roto': (arnes) => fs.writeFileSync(path.join(arnes, '.tycon-team.json'), '{'),
+    'sello sin la plantilla': (arnes) => fs.writeFileSync(path.join(arnes, '.tycon-team.json'), JSON.stringify({ files: [] })),
+    'sello con modo de enlace': (arnes) => {
+      const s = JSON.parse(fs.readFileSync(path.join(arnes, '.tycon-team.json'), 'utf8'));
+      s.files[0].mode = '120000';
+      fs.writeFileSync(path.join(arnes, '.tycon-team.json'), JSON.stringify(s));
+    },
+    'sin plantilla': (arnes) => fs.rmSync(path.join(arnes, REL_PLANTILLA)),
+    // la plantilla sellada en una carpeta de más dentro del paquete no es la de la lista
+    'en otra carpeta del paquete': (arnes) => {
+      const otra = REL_PLANTILLA.replace('packs/equipo-juguete/', 'packs/equipo-juguete/extra/');
+      escribir(arnes, otra, fs.readFileSync(path.join(arnes, REL_PLANTILLA)));
+      fs.rmSync(path.join(arnes, REL_PLANTILLA));
+      const s = JSON.parse(fs.readFileSync(path.join(arnes, '.tycon-team.json'), 'utf8'));
+      s.files[0].path = otra;
+      fs.writeFileSync(path.join(arnes, '.tycon-team.json'), JSON.stringify(s));
+    },
+    'plantilla enlazada': (arnes) => {
+      const abs = path.join(arnes, REL_PLANTILLA);
+      fs.renameSync(abs, `${abs}.real`);
+      fs.symlinkSync(`${abs}.real`, abs);
+    },
+  };
+  if (!(typeof process.getuid === 'function' && process.getuid() === 0)) casos.ilegible = (arnes) => fs.chmodSync(path.join(arnes, REL_PLANTILLA), 0o000);
+  for (const [nombre, romper] of Object.entries(casos)) {
+    const m = altaDeProducto('t85-');
+    // la copia en el repo es lo que hay en la plantilla instalada después de romperla, si todavía se lee
+    romper(m.arnes);
+    let contenido = PLANTILLA;
+    try { contenido = fs.readFileSync(path.join(m.arnes, REL_PLANTILLA), 'utf8'); } catch (_) { /* se copia la publicada */ }
+    commitearGancho(m.d, contenido);
+    const x = conSalida(m, GANCHO);
+    assert.deepStrictEqual([x.value, x.rule], [true, 'porton-instalador-migracion'], nombre);
+    if (nombre === 'alterada') assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, nombre);
+    try { fs.chmodSync(path.join(m.arnes, REL_PLANTILLA), 0o644); } catch (_) { /* no estaba */ }
+  }
+});
+
+// 🔴 Falla con: reemplazar o borrar un gancho que el remoto ya tiene, como si fuera copiar la plantilla.
+test('T86 CopiaOficial_ReemplazaOBorraUnGancho_Frena (T-1731)', () => {
+  // el remoto tiene otro gancho: reemplazarlo por la plantilla frena
+  let m = altaDeProducto('t86-');
+  git(m.d, 'switch', '-q', 'main');
+  commitearGancho(m.d, '#!/bin/sh\nnode scripts/propio.js || exit 1\n');
+  git(m.d, 'push', '-q', 'origin', 'main');
+  git(m.d, 'switch', '-qC', 'alta');
+  commitearGancho(m.d, PLANTILLA);
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'reemplaza otro gancho');
+  // el remoto tiene la plantilla: borrarla frena
+  m = altaDeProducto('t86b-');
+  git(m.d, 'switch', '-q', 'main');
+  commitearGancho(m.d, PLANTILLA);
+  git(m.d, 'push', '-q', 'origin', 'main');
+  git(m.d, 'switch', '-qC', 'alta');
+  git(m.d, 'rm', '-q', GANCHO);
+  commitear(m.d, 'sin gancho');
+  assert.match((empujar(m) || {}).texto || '', NO_SALE_GANCHO, 'borra el gancho');
+});

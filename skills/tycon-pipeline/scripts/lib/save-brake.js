@@ -2309,7 +2309,8 @@ function riesgoQueSale(c, guardaAntes = {}) {
   const raiz = RAIZ(c.dir);
   // una carpeta que no es un repo no manda nada; la que no se sabe, no se mide
   if (!raiz) { if (c.dir) return null; return { archivo: null, motivo: 'no sé en qué repo corre' }; }
-  const salen = archivosQueSalen(raiz, c);
+  const rango = rangoQueSale(raiz, c);
+  const salen = archivosQueSalen(raiz, c, rango);
   if (!salen) return { repo: raiz, archivo: null, motivo: 'git no dijo qué archivos salen' };
   const ver = ['-c', 'core.quotepath=false'];
   const listas = [salen];
@@ -2332,7 +2333,11 @@ function riesgoQueSale(c, guardaAntes = {}) {
   if (listas.some((l) => !l)) return { repo: raiz, archivo: null, motivo: 'git no dijo qué guarda el comando antes de que salga' };
   const archivos = listas.flat();
   if (!archivos.length) return null;
-  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
+  // lo que sale está todo commiteado (lo que el comando guarda antes no suma archivos): la copia exacta de una plantilla
+  // oficial se mide en esos commits. Si el comando guarda algo antes, ese contenido no está en un commit que medir y
+  // cuenta como siempre
+  const salida = listas.slice(1).every((l) => !l.length) ? commitsQueSalen(rango) : null;
+  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto', salida });
   return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
 /**
@@ -2358,11 +2363,34 @@ function rangoDelEmpuje(raiz, c) {
 }
 // los nombres de una salida de git con `-z`, o null si git no la dio
 const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
-function archivosQueSalen(raiz, c) {
+/**
+ * Los commits que manda un empuje o un pedido, como se miden sus archivos: `{ origen, medido, base }` (`medido`: lo que el
+ * remoto ya tiene, `rangoDelEmpuje`; `base`: la punta de la rama principal del remoto), o null si el origen no se lee.
+ */
+function rangoQueSale(raiz, c) {
   let origen = c.tipo === 'pr' ? 'HEAD' : c.origen;
   // una rama escrita con lo que el shell expande (`"$(git branch --show-current)"`) es casi siempre la actual: se mide HEAD
   if (origen && /[$`]/.test(origen)) origen = 'HEAD';
   if (origen && origen.startsWith('-')) return null;
+  const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
+  if (medido) return { origen, medido, base: null };
+  const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
+  let base = null;
+  for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
+    base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    if (base) break;
+  }
+  return { origen, medido: null, base };
+}
+/** Los commits que salen en la forma de `git rev-list` (`{ incluye, excluye }`), o null si no se sabe cuáles. */
+function commitsQueSalen(rango) {
+  if (!rango || !rango.origen) return null;
+  if (rango.medido) return { incluye: [rango.origen], excluye: rango.medido };
+  return { incluye: [rango.origen], excluye: rango.base ? [rango.base] : ['--remotes'] };
+}
+function archivosQueSalen(raiz, c, rango = rangoQueSale(raiz, c)) {
+  if (!rango) return null;
+  const { origen, medido, base } = rango;
   const ver = ['-c', 'core.quotepath=false'];
   // Un empuje manda los commits que su rama de destino en el remoto no tiene: se miden sus archivos, no todo lo que la
   // rama le lleva a main (T-1466: una rama `dev` de larga vida arrastraba un archivo empujado meses antes). Lo que ya
@@ -2372,17 +2400,10 @@ function archivosQueSalen(raiz, c) {
   // rehacerla, lo que difiere de cualquiera de sus padres. Se mide como antes (todo lo que le lleva a main) el pedido, el
   // empuje a una dirección o a un remoto que no se lee, el de destino incierto y el de un remoto del que no se conoce
   // ninguna rama.
-  const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
   if (medido) {
-    const rango = ['--name-only', '--no-renames', '-z', '--format=', origen, '--not', ...medido, '--'];
-    const propio = gitEn(raiz, [...ver, 'log', '--remerge-diff', ...rango]);
-    return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...rango]));
-  }
-  const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
-  let base = null;
-  for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
-    base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
-    if (base) break;
+    const log = ['--name-only', '--no-renames', '-z', '--format=', origen, '--not', ...medido, '--'];
+    const propio = gitEn(raiz, [...ver, 'log', '--remerge-diff', ...log]);
+    return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...log]));
   }
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
