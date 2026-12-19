@@ -180,9 +180,14 @@ function trabajo(vieja, { vida = 'muerta', conClave = true, cwd = null } = {}) {
 }
 
 // 🔴 Falla con: el carril no decía de qué trabajo era, sólo de qué sesión; la sesión retomada con otro número lo perdía
-test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 @ac-5 T8)', () => {
+test('Carril_LlevaLaClaveDelTrabajo_EnElArchivoDeLaSesion (@story-10.34 @ac-5 @ac-20 @ac-21 T8)', () => {
   const E = escenario('s1034t8');
   const pedido = JSON.stringify({ reason: 'arreglo del texto del botón', datos: 'sin-cambio', allowedFiles: ['src/a.js'] });
+  // abrir el carril sigue pidiendo la firma de la persona: sin la ventana de permiso no abre (criterio 20)
+  const sinVentana = spawnSync(process.execPath, [MARKER, 'adhoc', 'set', pedido], { cwd: E.dir, encoding: 'utf8', input: '', timeout: 60000,
+    env: { ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t8c' } });
+  assert.notEqual(sinVentana.status, 0, sinVentana.stderr + sinVentana.stdout);
+  assert.ok(!fs.existsSync(path.join(E.home, '.claude', '.tycon-pipeline', 'adhoc', 's1034t8c.json')), 'sin firma no hay carril');
   const env = conVentana({ ...process.env, ...ENV_GIT, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: 's1034t8b' });
   // el marcador de la ejecución (`active/`) no cambia al abrir un carril con clave (T22, criterio 21)
   const activos = path.join(E.home, '.claude', '.tycon-pipeline', 'active');
