@@ -246,12 +246,25 @@ const SHFMT_STEP = [
   '          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"',
   '          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"',
 ];
+// shellcheck con su versión y su suma, y la imagen de bash 3.2 por su huella, sin token: en la parte `checks` (el paso
+// shell) y en las de suites (la prueba de shell-check, que sin ellos deja sus casos pendientes)
+const SHELL_TOOLS_STEP = [
+  '      - name: Shellcheck y bash 3.2, con las versiones fijas',
+  "        if: matrix.part == 'checks' || startsWith(matrix.part, 'suites-')",
+  '        run: |',
+  '          mkdir -p "${RUNNER_TEMP}/shellcheck"',
+  '          docker create --name shellcheck-fijo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149',
+  '          docker cp shellcheck-fijo:/bin/shellcheck "${RUNNER_TEMP}/shellcheck/shellcheck"',
+  '          docker rm shellcheck-fijo',
+  '          echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"',
+  '          docker pull bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643',
+];
 // los pasos que pueden ir entre el que decide y el que corre la parte, por job: cada uno, entero y tal cual
 const FAST_PATH_BETWEEN = {
   checks: [[
     '      - name: Las herramientas de lint, con las versiones fijas',
     '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
-  ], SHFMT_STEP],
+  ], SHFMT_STEP, SHELL_TOOLS_STEP],
   'windows-pr': [SHFMT_STEP],
 };
 const QUALITY_JOB_NAME = 'Calidad del pedido';
@@ -346,6 +359,7 @@ const SHAPE = [
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
   // el parser de referencia de la prueba diferencial de los lectores de comandos: versión y suma del módulo fijas
   ...SHFMT_STEP,
+  ...SHELL_TOOLS_STEP,
   '      - name: Los pasos de la CI pública que le tocan a esta parte',
   '        env:',
   FAST_PATH_ENV,
@@ -1571,8 +1585,9 @@ const RULES = [
         if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
         // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
         // Entre los dos sólo pueden ir la instalación de las herramientas de lint, en `checks` (sin token, con el lock y
-        // sin correr código al instalarse), y la del parser de referencia, en `checks` y `windows-pr` (sin token, con
-        // versión y suma fijas): la forma exacta de esos pasos la fija SHAPE
+        // sin correr código al instalarse), la del parser de referencia, en `checks` y `windows-pr` (sin token, con
+        // versión y suma fijas), y la de shellcheck y bash 3.2, en `checks` (sin token, con versión y huella fijas): la
+        // forma exacta de esos pasos la fija SHAPE
         let k = steps.indexOf(step[0]) + 1;
         const entero = (st) => [st.raw, ...blockOf(lines, lines.indexOf(st)).map((l) => l.raw)].join('\n');
         const entre = (FAST_PATH_BETWEEN[id] || []).map((p) => p.join('\n'));

@@ -450,6 +450,19 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
 });
 
+test('NotOnWindows_BrakeSuites_LeftOutBeforeTheParts (10.6) una suite de los frenos que no corre en Windows no va en ninguna parte', () => {
+  // prod-guard-session-start tiene nombre de freno: si iba en la lista de una parte, el corredor la salteaba primero y
+  // después decía que la lista nombraba una suite que no es portable, y la parte entera salía «no pude ensayar»
+  const ruta = 'tests/prod-guard-session-start.test.sh';
+  assert.ok(Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, ruta), 'la suite del arranque del freno de producción no está declarada fuera de Windows');
+  assert.ok(W.BRAKE_SUITES.test(path.posix.basename(ruta)), 'ya no tiene nombre de freno: esta prueba no mide nada');
+  const enLasPartes = W.BRAKE_SCENARIOS.flatMap((sc) => W.brakeSuites(W.brakePart(sc)));
+  for (const r of Object.keys(W.NOT_ON_WINDOWS)) {
+    assert.ok(!W.brakeSuites().includes(r), `${r} está en la lista de los frenos`);
+    assert.ok(!enLasPartes.includes(r), `${r} está en una parte de los frenos`);
+  }
+});
+
 test('T16 @fix-T-1053 lo que dejó el corredor: el resumen, una entrada por suite roja y los tiempos del renglón marcado', () => {
   const out = [
     'suites-portables: parte 1 de 8 …',
