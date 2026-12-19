@@ -669,10 +669,31 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const porNombre = new Map();
   const fijos = new Map();
   let cortes = 0;
-  let funcionesDelGuion = null;
-  const deUnNombre = (e, nivel, viendo) => {
-    const dentro = new Set([...viendo, e]);
-    const mas = (x) => valores(x, nivel + 1, dentro);
+  // Lo que se busca en el texto entero se busca una vez y se guarda: las funciones del guion, las llamadas a cada una, los
+  // desempaquetados de los argumentos y, por nombre, los lugares que le dan un valor. El valor de un nombre puede
+  // cambiar según desde dónde se lo pregunta (un ciclo cortado) y se calcula de nuevo; dónde está escrito, no. Sin esto,
+  // un guion de 500 KB con 160 nombres se recorría entero miles de veces y el freno tardaba 20 s
+  const guardado = (mapa, clave, leer) => { if (!mapa.has(clave)) mapa.set(clave, leer()); return mapa.get(clave); };
+  const delTexto = new Map();
+  const funcionesDelGuion = () => guardado(delTexto, 'funciones', () => [
+    ...texto.matchAll(/(?:function|def)[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^()]*)\)/g),
+    ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?(?:function[ \t]*)?\(([^()]*)\)[ \t]*(?:=>|\{)/g),
+    ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*=>/g),
+  ].map((f) => ({ nombre: f[1], parametros: f[2].split(',').map((x) => x.trim().replace(/[ \t]*[=:][\s\S]*$/, '')) })));
+  // un desempaquetado de los argumentos: `const [, , root] = process.argv`, `[a, root] = process.argv.slice(2)`,
+  // `_, root = sys.argv`
+  const desempaquetados = () => guardado(delTexto, 'desempaquetados', () => [...texto.matchAll(/(?:\[([\w$,\s]{0,400})\]|(?:^|\n)[ \t]*(\w[\w \t]{0,200}(?:,[\w \t]{0,200}){1,16}))[ \t]{0,8}=(?!=)[ \t]*(?:process\.argv(?:\.slice\((\d+)\))?|sys\.argv(?:\[(\d+):\])?)[ \t]*(?=[;\n]|$)/g)]
+    .map((m) => ({ nombres: String(m[1] != null ? m[1] : m[2]).split(',').map((x) => x.trim()), primero: Number(m[3] || m[4] || 0) - (/sys\.argv/.test(m[0]) ? 1 : 2) })));
+  // los nombres que recibe la función de un `forEach`, `map`, `filter`, `some` o `every`: la búsqueda de su lista es la más
+  // cara (mira cada `[` del texto), y sólo se hace para ellos
+  const recorridosPorFuncion = () => guardado(delTexto, 'recorridos', () => new Set([...texto.matchAll(/\.[ \t]*(?:forEach|map|filter|some|every)[ \t]*\([ \t]*(?:async[ \t]+)?(?:\([ \t]*)?(\$?[A-Za-z_][\w$]*)[ \t]*[,)=]/g)].map((m) => m[1])));
+  const llamadas = new Map();
+  const llamadasA = (funcion) => guardado(llamadas, funcion, () => [...texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${escRe(funcion)}[ \\t]*\\(`, 'g'))]
+    .map((c) => W.argumentosDeLlamada(texto, c.index + c[0].length)));
+  const dichos = new Map();
+  // `{ hallados, propias }`: los lugares del guion que le dan un valor a `e`, en orden. Cada hallado es una expresión por
+  // leer (`expr`) o un valor ya leído (`valor`)
+  const loDichoDe = (e) => guardado(dichos, e, () => {
     const n = escRe(e);
     const hallados = [];
     // cada `nombre = …` del guion (también con `const`, `let`, `var`). El que se nombra a sí mismo
@@ -683,37 +704,32 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
       const derecho = ladoDerecho(texto, m.index + m[0].length);
       if (derecho.length >= 4096) cortado = true;
       // sin lo escrito entre comillas: `out = path.join(root, 'out')` no se nombra a sí misma
-      if (seNombra.test(derecho.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, "''"))) propias.push(derecho); else hallados.push(mas(derecho));
+      if (seNombra.test(derecho.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, "''"))) propias.push(derecho); else hallados.push({ expr: derecho });
     }
-    // un desempaquetado de los argumentos: `const [, , root] = process.argv`, `[a, root] = process.argv.slice(2)`,
-    // `_, root = sys.argv`
-    for (const m of texto.matchAll(/(?:\[([\w$,\s]{0,400})\]|(?:^|\n)[ \t]*(\w[\w \t]{0,200}(?:,[\w \t]{0,200}){1,16}))[ \t]{0,8}=(?!=)[ \t]*(?:process\.argv(?:\.slice\((\d+)\))?|sys\.argv(?:\[(\d+):\])?)[ \t]*(?=[;\n]|$)/g)) {
-      const k = String(m[1] != null ? m[1] : m[2]).split(',').map((x) => x.trim()).indexOf(e);
-      const python = /sys\.argv/.test(m[0]);
-      if (k >= 0) hallados.push(deArgumento(g.argv[k + Number(m[3] || m[4] || 0) - (python ? 1 : 2)]));
+    for (const d of desempaquetados()) {
+      const k = d.nombres.indexOf(e);
+      if (k >= 0) hallados.push({ valor: deArgumento(g.argv[k + d.primero]) });
     }
     // la variable de un bucle o de un `forEach`/`map` sobre una lista: cada elemento
     for (const m of texto.matchAll(new RegExp(`\\bfor[ \\t]*\\(?[ \\t]*(?:const[ \\t]+|let[ \\t]+|var[ \\t]+)?${n}[ \\t]+(?:in|of)[ \\t]+`, 'g'))) {
       const recorrido = ladoDerecho(texto, m.index + m[0].length);
       if (recorrido.length >= 4096) cortado = true;
-      hallados.push(mas(recorrido.replace(/[:{][\s\S]*$/, '')));
+      hallados.push({ expr: recorrido.replace(/[:{][\s\S]*$/, '') });
     }
-    for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?\\(?[ \\t]*${n}[ \\t]*[,)=]`, 'g'))) hallados.push(mas(m[1]));
+    if (recorridosPorFuncion().has(e)) for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?(?:\\([ \\t]*)?${n}[ \\t]*[,)=]`, 'g'))) hallados.push({ expr: m[1] });
     // el parámetro de una función propia: lo que le pasa cada llamada en ese lugar
-    funcionesDelGuion = funcionesDelGuion || [
-      ...texto.matchAll(/(?:function|def)[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^()]*)\)/g),
-      ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?(?:function[ \t]*)?\(([^()]*)\)[ \t]*(?:=>|\{)/g),
-      ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*=>/g),
-    ];
-    for (const f of funcionesDelGuion) {
-      const k = f[2].split(',').map((x) => x.trim().replace(/[ \t]*[=:][\s\S]*$/, '')).indexOf(e);
+    for (const f of funcionesDelGuion()) {
+      const k = f.parametros.indexOf(e);
       if (k < 0) continue;
-      for (const c of texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${escRe(f[1])}[ \\t]*\\(`, 'g'))) {
-        const args = W.argumentosDeLlamada(texto, c.index + c[0].length);
-        if (args && args[k] != null) hallados.push(mas(args[k]));
-      }
+      for (const args of llamadasA(f.nombre)) if (args && args[k] != null) hallados.push({ expr: args[k] });
     }
-    let acc = union(hallados);
+    return { hallados, propias };
+  });
+  const deUnNombre = (e, nivel, viendo) => {
+    const dentro = new Set([...viendo, e]);
+    const mas = (x) => valores(x, nivel + 1, dentro);
+    const { hallados, propias } = loDichoDe(e);
+    let acc = union(hallados.map((h) => (h.expr === undefined ? h.valor : mas(h.expr))));
     // sin otra asignación de dónde partir, las que parecían nombrarse a sí mismas se leen como cualquiera: el nombre
     // podía estar en un texto de una plantilla (`out = \`${root}/out\``)
     if (!acc && propias.length) return union(propias.map(mas));
