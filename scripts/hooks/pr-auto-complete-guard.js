@@ -417,6 +417,8 @@ function orgDeLaPublicacion(seg, carpetaRepo) {
   if (az.valorDe(seg, 'org') || az.valorDe(seg, 'organization')) return orgUnicaEscrita(seg);
   return !fueraDelRepo(seg) && carpetaRepo && carpetaRepo.org ? String(carpetaRepo.org) : null;
 }
+/** El prefijo con el que el dueño firma publicar un pedido de su repo (signatures.js: `escape:TYCON_PRIVATE_PR_PUBLISH`). */
+const ESCAPE_PUBLICAR_PRIVADO = 'TYCON_PRIVATE_PR_PUBLISH';
 /** La falta de publicar un pedido que no se pudo leer, con el motivo de la lectura a la vista. */
 const faltaPublicarSinLeer = (motivo) => `no pude leer de qué repo es este pedido (${motivo}), y puede ser del repo que entra sólo con el sí del dueño: publicarlo, prenderle \`--auto-complete\` o completarlo lo haría entrar solo, sin su voto. Para que lo lea: un único az, con el número escrito y la organización escrita (\`--org\` con la dirección de la organización). Si Azure no contestó, esperá y probá de nuevo`;
 
@@ -602,6 +604,13 @@ for (const seg of tramos) {
         }
         sinLeer = delDuenoPub;
       }
+      // la firma del dueño: el prefijo `TYCON_PRIVATE_PR_PUBLISH=1` pegado al comando. Lo firma sólo el click del dueño
+      // (el freno de seguridad lo pide en la ventana, nunca por delegación); acá sólo se anota, y el comando sigue con
+      // las demás faltas (la estrategia y la rama)
+      if (delDuenoPub && az.tieneEscape(seg, ESCAPE_PUBLICAR_PRIVADO)) {
+        constancia('PUBLICAR_PRIVADO', `${ESCAPE_PUBLICAR_PRIVADO}=1: el dueño firmó publicar este pedido del repo que entra sólo con su sí. Queda dicho.`, az.textoDe(seg));
+        delDuenoPub = false;
+      }
       if (delDuenoPub) {
         huboJuicio = true;
         // sin leerlo, el motivo de la lectura va a la vista: si Azure no contestó, se espera y se prueba otra vez
@@ -686,10 +695,11 @@ if (problemas.some((p) => p.delDueno && p.publica) && !problemas.some((p) => p.d
   console.error(`🔴 Este pedido ${dudoso ? 'puede ser' : 'es'} de un repo que entra sólo con el sí del dueño:
 ${detalle}
 
-Publicarlo, prenderle el auto-completar o completarlo lo hace entrar solo, sin su voto. Lo publica una persona, con
-su sí, desde Azure DevOps. Saltear este freno no reemplaza el sí del dueño.
+Publicarlo, prenderle el auto-completar o completarlo lo hace entrar solo, sin su voto. Lo publica la coordinadora
+con la firma del dueño (su click, nunca por delegación), o la persona desde Azure DevOps. Saltear este freno con
+otro salteo no reemplaza el sí del dueño.
 
-Cómo seguir: ${dudoso ? 'si el pedido es de otro repo, corré el update solo, con el número y la organización escritos, para que el freno lea de qué repo es; si es del repo del dueño, ' : ''}dejalo en borrador y pasale el número a quien pide el sí.`);
+Cómo seguir: ${dudoso ? 'si el pedido es de otro repo, corré el update solo, con el número y la organización escritos, para que el freno lea de qué repo es; si es del repo del dueño, ' : ''}dejalo en borrador y pasale el número a la coordinadora.`);
   process.exit(2);
 }
 if (problemas.some((p) => p.delDueno)) {

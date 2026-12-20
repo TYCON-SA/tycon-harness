@@ -318,6 +318,31 @@ test('T1842-ConPrefijo_Frena — el prefijo de salteo no reemplaza el sí del du
   assert.match(r.err, /no reemplaza el sí del dueño/);
 });
 
+// 🔴 Falla con: un freno que no respeta la firma del dueño (la coordinadora no podría publicar nunca), o que la toma
+// suelta (en otro lugar del comando, con otro valor) o como si saltara también las demás faltas del pedido.
+test('T1842-FirmaDelDueno_Publica — con TYCON_PRIVATE_PR_PUBLISH=1 pegado al comando, el pedido del privado se publica; el resto del freno sigue', () => {
+  const m = mundoPrivado();
+  const pub = publicar(41, 'https://dev.azure.com/acme', 'false');
+  // el borrador del privado sale de una rama de trabajo: con la firma, sólo queda lo de la rama (va `true` o `false` leído)
+  for (const org of ORGS) {
+    const r = frenarEn(m, `TYCON_PRIVATE_PR_PUBLISH=1 ${publicar(41, org, 'false')}`, m.publico);
+    assert.strictEqual(r.code, 0, `con la firma pasa (${org}): ${r.err}`);
+  }
+  // sin la firma, o con la firma suelta o con otro valor, frena por el sí del dueño
+  for (const c of [pub, `TYCON_PRIVATE_PR_PUBLISH=0 ${pub}`, `echo TYCON_PRIVATE_PR_PUBLISH=1 && ${pub}`, `TYCON_PRIVATE_PR_PUBLISH=1 true && ${pub}`]) {
+    const r = frenarEn(m, c, m.publico);
+    assert.strictEqual(r.code, 2, `frena: ${c}`);
+    assert.match(r.err, /sí del dueño/, `por el sí del dueño: ${c}`);
+  }
+  // la firma no saltea lo demás: sin --squash false frena por la estrategia
+  const sinSquash = frenarEn(m, 'TYCON_PRIVATE_PR_PUBLISH=1 az repos pr update --id 41 --org https://dev.azure.com/acme --draft false --auto-complete true --delete-source-branch false', m.publico);
+  assert.strictEqual(sinSquash.code, 2);
+  assert.match(sinSquash.err, /--squash false/);
+  assert.doesNotMatch(sinSquash.err, /sí del dueño/);
+  // el cartel nombra la salida: la coordinadora, con la firma del dueño
+  assert.match(frenarEn(m, pub, m.publico).err, /coordinadora/);
+});
+
 // 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que sale de la carpeta del repo privado o de una
 // sesión parada en otro repo que publica por número en la organización del privado.
 // 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que puede ser del repo privado (revisión de Fable:
