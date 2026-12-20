@@ -1840,3 +1840,28 @@ test('SelloDelPase_SobreviveAlCambioDeSesion (@story-10.34 @ac-9 T12)', () => {
   assert.strictEqual(require('../lib/adhoc-take.js').sesionQueAbrio(ahora, 's1034s2'), 's1034s1');
   assert.strictEqual(require('../lib/adhoc-take.js').sesionQueAbrio(antes, 's1034s1'), 's1034s1');
 });
+
+// 🔴 Falla con: con dos carriles, lo que un subagente escribía en la copia de un segundo carril recién abierto (que no mide
+// ningún repo todavía) se tomaba por sonda, porque el primero ya medía el suyo: no se anotaba, ni sumaba al tope del
+// segundo (pase de la B4, @story-10.34)
+test('DosCarriles_SegundoSinRepos_LoDelSubagenteEnSuCopiaSeAnota @story-10.34', () => {
+  const raiz = tmp('b4-sonda-');
+  const home = tmp('home-');
+  const a = repoConOrigen(raiz, 'producto');
+  const b = repoConOrigen(raiz, 'otro');
+  const state = conCarril(home, 's1034sb', { cwd: a, rutas: [path.join(a, 'README.md')], bases: { [a]: adhocBase.traerBase(a) } });
+  const numeroB = io.carrilDeLaCopia(state, 's1034sb', b).numero;
+  const ts = new Date().toISOString();
+  io.writeAdhoc(state, numeroB, { reason: 'carril B', maxFiles: 1, files: [], declaredAt: ts, lastTouch: ts, firmadaEn: ts, cwd: b });
+  escribir(b, 'src/b.js', 'module.exports = 1;\n');
+  const enB = path.join(b, 'src', 'b.js');
+  const subagente = { agent_id: 'sub-1', agent_type: 'general-purpose' };
+  const { esSondaDeSubagente } = require(ON_EDIT);
+  assert.equal(io.carrilDeLaSesion(state, 's1034sb', { archivo: enB }).numero, numeroB);
+  assert.equal(esSondaDeSubagente(subagente, enB, 's1034sb', state), false, 'en la copia de B no es una sonda');
+  comoSubagente(home, 's1034sb', enB);
+  assert.ok((io.carrilVigente(state, numeroB).rutas || []).includes(enB), 'queda anotado en el carril de B');
+  // una sonda en su laboratorio, fuera de las dos copias, sigue siendo sonda
+  const lab = tmp('probe.');
+  assert.equal(esSondaDeSubagente(subagente, path.join(lab, 'probe.js'), 's1034sb', state), true, 'fuera de las dos copias, sonda');
+});

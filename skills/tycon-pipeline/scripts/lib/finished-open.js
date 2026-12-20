@@ -356,7 +356,7 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
     const perdido = SID_SEGURO.test(sid) && trabajoPerdido(carril, vidaDe(sid));
     if (perdido) {
       const quien = `camino corto «${motivo(carril)}» (sesión ${legible(corto(sid))})`;
-      const cierre = comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero}`);
+      const cierre = comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero} --only`);
       items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: ${perdido}, y nadie lo toma por su trabajo; ${cierre.texto}` });
       return;
     }
@@ -364,7 +364,7 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
     if (!s) return;
     const quien = `camino corto «${motivo(carril)}» (sesión ${legible(corto(sid))})`;
     if (s.error) { items.push({ sid, tipo: 'sin-medir', texto: `${quien}: no pude ver si su pedido está abierto (${s.error})` }); return; }
-    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero}`) : { de: 'persona', texto: 'id de sesión raro: no doy comando' };
+    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero} --only`) : { de: 'persona', texto: 'id de sesión raro: no doy comando' };
     items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: tiene ${queTiene(s)} y sigue abierto; ${cierre.texto}` });
   });
   if (ctx.cambio) escribir(ctx.fotoFile, ctx.foto);
@@ -374,14 +374,14 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
   const contados = [];
   if (viejos.length) {
     const quienes = `${viejos.length} camino${viejos.length === 1 ? '' : 's'} corto${viejos.length === 1 ? '' : 's'} de sesiones que ya no están, sin tocar hace más de ${VIEJO_DIAS} días (no los miro uno por uno)`;
-    if (viejos.length === 1) contados.push({ sid: viejos[0], tipo: 'viejos', texto: `${quienes}: ${node} adhoc clear-orphan ${viejos[0]}` });
+    if (viejos.length === 1) contados.push({ sid: viejos[0], tipo: 'viejos', texto: `${quienes}: ${node} adhoc clear-orphan ${viejos[0]} --only` });
     else {
       const lista = path.join(ctx.sdir, 'finished-open-viejos.txt');
       let guardada = null;
       try { fs.writeFileSync(lista, viejos.join('\n') + '\n', 'utf8'); } catch (e) { guardada = causa(e.code || e.message); }
       contados.push({ sid: null, tipo: 'viejos', texto: guardada
-        ? `${quienes}: no pude guardar su lista (${guardada}); de a uno con ${node} adhoc clear-orphan <sesión>`
-        : `${quienes}: xargs -n1 ${node} adhoc clear-orphan < ${rutaParaLaConsola(lista)}` });
+        ? `${quienes}: no pude guardar su lista (${guardada}); de a uno con ${node} adhoc clear-orphan <número> --only`
+        : `${quienes}: xargs -n1 ${node} adhoc clear-orphan --only < ${rutaParaLaConsola(lista)}` });
     }
   }
   if (sinMirar.ejecuciones || sinMirar.caminos) {

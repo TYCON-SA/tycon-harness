@@ -168,8 +168,17 @@ function deshacer(hechos) {
 }
 
 /**
+ * La copia que comparten los dos carriles, o null. Se miran todas las copias de cada uno (la de su carpeta y las de su
+ * lista), como el freno de copias compartidas de `adhoc set`: dos carriles de una sesión no comparten una copia.
+ */
+function compartenCopia(IO, uno, otro) {
+  const deUno = IO.copiasDelCarril(uno);
+  return IO.copiasDelCarril(otro).find((x) => deUno.some((y) => y.clave === x.clave) || IO.carrilContiene(uno, x.real, deUno)) || null;
+}
+
+/**
  * El número que tendría en la sesión `propia` el carril `viejo`: `{ numero }`, o `{ motivo }` si la sesión ya lleva un
- * carril de su copia. El de la sesión si su primer lugar está libre; si no, `<propia>~<copia>`, con la copia del número
+ * carril de una de sus copias. El de la sesión si su primer lugar está libre; si no, `<propia>~<copia>`, con la copia del número
  * viejo si la trae, o la de su carpeta de la lista. Un primero propio que no se lee no es un lugar libre: tomarlo lo
  * pisaría, y su pase quedaría apartado sin decirlo; la toma se niega con su ruta.
  */
@@ -181,13 +190,15 @@ function numeroAlTomar(stateDir, propia, viejo, carril) {
     return { motivo: `no pude leer ${primero}, el camino corto de esta sesión: no tomo el de ${viejo} encima. Arreglá ese archivo, o cerralo con marker.js adhoc clear desde su copia (o con --repo <copia>)` };
   }
   const copia = IO.copiaPrincipal(carril);
-  if (copia && lleva.some((c) => IO.carrilContiene(c.carril, copia.real))) {
-    return { motivo: `esta sesión ya tiene un camino corto abierto: no tomo otro de la misma copia (${copia.real})`, mismaCopia: true };
+  const compartida = lleva.map((c) => compartenCopia(IO, c.carril, carril)).find(Boolean);
+  if (compartida) {
+    return { motivo: `esta sesión ya tiene un camino corto abierto: no tomo otro de la misma copia (${compartida.real})`, mismaCopia: true };
   }
   if (!lleva.some((c) => c.numero === propia)) return { numero: propia };
   const deLaCopia = limpio(viejo).includes(IO.SEPARADOR_DE_COPIA) ? limpio(viejo).split(IO.SEPARADOR_DE_COPIA).slice(1).join(IO.SEPARADOR_DE_COPIA) : null;
   if (!deLaCopia && !copia) return { motivo: `esta sesión ya tiene un camino corto abierto, y el de ${viejo} no dice de qué copia es: no lo tomo` };
-  const numero = `${propia}${IO.SEPARADOR_DE_COPIA}${deLaCopia || IO.huellaDeCopia(copia)}`;
+  // la copia del número viejo puede ser ya el número de un carril vigente propio que hoy vive en otra copia: no se pisa
+  const numero = IO.numeroLibre(stateDir, propia, deLaCopia || IO.huellaDeCopia(copia), lleva);
   // un segundo propio que no se lee, en el mismo lugar, tampoco es un lugar libre: se niega igual que con el primero
   const destino = IO.archivoDelCarril(stateDir, numero);
   if (ilegibles.includes(destino)) {
@@ -355,10 +366,7 @@ function tomarPorLaCadena(stateDir, sid, { avisar = null } = {}) {
     // uno de la sesión anterior que no se lee podría ser de esta cadena: no se da por «no hay», se dice
     for (const f of ilegibles) motivos.push(`no pude leer el camino corto ${f} de la sesión ${s}: no sé si es de tu trabajo`);
     // sólo los de una copia que la sesión no lleva: uno de la misma copia sigue de la anterior, como siempre
-    const deOtraCopia = carriles.filter((c) => {
-      const copia = IO.copiaPrincipal(c.carril);
-      return !(copia && lleva().some((m) => IO.carrilContiene(m.carril, copia.real)));
-    });
+    const deOtraCopia = carriles.filter((c) => !lleva().some((m) => compartenCopia(IO, m.carril, c.carril)));
     if (!deOtraCopia.length) continue;
     const v = R.vigenteDe(stateDir, s, filas);
     if (v.vigente !== propia) {

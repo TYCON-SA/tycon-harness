@@ -570,12 +570,14 @@ function dosCopias() {
   const abrir = (sid, cwd, pedido, args = []) => spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(pedido), ...args],
     { cwd, encoding: 'utf8', input: '', timeout: 60000, env: conVentana(envDe(sid)) });
   const marker = (sid, args, cwd) => spawnSync(process.execPath, [MARKER, ...args], { cwd, encoding: 'utf8', input: '', timeout: 60000, env: envDe(sid) });
+  // otro guion del arnés con la misma casa y la misma sesión
+  const nodo = (sid, args, cwd) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8', input: '', timeout: 60000, env: envDe(sid) });
   const gancho = (script, sid, evento, cwd) => spawnSync(process.execPath, [path.join(__dirname, '..', script)], {
     cwd, encoding: 'utf8', timeout: 60000, env: envDe(sid), input: JSON.stringify({ session_id: sid, cwd, ...evento }),
   });
   const primero = (sid) => path.join(state, 'adhoc', `${sid}.json`);
   const leer = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-  return { base, home, state, repo, a, b, abrir, marker, gancho, primero, leer };
+  return { base, home, state, repo, a, b, abrir, marker, nodo, gancho, primero, leer };
 }
 
 /** El almacén exporta el lector del carril: sin él, la prueba dice qué falta en vez de tropezar con un `undefined`. */
@@ -866,4 +868,246 @@ test('Toma_SegundoPropioIlegibleEnElMismoLugar_LaNiegaConLaRuta (@story-10.34)',
   assert.ok(String(r.motivo).includes(segundo), `nombra la ruta: ${r.motivo}`);
   assert.equal(fs.readFileSync(segundo, 'utf8'), '{ roto', 'el ilegible queda como estaba');
   assert.ok(fs.existsSync(T.archivo('s1034tsi')), 'el de la vieja no se toma');
+});
+
+// 🔴 Falla con: la toma miraba sólo la copia principal del carril viejo: uno de dos repos (carpeta en X, lista en X y en
+// Y) pasaba a una sesión que ya llevaba un carril en Y, y quedaban dos carriles de la sesión en la misma copia. El portón
+// juzgaba con el primero lo firmado en el tomado, y el próximo adhoc set en Y lo borraba como sobrante (pase de la B4)
+test('Toma_CarrilViejoDeDosRepos_UnaCopiaYaEsDeLaSesion_SeNiega (@story-10.34)', () => {
+  const base = tmp('tycon-b4-toma-dos-repos-');
+  try {
+    const state = path.join(base, 'state');
+    const repoFalso = (n) => { const r = path.join(base, n); fs.mkdirSync(path.join(r, '.git'), { recursive: true }); return r; };
+    const X = repoFalso('X');
+    const Y = repoFalso('Y');
+    const ts = new Date().toISOString();
+    const carril = (cwd, files) => ({ reason: `carril de ${path.basename(cwd)}`, declaredAt: ts, lastTouch: ts, firmadaEn: ts, maxFiles: 5, cwd, allowedFiles: files, files: [] });
+    io.writeAdhoc(state, 's1034dra', carril(X, [path.join(X, 'a.js'), path.join(Y, 'y.js')]));
+    io.writeAdhoc(state, 's1034drb', carril(Y, [path.join(Y, 'b.js')]));
+    const r = toma.tomarTrabajo({ stateDir: state, propio: 's1034drb', viejo: 's1034dra', via: 'cadena' });
+    assert.equal(r.codigo, 1, JSON.stringify(r));
+    assert.match(String(r.motivo), /misma copia/);
+    const numeros = () => io.carrilesQueLleva(state, 's1034drb').carriles.map((c) => c.numero);
+    assert.deepEqual(numeros(), ['s1034drb'], 'la sesión sigue con un solo carril');
+    assert.ok(io.carrilVigente(state, 's1034dra'), 'el de la vieja no se toma');
+    // por la cadena de retomadas, tampoco
+    assert.ok(retomadas.anotarRetomada(state, { de: 's1034dra', a: 's1034drb', por: 'coord' }).ok);
+    const porCadena = toma.tomarPorLaCadena(state, 's1034drb');
+    assert.ok(!porCadena || !porCadena.tomados, JSON.stringify(porCadena));
+    assert.deepEqual(numeros(), ['s1034drb'], 'la cadena tampoco suma un segundo carril en la copia Y');
+    assert.ok(io.carrilVigente(state, 's1034dra'));
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: los sobrantes se medían contra el primero de la sesión aunque estuviera vencido: un segundo carril
+// vigente que sumó un archivo de la copia del primero quedaba como sobrante. `adhoc get` no lo mostraba y `adhoc clear`
+// desde una copia de ninguno lo borraba, en vez de negarse con dos carriles (pase de la B4)
+test('PrimeroVencido_SegundoVigenteConSuCopia_NoEsSobrante (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034pvs';
+  try {
+    const ts = new Date().toISOString();
+    // stable-data: el primero lleva 7 h sin tocarse para que venza (a las 6 h); ninguna prueba compara la hora
+    const hace7h = new Date(Date.now() - 7 * 3600e3).toISOString();
+    fs.writeFileSync(D.primero(S), JSON.stringify({ reason: 'el primero, vencido, en la copia A', maxFiles: 3, files: [], allowedFiles: [path.join(D.a, 'src', 'a.js')], cwd: D.a,
+      declaredAt: hace7h, lastTouch: hace7h, firmadaEn: hace7h, datos: 'sin-cambio' }));
+    const deB = { reason: 'el segundo, vigente, en la copia B', maxFiles: 3, files: [], allowedFiles: [path.join(D.b, 'src', 'a.js'), path.join(D.a, 'src', 'c.js')], cwd: D.b,
+      declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' };
+    const segundo = carrilEnTrabajos(D, S, 'bbbbbbbbbbbb', deB);
+    const get = D.marker(S, ['adhoc', 'get'], D.b);
+    assert.equal(get.status, 0, get.stderr + get.stdout);
+    assert.equal(JSON.parse(get.stdout).reason, deB.reason, '`adhoc get` muestra el segundo');
+    assert.doesNotMatch(get.stderr, /sobra el camino corto/);
+    const deNinguno = D.marker(S, ['adhoc', 'clear'], D.repo);
+    assert.equal(deNinguno.status, 2, deNinguno.stderr + deNinguno.stdout);
+    assert.ok(fs.existsSync(segundo) && fs.existsSync(D.primero(S)), 'desde una copia de ninguno no cierra nada');
+    const elVencido = D.marker(S, ['adhoc', 'clear'], D.a);
+    assert.equal(elVencido.status, 0, elVencido.stderr + elVencido.stdout);
+    assert.ok(!fs.existsSync(D.primero(S)), 'desde su copia se cierra el vencido');
+    assert.equal(D.leer(segundo).reason, deB.reason, 'el segundo, vigente, sigue abierto');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: con dos carriles, el carril de `adhoc test` se elegía también por un `--repo` del comando de pruebas
+// (después de `--`): la corrida iba al carril de otra copia, o fallaba con «no tiene un camino corto abierto» (pase de la B4)
+test('AdhocTest_RepoDelComandoDePruebas_NoEligeElCarril (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034atr';
+  try {
+    const ts = new Date().toISOString();
+    fs.writeFileSync(D.primero(S), JSON.stringify({ reason: 'arreglo del botón en la copia A', maxFiles: 3, files: [], allowedFiles: [path.join(D.a, 'src', 'a.js')], cwd: D.a,
+      declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' }));
+    fs.appendFileSync(path.join(D.state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: S })}\n`);
+    // el de B, sin firma: si el comando lo eligiera, no correría nada
+    const segundo = carrilEnTrabajos(D, S, 'bbbbbbbbbbbb', { reason: 'arreglo del combo en la copia B', maxFiles: 3, files: [], allowedFiles: [path.join(D.b, 'src', 'a.js')], cwd: D.b,
+      declaredAt: ts, lastTouch: ts, datos: 'sin-cambio' });
+    const r = D.marker(S, ['adhoc', 'test', '--', process.execPath, '-e', 'process.exit(0)', '--', '--repo', D.b], D.a);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(D.leer(D.primero(S)).pruebas, 'la corrida queda en el carril de la carpeta (A)');
+    assert.equal(D.leer(segundo).pruebas, undefined, 'no en el de B');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+/** Una carpeta con repos de juguete (sólo su `.git`) y un estado: `{ base, state, repos: { nombre: ruta } }`. */
+function reposDeJuguete(prefijo, ...nombres) {
+  const base = tmp(prefijo);
+  const repos = {};
+  for (const n of nombres) { repos[n] = path.join(base, n); fs.mkdirSync(path.join(repos[n], '.git'), { recursive: true }); }
+  return { base, state: path.join(base, 'state'), repos };
+}
+const carrilDeJuguete = (cwd, files, reason = `carril de ${path.basename(cwd)}`, ts = new Date().toISOString()) => ({ reason, declaredAt: ts, lastTouch: ts, firmadaEn: ts, maxFiles: 5, cwd, allowedFiles: files, files: [] });
+
+// 🔴 Falla con: un árbol de trabajo dentro del repo (`<repo>/.claude/worktrees/<w>`) que se borraba con su carril abierto
+// pasaba a ser del repo que lo contenía: el carril muerto, si era el primero, le ganaba al carril vivo de ese repo (pase
+// de la B4)
+test('CopiaAnidadaBorrada_SuCarrilNoPasaAlRepoQueLaContenia (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-anidada-', 'R');
+  const R = J.repos.R;
+  const w = path.join(R, '.claude', 'worktrees', 'w');
+  try {
+    fs.mkdirSync(path.join(w, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(w, '.git'), 'gitdir: ../../../.git/worktrees/w\n');
+    io.writeAdhoc(J.state, 's1034can', carrilDeJuguete(w, [path.join(w, 'src', 'bar.js')], 'carril en w'));
+    const deR = io.carrilDeLaCopia(J.state, 's1034can', R).numero;
+    assert.notEqual(deR, 's1034can');
+    io.writeAdhoc(J.state, deR, carrilDeJuguete(R, [path.join(R, 'src', 'foo.js')], 'carril en R'));
+    assert.equal(io.carrilDeLaSesion(J.state, 's1034can', { archivo: path.join(R, 'src', 'foo.js') }).numero, deR, 'con w en disco, el de R');
+    fs.rmSync(w, { recursive: true, force: true });
+    assert.equal(io.carrilDeLaSesion(J.state, 's1034can', { archivo: path.join(R, 'src', 'foo.js') }).numero, deR, 'con w borrado, sigue el de R');
+    assert.equal(io.carrilDeLaCopia(J.state, 's1034can', R).numero, deR, '`adhoc set` en R escribe en el de R');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: una ruta de ninguna copia renovaba la hora de cada carril con su propio reloj: «el más reciente» que
+// muestran la oficina y el tablero dependía de si las escrituras cruzaban un milisegundo (pase de la B4)
+test('RutaDeNingunCarril_RenuevaTodosConLaMismaHora (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-hora-', 'A', 'B', 'C', 'D');
+  const S = 's1034hra';
+  const Real = Date;
+  try {
+    // stable-data: los carriles se tocaron hace un minuto, para que estén vigentes; ninguna prueba compara esa hora
+    const ts = new Date(Date.now() - 60000).toISOString();
+    io.writeAdhoc(J.state, S, carrilDeJuguete(J.repos.A, [path.join(J.repos.A, 'a.js')], 'en A', ts));
+    for (const n of ['B', 'C']) io.writeAdhoc(J.state, io.carrilDeLaCopia(J.state, S, J.repos[n]).numero, carrilDeJuguete(J.repos[n], [path.join(J.repos[n], 'a.js')], `en ${n}`, ts));
+    assert.equal(io.carrilesQueLleva(J.state, S).carriles.length, 3);
+    // un reloj que avanza un milisegundo en cada lectura: lo que pasa cuando las escrituras cruzan un milisegundo
+    let tic = 0;
+    global.Date = class extends Real {
+      // stable-data: el reloj de la prueba parte de la hora real y sólo avanza; ninguna prueba compara con una hora guardada
+      constructor(...a) { if (a.length) super(...a); else super(Real.now() + (tic += 1)); }
+    };
+    try { io.anotarRutaDelCarril(J.state, S, path.join(J.repos.D, 'src', 'f.js')); } finally { global.Date = Real; }
+    const horas = io.carrilesQueLleva(J.state, S).carriles.map((c) => c.carril.lastTouch);
+    assert.equal(new Set(horas).size, 1, `una sola hora para los tres: ${horas.join(', ')}`);
+    assert.equal(io.carrilDeLaSesion(J.state, S, { paraMostrar: true }).numero, S, 'con la misma hora, se muestra el primero');
+  } finally { global.Date = Real; fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: el número de un carril nuevo en una copia podía ser el de un carril vigente que se mudó a otra (su número
+// se fija al abrirse): `adhoc set` lo tomaba por nuevo y lo reemplazaba, y la sesión perdía su carril en la otra copia
+// (pase de la B4)
+test('NumeroNuevo_NoPisaUnCarrilVigenteMudado (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-numero-', 'A', 'B', 'C');
+  const S = 's1034nnu';
+  try {
+    io.writeAdhoc(J.state, S, carrilDeJuguete(J.repos.C, [path.join(J.repos.C, 'x.js')], 'primero en C'));
+    const deA = io.carrilDeLaCopia(J.state, S, J.repos.A).numero;
+    // el carril que se abrió en A y hoy vive en B
+    io.writeAdhoc(J.state, deA, carrilDeJuguete(J.repos.B, [path.join(J.repos.B, 'x.js')], 'segundo, hoy en B'));
+    const nuevo = io.carrilDeLaCopia(J.state, S, J.repos.A);
+    assert.equal(nuevo.carril, null, 'en A no hay carril');
+    assert.notEqual(nuevo.numero, deA, 'el número de uno nuevo en A no es el del carril de B');
+    assert.equal(io.carrilVigente(J.state, nuevo.numero), null, 'su lugar está libre');
+    assert.equal(io.carrilVigente(J.state, deA).reason, 'segundo, hoy en B');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: la toma armaba el número `<sesión>~<copia del número viejo>` sin mirar si estaba libre: escribía el carril
+// tomado encima de uno vigente de la sesión que toma (pase de la B4)
+test('Toma_NumeroOcupadoPorUnCarrilPropio_NoLoPisa (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-toma-ocupado-', 'A', 'B', 'C');
+  try {
+    const hA = io.huellaDeCopia(io.copiaPrincipal({ cwd: J.repos.A }));
+    io.writeAdhoc(J.state, 's1034top', carrilDeJuguete(J.repos.C, [path.join(J.repos.C, 'x.js')], 'P primero en C'));
+    io.writeAdhoc(J.state, `s1034top~${hA}`, carrilDeJuguete(J.repos.A, [path.join(J.repos.A, 'x.js')], 'P segundo en A'));
+    io.writeAdhoc(J.state, `s1034tov~${hA}`, carrilDeJuguete(J.repos.B, [path.join(J.repos.B, 'x.js')], 'V segundo, hoy en B'));
+    const r = toma.tomarTrabajo({ stateDir: J.state, propio: 's1034top', viejo: `s1034tov~${hA}`, via: 'cadena' });
+    assert.equal(r.codigo, 0, JSON.stringify(r));
+    assert.notEqual(r.numero, `s1034top~${hA}`, 'no usa el número ocupado');
+    assert.equal(io.carrilVigente(J.state, `s1034top~${hA}`).reason, 'P segundo en A', 'el carril propio en A sigue');
+    assert.equal(io.carrilVigente(J.state, r.numero).reason, 'V segundo, hoy en B', 'el tomado queda en su número');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: `clear-orphan <sesión>` cerraba todos los carriles de la sesión: la lista de viejos (uno por número) salía
+// con error en el segundo, y el primero no se podía cerrar solo mientras otro de la sesión no venciera (pase de la B4)
+test('ClearOrphan_PorNumero_CierraSoloEse (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  try {
+    // stable-data: los carriles de la sesión muerta llevan días u horas sin tocarse; ninguna prueba compara la hora
+    const hace = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    const viejo = (cwd, h) => carrilDeJuguete(cwd, [path.join(cwd, 'src', 'a.js')], `viejo en ${path.basename(cwd)}`, hace(h));
+    fs.writeFileSync(D.primero('s1034cod'), JSON.stringify(viejo(D.a, 960)));
+    const segundo = carrilEnTrabajos(D, 's1034cod', 'bbbbbbbbbbbb', viejo(D.b, 960));
+    // como la lista que da finished-open: un renglón por número, en el orden del almacén
+    for (const n of ['s1034cod', 's1034cod~bbbbbbbbbbbb']) {
+      const r = D.marker('s1034coc', ['adhoc', 'clear-orphan', '--only', n], D.repo);
+      assert.equal(r.status, 0, `${n}: ${r.stderr}${r.stdout}`);
+    }
+    assert.ok(!fs.existsSync(D.primero('s1034cod')) && !fs.existsSync(segundo), 'los dos se cerraron, cada uno por su número');
+    // el primero, vencido, se cierra solo aunque el otro de la sesión todavía no venció
+    fs.writeFileSync(D.primero('s1034coe'), JSON.stringify(viejo(D.a, 30)));
+    const joven = carrilEnTrabajos(D, 's1034coe', 'bbbbbbbbbbbb', viejo(D.b, 1));
+    const r = D.marker('s1034coc', ['adhoc', 'clear-orphan', 's1034coe', '--only'], D.repo);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(!fs.existsSync(D.primero('s1034coe')), 'el primero se cerró');
+    assert.ok(fs.existsSync(joven), 'el joven sigue');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: workflow-lite elegía el carril del pase por `repo` de los args o la carpeta del proceso, y los args del
+// camino corto traen `repos` y `runDir`: el pase de B lanzado desde A quedaba anotado en A (pase de la B4)
+test('WorkflowLite_CarrilDelPase_PorLasCopiasDeLosArgs (@story-10.34)', () => {
+  const wl = require('../workflow-lite.js');
+  assert.equal(typeof wl.carpetaDelCarril, 'function', 'workflow-lite elige la carpeta del carril con carpetaDelCarril');
+  assert.equal(wl.carpetaDelCarril({ repos: [{ repo: '/x/B' }], runDir: '/x/B/.advisors/pipeline-runs/p' }, '/x/B/.advisors/pipeline-runs/p/r.json', '/x/A'), '/x/B');
+  assert.equal(wl.carpetaDelCarril({ repo: '/x/C', repos: [{ repo: '/x/B' }] }, null, '/x/A'), '/x/C', 'el repo de los args manda');
+  assert.equal(wl.carpetaDelCarril({ runDir: '/x/B/run' }, null, '/x/A'), '/x/B/run');
+  assert.equal(wl.carpetaDelCarril({}, '/x/B/run/r.json', '/x/A'), path.resolve('/x/B/run'));
+  assert.equal(wl.carpetaDelCarril({}, null, '/x/A'), '/x/A', 'sin nada, la carpeta del proceso');
+});
+
+// 🔴 Falla con: `juntar` elegía el lanzamiento por la carpeta del proceso y no aceptaba --repo: con dos carriles, el pase
+// de B juntado desde A se comparaba con el lanzamiento de A y mandaba a relanzar el pase entero (pase de la B4)
+test('Juntar_DosCarriles_UsaElLanzamientoDelCarrilDelPase (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034jtr';
+  const av = require('../lib/adversarial-verdict.js');
+  try {
+    // stable-data: la firma y el lanzamiento son de hace un minuto, antes de los resultados; ninguna prueba compara la hora
+    const ts = new Date(Date.now() - 60000).toISOString();
+    fs.appendFileSync(path.join(D.state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: S })}\n`);
+    const VACIA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const carril = (cwd, huella) => ({ ...carrilDeJuguete(cwd, [path.join(cwd, 'src', 'a.js')], `arreglo en ${path.basename(cwd)}`, ts), datos: 'sin-cambio', paseLanzado: { huella, at: ts } });
+    io.writeAdhoc(D.state, S, carril(D.a, 'a'.repeat(64)));
+    io.writeAdhoc(D.state, io.carrilDeLaCopia(D.state, S, D.b).numero, carril(D.b, VACIA));
+    // el carril de B está en el código de su lanzamiento (sin cambios: la huella vacía); se mide en procesos aparte, porque
+    // otra prueba de este archivo corre git de juguete dentro de este proceso
+    const L = av.LENTES_DEL_PASE;
+    const resultados = (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'step-05b-adversarial.json'), JSON.stringify({ lentes: L.map((k, i) => ({ lens: k, estado: i === 0 ? 'sin-medir' : 'medida', count: 0 })), huella_del_carril: VACIA, base_del_pase: null }));
+      fs.writeFileSync(path.join(dir, 'repeticion-del-pase.json'), JSON.stringify({ solo_lentes: [L[0]], lentes: [{ lens: L[0], estado: 'medida', count: 0 }], huella_del_carril: VACIA, base_del_pase: null }));
+      return [path.join(dir, 'step-05b-adversarial.json'), path.join(dir, 'repeticion-del-pase.json')];
+    };
+    const AV = path.join(__dirname, '..', 'lib', 'adversarial-verdict.js');
+    // el resultado en la carpeta de la ejecución de B: desde A, junta con el lanzamiento de B
+    const [p1, r1] = resultados(path.join(D.b, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida'));
+    const enB = D.nodo(S, [AV, 'juntar', p1, r1, '--out', path.join(path.dirname(p1), 'juntado.json')], D.a);
+    assert.equal(enB.status, 3, `junta (no medido, como se espera): ${enB.stderr}${enB.stdout}`);
+    // el resultado fuera de las copias: con --repo B, también
+    const [p2, r2] = resultados(path.join(D.base, 'pase-de-B'));
+    const conRepo = D.nodo(S, [AV, 'juntar', p2, r2, '--out', path.join(D.base, 'pase-de-B', 'juntado.json'), '--repo', D.b], D.a);
+    assert.equal(conRepo.status, 3, `con --repo junta: ${conRepo.stderr}${conRepo.stdout}`);
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
 });

@@ -220,13 +220,26 @@ function huellaDeCopia(copia) {
 
 /**
  * Las copias de un carril: la de su carpeta de la lista (`cwd`; sin repo, la carpeta misma) y la raíz de cada archivo de
- * su lista. Sin `cwd` ni lista, ninguna.
+ * su lista. Sin `cwd` ni lista, ninguna. Una carpeta de la lista que ya no existe (un árbol de trabajo borrado) es una
+ * copia perdida: queda con su ruta, y los archivos de la lista que caen adentro son de ella. Subir por `.git` desde ahí
+ * llegaría al repo que la contenía (un árbol de trabajo dentro del repo), y el carril muerto pasaría a ser de ese repo.
  */
 function copiasDelCarril(carril) {
   const out = [];
   const sumar = (c) => { if (c && !out.some((x) => x.clave === c.clave)) out.push(c); };
-  if (carril && carril.cwd) sumar(copiaDeLaRuta(carril.cwd, { sinRepo: true }));
-  for (const f of (carril && Array.isArray(carril.allowedFiles) ? carril.allowedFiles : [])) sumar(copiaDeLaRuta(f));
+  const cwd = carril && carril.cwd;
+  let perdida = null;
+  if (cwd) {
+    const deLaCarpeta = copiaDeLaRuta(cwd, { sinRepo: true });
+    // sólo la que estaba dentro de otro repo: fuera de todo repo, la carpeta ya es su propia copia, exista o no
+    try { if (deLaCarpeta && deLaCarpeta.repo && !fs.existsSync(rutaDeWindows(cwd))) perdida = { ...comoSeCompara(cwd), repo: true, perdida: true }; } catch (_) { perdida = null; }
+    sumar(perdida || deLaCarpeta);
+  }
+  const PR = perdida ? require('./path-resolver.js') : null;
+  for (const f of (carril && Array.isArray(carril.allowedFiles) ? carril.allowedFiles : [])) {
+    if (perdida && PR.isInside(comoSeCompara(f).clave, perdida.clave)) continue;
+    sumar(copiaDeLaRuta(f));
+  }
   return out;
 }
 
@@ -396,7 +409,21 @@ function carrilDeLaCopia(stateDir, sesion, carpeta) {
   const hit = son.find((c) => c.numero === s) || son[0];
   if (hit) return { numero: hit.numero, carril: hit.carril };
   if (!carriles.some((c) => c.numero === s)) return { numero: s, carril: null };
-  return { numero: `${s}${SEPARADOR_DE_COPIA}${huellaDeCopia(copiaDeLaRuta(carpeta, { sinRepo: true }))}`, carril: null };
+  return { numero: numeroLibre(stateDir, s, huellaDeCopia(copiaDeLaRuta(carpeta, { sinRepo: true })), carriles), carril: null };
+}
+
+/**
+ * Un número `<sesión>~<copia>` para un carril nuevo de la sesión que no pisa uno vigente: `<sesión>~<copia>` si está
+ * libre, si no `<sesión>~<copia>-2`, `-3`… El número de un carril se fija al abrirse y su carpeta puede cambiar después
+ * (`adhoc set` desde otra de sus copias), así que el número de una copia puede ser ya el de un carril que hoy vive en otra.
+ * `carriles`: los vigentes de la sesión, si ya están leídos.
+ */
+function numeroLibre(stateDir, sesion, copia, carriles = carrilesQueLleva(stateDir, sesion).carriles) {
+  const s = sesionDelNumero(sesion);
+  for (let n = 1; ; n++) {
+    const numero = `${s}${SEPARADOR_DE_COPIA}${copia}${n > 1 ? `-${n}` : ''}`;
+    if (!carriles.some((c) => c.numero === numero)) return numero;
+  }
 }
 
 /**
@@ -1025,8 +1052,10 @@ function anotarRutaDelCarril(stateDir, numero, filePath) {
   };
   if (!el.numero) {
     let ultimo = null;
+    // una sola hora para todos: si no, «el más reciente» que muestran la oficina y el tablero dependería del milisegundo
+    const ahora = new Date().toISOString();
     for (const c of carrilesQueLleva(stateDir, numero).carriles) {
-      ultimo = writeAdhoc(stateDir, c.numero, { ...c.carril, rutas: sumarRuta(c.carril), lastTouch: new Date().toISOString() });
+      ultimo = writeAdhoc(stateDir, c.numero, { ...c.carril, rutas: sumarRuta(c.carril), lastTouch: ahora });
     }
     return ultimo ? { adhoc: ultimo, avisos: [] } : null;
   }
@@ -1661,9 +1690,13 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
     name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null,
     story: marker ? marker.storyId : null, reason: verdict.reason, ...(adhocSinFirma ? { adhocSinFirma } : {}),
   });
-  let message = gate.blockMessage(verdict, { filePath: abs, repoRoot: repo.repoRoot, marker, otherMarkers, via,
+  const delCaminoCorto = ['adhoc-high-risk', 'adhoc-cap', 'adhoc-out-of-list'].includes(verdict.kind);
+  // con más de un carril en la sesión, el comando que amplía el carril nombra la copia del que frenó (@story-10.34 B4)
+  const repoDelCarril = delCaminoCorto && numero && adhoc && carrilesQueLleva(stateDir, sessionId).carriles.length > 1
+    ? (adhoc.cwd || (copiaPrincipal(adhoc) || {}).real || null) : null;
+  let message = gate.blockMessage(verdict, { filePath: abs, repoRoot: repo.repoRoot, marker, otherMarkers, via, repoDelCarril,
     // los mensajes del camino corto con dos perfiles: en un producto hablan de vos y no nombran la delegación
-    harness: ['adhoc-high-risk', 'adhoc-cap', 'adhoc-out-of-list'].includes(verdict.kind) ? isHarnessRepo(abs) : true,
+    harness: delCaminoCorto ? isHarnessRepo(abs) : true,
     // el mensaje sin carril nombra el tope de la organización: se lee sólo cuando frena por eso
     ...(verdict.kind === 'no-lane' ? { topes: topesDelCaminoCorto({ stateDir, sessionId }) } : {}) });
   if (noLeidos.length) {
@@ -1683,5 +1716,5 @@ module.exports = {
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,
-  carrilDeLaSesion, carrilDeLaCopia, copiasDelCarril, copiaPrincipal, carrilContiene, huellaDeCopia, SEPARADOR_DE_COPIA,
+  carrilDeLaSesion, carrilDeLaCopia, numeroLibre, copiasDelCarril, copiaPrincipal, carrilContiene, huellaDeCopia, SEPARADOR_DE_COPIA,
 };

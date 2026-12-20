@@ -2855,3 +2855,34 @@ test('T15 Guia_PortonDeCarril_DiceLaRegla @story-8.317 @ac-12', () => {
   assert.match(fila, /hermanos/);
   assert.match(fila, /repo_group/);
 });
+
+// 🔴 Falla con: con dos carriles, el portón juzgaba con el carril de la copia del archivo, pero su mensaje pedía
+// `adhoc set` sin --repo: corrido desde la carpeta de la sesión, ampliaba el otro carril (pase de la B4)
+test('DosCarriles_TopeDelSegundo_ElMensajeNombraSuCopia (@story-10.34)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const st = estadoDe(home);
+  const repo = (n) => {
+    const r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${n}-`)));
+    execFileSync('git', ['-C', r, 'init', '-q']);
+    fs.mkdirSync(path.join(r, '.tycon'));
+    fs.mkdirSync(path.join(r, 'src'));
+    return r;
+  };
+  const A = repo('copia-a');
+  const B = repo('copia-b');
+  const enB = path.join(B, 'src', 'b.js');
+  fs.writeFileSync(enB, 'x\n');
+  const ahora = new Date().toISOString();
+  io.writeAdhoc(st, 'sess-dos', { reason: 'arreglo en A', maxFiles: 8, files: [], cwd: A, declaredAt: ahora, lastTouch: ahora, firmadaEn: ahora });
+  const numeroB = io.carrilDeLaCopia(st, 'sess-dos', B).numero;
+  io.writeAdhoc(st, numeroB, { reason: 'arreglo en B', maxFiles: 1, files: [enB], cwd: B, declaredAt: ahora, lastTouch: ahora, firmadaEn: ahora });
+  fs.appendFileSync(path.join(st, 'gates.log'), `${JSON.stringify({ name: 'adhoc-lane-signed', status: 'ok', destino: 'sess-dos', ts: ahora })}\n`);
+  const r = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
+  assert.strictEqual(r.verdict.kind, 'adhoc-cap', r.message);
+  assert.ok(r.message.includes(`adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}' --repo "${B}"`), r.message);
+  // con un solo carril, como siempre: sin --repo
+  io.borrarCarril(st, 'sess-dos');
+  const uno = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
+  assert.strictEqual(uno.verdict.kind, 'adhoc-cap', uno.message);
+  assert.doesNotMatch(uno.message, /--repo/);
+});

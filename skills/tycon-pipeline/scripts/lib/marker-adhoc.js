@@ -24,11 +24,13 @@ const {
 
 /**
  * La carpeta con que el comando elige su carril: la de `--repo`, si viene, o la del proceso. `soloCarpeta`: el valor
- * cuenta sólo si es una carpeta que existe (en `adhoc test`, `--repo` es el nombre de un repo del carril).
+ * cuenta sólo si es una carpeta que existe (en `adhoc test`, `--repo` es el nombre de un repo del carril). Lo que va
+ * después de `--` es de otro comando (el de las pruebas de `adhoc test`): su `--repo` no elige el carril.
  */
 function carpetaDelComando({ soloCarpeta = false } = {}) {
+  const fin = process.argv.indexOf('--');
   const i = process.argv.indexOf('--repo');
-  const v = i >= 0 ? process.argv[i + 1] : null;
+  const v = i >= 0 && (fin < 0 || i < fin) ? process.argv[i + 1] : null;
   if (typeof v !== 'string' || !v || v.startsWith('--')) return process.cwd();
   const abs = path.resolve(v);
   if (soloCarpeta) { try { if (!fs.statSync(abs).isDirectory()) return process.cwd(); } catch (_) { return process.cwd(); } }
@@ -38,14 +40,17 @@ function carpetaDelComando({ soloCarpeta = false } = {}) {
 /**
  * Los carriles de la sesión que sobran: uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
  * versión anterior que abrió otro en el primer lugar). Gana el primero; éstos los nombra `adhoc get` y los borra el
- * próximo `adhoc set` o `adhoc clear` en esa copia.
+ * próximo `adhoc set` o `adhoc clear` en esa copia. Un carril vigente no sobra junto a un primero vencido: con el mismo
+ * criterio que el freno de copias compartidas de `adhoc set` (que compara sólo con los vigentes), es otro carril de la
+ * sesión. Uno vencido de la misma copia que el primero sobra igual.
  */
 function sobrantesDe(io, sesion, carriles = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true }).carriles) {
   const s = io.sesionDelNumero(sesion);
   const primero = carriles.find((c) => c.numero === s);
   if (!primero) return [];
   const suyas = io.copiasDelCarril(primero.carril);
-  return carriles.filter((c) => c !== primero && io.copiasDelCarril(c.carril).some((x) => suyas.some((y) => y.clave === x.clave)));
+  return carriles.filter((c) => c !== primero && (primero.vigente || !c.vigente)
+    && io.copiasDelCarril(c.carril).some((x) => suyas.some((y) => y.clave === x.clave)));
 }
 
 /**
@@ -116,10 +121,14 @@ function repoParaRepetir(io, carril, sesion = estado.SID) {
 }
 
 /**
- * `adhoc clear-orphan <sesión>`: los carriles vencidos de una sesión que ya no vive. Con `<sesión>~<copia>`, sólo ése;
- * con la sesión, todos los suyos.
+ * `adhoc clear-orphan [--only] <sesión>`: los carriles vencidos de una sesión que ya no vive. Con `<sesión>~<copia>`,
+ * sólo ése; con la sesión, todos los suyos; con `--only`, sólo el del número tal cual (con la sesión, su primer carril):
+ * así se cierra cada carril por su número, como los lista finished-open.js.
  */
 function cmdAdhocClearOrphan(sid) {
+  const resto = process.argv.slice(process.argv.indexOf('clear-orphan') + 1);
+  const solo = resto.includes('--only');
+  if (solo) sid = resto.find((x) => x !== '--only');
   if (!sid) {
     console.error('marker.js adhoc clear-orphan: falta el id de la sesión — uso: adhoc clear-orphan <sessionId>');
     process.exit(2);
@@ -136,7 +145,7 @@ function cmdAdhocClearOrphan(sid) {
   if (sesion === String(estado.SID).replace(/[/\\]/g, '_')) deny('es el ad-hoc de esta misma sesión: se termina con `marker.js adhoc clear`');
   // los archivos a borrar: el del número pedido, o todos los de la sesión (también los que no se leen)
   let archivos;
-  if (sid !== sesion) archivos = fs.existsSync(io.archivoDelCarril(STATE_DIR, sid)) ? [{ numero: sid, archivo: io.archivoDelCarril(STATE_DIR, sid) }] : [];
+  if (sid !== sesion || solo) archivos = fs.existsSync(io.archivoDelCarril(STATE_DIR, sid)) ? [{ numero: sid, archivo: io.archivoDelCarril(STATE_DIR, sid) }] : [];
   else {
     const { carriles, ilegibles } = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true });
     const numeroDe = (f) => (f === io.archivoDelCarril(STATE_DIR, sesion) ? sesion : `${sesion}${io.SEPARADOR_DE_COPIA}${path.basename(f, '.json')}`);
@@ -1368,7 +1377,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (ciRojo) console.error(`Arreglo del rojo de CI del pedido #${ciRojo.pedido}: sin plan ni revisores. Antes de guardar corre el control «${ciRojo.control}»; después de empujar, ${require('./open-runs.js').markerEstable(os.homedir())} adhoc ci-wait espera la compilación y cierra el arreglo con el verde.`);
     process.exit(0);
   }
-  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>]');
+  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>] [--only]');
   process.exit(2);
 }
 

@@ -363,7 +363,7 @@ test('T30 Arranque_MuchosCaminosCortosViejos_NoPasaDelTope — los de sesiones q
   assert.ok(ms < F.TOPE_MS, `el aviso tardó ${ms} ms: pasa del tope de ${F.TOPE_MS} ms`);
   const out = m.lines.join('\n');
   const lista = path.join(C.sdir, 'finished-open-viejos.txt');
-  assert.match(out, new RegExp(`${N} caminos cortos de sesiones que ya no están, sin tocar hace más de 7 días \\(no los miro uno por uno\\): xargs -n1 node /x/marker\\.js adhoc clear-orphan < ${lista.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match(out, new RegExp(`${N} caminos cortos de sesiones que ya no están, sin tocar hace más de 7 días \\(no los miro uno por uno\\): xargs -n1 node /x/marker\\.js adhoc clear-orphan --only < ${lista.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   assert.deepEqual(fs.readFileSync(lista, 'utf8').trim().split('\n'), sids);
   assert.doesNotMatch(out, /no medido/, 'todo se miró o se contó');
   assert.doesNotMatch(fs.readFileSync(lista, 'utf8'), /vvvvvvvv-viva/, 'el de la sesión viva no se cuenta como viejo');

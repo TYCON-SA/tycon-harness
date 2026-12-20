@@ -568,17 +568,24 @@ function motivoDelPedido(pedido) {
 // el permiso va al lado del carril del número que se le pasa (el de la sesión para su primer carril, `<sesión>~<copia>` para otro)
 const permisoPath = (dir, numero) => require('./story-gate-io.js').archivoDelCarril(dir, numero).replace(/\.json$/, '.guardado-ajeno.permiso');
 
-/** ¿Hay un permiso para este pedido? Lo reclama (un `rename`: sólo una copia lo logra) y lo borra. */
-function reclamarPermiso(dir, sid, pedido, ahora = Date.now()) {
-  const f = permisoPath(dir, sid);
+/** ¿Hay un permiso vigente para este pedido? Lo devuelve sin gastarlo, o false. */
+function permisoVigente(dir, sid, pedido, ahora = Date.now()) {
   let p;
-  try { p = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return false; }
+  try { p = JSON.parse(fs.readFileSync(permisoPath(dir, sid), 'utf8')); } catch (_) { return false; }
   if (!p || p.huella !== pedido.huella || p.comando !== pedido.comando || p.cwd !== pedido.cwd || p.repo !== pedido.repo) return false;
   // sólo lo que anota `allow-foreign-save`: el click o la terminal de una persona, o la coordinadora cuando el perfil le
   // delega la firma (approvals.delegated_signing); nunca con una hora que todavía no llegó
   if (!['click', 'terminal', 'delegacion'].includes(p.via)) return false;
   const edad = ahora - Date.parse(p.at);
   if (!(edad >= -60 * 1000 && edad <= VIGENCIA_MS)) return false;
+  return p;
+}
+
+/** ¿Hay un permiso para este pedido? Lo reclama (un `rename`: sólo una copia lo logra) y lo borra. */
+function reclamarPermiso(dir, sid, pedido, ahora = Date.now()) {
+  const f = permisoPath(dir, sid);
+  const p = permisoVigente(dir, sid, pedido, ahora);
+  if (!p) return false;
   const usado = `${f}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.usado`;
   try { fs.renameSync(f, usado); } catch (_) { return false; }
   try { fs.unlinkSync(usado); } catch (_) { /* ya reclamado */ }
@@ -610,24 +617,29 @@ function lineasDe(pedido, { todo = false } = {}) {
   return out;
 }
 
-/** El texto del freno con el pedido anotado, en los dos perfiles. */
-function textoDelPedido({ harness, motivoDelCarril, archivo, regla, pedido, marker }) {
+/**
+ * El texto del freno con el pedido anotado, en los dos perfiles. `repo`: la copia del carril donde quedó el pedido, sólo
+ * cuando la sesión lleva más de un carril; el comando la nombra con `--repo`, porque desde el repo del guardado (que no es
+ * de ningún carril) no se sabe de cuál es.
+ */
+function textoDelPedido({ harness, motivoDelCarril, archivo, regla, pedido, marker, repo = null }) {
   const carril = `«${String(motivoDelCarril || '').slice(0, 120)}»`;
+  const comando = `    node ${marker} adhoc allow-foreign-save${repo ? ` --repo '${String(repo).replace(/'/g, "'\\''")}'` : ''}`;
   return (harness ? [
     `🔒 GUARDAR: esto no es del camino corto ${carril}, pero ese carril espera sus revisores y el pase por una ruta de riesgo alto (${archivo}, regla: ${regla}), y mientras tanto no guarda nada.`,
     `  Lo que guarda: ${pedido.comando} en ${pedido.repo} (rama ${pedido.rama}).`,
     '  Si es ajeno al carril, lo deja pasar una vez el click de una persona, con lo que guarda a la vista, en esta pestaña o en la',
     '  de la coordinadora (o su terminal), o la coordinadora por delegación si el perfil se la da. No vale un «aprobado» escrito. Pedilo con:',
-    `    node ${marker} adhoc allow-foreign-save`,
+    comando,
     '  Después repetí el mismo comando, sin cambiar nada. Si no, corré los revisores y el pase del carril, con sus dos constancias.',
   ] : [
     `🔒 GUARDAR: esto no es del camino corto ${carril}, pero ese carril espera sus revisores y el pase por una ruta de riesgo alto (${archivo}, regla: ${regla}), y mientras tanto no guarda nada.`,
     `  Lo que guarda: ${pedido.comando} en ${pedido.repo} (rama ${pedido.rama}).`,
     '  Si es ajeno al carril, lo dejás pasar vos una vez con un click, con lo que guarda a la vista (o desde tu terminal):',
-    `    node ${marker} adhoc allow-foreign-save`,
+    comando,
     '  Después repetí el mismo comando, sin cambiar nada. Si no, corré los revisores y el pase del carril.',
   ]).join('\n');
 }
 
 module.exports = { LARGO_MAXIMO, VIGENCIA_MS, esRutaLocal, esEstaMaquina, motivoDeLaCarpetaDeLaMaquina, normalizarUrl, urlsDelCarril, hooksDelRepo, configuracionQueCorre, motivoParaNoOfrecer, loQueGuarda,
-  armarPedido, permisoPath, reclamarPermiso, borrarPermiso, lineasDe, textoDelPedido };
+  armarPedido, permisoPath, permisoVigente, reclamarPermiso, borrarPermiso, lineasDe, textoDelPedido };

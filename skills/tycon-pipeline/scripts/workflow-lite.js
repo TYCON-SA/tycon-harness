@@ -616,7 +616,8 @@ async function main() {
   const esElPase = path.basename(scriptPath) === 'adversarial-verify.workflow.js'
     && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     && oi >= 0 && verdict.esResultadoDelPase(argv[oi + 1]);
-  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto({ anotar: esElPase, cwd }) : null;
+  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos
+    ? huellaDelCaminoCorto({ anotar: esElPase, cwd: carpetaDelCarril(argsValue, oi >= 0 ? argv[oi + 1] : null, cwd) }) : null;
   // el pase por consola ocupa el turno de tarea pesada mientras corre: se anota con este proceso (T-1214)
   const turno = path.basename(scriptPath) === 'adversarial-verify.workflow.js' && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     ? anotarPaseEnElTurno() : null;
@@ -684,6 +685,21 @@ function anotarPaseEnElTurno() {
  * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado). Con dos
  * caminos cortos en la sesión, el de la copia de `cwd` (el `repo` de los args, o la carpeta del proceso).
  */
+/**
+ * La carpeta con que se elige el carril del pase (@story-10.34 B4): el `repo` de los args; si no, el primero de `repos`
+ * (los args de `freeze-adversarial --adhoc` traen la lista de copias del carril, no `repo`); si no, la carpeta de la
+ * ejecución (`runDir`) o la del resultado (`--out`), que viven en la copia del carril; y si no, `porDefecto`.
+ */
+function carpetaDelCarril(args, out, porDefecto) {
+  const deRepos = Array.isArray(args.repos) && args.repos.length ? args.repos[0] : null;
+  const repo = typeof deRepos === 'string' ? deRepos : deRepos && typeof deRepos.repo === 'string' ? deRepos.repo : null;
+  if (typeof args.repo === 'string' && args.repo) return args.repo;
+  if (repo) return repo;
+  if (typeof args.runDir === 'string' && args.runDir) return args.runDir;
+  if (out) return path.dirname(path.resolve(out));
+  return porDefecto;
+}
+
 function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd() } = {}) {
   try {
     const io = require('./lib/story-gate-io.js');
@@ -707,7 +723,7 @@ function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd() } = {}) {
   } catch (_) { return null; }
 }
 
-module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto, anotarPaseEnElTurno };
+module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto, carpetaDelCarril, anotarPaseEnElTurno };
 
 if (require.main === module) {
   main().then((c) => process.exit(c)).catch((e) => { console.error(`workflow-lite: ${e.message}`); process.exit(1); });
