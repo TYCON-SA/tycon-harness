@@ -4163,6 +4163,38 @@ test('Freno_NiegaConCuadro_DejaUnRenglon (T1) — @story-8.153 @ac-1', (t) => {
   hoy(casa);
 });
 
+// T-1829: una sesión de fondo pidió la vuelta extra antes del aviso del tope; el chequeo del guion no contestó a tiempo
+// (smart-reloop calcula el set antes de mirar el tope), el pedido quedó en la lista de la coordinadora, el dueño hizo
+// click y la firma no sirvió, porque el guion la iba a negar. Lo que se comprueba antes del cuadro y no se pudo
+// comprobar no se anota en una lista que nadie mira desde la sesión: la sesión recibe el motivo.
+// 🔴 Falla con: el renglón anotado para un pedido de fondo cuyo chequeo no llegó a contestar.
+test('ListaDeFondo_ChequeoAntesDelCuadroSinRespuesta_NoSeAnota (T-1829)', (t) => {
+  for (const [firma, cmd] of GUIONES.filter((g) => ow.CHEQUEO_ANTES_DEL_CUADRO.has(g[0]))) {
+    const casa = casaDeLista(t);
+    const r = pedirConLista(casa, cmd, { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+    assert.strictEqual(r.decision, 'deny', `${cmd}: ${r.texto}`);
+    assert.strictEqual(renglones(casa).length, 0, `${firma}: sin renglón en la lista (${r.texto})`);
+    assert.doesNotMatch(r.texto, AVISAN, `${firma}: no manda a esperar el aviso de la coordinadora`);
+    assert.match(r.texto, /no terminó en 12 s/, `${firma}: dice por qué`);
+  }
+});
+
+test('ListaDeFondo_VueltaExtraSinRespuestaDelChequeo_NoSeAnota (T-1829)', (t) => {
+  const casa = casaDeLista(t);
+  const r = pedirConLista(casa, EXTRA[1], { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.strictEqual(renglones(casa).length, 0, r.texto);
+  assert.doesNotMatch(r.texto, AVISAN);
+  assert.match(r.texto, /no terminó en 12 s/, 'dice por qué no se anotó');
+  assert.match(r.texto, /mismo comando/, 'dice cómo seguir');
+  // con el chequeo en regla, el renglón de siempre
+  const bien = casaDeLista(t);
+  const ok = pedirConLista(bien, EXTRA[1], { comprobar: () => ({ ok: true }) });
+  assert.strictEqual(ok.decision, 'deny');
+  assert.match(ok.texto, AVISAN);
+  assert.strictEqual(renglones(bien).length, 1);
+});
+
 test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   const nada = (casa, r) => { assert.strictEqual(renglones(casa).length, 0, r.texto); assert.doesNotMatch(r.texto, AVISAN); };
   // el destino distinto de la sesión del evento: lo corre otra sesión, ya frente a la persona
@@ -4269,7 +4301,8 @@ test('T13 OwnerWindow_ExtraRoundReady_SameFingerprintAfterClick @story-8.272 @ac
 });
 
 test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSignatures_NoPrecheckAsToday @story-8.272 @ac-16 @ac-27', (t) => {
-  // el guion no contestó a tiempo: el renglón se anota como hoy, y el guion vuelve a comprobar al firmar
+  // el chequeo no dio nada que leer: el renglón se anota como hoy, y el guion vuelve a comprobar al firmar. El que no
+  // terminó en su plazo ya no deja renglón de fondo (T-1829, ListaDeFondo_ChequeoAntesDelCuadroSinRespuesta_NoSeAnota)
   let casa = casaDeLista(t);
   const r = PIDE_EXTRA(casa, () => null);
   assert.strictEqual(r.decision, 'deny');
