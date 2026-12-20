@@ -319,7 +319,7 @@ function reposYHuerfanas(adhoc, avisos = [], { ubicados } = {}) {
 function reposDelCarril(adhoc, opts = {}) { return reposYHuerfanas(adhoc, [], opts).repos; }
 
 /**
- * Los repos de la lista del carril (`allowedFiles` y la maqueta): `{ repos, huerfanas }`, cada repo escrito como la clave
+ * Los repos de la lista del carril (`allowedFiles`): `{ repos, huerfanas }`, cada repo escrito como la clave
  * de `bases` si es el mismo, así la medida encuentra su base. Un carril sin lista (el formato viejo) da null, y uno cuya
  * lista no cae en ningún repo (un arreglo en la carpeta personal) también: los dos cuentan sus repos como antes, por las
  * bases y las rutas anotadas. Una entrada cuyo repo no se ubica (git que no contesta) es una huérfana.
@@ -329,8 +329,9 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
   const claves = Object.keys(adhoc.bases || {});
   const repos = [];
   const huerfanas = [];
-  const entradas = [...adhoc.allowedFiles, ...(adhoc.mockup && adhoc.mockup.file ? [adhoc.mockup.file] : [])];
-  for (const f of entradas) {
+  // la maqueta no suma su repo: puede vivir en otra copia, y esa copia entera no es del carril (el freno de la pantalla
+  // la mide por su archivo)
+  for (const f of adhoc.allowedFiles) {
     if (typeof f !== 'string' || !path.isAbsolute(f)) continue;
     const u = ubicar(f, ubicados);
     if (u.falla) { huerfanas.push(f); continue; }
@@ -345,7 +346,7 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
 function adentro(raiz, f) {
   return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
     const rel = path.relative(r, x);
-    return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   });
 }
 
