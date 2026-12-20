@@ -1160,7 +1160,8 @@ renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón,
 DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo aceptado, y lo decide el mismo click.
 
 **En el repo del arnés, las pruebas de lo tocado.** El comando es `marker.js adhoc test -- node
-scripts/tools/test-changed.js --lane`: las suites tocadas y las que nombran lo tocado, todas. La ejecución amplia la hace
+scripts/tools/test-changed.js --lane`: las suites tocadas y las que nombran lo que cambió desde lo último empujado o la
+última verde, hasta 30. La ejecución amplia la hace
 la CI de cada pedido, y la cola de merge corre todas antes de `main`. Detalle en `test-execution-discipline.md`.
 
 **Sin pruebas no es verde.** `marker.js adhoc test` lee la salida del comando. Si sale 0 sin correr ninguna prueba
