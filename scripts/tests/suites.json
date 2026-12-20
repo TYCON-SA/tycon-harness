@@ -3028,6 +3028,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.34: la clave de un trabajo sale del checkout principal del repo y de la rama de la copia; git que no contesta es «no medido», y las tres formas de una ruta de Windows dan una sola clave.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/work-id.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.34: el registro de retomadas dice qué sesión retomó a cuál, en cadena; una sesión retomada por dos no se sigue.",
+      "raiz": "arnes",
+      "ruta": "tests/resumed-sessions.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.276, tanda A: cerrar una ejecución que la partición de su historia dejó sin objeto pide lost-run:particion (rutina), comprobado contra la historia de antes de la apertura; lo demás sigue en lost-run.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-partition.test.js",

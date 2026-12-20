@@ -47,9 +47,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            Si vuelve con un cuadro abierto, sale 1 y dice que hace falta una sesión nueva y cómo (T-1001).
  *                            Antes de lanzar mira, como open, el tope, que su nombre esté libre y que su carpeta siga y sea
  *                            la suya (T-1378, T-1379, T-1380). Con --model la retoma con otro modelo (claude --bg --resume):
- *                            vuelve con otro número de sesión, y relaunch le pasa su camino corto (la nombra sucesora; lo
- *                            adopta ella con marker.js adhoc adopt) y su reserva del turno. Un click que el dueño ya dio
- *                            no pasa: la sesión nueva pide el cuadro otra vez (T-1553)
+ *                            vuelve con otro número de sesión, y relaunch anota que es la retomada de la vieja
+ *                            (coordination/resumed.jsonl): su camino corto y su reserva del turno siguen con ella, sin
+ *                            adoptar nada. Un click que el dueño ya dio no pasa: la sesión nueva pide el cuadro otra vez
+ *                            (T-1553)
  *   owner-wait               lo lanza la coordinadora confirmada, de fondo: mira cada 2 s y termina, con una línea por
  *                            novedad, cuando otra sesión queda frenada en un permiso, cuando una frenada se cierra,
  *                            cuando Claude Code cierra una sesión de fondo, o cuando el permiso de una sesión de
@@ -6403,11 +6404,15 @@ function relaunch(opts = {}) {
   let found = relaunched(read().m);
   for (const until = Date.now() + waitMs; !found && Date.now() < until; found = relaunched(read().m)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   if (!found && unsure) return { ok: false, message: oneLine(`El lanzador no volvió a tiempo y no la vi viva: no sé si la relanzó (${id}). Mirá con /wip; no la anoté como abierta por la coordinadora.${puesto.claimed ? ` El puesto queda tomado a su nombre, por si abrió: si no, soltalo con node ${pasteQuote(path.join(__dirname, 'work-slots.js'))} release ${pasteQuote(puesto.slot)}.` : ''}`) };
-  if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.${puesto.said}`) };
+  // retomada con otro número y sin verla viva, no se sabe cuál es la nueva: no se anota la retomada, y la nueva toma su
+  // camino corto desde la copia de su trabajo cuando la vieja figure cerrada
+  const sinRetomada = plan.resume ? ' Tampoco anoté la retomada: la sesión nueva toma su camino corto desde la copia de su trabajo, cuando la vieja figure cerrada.' : '';
+  if (!found) return { ok: true, message: oneLine(`Relancé ${id}, pero no la vi viva en ${Math.round(waitMs / 1000)} s: no la anoté como abierta por la coordinadora. Mirá con /wip; sus firmas de rutina van a la lista del dueño.${sinRetomada}${puesto.said}`) };
   const [sid, x] = found;
-  // retomada, es la misma sesión con otro número: su camino corto y su reserva del turno pasan a la nueva (T-1553)
+  // retomada, es la misma sesión con otro número: se anota la retomada, y la nueva sigue sola con su camino corto y su
+  // reserva del turno, que siguen a la cadena de retomadas (T-1553)
   const traspaso = plan.resume && plan.resume.sessionId && sid !== plan.resume.sessionId
-    ? handOverResumed({ home, de: plan.resume.sessionId, a: sid, por: caller }) : '';
+    ? noteResumed({ home, de: plan.resume.sessionId, a: sid, por: caller, cwd: x.cwd || plan.resume.cwd }) : '';
   // ¿volvió con un cuadro abierto? Lo que dice Claude Code de la sesión manda; con un cuadro pendiente en su ficha se
   // mira un rato, hasta que trabaje o muestre el cuadro. Sin cuadro pendiente, sólo cómo apareció
   let cuadro = dialogOf(x);
@@ -6443,36 +6448,21 @@ function relaunch(opts = {}) {
     return { ok: false, cuadro, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero volvió con un cuadro abierto en su pestaña («${cuadro}»): relanzarla no lo cierra, y de fondo nadie lo ve${overlayText(pendiente)}. Si alguien puede contestarlo: claude attach ${name}. Si nadie puede (por ejemplo, tras un cambio de cuenta), ${newSessionHint(name, cwd, charla, home)}.${anotada}${enPuesto}${traspaso}`) };
   }
   if (noted) return { ok: true, message: oneLine(`Relancé «${name}» (${ids})${plan.said}, pero ${noted.message}: no la anoté como abierta por la coordinadora, y sus firmas de rutina van a la lista del dueño.${enPuesto}${traspaso}`) };
-  return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora${enPuesto ? `.${enPuesto}` : ''}${traspaso}`) };
+  return { ok: true, message: oneLine(`relancé «${name}» (${ids})${plan.said}; queda como abierta por la coordinadora${enPuesto ? `.${enPuesto}` : traspaso ? '.' : ''}${traspaso}`) };
 }
 
 /**
- * Lo que pasa de la sesión `de` a la sesión `a`, la misma retomada con otro número (T-1553): su camino corto, nombrándola
- * sucesora como `marker.js adhoc successor` (la que relanza es la coordinadora, `por`; la sucesora lo adopta con
- * `adhoc adopt`, con la firma que ya dio el dueño), y su reserva del turno. Un click del dueño no pasa: era para la
- * sesión vieja, y la nueva pide el cuadro otra vez. Devuelve lo que agrega el mensaje de `relaunch`; nunca tira.
+ * Anota que la sesión `a` es la retomada de `de`, la misma sesión con otro número (T-1553), en el registro de retomadas
+ * (scripts/lib/resumed-sessions.js). Con ese renglón, la nueva toma sola el camino corto de la vieja y la reserva del
+ * turno la sigue: no se nombra sucesora ni se mueve nada. Un click del dueño no pasa: era para la sesión vieja, y la nueva
+ * pide el cuadro otra vez. Devuelve lo que agrega el mensaje de `relaunch`; nunca tira.
  */
-function handOverResumed({ home, de, a, por }) {
-  const out = [];
-  const estado = stateDir(home);
-  const adopt = `node ${pasteQuote(path.join(SKILL_LIB, '..', 'marker.js'))} adhoc adopt ${de}`;
-  try {
-    const carril = require(path.join(SKILL_LIB, 'story-gate-io.js')).readAdhoc(estado, de);
-    if (carril && por) {
-      const f = path.join(estado, 'adhoc-successors', `${String(de).replace(/[^\w.-]/g, '_')}.json`);
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      const at = new Date().toISOString();
-      fs.writeFileSync(f, `${JSON.stringify({ de, a, nombradaPor: por, firma: String(carril.firmadaEn || carril.declaredAt || ''), at }, null, 2)}\n`);
-      fs.appendFileSync(path.join(estado, 'adhoc.log'), `${JSON.stringify({ ts: at, sessionId: por, kind: 'ADHOC_SUCCESSOR', desde: de, a, nombradaPor: por, via: 'relaunch' })}\n`);
-      out.push(`Su camino corto («${label(carril.reason || '', 80)}») queda para la sesión nueva: lo adopta ella con ${adopt}.`);
-    } else if (carril) {
-      out.push(`Tiene un camino corto («${label(carril.reason || '', 80)}»): lo adopta la sesión nueva con ${adopt}; con una coordinadora viva, antes ella la nombra sucesora (marker.js adhoc successor).`);
-    }
-  } catch (e) { out.push(`No pude pasarle su camino corto (${(e && e.message) || e}): que la coordinadora la nombre sucesora con marker.js adhoc successor.`); }
-  try {
-    if (require('./heavy-turn.js').moveReserve({ home, from: de, to: a })) out.push('Su reserva del turno pasó a la sesión nueva.');
-  } catch (e) { out.push(`No pude pasarle su reserva del turno (${(e && e.message) || e}).`); }
-  return out.length ? ` ${out.join(' ')} Un click del dueño no pasa: si esperaba uno, pide el cuadro otra vez.` : '';
+function noteResumed({ home, de, a, por, cwd }) {
+  let r;
+  try { r = require('../lib/resumed-sessions.js').anotarRetomada(stateDir(home), { de, a, por, cwd }); } catch (e) { r = { ok: false, motivo: (e && e.message) || String(e) }; }
+  const click = ' Un click del dueño no pasa: si esperaba uno, pide el cuadro otra vez.';
+  if (r.ok) return ` Anoté que es la retomada de ${de}: su camino corto y su reserva del turno siguen con ella, sin adoptar nada.${click}`;
+  return ` No pude anotar que es la retomada de ${de} (${r.motivo}): toma su camino corto desde la copia de su trabajo, cuando ${de} figure cerrada.${click}`;
 }
 
 /**
@@ -6588,8 +6578,8 @@ function resumeWithMode(opts, plan, nada) {
   // su carpeta puede no existir más: sin esto, el lanzador falla con un ENOENT que parece que falta Claude Code
   try { if (!fs.statSync(cwd).isDirectory()) return `su carpeta ${cwd} no es una carpeta`; } catch (e) { return `su carpeta ${cwd} ya no existe (${e.code || e.message})`; }
   const aviso = model && mode === from
-    ? `La coordinadora te relanzó con el modelo «${model}»: tenés otro número de sesión. Si tenías un camino corto abierto, adoptalo antes de seguir (marker.js adhoc adopt ${sessionId}); si esperabas un click del dueño, pedí el cuadro otra vez: el que dio era de la sesión vieja. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`
-    : `La coordinadora te relanzó ${mode === 'default' ? 'con el modo de permisos por defecto' : `en modo «${mode}»`} (estabas en «${from}»)${model ? ` y con el modelo «${model}»` : ''} para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Tenés otro número de sesión: si tenías un camino corto abierto, adoptalo antes de seguir (marker.js adhoc adopt ${sessionId}). Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
+    ? `La coordinadora te relanzó con el modelo «${model}»: tenés otro número de sesión (antes ${sessionId}), y tu camino corto y tu reserva del turno siguen con vos, sin adoptar nada. Si esperabas un click del dueño, pedí el cuadro otra vez: el que dio era de la sesión vieja. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`
+    : `La coordinadora te relanzó ${mode === 'default' ? 'con el modo de permisos por defecto' : `en modo «${mode}»`} (estabas en «${from}»)${model ? ` y con el modelo «${model}»` : ''} para que te lleguen sus mensajes: los que te mandó mientras tanto pueden no haberte llegado. Tenés otro número de sesión (antes ${sessionId}), y tu camino corto y tu reserva del turno siguen con vos, sin adoptar nada. Seguí con tu encargo donde quedaste y avisale a la coordinadora que volviste.`;
   const r = spawnSync(launcher.bin, launchArgv(launcher, ['--bg', '--resume', sessionId, ...withMode(flags, mode, plan.resume.name, model), '--', aviso]), {
     cwd, encoding: 'utf8', timeout: opts.timeoutMs || LAUNCH_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: launchEnv(),
   });
