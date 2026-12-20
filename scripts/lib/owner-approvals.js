@@ -1590,7 +1590,7 @@ function opcionesDeLaSesion({ casa, herramienta, arbol, sesion }) {
   try { s = leer(path.join(carpetaClaude(casa), 'sessions', `${p.pid}.json`)); } catch (e) { return { motivo: `no pude leer de qué sesión es el proceso ${p.pid} (${e.code || 'no se entiende'})` }; }
   if (!s || s.sessionId !== sesion) return { motivo: `el proceso ${p.pid} no es de la sesión ${sesion}` };
   const banderas = banderasDe(p.comando);
-  if (s.kind === 'bg' || /^claude(\.exe)?\s+bg-spare(\s|$)/.test(String(p.comando || ''))) {
+  if (s.kind === 'bg' || /^(?:\S*[\\/])?claude(\.exe)?\s+bg-spare(\s|$)/.test(String(p.comando || ''))) {
     if (!SESION.test(String(s.jobId || ''))) return { motivo: `la sesión de fondo ${sesion} no dice cuál es su ficha` };
     let j;
     try { j = leer(path.join(carpetaClaude(casa), 'jobs', String(s.jobId), 'state.json')); } catch (e) { return { motivo: `no pude leer la ficha de fondo de la sesión ${sesion} (${e.code || 'no se entiende'})` }; }
@@ -1672,6 +1672,20 @@ function cuadroDespues(casa, sesion, sello, desde, excluir) {
   return { volvio: false };
 }
 
+/** ¿Alguna conversación de `sesion` trae el cuadro o la respuesta con el id `id`? `{ trae }` o `{ motivo }`. */
+function llevaElClick(casa, sesion, id) {
+  const rutas = transcripcionesDe(casa, sesion);
+  if (!rutas.length) return { motivo: `no encontré la conversación de la sesión ${sesion}` };
+  if (typeof id !== 'string' || !id) return { motivo: 'el registro no dice qué cuadro es el click' };
+  const nombra = (r) => bloques(r).some((b) => b && ((b.type === 'tool_use' && b.id === id) || (b.type === 'tool_result' && b.tool_use_id === id)));
+  for (const ruta of rutas) {
+    let rs;
+    try { rs = renglones(ruta, { filtro: id }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+    if (rs.some(nombra)) return { trae: true };
+  }
+  return { trae: false };
+}
+
 /** La carpeta donde se contestó el cuadro del click `a`: la del renglón de la respuesta en la transcripción. */
 function carpetaDelClick(ruta, a) {
   const esLaRespuesta = (r) => r && r.type === 'user' && r.timestamp && bloques(r).some((b) => b && b.type === 'tool_result' && b.tool_use_id === a.tool_use_id);
@@ -1702,6 +1716,8 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
   let de = null;
   const cadena = rs.anteriores(estado, sesion, filas);
   for (const vieja of cadena) {
+    // el número sale de un registro que se escribe a mano: si no es un id de sesión, no se usa como nombre de archivo
+    if (!SESION.test(String(vieja))) { motivo = motivo || `el registro de retomadas nombra «${String(vieja).slice(0, 60)}», que no es un id de sesión`; de = de || String(vieja); continue; }
     let suyas;
     try { suyas = leerSesion(casa, vieja); } catch (e) { motivo = motivo || e.message; de = de || vieja; continue; }
     const armado = cuadroDeLaVieja(cuadro, { de: vieja, a: sesion });
@@ -1717,7 +1733,8 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       if (v.vigente !== sesion) { no(`la última retomada de ${vieja} es ${v.vigente}, no esta sesión`); continue; }
       const salida = filas.filter((f) => f.de === vieja).pop();
       if (!salida || !(Date.parse(salida.ts) > Date.parse(a.ts))) { no('el click es de después de la retomada'); continue; }
-      const vida = viva(vieja) || {};
+      const vida = viva(vieja);
+      if (!vida || typeof vida !== 'object') { no(`no sé si la sesión ${vieja} sigue corriendo`); continue; }
       if (vida.unknown) { no(`no sé si la sesión ${vieja} sigue corriendo (${vida.unknown})`); continue; }
       if (vida.alive) { no(`la sesión ${vieja} sigue corriendo`); continue; }
       if (!a.herramienta || !Number.isInteger(a.herramienta.pid)) { no('el registro no dice qué proceso anotó el click'); continue; }
@@ -1731,7 +1748,10 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       if (deLaVieja.motivo) { no(deLaVieja.motivo); continue; }
       op.banderas.settings.push(...deLaVieja.banderas.settings);
       op.banderas.pluginDirs.push(...deLaVieja.banderas.pluginDirs);
-      // las sesiones de la cadena después de la vieja, hasta la que pide: si el dueño ya contestó ahí este cuadro, gana
+      // la retomada copia la conversación: la de esta sesión trae el click de la vieja. Un renglón falso en el registro de
+      // retomadas no alcanza para heredar
+      const lleva = llevaElClick(casa, sesion, a.tool_use_id);
+      if (lleva.motivo || !lleva.trae) { no(lleva.motivo || `la conversación de esta sesión no trae el click de la sesión ${vieja}, y una retomada la copia`); continue; }
       // de la vieja a la que pide: si el cuadro volvió a aparecer después del click, lo que el dueño hizo ahí gana
       const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja) + 1)];
       const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);

@@ -2350,7 +2350,7 @@ function fichaDeS1(casa, flags) {
   fs.writeFileSync(path.join(job, 'state.json'), typeof flags === 'string' ? flags : JSON.stringify({ sessionId: S1, resumeSessionId: S1, respawnFlags: flags }));
 }
 
-function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cuadroDeS1 = null, fichaS1 = ['-n', 'Prueba', '--model', 'sonnet'], enS2 = [] } = {}) {
+function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cuadroDeS1 = null, fichaS1 = ['-n', 'Prueba', '--model', 'sonnet'], enS2 = [], copiaEnS2 = true } = {}) {
   const casa = casaNueva(t);
   const c1 = cuadroDeS1 || cuadroDeLaFirma(S1, { firma });
   const carpetaDelClick = path.join(casa, 'trabajo-viejo');
@@ -2358,7 +2358,7 @@ function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cua
   const resp = { ...respuesta('toolu_s1', { pregunta: c1.pregunta, opciones: c1.opciones, ts: hace(5) }), ...(cwdDelClick ? { cwd: carpetaDelClick } : {}) };
   transcripcion(casa, S1, [cuadro('toolu_s1', c1.pregunta, hace(6)), resp]);
   // la conversación de S2 empieza como una copia de la de S1, y sigue con lo que pasó en S2
-  transcripcion(casa, S2, [cuadro('toolu_s1', c1.pregunta, hace(6)), resp, ...enS2]);
+  transcripcion(casa, S2, [...(copiaEnS2 ? [cuadro('toolu_s1', c1.pregunta, hace(6)), resp] : [agente('otra cosa', hace(3))]), ...enS2]);
   oa.anotar(casa, { tipo: 'click', sesion: S1, ts: hace(5), tool_use_id: 'toolu_s1', pregunta: c1.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: 100 }, ...registro });
   if (fichaS1) fichaDeS1(casa, fichaS1);
   sesionDeFondo(casa, S2, 200);
@@ -2395,7 +2395,7 @@ test('T13 Click_SesionRetomada_LoUsaUnaVez @story-10.34 @ac-10', (t) => {
   // en cadena, S1 → S2 → S3, la última de la cadena lo usa
   const cadena = heredado(t);
   sesionDeFondo(cadena.casa, S3, 300);
-  transcripcion(cadena.casa, S3, [click('toolu_otro', hace(1))]);
+  fs.copyFileSync(path.join(cadena.casa, '.claude', 'projects', '-r-proyecto', `${S2}.jsonl`), path.join(cadena.casa, '.claude', 'projects', '-r-proyecto', `${S3}.jsonl`));
   retomada(cadena.casa, S2, S3, hace(2));
   const rc = cadena.busca({ sesion: S3, cuadro: cuadroDeLaFirma(S3), herramienta: { pid: 300 }, arbol: [{ pid: 300, ppid: 1, inicio: LANZADA, comando: RESERVA }] });
   assert.ok(rc.ok, rc.motivo);
@@ -2505,6 +2505,14 @@ test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.
   // con texto después del sello, el «No» cuenta igual
   const conCola = `${c2.pregunta} ¿Seguimos?`;
   assert.match(heredado(t, { enS2: [cuadro('toolu_s2', conCola, hace(4)), respuesta('toolu_s2', { pregunta: conCola, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
+  // un renglón de retomada falso: la conversación de S2 no trae el click de S1, así que no es su retomada
+  assert.match(heredado(t, { copiaEnS2: false }).busca().motivo, /no trae el click de la sesión 11111111/);
+  // un número del registro que no es un id de sesión no se usa como nombre de archivo: niega con su motivo
+  const conBasura = heredado(t);
+  retomada(conBasura.casa, '../../fuera', S2, hace(3));
+  const rb = conBasura.busca();
+  assert.ok(!rb.ok, 'no hereda');
+  assert.match(rb.motivo, /no es un id de sesión/);
   // con espacios de más dentro del sello, cuenta igual
   const espaciado = c2.pregunta.replace(' · código ', ' ·  código ');
   assert.match(heredado(t, { enS2: [cuadro('toolu_s2', espaciado, hace(4)), respuesta('toolu_s2', { pregunta: espaciado, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
