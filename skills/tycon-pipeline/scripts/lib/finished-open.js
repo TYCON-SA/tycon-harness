@@ -228,13 +228,14 @@ function stopLines({ sid, home = os.homedir(), stateDir, now = Date.now(), env }
   const m = leer(path.join(ctx.sdir, 'active', `${safe}.json`));
   if (m.error) lines.push(`no pude leer la ejecución de la sesión ${legible(sid)} (${m.error})`);
   else if (m.data) { const e = runState(m.data); if (e) lines.push(lineaEjecucion(e, now)); }
-  const a = leer(path.join(ctx.sdir, 'adhoc', `${safe}.json`));
-  if (a.error) lines.push(`no pude leer el camino corto de la sesión ${legible(sid)} (${a.error})`);
-  else if (a.data) {
-    const s = adhocState(a.data, ctx);
+  // cada camino corto que lleva la sesión (uno por copia), del almacén; los que no se leen se dicen
+  const { carriles, ilegibles } = require('./story-gate-io.js').carrilesQueLleva(ctx.sdir, safe, { todos: true });
+  for (const f of ilegibles) lines.push(`no pude leer el camino corto de la sesión ${legible(sid)} (${leer(f).error || 'carpeta ilegible'})`);
+  for (const { carril } of carriles) {
+    const s = adhocState(carril, ctx);
     if (s && s.error) {
       if (decirUnaVez(ctx.sdir, sid, now, 'pedido')) lines.push(`no pude ver si el pedido del camino corto está abierto (${s.error})`);
-    } else if (s) lines.push(`el camino corto «${motivo(a.data)}» tiene ${queTiene(s)} y sigue abierto: cerralo con \`marker.js adhoc clear\``);
+    } else if (s) lines.push(`el camino corto «${motivo(carril)}» tiene ${queTiene(s)} y sigue abierto: cerralo con \`marker.js adhoc clear\``);
   }
   if (ctx.cambio) escribir(ctx.fotoFile, ctx.foto);
   return lines.map((l) => PREFIJO + l);
@@ -333,33 +334,37 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
     }
     items.push({ sid, tipo: 'ejecucion', nombre: quien, de: deQuien(cierre), texto: `${quien}: terminó${e.desde === null ? '' : ` hace ${hace(e.desde, now)}`} y sigue abierta; ${cierre.texto}` });
   });
-  for (const n of nombres(path.join(ctx.sdir, 'adhoc'), 'los caminos cortos')) cadaUno(n, 'el camino corto', () => {
-    const sid = path.basename(n, '.json');
-    const file = path.join(ctx.sdir, 'adhoc', n);
-    const a = leer(file);
-    if (a.error) { items.push({ sid, tipo: 'ilegible', texto: `no pude leer el camino corto de la sesión ${legible(sid)} (${a.error})` }); return; }
+  // los caminos cortos de la máquina, del almacén (una sesión puede llevar dos, uno por copia: cada uno se cierra con su
+  // número); lo que no se lee se dice
+  const todos = require('./story-gate-io.js').todosLosCarriles(ctx.sdir);
+  if (todos.problema) items.push({ sid: null, tipo: 'ilegible', texto: `no pude leer los caminos cortos de la máquina (${causa(todos.problema)})` });
+  for (const f of todos.ilegibles) {
+    if (!f.endsWith('.json')) continue;
+    items.push({ sid: null, tipo: 'ilegible', texto: `no pude leer el camino corto ${legible(f)} (${leer(f).error || 'no es un objeto'})` });
+  }
+  for (const { sesion: sid, numero, archivo: file, carril } of todos.carriles) cadaUno(numero, 'el camino corto', () => {
     // viejo y de una sesión que ya no está (o sin registro, como Codex): se cuenta sin mirar sus repos. Si no se sabe si
-    // vive, se mira como siempre
-    const tocado = a.data && tocadoDe(a.data, file);
+    // vive, se mira como siempre. Se cierra por su número: el de la sesión para el primero, `<sesión>~<copia>` para otro
+    const tocado = tocadoDe(carril, file);
     if (tocado !== null && now - tocado > VIEJO_DIAS * 86400000 && SID_SEGURO.test(sid)) {
       const vida = vidaDe(sid);
-      if (!vida.unknown && !vida.alive) { viejos.push(sid); return; }
+      if (!vida.unknown && !vida.alive) { viejos.push(numero); return; }
     }
     if (tarde()) { sinMirar.caminos += 1; return; }
     // de una sesión que terminó, con su rama o su copia que ya no están: nadie lo toma por la clave de su trabajo
     // (@story-10.34), y queda nombrado hasta que se cierra
-    const perdido = a.data && SID_SEGURO.test(sid) && trabajoPerdido(a.data, vidaDe(sid));
+    const perdido = SID_SEGURO.test(sid) && trabajoPerdido(carril, vidaDe(sid));
     if (perdido) {
-      const quien = `camino corto «${motivo(a.data)}» (sesión ${legible(corto(sid))})`;
-      const cierre = comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${sid}`);
+      const quien = `camino corto «${motivo(carril)}» (sesión ${legible(corto(sid))})`;
+      const cierre = comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero}`);
       items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: ${perdido}, y nadie lo toma por su trabajo; ${cierre.texto}` });
       return;
     }
-    const s = a.data && adhocState(a.data, ctx);
+    const s = adhocState(carril, ctx);
     if (!s) return;
-    const quien = `camino corto «${motivo(a.data)}» (sesión ${legible(corto(sid))})`;
+    const quien = `camino corto «${motivo(carril)}» (sesión ${legible(corto(sid))})`;
     if (s.error) { items.push({ sid, tipo: 'sin-medir', texto: `${quien}: no pude ver si su pedido está abierto (${s.error})` }); return; }
-    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${sid}`) : { de: 'persona', texto: 'id de sesión raro: no doy comando' };
+    const cierre = SID_SEGURO.test(sid) ? comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${numero}`) : { de: 'persona', texto: 'id de sesión raro: no doy comando' };
     items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: tiene ${queTiene(s)} y sigue abierto; ${cierre.texto}` });
   });
   if (ctx.cambio) escribir(ctx.fotoFile, ctx.foto);

@@ -593,6 +593,12 @@ function cmdDoing(sub, arg) {
  *
  * Rechaza si ESTA sesión ya tiene marker activo (no pisar un pipeline propio).
  */
+/** ¿La sesión dejó algún camino corto en disco (vigente o no; uno que no se lee también cuenta)? */
+function llevaCaminoCorto(sesion) {
+  const { carriles, ilegibles } = require('./story-gate-io.js').carrilesQueLleva(STATE_DIR, sesion, { todos: true });
+  return carriles.length > 0 || ilegibles.length > 0;
+}
+
 function cmdAdoptSession(sid) {
   if (!sid) {
     console.error('marker.js adopt-session: sessionId requerido');
@@ -614,7 +620,7 @@ function cmdAdoptSession(sid) {
   if (!fs.existsSync(otherPath)) {
     // sin historia, la sesión puede haber dejado un camino corto: ése no se adopta, lo toma sola la sesión que sigue su
     // trabajo, con la firma que ya dio el dueño (@story-10.34)
-    if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) {
+    if (llevaCaminoCorto(safe)) {
       console.error(`marker.js adopt-session: la sesión ${safe} dejó un camino corto, no una historia. No se adopta: la sesión que sigue su trabajo (la retomada, o la que abre su misma copia cuando ${safe} terminó) lo toma sola con adhoc get desde su copia.`);
       process.exit(2);
     }
@@ -668,7 +674,7 @@ function cmdAdoptSession(sid) {
     process.exit(1);
   }
   // la sesión vieja tenía también un camino corto: no pasa con la historia; lo toma sola la sesión que sigue su trabajo
-  if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) process.stderr.write(`[marker] adopt-session: la sesión ${safe} tenía también un camino corto; no pasa con la historia: lo toma esta sesión con adhoc get desde su copia, cuando ${safe} esté cerrada\n`);
+  if (llevaCaminoCorto(safe)) process.stderr.write(`[marker] adopt-session: la sesión ${safe} tenía también un camino corto; no pasa con la historia: lo toma esta sesión con adhoc get desde su copia, cuando ${safe} esté cerrada\n`);
   process.stdout.write(JSON.stringify(adopted, null, 2));
 }
 

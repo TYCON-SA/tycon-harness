@@ -565,7 +565,8 @@ function motivoDelPedido(pedido) {
   return null;
 }
 
-const permisoPath = (dir, sid) => require('./story-gate-io.js').adhocPath(dir, sid).replace(/\.json$/, '.guardado-ajeno.permiso');
+// el permiso va al lado del carril del número que se le pasa (el de la sesión para su primer carril, `<sesión>~<copia>` para otro)
+const permisoPath = (dir, numero) => require('./story-gate-io.js').archivoDelCarril(dir, numero).replace(/\.json$/, '.guardado-ajeno.permiso');
 
 /** ¿Hay un permiso para este pedido? Lo reclama (un `rename`: sólo una copia lo logra) y lo borra. */
 function reclamarPermiso(dir, sid, pedido, ahora = Date.now()) {

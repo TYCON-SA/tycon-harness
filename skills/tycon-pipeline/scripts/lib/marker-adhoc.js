@@ -71,19 +71,6 @@ function carrilDelComando(io, comando, { carpeta = carpetaDelComando(), sesion =
   return el;
 }
 
-/**
- * El carril de la sesión en la copia de `carpeta` (story-gate-io.js `carrilDeLaCopia`, estricta): `{ numero, carril }`,
- * con `carril: null` y el número que tendría uno nuevo si no lleva uno ahí. Un carril de antes, sin carpeta ni lista, no
- * dice de qué copia es: si es el único de la sesión, es ése, como siempre.
- */
-function carrilDeLaCopia(io, sesion, carpeta) {
-  const el = io.carrilDeLaCopia(STATE_DIR, sesion, carpeta);
-  if (el.carril) return el;
-  const { carriles } = io.carrilesQueLleva(STATE_DIR, sesion);
-  if (carriles.length === 1 && !io.copiasDelCarril(carriles[0].carril).length) return { numero: carriles[0].numero, carril: carriles[0].carril };
-  return el;
-}
-
 /** ` --repo <carpeta de la lista>` para repetir un comando, sólo si la sesión lleva más de un carril. */
 function repoParaRepetir(io, carril, sesion = estado.SID) {
   if (!carril || !carril.cwd || io.carrilesQueLleva(STATE_DIR, sesion).carriles.length < 2) return '';
@@ -437,7 +424,7 @@ function tomarAlLeer({ conClave = true } = {}) {
   if (porCadena && porCadena.tomado) return { tomado: porCadena.tomado, tomados: porCadena.tomados || [porCadena.tomado], via: 'cadena', ...(porCadena.motivo ? { motivo: porCadena.motivo } : {}) };
   const carpeta = carpetaDelComando();
   // corta sólo con uno de la copia de su carpeta: otro carril de la sesión, en otra copia, no es el de este trabajo
-  if (carrilDeLaCopia(io, PROPIA, carpeta).carril || !conClave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
+  if (io.carrilDeLaCopia(STATE_DIR, PROPIA, carpeta).carril || !conClave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
   const { trabajoDe } = require('./work-id.js');
   const t = trabajoDe(carpeta);
   if (!t.clave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
@@ -807,7 +794,7 @@ function cmdAdhoc(sub, payloadJson) {
     // el carril de la sesión destino en la copia de esa carpeta, estricto: el que lleva ahí, o el número que tendrá uno
     // nuevo (el de la sesión si su primer lugar está libre, si no `<sesión>~<copia>`). Nunca el de otra copia: abrir en otra
     // no hereda sus datos, su tope ni su firma (@story-10.34 B4)
-    const deLaCopia = carrilDeLaCopia(io, destino, carpetaDeLaLista);
+    const deLaCopia = io.carrilDeLaCopia(STATE_DIR, destino, carpetaDeLaLista);
     const CARRIL = deLaCopia.numero;
     // un tope menor que los archivos ya tocados deja el arreglo trabado: se frena antes de pedir la firma (también en el
     // chequeo previo de la ventana), con el número de archivos tocados

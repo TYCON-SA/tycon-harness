@@ -369,11 +369,13 @@ function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMo
 /**
  * El carril de la sesión en la copia de `carpeta`, estricta: `{ numero, carril }` con el que lleva en esa copia, o el
  * número que tendría uno nuevo ahí (`carril: null`): el de la sesión si su primer lugar está libre, si no
- * `<sesión>~<copia>`. Nunca «el único que hay».
+ * `<sesión>~<copia>`. Nunca «el único que hay», salvo un carril con el formato de antes (sin carpeta ni lista): no dice
+ * de qué copia es, y si es el único de la sesión es el de cualquier copia, como siempre (actualizar no lo deja huérfano).
  */
 function carrilDeLaCopia(stateDir, sesion, carpeta) {
   const s = sesionDelNumero(sesion);
   const { carriles } = carrilesQueLleva(stateDir, s);
+  if (carriles.length === 1 && !copiasDelCarril(carriles[0].carril).length) return { numero: carriles[0].numero, carril: carriles[0].carril };
   const son = carriles.filter((c) => carrilContiene(c.carril, carpeta));
   const hit = son.find((c) => c.numero === s) || son[0];
   if (hit) return { numero: hit.numero, carril: hit.carril };
