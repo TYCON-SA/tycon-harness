@@ -21,6 +21,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
 const { casaDePrueba } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const { crecimientoEstable } = require(path.join(__dirname, 'lib', 'growth-ratio.js'));
 
 // armados por partes: el control de publicación lee el texto entero
 const AZURE = (delante) => [delante, 'database', 'windows', 'net'].join('.');
@@ -330,25 +331,25 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
     assert.strictEqual(r.status, 2, `frena por el servidor de producción del final: ${primeras(err)}`);
     return ms;
   };
-  // el menor de tres: una demora suelta de la máquina sólo puede alargar una medición, nunca acortarla
-  const menor = (cmd) => Math.min(...[0, 1, 2].map(() => medir(cmd)));
-  // lo que cuesta arrancar, con un comando corto que se juzga igual
-  const arranque = menor(`dotnet run --x "Server=${PROD}"`);
+  // lo que cuesta arrancar, con un comando corto que se juzga igual: tres medidas de entrada, para todos los casos (de
+  // todas vale la menor: una demora suelta de la máquina sólo puede alargar una medición, nunca acortarla)
+  const arranque = `dotnet run --x "Server=${PROD}"`;
+  const arranques = [0, 1, 2].map(() => medir(arranque));
   for (const armar of comandos) {
     const corto = armar(1 / 4);
     const largo = armar(1);
     assert.ok(largo.length < 32 * 1024, `el caso tiene que medir menos de 32 KB (${largo.length})`);
     // sin lo que cuesta arrancar, y nunca menos de 50 ms en el corto: en Windows el tiempo de procesador avanza de a
     // ~15 ms (Fable), y con un corto de pocos milisegundos un error de un paso duplica la proporción. Lo cuadrático
-    // no se esconde detrás del piso: el largo pasa los 4 s
-    const proporcion = (entero, cuarto) => (entero - arranque) / Math.max(cuarto - arranque, 50);
-    const [largoMs, cortoMs] = [medir(largo), menor(corto)];
-    let p = proporcion(largoMs, cortoMs);
-    // pasado el tope se mide otra vez: una demora de la máquina en la única medición del largo no alcanza para fallar
-    if (p >= TOPE_PROPORCION) p = Math.min(p, proporcion(menor(largo), menor(corto)));
-    t.diagnostic(`${largo.length} caracteres: ${Math.round(largoMs)} ms de procesador (un cuarto: ${Math.round(cortoMs)}; arrancar: ${Math.round(arranque)}), ${p.toFixed(1)} veces el de un cuarto`);
-    assert.ok(p < TOPE_PROPORCION,
-      `con el largo por cuatro (${corto.length} → ${largo.length} caracteres) tardó ${p.toFixed(1)} veces más: crece con el cuadrado del largo`);
+    // no se esconde detrás del piso: el largo pasa los 4 s.
+    // Tres vueltas de arranque, cuarto y entero seguidas, y hasta cuatro más si pasa el tope (scripts/tests/lib/growth-ratio.js):
+    // de la menor medida del arranque y de la mediana de los otros dos. Un arranque medido en un rato cargado no achica
+    // el cuarto, una demora suelta en el entero no alcanza para fallar, y una sola medida inflada del cuarto no esconde
+    // lo que crece en parte con el cuadrado
+    const r = crecimientoEstable({ medir, arranque, chico: corto, grande: largo, tope: TOPE_PROPORCION, piso: 50, vueltas: 3, deMas: 4, previas: { arranque: arranques } });
+    t.diagnostic(`${largo.length} caracteres: ${Math.round(r.grande)} ms de procesador sin arrancar (un cuarto: ${Math.round(r.chico)}; arrancar: ${Math.round(r.arranque)}; ${r.vueltas} vueltas), ${r.veces.toFixed(1)} veces el de un cuarto`);
+    assert.ok(r.veces < TOPE_PROPORCION,
+      `con el largo por cuatro (${corto.length} → ${largo.length} caracteres) tardó ${r.veces.toFixed(1)} veces más: crece con el cuadrado del largo`);
   }
 });
 

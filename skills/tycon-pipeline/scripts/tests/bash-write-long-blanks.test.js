@@ -36,6 +36,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { crecimientoEstable } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'growth-ratio.js'));
 
 const SCRIPTS = path.join(__dirname, '..');
 const HOOK = path.join(SCRIPTS, 'on-bash-write-gate.js');
@@ -211,17 +212,18 @@ test('BLANKS7 CopiaConUnaTiradaDeBlancos_LeeSusDestinosEnUnaPasada', () => {
 test('BLANKS8 TuberiasTrasRedireccionYSedRepetido_LeenEnUnaPasada', () => {
   const n = 200 * 1024;
   // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
-  const tarda = (comando) => { const desde = Date.now(); bash.extractWriteTargets(comando); return Date.now() - desde; };
+  const tarda = (comando) => { const desde = performance.now(); bash.extractWriteTargets(comando); return performance.now() - desde; };
   for (const comando of [`echo x ${'>|'.repeat(n / 2)}`, `echo x ${'>&|'.repeat(Math.ceil(n / 3))}`]) {
     const ms = tarda(comando);
     assert.ok(ms < 1500, `${comando.slice(0, 20)}…: tardó ${ms} ms`);
   }
   // miles de `sed -i` llevan su tiempo aunque se lean en una pasada: lo que se mira es cómo crece. Con cuatro veces el
-  // largo, una pasada tarda unas cuatro veces más; recorrer el comando por cada sed, unas dieciséis
+  // largo, una pasada tarda unas cuatro veces más; recorrer el comando por cada sed, unas dieciséis. En vueltas de los dos
+  // largos seguidos, con la mediana de cada uno (scripts/tests/lib/growth-ratio.js, T-1822): un rato libre en lo chico o
+  // una demora suelta en lo grande no ponen la razón en rojo
   const sed = (kb) => 'sed -i f.ts; '.repeat(Math.ceil((kb * 1024) / 13));
-  const chico = Math.max(1, Math.min(tarda(sed(50)), tarda(sed(50))));
-  const grande = tarda(sed(200));
-  assert.ok(grande / chico < 9 && grande < 6000, `sed -i repetido: 50 KB ${chico} ms, 200 KB ${grande} ms`);
+  const r = crecimientoEstable({ medir: (kb) => tarda(sed(kb)), chico: 50, grande: 200, tope: 9, vueltas: 3, deMas: 4 });
+  assert.ok(r.veces < 9 && r.grande < 6000, `sed -i repetido: 50 KB ${r.chico.toFixed(0)} ms, 200 KB ${r.grande.toFixed(0)} ms (${r.vueltas} vueltas)`);
 });
 
 // 🔴 Fila 243. Mutación: leer el destino del renglón que abre un heredoc una vez por cada heredoc. Con las dos lecturas de
