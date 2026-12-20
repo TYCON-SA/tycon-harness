@@ -916,7 +916,9 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // bench-git-deterministic.test.sh.
   fs.writeFileSync(path.join(SANDBOX_HOME, '.gitconfig'), '[init]\n\tdefaultBranch = main\n');
   // `${NODE}`: el node que corre el banco, para la preparación de un caso que achica el PATH (un `az` de mentira)
-  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME, NODE: process.execPath };
+  // `${BENCH_PID}`: un proceso vivo mientras corre el caso, el del banco, para la sesión que un caso da por viva (el
+  // proceso 1 existe en Linux y en la Mac, no en Windows)
+  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME, NODE: process.execPath, BENCH_PID: String(process.pid) };
   // el nombre del lugar del arnés, de place.js: los casos gemelos con el nombre público lo usan como
   // `${PLACE_NAME}` y nunca lo escriben (el nombre del repo público vive sólo en public-repos.json)
   if (PLACE_NAME) vars.PLACE_NAME = PLACE_NAME;

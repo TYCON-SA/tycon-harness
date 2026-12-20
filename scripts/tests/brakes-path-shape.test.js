@@ -44,9 +44,9 @@ const EXCEPTIONS = [
   { file: 'scripts/hooks/retro-pending.js', text: 'String(origen.host', why: 'compara el servidor de un remoto de git, no una carpeta' },
   // los respaldos de los frenos que viajan sueltos: sólo corren si falta path-resolver.js, y repiten la conducta de main
   { file: 'scripts/hooks/background-question-guard.js', text: "String(p || '').split('\\\\').join('/')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
-  { file: 'scripts/hooks/public-push-guard.js', text: 'if (rel === \'..\' || rel.startsWith(`..${path.sep}`)', why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
+  { file: 'scripts/hooks/public-push-guard.js', text: "if (rel === '..' || rel.startsWith(`..", why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
   { file: 'scripts/hooks/retro-pending.js', text: "const caja = (x) => (process.platform === 'win32'", why: 'respaldo sin la regla de rutas: la comparación de main, sólo si falta la pieza' },
-  { file: 'scripts/lib/bg-permission-shapes.js', text: 'return rel === \'\' || (rel !== \'..\' && !rel.startsWith(`..${path.sep}`)', why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
+  { file: 'scripts/lib/bg-permission-shapes.js', text: "return rel === '' || (rel !== '..' && !rel.startsWith(`..", why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
   { file: 'scripts/lib/live-sessions.js', text: 'const claveWindows = (p) =>', why: 'respaldo sin la regla de rutas: la clave de main en Windows, sólo si falta la pieza' },
   { file: 'scripts/lib/live-sessions.js', text: 'String(p).startsWith(root + path.sep)', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
   { file: 'scripts/lib/retro-coverage.js', text: "let slashPath = (p) => String(p || '')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
