@@ -1042,14 +1042,14 @@ function textoPropio(contenido, autores) {
  * Lo que escribió la persona en un renglón de la transcripción, o null. Dos formas: el renglón `user` tipeado (origen
  * humano, `TIPEADO`), y lo que escribe mientras la sesión trabaja, que la extensión no anota como renglón `user` sino como
  * un adjunto `queued_command` con origen humano, `humanTurn` y `commandMode: prompt` (medido en Claude Code 2.1.352,
- * T-1835; owner-presence.js lo lee igual). Nunca cuenta: un mensaje de otra sesión (origen `peer`), un aviso
+ * T-1835). Nunca cuenta: un mensaje de otra sesión (origen `peer`), un aviso
  * (`task-notification`), uno envuelto (un canal, un aviso del sistema), un resultado de herramienta, uno de un subagente,
  * uno de `claude -p` (`sdk-cli`), ni un bloque que la herramienta marca con otro autor.
  */
 function dichoPorLaPersona(r) {
   if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
   // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
-  // aunque traiga el origen humano: el mismo criterio que owner-presence.js `mensajeDeLaPersona`
+  // aunque traiga el origen humano
   if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return null;
   let texto = null;
   if (r.type === 'user') {
