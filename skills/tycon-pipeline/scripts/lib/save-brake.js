@@ -2759,8 +2759,8 @@ const MARGEN_DE_LA_FECHA_MS = 2000;
  */
 function escritoConElCarril(a, { preparados, cambiados, sinSeguir, bajas = new Set() }) {
   const gate = require('./story-gate.js');
-  const desde = Date.parse(a && a.declaredAt);
-  const rutas = (a && Array.isArray(a.rutas) ? a.rutas : []).filter((f) => typeof f === 'string');
+  const desde = Date.parse(a.declaredAt);
+  const rutas = (Array.isArray(a.rutas) ? a.rutas : []).filter((f) => typeof f === 'string');
   return (rel, abs) => {
     if (!Number.isFinite(desde)) return true;
     if (rutas.some((f) => gate.sameFile(f, abs))) return true;
