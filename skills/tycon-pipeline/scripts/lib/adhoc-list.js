@@ -575,7 +575,6 @@ function negativaDelegada(clave, texto, { suspendida = null } = {}) {
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
 function riesgoDeLaLista(lista) {
-  const { riesgoDeArchivos } = require('./risk-paths.js');
   const porRepo = new Map();
   for (const f of lista) {
     const r = raizDe(f);
@@ -585,10 +584,21 @@ function riesgoDeLaLista(lista) {
   }
   for (const [repo, archivos] of porRepo) {
     let r;
-    try { r = riesgoDeArchivos(archivos, { repo }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
+    try { r = require('./risk-by-content.js').riesgoConElModo(archivos, { repo }, { repos: [repo], origen: 'carril', rutas: archivos }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
     if (r && r.value) return { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : archivos[0] };
   }
   return null;
+}
+
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js): por cada repo de la lista, pide aparte el juicio del modelo
+ * sobre lo preparado de sus archivos y vuelve en el acto. No cambia la decisión, que sigue siendo de la lista. Nunca tira.
+ */
+function sombraDelRiesgo(archivos) {
+  try {
+    const rbc = require('./risk-by-content.js');
+    for (const repo of reposDeLaLista(archivos)) rbc.pedirJuicio({ repo, origen: 'carril', rutas: archivos.filter((f) => raizDe(f) === repo) });
+  } catch (_) { /* sin sombra, la decisión no cambia */ }
 }
 
 /**
@@ -600,6 +610,7 @@ function riesgoDeLaLista(lista) {
  */
 function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  sombraDelRiesgo(archivos);
   const deLista = riesgoDeLaLista(archivos);
   // el arreglo de un rojo de CI: el freno de guardar no le pide revisores ni pase (lo sensible no entra en su lista), y lo
   // ya revisado del pedido no se le suma
