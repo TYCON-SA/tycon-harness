@@ -883,12 +883,11 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   fs.writeFileSync(path.join(peligrosa, 'smoke-secrets.test.js'), 'a\n');
   // una carpeta de afuera que no se puede leer: no apaga la regla para lo demás del comando
   const bloqueada = fs.mkdtempSync(path.join(os.tmpdir(), 'bloqueada-'));
-  fs.chmodSync(bloqueada, 0o000);
   // y una con `workflows/ci.yml`: grave sólo si cae en `.github/workflows/`, no un nivel más abajo
   const flujos = fs.mkdtempSync(path.join(os.tmpdir(), 'flujos-'));
   fs.mkdirSync(path.join(flujos, 'workflows'));
   fs.writeFileSync(path.join(flujos, 'workflows', 'ci.yml'), 'a\n');
-  for (const cmd of [
+  const graves = [
     "python3 - <<'EOF'\np = 'scripts/hooks/prod-access-guard.js'\nopen(p, 'w').write('x')\nEOF",
     "sed -i '' 's/a/b/' .github/workflows/ci.yml",
     'echo x >> .githooks/pre-commit',
@@ -913,9 +912,15 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     // lo de adentro de una carpeta cae directo (`/.`), o con la ruta del origen rehecha adentro (`rsync -R`)
     `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
     `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
-  ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
-  // con el permiso de vuelta: sin él, el borrado del final choca con ella y la suite deja su carpeta temporal entera
-  fs.chmodSync(bloqueada, 0o700);
+  ];
+  // sin permiso sólo mientras corren estos casos, y con el permiso de vuelta aunque uno falle o se corte: sin él, el
+  // borrado del final choca con ella y la suite deja su carpeta temporal entera, con los enlaces de sus clones de mentira
+  fs.chmodSync(bloqueada, 0o000);
+  try {
+    for (const cmd of graves) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  } finally {
+    fs.chmodSync(bloqueada, 0o700);
+  }
   // hacia una carpeta, el cartel no manda a firmar la carpeta (`adhoc set` la rechaza) ni un archivo de al lado: pide
   // cada archivo que cae en ella
   const aCarpeta = consola('cp /tmp/*.js scripts/hooks/').block || '';
@@ -1057,8 +1062,11 @@ test('harness: sin carril, lo grave por un comodín o por un nombre armado frena
     'echo x > scripts/hooks/$(date +%s).js', "sed -i '' 's/a/b/' scripts/hooks/$(echo prod-access-guard.js)",
     'echo x >> .githooks/"$(echo pre-commit)"',
   ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
-  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave
-  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md',
+  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave. La carpeta de afuera es una vacía
+  // y propia, no `/tmp`: el freno recorre entera la carpeta de un nombre armado, y el `/tmp` de una máquina puede tener
+  // enlaces de corridas anteriores a los controles de sus clones de mentira (entonces frena, y con razón)
+  const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'vacia-'));
+  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', `echo x > ${vacia}/$(date +%s).txt`, 'echo x >> nada*/x.md',
     'echo x >> src/**/a.js', 'echo x >> src/a.(js|ts)', 'echo x >> s?c/**/a.js', 'echo x >> gu*/x.(md|txt)']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
