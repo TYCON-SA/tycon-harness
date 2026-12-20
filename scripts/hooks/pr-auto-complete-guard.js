@@ -283,18 +283,29 @@ function fueraDelRepo(seg) {
   }
   const detect = az.valorDe(seg, 'detect');
   if (detect && (!detect.literal || !az.esCierto(detect.texto))) return 'con --detect apagado az toma la organización por defecto, que puede ser otra';
+  return problemaDeLaOrg(seg);
+}
+/**
+ * Lo que impide leer la organización escrita del comando, o null. `--org` es una abreviatura de `--organization`: cada
+ * lectura da la última de las dos, como az. Si nombran dos distintas no se sabe cuál toma; la misma escrita de dos
+ * formas (`https://dev.azure.com/x` y `https://x.visualstudio.com`) es una sola.
+ */
+function problemaDeLaOrg(seg) {
   const org = az.valorDe(seg, 'org');
   const organization = az.valorDe(seg, 'organization');
-  // `--org` es una abreviatura de `--organization`: cada lectura da la última de las dos, como az. Si difieren, el comando
-  // nombra dos y no se sabe cuál toma
-  if (org && organization && org.texto !== organization.texto) return 'el comando nombra dos organizaciones';
-  if ((org || organization) && !(org || organization).literal) return 'la organización del comando no se puede leer';
+  if ((org && !org.literal) || (organization && !organization.literal)) return 'la organización del comando no se puede leer';
+  const nombre = (x) => az.orgName(x.texto) || x.texto;
+  if (org && organization && nombre(org) !== nombre(organization)) return 'el comando nombra dos organizaciones';
   return null;
 }
-/** La organización que nombra el comando (`--org`/`--organization` escrita), o null si no nombra ninguna. */
+/**
+ * La organización que nombra el comando (`--org`/`--organization` escrita), o null si no nombra ninguna. Si el lector de
+ * `az` la lee, su nombre (las dos direcciones de Azure son la misma organización); si no, como está escrita, y quien la
+ * pregunta contesta que no la sabe leer.
+ */
 function orgDelComando(seg) {
   const org = az.valorDe(seg, 'org') || az.valorDe(seg, 'organization');
-  return org && org.literal ? org.texto : null;
+  return org && org.literal ? (az.orgName(org.texto) || org.texto) : null;
 }
 
 // ── El repo que entra sólo con el sí del dueño ──
@@ -366,6 +377,48 @@ function pideElSiDelDueno(seg) {
   return mismoRepo(destino, carpetaRepo) && marcadoPorElRepo(carpeta);
 }
 const FALTA_DEL_DUENO = 'este repo entra sólo con el sí del dueño: con `--auto-complete` el pedido se completa solo apenas pasan sus controles, sin su voto. Se crea en borrador (`--draft true`) y sin `--auto-complete`';
+// Publicar el borrador (o prenderle el auto-completar, o completarlo) es la otra puerta al mismo resultado: el pedido entra
+// solo apenas pasan sus controles. Lo hace una persona, con su sí (T-1842: un pedido entró así, publicado por una sesión).
+const FALTA_PUBLICAR_DEL_DUENO = 'este pedido es del repo que entra sólo con el sí del dueño: publicarlo (`--draft false`), prenderle `--auto-complete` o completarlo lo hace entrar solo apenas pasan sus controles, sin su voto. Lo publica una persona, con su sí';
+/** ¿El repo (`{ org, project, repo }`) entra sólo con el sí del dueño? El de mantenimiento, o el de la carpeta si la marca. */
+function esDelDueno(destino) {
+  if (!destino) return false;
+  if (mismoRepo(destino, repoDeMantenimiento())) return true;
+  return mismoRepo(destino, repoDeLaCarpeta()) && marcadoPorElRepo(carpeta);
+}
+/**
+ * ¿Este `update` puede hacer entrar el pedido? Lo saca de borrador (`--draft false`), le prende el auto-completar, lo
+ * completa o saltea las políticas. Un valor que no se lee en una de esas banderas cuenta como que sí.
+ */
+function abreLaPuerta(seg) {
+  const v = (n) => az.valorDe(seg, n);
+  const d = v('draft');
+  const ac = v('auto-complete');
+  const st = v('status');
+  const bp = v('bypass-policy');
+  return Boolean((d && (!d.literal || az.esFalso(d.texto))) || (ac && (!ac.literal || az.esCierto(ac.texto)))
+    || (st && !st.literal) || (bp && !bp.literal) || az.puedeCompletar(seg));
+}
+/**
+ * La organización del comando cuando se lee como una sola, aunque el comando no sea un único az: con la organización
+ * escrita, el número nombra un solo pedido. null si no nombra ninguna o no se lee.
+ */
+function orgUnicaEscrita(seg) {
+  if (problemaDeLaOrg(seg)) return null;
+  const o = orgDelComando(seg);
+  return o && az.orgName(o) ? o : null;
+}
+/**
+ * La organización a la que va un `update`, por su nombre, o null si no se sabe: la escrita si se lee como una sola; sin
+ * ninguna escrita, la del repo de Azure de la carpeta, sólo con el comando simple (un único az, con la detección
+ * prendida). Un comando sin organización desde otra carpeta usa la que az tiene por defecto, que no se ve.
+ */
+function orgDeLaPublicacion(seg, carpetaRepo) {
+  if (az.valorDe(seg, 'org') || az.valorDe(seg, 'organization')) return orgUnicaEscrita(seg);
+  return !fueraDelRepo(seg) && carpetaRepo && carpetaRepo.org ? String(carpetaRepo.org) : null;
+}
+/** La falta de publicar un pedido que no se pudo leer, con el motivo de la lectura a la vista. */
+const faltaPublicarSinLeer = (motivo) => `no pude leer de qué repo es este pedido (${motivo}), y puede ser del repo que entra sólo con el sí del dueño: publicarlo, prenderle \`--auto-complete\` o completarlo lo haría entrar solo, sin su voto. Para que lo lea: un único az, con el número escrito y la organización escrita (\`--org\` con la dirección de la organización). Si Azure no contestó, esperá y probá de nuevo`;
 
 let huboEscape = false;   // ¿ya se anotó el escape de este comando?
 // ¿este freno llegó a JUZGAR algún segmento? Un `--help`, un pull request que va a `dev` o un
@@ -505,17 +558,57 @@ for (const seg of tramos) {
   // llenaba el registro de salteos que no eran.
   // La rama del pedido, sólo si juzgar el `update` la pide (`necesitaLaRama`): trae `--delete-source-branch` escrito,
   // o no la trae y puede completar el pedido.
+  // Publicar un pedido (`abreLaPuerta`) pide además saber de qué repo es: uno del repo que entra sólo con el sí del dueño
+  // no se publica desde acá. Con la organización escrita se pregunta aunque el comando no sea un único az: el número
+  // nombra un solo pedido en esa organización. Su rama, en cambio, se usa sólo con el comando simple, como siempre.
   let ramaDeOrigen = null;
   if (verbo === 'update') {
     const borrar = az.valorDe(seg, 'delete-source-branch');
     const id = az.valorDe(seg, 'id');
-    if (az.necesitaLaRama(seg) && id && id.literal && /^\d+$/.test(id.texto)) {
+    const abre = abreLaPuerta(seg);
+    let leida = null;
+    if ((az.necesitaLaRama(seg) || abre) && id && id.literal && /^\d+$/.test(id.texto)) {
       const fuera = fueraDelRepo(seg);
-      const leida = fuera ? { rama: null, motivo: fuera }
-        : require(path.join(__dirname, '..', 'lib', 'pr-source-branch.js')).ramaDeOrigen({ number: id.texto, cwd: carpeta, org: orgDelComando(seg), platform: 'azure' });
+      // la organización a la que va el comando: la escrita o, sin ella, la del repo de la carpeta. En ella el número nombra
+      // un solo pedido, sea del repo de la carpeta o de otro: se pregunta directo por la organización
+      const orgDestino = orgDelComando(seg) || (repoDeLaCarpeta() && repoDeLaCarpeta().org) || null;
+      const directo = Boolean(orgDestino && az.orgName(orgDestino));
+      const preguntar = (org, porOrg) => require(path.join(__dirname, '..', 'lib', 'pr-source-branch.js')).ramaDeOrigen({ number: id.texto, cwd: carpeta, org, platform: 'azure', byOrganization: porOrg });
+      if (!fuera) leida = directo ? preguntar(orgDestino, true) : preguntar(orgDelComando(seg), false);
+      else if (abre && orgUnicaEscrita(seg)) leida = { ...preguntar(orgUnicaEscrita(seg), true), rama: null, motivo: fuera };
+      else leida = { rama: null, motivo: fuera, repo: null };
       ramaDeOrigen = leida.rama;
       // sin la rama, `false` pasa igual que antes: el aviso sólo cuando la falta es por no poder leerla
       if (!leida.rama && borrar && az.esCierto(borrar.texto)) console.error(`${TAG} no pude leer la rama del pedido ${id.texto} (${leida.motivo}): juzgo --delete-source-branch sin ella.`);
+    }
+    if (abre) {
+      let delDuenoPub = false;
+      let sinLeer = false;
+      if (leida && leida.repo) delDuenoPub = esDelDueno(leida.repo);
+      else {
+        // Sin saber de qué repo es, lo que no se sabe no está aprobado: frena si la carpeta es la del repo del dueño, o si
+        // el pedido puede ser de la organización del repo de mantenimiento (la que az va a usar es ésa, o no se sabe cuál
+        // es: sin `--org`, con una variable, dos distintas, una forma que no se lee, o un comando que puede cambiar de
+        // carpeta). Pasa sólo si va a otra organización, o si el perfil no declara un repo de mantenimiento.
+        const carpetaRepo = repoDeLaCarpeta();
+        const m = repoDeMantenimiento();
+        if (esDelDueno(carpetaRepo)) delDuenoPub = true;
+        else if (m) {
+          const org = orgDeLaPublicacion(seg, carpetaRepo);
+          // sin `--org` escrita, az va a la organización de la carpeta sólo si la detecta; si no puede (sin permiso ahí),
+          // usa la que tiene por defecto. Pasa sólo si la lectura en esa organización contestó, aunque sea «no existe»
+          const escrita = Boolean(az.valorDe(seg, 'org') || az.valorDe(seg, 'organization'));
+          delDuenoPub = org === null || minuscula(org) === minuscula(m.org) || (!escrita && !(leida && leida.noExiste));
+        }
+        sinLeer = delDuenoPub;
+      }
+      if (delDuenoPub) {
+        huboJuicio = true;
+        // sin leerlo, el motivo de la lectura va a la vista: si Azure no contestó, se espera y se prueba otra vez
+        const motivo = leida && leida.motivo ? leida.motivo : 'no se preguntó: el número del pedido no se lee';
+        problemas.push({ seg, verbo, delDueno: true, publica: true, sinLeer, faltas: [sinLeer ? faltaPublicarSinLeer(motivo) : FALTA_PUBLICAR_DEL_DUENO] });
+        continue;
+      }
     }
   }
   const { juzgado, borrador, faltas } = az.faltasDe(seg, { ramaDeOrigen });
@@ -532,7 +625,7 @@ for (const seg of tramos) {
   const SOBRA = 'TYCON_PR_BY_HAND=1: el prefijo sobra, este pedido pasa igual sin él; no lo anoto como salteo.';
   if (borrador) {
     const publicar = delDueno
-      ? 'Este repo entra sólo con el sí del dueño: pasale el número a quien lo pide y publicalo recién con el sí (--draft false --auto-complete true --squash false --delete-source-branch <true|false>).'
+      ? 'Este repo entra sólo con el sí del dueño: pasale el número a quien lo pide. Lo publica una persona, con su sí.'
       : 'Al publicarlo (--draft false) van a hacer falta --auto-complete true --squash false --delete-source-branch <true|false>.';
     console.error(`${TAG} ${sobra ? SOBRA + ' ' : ''}borrador (--draft): no lo freno ahora, un borrador no se completa solo. ${publicar}`);
     continue;
@@ -586,6 +679,19 @@ const detalle = problemas.map((p) => {
 
 // En un repo que entra sólo con el sí del dueño hay una sola salida: el borrador. Ni las banderas ni el skill de merge,
 // que crean el pedido con auto-completar.
+// Publicar un pedido del repo del dueño: la salida es dejarlo en borrador. Si el mismo comando además crea uno, va el
+// cartel de crear, que también lo dice.
+if (problemas.some((p) => p.delDueno && p.publica) && !problemas.some((p) => p.delDueno && !p.publica)) {
+  const dudoso = problemas.every((p) => !p.delDueno || p.sinLeer);
+  console.error(`🔴 Este pedido ${dudoso ? 'puede ser' : 'es'} de un repo que entra sólo con el sí del dueño:
+${detalle}
+
+Publicarlo, prenderle el auto-completar o completarlo lo hace entrar solo, sin su voto. Lo publica una persona, con
+su sí, desde Azure DevOps. Saltear este freno no reemplaza el sí del dueño.
+
+Cómo seguir: ${dudoso ? 'si el pedido es de otro repo, corré el update solo, con el número y la organización escritos, para que el freno lea de qué repo es; si es del repo del dueño, ' : ''}dejalo en borrador y pasale el número a quien pide el sí.`);
+  process.exit(2);
+}
 if (problemas.some((p) => p.delDueno)) {
   console.error(`🔴 Este pedido va a un repo que entra sólo con el sí del dueño:
 ${detalle}
@@ -594,9 +700,7 @@ Ahí el pedido no se completa solo. Se crea en borrador: el mismo create, sin --
 
   --source-branch ${rama} --draft true
 
-y se le pasa el número a quien pide el sí. Con el sí, se publica con el update del pedido:
-
-  --id <n> --draft false --delete-source-branch true --auto-complete true --squash false
+y se le pasa el número a quien pide el sí. Lo publica una persona, con su sí.
 
 Saltear este freno no reemplaza el sí del dueño.
 

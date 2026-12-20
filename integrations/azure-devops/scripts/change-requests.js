@@ -400,8 +400,9 @@ async function leerPedido(args, ctx) {
   const repo = ctx.repo || {};
   // `byOrganization`: el pedido se lee por la organización y el número, sin repo. En Azure DevOps el número es de toda la
   // organización: nombra un solo pedido, el mismo que toca un comando que lo nombra por número con esa organización escrita.
-  // La organización llega como la escribió el comando: el nombre solo, o `https://dev.azure.com/<nombre>` (con o sin
-  // barra al final). Otra forma no se lee.
+  // La organización llega por su nombre: quien lee el comando la lleva antes a su nombre (orgName del lector de comandos,
+  // el único lugar que lee sus formas). Se acepta también `https://dev.azure.com/<nombre>`, con o sin barra al final.
+  // Otra forma no se lee. El conector no usa el lector de comandos: puede vivir en una carpeta aparte del arnés.
   const porOrganizacion = Boolean(args && args.byOrganization);
   const escrita = String(repo.org || '').trim().replace(/\/+$/, '');
   const nombre = (/^https:\/\/dev\.azure\.com\/([A-Za-z0-9][A-Za-z0-9._-]*)$/i.exec(escrita) || /^([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(escrita) || [])[1];
@@ -441,6 +442,13 @@ async function leerPedido(args, ctx) {
       commitMessages: commits,
       // la rama de origen sin `refs/heads/`; null si Azure no la dio (quien la lee no la toma por ninguna)
       sourceBranch: /^refs\/heads\/./.test(String(p.sourceRefName || '')) ? String(p.sourceRefName).slice('refs/heads/'.length) : null,
+      // el repo del pedido (`{ org, project, repo }`), para quien decide por el repo: el freno de pedidos, que no deja
+      // publicar uno del repo que entra sólo con el sí del dueño. null si Azure no lo dio
+      repository: p.repository && p.repository.name ? {
+        org: o.value.split('/').pop().toLowerCase(),
+        project: p.repository.project && p.repository.project.name ? String(p.repository.project.name) : null,
+        repo: String(p.repository.name),
+      } : null,
     },
   };
 }
