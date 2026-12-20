@@ -41,7 +41,8 @@
  * criterio propio corre sólo si el cambio toca algo de lo que usa su código (scripts/ci/suite-deps.js); las demás, el
  * banco nocturno. Ante la duda corre (ver el bloque de `--deps` en main), y sin foto nocturna completa y reciente
  * (`--nightly`) no se saltea nada. Los .md no eligen (`--changed` es la lista de código), salvo para la pesada que
- * declara `reads_md` en heavy-suites.json, que se elige con la lista entera (`--changed-with-docs`).
+ * declara `reads_md` en heavy-suites.json, que se elige con la lista entera (`--changed-with-docs`), y con `--direct`
+ * para la suite que lee la carpeta donde cae el .md (readsTouchedFolder).
  * Las pesadas también. Una pesada corre si el cambio toca sus patrones, la red de `shared` (que
  * quedó sólo con lo que el lector no puede calcular) o lo que usa su código, según su `deps` en heavy-suites.json: sin
  * poner, el grafo entero; `false`, sólo sus patrones; `"graph"`, el grafo sin el «depende de todo» (su ls-files o su
@@ -156,6 +157,67 @@ const runsAllDirect = (f) => DIRECT_RUNS_ALL.test(f) && !DIRECT_PIPELINE_OWN_SUI
 const WALKS_PIPELINES = /(^|[^A-Za-z0-9_-])pipelines(\/|['"`])/;
 // el código que lee el contenido de una carpeta (en Node): lo que recorre sin nombrar cada archivo
 const READS_FOLDER = /\b(readdirSync|readdir|opendirSync|opendir|globSync)\s*\(/;
+const READS_FOLDER_ALL = new RegExp(READS_FOLDER.source, 'g');
+
+/**
+ * Las carpetas que lee el código de una suite (`text`, en `rel`), para la regla de las carpetas. `wide`: las que nombra
+ * en cualquier lugar de un código que lee carpetas (la lista de carpetas que recorre un `for`). `inCall`: las escritas
+ * dentro de la misma llamada que lee (`readdirSync(path.join(ROOT, 'guides'))`). Desde la raíz del repo o desde la
+ * carpeta de la suite; sin las demasiado amplias de suite-deps.js, que son el comienzo de un `path.join` con variables.
+ */
+function foldersRead(text, rel, D) {
+  const wide = new Set();
+  const inCall = new Set();
+  if (!READS_FOLDER.test(text)) return { wide: [], inCall: [] };
+  const add = (set, c) => {
+    // la barra de adelante es la de una suma (`ROOT + '/scripts/hooks'`): la ruta sigue siendo del repo
+    const limpia = c.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!limpia) return;
+    for (const cand of [limpia, path.posix.join(path.posix.dirname(rel), limpia)]) {
+      const dirRel = path.posix.normalize(cand);
+      if (!dirRel || dirRel === '.' || dirRel.startsWith('..') || D.TOO_BROAD.test(dirRel)) continue;
+      set.add(dirRel);
+    }
+  };
+  for (const c of D.candidates(text)) add(wide, c);
+  for (const m of text.matchAll(READS_FOLDER_ALL)) {
+    // lo que va entre los paréntesis de la llamada, con los paréntesis de adentro (`path.join(…)`)
+    let i = m.index + m[0].length;
+    let depth = 1;
+    const start = i;
+    for (; i < text.length && depth > 0; i++) {
+      if (text[i] === '(') depth++;
+      else if (text[i] === ')') depth--;
+    }
+    // de `path.join(ROOT, 'guides', 'pieces')` vale `guides/pieces`, no cada tramo suelto: un tramo que empieza otra
+    // ruta de la misma llamada no es la carpeta que lee
+    const cands = [...D.candidates(text.slice(start, i - 1))];
+    for (const c of cands) if (!cands.some((o) => o.startsWith(`${c}/`))) add(inCall, c);
+  }
+  return { wide: [...wide], inCall: [...inCall] };
+}
+
+/**
+ * ¿La suite lee una carpeta donde cae algo del cambio? Un archivo de código (`code`) cuenta en cualquier carpeta que su
+ * código nombra (T-801). Un .md (`docs`) cuenta en las que nombra con dos tramos o más (`guides/pieces`) o en la escrita
+ * dentro de la llamada que lee: `guides` suelta la nombran decenas de suites para armar la ruta de una sola guía, y con
+ * esa regla cualquier guía elegía unas 45 (T-1831). `docs` en null es «no sé qué .md cambiaron»: corre si lee alguna
+ * carpeta que puede tener uno. `isDir(relDir)` dice si la carpeta está; al disco se le pregunta sólo por las que tienen
+ * algo del cambio. `cache` guarda las carpetas de cada suite.
+ */
+function readsTouchedFolder({ text, rel, code = [], docs = [], isDir, cache = null, D = require('./suite-deps.js') }) {
+  if (!READS_FOLDER.test(text)) return false;
+  let f = cache ? cache.get(rel) : null;
+  if (!f) {
+    f = foldersRead(text, rel, D);
+    if (cache) cache.set(rel, f);
+  }
+  const inside = (file, dirs) => dirs.some((d) => file.startsWith(`${d}/`) && isDir(d));
+  if (code.some((x) => inside(x, f.wide))) return true;
+  const forMd = [...new Set([...f.wide.filter((d) => d.includes('/')), ...f.inCall])];
+  if (docs === null) return forMd.some((d) => isDir(d));
+  return docs.some((x) => inside(x, forMd));
+}
 
 /**
  * ¿El código de la suite (`text`, en `rel`) nombra el archivo `f`? Su ruta, su nombre con extensión, o su nombre sin
@@ -750,30 +812,12 @@ function main(argv) {
     return true;
   }
   // Una suite que lee una carpeta con `readdir` (la de las palabras, que barre los programas de scripts/lib y
-  // otras) mira cada archivo de adentro sin nombrarlo. Con un archivo cambiado dentro de una carpeta que su código nombra
-  // (desde la raíz del repo, o desde su propia carpeta: `path.join(__dirname, '..', 'site')`), corre. Las carpetas
-  // demasiado amplias (`scripts`, `skills`, la de las suites) no cuentan, como en suite-deps.js: son el comienzo de un
-  // `path.join` que sigue con variables.
+  // otras) mira cada archivo de adentro sin nombrarlo: con algo del cambio dentro de una carpeta que lee, corre. También
+  // un .md de la lista entera (la ficha de guides/pieces/ que lee pieces-cards, T-1831). La regla, en readsTouchedFolder.
   function walksTouchedFolder(t, rel, files) {
-    if (!READS_FOLDER.test(t)) return false;
-    if (!depsSel.folders.has(rel)) {
-      const named = new Set();
-      for (const c of depsSel.D.candidates(t)) {
-        // la barra de adelante es la de una suma (`ROOT + '/scripts/hooks'`): la ruta sigue siendo del repo
-        const limpia = c.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/+$/, '');
-        if (!limpia) continue;
-        for (const cand of [limpia, path.posix.join(path.posix.dirname(rel), limpia)]) {
-          const dirRel = path.posix.normalize(cand);
-          if (!dirRel || dirRel === '.' || dirRel.startsWith('..') || depsSel.D.TOO_BROAD.test(dirRel)) continue;
-          named.add(dirRel);
-        }
-      }
-      depsSel.folders.set(rel, [...named]);
-    }
-    const named = depsSel.folders.get(rel);
     // al disco se le pregunta sólo por las que tienen algo del cambio: son pocas, y las nombradas, miles
     const isDir = (d) => { try { return fs.statSync(path.join(repoRoot, d)).isDirectory(); } catch (_) { return false; } };
-    return files.some((f) => named.some((d) => f.startsWith(`${d}/`) && isDir(d)));
+    return readsTouchedFolder({ text: t, rel, code: files, docs: depsSel.docs, isDir, cache: depsSel.folders, D: depsSel.D });
   }
   const pipelineYaml = depsSel && depsSel.direct && depsSel.files.some((f) => DIRECT_PIPELINE_OWN_SUITES.test(f));
   // Las pesadas que miran .md (`reads_md`) se eligen con la lista ENTERA (`--changed-with-docs`); las demás, y todo lo
@@ -784,6 +828,12 @@ function main(argv) {
   if (docsFile && !withDocs.known) {
     process.stderr.write(`⚠️  --changed-with-docs ${docsFile} no se deja leer (${withDocs.reason}): las suites que miran .md corren\n`);
     withDocs = { known: false, unreadable: true };
+  }
+  // con --direct, los .md del cambio también eligen por la regla de las carpetas: lo de la lista entera que no está en la
+  // de código. Sin la lista entera, ninguno (como antes); pedida y no legible, no se sabe cuáles (null)
+  if (depsSel && depsSel.direct) {
+    const code = new Set(depsSel.files);
+    depsSel.docs = withDocs.known ? withDocs.files.map((f) => f.replace(/\\/g, '/')).filter((f) => !code.has(f)) : (withDocs.unreadable ? null : []);
   }
   const seen = new Set();
   const lines = [];
@@ -892,5 +942,6 @@ function main(argv) {
 // a los 8 KB (con la lista real quedan 140 de 219 líneas, sin la copia pública ni la máquina limpia). En
 // el pipeline va a un archivo y no muerde; a quien la lea por una tubería, sí.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-// `names` y `repeatedNames` también los usa `test-changed.js --lane` (las suites que nombran lo tocado): la misma regla
-module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames };
+// `names`, `repeatedNames` y `readsTouchedFolder` también los usa `test-changed.js --lane` (las suites que nombran lo
+// tocado o leen su carpeta): la misma regla
+module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames, readsTouchedFolder };
