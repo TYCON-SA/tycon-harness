@@ -1468,11 +1468,17 @@
       "requiere": []
     },
     {
-      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736).",
+      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736). Con la lectura doble prendida, el lector de variables lee también con el lector común y anota cada diferencia con la huella del comando y los textos tapados, sin cambiar lo que decide.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
       "requiere": [],
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
+    },
+    {
+      "__nota": "El lector de variables del freno de escrituras contra bash y zsh de verdad: da el valor de bash o «no sé», nunca otro valor. Fuera de las Mac del equipo (zsh y bash 3.2) se saltea diciéndolo; la lectura del lector común se mide igual y sus contraejemplos se imprimen sin dar rojo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/command-vars-real-shells.test.js",
+      "requiere": []
     },
     {
       "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
