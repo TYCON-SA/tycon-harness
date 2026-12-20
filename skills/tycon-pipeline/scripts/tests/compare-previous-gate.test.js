@@ -14,6 +14,7 @@
 //            vuelve viejo un humo; el renglón de otra historia, sí
 //   T35      un archivo cuyo cambio ya entró a main del repo hermano cuenta como comparado (el privado de una tanda
 //            que sólo trae la historia); uno que el hermano todavía trae sigue pidiendo su humo
+//   T36      con la mezcla de main abierta (choque resuelto, sin commitear), lo que sólo trajo main no es candidato
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/compare-previous-gate.test.js < /dev/null
 
@@ -916,4 +917,40 @@ test('T35 Compare_ChangeAlreadyInSiblingMain_CountsAsCompared @story-10.34 — l
     assert.strictEqual(w.status, 2, w.stderr);
     assert.match(w.stderr, /no es candidato/);
   });
+});
+
+// 🔴 Falla con: con la mezcla de main abierta (choque resuelto, sin commitear), el punto en común se toma desde HEAD, que
+// sigue siendo el de antes de la mezcla, y lo que sólo trajo main cuenta como del cambio (T-1844, caso #3084)
+test('T36 Candidatos_MezclaAbierta_LoDeMainNoEsDelCambio @story-10.36 @T-1844 — con MERGE_HEAD, el punto en común es el de la mezcla', () => {
+  const base = tmp('cpg-mezcla-');
+  const home = path.join(base, 'home');
+  fs.mkdirSync(home);
+  const OTRO = '#!/usr/bin/env node\nif (require.main === module) console.log("otro");\n';
+  const { repo, g } = repoCon(base, 'repo', { 'cli.js': CLI, 'otro.js': OTRO, 'notas.txt': 'uno\n' }, {}, home);
+  // la rama de la historia cambia cli.js y notas.txt
+  fs.writeFileSync(path.join(repo, 'cli.js'), enGet);
+  fs.writeFileSync(path.join(repo, 'notas.txt'), 'de la rama\n');
+  g('commit', '-qam', 'el cambio');
+  // main, mientras tanto, cambia otro.js y choca en notas.txt
+  g('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(repo, 'otro.js'), OTRO.replace('"otro"', '"otro de main"'));
+  fs.writeFileSync(path.join(repo, 'notas.txt'), 'de main\n');
+  g('commit', '-qam', 'lo de main');
+  g('push', '-q', 'origin', 'main');
+  g('checkout', '-q', 'story/9.9');
+  g('fetch', '-q', 'origin');
+  const m = spawnSync('git', ['-c', 'maintenance.auto=false', 'merge', '--no-ff', 'origin/main'], { cwd: repo, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, HOME: home } });
+  assert.notStrictEqual(m.status, 0, 'la mezcla tiene que chocar');
+  fs.writeFileSync(path.join(repo, 'notas.txt'), 'resuelto\n');
+  g('add', 'notas.txt');
+  assert.ok(fs.existsSync(path.join(repo, '.git', 'MERGE_HEAD')), 'la mezcla queda abierta');
+  const storyPath = historia(repo, { modificar: ['cli.js', 'otro.js'] });
+  const r = cp().candidatos({ storyPath, repos: [repo] });
+  assert.deepStrictEqual(r.candidatos.map((c) => c.archivo), ['cli.js'], 'otro.js sólo lo trajo main');
+  assert.deepStrictEqual(r.candidatos[0].subcomandos, ['get']);
+  assert.deepStrictEqual([r.sinRepo, r.noMedidos], [[], []]);
+  // la rama que además cambia lo que trae main: sigue siendo candidato
+  fs.appendFileSync(path.join(repo, 'otro.js'), '// de la rama\n');
+  const r2 = cp().candidatos({ storyPath, repos: [repo] });
+  assert.deepStrictEqual(r2.candidatos.map((c) => c.archivo).sort(), ['cli.js', 'otro.js']);
 });

@@ -865,8 +865,10 @@ function reposDelPedido(palabras, p, { cwd, casa, sesion = null }) {
   try {
     const L = require(path.join(lib, 'adhoc-list.js'));
     // la misma función que el guion: si ella no sabe la carpeta (otra sesión sin ubicar, un --repo que no es carpeta),
-    // el guion no abre nada y el cuadro no ofrece firmar. Sin la carpeta del pedido, la huella va sin los repos
-    const f = L.carpetaDeLaLista({ palabras, sesion, cwd, casa: casa || require('os').homedir() });
+    // el guion no abre nada y el cuadro no ofrece firmar. Sin la carpeta del pedido, la huella va sin los repos.
+    // Sin la casa del pedido, `--repo ~/…` va contra la de la cuenta, nunca contra la del proceso: si no se lee, el
+    // error lo atrapa el catch de abajo y el cuadro no ofrece firmar
+    const f = L.carpetaDeLaLista({ palabras, sesion, cwd, casa: casa || require('./real-home.js').casaDeLaCuenta() });
     if (f.problema) return f.sinPedido ? null : { problema: f.problema };
     const carpeta = f.carpeta;
     const n = L.normalizar(p.allowedFiles, { cwd: carpeta });

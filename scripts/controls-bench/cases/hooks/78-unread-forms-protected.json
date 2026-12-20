@@ -487,6 +487,43 @@
      "expect": {
       "exit": 0
      }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-que-puede-no-correr-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "Si el `false &&` corta, J queda con lo que valía antes, y el guion que corre puede ser cualquiera. La segunda lectura del lector lo dice con una forma sin leer; con la carpeta del estado nombrada, el freno tiene que frenar con «no sé».",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "false && J=/tmp; bash $J/contra.sh; ls ~/.claude/.tycon-pipeline"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-segura-con-algo-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "El gemelo con la asignación que corre seguro (`J=/tmp;`): el guion se sabe cuál es y el comando pasa como antes. Si esto frena, la segunda lectura empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "J=/tmp; bash $J/contra.sh; ls ~/.claude/.tycon-pipeline"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
     }
    ]
   },

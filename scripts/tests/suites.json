@@ -1,5 +1,5 @@
 {
-  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, instinct-executor, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js.",
+  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, instinct-executor, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js. `census: true` = suite de censo: cuenta algo en el árbol real contra una línea de base sin nombrar los archivos que cuenta; la CI del pedido (scripts/ci/suites-for-change.js) no la saltea nunca (T-1846).",
   "diarias": [
     {
       "raiz": "arnes",
@@ -4914,7 +4914,8 @@
       "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
       "raiz": "arnes",
       "ruta": "tests/rule-places.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
@@ -4923,9 +4924,15 @@
       "requiere": []
     },
     {
-      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». En proceso; milisegundos.",
+      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». La tabla de formas de la consola: la de la Mac con el bloque de rm se reconoce por su entrada, la de Windows de esa versión está medida o declarada, y una forma que no está en la tabla niega y queda anotada en la Mac y en Windows. En proceso, con casas temporales; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-windows-console.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las reglas de la consola y del árbol de procesos de la ventana del dueño, cada una con su nombre (owner-window-rules.js): con las demás en «sigo», cada una niega con el texto de siempre, y sin ella el pedido llega a la siguiente; se llaman en el orden de siempre, y la de otra herramienta arriba se mira después de una firma de trámite. La tabla de formas arma la misma expresión de antes. En proceso, con casas temporales; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-rules.test.js",
       "requiere": []
     },
     {
@@ -6762,7 +6769,8 @@
       "__nota": "story 10.25, tanda D (T25, T26): los frenos comparan rutas con una sola función. Cuenta en el árbol real las comparaciones de rutas propias que quedan en cada freno y en cada biblioteca que un freno carga, contra su línea de base (fixtures/brakes-path-shape-baseline.json), que sólo baja; y exige que cada freno tenga en el banco sus filas con las tres formas de una ruta de Windows, o diga por qué no mira rutas. Sólo lee.",
       "raiz": "arnes",
       "ruta": "tests/brakes-path-shape.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
@@ -7299,7 +7307,8 @@
       "__nota": "Una prueba no depende de la máquina donde corre: no abre un puerto que no es el 0, no usa /tmp ni un nombre fijo en la temporal, no mide el reloj de pared (scripts/lib/test-machine-rules.js). Las que ya existían están en fixtures/test-machine-baseline.json (y, en el repo del equipo, en …baseline.team.json), con su regla, en una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/test-machine-rules.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "El ayudante único de los tiempos de una prueba (scripts/tests/lib/time-budget.js): espera por la condición con un tope en intentos y sale «no medido» al vencer; mide tiempo de procesador. Y el servidor de juguete del ensayo de Windows esperado con él. Sin red ni herramientas de afuera; viaja.",
