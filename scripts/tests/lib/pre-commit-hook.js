@@ -22,11 +22,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 // el archivo con los controles de los dos tipos (el arnés y las skills)
 const CHECKS_NAME = 'pre-commit-checks';
 // el guion partido de un repo de antes del control único
 const SPLIT_NAMES = { harness: 'pre-commit-harness', skills: 'pre-commit-skills' };
+// dónde deja la superposición del privado (scripts/ci/overlay-harness.js) el archivo del público que una copia propia
+// pisa: en el `.git` del árbol armado, con su misma ruta. No es parte del árbol: no entra a ningún commit ni censo
+const OVERWRITTEN_DIR = 'tycon-public-overwritten';
 
 /**
  * @param {'harness'|'skills'} kind  de qué repo es el guion que se busca
@@ -49,8 +53,9 @@ function preCommitHook(kind, repoRoot) {
  * El archivo de los controles del pre-commit del arnés PÚBLICO, para las suites que miran su texto o corren uno de sus
  * tramos. En el árbol armado (el privado con el público encima) `.githooks/pre-commit-checks` es la copia propia del
  * privado, declarada en `.tycon/internal-forms.json` (`own`), que le pide al gancho público los controles que no nombra:
- * ahí el público llega por TYCON_CHECKS_PUBLIC_HOOK, la misma variable que usa el pipeline de pedidos del privado. Sin
- * ella, o con la lista ilegible, tira: no poder mirar el gancho público no es verde. Fuera del árbol armado, el del repo.
+ * ahí el público es el de TYCON_CHECKS_PUBLIC_HOOK si la variable vino, y si no, el que dejó la superposición en el `.git`
+ * del árbol (OVERWRITTEN_DIR). Sin ninguno de los dos, o con la lista ilegible, tira: no poder mirar el gancho público no
+ * es verde. Fuera del árbol armado, el del repo.
  * @param {string} repoRoot la raíz del árbol que corre las suites
  * @param {object} [env]    de dónde sale TYCON_CHECKS_PUBLIC_HOOK (por defecto, el ambiente)
  * @returns {string} la ruta del gancho público
@@ -65,10 +70,33 @@ function publicHarnessHook(repoRoot, env = process.env) {
   if (!Object.prototype.hasOwnProperty.call(own, `.githooks/${CHECKS_NAME}`)) return preCommitHook('harness', repoRoot);
   const pub = env.TYCON_CHECKS_PUBLIC_HOOK;
   if (pub && fs.existsSync(pub)) return pub;
-  throw new Error(`pre-commit-hook: en este árbol armado .githooks/${CHECKS_NAME} es la copia propia del privado y el gancho público no vino${pub ? ` (TYCON_CHECKS_PUBLIC_HOOK=${pub} no existe)` : ''}: pasalo con TYCON_CHECKS_PUBLIC_HOOK=<clon del arnés>/.githooks/${CHECKS_NAME}`);
+  const left = pub ? { why: `TYCON_CHECKS_PUBLIC_HOOK=${pub} no existe` } : overwrittenPublicHook(repoRoot);
+  if (left.file) return left.file;
+  throw new Error(`pre-commit-hook: en este árbol armado .githooks/${CHECKS_NAME} es la copia propia del privado y el gancho público no vino (${left.why}): pasalo con TYCON_CHECKS_PUBLIC_HOOK=<clon del arnés>/.githooks/${CHECKS_NAME}`);
 }
 
-module.exports = { preCommitHook, publicHarnessHook, SPLIT_NAMES, CHECKS_NAME };
+/**
+ * El gancho público que la superposición dejó en el `.git` de `repoRoot`: { file }, o { why } si no está. La carpeta se la
+ * pregunta a git: en un worktree `.git` es un archivo. Sólo si `repoRoot` es la raíz de su repo (dentro de otro, el `.git`
+ * sería el ajeno) y si lo dejado es del commit en que está parado (`COMMIT`): lo de otra corrida puede ser un gancho viejo.
+ */
+function overwrittenPublicHook(repoRoot) {
+  const env = { ...process.env };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[k];
+  const r = spawnSync('git', ['-C', repoRoot, 'rev-parse', '--show-prefix', '--git-path', OVERWRITTEN_DIR, 'HEAD'],
+    { encoding: 'utf8', env, timeout: 30000, windowsHide: true });
+  if (r.status !== 0) return { why: `no pude preguntarle a git: ${r.error ? r.error.message : (r.stderr || '').split('\n')[0]}` };
+  const [prefix, left, head] = r.stdout.split('\n');
+  if (prefix) return { why: `${repoRoot} no es la raíz de su repo` };
+  const dir = path.resolve(repoRoot, left);
+  const file = path.join(dir, '.githooks', CHECKS_NAME);
+  const stamp = path.join(dir, 'COMMIT');
+  if (!fs.existsSync(file) || !fs.existsSync(stamp)) return { why: 'la superposición no lo dejó' };
+  if (fs.readFileSync(stamp, 'utf8').trim() !== head) return { why: 'el que dejó la superposición es de otro commit' };
+  return { file };
+}
+
+module.exports = { preCommitHook, publicHarnessHook, SPLIT_NAMES, CHECKS_NAME, OVERWRITTEN_DIR };
 
 if (require.main === module) {
   const [kind, repoRoot] = process.argv.slice(2);

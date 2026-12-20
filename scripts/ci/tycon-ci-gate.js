@@ -1353,83 +1353,10 @@ function revisarConstancias({ repo, base, staged, fase }) {
 //     de su clave que el pedido agrega o cambia también está en el manifiesto. Si no, vuelve a sus reglas de siempre,
 //     con un aviso que dice por qué (`mudanza-no-aplica`).
 // Una historia mudada no es una transición: el portón no le revisa evidencia, exenciones ni revisores, y lo dice.
-// la lectura del manifiesto es la misma que usa el lint de historias del commit (scripts/lib/story-move.js)
-const { CARPETA_DE_MUDANZAS, leerManifiesto, numeroComparable } = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
-
-/** Los bytes de `rel` en `ref` (el índice con ''), o null. La huella se toma de los bytes, no del texto. */
-function bytesEn(repo, ref, rel) {
-  try { return git(repo, ['show', `${ref}:${rel}`], { encoding: 'buffer' }); } catch (_e) { return null; }
-}
-const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
-
-/** Lo que cambia entre `viejo` y la punta (el índice con `staged`), con renombres: `Map<ruta nueva, letra>`, o null. */
-function cambiosConEstado(repo, viejo, staged) {
-  const args = staged
-    ? ['diff', '--cached', '--name-status', '-M', '-z', viejo || ARBOL_VACIO]
-    : ['diff', '--name-status', '-M', '-z', viejo, 'HEAD'];
-  let partes;
-  try { partes = git(repo, args).split('\0'); } catch (_e) { return null; }
-  const out = new Map();
-  for (let i = 0; i < partes.length;) {
-    const letra = (partes[i] || '').charAt(0);
-    if (!letra) { i += 1; continue; }
-    if (letra === 'R' || letra === 'C') { out.set(partes[i + 2], letra); i += 3; } else { out.set(partes[i + 1], letra); i += 2; }
-  }
-  return out;
-}
-
-
-/**
- * Las mudanzas que este pedido trae: `{ aceptados: Map<ruta, { origen, manifiesto }>, cambios, hallazgos, ninguno }`.
- * `viejo`: lo de antes (el ancestro común con la base en el pedido; HEAD antes del commit, o null en el primero).
- */
-function mudanzasDelPedido({ repo, viejo, refNuevo, staged }) {
-  const aceptados = new Map();
-  const hallazgos = [];
-  const cambios = cambiosConEstado(repo, viejo, staged);
-  if (!cambios) return { aceptados, cambios: new Map(), hallazgos, ninguno: true };
-  const manifiestos = [...cambios].filter(([r, l]) => l === 'A' && CARPETA_DE_MUDANZAS.test(r)).map(([r]) => r);
-  for (const m of manifiestos) {
-    const leido = leerManifiesto(contenidoEn(repo, refNuevo, m));
-    if (leido.error) {
-      hallazgos.push({ archivo: m, regla: 'mudanza-ilegible', mensaje: `el manifiesto de la mudanza no se puede leer (${leido.error}): no acepta ninguna historia. Lo arma \`node scripts/tools/story-move-manifest.js\` comparando con el commit de origen.` });
-      continue;
-    }
-    const malos = [];
-    for (const a of leido.archivos) {
-      const b = bytesEn(repo, refNuevo, a.ruta);
-      if (b === null) malos.push(`\`${a.ruta}\` no está`);
-      else if (cambios.get(a.ruta) !== 'A') malos.push(`\`${a.ruta}\` no es nuevo en el repo${cambios.get(a.ruta) === 'R' ? ' (es un renombre)' : ''}`);
-      else if (sha256(b) !== a.sha256) malos.push(`\`${a.ruta}\` no es el del origen (otra huella)`);
-    }
-    if (malos.length) {
-      hallazgos.push({ archivo: m, regla: 'mudanza-no-coincide', mensaje: `lo que trae el pedido no es lo que dice el manifiesto de la mudanza: ${malos.slice(0, 8).map(WMG.seguro).join('; ')}${malos.length > 8 ? ` y ${malos.length - 8} más` : ''}. Una mudanza trae los archivos idénticos al origen y nuevos en este repo; con uno distinto, el manifiesto no acepta ninguna historia.` });
-      continue;
-    }
-    for (const a of leido.archivos) aceptados.set(a.ruta, { origen: leido.origen, manifiesto: m });
-  }
-  return { aceptados, cambios, hallazgos, ninguno: !manifiestos.length };
-}
-
-/**
- * Los números de historia que ya estaban en cada `ref` (cualquier `story:` al principio de un renglón de un `.md`), o
- * null si git no contestó. Se lee como texto aunque un `.gitattributes` lo declare binario (`-a`), y con la config de
- * salida fija: el pedido trae su propio `.gitattributes` y la máquina su propia config, y ninguno apaga este chequeo.
- */
-function numerosEn(repo, refs) {
-  const out = new Set();
-  const fija = ['-c', 'grep.lineNumber=false', '-c', 'grep.column=false', '-c', 'color.grep=never', '-c', 'color.ui=never',
-    '-c', 'grep.fullName=false', '-c', 'grep.extendedRegexp=true', '-c', 'grep.patternType=extended'];
-  for (const ref of [...new Set(refs.filter(Boolean))]) {
-    let t = '';
-    try { t = git(repo, [...fija, 'grep', '-a', '-h', '--no-color', '-E', '-e', '^story:', ref, '--', '*.md'], { maxBuffer: 64 * 1024 * 1024 }); } catch (e) { if (e.status !== 1) return null; }
-    for (const l of t.split('\n')) {
-      const id = numeroComparable(l.replace(/\r$/, '').replace(/^story:/, ''));
-      if (id) out.add(id);
-    }
-  }
-  return out;
-}
+// la regla de la mudanza es la misma que usa el lint de historias del commit: vive en scripts/lib/story-move.js, con el git
+// del portón; scripts/lib/rule-places.json frena otra copia de ella
+const SM = require(path.join(__dirname, '..', 'lib', 'story-move.js'));
+const gitDe = (repo) => (args, opts) => git(repo, args, opts);
 
 function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody = null }) {
   const hallazgos = [];
@@ -1480,7 +1407,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
   // La mudanza de historias de otro repo: los manifiestos que este pedido agrega, una vez por corrida. Lo de antes es el
   // ancestro común con la base, como en las constancias: lo que trae la rama destino no es de este pedido
   const mudanzas = [];
-  const mud = mudanzasDelPedido({ repo, viejo: staged ? refDeAntes() : (mergeBase(repo, base, 'HEAD') || base), refNuevo, staged });
+  const mud = SM.mudanzasDelPedido({ git: gitDe(repo), viejo: staged ? refDeAntes() : (mergeBase(repo, base, 'HEAD') || base), refNuevo, staged });
   hallazgos.push(...mud.hallazgos);
   let numerosDeAntes;
   /** La historia `rel` cuenta como mudada: `{ origen, manifiesto }`, o `{ noAplica }` con el porqué, o null. */
@@ -1488,9 +1415,9 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit, modeGate, prBody
     const entrada = mud.aceptados.get(rel);
     if (!entrada) return null;
     // lo de antes y, en el pedido, también la punta de la base: un número que entró a la base después de abrir la rama
-    if (numerosDeAntes === undefined) numerosDeAntes = numerosEn(repo, staged ? [refDeAntes()] : [mergeBase(repo, base, 'HEAD'), base]);
+    if (numerosDeAntes === undefined) numerosDeAntes = SM.numerosEn(gitDe(repo), staged ? [refDeAntes()] : [mergeBase(repo, base, 'HEAD'), base]);
     if (numerosDeAntes === null) return { noAplica: 'no pude leer qué historias había antes en el repo' };
-    if (numerosDeAntes.has(numeroComparable(id))) return { noAplica: `la historia ${id} ya estaba en el repo` };
+    if (numerosDeAntes.has(SM.numeroComparable(id))) return { noAplica: `la historia ${id} ya estaba en el repo` };
     const pref = prefijoDeEvidencia(id, path.join(repo, rel));
     if (!pref) return { noAplica: 'no pude calcular la clave de su evidencia' };
     const clave = pref.slice(0, -1);

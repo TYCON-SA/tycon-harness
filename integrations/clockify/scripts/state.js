@@ -54,7 +54,7 @@ const objeto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 
 /** La entrada de `sesion` para `cwd`, subiendo por las carpetas madre: `{ clave, entry }` o null. La del archivo viejo se muda. */
 function buscar(sesion, cwd) {
-  const found = lib.findActiveEntryForCwd(lib.readActive(), cwd, sesion);
+  const found = lib.findSessionEntry(lib.readActive(), cwd, sesion);
   if (!found) return null;
   const suyo = objeto(lib.readSessionActive(sesion));
   if (!suyo[found.matchedKey]) lib.migrateLegacyEntry(sesion, found.matchedKey, found.entry);

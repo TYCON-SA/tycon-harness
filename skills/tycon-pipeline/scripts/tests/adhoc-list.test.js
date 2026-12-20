@@ -91,6 +91,13 @@ function markerDelegado() {
   }
   return path.join(copiaConPerfil, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 }
+// y la de fábrica, desde otra copia sin perfil: este árbol puede traer el de una organización (el árbol armado del repo
+// privado lo trae) que nombra `adhoc-lane`, y entonces lo que correría no es la regla de fábrica
+let copiaSinPerfil = null;
+function markerDeFabrica() {
+  if (!copiaSinPerfil) copiaSinPerfil = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-copy.js')).makeCopy();
+  return path.join(copiaSinPerfil, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+}
 let emptyRoot = null;
 const emptyReposRoot = () => emptyRoot || (emptyRoot = tmp('sin-repos-'));
 function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = false } = {}) {
@@ -98,7 +105,7 @@ function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = fals
   const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: process.env.TYCON_REPOS_ROOT || emptyReposRoot() };
   delete env.NODE_OPTIONS;
   const e = ventana || delegadaPor || via ? conVentana(env, delegadaPor ? { delegadaPor } : via ? { via } : {}) : env;
-  const guion = delegadaPor && !deFabrica ? markerDelegado() : MARKER;
+  const guion = !delegadaPor ? MARKER : deFabrica ? markerDeFabrica() : markerDelegado();
   return spawnSync(process.execPath, [guion, ...args], { cwd, encoding: 'utf8', env: e });
 }
 const pedido = (o) => JSON.stringify({ reason: 'arreglo del combo de clientes', datos: 'sin-cambio', ...o });
@@ -1377,6 +1384,10 @@ test('T-1026 Delegado_DeFabrica_SoloRiesgoBajo — el guion del carril', () => {
   const comun = marker(tmp('home-'), 'sf1', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord', deFabrica: true });
   assert.notEqual(comun.status, 0);
   assert.match(comun.stderr, /sólo un camino corto de riesgo bajo/);
+  // con un perfil que nombra adhoc-lane la coordinadora sí lo abre: la negativa de arriba es la de fábrica
+  const nombrado = marker(tmp('home-'), 'sf3', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: dir, delegadaPor: 'coord' });
+  assert.doesNotMatch(nombrado.stderr, /riesgo bajo/);
+  assert.match(nombrado.stderr, /sin aviso a la persona/, 'llega al mismo lugar que el de riesgo bajo');
   // el de riesgo bajo no se niega por el riesgo: llega al aviso a la persona (sin canal en la prueba, ahí frena)
   const bajo = marker(tmp('home-'), 'sf2', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.test.js', 'docs/a.md'] })], { cwd: dir, delegadaPor: 'coord', deFabrica: true });
   assert.doesNotMatch(bajo.stderr, /riesgo bajo/);

@@ -1,7 +1,7 @@
 'use strict';
 /**
- * brakes-growth.test.js — cuánto tarda cada freno según el tamaño de lo que juzga: duplicar el comando cuesta a lo sumo
- * 2,5 veces (la raíz 2 del plan del dueño, «raíz por causa»).
+ * brakes-growth.test.js — cuánto tarda cada freno según el tamaño de lo que juzga: cada vez que el comando se duplica,
+ * cuesta a lo sumo 2,5 veces más (la raíz 2 del plan del dueño, «raíz por causa»).
  *
  * QUÉ CUIDA: un freno que crece con el cuadrado del comando. Con un comando grande (un guion de pruebas leído entero,
  * miles de cuentas, un heredoc largo) no decide antes de su reloj, y el comando no corre o corre sin juicio. Cada caso se
@@ -11,19 +11,27 @@
  * CÓMO:
  *  - Los frenos salen de scripts/setup/hooks-list.json: cada gancho de antes de una herramienta que frena. Un freno nuevo
  *    entra solo, sin tocar esta prueba.
- *  - A cada freno se le da cada forma que puede juzgar (de comando, de archivo o de texto), armada con k y con 2k
+ *  - A cada freno se le da cada forma que puede juzgar (de comando, de archivo o de texto), armada con k y con k/8
  *    unidades. Se mide el procesador que gastan TODOS sus procesos (en Mac y Linux, un bash que lo lanza y anota con
  *    `times` lo de sus hijos: entran los frenos de shell y lo que cada freno lanza; en Windows, una sonda que cada
  *    proceso de node carga por NODE_OPTIONS), menos lo que gasta con la forma más chica (el arranque). Un caso que no
- *    se midió (0 ms, o el freno no encontró el arnés y salió sin juzgar) falla: nunca pasa por «rápido». Lo lineal tarda ~2×; lo cuadrático, ~4×. El tope es 2,5×.
- *  - k se duplica hasta que el trabajo pasa TRABAJO_MINIMO_MS (así el arranque no tapa el crecimiento). Si con K_MAXIMO
- *    sigue por debajo, el freno es rápido en esa forma y pasa.
- *  - Un crecimiento de más se mide otra vez antes de fallar, y vale la mejor de las dos: la carga de la máquina no lo
- *    mueve, porque se mide procesador y no reloj de pared.
+ *    se midió (0 ms, o el freno no encontró el arnés y salió sin juzgar) falla: nunca pasa por «rápido».
+ *  - Los dos largos van separados por tres duplicaciones (T-1736). Lo lineal tarda ~8× (en un freno de node, de 4 a 6×:
+ *    el código frío se abarata con el largo) y lo cuadrático, hasta ~64×; el tope es 2,5 por cada duplicación, 15,6×.
+ *    Al duplicar una sola vez, lo lineal (2×) quedaba a un 25 % del tope, y el recolector de memoria de una máquina
+ *    cargada alcanzaba para pasarlo; así tiene que salir casi el doble. Acá no se cuentan pasos, como en T25 de
+ *    bash-write-unresolved-path.test.js: un freno lanza también procesos que no son de node.
+ *  - k se duplica hasta que el trabajo pasa TRABAJO_MINIMO_MS, y no antes: lo que crece de más suele arrancar lineal, y
+ *    con poco trabajo la parte lineal lo tapa (el heredoc de T-1586 da 8,6× con 4000 renglones y 20× con 8000). Si con
+ *    K_RAPIDO no llega a RAPIDO_MS, el freno es rápido en esa forma y pasa; si queda entre los dos, se mide con
+ *    K_MAXIMO. Límite: lo que recién empieza a crecer cerca de K_MAXIMO no se ve.
+ *  - Un crecimiento de más se mide otra vez antes de fallar, y de cada largo vale la menor medida.
+ *  - Dos frenos de juguete, uno lineal y uno cuadrático, dicen que la medida distingue uno del otro.
  *  - PENDIENTES: los frenos que hoy crecen de más en una forma, con su ficha. La prueba los marca `todo`: se ven en cada
  *    corrida sin poner la suite en rojo, y al arreglarlos se sacan de la lista.
  *
  * stable-data: el reloj de procesador sólo mide cuánto tarda cada freno; ninguna fecha entra en lo que se compara.
+ * tmp-de-la-maquina: los `/tmp/…` son texto de los comandos que el freno juzga; ninguno se corre ni escribe ahí.
  *
  * Correr: node --test scripts/tests/brakes-growth.test.js
  *         TYCON_BRAKES_GROWTH_ONLY=<parte del nombre del freno> para uno solo.
@@ -36,10 +44,14 @@ const path = require('path');
 const { casaDePrueba } = require('../lib/lab-home.js');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const TOPE = 2.5;
-const TRABAJO_MINIMO_MS = 400;
-const K_INICIAL = 250;
-const K_MAXIMO = 16000;
+const TOPE_POR_DUPLICACION = 2.5;
+const DISTANCIA = 8;
+const TOPE = TOPE_POR_DUPLICACION ** Math.log2(DISTANCIA);
+const TRABAJO_MINIMO_MS = 3200;
+const RAPIDO_MS = 800;
+const K_INICIAL = 2000;
+const K_RAPIDO = 32000;
+const K_MAXIMO = 64000;
 const RELOJ_MS = 120000;
 
 // Los frenos que hoy crecen de más, `<archivo del freno>|<forma>` → la ficha que lo arregla.
@@ -137,9 +149,11 @@ function procesador(freno, herramienta, entrada) {
   return medir(freno, herramienta, entrada).ms;
 }
 
+let mediciones = 0;
 /** Corre el freno una vez: `{ ms, salida, codigo }` (salida: lo que dijo por stderr; codigo: con qué salió). */
 function medir(freno, herramienta, entrada) {
-  const anota = path.join(casa, `cpu-${process.hrtime.bigint()}.txt`);
+  mediciones += 1;
+  const anota = path.join(casa, `cpu-${mediciones}.txt`);
   const json = JSON.stringify({ session_id: 'brakes-growth', cwd: path.join(casa, 'repo'), hook_event_name: 'PreToolUse', tool_name: herramienta, tool_input: entrada });
   const programa = freno.archivo.endsWith('.sh') ? 'bash' : process.execPath;
   const [cmd, args] = CON_BASH ? ['bash', [path.join(casa, 'envoltura.sh'), programa, freno.archivo]] : [programa, [freno.archivo]];
@@ -159,20 +173,23 @@ function medir(freno, herramienta, entrada) {
   return { ms: total, salida: String(r.stderr || ''), codigo: r.status };
 }
 
-/** Cuánto crece el freno al duplicar la forma: `{ k, a, b, veces }`, o `{ rapido: true }` si nunca llega a medirse. */
+/** Cuánto crece el freno de k/8 a k unidades: `{ k, a, b, veces }`, o `{ rapido: true }` si nunca llega a medirse. */
 function crecimiento(freno, herramienta, armar) {
   const primera = medir(freno, herramienta, armar(1));
   // un freno que no se midió (la sonda no cargó, `times` no anotó), que no encontró el arnés o que se cayó (un freno sale
   // 0 al dejar pasar y 2 al frenar; otro código es una traza) daría «rápido» sin juzgar
   if (!(primera.ms > 0) || /no encuentro el arnés/.test(primera.salida) || ![0, 2].includes(primera.codigo)) return { sinMedir: true, ms: primera.ms, salida: `salió ${primera.codigo}; ${primera.salida.slice(0, 300)}` };
-  const base = primera.ms;
+  // el arranque en frío tarda más que los siguientes, y un arranque de más achica lo corto
+  const base = Math.min(primera.ms, procesador(freno, herramienta, armar(1)) || Infinity);
   const trabajo = (k) => Math.max(procesador(freno, herramienta, armar(k)) - base, 1);
   let k = K_INICIAL;
-  let a = trabajo(k);
-  while (a < TRABAJO_MINIMO_MS && k < K_MAXIMO) { k *= 2; a = trabajo(k); }
-  if (a < TRABAJO_MINIMO_MS) return { rapido: true, k, a };
-  let b = trabajo(2 * k);
-  if (b / a > TOPE) { a = Math.min(a, trabajo(k)); b = Math.min(b, trabajo(2 * k)); }
+  let b = trabajo(k);
+  // lejos del mínimo se salta de a cuatro: hasta lo cuadrático (16×) queda cerca, y se ahorran corridas
+  while (b < TRABAJO_MINIMO_MS && k < K_RAPIDO) { k = Math.min(K_RAPIDO, k * (b < TRABAJO_MINIMO_MS / 16 ? 4 : 2)); b = trabajo(k); }
+  if (b < RAPIDO_MS) return { rapido: true, k, b };
+  if (b < TRABAJO_MINIMO_MS) { k = K_MAXIMO; b = trabajo(k); }
+  let a = trabajo(k / DISTANCIA);
+  if (b / a > TOPE) { a = Math.min(a, trabajo(k / DISTANCIA)); b = Math.min(b, trabajo(k)); }
   return { k, a, b, veces: b / a };
 }
 
@@ -183,15 +200,37 @@ for (const freno of frenos()) {
   if (freno.archivo.endsWith('.sh') && process.platform === 'win32') continue;
   for (const [forma, herramienta, armar] of formasDe(freno)) {
     const pendiente = PENDIENTES[`${nombre}|${forma}`];
-    test(`Freno_${nombre}_${forma}_DuplicarCuestaAloSumo${TOPE}x`, pendiente ? { todo: pendiente } : {}, () => {
+    test(`Freno_${nombre}_${forma}_DuplicarCuestaAloSumo${TOPE_POR_DUPLICACION}x`, pendiente ? { todo: pendiente } : {}, () => {
       assert.ok(fs.existsSync(freno.archivo), `el freno de la lista existe: ${freno.archivo}`);
       const c = crecimiento(freno, herramienta, armar);
       assert.ok(!c.sinMedir, `${nombre}, ${forma}: no se midió (procesador ${c.ms} ms; dijo: ${c.salida || 'nada'}) — un caso sin medir no pasa`);
       if (c.rapido) return;
-      assert.ok(c.veces <= TOPE, `${nombre}, ${forma}: con ${c.k} unidades gasta ${c.a} ms y con ${2 * c.k}, ${c.b} ms (${c.veces.toFixed(2)}×, tope ${TOPE}×)`);
+      assert.ok(c.veces <= TOPE, `${nombre}, ${forma}: con ${c.k / DISTANCIA} unidades gasta ${c.a} ms y con ${c.k}, ${c.b} ms (${c.veces.toFixed(2)}×, tope ${TOPE.toFixed(1)}×)`);
     });
   }
 }
+
+// 🔴 Falla con: una medida que deja pasar lo cuadrático, o que da por cuadrático lo lineal. Los dos frenos de juguete leen
+// el comando y dan, por cada sentencia, una cantidad fija de vueltas o una que crece con el comando.
+test('FrenosDeJuguete_LoCuadraticoPasaElTopeYLoLinealNo', (t) => {
+  const deJuguete = (nombre, vueltas) => {
+    const archivo = path.join(casa, `${nombre}.js`);
+    fs.writeFileSync(archivo, `const n = JSON.parse(require('fs').readFileSync(0, 'utf8')).tool_input.command.split('; ').length;
+let x = 0;
+for (let i = 0; i < n; i++) for (let j = 0, m = ${vueltas}; j < m; j++) x = (x + j) % 1021;
+process.exitCode = x < 0 ? 2 : 0;
+`);
+    const c = crecimiento({ archivo }, 'Bash', (k) => ({ command: DE_CONSOLA.sentencias(k) }));
+    assert.ok(c.veces > 0, `${nombre}: se midió (${JSON.stringify(c)})`);
+    const dice = `${nombre}: con ${c.k / DISTANCIA} unidades gasta ${c.a} ms y con ${c.k}, ${c.b} ms (${c.veces.toFixed(2)}×, tope ${TOPE.toFixed(1)}×)`;
+    t.diagnostic(dice);
+    return { ...c, dice };
+  };
+  const lineal = deJuguete('lineal', '200000');
+  assert.ok(lineal.veces <= TOPE, lineal.dice);
+  const cuadratico = deJuguete('cuadratico', 'n * 8');
+  assert.ok(cuadratico.veces > TOPE, `tiene que pasar el tope: ${cuadratico.dice}`);
+});
 
 // La lista de frenos no puede quedar vacía: si cambia la forma de hooks-list.json, la prueba no mediría nada
 test('LaListaDeFrenos_NoEstaVacia', () => {

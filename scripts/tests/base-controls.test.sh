@@ -931,8 +931,8 @@ inv "${R}" 'j.control_change_approval = "platform"; j.controls.find((c) => c.nam
 commit "${R}" "el modo en la base"; pr "${R}"; inv "${R}" 'j.content = ["docs/"]'; commit "${R}"
 run "${R}" "${T}/plataforma-firma.out"
 is "PLATAFORMA lo que firma en cada cambio entra sin constancia" "0" "${RC}"
-REALPLATFORM="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.control_change_approval==="platform"&&Array.isArray(j.code_owners)&&j.code_owners.length>0?"ok":JSON.stringify([j.control_change_approval,j.code_owners]))' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "PLATAFORMA el inventario real deja la aprobación a la plataforma y nombra a sus dueños" "ok" "${REALPLATFORM}"
+REALPLATFORM="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.control_change_approval==="constancia"&&Array.isArray(j.code_owners)&&j.code_owners.length>0?"ok":JSON.stringify([j.control_change_approval,j.code_owners]))' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "PLATAFORMA el inventario real pide la constancia del dueño, y nombra a los dueños del código" "ok" "${REALPLATFORM}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # CODE-OWNERS · el CODEOWNERS de los controles sale del mismo cálculo que la revisión, con los dueños de «code_owners».

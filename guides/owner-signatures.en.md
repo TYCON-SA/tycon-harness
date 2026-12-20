@@ -4,6 +4,9 @@ Some harness steps cannot be approved by the agent doing the work. This page say
 with every signature by name, the levels and how to approve without a terminal, is in Spanish:
 [owner-signatures.md](owner-signatures.md).
 
+One place answers who signs, `scripts/lib/who-signs.js` (`quienFirma`), and `scripts/lib/rule-places.json` lists the
+places that ask it: the CI stops one that stops asking it, or a new one that decides on its own.
+
 The team profile decides with two lists:
 
 - `approvals.delegated_signing`: the **routine** signatures. The **harness gives them on its own**, in any session and on

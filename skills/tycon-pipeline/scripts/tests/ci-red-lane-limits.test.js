@@ -129,6 +129,27 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   assert.match(sinLeer.problema, /no pude saber si la lista toca riesgo alto/);
 });
 
+// 🔴 Falla con: la copia exacta de una plantilla oficial que abre el carril sin revisores. Esa copia sólo deja de contar al
+//    medir los commits que salen en un empuje o un pedido (T-1731); el carril se abre sobre una lista de archivos.
+test('CiRedLane_CopiaExactaDePlantillaOficial_NoAbre (T-1731)', (t) => {
+  const riskPaths = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
+  const { ruta } = riskPaths.COPIAS_OFICIALES[0];
+  const plantilla = `packs/equipo-juguete/${riskPaths.COPIAS_OFICIALES[0].plantilla}`;
+  const contenido = '#!/bin/sh\n# gancho de historias de prueba\n';
+  const arnes = tmp(t, 'ci-topes-arnes-');
+  escribir(arnes, plantilla, contenido);
+  const blob = git(arnes, 'hash-object', '--no-filters', path.join(arnes, plantilla)).stdout.trim();
+  fs.writeFileSync(path.join(arnes, '.tycon-team.json'), JSON.stringify({ files: [{ path: plantilla, mode: '100644', blob }] }));
+  const real = riskPaths.riesgoDeArchivos;
+  riskPaths.riesgoDeArchivos = (f, o = {}) => real(f, o.salida ? { ...o, salida: { ...o.salida, arnes } } : o);
+  t.after(() => { riskPaths.riesgoDeArchivos = real; });
+  const m = mundo(t, { archivos: { [ruta]: contenido } });
+  const r = abrir(m, [ruta]);
+  assert.ok(!r.ciRojo, 'la copia exacta abrió el carril sin revisores');
+  assert.strictEqual(r.regla, 'porton-instalador-migracion', r.problema);
+  assert.match(r.problema, POR_OTRO_LADO);
+});
+
 // 🔴 Falla con: un pedido negado que deja el carril abierto, una apertura anotada o la negativa sin su regla.
 test('CiRedLane_RiesgoAlto_NoDejaMarcadorNiApertura (T3) @story-9.2 @ac-2', (t) => {
   const m = mundo(t, { archivos: { 'db/migrations/0042_x.sql': '-- x\n' } });
