@@ -177,6 +177,9 @@ test('T4 QualityOnTouch_LineaDeBase_SoloBaja @story-10.36 @ac-3', (t) => {
   assert.match(q.mensajeDe(baja), new RegExp(`"base": ${base.medidas['T-1440'].base - 1}`), 'dice el número nuevo de la base');
   const sinMeta = q.comparar(de({ 'T-1441': 1 }), base).find((f) => f.ficha === 'T-1441');
   assert.strictEqual(base.medidas['T-1441'].meta, null, 'T-1441 sin meta hasta que el dueño la fije');
+  for (const f of ['T-1438', 'T-1439', 'T-1440']) {
+    assert.strictEqual(typeof base.medidas[f].meta, 'number', `${f} tiene meta: sacársela la haría «sin meta» y su subida dejaría de dar rojo`);
+  }
   assert.strictEqual(sinMeta.sinMeta, true);
   assert.strictEqual(sinMeta.estado, 'subio');
   assert.strictEqual(q.frena(sinMeta), false, 'uno sin meta que sube no da rojo: una variable de entorno nueva sólo avisa');
