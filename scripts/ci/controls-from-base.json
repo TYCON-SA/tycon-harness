@@ -129,6 +129,7 @@
     "scripts/setup/windows-support.json",
     "scripts/tests/fixtures/harness-managed-pieces.json",
     "scripts/tests/fixtures/harness-place-names.json",
+    "scripts/tests/fixtures/leftover-tmp-baseline.json",
     "scripts/tests/suite-parts.json",
     "scripts/tests/suites.json",
     "scripts/tests/windows/known-gaps.json",

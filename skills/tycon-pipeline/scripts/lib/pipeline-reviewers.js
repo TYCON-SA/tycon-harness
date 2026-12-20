@@ -630,8 +630,8 @@ function corridaAlTope() {
     const lanzada = ultima > 0 && (rr.lanzada(m, ultima) || ctx.movidaDesde(servidaEn, m, String(m.storyId), repo));
     const siguiente = ultima > 0 && !lanzada ? ultima : n + 1;
     if (siguiente <= tope.value) return null;
-    // una persona ya autorizó esa vuelta
-    if (rr.extras({ stateDir: stateDirOf(os.homedir()), story: String(m.storyId) }).some((x) => x.iter === siguiente)) return null;
+    // una persona ya autorizó esa vuelta para esta corrida
+    if (rr.extras({ stateDir: stateDirOf(os.homedir()), story: String(m.storyId), ...rr.deLaCorrida(m, sessionIdFileKey()) }).some((x) => x.iter === siguiente)) return null;
     const de = { maquina: 'de esta máquina', repo: 'del repo', organizacion: 'de la organización', fabrica: 'de fábrica' }[tope.source] || '';
     return { n, tope: tope.value, de };
   } catch { return null; }

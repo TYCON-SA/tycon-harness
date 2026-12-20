@@ -1,0 +1,11 @@
+{
+  "__nota": "Las suites que nombra el resumen de run-suites-json.js sobre la suites.json de juguete de «T12 Corredor_SinCarpetaTemporal_NoMedido» (una portable, una no portable, una exclusive y una con gate_only_when_touching), grabadas con el corredor de antes de la carpeta temporal propia de cada suite. La carpeta propia no cambia qué suites corren: la prueba compara el resumen de hoy con esta lista.",
+  "suites": [
+    "tests/portable.test.js",
+    "tests/no-portable.test.js",
+    "tests/exclusiva.test.sh",
+    "tests/diferible.test.sh"
+  ],
+  "deferred_suites": [],
+  "unmeasured_suites": []
+}

@@ -852,7 +852,9 @@ has "T26 …y dice por qué" "${R}.out" "public-ci: no sé si el cambio toca la 
 # T24 (b) · portable-suites.test.sh con una parte (TYCON_PORTABLE_SHARD), sobre un repo de mentira: siete portables
 #           (una pesada y una mediana según el juego `pr`) y una que pide engram
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-PS="${T}/portables"; mkdir -p "${PS}/scripts/tests" "${PS}/scripts/ci"
+PS="${T}/portables"; mkdir -p "${PS}/scripts/tests" "${PS}/scripts/ci" "${PS}/scripts/lib"
+# la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+cp "${ROOT}/scripts/lib/lab-home.js" "${PS}/scripts/lib/lab-home.js"
 cp "${ROOT}/scripts/tests/portable-suites.test.sh" "${PS}/scripts/tests/portable-suites.test.sh"
 cp "${ROOT}/scripts/ci/suites-shard.js" "${PS}/scripts/ci/suites-shard.js"
 printf '%s\n' '{ "default": 1, "weights": {}, "github": { "default": 1, "weights": { "heavy.test.sh": 50, "mid.test.sh": 20 } } }' > "${PS}/scripts/ci/suites-weights.json"
