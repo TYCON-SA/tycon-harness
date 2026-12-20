@@ -2274,6 +2274,18 @@ function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, t
 }
 
 /**
+ * El pedido que trae el comando, desde sus argumentos (`--banderas` o el texto JSON del primero), o null si no se puede
+ * leer. Lee el comando, no lo guardado en disco.
+ */
+function pedidoDelComando(argumentos) {
+  if (String(argumentos[0] || '').startsWith('--')) {
+    const p = require(path.join(LIB, 'adhoc-screen.js')).pedidoPorBanderas(argumentos);
+    return p && !p.problema && p.payload ? p.payload : null;
+  }
+  return JSON.parse(argumentos[0]);
+}
+
+/**
  * ¿El `adhoc set` de `palabras` (canónicas) es el camino corto que `destino` ya tiene abierto y firmado, tal cual? La
  * regla de adhoc-list.js `pedidoYaAbierto`, con la lista resuelta en la misma carpeta que el guion. Lo que no se puede
  * leer da false: sigue la firma de siempre (T-1799).
@@ -2281,12 +2293,7 @@ function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, t
 function adhocYaAbierto({ palabras, destino, casa = null, cwd = null, sesion = null } = {}) {
   try {
     if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set' || !destino) return false;
-    let pedido;
-    if (String(palabras[3] || '').startsWith('--')) {
-      const p = require(path.join(LIB, 'adhoc-screen.js')).pedidoPorBanderas(palabras.slice(3));
-      if (!p || p.problema || !p.payload) return false;
-      pedido = p.payload;
-    } else pedido = JSON.parse(palabras[3]);
+    const pedido = pedidoDelComando(palabras.slice(3));
     if (!pedido || typeof pedido !== 'object' || !Array.isArray(pedido.allowedFiles)) return false;
     const carpetaDeLaLista = carpetaDelPedido({ palabras, cwd, casa, sesion });
     if (!carpetaDeLaLista) return false;
