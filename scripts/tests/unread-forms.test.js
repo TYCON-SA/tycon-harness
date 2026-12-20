@@ -32,7 +32,7 @@
 // tmp-de-la-maquina: «/tmp» aparece sólo como texto de comandos que el lector lee (y como su carpeta de trabajo de
 // juguete); nada se escribe ahí. Las carpetas de verdad de la prueba salen de os.tmpdir() con mkdtemp.
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -130,7 +130,10 @@ test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () =>
 // ── el freno de escrituras ────────────────────────────────────────────────────────────────────────────────────────
 const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const gate = require(GATE);
-const temporal = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// cada carpeta que arma la prueba se borra al terminar: una casa de prueba que queda en la carpeta temporal la frena
+const armadas = [];
+after(() => { for (const d of armadas) fs.rmSync(d, { recursive: true, force: true }); });
+const temporal = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); armadas.push(d); return d; };
 
 /** Una casa de prueba con su carpeta del estado y un árbol instalado de juguete; `freno(cmd)` da el cartel o ''. */
 function casaDePrueba() {
