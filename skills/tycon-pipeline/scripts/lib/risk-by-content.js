@@ -63,7 +63,7 @@ function estadoPorDefecto() {
 /** El diff como se compara: renglones con `\n`, sin los `index` (dicen el id del objeto, no el cambio) ni espacios al final. */
 function normalizarDiff(diff) {
   return String(diff || '').replace(/\r\n?/g, '\n').split('\n').filter((l) => !/^index [0-9a-f]+\.\.[0-9a-f]+/.test(l))
-    .join('\n').replace(/\s+$/, '');
+    .join('\n').trimEnd();
 }
 
 /** La huella del contenido: sha256 del diff normalizado. */
@@ -172,10 +172,16 @@ function juezPorElCorredor({ carpeta, repo = null, modelo = MODELO, espera = ESP
 const LECTURA_DEL_DIFF = 16 * 1024 * 1024;
 
 /** git sin el entorno de otro repo: `{ out }`, `{ grande: true }` si la salida no entra, o `{ falla }`. */
+// La salida no depende de la configuración de git de la máquina (prefijos, comillas de las rutas, rutas relativas,
+// algoritmo, contexto) y las rutas son literales, no comodines: el mismo cambio da la misma huella en cualquier máquina.
+const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '--literal-pathspecs'];
+const DIFF_FIJO = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative',
+  '--diff-algorithm=myers', '--unified=3'];
+
 function gitDe(repo, args) {
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', env, timeout: 30000, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
+  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: 30000, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
   if (r.error && r.error.code === 'ENOBUFS') return { grande: true };
   if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? 'git tardó más de 30 s' : r.error.message };
   if (r.status !== 0) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
@@ -197,7 +203,7 @@ function baseDeLaHistoria(repo) {
  * sus rutas. Las rutas salen del mismo diff.
  */
 function diffDeGit({ repo, origen, rutas = [] }) {
-  const opciones = ['--no-color', '--no-ext-diff', '--no-textconv'];
+  const opciones = DIFF_FIJO;
   let rango;
   if (origen === 'historia') {
     const base = baseDeLaHistoria(repo);
@@ -209,11 +215,13 @@ function diffDeGit({ repo, origen, rutas = [] }) {
     return { motivo: `origen desconocido: ${origen}`, causa: 'falla' };
   }
   const delCarril = origen === 'carril' && rutas.length ? ['--', ...rutas] : [];
-  const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', ...rango, ...delCarril]);
+  // los nombres separados por NUL: sin comillas ni recortes, y con --no-renames entran el origen y el destino de un renombre
+  const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', '-z', ...rango, ...delCarril]);
+  const lista = (o) => String(o || '').split('\0').filter(Boolean);
   const diff = gitDe(repo, ['diff', ...opciones, ...rango, ...delCarril]);
-  if (diff.grande) return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: nombres.out ? nombres.out.split('\n').map((l) => l.trim()).filter(Boolean) : [] };
+  if (diff.grande) return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: lista(nombres.out) };
   if (nombres.out === undefined || diff.out === undefined) return { motivo: `git no dio el diff (${nombres.falla || diff.falla || 'sin salida'})`, causa: 'falla' };
-  return { diff: diff.out, rutas: nombres.out.split('\n').map((l) => l.trim()).filter(Boolean) };
+  return { diff: diff.out, rutas: lista(nombres.out) };
 }
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
@@ -225,15 +233,24 @@ function anotar(estado, entrada) {
   fs.appendFileSync(archivo, `${JSON.stringify(entrada)}\n`);
 }
 
+/**
+ * Los renglones del registro. Sin registro, ninguno. Lo que no se pudo leer queda a la vista en dos campos del arreglo
+ * (no enumerables): `ilegible`, el motivo si el archivo existe y no se pudo leer, y `rotos`, los renglones que no son
+ * JSON. El informe los muestra: un registro ilegible no se ve igual que «0 juicios».
+ */
 function leerRegistro(estado) {
-  let texto;
-  try { texto = fs.readFileSync(archivoDelRegistro(estado), 'utf8'); } catch (_) { return []; }
   const out = [];
+  const marcar = (ilegible, rotos) => Object.defineProperties(out, { ilegible: { value: ilegible }, rotos: { value: rotos } });
+  let texto;
+  try { texto = fs.readFileSync(archivoDelRegistro(estado), 'utf8'); } catch (e) {
+    return marcar(e && e.code === 'ENOENT' ? null : String((e && e.message) || e).split('\n')[0], 0);
+  }
+  let rotos = 0;
   for (const l of texto.split('\n')) {
     if (!l.trim()) continue;
-    try { out.push(JSON.parse(l)); } catch (_) { /* un renglón cortado no cuenta */ }
+    try { out.push(JSON.parse(l)); } catch (_) { rotos += 1; }
   }
-  return out;
+  return marcar(null, rotos);
 }
 
 /**
@@ -244,10 +261,16 @@ function leerRegistro(estado) {
 function report({ estado = estadoPorDefecto(), dias = 14, ahora = Date.now() } = {}) {
   const desde = ahora - dias * 24 * 60 * 60 * 1000;
   const ultimos = new Map();
-  for (const e of leerRegistro(estado)) {
-    if (!e || !e.huella || e.juez === 'prueba') continue;
-    const t = Date.parse(e.ts);
-    if (!Number.isFinite(t) || t < desde) continue;
+  const registro = leerRegistro(estado);
+  // un renglón JSON sin huella, sin hora o sin veredictos que se puedan leer no cuenta, y se suma a los rotos: no pasa
+  // callado como «ninguno»
+  let rotos = registro.rotos || 0;
+  const VALE = ['alto', 'normal'];
+  for (const e of registro) {
+    if (e && e.juez === 'prueba') continue;
+    const t = e ? Date.parse(e.ts) : NaN;
+    if (!e || !e.huella || !Number.isFinite(t) || !VALE.includes(e.modelo) || !VALE.includes(e.lista)) { rotos += 1; continue; }
+    if (t < desde) continue;
     ultimos.set(`${e.origen}:${e.huella}`, e);
   }
   const cuentas = { ambos: 0, soloLista: 0, soloModelo: 0, ninguno: 0 };
@@ -263,7 +286,7 @@ function report({ estado = estadoPorDefecto(), dias = 14, ahora = Date.now() } =
       desacuerdos[cual].push({ huella: e.huella, rutas: e.rutas || [] });
     }
   }
-  return { dias, desde: new Date(desde).toISOString(), juicios: ultimos.size, cuentas, fallas, desacuerdos };
+  return { dias, desde: new Date(desde).toISOString(), juicios: ultimos.size, cuentas, fallas, desacuerdos, ilegible: registro.ilegible, rotos };
 }
 
 function textoDelInforme(r) {
@@ -273,6 +296,8 @@ function textoDelInforme(r) {
     `  los dos marcan alto: ${c.ambos} · sólo la lista: ${c.soloLista} · sólo el modelo: ${c.soloModelo} · ninguno: ${c.ninguno}`,
     `  fallas (cuentan alto): ${r.fallas.falla} por falla del juez · ${r.fallas.grande} sin juzgar por grandes`,
   ];
+  if (r.ilegible) out.push(`  ⚠ el registro no se pudo leer: ${r.ilegible} (las cuentas no son ciertas)`);
+  if (r.rotos) out.push(`  ⚠ ${r.rotos} renglón(es) del registro no se pudieron leer y no cuentan`);
   for (const [cual, titulo] of [['soloLista', 'sólo la lista marca alto'], ['soloModelo', 'sólo el modelo marca alto']]) {
     if (!r.desacuerdos[cual].length) continue;
     out.push(`  ${titulo}:`);
@@ -421,18 +446,37 @@ async function juicioDelPedido(p) {
   if (!soltar) return { enCurso: huella };
   try {
     const juez = p.juezModulo ? require(p.juezModulo) : juezPorElCorredor({ carpeta: path.join(carpetaDe(p.estado), 'juez'), repo: p.repo });
-    const j = await juzgar({ diff: g.diff, estado: p.estado, juez });
+    // el juicio de un juez de prueba no se guarda por huella: lo guardado lo da por bueno el modelo de verdad
+    const j = await juzgar({ diff: g.diff, estado: p.juezModulo ? null : p.estado, juez });
     const e = renglon(p, { huella: j.huella, rutas: g.rutas, veredicto: j.veredicto, causa: j.causa, guardado: j.guardado });
     anotar(p.estado, e);
     return { ...e, motivo: j.motivo };
   } finally { soltar(); }
 }
 
-/** El proceso aparte: lee su pedido, lo borra y lo juzga. */
+/**
+ * El proceso aparte: lee su pedido, lo borra y lo juzga. Lo que tire en el camino (un pedido ilegible, un juez de prueba
+ * que no carga, el candado o el disco) se anota como `alto` por falla, con la huella del pedido: ningún cambio queda sin
+ * renglón. Si ni eso se puede anotar, lo dice en la salida de error.
+ */
 async function trabajar(argsFile) {
-  let p;
-  try { p = JSON.parse(fs.readFileSync(argsFile, 'utf8')); } finally { try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ } }
-  return juicioDelPedido(p);
+  let p = null;
+  try {
+    try { p = JSON.parse(fs.readFileSync(argsFile, 'utf8')); } finally { try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ } }
+    return await juicioDelPedido(p);
+  } catch (e) {
+    const motivo = `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`;
+    const q = p && typeof p === 'object' ? p : { repo: '?', origen: 'desconocido', rutas: [], estado: null, juezModulo: null };
+    try {
+      const huella = huellaDe(`sin juicio|${q.repo}|${q.origen}|${(q.rutas || []).join(',')}`);
+      const e2 = renglon({ ...q, repo: String(q.repo || '?') }, { huella, rutas: q.rutas || [], veredicto: 'alto', causa: 'falla' });
+      anotar(q.estado || estadoPorDefecto(), e2);
+      return { ...e2, motivo };
+    } catch (e3) {
+      process.stderr.write(`risk-by-content.js: no se pudo anotar la falla (${motivo}): ${String((e3 && e3.message) || e3).split('\n')[0]}\n`);
+      return { veredicto: 'alto', causa: 'falla', motivo };
+    }
+  }
 }
 
 // ── el modo ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -542,14 +586,14 @@ if (require.main === module) {
   if (cmd === 'judge') {
     const f = valor('--args-file');
     if (!f) { process.stderr.write('uso: risk-by-content.js judge --args-file <archivo>\n'); process.exit(2); }
-    trabajar(f).then(() => process.exit(0), () => process.exit(0));
+    trabajar(f).then(() => process.exit(0), (e) => { process.stderr.write(`risk-by-content.js judge: ${String((e && e.message) || e).split('\n')[0]}\n`); process.exit(0); });
   } else if (cmd === 'judge-now') {
     const f = valor('--args-file');
     if (!f) { process.stderr.write('uso: risk-by-content.js judge-now --args-file <archivo>\n'); process.exit(2); }
     juzgarAhora(f).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); process.exit(0); }, () => process.exit(1));
   } else if (cmd === 'report') {
     const dias = valor('--days') === null ? 14 : Number(valor('--days'));
-    if (!Number.isFinite(dias) || dias <= 0) { process.stderr.write('risk-by-content.js report: --days pide un número de días mayor que cero\n'); process.exit(2); }
+    if (!Number.isFinite(dias) || dias <= 0 || dias > 3650) { process.stderr.write('risk-by-content.js report: --days pide un número de días entre 1 y 3650\n'); process.exit(2); }
     const r = report({ dias });
     process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r, null, 2)}\n` : `${textoDelInforme(r)}\n`);
   } else {

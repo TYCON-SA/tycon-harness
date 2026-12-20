@@ -27,7 +27,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RBC = require(path.join(SCRIPTS, 'lib', 'risk-by-content.js'));
@@ -202,6 +202,24 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
   const m = p.match(/<<<(DATO-[0-9a-f]+) EL DIFF DEL CAMBIO>>>\nDIFF-DE-PRUEBA\n<<<FIN-\1 EL DIFF DEL CAMBIO>>>/);
   assert.ok(m, p);
   assert.equal(p.split('DIFF-DE-PRUEBA').length, 2, 'el diff aparece una sola vez, entre las marcas');
+  // las rutas salen tal cual (sin comillas ni escapes, con el origen de un renombre) y las del carril son literales
+  const dg = repo('t12g-');
+  escribir(dg, 'auth/login.js', 'x\n');
+  git(dg, 'add', '.');
+  git(dg, 'commit', '-q', '-m', 'login');
+  escribir(dg, 'zz/é-auth.js', 'y\n');
+  git(dg, 'mv', 'auth/login.js', 'zz/login.js');
+  escribir(dg, 'a*.js', 'z\n');
+  escribir(dg, 'ab.js', 'w\n');
+  git(dg, 'add', '.');
+  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril' }).rutas.sort(), ['a*.js', 'ab.js', 'auth/login.js', 'zz/login.js', 'zz/é-auth.js']);
+  assert.deepStrictEqual(RBC.diffDeGit({ repo: dg, origen: 'carril', rutas: ['a*.js'] }).rutas, ['a*.js'], 'un * en la ruta no es un comodín');
+  // la configuración de git de la máquina no cambia la huella
+  const h1 = RBC.huellaDe(RBC.diffDeGit({ repo: dg, origen: 'carril' }).diff);
+  git(dg, 'config', 'diff.noprefix', 'true');
+  git(dg, 'config', 'diff.renames', 'true');
+  git(dg, 'config', 'core.quotepath', 'true');
+  assert.equal(RBC.huellaDe(RBC.diffDeGit({ repo: dg, origen: 'carril' }).diff), h1);
 });
 
 // 🔴 Falla con: el mismo diff que vuelve a llamar al modelo, o una falla guardada que ya no se vuelve a pedir.
@@ -215,6 +233,7 @@ test('T13 RiesgoPorContenido_MismaHuella_MismaRespuesta @story-10.36 @ac-11', as
   assert.equal(llamadas, 2);
   assert.equal(uno.huella, otra.huella);
   assert.notEqual(uno.huella, dos.huella);
+  assert.equal(RBC.normalizarDiff(`+x${' '.repeat(200000)}a`), `+x${' '.repeat(200000)}a`, 'el recorte final no recorre el diff entero');
   assert.deepStrictEqual([otra.veredicto, otra.guardado], ['normal', true]);
   // una falla no se guarda: el mismo diff vuelve a pedir el juicio y guarda la respuesta de la segunda vez
   let intentos = 0;
@@ -227,6 +246,17 @@ test('T13 RiesgoPorContenido_MismaHuella_MismaRespuesta @story-10.36 @ac-11', as
   const f3 = await RBC.juzgar({ diff: '+tres\n', estado, juez: caprichoso });
   assert.equal(intentos, 2);
   assert.deepStrictEqual([f3.veredicto, f3.guardado], ['alto', true]);
+  // el juicio de un juez de prueba se anota, pero no se guarda por huella
+  const dj = repo('t13j-');
+  escribir(dj, 'b.js', 'b\n');
+  git(dj, 'add', 'b.js');
+  const estadoJ = tmp('estado-j-');
+  const pedido = path.join(tmp('pedido-'), 'p.json');
+  fs.writeFileSync(pedido, JSON.stringify({ repo: dj, origen: 'carril', rutas: [], estado: estadoJ, juezModulo: juezEnArchivo(tmp('juez-'), { porDefecto: 'normal' }) }));
+  await RBC.trabajar(pedido);
+  assert.equal(RBC.leerRegistro(estadoJ).length, 1);
+  const porHuella = path.join(estadoJ, 'risk-by-content', 'por-huella');
+  assert.deepStrictEqual(fs.existsSync(porHuella) ? fs.readdirSync(porHuella) : [], []);
 });
 
 // 🔴 Falla con: una falla del juez que cuenta como normal, o un diff grande que se juzga igual.
@@ -258,6 +288,15 @@ test('T14 RiesgoPorContenido_FallaCuentaAlto @story-10.36 @ac-12', async () => {
   assert.deepStrictEqual([e.modelo, e.causa], ['alto', 'falla'], JSON.stringify(e));
   assert.match(e.motivo, /sin base contra main/);
   assert.equal(RBC.leerRegistro(estado).filter((x) => x.causa === 'falla').length, 1);
+  // lo que tira el proceso aparte (aquí, un juez que no carga) también queda anotado como alto por falla
+  const dt = repo('t14t-');
+  escribir(dt, 't.js', 't\n');
+  git(dt, 'add', 't.js');
+  const args2 = path.join(estado, 'pedido-2.json');
+  fs.writeFileSync(args2, JSON.stringify({ repo: dt, origen: 'carril', rutas: [], estado, juezModulo: path.join(estado, 'no-existe.js') }));
+  const e2 = await RBC.trabajar(args2);
+  assert.deepStrictEqual([e2.modelo, e2.causa], ['alto', 'falla'], JSON.stringify(e2));
+  assert.equal(RBC.leerRegistro(estado).filter((x) => x.causa === 'falla').length, 2);
   assert.equal(llamado, false, 'un diff más grande que el tope no llega al juez');
 });
 
@@ -289,8 +328,30 @@ test('T15 RiesgoPorContenido_Informe_CuatroCuentas @story-10.36 @ac-13', () => {
   const texto = execFileSync(process.execPath, [cli, 'report'], { encoding: 'utf8', env });
   assert.match(texto, /los dos marcan alto: 1 · sólo la lista: 1 · sólo el modelo: 1 · ninguno: 1/);
   assert.match(texto, /b1\s+b1\.js/);
+  assert.doesNotMatch(texto, /⚠/);
+  // un renglón roto no se pierde callado: el informe lo dice
+  fs.appendFileSync(RBC.archivoDelRegistro(estado), '{"cortado\n');
+  assert.equal(RBC.report({ estado, dias: 14 }).rotos, 1);
+  assert.match(execFileSync(process.execPath, [cli, 'report'], { encoding: 'utf8', env }), /1 renglón\(es\) del registro no se pudieron leer/);
+  // un renglón JSON sin huella ni veredictos tampoco pasa callado como «ninguno»
+  fs.appendFileSync(RBC.archivoDelRegistro(estado), `${JSON.stringify({ ts: hoy, origen: 'historia' })}\n`);
+  const conInvalido = RBC.report({ estado, dias: 14 });
+  assert.equal(conInvalido.rotos, 2);
+  assert.deepStrictEqual(conInvalido.cuentas, r.cuentas);
+  // --days fuera de rango sale 2 con su uso
+  for (const d of ['0', '99999', 'abc']) {
+    const r2 = spawnSync(process.execPath, [cli, 'report', '--days', d], { encoding: 'utf8', env });
+    assert.equal(r2.status, 2, `--days ${d}`);
+    assert.match(r2.stderr, /entre 1 y 3650/);
+  }
+  // un registro que existe y no se puede leer (una carpeta en su lugar) no se ve como «0 juicios»
+  const otroEstado = tmp('estado-ilegible-');
+  fs.mkdirSync(RBC.archivoDelRegistro(otroEstado), { recursive: true });
+  const ri = RBC.report({ estado: otroEstado, dias: 14 });
+  assert.ok(ri.ilegible, 'el informe dice que el registro no se pudo leer');
+  assert.match(RBC.textoDelInforme(ri), /el registro no se pudo leer/);
   // el registro tiene huella, rutas y veredictos; ningún campo con el texto de un diff
-  for (const x of RBC.leerRegistro(estado)) {
+  for (const x of RBC.leerRegistro(estado).filter((y) => y.huella)) {
     assert.deepStrictEqual(Object.keys(x).sort(), ['causa', 'huella', 'juez', 'lista', 'modelo', 'origen', 'repo', 'rutas', 'ts']);
   }
 });
