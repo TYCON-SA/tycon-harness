@@ -682,9 +682,12 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Acciones extra: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const ultimo = new Map();
+  // la regla se carga antes de los renglones: si está rota, la falla sale en vez de tirar cada renglón
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
-    try { l = rutas().nativeRecord(JSON.parse(t)); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const clave = `${l.tanda}\0${l.paso}\0${l.momento}\0${l.accion}`;
@@ -723,9 +726,11 @@ function lineasDelNucleo({ repo, tandas, casa }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const out = [];
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
-    try { l = rutas().nativeRecord(JSON.parse(t)); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['mode-core-added', 'untested-accepted'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const linea = l.name === 'mode-core-added'

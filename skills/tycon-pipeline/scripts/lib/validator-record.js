@@ -46,7 +46,8 @@ function nombres(ruta, { repoRoot, home = os.homedir() } = {}) {
 
 /** ¿El texto nombra la historia? El nombre tiene que terminar ahí: `story-x.md.bak` no es `story-x.md`. */
 function nombra(t, formas) {
-  const s = unificar(t);
+  // el texto entero del pedido, no una ruta: sólo se dan vuelta las barras (normalizarlo como ruta colapsaría su prosa)
+  const s = String(t || '').split('\\').join('/');
   for (const f of formas) {
     let i = s.indexOf(f);
     while (i >= 0) {

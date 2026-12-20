@@ -119,6 +119,7 @@ const EXCEPTIONS = [
   { file: `${SKILL}/lib/topics.js`, text: 'sale del repo con «..»', why: 'rechaza un glob con «..»: slashPath lo colapsaría en Windows y el glob pasaría' },
   { file: `${SKILL}/lib/test-deps.js`, text: 'isInside: (p, root) => { const rel = path.relative(root, p);', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
   { file: `${SKILL}/lib/test-deps.js`, text: "slashPath: (p) => String(p || '')", why: 'respaldo sin la regla de rutas: las barras de main, sólo si falta la pieza' },
+  { file: `${SKILL}/lib/validator-record.js`, text: "const s = String(t || '').split('\\\\').join('/');", why: 'el texto entero del pedido al validador, no una ruta: slashPath normalizaría su prosa y la historia desaparecería' },
 ];
 
 /** Los frenos en JavaScript, con las rutas desde la raíz del arnés. */
@@ -369,8 +370,12 @@ test('@story-10.25 @ac-27 T26 cada freno de la lista tiene en el banco sus filas
 // llega como lo escribe Git Bash (`/c/…`), y el freno tiene que leerlo con la regla común. `46-path-shapes.json` arma sus
 // tres formas con `${FIXTURE_*}` y `${SANDBOX_HOME_*}`, que no son una ruta escrita: no los mira esta prueba.
 const BANK_DIR = path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'hooks');
-// `pwd -W`, `cygpath -w|-m`, `cmd //c cd` y una unidad escrita a mano (`C:\`, `C:/`), no precedida de `\` ni de una letra
-const WINDOWS_FORM = /pwd\s+-W|cygpath\s+-[wm]\b|cmd\s+\/\/c\s+cd\b|(?<![A-Za-z0-9_$\\])[A-Za-z]:[\\/]/;
+// `pwd -W`, `cygpath` a la Windows (`-w`, `-m`, `-aw`, `--windows`, `--mixed`), `cmd //c cd` y una unidad escrita a mano
+// (`C:\`, `C:/`), no precedida de `\` ni de una letra.
+// Quedan afuera, a sabiendas, las que también le dan al freno la forma de Windows pero no se distinguen de un uso común:
+// `process.cwd()` en un `node -e` y `$FIXTURE`, `${FIXTURE}` o `$HOME`, que el banco entrega como `C:/…`. Los usan cientos
+// de casos para cosas que no son el registro de un freno; frenarlos pediría una lista que no se podría leer.
+const WINDOWS_FORM = /pwd\s+-W|cygpath\s+(?:-[a-z]*[wm][a-z]*|--windows|--mixed)\b|cmd\s+\/\/c\s+cd\b|(?<![A-Za-z0-9_$\\])[A-Za-z]:[\\/]/;
 // donde un caso le da rutas al freno; del evento sólo la carpeta y el archivo: el texto del comando es lo que el freno juzga
 const CASE_FIELDS = ['setup', 'env', 'script', 'files'];
 const EVENT_PATHS = (stdin) => [stdin && stdin.cwd, ...['file_path', 'notebook_path'].map((k) => stdin && stdin.tool_input && stdin.tool_input[k])];
@@ -413,6 +418,8 @@ function windowsFormCases(files) {
       for (const c of h.cases || []) {
         const where = CASE_FIELDS.filter((k) => c[k] !== undefined && WINDOWS_FORM.test(typeof c[k] === 'string' ? c[k] : JSON.stringify(c[k])));
         if (EVENT_PATHS(c.stdin).some((v) => typeof v === 'string' && WINDOWS_FORM.test(v))) where.push('stdin');
+        // lo que el gancho prepara para todos sus casos también llega a cada uno
+        for (const k of ['setup', 'env']) if (h[k] !== undefined && WINDOWS_FORM.test(JSON.stringify(h[k]))) where.push(`gancho.${k}`);
         if (where.length) out.push({ file, id: c.id, where });
       }
     }
@@ -445,6 +452,8 @@ test('@story-10.25 @ac-28 T27 un caso de juguete con la ruta a la Windows da roj
     'pwd -W': { setup: ['R="$(pwd -W 2>/dev/null || pwd -P)"'] },
     'cygpath -w': { setup: ['R="$(cygpath -w "$PWD")"'] },
     'cygpath -m': { setup: 'R=$(cygpath -m .)' },
+    'cygpath -aw': { setup: ['R="$(cygpath -aw .)"'] },
+    'cygpath --windows': { setup: ['R="$(cygpath --windows "$PWD")"'] },
     'cmd //c cd': { setup: ['R=$(cmd //c cd)'] },
     'unidad en env': { env: { REPO: 'C:\\lab\\repo' } },
     'unidad en files': { files: { 'a.json': '{"repo":"D:/lab"}' } },
@@ -456,6 +465,9 @@ test('@story-10.25 @ac-28 T27 un caso de juguete con la ruta a la Windows da roj
     assert.equal(p.length, 1, what);
     assert.match(p[0], /^99-de-juguete\.json «caso-de-juguete»: escribe la ruta a la Windows/, what);
   }
+  // lo que prepara el gancho para todos sus casos
+  const delGancho = JSON.stringify({ hooks: [{ script: 'x.js', env: { REPO: 'C:/lab' }, cases: [{ id: 'caso-de-juguete', type: 'must-block', stdin: {} }] }] });
+  assert.match(bankProblems({ '99-de-juguete.json': delGancho }, [])[0] || '', /«caso-de-juguete»: escribe la ruta a la Windows en gancho\.env/);
   // lo que no es una ruta para el freno: el texto del comando, un `\n:` dentro de un guion, `${FIXTURE_BACKSLASH}`
   for (const fine of [{ stdin: { tool_input: { command: 'git -C C:\\lab add -A' } } }, { setup: ['printf "a\\n:b"'] },
     { stdin: { cwd: '${FIXTURE_BACKSLASH}' } }, { setup: ['R="$(pwd -P)"'] }]) {

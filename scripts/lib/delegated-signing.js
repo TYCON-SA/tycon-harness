@@ -74,7 +74,14 @@ function readGates(p) {
   let raw;
   try { raw = fs.readFileSync(p.gates, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? { lines: [] } : { error: `no pude leer el registro del arnés (${e.code || e.message})` }; }
   const lines = [];
-  for (const l of raw.split('\n')) { if (!l.trim()) continue; try { lines.push(nativeRecord(JSON.parse(l))); } catch (_) { /* un renglón roto no tapa a los demás */ } }
+  // la regla se carga antes de los renglones: si está rota, la falla sale entera en vez de tirar cada renglón
+  nativeRecord(null);
+  for (const l of raw.split('\n')) {
+    if (!l.trim()) continue;
+    let rec;
+    try { rec = JSON.parse(l); } catch (_) { continue; /* un renglón roto no tapa a los demás */ }
+    lines.push(nativeRecord(rec));
+  }
   return { lines };
 }
 function appendGatesLine(p, obj) {
@@ -363,6 +370,6 @@ function topeDeRetomas({ estado, historia, id }) {
   return null;
 }
 
-module.exports = { topeDeRetomas, soloDelDueno, delegadaDeFabrica, callarSinCoordinadora, accountPaths, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
+module.exports = { topeDeRetomas, soloDelDueno, delegadaDeFabrica, callarSinCoordinadora, accountPaths, readGates, confirmationRecord, confirmaLaDesignacion, confirmedDesignation, delegaSinVentana, firmaPorElDueno, signerOf, NUNCA_DELEGABLES, profileLists };
 
 if (require.main === module) process.exit(cli(process.argv.slice(2)));
