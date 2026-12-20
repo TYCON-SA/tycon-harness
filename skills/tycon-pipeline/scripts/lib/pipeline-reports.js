@@ -640,6 +640,8 @@ function cmdCompareCandidates(cmd, args) {
   if (!args.story) { process.stderr.write('uso: pipeline.js compare-candidates --story <spec.md> [--repo <repo>[,<repo>]] [--json]\n'); process.exit(2); }
   const storyAbs = path.resolve(args.story);
   let repos;
+  // los hermanos de la corrida, tengan o no cambios: un archivo cuyo cambio ya entró a su main no es «sin repo»
+  let hermanos = [];
   let m = null;
   try {
     m = readSessionMarker();
@@ -647,14 +649,14 @@ function cmdCompareCandidates(cmd, args) {
     if (process.argv.includes('--repo')) repos = String(args.repo).split(',').map((r) => path.resolve(r.trim())).filter(Boolean);
     else if (args.filesDeclarado) repos = [...new Set(args.files.map((f) => so.raizDe(path.resolve(f))).filter(Boolean))];
     else if (m && m.storyPath) {
-      const hermanos = require('./companion-repos.js').companionRoots(path.resolve(m.repoPath || process.cwd()), storyAbs);
+      hermanos = require('./companion-repos.js').companionRoots(path.resolve(m.repoPath || process.cwd()), storyAbs);
       repos = so.reposDeLaCorrida({ marker: { ...m, storyPath: path.isAbsolute(m.storyPath) ? m.storyPath : path.resolve(m.repoPath || process.cwd(), m.storyPath) }, hermanos });
     } else repos = [so.raizDe(storyAbs)].filter(Boolean);
   } catch (e) { process.stderr.write(`compare-candidates: no pude calcular los repos de la corrida (${e.message})\n`); process.exit(2); }
   // con la tanda de la corrida, los mismos candidatos que exige el freno de «Preparar»
   const cpv = require('./compare-previous.js');
   const tanda = cpv.archivosDeLaTanda(m, storyAbs);
-  const r = cpv.candidatos({ storyPath: storyAbs, repos, files: tanda.files });
+  const r = cpv.candidatos({ storyPath: storyAbs, repos, hermanos, tanda: tanda.tanda, files: tanda.files });
   if (process.argv.includes('--json')) return salidaGrande(JSON.stringify({ repos, tanda, ...r }, null, 2) + '\n', 0);
   if (tanda.tanda) process.stderr.write(tanda.files ? `ℹ️  sólo la tanda ${tanda.tanda}\n` : `⚠️  sin parte medible de la tanda ${tanda.tanda}: comparo la historia entera (${tanda.motivo})\n`);
   for (const a of r.avisos) process.stderr.write(`⚠️  ${a}\n`);
@@ -668,7 +670,12 @@ function cmdCompareCandidates(cmd, args) {
     const que = c.sinSubcomando ? 'el cambio cae fuera de todo subcomando: cubre cualquier humo que corra el archivo' : `subcomandos o funciones que el cambio toca: ${c.subcomandos.join(', ')}`;
     out.push(`· ${c.archivo} (${path.basename(c.repo)}) — ${que}\n`);
   }
-  for (const s of r.sinRepo) out.push(`· ${s.archivo} — no comparado: sin repo (no está en ningún repo de la corrida): pide exención\n`);
+  for (const s of r.sinRepo) {
+    const por = s.enRama ? `su cambio está en la rama ${s.enRama}, que no entró a main`
+      : s.sinComprobar ? `no pude comprobar que su cambio entró a main del hermano (${s.sinComprobar})`
+      : 'sin repo (no está en ningún repo de la corrida)';
+    out.push(`· ${s.archivo} — no comparado: ${por}: pide exención\n`);
+  }
   return salidaGrande(out.join(''), 0);
 }
 

@@ -2,8 +2,8 @@
 /**
  * path-resolver.js — las preguntas de ruta, repo y copia de trabajo, contestadas en un solo lugar.
  *
- *   ¿Son la misma ruta?            pathKey · samePath (sin disco) · sameFile (con los enlaces resueltos)
- *   ¿Está adentro de esta raíz?    isInside · relativeInside
+ *   ¿Son la misma ruta?            pathKey · samePath y sameResolvedPath (sin disco) · sameFile (con los enlaces resueltos)
+ *   ¿Está adentro de esta raíz?    isInside · relativeInside · insideOf (la raíz ya preparada, para muchas rutas)
  *   ¿Es el mismo nombre de repo?   nameKey · sameName
  *   ¿A qué repo y copia pertenece? gitIdentity · gitAnswer · gitCommonDir · mainCheckout · repoName · sameRepo ·
  *                                  sameCopy · nearestGitFolder · ownerOf
@@ -18,7 +18,8 @@
  * - Mac y Windows no distinguen mayúsculas en el disco; Linux sí. La forma de los acentos (NFC o NFD) no distingue en
  *   ningún sistema: Mac guarda una y git o una persona escriben la otra. En Linux dos carpetas que sólo difieren en la
  *   forma de un acento serían dos; se toman por una, a propósito: es el mismo nombre escrito de dos maneras.
- * - En Windows `/` y `\` son la misma barra. La barra final no cambia la carpeta.
+ * - En Windows `C:\a`, `C:/a` y `/c/a` (la de Git Bash) son la misma ruta. Fuera de Windows una `\` es parte del nombre.
+ *   La barra final no cambia la carpeta.
  * - La ruta real resuelve los enlaces (en Mac, /tmp es /private/tmp) y, en Mac y Windows, da las mayúsculas del disco.
  *   Una ruta que todavía no existe se resuelve hasta la carpeta más cercana que sí existe, y el resto queda como está.
  * - Una copia de trabajo es la raíz de git de una carpeta (`--show-toplevel`); un repo es su carpeta de git compartida
@@ -33,6 +34,24 @@ const { spawnSync } = require('child_process');
 
 const INSENSIBLES = new Set(['darwin', 'win32']);
 const modulo = (platform) => (platform === 'win32' ? path.win32 : path.posix);
+
+// En Windows la misma ruta llega escrita `C:\a`, `C:/a` o `/c/a`: se compara en su forma nativa. Las bibliotecas y los
+// frenos le piden a este archivo las funciones de forma (nativePath, nativeEvent, nativeRecord, slashPath), no a
+// path-shape.js: una instalación a medias, sin esa pieza, sigue cargando y trabaja con las barras dadas vuelta. Un freno
+// que se cae al cargar no frena.
+// Si la pieza está pero no carga (un archivo a medio copiar), se usa el mismo respaldo y se dice.
+let shape;
+try { shape = require('./path-shape.js'); } catch (e) {
+  const falta = e && e.code === 'MODULE_NOT_FOUND' && String(e.message).includes('path-shape.js');
+  if (!falta) process.stderr.write(`path-resolver: path-shape.js no cargó (${String((e && e.message) || e).split('\n')[0]}): las rutas se comparan con las barras dadas vuelta\n`);
+  shape = {
+    nativePath: (p, platform = process.platform) => (platform === 'win32' && typeof p === 'string' ? p.replace(/\//g, '\\') : p),
+    nativeEvent: (event) => event,
+    nativeRecord: (record) => record,
+    slashPath: (p) => String(p || '').split('\\').join('/'),
+  };
+}
+const { nativePath, nativeEvent, nativeRecord, slashPath } = shape;
 
 /**
  * El entorno de cada git que pregunta por una carpeta: sin el GIT_DIR, el GIT_WORK_TREE y compañía que llegan adentro
@@ -61,8 +80,7 @@ function git(dir, args, timeout = 15000) {
 function pathKey(p, platform = process.platform) {
   const P = modulo(platform);
   let s = String(p).normalize('NFC');
-  if (platform === 'win32') s = s.replace(/\//g, '\\');
-  s = P.normalize(s);
+  s = P.normalize(nativePath(s, platform));
   while (s.length > 1 && s.endsWith(P.sep) && !(platform === 'win32' && /^[A-Za-z]:\\$/.test(s))) s = s.slice(0, -1);
   return INSENSIBLES.has(platform) ? s.toLowerCase() : s;
 }
@@ -73,12 +91,22 @@ function samePath(a, b, platform = process.platform) {
 }
 
 /**
+ * `samePath` de dos rutas que pueden ser relativas: cada una se resuelve antes desde la carpeta del proceso. No mira el
+ * disco.
+ */
+function sameResolvedPath(a, b, platform = process.platform) {
+  if (!a || !b) return false;
+  const P = modulo(platform);
+  return samePath(P.resolve(nativePath(String(a), platform)), P.resolve(nativePath(String(b), platform)), platform);
+}
+
+/**
  * La ruta real: enlaces resueltos y, en Mac y Windows, las mayúsculas del disco. Si no existe (un archivo borrado, o uno
  * que todavía se va a crear), la real de la carpeta más cercana que sí existe, más el resto tal cual. Otro error que no
  * sea «no existe» (permisos) deja la ruta como está.
  */
 function realPath(p) {
-  let actual = path.resolve(String(p));
+  let actual = path.resolve(nativePath(String(p), process.platform));
   const resto = [];
   for (;;) {
     try { return path.join(fs.realpathSync.native(actual), ...resto); } catch (e) {
@@ -99,26 +127,51 @@ function sameFile(a, b) {
 /** Los tramos de una ruta absoluta (el primero es la raíz: `''` en Unix, `C:` en Windows). */
 function tramos(p, platform) {
   const P = modulo(platform);
-  const s = P.resolve(platform === 'win32' ? String(p).replace(/\//g, '\\') : String(p));
-  return s.split(P.sep).filter((t, i) => t !== '' || i === 0);
+  return P.resolve(nativePath(String(p), platform)).split(P.sep).filter((t, i) => t !== '' || i === 0);
+}
+
+/**
+ * La pregunta «¿está adentro de esta raíz?» con la raíz ya preparada: devuelve la función que, para cada ruta, da su
+ * tramo desde la raíz (`''` si es la misma) o null si está afuera.
+ */
+function desdeLaRaiz(root, platform, ignoreCase) {
+  if (!root) return () => null;
+  // una raíz con letra de unidad es de Windows en cualquier sistema: un registro escrito allá se puede leer en un Mac
+  if (/^[A-Za-z]:[\\/]/.test(root)) platform = 'win32';
+  const sinMayusculas = ignoreCase || INSENSIBLES.has(platform);
+  const forma = (t) => { const s = t.normalize('NFC'); return sinMayusculas ? s.toLowerCase() : s; };
+  const r = tramos(root, platform).map(forma);
+  return (p) => {
+    if (!p) return null;
+    const x = tramos(p, platform);
+    if (x.length < r.length) return null;
+    for (let i = 0; i < r.length; i++) if (r[i] !== forma(x[i])) return null;
+    return x.slice(r.length).join('/');
+  };
 }
 
 /**
  * La ruta de `p` desde `root`, con `/`, si `p` está adentro (`''` si es la misma); null si está afuera. Compara cada
  * tramo como `pathKey` y devuelve los tramos de `p` como están escritos. No mira el disco: con enlaces, pasar las reales.
+ * `ignoreCase`, como en `insideOf`.
  */
-function relativeInside(root, p, platform = process.platform) {
-  if (!root || !p) return null;
-  const r = tramos(root, platform);
-  const x = tramos(p, platform);
-  if (x.length < r.length) return null;
-  for (let i = 0; i < r.length; i++) if (pathKey(r[i] || '/', platform) !== pathKey(x[i] || '/', platform)) return null;
-  return x.slice(r.length).join('/');
+function relativeInside(root, p, platform = process.platform, { ignoreCase = false } = {}) {
+  return desdeLaRaiz(root, platform, ignoreCase)(p);
 }
 
 /** `p` está adentro de `root`, o es `root`. Sin disco, como `relativeInside`. */
 function isInside(p, root, platform = process.platform) {
   return relativeInside(root, p, platform) !== null;
+}
+
+/**
+ * `isInside` con la raíz ya preparada, para preguntar por muchas rutas: devuelve la función `(p) => sí o no`. Con
+ * `strict`, la raíz misma no cuenta como adentro. Con `ignoreCase` no distingue mayúsculas en ningún sistema: en un
+ * Linux sobre un disco de Windows (WSL), `Repo/` y `repo/` son la misma carpeta.
+ */
+function insideOf(root, { platform = process.platform, strict = false, ignoreCase = false } = {}) {
+  const desde = desdeLaRaiz(root, platform, ignoreCase);
+  return (p) => { const rel = desde(p); return rel !== null && !(strict && rel === ''); };
 }
 
 /** El nombre de un repo como se compara: sin mayúsculas y con los acentos en una sola forma, en cualquier sistema. */
@@ -284,7 +337,8 @@ function writtenNamesPath(written, own) {
 }
 
 module.exports = {
-  pathKey, samePath, realPath, sameFile, relativeInside, isInside, nameKey, sameName,
+  pathKey, samePath, sameResolvedPath, realPath, sameFile, relativeInside, isInside, insideOf, nameKey, sameName,
   gitEnv, gitAnswer, gitIdentity, gitCommonAnswer, gitCommonDir, mainCheckout, mainCheckoutAnswer, repoName, sameRepo, sameCopy, nearestGitFolder, ownerOf,
   writtenPath, writtenPathKey, writtenNamesPath,
+  nativePath, nativeEvent, nativeRecord, slashPath,
 };

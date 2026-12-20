@@ -1713,8 +1713,8 @@ function escribeCodigo(c) {
     // fuera de todo repo (el mensaje del commit en una carpeta temporal, el registro de una compilación) no es código
     if (!raiz) continue;
     // la raíz es la ruta real: la del archivo también, para que una carpeta que llega por un enlace se compare igual
-    const rel = path.relative(raiz, rutaReal(p)).split(path.sep).join('/');
-    if (rel && !rel.startsWith('..') && so.esPapeleoDeLaHuella(rel, '100644')) continue;
+    const rel = require('./path-resolver.js').relativeInside(raiz, rutaReal(p));
+    if (rel && so.esPapeleoDeLaHuella(rel, '100644')) continue;
     return rel || path.basename(p);
   }
   return null;
@@ -2813,7 +2813,8 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   // un carril de varios repos (la misma cuenta que `adhoc test --repo`: todos los repos del carril) pide una corrida en
   // verde por cada repo con código, con `--repo`: la general no cuenta, porque corre en la carpeta de la sesión
   const delCarril = base.reposDelCarril(a);
-  const conCodigo = delCarril.filter((r) => archivos.some((f) => f.startsWith(r + path.sep)));
+  const adentro = (r) => require('./path-resolver.js').insideOf(r, { strict: true });
+  const conCodigo = delCarril.filter((r) => archivos.some(adentro(r)));
   if (delCarril.length > 1) {
     const corridas = a.pruebasPorRepo || {};
     for (const repo of conCodigo.sort()) {
@@ -2826,7 +2827,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
       const principal = RG.checkoutPrincipal(repo) || repo;
       const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
       const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
-      return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
+      return frenar(porqueDe(p), archivos.filter(adentro(repo)), p && p.comando, nombre);
     }
     return null;
   }
@@ -2883,7 +2884,8 @@ function esDelArnesVersionado(arnes, bases) {
   };
   const anotadoEsDelArnes = (f) => {
     // la base del repo más adentro: un producto metido en la carpeta del arnés no hereda la base del arnés
-    const clave = Object.keys(bases || {}).filter((k) => String(f).startsWith(k + path.sep)).sort((x, y) => y.length - x.length)[0];
+    const { insideOf } = require('./path-resolver.js');
+    const clave = Object.keys(bases || {}).filter((k) => insideOf(k, { strict: true })(String(f))).sort((x, y) => y.length - x.length)[0];
     const origen = clave && bases[clave] ? bases[clave].origen : null;
     if (typeof origen !== 'string' || !origen) return false;
     const id = HR.identidadRemoto(origen);

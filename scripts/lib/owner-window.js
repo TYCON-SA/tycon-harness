@@ -2893,25 +2893,39 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       // aprobarlo. En una sesión de fondo no hay «hecho y avisado»: nadie ve el aviso en la pestaña
       const rutina = rutinaSinPermisos({ guion: firmaGuion, pendientes, palabras: can && can.palabras, destino, casa, topes, cwd: donde.cwd, sesion });
       // nombrar o retirar a la coordinadora: lo que el guion negaría se dice antes del cuadro, sin gastar el click
+      let chequeoPrevio = null;
       if (CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion)) {
         let c = null;
         try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa }); } catch (_) { c = null; }
         if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` };
+        chequeoPrevio = c;
       }
       if (enWindows || deFondo || !rutina.ok || haciaLaCoordinadora) {
         const donde = soloClick ? (firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
           : clickDelDueno ? (DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana ni la delegación') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
           : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
-        // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
-        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion)) {
-          let c = null;
-          try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
-          if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+        // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería. La que se comprueba
+        // antes del cuadro ya se comprobó arriba (T-1829). De fondo se comprueban también las demás, salvo guardar: su
+        // chequeo corre los controles del commit de cada repo y casi nunca termina antes que el reloj del freno (T-1832)
+        const yaComprobada = CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion);
+        if (guion && CON_PRECHEQUEO.has(firmaGuion) && (haciaLaCoordinadora || yaComprobada || (deFondo && firmaGuion !== 'save'))) {
+          let c = chequeoPrevio;
+          if (!yaComprobada) {
+            try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
+          }
+          if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+          // sin respuesta, la firma que se comprueba antes del cuadro no va a una lista que nadie mira desde esta sesión:
+          // si el guion la negara, el cuadro cambiaría después del click (T-1829)
+          const nadieMira = deFondo || haciaLaCoordinadora;
+          if (c && c.sinRespuesta && nadieMira && yaComprobada && !CHEQUEO_APARTE[firmaGuion]) {
+            const t = terminalDe(pendientes, paraTerminal);
+            return { decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Volvé a correr el mismo comando cuando baje la carga.${t ? ` Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(t, 600)}` : ''}` };
+          }
           // sin respuesta del chequeo, la que tiene su comando aparte no va a la lista: no se sabe si el click serviría (T-1208)
-          if (c && c.sinRespuesta && CHEQUEO_APARTE[firmaGuion]) {
+          if (nadieMira && c && c.sinRespuesta && CHEQUEO_APARTE[firmaGuion]) {
             const mirar = (can.palabras || []).map((p) => (p === firmaGuion ? CHEQUEO_APARTE[firmaGuion] : p)).join(' ');
-            return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` };
+            return { decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` };
           }
         }
         const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista, enSuPestana });

@@ -17,10 +17,10 @@
 
 const path = require('path');
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
+const { slashPath } = require('./lib/path-resolver.js');
 
 function esConfigTycon(p) {
-  const norm = String(p || '').replace(/\\/g, '/');
-  return /(^|\/)\.tycon\/advisors\.ya?ml$/.test(norm);
+  return /(^|\/)\.tycon\/advisors\.ya?ml$/.test(slashPath(p));
 }
 
 function handle(event) {

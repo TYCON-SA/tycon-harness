@@ -241,6 +241,9 @@ cp "${LATIDO}" "${RAIZ}/scripts/metrics/heartbeat-rounds.js" "${TCG}/scripts/met
 cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${TCG}/integrations/azure-devops/scripts/"
 cp "${LIB}" "${RAIZ}/scripts/lib/command-tokens.js" "${RAIZ}/scripts/lib/command-readers.js" "${RAIZ}/scripts/lib/git-target.js" "${RAIZ}/scripts/lib/shell-parse.js" "${RAIZ}/scripts/lib/harness-repo.js" "${RAIZ}/scripts/lib/legacy-names.js" "${RAIZ}/scripts/lib/retro-coverage.js" "${TCG}/scripts/lib/"
 cp "${RAIZ}/scripts/hooks/retro-pending.js" "${TCG}/scripts/hooks/"
+# la regla de rutas, que carga el gancho
+mkdir -p "${TCG}/skills/tycon-pipeline/scripts/lib"
+cp "${RAIZ}/skills/tycon-pipeline/scripts/lib/path-shape.js" "${RAIZ}/skills/tycon-pipeline/scripts/lib/path-resolver.js" "${TCG}/skills/tycon-pipeline/scripts/lib/"
 node "${TCG}/scripts/metrics/retro-heartbeat.js" --repo "${REPO}" --merge "${SHA1}" --story 9.9 > "${BASE}/stdout" 2> "${BASE}/stderr"
 RC=$?
 [ "${RC}" = "0" ] && [ -f "${TCG}/.dashboard/metrics-${HOY}-proyecto-9.9-${SHA1:0:7}.json" ] \
@@ -544,6 +547,8 @@ fi
   T20="${BASE}/t20"; H20="${T20}/arnes"; P20="${T20}/producto"
   mkdir -p "${H20}/scripts/hooks" "${H20}/scripts/lib" "${H20}/integrations/github/scripts" "${H20}/scripts/metrics" "${H20}/.dashboard" "${P20}/.tycon"
   cp "${RAIZ}/scripts/hooks/retro-pending.js" "${H20}/scripts/hooks/"
+  mkdir -p "${H20}/skills/tycon-pipeline/scripts/lib"
+  cp "${RAIZ}/skills/tycon-pipeline/scripts/lib/path-shape.js" "${RAIZ}/skills/tycon-pipeline/scripts/lib/path-resolver.js" "${H20}/skills/tycon-pipeline/scripts/lib/"
   cp "${LATIDO}" "${RAIZ}/scripts/metrics/heartbeat-rounds.js" "${H20}/scripts/metrics/"
   mkdir -p "${H20}/integrations/azure-devops/scripts"
   cp "${RAIZ}/integrations/azure-devops/scripts/command-reader.js" "${H20}/integrations/azure-devops/scripts/"

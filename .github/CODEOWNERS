@@ -336,6 +336,7 @@
 /scripts/metrics/heartbeat-rounds.js @TYCON-SA/harness-owners
 /scripts/metrics/mailbox-key-check.js @TYCON-SA/harness-owners
 /scripts/metrics/owner-cost.js @TYCON-SA/harness-owners
+/scripts/metrics/quality-on-touch.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-heartbeat.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-sweep.js @TYCON-SA/harness-owners
 /scripts/metrics/reviewers-cost.js @TYCON-SA/harness-owners
@@ -575,6 +576,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-merge-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-no-repo.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-notices.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-once.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
@@ -586,6 +588,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-stdin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-targets.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-text-args.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-unread-forms.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-unresolved.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-words.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-zones.js @TYCON-SA/harness-owners

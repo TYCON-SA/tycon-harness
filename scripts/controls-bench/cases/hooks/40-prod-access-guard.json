@@ -6419,7 +6419,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6569,7 +6569,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6594,7 +6594,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6619,7 +6619,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6644,7 +6644,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6744,7 +6744,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -6769,7 +6769,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7524,7 +7524,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7549,7 +7549,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7622,7 +7622,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7768,7 +7768,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7920,7 +7920,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7971,7 +7971,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -7996,7 +7996,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     },
@@ -8021,7 +8021,7 @@
      "expect": {
       "exit": 2,
       "stderr_re": [
-       "ESCRIBE|no puedo asegurar"
+       "ESCRIBE|no puedo asegurar|no sé"
       ]
      }
     }

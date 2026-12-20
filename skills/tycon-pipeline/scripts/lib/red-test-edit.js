@@ -24,6 +24,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isTestFile } = require('./code-files.js');
+const R = require('./path-resolver.js');
 
 const NOMBRE = 'red-test-edit';
 const FIRMA = 'red-control-test-edit';
@@ -130,7 +131,7 @@ function decidir({ archivo, marker, sessionId, reporte, reporteError = null, her
   // reporte de un hermano que no se ubica, no se lee, no trae la entrada de cada falla o no dice su sesión deja sin
   // medir las pruebas de ese repo. Uno sin carpeta no se puede atar a ninguna prueba: se dice al final, si no frenó nada.
   const lista = Array.isArray(hermanos) ? hermanos.filter(Boolean) : [];
-  const dentroDe = (repo) => !!repo && (prueba + path.sep).startsWith(rutaReal(repo) + path.sep);
+  const dentroDe = (repo) => !!repo && R.isInside(prueba, rutaReal(repo));
   for (const h of lista) {
     if (!dentroDe(h.repo)) continue;
     if (h.error) return sinMedir(h.error);

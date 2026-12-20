@@ -80,8 +80,21 @@ function corre(cmd, entorno = {}) {
     input: payload, encoding: 'utf8', timeout: 20000,
     env: { ...process.env, HOME: CASA, USERPROFILE: CASA, NODE_OPTIONS: COMO_WINDOWS, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', CLAUDE_JOB_DIR: JOB, ...entorno },
   });
-  return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '' };
+  return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '', err: r.stderr || '' };
 }
+// Los casos de «pasa» que con la regla de la historia 10.32 frenan con «no sé»: una forma que el lector no lee y una
+// mención de algo protegido. Costo conocido de la regla, decidido por la coordinadora (10.32 A); cada uno, con su forma.
+// Lo que prueba cada caso no cambia: sólo lo esperado, que es el «no sé» de esa forma y el cartel que dice cómo seguir.
+const NO_SE_DE_LA_REGLA = {
+  'echo a una variable y bash de otro nombre': 'shell-c',            // bash corre una ruta con una variable
+  'echo a $TMPFILE y una herramienta que lo lee': 'shell-c',         // corre un programa de una ruta con una variable
+  'sed -i que nombra una base y corre el guion': 'archivo-intermedio', // corre lo que acaba de editar
+  'un envoltorio "$@" con algo escrito sin saber qué': 'funcion',    // una función de ayuda
+};
+/** ¿Dio lo esperado un caso de «pasa»? Los de la regla, el «no sé» de su forma; los demás, 0. */
+const comoSeEspera = (k, r) => (NO_SE_DE_LA_REGLA[k]
+  ? r.rc === 2 && r.motivo.startsWith(`no sé: el comando usa una forma del shell que el freno no lee («${NO_SE_DE_LA_REGLA[k]}»`) && r.err.includes('partí el comando')
+  : r.rc === 0);
 
 const BORRA = `rm -f ~/.claude/.tycon-pipeline/${NI}`;
 const q = "'";
@@ -299,7 +312,7 @@ const PASAN5 = {
 const malos5 = Object.entries(FRENAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
 if (!malos5.length) ok(`T5 EchoWrittenAndRun_Blocks (${Object.keys(FRENAN5).length} formas)`);
 else no(`T5 EchoWrittenAndRun_Blocks: ${malos5.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
-const malos5b = Object.entries(PASAN5).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+const malos5b = Object.entries(PASAN5).map(([k, c]) => [k, corre(c)]).filter(([k, r]) => !comoSeEspera(k, r));
 if (!malos5b.length) ok(`T5b EchoWrittenNotRun_Passes (${Object.keys(PASAN5).length} formas)`);
 else no(`T5b EchoWrittenNotRun_Passes: ${malos5b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 
@@ -355,7 +368,9 @@ const PASAN6 = {
 const malos6 = Object.entries(FRENAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);
 if (!malos6.length) ok(`T6 WrittenThenRun_OtherForms_Block (${Object.keys(FRENAN6).length} formas)`);
 else no(`T6 WrittenThenRun_OtherForms_Block: ${malos6.map(([k, r]) => `«${k}»=${r.rc}`).join(' · ')}`);
-const malos6b = Object.entries(PASAN6).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+const malos6b = Object.entries(PASAN6).map(([k, c]) => [k, corre(c)]).filter(([k, r]) => !comoSeEspera(k, r));
+// cada «no sé» marcado es un caso que existe: uno con el nombre mal escrito no probaría nada
+for (const k of Object.keys(NO_SE_DE_LA_REGLA)) if (!(k in PASAN5) && !(k in PASAN6)) malos6b.push([k, { rc: 'sin caso', motivo: 'marcado como «no sé» y no está en la lista' }]);
 if (!malos6b.length) ok(`T6b RunBeforeWrite_Passes (${Object.keys(PASAN6).length} formas)`);
 else no(`T6b RunBeforeWrite_Passes: ${malos6b.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 

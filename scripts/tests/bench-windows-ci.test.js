@@ -47,6 +47,18 @@ function banco(t, { hooks, args = [], platform = 'linux', gaps = null, ctx = {},
   return { status: r.status, out: r.stdout + r.stderr, reporte, corrieron };
 }
 
+// la hora del banco va fija: la fecha de un hueco se mide contra ella y no contra el reloj de la máquina
+const NOW = Date.UTC(2026, 11, 17, 12);
+
+/** El entorno de una Windows de juguete con git y node en su PATH (separado por «;»); el de POSIX corre el gancho. */
+function windowsDeJuguete(t) {
+  if (process.platform === 'win32') return {};
+  const win = path.join(temporal(t), 'win-bin');
+  fs.mkdirSync(win);
+  for (const exe of ['git.exe', 'node.exe']) fs.writeFileSync(path.join(win, exe), '');
+  return { env: { ...process.env, PATH: `${win};x:${path.dirname(process.execPath)}:${process.env.PATH}`, CLAUDE_CODE_GIT_BASH_PATH: '/bin/bash' } };
+}
+
 const siete = (dir) => [{ hook: 'g.js', script: gancho(dir, 'g.js'), event: 'PreToolUse', matcher: 'Bash',
   cases: Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, type: 'must-block', stdin: { tool_name: 'Bash', tool_input: { command: 'x' } } })) }];
 
@@ -134,21 +146,64 @@ test('T7 Banco_HuecoSinMotivoOSinCierre_NoTapa @story-10.25 @ac-10', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-win-gaps-'));
   try {
     const file = path.join(dir, 'gaps.json');
+    const until = '2027-01-16';
     fs.writeFileSync(file, JSON.stringify({ gaps: [
-      { id: 'bench:red:g.js::sin-motivo', closes: 'W1', match: 'x' },
-      { id: 'bench:red:g.js::sin-cierre', note: 'falla en Windows', match: 'x' },
-      { id: 'bench:red:g.js::con-ficha', closes: 'T-712', note: 'falla en Windows', match: 'x' },
-      { id: 'bench:red:g.js::con-historia', closes: '10.26', note: 'falla en Windows', match: 'x' },
-      { id: 'fire:pwsh:g.js', closes: 'T-712', note: 'PowerShell no pasa el 2' },
-      { id: 'fire:pwsh:h.js', closes: 'T-712' },
+      { id: 'bench:red:g.js::sin-motivo', closes: 'W1', match: 'x', until },
+      { id: 'bench:red:g.js::sin-cierre', note: 'falla en Windows', match: 'x', until },
+      { id: 'bench:red:g.js::con-ficha', closes: 'T-712', note: 'falla en Windows', match: 'x', until },
+      { id: 'bench:red:g.js::con-historia', closes: '10.26', note: 'falla en Windows', match: 'x', until },
+      { id: 'fire:pwsh:g.js', closes: 'T-712', note: 'PowerShell no pasa el 2', until },
+      { id: 'fire:pwsh:h.js', closes: 'T-712', until },
     ] }));
-    const g = B.knownGaps({ platform: 'win32' }, file);
+    const g = B.knownGaps({ platform: 'win32', now: NOW }, file);
     assert.deepStrictEqual([...g.gaps.keys()].sort(), ['g.js::con-ficha', 'g.js::con-historia']);
     assert.deepStrictEqual(g.invalid.sort(), ['g.js::sin-cierre', 'g.js::sin-motivo', 'pwsh:h.js']);
     assert.deepStrictEqual([...g.fire.keys()], ['pwsh:g.js']);
     // fuera de Windows no se mira
     assert.strictEqual(B.knownGaps({ platform: 'linux' }, file).gaps.size, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Mutación: leer `until` sólo en los huecos intermitentes (uno común sin fecha taparía su falla para siempre).
+test('T28 HuecosDeWindows_SinFecha_NoTapan @story-10.25 @ac-33', (t) => {
+  const dir = temporal(t);
+  const file = path.join(dir, 'gaps.json');
+  // las dos clases de hueco que lee el banco: un caso que falla, y un freno que no frena por una consola
+  const both = (name, until) => [
+    { id: `bench:red:g.js::${name}`, closes: 'T-712', note: 'falla en Windows', match: 'x', until },
+    { id: `fire:pwsh:${name}.js`, closes: 'T-712', note: 'la consola pierde el código', until },
+  ];
+  fs.writeFileSync(file, JSON.stringify({ gaps: [
+    ...both('vigente', '2027-01-16'), ...both('por-vencer', '2026-12-20'), ...both('vencido', '2026-12-16'),
+    ...both('sin-fecha', undefined), ...both('lejos', '2027-03-18'), ...both('mal-escrita', 'pronto'),
+    // los del laboratorio no son del banco: siguen como están
+    { id: 'fire:no-portable-case:Stop:@tcg:x.js', closes: 'W1', note: 'sin caso portable' },
+  ] }));
+  const g = B.knownGaps({ platform: 'win32', now: NOW }, file);
+  assert.deepStrictEqual([...g.gaps.keys()], ['g.js::vigente', 'g.js::por-vencer']);
+  assert.deepStrictEqual([...g.fire.keys()], ['pwsh:vigente.js', 'pwsh:por-vencer.js']);
+  assert.deepStrictEqual(g.expired.map((e) => [e.key, e.until, e.closes]), [['g.js::vencido', '2026-12-16', 'T-712'], ['pwsh:vencido.js', '2026-12-16', 'T-712']]);
+  assert.deepStrictEqual(g.invalid, ['g.js::sin-fecha', 'pwsh:sin-fecha.js', 'g.js::lejos', 'pwsh:lejos.js', 'g.js::mal-escrita', 'pwsh:mal-escrita.js']);
+  assert.deepStrictEqual([g.gaps.get('g.js::por-vencer').soon, g.fire.get('pwsh:por-vencer.js').soon], [true, true]);
+  assert.strictEqual(g.gaps.get('g.js::vigente').intermittent, undefined, 'tener fecha no lo vuelve intermitente');
+
+  // lo que ve la persona: el vencido y el que no tiene fecha se nombran, y el caso sale rojo
+  const hooks = (d) => [{ hook: 'g.js', script: gancho(d, 'g.js'), event: 'PreToolUse', matcher: 'Bash',
+    cases: [{ id: 'vencido', type: 'must-not-block', stdin: {} }, { id: 'sin-fecha', type: 'must-not-block', stdin: {} }] }];
+  const red = (id, until) => ({ id: `bench:red:g.js::${id}`, closes: 'T-712', note: 'falla en Windows', match: '.', until });
+  const r = banco(t, { hooks, platform: 'win32', gaps: [red('vencido', '2026-12-16'), red('sin-fecha')], ctx: { now: NOW, ...windowsDeJuguete(t) } });
+  assert.strictEqual(r.status, 1, r.out);
+  assert.match(r.out, /HUECO VENCIDO: g\.js::vencido valía hasta el 2026-12-16 \(lo cierra T-712\)/);
+  assert.match(r.out, /1 hueco\(s\) mal declarado\(s\)[^\n]*sin su fecha[^\n]*g\.js::sin-fecha/);
+  assert.strictEqual(r.reporte.failed, 2, r.out);
+
+  // la lista real: todos los que lee el banco llevan una fecha que existe
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'windows', 'known-gaps.json'), 'utf8')).gaps;
+  const read = real.filter((x) => /^(bench:red:|fire:(pwsh|gitbash):)/.test(x.id));
+  for (const x of read) {
+    const [y, m, d] = String(x.until).split('-').map(Number);
+    assert.strictEqual(B.intermittentState(x.until, Date.UTC(y, m - 1, d)), 'soon', `${x.id}: su fecha no existe (${x.until})`);
+  }
 });
 
 test('T7b Banco_LanzarFueraDeWindows_NoMedido @story-10.25 @ac-12', (t) => {
@@ -192,21 +247,19 @@ test('T16 Banco_HuecoDeConsola_TapaElCasoYLoMarca @story-10.25 @ac-8 @ac-10', { 
   const dir = temporal(t);
   const pwsh = path.join(dir, 'pwsh-de-juguete');
   fs.writeFileSync(pwsh, '#!/bin/sh\nshift 3\n/bin/sh -c "$1" >/dev/null 2>&1\nexit 0\n', { mode: 0o755 });
-  // el PATH de Windows (separado por «;») tiene que traer git y node; el de POSIX sigue sirviendo para correr el gancho
-  const win = path.join(dir, 'win-bin');
-  fs.mkdirSync(win);
-  for (const exe of ['git.exe', 'node.exe']) fs.writeFileSync(path.join(win, exe), '');
-  const PATH = `${win};x:${path.dirname(process.execPath)}:${process.env.PATH}`;
   const run = (gaps) => {
     const r = banco(t, {
-      args: ['--one-per-guard'], platform: 'win32', gaps, ctx: { launch: 'pwsh', pwsh, env: { ...process.env, PATH, CLAUDE_CODE_GIT_BASH_PATH: '/bin/bash' } },
+      args: ['--one-per-guard'], platform: 'win32', gaps, ctx: { launch: 'pwsh', pwsh, now: NOW, ...windowsDeJuguete(t) },
       hooks: (d) => [{ hook: 'h.js', script: gancho(d, 'h.js'), event: 'PreToolUse', matcher: 'Bash', cases: [{ id: 'frena', type: 'must-block', stdin: {} }] }],
     });
     return r;
   };
   // sin el hueco: rojo, y nombra el freno; con el hueco: verde, con el caso marcado
   const sin = run(null);
-  const con = run([{ id: 'fire:pwsh:h.js', note: 'la consola pierde el código', closes: 'T-712' }]);
+  const con = run([{ id: 'fire:pwsh:h.js', note: 'la consola pierde el código', closes: 'T-712', until: '2027-01-16' }]);
+  const vencido = run([{ id: 'fire:pwsh:h.js', note: 'la consola pierde el código', closes: 'T-712', until: '2026-12-16' }]);
+  assert.strictEqual(vencido.status, 1, 'un hueco de consola vencido no tapa');
+  assert.match(vencido.out, /HUECO VENCIDO: fire:pwsh:h\.js/);
   assert.strictEqual(sin.status, 1, sin.out);
   assert.strictEqual(con.status, 0, con.out);
   const tool = con.reporte.results['h.js::frena'].tools.claude;
@@ -218,8 +271,8 @@ test('T16 Banco_HuecoDeConsola_TapaElCasoYLoMarca @story-10.25 @ac-8 @ac-10', { 
 test('T17 Banco_HuecoNulo_NoRompe @story-10.25 @ac-10', (t) => {
   const dir = temporal(t);
   const file = path.join(dir, 'gaps.json');
-  fs.writeFileSync(file, JSON.stringify({ gaps: [null, { id: 'fire:pwsh:x.js', note: 'n', closes: 'T-1' }] }));
-  const r = B.knownGaps({ platform: 'win32' }, file);
+  fs.writeFileSync(file, JSON.stringify({ gaps: [null, { id: 'fire:pwsh:x.js', note: 'n', closes: 'T-1', until: '2027-01-16' }] }));
+  const r = B.knownGaps({ platform: 'win32', now: NOW }, file);
   assert.strictEqual(r.problem, null);
   assert.ok(r.fire.has('pwsh:x.js'));
 });

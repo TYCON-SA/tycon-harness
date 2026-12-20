@@ -133,7 +133,9 @@
         "skills/tycon-pipeline/scripts/lib/pipeline-*.js",
         "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
         "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js",
-        "skills/tycon-pipeline/scripts/lib/frontmatter-list.js"
+        "skills/tycon-pipeline/scripts/lib/frontmatter-list.js",
+        "skills/tycon-pipeline/scripts/lib/path-resolver.js",
+        "skills/tycon-pipeline/scripts/lib/path-shape.js"
       ]
     },
     {

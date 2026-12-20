@@ -33,6 +33,16 @@ const SEPARADOR = /\s*(?:&&|\|\||;|\||\n)\s*/;
 // las de `shell-parse.js`. Dos copias del mismo criterio divergen solas. Una definición,
 // tres consumidores (el freno de sesiones, el registro de retrospectivas y el freno de producción).
 const { expandir, variablesDelComando, SIN_RESOLVER } = require(path.join(__dirname, 'shell-parse.js'));
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella la ruta queda como
+// viene, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla,
+// sigue saliendo.
+function nativePath(p) {
+  let formas = null;
+  try { formas = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativePath(p) : p;
+}
 
 /**
  * Envoltorios que dejan a un `git` siendo un `git`: `time git push`, `sudo git commit`,
@@ -99,7 +109,7 @@ function recorrer(texto, base) {
     const cd = st.match(/^cd(?:\s+("[^"]+"|'[^']+'|[^\s;&|)]+))?\s*$/);
     if (cd) {
       const d = cd[1] ? expandir(cd[1], vars) : os.homedir();
-      actual = d === null || d === '-' ? null : path.resolve(actual || base, d);
+      actual = d === null || d === '-' ? null : path.resolve(actual || nativePath(base), nativePath(d));
       out.push({ st, dir: actual, esCd: true });
     } else out.push({ st, dir: actual, esCd: false });
     if (cierra) { actual = envuelto.afuera; envuelto = null; }
@@ -128,7 +138,7 @@ function destinos(texto, base, reGit, opciones) {
     const g = (conEnvoltorios ? sinEnvoltorio(s.st) : s.st).match(reGit);
     if (!g) continue;
     let dest = s.dir;
-    if (g[2]) { const d = expandir(g[2], vars); dest = d === null ? null : path.resolve(s.dir || base, d); }
+    if (g[2]) { const d = expandir(g[2], vars); dest = d === null ? null : path.resolve(s.dir || nativePath(base), nativePath(d)); }
     out.push({ dir: dest === null ? base : dest, op: g[3], resuelto: dest !== null, st: s.st });
   }
   return out;

@@ -10,6 +10,11 @@
  *   T15 el informe da las cuatro cuentas, las fallas aparte y las huellas de los desacuerdos
  *   T16 en `decide`, las seis palabras dejan de marcar y decide el modelo
  *   T17 las otras reglas y los temas dan lo mismo que hoy, en `sombra` y en `decide`
+ *   T18 la huella no depende del archivo de orden de git de la máquina (T-1805)
+ *   T19 un juicio que no se pudo lanzar deja su renglón; sin sombra, ninguno (T-1821)
+ *   T20 el último recurso del proceso aparte va al registro de fallas del arnés (T-1821)
+ *   T21 el juicio en el acto no sale callado cuando algo tira (T-1805)
+ *   T22 lo guardado se anota una vez, el registro tiene tope y nada del diff queda en disco (T-1805)
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -486,4 +491,175 @@ test('T17 RiesgoPorContenido_OtrasReglasIguales @story-10.36 @ac-15', () => {
   assert.deepStrictEqual(antes, ['ruta-de-pagos:billing/payment.ts', 'ruta-de-permisos:src/auth/login.ts', 'ruta-de-secretos:src/secrets/keys.ts']);
   RBC.riesgoConModo(['src/auth/login.ts'], { superficie: () => null }, { modo: 'decide', juicio: normal, regla });
   assert.deepStrictEqual(temas(), antes);
+});
+
+// 🔴 Falla con: un archivo de orden de git de la máquina (`diff.orderFile`) que cambia el orden del diff y la huella.
+test('T18 RiesgoPorContenido_HuellaSinElOrdenDeLaMaquina @story-10.36 T-1805', () => {
+  const d = repo('t18-');
+  escribir(d, 'a.js', 'a\n');
+  escribir(d, 'z.js', 'z\n');
+  git(d, 'add', '.');
+  const antes = RBC.diffDeGit({ repo: d, origen: 'carril' });
+  const orden = path.join(tmp('orden-'), 'orden.txt');
+  fs.writeFileSync(orden, 'z.js\na.js\n');
+  git(d, 'config', 'diff.orderFile', orden);
+  // con la configuración, git a secas sí cambia el orden: la prueba mide algo
+  assert.deepStrictEqual(git(d, 'diff', '--cached', '--name-only').trim().split('\n'), ['z.js', 'a.js']);
+  const despues = RBC.diffDeGit({ repo: d, origen: 'carril' });
+  assert.deepStrictEqual(despues.rutas, antes.rutas);
+  assert.equal(RBC.huellaDe(despues.diff), RBC.huellaDe(antes.diff));
+});
+
+// 🔴 Falla con: un juicio que no se pudo lanzar sin su renglón en el registro, o un renglón cuando la sombra no corre.
+test('T19 RiesgoPorContenido_PedidoQueNoSaleDejaRenglon @story-10.36 T-1821', async () => {
+  const casa = tmp('casa-');
+  const juez = juezEnArchivo(casa, {});
+  const d = repo('t19-');
+  escribir(d, 'a.js', 'a\n');
+  git(d, 'add', 'a.js');
+  await conEntorno({ HOME: casa, USERPROFILE: casa }, async () => {
+    const casos = [
+      ['sin repo', { repo: path.join(casa, 'no-existe'), origen: 'carril' }, /sin repo/],
+      ['origen desconocido', { repo: d, origen: 'otro' }, /origen desconocido/],
+    ];
+    for (const [nombre, pedido, motivo] of casos) {
+      const estado = tmp('estado-');
+      const r = RBC.pedirJuicio({ ...pedido, estado });
+      assert.deepStrictEqual([r.lanzado, r.anotado], [false, true], `${nombre}: ${JSON.stringify(r)}`);
+      assert.match(r.motivo, motivo);
+      const reg = RBC.leerRegistro(estado);
+      assert.equal(reg.length, 1, nombre);
+      assert.deepStrictEqual([reg[0].modelo, reg[0].causa], ['alto', 'falla'], nombre);
+    }
+    // el pedido que no se puede escribir (la carpeta de pedidos es un archivo) también deja su renglón
+    const estado = tmp('estado-');
+    fs.mkdirSync(path.join(estado, 'risk-by-content'), { recursive: true });
+    fs.writeFileSync(path.join(estado, 'risk-by-content', 'pedidos'), 'no es una carpeta');
+    const r = RBC.pedirJuicio({ repo: d, origen: 'carril', rutas: [path.join(d, 'a.js')], estado });
+    assert.deepStrictEqual([r.lanzado, r.anotado], [false, true], JSON.stringify(r));
+    assert.match(r.motivo, /no se pudo escribir el pedido/);
+    assert.deepStrictEqual(RBC.leerRegistro(estado).map((e) => [e.causa, e.rutas.join(',')]), [['falla', path.join(d, 'a.js')]]);
+    // ninguna ruta del carril es de este repo: no hay cambio que juzgar, y no es una falla
+    const sinCambio = tmp('estado-');
+    assert.equal(RBC.pedirJuicio({ repo: d, origen: 'carril', rutas: [path.join(tmp('otro-'), 'b.js')], estado: sinCambio }).anotado, undefined);
+    assert.equal(RBC.leerRegistro(sinCambio).length, 0);
+    // si ni la falla se puede anotar (el estado es un archivo), no dice que la anotó
+    const estadoArchivo = path.join(tmp('estado-'), 'es-un-archivo');
+    fs.writeFileSync(estadoArchivo, 'x');
+    const noAnota = RBC.pedirJuicio({ repo: d, origen: 'otro', estado: estadoArchivo });
+    assert.deepStrictEqual([noAnota.lanzado, noAnota.anotado], [false, false], JSON.stringify(noAnota));
+  }, juez);
+  // sin el juez de las pruebas la sombra no corre acá: ni con un pedido roto se anota nada
+  const callado = tmp('estado-');
+  const r = RBC.pedirJuicio({ repo: path.join(casa, 'no-existe'), origen: 'carril', estado: callado });
+  assert.equal(r.lanzado, false);
+  assert.equal(RBC.leerRegistro(callado).length, 0);
+});
+
+/** Corre la línea de comandos de risk-by-content.js con la casa puesta y sin la marca de `node --test`. */
+function rbcComando(casa, args) {
+  const env = { ...sinGitDelEntorno(), HOME: casa, USERPROFILE: casa };
+  delete env.NODE_TEST_CONTEXT;
+  return spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'risk-by-content.js'), ...args], { encoding: 'utf8', env, timeout: 60000, windowsHide: true });
+}
+
+// 🔴 Falla con: el último recurso del proceso aparte en la salida de errores, que se lanza sin salida y nadie lee.
+test('T20 RiesgoPorContenido_UltimoRecursoAlRegistroDeFallas @story-10.36 T-1821', () => {
+  const casa = tmp('casa-');
+  const dir = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  fs.mkdirSync(dir, { recursive: true });
+  // el estado del pedido es un archivo: no se puede anotar ni el juicio ni su falla
+  const estado = path.join(casa, 'estado-que-es-un-archivo');
+  fs.writeFileSync(estado, 'x');
+  const args = path.join(casa, 'pedido.json');
+  fs.writeFileSync(args, JSON.stringify({ repo: path.join(casa, 'no-existe'), origen: 'historia', rutas: [], estado, juezModulo: null }));
+  const r = rbcComando(casa, ['judge', '--args-file', args]);
+  assert.equal(r.status, 0, r.stderr);
+  const log = fs.readFileSync(path.join(dir, 'hook-errors.log'), 'utf8');
+  assert.match(log, /^\[\d{4}-\d\d-\d\dT[^\]]+\] risk-by-content FAILED OPEN: no se pudo anotar el juicio \(/m, log);
+  assert.equal(fs.existsSync(args), false, 'el pedido se borra');
+});
+
+// 🔴 Falla con: judge-now que sale 1 sin renglón ni motivo cuando algo tira en el camino.
+test('T21 RiesgoPorContenido_JuicioEnElActoNoSaleCallado @story-10.36 T-1805', () => {
+  const casa = tmp('casa-');
+  const dir = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
+  fs.mkdirSync(dir, { recursive: true });
+  const args = path.join(casa, 'pedido.json');
+  fs.writeFileSync(args, '{ esto no es JSON');
+  const r = rbcComando(casa, ['judge-now', '--args-file', args]);
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.deepStrictEqual([j.veredicto, j.causa], ['alto', 'falla'], r.stdout);
+  assert.match(j.motivo, /^alto por falla: /);
+  const reg = RBC.leerRegistro(dir);
+  assert.equal(reg.length, 1, JSON.stringify(reg));
+  assert.deepStrictEqual([reg[0].modelo, reg[0].causa], ['alto', 'falla']);
+  assert.equal(fs.existsSync(args), false, 'el pedido se borra');
+});
+
+// 🔴 Falla con: un renglón por cada cálculo de un cambio ya guardado, un registro sin tope, el diff del juez que queda en
+// disco, o el motivo del modelo guardado por la huella.
+test('T22 RiesgoPorContenido_RegistroConTopeYNadaDelDiffEnDisco @story-10.36 T-1805', async () => {
+  // lo ya guardado por la huella se anota una vez, aunque se juzgue dos veces
+  const d = repo('t22-');
+  escribir(d, 'a.js', 'a\n');
+  git(d, 'add', 'a.js');
+  const estado = tmp('estado-');
+  const h = RBC.huellaDe(RBC.diffDeGit({ repo: d, origen: 'carril' }).diff);
+  fs.mkdirSync(path.join(estado, 'risk-by-content', 'por-huella'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'risk-by-content', 'por-huella', `${h}.json`), JSON.stringify({ veredicto: 'normal' }));
+  for (let i = 0; i < 2; i += 1) {
+    const args = path.join(estado, `pedido-${i}.json`);
+    fs.writeFileSync(args, JSON.stringify({ repo: d, origen: 'carril', rutas: [], estado, juezModulo: null }));
+    const e = await RBC.trabajar(args);
+    assert.deepStrictEqual([e.modelo, e.guardado], ['normal', true], JSON.stringify(e));
+  }
+  assert.equal(RBC.leerRegistro(estado).length, 1);
+  // el renglón es de hace 20 días, pero el cambio se volvió a juzgar hoy (su marca): el informe de un día lo cuenta
+  const reg = RBC.archivoDelRegistro(estado);
+  const delRenglon = JSON.parse(fs.readFileSync(reg, 'utf8').trim());
+  fs.writeFileSync(reg, `${JSON.stringify({ ...delRenglon, ts: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString() })}\n`);
+  assert.equal(RBC.report({ estado, dias: 1 }).juicios, 1);
+  // el registro pasado el tope se aparta como el anterior; el informe lee los dos
+  const conTope = tmp('estado-');
+  for (const n of [1, 2, 3]) RBC.anotar(conTope, { n }, { tope: 5 });
+  assert.ok(fs.existsSync(path.join(conTope, 'risk-by-content', 'registro.1.jsonl')));
+  assert.equal(fs.readFileSync(RBC.archivoDelRegistro(conTope), 'utf8').trim().split('\n').length, 1);
+  assert.deepStrictEqual(RBC.leerRegistro(conTope).map((e) => e.n), [2, 3]);
+  // un apartado que no llegó a su lugar (el proceso murió entre los dos renombres) se lee igual. El próximo renglón lo
+  // recoge: uno chico vuelve al registro sin pisar al anterior; uno que pasa el tope es el anterior
+  const suelto = tmp('estado-');
+  fs.mkdirSync(path.join(suelto, 'risk-by-content'), { recursive: true });
+  fs.writeFileSync(path.join(suelto, 'risk-by-content', 'registro.1.jsonl'), '{"n":0}\n');
+  RBC.anotar(suelto, { n: 1 });
+  const apartado = `${RBC.archivoDelRegistro(suelto)}.4242.abcd0123.apartando`;
+  fs.renameSync(RBC.archivoDelRegistro(suelto), apartado);
+  assert.deepStrictEqual(RBC.leerRegistro(suelto).map((e) => e.n), [0, 1]);
+  const haceRato = (Date.now() - 5 * 60 * 1000) / 1000;
+  fs.utimesSync(apartado, haceRato, haceRato);
+  RBC.anotar(suelto, { n: 2 });
+  assert.equal(fs.existsSync(apartado), false);
+  assert.deepStrictEqual(RBC.leerRegistro(suelto).map((e) => e.n), [0, 1, 2]);
+  const grande = `${RBC.archivoDelRegistro(suelto)}.4243.abcd0124.apartando`;
+  fs.writeFileSync(grande, '{"n":7}\n{"n":8}\n');
+  fs.utimesSync(grande, haceRato, haceRato);
+  RBC.anotar(suelto, { n: 9 }, { tope: 10 });
+  assert.equal(fs.existsSync(grande), false);
+  assert.deepStrictEqual(fs.readFileSync(path.join(suelto, 'risk-by-content', 'registro.1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).n), [7, 8]);
+  // los pedidos y respuestas viejos de la carpeta del juez (de un juicio cortado por su tope) se borran
+  const juez = tmp('juez-');
+  const viejo = (Date.now() - RBC.ESPERA_DEL_JUEZ_MS - 120 * 1000) / 1000;
+  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'nuevo.args.json', 'otro.txt']) fs.writeFileSync(path.join(juez, n), '{"diff":"+secreto"}');
+  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'otro.txt']) fs.utimesSync(path.join(juez, n), viejo, viejo);
+  assert.equal(RBC.barrerJuez(juez), 2);
+  assert.deepStrictEqual(fs.readdirSync(juez).sort(), ['nuevo.args.json', 'otro.txt']);
+  // lo guardado por la huella es el veredicto solo: el motivo del modelo podría citar el diff
+  const sinMotivo = tmp('estado-');
+  const r1 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => ({ veredicto: 'alto', motivo: 'agrega clave = "abc"' }) });
+  assert.equal(r1.motivo, 'agrega clave = "abc"');
+  const guardado = fs.readFileSync(path.join(sinMotivo, 'risk-by-content', 'por-huella', `${r1.huella}.json`), 'utf8');
+  assert.deepStrictEqual(JSON.parse(guardado), { veredicto: 'alto' });
+  const r2 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => { throw new Error('no se llama'); } });
+  assert.deepStrictEqual([r2.veredicto, r2.guardado, r2.motivo], ['alto', true, 'guardado por la huella']);
 });
