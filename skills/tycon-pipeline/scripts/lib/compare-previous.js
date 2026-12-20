@@ -920,6 +920,22 @@ function analizar(lineas, renglones, sh) {
   return { subcomandos: sinSubcomando ? [] : [...subs], funciones: [...funciones], sinSubcomando, ...(sinSubcomando && subs.size ? { tocaTambien: [...subs] } : {}) };
 }
 
+/**
+ * El punto en común del cambio con `punta` (la de main), como `git()`. Con una mezcla sin cerrar (`MERGE_HEAD`: un choque
+ * resuelto antes del commit) `HEAD` sigue siendo el de antes de la mezcla, pero lo que trae ya está en la carpeta: vale el
+ * punto en común de la mezcla si es más nuevo, como en `puntoComunConMain` de frozen-tree.js. Si no, lo que sólo trajo
+ * main contaría como del cambio.
+ */
+function puntoComun(repo, punta) {
+  const mb = git(['-C', repo, 'merge-base', 'HEAD', punta]);
+  if (!mb.ok || !/^[0-9a-f]{40}$/.test(mb.out)) return mb;
+  if (!git(['-C', repo, 'rev-parse', '--verify', '-q', 'MERGE_HEAD^{commit}']).ok) return mb;
+  const enMezcla = git(['-C', repo, 'merge-base', 'MERGE_HEAD', punta]);
+  if (enMezcla.ok && /^[0-9a-f]{40}$/.test(enMezcla.out) && enMezcla.out !== mb.out
+    && git(['-C', repo, 'merge-base', '--is-ancestor', mb.out, enMezcla.out]).ok) return enMezcla;
+  return mb;
+}
+
 /** Los renglones del archivo nuevo que el diff toca (los borrados, en el renglón que sigue). */
 function renglonesTocados(repo, base, rel) {
   const d = git(['-C', repo, 'diff', '-U0', '--no-color', '--no-ext-diff', base, '--', rel]);
@@ -1026,7 +1042,7 @@ function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = n
       if (!deMain.ok) { noMedidos.push({ archivo: rel, repo, motivo: `no pude leer su versión de main (${unaLinea(deMain.err)})` }); continue; }
       const esComando = /^#!/.test(deMain.crudo) || (ES_JS.test(rel) && /require\.main\s*===\s*module/.test(deMain.crudo));
       if (!esComando) continue;
-      const desde = git(['-C', repo, 'merge-base', 'HEAD', punta]);
+      const desde = puntoComun(repo, punta);
       if (!desde.ok || !desde.out) avisos.push(`${rel}: no encontré el punto en común con main en ${path.basename(repo)}; comparo contra la punta de main`);
       const t = renglonesTocados(repo, desde.ok && desde.out ? desde.out : punta, rel);
       if (t.error) { noMedidos.push({ archivo: rel, repo, motivo: `no pude leer su diff (${t.error})` }); continue; }

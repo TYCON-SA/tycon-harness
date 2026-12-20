@@ -8,7 +8,14 @@
  * —sin remoto de una plataforma, sin credencial, otro repo, se acabó el tiempo— es `null` con su motivo: quien llama
  * decide como si no la tuviera.
  *
- *   ramaDeOrigen({ number, cwd, org, platform, timeoutMs, env }) → { rama: string|null, motivo: string|null }
+ *   ramaDeOrigen({ number, cwd, org, platform, byOrganization, timeoutMs, env }) → { rama: string|null, motivo: string|null, repo }
+ *
+ * `byOrganization`: con `org` y `platform`, se pregunta directo por la organización y el número, sin mirar el remoto de
+ * la carpeta (en Azure DevOps el número es de toda la organización: un pedido de otro repo de la misma organización
+ * también se lee).
+ *
+ * `repo`: el repo del pedido como lo dio la plataforma (`{ org, project, repo }`), o null. Con él el freno sabe si el
+ * pedido es del repo que entra sólo con el sí del dueño, aunque la carpeta sea de otro repo.
  *
  * `platform`: la plataforma a la que va el comando. Si el `origin` es de otra, no se pregunta: el pedido con ese número
  * sería de otro lado.
@@ -31,12 +38,15 @@ function mismaOrg(texto, org) {
   return Boolean(o) && (t === o || t.endsWith(`/${o}`));
 }
 
-function ramaDeOrigen({ number, cwd, org = null, platform = null, timeoutMs = TOPE_MS, env = process.env } = {}) {
+function ramaDeOrigen({ number, cwd, org = null, platform = null, byOrganization = false, timeoutMs = TOPE_MS, env = process.env } = {}) {
   const n = Number(number);
   if (!Number.isInteger(n) || n <= 0) return { rama: null, motivo: 'el número del pedido no se puede leer' };
   let repo = null;
   let motivo = null;
-  try {
+  // `byOrganization`: quien llama sabe que el número nombra un solo pedido en la organización (Azure DevOps) y quiere ESE
+  // pedido, sea del repo de la carpeta o de otro: se pregunta directo por la organización, sin mirar el remoto
+  const directo = byOrganization && org !== null && Boolean(platform);
+  if (!directo) try {
     const { hostOf } = require(path.join(__dirname, '..', 'tools', 'merge-pr.js'));
     const { identityFromRemote } = require(PLATFORM);
     const donde = hostOf(cwd || process.cwd());
@@ -72,9 +82,13 @@ function ramaDeOrigen({ number, cwd, org = null, platform = null, timeoutMs = TO
   let res = null;
   try { res = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (_) { /* abajo */ }
   if (!res || typeof res !== 'object') return { rama: null, motivo: 'la plataforma no contestó' };
-  if (!res.ok) return { rama: null, motivo: String(res.detail || res.reason || 'la plataforma dijo que no') };
+  // `noExiste`: la plataforma contestó, y el pedido no está ahí (no es que no se pudo preguntar)
+  if (!res.ok) return { rama: null, motivo: String(res.detail || res.reason || 'la plataforma dijo que no'), noExiste: res.reason === 'no_encontrado' };
   const rama = res.value && typeof res.value.sourceBranch === 'string' && res.value.sourceBranch.trim() ? res.value.sourceBranch : null;
-  return rama ? { rama, motivo: null } : { rama: null, motivo: 'la plataforma no dio la rama' };
+  const r0 = res.value && res.value.repository;
+  const deRepo = r0 && typeof r0 === 'object' && typeof r0.repo === 'string' && r0.repo
+    ? { org: r0.org ? String(r0.org) : null, project: r0.project ? String(r0.project) : null, repo: r0.repo } : null;
+  return rama ? { rama, motivo: null, repo: deRepo } : { rama: null, motivo: 'la plataforma no dio la rama', repo: deRepo };
 }
 
 module.exports = { ramaDeOrigen, mismaOrg, TOPE_MS };
