@@ -212,9 +212,10 @@ test('Notice_PlatformNoMedido_SaysSo @story-8.131 @ac-12', () => {
 
 // EL TOPE SIN RELOJ: ninguna prueba mide cuánto tarda el arranque. Ese tiempo suma lo que el tope no cubre (el arranque
 // de node y el git que dice si el repo es del arnés, que con la máquina cargada pasa su plazo de 3 s y reintenta hasta 7)
-// y depende de la carga. El tope se prueba en dos partes que no dependen de la máquina: el arranque termina solo con un az
-// que no contesta mientras la prueba espera (si esperara al az, la guarda de 30 s de `correr` lo cortaría y no saldría
-// con 0), y la lectura recibe una sola hora límite de 5 s para todos los repos (la prueba que sigue).
+// y depende de la carga. El tope se prueba en tres partes que no dependen de la máquina: el arranque termina solo con un
+// az que no contesta mientras la prueba espera (si esperara al az, la guarda de 30 s de `correr` lo cortaría y no saldría
+// con 0), la lectura recibe una sola hora límite de 5 s para todos los repos, y el conector de Azure no le da al az más
+// tiempo que el que queda hasta esa hora (las dos pruebas que siguen).
 test('Notice_Timeout_NotMeasured @story-8.131 @ac-12', () => {
   const w = mundo([pr(1)]);
   // `exec`: el corte del tope mata al mismo proceso que duerme, y no queda un `sleep` suelto después de la prueba
@@ -248,6 +249,36 @@ test('Notice_Timeout_OneDeadlineOfFiveSeconds @story-8.131 @ac-12', async () => 
   assert.strictEqual(new Set(limites.map(([, d]) => d)).size, 1, JSON.stringify(limites));
   const d = limites[0][1];
   assert.ok(d >= t0 + 5000 && d <= t1 + 5000, `hora límite ${d - t0} ms después de empezar (lectura entre 0 y ${t1 - t0} ms)`);
+});
+
+test('Notice_Timeout_AzureReadCutAtTheDeadline @story-8.131 @ac-12', async () => {
+  // la otra mitad del tope: el conector de Azure le da al az, como mucho, lo que queda hasta la hora límite. El conector
+  // toma spawnSync al cargar: se carga de nuevo con uno que anota cada az, y al final vuelve a cargarse con el de verdad
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const delConector = () => Object.keys(require.cache).filter((k) => k.includes(`${path.sep}integrations${path.sep}azure-devops${path.sep}`));
+  const w = mundo([]);
+  const llamadasAz = [];
+  for (const k of delConector()) delete require.cache[k];
+  cp.spawnSync = function (file, args, opts) {
+    if (file !== w.az) return original.apply(this, arguments);
+    llamadasAz.push({ args, timeout: opts && opts.timeout });
+    return { status: 0, signal: null, stdout: JSON.stringify({ count: 0, value: [] }), stderr: '', output: [] };
+  };
+  const t0 = Date.now();
+  const deadlineMs = t0 + 5000;
+  let r;
+  try {
+    r = await require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'))
+      .run('change-request.list', { deadlineMs, checks: false, queue: true }, { env: entorno(w), repo: azRepo('harness-maintainers'), tree: w.tree });
+  } finally {
+    cp.spawnSync = original;
+    for (const k of delConector()) delete require.cache[k];
+  }
+  assert.ok(r && r.ok, JSON.stringify(r));
+  const lista = llamadasAz.filter((l) => l.args.includes('pullRequests'));
+  assert.ok(lista.length >= 1, JSON.stringify(llamadasAz));
+  for (const l of llamadasAz) assert.ok(l.timeout > 0 && l.timeout <= deadlineMs - t0, `el az recibió ${l.timeout} ms y quedaban ${deadlineMs - t0}: ${l.args.slice(0, 4).join(' ')}`);
 });
 
 test('Notice_PhotoTenMinutes_NoSecondRead @story-8.131 @ac-14', () => {
@@ -467,19 +498,19 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   fs.chmodSync(conPuerta, 0o755);
   const extra = { TYCON_ADO_CMD: conPuerta, TYCON_STUCK_PR_REFRESH_MS: '30000' };
   const r = correr(w, extra);
-  assert.strictEqual(r.rc, 0, r.err);
-  assert.match(r.out, /no medido \(.*tope.*sigue midiendo de fondo: sale en el próximo arranque/, r.out);
-  assert.ok(!fs.existsSync(fotoArchivo(w)), 'el arranque esperó a la lectura de fondo: la foto ya estaba con la puerta cerrada');
-  // desde acá cada llamada al az contesta enseguida, la de la foto y las que siguen
+  const fotoConLaPuertaCerrada = fs.existsSync(fotoArchivo(w));
+  // la puerta se abre y la lectura de fondo termina antes de cualquier comprobación: si una falla, no queda una lectura
+  // suelta que escriba en la casa cuando el archivo ya borró su carpeta. Desde acá cada llamada al az contesta enseguida.
+  // Lo último que hace la lectura de fondo (la foto, los pedidos propios, las alertas, las constancias) es soltar el
+  // candado: sin él terminó, y no escribe nada más en la casa
   fs.writeFileSync(puerta, '');
-  const limite = Date.now() + 25000;
-  while (!fs.existsSync(fotoArchivo(w)) && Date.now() < limite) await new Promise((ok) => setTimeout(ok, 200));
-  assert.ok(fs.existsSync(fotoArchivo(w)), 'la lectura de fondo dejó la foto');
-  // después de la foto la lectura de fondo sigue (los pedidos propios, las alertas, las constancias). Lo último que hace
-  // es soltar el candado: sin él terminó, y no escribe nada más en la casa
   const fin = Date.now() + 60000;
   while (fs.existsSync(candadoArchivo(w)) && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 200));
   assert.ok(!fs.existsSync(candadoArchivo(w)), 'la lectura de fondo terminó');
+  assert.strictEqual(r.rc, 0, r.err);
+  assert.match(r.out, /no medido \(.*tope.*sigue midiendo de fondo: sale en el próximo arranque/, r.out);
+  assert.ok(!fotoConLaPuertaCerrada, 'el arranque esperó a la lectura de fondo: la foto ya estaba con la puerta cerrada');
+  assert.ok(fs.existsSync(fotoArchivo(w)), 'la lectura de fondo dejó la foto');
   sinFondo(w);
   const s = correr(w, extra);
   assert.strictEqual(s.rc, 0, s.err);
