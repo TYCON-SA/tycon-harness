@@ -66,6 +66,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 const SNAPSHOT = path.join('scripts', 'controls-bench', 'ultimo-suites.json');
 const JUDGE = path.join('scripts', 'ci', 'pr-verdict.js');
@@ -205,9 +206,10 @@ function medirEnLaBase(tree, fallas, ausentes, { max, timeout, assembled, privat
   if (assembled) return medirEnLosDosMain(fallas, ausentes, { max, timeout, privateRoot, publicRoot, suites, heredadas, todas, fin, coverage });
   if (g('rev-parse', '--is-inside-work-tree').status !== 0) { todas('no medido: el árbol no es un repo de git'); return fin(null); }
   if (g('rev-parse', '--verify', '--quiet', 'origin/main^{commit}').status !== 0) { todas('no medido: no hay origin/main contra qué medir'); return fin(null); }
-  const mb = g('merge-base', 'HEAD', 'origin/main');
-  const base = mb.status === 0 ? mb.stdout.trim() : '';
-  if (!base) { todas(`no medido: no pude calcular la base (${ultimaLinea(mb) || `git salió ${mb.status}`})`); return fin(null); }
+  // con una mezcla de main sin cerrar, la base de la mezcla: un rojo que trajo main es heredado aunque HEAD no lo tenga
+  const mb = mergeBaseWithOpenMerge('origin/main', (a) => { const r = g(...a); return { ok: r.status === 0, out: String(r.stdout || '').trim(), err: ultimaLinea(r) || `git salió ${r.status}` }; });
+  const base = mb.sha || '';
+  if (!base) { todas(`no medido: no pude calcular la base (${mb.error})`); return fin(null); }
   const head = g('rev-parse', 'HEAD').stdout.trim();
   const sucio = g('status', '--porcelain');
   if (head === base && sucio.status === 0 && !sucio.stdout.trim()) { todas('no medido: el árbol es la base, sin cambios'); return fin(base); }
@@ -472,7 +474,7 @@ function apply(tree, summaryPath, { assembled = false, privateRoot = null, publi
   return { code: fallas.length + ausentes.length ? 1 : 0, lines };
 }
 
-module.exports = { apply, casosNuevos };
+module.exports = { apply, casosNuevos, medirEnLaBase };
 
 if (require.main === module) {
   const [cmd, tree, summaryPath, ...resto] = process.argv.slice(2);

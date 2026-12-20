@@ -24,6 +24,7 @@ const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope.js');
 const { esPapeleoDeLaHuella } = require('./save-ok.js');
 const { trunkOf } = require('./trunk-branch.js');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // el modo de git de un archivo de la carpeta: un enlace no es papeleo; uno borrado no tiene qué mirar
 function modoDe(abs) {
@@ -279,7 +280,9 @@ function entradosPorMain(repo, baseSha, candidatos, MAIN, avisos = []) {
   // Lo que la rama ya trajo de main después del arranque: lo que main cambió entre el punto en común del arranque y el
   // de ahora. Un archivo de esa lista igual a lo traído sigue siendo de main aunque main lo vuelva a cambiar, lo revierta
   // o lo borre después (el sello de lo revisado compara igual, con el punto en común). Sin traer nada, la lista es vacía.
-  const mb = git(repo, ['merge-base', 'HEAD', MAIN]);
+  // Con una mezcla de main sin cerrar, el punto de ahora es el de la mezcla: lo que trae ya está en la carpeta.
+  const pc = mergeBaseWithOpenMerge(MAIN, (a) => { const r = git(repo, a); return { ok: !r.error, out: r.out, err: r.error }; });
+  const mb = pc.error ? { error: pc.error } : { out: pc.sha };
   const mb0 = git(repo, ['merge-base', baseSha, MAIN]);
   // el punto de ahora tiene que venir después del del arranque: si la rama volvió a un main anterior, no trajo nada
   const avanza = !mb.error && !mb0.error && mb.out.trim() && mb.out.trim() !== mb0.out.trim()
