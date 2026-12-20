@@ -152,13 +152,13 @@ test('T3 QualityOnTouch_ArchivoQueFalta_NoMedido @story-10.36 @ac-2', (t) => {
   assert.strictEqual(ilegible['T-1438'].valor, 3, 'las de un archivo propio se miden igual');
 });
 
-test('T4 QualityOnTouch_LineaDeBase_SoloBaja @story-10.36 @ac-3', () => {
-  // el repo real contra su línea de base: igual en las cuatro (o no comparada en el árbol armado del repo privado)
+test('T4 QualityOnTouch_LineaDeBase_SoloBaja @story-10.36 @ac-3', (t) => {
+  // el repo real contra su línea de base: ningún número con meta por encima (bajar o subir uno sin meta sólo avisa)
   const medida = q.medir(RAIZ);
   const base = q.leerBase(RAIZ);
   const filas = q.comparar(medida, base);
-  const malas = filas.filter((f) => f.estado !== 'igual' && f.estado !== 'noComparado');
-  assert.deepStrictEqual(malas.map(q.mensajeDe), [], 'la medida del repo coincide con scripts/metrics/quality-on-touch.json');
+  const malas = filas.filter(q.frena);
+  assert.deepStrictEqual(malas.map(q.mensajeDe), [], 'ningún número del repo con meta está por encima de scripts/metrics/quality-on-touch.json');
   if (medida.armado) assert.strictEqual(filas.find((f) => f.ficha === 'T-1441').estado, 'noComparado', 'en el árbol armado, T-1441 no se compara');
 
   // medidas armadas a partir de la base: un renglón más, un guion menos y una sin meta
@@ -169,14 +169,30 @@ test('T4 QualityOnTouch_LineaDeBase_SoloBaja @story-10.36 @ac-3', () => {
   };
   const sube = q.comparar(de({ 'T-1438': 1 }), base).find((f) => f.ficha === 'T-1438');
   assert.strictEqual(sube.estado, 'subio');
+  assert.strictEqual(q.frena(sube), true, 'un número con meta que sube da rojo');
   assert.match(q.mensajeDe(sube), new RegExp(`${base.medidas['T-1438'].base + 1}.*${base.medidas['T-1438'].base}.*\\+1`), 'con la medida, la base y la diferencia');
   const baja = q.comparar(de({ 'T-1440': -1 }), base).find((f) => f.ficha === 'T-1440');
   assert.strictEqual(baja.estado, 'bajo');
+  assert.strictEqual(q.frena(baja), false, 'uno que baja no da rojo: un pedido ajeno que achica el archivo no se cae');
   assert.match(q.mensajeDe(baja), new RegExp(`"base": ${base.medidas['T-1440'].base - 1}`), 'dice el número nuevo de la base');
-  const sinMeta = q.comparar(de({}), base).find((f) => f.ficha === 'T-1441');
+  const sinMeta = q.comparar(de({ 'T-1441': 1 }), base).find((f) => f.ficha === 'T-1441');
   assert.strictEqual(base.medidas['T-1441'].meta, null, 'T-1441 sin meta hasta que el dueño la fije');
   assert.strictEqual(sinMeta.sinMeta, true);
-  assert.match(q.mensajeDe({ ...sinMeta, estado: 'subio', valor: sinMeta.base + 1, diferencia: 1 }), /sin meta/);
+  assert.strictEqual(sinMeta.estado, 'subio');
+  assert.strictEqual(q.frena(sinMeta), false, 'uno sin meta que sube no da rojo: una variable de entorno nueva sólo avisa');
+  assert.match(q.mensajeDe(sinMeta), /sin meta/);
+  assert.strictEqual(q.frena({ ficha: 'T-1439', estado: 'noMedido', motivo: 'x' }), true, 'lo que no se pudo medir en el repo sigue en rojo');
+
+  // el aviso del pedido dice lo que no frena: el que bajó con el número a escribir y el sin meta que subió
+  const medidasJuguete = { 'T-1438': { base: 5, meta: 3 }, 'T-1439': { base: 2, meta: 3 }, 'T-1440': { base: 0, meta: 0 }, 'T-1441': { base: 0, meta: null } };
+  const { r, base: sha } = repo(t, { ...RESTO_DE_LA_LISTA, [RUNS]: '1;\n', [COORD]: renglones(5), [HARNESS]: renglones(2), [BASE_JUGUETE]: baseJuguete(medidasJuguete) });
+  commitear(r, { [COORD]: renglones(4), 'scripts/x.js': 'process.env.TYCON_Q;\n' }, 'achico coordination.js (T-1438) y sumo una variable');
+  const s = correr(r, 'notice', '--range', `${sha}...HEAD`);
+  assert.strictEqual(s.status, 0, 'el aviso sale 0 siempre');
+  const a = avisos(s.stdout);
+  assert.strictEqual(a.length, 2, `el que bajó y el sin meta que subió: ${s.stdout}`);
+  assert.match(a.find((l) => l.includes('T-1438')) || '', /bajó: mide 4 y la base es 5.*"base": 4/, 'con el número que hay que escribir');
+  assert.match(a.find((l) => l.includes('T-1441')) || '', /subió.*sin meta.*No frena/);
 });
 
 test('T6 QualityOnTouch_Aviso_TocaSinNombrarLaFicha @story-10.36 @ac-5', (t) => {
@@ -204,11 +220,13 @@ test('T7 QualityOnTouch_Aviso_CierraAntesDeLaMeta @story-10.36 @ac-6', (t) => {
   assert.match(arriba[0], /T-1438/);
   assert.match(arriba[0], /se cierra cuando su número llega a la meta/);
 
-  const { r: r2, base: b2 } = repo(t, { [COORD]: renglones(10), [HARNESS]: renglones(2), [BASE_JUGUETE]: baseJuguete(medidas) });
+  // los árboles de juguete miden igual que su base, para que el aviso de la base (T4) no se mezcle con el del cierre
+  const { r: r2, base: b2 } = repo(t, { [COORD]: renglones(10), [HARNESS]: renglones(2), [BASE_JUGUETE]: baseJuguete(medidas), 'scripts/x.js': 'process.env.TYCON_Q;\n' });
   commitear(r2, { 'scripts/y.js': '1;\n' }, 'algo\n\nCierra: T-1439');
   assert.deepStrictEqual(avisos(correr(r2, 'notice', '--range', `${b2}...HEAD`).stdout), [], 'en la meta: no avisa');
 
-  const { r: r3, base: b3 } = repo(t, { [COORD]: renglones(1), [HARNESS]: renglones(1), [BASE_JUGUETE]: baseJuguete(medidas), 'scripts/x.js': 'process.env.TYCON_Q;\n' });
+  const medidas3 = { ...medidas, 'T-1438': { base: 1, meta: 3 }, 'T-1439': { base: 1, meta: 3 } };
+  const { r: r3, base: b3 } = repo(t, { [COORD]: renglones(1), [HARNESS]: renglones(1), [BASE_JUGUETE]: baseJuguete(medidas3), 'scripts/x.js': 'process.env.TYCON_Q;\n' });
   commitear(r3, { 'scripts/y.js': '1;\n' }, 'algo\n\nCierra: T-1441');
   const sinMeta = avisos(correr(r3, 'notice', '--range', `${b3}...HEAD`).stdout);
   assert.strictEqual(sinMeta.length, 1, 'T-1441 no tiene meta: avisa igual');

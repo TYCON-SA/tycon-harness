@@ -24,7 +24,9 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
  * Con un uso mal escrito sale 2. Ninguno de los dos escribe archivos.
  *
  * La línea de base (scripts/metrics/quality-on-touch.json) sólo baja: la prueba quality-on-touch.test.js da rojo si un
- * número sube y también si baja sin bajar la base en el mismo pedido.
+ * número con meta sube. Un número que baja, o uno sin meta que sube, no frena: el aviso del pedido lo dice, con el
+ * número que hay que escribir en la base. Así un pedido ajeno que achica un archivo medido, o suma una variable de
+ * entorno, no se cae en la cola por un número que otro pedido ya movió.
  */
 const fs = require('fs');
 const path = require('path');
@@ -369,6 +371,15 @@ function comparar(medida, base) {
   });
 }
 
+/**
+ * Si una fila de `comparar` da rojo en la prueba del repo: un número con meta que sube, o uno que no se pudo medir o no
+ * tiene base. Un número que baja y uno sin meta que sube sólo avisan (`avisosDeBase`).
+ */
+function frena(f) {
+  if (f.estado === 'subio') return !f.sinMeta;
+  return f.estado === 'noMedido' || f.estado === 'sinBase';
+}
+
 const conSigno = (n) => (n > 0 ? `+${n}` : String(n));
 
 /** El renglón de una fila de `comparar`, para la prueba y para quien lee. */
@@ -376,8 +387,10 @@ function mensajeDe(f) {
   const sinMeta = f.sinMeta ? ' (sin meta)' : '';
   switch (f.estado) {
     case 'igual': return `${f.ficha}: ${f.valor}, igual a la base${sinMeta}`;
-    case 'subio': return `${f.ficha} subió: mide ${f.valor} y la base es ${f.base} (${conSigno(f.diferencia)})${sinMeta}. La base sólo baja: sacá el bloque a otro archivo, o subí la base a mano en ${BASE} y decilo en el pedido`;
-    case 'bajo': return `${f.ficha} bajó: mide ${f.valor} y la base es ${f.base} (${conSigno(f.diferencia)})${sinMeta}. Bajá la base en el mismo pedido: en ${BASE}, "${f.ficha}": { "base": ${f.valor}, … }`;
+    case 'subio': return f.sinMeta
+      ? `${f.ficha} subió: mide ${f.valor} y la base es ${f.base} (${conSigno(f.diferencia)})${sinMeta}. No frena hasta que tenga meta; subí la base en ${BASE} cuando quieras dejarlo anotado: "${f.ficha}": { "base": ${f.valor}, … }`
+      : `${f.ficha} subió: mide ${f.valor} y la base es ${f.base} (${conSigno(f.diferencia)})${sinMeta}. La base sólo baja: sacá el bloque a otro archivo, o subí la base a mano en ${BASE} y decilo en el pedido`;
+    case 'bajo': return `${f.ficha} bajó: mide ${f.valor} y la base es ${f.base} (${conSigno(f.diferencia)})${sinMeta}. No frena; para dejar fijada la mejora, bajá la base en ${BASE}: "${f.ficha}": { "base": ${f.valor}, … }`;
     case 'noMedido': return `${f.ficha}: no medido: ${f.motivo}`;
     case 'noComparado': return `${f.ficha}: no comparado: ${f.motivo}`;
     default: return `${f.ficha}: falta en ${BASE}; escribí "${f.ficha}": { "base": ${f.valor}, "meta": … }`;
@@ -391,6 +404,17 @@ function git(root, args) {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: sinGitDelPadre(), windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
 }
 const primerRenglon = (e) => String((e && (e.stderr || e.message)) || e).trim().split('\n')[0];
+
+/**
+ * Los avisos de la línea de base que no frenan: un número que bajó (con el número que hay que escribir) y uno sin meta
+ * que subió. Sin base que leer no avisa nada acá: lo que rompe la base lo dice la prueba del repo.
+ */
+function avisosDeBase(medida, base) {
+  if (!base) return [];
+  return comparar(medida, base)
+    .filter((f) => (f.estado === 'bajo' || f.estado === 'subio') && !frena(f))
+    .map((f) => `${AVISO}${mensajeDe(f)}`);
+}
 
 /** Los renglones de aviso del rango `<base>...<punta>` en `root` (sin el prefijo de la CI). */
 function avisosDe(root, rango) {
@@ -409,12 +433,14 @@ function avisosDe(root, rango) {
     if (ficha && !nombra(ficha)) out.push(`${AVISO}${archivo} (${ficha}): ${REGLA}`);
   }
 
+  const medida = medir(root);
+  let metas = {};
+  let sinBase = null;
+  try { metas = leerBase(root).medidas; } catch (e) { sinBase = e.message; }
+  out.push(...avisosDeBase(medida, sinBase ? null : { medidas: metas }));
+
   const cierra = closesOf(mensajes).filter((f) => FICHAS.includes(f));
   if (cierra.length) {
-    const medida = medir(root);
-    let metas = {};
-    let sinBase = null;
-    try { metas = leerBase(root).medidas; } catch (e) { sinBase = e.message; }
     for (const ficha of cierra) {
       const m = medida[ficha];
       const b = metas[ficha];
@@ -478,4 +504,4 @@ if (require.main === module) {
   process.exitCode = r.codigo;
 }
 
-module.exports = { medir, leerBase, comparar, mensajeDe, avisosDe, lexico, bloquesDe, entornoDe, archivosMedidos, FICHAS, LISTA_T1440, BASE };
+module.exports = { medir, leerBase, comparar, frena, mensajeDe, avisosDeBase, avisosDe, lexico, bloquesDe, entornoDe, archivosMedidos, FICHAS, LISTA_T1440, BASE };
