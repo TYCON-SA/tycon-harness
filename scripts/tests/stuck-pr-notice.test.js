@@ -68,7 +68,19 @@ function mundo(prs, teamRepos) {
   fs.writeFileSync(path.join(stateDir(home), 'main-security-alerts.json'), JSON.stringify({ at: new Date().toISOString(), lecturas: {} }));
   const w = { tree, home, fix, az, ghState, cwd: repoGit(HARNESS_URL) };
   ponerPedidos(w, prs);
+  sinFondo(w);
   return w;
+}
+
+// La lectura de fondo del aviso (`--refresh`) es un proceso aparte que sigue vivo cuando el archivo termina y borra su
+// carpeta temporal: si escribe su foto después, vuelve a crear la casa del laboratorio adentro y deja un resto. Por eso
+// cada mundo tiene una lectura «en curso» que no vence (el candado que el aviso respeta) y el aviso no lanza ninguna.
+// Lo que dice el aviso no cambia: con una lectura en curso dice igual «sigue midiendo de fondo». La prueba que mira la
+// lectura de fondo de verdad saca el candado y espera a que termine; las que la corren a mano lo vuelven a poner.
+const candadoArchivo = (w) => path.join(stateDir(w.home), 'stuck-prs-refresh.lock');
+function sinFondo(w) {
+  fs.mkdirSync(stateDir(w.home), { recursive: true });
+  fs.writeFileSync(candadoArchivo(w), JSON.stringify({ at: '2999-01-01T00:00:00.000Z' }));
 }
 function ponerPedidos(w, prs) { fs.writeFileSync(path.join(w.fix, 'prs-0.json'), JSON.stringify({ count: prs.length, value: prs })); }
 const estadoArchivo = (w) => path.join(stateDir(w.home), 'stuck-prs.json');
@@ -417,6 +429,7 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   // un az que tarda 6 s: el arranque corta a los 5 y lo dice; la lectura sigue de fondo y deja la foto para el próximo
   const w = mundo([pr(7, { mergeStatus: 'conflicts' })]);
   escribirEstado(w, { [clave(7)]: { estado: 'conflict', punta: '7'.padStart(40, 'a'), vistoDesde: HACE_61() } });
+  fs.rmSync(candadoArchivo(w));
   const lento = path.join(tmp('spn-azlento-'), 'az');
   fs.writeFileSync(lento, `#!/bin/sh\nsleep 6\nexec "${w.az}" "$@"\n`);
   fs.chmodSync(lento, 0o755);
@@ -428,10 +441,19 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   const limite = Date.now() + 25000;
   while (!fs.existsSync(fotoArchivo(w)) && Date.now() < limite) await new Promise((ok) => setTimeout(ok, 200));
   assert.ok(fs.existsSync(fotoArchivo(w)), 'la lectura de fondo dejó la foto');
+  // después de la foto la lectura de fondo sigue (los pedidos propios, las alertas, las constancias), y cada llamada al az
+  // lento tarda 6 s: desde acá el az contesta enseguida. Lo último que hace es soltar el candado: sin él terminó, y no
+  // escribe nada más en la casa
+  fs.writeFileSync(lento, `#!/bin/sh\nexec "${w.az}" "$@"\n`);
+  const fin = Date.now() + 60000;
+  while (fs.existsSync(candadoArchivo(w)) && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 200));
+  assert.ok(!fs.existsSync(candadoArchivo(w)), 'la lectura de fondo terminó');
+  sinFondo(w);
   const s = correr(w, extra);
   assert.strictEqual(s.rc, 0, s.err);
   assert.match(s.out, /pedido 7 \(harness-maintainers\) en choque hace 1 h/, s.out);
-  assert.doesNotMatch(s.out, /no medido/, s.out);
+  // los pedidos salen de la foto; las reglas de la rama no tienen repo de juguete y dicen «no medido» en su renglón
+  assert.doesNotMatch(s.out, /pedidos trabados: no medido/, s.out);
 });
 
 test('Notice_SlowRead_UsesOldPhotoWithItsAge', () => {
@@ -555,6 +577,7 @@ test('GreenIdle_CoordinatorReadsThePhoto — la coordinadora lo ve de la foto, s
   const lecturas = { 'acme/harness': { ok: true, value: [verde(882)] }, ...Object.fromEntries(repos.slice(1).map((k) => [k, { ok: true, value: [] }])) };
   fs.writeFileSync(path.join(dir, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(ahora - 60000).toISOString(), repos, lecturas }));
   fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(ahora - 15 * 60000).toISOString() } }));
+  fs.rmSync(candadoArchivo(w));
   const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora });
   assert.strictEqual(r.problem, null);
   assert.strictEqual(r.lines.length, 1, r.lines.join('\n'));
@@ -562,10 +585,7 @@ test('GreenIdle_CoordinatorReadsThePhoto — la coordinadora lo ve de la foto, s
   assert.ok(!fs.existsSync(path.join(dir, 'stuck-prs-refresh.lock')), 'con la foto vigente no lanza la lectura de fondo');
   // sin foto, nada que decir; la lectura de fondo no se lanza con una ya en curso (el candado), y nunca con la casa real
   const w2 = mundo([]);
-  const dir2 = stateDir(w2.home);
-  fs.mkdirSync(dir2, { recursive: true });
-  const candado = path.join(dir2, 'stuck-prs-refresh.lock');
-  fs.writeFileSync(candado, JSON.stringify({ at: new Date().toISOString() }));
+  const candado = candadoArchivo(w2);
   const antes = fs.readFileSync(candado, 'utf8');
   const sinFoto = SPN().coordinatorLines({ home: w2.home, tree: w2.tree, now: ahora });
   assert.deepStrictEqual(sinFoto.lines, []);
@@ -607,7 +627,7 @@ function fotoDeLaCoordinadora(w, lecturas, minutos, ahora) {
   // los privados que la prueba no nombra, leídos y sin pedidos: uno sin leer se diría como problema
   const todas = { ...Object.fromEntries(repos.map((k) => [k, { ok: true, value: [] }])), ...lecturas };
   fs.writeFileSync(path.join(dir, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(ahora - minutos * 60000).toISOString(), repos, lecturas: todas }));
-  fs.writeFileSync(path.join(dir, 'stuck-prs-refresh.lock'), JSON.stringify({ at: new Date().toISOString() }));
+  sinFondo(w);
   return dir;
 }
 
@@ -1012,6 +1032,7 @@ function refrescarYa(w) {
   const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TYCON_REPOS_ROOT: clon().repos };
   const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }
 const ghEstado = (w) => JSON.parse(fs.readFileSync(w.ghState, 'utf8'));
@@ -1280,7 +1301,9 @@ function refrescarAhora(w, extra = {}) {
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
     TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...extra,
   };
-  return spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  sinFondo(w);
+  return r;
 }
 
 /** Un mundo con dos pedidos caídos de la cola por la CI combinada, con la misma punta, y las corridas de la cola. */
@@ -1405,6 +1428,7 @@ function ponerAlertas(w, alertas, fail) {
 }
 function refrescar(w) {
   const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env: entorno(w), encoding: 'utf8', timeout: 30000 });
+  sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }
 
