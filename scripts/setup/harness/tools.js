@@ -360,7 +360,11 @@ function throughLink(dir, home, env) {
     const H = require('./tycon-home.js');
     const link = H.ownPathsOf({ home, env }).harness;
     if (!H.isLink(link)) return dir;
-    const rel = path.relative(fs.realpathSync(link), fs.realpathSync(dir));
+    // en Mac la ruta real se pide al sistema: `realpathSync` deja las mayúsculas como se escribieron y, por la carpeta
+    // del clon en otra caja, el relativo posix (letra por letra) diría «afuera del enlace». En Windows el relativo no
+    // mira las mayúsculas, y la forma del sistema cambia una unidad de red por su ruta UNC: queda la de JS
+    const real = process.platform === 'win32' ? fs.realpathSync : fs.realpathSync.native;
+    const rel = path.relative(real(link), real(dir));
     return rel.startsWith('..') || path.isAbsolute(rel) ? dir : path.join(link, rel);
   } catch (_) { return dir; }
 }

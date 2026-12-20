@@ -79,12 +79,10 @@ function handle(hookInput) {
     return null;
   }
 
-  // Walk-up: si el usuario abrió timer en monorepo root y está editando subproject,
-  // el lookup directo `active[cwd]` falla. findActiveEntryForCwd sube por parents.
-  // El match está scopeado a ESTA sesión: si otra sesión tiene timer activo en el
-  // mismo cwd pero esta sesión no, igual emitimos el reminder — el trabajo de esta
-  // sesión necesita su propio timer (multi-sesión).
-  const found = lib.findActiveEntryForCwd(active, cwd, sessionId);
+  // Por la sesión primero: si ESTA sesión tiene un registro abierto, aunque sea de otra carpeta (el de un worktree
+  // mientras escribe en una carpeta temporal), el trabajo está registrado. Si otra sesión tiene timer activo en el
+  // mismo cwd pero esta sesión no, igual emitimos el reminder — el trabajo de esta sesión necesita su propio timer.
+  const found = lib.findSessionEntry(active, cwd, sessionId);
   if (found) {
     // Timer activo de esta sesión (en este cwd o algún parent), todo OK. Exit silent.
     return null;

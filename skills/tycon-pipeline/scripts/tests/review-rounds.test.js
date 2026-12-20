@@ -857,3 +857,168 @@ test('Regresion_ExtraRound_ForSession_SiblingCodeRelativeStoryGoneFiles @story-8
   assert.doesNotMatch(ctx, /OTRA/, 'no la historia de la carpeta de la coordinadora');
   assert.deepEqual(lab.servidas(), [1, 2, 3]);
 });
+
+// ── La firma de la vuelta extra es de la sesión para la que se pidió (T-1709) ────────────────────────────────────────
+//
+// Dos tandas de una historia corren a la vez, cada una con su sesión, su copia de trabajo y su marcador, y con el mismo
+// número de vuelta. La firma de una no le sirve a la otra, y las dos pueden tener la suya.
+
+const OTRA = 'test-rounds-b';
+/** Otra tanda de la misma historia: otra sesión, con su copia del repo y su marcador, en la misma HOME. */
+function otraTanda(lab, { sid = OTRA, marcador = {} } = {}) {
+  const repo = path.join(tmp('rr-tanda-'), 'repo');
+  fs.cpSync(lab.repo, repo, { recursive: true });
+  const story = path.join(repo, 'story.md');
+  const markerFile = path.join(lab.state, 'active', `${sid}.json`);
+  fs.writeFileSync(markerFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(lab.markerFile, 'utf8')), storyPath: story, repoPath: repo, sessionId: sid, ...marcador }));
+  const env = { ...lab.env, CLAUDE_CODE_SESSION_ID: sid };
+  const b = { ...lab, repo, story, markerFile, env, run: path.join(repo, '.advisors', 'pipeline-runs', RUN) };
+  b.reloop = (iter, extra = [], { ventana = false } = {}) => spawnSync(process.execPath,
+    [PIPELINE, 'smart-reloop', '--iter', String(iter), '--repo', repo, '--story', story, '--files', 'src/a.js', ...extra],
+    { encoding: 'utf8', env: ventana ? conVentana(env) : env });
+  b.cmd = (bin, args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8', cwd: repo, env });
+  return b;
+}
+const conNota = (lab) => { const n = lab.cmd(MARKER, ['rethink', '--iter', '3', ...NOTA, '--repo', lab.repo, '--story', lab.story]); assert.equal(n.status, 0, n.stderr); };
+const alTope = () => laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
+/** Una vuelta 3 ya firmada, escrita en el registro como la deja el guion: sin correr de nuevo toda la firma. */
+const yaFirmada = (lab, extra) => fs.appendFileSync(path.join(lab.state, 'gates.log'),
+  // stable-data: va después del arranque de la corrida, que se anota con el reloj real
+  [{ name: 'extra-round-signed', via: 'delegacion', sesion: COORD, destino: SID }, { name: 'extra-round', via: 'delegacion', por: COORD, ...extra }]
+    .map((x) => `${JSON.stringify({ ts: new Date().toISOString(), story: '9.8', iter: 3, status: 'ok', ...x })}\n`).join(''));
+const firmadas = (lab) => gates(lab).filter((g) => g.name === 'extra-round').map((g) => [g.iter, g.destino]);
+
+// 🔴 Falla con: la vuelta extra buscada sólo por historia y número. La firma de una sesión sirve el set de la otra.
+test('VueltaExtra_LaFirmaDeUnaSesion_NoAutorizaALaOtra @T-1709', () => {
+  const a = alTope();
+  const b = otraTanda(a);
+  assert.equal(a.reloop(3).status, 3, 'el aviso del tope');
+  conNota(a);
+  assert.equal(a.reloop(3, ['--extra-round'], {}, { ventana: true }).status, 0);
+  // la otra tanda pide la misma vuelta: frena al tope, sin servir nada
+  conNota(b);
+  const sinFirma = b.reloop(3);
+  assert.equal(sinFirma.status, 3, sinFirma.stdout + sinFirma.stderr);
+  assert.match(sinFirma.stderr, /Llegaste al tope de 2 vueltas/);
+  assert.deepEqual(firmadas(a), [[3, SID]]);
+  // el conteo de revisores también le dice que está al tope, y no que pida el set
+  assert.match(b.cmd(PIPELINE, ['check-count', '--repo', b.repo, '--story', b.story]).stderr, /llegó al tope de 2 vueltas/);
+  // y puede tener la suya, del mismo número
+  const suya = b.reloop(3, ['--extra-round'], { ventana: true });
+  assert.equal(suya.status, 0, suya.stderr);
+  assert.deepEqual(firmadas(a), [[3, SID], [3, OTRA]]);
+  // la primera repite su pedido sin otra firma, también después de la firma de la otra
+  const repetida = a.reloop(3);
+  assert.equal(repetida.status, 0, repetida.stderr);
+  assert.equal(firmadas(a).length, 2);
+});
+
+// 🔴 Falla con: la coordinadora que no puede dejar la firma de la segunda tanda («ya está autorizada», salida 3).
+test('VueltaExtra_ForSession_LaCoordinadoraFirmaLaDeCadaTanda @T-1709', () => {
+  const a = alTope();
+  const b = otraTanda(a);
+  yaFirmada(a, { destino: SID });
+  assert.equal(b.reloop(3).status, 3, 'el aviso del tope de la segunda tanda');
+  conNota(b);
+  const rb = vueltaParaOtra(b, 3, ['--extra-round', '--for-session', OTRA]);
+  assert.equal(rb.status, 0, rb.stderr);
+  assert.deepEqual(firmadas(a), [[3, SID], [3, OTRA]]);
+});
+
+// 🔴 Falla con: la firma atada a un solo id. La corrida que la coordinadora relanza con otro id pediría otra firma.
+test('VueltaExtra_LaSesionRelanzada_SigueConSuFirma @T-1709', () => {
+  const a = alTope();
+  conNota(a);
+  yaFirmada(a, { destino: SID });
+  const r = otraTanda(a, { sid: 'test-rounds-relanzada', marcador: { adoptedFrom: SID } }).reloop(3);
+  assert.equal(r.status, 0, r.stderr);
+  // las otras formas en que el marcador dice por qué sesiones pasó
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  for (const marcador of [{ sesiones: [{ id: SID }] }, { restoredFrom: SID }, { adoptedFrom: 'ses-del-medio', sesionesAnteriores: [SID] }]) {
+    assert.equal(rr.extras({ stateDir: a.state, story: '9.8', ...rr.deLaCorrida(marcador, 'ses-nueva') }).length, 1, JSON.stringify(marcador));
+  }
+});
+
+// 🔴 Falla con: una firma de antes de este cambio (sin `destino`) que deja de valer para la corrida que la pidió, o que
+// sigue valiendo para la otra.
+test('VueltaExtra_FirmaDeAntes_ValeParaLaSesionQueLaPidio @T-1709', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const stateDir = tmp('rr-antes-');
+  const escribir = (...l) => fs.writeFileSync(path.join(stateDir, 'gates.log'), l.map((x) => `${JSON.stringify({ story: '9.8', status: 'ok', ...x })}\n`).join(''));
+  const vale = (iter, sesion, desde = null) => rr.extras({ stateDir, story: '9.8', sesiones: [sesion], desde }).some((e) => e.iter === iter);
+  // la sesión sale del renglón de la firma, que se escribe justo antes
+  escribir({ ts: '2026-12-19T13:41:14.660Z', iter: 5, name: 'extra-round-signed', via: 'delegacion', sesion: 'coord', destino: 'a' },
+    { ts: '2026-12-19T13:41:14.723Z', iter: 5, name: 'extra-round', via: 'delegacion', por: 'coord' });
+  assert.deepEqual([vale(5, 'a'), vale(5, 'b'), vale(5, 'coord')], [true, false, false]);
+  // la primera vuelta extra, sin firma, no dice de quién es: vale para una corrida que ya estaba abierta
+  escribir({ ts: '2026-12-19T10:49:25.185Z', iter: 4, name: 'extra-round', via: 'primera-sin-firma' });
+  assert.deepEqual([vale(4, 'a', '2026-12-18T00:00:00.000Z'), vale(4, 'b', '2026-12-19T20:00:00.000Z')], [true, false]);
+  // sin la hora de arranque de la corrida no se sabe si es suya: no la autoriza, y la primera vuelta extra ya no es gratis
+  assert.equal(rr.extras({ stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8' }, 'a') }).length, 0);
+  assert.equal(rr.primeraExtraDeLaCorrida({ stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8' }, 'a') }), false);
+  // lo anotado sin sesión, en una corrida sin hora de arranque, no es suyo
+  escribir({ ts: '2026-12-19T13:41:14.723Z', iter: 5, name: 'extra-round', via: 'terminal', destino: '_nosession' });
+  assert.deepEqual(rr.deLaCorrida(null, '_nosession').sesiones, []);
+  assert.equal(rr.extras({ stateDir, story: '9.8', ...rr.deLaCorrida(null, '_nosession') }).length, 0);
+});
+
+// 🔴 Falla con: lo demás del tope leído por historia. La vuelta de main o el aviso de una tanda contaban para la otra, y
+// la primera vuelta extra de una gastaba la de la otra.
+test('Tope_LoDeUnaTanda_NoCuentaParaLaOtra @T-1709', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const stateDir = tmp('rr-tandas-');
+  const desde = '2026-12-19T00:00:00.000Z';
+  const l = (x) => `${JSON.stringify({ ts: '2026-12-19T10:00:00.000Z', story: '9.8', destino: 'a', ...x })}\n`;
+  fs.writeFileSync(path.join(stateDir, 'gates.log'), l({ iter: 4, name: 'extra-round', status: 'ok' }) + l({ iter: 3, name: 'main-merge-round', status: 'ok' })
+    + l({ iter: 5, name: 'review-cap-shown', status: 'blocked' }));
+  const de = (s) => { const o = { stateDir, story: '9.8', sesiones: [s], desde }; return [rr.primeraExtraDeLaCorrida(o), rr.vueltasDeMain(o), !!rr.avisoDelTope({ ...o, iter: 5 })]; };
+  assert.deepEqual(de('a'), [false, [3], true]);
+  assert.deepEqual(de('b'), [true, [], false]);
+});
+
+// 🔴 Falla con: una corrida que corre sin sesión y no ve lo que anota (todo va como «sin sesión»). Cada vuelta pasado el
+// tope salía como la primera, sin firma, y el aviso del tope no se encontraba, así que la vuelta extra no se podía firmar.
+// Pasa igual con un marcador que heredó una sesión real (restaurado o adoptado) y un proceso sin sesión.
+test('Tope_CorridaSinSesion_LaSegundaVueltaExtraPideFirma @T-1709', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const stateDir = tmp('rr-sin-sesion-');
+  const desde = '2026-12-19T00:00:00.000Z';
+  const l = (x) => `${JSON.stringify({ story: '9.8', destino: '_nosession', ...x })}\n`;
+  fs.writeFileSync(path.join(stateDir, 'gates.log'), l({ ts: '2026-12-19T10:00:00.000Z', iter: 4, name: 'extra-round', status: 'ok', via: 'primera-sin-firma' })
+    + l({ ts: '2026-12-19T10:05:00.000Z', iter: 3, name: 'main-merge-round', status: 'ok' })
+    + l({ ts: '2026-12-19T10:10:00.000Z', iter: 5, name: 'review-cap-shown', status: 'blocked' })
+    // de una corrida anterior de la misma historia: no cuenta para esta
+    + l({ ts: '2026-12-18T10:00:00.000Z', iter: 6, name: 'extra-round', status: 'ok' })
+    // firmada para otra tanda, con su sesión: no autoriza a esta
+    + l({ ts: '2026-12-19T10:20:00.000Z', iter: 7, name: 'extra-round', status: 'ok', destino: 'otra' }));
+  for (const marker of [{ startedAt: desde }, { startedAt: desde, restoredFrom: 'heredada' }]) {
+    const o = { stateDir, story: '9.8', ...rr.deLaCorrida(marker, '_nosession') };
+    assert.equal(rr.primeraExtraDeLaCorrida(o), false, 'la segunda vuelta extra pide firma');
+    assert.deepEqual(rr.vueltasDeMain(o), [3]);
+    assert.ok(rr.avisoDelTope({ ...o, iter: 5 }), 'el aviso del tope de esta corrida se encuentra');
+    assert.deepEqual(rr.extras(o).map((g) => g.iter), [4], 'ni la de la corrida anterior ni la de otra tanda');
+  }
+});
+
+// 🔴 Falla con: una corrida viva, con su firma anotada antes de este cambio, que al instalarse pide otra y queda trabada.
+test('VueltaExtra_CorridaVivaConFirmaDeAntes_SigueSinPedirOtra @T-1709', () => {
+  const a = alTope();
+  conNota(a);
+  yaFirmada(a, {});
+  const r = a.reloop(3);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+// 🔴 Falla con: la vuelta extra firmada para una tanda que da por contestada la cuarta vuelta del plan de la otra.
+test('CuartaVueltaDelPlan_LaFirmaDeOtraTanda_NoLaContesta @T-1709', () => {
+  const PR = require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
+  const estado = tmp('rr-plan-');
+  const marker = { storyId: '9.8', storyPath: '/r/story-9-8.md', startedAt: '2026-12-19T00:00:00.000Z' };
+  const falta = (destino, extra = {}) => PR.cuartaVuelta({ estado, destino, marker: { ...marker, ...extra } }).falta;
+  const lanzada = { name: 'plan-review-launch', status: 'ok', story: '9.8', historia: 'story-9-8.md' };
+  const escribir = (...l) => fs.writeFileSync(path.join(estado, 'gates.log'), l.map((x) => `${JSON.stringify({ ts: '2026-12-19T10:00:00.000Z', ...x })}\n`).join(''));
+  escribir(lanzada, lanzada, lanzada);
+  assert.equal(falta('a'), true, 'van tres vueltas: la cuarta la decide una persona');
+  escribir(lanzada, lanzada, lanzada, { name: 'extra-round-signed', status: 'ok', story: '9.8', via: 'click', sesion: 'a', destino: 'a' });
+  assert.deepEqual([falta('a'), falta('b'), falta('a2', { adoptedFrom: 'a' })], [false, true, false]);
+});

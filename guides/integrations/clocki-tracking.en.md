@@ -109,7 +109,12 @@ scripts/
 `<estado>` (the state folder) is the `clocki/` folder of the harness's loose records: `~/.tycon/state/clocki/` on a
 machine where the harness has its own home, `~/.claude/clocki/` otherwise. The applier's move takes it to the state
 folder and leaves a link in the old place (on Windows, a directory junction), so whatever names the old path keeps
-working.
+working. If the new folder already existed, the move joins them: what is missing goes to the new one, what is in both
+is not overwritten (the old copy is set aside in `clocki.sin-juntar`, next to the old place) and nothing is deleted. That
+leaves a single place for open entries.
+
+The notices look up the open entry by session first and by folder second: a session that opened it with a worktree's
+folder and writes somewhere else still counts as tracked. Another session's entry never counts.
 
 ```
 active.json                           # timers activos por cwd

@@ -418,16 +418,34 @@ function update(opts) {
   return 0;
 }
 
+/**
+ * La imagen con la que corre `parse --docker`: la pedida, si está en la máquina; si no, la que está con su misma huella
+ * bajada de otra fuente (cuando public.ecr.aws niega, el workflow la baja de mirror.gcr.io o de Docker Hub: T-1782). La
+ * huella es el contenido de la imagen: con la misma, es la misma imagen, se llame como se llame. Sin huella en el nombre
+ * pedido, o sin ninguna con esa huella, la pedida tal cual: docker dice entonces que no está, y el paso es «no medido».
+ */
+function localImage(ref) {
+  const huella = (String(ref).match(/@(sha256:[0-9a-f]{64})$/) || [])[1];
+  if (!huella) return ref;
+  if (launch('docker', ['image', 'inspect', '--format', '{{.Id}}', ref], SHORT_CAP_MS).status === 0) return ref;
+  const r = launch('docker', ['images', '--digests', '--format', '{{.Repository}}@{{.Digest}}'], SHORT_CAP_MS);
+  if (r.error || r.status !== 0) return ref;
+  const otra = String(r.stdout || '').split('\n').map((l) => l.trim()).find((l) => !l.startsWith('<none>@') && l.endsWith(`@${huella}`));
+  return otra || ref;
+}
+
 /** `bash -n` con el bash 3.2 de verdad: el de una imagen de contenedor o uno de la máquina. */
 function parse(opts) {
   const { root } = opts;
   const files = trackedInScope(root);
+  const image = opts.docker ? localImage(opts.docker) : null;
+  if (image && image !== opts.docker) console.log(`bash 3.2 de ${image}: la misma huella que ${opts.docker}, bajada de otra fuente`);
   // el intérprete recibe los nombres y dice cuáles no parsean; la versión va primero, para que se vea cuál corrió. Cada
   // archivo lo lee el mismo intérprete (`$BASH`), no el primer bash del PATH, y la ruta no se escribe adentro del guion
   const script = 'echo "bash ${BASH_VERSION}"; case "${BASH_VERSION}" in 3.2.*) ;; *) echo "no es bash 3.2" >&2; exit 3 ;; esac; rc=0; for f in "$@"; do "$BASH" -n "$f" 2>&1 || { echo "✖ $f"; rc=1; }; done; exit $rc';
   let cmd;
   let args;
-  if (opts.docker) { cmd = 'docker'; args = ['run', '--rm', '--pull', 'never', '--network', 'none', '-v', `${root}:/w:ro`, '-w', '/w', opts.docker, 'bash', '-c', script, '_', ...files]; }
+  if (opts.docker) { cmd = 'docker'; args = ['run', '--rm', '--pull', 'never', '--network', 'none', '-v', `${root}:/w:ro`, '-w', '/w', image, 'bash', '-c', script, '_', ...files]; }
   else if (opts.bash) { cmd = opts.bash; args = ['-c', script, '_', ...files.map((f) => path.join(root, f))]; }
   else throw new NotMeasured('parse pide --docker <imagen> o --bash <ruta>');
   const r = launch(cmd, args, LONG_CAP_MS, { cwd: root, killSignal: 'SIGKILL' });
@@ -480,4 +498,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { inScope, isControl, codeOf, bash4Findings, tolerateFindings, countsOf, compare, carryRenames, NOT_MEASURED, NO_TOOL };
+module.exports = { inScope, isControl, codeOf, bash4Findings, tolerateFindings, countsOf, compare, carryRenames, localImage, NOT_MEASURED, NO_TOOL };

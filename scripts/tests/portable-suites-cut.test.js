@@ -61,6 +61,9 @@ function juguete(cuerpo) {
   const root = tmp('portable-suites-cut-');
   fs.mkdirSync(path.join(root, 'scripts', 'tests'), { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
+  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [
     { raiz: 'arnes', ruta: 'tests/duerme.test.sh', requiere: [] },
   ], semanales: [] }));

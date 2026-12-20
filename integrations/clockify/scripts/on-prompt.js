@@ -20,7 +20,7 @@ const {
   emitReminder,
   mcpTool,
   parseHookInput,
-  findActiveEntryForCwd,
+  findSessionEntry,
   flattenActive,
   touchHeartbeat,
   sessionFilePath,
@@ -139,7 +139,7 @@ la carpeta del estado lo para. Cada sesión tiene su archivo; el comando toca s�
   }
 
   // Timer activo de ESTA sesión (walk-up por parents + scope por sessionId).
-  const found = findActiveEntryForCwd(active, cwd, sessionId);
+  const found = findSessionEntry(active, cwd, sessionId);
   const activeForCwd = found ? found.entry : null;
 
   // 2. STOP-DETECTION — si HAY timer activo de esta sesión y el prompt
@@ -169,7 +169,7 @@ Los pasos, en la skill clocki («Flujo de stop» y «Regla atómica close+open»
 
       if (!referencesCurrentDesc) {
         emitReminder(`clocki: el prompt parece una tarea nueva ("${matchedIntentMidTask}") y esta sesión tiene abierto "${activeForCwd.description}" (entryId ${activeForCwd.entryId}).
-Preguntá si es la misma tarea u otra tarea. Si es otra: cerrá este y abrí el nuevo en el mismo paso, sin hueco, y actualizá la key ["${found.matchedKey}"] de ${sessionFile}. Si es la misma, o era sólo una pregunta, seguí.
+Preguntá si es la misma tarea u otra tarea. Si es otra: cerrá este y abrí el nuevo en el mismo paso, sin hueco, y anotalo con node "${STATE_JS}" close --cwd "${found.matchedKey}" y open --entry <id nuevo>. Si es la misma, o era sólo una pregunta, seguí.
 Los pasos, en la skill clocki («Regla atómica close+open»).`);
         process.exit(0);
       }
@@ -190,7 +190,7 @@ Los pasos, en la skill clocki («Regla atómica close+open»).`);
   emitReminder(`clocki: el prompt parece trabajo ("${matchedKeyword}") y esta sesión no tiene timer en ${cwd}. Si de verdad arranca trabajo:
 - Preguntá antes de abrir: «Detecté trabajo: <descripción corta>. ¿Abro timer en el proyecto <proyecto>?» (el proyecto, de ${CACHE_PATH} o de la lista de Clockify). Sin un sí, no se abre.
 - Con el sí: create-clockify-time-entry con start en hora local, sin Z ni offset (\`date "+%Y-%m-%dT%H:%M:%S"\`, nunca UTC), y end igual al inicio.
-- Guardá la entry en ${sessionFile}, bajo la key ["${cwd}"] (entryId, workspaceId, projectId, description, startedAt, lastActivity, source="hook-intent"); es el archivo de esta sesión, no toques los de otras.
+- Anotala con node "${STATE_JS}" open --entry <id que devolvió> --workspace <su workspaceId> --project <su projectId> --description "<qué hacés>" --source hook-intent. Es el único lugar del registro: a mano, ni en ${sessionFile} ni en otra carpeta.
 Si era una pregunta o una charla, ignoralo. Los pasos, en la skill clocki («Flujo de start»).`);
 
   process.exit(0);

@@ -344,6 +344,8 @@ function flattenActive(active) {
  *
  * Opera sobre la vista unificada de `readActive()`. El match está scopeado al
  * `sessionId` — si otra sesión tiene un timer en el mismo cwd, NO se devuelve.
+ * Es la búsqueda de la actividad (touch-activity.js): sólo lo hecho en la carpeta del
+ * timer le suma actividad. Para saber si la sesión tiene un registro abierto, findSessionEntry.
  *
  * Retorna `{ matchedKey, sessionId, entry }` o `null`.
  */
@@ -361,6 +363,26 @@ function findActiveEntryForCwd(active, cwd, sessionId) {
     current = normalizeCwd(parent);
   }
   return null;
+}
+
+/**
+ * El registro abierto de UNA sesión, buscado por la sesión primero y por la carpeta después: lo usan los avisos («no hay
+ * registro abierto», «ya hay uno», el cierre). Una sesión con un registro abierto está registrando su trabajo, toque la
+ * carpeta que toque: el registro queda guardado con la carpeta donde se abrió (la de un worktree), y la sesión puede
+ * seguir con otra carpeta de trabajo o escribir en una temporal. Entre los registros de la sesión gana el de `cwd` o el
+ * de una carpeta madre; si ninguno es de esa carpeta, el de la actividad más reciente. Un registro de otra sesión nunca
+ * cuenta, aunque sea de la misma carpeta.
+ *
+ * Retorna `{ matchedKey, sessionId, entry }` o `null`.
+ */
+function findSessionEntry(active, cwd, sessionId) {
+  if (!active || !sessionId) return null;
+  const propios = flattenActive(active).filter((x) => x.sessionId === sessionId);
+  if (propios.length === 0) return null;
+  const porCarpeta = cwd ? findActiveEntryForCwd(active, cwd, sessionId) : null;
+  if (porCarpeta) return porCarpeta;
+  const reciente = propios.reduce((x, y) => (String(y.entry.lastActivity || '') > String(x.entry.lastActivity || '') ? y : x));
+  return { matchedKey: reciente.cwd, sessionId, entry: reciente.entry };
 }
 
 function readSettings() {
@@ -485,6 +507,7 @@ module.exports = {
   mcpServer,
   mcpTool,
   findActiveEntryForCwd,
+  findSessionEntry,
   getSessionEntry,
   flattenActive,
   ensureHeartbeatDir,
