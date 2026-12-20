@@ -8,6 +8,7 @@
       "scripts/lib/owner-approvals.js": 10,
       "scripts/lib/owner-window.js": 11,
       "scripts/lib/signature-list.js": 4,
+      "skills/tycon-pipeline/scripts/lib/adhoc-base.js": 1,
       "skills/tycon-pipeline/scripts/lib/adhoc-list.js": 12,
       "skills/tycon-pipeline/scripts/lib/bash-gate-archives.js": 1,
       "skills/tycon-pipeline/scripts/lib/bash-gate-cd-parts.js": 1,
