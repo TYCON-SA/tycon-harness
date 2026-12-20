@@ -22,7 +22,7 @@
  * Correr: node --test skills/tycon-pipeline/scripts/tests/risk-by-content.test.js
  */
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -56,7 +56,16 @@ const RP_DEL_SI = (() => {
 })();
 const regla = RP_DEL_SI.riesgoDeArchivos;
 
-const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `rbc-${p}`));
+// lo que la suite crea en la carpeta temporal se borra al terminar: la lista de lo que dejan las suites sólo baja
+const creadas = [];
+const tmp = (p) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `rbc-${p}`));
+  creadas.push(d);
+  return d;
+};
+after(() => {
+  for (const d of creadas) fs.rmSync(d, { recursive: true, force: true });
+});
 const sinGitDelEntorno = () => { const e = { ...process.env }; for (const k of Object.keys(e)) if (/^GIT_/.test(k)) delete e[k]; return e; };
 const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env: sinGitDelEntorno() });
 function escribir(d, rel, texto) {
@@ -161,6 +170,11 @@ test('T11 RiesgoPorContenido_Sombra_NoDemoraYDecideLaLista @story-10.36 @ac-9', 
   assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, NODE_TEST_CONTEXT: 'child' }).si, false);
   // ninguna variable de entorno pone un juez: el de las pruebas sólo lo pone la prueba, en su proceso
   assert.ok(!RBC.seLanza(path.join(__dirname, '..'), { ...limpio, TYCON_RISK_JUDGE_MODULE: juez }).juezModulo, 'una variable no pone el juez');
+  // fuera de una sesión de Claude Code (la máquina limpia de la portada, sin `claude`) no se llama al modelo; adentro sí
+  const fuera = { PATH: process.env.PATH, HOME: '/home/alguien', USERPROFILE: 'C:\\Users\\alguien' };
+  const deVerdad = path.resolve('/no-temporal/repo');
+  assert.deepStrictEqual(RBC.seLanza(deVerdad, fuera), { si: false, motivo: 'fuera de una sesión de Claude Code no se llama al modelo' });
+  assert.deepStrictEqual(RBC.seLanza(deVerdad, { ...fuera, CLAUDECODE: '1' }), { si: true, juezModulo: null });
   RBC.ponerJuezDePrueba(juez);
   try {
     assert.deepStrictEqual(RBC.seLanza(repo('t11e-'), limpio), { si: true, juezModulo: juez });
@@ -202,7 +216,10 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
   const stub = path.join(estado, 'stub.js');
   const prompt = path.join(estado, 'prompt.txt');
   fs.writeFileSync(stub, `require('fs').writeFileSync(${JSON.stringify(prompt)}, process.env.TYCON_WFLITE_PROMPT || ''); console.log(JSON.stringify({ veredicto: 'normal', motivo: 'x' }));`);
-  await conEntorno({ TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` }, async () => {
+  // workflow-lite.js no borra su carpeta de trabajo: la temporal del corredor va adentro de la de la prueba
+  const tempDelCorredor = path.join(estado, 'temp');
+  fs.mkdirSync(tempDelCorredor);
+  await conEntorno({ TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}`, TMPDIR: tempDelCorredor, TEMP: tempDelCorredor, TMP: tempDelCorredor }, async () => {
     const r = await RBC.juezPorElCorredor({ carpeta: path.join(estado, 'juez'), repo: d })('DIFF-DE-PRUEBA');
     assert.ok(r.sinModelo && /corredor de prueba/.test(r.sinModelo), JSON.stringify(r));
   });

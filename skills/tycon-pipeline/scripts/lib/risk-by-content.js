@@ -1,4 +1,5 @@
 'use strict';
+if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 /**
  * risk-by-content.js — el riesgo alto por el contenido del cambio, en sombra (@story-10.36, T-905).
  *
@@ -26,8 +27,8 @@
  *   node risk-by-content.js report [--json] [--days N]
  *   node risk-by-content.js judge --args-file <archivo>   (el proceso aparte que lanza `pedirJuicio`)
  *
- * Ninguna variable de entorno la apaga ni le cambia el juez. Bajo `node --test`, en la CI o con la casa o el repo en la
- * carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
+ * Ninguna variable de entorno la apaga ni le cambia el juez. Fuera de una sesión de Claude Code, bajo `node --test`, en
+ * la CI o con la casa o el repo en la carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
  * proceso con `ponerJuezDePrueba(<módulo que exporta async (diff) => ({ veredicto, motivo })>)`. Sus juicios quedan
  * marcados como de prueba y el informe no los cuenta.
  */
@@ -334,12 +335,16 @@ function ponerJuezDePrueba(ruta) {
 
 /**
  * ¿Se lanza la sombra para `repo`? `{ si, juezModulo }` o `{ si: false, motivo }`. Con el juez de las pruebas sí (salvo
- * `conJuezDePrueba: false`). Sin él, no bajo `node --test`, en una CI ni con la casa o el repo en la carpeta temporal
- * (una prueba que borra la marca de `node --test` igual tiene sus repos ahí).
+ * `conJuezDePrueba: false`). Sin él, no bajo `node --test`, en una CI, fuera de una sesión de Claude Code
+ * (`CLAUDECODE=1`) ni con la casa o el repo en la carpeta temporal (una prueba que borra la marca de `node --test` igual
+ * tiene sus repos ahí).
  */
 function seLanza(repo, env = process.env, { conJuezDePrueba = true } = {}) {
   if (conJuezDePrueba && juezDePrueba) return { si: true, juezModulo: juezDePrueba };
   if (env.NODE_TEST_CONTEXT || MARCAS_DE_CI.some((k) => env[k])) return { si: false, motivo: 'bajo pruebas o en la CI no se llama al modelo' };
+  // la sombra mide lo que decide el pipeline de un agente: fuera de una sesión de Claude Code (una persona en su
+  // terminal, la máquina limpia de la portada, sin `claude`) no se llama al modelo
+  if (env.CLAUDECODE !== '1') return { si: false, motivo: 'fuera de una sesión de Claude Code no se llama al modelo' };
   const casa = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
   if (enLaTemporal(casa) || enLaTemporal(repo)) return { si: false, motivo: 'la casa o el repo están en la carpeta temporal (una prueba)' };
   return { si: true, juezModulo: null };
