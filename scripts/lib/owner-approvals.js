@@ -1063,6 +1063,18 @@ function dichoPorLaPersona(r) {
   return texto === null || ENVUELTO.test(texto) ? null : texto;
 }
 
+/**
+ * La respuesta que la persona escribió en otra pestaña con la sesión trabajando, para la entrega de respuestas de
+ * coordination.js: `{ sha, typed, said }` de un adjunto `queued_command` con texto, o null. `typed` sólo si
+ * `dichoPorLaPersona` lo da por suyo entero: otra sesión, un aviso o un bloque de otro autor no se entregan.
+ */
+function respuestaEncolada(r) {
+  const a = r && r.type === 'attachment' && r.isSidechain !== true && r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
+  const p = a ? a.prompt : null;
+  const said = (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '').trim();
+  return said ? { sha: sha(said), typed: String(dichoPorLaPersona(r) || '').trim() === said, said } : null;
+}
+
 // lo que dice la marca de ausente cuando no hay mensajes de la persona que leer (Codex, `claude -p`, una transcripción
 // rota): se pierde el atajo de la marca, no la autonomía
 const SIN_MENSAJES_DE_LA_PERSONA = 'no pude leer los mensajes de la persona: el dueño cuenta como ausente por los minutos sin respuesta';
@@ -1756,5 +1768,5 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 }
 
 module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
-  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

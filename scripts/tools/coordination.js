@@ -3185,7 +3185,7 @@ function recordOwnerReply(opts = {}) {
 // la herramienta escribió el mensaje antes que el gancho), hacia adelante.
 const TRANSCRIPT_BEFORE = 256 * 1024;
 const TRANSCRIPT_WINDOW = 4 * 1024 * 1024;
-// Los mensajes de usuario de ese tramo de la conversación: `[{ sha, typed, said }]`, o null si no se puede leer.
+// Los mensajes de usuario de ese tramo, también los encolados (`respuestaEncolada`): `[{ sha, typed, said }]`, o null si no se lee.
 function typedMessages(file, from = 0) {
   let text;
   try {
@@ -3197,21 +3197,12 @@ function typedMessages(file, from = 0) {
       text = b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, start));
     } finally { fs.closeSync(fd); }
   } catch { return null; }
-  const { TIPEADO, dichoPorLaPersona } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
+  const { TIPEADO, respuestaEncolada } = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js'));
   const out = [];
   for (const l of text.split('\n')) {
     let r;
     try { r = JSON.parse(l); } catch { continue; }
-    // lo que la persona escribe con la sesión trabajando: un adjunto `queued_command`, no un renglón `user` (T-1835). Es
-    // de ella sólo si owner-approvals.js lo da por suyo entero: otra sesión, un aviso o un bloque de otro autor, no
-    const a = r && r.type === 'attachment' && r.isSidechain !== true && r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
-    if (a) {
-      const p = a.prompt;
-      const said = (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '').trim();
-      if (said) out.push({ sha: sha256(said), typed: String(dichoPorLaPersona(r) || '').trim() === said, said });
-      continue;
-    }
-    if (!r || r.type !== 'user' || r.isSidechain === true) continue;
+    if (!r || r.type !== 'user' || r.isSidechain === true) { const q = respuestaEncolada(r); if (q) out.push(q); continue; }
     const c = r.message && r.message.content;
     if (Array.isArray(c) && c.some((b) => b && b.type === 'tool_result')) continue;
     const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '';
