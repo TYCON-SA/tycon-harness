@@ -36,8 +36,8 @@ const arbolDelFreno = (tool = herramienta(), arriba = BASE) => [...arriba, tool,
 // una sesión de fondo, como la lee `ps` en la Mac: el daemon y la terminal virtual arriba de la herramienta
 const ARBOL_DE_FONDO = [...BASE,
   { pid: 50, ppid: 1, inicio: INICIO, ejecutable: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe', comando: '/u/node_modules/@anthropic-ai/claude-code/bin/claude.exe daemon run --origin transient' },
-  { pid: 60, ppid: 50, inicio: INICIO, ejecutable: 'claude bg-pty-host', comando: 'claude bg-pty-host --bg-pty-host /tmp/x.pty.sock 200 50 -- /u/claude' },
-  { pid: 100, ppid: 60, inicio: INICIO, ejecutable: 'claude bg-spare', comando: 'claude bg-spare --bg-spare /tmp/x.claim.sock' },
+  { pid: 60, ppid: 50, inicio: INICIO, ejecutable: 'claude bg-pty-host', comando: 'claude bg-pty-host --bg-pty-host /private/tmp/x.pty.sock 200 50 -- /u/claude' },
+  { pid: 100, ppid: 60, inicio: INICIO, ejecutable: 'claude bg-spare', comando: 'claude bg-spare --bg-spare /private/tmp/x.claim.sock' },
   ...freno];
 // otra herramienta arriba de la herramienta (un agente que lanzó otro claude)
 const ARBOL_CON_OTRA = [...BASE,
