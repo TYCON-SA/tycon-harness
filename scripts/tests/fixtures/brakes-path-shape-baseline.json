@@ -60,7 +60,7 @@
       "skills/tycon-pipeline/scripts/lib/refutation.js": 1,
       "skills/tycon-pipeline/scripts/lib/repo-attrib.js": 1,
       "skills/tycon-pipeline/scripts/lib/repo-group.js": 1,
-      "skills/tycon-pipeline/scripts/lib/review-rounds.js": 3,
+      "skills/tycon-pipeline/scripts/lib/review-rounds.js": 1,
       "skills/tycon-pipeline/scripts/lib/reviewed-diff.js": 3,
       "skills/tycon-pipeline/scripts/lib/risk-paths.js": 3,
       "skills/tycon-pipeline/scripts/lib/risk-score.js": 1,
