@@ -923,6 +923,7 @@ function finDe(t, j, cierre) {
 
 // (con las de zsh que terminan en `|` o `&`: `>&|`, `>>|`, `&>|`, `>>&`, `>>&|`)
 const OPERADORES = '<<<|<<-|<<|<>|<&|>>&\\||>>&|>>\\||&>>\\||&>>|&>\\||&>|>&\\||>&|>>|>\\||<|>';
+const ANSI_C_EN_SU_LUGAR = /\$'(?:\\[\s\S]|[^'\\])*'/y;
 const OPERADOR_DE_REDIRECCION = new RegExp(`^(?:${OPERADORES})`);
 const ES_REDIRECCION = new RegExp(`^\\d*(?:${OPERADORES})$`);
 // El texto en comandos y cada comando en sus palabras crudas (con sus comillas), con cada redirección en una palabra
@@ -952,7 +953,7 @@ function comandosCrudos(t) {
     else if (c === '"') hasta = finDe(t, i + 1, '"');
     else if (c === '`') hasta = finDe(t, i + 1, '`');
     else if (c === '$' && (t[i + 1] === '(' || t[i + 1] === '{')) hasta = finDe(t, i + 2, t[i + 1] === '(' ? ')' : '}');
-    else if (c === '$' && t[i + 1] === "'") { const m = /^\$'(?:\\[\s\S]|[^'\\])*'/.exec(t.slice(i)); hasta = m ? i + m[0].length : -1; }
+    else if (c === '$' && t[i + 1] === "'") { ANSI_C_EN_SU_LUGAR.lastIndex = i; const m = ANSI_C_EN_SU_LUGAR.exec(t); hasta = m ? i + m[0].length : -1; }
     else if (c === '\\') hasta = Math.min(i + 2, t.length);
     else hasta = i + 1;
     if (hasta < 0) return null;
@@ -969,8 +970,32 @@ const ANTES_DEL_COMANDO = new Set([...ENVOLTORIOS_DE_COMANDO, 'noglob', 'nocorre
 const EXPANSION_SIMPLE = /\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})/g;
 
 // una palabra hecha sólo de textos entre comillas dobles con expansiones simples adentro y de letras escritas afuera
-// (sin barras, comodines ni otras expansiones): siempre da una sola palabra, y lo que no es expansión vale su texto
-const PALABRA_SIMPLE = /^(?:"(?:[^"\\`$]|\\[\s\S]|\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\}))*"|[A-Za-z0-9_%.\/:@+,=-])+$/;
+// (sin barras, comodines ni otras expansiones): siempre da una sola palabra, y lo que no es expansión vale su texto.
+// Un recorrido a mano, lineal: con una expresión, `"$A0$A0…` se puede partir de muchas formas (`$A0` o `$A` y `0`)
+const NOMBRE_EN_SU_LUGAR = /[A-Za-z_]\w*|\{[A-Za-z_]\w*\}/y;
+function esPalabraSimple(w) {
+  if (!w) return false;
+  for (let i = 0; i < w.length;) {
+    if (w[i] !== '"') {
+      if (!/[A-Za-z0-9_%.\/:@+,=-]/.test(w[i])) return false;
+      i++;
+      continue;
+    }
+    for (i++; ; i++) {
+      if (i >= w.length) return false;
+      const c = w[i];
+      if (c === '"') { i++; break; }
+      if (c === '`') return false;
+      if (c === '\\') { i++; continue; }
+      if (c !== '$') continue;
+      NOMBRE_EN_SU_LUGAR.lastIndex = i + 1;
+      const nombre = NOMBRE_EN_SU_LUGAR.exec(w);
+      if (!nombre) return false;
+      i += nombre[0].length;
+    }
+  }
+  return true;
+}
 
 // ¿La palabra cruda tiene una expansión? Fuera de las comillas simples, que valen su texto (`'kill -9 $$'`); un `$'…'`
 // sí cuenta (sus escapes arman el texto).
@@ -989,7 +1014,7 @@ function expandeAlgo(w) {
 // ¿Puede esta palabra cruda, primer argumento de un `printf` con `otros` argumentos detrás, valer su opción `-v`?
 // Del lado seguro: sí, si tiene una expansión o empieza con una tilde, salvo que
 // - empiece con algo escrito que no es un guion (`"Hola $V"`, `%s$V`): la palabra no empieza con `-`;
-// - sea una palabra simple (ver PALABRA_SIMPLE) y el único argumento (`printf "$MSG"`): sin el formato detrás, el
+// - sea una palabra simple (ver esPalabraSimple) y el único argumento (`printf "$MSG"`): sin el formato detrás, el
 //   `printf` de bash y el de zsh no asignan;
 // - sea una palabra simple y lo de detrás de la última expansión no pueda cerrar un nombre (`"$MSG\n"`, `"$D"/x`:
 //   `D\n` y `D/x` no son nombres, el shell no asigna). Lo pegado a la expansión no puede ser un `:` ni un `[` (en zsh,
@@ -1001,7 +1026,7 @@ function puedeSerMenosV(w, otros) {
   const [, comilla, primera] = /^(["']?)([\s\S]?)/.exec(w);
   if (comilla === "'" ? !/['-]/.test(primera) : comilla === '"' ? !/["\-$`\\]/.test(primera) : /[A-Za-z0-9_%.\/:@+,=]/.test(primera)) return false;
   if (/^~[\w+-]*\/[^$`]*$/.test(w)) return w.endsWith(']');
-  if (!PALABRA_SIMPLE.test(w)) return true;
+  if (!esPalabraSimple(w)) return true;
   if (otros === 0) return false;
   const plano = w.replace(/\\[\s\S]/g, '%').replace(/"/g, '');
   const ultima = [...plano.matchAll(EXPANSION_SIMPLE)].pop();

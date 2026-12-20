@@ -28,6 +28,7 @@ const { execFileSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { expandirRuta } = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
+const { tiempoDeProcesador, vecesMas } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'time-budget.js'));
 
 const ARNES = path.join(SCRIPTS, '..', '..', '..');
 // sin un guion delante de la parte al azar: un `-v…` detrás de un `printf` deja el comando sin leer, del lado seguro
@@ -202,4 +203,17 @@ test('T7 PrintfConPrimerArgumentoArmado_DejaLaVariableSinLeer — una expansión
     "printf '#!/bin/sh\\nkill -9 $$\\n' > \"$F\"", "printf '%s $V' a"]) {
     assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${lee}; cat > $D/a.cs`), [], lee);
   }
+});
+
+// 🔴 Falla con (CodeQL js/redos en el #3078): la palabra simple se reconocía con una expresión que podía partir `$A0` de
+// dos formas (`$A0`, o `$A` y `0`); con `"$A0$A0…` y algo que no la cierra (`$(x)`), el tiempo se duplicaba por cada
+// repetición (24, medio segundo; 34, minutos). Ahora se recorre a mano, una vez por letra: con 4n repeticiones cuesta
+// del orden de 4 veces lo de n, en tiempo de procesador.
+test('T8 PrimerArgumentoLargo_SeLeeEnTiempoLineal — `"$A0$A0…$(x)"` no se traba', () => {
+  const recorrido = (n) => () => assert.deepEqual(
+    expandirRuta(`D=/tmp/x; printf "$A${'0$A'.repeat(n)}$(x)" /etc; cat > $D/a.cs`, '$D/a.cs', { env: {} }).sinResolver, ['D'],
+    'no llegó a mirar el primer argumento del printf, así que no se midió nada');
+  const procesador = (n) => Math.min(...[0, 1, 2].map(() => tiempoDeProcesador(recorrido(n))));
+  const [chico, grande] = [procesador(5000), procesador(20000)];
+  assert.ok(vecesMas(grande, chico) < 8, `no es lineal: ${chico.toFixed(1)} ms de procesador con n y ${grande.toFixed(1)} ms con 4n`);
 });
