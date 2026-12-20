@@ -289,6 +289,9 @@ run_step() {
     [ "${name}" != controls-bench-base ] || grep -E '^(controls-bench-base:|✅ con la constancia del dueño)' "${log}" | ci_neutral | sed 's/^/     /'
     # el banco del pedido en verde dice si no corrió porque el pedido no toca lo que lee
     [ "${name}" != controls-bench ] || grep -E '^controls-bench: ' "${log}" | ci_neutral | sed 's/^/     /'
+    # las portables en verde dicen cuántas corrieron, cuántas pruebas se saltearon y qué suites no midieron o no
+    # ejecutaron ninguna, con el motivo: sin esto, una parte verde no dejaba saber si una suite corrió (T-1694)
+    [ "${name}" != portable-suites ] || grep -E '^(⏭ |suites-portables: ([0-9]+ corridas|salteadas en|sin ejecutar ninguna))' "${log}" | ci_neutral | sed 's/^/     /'
     # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
