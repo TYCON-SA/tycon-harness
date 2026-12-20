@@ -18,6 +18,8 @@
 const path = require('path');
 const T = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'command-tokens.js'));
 const { fichas, segmentos, flagDe, esPalabra, esCierto, esFalso, pideAyuda, textoDe, tieneEscape } = T;
+// el nombre de la organización en cualquiera de sus formas (el nombre, dev.azure.com o visualstudio.com): un solo lugar
+const { orgName } = require('./organization.js');
 
 /** Los programas que lee este lector (scripts/lib/command-readers.js lo busca por acá). */
 const programas = ['az'];
@@ -314,4 +316,4 @@ function faltasDe(seg, { ramaDeOrigen = null } = {}) {
   return res;
 }
 
-module.exports = { programas, fichas, pareceAzPr, segmentos, flagDe, valorDe, esCierto, esFalso, verboDePr, pasaCodigoAUnInterprete, pedidoIlegible, pideAyuda, textoDe, tieneEscape, faltasDe, puedeCompletar, necesitaLaRama, ROMPE_SQUASH, RAMAS_DE_LARGA_VIDA };
+module.exports = { programas, orgName, fichas, pareceAzPr, segmentos, flagDe, valorDe, esCierto, esFalso, verboDePr, pasaCodigoAUnInterprete, pedidoIlegible, pideAyuda, textoDe, tieneEscape, faltasDe, puedeCompletar, necesitaLaRama, ROMPE_SQUASH, RAMAS_DE_LARGA_VIDA };

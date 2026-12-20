@@ -203,3 +203,206 @@ test('PrUpdate_OrgName_Forms — la organización escrita como nombre o como dir
   assert.strictEqual(mismaOrg('https://dev.azure.com/notacme', 'acme'), false, 'otra que termina igual no cuenta');
   assert.strictEqual(mismaOrg('https://dev.azure.com/acme', ''), false);
 });
+
+// ── T-1842: publicar un pedido del repo que entra sólo con el sí del dueño frena igual que crearlo, y la organización
+// de Azure DevOps se lee igual escrita de cualquiera de sus formas. Caso que lo motivó: un borrador del repo privado se
+// publicó con `az repos pr update --id N --org https://<org>.visualstudio.com --draft false --auto-complete true …` desde
+// la copia de otro repo: el freno no leía esa forma de la organización, no supo de qué rama ni de qué repo era el pedido
+// y sólo objetó `--delete-source-branch`; con `--org https://dev.azure.com/<org>` pasaba sin pedir nada, y el pedido
+// entró solo. Un laboratorio: el freno copiado a un arnés con su team-repos.json (el repo de mantenimiento) y un pedido
+// del repo privado y uno de un repo de producto de la misma organización.
+const pedidoDe = (n, repo, proyecto, rama, borrador) => ({ pullRequestId: n, org: 'acme', status: 'active', isDraft: borrador, title: `pedido ${n}`,
+  sourceRefName: `refs/heads/${rama}`, targetRefName: 'refs/heads/main', repository: { name: repo, project: { name: proyecto } } });
+
+/**
+ * Un mundo: el arnés del laboratorio declara el repo de mantenimiento (`acme/Mantenimiento/arnes-privado`); el az de
+ * mentira tiene el pedido 41 del repo privado (borrador, de una rama efímera) y el 42 de un repo de producto de la misma
+ * organización. Tres carpetas: una del arnés público (GitHub), la del repo privado y la del producto.
+ */
+function mundoPrivado() {
+  const lab = tmp('arnes-');
+  fs.mkdirSync(path.join(lab, 'scripts', 'hooks'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', 'pr-auto-complete-guard.js'), path.join(lab, 'scripts', 'hooks', 'pr-auto-complete-guard.js'));
+  for (const d of ['lib', 'setup']) fs.symlinkSync(path.join(ROOT, 'scripts', d), path.join(lab, 'scripts', d));
+  for (const d of ['skills', 'integrations']) fs.symlinkSync(path.join(ROOT, d), path.join(lab, d));
+  fs.writeFileSync(path.join(lab, 'team-profile.json'), JSON.stringify({ integrations: { platform: { default: 'azure-devops' } } }));
+  fs.writeFileSync(path.join(lab, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'arnes' },
+    maintainers: { platform: 'azure', org: 'acme', project: 'Mantenimiento', repo: 'arnes-privado' } }));
+  const fix = tmp('fixaz-');
+  fs.writeFileSync(path.join(fix, 'repos-pr.json'), JSON.stringify([
+    pedidoDe(41, 'arnes-privado', 'Mantenimiento', 'wt/historia-9-3', true),
+    pedidoDe(42, 'Backend', 'Producto', 'story/42-algo', true),
+  ]));
+  const az = path.join(tmp('az-'), 'az');
+  fs.copyFileSync(FAKE_AZ, az);
+  fs.chmodSync(az, 0o755);
+  const carpeta = (origin) => {
+    const repo = tmp('repo-');
+    const git = (...a) => spawnSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    git('remote', 'add', 'origin', origin);
+    return repo;
+  };
+  const home = tmp('casa-');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_TREE: lab, TYCON_INTEGRATIONS_DIR: path.join(ROOT, 'integrations'),
+    TYCON_HOME: path.join(home, '.tycon'), TYCON_ADO_CMD: az, FIXAZ: fix };
+  for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE|PR_BY_HAND)$/.test(k)) delete env[k];
+  delete env.TYCON_PR_AUTO_COMPLETE_GUARD;
+  return {
+    env,
+    guard: path.join(lab, 'scripts', 'hooks', 'pr-auto-complete-guard.js'),
+    publico: carpeta('https://github.com/acme/arnes.git'),
+    privado: carpeta('https://dev.azure.com/acme/Mantenimiento/_git/arnes-privado'),
+    producto: carpeta('https://dev.azure.com/acme/Producto/_git/Backend'),
+  };
+}
+
+function frenarEn(m, command, cwd) {
+  const r = spawnSync(process.execPath, [m.guard], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), env: m.env, encoding: 'utf8', timeout: 30000 });
+  return { code: r.status, err: r.stderr || '' };
+}
+// las formas de la misma organización: la nueva, la vieja, con barra final y en mayúsculas
+const ORGS = ['https://dev.azure.com/acme', 'https://acme.visualstudio.com', 'https://dev.azure.com/ACME/', 'https://Acme.VisualStudio.com/'];
+const publicar = (n, org, borrar = 'true') => `az repos pr update --id ${n} --org ${org} --draft false --delete-source-branch ${borrar} --auto-complete true --squash false`;
+
+// 🔴 Falla con: el freno de antes. Con la dirección vieja no leía el pedido y sólo objetaba --delete-source-branch; con
+// la nueva pasaba sin pedir nada (el caso que lo motivó).
+test('T1842-PublicarPrivado_DosFormasDeLaOrg_Frena — publicar un borrador del repo privado frena con cualquier forma de la organización', () => {
+  const m = mundoPrivado();
+  for (const org of ORGS) {
+    for (const [nombre, cwd] of [['desde la copia del arnés público', m.publico], ['desde la carpeta del repo privado', m.privado], ['desde un repo de producto', m.producto]]) {
+      const r = frenarEn(m, publicar(41, org), cwd);
+      assert.strictEqual(r.code, 2, `${org}, ${nombre}: frena`);
+      assert.match(r.err, /sí del dueño/, `${org}, ${nombre}: dice que entra sólo con el sí del dueño`);
+      assert.match(r.err, /Lo publica una persona/, `${org}, ${nombre}: dice quién lo publica`);
+      assert.doesNotMatch(r.err, /no pude leer la rama/, `${org}, ${nombre}: leyó el pedido`);
+    }
+  }
+});
+
+// 🔴 Falla con: un freno que frena todo publicar de la organización, o que con la dirección vieja no lee la rama.
+test('T1842-PublicarProducto_DosFormasDeLaOrg_Pasa — publicar un pedido de producto de la misma organización pasa con cualquier forma', () => {
+  const m = mundoPrivado();
+  for (const org of ORGS) {
+    for (const cwd of [m.publico, m.producto]) {
+      const r = frenarEn(m, publicar(42, org), cwd);
+      assert.strictEqual(r.code, 0, `${org}: pasa (${r.err.slice(0, 200)})`);
+    }
+    const mal = frenarEn(m, publicar(42, org, 'false'), m.producto);
+    assert.strictEqual(mal.code, 2, `${org}: con false desde una rama efímera frena por la rama leída`);
+    assert.match(mal.err, /story\/42-algo/, `${org}: nombra la rama que leyó`);
+  }
+});
+
+// 🔴 Falla con: un freno que mira sólo `--draft false` y deja prender el auto-completar o completar el pedido.
+test('T1842-OtrasPuertas_Frenan — prender el auto-completar o completar un pedido del repo privado también frena; cambiarle el título no', () => {
+  const m = mundoPrivado();
+  const org = '--org https://acme.visualstudio.com';
+  for (const c of [
+    `az repos pr update --id 41 ${org} --auto-complete true --squash false --delete-source-branch true`,
+    `az repos pr update --id 41 ${org} --status completed --delete-source-branch true`,
+    `az repos pr update --id 41 ${org} --draft false --auto-complete true --squash false`,
+  ]) {
+    const r = frenarEn(m, c, m.publico);
+    assert.strictEqual(r.code, 2, `${c}: frena`);
+    assert.match(r.err, /sí del dueño/, `${c}: por el sí del dueño`);
+  }
+  assert.strictEqual(frenarEn(m, `az repos pr update --id 41 ${org} --title nuevo`, m.publico).code, 0, 'cambiarle el título no lo publica: pasa');
+});
+
+// 🔴 Falla con: el prefijo de salteo dejando publicar el repo privado.
+test('T1842-ConPrefijo_Frena — el prefijo de salteo no reemplaza el sí del dueño', () => {
+  const m = mundoPrivado();
+  const r = frenarEn(m, `TYCON_PR_BY_HAND=1 ${publicar(41, 'https://dev.azure.com/acme')}`, m.publico);
+  assert.strictEqual(r.code, 2);
+  assert.match(r.err, /no reemplaza el sí del dueño/);
+});
+
+// 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que sale de la carpeta del repo privado o de una
+// sesión parada en otro repo que publica por número en la organización del privado.
+// 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que puede ser del repo privado (revisión de Fable:
+// sin `--org` desde una copia que no es de Azure, un comando encadenado desde un producto, la organización en una
+// variable, dos organizaciones, una forma que no se lee, el número en una variable).
+test('T1842-SinLeerElPedido_Frena — sin saber de qué repo es, frena si puede ser de la organización del privado; a otra organización pasa', () => {
+  const m = mundoPrivado();
+  const PUB = (id = 41) => `az repos pr update --id ${id} --draft false --auto-complete true --squash false --delete-source-branch false`;
+  const casos = [
+    ['un pedido que no existe, en la organización del privado, desde un producto', publicar(99, 'https://acme.visualstudio.com', 'false'), m.producto],
+    ['el mismo desde la carpeta del privado', publicar(99, 'https://acme.visualstudio.com', 'false'), m.privado],
+    ['el mismo desde otro repo', publicar(99, 'https://acme.visualstudio.com', 'false'), m.publico],
+    ['sin --org desde una copia que no es de Azure', PUB(), m.publico],
+    ['sin --org y encadenado, desde un producto', `cd . && ${PUB()}`, m.producto],
+    ['sin --org y con una tubería, desde un producto', `${PUB()} 2>&1 | tail -5`, m.producto],
+    ['sin --org y sin detección, desde un producto', `${PUB()} --detect false`, m.producto],
+    ['sin --org y encadenado, desde el privado', `cd . && ${PUB()}`, m.privado],
+    ['la organización en una variable', `${PUB()} --org "$ORG"`, m.publico],
+    ['dos organizaciones distintas', `${PUB()} --org https://dev.azure.com/otra --organization https://dev.azure.com/acme`, m.publico],
+    ['una forma de la organización que no se lee', `${PUB()} --org https://dev.azure.com/acme/extra/ruta`, m.publico],
+    ['el número en una variable', `${PUB('"$N"')} --org https://dev.azure.com/acme`, m.producto],
+  ];
+  for (const [nombre, c, cwd] of casos) {
+    const r = frenarEn(m, c, cwd);
+    assert.strictEqual(r.code, 2, `${nombre}: frena`);
+    assert.match(r.err, /sí del dueño/, `${nombre}: por el sí del dueño`);
+  }
+  const dudoso = frenarEn(m, PUB(), m.publico);
+  assert.match(dudoso.err, /puede ser de un repo/, 'sin leerlo dice «puede ser»');
+  assert.match(dudoso.err, /la organización escrita/, 'y cómo escribirlo para que lo lea');
+  // con la organización escrita, el pedido se lee aunque no sea un único az
+  const r2 = frenarEn(m, `cd /tmp && ${publicar(41, 'https://acme.visualstudio.com', 'false')}`, m.producto);
+  assert.strictEqual(r2.code, 2);
+  assert.match(r2.err, /Este pedido es de un repo/, 'leído: lo dice sin dudar');
+  // lo que pasa: otra organización (aunque no se lea el pedido), y un pedido de producto leído aunque el comando sea encadenado
+  assert.strictEqual(frenarEn(m, publicar(99, 'https://dev.azure.com/otra', 'false'), m.publico).code, 0, 'a otra organización pasa');
+  assert.strictEqual(frenarEn(m, `cd /tmp && ${publicar(42, 'https://dev.azure.com/acme', 'false')}`, m.producto).code, 0, 'un producto leído pasa encadenado');
+  assert.strictEqual(frenarEn(m, `az repos pr update --id 42 --draft false --auto-complete true --squash false --delete-source-branch true`, m.producto).code, 0, 'sin --org, el comando simple desde el producto lee el pedido y pasa');
+});
+
+// 🔴 Falla con: un freno que da por hecho que az va a la organización de la carpeta (si az no la puede detectar, usa la
+// que tiene por defecto), o que frena sin decir por qué no leyó el pedido (segunda vuelta de Fable).
+test('T1842-SinOrg_OtraOrganizacion_PasaSoloSiContesto — sin --org desde un repo de otra organización: pasa si Azure contestó ahí; si no contestó, frena y dice por qué', () => {
+  const m = mundoPrivado();
+  const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-otra-'));
+  dirs.push(otra);
+  spawnSync('git', ['-C', otra, 'init', '-q']);
+  spawnSync('git', ['-C', otra, 'remote', 'add', 'origin', 'https://dev.azure.com/otra/Cliente/_git/App']);
+  const PUB = 'az repos pr update --id 41 --draft false --auto-complete true --squash false --delete-source-branch false';
+  assert.strictEqual(frenarEn(m, PUB, otra).code, 0, 'Azure contestó que en esa organización el pedido no está: pasa');
+  const sinRespuesta = { ...m, env: { ...m.env, TYCON_AZ_FAIL: 'pr-ver' } };
+  const r = frenarEn(sinRespuesta, PUB, otra);
+  assert.strictEqual(r.code, 2, 'sin respuesta de Azure, az podría ir a su organización por defecto: frena');
+  assert.match(r.err, /esperá y probá de nuevo/, 'y dice qué hacer');
+  // un pedido de producto con la lectura fallida: frena, con el motivo a la vista
+  const r2 = frenarEn(sinRespuesta, publicar(42, 'https://dev.azure.com/acme', 'false'), m.producto);
+  assert.strictEqual(r2.code, 2);
+  assert.match(r2.err, /no pude leer de qué repo es este pedido \(/, 'el motivo de la lectura va entre paréntesis');
+});
+
+test('T1842-CrearPrivado_SigueFrenando — crear en el repo privado con auto-completar frena; en borrador pasa y no dice que lo publique un agente', () => {
+  const m = mundoPrivado();
+  const crear = (org, extra) => `az repos pr create --organization ${org} --project Mantenimiento --repository arnes-privado --source-branch wt/historia-9-3 --target-branch main --title t ${extra}`;
+  for (const org of ORGS) {
+    const r = frenarEn(m, crear(org, '--auto-complete true --squash false --delete-source-branch true'), m.publico);
+    assert.strictEqual(r.code, 2, `${org}: crear con auto-completar frena`);
+    assert.match(r.err, /--draft true/);
+    const b = frenarEn(m, crear(org, '--draft true'), m.publico);
+    assert.strictEqual(b.code, 0, `${org}: en borrador pasa`);
+    assert.match(b.err, /Lo publica una persona/, `${org}: dice quién lo publica`);
+    assert.doesNotMatch(b.err, /--draft false/, `${org}: no le da el comando de publicar`);
+  }
+});
+
+test('T1842-DosEscriturasDeLaMismaOrg_NoSonDos — --org y --organization con la misma organización escrita distinto no son dos', () => {
+  const m = mundoPrivado();
+  const c = 'az repos pr update --id 42 --org https://dev.azure.com/acme --organization https://acme.visualstudio.com --draft false --delete-source-branch true --auto-complete true --squash false';
+  const r = frenarEn(m, c, m.producto);
+  assert.strictEqual(r.code, 0, `pasa: la rama se leyó (${r.err.slice(0, 200)})`);
+});
+
+test('T1842-OrgName — las formas de la organización dan el mismo nombre; otras no se leen', () => {
+  const { orgName } = require(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'organization.js'));
+  for (const f of ['acme', 'ACME', 'https://dev.azure.com/acme', 'https://dev.azure.com/Acme/', 'https://acme.visualstudio.com', 'https://ACME.visualstudio.com//',
+    'https://acme.visualstudio.com/DefaultCollection', ' https://dev.azure.com/acme ']) assert.strictEqual(orgName(f), 'acme', f);
+  for (const f of ['', 'https://dev.azure.com/acme/Proyecto', 'http://dev.azure.com/acme', 'https://acme.example.com',
+    'https://dev.azure.com/-acme', '$ORG', null, undefined]) assert.strictEqual(orgName(f), null, String(f));
+});
