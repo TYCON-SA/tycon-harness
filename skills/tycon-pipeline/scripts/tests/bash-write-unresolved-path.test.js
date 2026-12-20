@@ -950,9 +950,9 @@ test('CommandVars_LecturaDoble_HuellaYLasDosLecturas @story-10.32 @ac-15', () =>
 // de las que carga.
 test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15', () => {
   const contenido = (doble) => (fs.existsSync(doble.archivo) ? fs.readFileSync(doble.archivo, 'utf8') : '');
-  const con = (comando, llamar) => {
+  const con = (comando, llamar, lector) => {
     try {
-      const doble = prenderDoble({ comando });
+      const doble = prenderDoble({ comando, lector });
       llamar(comando);
       return { doble, renglones: doble.renglones(), texto: contenido(doble) };
     } finally { CV.activarLecturaDoble(null); }
@@ -988,17 +988,37 @@ test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15',
   for (const comando of [
     'cd x && R=/a; cp a \\\n $R/y',
     'cd x && R=/a; echo "l1\nl2" > $R/y',
-    'cd x && R=/a; find . -exec rm {} \; > $R/y',
+    'cd x && R=/a; find . -exec rm {} \\; > $R/y',
+    'cd x && R=/a; case q in z|w) cp f $R/y;; esac',
     'cd x && R=/a; echo a >| $R/y',
   ]) {
     const r = con(comando, (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
     assert.deepStrictEqual(r.renglones.map((x) => [x.camino, x.tipo]), [['ruta', 'viejo-no-sabe']], JSON.stringify(comando));
   }
 
-  // una sonda que igual se pierde (adentro del patrón de un case) deja un renglón «sin-sonda», una vez por día
-  const perdida = 'cd x && R=/a; case q in z|w) cp f $R/y;; esac';
-  const r = con(perdida, (c) => { CV.expandirRuta(c, '$R/y', { env: {} }); CV.expandirRuta(c, '$R/y', { env: {} }); });
+  // una sonda que igual se pierde (un lector común que no la ve) deja un renglón «sin-sonda», una vez por día
+  const sinSondas = (c, o) => {
+    const x = sinPrevia(c, o);
+    return { ...x, comandos: x.comandos.filter((k) => !/^__sonda_/.test(String(k.programa))) };
+  };
+  const r = con('cd x && R=/a; cp f $R/y', (c) => { CV.expandirRuta(c, '$R/y', { env: {} }); CV.expandirRuta(c, '$R/y', { env: {} }); }, sinSondas);
   assert.deepStrictEqual(r.renglones.map((x) => [x.medido, x.motivo]), [[false, 'sin-sonda']], JSON.stringify(r.renglones));
+
+  // un valor armado con una clave escrita en el mismo comando tampoco llega en claro
+  const derivada = ['hun', 'ter2pw'].join('');
+  const der = con(`PASS=${derivada}; cd x && T=pre-$PASS; cp f $T/y`, (c) => CV.expandirRuta(c, '$T/y', { env: {} }));
+  assert.ok(der.renglones.length >= 1, JSON.stringify(der.renglones));
+  assert.ok(!der.texto.includes(derivada), der.texto);
+
+  // un valor corto del ambiente se nombra sólo como palabra entera: `CI=true` no reescribe el `true` de la sentencia
+  const antesCi = process.env.CI;
+  process.env.CI = 'true';
+  try {
+    const ci = con('true && R=/a; cp f $R/y', (c) => CV.asignaciones(c));
+    assert.ok(ci.renglones.every((x) => !String(x.sentencia).includes('$CI')), JSON.stringify(ci.renglones));
+    const pegado = con('cd x && R=/atrue1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: { CI: 'true' } }));
+    assert.ok(pegado.renglones.some((x) => x.nuevo === '/atrue1'), JSON.stringify(pegado.renglones));
+  } finally { if (antesCi === undefined) delete process.env.CI; else process.env.CI = antesCi; }
 
   // el tapador: cada archivo del arnés que carga command-replay.js está en la lista que se busca en el disco
   const guion = `const M = require('module'); const path = require('path'); const vistos = new Set(); const orig = M._load;
