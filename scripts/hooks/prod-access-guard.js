@@ -63,7 +63,7 @@ let t0 = Date.now();
 // `seVencio`: alguna capa vio el reloj vencido, aunque después siguió con una lectura gruesa. Al dejar pasar se mira
 // (`antesDePasar`): con el reloj vencido y algo protegido mencionado, el freno no decidió, y frena.
 let seVencio = false;
-const vencido = () => { const v = Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
+const vencido = () => { const v = costura('TYCON_PROD_GUARD_TEST_CLOCK') === 'expired' || Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
 // `seRindio`: la lectura de las escrituras agotó su presupuesto de expansiones y siguió con una lectura gruesa, que sólo
 // frena lo que cae en una carpeta protegida o es un comodín. Con `rm -rf .tycon` detrás de `a{0..3000}` y mil palabras,
 // eso dejaba pasar. Es el motivo, para el cartel; al dejar pasar cuenta igual que el reloj vencido (`antesDePasar`).
@@ -900,7 +900,7 @@ function juzgarVigilado(entrada) {
   const sinTiempo = !r || (r.error && r.error.code === 'ETIMEDOUT');
   const porque = sinTiempo ? `se quedó sin tiempo (no contestó en ${TOPE_VIGILADO_MS / 1000} s)`
     : `no pude terminar el juicio (${r.signal ? `lo cortó la señal ${r.signal}` : `salió con el código ${r.status}`}${r.error ? `, ${r.error.code || r.error.message}` : ''})`;
-  frenar(`el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
+  frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
@@ -919,10 +919,46 @@ function antesDePasar(cmd) {
   if (!protegido) return;
   const mencion = protegido.length > 80 ? `${protegido.slice(0, 77)}…` : protegido;
   const porque = sinTiempo ? `se quedó sin tiempo (su reloj de ${RELOJ_MS / 1000} s se venció mientras miraba)` : `no pude mirarlo entero: ${seRindio}`;
-  frenar(`el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
+  frenar(`no sé: el freno no pudo decidir: ${porque}, y el comando menciona algo protegido («${mencion}»).`, [
     'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
     'Si fue la carga de la máquina, reintentá en un momento; si no, partilo en comandos más cortos o más simples, o pasá la',
     'consulta por la puerta.',
+  ], { cmd }, 'no-pude-mirar');
+}
+
+/**
+ * «No sé»: el comando menciona algo protegido y usa una forma del shell que el lector común no lee (`FORMAS_SIN_LEER` de
+ * shell-parse.js). Bash tiene cientos de formas de armar un nombre, y seguir cada una con un arreglo no termina nunca:
+ * ante una que no lee y algo protegido, el freno no adivina y frena. Lo mismo si el lector tira o no trae la lista (una
+ * copia vieja o rota). Sin mención no consulta al lector: el comando se juzga como siempre. Se anota con la regla
+ * `no-pude-mirar`, que ya está en la lista del registro de frenos.
+ */
+function noSePorFormaSinLeer(cmd) {
+  const protegido = mencionaProtegido(cmd) || carpetaProtegida(carpetaDelComando, cmd);
+  if (!protegido) return;
+  const mencion = protegido.length > 80 ? `${protegido.slice(0, 77)}…` : protegido;
+  const dePrueba = costura('TYCON_PROD_GUARD_TEST_READER');
+  let formas;
+  try {
+    if (dePrueba === 'throws') throw new Error('el lector tiró');
+    const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+    if (dePrueba === 'no-list' || !Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector de comandos no trae la lista de formas sin leer');
+    // sin carpeta del comando, la del proceso (`undefined`): con `null` el lector compara los nombres tal como están escritos
+    formas = sp.leerComando(cmd, { cwd: carpetaDelComando || undefined, home: process.env.HOME }).formasSinLeer;
+    if (!Array.isArray(formas)) throw new Error('el lector de comandos no dijo qué formas no lee');
+  } catch (e) {
+    frenar(`no sé: no pude leer el comando con el lector de comandos (${String((e && e.message) || e).slice(0, 120)}), y el comando menciona algo protegido («${mencion}»).`, [
+      'Un freno que no llegó a mirar NO deja pasar: «no sé» no es «no hay producción acá».',
+      'Es una falla del freno, no del comando: avisá para que se arregle. Mientras tanto, la consulta va por la puerta.',
+    ], { cmd }, 'no-pude-mirar');
+  }
+  if (!formas.length) return;
+  const una = formas[0];
+  const mas = formas.length > 1 ? ` (y ${formas.length - 1} más: ${[...new Set(formas.slice(1).map((x) => x.forma))].join(', ')})` : '';
+  frenar(`no sé: el comando usa una forma del shell que el freno no lee («${una.forma}», en «${una.tramo}»)${mas} y menciona algo protegido («${mencion}»).`, [
+    'El freno no sigue cada forma del shell: ante una que no lee y algo protegido, frena en vez de adivinar.',
+    'Si es una consulta o un cambio a producción, va por la puerta. Si no lo es, partí el comando en pasos que no usen esa',
+    'forma; una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion en otro comando, con su ruta escrita.',
   ], { cmd }, 'no-pude-mirar');
 }
 
@@ -971,6 +1007,9 @@ function decidir(entrada) {
     ], { cmd: cmd.slice(0, 4096) });
     process.exit(0);
   }
+
+  // una forma que el lector no lee y algo protegido: «no sé», antes de juzgar
+  noSePorFormaSinLeer(cmd);
 
   if (!SEGUNDA_LECTURA && !require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js')).lecturasCoinciden(cmd)) {
     segundaLectura(entrada, cmd, nombraBases);

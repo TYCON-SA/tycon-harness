@@ -47,8 +47,18 @@ function decide(m, command) {
   return { status: r.status, err: (r.stderr || '').split('\n').slice(0, 3).join('\n') };
 }
 
+// Un caso que usa una forma del shell que el lector común no lee (`FORMAS_SIN_LEER`) y nombra el catálogo: el freno no
+// la sigue y frena con «no sé», también cuando el comando sólo leía. Cada uno va marcado, a la vista. Las formas y la
+// regla: scripts/tests/unread-forms.test.js.
+const noSe = (cmd) => ({ noSe: cmd });
 function todos(m, casos, esperado) {
-  const mal = casos.map((cmd) => ({ cmd, ...decide(m, cmd) })).filter((x) => x.status !== esperado);
+  const mal = casos.map((c) => {
+    const marcado = !!(c && c.noSe);
+    const cmd = marcado ? c.noSe : c;
+    const r = decide(m, cmd);
+    const bien = marcado ? r.status === 2 && /Motivo: no sé: /.test(r.err) : r.status === esperado;
+    return bien ? null : { cmd, ...(marcado ? { esperaba: '«no sé»' } : {}), ...r };
+  }).filter(Boolean);
   assert.deepStrictEqual(mal, [], `tenían que salir ${esperado}`);
 }
 
@@ -405,7 +415,7 @@ test('ParallelPlantilla — la opción que arma un archivo con los datos escribe
   ], 2);
   todos(m, [
     `parallel ${LL}tmpl plantilla=guides/b.md true ::: a`,
-    `parallel ${LL}tmpl ${CATALOGO}=out/{}.txt echo ::: a`,
+    noSe(`parallel ${LL}tmpl ${CATALOGO}=out/{}.txt echo ::: a`),
   ], 0);
 });
 
@@ -443,7 +453,7 @@ test('ParallelConDatosEscritos — cada trabajo armado con sus datos, como lo ar
     `parallel -j4 ${LL}colsep , echo {1} {2} ::: ${CATALOGO},b`,
     `parallel 'wc -l {}' ::: ${CATALOGO} guides/a.md`,
     `parallel -a <(echo guides/a.md) rm`,
-    `parallel -a <(echo ${CATALOGO}) cat`,
+    noSe(`parallel -a <(echo ${CATALOGO}) cat`),
     'seq 3 | parallel echo {}',
   ], 0);
 });
@@ -515,17 +525,18 @@ test('AgujerosViejos — formas de escribir sobre el catálogo que el freno no l
   ], 2);
   todos(m, [
     'printf -v g %s guides/a.md; rm "$g"',
-    `printf -v g %s ${CATALOGO}; cat "$g"`,
+    noSe(`printf -v g %s ${CATALOGO}; cat "$g"`),
     'f=guides/a.md; declare -n r=f; rm "$r"',
-    `f=${CATALOGO}; g=f; cat "\${!g}"`,
+    noSe(`f=${CATALOGO}; g=f; cat "\${!g}"`),
     'f() { rm "$L"; }; L=$(git ls-files guides); f',
-    `f() { cat "$L"; }; L=$(git ls-files ${DIR}); f`,
+    noSe(`f() { cat "$L"; }; L=$(git ls-files ${DIR}); f`),
     'f() { echo hola; }; f; f',
     "printf 'guides/a.md\\n' | xargs rm",
     `printf '${CATALOGO}\\n' | xargs cat`,
     'for x in guides/a.md; do echo $x; done | xargs rm',
-    `for x in ${CATALOGO}; do echo $x; done | xargs wc -l`,
-    `coproc git ls-files ${DIR}; read -u \${COPROC[0]} y; cat "$y"`,
+    // (un lazo hacia xargs es la forma grupo-en-tuberia: con el catálogo nombrado, «no sé» aunque sólo lea; 10.32 A)
+    noSe(`for x in ${CATALOGO}; do echo $x; done | xargs wc -l`),
+    noSe(`coproc git ls-files ${DIR}; read -u \${COPROC[0]} y; cat "$y"`),
     'exec 3< <(git ls-files guides); xargs rm <&3',
     `exec 3< <(git ls-files ${DIR}); xargs cat <&3`,
     'git ls-files guides | bash -c \'read y; rm "$y"\'',
@@ -739,11 +750,12 @@ test('EscapesImpresos — printf %b y echo -e leen \\xHH y \\0NNN como el shell 
     `rm $(echo -e '\\x2etycon/production.json')`,
   ], 2);
   todos(m, [
-    `printf %b '\\x2etycon/production.json' | xargs cat`,
+    noSe(`printf %b '\\x2etycon/production.json' | xargs cat`),
     `echo -e 'guides/a.md' | xargs rm`,
     `rm $(printf '\\x2eguides/a.md')`,
-    `cat $(printf '\\x2etycon/production.json')`,
-    `echo "$(printf '\\x2etycon/production.json')"`,
+    // (printf arma la palabra con los escapes de su formato, sin `%b`: la misma forma)
+    noSe(`cat $(printf '\\x2etycon/production.json')`),
+    noSe(`echo "$(printf '\\x2etycon/production.json')"`),
   ], 0);
 });
 
@@ -757,9 +769,9 @@ test('EntradaPorDescriptorYNombreIndirecto — coproc por su variable y ${!g} co
   ], 2);
   todos(m, [
     `coproc C { echo guides/a.md; }; xargs rm <&\${C[0]}`,
-    `a=(${CATALOGO}); g='a[0]'; cat "\${!g}"`,
+    noSe(`a=(${CATALOGO}); g='a[0]'; cat "\${!g}"`),
     // bash da el NOMBRE de la variable a la que apunta una referencia, no su valor
-    `f=${CATALOGO}; declare -n r=f; echo \${!r}`,
+    noSe(`f=${CATALOGO}; declare -n r=f; echo \${!r}`),
   ], 0);
 });
 
@@ -819,7 +831,7 @@ test('FuncionesLlamadas — una función que escribe, llamada por donde se la ll
   todos(m, [
     'f() { rm "$L"; }; L=$(git ls-files guides); ( f )',
     'f() { read y; rm "$y"; }; f <<< guides/a.md',
-    `f() { read y; cat "$y"; }; git ls-files ${DIR} | f`,
+    noSe(`f() { read y; cat "$y"; }; git ls-files ${DIR} | f`),
     'f() { echo guides/a.md; }; rm $(f)',
     'f() { f; }; f',
     `trap 'rm -f /tmp/x' EXIT; L=${CATALOGO}; cat $L`,
@@ -1034,11 +1046,11 @@ test('FuncionesQueLlamanFunciones — lo que imprime una función que otra llama
     'g() { echo guides/a.md; }; xargs rm < <(g)',
     'g() { echo guides/a.md; }; f() { f; g; }; xargs -a <(f) rm',
     'g() { echo guides/a.md; }; echo $(g) | xargs rm',
-    `g() { echo ${CATALOGO}; }; echo $(g) | xargs cat`,
+    noSe(`g() { echo ${CATALOGO}; }; echo $(g) | xargs cat`),
     'g() { echo guides/a.md; }; f() { g; }; rm $(f)',
     'g() { echo guides/a.md; }; f() { g; }; f | xargs rm',
     'f() { g; }; g() { f; }; rm $(f)',
-    `g() { echo ${CATALOGO}; }; f() { g; }; cat $(f)`,
+    noSe(`g() { echo ${CATALOGO}; }; f() { g; }; cat $(f)`),
   ], 0);
 });
 
@@ -1078,8 +1090,8 @@ test('FuncionesConElEstadoDeSuLlamada — una función se lee con las variables 
   ], 2);
   todos(m, [
     'f() { L=guides/a.md; echo $(g); L=guides/b.md; }; g() { echo $L; }; rm $(f)',
-    `f() { L=${CATALOGO}; echo $(g); L=guides/a.md; }; g() { echo $L; }; cat $(f)`,
-    `f() { L=${CATALOGO}; echo y; }; L=guides/a.md; rm -f $(f); rm $L`,
+    noSe(`f() { L=${CATALOGO}; echo $(g); L=guides/a.md; }; g() { echo $L; }; cat $(f)`),
+    noSe(`f() { L=${CATALOGO}; echo y; }; L=guides/a.md; rm -f $(f); rm $L`),
   ], 0);
 });
 
@@ -1188,7 +1200,7 @@ test('GemelosQueNoEscriben — find, printf y echo sobre otra ruta siguen pasand
     `find guides -name 'a.md' -print0 | xargs -0 rm`,
     `echo -e '\\0056guides/a.md' | xargs cat`,
     `printf -v g %b '\\x2eguides/a.md'; rm $g`,
-    `printf -v g %b '\\x2etycon/production.json'; cat $g`,
+    noSe(`printf -v g %b '\\x2etycon/production.json'; cat $g`),
   ], 0);
 });
 

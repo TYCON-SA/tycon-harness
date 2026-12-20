@@ -1864,7 +1864,11 @@ pasa  "G1 XargsGrepForClientName_Passes" "git ls-files | xargs grep -l sqlcmd"
 pasa  "G1 PositionalsWithoutSource_Passes" "sqlcmd -S localhost -Q \"\$1\"; sqlcmd -S localhost -i \"\$2\""
 pasa  "G1 TrapWithVariableOnly_Passes" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x"
 pasa  "G1 PythonVariableSplitToStaging_Passes" "python3 -c \"import subprocess; cmd='sqlcmd -S $STAGING -Q x'; subprocess.run(cmd.split())\""
-pasa  "G1 FunctionArgsWithoutServerFlag_Passes" "f() { sqlcmd -S localhost \"\$@\"; }; f -Q x"
+# una función es una de las formas que el lector común no lee (FORMAS_SIN_LEER): con un cliente de base nombrado, el
+# freno ya no adivina qué servidor recibe y frena con «no sé», aunque acá sea el de la máquina. Costo medido y aceptado;
+# se sale partiendo el comando o pasando la función a un guion (scripts/tests/unread-forms.test.js)
+frena "G1 FunctionArgsWithoutServerFlag_NoSe" "f() { sqlcmd -S localhost \"\$@\"; }; f -Q x"
+if grep -q "Motivo: no sé: " "$TMP/err"; then ok "G1 FunctionArgsWithoutServerFlag_NoSe: el cartel dice «no sé»"; else no "G1 FunctionArgsWithoutServerFlag_NoSe: el cartel no dice «no sé» — $(head -c 200 "$TMP/err")"; fi
 # T-937, el pase adversarial: un nombre del código que se vuelve a ligar (un parámetro de función) no se resuelve a otro
 # valor; `bash +x <(…)`; el marcador de xargs detrás de una opción sin valor; las claves de git con subsección
 # (`credential.<url>.helper`) y `git config --file`; el alias se lee donde se usa; deno y R con el programa por la

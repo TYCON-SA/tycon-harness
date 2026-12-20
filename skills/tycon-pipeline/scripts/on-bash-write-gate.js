@@ -300,7 +300,34 @@ function handle(event, opts = {}) {
   return require('./lib/bash-gate-decision-memo.js').unaDecision(() => decidir(event, opts));
 }
 
+/**
+ * La decisión de las reglas del freno y, si ninguna frenó, el «no sé»: una forma que el lector no lee en un comando que
+ * nombra una zona protegida. Va al final a propósito: lo que una regla ya sabe frenar sale con su cartel, que dice más.
+ */
 function decidir(event, opts = {}) {
+  const r = decidirPorLasReglas(event, opts);
+  if (r && r.block) return r;
+  if (!deConsola(event) || !event?.tool_input?.command) return r;
+  let zonas = null;
+  try {
+    const io = require('./lib/story-gate-io.js');
+    const installedTree = require('./lib/installed-tree.js');
+    const stateDir = opts.stateDir || io.DEFAULT_STATE_DIR;
+    const installedRoots = Array.isArray(opts.installedRoots) ? opts.installedRoots : io.defaultInstalledRoots();
+    zonas = [stateDir, installedTree.realPath(stateDir), ...installedRoots, ...installedRoots.map((x) => installedTree.realPath(x))];
+  } catch (e) {
+    // sin poder armar las zonas no se deja de mirar: quedan las carpetas de siempre de la casa
+    logHookError(e);
+    const casa = opts.home || os.homedir();
+    // (la carpeta del estado de antes la nombra la pieza de las rutas del arnés; sin ella, la del estado de hoy)
+    let deAntes;
+    try { deAntes = require(path.join(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js')).legacyStateDir(casa); } catch { deAntes = stateDirOf(casa); }
+    zonas = [deAntes, path.join(casa, '.tycon')];
+  }
+  return noSePorFormaSinLeer(event, { zonas, home: opts.home || os.homedir(), lector: opts.lectorComun }) || r;
+}
+
+function decidirPorLasReglas(event, opts = {}) {
   const r = handleConComentarios(event, opts);
   if (r && r.block) return r;
   const original = event?.tool_input?.command;
@@ -429,6 +456,117 @@ function handleUnaLectura(event, opts = {}) {
 const HERRAMIENTAS_DE_CONSOLA = ['Bash', 'PowerShell', 'Monitor'];
 const deConsola = (event) => !event?.tool_name || HERRAMIENTAS_DE_CONSOLA.includes(event.tool_name);
 
+// ── «no sé»: una forma que el lector no lee, en un comando que nombra algo protegido ──────────────
+// El freno lee el comando con código propio, y bash tiene cientos de formas de armar una ruta. En vez de seguir cada una,
+// el lector común dice cuáles no lee (`FORMAS_SIN_LEER` de scripts/lib/shell-parse.js). Si el comando usa una y además
+// nombra una zona protegida, el freno no sabe adónde escribe: frena y lo dice. Sin mención, no mira nada y decide como
+// siempre.
+const VARIABLE_DEL_SHELL = /\$\{[^{}$]*\}|\$(?:[A-Za-z_]\w*|\d+|[@*#?!-])/g;
+// (lo de adentro, sin la barra en la segunda alternativa y con tope de largo: cada letra se lee de una sola manera, y
+// miles de `[` sin cerrar no hacen esperar al freno)
+// Un `]` pegado a la apertura (o detrás de `!` o `^`) es una letra del corchete, no su cierre: `[]t]`.
+const UN_CORCHETE = /\[[!^]?\]?(?:\\.|[^\]\s\\]){0,64}\]/g;
+const CUALQUIERA = '\u0001';                              // lo que deja un corchete de comodín: una letra cualquiera
+const escaparParaExpresion = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * La zona protegida o la carpeta firmada que el texto del comando nombra, o null. «Nombra» es una mención en el texto, no
+ * una ruta resuelta: se mira tal cual y también sin las barras de fin de renglón, sin comillas, sin barras invertidas
+ * y sin variables, y con cada corchete de comodín como una letra cualquiera (`.tycon-pipelin[e\]]`). Una zona cuenta
+ * escrita absoluta, con `~` o con `$HOME`. Sin mayúsculas ni minúsculas: de más frena, de menos no.
+ */
+function mencionaZona(cmd, { zonas = [], home = os.homedir() } = {}) {
+  const t = String(cmd || '');
+  const casa = String(home || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const conCasa = (x) => x.replace(/\$\{HOME\}|\$HOME(?![\w])/g, '~');
+  const junto = t.replace(/\\\r?\n/g, '');
+  const sinComillas = junto.replace(/['"]/g, '');
+  const sinBarras = sinComillas.replace(/\\/g, '');
+  const lecturas = new Set();
+  for (const x of [t, junto, sinComillas, sinBarras, sinComillas.replace(/\\/g, '/')]) {
+    lecturas.add(conCasa(x).toLowerCase());
+    lecturas.add(conCasa(x).replace(VARIABLE_DEL_SHELL, '').toLowerCase());
+  }
+  // un corchete de comodín vale una letra cualquiera: se saca antes que las barras, que son parte de él
+  const deCorchetes = junto.includes('[') ? conCasa(sinComillas).replace(UN_CORCHETE, CUALQUIERA).replace(/\\/g, '').toLowerCase() : null;
+  // (y también sin las variables, como las demás lecturas: `.tycon-pipelin${X}[e\]]`)
+  const conCorchetes = deCorchetes === null ? null : `${deCorchetes}\n${deCorchetes.replace(VARIABLE_DEL_SHELL, '')}`;
+  const escritas = [];                                     // cada zona, como se la puede escribir
+  for (const z of zonas) {
+    const abs = String(z || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    if (abs.length < 2) continue;
+    escritas.push({ zona: z, texto: abs.toLowerCase() });
+    if (casa && abs.toLowerCase().startsWith(`${casa.toLowerCase()}/`)) escritas.push({ zona: z, texto: `~${abs.slice(casa.length)}`.toLowerCase() });
+  }
+  const borde = (c) => c === undefined || !/[\w-]/.test(c);
+  for (const { zona, texto } of escritas) {
+    for (const l of lecturas) {
+      for (let k = l.indexOf(texto); k >= 0; k = l.indexOf(texto, k + 1)) if (borde(l[k + texto.length])) return zona;
+    }
+    if (conCorchetes && conCorchetes.includes(CUALQUIERA)) {
+      const re = new RegExp(`${[...texto].map((c) => `(?:${escaparParaExpresion(c)}|${CUALQUIERA})`).join('')}(?![\\w-])`);
+      const m = re.exec(conCorchetes);
+      if (m && m[0].includes(CUALQUIERA)) return zona;
+    }
+  }
+  for (const l of lecturas) { const m = NOMBRA_FIRMAS.exec(l); if (m) return m[0]; }
+  // la carpeta firmada con un corchete en el nombre (`.tycon/exemption[s\]]`): `.tycon` y un corchete en la misma palabra
+  if (conCorchetes) {
+    const tycon = [...'.tycon'].map((c) => `(?:${escaparParaExpresion(c)}|${CUALQUIERA})`).join('');
+    const m = new RegExp(`${tycon}[\\\\/]+[\\w.${CUALQUIERA}-]*`).exec(conCorchetes) || new RegExp(`${tycon}`).exec(conCorchetes);
+    if (m && m[0].includes(CUALQUIERA)) return m[0].split(CUALQUIERA).join('[…]');
+  }
+  return null;
+}
+
+// una decisión por comando: las lecturas de más del mismo comando (sin comentarios, con un `;` tras las cabeceras) no
+// vuelven a leerlo
+const noSeYaMirado = new Map();
+/**
+ * El «no sé» del freno de escrituras: `{ block }` si el comando nombra una zona protegida y usa una forma que el lector
+ * común no lee, o si con esa mención el lector no pudo contestar; null si no.
+ */
+function noSePorFormaSinLeer(event, { zonas, home, lector } = {}) {
+  const cmd = String(event?.comandoTalCual || event?.tool_input?.command || '');
+  if (!cmd) return null;
+  // la carpeta del comando: con ella el lector reconoce el mismo archivo escrito `l` y leído `./l` o `"$PWD/l"`
+  // (sin carpeta en el evento, `undefined`: el lector usa la del proceso, que es la de la sesión; con `null` compararía
+  // los nombres como están escritos)
+  const cwd = typeof event?.cwd === 'string' && event.cwd ? event.cwd : undefined;
+  const clave = `${zonas.join('\n')}\n${home}\n${cwd}\n${cmd}`;
+  if (!lector && noSeYaMirado.has(clave)) return noSeYaMirado.get(clave);
+  const decidir = () => {
+    const mencion = mencionaZona(cmd, { zonas, home });
+    if (!mencion) return null;
+    const cartel = (porque, como) => ({ block: [
+      `⛔ tycon-pipeline — no sé adónde escribe este comando: ${porque}, y nombra algo protegido (${String(mencion).slice(0, 160)}).`,
+      '',
+      '  El freno no sigue cada forma del shell: ante una que no lee y algo protegido, frena en vez de adivinar.',
+      `  Cómo seguir: ${como}`,
+      '',
+    ].join('\n') });
+    let formas;
+    try {
+      const sp = typeof lector === 'function' ? lector() : require('./lib/bash-gate-expansions.js').partidorComun();
+      if (!sp || !Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector común no trae la lista de formas sin leer');
+      formas = sp.leerComando(cmd, { cwd, home }).formasSinLeer;
+      if (!Array.isArray(formas)) throw new Error('el lector común no dijo qué formas no lee');
+    } catch (e) {
+      logHookError(e, 'FRENÓ POR FALLA DEL LECTOR');
+      return cartel(`el lector de comandos no pudo leerlo (${String((e && e.message) || e).slice(0, 120)})`,
+        'es una falla del freno, no del comando: avisá para que se arregle; mientras tanto, partilo en comandos más simples o escribí con el editor (Edit/Write).');
+    }
+    if (!formas.length) return null;
+    const una = formas[0];
+    const mas = formas.length > 1 ? ` (y ${formas.length - 1} más: ${[...new Set(formas.slice(1).map((f) => f.forma))].join(', ')})` : '';
+    return cartel(`usa una forma que el freno no lee, «${una.forma}» en «${una.tramo}»${mas}`,
+      'partí el comando en pasos que no usen esa forma, o escribí el archivo con el editor (Edit/Write). Una función de ayuda, pasala a un guion en la carpeta temporal y corré el guion en otro comando, con su ruta escrita.');
+  };
+  const r = decidir();
+  if (!lector) { if (noSeYaMirado.size > 64) noSeYaMirado.clear(); noSeYaMirado.set(clave, r); }
+  return r;
+}
+
 function handleCarrilEHistoria(event, opts = {}) {
   const laneOff = String(process.env.TYCON_STORY_GATE || '').toLowerCase() === 'off';
   const skillOff = String(process.env.TYCON_STORY_SKILL_GATE || '').toLowerCase() === 'off';
@@ -463,8 +601,7 @@ function handleCarrilEHistoria(event, opts = {}) {
   // cambios de control, por su final
   const stateReal = installedTree.realPath(stateDir);
   const { signedRecordKind } = require('./lib/story-gate.js');
-  const { protegido, zonas, zonaQueAlcanzaElComodin, conLlaves, keep } = zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots });
-  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
+  const { protegido, zonas, zonaQueAlcanzaElComodin, conLlaves, keep } = zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots });  // las constancias de cambio de control, sin interruptor: como el freno de Edit y Write. Si el lector se cae (un guion
   // que corre el comando y no puede leer), no se sabe qué escribe: frena y lo dice, en vez de dejar pasar sin mirar
   let constancias;
   try { constancias = constanciasTocadas(cmd, cwd, stateDir, baseCwd); } catch (e) {
@@ -1249,7 +1386,7 @@ function leeCuentas(event) {
   return event?.tool_name === 'Bash' && !require('./lib/story-skill-gate-io.js').isCodexEvent(event);
 }
 
-module.exports = { handle, programasPorEntrada, sinComentarioAlFinal, sinCierre, blancoPorRedireccion, splitSegments, SHELL_CON_C, BORRA_O_MUEVE, guionesEnArchivo, carpetasQueBorraOMueve, borraEjecucionAbierta, corredoresDeLaOrganizacion, anotarBorradosDeLaStory, resolveTarget, cwdDelComando, destinosResueltos, extractWriteTargets, destinosArmados, destinosBorrados, stripNonCommandText, leadingCd, heredocs, heredocBodies, inlineStoryText, nameSuggestsStory, renameOrCopyOfExistingStory, PIPELINE_LISTA, frenaLaRed, quitarCuerposDeHeredoc, vaAUnShell, comandosAnidados, comandosPorOtroPrograma };
+module.exports = { handle, mencionaZona, programasPorEntrada, sinComentarioAlFinal, sinCierre, blancoPorRedireccion, splitSegments, SHELL_CON_C, BORRA_O_MUEVE, guionesEnArchivo, carpetasQueBorraOMueve, borraEjecucionAbierta, corredoresDeLaOrganizacion, anotarBorradosDeLaStory, resolveTarget, cwdDelComando, destinosResueltos, extractWriteTargets, destinosArmados, destinosBorrados, stripNonCommandText, leadingCd, heredocs, heredocBodies, inlineStoryText, nameSuggestsStory, renameOrCopyOfExistingStory, PIPELINE_LISTA, frenaLaRed, quitarCuerposDeHeredoc, vaAUnShell, comandosAnidados, comandosPorOtroPrograma };
 
 if (require.main === module) {
   const cruda = leerEntrada();
