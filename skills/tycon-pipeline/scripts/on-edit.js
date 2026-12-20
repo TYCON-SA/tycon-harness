@@ -132,8 +132,9 @@ function esSondaDeSubagente(event, filePath, sessionId, stateDir = STATE_DIR) {
     }
     // los repos que miden los carriles de la sesión: con dos caminos cortos, los de los dos (@story-10.34 B4). Fuera de
     // todos es una sonda; dentro de cualquiera, trabajo de uno de ellos. Con uno, los de ése
-    const { carriles } = require('./lib/story-gate-io.js').carrilesQueLleva(stateDir, sessionId);
-    if (!carriles.length) return false;
+    const { carriles, ilegibles } = require('./lib/story-gate-io.js').carrilesQueLleva(stateDir, sessionId);
+    // un carril de la sesión que no se lee también deja la lista incompleta: no exime
+    if (!carriles.length || (ilegibles && ilegibles.length)) return false;
     // una ruta del carril cuyo repo git no ubicó deja la lista incompleta: no prueba que el archivo esté fuera
     const repos = new Set();
     for (const { carril: adhoc } of carriles) {

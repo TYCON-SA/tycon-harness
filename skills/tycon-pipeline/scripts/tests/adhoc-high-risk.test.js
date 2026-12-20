@@ -1136,6 +1136,14 @@ test('T27 SondaDeSubagentePorConsola_NoEntraAlCarril_ElCodigoSi', () => {
   // y la sesión misma sigue anotando lo que escribe fuera del repo, como siempre
   porConsola(path.join(lab, 'otra.js'));
   assert.ok((leerCarril(state, 's27').files || []).includes(path.join(lab, 'otra.js')));
+  // 🔴 Falla con: un segundo carril de la sesión que no se lee dejaba la lista de repos incompleta y la sonda salía
+  // exenta igual (revisión de la B4, @story-10.34)
+  const roto = io.archivoDelCarril(state, `s27${io.SEPARADOR_DE_COPIA}${io.huellaDeCopia(lab)}`);
+  fs.mkdirSync(path.dirname(roto), { recursive: true });
+  fs.writeFileSync(roto, '{ roto');
+  assert.equal(esSondaDeSubagente(subagente, path.join(lab, 'probe2.js'), 's27', state), false, 'con un carril ilegible no hay exención');
+  fs.rmSync(roto);
+  assert.equal(esSondaDeSubagente(subagente, path.join(lab, 'probe2.js'), 's27', state), true, 'sin el ilegible, vuelve a ser sonda');
 });
 
 // 🔴 Falla con: una sonda ya borrada, anotada con ruta relativa en el puesto de otra sesión, mete ese puesto en el
