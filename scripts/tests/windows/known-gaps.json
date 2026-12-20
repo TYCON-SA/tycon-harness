@@ -190,6 +190,13 @@
       "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: el asistente lo toma como aviso y no frena. Medido en la CI del pedido 2964. Es un aviso de PostToolUse, no un freno: la forma por el lanzador no lo alcanza y el hueco sigue abierto."
     },
     {
+      "id": "fire:pwsh:pr-one-per-repo-guard.js",
+      "step": "brakes-by-shell",
+      "closes": "T-1463",
+      "until": "2027-03-15",
+      "note": "lanzado por PowerShell (pwsh -Command), el código 2 del freno llega como 1: frena con su cartel entero («una tarea con prioridad espera…», «Cómo seguir:») pero el asistente lo toma como aviso. Por el comando registrado lo lanza pre-bash.js, que en Windows niega en JSON con 0, y por Git Bash frena: el hueco es sólo el del lanzamiento directo. Medido en la CI del pedido 3056, el primero en que su caso de Windows llega a correr."
+    },
+    {
       "id": "fire:pwsh:correr.sh",
       "step": "brakes-by-shell",
       "closes": "T-1463",
