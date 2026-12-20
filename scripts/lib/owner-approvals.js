@@ -1602,6 +1602,44 @@ function opcionesDeLaSesion({ casa, herramienta, arbol, sesion }) {
   return { linea: p.comando, banderas };
 }
 
+/**
+ * Las opciones con que corría la sesión vieja `vieja`: las de su ficha de fondo, que sigue en `jobs/` después de la
+ * retomada (la de la nueva es otra). `relaunch` retoma sesiones de fondo: sin esa ficha no se saben, y una ilegible puede
+ * ser la suya. `{ banderas }` o `{ motivo }`.
+ */
+function opcionesDeLaVieja(casa, vieja) {
+  const dir = path.join(carpetaClaude(casa), 'jobs');
+  let nombres;
+  try { nombres = fs.readdirSync(dir); } catch (e) { return { motivo: `no pude leer las fichas de fondo (${e.code || e.message}), y sin la de la sesión ${vieja} no sé con qué opciones corría` }; }
+  let ilegible = null;
+  for (const n of nombres) {
+    let j;
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, n, 'state.json'), 'utf8')); } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') ilegible = ilegible || n;
+      continue;
+    }
+    if (!j || j.sessionId !== vieja) continue;
+    return Array.isArray(j.respawnFlags) ? { banderas: banderasDeLista(j.respawnFlags) } : { motivo: `la ficha de fondo de la sesión ${vieja} no dice con qué opciones corría` };
+  }
+  return { motivo: ilegible ? `no pude leer la ficha de fondo ${ilegible}, que puede ser la de la sesión ${vieja}` : `no encontré la ficha de fondo de la sesión ${vieja}, y sin ella no sé con qué opciones corría` };
+}
+
+/**
+ * ¿El dueño contestó el cuadro con el sello `sello` en la conversación de `sesion` después de `desde`? Esa respuesta es
+ * posterior al click de la vieja y le gana: un «Sí» ya lo encontró la búsqueda propia, y un «No» no se anota. Una
+ * respuesta sin hora cuenta como posterior. `{ contesto }` o `{ motivo }` si la conversación no se pudo leer.
+ */
+function contestadoDespues(casa, sesion, sello, desde) {
+  const ruta = transcripcionDe(casa, sesion);
+  if (!ruta) return { motivo: `no encontré la conversación de la sesión ${sesion}, y sin ella no sé si el dueño ya contestó este cuadro ahí` };
+  const t0 = Date.parse(desde);
+  const contesta = (r) => r && r.type === 'user' && r.toolUseResult && r.toolUseResult.answers && typeof r.toolUseResult.answers === 'object'
+    && Object.keys(r.toolUseResult.answers).some((p) => selloAlFinal(p) === sello) && !(Date.parse(r.timestamp) <= t0);
+  let rs;
+  try { rs = desdeElFinal(ruta, { filtro: sello, hasta: (_, hora) => Number.isFinite(hora) && hora < t0 }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+  return { contesto: rs.some(contesta) };
+}
+
 /** La carpeta donde se contestó el cuadro del click `a`: la del renglón de la respuesta en la transcripción. */
 function carpetaDelClick(ruta, a) {
   const esLaRespuesta = (r) => r && r.type === 'user' && r.timestamp && bloques(r).some((b) => b && b.type === 'tool_result' && b.tool_use_id === a.tool_use_id);
@@ -1630,7 +1668,8 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
   let leido = arbol;
   let motivo = null;
   let de = null;
-  for (const vieja of rs.anteriores(estado, sesion, filas)) {
+  const cadena = rs.anteriores(estado, sesion, filas);
+  for (const vieja of cadena) {
     let suyas;
     try { suyas = leerSesion(casa, vieja); } catch (e) { motivo = motivo || e.message; de = de || vieja; continue; }
     const armado = cuadroDeLaVieja(cuadro, { de: vieja, a: sesion });
@@ -1652,9 +1691,18 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       if (!a.herramienta || !Number.isInteger(a.herramienta.pid)) { no('el registro no dice qué proceso anotó el click'); continue; }
       if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       if (!leido) { no('no pude leer los procesos de la máquina'); continue; }
-      if (leido.some((p) => p.pid === a.herramienta.pid && (!a.herramienta.inicio || p.inicio === a.herramienta.inicio))) { no('el proceso que anotó el click sigue vivo'); continue; }
+      // con el mismo número es el mismo proceso, salvo que las dos horas de inicio se sepan y sean distintas
+      if (leido.some((p) => p.pid === a.herramienta.pid && (!a.herramienta.inicio || !p.inicio || p.inicio === a.herramienta.inicio))) { no('el proceso que anotó el click sigue vivo'); continue; }
       const op = opcionesDeLaSesion({ casa, herramienta, arbol: leido, sesion });
       if (op.motivo) { no(op.motivo); continue; }
+      const deLaVieja = opcionesDeLaVieja(casa, vieja);
+      if (deLaVieja.motivo) { no(deLaVieja.motivo); continue; }
+      op.banderas.settings.push(...deLaVieja.banderas.settings);
+      op.banderas.pluginDirs.push(...deLaVieja.banderas.pluginDirs);
+      // las sesiones de la cadena después de la vieja, hasta la que pide: si el dueño ya contestó ahí este cuadro, gana
+      const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja))];
+      const contestada = despues.map((s) => ({ s, c: contestadoDespues(casa, s, cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `), a.ts) })).find((x) => x.c.motivo || x.c.contesto);
+      if (contestada) { no(contestada.c.motivo || `el dueño contestó este cuadro en la sesión ${contestada.s} después del click`); continue; }
       const ruta = transcripcionDe(casa, vieja);
       if (!ruta) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
       const donde = carpetaDelClick(ruta, a);

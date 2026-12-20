@@ -136,3 +136,15 @@ test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 
   assert.ok(R.vigenteDe(st, 'S1', entero).ambigua, 'con el registro entero se ve que S1 tiene dos retomadas');
   assert.deepStrictEqual(R.anteriores(st, 'S2', entero), ['S1']);
 });
+
+test('Retomadas_LecturaEntera_UnRenglonRotoNoSeSigue @story-10.34 @ac-10', () => {
+  // un renglón cortado puede ser una retomada que no se ve: quien decide con el registro entero no lo sigue
+  const st = estado();
+  R.anotarRetomada(st, { de: 'S1', a: 'S2' });
+  fs.appendFileSync(R.archivoDe(st), '{"ts":"2026-12-19T12:00:00.000Z","de":"S1","a":"S4"\n');
+  const entero = R.leer(st, { entero: true });
+  assert.match(String(entero.problema), /no se entienden/);
+  assert.strictEqual(entero.length, 0);
+  // la cola de siempre lo saltea, como antes
+  assert.deepStrictEqual(R.leer(st).map((r) => [r.de, r.a]), [['S1', 'S2']]);
+});
