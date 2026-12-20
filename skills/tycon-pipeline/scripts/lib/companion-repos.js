@@ -332,6 +332,13 @@ function enLaMismaRama(declarado, rama, numero) {
     mismoNombre = null;
   }
   if (mismoNombre) return rama === 'main' ? elegir(mismoNombre.ruta) : alDiaOVieja(mismoNombre, worktrees, nombre, elegir, null);
+  // la copia donde editó la corrida de esta sesión va antes que el número: con varias copias que nombran la historia
+  // (una por tanda, cada una con su corrida) el número no elige, y la suya puede estar en una rama que no la nombra
+  const deLaSesion = rama ? copiaDeLaSesion(worktrees, raiz, numero, rama) : null;
+  if (deLaSesion) {
+    return alDiaOVieja(deLaSesion, worktrees, nombre, elegir,
+      (wt) => `${nombre} se lee del worktree ${wt} (rama ${deLaSesion.rama}): es donde editó la corrida de esta sesión`);
+  }
   // un número con el prefijo de su producto (`BCRA-1.1`) cuya rama nombra sólo el número (`feature/1-1-…`): si ninguna lo
   // nombra entero, se busca sin el prefijo, con la misma regla de un único candidato
   let candidatos = worktrees.filter((w) => ramaNombraLaStory(w.rama, numero));
@@ -363,6 +370,44 @@ function enLaMismaRama(declarado, rama, numero) {
     avisar(`${nombre} se lee del checkout principal ${declarado}, que está en la rama ${propio.rama} (la story está en ${rama}): si el código de la story está en otro worktree, que su rama nombre la story`);
   }
   return declarado;
+}
+
+/**
+ * El worktree de `worktrees` donde editó la corrida de esta sesión, o null. Vale sólo con el marcador de esta sesión, de
+ * la historia `numero` y de la corrida por la que se pregunta: su repo está en `rama`, la de la corrida. Si se pregunta
+ * por la corrida de otra sesión (otra copia, otra rama) o por otro producto, el marcador no elige. Y sólo si sus archivos
+ * tocados (`fileEvents` y `filesTouched`) caen en UNA copia con rama que no es el checkout principal (`raiz`). Con dos
+ * o más copias, o con ninguna, se sigue eligiendo por la rama. Es lo que ata una copia a esta corrida cuando el número
+ * no alcanza: el congelado del pase, la matriz y el portón eligen la misma.
+ */
+function copiaDeLaSesion(worktrees, raiz, numero, rama) {
+  // `main` no es la rama de ninguna corrida: dos sesiones con la historia en el clon compartido la tienen las dos
+  if (!numero || !rama || rama === 'main') return null;
+  let m = null;
+  try {
+    const sid = require('./session-id.js').sessionIdFileKey();
+    m = sid === '_nosession' ? null : require('./repo-attrib.js').readMarkerFile(sid);
+  } catch (_) { return null; }
+  if (!m || typeof m.repoPath !== 'string' || !m.repoPath) return null;
+  const suya = typeof m.storyPath === 'string' && m.storyPath ? numeroDeLaStory(path.resolve(m.repoPath, m.storyPath)) : null;
+  if (![String(m.storyId), suya].includes(String(numero))) return null;
+  const deLaHistoria = typeof m.storyPath === 'string' && m.storyPath ? path.dirname(path.resolve(m.repoPath, m.storyPath)) : null;
+  if (![m.repoPath, deLaHistoria].some((d) => d && esDir(d) && ramaDe(d) === rama)) return null;
+  const tocadas = new Set([
+    ...(Array.isArray(m.fileEvents) ? m.fileEvents.map((e) => e && e.path) : []),
+    ...(Array.isArray(m.filesTouched) ? m.filesTouched : []),
+  ].filter((p) => typeof p === 'string' && p).map((p) => real(path.resolve(m.repoPath, p))));
+  const copias = worktrees.map((w) => ({ w, dir: real(w.ruta) })).filter((x) => x.dir !== raiz);
+  const donde = new Set();
+  for (const p of tocadas) {
+    // la copia más honda que la contiene: una copia puede vivir adentro de la carpeta de otra
+    let mejor = null;
+    for (const x of copias) if (R.isInside(p, x.dir) && (!mejor || x.dir.length > mejor.dir.length)) mejor = x;
+    if (mejor) donde.add(mejor);
+  }
+  // una copia con la cabeza suelta no es la de una corrida: no se elige
+  const unica = donde.size === 1 ? [...donde][0].w : null;
+  return unica && unica.rama ? unica : null;
 }
 
 /**

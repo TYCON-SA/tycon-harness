@@ -318,6 +318,13 @@
       ]
     },
     {
+      "why": "el juicio del riesgo por el contenido del cambio: hoy en sombra, y el día que el dueño lo pase a decidir cambia qué cambio pide revisores y plan con persona; lo carga pipeline-risk.js",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/risk-by-content.js",
+        "skills/tycon-pipeline/scripts/risk-judge.workflow.js"
+      ]
+    },
+    {
       "why": "lo que decide si el dueño se entera",
       "paths": [
         "scripts/lib/notify.js",

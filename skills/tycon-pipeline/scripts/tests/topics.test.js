@@ -817,7 +817,8 @@ test('T27 Topics_ListaDeControles_LoIncompletoNoSeRecuerdaEnLaDecision @T-1698',
 // ── no-regresión ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // 🔴 Falla con: algo de la corrida, del camino corto o de los ganchos que carga topics.js (lo nuevo entra apagado). Lo
-// cargan sólo `risk-paths.js` y `pipeline-risk.js`, que toman de acá sus expresiones (una sola copia).
+// cargan sólo `risk-paths.js` y `pipeline-risk.js`, que toman de acá sus expresiones (una sola copia). Las pruebas que
+// comparan los temas con la regla de riesgo (risk-by-content.test.js) también lo cargan.
 test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24 @story-9.9 @ac-7', () => {
   const carpetas = [SCRIPTS, path.join(RAIZ, 'scripts', 'hooks')].filter((d) => fs.existsSync(d));
   const quienes = [];
@@ -833,5 +834,5 @@ test('T20 Topics_NadieLoUsaEnLaCorrida @story-9.4 @ac-24 @story-9.9 @ac-7', () =
   carpetas.forEach(recorrer);
   assert.ok(carpetas.length >= 1);
   assert.deepStrictEqual(quienes.sort(), ['skills/tycon-pipeline/scripts/lib/pipeline-risk.js', 'skills/tycon-pipeline/scripts/lib/risk-paths.js',
-    'skills/tycon-pipeline/scripts/tests/topics.test.js']);
+    'skills/tycon-pipeline/scripts/tests/risk-by-content.test.js', 'skills/tycon-pipeline/scripts/tests/topics.test.js']);
 });
