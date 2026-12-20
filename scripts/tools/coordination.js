@@ -6454,8 +6454,7 @@ function relaunch(opts = {}) {
  * Anota que la sesión `a` es la retomada de `de`, la misma sesión con otro número (T-1553), en el registro de retomadas
  * (scripts/lib/resumed-sessions.js). Con ese renglón, la nueva toma sola el camino corto de la vieja y la reserva del
  * turno la sigue: no se nombra sucesora ni se mueve nada. Un click del dueño que la vieja no usó pasa una vez a la nueva
- * sólo en las firmas del camino corto y del pipeline (owner-approvals.js `FIRMAS_HEREDABLES`); las demás piden el cuadro
- * otra vez. Devuelve lo que agrega el mensaje de `relaunch`; nunca tira.
+ * en `FIRMAS_HEREDABLES` (owner-approvals.js); las demás piden el cuadro otra vez. Devuelve lo que agrega `relaunch`; nunca tira.
  */
 function noteResumed({ home, de, a, por, cwd }) {
   let r;
