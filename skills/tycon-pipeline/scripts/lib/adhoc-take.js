@@ -170,11 +170,16 @@ function deshacer(hechos) {
 /**
  * El número que tendría en la sesión `propia` el carril `viejo`: `{ numero }`, o `{ motivo }` si la sesión ya lleva un
  * carril de su copia. El de la sesión si su primer lugar está libre; si no, `<propia>~<copia>`, con la copia del número
- * viejo si la trae, o la de su carpeta de la lista.
+ * viejo si la trae, o la de su carpeta de la lista. Un primero propio que no se lee no es un lugar libre: tomarlo lo
+ * pisaría, y su pase quedaría apartado sin decirlo; la toma se niega con su ruta.
  */
 function numeroAlTomar(stateDir, propia, viejo, carril) {
   const IO = io();
-  const lleva = IO.carrilesQueLleva(stateDir, propia).carriles;
+  const { carriles: lleva, ilegibles } = IO.carrilesQueLleva(stateDir, propia);
+  const primero = IO.archivoDelCarril(stateDir, propia);
+  if (ilegibles.includes(primero)) {
+    return { motivo: `no pude leer ${primero}, el camino corto de esta sesión: no tomo el de ${viejo} encima. Arreglá ese archivo, o cerralo con marker.js adhoc clear desde su copia (o con --repo <copia>)` };
+  }
   const copia = IO.copiaPrincipal(carril);
   if (copia && lleva.some((c) => IO.carrilContiene(c.carril, copia.real))) {
     return { motivo: `esta sesión ya tiene un camino corto abierto: no tomo otro de la misma copia (${copia.real})`, mismaCopia: true };

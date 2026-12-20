@@ -707,6 +707,31 @@ test('T30 AdhocSet_CarrilViejoConMasDeOcho_SigueConSuNumero @story-8.181 @ac-14'
   assert.equal(mayor.status, 1, mayor.stderr);
 });
 
+// 🔴 Falla con: con un carril roto en la sesión, todo freno salía con el tipo y el cartel del ilegible: quien mira el tipo
+// («sin carril») dejaba de frenar, y un freno que no es del carril (el árbol instalado) perdía su motivo (revisión de la
+// B4, vuelta 2)
+test('CarrilIlegible_FrenoConservaSuTipo_YNombraElIlegible (@story-10.34)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.mkdirSync(path.join(repo, 'src'));
+  const instalado = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'instalado-')));
+  const st = estadoDe(home);
+  const roto = io.adhocPath(st, 'sess-rota');
+  fs.mkdirSync(path.dirname(roto), { recursive: true });
+  fs.writeFileSync(roto, '{ roto');
+  // del carril: «sin carril» sigue siéndolo, con el cartel del ilegible
+  const sinCarril = io.evaluate({ filePath: path.join(repo, 'src', 'a.js'), sessionId: 'sess-rota', cwd: repo, stateDir: st, installedRoots: [] });
+  assert.strictEqual(sinCarril.verdict.kind, 'no-lane', sinCarril.message);
+  assert.ok(sinCarril.message.includes(roto), sinCarril.message);
+  // no es del carril: su tipo y su motivo, y el ilegible sumado
+  const arbol = io.evaluate({ filePath: path.join(instalado, 'a.js'), sessionId: 'sess-rota', cwd: repo, stateDir: st, installedRoots: [instalado] });
+  assert.strictEqual(arbol.verdict.kind, 'installed-tree', arbol.message);
+  assert.match(arbol.message, /el arnés instalado no se edita/);
+  assert.ok(arbol.message.includes(roto), arbol.message);
+});
+
 test('T45 AdhocSet_SobreCupo_PorTerminal_QuedaAnotado @story-8.181 @ac-4 @ac-6', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
   const r = markerEnTerminal(home, ['adhoc', 'set', '--reason', 'arreglo del sp de deudas', '--max-files', '12', '--data', 'sin-cambio', '--terminal', '--for-session', 'sess-b'], 'firmo');

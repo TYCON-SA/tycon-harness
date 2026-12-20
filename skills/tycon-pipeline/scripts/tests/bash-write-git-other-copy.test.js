@@ -305,6 +305,24 @@ test('T12 UnreadableWithoutList_LikeABuiltPath — sin carril frena; con un carr
   assert.deepEqual(lane().files, [], 'y no suma al cupo');
 });
 
+// GitSinVer_UnicoCarrilIlegible_FrenaComoSinCarril
+// 🔴 Falla con: un carril roto como único de la sesión cambiaba el tipo del freno («sin carril») por el del ilegible, y la
+// consola, que frena lo que git escribe sin verse sólo «sin carril», lo dejaba pasar (revisión de la B4, vuelta 2).
+test('GitSinVer_UnicoCarrilIlegible_FrenaComoSinCarril (@story-10.34) — apply y checkout en una carpeta sin resolver', () => {
+  const { otherPatch, state, gate } = setup({ withList: false });
+  const roto = path.join(state, 'adhoc', 'session-broken-lane.json');
+  fs.writeFileSync(roto, '{ roto');
+  for (const command of [
+    `git -C "$NOBODY" apply ${otherPatch}`,
+    'git --work-tree "$NOBODY" checkout -- src/other.js',
+  ]) {
+    assert.notEqual(gate(command, 'session-without-lane'), '', `sin carril frena: ${command}`);
+    const block = gate(command, 'session-broken-lane');
+    assert.notEqual(block, '', `con el único carril ilegible frena igual: ${command}`);
+    assert.ok(block.includes(roto), `y nombra el ilegible: ${block}`);
+  }
+});
+
 // T14 StoryRestoredWithDashC_FromAnotherFolder_Blocks
 // 🔴 Falla con: la revisión de historias resolviendo la ruta de `git -C <repo> restore <historia>` desde la carpeta del
 // comando y no desde la del `-C` (lo vio Saviola-3): desde otra carpeta, reponer una historia que no es borrador pasaba.

@@ -1496,12 +1496,26 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   for (const numero of [...numeros, ...(conIlegible || !numeros.length ? [null] : [])]) {
     res = evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installedRoots, grupoDeps, toolInput });
     if (res.verdict.action !== 'block') continue;
-    if (!conIlegible) return res;
-    const verdict = { action: 'block', kind: 'carril-ilegible', reason: elegido.problema };
-    appendLog(stateDir, 'gates.log', sessionId, { name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null, reason: verdict.reason });
-    return { verdict, message: `🔒 CAMINO CORTO: ${elegido.problema}.`, ctx: { filePath: abs, via, ilegibles: elegido.ilegibles } };
+    return conIlegible ? conElIlegible(res, elegido, { abs, via, sessionId, stateDir }) : res;
   }
   return res;
+}
+
+// los tipos del freno que dependen del carril: con un ilegible, su cartel engaña («fuera de la lista» de otro, «sin
+// carril» cuando quizás hay uno) y se reemplaza por el del ilegible
+const FRENOS_DEL_CARRIL = new Set(['no-lane', 'no-lane-high-risk', 'adhoc-cap', 'adhoc-out-of-list', 'adhoc-high-risk', 'adhoc-sensitive']);
+
+/**
+ * El freno `res` con un carril de la sesión que no se lee: el tipo queda el mismo (quien lo mira decide igual que sin el
+ * ilegible); el motivo y el cartel nombran el ilegible. Un freno del carril cambia su cartel por el del ilegible; otro
+ * conserva el suyo y le suma el ilegible. Lo que no se leyó queda en gates.log como «no pude mirar», sin contar otro freno.
+ */
+function conElIlegible(res, elegido, { abs, via, sessionId, stateDir }) {
+  const delCarril = FRENOS_DEL_CARRIL.has(res.verdict.kind);
+  const verdict = { ...res.verdict, reason: delCarril ? elegido.problema : `${res.verdict.reason || ''}; además, ${elegido.problema}` };
+  const message = delCarril ? `🔒 CAMINO CORTO: ${elegido.problema}.` : `${res.message || ''}\n  Además: ${elegido.problema}.`;
+  appendLog(stateDir, 'gates.log', sessionId, { name: 'story-gate', status: 'unknown', kind: res.verdict.kind, file: abs, via: via || null, ilegibles: elegido.ilegibles, reason: elegido.problema });
+  return { ...res, verdict, message, ctx: { ...(res.ctx || {}), ilegibles: elegido.ilegibles } };
 }
 
 /** El portón para el archivo `abs` con el carril de `numero` (o sin carril, con null). */

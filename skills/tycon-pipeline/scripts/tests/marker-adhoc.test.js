@@ -814,3 +814,40 @@ test('AdhocClear_SoloUnSegundoCarrilIlegible_LoBorraYLoDice (@story-10.34)', SIN
     assert.equal(D.leer(D.primero(S2)).reason, 'arreglo del botón en la copia A', 'A sigue abierto');
   } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con: con el primero ilegible, `adhoc clear` desde la copia de ése tomaba al único legible como «el carril» sin
+// mirar la carpeta, y cerraba el camino corto sano de la otra copia (revisión de la B4, vuelta 2)
+test('AdhocClear_PrimeroIlegibleDesdeSuCopia_LoBorraYDejaElDeLaOtra (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034pil';
+  try {
+    fs.writeFileSync(D.primero(S), '{ roto');
+    const ts = new Date().toISOString();
+    const deB = carrilEnTrabajos(D, S, 'bbbbbbbbbbbb', { reason: 'arreglo del combo en la copia B', maxFiles: 3, files: [], allowedFiles: [path.join(D.b, 'src', 'a.js')], cwd: D.b, declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' });
+    const r = D.marker(S, ['adhoc', 'clear', '--repo', D.a], D.base);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(!fs.existsSync(D.primero(S)), 'el ilegible se borra');
+    assert.ok(r.stderr.includes(D.primero(S)), `lo dice: ${r.stderr}`);
+    assert.equal(D.leer(deB).reason, 'arreglo del combo en la copia B', 'el de B sigue abierto');
+    assert.ok(r.stderr.includes(deB), `dice que el de B sigue: ${r.stderr}`);
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: la toma apartaba en silencio el primero ilegible de la sesión que toma (lo pisaba con el carril tomado y
+// mudaba su pase a un lado): un camino corto propio se perdía sin decirlo (revisión de la B4, vuelta 2)
+test('Toma_PrimeroPropioIlegible_LaNiegaConLaRuta (@story-10.34)', () => {
+  const T = trabajo('s1034tpi');
+  const propio = T.archivo('s1034tpj');
+  fs.writeFileSync(propio, '{ roto');
+  const r = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034tpj', viejo: 's1034tpi', via: 'cadena' });
+  assert.equal(r.codigo, 1, JSON.stringify(r));
+  assert.ok(String(r.motivo).includes(propio), `nombra la ruta: ${r.motivo}`);
+  assert.equal(fs.readFileSync(propio, 'utf8'), '{ roto', 'el ilegible queda como estaba');
+  assert.ok(fs.existsSync(T.archivo('s1034tpi')), 'el de la vieja no se toma');
+  // por la cadena, la negativa queda anotada con la ruta
+  assert.ok(retomadas.anotarRetomada(T.state, { de: 's1034tpi', a: 's1034tpj', por: 'coord' }).ok);
+  io.readAdhoc(T.state, 's1034tpj', { tomar: true });
+  assert.equal(fs.readFileSync(propio, 'utf8'), '{ roto', 'la lectura con toma tampoco lo pisa');
+  assert.ok(fs.existsSync(T.archivo('s1034tpi')));
+  assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_REFUSED' && String(l.motivo).includes(propio)), 'deja ADHOC_TAKE_REFUSED con la ruta');
+});

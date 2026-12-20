@@ -64,8 +64,9 @@ function borrarSobrantes(io, sesion, comando, lista = sobrantesDe(io, sesion)) {
 /**
  * `adhoc clear` sin un carril legible de la carpeta y con carriles de la sesión que no se leen: los borra y lo dice (sale
  * 0), así la sesión no queda trabada. La carpeta de sus carriles sin leer no se puede cerrar: sale 1 y la nombra.
+ * `siguen`: los carriles legibles de la sesión, que no se tocan y se nombran.
  */
-function cerrarIlegibles(io, sesion, ilegibles) {
+function cerrarIlegibles(io, sesion, ilegibles, siguen = []) {
   const carpeta = ilegibles.find((f) => !f.endsWith('.json'));
   if (carpeta) {
     console.error(`marker.js adhoc clear: no pude leer ${carpeta}: sin saber qué caminos cortos tiene la sesión ahí, no cerré ninguno. Arreglá el permiso de esa carpeta y corré adhoc clear de nuevo.`);
@@ -86,6 +87,7 @@ function cerrarIlegibles(io, sesion, ilegibles) {
     }
   }
   if (borrados.length) console.error(`marker.js adhoc clear: cerré ${borrados.length === 1 ? 'el camino corto que no se leía' : 'los caminos cortos que no se leían'}: ${borrados.join(', ')}.`);
+  if (siguen.length) console.error(`marker.js adhoc clear: sigue${siguen.length === 1 ? '' : 'n'} abierto${siguen.length === 1 ? '' : 's'}, de otra copia: ${siguen.map((c) => `${c.archivo} («${c.carril.reason || ''}»)`).join('; ')}.`);
   avisarOficina();
   appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', carriles: borrados.map(numeroDe), reason: null, files: 0, sinMedir: 'declaración ilegible' });
   syncSessionState(estado.SID);
@@ -694,14 +696,14 @@ function cmdAdhoc(sub, payloadJson) {
     const { carriles: todos, ilegibles } = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true });
     const sobran = sobrantesDe(io, sesion, todos);
     const carriles = todos.filter((c) => !sobran.some((x) => x.numero === c.numero));
-    // un segundo carril que no se lee, y ningún legible de esta carpeta: se cierra el ilegible (sin leerlo no se sabe de
-    // qué copia es, y dejarlo traba a la sesión: el portón frena lo de su copia). Uno de formato de antes (sin carpeta ni
-    // lista) es de cualquier copia
-    const enTrabajos = ilegibles.filter((f) => f !== io.archivoDelCarril(STATE_DIR, sesion));
-    if (enTrabajos.length) {
+    // un carril que no se lee (el primero o uno de trabajos/), y ningún legible de esta carpeta: se cierra el ilegible
+    // (sin leerlo no se sabe de qué copia es, y dejarlo traba a la sesión: el portón frena lo de su copia). Con un
+    // ilegible, el único legible no es «el carril» sin mirar la carpeta: puede ser el de otra copia. Uno de formato de
+    // antes (sin carpeta ni lista) es de cualquier copia
+    if (ilegibles.length) {
       const carpeta = carpetaDelComando();
       if (!carriles.some((c) => !io.copiasDelCarril(c.carril).length || io.carrilContiene(c.carril, carpeta))) {
-        cerrarIlegibles(io, sesion, ilegibles);
+        cerrarIlegibles(io, sesion, ilegibles, carriles);
         return;
       }
     }
@@ -719,8 +721,6 @@ function cmdAdhoc(sub, payloadJson) {
       }
       ({ numero: CARRIL, carril: existing } = el);
     }
-    // el primero que no se lee igual se cierra, y se dice
-    const ilegible = !existing && ilegibles.includes(io.archivoDelCarril(STATE_DIR, CARRIL)) ? 'declaración ilegible' : null;
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, CARRIL);
     try { io.borrarCarril(STATE_DIR, CARRIL); } catch (e) {
       // sólo «no existe» es estar cerrado: otro error deja el atajo abierto, y eso se dice
@@ -737,7 +737,6 @@ function cmdAdhoc(sub, payloadJson) {
         contados = { sobreCupo: true, cupoPedido: existing.cupoPedido, eligio: existing.eligio, contados: c.archivos.length, archivos: c.archivos, ...(c.avisos.length ? { medidoConMenos: c.avisos } : {}), ...(c.fallas.length ? { sinMedir: c.fallas[0] } : {}) };
       } catch (e) { contados = { sobreCupo: true, cupoPedido: existing.cupoPedido, eligio: existing.eligio, sinMedir: e.message }; }
     }
-    if (ilegible) contados = { sinMedir: ilegible };
     appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', ...(CARRIL !== sesion ? { carril: CARRIL } : {}), reason: existing ? existing.reason : null, files: existing ? (existing.files || []).length : 0, ...contados });
     syncSessionState(estado.SID);
     // un camino corto común que empujó a una rama con pedido: su CI la espera un proceso de fondo, que avisa el rojo. El
