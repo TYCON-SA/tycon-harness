@@ -1409,7 +1409,7 @@ c3_trust_ran_ilegible() {
   ESC_CARTEL=""; BLOCK_MOTIVO="trust-ran"
   block "ESC-C3" \
     "El comando corre pipeline.js check-count con una parte que el freno no lee hasta que corre${pieza:+ (\`${pieza}\`)}: ahí podría venir --trust-ran, que da por corridos revisores que el arnés no vio y lo firma la persona. El comando no lo trae escrito: frena por esa parte." \
-    "Escribí los archivos a la vista (--files src/a.js src/b.js), o sacá --files: check-count anda igual sin él. Si de verdad hace falta --trust-ran, lo decide la persona y va en su forma exacta, sola: pipeline.js check-count --repo <r> --story <s> --trust-ran [--for-session <D>]."
+    "Escribí los archivos a la vista (--files src/a.js src/b.js), o sacá --files: check-count anda igual sin él. Dar por corridos revisores que el arnés no vio lo decide la persona."
 }
 ow_negar() { # la ventana negó: frena con el motivo de la firma
   local regla f clave esc sub a1 alt

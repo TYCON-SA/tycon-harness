@@ -559,7 +559,8 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js run-check ad
 ```
 
 Los archivos van escritos a la vista (`--files src/a.js src/b.js`), o sin `--files`: `check-count` anda igual. Con un
-`$(…)` o una variable en el comando, el freno de seguridad no puede leer si trae `--trust-ran` y lo frena.
+`$(…)` o una variable en el comando, el freno de seguridad no puede leer si da por corridos revisores que el arnés no
+vio (eso lo decide la persona), y lo frena.
 
 🔴 Si `advisors` queda `red:...`, el Stop-hook DoD gate bloquea el cierre → el agente corre los advisors faltantes y re-registra. **Los findings (CRITICAL/WARNING) NO ponen este check en rojo** — esos son decisión humana en «Hallazgos» (waive/fix), no loop mecánico. El gate no traba la pausa HITL de «Hallazgos» porque `advisors` ya está `green` (corrieron todos).
 
