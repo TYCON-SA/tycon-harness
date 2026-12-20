@@ -318,8 +318,10 @@ test('T4l MuchasVariablesSeguidas_ContestaATiempo — el lugar de la clave se mi
   // cada medición tiene que ser de un juicio entero: frenó por el servidor del final, y no porque se le acabó el reloj
   const medir = (command) => {
     const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: m.raiz, session_id: 'comillas' });
+    // NODE_V8_COVERAGE vacía: se mide el freno, no el medidor de cobertura de la puerta completa, que lo hace gastar el
+    // doble y le acaba el reloj. Vacía y no borrada: si falta, Node la vuelve a copiar al proceso hijo
     const r = spawnSync(process.execPath, ['-r', sonda, GUARD, '--under-watch'],
-      { input: ev, env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0' }, encoding: 'utf8', timeout: 10 * 60 * 1000 });
+      { input: ev, env: { ...m.env, TYCON_PROD_SESSION_SINCE: '0', NODE_V8_COVERAGE: '' }, encoding: 'utf8', timeout: 10 * 60 * 1000 });
     const err = r.stderr || '';
     const cpu = /\ncpu-us=(\d+)\n/.exec(err);
     assert.ok(cpu, `el freno no anotó su tiempo de procesador (${r.signal || r.status}): ${primeras(err)}`);

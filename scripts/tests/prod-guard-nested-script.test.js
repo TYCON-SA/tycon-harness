@@ -12,6 +12,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -30,7 +31,9 @@ function mundo(t) {
   fs.writeFileSync(path.join(w, 'n.md'), 'az sql server firewall-rule create -s "$SERVER_HOST" -g g -n n --start-ip-address 192.0.2.1 --end-ip-address 192.0.2.1\n');
   fs.writeFileSync(path.join(w, 'sano.sh'), 'echo hola\nls\n');
   fs.writeFileSync(path.join(w, 'sub', 'sano.py'), 'print("hola")\n');
-  return { env: c.env, raiz: c.dir, w: w.replace(/\\/g, '/') };
+  // la temporal del freno es la que contiene a la casa, y no la de la casa: en Windows sólo reconoce la del ambiente
+  const temporal = os.tmpdir();
+  return { env: { ...c.env, TMPDIR: temporal, TEMP: temporal, TMP: temporal }, raiz: c.dir, w: w.replace(/\\/g, '/') };
 }
 
 function decide(m, command) {

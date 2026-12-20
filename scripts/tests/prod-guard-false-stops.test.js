@@ -14,6 +14,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -38,7 +39,9 @@ function mundo(t) {
   fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({
     servers: [{ host: PROD, environment: 'production', keychain: 'tycon-prod-acme' }],
   }));
-  return { env: c.env, repo, w: w.replace(/\\/g, '/') };
+  // la temporal del freno es la que contiene a la casa, y no la de la casa: en Windows sólo reconoce la del ambiente
+  const temporal = os.tmpdir();
+  return { env: { ...c.env, TMPDIR: temporal, TEMP: temporal, TMP: temporal }, repo, w: w.replace(/\\/g, '/') };
 }
 
 function decide(m, command) {
