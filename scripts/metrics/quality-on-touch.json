@@ -1,7 +1,7 @@
 {
-  "_doc": "La línea de base del termómetro de la calidad al tocar (scripts/metrics/quality-on-touch.js). Sólo baja: si un número sube, scripts/tests/quality-on-touch.test.js da rojo; si baja, también, hasta que el mismo pedido baje la base. Subirla es editar este archivo a mano en el pedido, a la vista de quien lo revisa. «meta» es el número con el que se cierra la ficha; null es sin meta, hasta que la fije el dueño.",
+  "_doc": "La línea de base del termómetro de la calidad al tocar (scripts/metrics/quality-on-touch.js). Sólo baja: si un número con meta sube, scripts/tests/quality-on-touch.test.js da rojo; si baja, o si sube uno sin meta, el aviso del pedido en la CI lo dice con el número a escribir acá, sin frenar. Subirla es editar este archivo a mano en el pedido, a la vista de quien lo revisa. «meta» es el número con el que se cierra la ficha; null es sin meta, hasta que la fije el dueño.",
   "fecha": "2026-12-20",
-  "de": "main de tycon-harness en 3365d486f",
+  "de": "main de tycon-harness en 72c833ddf",
   "medidas": {
     "T-1438": { "base": 7107, "meta": 600, "que": "renglones de scripts/tools/coordination.js" },
     "T-1439": { "base": 5880, "meta": 600, "que": "renglones de scripts/setup/harness.js" },
