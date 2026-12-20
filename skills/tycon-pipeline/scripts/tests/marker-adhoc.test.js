@@ -663,7 +663,8 @@ test('DosCopias_DosTrabajos_NoSeMezclan (@story-10.34 @ac-13 T16)', { skip: proc
 
     // S2, retomada de S, toma los dos; el estante y la carpeta del pase de cada uno van con su carril
     const copia = deSinRepo.numero.slice(`${S}~`.length);
-    const shelf = (n) => path.join(D.state, 'adhoc-shelf', `${n}.json`);
+    // el estante sale del número con el mismo nombre que le da adhoc-base.js (que cambia el `~` por `_`)
+    const shelf = (n) => require(path.join(__dirname, '..', 'lib', 'adhoc-base.js')).estanteDe(D.state, n);
     const pase = (n) => path.join(D.state, 'adhoc', `${n}-pase`);
     fs.mkdirSync(path.join(D.state, 'adhoc-shelf'), { recursive: true });
     fs.writeFileSync(shelf(S), '[{"marca":"A"}]');

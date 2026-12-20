@@ -161,16 +161,25 @@ function avisar({ stateDir, session, storyId, resultado, origen = null, encabeza
 
 /**
  * Cierra el arreglo del rojo de CI de la sesión con `marker.js adhoc clear`, en nombre de esa sesión, si sigue siendo el
- * de ese pedido (`pedido`): otro carril que la sesión abrió después no se toca. Nunca tira.
+ * de ese pedido (`pedido`): otro carril que la sesión abrió después no se toca. Con el pedido, busca entre los carriles
+ * de la sesión (el almacén, story-gate-io.js) el que arregla ese rojo y lo cierra con `--repo` de su carpeta de la lista:
+ * una sesión con dos caminos cortos cierra ése y nunca el otro (@story-10.34 B4). Nunca tira.
  */
 function cerrarArreglo(session, { pedido = null, stateDir = null, correr = require('child_process').spawnSync } = {}) {
+  const args = [path.join(__dirname, '..', 'marker.js'), 'adhoc', 'clear'];
   if (pedido !== null) {
-    let a = null;
-    try { a = JSON.parse(fs.readFileSync(path.join(stateDir || require('./state-dir.js').stateDir(), 'adhoc', `${session}.json`), 'utf8')); } catch (_) { a = null; }
-    if (!a || !a.ciRojo || Number(a.ciRojo.pedido) !== Number(pedido)) return false;
+    let el = null;
+    try {
+      const IO = require('./story-gate-io.js');
+      // también uno vencido: el verde lo cierra aunque lleve horas sin tocarse, como siempre
+      el = IO.carrilesQueLleva(stateDir || require('./state-dir.js').stateDir(), session, { todos: true }).carriles
+        .find((c) => c.carril && c.carril.ciRojo && Number(c.carril.ciRojo.pedido) === Number(pedido)) || null;
+    } catch (_) { el = null; }
+    if (!el) return false;
+    if (el.carril.cwd) args.push('--repo', String(el.carril.cwd));
   }
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: session, TYCON_SESSION_ID: session };
-  const r = correr(process.execPath, [path.join(__dirname, '..', 'marker.js'), 'adhoc', 'clear'], { env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  const r = correr(process.execPath, args, { env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
   return Boolean(r && r.status === 0);
 }
 

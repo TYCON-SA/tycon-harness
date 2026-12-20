@@ -14,6 +14,86 @@ const {
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
 
+// ── el número del carril de cada comando (@story-10.34 B4) ───────────────────────────────────────────────────────────
+//
+// Una sesión puede llevar varios caminos cortos, uno por copia, cada uno con su número (story-gate-io.js, el almacén).
+// Cada comando elige el carril UNA vez, por `--repo` si viene o si no por la carpeta del proceso, y de ahí para abajo lo
+// del carril (leerlo, escribirlo, su pase, su estante, su permiso) va con ese número. Lo de la sesión (los registros, la
+// firma, la cadena de retomadas, su vida, `.toma-negada`) sigue con `estado.SID`. Con un solo carril, su número es el de
+// la sesión: todo como siempre.
+
+/**
+ * La carpeta con que el comando elige su carril: la de `--repo`, si viene, o la del proceso. `soloCarpeta`: el valor
+ * cuenta sólo si es una carpeta que existe (en `adhoc test`, `--repo` es el nombre de un repo del carril).
+ */
+function carpetaDelComando({ soloCarpeta = false } = {}) {
+  const i = process.argv.indexOf('--repo');
+  const v = i >= 0 ? process.argv[i + 1] : null;
+  if (typeof v !== 'string' || !v || v.startsWith('--')) return process.cwd();
+  const abs = path.resolve(v);
+  if (soloCarpeta) { try { if (!fs.statSync(abs).isDirectory()) return process.cwd(); } catch (_) { return process.cwd(); } }
+  return abs;
+}
+
+/**
+ * Los carriles de la sesión que sobran: uno de `trabajos/` de la misma copia que el primero (lo deja una vuelta a una
+ * versión anterior que abrió otro en el primer lugar). Gana el primero; éstos los nombra `adhoc get` y los borra el
+ * próximo `adhoc set` o `adhoc clear` en esa copia.
+ */
+function sobrantesDe(io, sesion, carriles = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true }).carriles) {
+  const s = io.sesionDelNumero(sesion);
+  const primero = carriles.find((c) => c.numero === s);
+  if (!primero) return [];
+  const suyas = io.copiasDelCarril(primero.carril);
+  return carriles.filter((c) => c !== primero && io.copiasDelCarril(c.carril).some((x) => suyas.some((y) => y.clave === x.clave)));
+}
+
+/** Borra los sobrantes de la sesión y lo anota; lo que no puede borrar lo dice y sigue. */
+function borrarSobrantes(io, sesion, comando) {
+  for (const c of sobrantesDe(io, sesion)) {
+    try {
+      io.borrarCarril(STATE_DIR, c.numero);
+      appendLog('adhoc.log', { kind: 'ADHOC_LEFTOVER_CLEARED', carril: c.numero, reason: c.carril.reason || null });
+    } catch (e) { console.error(`⚠ marker.js adhoc ${comando}: no pude borrar el camino corto que sobra ${c.archivo} (${e.code || e.message}).`); }
+  }
+}
+
+/**
+ * El carril del comando: `{ numero, carril }` (vigente), null si la sesión no lleva ninguno, o sale con 2 y el problema
+ * si lleva varios y la carpeta no es de uno (corré el comando desde su copia, o con --repo).
+ */
+function carrilDelComando(io, comando, { carpeta = carpetaDelComando(), sesion = estado.SID } = {}) {
+  const el = io.carrilDeLaSesion(STATE_DIR, sesion, { cwd: carpeta });
+  if (el && el.problema) {
+    console.error(`marker.js adhoc ${comando}: ${el.problema}.`);
+    process.exit(2);
+  }
+  return el;
+}
+
+/**
+ * El carril de la sesión en la copia de `carpeta` (story-gate-io.js `carrilDeLaCopia`, estricta): `{ numero, carril }`,
+ * con `carril: null` y el número que tendría uno nuevo si no lleva uno ahí. Un carril de antes, sin carpeta ni lista, no
+ * dice de qué copia es: si es el único de la sesión, es ése, como siempre.
+ */
+function carrilDeLaCopia(io, sesion, carpeta) {
+  const el = io.carrilDeLaCopia(STATE_DIR, sesion, carpeta);
+  if (el.carril) return el;
+  const { carriles } = io.carrilesQueLleva(STATE_DIR, sesion);
+  if (carriles.length === 1 && !io.copiasDelCarril(carriles[0].carril).length) return { numero: carriles[0].numero, carril: carriles[0].carril };
+  return el;
+}
+
+/** ` --repo <carpeta de la lista>` para repetir un comando, sólo si la sesión lleva más de un carril. */
+function repoParaRepetir(io, carril, sesion = estado.SID) {
+  if (!carril || !carril.cwd || io.carrilesQueLleva(STATE_DIR, sesion).carriles.length < 2) return '';
+  return ` --repo ${citar(carril.cwd)}`;
+}
+
+/**
+ * `adhoc clear-orphan <sesión>`: los carriles vencidos de una sesión que ya no vive. Con `<sesión>~<copia>`, sólo ése;
+ * con la sesión, todos los suyos.
+ */
 function cmdAdhocClearOrphan(sid) {
   if (!sid) {
     console.error('marker.js adhoc clear-orphan: falta el id de la sesión — uso: adhoc clear-orphan <sessionId>');
@@ -22,41 +102,61 @@ function cmdAdhocClearOrphan(sid) {
   const io = require('./story-gate-io.js');
   // El id se compara ya saneado, igual que el nombre del archivo: un id con separadores no esquiva las comprobaciones.
   sid = String(sid).replace(/[/\\]/g, '_');
+  const sesion = io.sesionDelNumero(sid);
   const deny = (motivo, code = 3) => {
     appendLog('adhoc.log', { kind: 'ADHOC_CLEAR_ORPHAN_DENIED', sessionId: sid, motivo, by: estado.SID });
     console.error(`marker.js adhoc clear-orphan: no se borró — ${motivo}`);
     process.exit(code);
   };
-  if (sid === String(estado.SID).replace(/[/\\]/g, '_')) deny('es el ad-hoc de esta misma sesión: se termina con `marker.js adhoc clear`');
-  const file = io.adhocPath(STATE_DIR, sid);
-  if (!fs.existsSync(file)) deny('no hay ad-hoc de esa sesión: no se borró nada', 1);
-  let a = null;
-  try { a = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_e) { a = null; }
-  const reason = a && typeof a === 'object' ? a.reason || null : '(ilegible)';
-  // La última vez tocado: la primera fecha legible entre lastTouch y declaredAt; sin ninguna, la del archivo.
-  let touched = [a && a.lastTouch, a && a.declaredAt].map((v) => Date.parse(v)).find(Number.isFinite);
-  if (touched === undefined) {
-    try { touched = fs.statSync(file).mtimeMs; } catch (e) { deny(`no pude leer la fecha del ad-hoc: ${e.message}`); }
+  if (sesion === String(estado.SID).replace(/[/\\]/g, '_')) deny('es el ad-hoc de esta misma sesión: se termina con `marker.js adhoc clear`');
+  // los archivos a borrar: el del número pedido, o todos los de la sesión (también los que no se leen)
+  let archivos;
+  if (sid !== sesion) archivos = fs.existsSync(io.archivoDelCarril(STATE_DIR, sid)) ? [{ numero: sid, archivo: io.archivoDelCarril(STATE_DIR, sid) }] : [];
+  else {
+    const { carriles, ilegibles } = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true });
+    const numeroDe = (f) => (f === io.archivoDelCarril(STATE_DIR, sesion) ? sesion : `${sesion}${io.SEPARADOR_DE_COPIA}${path.basename(f, '.json')}`);
+    archivos = [...carriles.map((c) => ({ numero: c.numero, archivo: c.archivo })),
+      ...ilegibles.filter((f) => f.endsWith('.json')).map((f) => ({ numero: numeroDe(f), archivo: f }))];
+    const carpetaIlegible = ilegibles.find((f) => !f.endsWith('.json'));
+    if (carpetaIlegible) deny(`no pude leer ${carpetaIlegible}: sin saber qué caminos cortos tiene la sesión, no borro ninguno`);
   }
-  const live = sessionLiveness(sid);
+  if (!archivos.length) deny('no hay ad-hoc de esa sesión: no se borró nada', 1);
+  const live = sessionLiveness(sesion);
   if (live.unknown) deny(`no pude verificar que la sesión no esté viva (${live.unknown})`);
   if (live.alive) deny(`la sesión está viva (pid ${live.pid})`);
-  const until = touched + STALE_HOURS * 3600 * 1000;
-  if (Date.now() < until) {
-    const d = new Date(until);
-    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    deny(`lleva menos de ${STALE_HOURS} h sin tocarse: se podrá después de las ${hhmm} del ${d.toISOString().slice(0, 10)}`);
+  const leidos = archivos.map((x) => {
+    let a = null;
+    try { a = JSON.parse(fs.readFileSync(x.archivo, 'utf8')); } catch (_e) { a = null; }
+    const reason = a && typeof a === 'object' ? a.reason || null : '(ilegible)';
+    // La última vez tocado: la primera fecha legible entre lastTouch y declaredAt; sin ninguna, la del archivo.
+    let touched = [a && a.lastTouch, a && a.declaredAt].map((v) => Date.parse(v)).find(Number.isFinite);
+    if (touched === undefined) {
+      try { touched = fs.statSync(x.archivo).mtimeMs; } catch (e) { deny(`no pude leer la fecha del ad-hoc: ${e.message}`); }
+    }
+    return { ...x, reason, touched };
+  });
+  // uno que todavía no venció frena todos: se borran juntos o ninguno
+  for (const x of leidos) {
+    const until = x.touched + STALE_HOURS * 3600 * 1000;
+    if (Date.now() < until) {
+      const d = new Date(until);
+      const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      deny(`${leidos.length > 1 ? `el de ${x.numero} ` : ''}lleva menos de ${STALE_HOURS} h sin tocarse: se podrá después de las ${hhmm} del ${d.toISOString().slice(0, 10)}`);
+    }
   }
-  try { fs.unlinkSync(file); } catch (e) { deny(`no pude borrar ${file}: ${e.message}`, 1); }
-  avisarOficina(sid);
   // appendLog no frena si no puede escribir: se mira que la línea haya quedado y, si no, se avisa.
   const logFile = path.join(STATE_DIR, 'adhoc.log');
   const size = () => { try { return fs.statSync(logFile).size; } catch (_e) { return -1; } };
-  const before = size();
-  appendLog('adhoc.log', { kind: 'ADHOC_CLEAR_ORPHAN', sessionId: sid, reason, lastTouch: new Date(touched).toISOString(), by: estado.SID });
-  if (size() <= before) console.error(`marker.js adhoc clear-orphan: ⚠ se borró, pero no pude dejar la constancia en ${logFile}`);
-  syncSessionState(sid);
-  process.stdout.write(`adhoc: borrado el de la sesión ${sid} («${reason}»)\n`);
+  for (const x of leidos) {
+    try { fs.unlinkSync(x.archivo); } catch (e) { deny(`no pude borrar ${x.archivo}: ${e.message}`, 1); }
+    if (x.numero !== sesion) { try { fs.rmdirSync(path.dirname(x.archivo)); } catch (_e) { /* quedan otros carriles de la sesión */ } }
+    const before = size();
+    appendLog('adhoc.log', { kind: 'ADHOC_CLEAR_ORPHAN', sessionId: sesion, ...(x.numero !== sesion ? { carril: x.numero } : {}), reason: x.reason, lastTouch: new Date(x.touched).toISOString(), by: estado.SID });
+    if (size() <= before) console.error(`marker.js adhoc clear-orphan: ⚠ se borró, pero no pude dejar la constancia en ${logFile}`);
+  }
+  avisarOficina(sesion);
+  syncSessionState(sesion);
+  for (const x of leidos) process.stdout.write(`adhoc: borrado el de la sesión ${sesion}${x.numero !== sesion ? ` en ${x.numero}` : ''} («${x.reason}»)\n`);
   process.exit(0);
 }
 
@@ -72,7 +172,8 @@ function cmdAdhocAllowDataChange(io) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--terminal') continue;
-    if (a === '--for-session') { i++; continue; }
+    // `--repo <carpeta>`: con varios caminos cortos en la sesión, de qué copia es el freno (@story-10.34 B4)
+    if (a === '--for-session' || a === '--repo') { i++; continue; }
     const clave = { '--changed': 'changed', '--recommends': 'recommends', '--why': 'why' }[a];
     if (!clave) { console.error(`marker.js adhoc allow-data-change: no conozco «${String(a).slice(0, 60)}».`); process.exit(2); }
     v[clave] = String(args[++i] == null ? '' : args[i]).trim();
@@ -85,8 +186,10 @@ function cmdAdhocAllowDataChange(io) {
   for (const k of ['changed', 'why']) {
     if (v[k].length > ADHOC_MOTIVO_MAX) { console.error(`marker.js adhoc allow-data-change: --${k} de hasta ${ADHOC_MOTIVO_MAX} caracteres: el cuadro no muestra más.`); process.exit(2); }
   }
-  const a = io.readAdhoc(STATE_DIR, estado.SID);
+  const elegido = carrilDelComando(io, 'allow-data-change');
+  const a = elegido && elegido.carril;
   if (!a) { console.error('marker.js adhoc allow-data-change: no hay un camino corto abierto en esta sesión.'); process.exit(1); }
+  const CARRIL = elegido.numero;
   const f = a.frenoDatos;
   if (!f || !f.huella) { console.error('marker.js adhoc allow-data-change: no hay un freno de datos que destrabar en este carril: lo anota el freno de guardar cuando frena.'); process.exit(1); }
   if (a.datosPermitido && a.datosPermitido.huella === f.huella) { process.stdout.write('adhoc: una persona ya dejó pasar este cambio; guardá como siempre.\n'); process.exit(0); }
@@ -217,7 +320,7 @@ function cmdAdhocAllowDataChange(io) {
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js adhoc allow-data-change: una persona no lo dejó pasar — ${r.motivo}`);
     console.error('   Lo deja pasar sólo el click de una persona, en esta pestaña o en la de la coordinadora: pedíselo a ella con la pregunta que te da el freno, o en su terminal:');
-    console.error(`     node ${citar(MARKER_JS)} adhoc allow-data-change --changed ${citar(v.changed)} --recommends pasar --why ${citar(v.why)} --terminal --for-session ${citar(estado.SID)}`);
+    console.error(`     node ${citar(MARKER_JS)} adhoc allow-data-change --changed ${citar(v.changed)} --recommends pasar --why ${citar(v.why)} --terminal --for-session ${citar(estado.SID)}${repoParaRepetir(io, a)}`);
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   if (!['click', 'terminal'].includes(r.via)) {
@@ -225,7 +328,7 @@ function cmdAdhocAllowDataChange(io) {
     process.exit(1);
   }
   const at = nowIso();
-  io.writeAdhoc(STATE_DIR, estado.SID, { ...a, datosPermitido: { huella: f.huella, hallazgos: (f.hallazgos || []).slice(0, 5), cambio: v.changed, recomienda: v.recommends, porque: v.why, via: r.via, by: r.sesion || estado.SID, at } });
+  io.writeAdhoc(STATE_DIR, CARRIL, { ...a, datosPermitido: { huella: f.huella, hallazgos: (f.hallazgos || []).slice(0, 5), cambio: v.changed, recomienda: v.recommends, porque: v.why, via: r.via, by: r.sesion || estado.SID, at } });
   appendLog('adhoc.log', { kind: 'ADHOC_DATA_ALLOWED', huella: f.huella, senal: h ? h.id : null, archivo: h ? `${h.file}${h.line ? `:${h.line}` : ''}` : null,
     cambio: v.changed, recomienda: v.recommends, porque: v.why, via: r.via, by: r.sesion || estado.SID });
   process.stdout.write('adhoc: una persona dejó pasar este cambio de datos; guardá como siempre. Si el carril toca otra señal, frena de nuevo.\n');
@@ -243,12 +346,15 @@ function cmdAdhocAllowForeignSave(io) {
   const args = process.argv.slice(4);
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--terminal') continue;
-    if (args[i] === '--for-session') { i++; continue; }
+    // `--repo <carpeta>`: con varios caminos cortos en la sesión, de qué copia es el guardado (@story-10.34 B4)
+    if (args[i] === '--for-session' || args[i] === '--repo') { i++; continue; }
     console.error(`marker.js adhoc allow-foreign-save: no conozco «${String(args[i]).slice(0, 60)}». Uso: marker.js adhoc allow-foreign-save`);
     process.exit(2);
   }
-  const a = io.readAdhoc(STATE_DIR, estado.SID);
+  const elegido = carrilDelComando(io, 'allow-foreign-save');
+  const a = elegido && elegido.carril;
   if (!a) { console.error('marker.js adhoc allow-foreign-save: no hay un camino corto abierto en esta sesión.'); process.exit(1); }
+  const CARRIL = elegido.numero;
   const p = a.guardadoAjeno;
   if (!p || !p.huella) { console.error('marker.js adhoc allow-foreign-save: no hay un guardado ajeno frenado en este carril: lo anota el freno de guardar cuando frena. No pido nada.'); process.exit(1); }
   const fa = require('./adhoc-foreign-save.js');
@@ -264,7 +370,7 @@ function cmdAdhocAllowForeignSave(io) {
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js adhoc allow-foreign-save: una persona no lo dejó pasar — ${r.motivo}`);
     console.error('   Lo deja pasar el click de una persona, en esta pestaña o en la de la coordinadora, su terminal, o la coordinadora por delegación si el perfil se la da:');
-    console.error(`     node ${citar(MARKER_JS)} adhoc allow-foreign-save --terminal --for-session ${citar(estado.SID)}`);
+    console.error(`     node ${citar(MARKER_JS)} adhoc allow-foreign-save --terminal --for-session ${citar(estado.SID)}${repoParaRepetir(io, a)}`);
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   if (!['click', 'terminal', 'delegacion'].includes(r.via)) {
@@ -279,14 +385,14 @@ function cmdAdhocAllowForeignSave(io) {
     process.exit(1);
   }
   // el click vale para el pedido que mostró el cuadro: si cambió mientras tanto, no se anota
-  const ahora = io.readAdhoc(STATE_DIR, estado.SID);
+  const ahora = io.carrilVigente(STATE_DIR, CARRIL);
   if (!ahora || !ahora.guardadoAjeno || ahora.guardadoAjeno.huella !== p.huella) {
     console.error('🔒 marker.js adhoc allow-foreign-save: el pedido cambió entre el cuadro y ahora; no anoté nada. Repetí el guardado y pedí el click de nuevo.');
     process.exit(1);
   }
   const at = nowIso();
   const permiso = { huella: p.huella, comando: p.comando, cwd: p.cwd, repo: p.repo, via: r.via, by: r.sesion || estado.SID, at };
-  const f = fa.permisoPath(STATE_DIR, estado.SID);
+  const f = fa.permisoPath(STATE_DIR, CARRIL);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(permiso, null, 2), 'utf8');
@@ -315,23 +421,29 @@ const avisarDeLaToma = (viejo, propio) => {
 };
 
 /**
- * La toma al leer el carril propio (`adhoc get`, @story-10.34): sin carril propio, la sesión toma el de su trabajo, por la
- * cadena de retomadas o por la clave de su copia (adhoc-take.js). Sólo la propia sesión, desde su pestaña: leer el
- * carril de otra sesión (`--for-session`, la oficina, la coordinadora) nunca toma.
+ * La toma al leer el carril propio (`adhoc get`, @story-10.34): la sesión toma, por la cadena de retomadas, los carriles
+ * de su trabajo de una copia que no lleva; y, si no lleva uno de la copia de su carpeta (`--repo` o la del proceso), el
+ * de esa copia por su clave (adhoc-take.js). Sólo la propia sesión, desde su pestaña: leer el carril de otra sesión
+ * (`--for-session`, la oficina, la coordinadora) nunca toma.
  *
- * @returns {{ tomado?: object, motivo?: string, via?: string }}
+ * @returns {{ tomado?: object, tomados?: object[], motivo?: string, via?: string, problema?: string }} `problema`: lo
+ *   que no se pudo leer y por eso no se buscó por la clave (un carril roto o su carpeta sin permiso, T-1730)
  */
 function tomarAlLeer({ conClave = true } = {}) {
   const io = require('./story-gate-io.js');
   const toma = require('./adhoc-take.js');
   if (estado.SID !== PROPIA || estado.SID === '_nosession') return {};
   const porCadena = toma.tomarPorLaCadena(STATE_DIR, PROPIA, { avisar: avisarDeLaToma });
-  if (porCadena && porCadena.tomado) return { tomado: porCadena.tomado, via: 'cadena' };
-  if (io.readAdhoc(STATE_DIR, PROPIA) || !conClave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
+  if (porCadena && porCadena.tomado) return { tomado: porCadena.tomado, tomados: porCadena.tomados || [porCadena.tomado], via: 'cadena', ...(porCadena.motivo ? { motivo: porCadena.motivo } : {}) };
+  const carpeta = carpetaDelComando();
+  // corta sólo con uno de la copia de su carpeta: otro carril de la sesión, en otra copia, no es el de este trabajo
+  if (carrilDeLaCopia(io, PROPIA, carpeta).carril || !conClave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
   const { trabajoDe } = require('./work-id.js');
-  const t = trabajoDe(process.cwd());
+  const t = trabajoDe(carpeta);
   if (!t.clave) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
-  const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave: t.clave, trabajoDe, vida: sessionLiveness });
+  // lo que no se lee lo dice quien llama (`adhoc get`), con lo demás de la toma
+  const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave: t.clave, trabajoDe, vida: sessionLiveness, avisar: null });
+  if (candidatos.problema) return { problema: candidatos.problema, ...(porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {}) };
   if (!candidatos.length) return porCadena && porCadena.motivo ? { motivo: porCadena.motivo } : {};
   // se cuentan los que se pueden tomar, como en adhoc set (paraTomar): el de una sesión viva sigue siendo suyo
   // el motivo se calcula una vez: lo que se dice después de la toma es lo que decidió qué tomar
@@ -355,10 +467,10 @@ function tomarAlLeer({ conClave = true } = {}) {
 }
 
 /**
- * La sesión cuyo camino corto tomaría ésta (por la cadena de retomadas o por la clave `clave`), sin tomar nada: el texto
- * con quién lo lleva y desde cuándo, o null.
+ * La sesión cuyo camino corto de la copia de `carpeta` tomaría ésta (por la cadena de retomadas o por la clave `clave`),
+ * sin tomar nada: el texto con quién lo lleva y desde cuándo, o null.
  */
-function paraTomar(clave, trabajoDe) {
+function paraTomar(clave, trabajoDe, carpeta) {
   const io = require('./story-gate-io.js');
   const toma = require('./adhoc-take.js');
   const R = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'resumed-sessions.js'));
@@ -366,8 +478,9 @@ function paraTomar(clave, trabajoDe) {
   // sin poder leer el registro no se sabe si hay uno que tomar: no se abre otro a ciegas
   if (filas.problema) return `una sesión anterior (no sé cuál: ${filas.problema})`;
   for (const s of R.anteriores(STATE_DIR, PROPIA, filas)) {
-    const c = io.readAdhoc(STATE_DIR, s);
-    if (c && R.vigenteDe(STATE_DIR, s, filas).vigente === PROPIA) return toma.quienLoLleva({ sid: s, carril: c });
+    // el de la misma copia: uno de otra copia lo toma la cadena sin que la sesión abra nada
+    const c = io.carrilesQueLleva(STATE_DIR, s).carriles.find((x) => io.carrilContiene(x.carril, carpeta));
+    if (c && R.vigenteDe(STATE_DIR, s, filas).vigente === PROPIA) return toma.quienLoLleva({ sid: c.numero, sesion: s, carril: c.carril });
   }
   // sólo los que se pueden tomar: el de una sesión viva sigue siendo suyo, y abrir otro en la misma copia es como hoy
   const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave, trabajoDe, vida: sessionLiveness })
@@ -388,22 +501,36 @@ function cmdAdhoc(sub, payloadJson) {
   if (sub === 'get') {
     // la propia sesión, sin carril, toma el de su trabajo (por la cadena de retomadas o por la clave de su copia)
     const toma = tomarAlLeer();
-    if (toma.tomado) console.error(`adhoc: esta sesión tomó el camino corto de su trabajo de ${toma.tomado.adoptedFrom} («${toma.tomado.reason || ''}»), con su firma.`);
+    for (const t of toma.tomados || (toma.tomado ? [toma.tomado] : [])) console.error(`adhoc: esta sesión tomó el camino corto de su trabajo de ${t.adoptedFrom} («${t.reason || ''}»), con su firma.`);
     if (toma.dejados) console.error(`adhoc: en el mismo trabajo quedan otros caminos cortos, que no tomé: ${toma.dejados.join('; ')}`);
     else if (toma.motivo) console.error(`adhoc: no tomé el camino corto: ${toma.motivo}`);
-    const existing = io.readAdhoc(STATE_DIR, estado.SID);
-    process.stdout.write(JSON.stringify(existing, null, 2) + '\n');
-    process.exit(existing ? 0 : 1);
+    if (toma.problema) console.error(`adhoc: ${toma.problema}`);
+    // todos los carriles de la sesión, primero el de la copia de la carpeta; uno solo, como siempre: el carril, entero
+    const { carriles: todos } = io.carrilesQueLleva(STATE_DIR, estado.SID);
+    const sobran = sobrantesDe(io, estado.SID);
+    for (const c of sobran) console.error(`adhoc: sobra el camino corto ${c.numero} (${c.archivo}, «${c.carril.reason || ''}»): es de la misma copia que el primero de la sesión, que es el que vale. Lo borra el próximo adhoc set o adhoc clear en esa copia.`);
+    const carriles = todos.filter((c) => !sobran.some((x) => x.numero === c.numero));
+    if (carriles.length <= 1) {
+      const existing = carriles.length ? carriles[0].carril : null;
+      process.stdout.write(JSON.stringify(existing, null, 2) + '\n');
+      process.exit(existing ? 0 : 1);
+    }
+    const deLaCarpeta = io.carrilDeLaSesion(STATE_DIR, estado.SID, { cwd: carpetaDelComando() });
+    const enOrden = [...carriles].sort((x, y) => (y.numero === (deLaCarpeta && deLaCarpeta.numero)) - (x.numero === (deLaCarpeta && deLaCarpeta.numero)));
+    console.error(`adhoc: esta sesión lleva ${carriles.length} caminos cortos, uno por copia${deLaCarpeta && deLaCarpeta.numero ? '; primero, el de esta copia' : ''}. Cada comando elige el de su carpeta (o el de --repo <copia>).`);
+    process.stdout.write(JSON.stringify(enOrden.map((c) => ({ numero: c.numero, ...c.carril })), null, 2) + '\n');
+    process.exit(0);
   }
   // `adhoc until HH:MM`: la hora a la que termina el arreglo rápido de esta sesión. No abre ni agranda el carril, así que
   // no pide firma; sin carril no hay dónde anotarla.
   if (sub === 'until') {
     const until = untilIso(payloadJson);
     if (!until) { console.error('marker.js adhoc until: va con una hora HH:MM (por ejemplo 19:30)'); process.exit(2); }
-    const existing = io.readAdhoc(STATE_DIR, estado.SID);
+    const elegido = carrilDelComando(io, 'until');
+    const existing = elegido && elegido.carril;
     if (!existing) { console.error('marker.js adhoc until: esta sesión no tiene un arreglo rápido abierto: no hay dónde anotar la hora'); process.exit(1); }
     // `untilAt`: cuándo se declaró esta hora; una declaración nueva empieza su propia promesa, y una de hace rato es vieja
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, until, untilAt: nowIso(), lastTouch: nowIso() });
+    io.writeAdhoc(STATE_DIR, elegido.numero, { ...existing, until, untilAt: nowIso(), lastTouch: nowIso() });
     syncSessionState(estado.SID);
     avisarOficina();
     appendLog('adhoc.log', { kind: 'ADHOC_UNTIL', until });
@@ -419,8 +546,11 @@ function cmdAdhoc(sub, payloadJson) {
     const i = process.argv.indexOf('--');
     const comando = i >= 0 ? process.argv.slice(i + 1) : [];
     if (!comando.length) { console.error('marker.js adhoc test: uso — adhoc test -- <comando de pruebas> (por ejemplo: adhoc test -- npm test -- src/combo)'); process.exit(2); }
-    const a = io.readAdhoc(STATE_DIR, estado.SID);
-    if (!a || !io.adhocFirmado(STATE_DIR, estado.SID, a)) {
+    // el carril, por la carpeta del proceso: acá `--repo` es el nombre de un repo del carril, no una carpeta
+    const elegido = carrilDelComando(io, 'test', { carpeta: carpetaDelComando({ soloCarpeta: true }) });
+    const a = elegido && elegido.carril;
+    const CARRIL = elegido && elegido.numero;
+    if (!a || !io.adhocFirmado(STATE_DIR, CARRIL, a)) {
       console.error('marker.js adhoc test: esta sesión no tiene un camino corto abierto: no corrí nada.');
       process.exit(2);
     }
@@ -465,13 +595,13 @@ function cmdAdhoc(sub, payloadJson) {
     // cuántas corrieron se cuenta sobre la salida entera, antes de recortarla: con lo guardado, un recorte puede perder
     // el resumen de una parte y dar cero, o dejar sólo archivos sin pruebas de node y dar más de cero
     const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida, cuantas: codigo === 0 ? cuantasPruebas(entera, comando.join(' '), { entera: true }) : null };
-    const ahora = io.readAdhoc(STATE_DIR, estado.SID) || a;
+    const ahora = io.carrilVigente(STATE_DIR, CARRIL) || a;
     // con `--repo`, la corrida de ese repo, con su huella; en un carril de un solo repo también vale como la general
     const conRepo = repo ? { pruebasPorRepo: { ...(ahora.pruebasPorRepo || {}), [repo]: { ...pruebas, huella: huellaDelRepo } } } : {};
     const unSoloRepo = !repo || adhocBase.reposDelCarril(ahora).length <= 1;
     if (!repo && adhocBase.reposDelCarril(ahora).length > 1) console.error('⚠ marker.js adhoc test: este camino corto es de varios repos: para guardar cuenta la corrida de cada repo con código, con --repo <Nombre>.');
     // correr las pruebas es trabajar en el carril: lo renueva, como editar uno de sus archivos (T-1562)
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, lastTouch: nowIso() });
+    io.writeAdhoc(STATE_DIR, CARRIL, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
     // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
     const cuantas = pruebas.cuantas;
@@ -508,11 +638,12 @@ function cmdAdhoc(sub, payloadJson) {
   if (sub === 'capture') {
     if (!payloadJson) { console.error('marker.js adhoc capture: va con la ruta de la imagen'); process.exit(2); }
     const file = path.resolve(String(payloadJson));
-    const existing = io.readAdhoc(STATE_DIR, estado.SID);
+    const elegido = carrilDelComando(io, 'capture');
+    const existing = elegido && elegido.carril;
     if (!existing) { console.error('marker.js adhoc capture: esta sesión no tiene un arreglo rápido abierto: no hay dónde anotar la captura'); process.exit(1); }
     const problema = require('./adhoc-screen.js').problemaDeLaCaptura(file);
     if (problema) { console.error(`marker.js adhoc capture: ${problema}`); process.exit(2); }
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...existing, capture: { file, at: nowIso() }, lastTouch: nowIso() });
+    io.writeAdhoc(STATE_DIR, elegido.numero, { ...existing, capture: { file, at: nowIso() }, lastTouch: nowIso() });
     appendLog('adhoc.log', { kind: 'ADHOC_CAPTURE', file });
     process.stdout.write(`adhoc: captura anotada ${file}\n`);
     process.exit(0);
@@ -520,7 +651,9 @@ function cmdAdhoc(sub, payloadJson) {
   // `adhoc ci-wait`: después de empujar el arreglo de un rojo de CI, la espera de la compilación del pedido con la punta
   // nueva; con verde, la espera cierra el arreglo (lib/pr-build-wait.js `--close-adhoc`). No pide firma
   if (sub === 'ci-wait') {
-    const a = io.readAdhoc(STATE_DIR, estado.SID);
+    // con varios carriles, el de la carpeta; la espera es de la sesión, y al cerrar busca el carril de ese pedido
+    const elegido = carrilDelComando(io, 'ci-wait');
+    const a = elegido && elegido.carril;
     if (!a || !a.ciRojo) { console.error('marker.js adhoc ci-wait: esta sesión no tiene abierto el arreglo de un rojo de CI.'); process.exit(2); }
     const pedidos = require('./ci-red-lane.js').esperaTrasEmpujar(a);
     if (!Array.isArray(pedidos)) { console.error(`marker.js adhoc ci-wait: ${(pedidos && pedidos.problema) || `no pude leer la punta de ${a.ciRojo.nombre}`}.`); process.exit(1); }
@@ -532,20 +665,35 @@ function cmdAdhoc(sub, payloadJson) {
   if (sub === 'allow-data-change') return cmdAdhocAllowDataChange(io);
   if (sub === 'allow-foreign-save') return cmdAdhocAllowForeignSave(io);
   if (sub === 'clear') {
-    // sin mirar si venció: el que pasó el tope deja su cuenta aunque lleve horas sin tocarse
-    let existing = io.readAdhoc(STATE_DIR, estado.SID);
-    let ilegible = null;
-    if (!existing) {
-      try { existing = JSON.parse(fs.readFileSync(io.adhocPath(STATE_DIR, estado.SID), 'utf8')); } catch (e) {
-        existing = null;
-        if (e.code !== 'ENOENT') ilegible = `declaración ilegible: ${e.code || e.message}`;
+    // sin mirar si venció: el que pasó el tope deja su cuenta aunque lleve horas sin tocarse. Con varios carriles, el de
+    // la copia de la carpeta (`--repo` o la del proceso); de ninguno, no cierra nada y nombra los que hay (@story-10.34 B4)
+    const sesion = io.sesionDelNumero(estado.SID);
+    const { carriles: todos, ilegibles } = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true });
+    const sobran = sobrantesDe(io, sesion, todos);
+    const carriles = todos.filter((c) => !sobran.some((x) => x.numero === c.numero));
+    let CARRIL = sesion;
+    let existing = null;
+    if (carriles.length === 1) ({ numero: CARRIL, carril: existing } = carriles[0]);
+    else if (carriles.length > 1) {
+      const carpeta = carpetaDelComando();
+      const son = carriles.filter((c) => io.carrilContiene(c.carril, carpeta));
+      const el = son.length === 1 ? son[0] : son.find((c) => c.numero === sesion);
+      if (!el) {
+        const cuales = carriles.map((c) => `${c.numero} en ${c.carril.cwd || '(sin carpeta)'} («${c.carril.reason || ''}»)`).join('; ');
+        console.error(`marker.js adhoc clear: esta sesión lleva ${carriles.length} caminos cortos (${cuales}) y ${carpeta} ${son.length ? 'es de más de uno' : 'no es de ninguno'}: no cerré nada. Corré adhoc clear desde la copia del que querés cerrar, o con --repo <copia>.`);
+        process.exit(2);
       }
+      ({ numero: CARRIL, carril: existing } = el);
     }
-    require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, estado.SID);
-    try { fs.unlinkSync(io.adhocPath(STATE_DIR, estado.SID)); } catch (e) {
+    // el primero que no se lee igual se cierra, y se dice
+    const ilegible = !existing && ilegibles.includes(io.archivoDelCarril(STATE_DIR, CARRIL)) ? 'declaración ilegible' : null;
+    require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, CARRIL);
+    try { io.borrarCarril(STATE_DIR, CARRIL); } catch (e) {
       // sólo «no existe» es estar cerrado: otro error deja el atajo abierto, y eso se dice
-      if (e.code !== 'ENOENT') { console.error(`marker.js adhoc clear: no pude borrar la declaración (${e.code || e.message}); el arreglo rápido sigue abierto.`); process.exit(1); }
+      console.error(`marker.js adhoc clear: no pude borrar la declaración (${e.code || e.message}); el arreglo rápido sigue abierto.`);
+      process.exit(1);
     }
+    if (CARRIL === sesion) borrarSobrantes(io, sesion, 'clear');
     avisarOficina();
     // el arreglo que pasó el tope deja lo que contó: es lo que mide si elegirlo valió la pena
     let contados = {};
@@ -556,7 +704,7 @@ function cmdAdhoc(sub, payloadJson) {
       } catch (e) { contados = { sobreCupo: true, cupoPedido: existing.cupoPedido, eligio: existing.eligio, sinMedir: e.message }; }
     }
     if (ilegible) contados = { sinMedir: ilegible };
-    appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', reason: existing ? existing.reason : null, files: existing ? (existing.files || []).length : 0, ...contados });
+    appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', ...(CARRIL !== sesion ? { carril: CARRIL } : {}), reason: existing ? existing.reason : null, files: existing ? (existing.files || []).length : 0, ...contados });
     syncSessionState(estado.SID);
     // un camino corto común que empujó a una rama con pedido: su CI la espera un proceso de fondo, que avisa el rojo. El
     // arreglo de un rojo ya espera con `adhoc ci-wait`. Nunca frena ni demora el cierre
@@ -648,9 +796,22 @@ function cmdAdhoc(sub, payloadJson) {
       console.error('marker.js adhoc set: sin sesión no sé a qué pestaña abrirle el arreglo rápido: --terminal --for-session <id de la sesión>.');
       process.exit(2);
     }
+    // la carpeta de la lista se resuelve acá, sin frenar todavía (lo que no se ubica se frena más abajo, como siempre):
+    // con ella se elige el carril, una vez. `--repo <carpeta>`: la carpeta de la lista dicha, para que la terminal de la
+    // persona pueda estar en cualquier otra (@story-8.319, AC 8); la misma función que usan el cuadro de la firma y el
+    // cupo delegado: el sello nombra los archivos que se abren acá
+    const iRepo = process.argv.indexOf('--repo');
+    const repoPedido = iRepo >= 0 ? (typeof process.argv[iRepo + 1] === 'string' ? process.argv[iRepo + 1] : '') : null;
+    const resuelta = LISTA.carpetaDeLaLista({ repo: repoPedido, forSession: pedida, sesion: PROPIA, cwd: process.cwd(), casa: os.homedir() });
+    const carpetaDeLaLista = resuelta.carpeta || process.cwd();
+    // el carril de la sesión destino en la copia de esa carpeta, estricto: el que lleva ahí, o el número que tendrá uno
+    // nuevo (el de la sesión si su primer lugar está libre, si no `<sesión>~<copia>`). Nunca el de otra copia: abrir en otra
+    // no hereda sus datos, su tope ni su firma (@story-10.34 B4)
+    const deLaCopia = carrilDeLaCopia(io, destino, carpetaDeLaLista);
+    const CARRIL = deLaCopia.numero;
     // un tope menor que los archivos ya tocados deja el arreglo trabado: se frena antes de pedir la firma (también en el
     // chequeo previo de la ventana), con el número de archivos tocados
-    const actual = io.readAdhoc(STATE_DIR, destino);
+    const actual = deLaCopia.carril;
     // ¿cambia de dónde salen los datos o quién los ve? Lo responde la sesión al abrir; un carril abierto conserva lo que
     // tenía, y uno de antes sigue sin la respuesta. «cambian» no es camino corto: no abre, y no cambia uno abierto
     if (payload.datos !== undefined && !DATOS_VALORES.includes(payload.datos)) {
@@ -681,13 +842,7 @@ function cmdAdhoc(sub, payloadJson) {
     // pedida para otra sesión (la coordinadora desde su carpeta, o la terminal de una persona con --for-session), la
     // lista va relativa a la carpeta de trabajo de la sesión destino, nunca a la del proceso; la propia sesión, a la suya
     const deOtraSesion = !!pedida && pedida !== PROPIA;
-    // `--repo <carpeta>`: la carpeta de la lista dicha, para que la terminal de la persona pueda estar en cualquier otra
-    // (@story-8.319, AC 8)
-    // la carpeta sale de la misma función que usan el cuadro de la firma y el cupo delegado: el sello nombra los archivos
-    // que se abren acá. Una carpeta de otra sesión que no se ubica, o que ya no existe, no se reemplaza por la del proceso
-    const iRepo = process.argv.indexOf('--repo');
-    const repoPedido = iRepo >= 0 ? (typeof process.argv[iRepo + 1] === 'string' ? process.argv[iRepo + 1] : '') : null;
-    const resuelta = LISTA.carpetaDeLaLista({ repo: repoPedido, forSession: pedida, sesion: PROPIA, cwd: process.cwd(), casa: os.homedir() });
+    // una carpeta de otra sesión que no se ubica, o que ya no existe, no se reemplaza por la del proceso
     if (resuelta.problema && repoPedido !== null) {
       console.error(`marker.js adhoc set: ${resuelta.problema}: no declaré nada.`);
       process.exit(2);
@@ -697,11 +852,24 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`marker.js adhoc set: ${resuelta.problema}: que lo pida esa sesión, o pedilo con --repo <carpeta> (la carpeta de trabajo de esa sesión).`);
       process.exit(2);
     }
-    const carpetaDeLaLista = resuelta.carpeta || process.cwd();
     const pedidaLista = LISTA.normalizar(payload.allowedFiles, { cwd: carpetaDeLaLista });
     if (pedidaLista.problema) {
       console.error(`marker.js adhoc set: ${LISTA.rechazoDeLaLista(pedidaLista.problema, { harness: enElArnes() })}`);
       process.exit(2);
+    }
+    // dos caminos cortos de una sesión no comparten una copia (así cada comando sabe cuál es el suyo): uno cuyas copias
+    // pisan las de otro carril de la sesión no se abre. El que sobra de la misma copia que el primero no cuenta: se borra
+    // al abrir (@story-10.34 B4)
+    {
+      const nuevas = io.copiasDelCarril({ cwd: carpetaDeLaLista, allowedFiles: pedidaLista.lista });
+      const sobran = sobrantesDe(io, destino);
+      for (const c of io.carrilesQueLleva(STATE_DIR, destino).carriles) {
+        if (c.numero === CARRIL || sobran.some((x) => x.numero === c.numero)) continue;
+        const pisa = io.copiasDelCarril(c.carril).filter((x) => nuevas.some((y) => y.clave === x.clave));
+        if (!pisa.length) continue;
+        console.error(`marker.js adhoc set: la lista pisa ${pisa.map((x) => x.real).join(', ')}, la copia de otro camino corto de la sesión ${destino} («${c.carril.reason || ''}», ${c.numero}): dos caminos cortos de una sesión no comparten una copia. Agrandá aquél desde su copia, o cerralo (adhoc clear --repo <su copia>) y pedí éste de nuevo. No declaré nada.`);
+        process.exit(2);
+      }
     }
     // el trabajo del carril: el repo y la rama de la carpeta de la lista (@story-10.34). Un commit suelto sin la rama de
     // la corrida, o git que no contesta, no abren: sin saber de qué trabajo es, el carril se perdería al cambiar la sesión
@@ -714,7 +882,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     // la propia sesión sin carril, cuyo trabajo ya tiene uno de otra sesión: lo toma con `adhoc get`, sin otro click
     if (!actual && destino === PROPIA && trabajoDelCarril.clave) {
-      const deOtra = paraTomar(trabajoDelCarril.clave, trabajoDe);
+      const deOtra = paraTomar(trabajoDelCarril.clave, trabajoDe, carpetaDeLaLista);
       if (deOtra) {
         console.error(`marker.js adhoc set: tu trabajo (${trabajoDelCarril.rama}) ya tiene un camino corto de ${deOtra}: corré adhoc get desde esta copia y lo toma, con la firma que ya tiene. No declaré nada.`);
         process.exit(1);
@@ -898,15 +1066,13 @@ function cmdAdhoc(sub, payloadJson) {
       if (sacaEntradas) return { codigo: 1, motivo: sacaEntradas };
       // un solo carril delegado por repo: dos a la vez se pisan las cuentas
       const mios = new Set(allowedFiles.map(LISTA.raizDe).filter(Boolean));
-      let otros = [];
-      try { otros = fs.readdirSync(path.join(STATE_DIR, 'adhoc')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)); } catch (e) {
-        // sin la carpeta no hay otros carriles; una que no se lee no deja saber si ya hay uno delegado en el repo
-        const sinLeer = LISTA.negativaDelegada('otro-carril', e && e.code === 'ENOENT' ? null : `no pude leer los otros caminos cortos de la máquina (${String(e && e.message || e).split('\n')[0]}): sin saber si ya hay uno delegado en este repo, no se abre por delegación`, { suspendida });
-        if (sinLeer) return { codigo: 1, motivo: sinLeer };
-      }
-      for (const sid of otros) {
-        if (sid === destino) continue;
-        const o = io.readAdhoc(STATE_DIR, sid);
+      // los de toda la máquina, por el almacén: sin la carpeta no hay otros; una que no se lee no deja saber si ya hay uno
+      // delegado en el repo
+      const enDisco = io.todosLosCarriles(STATE_DIR);
+      const sinLeer = LISTA.negativaDelegada('otro-carril', enDisco.problema ? `no pude leer los otros caminos cortos de la máquina (${enDisco.problema}): sin saber si ya hay uno delegado en este repo, no se abre por delegación` : null, { suspendida });
+      if (sinLeer) return { codigo: 1, motivo: sinLeer };
+      for (const { sesion: sid, numero, carril: o, vigente } of enDisco.carriles) {
+        if (numero === CARRIL || !vigente) continue;
         if (!o || (o.via !== 'delegacion' && o.via !== 'avisado') || !Array.isArray(o.allowedFiles)) continue;
         const comun = o.allowedFiles.map(LISTA.raizDe).find((r) => r && mios.has(r));
         const otroCarril = LISTA.negativaDelegada('otro-carril', comun ? LISTA.textoOtroCarril(sid, comun, { harness: enElArnes() }) : null, { suspendida });
@@ -987,7 +1153,7 @@ function cmdAdhoc(sub, payloadJson) {
     // entregado. Si falta una de las dos, la firma de siempre
     let r = null;
     const ampliacion = LISTA.ampliacionSinFirma({ actual, nueva: allowedFiles, reason, maxFiles: payload.maxFiles, datos: payload.datos, maqueta,
-      sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)),
+      sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, CARRIL, actual)),
       riesgo: () => riesgoDeLaLista, clasificar: () => clasificacion });
     if (ampliacion.ok) {
       const agregadosRel = ampliacion.agregados.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos));
@@ -1057,13 +1223,14 @@ function cmdAdhoc(sub, payloadJson) {
     }
     const via = r.via;
     const by = r.sesion || estado.SID;
-    const existing = io.readAdhoc(STATE_DIR, destino);
+    // el carril de esta copia, releído después de la firma con el número elegido: nunca el de otra copia
+    const existing = io.carrilVigente(STATE_DIR, CARRIL);
     // el carril anterior de la sesión en otra copia (ninguno de sus repos está en la lista nueva): lo que mide una copia
     // (los archivos tocados, las rutas, las bases, la marca de riesgo, las constancias y la maqueta) no pasa a la otra
     const copiasReemplazadas = require('./adhoc-base.js').copiasQueSeReemplazan(existing, allowedFiles);
     const delMismoRepo = existing && !copiasReemplazadas ? existing : null;
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
-    const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, destino, allowedFiles) : {};
+    const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
     const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
@@ -1126,18 +1293,20 @@ function cmdAdhoc(sub, payloadJson) {
       const anotado = require('./ci-red-lane.js').anotarApertura({ stateDir: STATE_DIR, ciRojo, archivos: archivosDelRojo });
       if (anotado.problema) { console.error(`marker.js adhoc set: ${anotado.problema}; el arreglo del rojo de CI no abrió.`); process.exit(1); }
     }
-    if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, destino, existing, copiasReemplazadas);
-    io.writeAdhoc(STATE_DIR, destino, obj);
-    if (Object.keys(deVuelta).length) require('./adhoc-base.js').olvidarDeLaCopia(STATE_DIR, destino, allowedFiles);
+    if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, CARRIL, existing, copiasReemplazadas);
+    io.writeAdhoc(STATE_DIR, CARRIL, obj);
+    if (Object.keys(deVuelta).length) require('./adhoc-base.js').olvidarDeLaCopia(STATE_DIR, CARRIL, allowedFiles);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno
-    require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, destino);
+    require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, CARRIL);
+    // el que sobraba de la misma copia que el primero se va: el primero es el que vale
+    if (CARRIL === io.sesionDelNumero(destino)) borrarSobrantes(io, destino, 'set');
     syncSessionState(destino);
     avisarOficina(destino);
     // el portón de edición apagado no apaga la firma; queda igual en bypass.log, que la revisión de la noche cuenta
     const gateOn = String(process.env.TYCON_STORY_GATE || '').toLowerCase() !== 'off';
     const maquina = r.registro && r.registro.maquina ? r.registro.maquina : null;
     appendLog('adhoc.log', { kind: existing ? 'ADHOC_UPDATE' : 'ADHOC_SET', reason, maxFiles, prevMaxFiles: existing ? existing.maxFiles : null,
-      files: obj.files.length, cwd: process.cwd(), via, by, destino, riesgo: obj.riesgo.nivel, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
+      files: obj.files.length, cwd: process.cwd(), via, by, destino, ...(CARRIL !== destino ? { carril: CARRIL } : {}), riesgo: obj.riesgo.nivel, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
       ...(maqueta ? { mockup: maqueta.file, mockupApproved: maqueta.approval } : {}), ...(obj.datos ? { datos: obj.datos } : {}), allowedFiles,
       ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
       ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}) });
@@ -1166,7 +1335,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (ciRojo) console.error(`Arreglo del rojo de CI del pedido #${ciRojo.pedido}: sin plan ni revisores. Antes de guardar corre el control «${ciRojo.control}»; después de empujar, ${require('./open-runs.js').markerEstable(os.homedir())} adhoc ci-wait espera la compilación y cierra el arreglo con el verde.`);
     process.exit(0);
   }
-  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear | adhoc clear-orphan <sessionId>');
+  console.error('marker.js adhoc: uso — adhoc set \'{"reason":"…","maxFiles":N,"mockup":"<ruta>","mockupApproved":"<quién y por qué vía>"}\' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed "…" --recommends pasar|historia|descartar --why "…" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>]');
   process.exit(2);
 }
 

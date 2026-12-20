@@ -130,14 +130,19 @@ function esSondaDeSubagente(event, filePath, sessionId, stateDir = STATE_DIR) {
       const partes = path.relative(real(donde.raiz), archivo).split(path.sep);
       if (partes.length > 4 && partes[0] === '.advisors' && partes[1] === 'pipeline-runs' && partes[3] === 'step-05b-probes') return true;
     }
-    const adhoc = require('./lib/story-gate-io.js').readAdhoc(stateDir, sessionId);
-    if (!adhoc) return false;
+    // los repos que miden los carriles de la sesión: con dos caminos cortos, los de los dos (@story-10.34 B4). Fuera de
+    // todos es una sonda; dentro de cualquiera, trabajo de uno de ellos. Con uno, los de ése
+    const { carriles } = require('./lib/story-gate-io.js').carrilesQueLleva(stateDir, sessionId);
+    if (!carriles.length) return false;
     // una ruta del carril cuyo repo git no ubicó deja la lista incompleta: no prueba que el archivo esté fuera
-    const repos = new Set(Object.keys(adhoc.bases || {}).map(real));
-    for (const f of [...(adhoc.rutas || []), ...(adhoc.files || [])]) {
-      const u = base.ubicar(f);
-      if (u.falla) return false;
-      if (u.raiz) repos.add(real(u.raiz));
+    const repos = new Set();
+    for (const { carril: adhoc } of carriles) {
+      for (const r of Object.keys(adhoc.bases || {})) repos.add(real(r));
+      for (const f of [...(adhoc.rutas || []), ...(adhoc.files || [])]) {
+        const u = base.ubicar(f);
+        if (u.falla) return false;
+        if (u.raiz) repos.add(real(u.raiz));
+      }
     }
     if (!repos.size) return false;
     if (donde.fuera) return true;

@@ -2252,10 +2252,20 @@ function rutinaSinPermisos({ guion, pendientes = [], palabras, destino, casa, to
   if (guion !== 'adhoc-lane') return { ok: true };
   let pedido;
   try { pedido = JSON.parse((palabras || [])[3]); } catch (_) { return { ok: false, motivo: 'no pude leer el arreglo rápido que se pide' }; }
+  // el que ya tiene la sesión en la copia de la carpeta del pedido, elegido como lo elige el guion (marker-adhoc.js
+  // `adhoc set`): `carrilDeLaCopia` del almacén con la misma carpeta, nunca el de otra copia (@story-10.34 B4)
   let existente = null;
-  try { existente = JSON.parse(fs.readFileSync(path.join(stateDir(casa), 'adhoc', `${destino}.json`), 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') return { ok: false, motivo: 'no pude leer el arreglo rápido que ya tiene la sesión' };
-  }
+  try {
+    const io = require(path.join(LIB, 'story-gate-io.js'));
+    const dir = stateDir(casa);
+    const { carriles, ilegibles } = io.carrilesQueLleva(dir, destino);
+    if (ilegibles.length) return { ok: false, motivo: 'no pude leer el arreglo rápido que ya tiene la sesión' };
+    const carpeta = carpetaDelPedido({ palabras, cwd, casa, sesion });
+    if (!carpeta && carriles.length > 1) return { ok: false, motivo: `la sesión lleva ${carriles.length} arreglos rápidos y no sé en qué copia se pide éste` };
+    if (carpeta) existente = io.carrilDeLaCopia(dir, destino, carpeta).carril;
+    // uno de antes, sin carpeta ni lista, no dice de qué copia es: si es el único, es ése, como en el guion
+    if (!existente && carriles.length === 1 && (!carpeta || !io.copiasDelCarril(carriles[0].carril).length)) existente = carriles[0].carril;
+  } catch (_) { return { ok: false, motivo: 'no pude leer el arreglo rápido que ya tiene la sesión' }; }
   if (existente && pedido && pedido.maxFiles !== undefined && Number(pedido.maxFiles) > Number(existente.maxFiles)) {
     return { ok: false, motivo: `subir el tope del arreglo rápido (de ${existente.maxFiles} a ${pedido.maxFiles} archivos) sigue siendo una firma` };
   }

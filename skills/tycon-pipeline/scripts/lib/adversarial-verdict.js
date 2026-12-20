@@ -707,8 +707,9 @@ function escribirResultado(ruta, obj, { stateDir } = {}) {
  * pipeline (`de: 'corrida'`), `desde` es la hora de su lanzamiento (`marker.adversarial.launchedAt`) y no hay huella
  * (manda el sello); en un camino corto firmado (`de: 'camino-corto'`), la hora y la huella de `paseLanzado`, y `actual`,
  * la huella del código de ahora (null si git no contestó), o la del lanzamiento si su constancia cubre lo de ahora. Sin nada anotado, o si no se pudo leer, `de: null`.
+ * Con dos caminos cortos en la sesión, el de la copia de `cwd` (por defecto, la carpeta del proceso).
  */
-function lanzamientoDelPase({ stateDir, sessionId } = {}) {
+function lanzamientoDelPase({ stateDir, sessionId, cwd = process.cwd() } = {}) {
   const nada = { de: null, desde: NaN, huella: null };
   try {
     const io = require('./story-gate-io.js');
@@ -716,7 +717,10 @@ function lanzamientoDelPase({ stateDir, sessionId } = {}) {
     const sid = sessionId || require('./session-id.js').sessionIdFileKey();
     const m = io.readMarker(casa, sid);
     if (m) return { de: 'corrida', desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
-    const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    // con dos caminos cortos en la sesión, el de la copia de `cwd` (@story-10.34 B4); sin uno claro, nada anotado
+    const el = io.carrilDeLaSesion(casa, sid, { cwd });
+    if (!el || !el.numero) return nada;
+    const a = io.adhocFirmado(casa, el.numero, el.carril);
     const p = a && a.paseLanzado;
     if (!p) return nada;
     const ab = require('./adhoc-base.js');

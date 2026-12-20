@@ -119,6 +119,20 @@ function apartarLasSinMedir(medicion, ruta, quien) {
   avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(path.dirname(ruta), { lentes: medicion.lentes_sin_medir, anterioresA: hora }), quien);
 }
 
+/**
+ * El carril del camino corto de la sesión que miran los comandos `--adhoc` del pase, elegido una vez (@story-10.34 B4):
+ * por `--repo` si viene, si no por la carpeta del proceso. `{ numero, carril, carpeta }` (la carpeta con que se eligió),
+ * o null sin camino corto. Con dos en la sesión y una carpeta de ninguno, sale con el problema.
+ */
+function carrilDelPase(salir) {
+  const io = require('./story-gate-io.js');
+  const i = process.argv.indexOf('--repo');
+  const carpeta = path.resolve(i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : process.cwd());
+  const el = io.carrilDeLaSesion(STATE_DIR, estado.SID, { cwd: carpeta });
+  if (el && el.problema) salir(el.problema);
+  return el ? { numero: el.numero, carril: el.carril, carpeta } : null;
+}
+
 // La herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js). Va a los args del
 // pase tal cual: sin ella, el cazador arma el laboratorio a mano y los frenos de la sesión lo frenan
 const rutaDelLaboratorio = () => path.join(SCRIPTS_DIR, 'hunter-lab.js').replace(/\\/g, '/');
@@ -136,7 +150,8 @@ function argsDelPaseDelCarril(marker) {
   const salir = (t) => { console.error(`marker.js freeze-adversarial --adhoc: ${t}`); process.exit(2); };
   if (marker) salir('hay una corrida abierta en esta sesión: manda la corrida. Corrélo sin --adhoc.');
   const io = require('./story-gate-io.js');
-  const a = io.adhocFirmado(STATE_DIR, estado.SID, io.readAdhoc(STATE_DIR, estado.SID));
+  const el = carrilDelPase(salir);
+  const a = el ? io.adhocFirmado(STATE_DIR, el.numero, el.carril) : null;
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   const ab = require('./adhoc-base.js');
   const huella = ab.huellaDelCarril(a);
@@ -151,7 +166,7 @@ function argsDelPaseDelCarril(marker) {
   if (!enVuelo) {
     const { sello } = ab.constanciaDelCarril(a);
     // lanzar el pase renueva el carril (T-1562): sin esto, un pase largo lo dejaba vencer
-    io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() }, lastTouch: nowIso() });
+    io.writeAdhoc(STATE_DIR, el.numero, { ...io.carrilVigente(STATE_DIR, el.numero), paseLanzado: { huella, ...(sello ? { sello } : {}), repos, at: nowIso() }, lastTouch: nowIso() });
     // la carpeta del pase de un camino corto es siempre la misma: un pase nuevo arranca con las de sus lentes limpias. El
     // pedido otra vez sobre el mismo cambio (para repetir una lente) no las toca: lo medido por las demás sigue valiendo
     avisarApartadas(require('./adversarial-verdict.js').apartarPruebas(carpetaDelPaseDelCarril(repos)), 'freeze-adversarial --adhoc');
@@ -280,9 +295,12 @@ function cmdMarkAdversarialLaunched(runId, stepRaw) {
  * ejecución. `{ salteado: true, motivo }` si el pase no corre: el portón ya dejó el salteo anotado en el carril. Si no,
  * `{ salteado: false, aviso? }`, con el aviso cuando no se pudo mirar: «no pude mirar» no es «se puede saltear».
  */
-function salteoDelPortonDelCarril() {
+function salteoDelPortonDelCarril(carpeta) {
+  // el portón elige el carril por su carpeta: la misma con que se eligió acá (con dos caminos cortos, el de esa copia)
+  let cwd;
+  try { if (carpeta && fs.statSync(carpeta).isDirectory()) cwd = carpeta; } catch (_) { cwd = undefined; }
   const r = require('child_process').spawnSync(process.execPath, [path.join(SCRIPTS_DIR, 'pipeline.js'), 'deep-review-gate', '--adhoc'],
-    { windowsHide: true, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    { windowsHide: true, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) });
   let gate = null;
   if (r.status === 0) { try { gate = JSON.parse(r.stdout); } catch (_e) { gate = null; } }
   if (!gate || typeof gate !== 'object') {
@@ -298,10 +316,12 @@ function salteoDelPortonDelCarril() {
 function salteoDelCaminoCorto() {
   const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
   const io = require('./story-gate-io.js');
-  const a = io.adhocFirmado(STATE_DIR, estado.SID, io.readAdhoc(STATE_DIR, estado.SID));
+  const el = carrilDelPase(salir);
+  const a = el ? io.adhocFirmado(STATE_DIR, el.numero, el.carril) : null;
   if (!a) salir('no hay corrida del pipeline en esta sesión ni un camino corto firmado — el salteo del pase adversarial se anota sobre una ejecución o sobre el camino corto de la sesión');
-  const sid = String(estado.SID).replace(/[/\\]/g, '_');
-  const carpeta = path.join(STATE_DIR, 'adhoc', `${sid}-pase`);
+  const sid = io.sesionDelNumero(el.numero);
+  // la carpeta del pase es del carril: sale de su número (story-gate-io.js `carpetaDelPase`)
+  const carpeta = io.carpetaDelPase(STATE_DIR, el.numero);
   try { fs.mkdirSync(carpeta, { recursive: true }); } catch (e) { salir(`no pude preparar ${carpeta} (${e.code || e.message})`); }
   const sk = require('./adversarial-skip.js');
   const ab = require('./adhoc-base.js');
@@ -312,7 +332,7 @@ function salteoDelCaminoCorto() {
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
   // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
   const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
-  const delPorton = paseEnVuelo(ab, a, huella) ? null : salteoDelPortonDelCarril();
+  const delPorton = paseEnVuelo(ab, a, huella) ? null : salteoDelPortonDelCarril(el.carpeta);
   if (delPorton && delPorton.salteado) {
     appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, porton: true, motivo: delPorton.motivo });
     console.log(JSON.stringify({ ok: true, adhoc: true, salteado: true, porton: true, motivo: delPorton.motivo }, null, 2));
@@ -324,7 +344,7 @@ function salteoDelCaminoCorto() {
     process.stderr.write(p.texto);
     process.exit(2);
   }
-  io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
+  io.writeAdhoc(STATE_DIR, el.numero, { ...io.carrilVigente(STATE_DIR, el.numero), pase: {
     huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, constancia: p.linea.huella, motivo: p.linea.motivo || null,
   }, lastTouch: nowIso() });
   appendLog('gates.log', { name: 'adversarial-skip-adhoc', status: 'ok', story, constancia: p.linea.huella });
@@ -496,7 +516,8 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
   const salir = (t) => { console.error(`marker.js mark-adversarial-result --adhoc: ${t}`); process.exit(2); };
   if (marker) salir('hay una corrida abierta en esta sesión: manda la corrida. Anotalo sin --adhoc.');
   const io = require('./story-gate-io.js');
-  const a = io.adhocFirmado(STATE_DIR, estado.SID, io.readAdhoc(STATE_DIR, estado.SID));
+  const el = carrilDelPase(salir);
+  const a = el ? io.adhocFirmado(STATE_DIR, el.numero, el.carril) : null;
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   const ruta = flag('--result');
   if (!ruta) salir('el pase se anota con --result <archivo>: el JSON que devolvió. El número sale de ahí, no del que anota.');
@@ -538,7 +559,7 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
       + `(${marcador} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
   }
   const constancia = cubre ? { huella: enVuelo.huella, ...(enVuelo.sello ? { sello: enVuelo.sello } : {}) } : { huella, ...(sello ? { sello } : {}) };
-  io.writeAdhoc(STATE_DIR, estado.SID, { ...io.readAdhoc(STATE_DIR, estado.SID), pase: {
+  io.writeAdhoc(STATE_DIR, el.numero, { ...io.carrilVigente(STATE_DIR, el.numero), pase: {
     ...constancia, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
     ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
