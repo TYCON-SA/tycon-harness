@@ -300,14 +300,28 @@ function repoDeLaStory(storyPath, repo) {
   }
 }
 
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js): pide el juicio del modelo sobre el diff, aparte, y vuelve en
+ * el acto. No cambia la decisión, que sigue siendo de la lista. Nunca tira.
+ */
+function sombraDelRiesgo(pedido) {
+  try { require('./risk-by-content.js').pedirJuicio(pedido); } catch (_) { /* sin sombra, la decisión no cambia */ }
+}
+
+/** La regla de riesgo con el modo de risk-by-content.js: en `sombra`, `riesgoDeArchivos` tal cual. */
+function conElModo(files, opciones, deLaSombra) {
+  return require('./risk-by-content.js').riesgoConElModo(files, opciones, deLaSombra);
+}
+
 function computeDelicate(args) {
   const si = (rule, detalle) => ({ value: true, rule, reason: `${rule}: ${detalle}` });
   const noPude = (motivo) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: ${motivo}` });
   const storyPath = args && args.story;
   // el camino corto, sin historia (T-1339): lo delicado lo dice la regla del freno de guardar sobre los archivos del carril
   if (!storyPath && args && args.delCarril && Array.isArray(args.files) && args.files.length) {
+    if (args.repo) sombraDelRiesgo({ repo: args.repo, origen: 'carril', rutas: args.files });
     try {
-      const r = riskPaths.riesgoDeArchivos(args.files, { repo: args.repo, carril: 'corto' });
+      const r = conElModo(args.files, { repo: args.repo, carril: 'corto' }, { repos: args.repo ? [args.repo] : [], origen: 'carril', rutas: args.files });
       return r && r.value ? { value: true, rule: r.rule, reason: r.reason } : { value: false, rule: null, reason: 'ningún archivo del carril es de riesgo alto' };
     } catch (e) { return noPude(`no pude medir los archivos del carril (${e.message})`); }
   }
@@ -321,6 +335,8 @@ function computeDelicate(args) {
     // un compañero declarado que no está en disco: sus controles no se pueden mirar
     if (faltan.length) return noPude(`el repo declara ${faltan.join(', ')} y no está en disco`);
   }
+  // la base contra la punta de cada repo de la historia, juzgada aparte
+  for (const raiz of raices) sombraDelRiesgo({ repo: raiz, origen: 'historia' });
   // sin parte ni --files, un plan con su «## Archivos» se mide por lo que el plan cambia, no por lo que la historia
   // declara: un cierre en papel de una historia cuyo código ya entró no es delicado. Lo que la corrida cambie de verdad
   // lo vuelve a medir el freno del cierre (lib/batch-scope.js frenoDelCierre) sobre el diff entero
@@ -355,7 +371,7 @@ function computeDelicate(args) {
     const v = require('./batch-scope.js').sensibleDeclarado(parte.sensible);
     return v ? si('sensible', `la parte ${parte.nombre} declara sensible: ${v}`) : null;
   };
-  const r = riskPaths.riesgoDeArchivos(files, { repo, raices, superficie: tocaSuperficieCompartida, antesDeLosControles: sensibleDeLaParte });
+  const r = conElModo(files, { repo, raices, superficie: tocaSuperficieCompartida, antesDeLosControles: sensibleDeLaParte }, { repos: raices, origen: 'historia' });
   if (r.value) return { value: true, rule: r.rule, reason: r.reason };
   // un archivo de dependencias puede traer una dependencia nueva: ante la duda, riesgo alto. Es de la historia entera:
   // con una parte, también cuentan los de las otras

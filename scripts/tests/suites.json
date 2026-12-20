@@ -3016,6 +3016,12 @@
       "requiere": []
     },
     {
+      "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-269: la lista del camino corto con rutas de Windows — la letra de unidad no distingue mayúsculas al guardar la lista, al compararla en el portón y al guardar, ni al ampliarla.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-list-windows.test.js",
@@ -4042,6 +4048,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/publishing-detector.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1822: la medida de las pruebas de crecimiento por tiempo (scripts/tests/lib/growth-ratio.js), con medidas armadas a mano: un arranque medido en un rato cargado no achica el divisor y lo cuadrático sigue dando rojo.",
+      "raiz": "arnes",
+      "ruta": "tests/growth-ratio.test.js",
       "requiere": []
     },
     {
@@ -7943,7 +7955,7 @@
       "requiere": []
     },
     {
-      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — cada vez que una forma de comando, de archivo o de texto se duplica, cuesta a lo sumo 2,5 veces más; se miden dos largos separados por tres duplicaciones (tope 15,6), para que la carga de la máquina no dé un rojo (T-1736). Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (de 10 a 20 min en una MacBook según la carga, unos 165 casos).",
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — cada vez que una forma de comando, de archivo o de texto se duplica, cuesta a lo sumo 2,5 veces más; se miden dos largos separados por tres duplicaciones (tope 15,6), para que la carga de la máquina no dé un rojo (T-1736); un crecimiento de más se confirma en vueltas con scripts/tests/lib/growth-ratio.js antes de fallar (T-1822). Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (de 10 a 20 min en una MacBook según la carga, unos 165 casos).",
       "raiz": "arnes",
       "ruta": "tests/brakes-growth.test.js",
       "requiere": [],
