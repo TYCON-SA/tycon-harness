@@ -956,7 +956,7 @@ test('VueltaExtra_FirmaDeAntes_ValeParaLaSesionQueLaPidio @T-1709', () => {
   // sin la hora de arranque de la corrida no se sabe si es suya: no la autoriza, y la primera vuelta extra ya no es gratis
   assert.equal(rr.extras({ stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8' }, 'a') }).length, 0);
   assert.equal(rr.primeraExtraDeLaCorrida({ stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8' }, 'a') }), false);
-  // lo anotado sin sesión no es de ninguna corrida
+  // lo anotado sin sesión, en una corrida sin hora de arranque, no es suyo
   escribir({ ts: '2026-12-19T13:41:14.723Z', iter: 5, name: 'extra-round', via: 'terminal', destino: '_nosession' });
   assert.deepEqual(rr.deLaCorrida(null, '_nosession').sesiones, []);
   assert.equal(rr.extras({ stateDir, story: '9.8', ...rr.deLaCorrida(null, '_nosession') }).length, 0);
@@ -974,6 +974,30 @@ test('Tope_LoDeUnaTanda_NoCuentaParaLaOtra @T-1709', () => {
   const de = (s) => { const o = { stateDir, story: '9.8', sesiones: [s], desde }; return [rr.primeraExtraDeLaCorrida(o), rr.vueltasDeMain(o), !!rr.avisoDelTope({ ...o, iter: 5 })]; };
   assert.deepEqual(de('a'), [false, [3], true]);
   assert.deepEqual(de('b'), [true, [], false]);
+});
+
+// 🔴 Falla con: una corrida que corre sin sesión y no ve lo que anota (todo va como «sin sesión»). Cada vuelta pasado el
+// tope salía como la primera, sin firma, y el aviso del tope no se encontraba, así que la vuelta extra no se podía firmar.
+// Pasa igual con un marcador que heredó una sesión real (restaurado o adoptado) y un proceso sin sesión.
+test('Tope_CorridaSinSesion_LaSegundaVueltaExtraPideFirma @T-1709', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const stateDir = tmp('rr-sin-sesion-');
+  const desde = '2026-12-19T00:00:00.000Z';
+  const l = (x) => `${JSON.stringify({ story: '9.8', destino: '_nosession', ...x })}\n`;
+  fs.writeFileSync(path.join(stateDir, 'gates.log'), l({ ts: '2026-12-19T10:00:00.000Z', iter: 4, name: 'extra-round', status: 'ok', via: 'primera-sin-firma' })
+    + l({ ts: '2026-12-19T10:05:00.000Z', iter: 3, name: 'main-merge-round', status: 'ok' })
+    + l({ ts: '2026-12-19T10:10:00.000Z', iter: 5, name: 'review-cap-shown', status: 'blocked' })
+    // de una corrida anterior de la misma historia: no cuenta para esta
+    + l({ ts: '2026-12-18T10:00:00.000Z', iter: 6, name: 'extra-round', status: 'ok' })
+    // firmada para otra tanda, con su sesión: no autoriza a esta
+    + l({ ts: '2026-12-19T10:20:00.000Z', iter: 7, name: 'extra-round', status: 'ok', destino: 'otra' }));
+  for (const marker of [{ startedAt: desde }, { startedAt: desde, restoredFrom: 'heredada' }]) {
+    const o = { stateDir, story: '9.8', ...rr.deLaCorrida(marker, '_nosession') };
+    assert.equal(rr.primeraExtraDeLaCorrida(o), false, 'la segunda vuelta extra pide firma');
+    assert.deepEqual(rr.vueltasDeMain(o), [3]);
+    assert.ok(rr.avisoDelTope({ ...o, iter: 5 }), 'el aviso del tope de esta corrida se encuentra');
+    assert.deepEqual(rr.extras(o).map((g) => g.iter), [4], 'ni la de la corrida anterior ni la de otra tanda');
+  }
 });
 
 // 🔴 Falla con: una corrida viva, con su firma anotada antes de este cambio, que al instalarse pide otra y queda trabada.

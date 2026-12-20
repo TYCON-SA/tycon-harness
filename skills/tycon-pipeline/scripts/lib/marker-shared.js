@@ -735,9 +735,12 @@ function comprobarLoRevisado(marker, quien) {
     // las vueltas hechas: la etiqueta del sello o las fotos del marcador, la mayor (pedidas sin --iter caen en la misma etiqueta)
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
-    // las vueltas de main no cuentan para el tope
+    // las vueltas de main de esta corrida no cuentan para el tope; las de otra tanda de la misma historia, sí
     let deMainHechas = 0;
-    try { deMainHechas = marker.startedAt ? require('./review-rounds.js').vueltasDeMain({ stateDir: STATE_DIR, story: marker.storyId, desde: marker.startedAt }).filter((n) => n <= hechas).length : 0; } catch (_e) { deMainHechas = 0; }
+    try {
+      const rr = require('./review-rounds.js');
+      deMainHechas = marker.startedAt ? rr.vueltasDeMain({ stateDir: STATE_DIR, story: marker.storyId, ...rr.deLaCorrida(marker, estado.SID) }).filter((n) => n <= hechas).length : 0;
+    } catch (_e) { deMainHechas = 0; }
     if (tope !== null && hechas - deMainHechas >= tope) {
       console.error(`  Pasaste el tope de ${tope} ${tope === 1 ? 'vuelta' : 'vueltas'} de revisores. Lo que cambió después de la última tiene tres salidas:`);
       console.error('  (a) Volver a lo revisado: estos comandos lo guardan aparte (stash) y dejan el disco como lo vieron los revisores.');

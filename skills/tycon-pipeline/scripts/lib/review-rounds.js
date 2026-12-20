@@ -196,7 +196,7 @@ function lanzada(marker, n) { return !!(marker && marker.iterations && marker.it
  * de vuelta, así que la historia y la vuelta no alcanzan.
  */
 function deLaCorrida(marker, sid) {
-  // «sin sesión» es el mismo nombre para todas las que no tienen una: lo anotado así no es de ninguna corrida
+  // «sin sesión» es el mismo nombre para todas las que no tienen una: no separa una corrida de otra (esDeLaCorrida)
   const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, sid).filter((s) => s !== '_nosession');
   return { sesiones, desde: (marker && marker.startedAt) || null };
 }
@@ -217,12 +217,14 @@ function renglonesDe({ stateDir, story, nombres }) {
 /**
  * ¿El renglón es de la corrida? Por la sesión para la que se anotó (`destino`). Uno sin `destino`, de antes de que se
  * anotara, vale para toda corrida que ya estaba abierta a su hora: no se sabe de cuál es, y una corrida viva no pierde lo
- * que ya tenía autorizado. Sin la hora de arranque o la del renglón, no vale: no se sabe si es de esta corrida. Sin
- * `sesiones` ni `desde` no hay corrida que acote, y vale el de cualquiera.
+ * que ya tenía autorizado. Uno anotado «sin sesión» tampoco dice de qué corrida es (es el mismo nombre para todas las
+ * que no tienen sesión) y vale igual, por su hora. Sin la hora de arranque o la del renglón, no vale: no se sabe si es
+ * de esta corrida. Sin `sesiones` ni `desde` no hay corrida que acote, y vale el de cualquiera.
  */
 function esDeLaCorrida(g, { sesiones = null, desde = null } = {}) {
   if (!sesiones && !desde) return true;
-  if (g.destino) return !sesiones || sesiones.includes(g.destino);
+  const destino = g.destino && g.destino !== '_nosession' ? g.destino : null;
+  if (destino) return !!sesiones && sesiones.includes(destino);
   const t = Date.parse(g.ts);
   const d = Date.parse(desde);
   return Number.isFinite(t) && Number.isFinite(d) && t >= d;
