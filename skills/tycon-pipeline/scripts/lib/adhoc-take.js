@@ -187,7 +187,13 @@ function numeroAlTomar(stateDir, propia, viejo, carril) {
   if (!lleva.some((c) => c.numero === propia)) return { numero: propia };
   const deLaCopia = limpio(viejo).includes(IO.SEPARADOR_DE_COPIA) ? limpio(viejo).split(IO.SEPARADOR_DE_COPIA).slice(1).join(IO.SEPARADOR_DE_COPIA) : null;
   if (!deLaCopia && !copia) return { motivo: `esta sesión ya tiene un camino corto abierto, y el de ${viejo} no dice de qué copia es: no lo tomo` };
-  return { numero: `${propia}${IO.SEPARADOR_DE_COPIA}${deLaCopia || IO.huellaDeCopia(copia)}` };
+  const numero = `${propia}${IO.SEPARADOR_DE_COPIA}${deLaCopia || IO.huellaDeCopia(copia)}`;
+  // un segundo propio que no se lee, en el mismo lugar, tampoco es un lugar libre: se niega igual que con el primero
+  const destino = IO.archivoDelCarril(stateDir, numero);
+  if (ilegibles.includes(destino)) {
+    return { motivo: `no pude leer ${destino}, un camino corto de esta sesión: no tomo el de ${viejo} encima. Arreglá ese archivo, o cerralo con marker.js adhoc clear desde su copia (o con --repo <copia>)` };
+  }
+  return { numero };
 }
 
 /**

@@ -851,3 +851,19 @@ test('Toma_PrimeroPropioIlegible_LaNiegaConLaRuta (@story-10.34)', () => {
   assert.ok(fs.existsSync(T.archivo('s1034tpi')));
   assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_REFUSED' && String(l.motivo).includes(propio)), 'deja ADHOC_TAKE_REFUSED con la ruta');
 });
+
+test('Toma_SegundoPropioIlegibleEnElMismoLugar_LaNiegaConLaRuta (@story-10.34)', () => {
+  const T = trabajo('s1034tsi');
+  // la que toma lleva un primero sano en otra carpeta, y un segundo roto justo en el lugar de la copia del de la vieja
+  const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'b4-otra-'));
+  fs.writeFileSync(T.archivo('s1034tsj'), JSON.stringify({ reason: 'el primero sano', cwd: otra, declaredAt: new Date().toISOString() }));
+  const copia = io.copiaPrincipal(T.leerCarril('s1034tsi'));
+  const segundo = io.archivoDelCarril(T.state, `s1034tsj${io.SEPARADOR_DE_COPIA}${io.huellaDeCopia(copia)}`);
+  fs.mkdirSync(path.dirname(segundo), { recursive: true });
+  fs.writeFileSync(segundo, '{ roto');
+  const r = toma.tomarTrabajo({ stateDir: T.state, propio: 's1034tsj', viejo: 's1034tsi', via: 'cadena' });
+  assert.equal(r.codigo, 1, JSON.stringify(r));
+  assert.ok(String(r.motivo).includes(segundo), `nombra la ruta: ${r.motivo}`);
+  assert.equal(fs.readFileSync(segundo, 'utf8'), '{ roto', 'el ilegible queda como estaba');
+  assert.ok(fs.existsSync(T.archivo('s1034tsi')), 'el de la vieja no se toma');
+});
