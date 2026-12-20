@@ -374,6 +374,24 @@ test('T30 Arranque_MuchosCaminosCortosViejos_NoPasaDelTope — los de sesiones q
     /1 camino corto de sesiones que ya no están, sin tocar hace más de 7 días \(no los miro uno por uno\): node \/x\/marker\.js adhoc clear-orphan 11111111-viejo/);
 });
 
+test('T30b Arranque_SegundoCarrilViejo_VaALaListaConSuNumero @story-10.34 @ac-13 — el carril de otra copia de una sesión muerta se cierra por `<sesión>~<copia>`, no por la sesión', () => {
+  const io = require('../lib/story-gate-io.js');
+  const C = casa();
+  const { repo, adhoc } = repoConRama();
+  const viejo = { ...adhoc, declaredAt: HACE(9 * 1440), lastTouch: HACE(8 * 1440) };
+  C.carril('22222222-viejo', viejo);
+  // el segundo carril de la misma sesión, en su lugar del almacén
+  const numero = `22222222-viejo${io.SEPARADOR_DE_COPIA}${io.huellaDeCopia({ clave: path.join(repo, 'otra-copia') })}`;
+  const archivo = io.archivoDelCarril(C.sdir, numero);
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  fs.writeFileSync(archivo, JSON.stringify(viejo));
+  const m = F.machine({ home: C.home, stateDir: C.sdir, now: AHORA, env: ghCon([]), markerJs: '/x/marker.js' });
+  const out = m.lines.join('\n');
+  const lista = path.join(C.sdir, 'finished-open-viejos.txt');
+  assert.match(out, /2 caminos cortos de sesiones que ya no están/, out);
+  assert.deepEqual(fs.readFileSync(lista, 'utf8').trim().split('\n').sort(), ['22222222-viejo', numero].sort(), 'cada carril va con su número');
+});
+
 test('T31 Arranque_SeAcaboElTope_DiceLoNoMedido — lo que no se llegó a mirar se cuenta como no medido, nunca se calla como «nada abierto»', () => {
   const C = casa();
   const { adhoc } = repoConRama({ entro: true });
