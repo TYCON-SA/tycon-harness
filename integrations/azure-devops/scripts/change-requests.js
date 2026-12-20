@@ -42,7 +42,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
-const { orgName } = require('./organization.js');
 
 const POR_PAGINA = 100;
 const MAX_PAGINAS = 50;
@@ -401,12 +400,12 @@ async function leerPedido(args, ctx) {
   const repo = ctx.repo || {};
   // `byOrganization`: el pedido se lee por la organización y el número, sin repo. En Azure DevOps el número es de toda la
   // organización: nombra un solo pedido, el mismo que toca un comando que lo nombra por número con esa organización escrita.
-  // La organización llega como la escribió el comando, en cualquiera de las formas que lee organization.js (el nombre
-  // solo, `https://dev.azure.com/<nombre>` o `https://<nombre>.visualstudio.com`, con o sin barra al final y en cualquier
-  // caja): todas son la misma. Otra forma no se lee.
+  // La organización llega por su nombre: quien lee el comando la lleva antes a su nombre (orgName del lector de comandos,
+  // el único lugar que lee sus formas). Se acepta también `https://dev.azure.com/<nombre>`, con o sin barra al final.
+  // Otra forma no se lee. El conector no usa el lector de comandos: puede vivir en una carpeta aparte del arnés.
   const porOrganizacion = Boolean(args && args.byOrganization);
   const escrita = String(repo.org || '').trim().replace(/\/+$/, '');
-  const nombre = orgName(escrita);
+  const nombre = (/^https:\/\/dev\.azure\.com\/([A-Za-z0-9][A-Za-z0-9._-]*)$/i.exec(escrita) || /^([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(escrita) || [])[1];
   const o = porOrganizacion
     ? (nombre ? { value: `https://dev.azure.com/${nombre}` } : { problem: no('rechazado', `la organización del comando (${escrita}) no se lee como una de Azure DevOps`) })
     : orgDe(repo);

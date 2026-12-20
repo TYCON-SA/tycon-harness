@@ -400,7 +400,7 @@ test('T1842-DosEscriturasDeLaMismaOrg_NoSonDos — --org y --organization con la
 });
 
 test('T1842-OrgName — las formas de la organización dan el mismo nombre; otras no se leen', () => {
-  const { orgName } = require(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'organization.js'));
+  const { orgName } = require(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'command-reader.js'));
   for (const f of ['acme', 'ACME', 'https://dev.azure.com/acme', 'https://dev.azure.com/Acme/', 'https://acme.visualstudio.com', 'https://ACME.visualstudio.com//',
     'https://acme.visualstudio.com/DefaultCollection', ' https://dev.azure.com/acme ']) assert.strictEqual(orgName(f), 'acme', f);
   for (const f of ['', 'https://dev.azure.com/acme/Proyecto', 'http://dev.azure.com/acme', 'https://acme.example.com',

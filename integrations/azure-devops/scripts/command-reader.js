@@ -18,8 +18,26 @@
 const path = require('path');
 const T = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'command-tokens.js'));
 const { fichas, segmentos, flagDe, esPalabra, esCierto, esFalso, pideAyuda, textoDe, tieneEscape } = T;
-// el nombre de la organización en cualquiera de sus formas (el nombre, dev.azure.com o visualstudio.com): un solo lugar
-const { orgName } = require('./organization.js');
+
+// El nombre de una organización de Azure DevOps como la escribe un comando, en un solo lugar. Azure acepta la misma
+// organización escrita de varias formas: el nombre solo (`acme`), la dirección nueva (`https://dev.azure.com/acme`) y la
+// vieja (`https://acme.visualstudio.com`, también con `/DefaultCollection`), con o sin barra al final y en cualquier caja.
+// Todas son la misma: `orgName` las lleva al nombre, en minúsculas. Otra forma (otra máquina, un usuario adentro, una
+// ruta con proyecto, algo que arma la terminal) no se lee: null. Lo usa el freno de pedidos (por `lectorDe('az')`), que le
+// pasa ya el nombre al lector de pedidos del conector. Vive acá, y no en un archivo aparte, porque las copias de
+// laboratorio de los frenos copian este archivo solo; el conector no lo usa porque puede vivir fuera del arnés. Caso que lo motivó (T-1842): el freno juzgaba distinto el mismo
+// pedido según la dirección de la organización, y con la vieja no leía de qué rama ni de qué repo era.
+const ORG_NOMBRE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ORG_NUEVA = /^https:\/\/dev\.azure\.com\/([A-Za-z0-9][A-Za-z0-9._-]*)$/i;
+const ORG_VIEJA = /^https:\/\/([A-Za-z0-9][A-Za-z0-9-]*)\.visualstudio\.com(?:\/DefaultCollection)?$/i;
+/** El nombre de la organización en minúsculas, o null si el texto no es una forma que se lea. */
+function orgName(texto) {
+  if (typeof texto !== 'string') return null;
+  const t = texto.trim().replace(/\/+$/, '');
+  const m = ORG_NOMBRE.exec(t) || ORG_NUEVA.exec(t) || ORG_VIEJA.exec(t);
+  if (!m) return null;
+  return (m[1] || m[0]).toLowerCase();
+}
 
 /** Los programas que lee este lector (scripts/lib/command-readers.js lo busca por acá). */
 const programas = ['az'];
