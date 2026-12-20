@@ -1799,10 +1799,11 @@ EOF
 Es un freno de la sesión del agente: un `gh` tecleado en una terminal, la web de GitHub u otra herramienta no pasan por
 él. Eso lo mira la verificación de lo publicado, de noche (§«Si `verify` da 1»).
 
-**En Windows, hoy**, el freno de `gh` frena cuando el asistente lanza el hook por el bash de Git, que es lo usual. Si
-lo lanza por PowerShell, avisa y no frena: PowerShell no devuelve el código de salida del programa. Les pasa a todos
-los frenos que frenan por código de salida; está declarado en `scripts/tests/windows/known-gaps.json` y se cierra con
-la forma de registrar los hooks que no depende del shell.
+**En Windows, hoy**, el freno de `gh` frena igual si el asistente lanza el hook por el bash de Git o por PowerShell, como
+todos los frenos que corren antes de una herramienta: contestan con un JSON, que no depende de la consola. La excepción
+es un freno escrito en bash en una máquina sin el Node propio del arnés (T-1666). Los que corren al cerrar el turno y los
+que corren después de una herramienta, lanzados por PowerShell, sólo avisan: están declarados, con su fecha, en
+`scripts/tests/windows/known-gaps.json`.
 
 **En la validación de cada pedido.** Las dos mitades de arriba corren en la máquina de quien escribe; un pedido
 abierto desde otra máquina, o con el freno salteado, llega igual. Por eso la validación corre el mismo freno, en su

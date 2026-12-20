@@ -93,6 +93,7 @@ const fs = require('fs');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
+const { nativeEvent, nativeRecord } = require('./lib/path-resolver.js');
 const os = require('os');
 // execFileSync (arg array, sin shell) en vez de execSync con strings
 // interpolados — evita rotura/inyección con paths que tengan metacaracteres de shell.
@@ -169,7 +170,7 @@ function marcadorDeLaSesionDelEvento() {
   if (!sesionDelEvento) return null;
   try {
     const mf = path.join(stateDirOf(os.homedir()), 'active', `${require('./lib/session-id.js').sessionIdFileKey(sesionDelEvento)}.json`);
-    return fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
+    return fs.existsSync(mf) ? nativeRecord(JSON.parse(fs.readFileSync(mf, 'utf8'))) : null;
   } catch (_e) { return null; }
 }
 /**
@@ -300,7 +301,7 @@ function readEvent() {
   try {
     const stdin = fs.readFileSync(0, 'utf8');
     if (!stdin) return null;
-    return JSON.parse(stdin);
+    return nativeEvent(JSON.parse(stdin));
   } catch {
     return null;
   }
@@ -1558,7 +1559,7 @@ function main() {
       let marcadorDeLaSesion = null;
       try {
         const mf = path.join(stateDir, 'active', `${require('./lib/session-id.js').sessionIdFileKey(event.session_id)}.json`);
-        marcadorDeLaSesion = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : null;
+        marcadorDeLaSesion = fs.existsSync(mf) ? nativeRecord(JSON.parse(fs.readFileSync(mf, 'utf8'))) : null;
       } catch { marcadorDeLaSesion = null; }
       // la casilla vale sólo en un repo de la corrida: el de la historia, o uno donde la corrida editó archivos (lo anota
       // el arnés en `filesTouched`); en otro repo, el commit decide como hoy
@@ -1607,7 +1608,7 @@ function main() {
       // hook: tiene que salir aunque otro control corte el commit. AVISA, nunca frena, y lo mide.
       try {
         const markerFile = path.join(stateDir, 'active', `${require('./lib/session-id.js').sessionIdFileKey(event.session_id)}.json`);
-        const marker = fs.existsSync(markerFile) ? JSON.parse(fs.readFileSync(markerFile, 'utf8')) : null;
+        const marker = fs.existsSync(markerFile) ? nativeRecord(JSON.parse(fs.readFileSync(markerFile, 'utf8'))) : null;
         if (marker && marker.iterations && Object.keys(marker.iterations).length) {
           const postRevision = require('./lib/post-revision.js');
           const r = postRevision.archivosSinRevisar({

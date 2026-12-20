@@ -602,7 +602,7 @@
           "id": "grupo-session-collision-guard-bash-el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout",
           "type": "must-block",
           "setup": [
-            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
             "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"implementemos la story 2.1\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
           ],
@@ -633,7 +633,7 @@
           "id": "grupo-session-collision-guard-powershell-el-caso-real-commit-con-otra-sesion-viva-en-el-mismo-checkout",
           "type": "must-block",
           "setup": [
-            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
             "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"implementemos la story 2.1\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
           ],
@@ -664,7 +664,7 @@
           "id": "grupo-session-collision-guard-bash-un-git--C-al-PROPIO-checkout-sigue-frenando",
           "type": "must-block",
           "setup": [
-            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
             "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
           ],
@@ -688,7 +688,7 @@
           "id": "grupo-session-collision-guard-powershell-un-git--C-al-PROPIO-checkout-sigue-frenando",
           "type": "must-block",
           "setup": [
-            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
             "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
             "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
           ],

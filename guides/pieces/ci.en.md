@@ -358,7 +358,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Why it exists:** The first warning of a red arrived 30 to 70 minutes after the edit.
 
-**Who uses it:** Whoever works on the harness; the short path, with `--lane` (the touched suites and the ones that name what changed, with no cap; the rest, the pull request's CI); and the push (`pre-push-repo-rules.js`): suites under 15 s, a 90 s cap, only reporting.
+**Who uses it:** Whoever works on the harness; the short path, with `--lane` (the suites of what changed since the last push or the last green run, up to 30); and the push (`pre-push-repo-rules.js`): suites under 15 s, a 90 s cap, only reporting.
 
 **Where it is tested:** `scripts/tests/test-changed.test.js`; the push, in `scripts/tests/pre-push-repo-rules.test.js`
 

@@ -224,7 +224,10 @@ test('T7 Publicacion_SinElRelojComun_FrenaEnSuTerreno @T-994 — sin el reloj co
   const L = lab(t);
   const colgado = L.roto('hang');
   fs.rmSync(path.join(path.dirname(colgado), '..', '..', 'skills'), { recursive: true, force: true });
-  const dentro = L.correr(L.evento('gh pr create -R TYCON-SA/tycon-harness --title t --body b'), { guion: colgado, timeout: 15000 });
+  // la dirección del público sale de la lista del árbol: escrita acá, el control de la copia la frena
+  const remoto = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'public-remotes.json'), 'utf8')).remotes[0];
+  const publico = new URL(remoto).pathname.replace(/^\/+|\.git$|\/+$/g, '');
+  const dentro = L.correr(L.evento(`gh pr create -R ${publico} --title t --body b`), { guion: colgado, timeout: 15000 });
   assert.strictEqual(dentro.code, 2, dentro.err);
   assert.match(dentro.err, /falta el reloj común/);
   const fuera = L.correr(L.evento('ls'), { guion: L.sola });

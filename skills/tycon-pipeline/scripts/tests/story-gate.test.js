@@ -35,6 +35,7 @@ const mismaRuta = (a, b) => {
   return n(a) === n(b);
 };
 const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+const { crecimientoEstable } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'growth-ratio.js'));
 const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conCarpetaPersonal } = require(path.join(__dirname, 'lib', 'fake-home.js'));
@@ -2750,10 +2751,11 @@ test('CdSinSeguir_MuchosCd_CreceParejo @T-1054', () => {
   const conCd = (n) => Array.from({ length: n }, (_, i) => `cd d${i}; echo x > f${i}.txt`).join('\n');
   const medir = (cmd) => { const t = process.hrtime.bigint(); assert.ok(!frena(cmd)); return Number(process.hrtime.bigint() - t) / 1e6; };
   medir(conCd(3));
-  const chico = Math.max(medir(conCd(10)), 1);
-  const grande = medir(conCd(80));
-  // 8 veces más cd: main da ~10 veces más tiempo; el cuadrado daba más de 100. Con margen para una máquina cargada
-  assert.ok(grande / chico < 40, `con 80 cd ${grande.toFixed(0)} ms, con 10 ${chico.toFixed(0)} ms`);
+  // 8 veces más cd: main da ~10 veces más tiempo; el cuadrado daba más de 100. Con margen para una máquina cargada, y
+  // pasado el tope se confirma con vueltas de los dos seguidos y la mediana de cada uno (scripts/tests/lib/growth-ratio.js,
+  // T-1822): un rato libre en la medida chica no la achica contra una grande cargada
+  const r = crecimientoEstable({ medir: (n) => medir(conCd(n)), chico: 10, grande: 80, tope: 40, vueltas: 1, deMas: 4 });
+  assert.ok(r.veces < 40, `con 80 cd ${r.grande.toFixed(0)} ms, con 10 ${r.chico.toFixed(0)} ms (${r.vueltas} vueltas)`);
 });
 
 // 🔴 Falla con: un tope en la lectura (200 `cd`, 200 destinos relativos, 50 apariciones de un mismo nombre) que dejaba

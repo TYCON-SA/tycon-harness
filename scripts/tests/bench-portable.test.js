@@ -95,6 +95,9 @@ function injectedWindows() {
   };
 }
 
+// la fecha de los huecos de juguete que se miden contra el reloj de la máquina: vigente en cualquier día que corra
+const GAP_UNTIL = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 function hookFiles() {
   const dir = tempDir('tycon-bench-hooks-');
   const probe = path.join(dir, 'probe.js');
@@ -396,7 +399,7 @@ test('T19d3 Bench_Portable_KnownGaps — en Windows un rojo declarado en known-g
     `process.argv.push('-', '--json', ${JSON.stringify(report)}); const r = require(${JSON.stringify(RUNNER)}); process.exitCode = r.main(${ctxSource});`],
   { encoding: 'utf8', env: { ...process.env, TYCON_BENCH_CASES_DIR: cases, TYCON_BENCH_KNOWN_GAPS: gaps } });
   // cada hueco declara POR QUÉ falla su caso: acá, un hook que frena cuando el caso espera que no (T19d4 mide esa regla)
-  const gap = (id, extra) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'W4', note: 'no anda en Windows: usa ps', match: '^(bloqueó y no debía|exit=2 esperado=0)', ...extra });
+  const gap = (id, extra) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'W4', note: 'no anda en Windows: usa ps', match: '^(bloqueó y no debía|exit=2 esperado=0)', until: GAP_UNTIL, ...extra });
 
   // 1 · un rojo declarado y otro sin declarar: el declarado no cuenta como rojo, el otro sí
   write([gap('blocks.js::declared')]);
@@ -488,7 +491,7 @@ test('Bench_HuecoIntermitente_NoPoneRojoNiVerdeNiRojo @fix-T-1520 — un hueco i
   const run = () => spawnSync(process.execPath, ['-e',
     `process.argv.push('-', '--json', ${JSON.stringify(report)}); const r = require(${JSON.stringify(RUNNER)}); process.exitCode = r.main(${ctxSource});`],
   { encoding: 'utf8', env: { ...process.env, TYCON_BENCH_CASES_DIR: cases, TYCON_BENCH_KNOWN_GAPS: gaps } });
-  const gap = (id, extra) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'T-1520', note: 'a veces escribe en stderr y debía callar', match: '^(stderr matchea .* y no debía)$', ...extra });
+  const gap = (id, extra) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'T-1520', note: 'a veces escribe en stderr y debía callar', match: '^(stderr matchea .* y no debía)$', until: '2027-01-16', ...extra });
   const FLAKY = { intermittent: true, until: '2027-01-16' };
 
   // 1 · los dos declarados como intermitentes: uno falla por su motivo y el otro pasa. El banco sale verde.
@@ -579,7 +582,7 @@ test('Bench_HuecoIntermitente_NoPoneRojoNiVerdeNiRojo @fix-T-1520 — un hueco i
     write([gap('noisy.js::should-be-quiet', { intermittent: true, until }), gap('probe.js::green-this-time', FLAKY)]);
     r = run();
     assert.strictEqual(r.status, 1, `until ${until}`);
-    assert.match(r.stdout, /known-gaps\.json: 1 hueco\(s\) mal declarado\(s\)[^\n]*intermitente sin su fecha[^\n]*noisy\.js::should-be-quiet/, `until ${until}`);
+    assert.match(r.stdout, /known-gaps\.json: 1 hueco\(s\) mal declarado\(s\)[^\n]*sin su fecha[^\n]*noisy\.js::should-be-quiet/, `until ${until}`);
     assert.match(r.stdout, /❌ \[claude\] noisy\.js::should-be-quiet/);
   }
   // los cuatro estados de la fecha, contra una hora fija; a 90 días justos vale
@@ -672,7 +675,7 @@ test('T19d4 Bench_Portable_KnownGapOnlyForItsReason — un rojo conocido lo es s
   const gaps = path.join(out, 'known-gaps.json');
   const report = path.join(out, 'report.json');
   const baseline = path.join(out, 'baseline.json');
-  const gap = (id) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'W4', note: 'frena cuando no tiene que frenar', match: '^(bloqueó y no debía|exit=2 esperado=0)' });
+  const gap = (id) => ({ id: `bench:red:${id}`, step: 'bench', closes: 'W4', note: 'frena cuando no tiene que frenar', match: '^(bloqueó y no debía|exit=2 esperado=0)', until: GAP_UNTIL });
   const write = (ids) => fs.writeFileSync(gaps, JSON.stringify({ baseline: null, gaps: ids.map(gap) }));
   const w = injectedWindows();
   const ctxSource = w.ctx ? `{ platform: 'win32', env: Object.assign({}, process.env, { ${JSON.stringify(ENV_VAR)}: ${JSON.stringify(w.witness)} }), exists: () => true }` : 'undefined';

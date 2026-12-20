@@ -141,7 +141,7 @@ function evaluate({ absPath, content, edit, nameHint = false, sessionId, via, ev
   }
   if (!isStoryCandidate) return quiet;
 
-  const isHarness = io.isHarnessRepo(abs) || abs.replace(/\\/g, '/').startsWith(require('./state-dir.js').claudeDir().replace(/\\/g, '/') + '/');
+  const isHarness = io.isHarnessRepo(abs) || require('./path-resolver.js').isInside(abs, require('./state-dir.js').claudeDir());
   let repo = { repoRoot: null, repoHasTycon: false, repoHasStories: false };
   let repoUnderHarness = null;
   let idIsWork = null;

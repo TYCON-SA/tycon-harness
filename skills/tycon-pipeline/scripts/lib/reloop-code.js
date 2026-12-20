@@ -26,6 +26,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const R = require('./path-resolver.js');
 
 // Sólo las carpetas del arnés y las dependencias. `bin`, `build`, `dist` y las demás salidas de compilación no están:
 // un proyecto puede tener código propio en `scripts/bin/` o `src/build/`, y ese código pide otra vuelta.
@@ -53,8 +54,8 @@ function raizDelRepo(abs) {
  * copia), la que dice su `commondir`. Sin git (sólo el sistema de archivos: corre en cada edición). null si no se lee.
  */
 function comunDe(raiz) {
-  // la versión nativa devuelve las mayúsculas del disco: en uno que no las distingue, «MiRepo» y «mirepo» son el mismo
-  const realDe = (p) => { const r = fs.realpathSync.native(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+  // en la forma en que se compara: en un disco que no distingue mayúsculas, «MiRepo» y «mirepo» son el mismo
+  const realDe = (p) => R.pathKey(fs.realpathSync.native(p));
   try {
     const g = path.join(raiz, '.git');
     if (fs.statSync(g).isDirectory()) return realDe(g);
@@ -130,7 +131,7 @@ function pideOtraVuelta(file, { storyPath, repoPath } = {}) {
   // La carpeta qa de ESTA historia, la que elige qa-dir.js; otra carpeta qa del repo puede tener pruebas de verdad.
   if (storyPath) {
     const qa = require('./qa-dir.js').qaDirFor(String(storyPath));
-    if (abs.startsWith(`${qa}${path.sep}`)) return false;
+    if (R.insideOf(qa, { strict: true })(abs)) return false;
   }
   if (!require('./suite-freshness.js').isCodeFile(abs)) return false;
   const raiz = raizDelRepo(abs);

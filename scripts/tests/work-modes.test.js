@@ -486,6 +486,8 @@ test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
       if (rel === 'scripts/lib/work-modes.js') continue;   // la que define y valida la forma
       // `actions` de otra cosa que un modo: lo que devuelve el despliegue de las skills compartidas
       if (rel === 'build/deploy-shared-skills.js') continue;
+      // `actions` de otra cosa que un modo: los permisos de un espacio de seguridad de Azure DevOps
+      if (rel === 'integrations/azure-devops/scripts/grant-new-product-permissions.js') continue;
       const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
     }

@@ -221,3 +221,31 @@ test('T5 ResolucionPropiaSembrada_DaRojo @story-10.34 @ac-4', () => {
   fs.writeFileSync(path.join(lib, 'homonima.js'), 'const carpetaDeLaSesion = (a, b) => a + b;\nmodule.exports = carpetaDeLaSesion(1, 2);\n');
   assert.deepStrictEqual(llamadasDirectas(base), ['scripts/lib/resuelve-solo.js']);
 });
+
+// 🔴 Falla con: el guion leía la carpeta de la otra sesión al armar la lista y otra vez al abrir; si la sesión se movía
+// mientras el dueño miraba el cuadro, abría otros archivos que los firmados (T-1629)
+test('T27 ForSessionAjena_CarpetaCambiaEntreFirmaYGuion_NoAbre @story-10.34 @ac-24', () => {
+  const E = entorno();
+  const ajena = E.carpeta('coordinadora');
+  const a = E.carpeta('a-al-firmar');
+  const b = E.carpeta('b-al-correr');
+  const palabras = [MARKER, 'adhoc', 'set', PEDIDO, '--for-session', 'ses-m'];
+  // firmado con la carpeta de la sesión en A; al correr, su transcripción dice B: los sellos no son iguales
+  E.transcripcion('ses-m', [a]);
+  const alFirmar = fuentes.partesDe({ firma: 'adhoc-lane', palabras, cwd: ajena, topes: TOPES, casa: E.home, sesion: 'ses-coord' });
+  E.transcripcion('ses-m', [a, b]);
+  const alCorrer = fuentes.partesDe({ firma: 'adhoc-lane', palabras, cwd: ajena, topes: TOPES, casa: E.home, sesion: 'ses-coord' });
+  assert.ok(alFirmar.fuente.includes(path.join(a, 'a', 'b.js')) && alCorrer.fuente.includes(path.join(b, 'a', 'b.js')));
+  assert.notStrictEqual(alFirmar.fuente, alCorrer.fuente, 'lo mostrado cambió: el click de A no vale para B');
+  // la carpeta que cambia entre la resolución de la lista y la firma: el guion no abre, y lo dice
+  const cambio = LISTA.carpetaQueSigue({ antes: a, forSession: 'ses-m', sesion: 'ses-coord', cwd: ajena, casa: E.home });
+  assert.match(String(cambio.problema), /cambió entre la firma y la corrida/);
+  assert.ok(cambio.problema.includes(a) && cambio.problema.includes(b), cambio.problema);
+  assert.deepStrictEqual(LISTA.carpetaQueSigue({ antes: b, forSession: 'ses-m', sesion: 'ses-coord', cwd: ajena, casa: E.home }), { ok: true });
+  // con --repo, o para la propia sesión, la carpeta no depende de otra sesión
+  assert.deepStrictEqual(LISTA.carpetaQueSigue({ antes: a, repo: b, forSession: 'ses-m', sesion: 'ses-coord', cwd: ajena, casa: E.home }), { ok: true });
+  assert.deepStrictEqual(LISTA.carpetaQueSigue({ antes: a, forSession: 'ses-m', sesion: 'ses-m', cwd: ajena, casa: E.home }), { ok: true });
+  // el guion lo pregunta después de la firma
+  const guion = fs.readFileSync(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'), 'utf8');
+  assert.ok(guion.indexOf('LISTA.carpetaQueSigue(') > guion.indexOf('r = ow.exigir({ firma: firmaDelPedido'), 'después de la firma');
+});

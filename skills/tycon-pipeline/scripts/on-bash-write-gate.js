@@ -856,7 +856,8 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (sinCarrilFirmado === null) {
       try {
         const sid = resolveSessionId(event?.session_id);
-        const a = io.readAdhoc(stateDir, sid);
+        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
+        const a = io.readAdhoc(stateDir, sid, { tomar: true });
         sinCarrilFirmado = !(a && a.reason && io.adhocFirmado(stateDir, sid, a));
       } catch (e) { logHookError(e); sinCarrilFirmado = true; }
     }
@@ -1018,7 +1019,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     let conLista = false;
     // sin carril, todo destino va al portón: en el repo del arnés frena una ruta de riesgo alto, sea código o no (T-1205)
     try {
-      const a = io.readAdhoc(stateDir, sessionId);
+      const a = io.readAdhoc(stateDir, sessionId, { tomar: true });
       delegado = !!(a && (a.via === 'delegacion' || Array.isArray(a.allowedFiles)));
       conLista = !!(a && Array.isArray(a.allowedFiles));
     } catch (e) { logHookError(e); }
