@@ -14,7 +14,7 @@ const {
   veredictoPaseAdversarial, writeMarker,
 } = require('./marker-shared.js');
 const { homeCommand, pipelineRel } = require('./home-command.js');
-const { isInside, pathKey, slashPath } = require('./path-resolver.js');
+const { isInside, slashPath } = require('./path-resolver.js');
 
 // Estado estructurado del pase adversarial
 // cuando se lanza TEMPRANO (al cierre de «Correr las pruebas», en paralelo con los revisores).
@@ -896,8 +896,9 @@ function verificarPruebasPropias(rutas, marker, tipo) {
       actual = padre;
     }
   };
-  // la ruta canónica como se compara (sin mayúsculas en Mac y Windows), y «adentro» con la regla común
-  const clave = (p) => pathKey(canon(p));
+  // la ruta canónica sin mayúsculas en todos los sistemas (fs.realpathSync las conserva como vienen, y
+  // una prueba anotada con otras mayúsculas se acepta también en Linux), y «adentro» con la regla común
+  const clave = (p) => slashPath(canon(p)).toLowerCase();
   const adentro = (k, raiz) => isInside(k, raiz);
   const falla = (ruta, por) => {
     console.error(`marker.js mark-adversarial-result: --in ${ruta}: ${por} — no se anotó nada.`);
