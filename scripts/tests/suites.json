@@ -1419,6 +1419,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/grant-permissions-collection-profile.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/hooks-messages-dont-run.test.sh",
       "requiere": []
     },
@@ -3020,6 +3025,18 @@
       "__nota": "story 10.34: el cuadro de la firma, el guion del camino corto y el cupo delegado resuelven la carpeta de la lista con una sola función (carpetaDeLaLista), y nadie más lee la carpeta de la transcripción por su cuenta.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-list-folder-parity.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.34: la clave de un trabajo sale del checkout principal del repo y de la rama de la copia; git que no contesta es «no medido», y las tres formas de una ruta de Windows dan una sola clave.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/work-id.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 10.34: el registro de retomadas dice qué sesión retomó a cuál, en cadena; una sesión retomada por dos no se sigue.",
+      "raiz": "arnes",
+      "ruta": "tests/resumed-sessions.test.js",
       "requiere": []
     },
     {

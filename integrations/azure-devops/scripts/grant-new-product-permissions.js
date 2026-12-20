@@ -2,12 +2,12 @@
 'use strict';
 /**
  * Deja a un proyecto de Azure DevOps recién creado con TODOS los permisos que sus pipelines
- * necesitan para funcionar. Son cuatro.
+ * necesitan para funcionar. Son seis.
  *
  * 🔴 POR QUÉ EXISTE (alta de un producto nuevo).
  *
- * Un producto nuevo no arranca hasta tener las cuatro cosas de abajo. Ninguna da un error que se
- * entienda, y las cuatro se ven igual: "el pipeline falla y no sé por qué".
+ * Un producto nuevo no arranca hasta tener las seis cosas de abajo. Ninguna da un error que se
+ * entienda, y las seis se ven igual: "el pipeline falla y no sé por qué".
  *
  *   1. LECTURA sobre el repo del arnés — de donde bajan los guiones de notas de versión, humo,
  *      despliegue y el portón de controles.
@@ -21,6 +21,12 @@
  *   4. SALTEAR LAS POLÍTICAS DE RAMA en esos mismos repos: ese commit de versión va DIRECTO a
  *      `main`, que tiene validación por build. Sin esto el push se rechaza igual, con otro error.
  *
+ *   5. LECTURA sobre el repo del PERFIL DEL EQUIPO, si el perfil está en Azure DevOps: los pipelines del
+ *      paquete de productos bajan de ahí sus guiones (checkout «perfil»). Sin esto, TF401019.
+ *   6. VER EL PROYECTO del perfil («View project-level information»): con el 5 solo, el proyecto no existe
+ *      para esa identidad, como en el 2. Se da sólo este permiso del proyecto, no Readers: Readers deja leer
+ *      todos los repos del proyecto, y el del perfil puede compartirlo con repos privados.
+ *
  * Los permisos 3 y 4 son un solo número (4 + 128 = 132), que es exactamente lo que tienen los
  * productos que ya funcionan.
  *
@@ -29,9 +35,12 @@
  * del arnés (404) no los necesita, y el guion los da por «no aplica». Con `--harness` o `--repo`
  * dados a mano, lo que no se encuentra frena: se pidió mirar ese repo.
  *
- * 🔴 NO CABLEA NINGÚN IDENTIFICADOR. El de la colección sale de un miembro que ya está en el
- * grupo; los de proyectos y repos salen de sus nombres. Un guion con identificadores pegados
- * sirve en una organización y miente en la siguiente.
+ * 🔴 NO CABLEA NINGÚN IDENTIFICADOR. El de la colección sale de una identidad de compilación que ya
+ * existe (un miembro de Readers del arnés o, sin el arnés en Azure, del grupo de la organización
+ * «Project Collection Build Service Accounts»); los de proyectos, repos y del espacio de permisos
+ * «Project» salen de sus nombres. Un guion con identificadores pegados sirve en una organización y
+ * miente en la siguiente. El `instanceId` de `connectionData` NO es ese identificador: escribir con
+ * él da TF14045 («la identidad no existe»).
  *
  * 🔴 LA MISMA IDENTIDAD SE NOMBRA DE DOS MANERAS y cada API acepta sólo la suya. Pasarle a los
  * permisos el nombre del grafo devuelve HTTP 500 sin decir por qué:
@@ -142,21 +151,38 @@ const ORG = (() => {
 // contar las de mantenimiento, operaciones y perfil (repos privados que un pipeline de producto no lee). El núcleo no
 // supone el de ninguna: sin uno declarado ni --harness, los permisos 1 y 2 no aplican. `{ proyecto, repo }`, o
 // `{ motivo }` cuando no hay ninguno.
-function arnesDeLaOrganizacion() {
+// team-repos.json del perfil, leído una vez: `{ data }` o `{ motivo }`.
+let teamReposLeido = null;
+function teamRepos() {
+  if (teamReposLeido) return teamReposLeido;
   const archivo = require('path').join(ARNES, 'team-repos.json');
-  if (!require('fs').existsSync(archivo)) return { motivo: `no encontré team-repos.json en ${ARNES}` };
-  let d = null;
+  if (!require('fs').existsSync(archivo)) return (teamReposLeido = { motivo: `no encontré team-repos.json en ${ARNES}` });
   try {
     const r = require(desdeElArnes('lib', 'team-repos.js')).load(archivo);
-    if (!r || !r.ok) return { motivo: 'team-repos.json no se pudo leer' };
-    d = r.data;
-  } catch (e) { return { motivo: `team-repos.json no se pudo leer (${(e && e.message) || e})` }; }
+    teamReposLeido = r && r.ok ? { data: r.data } : { motivo: 'team-repos.json no se pudo leer' };
+  } catch (e) { teamReposLeido = { motivo: `team-repos.json no se pudo leer (${(e && e.message) || e})` }; }
+  return teamReposLeido;
+}
+function arnesDeLaOrganizacion() {
+  const t = teamRepos();
+  if (t.motivo) return { motivo: t.motivo };
+  const d = t.data;
   const enAzure = (x) => x && typeof x === 'object' && x.platform === 'azure' && x.project && x.repo;
   const mismo = (a, b) => enAzure(a) && enAzure(b) && a.org === b.org && a.project === b.project && a.repo === b.repo;
   const privados = [d.maintainers, d.operations, d.profile];
   const copia = (Array.isArray(d.harness_copies) ? d.harness_copies : []).find((c) => enAzure(c) && !privados.some((p) => mismo(c, p)));
   const elegido = enAzure(d.public) ? d.public : copia;
   return elegido ? { proyecto: elegido.project, repo: elegido.repo } : { motivo: 'el perfil no declara un repo del arnés en Azure DevOps (team-repos.json)' };
+}
+// El perfil del equipo, si está en Azure DevOps: `{ proyecto, repo, org }`, o `{ motivo }` de por qué lo del perfil no aplica.
+function perfilDeLaOrganizacion() {
+  const t = teamRepos();
+  if (t.motivo) return { motivo: t.motivo };
+  const p = t.data && t.data.profile;
+  if (!p || typeof p !== 'object' || p.platform !== 'azure' || !p.project || !p.repo) {
+    return { motivo: 'el perfil del equipo no está en Azure DevOps (team-repos.json)' };
+  }
+  return { proyecto: p.project, repo: p.repo, org: p.org };
 }
 const ARNES_BUSCADO = typeof flag('--harness') === 'string' ? null : arnesDeLaOrganizacion();
 const ARNES_DECLARADO = ARNES_BUSCADO && ARNES_BUSCADO.proyecto ? ARNES_BUSCADO : null;
@@ -177,7 +203,7 @@ const PAT = process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZURE_DEVOPS_PAT || 
 const ORG_NOMBRE = ORG.split('/').filter(Boolean).pop();
 const VSSPS = `https://vssps.dev.azure.com/${ORG_NOMBRE}`;
 
-const salida = { proyecto: PROYECTO, lectura_arnes: null, miembro_readers: null, escritura_propia: {}, acciones: [], notas: [] };
+const salida = { proyecto: PROYECTO, lectura_arnes: null, miembro_readers: null, lectura_perfil: null, ver_proyecto_perfil: null, escritura_propia: {}, acciones: [], notas: [] };
 
 function morir(codigo, mensaje) {
   if (JSON_OUT) { salida.error = mensaje; console.log(JSON.stringify(salida, null, 1)); }
@@ -197,7 +223,22 @@ async function api(url, { metodo = 'GET', cuerpo = null } = {}) {
   const texto = await r.text();
   let datos = null;
   try { datos = texto ? JSON.parse(texto) : null; } catch { /* no era JSON */ }
-  return { ok: r.ok, estado: r.status, datos, texto };
+  const continuacion = (r.headers && typeof r.headers.get === 'function' && r.headers.get('x-ms-continuationtoken')) || null;
+  return { ok: r.ok, estado: r.status, datos, texto, continuacion };
+}
+
+// Todos los grupos de la organización: la API del grafo los da por páginas (`x-ms-continuationtoken`).
+async function todosLosGrupos() {
+  const value = [];
+  let token = null;
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const r = await api(`${VSSPS}/_apis/graph/groups?api-version=7.1-preview.1${token ? `&continuationToken=${encodeURIComponent(token)}` : ''}`);
+    if (!r.ok) return r;
+    value.push(...((r.datos && r.datos.value) || []));
+    if (!r.continuacion || r.continuacion === token) break;
+    token = r.continuacion;
+  }
+  return { ok: true, estado: 200, datos: { value } };
 }
 
 const motivo = (r) => (r.datos && r.datos.message) || String(r.texto || '').slice(0, 200);
@@ -211,9 +252,9 @@ const decodificar = (d) => {
 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Lee los permisos de un repo y devuelve los bits que tiene la identidad de compilación del proyecto.
-async function bitsDe(token, proyectoId) {
-  const acl = await api(`${ORG}/_apis/accesscontrollists/${NS_REPOS_GIT}?token=${encodeURIComponent(token)}&api-version=7.1`);
+// Lee los permisos de un token (de un repo, por defecto) y devuelve los bits que tiene la identidad de compilación del proyecto.
+async function bitsDe(token, proyectoId, ns = NS_REPOS_GIT) {
+  const acl = await api(`${ORG}/_apis/accesscontrollists/${ns}?token=${encodeURIComponent(token)}&api-version=7.1`);
   if (!acl.ok) return null;
   const aces = ((acl.datos.value || [])[0] || {}).acesDictionary || {};
   const e = Object.entries(aces).find(([d]) => d.includes(`:Build:${proyectoId}`));
@@ -221,13 +262,13 @@ async function bitsDe(token, proyectoId) {
 }
 
 // Azure tarda unos segundos en reflejar lo recién escrito: releer al toque miente.
-async function bitsConReintento(token, proyectoId, esperados) {
+async function bitsConReintento(token, proyectoId, esperados, ns = NS_REPOS_GIT) {
   for (const espera of [0, 1500, 3000, 5000]) {
     if (espera) await esperar(espera);
-    const bits = await bitsDe(token, proyectoId);
+    const bits = await bitsDe(token, proyectoId, ns);
     if (bits !== null && (bits & esperados) === esperados) return bits;
   }
-  return await bitsDe(token, proyectoId);
+  return await bitsDe(token, proyectoId, ns);
 }
 
 (async () => {
@@ -249,7 +290,7 @@ async function bitsConReintento(token, proyectoId, esperados) {
     : null;
   if (repo && !repo.ok && !noEsta(repo)) morir(2, `No pude leer el repo del arnés "${ARNES_REPO}" (HTTP ${repo.estado}).`);
   if (repo && repo.ok) {
-    const grupos = await api(`${VSSPS}/_apis/graph/groups?api-version=7.1-preview.1`);
+    const grupos = await todosLosGrupos();
     if (!grupos.ok) morir(2, `No pude listar los grupos (HTTP ${grupos.estado}). Si es 401 o 403, el PAT no alcanza para administrar identidades.`);
     const readers = (grupos.datos.value || []).find(
       (g) => String(g.principalName || '').toLowerCase() === `[${ARNES_PROYECTO}]\\readers`.toLowerCase());
@@ -265,16 +306,59 @@ async function bitsConReintento(token, proyectoId, esperados) {
       ? `Sin repo del arnés en Azure DevOps (${(ARNES_BUSCADO && ARNES_BUSCADO.motivo) || 'el perfil no declara uno'}) ni --harness: los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.`
       : `El arnés no está en Azure DevOps ("${ARNES_PROYECTO}/${ARNES_REPO}": HTTP 404): los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.`);
   }
-  // El identificador de la colección: el de un miembro de Readers del arnés o, sin el arnés, el de la organización
-  // (`connectionData`). Sólo hace falta para escribir permisos.
+  // El identificador de la colección: el que lleva una identidad de compilación que ya existe («<colección>:Build:<…>»).
+  // El de un miembro de Readers del arnés o, sin el arnés, el de un miembro del grupo de la organización «Project
+  // Collection Build Service Accounts». Nunca `connectionData.instanceId`: es otro número, y con él escribir da TF14045.
+  // Sólo hace falta para escribir permisos.
   let coleccionLeida = arnes ? arnes.coleccion : null;
   const coleccion = async () => {
     if (coleccionLeida) return coleccionLeida;
-    const cd = await api(`${ORG}/_apis/connectionData`);
-    if (!cd.ok || !cd.datos || !cd.datos.instanceId) morir(2, `No pude leer el identificador de la colección (HTTP ${cd.estado}).`);
-    coleccionLeida = cd.datos.instanceId;
+    const porInterfaz = `Por interfaz: ${proy.datos.name} → Project Settings → Repositories → (cada repo) → Security → "${proy.datos.name} Build Service (${ORG_NOMBRE})".`;
+    const grupos = await todosLosGrupos();
+    if (!grupos.ok) morir(2, `No pude listar los grupos para sacar el identificador de la colección (HTTP ${grupos.estado}). Si es 401 o 403, el PAT no alcanza para administrar identidades. ${porInterfaz}`);
+    const grupo = (grupos.datos.value || []).find((g) => /\\Project Collection Build Service Accounts$/i.test(String(g.principalName || '')));
+    const miembros = grupo ? await api(`${VSSPS}/_apis/graph/memberships/${grupo.descriptor}?direction=down&api-version=7.1-preview.1`) : null;
+    if (miembros && !miembros.ok) morir(2, `No pude listar los miembros de ${grupo.principalName} (HTTP ${miembros.estado}). ${porInterfaz}`);
+    const col = ((miembros && miembros.datos.value) || []).map((m) => String(m.memberDescriptor || ''))
+      .filter((d) => d.startsWith('svc.')).map(decodificar)
+      .map((t) => (/^([^:]+):Build:/.exec(t) || [])[1]).find(Boolean);
+    if (!col) morir(2, `No encontré ninguna identidad de compilación de la organización de la que sacar el identificador de la colección (el grupo «Project Collection Build Service Accounts» ${grupo ? 'no tiene ninguna' : 'no aparece'}). ${porInterfaz}`);
+    coleccionLeida = col;
     return coleccionLeida;
   };
+
+  // El perfil del equipo (permisos 5 y 6): sólo si está en Azure DevOps, en esta organización.
+  let perfil = null;
+  const perfilDeclarado = perfilDeLaOrganizacion();
+  if (perfilDeclarado.motivo) salida.notas.push(`Lectura del perfil: no aplica (${perfilDeclarado.motivo}).`);
+  else if (perfilDeclarado.org && String(perfilDeclarado.org).toLowerCase() !== String(ORG_NOMBRE).toLowerCase()) {
+    salida.notas.push(`Lectura del perfil: no aplica (el perfil está en la organización ${perfilDeclarado.org}, no en ${ORG_NOMBRE}).`);
+  } else {
+    // Si el perfil no se puede leer (el PAT no lo ve, o el nombre no existe), lo demás se da igual: lo del perfil queda
+    // como faltante, con su motivo, y el guion termina en 1.
+    const ilegible = (que) => {
+      salida.lectura_perfil = false;
+      salida.ver_proyecto_perfil = false;
+      salida.notas.push(`Lectura del perfil: ${que}. Revisá que team-repos.json nombre bien el perfil y que el PAT lo vea; o dalo por interfaz: ${perfilDeclarado.proyecto} → Project Settings → Repositories → ${perfilDeclarado.repo} → Security → "${proy.datos.name} Build Service (${ORG_NOMBRE})" → Read: Allow, y en Permissions → View project-level information: Allow.`);
+    };
+    const pp = await api(`${ORG}/_apis/projects/${encodeURIComponent(perfilDeclarado.proyecto)}?api-version=7.1`);
+    const pr = pp.ok ? await api(`${ORG}/${encodeURIComponent(perfilDeclarado.proyecto)}/_apis/git/repositories/${encodeURIComponent(perfilDeclarado.repo)}?api-version=7.1`) : null;
+    // el espacio de permisos «Project» y su bit de «View project-level information», por su nombre
+    const ns = pr && pr.ok ? await api(`${ORG}/_apis/securitynamespaces?api-version=7.1`) : null;
+    const nsProyecto = ns && ns.ok ? (ns.datos.value || []).find((n) => n.name === 'Project') : null;
+    const verProyecto = nsProyecto && (nsProyecto.actions || []).find((a) => a.name === 'GENERIC_READ');
+    if (!pp.ok) ilegible(`no pude leer su proyecto "${perfilDeclarado.proyecto}" (HTTP ${pp.estado})`);
+    else if (!pr.ok) ilegible(`no pude leer su repo "${perfilDeclarado.repo}" (HTTP ${pr.estado})`);
+    else if (!ns.ok) ilegible(`no pude leer los espacios de permisos (HTTP ${ns.estado})`);
+    else if (!verProyecto) ilegible('no encontré el permiso «View project-level information» (espacio «Project», GENERIC_READ)');
+    else {
+      perfil = {
+        nombre: `${perfilDeclarado.proyecto}/${perfilDeclarado.repo}`, proyecto: pp.datos.name,
+        tokenRepo: `repoV2/${pp.datos.id}/${pr.datos.id}`,
+        ns: nsProyecto.namespaceId, bitVer: verProyecto.bit, tokenProyecto: `$PROJECT:vstfs:///Classification/TeamProject/${pp.datos.id}`,
+      };
+    }
+  }
 
   // Los repos propios que reciben escritura.
   const reposProy = await api(`${ORG}/${encodeURIComponent(PROYECTO)}/_apis/git/repositories?api-version=7.1`);
@@ -302,10 +386,18 @@ async function bitsConReintento(token, proyectoId, esperados) {
     const bits = await bitsDe(`repoV2/${proyectoId}/${r.id}`, proyectoId);
     salida.escritura_propia[r.name] = bits !== null && (bits & ESCRITURA) === ESCRITURA;
   }
+  if (perfil) {
+    const bitsRepo = await bitsDe(perfil.tokenRepo, proyectoId);
+    salida.lectura_perfil = bitsRepo !== null && (bitsRepo & LECTURA) === LECTURA;
+    const bitsProy = await bitsDe(perfil.tokenProyecto, proyectoId, perfil.ns);
+    salida.ver_proyecto_perfil = bitsProy !== null && (bitsProy & perfil.bitVer) === perfil.bitVer;
+  }
 
   const falta = [];
   if (salida.lectura_arnes === false) falta.push('lectura sobre el repo del arnés');
   if (salida.miembro_readers === false) falta.push('pertenencia a Readers');
+  if (salida.lectura_perfil === false) falta.push('lectura sobre el repo del perfil');
+  if (salida.ver_proyecto_perfil === false) falta.push('ver el proyecto del perfil');
   const sinEscritura = Object.entries(salida.escritura_propia).filter(([, v]) => !v).map(([k]) => k);
   if (sinEscritura.length) falta.push(`escritura propia en ${sinEscritura.join(', ')}`);
 
@@ -314,6 +406,7 @@ async function bitsConReintento(token, proyectoId, esperados) {
     const ok = (b) => (b === null ? 'no aplica' : b ? 'sí' : 'NO');
     console.log(`${falta.length ? '⚠️ ' : '✅'} ${proy.datos.name}`);
     console.log(`   lectura del arnés: ${ok(salida.lectura_arnes)} · miembra de Readers: ${ok(salida.miembro_readers)}`);
+    console.log(`   lectura del perfil: ${ok(salida.lectura_perfil)} · ve el proyecto del perfil: ${ok(salida.ver_proyecto_perfil)}`);
     for (const [n, v] of Object.entries(salida.escritura_propia)) console.log(`   escribe en ${n}: ${ok(v)}`);
     salida.notas.forEach((n) => console.log(`   ${n}`));
   };
@@ -344,6 +437,23 @@ async function bitsConReintento(token, proyectoId, esperados) {
     if (!r.ok) salida.notas.push(`No pude dar la lectura (HTTP ${r.estado}) — ${motivo(r)}. Por interfaz: ${ARNES_PROYECTO} → Project Settings → Repositories → ${ARNES_REPO} → Security → "${proy.datos.name} Build Service (${ORG_NOMBRE})" → Read: Allow.`);
   }
 
+  if (perfil && salida.lectura_perfil === false) {
+    const r = await api(`${ORG}/_apis/accesscontrolentries/${NS_REPOS_GIT}?api-version=7.1`, {
+      metodo: 'POST',
+      cuerpo: { token: perfil.tokenRepo, merge: true, accessControlEntries: [{ descriptor: dPermisos, allow: LECTURA, deny: 0 }] },
+    });
+    salida.acciones.push({ que: 'lectura sobre el repo del perfil', estado: r.estado, ok: r.ok });
+    if (!r.ok) salida.notas.push(`No pude dar la lectura del perfil (HTTP ${r.estado}) — ${motivo(r)}. Por interfaz: ${perfil.proyecto} → Project Settings → Repositories → ${perfil.nombre.split('/').pop()} → Security → "${proy.datos.name} Build Service (${ORG_NOMBRE})" → Read: Allow.`);
+  }
+  if (perfil && salida.ver_proyecto_perfil === false) {
+    const r = await api(`${ORG}/_apis/accesscontrolentries/${perfil.ns}?api-version=7.1`, {
+      metodo: 'POST',
+      cuerpo: { token: perfil.tokenProyecto, merge: true, accessControlEntries: [{ descriptor: dPermisos, allow: perfil.bitVer, deny: 0 }] },
+    });
+    salida.acciones.push({ que: 'ver el proyecto del perfil', estado: r.estado, ok: r.ok });
+    if (!r.ok) salida.notas.push(`No pude darle «View project-level information» en ${perfil.proyecto} (HTTP ${r.estado}) — ${motivo(r)}. Por interfaz: ${perfil.proyecto} → Project Settings → Permissions → Users → "${proy.datos.name} Build Service (${ORG_NOMBRE})" → View project-level information: Allow.`);
+  }
+
   for (const r0 of propios) {
     if (salida.escritura_propia[r0.name]) continue;
     const r = await api(`${ORG}/_apis/accesscontrolentries/${NS_REPOS_GIT}?api-version=7.1`, {
@@ -367,8 +477,15 @@ async function bitsConReintento(token, proyectoId, esperados) {
     const bits = await bitsConReintento(`repoV2/${proyectoId}/${r0.id}`, proyectoId, ESCRITURA);
     salida.escritura_propia[r0.name] = bits !== null && (bits & ESCRITURA) === ESCRITURA;
   }
+  if (perfil) {
+    const bitsRepo = await bitsConReintento(perfil.tokenRepo, proyectoId, LECTURA);
+    salida.lectura_perfil = bitsRepo !== null && (bitsRepo & LECTURA) === LECTURA;
+    const bitsProy = await bitsConReintento(perfil.tokenProyecto, proyectoId, perfil.bitVer, perfil.ns);
+    salida.ver_proyecto_perfil = bitsProy !== null && (bitsProy & perfil.bitVer) === perfil.bitVer;
+  }
 
-  const listo = salida.lectura_arnes !== false && salida.miembro_readers !== false && Object.values(salida.escritura_propia).every(Boolean);
+  const listo = salida.lectura_arnes !== false && salida.miembro_readers !== false && salida.lectura_perfil !== false
+    && salida.ver_proyecto_perfil !== false && Object.values(salida.escritura_propia).every(Boolean);
   reportar();
   if (listo && !JSON_OUT) console.log('   Probalo: corré el pipeline de integración del producto y mirá la etapa que baja el arnés.');
   process.exit(listo ? 0 : 1);
