@@ -700,11 +700,19 @@ test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac
   // las formas simples no llevan segunda lectura: la asignación corre seguro, en el mismo shell
   for (const cmd of ['R=/a; cp f $R/y', 'export R=/a; cp f $R/y', 'R=/a && cp f $R/y', 'cp f /a/y', 'R=/b; R=/a; cp f $R/y',
     'R[0]=/a; cp f ${R[0]}/y', 'R=/a && true; cp f $R/y', 'eval "R=/a"; cp f $R/y',
+    // lo que va al fondo es sólo la lista del `&`: lo de antes del `;` corre seguro
+    'R=/a; x > l 2>&1 & sleep 2; cp f $R/y', 'R=/a; { x; } & cp f $R/y',
     // `source` corre en el mismo shell: lo que asigna le llega al de afuera
     "source /dev/stdin <<'E'\nR=/a\nE\ncp f $R/y", ". /dev/stdin <<'E'\nR=/a\nE\ncp f $R/y"]) {
     const r = lecturaDe(cmd);
     assert.strictEqual(r.priorReading, null, `sin segunda lectura: ${cmd}`);
     assert.deepStrictEqual(destinosDeCp(r), [['/a/y']], cmd);
+  }
+  // un `unset` que puede no correr: en la segunda lectura la variable conserva lo que valía
+  for (const cmd of ['R=/a; ( unset R ); cp f $R/y', 'R=/a; true && unset R; cp f $R/y']) {
+    const r = lecturaDe(cmd);
+    assert.ok(r.priorReading, `lleva segunda lectura: ${cmd}`);
+    assert.deepStrictEqual(destinosDeCp(r.priorReading), [['/a/y']], cmd);
   }
   // una asignación segura después de la dudosa vale en las dos lecturas
   assert.deepStrictEqual(destinosDeCp(lecturaDe('cd x && R=/a; R=/c; cp f $R/y').priorReading), [['/c/y']]);

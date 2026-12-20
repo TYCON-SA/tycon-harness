@@ -781,7 +781,11 @@ function lex(texto, opciones) {
       const previo = limpio[limpio.length - 1];
       // con grupos, los separadores que se juntan en uno quedan anotados aparte (`R=/a & { …`: el `&` lo pisa la
       // apertura del grupo, y quien pregunta si algo corre aparte lo necesita)
-      if (previo.grupos) SEPARATORS_SEEN.set(previo, [...(SEPARATORS_SEEN.get(previo) || [previo.sep]), seg.sep]);
+      if (previo.grupos) {
+        let vistos = SEPARATORS_SEEN.get(previo);
+        if (!vistos) { vistos = [previo.sep]; SEPARATORS_SEEN.set(previo, vistos); }
+        vistos.push(seg.sep);
+      }
       const tuberia = previo.sep === '|' && (seg.sep === ';' || seg.sep === '(' || seg.sep === ')');
       if (!tuberia && !(seg.sep === ';' && ['&&', '||', '&'].includes(previo.sep))) previo.sep = seg.sep;
     }
@@ -2014,7 +2018,13 @@ function applyAssignments(ctx, parsed, opts) {
     }
   }
   if (w[0] === 'unset') {
-    for (const x of w.slice(1)) { noteOuter(ctx, ctx.vars, x); noteOuter(ctx, ctx.arrays, x); delete ctx.vars[x]; delete ctx.arrays[x]; }
+    // un `unset` que puede no correr o corre aparte: en la segunda lectura la variable conserva lo que valía
+    const unsure = !replaces || !!(opts && opts.apart);
+    for (const x of w.slice(1)) {
+      const had = Object.prototype.hasOwnProperty.call(ctx.vars, x) || Object.prototype.hasOwnProperty.call(ctx.arrays, x);
+      if (unsure && had) { ctx.mayNotRun = true; if (ctx.keepPrior) continue; }
+      noteOuter(ctx, ctx.vars, x); noteOuter(ctx, ctx.arrays, x); delete ctx.vars[x]; delete ctx.arrays[x];
+    }
   }
   return ctx;
 }
@@ -2044,8 +2054,27 @@ function segmentsApart(segs) {
     while (segs[j].sep === ')' && segs[j + 1] && outer(j) && String(segs[j + 1].texto).trim() && soloRedirecciones(segs[j + 1].texto)) j++;
     return j;
   };
-  let lastBackground = -1;
-  segs.forEach((s, k) => { if (seen(k).includes('&')) lastBackground = k; });
+  // la lista que se manda al fondo: desde cada `&` hacia atrás, hasta el `;`, el salto de línea o el `&` anterior del
+  // mismo nivel (o de uno de afuera). Lo de un grupo de adentro de la lista no la corta
+  // (un `if`, un lazo o un `case` no son grupos para el partidor: sus `;` de adentro tampoco cortan la lista)
+  const background = new Array(segs.length).fill(false);
+  const ENDS_LIST = [';', '&', ''];
+  const firstWord = (j) => (/^\s*([^\s;&|()]+)/.exec(segs[j].texto) || [])[1];
+  const closesBlock = (j) => ['fi', 'done', 'esac'].includes(firstWord(j));
+  const opensBlock = (j) => ['if', 'while', 'until', 'for', 'select', 'case'].includes(firstWord(j));
+  segs.forEach((s, k) => {
+    if (!seen(k).includes('&')) return;
+    background[k] = true;
+    const level = segs[k + 1] ? new Set([...ids[k]].filter((id) => ids[k + 1].has(id))) : new Set();
+    let depth = closesBlock(k) ? 1 : 0;
+    for (let j = k - 1; j >= 0 && !background[j]; j--) {
+      if (closesBlock(j)) depth++;
+      const atLevel = [...ids[j]].every((id) => level.has(id));
+      if (!depth && atLevel && seen(j).some((x) => ENDS_LIST.includes(x))) break;
+      background[j] = true;
+      if (opensBlock(j) && depth) depth--;
+    }
+  });
   const unsure = new Set();
   segs.forEach((seg, k) => {
     for (const g of seg.grupos || []) {
@@ -2054,7 +2083,7 @@ function segmentsApart(segs) {
       if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';') || (closes && apartSep(skipRedirections(k)))) unsure.add(g.id);
     }
   });
-  return segs.map((seg, k) => apartSep(k) || k < lastBackground || [...ids[k]].some((id) => unsure.has(id)));
+  return segs.map((seg, k) => apartSep(k) || background[k] || [...ids[k]].some((id) => unsure.has(id)));
 }
 
 /** Las variables y arreglos que define todo el texto, en orden (segmento por segmento). */
