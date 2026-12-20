@@ -1375,9 +1375,11 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
     assert.match(consola(cmd, true).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (con un carril sin firma)`);
   }
-  // lo mismo que alcanza sólo archivos comunes, o un archivo nuevo que no es un control, sigue pasando
+  // lo mismo que alcanza sólo archivos comunes, o un archivo nuevo que no es un control, sigue pasando. El comodín de
+  // afuera, en una carpeta propia y vacía: en el `/tmp` de una máquina puede calzar con lo que dejaron otras corridas
+  const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'vacia-'));
   for (const cmd of ['echo x >> guides/story-f*.md', "sed -i '' s/a/b/ docs/*.md", 'cp /tmp/a.md guid?s/', 'echo x >> docs/nuev*.md',
-    'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', 'echo x > /tmp/x*.md']) {
+    'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', `echo x > ${vacia}/x*.md`]) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
   // un enlace simbólico dentro de la carpeta destino (freno-escrituras-enlace-dentro-de-carpeta): lo que cae en `notas/enlace` escribe adonde apunta.
