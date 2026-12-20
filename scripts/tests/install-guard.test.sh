@@ -1709,6 +1709,168 @@ node "$CHECK34" >"$TMP/chk34-repo" 2>&1; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T34b · la copia propia está al día con lo que decidió quien mantiene (guard-libs-check.js sale 0)"
 else no "T34b · guard-libs-check.js sobre el repo salió $rc: $(tr '\n' ' ' < "$TMP/chk34-repo" | cut -c1-400)"; fi
 
+# ── el lector de comandos del freno es una sola copia ───────────────────────────────────────────────────────────────
+# La copia de shell-parse.js que lleva el freno instalado es byte a byte la compartida que prueban las suites del repo: si
+# se aleja, el freno instalado lee los comandos distinto de lo que se probó. El control la exige igual a la versión
+# revisada, frena ante cualquier cambio de la compartida y acepta una sola espera, con motivo, que vence a los 7 días.
+# Las otras piezas de la copia se miden como siempre.
+salida="$(node - "$CHECK34" "$AQUI" <<'JS' 2>&1
+// la copia del lector de comandos es una sola: byte a byte, y con una espera que vence
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { spawnSync } = require('child_process');
+const [CHECK, AQUI] = process.argv.slice(2);
+const GL = 'scripts/production/guard-libs';
+const LECTOR = 'lib/shell-parse.js';
+const fallas = []; const bien = [];
+const caso = (nombre, fn) => { try { fn(); bien.push(nombre); } catch (e) { fallas.push(`${nombre}: ${String((e && e.message) || e).split('\n')[0]}`); } };
+const igual = (a, b, que) => { if (a !== b) throw new Error(`${que}: «${a}», esperaba «${b}»`); };
+
+// un laboratorio con la copia, las compartidas y lo que corre del freno
+const LAB = fs.mkdtempSync(path.join(os.tmpdir(), 'one-copy-'));
+const fuentes = JSON.parse(fs.readFileSync(path.join(AQUI, GL, 'sources.json'), 'utf8')).files;
+const copiar = (rel) => { const d = path.join(LAB, rel); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.cpSync(path.join(AQUI, rel), d, { recursive: true }); };
+for (const rel of [GL, 'scripts/production/guard-libs-check.js', 'scripts/hooks/prod-access-guard.js', 'scripts/production/production-index.js', 'scripts/production/tycon-prod-sql', ...fuentes.map((f) => f.source)]) copiar(rel);
+const chk = require(CHECK);
+const COMUN = path.join(LAB, 'scripts/lib/shell-parse.js'); const COPIA = path.join(LAB, GL, LECTOR); const SOURCES = path.join(LAB, GL, 'sources.json');
+const ORIGINAL = fs.readFileSync(COMUN, 'utf8');
+const leer = () => JSON.parse(fs.readFileSync(SOURCES, 'utf8'));
+const entrada = () => leer().files.find((f) => f.copy === LECTOR);
+const conKeep = (keep) => { const d = leer(); const f = d.files.find((x) => x.copy === LECTOR); if (keep) f.keep = keep; else delete f.keep; fs.writeFileSync(SOURCES, JSON.stringify(d, null, 2)); };
+const estado = (today) => { chk.useRoot(LAB); return chk.examine(chk.readSources(), { today }).results.find((r) => r.copy === LECTOR); };
+const cli = (...args) => spawnSync(process.execPath, [path.join(LAB, 'scripts/production/guard-libs-check.js'), '--repo', LAB, ...args], { encoding: 'utf8' });
+const D0 = '2026-03-10'; const mas = (n) => new Date(Date.parse(`${D0}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+// T24 · en el repo, la copia del lector es la compartida, y la revisada es ésa
+caso('T24 ProdGuard_SuitesConLaCopiaIgualada_IgualQueConLaComun @story-10.32 @ac-13', () => {
+  const comun = fs.readFileSync(path.join(AQUI, 'scripts/lib/shell-parse.js')); const copia = fs.readFileSync(path.join(AQUI, GL, LECTOR));
+  if (!comun.equals(copia)) throw new Error('la copia del lector no es byte a byte la compartida: el freno instalado leería distinto de lo que prueban las suites');
+  igual(fuentes.find((f) => f.copy === LECTOR).reviewed, chk.blobOf(comun), 'reviewed de la copia del lector');
+});
+
+// T12 · la copia igual al blob de reviewed pasa; con un renglón cambiado, rojo y la nombra
+caso('T12 GuardLibs_CopiaDelLector_ByteAByte @story-10.32 @ac-11', () => {
+  igual(estado(D0).state, 'same', 'la copia igual');
+  const antes = fs.readFileSync(COPIA, 'utf8');
+  fs.writeFileSync(COPIA, `${antes}\n// un renglón de más\n`);
+  try {
+    igual(estado(D0).state, 'copy-drift', 'la copia con un renglón cambiado');
+    const r = cli();
+    igual(r.status, 1, 'la salida con la copia cambiada');
+    if (!/lib\/shell-parse\.js: no es byte a byte/.test(r.stdout)) throw new Error(`no nombra la pieza: ${r.stdout.slice(0, 300)}`);
+    // y una espera no la tapa: la copia no se edita a mano
+    conKeep({ reason: 'x', since: D0, until: mas(7) });
+    igual(estado(D0).state, 'copy-drift', 'la copia cambiada, con una espera');
+  } finally { fs.writeFileSync(COPIA, antes); conKeep(null); }
+});
+
+// T13 · la compartida cambió y la copia no lo trae: la espera de 7 días que vence
+caso('T13 GuardLibs_LectorComunCambiado_KeepDeSieteDias @story-10.32 @ac-12', () => {
+  const revisada = entrada().reviewed;
+  // sin cambio en la compartida no hay nada que esperar: keep se niega, y una espera que quedó anotada frena
+  igual(cli('keep', LECTOR, '--reason', 'antes de tiempo').status, 2, 'keep sin cambio en la compartida');
+  if (entrada().keep) throw new Error('keep sin cambio anotó una espera');
+  conKeep({ reason: 'quedó de antes', since: D0, until: mas(7) });
+  igual(estado(mas(1)).state, 'leftover-keep', 'una espera anotada sin cambio en la compartida');
+  igual(cli().status, 1, 'la salida con una espera que sobra');
+  conKeep(null);
+  // sólo un comentario también cuenta: es una sola copia
+  fs.writeFileSync(COMUN, `${ORIGINAL}\n// un comentario nuevo\n`);
+  igual(estado(D0).state, 'stale', 'sólo un comentario, sin espera');
+  // una función que el freno usa
+  fs.writeFileSync(COMUN, ORIGINAL.replace(/^(function leerComando\(.*\{)$/m, '$1\n  const cambioDePrueba = 1; void cambioDePrueba;'));
+  if (fs.readFileSync(COMUN, 'utf8') === ORIGINAL) throw new Error('el laboratorio no cambió leerComando');
+  igual(estado(D0).state, 'stale', 'una función cambiada, sin espera');
+  igual(cli().status, 1, 'la salida sin espera');
+  // la espera vigente de 7 días pasa, y reviewed no se mueve
+  conKeep({ reason: 'se junta con los cambios de la semana', since: D0, until: mas(7) });
+  igual(estado(mas(3)).state, 'waiting', 'la espera vigente, al tercer día');
+  igual(estado(mas(7)).state, 'waiting', 'la espera vigente, el último día');
+  igual(entrada().reviewed, revisada, 'reviewed con la espera');
+  // vencida: frena y pide refrescar
+  const vencida = estado(mas(8));
+  igual(vencida.state, 'stale', 'la espera vencida');
+  if (!vencida.keep.expired) throw new Error('la vencida no dice que venció');
+  // sin until, sin motivo, de 10 días, y con el since en el futuro: no valen
+  for (const [nombre, keep] of [['sin until', { reason: 'x', since: D0 }], ['sin motivo', { reason: ' ', since: D0, until: mas(7) }],
+    ['de 10 días', { reason: 'x', since: D0, until: mas(10) }], ['que empieza mañana', { reason: 'x', since: mas(4), until: mas(11) }], ['sin since', { reason: 'x', until: mas(7) }]]) {
+    conKeep(keep);
+    igual(estado(mas(3)).state, 'stale', `una espera ${nombre}`);
+  }
+  // el comando: sin motivo no anota; con motivo anota 7 días desde hoy y no mueve reviewed
+  conKeep(null);
+  igual(cli('keep', LECTOR).status, 2, 'keep sin --reason');
+  if (entrada().keep) throw new Error('keep sin motivo anotó una espera');
+  // (`--reason` seguido de otra opción tampoco tiene motivo: la opción no se toma como motivo)
+  // (con un --until válido: sin el arreglo, el motivo sería «--until» y la espera se anotaría)
+  const enTres = new Date(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10);
+  igual(cli('keep', LECTOR, '--reason', '--until', enTres).status, 2, 'keep con --reason seguido de otra opción');
+  if (entrada().keep) throw new Error('keep con otra opción como motivo anotó una espera');
+  // (un valor vacío, o una opción que el comando no conoce, tampoco caen callados al valor de por defecto)
+  igual(cli('keep', LECTOR, '--reason', 'x', '--until', '').status, 2, 'keep con --until vacío');
+  igual(cli('keep', LECTOR, '--reason', 'x', '--untill', enTres).status, 2, 'keep con una opción mal escrita');
+  if (entrada().keep) throw new Error('keep con un --until vacío o una opción mal escrita anotó una espera');
+  // la forma con igual vale lo mismo que la de dos palabras: la espera queda hasta esa fecha
+  igual(cli('keep', LECTOR, '--reason', 'x', `--until=${enTres}`).status, 0, 'keep con --until=FECHA');
+  igual(entrada().keep && entrada().keep.until, enTres, 'la espera de --until=FECHA');
+  conKeep(null);
+  const hoy = new Date().toISOString().slice(0, 10);
+  // (el motivo lleva comillas y una llave: lo escrito lo conserva tal cual)
+  igual(cli('keep', LECTOR, '--reason', 'una "semana" } más').status, 0, 'keep con --reason');
+  igual(JSON.stringify(entrada().keep), JSON.stringify({ reason: 'una "semana" } más', since: hoy, until: new Date(Date.parse(`${hoy}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10) }), 'la espera anotada');
+  igual(entrada().reviewed, revisada, 'reviewed después de keep');
+  igual(cli().status, 0, 'la salida con la espera vigente');
+  igual(cli('keep', LECTOR, '--reason', 'más', '--until', new Date(Date.parse(`${hoy}T00:00:00Z`) + 10 * 86400000).toISOString().slice(0, 10)).status, 2, 'keep con un --until de 10 días');
+  // un segundo keep al sexto día conserva el since: el plazo no se renueva
+  conKeep({ reason: 'primera', since: D0, until: mas(7) });
+  chk.useRoot(LAB);
+  chk.decide('keep', { which: LECTOR, reason: 'segunda', until: null, today: mas(6) });
+  igual(entrada().keep.since, D0, 'el since tras el segundo keep');
+  igual(entrada().keep.until, mas(7), 'el until tras el segundo keep');
+  igual(estado(mas(8)).state, 'stale', 'al octavo día, con el segundo keep');
+  // refresh: la copia pasa a ser la compartida, se borra la espera y queda en verde
+  igual(cli('refresh', LECTOR).status, 0, 'refresh');
+  if (entrada().keep) throw new Error('refresh dejó la espera');
+  igual(fs.readFileSync(COPIA, 'utf8'), fs.readFileSync(COMUN, 'utf8'), 'la copia tras refresh');
+  igual(estado(mas(30)).state, 'same', 'tras refresh');
+  // lo que escribe el control conserva las demás entradas y su forma
+  if (leer().files.length !== fuentes.length || !/^ {4}\{ "copy": "lib\/shell-parse\.js", /m.test(fs.readFileSync(SOURCES, 'utf8'))) throw new Error('sources.json perdió entradas o su forma');
+});
+
+// T14 · las otras piezas se miden como antes: su diferencia querida sigue decidida, y su keep pide motivo y piezas (no espera ni vence)
+caso('T14 GuardLibs_OtrasPiezas_ComoHoy @story-10.32 @ac-11', () => {
+  chk.useRoot(AQUI);
+  const enRepo = chk.examine(chk.readSources()).results;
+  igual(enRepo.find((r) => r.copy === 'lib/tycon-config.js').state, 'decided', 'tycon-config.js en el repo');
+  if (enRepo.some((r) => ['decide', 'copy-drift', 'stale'].includes(r.state))) throw new Error(`el repo tiene piezas en rojo: ${enRepo.filter((r) => ['decide', 'copy-drift', 'stale'].includes(r.state)).map((r) => r.copy).join(', ')}`);
+  const otra = path.join(LAB, 'scripts/lib/repos-root.js');
+  fs.writeFileSync(otra, fs.readFileSync(otra, 'utf8').replace(/^(function resolveReposRoot\(.*\{)$/m, '$1\n  const cambioDePrueba = 1; void cambioDePrueba;'));
+  chk.useRoot(LAB);
+  igual(chk.examine(chk.readSources()).results.find((r) => r.copy === 'lib/repos-root.js').state, 'decide', 'otra pieza cambiada en lo que el freno usa');
+  igual(cli('keep', 'lib/repos-root.js', '--reason', 'una prueba', '--pieces', 'resolveReposRoot').status, 0, 'keep de otra pieza, con motivo y piezas');
+  const f = leer().files.find((x) => x.copy === 'lib/repos-root.js');
+  igual(f.reviewed, chk.blobOf(fs.readFileSync(otra)), 'reviewed de la otra pieza tras keep');
+  if (f.keep) throw new Error('la otra pieza quedó con una espera');
+  if (!f.kept || f.kept.reason !== 'una prueba' || JSON.stringify(f.kept.pieces) !== '["resolveReposRoot"]') throw new Error(`la otra pieza no anotó lo que no trae: ${JSON.stringify(f.kept)}`);
+});
+
+fs.rmSync(LAB, { recursive: true, force: true });
+for (const b of bien) console.log(`OK ${b}`);
+for (const f of fallas) console.log(`MAL ${f}`);
+process.exit(fallas.length ? 1 : 0);
+JS
+)"; rc=$?
+vistos=0
+while IFS= read -r linea; do
+  case "$linea" in
+    "OK "*) ok "${linea#OK }"; vistos=$((vistos + 1)) ;;
+    "MAL "*) no "${linea#MAL }"; vistos=$((vistos + 1)) ;;
+  esac
+done <<LINEAS
+$salida
+LINEAS
+if [ "$rc" -ne 0 ] && [ "$vistos" -eq 0 ]; then no "la copia del lector: la prueba no llegó a correr — $(printf '%s' "$salida" | tr '\n' ' ' | cut -c1-400)"; fi
+if [ "$rc" -eq 0 ] && [ "$vistos" -ne 4 ]; then no "la copia del lector: corrieron $vistos de 4 casos"; fi
+
 LAB34="$TMP/lab-34"; rm -rf "$LAB34"
 for f in "$GL34" scripts/production/guard-libs-check.js scripts/hooks/prod-access-guard.js scripts/production/production-index.js scripts/production/tycon-prod-sql $(node -e 'for (const f of require(process.argv[1]).files) console.log(f.source)' "$AQUI/$GL34/sources.json"); do
   mkdir -p "$LAB34/$(dirname "$f")"; cp -R "$AQUI/$f" "$LAB34/$f"

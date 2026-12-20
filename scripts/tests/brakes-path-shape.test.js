@@ -42,6 +42,12 @@ const { posix } = path;
 const EXCEPTIONS = [
   { file: 'scripts/hooks/agile-pass-turn.js', text: 'const m = JSON.parse(fs.readFileSync(p', why: 'sólo mira si hay un marcador legible: no usa ninguna de sus rutas' },
   { file: 'scripts/hooks/retro-pending.js', text: 'String(origen.host', why: 'compara el servidor de un remoto de git, no una carpeta' },
+  // el «no sé» del freno de escrituras busca si el TEXTO del comando nombra una zona, como sea que se la escriba: no
+  // compara rutas del disco, y con la forma nativa dejaría de ver la zona escrita con la otra barra
+  { file: `${SKILL}/lib/bash-gate-unread-forms.js`, text: "const casa = String(home || '').replace(", why: 'arma la casa como texto para buscarla escrita en el comando, no compara carpetas' },
+  { file: `${SKILL}/lib/bash-gate-unread-forms.js`, text: 'for (const x of [t, junto, sinComillas, sinBarras', why: 'lecturas del texto del comando (con y sin barras), no rutas del disco' },
+  { file: `${SKILL}/lib/bash-gate-unread-forms.js`, text: "const abs = String(z || '').replace(", why: 'arma cada zona como texto para buscarla escrita en el comando, no compara carpetas' },
+  { file: `${SKILL}/lib/bash-gate-unread-forms.js`, text: 'abs.toLowerCase().startsWith(`${casa.toLowerCase()}/`)', why: 'arma la forma con ~ de la zona para buscarla en el texto del comando, no decide si una ruta está adentro' },
   // los respaldos de los frenos que viajan sueltos: sólo corren si falta path-resolver.js, y repiten la conducta de main
   { file: 'scripts/hooks/background-question-guard.js', text: "String(p || '').split('\\\\').join('/')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
   { file: 'scripts/hooks/public-push-guard.js', text: "if (rel === '..' || rel.startsWith(`..", why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
