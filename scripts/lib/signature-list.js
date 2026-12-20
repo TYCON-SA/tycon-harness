@@ -229,7 +229,25 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   const raiz = i > 0 ? p[i + 1] : null;
   if (!raiz) return null;
   const r = raizNormalizada(raiz, f.cwd, plataforma);
-  return r === null ? null : `controles|${f.destino}|${r}`;
+  if (r === null) return null;
+  const juego = juegoQueFirma(p);
+  return juego === null ? null : `controles|${f.destino}|${r}|${juego}`;
+}
+
+// Lo que firma un cambio de controles de una carpeta: la lista de archivos que nombra (`--entries`, sin mirar sus blobs ni
+// su orden: los blobs cambian al traer main) o el pedido entero sin nombrarlos (`--range` con su huella). Una sesión puede
+// pedir a la vez dos firmas de la misma carpeta con otros archivos (la de los archivos de control y la del banco de la
+// base): son dos pedidos, y ninguna reemplaza a la otra. La lista y el pedido entero tampoco se reemplazan entre sí: sin
+// leer el pedido no se sabe si nombran los mismos archivos (de más, nunca de menos). null si la lista no se lee
+function juegoQueFirma(p) {
+  const e = p.indexOf('--entries');
+  if (e > 0) {
+    let lista;
+    try { lista = JSON.parse(p[e + 1]); } catch (_) { return null; }
+    if (!Array.isArray(lista) || !lista.length || lista.some((x) => !x || typeof x.path !== 'string')) return null;
+    return `lista:${sha(JSON.stringify([...new Set(lista.map((x) => x.path))].sort())).slice(0, 32)}`;
+  }
+  return p.includes('--range') ? 'pedido-entero' : null;
 }
 
 // La carpeta de un cambio de controles (`--root`) como una sola escritura: absoluta desde la carpeta en que corre el
@@ -399,12 +417,17 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
       try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto, ahora); } catch (_) { conClick = true; }
       if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
-    if (abierto) return { ok: true, id: abierto.id, nuevo: false };
+    if (abierto) return { ok: true, id: abierto.id, nuevo: false, reemplaza: [] };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
     // en Windows, la consola con que se pidió (D2 de la 8.319): owner-next no adivina la de la sesión destino
     const marca = { ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) };
-    escribir(casa, [...lista.filter((f) => !(f && f.key === key)), { tipo: 'firma', id, key, firma, sesion, destino, comando, cwd: cwd || null, title: una(titulo), at: ahora, ...(delegable ? { delegable } : {}), ...marca }]);
-    return { ok: true, id, nuevo: true };
+    const fila = { tipo: 'firma', id, key, firma, sesion, destino, comando, cwd: cwd || null, title: una(titulo), at: ahora, ...(delegable ? { delegable } : {}), ...marca };
+    // los renglones abiertos del mismo pedido que éste deja sin firmar (`criterioDeCierre`): quedan anotados en la fila
+    // nueva y la pasada lo dice, así quien firma sabe que el viejo ya no espera su firma y no lo da por perdido (T-1686)
+    const pedido = pedidoDeLaFila(fila);
+    const reemplaza = pedido ? lista.filter((f) => f && f.key !== key && tipoDe(f) === 'firma' && f.at < ahora && !cerrada(f) && pedidoDeLaFila(f) === pedido).map((f) => f.id) : [];
+    escribir(casa, [...lista.filter((f) => !(f && f.key === key)), { ...fila, ...(reemplaza.length ? { reemplaza } : {}) }]);
+    return { ok: true, id, nuevo: true, reemplaza };
   });
 }
 
@@ -817,8 +840,11 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     // un renglón desviado que venció pasa a la persona, con su cuadro
     // un renglón pedido en Windows que sólo firma en la terminal no lleva cuadro, lo pase quien lo pase (@story-8.319)
     const soloTerminal = f.consola === 'powershell' || f.windows === 'solo-terminal';
+    // el pedido que dejó sin firmar otro de la misma sesión (el mismo pedido hecho otra vez, T-1686): se dice con la fila
+    const reemplazo = Array.isArray(f.reemplaza) && f.reemplaza.length
+      ? `Este pedido reemplaza a ${f.reemplaza.map((x) => una(x)).join(', ')}: la sesión lo pidió otra vez, y el anterior ya no se firma.` : null;
     const via = (coord && coord === sesion && f.destino !== sesion && !f.delegable) || soloTerminal ? viaQueAnda(f, { casa, sesion, nombre: nombreDe(f.destino), delegacion, arnes, env, coord }) : null;
-    if (via) return sale({ tipo: 'via', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), delegada: via.delegada, texto: via.texto, sigue: `owner-next --after ${f.id}` });
+    if (via) return sale({ tipo: 'via', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), delegada: via.delegada, texto: reemplazo ? `${reemplazo} ${via.texto}` : via.texto, sigue: `owner-next --after ${f.id}` });
     let nota = null;
     // volver a aprobar la maqueta firma como el plan, pero su cuadro muestra la maqueta: no hay plan que ver antes
     if (f.firma === 'plan-approval' && can.palabras[1] !== 'approve-mockup') {
@@ -835,6 +861,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       }
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;
+    if (reemplazo) nota = nota ? `${reemplazo} ${nota}` : reemplazo;
     // el detalle y el aviso del tope van aparte de la pregunta: quien muestra el cuadro los da si la persona los pide
     return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
       detalle: cuadro.detalle || [], pasaElTope: !!cuadro.pasaElTope, largo: cuadro.largo, tope: cuadro.tope });
