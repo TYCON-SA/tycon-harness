@@ -47,7 +47,21 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const H = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 const PLACE = require(path.join(__dirname, '..', 'setup', 'harness', 'place.js'));
-const rutas = () => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella las rutas se comparan
+// como antes de usarla (en Windows sin mayúsculas y con «/»; en el resto, letra por letra). Sólo la pieza que falta lleva
+// a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
+const claveWindows = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const SIN_REGLA_DE_RUTAS = {
+  pathKey: (p, plataforma = process.platform) => (plataforma === 'win32' ? claveWindows(p) : String(p)),
+  samePath: (a, b, plataforma = process.platform) => (plataforma === 'win32' ? claveWindows(a) === claveWindows(b) : a === b),
+  insideOf: (root, { strict = false } = {}) => (p) => String(p).startsWith(root + path.sep) || (!strict && p === root),
+};
+function rutas() {
+  try { return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
 
 const VENTANA_MIN_DEFAULT = 3;
 const MARKER_STALE_MS = 24 * 3600 * 1000;      // STALE_HOURS de marker.js

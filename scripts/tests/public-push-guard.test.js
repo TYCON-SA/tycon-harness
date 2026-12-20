@@ -2669,3 +2669,28 @@ test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
   const other = hook(`gh api -X PUT repos/otra/cosa/contents/a.md -f message=m -f content=${content}`, nowhere);
   assert.strictEqual(other.status, 0, `a otro repo pasa, como un git push ahí:\n${other.stderr}`);
 });
+
+// 🔴 Falla con: un respaldo de la regla de rutas que no devuelve el evento tal cual. El freno, copiado sin ella (un
+// laboratorio, el banco de la base, una instalación a medias), dejaba de leer el comando y salía 0 con «el evento no trae
+// un comando que yo sepa leer».
+test('PublicPushGuard_WithoutPathRule_DecidesAsWithIt @story-10.25 — sin la regla de rutas decide lo mismo que con ella', (t) => {
+  const { GUARD, lab } = require('./lib/public-guard-lab.js');
+  const L = lab(t);
+  // el freno con sus bibliotecas y el reloj común de los frenos, pero sin path-resolver.js ni path-shape.js
+  const raiz = path.join(L.dir, 'sin-regla');
+  // con el lector de comandos de gh, que el freno busca en las integraciones
+  for (const d of ['scripts/lib', 'scripts/publishing', 'scripts/setup', 'integrations/github']) fs.cpSync(path.join(REPO, d), path.join(raiz, d), { recursive: true });
+  const reloj = path.join('skills', 'tycon-pipeline', 'scripts', 'lib', 'gate-clock.js');
+  fs.mkdirSync(path.dirname(path.join(raiz, reloj)), { recursive: true });
+  fs.copyFileSync(path.join(REPO, reloj), path.join(raiz, reloj));
+  const guion = path.join(raiz, 'scripts', 'hooks', 'public-push-guard.js');
+  fs.mkdirSync(path.dirname(guion), { recursive: true });
+  fs.copyFileSync(GUARD, guion);
+  assert.ok(!fs.existsSync(path.join(raiz, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')), 'la copia no trae la regla');
+  for (const cmd of ['git push origin main', 'gh pr create -R TYCON-SA/tycon-harness --title t --body b', 'ls -la']) {
+    const con = L.correr(L.evento(cmd));
+    const sin = L.correr(L.evento(cmd), { guion });
+    assert.strictEqual(sin.code, con.code, `${cmd}: sin la regla sale ${sin.code}, con ella ${con.code}\n${sin.err.slice(0, 400)}`);
+    assert.doesNotMatch(sin.err, /no trae un comando que yo sepa leer|MODULE_NOT_FOUND|falló por dentro/, `${cmd}: leyó el comando`);
+  }
+});

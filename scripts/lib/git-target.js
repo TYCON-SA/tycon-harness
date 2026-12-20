@@ -33,7 +33,16 @@ const SEPARADOR = /\s*(?:&&|\|\||;|\||\n)\s*/;
 // las de `shell-parse.js`. Dos copias del mismo criterio divergen solas. Una definición,
 // tres consumidores (el freno de sesiones, el registro de retrospectivas y el freno de producción).
 const { expandir, variablesDelComando, SIN_RESOLVER } = require(path.join(__dirname, 'shell-parse.js'));
-const { nativePath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella la ruta queda como
+// viene, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla,
+// sigue saliendo.
+function nativePath(p) {
+  let formas = null;
+  try { formas = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativePath(p) : p;
+}
 
 /**
  * Envoltorios que dejan a un `git` siendo un `git`: `time git push`, `sudo git commit`,

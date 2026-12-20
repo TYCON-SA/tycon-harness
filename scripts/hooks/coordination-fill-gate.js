@@ -80,7 +80,17 @@ const path = require('path');
 const C = require('../tools/coordination.js');
 const FS = require('../lib/free-slots.js');
 const { stateDir } = require('../../skills/tycon-pipeline/scripts/lib/state-dir.js');
-const { nativeEvent } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
+// La regla de rutas del pipeline, si está: este hook viaja suelto, y sin ella el evento queda como viene, como antes de
+// usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
+// Se carga al cargar el gancho, fuera de todo try: una regla presente pero rota se cae acá y lo dice la red de arranque,
+// en vez de pasar por «no pude leer el evento del cierre».
+const formasDeRuta = (() => {
+  try { return require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return null;
+  }
+})();
+const nativeEvent = (evento) => (formasDeRuta ? formasDeRuta.nativeEvent(evento) : evento);
 
 const MAX_BLOCKS = 3;
 const TAG = 'coordination-fill-gate';

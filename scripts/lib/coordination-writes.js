@@ -28,7 +28,27 @@ const ID = /^[\w-]+$/;
 
 function waivers() { return require(path.join(PIPELINE_LIB, 'critical-waivers.js')); }
 function tree() { return require(path.join(PIPELINE_LIB, 'installed-tree.js')); }
-function rutas() { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); }
+// La regla de rutas del pipeline, si está: sin ella «adentro» se compara con path.relative y sin mayúsculas, como lo
+// pide esta biblioteca. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue
+// saliendo.
+function relativoSinMayusculas(root, p) {
+  if (!root || !p) return null;
+  const rel = path.relative(path.resolve(root).toLowerCase(), path.resolve(p).toLowerCase());
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  // los tramos como están escritos en `p`, como los devuelve la regla
+  const tramos = path.resolve(p).split(path.sep);
+  return rel === '' ? '' : tramos.slice(tramos.length - rel.split(path.sep).length).join('/');
+}
+const SIN_REGLA_DE_RUTAS = {
+  insideOf: (root) => (p) => relativoSinMayusculas(root, p) !== null,
+  relativeInside: (root, p) => relativoSinMayusculas(root, p),
+};
+function rutas() {
+  try { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
 function stateDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).stateDir(home || os.homedir()); }
 function claudeDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).claudeDir(home || os.homedir()); }
 

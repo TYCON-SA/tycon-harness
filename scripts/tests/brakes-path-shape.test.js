@@ -42,6 +42,14 @@ const { posix } = path;
 const EXCEPTIONS = [
   { file: 'scripts/hooks/agile-pass-turn.js', text: 'const m = JSON.parse(fs.readFileSync(p', why: 'sólo mira si hay un marcador legible: no usa ninguna de sus rutas' },
   { file: 'scripts/hooks/retro-pending.js', text: 'String(origen.host', why: 'compara el servidor de un remoto de git, no una carpeta' },
+  // los respaldos de los frenos que viajan sueltos: sólo corren si falta path-resolver.js, y repiten la conducta de main
+  { file: 'scripts/hooks/background-question-guard.js', text: "String(p || '').split('\\\\').join('/')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
+  { file: 'scripts/hooks/public-push-guard.js', text: 'if (rel === \'..\' || rel.startsWith(`..${path.sep}`)', why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
+  { file: 'scripts/hooks/retro-pending.js', text: "const caja = (x) => (process.platform === 'win32'", why: 'respaldo sin la regla de rutas: la comparación de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/bg-permission-shapes.js', text: 'return rel === \'\' || (rel !== \'..\' && !rel.startsWith(`..${path.sep}`)', why: 'respaldo sin la regla de rutas: el adentro de antes, sólo si falta la pieza' },
+  { file: 'scripts/lib/live-sessions.js', text: 'const claveWindows = (p) =>', why: 'respaldo sin la regla de rutas: la clave de main en Windows, sólo si falta la pieza' },
+  { file: 'scripts/lib/live-sessions.js', text: 'String(p).startsWith(root + path.sep)', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/retro-coverage.js', text: "let slashPath = (p) => String(p || '')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
   { file: 'scripts/lib/git-bash.js', text: 'win.normalize(String(candidate', why: 'mira el nombre de la carpeta de un programa (System32, WindowsApps), no si dos rutas son la misma' },
   { file: 'scripts/lib/platform/platform.js', text: 'String(r.repo).toLowerCase() === wanted', why: 'compara nombres de repos de la plataforma' },
   { file: `${SKILL}/lib/atdd-order.js`, text: 'tasks\\/measurement-', why: 'las dos son relativas a la raíz del repo y ya están con «/»' },
@@ -77,7 +85,9 @@ function loadedBy(rel) {
   const text = read(rel);
   const found = [];
   for (const m of text.matchAll(/require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) found.push(posix.join(posix.dirname(rel), m[1]));
-  for (const m of text.matchAll(/(?:path\.)?join\(\s*(?:__dirname|[A-Za-z_.]+)\s*,\s*((?:'[^']+'\s*,?\s*)+)\)/g)) {
+  // las partes van separadas por una coma obligatoria (la final, opcional): con la coma opcional entre partes, los
+  // blancos tenían dos formas de repartirse y la búsqueda podía volver atrás sin fin (CodeQL js/redos)
+  for (const m of text.matchAll(/(?:path\.)?join\(\s*(?:__dirname|[A-Za-z_.]+)\s*,\s*('[^']+'(?:\s*,\s*'[^']+')*)(?:\s*,)?\s*\)/g)) {
     const parts = [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
     if (!parts[parts.length - 1].endsWith('.js')) continue;
     found.push(posix.join(posix.dirname(rel), ...parts), posix.join(...parts));

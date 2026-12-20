@@ -372,8 +372,15 @@ function followHome(env, declared, ctx) {
  * el caso declara con una variable del banco (`"X": "${FIXTURE}/ps.txt"`). A un hook de Node le llegan nativas.
  */
 function hookEnv({ sandbox, vars, hookDef, caseDef, bash, ctx }) {
-  const declaredVars = bash ? forBash(vars, ctx, null) : vars;
   const base = isolationEnv({ sandbox, vars, ctx });
+  // un caso que pone su carpeta de programas falsos delante del PATH lo escribe `${FIXTURE}/bin${PATH_SEP}${BASE_PATH}`:
+  // en Windows un PATH armado a mano (`…:/usr/bin:/bin`) deja al caso sin node ni pwsh. Sólo para hooks de Node: a uno
+  // de bash le llegaría un «;» que no es su separador
+  const conPath = () => {
+    const clave = Object.keys(base).find((k) => k.toLowerCase() === 'path' && base[k]);
+    return { ...vars, BASE_PATH: clave ? base[clave] : '', PATH_SEP: platformOf(ctx) === 'win32' ? ';' : ':' };
+  };
+  const declaredVars = bash ? forBash(vars, ctx, null) : conPath();
   const env = Object.assign(bash ? forBash(base, ctx) : base, substDeep(hookDef.env || {}, declaredVars), substDeep(caseDef.env || {}, declaredVars));
   return followHome(env, Object.assign({}, hookDef.env || {}, caseDef.env || {}), ctx);
 }
@@ -790,6 +797,9 @@ function mkFixture(caseDef, vars, ctx) {
   }
   // lo que el caso declara con una variable del banco también va a bash: por la misma función
   const declared = substDeep(caseDef.env || {}, forBash(vars, ctx, null));
+  // una variable armada sobre `${BASE_PATH}` es para el hook de Node (ver hookEnv): la preparación crea los programas
+  // falsos, no los usa, y sigue con el PATH del banco en vez de uno con la variable sin reemplazar
+  for (const [k, v] of Object.entries(caseDef.env || {})) if (/\$\{BASE_PATH\}/.test(String(v))) delete declared[k];
   for (const [index, cmd] of (caseDef.setup || []).entries()) {
     // `sinGitDelPadre`: el `git` del setup de un caso NO puede escribir en el repo que lanzó el
     // banco. Ver `lib/clean-git-env.js`, que usa también el corredor de advisors.

@@ -112,10 +112,17 @@ const SELLO = /\bfirma ([\w:.-]+) · sesi[oó]n ([\w-]+) · c[oó]digo [\w-]+/;
 const CODIGO_DEL_GUION = /\b(?:firma|permiso) [\w:.-]+ · sesi[oó]n [\w-]+ · c[oó]digo [\w-]+/;
 const NOMBRE = 'background-question-guard';
 
-// la regla de rutas, al usarla (como el reloj): sin skills/ el freno no se cae al cargar
-const formas = () => require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
-const nativeEvent = (evento) => formas().nativeEvent(evento);
-const slashPath = (p) => formas().slashPath(p);
+// La regla de rutas del pipeline, al usarla y si está: este hook viaja suelto, y sin ella el evento queda como viene y
+// las rutas se escriben con «/» a mano, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta
+// adentro de ella, u otra falla, sigue saliendo (y lo dice la red de arranque).
+function formas() {
+  try { return require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return null;
+  }
+}
+const nativeEvent = (evento) => (formas() ? formas().nativeEvent(evento) : evento);
+const slashPath = (p) => (formas() ? formas().slashPath(p) : String(p || '').split('\\').join('/'));
 const stateDirOf = (home) => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
 
 function logError(home, message) {
@@ -599,10 +606,7 @@ if (require.main === module) {
     logError(os.homedir(), `la entrada del gancho no es JSON (${e.message})`);
     process.exit(0);
   }
-  try { d = nativeEvent(d); } catch (e) {
-    logError(os.homedir(), `no cargó la regla de rutas (${e.message})`);
-    process.exit(0);
-  }
+  d = nativeEvent(d);
   const r = decidir(d);
   if (r) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.reason } }));
   process.exit(0);

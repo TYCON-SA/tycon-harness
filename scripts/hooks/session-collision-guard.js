@@ -118,11 +118,18 @@ if (process.env.TYCON_SESSION_GUARD === '0') process.exit(0);
 
 let raw = '';
 try { raw = fs.readFileSync(0, 'utf8'); } catch { process.exit(0); }
-let payload;
-try { payload = require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(JSON.parse(raw)); } catch (e) {
-  if (e && e.code === 'MODULE_NOT_FOUND') throw e;
-  process.exit(0);
+// La regla de rutas del pipeline, si está: este hook viaja suelto, y sin ella el evento queda como viene, como antes de
+// usarla. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla al cargar, sigue saliendo.
+function nativeEvent(evento) {
+  let formas = null;
+  try { formas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativeEvent(evento) : evento;
 }
+let entrada;
+try { entrada = JSON.parse(raw); } catch { process.exit(0); }
+const payload = nativeEvent(entrada);
 if (!payload || typeof payload !== 'object') process.exit(0);
 
 const evento = payload.hook_event_name || 'PreToolUse';

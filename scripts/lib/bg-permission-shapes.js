@@ -23,8 +23,24 @@ const os = require('os');
 const path = require('path');
 const sp = require('./shell-parse.js');
 const PIPELINE_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const { nativePath } = require(path.join(PIPELINE_LIB, 'path-resolver.js'));
-const rutas = () => require(path.join(PIPELINE_LIB, 'path-resolver.js'));
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella la ruta queda como
+// viene y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
+// que falta adentro de ella, u otra falla, sigue saliendo.
+const SIN_REGLA_DE_RUTAS = {
+  nativePath: (p) => p,
+  isInside: (p, root) => {
+    if (!p || !root) return false;
+    const rel = path.relative(path.resolve(root), path.resolve(p));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  },
+};
+function rutas() {
+  try { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
+const nativePath = (p) => rutas().nativePath(p);
 
 const COMODIN = /[*?[]/;
 

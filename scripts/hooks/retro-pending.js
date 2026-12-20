@@ -177,8 +177,35 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
-const { nativeEvent, nativeRecord } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
-const { isInside } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
+// La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
+// vienen y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
+// que falta adentro de ella, u otra falla, sigue saliendo.
+const formasDeRuta = (() => {
+  let m;
+  return () => {
+    if (m === undefined) {
+      try { m = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+        if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+        m = null;
+      }
+    }
+    return m;
+  };
+})();
+const nativeEvent = (evento) => (formasDeRuta() ? formasDeRuta().nativeEvent(evento) : evento);
+const nativeRecord = (registro) => (formasDeRuta() ? formasDeRuta().nativeRecord(registro) : registro);
+// se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de arranque, en vez de
+// dejar el evento vacío en el try de quien la usa
+formasDeRuta();
+// sin la regla, como en main: sin mayúsculas en Mac y Windows, con corte en el separador
+function isInside(p, root) {
+  if (formasDeRuta()) return formasDeRuta().isInside(p, root);
+  if (!p || !root) return false;
+  const caja = (x) => (process.platform === 'win32' || process.platform === 'darwin' ? String(x).toLowerCase() : String(x));
+  const a = caja(p);
+  const b = caja(root);
+  return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+}
 // Lector COMPARTIDO de `az repos pr`: un regex propio que sólo entienda `--target-branch main` no
 // registraría un merge por PR con la forma corta `-t main`, y no habría retrospectiva — en silencio.
 // Se copia al sandbox del banco junto con el hook (setups).

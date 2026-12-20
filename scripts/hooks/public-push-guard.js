@@ -100,9 +100,33 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const detector = () => require(path.join(ROOT, 'scripts', 'publishing', 'detector.js'));
 const harnessRepo = () => require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js'));
-const resolver = () => require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js');
-// se carga al leer el evento: si falta, el evento queda sin leer y se frena lo que publica, como con uno ilegible
-const nativeEvent = (evento) => require('../../skills/tycon-pipeline/scripts/lib/path-shape.js').nativeEvent(evento);
+// La regla de rutas del pipeline, si está: este hook viaja suelto (laboratorios, el banco de la base). Sin ella el
+// evento queda tal cual, y «adentro» se compara con path.relative, como antes de usarla: el freno lee el comando y
+// frena lo que frenaba. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue
+// saliendo.
+const relativoAdentro = (root, p) => {
+  if (!root || !p) return null;
+  const rel = path.relative(path.resolve(root), path.resolve(p));
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+};
+const SIN_REGLA_DE_RUTAS = {
+  nativeEvent: (evento) => evento,
+  relativeInside: relativoAdentro,
+  isInside: (p, root) => relativoAdentro(root, p) !== null,
+  insideOf: (root, { strict = false } = {}) => (p) => { const rel = relativoAdentro(root, p); return rel !== null && !(strict && rel === ''); },
+};
+let reglaDeRutas;
+const resolver = () => {
+  if (reglaDeRutas === undefined) {
+    try { reglaDeRutas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+      if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+      reglaDeRutas = SIN_REGLA_DE_RUTAS;
+    }
+  }
+  return reglaDeRutas;
+};
+const nativeEvent = (evento) => resolver().nativeEvent(evento);
 
 const TREE_MARK = 'scripts/install-tycon-hooks.sh';
 // el perfil del equipo con su nombre de hoy o el de antes (los dos dicen «este árbol es del equipo»)
