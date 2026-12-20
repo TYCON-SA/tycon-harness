@@ -26,6 +26,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { nativePath, samePath } = require('./path-resolver.js');
 
 const KEYS = Object.freeze({
   story: 'Harness-Story',
@@ -107,7 +108,9 @@ function expectedFor({ repo, sessionId, env = process.env, stateDir } = {}) {
   const marker = io.readMarker(dir, sessionId);
   let adhoc = null;
   if (!marker) adhoc = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
-  return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => real(a) === real(b) });
+  // el marcador puede traer la carpeta como la escribe el bash de Git (`/c/a`): se pasa a la forma de esta máquina y se
+  // compara con la regla común
+  return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => samePath(real(nativePath(a)), real(nativePath(b))) });
 }
 
 /** Las líneas de cola de un mensaje: `Clave: valor` del último párrafo. */

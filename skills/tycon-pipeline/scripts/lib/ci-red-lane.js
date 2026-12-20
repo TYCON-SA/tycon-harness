@@ -31,6 +31,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { isInside } = require('./path-resolver.js');
 
 const git = (repo, args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true });
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -137,10 +138,9 @@ function rutaReal(f) {
   }
 }
 
-/** ¿`f` queda fuera de `repo`? Una carpeta del repo que se llama «..algo» es del repo. */
+/** ¿`f` queda fuera de `repo`? Por tramos (la regla común): una carpeta del repo que se llama «..algo» es del repo. */
 function fueraDelRepo(repo, f) {
-  const rel = path.relative(repo, rutaReal(f));
-  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  return !isInside(rutaReal(f), repo);
 }
 
 const POR_OTRO_LADO = 'esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase';

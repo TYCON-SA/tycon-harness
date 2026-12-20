@@ -15,6 +15,7 @@ const {
   nowIso, os, path, readMarker, readOwnMarkerRaw, reposParaComparar,
   resolveStoryPath, sinFirmaNoSeEscribe, syncSessionState, writeMarker,
 } = require('./marker-shared.js');
+const { nativeRecord, relativeInside } = require('./path-resolver.js');
 
 /**
  * «Corrió con» de esta máquina, ahora (scripts/lib/ran-with.js). Nunca tira: sin la pieza (un laboratorio que copia
@@ -900,7 +901,8 @@ function avisarCierreSinPasos(marker) {
     const arranque = (s) => String(s) === 'start' || String(s).startsWith('0');
     if ((marker.stepsCompleted || []).some((s) => !arranque(s))) return;
     const repo = marker.repoPath && fs.existsSync(marker.repoPath) ? marker.repoPath : null;
-    const mostrar = (f) => (repo && f.startsWith(repo + path.sep) ? path.relative(repo, f) : f);
+    // un archivo del repo se muestra desde su raíz, con «/»; uno de afuera (o una relativa), como está
+    const mostrar = (f) => (repo && path.isAbsolute(f) && relativeInside(repo, f)) || f;
     const tocados = new Set((marker.filesTouched || []).map(String));
     if (repo && marker.baseSha) {
       const { spawnSync } = require('child_process');
@@ -1260,7 +1262,7 @@ function cmdClear(rest = []) {
       try {
         const raw = fs.readFileSync(path.join(STATE_DIR, 'gates.log'), 'utf8');
         gates = raw.split('\n').filter(Boolean)
-          .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+          .map((l) => { try { return nativeRecord(JSON.parse(l)); } catch { return null; } })
           .filter((g) => g && g.sessionId === estado.SID);
       } catch { /* sin gates.log */ }
       // Costo del run: el conteo de spawns es el proxy de costo, porque cada

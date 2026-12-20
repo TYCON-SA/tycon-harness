@@ -48,6 +48,7 @@
 
 const os = require('os');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const NO_SE = Symbol('no-se');
 
@@ -1508,7 +1509,7 @@ function abreComillasDobles(s, pos) {
 // relativa a la carpeta de esa unidad). null si es relativa
 const absolutaConBarras = (v) => {
   if (v.startsWith('/')) return v;
-  return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? v.split('\\').join('/') : null;
+  return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? slashPath(v) : null;
 };
 
 /**

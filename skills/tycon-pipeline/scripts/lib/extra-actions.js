@@ -32,6 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { isInside } = require('./path-resolver.js');
 
 const RM = require('./run-mode.js');
 
@@ -195,7 +196,7 @@ function estadoDelRepo(repo, fuera) {
     // un renombre, en el índice o en la copia de trabajo (` R` con `git add -N`), trae su ruta de origen en la parte siguiente
     if (/[RC]/.test(codigo)) i += 1;
     const abs = path.join(raiz, ruta);
-    if (excluidos.some((x) => abs === x || abs.startsWith(x + path.sep))) continue;
+    if (excluidos.some((x) => isInside(abs, x))) continue;
     out.push(l);
   }
   return out.sort();

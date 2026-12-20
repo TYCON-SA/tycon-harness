@@ -77,6 +77,8 @@ const sra = () => require('./signed-record-approval.js');
 const oa = () => require('./owner-approvals.js');
 const casaDe = (o) => (o && o.casa) || require('./real-home.js').casaDeLaCuenta();
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
+// la regla de rutas del pipeline; esta biblioteca ya carga la carpeta de la skill para saber la del estado
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
 const estadoModos = (casa) => path.join(stateDir(casa), 'work-mode-choices');
 const huellaModo = (copia) => sha(sra().canonico(copia));
 const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -556,8 +558,9 @@ const tandaDe = (x) => (x == null ? null : String(x));
 function historiaDeLaRama(repo, m, base) {
   const sp = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : null;
   if (!sp) return true;
-  const rel = path.relative(repo, real(sp));
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  // con «/», como la lee git; null si está afuera, '' si es el repo mismo
+  const rel = rutas().relativeInside(repo, real(sp));
+  if (!rel) return true;
   const b = baseDe(repo, base);
   if (!b) return true;
   const cambio = git(repo, ['diff', '--name-only', b, '--', rel]);
@@ -591,11 +594,12 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
     let marcadoresRotos = 0;
     // un marcador de otro repo cuenta sólo si su corrida tocó archivos de éste: «Preparar el pull request» pide el
     // renglón en cada repo de la corrida, y en un hermano el marcador vive en el repo de la historia
-    // `p` dentro de `dir` (sin salir por «..»; path.relative no distingue mayúsculas en Windows)
-    const dentro = (dir, p) => { const rel = path.relative(dir, p); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    // `p` dentro de `dir`, sin ser `dir`
+    const { isInside, samePath } = rutas();
+    const dentro = (dir, p) => isInside(p, dir) && !samePath(p, dir);
     // un archivo dentro de una copia anidada (un worktree bajo el repo, un submódulo) es de esa copia, no de éste
     const dentroDeOtraCopia = (p) => {
-      for (let d = path.dirname(p); dentro(repo, d); d = path.dirname(d)) {
+      for (let d = path.dirname(p); isInside(d, repo) && !samePath(d, repo); d = path.dirname(d)) {
         if (fs.existsSync(path.join(d, '.git'))) return true;
       }
       return false;
@@ -624,7 +628,7 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
     const masNuevo = (m, actual) => !actual || (Date.parse(m.lastTouch || m.startedAt || '') || 0) >= (Date.parse(actual.lastTouch || actual.startedAt || '') || 0);
     for (const f of nombres) {
       let m;
-      try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8')); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
+      try { m = rutas().nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8'))); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
       if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath) continue;
       // la misma tanda que el registro: dos tandas con el mismo modo no prestan sus lanzamientos
       if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda)) continue;
@@ -678,9 +682,12 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Acciones extra: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const ultimo = new Map();
+  // la regla se carga antes de los renglones: si está rota, la falla sale en vez de tirar cada renglón
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const clave = `${l.tanda}\0${l.paso}\0${l.momento}\0${l.accion}`;
@@ -719,9 +726,11 @@ function lineasDelNucleo({ repo, tandas, casa }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const out = [];
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['mode-core-added', 'untested-accepted'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const linea = l.name === 'mode-core-added'

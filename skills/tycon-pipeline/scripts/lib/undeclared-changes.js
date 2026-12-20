@@ -39,7 +39,8 @@ const LOCK_OF = {
   'packages.lock.json': ['*.csproj', 'Directory.Packages.props'],
 };
 
-const toPosix = (p) => String(p).replace(/\\/g, '/');
+const { relativeInside, slashPath } = require('./path-resolver.js');
+const toPosix = (p) => slashPath(p);
 
 function real(p) {
   try { return fs.realpathSync(p); } catch (_) { /* no existe: su carpeta */ }
@@ -172,10 +173,8 @@ function gitignoreDelArranque(repo, baseSha) {
 function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registrados = [], consola = [], consolaApagada = false, consolaProblemas = [] }) {
   const avisos = consolaProblemas.map((p) => `los borrados por la terminal pueden estar incompletos: ${p}`);
   const repoReal = repo ? real(repo) : null;
-  const relDe = (abs) => {
-    const r = toPosix(path.relative(repoReal, real(abs)));
-    return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : null;
-  };
+  // su ruta desde el repo, con `/`, si está adentro (la raíz misma no cuenta); null si no
+  const relDe = (abs) => relativeInside(repoReal, real(abs)) || null;
   const borrados = repoReal ? consola.filter((l) => l && l.kind === 'delete' && l.path && relDe(l.path) !== null).map((l) => relDe(l.path) || '.') : [];
   if (consolaApagada) avisos.push('los borrados por la terminal no se registraron (TYCON_NO_RUN_CHANGE=1): no sé si se borró algo por fuera de git');
   for (const b of [...new Set(borrados)]) avisos.push(`borrado por la terminal: ${b}`);
@@ -214,8 +213,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   // eximiría al código)
   const relSinSeguir = (abs) => {
     try { if (fs.lstatSync(abs).isSymbolicLink()) return null; } catch (_) { return null; }
-    const r = toPosix(path.relative(repoReal, path.join(real(path.dirname(abs)), path.basename(abs))));
-    return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : null;
+    return relativeInside(repoReal, path.join(real(path.dirname(abs)), path.basename(abs))) || null;
   };
   const gen = generadosDelArnes(storyPath);
   if (gen.error) avisos.push(`no pude calcular lo que el arnés genera para la historia (${gen.error}): todo cuenta`);

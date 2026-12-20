@@ -11,6 +11,7 @@ const { PRECHEQUEO, anotarVueltaServida, aplicarModelosDeRevisores, filasDeRevis
 const { MECH_NUNCA_SACA, aplicarDecisionValidador, computeAdvisorSet, computeBase, computeCompletitud, computeConditional, computeMechDiscount, detectStack, lanzadorCodex, paquetesActivos, paquetesInstalados, resumenPaquetes, revisoresDelNucleo, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar, unique } = require('./pipeline-advisor-set.js');
 const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
 const { computeRiskClass, computeRunSize, parseFrontmatterList, runSizeDelMarcador } = require('./pipeline-risk.js');
+const { nativeRecord } = require('./path-resolver.js');
 // Estado del log DESDE el último step5-start. Devuelve:
 //   { sawStart: bool, expected: string[]|null, ran: string[] }
 // — sawStart=false → no hay log/marca (hook no instalado o pipeline.js no corrió).
@@ -966,7 +967,7 @@ function corridasDeLaHistoria(home, real) {
   const out = [];
   for (const f of nombres) {
     let m = null;
-    try { m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))); } catch { continue; }
     if (!m || !m.storyPath) continue;
     const p = path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || '', m.storyPath);
     if (realDe(p) === real) out.push(m.sessionId || f.replace(/\.json$/, ''));

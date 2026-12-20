@@ -38,6 +38,7 @@ const { spawnSync } = require('child_process');
 const SS = require('./source-signals.js');
 const { matchGlob } = require('./match-glob.js');
 const { recordado } = require('./bash-gate-decision-memo.js');
+const { slashPath } = require('./path-resolver.js');
 
 const NUCLEO = 'núcleo';
 const TEXTO_MAX = 200;
@@ -210,7 +211,7 @@ const congelar = (d) => Object.freeze({ ...d, covers: Object.freeze([...d.covers
 const CORE_DETECTORS = Object.freeze([
   congelar({ topic: 'database', id: 'archivo-de-base', source: NUCLEO, kind: 'file', covers: ['.sql'], files: null,
     says: 'un archivo de la base de datos (.sql o una migración)',
-    match: (rel) => terminacion(rel) === '.sql' || RE_MIGRACION.test(String(rel).replace(/\\/g, '/')) }),
+    match: (rel) => terminacion(rel) === '.sql' || RE_MIGRACION.test(slashPath(String(rel))) }),
   congelar({ topic: 'dependencies', id: 'manifiesto-de-dependencias', source: NUCLEO, kind: 'file', files: null,
     covers: [...new Set(ECOSISTEMAS.flatMap((e) => e.covers))], says: 'un manifiesto o un archivo de bloqueo de dependencias',
     match: (rel) => { const base = String(rel).replace(/\\/g, '/').split('/').pop(); return ECOSISTEMAS.some((e) => e.re.test(base)); } }),
@@ -221,7 +222,7 @@ const CORE_DETECTORS = Object.freeze([
   // la débil del núcleo: marca por el nombre del archivo, pero no cubre (una regla vale sólo donde un detector de verdad mira)
   congelar({ topic: 'permissions', id: SS.DEBILES[0].id, source: NUCLEO, kind: 'file', covers: [], files: null,
     says: SS.DEBILES[0].says,
-    match: (rel) => SS.LENGUAJES_CON_DATOS.includes(terminacion(rel)) && new RegExp(SS.DEBILES[0].path, 'i').test(String(rel).replace(/\\/g, '/')) }),
+    match: (rel) => SS.LENGUAJES_CON_DATOS.includes(terminacion(rel)) && new RegExp(SS.DEBILES[0].path, 'i').test(slashPath(String(rel))) }),
   // estos marcan lo mismo que su regla de `risk-paths.js`, con su renglón, y como ella también en las pruebas (`tests`): cada
   // uno hace sólo el salteo de su regla. Los `read` miran el repo (`root`) y devuelven `{ texto }`, `{ noPude }` (marca y
   // avisa), `{ sinMedir }` (sin la carpeta: avisa sin marcar) o null
@@ -284,7 +285,7 @@ const CORE_DETECTORS = Object.freeze([
     match: (rel) => SS.esDePrueba(rel) && require('./risk-paths.js').esManifiesto(rel) }),
   congelar({ topic: 'database', id: 'migracion-en-pruebas', source: NUCLEO, kind: 'file', tests: true, covers: [], files: null,
     says: 'un .sql o una migración dentro de las pruebas',
-    match: (rel) => SS.esDePrueba(rel) && RE_MIGRACION_DEL_PORTON.test(String(rel).replace(/\\/g, '/')) }),
+    match: (rel) => SS.esDePrueba(rel) && RE_MIGRACION_DEL_PORTON.test(slashPath(String(rel))) }),
   congelar({ topic: 'concurrency', id: 'concurrencia', source: NUCLEO, kind: 'read', tests: true,
     covers: SS.LENGUAJES_CON_DATOS.filter((t) => t !== '.sql'), files: null,
     says: 'código que usa hilos, colas, candados o servicios de fondo',
@@ -497,7 +498,7 @@ function detect({ files = [], lines = [], roots, catalog: cat, params = {} } = {
       if (!['file', 'path', 'screen', 'read'].includes(d.kind) || !aplica(d, f.file)) continue;
       const root = roots && roots[f.repo];
       // la ruta como la compara la regla de hoy: con «/» y sin el «./» del principio
-      const rel = String(f.file).replace(/\\/g, '/').replace(/^\.\//, '');
+      const rel = slashPath(String(f.file)).replace(/^\.\//, '');
       if (d.kind === 'read') {
         const r = d.match(rel, { repo: f.repo, root: root || null, cache });
         if (r && r.noPude) {
