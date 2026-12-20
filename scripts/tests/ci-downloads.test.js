@@ -15,7 +15,8 @@
 //     `uses: docker://` vienen de un registro sin corte anónimo (public.ecr.aws, mcr.microsoft.com, ghcr.io) y fijadas
 //     por huella (`@sha256:`). Una imagen con variable se sigue hasta su valor en el mismo archivo; una armada en el
 //     mismo archivo (`docker build -t`, `docker tag`, `--build-arg`) no baja de ningún registro y no se juzga; la que no
-//     se puede seguir se cuenta;
+//     se puede seguir se cuenta. Un respaldo de mirror.gcr.io o de Docker Hub vale sólo con la misma huella que una
+//     imagen buena del mismo archivo, nombrada antes: es la misma imagen, y baja sólo si la principal niega (T-1782);
 //   · lo que ya existía y no cumple está en fixtures/ci-downloads-baseline.json, por archivo y con su motivo: un archivo
 //     con más de lo anotado da rojo nombrando cada renglón, y uno con menos, o que ya no está, pide bajar o sacar su
 //     entrada (la lista sólo baja);
@@ -45,6 +46,8 @@ const REGISTROS = ['public.ecr.aws', 'mcr.microsoft.com', 'ghcr.io'];
 // el registro se compara entero contra cada conjunto (igualdad exacta), nunca como parte de un texto
 const SIN_CORTE = new Set(REGISTROS);
 const DOCKER_HUB = new Set(['docker.io', 'index.docker.io', 'registry-1.docker.io']);
+// de dónde puede bajar un respaldo (la misma huella, después de la principal): el espejo de Google y Docker Hub
+const RESPALDOS = new Set(['mirror.gcr.io', ...DOCKER_HUB]);
 const HUELLA = /@sha256:[0-9a-f]{64}$/;
 
 // ── los archivos ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -296,10 +299,69 @@ function valoresDeVariable(texto, nombre) {
 }
 
 /**
- * Lo que vale una imagen escrita en `archivo`: { literales: [texto], armada: bool, noSeguida: bool }. Sigue las
- * variables hasta tres niveles; una que se arma en el mismo archivo corta la búsqueda.
+ * Un parámetro de una función de consola (`local imagen="$3"`): el argumento `k` de cada llamada, en el mismo archivo, a
+ * la función donde se asigna `nombre` así. Sólo se sigue lo que se puede leer seguro; lo demás sale `null` (no seguida):
+ * un argumento que falta; una asignación fuera de una función de varios renglones, en la línea de su definición, o
+ * después de un `shift` (el número ya no es el de la llamada); y cualquier otra mención de la función que no sea una
+ * llamada que arranca el comando (dentro de `step … --`, de un `$( … )`, después de `until` o de una variable). Una
+ * función que nombra otro archivo de los revisados (`otros`: una librería que se carga con `source` y la llaman de
+ * afuera) tampoco se sigue. Sin la función o sin llamadas, [].
  */
-function resolver(imagen, texto, armadas, nivel = 0) {
+function argumentosDe(texto, nombre, k, otros) {
+  const crudos = texto.split(/\r?\n/);
+  const asigna = new RegExp(`(^|\\s)${nombre}=(["']?)\\$\\{?${k}\\}?\\2(\\s|;|$)`);
+  const define = /^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_-]*)\s*\(\)\s*\{?\s*$|^\s*function\s+([A-Za-z_][A-Za-z0-9_-]*)\s*\{?\s*$/;
+  const funciones = new Set();
+  let dudosa = false;
+  for (let i = 0; i < crudos.length; i++) {
+    if (crudos[i].trim().startsWith('#') || !asigna.test(crudos[i])) continue;
+    // un `shift` o un `set --` antes de la asignación, en el mismo renglón, también corre los números
+    if (/(^|[\s;])(shift|set\s+--)(\s|;|$)/.test(crudos[i].slice(0, crudos[i].search(asigna) + 1))) { dudosa = true; continue; }
+    let f = null;
+    for (let j = i; j >= 0; j--) {
+      // el cierre de otra función antes de la definición: la asignación está afuera
+      if (j < i && /^\}\s*$/.test(crudos[j])) break;
+      // un `shift` o un `set --` entre la definición y la asignación corre los números
+      if (j < i && /(^|[\s;])(shift|set\s+--)(\s|;|$)/.test(crudos[j])) break;
+      const m = j < i && crudos[j].match(define);
+      if (m) { f = m[1] || m[2]; break; }
+    }
+    if (f) funciones.add(f); else dudosa = true;
+  }
+  const out = dudosa ? [null] : [];
+  if (!funciones.size) return out;
+  const nombra = (t, f) => new RegExp(`(^|[^\\w-])${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(t);
+  if (otros.some((t) => [...funciones].some((f) => nombra(t, f)))) return [null];
+  const escapar = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mencion = new RegExp(`(^|[^\\w-])(${[...funciones].map(escapar).join('|')})(?![\\w-])`, 'g');
+  for (const { body } of renglones(texto)) {
+    const ts = tokens(body);
+    let llamadas = 0;
+    let definiciones = 0;
+    for (let i = 0; i < ts.length; i++) {
+      if (ts[i].comillas || !funciones.has(ts[i].v)) continue;
+      // la definición (`f() {`) no es una llamada
+      if (ts[i + 1] && ts[i + 1].v === '(') { definiciones++; continue; }
+      const inicio = i === 0 || ts[i - 1].separador || ['if', 'then', 'else', 'elif', 'do', '!'].includes(ts[i - 1].v);
+      if (!inicio) continue;
+      llamadas++;
+      const args = [];
+      for (let j = i + 1; j < ts.length && !ts[j].separador; j++) args.push(ts[j]);
+      out.push(args.length >= k ? args[k - 1].v : null);
+    }
+    // otra mención que no es una de las llamadas leídas: no se sabe qué le pasa
+    if ((body.match(mencion) || []).length > llamadas + definiciones) out.push(null);
+  }
+  return out;
+}
+
+/**
+ * Lo que vale una imagen escrita en `archivo`: { literales: [texto], armada: bool, noSeguida: bool }. Sigue las
+ * variables hasta tres niveles, y el parámetro de una función hasta sus llamadas (`argumentosDe`); una que se arma en el
+ * mismo archivo corta la búsqueda.
+ */
+// `otros`: los textos de los demás archivos revisados; sin ellos, el parámetro de una función no se sigue
+function resolver(imagen, texto, armadas, nivel = 0, otros = null) {
   const img = normal(imagen);
   if (armadas.has(img)) return { literales: [], armada: true, noSeguida: false };
   if (!img.includes('$')) return { literales: [img], armada: false, noSeguida: false };
@@ -311,19 +373,30 @@ function resolver(imagen, texto, armadas, nivel = 0) {
   if (!valores.length) return { literales: [], armada: false, noSeguida: true };
   const r = { literales: [], armada: false, noSeguida: false };
   for (const v of valores) {
-    const s = resolver(img.replace(m[0], v), texto, armadas, nivel + 1);
-    r.literales.push(...s.literales);
-    r.armada = r.armada || s.armada;
-    r.noSeguida = r.noSeguida || s.noSeguida;
+    const pos = v.match(/^\$\{?([1-9])\}?$/);
+    const reemplazos = !pos ? [v] : otros ? argumentosDe(texto, m[1], Number(pos[1]), otros) : [null];
+    if (!reemplazos.length) r.noSeguida = true;
+    for (const x of reemplazos) {
+      if (x === null) { r.noSeguida = true; continue; }
+      const s = resolver(img.replace(m[0], x), texto, armadas, nivel + 1, otros);
+      r.literales.push(...s.literales);
+      r.armada = r.armada || s.armada;
+      r.noSeguida = r.noSeguida || s.noSeguida;
+    }
   }
   return r;
 }
 
-/** Qué le falta a una imagen literal para bajar sin corte, o null. */
-function juzgarImagen(img) {
+/** El registro de una imagen literal: el primer tramo si tiene forma de registro; si no, Docker Hub. */
+function registroDe(img) {
   const primero = img.split('/')[0];
   const conRegistro = img.includes('/') && (/[.:]/.test(primero) || primero === 'localhost');
-  const registro = conRegistro ? primero : 'docker.io';
+  return conRegistro ? primero : 'docker.io';
+}
+
+/** Qué le falta a una imagen literal para bajar sin corte, o null. */
+function juzgarImagen(img) {
+  const registro = registroDe(img);
   if (DOCKER_HUB.has(registro)) return 'baja de Docker Hub, que corta sin cuenta («429 Too Many Requests»): usá su copia de public.ecr.aws, mcr.microsoft.com o ghcr.io';
   if (!SIN_CORTE.has(registro)) return `baja de ${registro}, que no está entre los registros sin corte anónimo (${REGISTROS.join(', ')})`;
   if (!HUELLA.test(img)) return 'no está fijada por huella: escribila con `@sha256:<64 hex>`';
@@ -358,13 +431,16 @@ function buildArgsPara(dockerfile, nombre, guiones, textos) {
 function revisarImagenes(clases, textos) {
   const r = { malas: [], noSeguidas: [], armadas: [], buenas: [] };
   const guionesQueArman = [...clases.workflows, ...clases.guiones, ...clases.guionesDePrueba];
-  const juzgar = (archivo, n, imagen, s) => {
+  // `orden`: en qué orden se leyó cada imagen (renglón y, dentro de él, de izquierda a derecha; las de una función, en el
+  // orden de sus llamadas). `sub`: el subcomando de docker, si vino de uno
+  let orden = 0;
+  const juzgar = (archivo, n, imagen, s, sub = null) => {
     if (s.armada) r.armadas.push({ archivo, n, imagen });
     if (s.noSeguida) r.noSeguidas.push({ archivo, n, imagen });
     for (const literal of s.literales) {
       const que = juzgarImagen(literal);
-      if (que) r.malas.push({ archivo, n, imagen: literal, que });
-      else r.buenas.push({ archivo, n, imagen, literal });
+      if (que) r.malas.push({ archivo, n, imagen: literal, que, orden: orden++, sub });
+      else r.buenas.push({ archivo, n, imagen, literal, orden: orden++, sub });
     }
   };
   for (const rel of clases.dockerfiles) {
@@ -393,6 +469,7 @@ function revisarImagenes(clases, textos) {
     const texto = textos[rel];
     if (!/docker|image:|container:/.test(texto)) continue;
     const armadas = armadasEn(texto);
+    const otros = Object.keys(textos).filter((o) => o !== rel).map((o) => textos[o]);
     for (const { n, body } of renglones(texto)) {
       if (!/docker|image:|container:/.test(body)) continue;
       if (clases.workflows.includes(rel)) {
@@ -403,17 +480,27 @@ function revisarImagenes(clases, textos) {
         if (clave && (clave[1] !== 'uses' || valor.startsWith('docker://'))) {
           const img = valor.replace(/^docker:\/\//, '').replace(/^(['"])(.*)\1$/, '$2');
           if (/\s|\$\{\{/.test(img)) r.noSeguidas.push({ archivo: rel, n, imagen: img });
-          else juzgar(rel, n, img, resolver(img, texto, armadas));
+          else juzgar(rel, n, img, resolver(img, texto, armadas, 0, otros));
         }
       }
       for (const d of llamadasADocker(body)) {
         if (!['run', 'create', 'pull'].includes(d.sub)) continue;
         const img = primerArgumento(d.args);
         if (!img) { r.noSeguidas.push({ archivo: rel, n, imagen: `docker ${d.sub} sin imagen legible` }); continue; }
-        juzgar(rel, n, img.v, resolver(img.v, texto, armadas));
+        juzgar(rel, n, img.v, resolver(img.v, texto, armadas, 0, otros), d.sub);
       }
     }
   }
+  // un respaldo: un `docker pull` de mirror.gcr.io o de Docker Hub con la misma huella que un `docker pull` bueno del
+  // mismo archivo leído antes (T-1782: si public.ecr.aws niega, bash 3.2 baja de ahí). La huella es el contenido, así que
+  // es la misma imagen. La buena va antes: si no, el respaldo sería la principal y volvería el corte de Docker Hub. Un
+  // `docker run` o `docker create` de esos registros, sin la buena antes, con otra huella o de otro registro, sigue siendo
+  // mala. Límite: no lee la cadena de `||`, así que un `docker pull` aparte, más abajo, con la misma huella también pasa;
+  // y una variable asignada dos veces (la copia de ECR y después Docker Hub) da las dos, y la segunda pasa como respaldo
+  const huellaDe = (img) => (img.match(HUELLA) || [''])[0];
+  r.respaldos = r.malas.filter((m) => m.sub === 'pull' && HUELLA.test(m.imagen) && RESPALDOS.has(registroDe(m.imagen))
+    && r.buenas.some((b) => b.sub === 'pull' && b.archivo === m.archivo && b.orden < m.orden && huellaDe(b.literal) === huellaDe(m.imagen)));
+  r.malas = r.malas.filter((m) => !r.respaldos.includes(m));
   return r;
 }
 
@@ -621,11 +708,20 @@ test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) =
     assert.ok(rotas.includes('shape'), `el paso viejo pasó el control de forma: ${rotas.join(', ') || 'ninguna regla rota'}`);
   });
 
-  await t.test('el control de forma rechaza el paso de shellcheck y bash 3.2 sin el aviso o sin el bucle', () => {
+  await t.test('el control de forma rechaza el paso de shellcheck y bash 3.2 sin el aviso, sin el bucle o sin la suma fija', () => {
     const texto = real.textos[CI];
-    const sinAviso = texto.replace(/(if \[ "\$\{intento\}" = 3 \]; then )echo "::error::la red no contestó después de 3 intentos: no pude bajar las imágenes de shellcheck y de bash 3\.2"; (exit 1; fi)/, '$1$2');
-    const sinBucle = texto.replace(/for intento in 1 2 3; do\n(\s+docker pull koalaman)/, 'for intento in 1; do\n$1');
-    for (const [nombre, alterado] of [['sin el aviso', sinAviso], ['sin el bucle de tres', sinBucle]]) {
+    const sinAviso = texto.replace(/(if \[ "\$\{intento\}" = 3 \]; then )echo "::warning::shellcheck: la página de versiones no contestó en 3 intentos"; (return 1; fi)/, '$1$2');
+    // T-1782: sin el resumen de lo que quedó sin bajar (un verde mudo), o usando lo bajado sin comprobar su huella
+    const sinResumen = texto.replace(/\n\s+printf '### Sin %s en esta parte[^\n]*/, '');
+    const sinHuella = texto.replace(/ \| grep -q "@\$\{HUELLA_BASH32\}\\\$"/, '');
+    const sinBucle = texto.replace(/for intento in 1 2 3; do\n(\s+curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz")/, 'for intento in 1; do\n$1');
+    // T-1706: sin la suma fija del binario, o con el shellcheck de Docker Hub de antes
+    const sinSuma = texto.replace(/\n\s+echo "[0-9a-f]{64} {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -/, '');
+    const otraSuma = texto.replace(/echo "[0-9a-f]{64}( {2}\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz")/, `echo "${'0'.repeat(64)}$1`);
+    const deDockerHub = texto.replace(/curl -fsSL --max-time 120 -o "\$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \S+ &&/,
+      'docker pull koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 &&');
+    for (const [nombre, alterado] of [['sin el aviso', sinAviso], ['sin el bucle de tres', sinBucle], ['sin la suma', sinSuma],
+      ['con otra suma', otraSuma], ['con el shellcheck de Docker Hub', deDockerHub], ['sin el resumen', sinResumen], ['sin comprobar la huella', sinHuella]]) {
       assert.notStrictEqual(alterado, texto, `${nombre}: el reemplazo no encontró el paso`);
       const rotas = check(alterado).map((x) => x.rule);
       assert.ok(rotas.includes('shape'), `${nombre}: pasó el control de forma (${rotas.join(', ') || 'ninguna regla rota'})`);
@@ -668,6 +764,96 @@ test('T27 CiImages_RegistroYHuella @story-10.33 @ac-25', async (t) => {
     const malas = r.malas.filter((m) => m.archivo === wf || m.archivo === sh).map((m) => `${m.archivo}:${m.n}`);
     assert.deepStrictEqual(malas.sort(), [`${sh}:2`, `${sh}:3`, `${wf}:3`, `${wf}:6`].sort(), JSON.stringify(r.malas));
     assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === wf).map((m) => m.n), [9]);
+  });
+
+  // T-1782: el respaldo de bash 3.2 (mirror.gcr.io, Docker Hub) pasa sólo con la huella de la imagen principal del mismo
+  // archivo; con otra huella, sin huella o sin la principal, es una mala como cualquiera
+  await t.test('un respaldo de otro registro vale sólo con la misma huella que la principal del mismo archivo', () => {
+    const h = `sha256:${'a'.repeat(64)}`;
+    const otraH = `sha256:${'b'.repeat(64)}`;
+    const sh = 'scripts/ci/respaldo-de-prueba.sh';
+    const guion = [
+      '#!/usr/bin/env bash',
+      `docker pull public.ecr.aws/docker/library/bash:3.2@${h}`,
+      `docker pull mirror.gcr.io/library/bash:3.2@${h}`,
+      `docker pull docker.io/library/bash:3.2@${h}`,
+      `docker pull mirror.gcr.io/library/bash:3.2@${otraH}`,
+      'docker pull docker.io/library/bash:3.2',
+    ].join('\n');
+    const solo = 'scripts/ci/respaldo-sin-principal.sh';
+    // Fable, vuelta 1: Docker Hub como principal, con la copia de public.ecr.aws después, no es un respaldo; ni otro
+    // registro que no es de respaldo, aunque traiga la misma huella
+    const invertido = 'scripts/ci/respaldo-invertido.sh';
+    let x = conCopia(real, sh, guion, 'guiones');
+    x = conCopia({ clases: x.clases, textos: x.textos }, solo, `#!/usr/bin/env bash\ndocker pull mirror.gcr.io/library/bash:3.2@${h}\n`, 'guiones');
+    x = conCopia({ clases: x.clases, textos: x.textos }, invertido, ['#!/usr/bin/env bash', `docker pull docker.io/library/bash:3.2@${h}`,
+      `docker pull public.ecr.aws/docker/library/bash:3.2@${h} || true`, `docker pull quay.io/library/bash:3.2@${h}`,
+      // Fable, vuelta 2: invertido en un mismo renglón, y un `docker run` de Docker Hub no es un respaldo
+      `docker pull docker.io/library/bash:3.2@${otraH} || docker pull public.ecr.aws/docker/library/bash:3.2@${otraH}`,
+      `docker run --rm docker.io/library/bash:3.2@${h} true`].join('\n'), 'guiones');
+    const r = revisarImagenes(x.clases, x.textos);
+    assert.deepStrictEqual(r.respaldos.filter((m) => m.archivo === sh).map((m) => m.n), [3, 4]);
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === sh).map((m) => m.n), [5, 6], JSON.stringify(r.malas));
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === solo).map((m) => m.n), [2], 'sin la principal en el mismo archivo no es respaldo');
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === invertido).map((m) => m.n), [2, 4, 5, 6], 'la principal después, otro registro o un docker run no es respaldo');
+    // el ci.yml real: los respaldos de bash 3.2 están, y pasan por esta regla, no por la línea de base
+    assert.ok(real.imgs.respaldos.some((m) => m.archivo === CI && m.imagen.startsWith('mirror.gcr.io/')), JSON.stringify(real.imgs.respaldos));
+    assert.ok(real.imgs.respaldos.some((m) => m.archivo === CI && m.imagen.startsWith('docker.io/')), JSON.stringify(real.imgs.respaldos));
+  });
+
+  // T-1706: clean-machine.test.sh le pasa la imagen a run_scenario como tercer parámetro; antes quedaba sin seguir
+  await t.test('el parámetro de una función se sigue hasta sus llamadas', () => {
+    const sh = 'scripts/tests/funciones-de-prueba.test.sh';
+    const guion = [
+      '#!/usr/bin/env bash',
+      'docker build -t "${IMG}" .',
+      'correr_de_prueba() {',
+      '  local nombre="$1" imagen="$2"',
+      '  docker run --rm "${imagen}" true',
+      '}',
+      'correr_de_prueba uno "${IMG}"',
+      'if ! correr_de_prueba dos node:20; then exit 1; fi',
+      'nunca_de_prueba() {',
+      '  local otra="$1"',
+      '  docker run "${otra}"',
+      '}',
+      'corto_de_prueba() {',
+      '  local tercera="$3"',
+      '  docker run "${tercera}"',
+      '}',
+      'corto_de_prueba a b',
+      // T-1706, Fable: una llamada dentro de otro comando, y un parámetro leído después de un `shift`
+      'envuelta_de_prueba() {',
+      '  local envuelta_img="$1"',
+      '  docker run "${envuelta_img}"',
+      '}',
+      'envuelta_de_prueba "${IMG}"',
+      'step x 60 -- envuelta_de_prueba node:22',
+      'corrida_de_prueba() {',
+      '  local primero="$1"; shift',
+      '  local corrida_img="$1"',
+      '  docker run "${corrida_img}"',
+      '}',
+      'corrida_de_prueba "${IMG}" node:24',
+      'misma_de_prueba() {',
+      '  local primero="$1"; set -- x; local misma_img="$1"',
+      '  docker run "${misma_img}"',
+      '}',
+      'misma_de_prueba "${IMG}" node:24',
+      // una función que nombra otro archivo (una librería que se carga con source) no se sigue
+      'run_scenario() {',
+      '  local ajena_img="$1"',
+      '  docker run "${ajena_img}"',
+      '}',
+      'run_scenario "${IMG}"',
+    ].join('\n');
+    const r = copia(sh, guion, 'guionesDePrueba');
+    assert.deepStrictEqual(r.malas.filter((m) => m.archivo === sh).map((m) => `${m.n}:${m.imagen}`), ['5:node:20'], JSON.stringify(r.malas));
+    assert.ok(r.armadas.some((a) => a.archivo === sh && a.n === 5), `la armada de la primera llamada: ${JSON.stringify(r.armadas)}`);
+    // sin llamadas, o con el argumento que falta, sigue sin seguirse
+    assert.deepStrictEqual(r.noSeguidas.filter((m) => m.archivo === sh).map((m) => m.n), [11, 15, 20, 27, 32, 37], JSON.stringify(r.noSeguidas));
+    // las de clean-machine ya se siguen: son las imágenes que la misma prueba arma
+    assert.deepStrictEqual(real.imgs.noSeguidas.filter((m) => m.archivo === 'scripts/tests/clean-machine.test.sh'), []);
   });
 
   await t.test('una imagen dentro de un texto que corre, por su subcomando largo o en un COPY --from se juzga', () => {

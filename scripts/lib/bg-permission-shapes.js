@@ -22,6 +22,25 @@
 const os = require('os');
 const path = require('path');
 const sp = require('./shell-parse.js');
+const PIPELINE_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella la ruta queda como
+// viene y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
+// que falta adentro de ella, u otra falla, sigue saliendo.
+const SIN_REGLA_DE_RUTAS = {
+  nativePath: (p) => p,
+  isInside: (p, root) => {
+    if (!p || !root) return false;
+    const rel = path.relative(path.resolve(root), path.resolve(p));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  },
+};
+function rutas() {
+  try { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
+const nativePath = (p) => rutas().nativePath(p);
 
 const COMODIN = /[*?[]/;
 
@@ -123,7 +142,7 @@ function temporales(tmpdir) {
   if (tmpdir) base.push(path.resolve(tmpdir));
   return base;
 }
-const dentroDe = (p, dirs) => dirs.some((d) => p === d || p.startsWith(`${d.replace(/\/+$/, '')}/`));
+const dentroDe = (p, dirs) => dirs.some((d) => rutas().isInside(p, d));
 
 /** La forma de los `rm` leídos que hará pedir permiso, o null. `usaDeSustitucion`: si una palabra usa una variable armada con `$(…)`. */
 function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = false) {
@@ -138,7 +157,8 @@ function formaDeLosRm(rms, usaDeSustitucion, { tmpdir, home }, soloArmadas = fal
       // lo que va entre comillas simples es literal: ni variables ni sustituciones
       const vivo = crudo.replace(/'[^']*'/g, '');
       if (vivo.includes('$(') || vivo.includes('`') || usaDeSustitucion(vivo)) return { forma: 'sustitucion', que: FORMAS.sustitucion };
-      const ruta = sinComillas(crudo);
+      // el `~` se expande antes de volver nativa la ruta: en Windows `~/x` pasa a `~\x`, y ahí ya no se lo reconoce
+      const ruta = nativePath(sinComillas(crudo).replace(/^~(?=\/|$)/, home));
       // un comodín sólo vale fuera de comillas
       // en el texto de un trap o un ssh, el `?` de `${T:?}` y el `[` de `${a[@]}` son de la variable, no comodines
       const sinLlaves = soloArmadas ? crudo.replace(/\$\{[^}]*\}/g, '$V') : crudo;

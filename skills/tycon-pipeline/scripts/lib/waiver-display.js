@@ -20,6 +20,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const PEDIDO = 'firma-pedida.json';
 
@@ -27,7 +29,7 @@ function leerGates(stateDir) {
   let txt;
   try { txt = fs.readFileSync(path.join(stateDir, 'gates.log'), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; return { error: e.message }; }
   const out = [];
-  for (const l of txt.split('\n')) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch (_) { /* un renglón roto no tapa los demás */ } }
+  for (const l of txt.split('\n')) { if (!l.trim()) continue; try { out.push(nativeRecord(JSON.parse(l))); } catch (_) { /* un renglón roto no tapa los demás */ } }
   return out;
 }
 
@@ -76,7 +78,7 @@ function bloque({ storyId, criterios }) {
 function leerMarcador(stateDir, sessionId) {
   let txt;
   try { txt = fs.readFileSync(path.join(stateDir, 'active', `${String(sessionId).replace(/[\\/]/g, '_')}.json`), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  return JSON.parse(txt);
+  return nativeRecord(JSON.parse(txt));
 }
 
 /**
@@ -130,7 +132,7 @@ function pistaDeSesion({ stateDir, storyPath }) {
   try { nombres = fs.readdirSync(path.join(stateDir, 'active')).filter((f) => f.endsWith('.json')); } catch (_) { nombres = []; }
   for (const f of nombres) {
     try {
-      const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', f), 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', f), 'utf8')));
       if (m && m.batch && esLaDelMarcador(storyPath, m)) sesiones.push(String(m.sessionId || f.replace(/\.json$/, '')));
     } catch (_) { /* un marcador ilegible no da pista */ }
   }
@@ -225,7 +227,7 @@ function paraMostrar({ command, sessionId, stateDir, home = os.homedir() }) {
   return { systemMessage: listos.map((r) => r.systemMessage).join('\n'), anotar: () => { for (const r of listos) r.anotar(); } };
 }
 
-const mismaRuta = (a, b) => path.resolve(String(a)).replace(/\\/g, '/').toLowerCase() === path.resolve(String(b)).replace(/\\/g, '/').toLowerCase();
+const mismaRuta = (a, b) => R.sameResolvedPath(a, b);
 
 function handle(event, opts = {}) {
   const tool = event && event.tool_name;

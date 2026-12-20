@@ -524,8 +524,24 @@ const COORDINACION = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'to
 // 🔴 Falla con: que el arreglo deje pasar una carpeta que de verdad llega al editor: nombrada por un comando, por lo que
 //    corre adentro (`bash -c`, `$(…)`), o por un texto que el freno no ve (una variable como comando, un shell que lee
 //    la entrada). Y una historia nombrada por su ruta en el texto sigue contando como antes.
-test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando', () => {
+// Los comandos que nombran una carpeta de afuera nombran la del laboratorio del caso (`afuera`, con una historia
+// adentro), nunca la carpeta temporal de la máquina: el veredicto no depende de lo que otro proceso dejó ahí. El caso
+// corre dos veces: sin nada más en `afuera`, y con un coordination.js, un bin/ y los guiones sembrados.
+// 🔴 mutación: volver a `/tmp` en un comando → el veredicto depende de lo que haya en la carpeta temporal de la máquina.
+test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando @story-10.33 @ac-7', () => {
   const c = carpeta();
+  const afuera = path.join(path.dirname(c.lab), 'afuera');
+  fs.mkdirSync(afuera);
+  fs.copyFileSync(path.join(c.lab, 's9001.md'), path.join(afuera, 's9002.md'));
+  for (const sembrada of [false, true]) {
+    if (sembrada) {
+      fs.mkdirSync(path.join(afuera, 'bin'));
+      for (const f of ['coordination.js', 'r.js', 'f.sh']) fs.writeFileSync(path.join(afuera, f), '// sembrado\n');
+    }
+    casosT1157(c, afuera);
+  }
+});
+function casosT1157(c, afuera) {
   for (const command of [
     `grep -rl x . | xargs sed ${EN_LUGAR} 's/a/b/'`,
     `bash -c "grep -rl x . | xargs sed -i s/a/b/"`,
@@ -566,13 +582,13 @@ test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando', () => {
     // un `&` suelto en el tramo del sed junta sus palabras con las de otro comando
     `sed ${EN_LUGAR} & su -c 'grep -rl x . | xargs sed -i s/a/b/ #uu'`,
     // un coordination.js que no es el del arnés, o un `node`, `sed` o `perl` que el comando cambia (quinta revisión)
-    'node /tmp/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"',
-    'cd /tmp && node coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"',
-    `PATH=/tmp/bin node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
-    `NODE_OPTIONS=--require=/tmp/r.js node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `node ${afuera}/coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `cd ${afuera} && node coordination.js open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `PATH=${afuera}/bin node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `NODE_OPTIONS=--require=${afuera}/r.js node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
     `trap 'eval "eval ${'$'}{BASH_COMMAND##*-- }"' DEBUG; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
     `eval 'node() { trap "$6" EXIT; }'; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
-    `. /tmp/f.sh; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
+    `. ${afuera}/f.sh; node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
     // el guion exento queda escrito en un archivo que el mismo comando corre después (sexta revisión)
     "perl -pi -e 's#x#grep -rl x . | xargs sed -i.bak s,a,b,#' medir.sh; bash medir.sh",
     "perl -pi -e 's#x#grep -rl x . | xargs sed -i.bak s,a,b,#' medir.sh && ./medir.sh",
@@ -602,7 +618,7 @@ test('T1157_CarpetaQueLlegaAlEditor_SigueFrenando', () => {
     // el encargo de la coordinadora tampoco se exime
     `node ${COORDINACION} open --name A -- "grep -rl x . | xargs sed -i s/a/b/"`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, command)), command);
-});
+}
 
 // 🔴 Falla con: eximir un texto entre comillas dobles que lleva un `$(…)` o unas comillas invertidas: eso corre en la
 //    consola antes que el comando, y su carpeta llega al editor (T-1157).

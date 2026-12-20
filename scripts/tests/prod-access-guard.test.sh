@@ -82,6 +82,13 @@ pasa(){ local etiqueta="$1" cmd="$2"; shift 2
   local rc; rc="$(corre "$cmd" "$@")"
   if [ "$rc" = 0 ]; then ok "$etiqueta"; else no "$etiqueta (rc=$rc, esperaba 0) — err: $(head -c 120 "$TMP/err")"; fi
 }
+# frena con el «no sé» de una forma sin leer (historia 10.32): el motivo nombra esa forma y el cartel dice cómo seguir.
+# $3 = la forma que tiene que nombrar
+nose(){ local etiqueta="$1" cmd="$2" forma="$3"; shift 3
+  local rc; rc="$(corre "$cmd" "$@")"
+  if [ "$rc" = 2 ] && grep -q "^Motivo: no sé: el comando usa una forma del shell que el freno no lee («${forma}»" "$TMP/err" && grep -q "partí el comando" "$TMP/err"; then ok "$etiqueta"
+  else no "$etiqueta (rc=$rc, esperaba 2 con «no sé» de la forma ${forma} y cómo seguir) — err: $(grep -m1 '^Motivo' "$TMP/err" | head -c 200)"; fi
+}
 
 if [ ! -f "$HOOK" ] || [ ! -f "$INDICE" ]; then
   no "el freno o el índice no existen todavía ($HOOK / $INDICE)"
@@ -1735,7 +1742,9 @@ frena "G1 EchoPipedToShellWithArgs_Blocks" "echo 'sqlcmd -S $PROD -Q x' | bash -
 frena "G1 EchoPipedToContainerShell_Blocks" "echo 'sqlcmd -S $PROD -Q x' | docker exec -i db bash"
 pasa  "G1 SudoLoginShellToLocal_Passes" "sudo -i bash -c 'sqlcmd -S localhost -Q x'"
 pasa  "G1 PythonArgvListToLocal_Passes" "python3 -c \"import subprocess; subprocess.run(['sqlcmd', '-S', 'localhost', '-Q', 'x'])\""
-pasa  "G1 InstallScriptPipedToShell_Passes" "curl -fsSL https://example.org/mssql-tools/install.sh | bash"
+# (10.32 A, costo conocido de la regla, decidido por la coordinadora) lo que le llega a bash por la entrada es una forma
+# sin leer (shell-c) y el nombre del cliente de base es una mención: «no sé». El freno de mano frena curl|bash igual
+nose  "G1 InstallScriptPipedToShell_NoSe" "curl -fsSL https://example.org/mssql-tools/install.sh | bash" "shell-c"
 pasa  "G1 PrintfFormatToLocal_Passes" "printf 'sqlcmd -S %s -Q x\n' localhost | bash"
 pasa  "G1 AssignmentNamedServerNotConnection_Passes" "SERVER=api.example.com npm start"
 pasa  "G1 SudoGrepConnectionText_Passes" "sudo -s grep -r \"sqlcmd -S $PROD\" /etc"
@@ -1862,7 +1871,9 @@ frena "G1 AwkOperandAssignment_Blocks" "echo | awk '{c | getline l; print l}' c=
 frena "G1 GlobGluedServerFlag_Blocks" "sqlcmd -S localhost -Q x -?$PROD"
 pasa  "G1 XargsGrepForClientName_Passes" "git ls-files | xargs grep -l sqlcmd"
 pasa  "G1 PositionalsWithoutSource_Passes" "sqlcmd -S localhost -Q \"\$1\"; sqlcmd -S localhost -i \"\$2\""
-pasa  "G1 TrapWithVariableOnly_Passes" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x"
+# (10.32 A, costo conocido) el trap con una variable corre un texto que no se ve (shell-c), con el cliente de base
+# nombrado: «no sé», aunque el servidor sea el local
+nose  "G1 TrapWithVariableOnly_NoSe" "trap \"\$LIMPIAR\" EXIT; sqlcmd -S localhost -Q x" "shell-c"
 pasa  "G1 PythonVariableSplitToStaging_Passes" "python3 -c \"import subprocess; cmd='sqlcmd -S $STAGING -Q x'; subprocess.run(cmd.split())\""
 # una función es una de las formas que el lector común no lee (FORMAS_SIN_LEER): con un cliente de base nombrado, el
 # freno ya no adivina qué servidor recibe y frena con «no sé», aunque acá sea el de la máquina. Costo medido y aceptado;

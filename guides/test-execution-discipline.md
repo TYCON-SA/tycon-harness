@@ -162,12 +162,16 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   prueba sin su renglón en `suites.json` o un guion sin la guarda del piso de Node frenan ya en el commit.
 
 - **Para guardar un camino corto, las pruebas de lo tocado.** `marker.js adhoc test -- node scripts/tools/test-changed.js
-  --lane` corre, de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado: todas,
-  sin presupuesto (suelen ser decenas, no cientos). Las que recorren el repo entero, o las que se eligen porque el cambio
-  toca cómo corren las pruebas, no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de `main`.
-  Sale 0 en verde; si ninguna suite nombra lo tocado, sale «no medido» y no guarda: falta la prueba de lo cambiado. El
-  costo: un rojo de una suite lejana aparece en el pedido (unos 30 minutos) y no antes. `--lane` no va con `--budget`
-  ni con `--pre-push`.
+  --lane` corre, de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado. Lo
+  tocado es lo que cambió desde lo último guardado, no la rama entera: de los archivos de la rama, los que cambiaron
+  desde lo último empujado o desde la última ejecución en verde, el más cercano de los dos (lo que trajo `main` no
+  cuenta). Una rama nueva, sin empujar ni verde, se prueba entera; si nada cambió desde lo guardado, sale verde sin
+  correr. El tope es de 30 suites: las tocadas corren siempre y, de las demás, las más cortas; lo que queda lo corre la
+  CI del pedido. Sumar un renglón a `suites.json` o a sus pesos no elige suites. Las que recorren el repo entero, o las
+  que se eligen porque el cambio toca cómo corren las pruebas, no van: las corre la CI de cada pedido, y la cola de
+  merge corre todas antes de `main`. Sale 0 en verde; si ninguna suite nombra lo tocado, sale «no medido» y no guarda:
+  falta la prueba de lo cambiado. El costo: un rojo de una suite lejana aparece en el pedido (unos 30 minutos) y no
+  antes. `--lane --all` corre la rama entera, sin tope. `--lane` no va con `--budget` ni con `--pre-push`.
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` suites a la vez, nunca menos de cuatro (o de núcleos menos dos en una máquina chica). La carga se mide

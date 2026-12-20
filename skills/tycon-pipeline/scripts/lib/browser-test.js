@@ -29,6 +29,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const OFFER_SHOWN = 'browser-test-offer-shown';
 const PREPARED = 'browser-test-prepared';
@@ -41,7 +43,7 @@ const PLAN_FILE = 'step-02-bmad-plan.md';
 const CLAVE_SEGURA = /^[\w.-]+$/;
 
 const huella = (txt) => crypto.createHash('sha256').update(String(txt).trim()).digest('hex').slice(0, 16);
-const mismaRuta = (a, b) => path.resolve(String(a)).replace(/\\/g, '/').toLowerCase() === path.resolve(String(b)).replace(/\\/g, '/').toLowerCase();
+const mismaRuta = (a, b) => R.sameResolvedPath(a, b);
 const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(String(p)); } };
 
 // Un renglón por párrafo: el ancho lo pone la terminal de la persona (con cortes fijos, en pantalla quedaba entrecortado).
@@ -68,7 +70,7 @@ function gates(stateDir) {
   const out = [];
   for (const l of txt.split('\n')) {
     if (!l.includes('"browser-test-')) continue;
-    try { out.push(JSON.parse(l)); } catch (_e) { /* renglón a medio escribir */ }
+    try { out.push(nativeRecord(JSON.parse(l))); } catch (_e) { /* renglón a medio escribir */ }
   }
   return out;
 }
@@ -145,7 +147,7 @@ function rutaDeLaStory(marker) {
 function leerMarcador(stateDir, sessionId) {
   let txt;
   try { txt = fs.readFileSync(path.join(stateDir, 'active', `${sessionId}.json`), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  return JSON.parse(txt);
+  return nativeRecord(JSON.parse(txt));
 }
 
 /** La última oferta mostrada para esa historia de ese repo, o null. */

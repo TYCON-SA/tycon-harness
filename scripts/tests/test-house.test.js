@@ -14,7 +14,8 @@
 //     una ruta, cuál es la casa de la cuenta ni qué carpetas del arnés se vigilan (CasaUnica_SinCopias);
 //   · `casaDePrueba()` da una casa que no ve la máquina: HOME y USERPROFILE nuevas, fuera de la casa de la cuenta; ni
 //     `TYCON_HOME`, ni `CODEX_HOME`, ni `CLAUDE_CONFIG_DIR`; una carpeta de repos vacía; una configuración global de git
-//     propia y ninguna del sistema ni de las variables; ninguna variable de git del repo padre (CasaDePrueba_NoVeLaMaquina);
+//     propia y ninguna del sistema ni de las variables; ninguna variable de git del repo padre; el PATH de quien corre,
+//     con el `mktemp` de la casa primero sólo en Mac (CasaDePrueba_NoVeLaMaquina);
 //   · una prueba NUEVA que cambia `HOME` a mano frena antes del commit: usa la casa (`casaDePrueba`, o los ayudantes de
 //     la carpeta personal: `fakeHomeEnv`, `conCarpetaPersonal`, `ponerCarpetaPersonal`, `fake_home_create`) o dice por
 //     qué no con un comentario `casa-de-prueba: <motivo>`. Las que ya existían están en una lista que sólo se achica;
@@ -91,7 +92,18 @@ test('CasaDePrueba_NoVeLaMaquina — HOME nueva, sin las casas mudadas, repos va
     assert.strictEqual(e.GIT_CONFIG_GLOBAL, c.gitconfig);
     assert.strictEqual(e.GIT_CONFIG_NOSYSTEM, '1');
     assert.strictEqual(e.TYCON_TEST_RUN, '1');
-    assert.strictEqual(e.PATH, process.env.PATH, 'lo demás sigue como estaba');
+    // El PATH sigue como estaba, salvo en Mac: ahí va primero la carpeta de la casa con el `mktemp` que mira TMPDIR, un
+    // enlace a mac-temp-file.sh (el de Mac sin plantilla escribe en la carpeta temporal de la persona). Una sola vez.
+    const deMac = path.join(c.dir, 'mac-bin');
+    if (process.platform === 'darwin') {
+      assert.strictEqual(e.PATH, [deMac, ...String(process.env.PATH).split(':').filter((d) => d && d !== deMac)].join(':'),
+        'en Mac, la carpeta del mktemp de la casa va primera y lo demás sigue como estaba');
+      assert.strictEqual(fs.realpathSync(path.join(deMac, 'mktemp')), fs.realpathSync(path.join(RAIZ, 'scripts', 'lib', 'mac-temp-file.sh')),
+        'el mktemp de la casa es mac-temp-file.sh');
+    } else {
+      assert.strictEqual(e.PATH, process.env.PATH, 'lo demás sigue como estaba');
+      assert.ok(!fs.existsSync(deMac), 'fuera de Mac la casa no lleva su propio mktemp');
+    }
     // git, de verdad: no ve la identidad ni los ganchos de la máquina, y tiene una identidad fija para commitear
     const leer = (clave) => spawnSync('git', ['config', '--get', clave], { cwd: c.dir, env: e, encoding: 'utf8' }).stdout.trim();
     assert.strictEqual(leer('core.hooksPath'), '', 'sin los ganchos de la máquina');

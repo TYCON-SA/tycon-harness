@@ -611,7 +611,8 @@ const LANZADA = 'plan-review-launch';
  * ¿La próxima vuelta de la revisión del plan de la historia de `marker` necesita la respuesta de una persona? `{ vueltas,
  * falta }`: las vueltas lanzadas de esa historia (por cualquier motivo y desde cualquier sesión, también las cortadas o
  * rechazadas), y `falta` si ya van `VUELTAS_SIN_PREGUNTAR` y, después de la última en el registro, no hay un «review» de
- * la persona para `destino` ni una vuelta extra de esa historia firmada por una persona. Sin el registro legible, falta.
+ * la persona para `destino` ni una vuelta extra de esa historia firmada por una persona para esta corrida (otra tanda de
+ * la misma historia tiene las suyas). Sin el registro legible, falta.
  */
 function cuartaVuelta({ estado, destino, marker }) {
   const problemas = [];
@@ -628,8 +629,9 @@ function cuartaVuelta({ estado, destino, marker }) {
   // la respuesta vale si la anotó la coordinadora para la sesión, o si la contestó una persona; la que la sesión se anotó
   // sola, no
   const deUnaPersona = (j) => String(j.quien || '').startsWith('coordinadora ') || VIAS_DE_PERSONA.includes(j.via);
+  const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, destino);
   const respondio = todos.slice(ultima + 1).some((j) => (j.name === 'review-answer' && j.kind === 'plan' && j.sesion === destino && j.choice === 'review' && deUnaPersona(j))
-    || (j.name === 'extra-round-signed' && j.status === 'ok' && String(j.story) === storyId && VIAS_DE_PERSONA.includes(j.via)));
+    || (j.name === 'extra-round-signed' && j.status === 'ok' && String(j.story) === storyId && sesiones.includes(j.destino) && VIAS_DE_PERSONA.includes(j.via)));
   return { vueltas, falta: !respondio };
 }
 

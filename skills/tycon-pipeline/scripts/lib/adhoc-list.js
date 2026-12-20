@@ -563,7 +563,6 @@ function negativaDelegada(clave, texto, { suspendida = null } = {}) {
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
 function riesgoDeLaLista(lista) {
-  const { riesgoDeArchivos } = require('./risk-paths.js');
   const porRepo = new Map();
   for (const f of lista) {
     const r = raizDe(f);
@@ -573,10 +572,21 @@ function riesgoDeLaLista(lista) {
   }
   for (const [repo, archivos] of porRepo) {
     let r;
-    try { r = riesgoDeArchivos(archivos, { repo }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
+    try { r = require('./risk-by-content.js').riesgoConElModo(archivos, { repo }, { repos: [repo], origen: 'carril', rutas: archivos }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
     if (r && r.value) return { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : archivos[0] };
   }
   return null;
+}
+
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js): por cada repo de la lista, pide aparte el juicio del modelo
+ * sobre lo preparado de sus archivos y vuelve en el acto. No cambia la decisión, que sigue siendo de la lista. Nunca tira.
+ */
+function sombraDelRiesgo(archivos) {
+  try {
+    const rbc = require('./risk-by-content.js');
+    for (const repo of reposDeLaLista(archivos)) rbc.pedirJuicio({ repo, origen: 'carril', rutas: archivos.filter((f) => raizDe(f) === repo) });
+  } catch (_) { /* sin sombra, la decisión no cambia */ }
 }
 
 /**
@@ -588,6 +598,7 @@ function riesgoDeLaLista(lista) {
  */
 function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  sombraDelRiesgo(archivos);
   const deLista = riesgoDeLaLista(archivos);
   // el arreglo de un rojo de CI: el freno de guardar no le pide revisores ni pase (lo sensible no entra en su lista), y lo
   // ya revisado del pedido no se le suma
@@ -1117,8 +1128,21 @@ function camposDeLaFirma({ existing, sinFirma, agregados = [], ahora }) {
   return { firmadaEn: ahora, ...(previas ? { ampliaciones: previas } : {}) };
 }
 
+/**
+ * ¿La carpeta de la lista de otra sesión sigue siendo `antes`? El guion la resuelve una vez para armar la lista; si
+ * después de la firma la misma pregunta da otra carpeta (la sesión se movió mientras el dueño miraba el cuadro), lo que
+ * abriría no es lo que se firmó. `{ ok: true }`, o `{ problema }`. Con `--repo`, o para la propia sesión, la carpeta no
+ * depende de otra sesión y no cambia (T-1629).
+ */
+function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = null, casa = os.homedir() } = {}) {
+  if ((repo !== null && repo !== undefined) || !forSession || forSession === sesion) return { ok: true };
+  const ahora = carpetaDeLaLista({ repo, forSession, sesion, cwd, casa });
+  if (ahora.carpeta && antes && path.resolve(ahora.carpeta) === path.resolve(antes)) return { ok: true };
+  return { problema: `la carpeta de la sesión ${forSession} cambió entre la firma y la corrida (se firmó con ${antes}; ahora ${ahora.carpeta || ahora.problema})` };
+}
+
 module.exports = {
-  ampliacionSinFirma, camposDeLaFirma,
+  ampliacionSinFirma, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,

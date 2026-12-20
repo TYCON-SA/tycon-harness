@@ -93,6 +93,15 @@ const nombre = (w) => path.posix.basename(String(w).replace(/\\/g, '/')).toLower
 const esOpcion = (w) => /^-/.test(w);
 
 let sp = null;
+// La regla de rutas del pipeline, si está: sin ella el evento queda como viene, como antes de usarla. Sólo la pieza
+// que falta lleva a eso; si no carga por otra cosa, decide el respaldo, como con una entrada ilegible.
+function nativeEvent(evento) {
+  let formas = null;
+  try { formas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativeEvent(evento) : evento;
+}
 const shell = () => sp || (sp = require('../lib/shell-parse.js'));
 
 /** Una palabra cruda del comando: su texto sin comillas y si depende de algo que sólo se sabe al correr. */
@@ -454,7 +463,7 @@ function main() {
   let payload = '';
   try { payload = fs.readFileSync(0, 'utf8'); } catch { return 0; }
   let evento;
-  try { evento = JSON.parse(payload || '{}'); } catch { evento = undefined; }
+  try { evento = nativeEvent(JSON.parse(payload || '{}')); } catch { evento = undefined; }
   // una entrada que no es un objeto (`null`, un número, una lista) tampoco se puede leer
   if (!evento || typeof evento !== 'object' || Array.isArray(evento)) {
     if (!respaldo(payload)) return 0;

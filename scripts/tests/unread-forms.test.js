@@ -18,6 +18,9 @@
  *   T23 — la comparación contra comandos reales lista el comando que pasa a frenar; sin corpus, «no medido»
  *   T27 — una asignación que puede no correr (`false && J=/tmp; bash $J/x.sh`) y algo protegido: producción y escrituras
  *         frenan con «no sé»; la segunda lectura que falla deja `formasSinLeer` en null; la copia del freno da lo mismo
+ *   y además: las zonas que no se pueden armar dejan las dos carpetas de la casa, y la falla se anota
+ *   y la pieza del «no sé» vacía, sin compilar o que tira: el freno de escrituras frena (y lo anota); la de los avisos
+ *   rota: el comando pasa y lo dice; sin dónde anotar, la falla sale a la salida de errores
  *
  * 🔴 Las mutaciones que más pesan: T1 (una forma que deja de detectarse), T8 (la regla frena sin mención) y T15 (un
  * lector roto que deja pasar).
@@ -31,7 +34,7 @@
 // tmp-de-la-maquina: «/tmp» aparece sólo como texto de comandos que el lector lee (y como su carpeta de trabajo de
 // juguete); nada se escribe ahí. Las carpetas de verdad de la prueba salen de os.tmpdir() con mkdtemp.
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -129,7 +132,10 @@ test('LeerComando_TextoEscritoEntero_NoEsFormaSinLeer @story-10.32 @ac-2', () =>
 // ── el freno de escrituras ────────────────────────────────────────────────────────────────────────────────────────
 const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const gate = require(GATE);
-const temporal = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// cada carpeta que arma la prueba se borra al terminar: una casa de prueba que queda en la carpeta temporal la frena
+const armadas = [];
+after(() => { for (const d of armadas) fs.rmSync(d, { recursive: true, force: true }); });
+const temporal = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); armadas.push(d); return d; };
 
 /** Una casa de prueba con su carpeta del estado y un árbol instalado de juguete; `freno(cmd)` da el cartel o ''. */
 function casaDePrueba() {
@@ -483,4 +489,95 @@ test('LeerComando_CopiaDelFrenoDeProduccion_DaLoMismo @story-10.32 @ac-23', () =
   for (const cmd of ['false && J=/tmp; bash $J/contra.sh; ls .tycon', 'cat x | { J=/tmp; }; $J/x.sh', 'false && J=/tmp; node $J/x.js', 'cd x && R=/a; cp f $R/y']) {
     assert.deepStrictEqual(copia.leerComando(cmd, { cwd: '/w', home: '/h' }), sp.leerComando(cmd, { cwd: '/w', home: '/h' }), cmd);
   }
+});
+
+// las zonas que no se pueden armar no dejan de mirarse: quedan la carpeta del estado de antes y la de la casa
+test('WriteGate_ZonasSinArmar_QuedanLasDeLaCasa @story-10.32 @ac-7', () => {
+  const { zonasProtegidas } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-unread-forms.js'));
+  const { legacyStateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'zonas-'));
+  try {
+    const fallas = [];
+    const opts = { get stateDir() { throw new Error('sin carpeta del estado'); } };
+    const zonas = zonasProtegidas(opts, { home: casa, alFallar: (e) => fallas.push(e.message) });
+    assert.deepStrictEqual(zonas, [legacyStateDir(casa), path.join(casa, '.tycon')], 'las dos de la casa');
+    assert.deepStrictEqual(fallas, ['sin carpeta del estado'], 'la falla se anota');
+  } finally { fs.rmSync(casa, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: la pieza del «no sé» vacía o sin compilar, o un «no sé» que tira, y el freno de escrituras que deja pasar
+// el comando por su red de fallas. Tiene que frenar (y nombrar la pieza, si es la que falta).
+test('WriteGate_PiezaDelNoSeRotaOQueTira_Frena @story-10.32 @ac-14', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'no-se-roto-'));
+  try {
+    const scripts = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(scripts, copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    for (const d of ['scripts/lib', 'scripts/setup']) fs.cpSync(path.join(ROOT, d), path.join(raiz, d), { recursive: true });
+    const pieza = path.join(copia, 'lib', 'bash-gate-unread-forms.js');
+    const sana = fs.readFileSync(pieza, 'utf8');
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'no-se-roto', cwd: raiz, tool_input: { command: 'ls' } });
+    const correr = () => spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', timeout: 60000, env: { ...process.env, ...fakeHomeEnv(raiz) } });
+    const entera = correr();
+    assert.equal(entera.status, 0, `con la pieza sana, un comando que no escribe pasa (${entera.stderr})`);
+    for (const roto of ['', 'module.exports = {']) {
+      fs.writeFileSync(pieza, roto);
+      const r = correr();
+      assert.equal(r.status, 2, `${JSON.stringify(roto)}: frena (${r.stderr})`);
+      assert.match(r.stderr, /bash-gate-unread-forms\.js/, `${JSON.stringify(roto)}: dice cuál`);
+    }
+    // un «no sé» que tira por dentro (las zonas que tiran y su anotación también): frena igual
+    fs.writeFileSync(pieza, sana.replace('function mencionaZona(', "function mencionaZona() { throw new Error('mención rota'); }\nfunction mencionaZonaSana("));
+    const r = correr();
+    assert.equal(r.status, 2, `un «no sé» que tira frena (${r.stderr})`);
+    assert.match(r.stderr, /el «no sé» del freno de escrituras falló/, 'y lo dice');
+    assert.match(registrosDeFallas(raiz), /FRENÓ POR FALLA: Error: mención rota/, 'y la falla queda en el registro del freno');
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+/** Los registros de fallas del freno (`hook-errors*.log`) que quedaron debajo de `raiz`, juntos. */
+function registrosDeFallas(raiz) {
+  const textos = [];
+  const buscar = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) buscar(p);
+      else if (/^hook-errors.*\.log$/.test(e.name)) textos.push(fs.readFileSync(p, 'utf8'));
+    }
+  };
+  buscar(raiz);
+  return textos.join('\n');
+}
+
+// 🔴 Falla con: la pieza de los avisos para la persona rota y el freno que frena el comando (los avisos no deciden), o
+// que lo deja pasar sin decir que no pudo armarlos.
+test('WriteGate_PiezaDeLosAvisosRota_PasaYLoDice @story-10.32 @ac-14', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'avisos-rotos-'));
+  try {
+    const copia = path.join(raiz, 'skills', 'tycon-pipeline', 'scripts');
+    fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts'), copia, { recursive: true, filter: (f) => !f.includes(`${path.sep}tests${path.sep}`) && !f.endsWith(`${path.sep}tests`) });
+    for (const d of ['scripts/lib', 'scripts/setup']) fs.cpSync(path.join(ROOT, d), path.join(raiz, d), { recursive: true });
+    fs.writeFileSync(path.join(copia, 'lib', 'bash-gate-notices.js'), '');
+    const entrada = JSON.stringify({ tool_name: 'Bash', session_id: 'avisos-rotos', cwd: raiz, tool_input: { command: 'ls' } });
+    const r = spawnSync(process.execPath, [path.join(copia, 'on-bash-write-gate.js')], { input: entrada, encoding: 'utf8', timeout: 60000, env: { ...process.env, ...fakeHomeEnv(raiz) } });
+    assert.equal(r.status, 0, `el comando pasa igual (${r.stderr})`);
+    assert.match(r.stderr, /no pude armar los avisos para mostrarlos/, 'y dice que no pudo armar los avisos');
+    assert.match(registrosDeFallas(raiz), /falla atrapada: TypeError/, 'y la falla queda en el registro del freno');
+  } finally {
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+// 🔴 Falla con: quien llama al «no sé» sin decirle dónde anotar una falla y la falla que se pierde callada.
+test('NoSe_SinDondeAnotar_LaFallaSaleALaSalidaDeErrores @story-10.32 @ac-14', () => {
+  const { noSe } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-unread-forms.js'));
+  const escrito = [];
+  const antes = process.stderr.write;
+  process.stderr.write = (t) => { escrito.push(String(t)); return true; };
+  try {
+    noSe({ tool_input: { command: 'ls' } }, { get stateDir() { throw new Error('sin carpeta del estado'); } });
+  } finally { process.stderr.write = antes; }
+  assert.match(escrito.join(''), /falla atrapada en el «no sé» del freno de escrituras: Error: sin carpeta del estado/);
 });

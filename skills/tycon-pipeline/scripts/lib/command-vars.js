@@ -136,32 +136,41 @@ function sinComillasPegadas(cmd, { zsh = false } = {}) {
   const s = String(cmd);
   const deLaPalabra = (ch) => ch !== undefined && !/[\s'"`;&|<>()]/.test(ch);
   const SIN_NADA_DEL_SHELL = /^[^\s'"`$\\;&|<>(){}*?[\]!#~]*$/;
+  const CORTA_LA_PALABRA = /[\s;&|<>()]/;
   let out = '';
+  // la palabra al final de `out`: si ya empezó y si empezó con `-` (una opción). Se lleva al agregar a `out`, letra por
+  // letra, para no recorrer `out` entero en cada comilla: así el costo crece con el largo del comando y no con su cuadrado
+  let enPalabra = false;
+  let deUnaOpcion = false;
+  const agregar = (t) => {
+    for (let m = 0; m < t.length; m++) {
+      if (CORTA_LA_PALABRA.test(t[m])) { enPalabra = false; deUnaOpcion = false; } else if (!enPalabra) { enPalabra = true; deUnaOpcion = t[m] === '-'; }
+    }
+    out += t;
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
+    if (ch === '\\') { agregar(ch + (s[i + 1] ?? '')); i++; continue; }
     if (ch === '$' && s[i + 1] === "'") {
       const j = cierreAnsiC(s, i);
-      if (j < 0) { out += s.slice(i); break; }
+      if (j < 0) { agregar(s.slice(i)); break; }
       const cadena = cadenaAnsiC(s.slice(i + 2, j));
       const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-      const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
       const valor = cadena && (zsh ? cadena.zsh : cadena.valor);
       // una sola y vacía queda como un argumento vacío: sacarla correría los que siguen
-      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { out += s.slice(i, j + 1); i = j; continue; }
-      out += valor;
+      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { agregar(s.slice(i, j + 1)); i = j; continue; }
+      agregar(valor);
       i = j;
       if (zsh && cadena.zshConNul) i = finDeLaPalabra(s, i, deLaPalabra);
       continue;
     }
-    if (ch !== "'" && ch !== '"') { out += ch; continue; }
+    if (ch !== "'" && ch !== '"') { agregar(ch); continue; }
     let j = i + 1;
     if (ch === "'") { while (j < s.length && s[j] !== "'") j++; } else { while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; }
-    if (j >= s.length) { out += s.slice(i); break; }
+    if (j >= s.length) { agregar(s.slice(i)); break; }
     const adentro = s.slice(i + 1, j);
     const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-    const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
-    out += pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1);
+    agregar(pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1));
     i = j;
   }
   return out;
@@ -875,7 +884,192 @@ function sinRedirecciones(sentencia) {
   return String(sentencia).replace(REDIRECCION_CON_DESTINO, ' ');
 }
 
+// ── El primer argumento de un `printf` armado por el shell (T-1818) ──────────────────────────────────────────────────
+// `V=-vD; printf "$V" /etc` asigna `D` igual que `printf -vD /etc`: el primer argumento sale de una expansión y puede
+// valer la opción `-v`. Las otras reglas vacían las comillas y no lo ven. Acá se lee el comando como el shell: las
+// comillas, las sustituciones anidadas (con sus propias comillas y blancos), las barras y las redirecciones (pegadas o
+// no). Si algo no cierra, no se sabe: frena.
+
+// Dónde termina lo que abre en `j - 1`: unas comillas dobles (`"`), unas invertidas (`` ` ``), una sustitución (`)`)
+// o unas llaves (`}`). -1 si no cierra.
+function finDe(t, j, cierre) {
+  let hondo = 0;
+  while (j < t.length) {
+    const c = t[j];
+    if (c === '\\') { j += 2; continue; }
+    if (cierre === '`') { if (c === '`') return j + 1; j++; continue; }
+    if (cierre === '"') {
+      if (c === '"') return j + 1;
+      if (c === '`') j = finDe(t, j + 1, '`');
+      else if (c === '$' && (t[j + 1] === '(' || t[j + 1] === '{')) j = finDe(t, j + 2, t[j + 1] === '(' ? ')' : '}');
+      else j++;
+      if (j < 0) return -1;
+      continue;
+    }
+    // `)` o `}`: con su anidamiento y las comillas de adentro
+    if (c === "'") { j = t.indexOf("'", j + 1); if (j < 0) return -1; j++; continue; }
+    if (c === '"') j = finDe(t, j + 1, '"');
+    else if (c === '`') j = finDe(t, j + 1, '`');
+    else if (c === '$' && t[j + 1] === '{' && cierre === ')') j = finDe(t, j + 2, '}');
+    else {
+      if (c === (cierre === ')' ? '(' : '{')) hondo++;
+      else if (c === cierre) { if (hondo === 0) return j + 1; hondo--; }
+      j++;
+    }
+    if (j < 0) return -1;
+  }
+  return -1;
+}
+
+// (con las de zsh que terminan en `|` o `&`: `>&|`, `>>|`, `&>|`, `>>&`, `>>&|`)
+const OPERADORES = '<<<|<<-|<<|<>|<&|>>&\\||>>&|>>\\||&>>\\||&>>|&>\\||&>|>&\\||>&|>>|>\\||<|>';
+const ANSI_C_EN_SU_LUGAR = /\$'(?:\\[\s\S]|[^'\\])*'/y;
+const OPERADOR_DE_REDIRECCION = new RegExp(`^(?:${OPERADORES})`);
+const ES_REDIRECCION = new RegExp(`^\\d*(?:${OPERADORES})$`);
+// El texto en comandos y cada comando en sus palabras crudas (con sus comillas), con cada redirección en una palabra
+// propia y su destino en la siguiente. null si unas comillas o una sustitución no cierran.
+function comandosCrudos(t) {
+  const comandos = [];
+  let pal = [];
+  let w = null;
+  const fin = () => { if (w !== null) { pal.push(w); w = null; } };
+  const corta = () => { fin(); if (pal.length) comandos.push(pal); pal = []; };
+  for (let i = 0; i < t.length;) {
+    const c = t[i];
+    let hasta = -1;
+    if (c === ' ' || c === '\t') { fin(); i++; continue; }
+    if (c === '\n' || c === ';' || c === '|' || (c === '&' && t[i + 1] !== '>')) { corta(); i++; continue; }
+    if (c === '#' && w === null) { const nl = t.indexOf('\n', i); i = nl < 0 ? t.length : nl; continue; }
+    if ((c === '<' || c === '>') && t[i + 1] === '(') hasta = finDe(t, i + 2, ')');
+    else if (c === '<' || c === '>' || c === '&') {
+      // `2>x`: los dígitos pegados delante son el número del archivo
+      const fd = w !== null && /^\d+$/.test(w) ? w : '';
+      if (fd) w = null; else fin();
+      const op = OPERADOR_DE_REDIRECCION.exec(t.slice(i, i + 4))[0];
+      pal.push(fd + op);
+      i += op.length;
+      continue;
+    } else if (c === "'") hasta = t.indexOf("'", i + 1) < 0 ? -1 : t.indexOf("'", i + 1) + 1;
+    else if (c === '"') hasta = finDe(t, i + 1, '"');
+    else if (c === '`') hasta = finDe(t, i + 1, '`');
+    else if (c === '$' && (t[i + 1] === '(' || t[i + 1] === '{')) hasta = finDe(t, i + 2, t[i + 1] === '(' ? ')' : '}');
+    else if (c === '$' && t[i + 1] === "'") { ANSI_C_EN_SU_LUGAR.lastIndex = i; const m = ANSI_C_EN_SU_LUGAR.exec(t); hasta = m ? i + m[0].length : -1; }
+    else if (c === '\\') hasta = Math.min(i + 2, t.length);
+    else hasta = i + 1;
+    if (hasta < 0) return null;
+    w = (w || '') + t.slice(i, hasta);
+    i = hasta;
+  }
+  corta();
+  return comandos;
+}
+
+// lo que va delante del nombre del comando sin serlo (con los de zsh: `noglob`, `nocorrect`, `-`, `repeat N`)
+const ANTES_DEL_COMANDO = new Set([...ENVOLTORIOS_DE_COMANDO, 'noglob', 'nocorrect', '-', 'coproc']);
+// una expansión simple entre comillas dobles: `$NOMBRE` o `${NOMBRE}`, que siempre da una sola palabra
+const EXPANSION_SIMPLE = /\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})/g;
+
+// una palabra hecha sólo de textos entre comillas dobles con expansiones simples adentro y de letras escritas afuera
+// (sin barras, comodines ni otras expansiones): siempre da una sola palabra, y lo que no es expansión vale su texto.
+// Un recorrido a mano, lineal: con una expresión, `"$A0$A0…` se puede partir de muchas formas (`$A0` o `$A` y `0`)
+const NOMBRE_EN_SU_LUGAR = /[A-Za-z_]\w*|\{[A-Za-z_]\w*\}/y;
+function esPalabraSimple(w) {
+  if (!w) return false;
+  for (let i = 0; i < w.length;) {
+    if (w[i] !== '"') {
+      if (!/[A-Za-z0-9_%.\/:@+,=-]/.test(w[i])) return false;
+      i++;
+      continue;
+    }
+    for (i++; ; i++) {
+      if (i >= w.length) return false;
+      const c = w[i];
+      if (c === '"') { i++; break; }
+      if (c === '`') return false;
+      if (c === '\\') { i++; continue; }
+      if (c !== '$') continue;
+      NOMBRE_EN_SU_LUGAR.lastIndex = i + 1;
+      const nombre = NOMBRE_EN_SU_LUGAR.exec(w);
+      if (!nombre) return false;
+      i += nombre[0].length;
+    }
+  }
+  return true;
+}
+
+// ¿La palabra cruda tiene una expansión? Fuera de las comillas simples, que valen su texto (`'kill -9 $$'`); un `$'…'`
+// sí cuenta (sus escapes arman el texto).
+function expandeAlgo(w) {
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i];
+    if (c === '\\') i++;
+    else if (c === '$' || c === '`') return true;
+    else if (c === "'") { i = w.indexOf("'", i + 1); if (i < 0) return true; } else if (c === '"') {
+      for (i++; i < w.length && w[i] !== '"'; i++) { if (w[i] === '\\') i++; else if (w[i] === '$' || w[i] === '`') return true; }
+    }
+  }
+  return false;
+}
+
+// ¿Puede esta palabra cruda, primer argumento de un `printf` con `otros` argumentos detrás, valer su opción `-v`?
+// Del lado seguro: sí, si tiene una expansión o empieza con una tilde, salvo que
+// - empiece con algo escrito que no es un guion (`"Hola $V"`, `%s$V`): la palabra no empieza con `-`;
+// - sea una palabra simple (ver esPalabraSimple) y el único argumento (`printf "$MSG"`): sin el formato detrás, el
+//   `printf` de bash y el de zsh no asignan;
+// - sea una palabra simple y lo de detrás de la última expansión no pueda cerrar un nombre (`"$MSG\n"`, `"$D"/x`:
+//   `D\n` y `D/x` no son nombres, el shell no asigna). Lo pegado a la expansión no puede ser un `:` ni un `[` (en zsh,
+//   `"$V:h"` y `"$V[1]"` la cambian);
+// - sea una tilde con una barra detrás (`~/x`, `~+/x`), sin expansiones, por lo mismo.
+function puedeSerMenosV(w, otros) {
+  if (!expandeAlgo(w) && !w.startsWith('~')) return false;
+  // lo primero escrito, afuera o al principio de unas comillas (`"[%s] $V"`, `'#!/bin/sh'"$V"`, `'x'"$V"`)
+  const [, comilla, primera] = /^(["']?)([\s\S]?)/.exec(w);
+  if (comilla === "'" ? !/['-]/.test(primera) : comilla === '"' ? !/["\-$`\\]/.test(primera) : /[A-Za-z0-9_%.\/:@+,=]/.test(primera)) return false;
+  if (/^~[\w+-]*\/[^$`]*$/.test(w)) return w.endsWith(']');
+  if (!esPalabraSimple(w)) return true;
+  if (otros === 0) return false;
+  const plano = w.replace(/\\[\s\S]/g, '%').replace(/"/g, '');
+  const ultima = [...plano.matchAll(EXPANSION_SIMPLE)].pop();
+  if (!ultima) return false;
+  const cola = plano.slice(ultima.index + ultima[0].length);
+  return !(cola && !/^[:[]/.test(cola) && /\W/.test(cola) && !cola.endsWith(']'));
+}
+
+function printfConPrimerArgumentoArmado(t) {
+  if (!/p\W*r\W*i\W*n\W*t\W*f/.test(t)) return false;
+  const comandos = comandosCrudos(t);
+  if (!comandos) return true;
+  const esAsignacion = (w) => /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(w);
+  // el nombre del comando, desde `i`: detrás de envoltorios, asignaciones y redirecciones. `\printf` y `p"r"intf` son
+  // `printf` para el shell
+  const comandoDesde = (pal, i) => {
+    let trasEnvoltorio = false;
+    while (i < pal.length) {
+      const w = pal[i];
+      if (ANTES_DEL_COMANDO.has(w)) { trasEnvoltorio = true; i++; } else if (w === 'repeat' || ES_REDIRECCION.test(w)) i += 2;
+      else if (esAsignacion(w) || (trasEnvoltorio && /^-/.test(w))) i++;
+      else break;
+    }
+    return i < pal.length && pal[i].replace(/["'\\]/g, '') === 'printf' ? i : -1;
+  };
+  for (const pal of comandos) {
+    // el comando de la sentencia, y el que sigue a lo que cierra una condición o una lista (las formas cortas de zsh:
+    // `for x (a) builtin printf …`, `if [[ … ]] printf …`)
+    const desde = [0];
+    for (let j = 0; j < pal.length; j++) if (/(?:\)|\]\]|\})$/.test(pal[j])) desde.push(j + 1);
+    for (const inicio of desde) {
+      const j = comandoDesde(pal, inicio);
+      if (j < 0) continue;
+      const args = [];
+      for (let k = j + 1; k < pal.length; k++) { if (ES_REDIRECCION.test(pal[k])) k++; else args.push(pal[k]); }
+      if (args.length && puedeSerMenosV(args[0], args.length - 1)) return true;
+    }
+  }
+  return false;
+}
+
 function juzgarArmado(t) {
+  if (printfConPrimerArgumentoArmado(t)) return true;
   if (!/[$`{\\'"<>?*[]/.test(t)) return false;
   // fuera de las comillas (vaciadas) y con cada `$(…)`, `${…}` o `` `…` `` en una sola palabra: `X=$(echo a b) cmd`
   // sigue siendo una asignación y su comando
@@ -967,6 +1161,11 @@ function subindiceQueAsigna(s) {
   return false;
 }
 
+// una palabra escrita tal cual, sin comillas ni barras ya: sin expansiones, llaves, comodines ni tilde, que no empieza
+// con un guion ni tiene un valor que empieza con guion detrás de un `=`. El shell la pasa como está: un `-v` en el medio
+// no la vuelve la opción de `printf`. La asignación con un valor así (`V=-vD`) sigue contando: llega a un `printf "$V"`
+const PALABRA_TAL_CUAL = /^(?![^=]*=-)[A-Za-z0-9_./:@%+][A-Za-z0-9_./:@%+=-]*$/;
+
 /**
  * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
  * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
@@ -991,10 +1190,13 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
   // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
   // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
-  // lado seguro (en dos búsquedas lineales)
+  // lado seguro (en búsquedas lineales). No cuenta el `-v` adentro de una palabra escrita tal cual que no empieza con un
+  // guion (`/tmp/t85-vAdY/x`, `mi-venv`): esa palabra vale su texto, y no es una opción. Sí cuenta en cualquier palabra
+  // con una expansión, llaves, comodines o un `$'…'` (`$X-vD`, `{a,-vD}`, `$'-vD'`), que pueden dejar el `-v` al principio
   const sinComillasNiBarras = /p\W*r\W*i\W*n\W*t\W*f/.test(s) ? s.replace(/["'\\]/g, '') : '';
   const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
-  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
+  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)
+    && sinComillasNiBarras.slice(conPrintf).split(/[\s;&|()<>]+/).some((w) => w.includes('-v') && !PALABRA_TAL_CUAL.test(w))) return true;
   // las formas armadas de `printf -v` (T-1359): el nombre o la opción los arma el shell y el lector no los ve. Con los
   // escapes de `$'…'` decodificados (`$'\x2dvD'`, `$'\x70rintf'`), las llaves con su primera alternativa (`-{v,}D`,
   // `pri{n,}tf`) y sin las expansiones (`pr$()intf`, `-$x`, `pr${x}intf`): un `printf` con un `-v` después, o con un `$`

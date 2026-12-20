@@ -13,6 +13,7 @@
  *   T9  Tolerate_OldLines_Green — los `|| true` de antes no cuentan: sólo los renglones que cambian
  *   T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, termina en menos de 3 s
  *   T5  Shell_Bash32Parse_NotOtherBash — `bash -n` con un bash 3.2 de verdad: otro intérprete no mide nunca en verde
+ *   T5b Shell_Bash32_MismaHuellaDeOtraFuente — la imagen bajada de un respaldo se usa sólo con la misma huella (T-1782)
  *   (T17 vive en public-ci.test.sh)
  *
  * 🔴 Falla con: un aviso nuevo que pasa, uno viejo que frena, una forma de bash 4 que pasa, un `|| true` nuevo sin
@@ -33,6 +34,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
+// bash 3.2 por su huella (public-ci.sh): su copia de public.ecr.aws
+const BASH32_ECR = 'public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643';
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'shell-check.js');
 const PINNED = fs.readFileSync(path.join(ROOT, 'build', 'shellcheck', 'version'), 'utf8').trim();
 const lib = () => require(SCRIPT);
@@ -194,12 +197,20 @@ test('@story-10.13 @ac-4 T5 Shell_Bash32Parse_NotOtherBash — un intérprete qu
   // en Linux (la CI) /bin/bash no es 3.2: ahí lee la imagen de bash 3.2 que baja el workflow, la misma que usa el paso
   // shell de public-ci.sh (de ahí se toma, para que sea una sola)
   const v = spawnSync('/bin/bash', ['-c', 'echo $BASH_VERSION'], { encoding: 'utf8' }).stdout || '';
-  const img = (/parse --docker "([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8')) || [])[1];
+  // bash 3.2 de su copia en public.ecr.aws, tal cual y nada más (T-1706)
+  const imgs = [...new Set(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'public-ci.sh'), 'utf8').match(/[\w./-]*bash:3\.2@sha256:[0-9a-f]+/g) || [])];
   // la imagen es del repo, no de la máquina: si public-ci.sh cambió de forma y no se encuentra, es un rojo, no un pendiente
-  assert.ok(img && img.startsWith('bash:3.2@sha256:'), 'no encontré en public-ci.sh la imagen de bash 3.2 (parse --docker "bash:3.2@sha256:…")');
+  assert.deepEqual(imgs, [BASH32_ECR], `public-ci.sh nombra bash 3.2 así: ${imgs.join(', ') || 'de ninguna forma'}`);
   let how = null;
   if (/^3\.2\./.test(v)) how = ['--bash', '/bin/bash'];
-  else if (img && spawnSync('docker', ['image', 'inspect', img], { encoding: 'utf8' }).status === 0) how = ['--docker', img];
+  else {
+    // la que esté bajada, con su nombre o con su huella desde otra fuente (el respaldo del workflow, T-1782: parse la
+    // encuentra igual); con el servicio de docker colgado, ninguna (el tope corta la pregunta)
+    const porHuella = (img) => (spawnSync('docker', ['images', '--digests', '--format', '{{.Repository}}@{{.Digest}}'], { encoding: 'utf8', timeout: 20000 }).stdout || '')
+      .split('\n').some((l) => !l.startsWith('<none>@') && l.trim().endsWith(img.slice(img.indexOf('@'))));
+    const bajada = imgs.find((img) => spawnSync('docker', ['image', 'inspect', img], { encoding: 'utf8', timeout: 20000 }).status === 0 || porHuella(img));
+    if (bajada) how = ['--docker', bajada];
+  }
   if (!how) { skipped++; t.todo('no medido: sin bash 3.2 en /bin/bash ni la imagen de bash 3.2'); return; }
   assert.equal(run(['parse', ...how, '--root', d], { cwd: d }).code, 0);
   put(d, 'scripts/lib/roto.sh', '#!/usr/bin/env bash\nif true; then\n'); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'roto');
@@ -212,8 +223,9 @@ test('@story-10.13 @ac-5 T6 Shell_NoShellcheck_NotReviewed — sin shellcheck, u
   // el shellcheck que instala la CI es el de build/shellcheck/version: con otro, la CI deja estos casos pendientes y el
   // paso shell no mide. Esto corre en cualquier máquina, con o sin shellcheck
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
-  const tags = [...ci.matchAll(/koalaman\/shellcheck:v([0-9][^@\s]*)@sha256:/g)].map((m) => m[1]);
-  assert.ok(tags.length > 0, 'ci.yml no instala koalaman/shellcheck con su versión y su huella');
+  const tags = [...ci.matchAll(/koalaman\/shellcheck\/releases\/download\/v([0-9][^/\s]*)\/shellcheck-v\1\.linux\.x86_64\.tar\.xz/g)].map((m) => m[1]);
+  assert.ok(tags.length > 0, 'ci.yml no instala shellcheck desde su publicación con su versión');
+  assert.match(ci, /echo "[0-9a-f]{64}  \$\{RUNNER_TEMP\}\/shellcheck\.tar\.xz" \| sha256sum -c -/, 'ci.yml no comprueba la suma fija del binario de shellcheck');
   assert.deepEqual([...new Set(tags)], [PINNED], `ci.yml instala shellcheck ${tags.join(', ')} y build/shellcheck/version dice ${PINNED}`);
   const d = toyRepo(t);
   stage(d, 'scripts/lib/nuevo.sh', '#!/usr/bin/env bash\necho hola\n');
@@ -324,6 +336,37 @@ test('@story-10.13 @ac-5 T6c Shell_HungProcess_NotMeasured — un proceso que no
   notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', deaf) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
   notMeasuredInTime(staged, { cwd: d, bin: fakeBin(t, 'shellcheck', `if [ "$1" = --version ]; then echo "version: ${PINNED}"; exit 0; fi\n${deaf}`) }, /shellcheck pasó su tope de \d+ s/, HUNG_OTHER);
   notMeasuredInTime(['parse', '--bash', fakeBin(t, 'bash', deaf), '--root', d], { cwd: d }, /bash pasó su tope de \d+ s/, HUNG_OTHER);
+});
+
+// T-1782: cuando public.ecr.aws niega, el workflow baja la misma huella de otra fuente, y la imagen queda con otro nombre.
+// parse la usa sólo si la huella es la misma; con otra, o sin ninguna, es «no medido», nunca verde
+test('@story-10.33 T5b Shell_Bash32_MismaHuellaDeOtraFuente — la imagen de un respaldo con la misma huella se usa; con otra, no medido', { skip: NO_FAKES }, (t) => {
+  const d = toyRepo(t, { files: { 'scripts/lib/a.sh': '#!/usr/bin/env bash\necho a\n' } });
+  const huella = BASH32_ECR.slice(BASH32_ECR.indexOf('@') + 1);
+  const log = path.join(tmp(t, 'docker-log-'), 'run.txt');
+  const conDocker = (listado) => {
+    const f = fakeBin(t, 'docker', [
+      'case "$1" in',
+      '  image) exit 1 ;;',
+      `  images) printf '%s\\n' ${listado.map((l) => `'${l}'`).join(' ')}; exit 0 ;;`,
+      `  run) printf '%s\\n' "$@" > '${log}'`,
+      '    for a in "$@"; do case "$a" in mirror.gcr.io/*) echo "bash 3.2.57(1)-release"; exit 0 ;; esac; done',
+      '    echo "Unable to find image" >&2; exit 125 ;;',
+      'esac',
+      'exit 1',
+      '',
+    ].join('\n'));
+    return { PATH: `${path.dirname(f)}${path.delimiter}${process.env.PATH}` };
+  };
+  const ok = run(['parse', '--docker', BASH32_ECR, '--root', d], { cwd: d, env: conDocker(['<none>@<none>', `mirror.gcr.io/library/bash@${huella}`]) });
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /bash 3\.2 de mirror\.gcr\.io\/library\/bash@sha256:[0-9a-f]{64}: la misma huella/);
+  assert.ok(fs.readFileSync(log, 'utf8').split('\n').includes(`mirror.gcr.io/library/bash@${huella}`), 'docker run no usó la imagen del respaldo');
+  // otra huella con el mismo nombre de imagen: no es la misma imagen
+  const otra = run(['parse', '--docker', BASH32_ECR, '--root', d], { cwd: d, env: conDocker([`mirror.gcr.io/library/bash@sha256:${'0'.repeat(64)}`]) });
+  assert.equal(otra.code, 3, otra.out);
+  assert.match(otra.out, /no medido/);
+  assert.ok(fs.readFileSync(log, 'utf8').split('\n').includes(BASH32_ECR), 'con otra huella tenía que pedir la imagen tal cual');
 });
 
 test('@story-10.13 @ac-16 T16 PreCommit_Shell_QuietAndFast — sin .sh calla; con diez, menos de 3 s', (t) => {

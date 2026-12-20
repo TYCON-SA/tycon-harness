@@ -211,6 +211,7 @@
 /scripts/lib/lint-story-frontmatter.js @TYCON-SA/harness-owners
 /scripts/lib/live-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/loose-logs.js @TYCON-SA/harness-owners
+/scripts/lib/mac-temp-file.sh @TYCON-SA/harness-owners
 /scripts/lib/machine-id.js @TYCON-SA/harness-owners
 /scripts/lib/maintainers-sync.js @TYCON-SA/harness-owners
 /scripts/lib/manifest-engram.js @TYCON-SA/harness-owners
@@ -268,6 +269,7 @@
 /scripts/lib/repo-proposal.js @TYCON-SA/harness-owners
 /scripts/lib/repos-root.js @TYCON-SA/harness-owners
 /scripts/lib/result-travel.js @TYCON-SA/harness-owners
+/scripts/lib/resumed-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/retro-coverage.js @TYCON-SA/harness-owners
 /scripts/lib/review-load.js @TYCON-SA/harness-owners
 /scripts/lib/rules-catalog-count.js @TYCON-SA/harness-owners
@@ -333,6 +335,7 @@
 /scripts/metrics/heartbeat-rounds.js @TYCON-SA/harness-owners
 /scripts/metrics/mailbox-key-check.js @TYCON-SA/harness-owners
 /scripts/metrics/owner-cost.js @TYCON-SA/harness-owners
+/scripts/metrics/quality-on-touch.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-heartbeat.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-sweep.js @TYCON-SA/harness-owners
 /scripts/metrics/reviewers-cost.js @TYCON-SA/harness-owners
@@ -537,6 +540,7 @@
 /skills/tycon-pipeline/scripts/lib/adhoc-foreign-save.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-list.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adhoc-screen.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/adhoc-take.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-skip.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/adversarial-verdict.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/advisor-ledger.js @TYCON-SA/harness-owners
@@ -571,6 +575,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-merge-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-no-repo.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-notices.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-once.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-origin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-records.js @TYCON-SA/harness-owners
@@ -582,6 +587,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-stdin.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-targets.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-text-args.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-unread-forms.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-unresolved.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-words.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-zones.js @TYCON-SA/harness-owners
@@ -732,6 +738,7 @@
 /skills/tycon-pipeline/scripts/lib/reviewed-diff.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/reviewer-notes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/reviewer-rules.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/risk-by-content.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-paths.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-score.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/round-seen.js @TYCON-SA/harness-owners
@@ -800,6 +807,7 @@
 /skills/tycon-pipeline/scripts/lib/waiver-display.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/waiver-merge-union.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/window-args.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/work-id.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/zero-tests.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/marker.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/mockup.js @TYCON-SA/harness-owners
@@ -832,6 +840,7 @@
 /skills/tycon-pipeline/scripts/pipeline.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/plan-change-judge.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/qa-guide.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/risk-judge.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/runtime-matrix.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/same-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/smoke-run.sh @TYCON-SA/harness-owners

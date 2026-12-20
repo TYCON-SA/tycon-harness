@@ -63,7 +63,7 @@ let t0 = Date.now();
 // `seVencio`: alguna capa vio el reloj vencido, aunque después siguió con una lectura gruesa. Al dejar pasar se mira
 // (`antesDePasar`): con el reloj vencido y algo protegido mencionado, el freno no decidió, y frena.
 let seVencio = false;
-const vencido = () => { const v = costura('TYCON_PROD_GUARD_TEST_CLOCK') === 'expired' || Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
+const vencido = () => { const v = Date.now() - t0 > RELOJ_MS; if (v) seVencio = true; return v; };
 // `seRindio`: la lectura de las escrituras agotó su presupuesto de expansiones y siguió con una lectura gruesa, que sólo
 // frena lo que cae en una carpeta protegida o es un comodín. Con `rm -rf .tycon` detrás de `a{0..3000}` y mil palabras,
 // eso dejaba pasar. Es el motivo, para el cartel; al dejar pasar cuenta igual que el reloj vencido (`antesDePasar`).
@@ -937,12 +937,10 @@ function noSePorFormaSinLeer(cmd) {
   const protegido = mencionaProtegido(cmd) || carpetaProtegida(carpetaDelComando, cmd);
   if (!protegido) return;
   const mencion = protegido.length > 80 ? `${protegido.slice(0, 77)}…` : protegido;
-  const dePrueba = costura('TYCON_PROD_GUARD_TEST_READER');
   let formas;
   try {
-    if (dePrueba === 'throws') throw new Error('el lector tiró');
     const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
-    if (dePrueba === 'no-list' || !Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector de comandos no trae la lista de formas sin leer');
+    if (!Array.isArray(sp.FORMAS_SIN_LEER) || typeof sp.leerComando !== 'function') throw new Error('el lector de comandos no trae la lista de formas sin leer');
     // sin carpeta del comando, la del proceso (`undefined`): con `null` el lector compara los nombres tal como están escritos
     formas = sp.leerComando(cmd, { cwd: carpetaDelComando || undefined, home: process.env.HOME }).formasSinLeer;
     if (!Array.isArray(formas)) throw new Error('el lector de comandos no dijo qué formas no lee');

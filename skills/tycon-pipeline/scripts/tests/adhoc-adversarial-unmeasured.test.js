@@ -737,3 +737,31 @@ test('T17 Carril_VariosRepos_PreguntarNoSaltea (T-1610) — manda el que corre, 
   assert.equal(todos.salteado, true);
   assert.equal(todos.result.repo, '/a');
 });
+
+// 🔴 Falla con: el salteo del pase de un carril tomado por otra sesión se nombraba por la que lo lleva, no por la que
+// lo abrió: la constancia del pase cambiaba de nombre en cada retomada (@story-10.34 T12)
+test('Salteo_CaminoCortoTomado_SeNombraPorLaQueLoAbrio (@story-10.34)', () => {
+  const home = tmp('adhoc-home-');
+  const dir = repo();
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://example.invalid/org/tycon-harness.git'], { windowsHide: true });
+  const archivo = path.join(dir, 'scripts', 'lib', 'plan-review.js');
+  fs.writeFileSync(archivo, 'module.exports = 3;\n');
+  const abrio = 'abrio1034-viejo';
+  const lleva = 'lleva1034-nueva';
+  const state = conCarril(home, abrio, archivo);
+  // la toma: el carril pasa a la nueva, con la firma de la que lo abrió
+  fs.writeFileSync(path.join(state, 'adhoc', `${lleva}.json`), JSON.stringify({ ...carrilDe(state, abrio), adoptedFrom: abrio, adoptedAt: new Date().toISOString() }));
+  fs.unlinkSync(path.join(state, 'adhoc', `${abrio}.json`));
+  // el portón del carril dice que el pase no corre (modo suspendido): el salteo queda anotado sin firma
+  const S = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'suspension.js'));
+  const hoy = new Date();
+  const manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
+  const hasta = `${manana.getFullYear()}-${String(manana.getMonth() + 1).padStart(2, '0')}-${String(manana.getDate()).padStart(2, '0')}`;
+  const llave = S.rutaDeLaLlave(home);
+  fs.mkdirSync(path.dirname(llave), { recursive: true });
+  fs.writeFileSync(llave, JSON.stringify({ until: hasta, repos: ['tycon-harness'] }));
+  const r = spawnSync(process.execPath, [MARKER, 'mark-adversarial-skipped', '--adhoc', '--reason', 'el portón dice que no corre'], { cwd: dir, env: entornoDe(home, lleva), encoding: 'utf8', input: '', windowsHide: true });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const salteos = fs.readFileSync(path.join(state, 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((g) => g.name === 'adversarial-skip-adhoc');
+  assert.deepEqual(salteos.map((g) => g.story), [`camino-corto-${abrio.slice(0, 8)}`]);
+});

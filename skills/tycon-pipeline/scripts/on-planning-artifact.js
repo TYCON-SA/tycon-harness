@@ -25,6 +25,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const R = require('./lib/path-resolver.js');
+const { nativePath, slashPath } = require('./lib/path-resolver.js');
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 // Tipos de artefacto que la Regla 12.1 cubre (heurística por nombre/contenido).
@@ -270,7 +272,7 @@ function huellaDeBmad(texto) {
  * un enlace roto ahí no llega, porque escribir a través de uno frena antes (`enlaceRoto`).
  */
 function canonica(p) {
-  const s = String(p);
+  const s = nativePath(String(p));
   const abs = path.isAbsolute(s) ? s : `${process.cwd()}${path.sep}${s}`;
   const raizDelDisco = path.parse(abs).root;
   let actual = raizDelDisco;
@@ -299,10 +301,10 @@ function pasaPorEnlace(p) {
   const abs = path.resolve(String(p));
   const raiz = raizDelRepo(abs);
   if (!raiz) return false;
-  const rel = path.relative(raiz, abs);
-  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+  const rel = R.relativeInside(raiz, abs);
+  if (!rel) return false;
   let actual = raiz;
-  for (const tramo of rel.split(path.sep)) {
+  for (const tramo of rel.split('/')) {
     actual = path.join(actual, tramo);
     let st;
     try { st = fs.lstatSync(actual); } catch (_e) { return false; }
@@ -349,8 +351,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   const raiz = raizCruda && canonica(raizCruda);
   if (!raiz) return 'no encuentro la raíz del repo del PRD: sin ella no puedo leer el informe de validación';
   const informe = path.resolve(raiz, cab.validacion);
-  const rel = path.relative(raiz, informe);
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return `validacion: ${cab.validacion} sale del repo: el informe tiene que estar adentro`;
+  if (!R.isInside(informe, raiz)) return `validacion: ${cab.validacion} sale del repo: el informe tiene que estar adentro`;
   // el mismo archivo aunque se lo nombre con otras mayúsculas (un disco que no las distingue): se compara el archivo
   const mismoArchivo = (a, b) => { try { const x = fs.statSync(a); const y = fs.statSync(b); return x.ino === y.ino && x.dev === y.dev; } catch (_e) { return false; } };
   if (pasaPorEnlace(informe)) return `validacion: ${cab.validacion} pasa por un enlace: ${SIN_ENLACES}`;
@@ -378,15 +379,14 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     // vale como el nombre que tenía este PRD antes de mudarse: desde `specs/` (`planning-artifacts/…`) o en la carpeta de
     // salida de BMAD 6 (`_bmad-output/planning-artifacts/…`). Un `..` no se acepta: el texto lo acorta de una forma y el
     // disco, por un enlace, de otra
-    const destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\{project-root\}\//, '');
+    const destino = slashPath(inf.validationTarget).replace(/^\{project-root\}\//, '');
     if (destino.split('/').includes('..')) return `el informe ${cab.validacion} nombra su PRD con «..» (validationTarget: ${inf.validationTarget}): escribí la ruta sin «..», desde la raíz del repo`;
     const otraMaquina = `el informe ${cab.validacion} nombra su PRD con una ruta absoluta que no cae en este repo (validationTarget: ${inf.validationTarget}): si es la ruta de otra máquina, escribila desde la raíz del repo`;
     if (/^[A-Za-z]:\//.test(destino) && process.platform !== 'win32') return otraMaquina;
     const prdCanon = canonica(filePath);
     let candidatos;
     if (path.isAbsolute(destino)) {
-      const rel = path.relative(canonica(raiz), canonica(destino));
-      if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return otraMaquina;
+      if (!R.isInside(canonica(destino), canonica(raiz))) return otraMaquina;
       candidatos = [destino];
     } else {
       const desdeLaRaiz = path.join(raiz, destino);
@@ -449,9 +449,9 @@ function salidaDe(raiz) {
       const m = /^\s*output_folder\s*=\s*(["'])([^"']*)\1\s*(#.*)?$/.exec(linea);
       const valor = m && seccion === 'core' ? m[2].replace(/\{project-root\}\/?/g, '') : null;
       if (valor === null || /[{}]/.test(valor)) { problema = `no sé leer \`output_folder\` en _bmad/${capa.split(path.sep).join('/')} («${linea.trim()}»): miro también _bmad-output`; continue; }
-      const rel = path.relative(raiz, path.resolve(raiz, valor || '.'));
-      if (rel.startsWith('..') || path.isAbsolute(rel)) { problema = `\`output_folder\` de _bmad/${capa.split(path.sep).join('/')} sale del repo (${valor}): esa carpeta no la miro`; continue; }
-      carpeta = rel.split(path.sep).join('/') || '.';
+      const rel = R.relativeInside(raiz, path.resolve(raiz, valor || '.'));
+      if (rel === null) { problema = `\`output_folder\` de _bmad/${capa.split(path.sep).join('/')} sale del repo (${valor}): esa carpeta no la miro`; continue; }
+      carpeta = rel || '.';
     }
   }
   return { carpetas: problema ? [...new Set([carpeta, '_bmad-output'])] : [carpeta], problema };
@@ -478,11 +478,11 @@ function zonaDe(filePath) {
     const raizCruda = raizDelRepo(filePath);
     const raiz = raizCruda && canonica(raizCruda);
     if (!raiz || !fs.existsSync(path.join(raiz, '_bmad', 'config.toml'))) return null;
-    const rel = path.relative(raiz, canonica(filePath)).split(path.sep).join('/');
+    const rel = R.relativeInside(raiz, canonica(filePath)) || '';
     const s = salidaDe(raiz);
     // la carpeta de la configuración, también resuelta como el disco (sus mayúsculas reales)
-    const enDisco = (c) => (c === '.' ? '.' : path.relative(raiz, canonica(path.join(raiz, c))).split(path.sep).join('/'));
-    const salida = s.carpetas.map(enDisco).find((c) => c === '.' || rel.startsWith(`${c}/`));
+    const enDisco = (c) => (c === '.' ? '.' : R.relativeInside(raiz, canonica(path.join(raiz, c))));
+    const salida = s.carpetas.map(enDisco).find((c) => c === '.' || (c && R.isInside(rel, c)));
     if (!salida) return null;
     dentro = salida === '.' ? rel : rel.slice(salida.length + 1);
     aviso = s.problema;
@@ -517,11 +517,11 @@ function handle(event) {
     // el parche sigue en el evento: el informe de validación puede llegar en el mismo parche
     event = { ...event, tool_name: 'Write', tool_input: { file_path: ti.file_path, content: texto, command: ti.command, patch: ti.patch, input: ti.input, moved_from: origen } };
   }
-  const crudo = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
+  const crudo = slashPath(event.tool_input?.file_path);
   const roto = crudo && enlaceRoto(crudo);
   if (roto) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo.split('/').pop()} pasa por un enlace roto (${roto}): a través de uno, el disco crea el archivo donde apunta. Escribí el archivo real.` };
   // la ruta del documento, resuelta como el disco: así se decide si es planificación y se compara con el informe
-  const filePath = /\.md$/i.test(crudo) ? canonica(crudo).split(path.sep).join('/') : crudo;
+  const filePath = /\.md$/i.test(crudo) ? slashPath(canonica(crudo)) : crudo;
   const zonaCruda = zonaDe(path.posix.normalize(crudo));
   if (crudo.split('/').includes('..') && (zonaCruda || zonaDe(filePath))) {
     return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): la ruta de ${crudo.split('/').pop()} trae «..»: por un enlace, el disco puede llevarla a otro lugar que el texto. Escribí la ruta del documento sin «..».` };
