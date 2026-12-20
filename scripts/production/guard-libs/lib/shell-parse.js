@@ -1980,7 +1980,13 @@ function applyAssignments(ctx, parsed, opts) {
       continue;
     }
     const valores = patrones(expandWord(a.raw, ctx, { assignment: true }));
-    if (a.element) { sumar(ctx.arrays, a.name, valores); continue; }
+    // un elemento (`J[0]=x`) siempre suma a los otros del arreglo, como hasta ahora; sólo pide la segunda lectura si
+    // corre aparte
+    if (a.element) {
+      if (opts && opts.apart) sumar(ctx.arrays, a.name, valores);
+      else ctx.arrays[a.name] = [...new Set([...[].concat(ctx.arrays[a.name] || []), ...valores])];
+      continue;
+    }
     if (a.op === '+=') {
       const prev = ctx.vars[a.name] ? [].concat(ctx.vars[a.name]) : [DESCONOCIDO];
       assign(ctx.vars, a.name, prev.flatMap((p) => valores.map((v) => p + v)));
@@ -2005,39 +2011,54 @@ function applyAssignments(ctx, parsed, opts) {
 }
 
 const APART = ['|', '|&', '&'];
-// ¿El segmento es sólo redirecciones (`> l`, `2>&1`)? El partidor lo deja aparte después de un grupo que se cierra. Se
-// mira palabra por palabra: el destino va pegado al operador o en la palabra que sigue
-function onlyRedirections(texto) {
-  const w = String(texto).trim().split(/\s+/);
-  if (!w[0]) return false;
-  for (let i = 0; i < w.length; i++) {
-    const m = /^\d*(?:&>>?|>>?\|?|>&|<&|<<<|<>|<)(.*)$/.exec(w[i]);
-    if (!m) return false;
-    if (!m[1]) { if (i + 1 >= w.length) return false; i++; }
-  }
-  return true;
-}
+// los separadores que siguen una misma lista `a && b || c`: la lista entera corre aparte si termina en `&`. `)` es el
+// cierre o la apertura de un grupo, que no dice qué separador había: cuenta como que sigue
+const LIST_GOES_ON = ['&&', '||', ')'];
 /**
  * Por segmento (`segmentos(…, { conGrupos: true })`): ¿corre en otro shell, o adentro de un grupo que puede no correr?
- * Corre aparte el seguido de `|`, `|&` o `&`, y todo lo de adentro de `( … )`. Un `{ … }` puede no correr si no es lo
- * primero (no se distingue `; {` de `&& {`: los dos cuentan) o si termina en `|` o `&`, también con una redirección en el
- * medio (`{ R=/a; } > l &`). Lo que recibe una tubería (`cat x | { R=/a; }`) no se ve acá: lo lleva `leerSegmentos`.
+ * Corre aparte el seguido de `|`, `|&` o `&`, toda la lista `a && b` que termina en `&` (`J=/a && true &`), y todo lo de
+ * adentro de `( … )`. Un `{ … }` puede no correr si no es lo primero (no se distingue `; {` de `&& {`: los dos cuentan) o
+ * si termina en `|` o `&`, también con una redirección en el medio (`{ R=/a; } > l &`) o detrás de su lista. Lo que
+ * recibe una tubería (`cat x | { R=/a; }`) no se ve acá: lo lleva `leerSegmentos`. Los grupos de cada segmento se miran
+ * en conjuntos y el fin de cada lista se calcula una vez, de atrás hacia adelante: el costo no crece con la hondura.
  */
 function segmentsApart(segs) {
-  const unsure = new Set();
-  const sepAfter = (k) => {
+  const ids = segs.map((s) => new Set((s.grupos || []).map((g) => g.id)));
+  const lastOf = new Map();
+  segs.forEach((s, k) => { for (const id of ids[k]) lastOf.set(id, k); });
+  // detrás del cierre de un grupo, el partidor deja aparte sus redirecciones (`} > l &`): el separador es el de ellas
+  const skipRedirections = (k) => {
     let j = k;
-    while (segs[j].sep === ')' && segs[j + 1] && !(segs[j + 1].grupos || []).length && onlyRedirections(segs[j + 1].texto)) j++;
-    return segs[j].sep;
+    while (segs[j].sep === ')' && segs[j + 1] && !ids[j + 1].size && String(segs[j + 1].texto).trim() && soloRedirecciones(segs[j + 1].texto)) j++;
+    return j;
   };
+  const sameIds = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+  // el separador que cierra la lista del segmento k: salta los grupos que se abren adentro y sigue hacia afuera
+  const ends = new Array(segs.length);
+  const endOfList = (k) => {
+    let base = ids[k];
+    for (let j = k; ;) {
+      const inner = [...ids[j]].filter((id) => !base.has(id));
+      if (inner.length) j = Math.max(...inner.map((id) => lastOf.get(id)));
+      const e = skipRedirections(j);
+      const s = segs[e].sep;
+      if (!segs[e + 1] || !LIST_GOES_ON.includes(s)) return s;
+      j = e + 1;
+      base = new Set([...base].filter((id) => ids[j].has(id)));
+      if (ends[j] !== undefined && sameIds(base, ids[j])) return ends[j];
+    }
+  };
+  for (let k = segs.length - 1; k >= 0; k--) ends[k] = endOfList(k);
+  const unsure = new Set();
   segs.forEach((seg, k) => {
     for (const g of seg.grupos || []) {
-      const opens = !k || !(segs[k - 1].grupos || []).some((x) => x.id === g.id);
-      const closes = !segs[k + 1] || !(segs[k + 1].grupos || []).some((x) => x.id === g.id);
-      if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';') || (closes && APART.includes(sepAfter(k)))) unsure.add(g.id);
+      const opens = !k || !ids[k - 1].has(g.id);
+      const closes = !segs[k + 1] || !ids[k + 1].has(g.id);
+      if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';')
+        || (closes && (APART.includes(segs[skipRedirections(k)].sep) || ends[k] === '&'))) unsure.add(g.id);
     }
   });
-  return segs.map((seg) => APART.includes(seg.sep) || (seg.grupos || []).some((g) => unsure.has(g.id)));
+  return segs.map((seg, k) => APART.includes(seg.sep) || ends[k] === '&' || [...ids[k]].some((id) => unsure.has(id)));
 }
 
 /** Las variables y arreglos que define todo el texto, en orden (segmento por segmento). */
@@ -3934,7 +3955,34 @@ function enOtroShell(est, fn, carpeta) {
   const antes = est.carpeta;
   const siSale = est.carpetaSiSale;
   if (carpeta !== undefined) { est.carpeta = carpeta; est.carpetaSiSale = carpeta; }
-  try { return fn(); } finally { est.carpeta = antes; est.carpetaSiSale = siSale; }
+  const ctx = est.ctx;
+  const outer = ctx ? { vars: { ...(ctx.vars || {}) }, arrays: { ...(ctx.arrays || {}) } } : null;
+  try { return fn(); } finally {
+    est.carpeta = antes; est.carpetaSiSale = siSale;
+    if (outer) keepOuterValues(ctx, outer);
+  }
+}
+
+/**
+ * Lo que se asigna en otro shell (`$(J=/a)`, `bash -c 'J=/a'`) no le llega al de afuera. La lectura de siempre lo deja
+ * como hasta ahora; si cambió algo, pide la segunda lectura, y en ella cada variable que cambió vale lo de antes junto
+ * con lo nuevo: lo de antes en el comando o, si no tenía, lo del ambiente o «no sé».
+ */
+function keepOuterValues(ctx, outer) {
+  for (const which of ['vars', 'arrays']) {
+    const now = ctx[which] || {};
+    const before = outer[which];
+    const names = new Set([...Object.keys(now), ...Object.keys(before)]);
+    for (const n of names) {
+      if (JSON.stringify(now[n]) === JSON.stringify(before[n])) continue;
+      ctx.mayNotRun = true;
+      if (!ctx.keepPrior) continue;
+      const fromEnv = which === 'vars' && ctx.env && Object.prototype.hasOwnProperty.call(ctx.env, n);
+      const prev = Object.prototype.hasOwnProperty.call(before, n) ? [].concat(before[n]) : [fromEnv ? escLit(ctx.env[n]) : DESCONOCIDO];
+      now[n] = [...new Set([...prev, ...[].concat(now[n] || [])])];
+      ctx[which] = now;
+    }
+  }
 }
 
 function anotarRuta(nombreCrudo, est) {

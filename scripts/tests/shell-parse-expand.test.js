@@ -660,6 +660,15 @@ test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac
     ['cd x && { cd y; R=/a; }; cp f $R/y', null, [['/a/y']], [[null]]],
     ['{ R=/a; } > l & cp f $R/y', null, [['/a/y']], [[null]]],
     ['true | { R=/a; } ; cp f $R/y', null, [['/a/y']], [[null]]],
+    // la lista entera mandada al fondo, con o sin grupos, y la redirección pegada al cierre
+    ['R=/a && true & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['a || R=/a && true & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['{ R=/a; } && true & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a && { true; } & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['{ R=/a; } >& l & cp f $R/y', null, [['/a/y']], [[null]]],
+    // lo asignado en otro shell (una sustitución) no le llega al de afuera
+    ['echo $(R=/a); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['V=$(R=/a; echo $R); cp f $R/y', null, [['/a/y']], [[null]]],
   ];
   for (const [cmd, env, hoy, antes] of puedeNoCorrer) {
     const r = lecturaDe(cmd, env);
@@ -669,7 +678,8 @@ test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac
     assert.strictEqual(r.priorReading.priorReading, undefined, `la segunda no lleva otra adentro: ${cmd}`);
   }
   // las formas simples no llevan segunda lectura: la asignación corre seguro, en el mismo shell
-  for (const cmd of ['R=/a; cp f $R/y', 'export R=/a; cp f $R/y', 'R=/a && cp f $R/y', 'cp f /a/y', 'R=/b; R=/a; cp f $R/y']) {
+  for (const cmd of ['R=/a; cp f $R/y', 'export R=/a; cp f $R/y', 'R=/a && cp f $R/y', 'cp f /a/y', 'R=/b; R=/a; cp f $R/y',
+    'R[0]=/a; cp f ${R[0]}/y', 'R=/a && true; cp f $R/y']) {
     const r = lecturaDe(cmd);
     assert.strictEqual(r.priorReading, null, `sin segunda lectura: ${cmd}`);
     assert.deepStrictEqual(destinosDeCp(r), [['/a/y']], cmd);
