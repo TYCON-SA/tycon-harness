@@ -2526,7 +2526,9 @@ test('SaveBrake_NotPrivateHarnessPr_Unchanged (T3) @T-504', (t) => {
   conIdentidad(t, PRIVADO_URL);
   const h = home(t);
   const producto = repoConOrigin(t);
-  const publico = repoDelArnes(t, 'https://github.com/TYCON-SA/tycon-harness');
+  // la dirección del público sale de la lista del árbol, como en el freno: escrita acá, el control de la copia la frena
+  const remotos = JSON.parse(fs.readFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'setup', 'public-remotes.json'), 'utf8'));
+  const publico = repoDelArnes(t, remotos.remotes[0]);
   for (const [a, cmd] of [[producto, 'az repos pr create --title x --auto-complete true'], [publico, 'gh pr create --fill']]) {
     abrir(h, preparada(a));
     const d = decide(h, cmd, a);
