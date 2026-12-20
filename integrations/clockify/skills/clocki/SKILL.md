@@ -60,7 +60,8 @@ Si no hay (a) Y (b) → estás creando billing gap: cerrar la entry de una tarea
 Todo el estado vive en `<estado>/` (NO commiteado, es por-dev): la carpeta `clocki/` de los registros sueltos del
 arnés. En una máquina con la casa propia del arnés es `~/.tycon/state/clocki/`; si no, `~/.claude/clocki/`. La ruta
 real la dan los avisos de los ganchos (`/clocki` imprime el archivo de tu sesión). Después de la mudanza,
-`~/.claude/clocki/` queda como enlace a la carpeta nueva, así que también anda.
+`~/.claude/clocki/` queda como enlace a la carpeta nueva (si las dos existían, las junta sin pisar nada). El registro se
+escribe sólo con `state.js`, nunca a mano en ninguna de las dos rutas.
 
 ### `active/<sessionId>.json` — timers activos, un archivo por sesión
 

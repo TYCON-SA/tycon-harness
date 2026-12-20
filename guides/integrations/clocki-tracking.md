@@ -99,7 +99,13 @@ scripts/
 
 `<estado>` es la carpeta `clocki/` de los registros sueltos del arnés: `~/.tycon/state/clocki/` en una máquina con la
 casa propia del arnés, `~/.claude/clocki/` si no. La mudanza del aplicador la pasa a la carpeta del estado y deja en el
-lugar viejo un enlace (en Windows, una unión de carpetas), así que lo que nombra la ruta vieja sigue andando.
+lugar viejo un enlace (en Windows, una unión de carpetas), así que lo que nombra la ruta vieja sigue andando. Si la
+carpeta nueva ya existía, la mudanza las junta: lo que falta pasa a la nueva, lo que está en las dos no se pisa (la copia
+vieja queda aparte, en `clocki.sin-juntar` al lado del lugar viejo) y nada se borra. Así hay un solo lugar para los
+registros abiertos.
+
+Los avisos buscan el registro abierto por la sesión primero y por la carpeta después: una sesión que lo abrió con la
+carpeta de un worktree y escribe en otra carpeta sigue contando como registrada. El registro de otra sesión nunca cuenta.
 
 ```
 active.json                           # timers activos por cwd

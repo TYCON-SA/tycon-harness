@@ -3,7 +3,7 @@
  * risk-paths.js — la regla de riesgo alto por ruta. La usan la historia (`computeDelicate` de pipeline.js) y el camino
  * rápido (el portón de carril, el registro de ediciones y el freno de guardar), para que las dos no se separen.
  *
- *   riesgoDeArchivos(files, { repo, raices, superficie, antesDeLosControles, carril })
+ *   riesgoDeArchivos(files, { repo, raices, superficie, antesDeLosControles, carril, salida })
  *       → { value: true, rule, file, reason } · { value: false, rule: null, file: null, reason: 'ninguna' }
  *         · { value: true, rule: 'no-pude-saber', file: null, reason } (una lectura que falla: en duda, riesgo alto)
  *   riesgoDeRuta(abs, { repo, superficie, carril }) → lo mismo, para el conjunto de una ruta
@@ -15,7 +15,9 @@
  * freno de guardar y la marca al escribir): ahí, de lo sensible del arnés y los archivos de control cuenta sólo lo grave
  * (`esControlGrave`: lo que deja entrar a producción y las firmas del dueño). Lo sensible del arnés y sus archivos de
  * control existen sólo en el repo del arnés: el cambio vale sólo para su desarrollo. Las otras reglas (el portón, el
- * instalador, las migraciones, producción) valen también en los productos y no cambian con él.
+ * instalador, las migraciones, producción) valen también en los productos y no cambian con él. `salida` la pasa el
+ * freno del empuje y del pedido con los commits que salen: ahí la copia exacta de una plantilla oficial de
+ * `COPIAS_OFICIALES` no cuenta como portón (`esCopiaOficial`). Sin `salida`, cuenta como siempre.
  *
  * También: lo que la historia declara en `riesgo_alto_por:` (`leerRiesgoAltoPor`) y los archivos de dependencias
  * (`esManifiesto`), que son reglas de la historia y no de una ruta.
@@ -23,6 +25,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
 
 // las expresiones y los lectores de lo que es riesgo alto viven en topics.js (una sola copia, @story-9.9): el tema de cada
 // regla los usa igual que acá. El portón incluye una migración.
@@ -141,7 +145,107 @@ function comparable(f, repo) {
   return { rel, abs: absoluta ? s : null, base: path.posix.basename(rel.replace(/\/$/, '')), fuera };
 }
 
-function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null, carril = null } = {}) {
+// ── La copia exacta de una plantilla oficial ──────────────────────────────────────────────────────────────────────────
+// La receta del alta de un producto copia una plantilla del perfil del equipo, tal cual, en el repo nuevo. Esa copia no
+// cuenta como portón/instalador al empujar o abrir un pedido: su contenido ya lo publicó el perfil. Vale sólo para esta
+// lista: la ruta exacta en el repo y la plantilla de la que sale, en la carpeta de un paquete del perfil instalado
+// (`packs/<paquete>/<plantilla>`, sin carpetas de más).
+const COPIAS_OFICIALES = Object.freeze([
+  Object.freeze({ ruta: '.githooks/pre-commit', plantilla: 'templates/stories/githooks-pre-commit.template' }),
+]);
+// el arnés instalado que corre este archivo: su capa del equipo trae la plantilla y el sello de lo que publicó el perfil
+const ARNES_INSTALADO = path.resolve(__dirname, '..', '..', '..', '..');
+const SELLO_DEL_PERFIL = '.tycon-team.json';
+// un archivo común, con o sin permiso de ejecución: un enlace (120000) o un submódulo (160000) no son una copia
+const MODOS_DE_COPIA = new Set(['100644', '100755']);
+// más commits que esto en lo que sale no se recorren: cuenta como riesgo alto, como hoy
+const TOPE_DE_COMMITS = 200;
+
+// git lee los objetos reales: un reemplazo (`git replace`) mostraría otro contenido que el que sale
+function gitDe(raiz, args, input) {
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+  const r = spawnSync('git', ['-C', raiz, ...args], { encoding: 'utf8', input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  return r.status === 0 && !r.error ? r.stdout : null;
+}
+
+/**
+ * Los bytes de la plantilla instalada que anota `anotada`, sólo si son los que publicó el perfil: su id de git es el
+ * que anota el sello de la capa del equipo (`.tycon-team.json`), con un modo de archivo común. Las dos cosas viven en el arnés
+ * instalado, que el freno de escritura no deja editar. Sin la plantilla, un enlace, algo que no se lee o un id distinto:
+ * null, y la copia cuenta como riesgo alto.
+ */
+function plantillaVerificada(arnes, anotada) {
+  try {
+    if (!MODOS_DE_COPIA.has(anotada.mode) || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(String(anotada.blob))) return null;
+    const abs = path.join(arnes, ...anotada.path.split('/'));
+    if (!fs.lstatSync(abs).isFile()) return null;
+    const bytes = fs.readFileSync(abs);
+    const algoritmo = anotada.blob.length === 64 ? 'sha256' : 'sha1';
+    const id = crypto.createHash(algoritmo).update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+    return id === anotada.blob ? bytes : null;
+  } catch (_) { return null; }
+}
+/** Las plantillas verificadas de `plantilla` en los paquetes que anota el sello del perfil instalado (`[bytes]`). */
+function plantillasVerificadas(plantilla, arnes) {
+  let sello;
+  try { sello = JSON.parse(fs.readFileSync(path.join(arnes, SELLO_DEL_PERFIL), 'utf8')); } catch (_) { return []; }
+  const deUnPaquete = (p) => typeof p === 'string' && p.split('/').length === 2 + plantilla.split('/').length
+    && p.startsWith('packs/') && p.endsWith(`/${plantilla}`);
+  const anotadas = (Array.isArray(sello && sello.files) ? sello.files : []).filter((f) => f && deUnPaquete(f.path));
+  return anotadas.map((f) => plantillaVerificada(arnes, f)).filter(Boolean);
+}
+
+/**
+ * ¿`rel` sale, en todos los commits que manda el empuje o el pedido, como copia exacta de su plantilla oficial?
+ * `salida`: `{ incluye, excluye }`, los commits que salen como los cuenta `git rev-list <incluye> --not <excluye>`.
+ * Se mide lo commiteado, no la carpeta. Cada commit que sale y cada padre suyo tienen el archivo idéntico a la plantilla,
+ * con modo común, o no lo tienen; y si un commit no lo tiene, sus padres tampoco: reemplazar o borrar otro gancho no es
+ * copiar la plantilla. Lo que no se puede medir: false.
+ */
+function esCopiaOficial(raiz, rel, salida) {
+  const copia = COPIAS_OFICIALES.find((c) => c.ruta === rel);
+  if (!copia || !raiz || !salida) return false;
+  const incluye = Array.isArray(salida.incluye) ? salida.incluye.map(String) : [];
+  const excluye = Array.isArray(salida.excluye) ? salida.excluye.map(String) : [];
+  if (!incluye.length || incluye.some((x) => !x || x.startsWith('-'))) return false;
+  // en un clon superficial, el commit del borde no deja ver qué había antes de él
+  if ((gitDe(raiz, ['rev-parse', '--is-shallow-repository']) || '').trim() !== 'false') return false;
+  const plantillas = plantillasVerificadas(copia.plantilla, salida.arnes || ARNES_INSTALADO);
+  if (!plantillas.length) return false;
+  // el id de cada plantilla con el formato de objetos de este repo
+  const ids = new Set(plantillas.map((bytes) => (gitDe(raiz, ['hash-object', '--no-filters', '--stdin'], bytes) || '').trim()));
+  if (ids.has('')) return false;
+  const lista = gitDe(raiz, ['rev-list', '--parents', ...incluye, '--not', ...excluye, '--']);
+  if (lista === null) return false;
+  const renglones = lista.split('\n').filter(Boolean);
+  if (!renglones.length || renglones.length > TOPE_DE_COMMITS) return false;
+  const carpetas = rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'));
+  const estados = new Map();
+  // 'plantilla', 'no está' u 'otro' (otro contenido, otro modo, una carpeta que es un enlace, lo que git no dice)
+  const estado = (rev) => {
+    if (estados.has(rev)) return estados.get(rev);
+    let e = 'otro';
+    const out = gitDe(raiz, ['ls-tree', '-z', '--full-tree', rev, '--', rel, ...carpetas]);
+    if (out !== null) {
+      const entradas = new Map(out.split('\0').filter(Boolean).map((l) => { const t = l.indexOf('\t'); return [l.slice(t + 1), l.slice(0, t).split(' ')]; }));
+      const carpetaRara = carpetas.some((c) => entradas.has(c) && entradas.get(c)[1] !== 'tree');
+      const f = entradas.get(rel);
+      if (carpetaRara) e = 'otro';
+      else if (!f) e = 'no está';
+      else if (f[1] === 'blob' && MODOS_DE_COPIA.has(f[0]) && ids.has(f[2])) e = 'plantilla';
+    }
+    estados.set(rev, e);
+    return e;
+  };
+  return renglones.every((r) => {
+    const [commit, ...padres] = r.split(' ');
+    const propio = estado(commit);
+    if (propio === 'otro' || padres.some((p) => estado(p) === 'otro')) return false;
+    return propio === 'plantilla' || padres.every((p) => estado(p) === 'no está');
+  });
+}
+
+function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = superficiePorDefecto, antesDeLosControles = null, carril = null, salida = null } = {}) {
   // en un camino corto, de los controles cuenta sólo lo grave; en la historia (sin `carril`), todos
   const cuentaComoControl = (f) => carril !== 'corto' || esControlGrave(f.rel);
   const si = (rule, file, detalle) => ({ value: true, rule, file, reason: `${rule}: ${detalle || file}` });
@@ -167,7 +271,8 @@ function riesgoDeArchivos(entrada, { repo = null, raices = null, superficie = su
     if (txt === null) return si('produccion', f.rel, `${f.rel}: un pipeline que no pude leer`);
     if (RE_STAGE_PROD.test(txt)) return si('produccion', f.rel, `${f.rel}: tiene un paso a producción`);
   }
-  const porton = files.find((f) => RE_PORTON.test(f.rel));
+  // con `salida` (los commits de un empuje o un pedido), la copia exacta de una plantilla oficial no cuenta
+  const porton = files.find((f) => RE_PORTON.test(f.rel) && !(salida && esCopiaOficial(repo, f.rel, salida)));
   if (porton) return si('porton-instalador-migracion', porton.rel);
   if (antesDeLosControles) {
     const r = antesDeLosControles();
@@ -197,6 +302,6 @@ function riesgoDeRuta(abs, { repo, superficie, carril = null } = {}) {
 
 module.exports = {
   riesgoDeArchivos, riesgoDeRuta, archivosDeControles, leerRiesgoAltoPor, esManifiesto, esControlGrave,
-  esControlGraveODeSeguridad,
+  esControlGraveODeSeguridad, esCopiaOficial, COPIAS_OFICIALES,
   VALORES_RIESGO_ALTO_POR, RE_RUTA_SENSIBLE, RE_PORTON, RE_PRODUCCION, RE_PIPELINE_YML, RE_STAGE_PROD,
 };

@@ -270,6 +270,102 @@ test('F174 Aislada_HereDocDeBash_Anda: en el encierro, desde una carpeta no admi
   assert.match(salida(s2), /sh-thd/, `dice por qué el here document queda negado: ${salida(s2)}`);
 });
 
+test('Aislada_DiceQueCorreAislado @T-1759: un renglón al empezar, por la salida de error, con dónde se escribe y lo que no anda', { skip: ENCIERRO ? false : 'sin el encierro del sistema' }, (t) => {
+  const c = cuenta(t);
+  const r = repo(path.join(c.b, 'repo'), {
+    '.advisors/dod-runtime/g.js': "const r = require('child_process').spawnSync('/bin/ps', ['-p', '1']); console.log(r.error || r.status ? 'PS no anda' : 'PS anda');\n",
+  });
+  const s = spawnSync(process.execPath, [ISO, 'exec', '--root', r, '--', process.execPath, '.advisors/dod-runtime/g.js'], { cwd: r, env: ambiente(c), encoding: 'utf8' });
+  assert.strictEqual(s.status, 0, salida(s));
+  assert.strictEqual(s.stdout, 'PS no anda\n', 'la salida del comando queda limpia, y `ps` de verdad no anda');
+  const [primero, ...resto] = s.stderr.split('\n').filter((l) => l.startsWith('[aislada]'));
+  assert.match(primero, /^\[aislada\] corro aislado: sólo se escribe en .*`ps`/, s.stderr);
+  assert.ok(primero.includes(r), `nombra la raíz admitida: ${primero}`);
+  assert.deepStrictEqual(resto, [], 'un solo renglón');
+});
+
+// En una Mac con Xcode, /usr/bin/git es un lanzador de Apple: pregunta por la licencia con `xcodebuild` y guarda la
+// respuesta por casa (HOME). La corrida aislada estrena una casa y no puede guardarla, así que cada git la preguntaba de
+// nuevo. El Xcode de mentira pregunta como el de Apple y anota cada vez: se cuentan llamadas, no segundos.
+const LANZADOR = ENCIERRO && fs.existsSync('/usr/bin/xcode-select') && fs.existsSync('/usr/bin/git');
+/** Un Xcode de mentira en `dir`: su git y su python3 dicen quiénes son, y `log` junta las llamadas a su xcodebuild. */
+function xcodeDeMentira(dir, log) {
+  const dev = path.join(dir, 'Mentira.app', 'Contents', 'Developer');
+  const bin = path.join(dev, 'usr', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const programa = (n, texto) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\n${texto}\n`, { mode: 0o755 });
+  programa('xcodebuild', `echo "xcodebuild $*" >> "${log}"`);
+  programa('xcrun', `"${bin}/xcodebuild" -license check\nt="$1"; shift\nexec "${bin}/$t" "$@"`);
+  // dice con qué ruta lo llamaron: el de Apple busca sus ayudantes al lado de ella, y por un enlace no los encuentra
+  programa('git', 'echo "git-del-xcode $0 $*"');
+  programa('python3', 'echo "python3-del-xcode $*"');
+  return { dev, bin };
+}
+test('Aislada_GitEnMacConXcode_NoLanzaXcodebuild @T-1759: los git de la corrida aislada, también con otra casa, no preguntan por la licencia; sólo cambia git', { skip: LANZADOR ? false : 'sin el encierro o sin el lanzador de Apple' }, (t) => {
+  const c = cuenta(t);
+  const r = repo(path.join(c.b, 'repo'), {
+    '.advisors/dod-runtime/g.js': [
+      "const fs = require('fs'); const path = require('path'); const { spawnSync } = require('child_process');",
+      "const corre = (p, env) => spawnSync(p, ['uno'], { encoding: 'utf8', env: { ...process.env, ...env } });",
+      // smoke-run.sh llama a git afuera del encierro: se cuentan las llamadas de acá adentro
+      "const llamadas = () => (fs.existsSync(process.argv[2]) ? fs.readFileSync(process.argv[2], 'utf8').trim().split('\\n').length : 0);",
+      "const antes = llamadas();",
+      "for (const casa of ['a', 'b', 'c']) { const HOME = path.join(process.env.HOME, casa); fs.mkdirSync(HOME); console.log('GIT ' + corre('git', { HOME }).stdout.trim()); }",
+      "const despues = llamadas(); console.log('LLAMADAS ' + (despues - antes));",
+      "for (const p of ['python3', 'make', 'clang', 'node']) console.log('DONDE ' + p + ' ' + spawnSync('/bin/sh', ['-c', 'command -v ' + p], { encoding: 'utf8' }).stdout.trim());",
+      // el lanzador de Apple, a propósito: prueba que el Xcode de mentira cuenta
+      "corre('/usr/bin/git', {}); console.log('CONTROL ' + (llamadas() - despues));",
+    ].join('\n'),
+  });
+  const log = path.join(r, 'llamadas.txt');
+  const x = xcodeDeMentira(path.join(r, 'xcode'), log);
+  // el git del PATH es el de /usr/bin, como en una Mac sin otro git
+  const PATH = ['/usr/bin', '/bin', path.dirname(process.execPath)].join(path.delimiter);
+  const s = humo(SMOKE, path.join(r, '.advisors', 'dod-runtime'), '9.33', ['--', process.execPath, '.advisors/dod-runtime/g.js', log], { cwd: r, env: ambiente(c, { DEVELOPER_DIR: x.dev, PATH }) });
+  assert.strictEqual(s.status, 0, salida(s));
+  const suyo = `GIT git-del-xcode ${path.join(x.bin, 'git')} uno\n`;
+  assert.strictEqual(salida(s).split(suyo).length - 1, 3, `corre el git del Xcode que eligió la persona, por su ruta: ${salida(s)}`);
+  assert.match(salida(s), /LLAMADAS 0\b/, salida(s));
+  assert.match(salida(s), /CONTROL 1\b/, `el Xcode de mentira cuenta: ${salida(s)}`);
+  // lo demás sale de donde salía
+  for (const p of ['python3', 'make', 'clang', 'node']) {
+    const antes = spawnSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8', env: { PATH } }).stdout.trim();
+    assert.ok(salida(s).includes(`DONDE ${p} ${antes}\n`), `${p} no cambia de lugar (${antes}): ${salida(s)}`);
+  }
+});
+
+test('Aislada_SinElLanzadorEnElPath_NoAgregaGit @T-1759: un PATH sin /usr/bin, o ninguno, llega como estaba aunque haya un Xcode', { skip: LANZADOR ? false : 'sin el encierro o sin el lanzador de Apple' }, (t) => {
+  const c = cuenta(t);
+  const x = xcodeDeMentira(c.b, path.join(c.b, 'llamadas.txt'));
+  const conPath = (PATH) => {
+    const env = ambiente(c, { DEVELOPER_DIR: x.dev });
+    if (PATH === undefined) delete env.PATH; else env.PATH = PATH;
+    const s = spawnSync(process.execPath, [ISO, 'exec', '--', process.execPath, '-e', 'console.log(JSON.stringify(process.env.PATH || null))'], { cwd: c.b, env, encoding: 'utf8' });
+    assert.strictEqual(s.status, 0, salida(s));
+    return JSON.parse(s.stdout);
+  };
+  assert.strictEqual(conPath('/bin'), '/bin');
+  assert.strictEqual(conPath(undefined), null);
+});
+
+test('GitSinLanzador_SoloConXcode @T-1759: sin Xcode, con otro git antes en el PATH, sin /usr/bin/git o fuera de macOS, el git es el de siempre', (t) => {
+  const { gitSinLanzador } = require(path.join(SK, 'lib', 'compare-previous.js'));
+  const b = carpeta(t);
+  const x = xcodeDeMentira(b, path.join(b, 'llamadas.txt'));
+  const sueltas = path.join(b, 'CommandLineTools');
+  fs.mkdirSync(path.join(sueltas, 'usr', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(sueltas, 'usr', 'bin', 'git'), '#!/bin/bash\n', { mode: 0o755 });
+  const con = (git, activa, platform = 'darwin') => gitSinLanzador(git, { platform, activa: () => activa });
+  assert.strictEqual(con('/usr/bin/git', x.dev), path.join(x.bin, 'git'), 'con Xcode, el suyo');
+  assert.strictEqual(con('/usr/bin/git', sueltas), '/usr/bin/git', 'con las herramientas sueltas no hay licencia que preguntar');
+  assert.strictEqual(con('/usr/bin/git', null), '/usr/bin/git', 'sin nada instalado');
+  assert.strictEqual(con('/usr/bin/git', path.join(b, 'no-existe')), '/usr/bin/git', 'una carpeta que no existe');
+  assert.strictEqual(con('/opt/homebrew/bin/git', x.dev), '/opt/homebrew/bin/git', 'otro git antes en el PATH');
+  assert.strictEqual(con('/usr/bin/git', x.dev, 'linux'), '/usr/bin/git', 'fuera de macOS');
+  fs.rmSync(path.join(x.bin, 'git'));
+  assert.strictEqual(con('/usr/bin/git', x.dev), '/usr/bin/git', 'un Xcode sin git');
+});
+
 // fila 214: el freno de la consola corre dentro de la corrida aislada desde una carpeta que no es la de lanzamiento (la
 // prueba en vivo lo corre en el árbol público). El bash 3.2 de macOS escribe el temporal de un here-string en /var/tmp,
 // /tmp o la carpeta actual, y el encierro se los niega: el freno no leía lo que le contestaban sus lectores y, según el
