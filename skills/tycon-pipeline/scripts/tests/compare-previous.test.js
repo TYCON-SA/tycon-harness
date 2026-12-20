@@ -351,6 +351,37 @@ test('T32 Compare_EncierroCortaLoQueDice @story-8.167 @ac-19b — escribir en la
   }
 });
 
+// En una Mac con Xcode, cada /usr/bin/git con una casa nueva pregunta por la licencia con `xcodebuild`, y el encierro no
+// deja guardar la respuesta. Se cuenta con un Xcode de mentira, sin medir tiempo: el comando sale 9 si hubo una llamada.
+test('Compare_GitEnMacConXcode_NoLanzaXcodebuild @T-1759 — los dos lados usan el git del Xcode activo sin el lanzador de Apple', { skip: process.platform !== 'darwin' || !fs.existsSync('/usr/bin/xcode-select') }, () => {
+  const herramienta = [
+    "const fs = require('fs'); const { spawnSync } = require('child_process');",
+    "const antes = process.argv[2] === 'lanzador' ? '/usr/bin/git' : 'git';",
+    "for (let i = 0; i < 2; i++) console.log(spawnSync(antes, ['status'], { encoding: 'utf8' }).stdout.trim());",
+    "process.exitCode = fs.existsSync('llamadas.txt') ? 9 : 0;",
+    "fs.rmSync('llamadas.txt', { force: true });",
+    '',
+  ].join('\n');
+  const L = laboratorio({ herramienta, cambio: `${herramienta}// el cambio\n` });
+  const dev = path.join(L.base, 'Mentira.app', 'Contents', 'Developer');
+  const bin = path.join(dev, 'usr', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const programa = (n, texto) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\n${texto}\n`, { mode: 0o755 });
+  // anota en la carpeta actual, la del clon: el encierro no deja escribir en otra
+  programa('xcodebuild', 'echo "xcodebuild $*" >> llamadas.txt');
+  // el git de mentira contesta sólo al comando comparado; lo que pide el comparador antes va al git de verdad
+  const deVerdad = execFileSync('/usr/bin/xcrun', ['--find', 'git'], { encoding: 'utf8' }).trim();
+  programa('git', `if [ "$1" = status ] && [ $# = 1 ]; then echo git-del-xcode; else exec "${deVerdad}" "$@"; fi`);
+  programa('xcrun', `t="$1"; shift\n[ "$1" = status ] && [ $# = 1 ] && "${bin}/xcodebuild" -license check\nexec "${bin}/$t" "$@"`);
+  const extra = { DEVELOPER_DIR: dev, PATH: ['/usr/bin', '/bin', path.dirname(process.execPath)].join(path.delimiter) };
+  const { r, e } = L.comparar(node('tool.js'), extra);
+  assert.strictEqual(e.resultado, 'igual', `${r.stderr}\n${JSON.stringify(e)}`);
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], `ningún lado lanzó xcodebuild: ${JSON.stringify(e)}`);
+  // control: por el lanzador, el Xcode de mentira cuenta
+  const control = L.comparar(node('tool.js', 'lanzador'), extra).e;
+  assert.deepStrictEqual([control.main.exit, control.cambio.exit], [9, 9], JSON.stringify(control));
+});
+
 test('T33 Compare_Raiz_SeReemplazaPorCadaClon @story-8.167 @ac-18 — {raiz} es la raíz de cada clon; con la raíz real escrita, no se corre', () => {
   const L = laboratorio({ herramienta: 'console.log("raíz:", process.argv[2]);\n' });
   const { e } = L.comparar(node('{raiz}/tool.js', '{raiz}'));
