@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * adhoc-already-open.test.js — el pedido repetido de un camino corto ya abierto y el cupo de lo delegado (T-1799).
  *
