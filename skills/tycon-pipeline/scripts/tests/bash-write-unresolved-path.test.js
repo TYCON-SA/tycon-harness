@@ -20,6 +20,7 @@
 
 const { test } = require('node:test');
 const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
+const { contarEnHijo } = require('../../../../scripts/tests/lib/step-count.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -612,49 +613,97 @@ test('T24 AsignacionTrasRedireccionOPrefijoDeZsh_NoSigueConLaRutaDeAntes', () =>
 
 // 🔴 Falla con (T-1539): buscar cada nombre en todo el comando (los contadores, los nombres sueltos, los gemelos de zsh) o
 // cruzar cada asignación con cada cuenta. Con miles de nombres distintos el lector crecía con el cuadrado: 20.000 cuentas
-// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos, duplicada, cuesta a lo sumo 2,5
-// veces (lo lineal ~2×, lo cuadrático ~4×). Se mide procesador, no reloj, y vale la mejor de dos lecturas.
-// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
-test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', () => {
-  const varias = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('; ');
-  const formas = {
-    'orden de cuenta': (k) => varias(k, (i) => `v${i}=0; (( v${i}++ ))`),
-    'cuenta expandida': (k) => varias(k, (i) => `v${i}=0; echo $((v${i}++))`),
-    'cuenta que usa otro nombre': (k) => varias(k, (i) => `a${i}=1; b${i}=$((a${i} + 1))`),
-    asignaciones: (k) => varias(k, (i) => `V${i}=/tmp/v${i}`),
-    'asignaciones leídas': (k) => varias(k, (i) => `V${i}=/tmp/v${i}; echo $V${i}`),
-    subindices: (k) => varias(k, (i) => `curl -d u${i}[n]=b h`),
-    'para cada nombre': (k) => varias(k, (i) => `for x${i} in a; do :; done`),
-    'en cadena': (k) => varias(k, (i) => `true && V${i}=/tmp/v${i}`),
-  };
-  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
-  let otra = 0;
-  const procesador = (cmd, veces = 2) => {
-    let mejor = Infinity;
-    for (let vez = 0; vez < veces; vez++) {
-      const texto = cmd.replace('D=/tmp/x;', `D=/tmp/x${++otra};`);
-      const u0 = process.cpuUsage();
-      expandirRuta(texto, '$D/f', { env: {} });
-      const u = process.cpuUsage(u0);
-      mejor = Math.min(mejor, (u.user + u.system) / 1000);
-    }
-    return mejor;
-  };
-  for (const [forma, armar] of Object.entries(formas)) {
-    const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
-    // se duplica hasta que la mejor de dos lecturas gasta 100 ms, y con esa se compara: así lo fijo de cada lectura no tapa
-    // el crecimiento, y en Windows, donde el reloj de procesador cuenta de a 15,6 ms, la comparación abarca muchos pasos
-    // de ese reloj y no dos o tres. Una sola lectura no decide el tamaño: la primera, en frío, tarda más que las demás
-    let k = 1000;
-    let a = procesador(cmd(k));
-    while (a < 100 && k < 64000) { k *= 2; a = procesador(cmd(k)); }
-    if (a < 100) continue;
-    let b = procesador(cmd(2 * k));
-    // pasada del tope, cuatro lecturas más de cada largo antes de darla por mala: otro proceso de la máquina sólo suma
-    // tiempo, así que la mejor de seis se acerca a lo que cuesta la lectura; lo que crece de más sigue pasado del tope
-    if (b / a > 2.5) { a = Math.min(a, procesador(cmd(k), 4)); b = Math.min(b, procesador(cmd(2 * k), 4)); }
-    assert.ok(b / a <= 2.5, `${forma}: con ${k} nombres ${a.toFixed(0)} ms y con ${2 * k}, ${b.toFixed(0)} ms (${(b / a).toFixed(2)}×)`);
+// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos (lib/reader-growth-cases.js).
+//
+// Se cuenta, no se cronometra (T-1736): los bloques de código que corren y las letras que recorren las funciones del
+// lenguaje (scripts/tests/lib/step-count.js). La cuenta sale igual con la máquina cargada; al duplicar el largo y mirar
+// el reloj, el recolector de memoria alcanzaba para pasar el tope. Con ocho veces más nombres, lo lineal cuenta unas 8
+// veces más (hasta 8,7 acá: los nombres también se alargan), n por logaritmo de n unas 10, n por raíz de n unas 22 y lo
+// cuadrático 64. El tope de 12 es más estricto que las 2,5 veces al duplicar de antes, que acá son 15,6. Los dos largos
+// pasan las 8192 letras: desde ahí el lector arma un índice, una sola vez, y comparar un largo sin él contra uno con él
+// cuenta de más.
+const CASOS_DE_CRECIMIENTO = path.join(__dirname, 'lib', 'reader-growth-cases.js');
+const { casos: CASOS, FORMAS_DEL_LECTOR } = require(CASOS_DE_CRECIMIENTO);
+const TOPE_DE_CUENTA = 12;
+
+/** Cuántas veces más trabajo cuesta cada caso con 8000 nombres que con 1000: `{ <caso>: { veces, dice } }`. */
+function creceLaCuenta(nombres) {
+  const out = {};
+  for (const [nombre, [corto, largo]] of Object.entries(contarEnHijo(CASOS_DE_CRECIMIENTO, nombres, [1000, 8000]))) {
+    const [pasos, letras] = [largo.pasos / corto.pasos, largo.letras / corto.letras];
+    out[nombre] = { veces: Math.max(pasos, letras), dice: `${nombre}: con 8 veces más nombres, ${pasos.toFixed(2)}× pasos (${corto.pasos} → ${largo.pasos}) y ${letras.toFixed(2)}× letras (${corto.letras} → ${largo.letras})` };
   }
+  return out;
+}
+
+test('T25 LectorLineal_ConMilesDeNombresDistintos_LaCuentaNoCreceDeMas', (t) => {
+  const cuentas = creceLaCuenta(FORMAS_DEL_LECTOR);
+  assert.strictEqual(Object.keys(cuentas).length, FORMAS_DEL_LECTOR.length, 'se contaron todas las formas');
+  for (const { veces, dice } of Object.values(cuentas)) {
+    t.diagnostic(dice);
+    assert.ok(veces <= TOPE_DE_CUENTA, dice);
+  }
+});
+
+// 🔴 Falla con: una cuenta que deja pasar lo que T25 existe para cazar. Con el mismo tope: lo cuadrático, en letras, en
+// pasos o en copias, y n por raíz de n lo pasan; n por logaritmo de n (ordenar una lista) no. Y lo que la cuenta no ve, los
+// reintentos de una expresión regular, queda dicho acá y lo caza T25c.
+test('T25b LectoresPuestosAProposito_LaCuentaCazaDesdeNPorRaizDeN', (t) => {
+  const cuentas = creceLaCuenta(['cuadrático en letras', 'cuadrático en pasos', 'copia por nombre', 'lector con copias', 'n por raíz de n', 'n por logaritmo de n', 'reintentos de una expresión']);
+  for (const { dice } of Object.values(cuentas)) t.diagnostic(dice);
+  for (const n of ['cuadrático en letras', 'cuadrático en pasos', 'copia por nombre', 'lector con copias', 'n por raíz de n']) assert.ok(cuentas[n].veces > TOPE_DE_CUENTA, `tiene que pasar el tope: ${cuentas[n].dice}`);
+  for (const n of ['n por logaritmo de n', 'reintentos de una expresión']) assert.ok(cuentas[n].veces <= TOPE_DE_CUENTA, `no pasa el tope: ${cuentas[n].dice}`);
+});
+
+// Lo que la cuenta no ve (lo que una expresión recorre de más, el código propio de node, el recolector) se mira con tiempo, a distancia larga: 2000
+// nombres contra 16.000. Lo lineal da 8 y lo cuadrático 64; el tope va a mitad de camino entre los dos (8 × 2,8 ≈ 22 y
+// 22 × 2,8 ≈ 64), así que una medida tiene que salir casi tres veces peor para dar un rojo falso. Lo que crece menos que n
+// por raíz de n no lo caza el tiempo.
+const TOPE_DE_TIEMPO = 22;
+
+/**
+ * Cuántas veces más procesador gasta un caso con 16.000 nombres que con 2000: `{ veces, dice }`. Se mide el hilo de la
+ * lectura, sin los hilos con los que ayuda el recolector (antes de Node 23.9, que no lo da, el proceso entero). Lo corto se lee ocho veces, así las dos medidas duran parecido
+ * y el paso del reloj de Windows (15,6 ms) pesa igual; van intercaladas y de cada una vale la menor. Si pasa el tope se
+ * suman hasta `deMas` vueltas antes de darla por mala.
+ */
+function creceElTiempo(nombre, deMas = 5) {
+  const { leer, armar } = CASOS[nombre];
+  const reloj = process.threadCpuUsage ? () => process.threadCpuUsage() : () => process.cpuUsage();
+  const mide = (k, lecturas) => {
+    const entradas = Array.from({ length: lecturas }, () => armar(k));
+    const u0 = reloj();
+    for (const e of entradas) leer(e);
+    const u1 = reloj();
+    return (u1.user + u1.system - u0.user - u0.system) / 1000 / lecturas;
+  };
+  leer(armar(1000));
+  let a = Infinity;
+  let b = Infinity;
+  for (let vuelta = 0; vuelta < 2 || (vuelta < 2 + deMas && b / a > TOPE_DE_TIEMPO); vuelta++) {
+    a = Math.min(a, mide(2000, 8));
+    b = Math.min(b, mide(16000, 1));
+  }
+  // un reloj que da 0 para lo corto no midió nada: no puede salir ni verde ni rojo por eso
+  assert.ok(a > 0 && b > 0, `${nombre}: no se midió (${a} y ${b} ms)`);
+  return { veces: b / a, dice: `${nombre}: con 2000 nombres ${a.toFixed(1)} ms y con 16.000, ${b.toFixed(1)} ms (${(b / a).toFixed(2)}×)` };
+}
+
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25c LectorLineal_ADistanciaLarga_ElTiempoNoCreceConElCuadrado', (t) => {
+  for (const forma of FORMAS_DEL_LECTOR) {
+    const { veces, dice } = creceElTiempo(forma);
+    t.diagnostic(dice);
+    assert.ok(veces <= TOPE_DE_TIEMPO, dice);
+  }
+});
+
+// 🔴 Falla con: un tiempo que deja pasar lo cuadrático que la cuenta no ve.
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25d ReintentosCuadraticosPuestosAProposito_ADistanciaLarga_PasanElTope', (t) => {
+  const { veces, dice } = creceElTiempo('reintentos de una expresión', 0);
+  t.diagnostic(dice);
+  assert.ok(veces > TOPE_DE_TIEMPO, `tiene que pasar el tope: ${dice}`);
 });
 
 // 🔴 Falla con: un texto del lector armado de a una letra (`out += c`, o un `replace` que encuentra cada letra). Cada letra

@@ -1145,7 +1145,8 @@ function cierreComparacionConMain(c) {
   if (storyAbs) {
     try {
       const rdc = require('../pipeline.js').resolveRunDir(marker.repoPath || process.cwd(), String(marker.storyId), false, storyAbs, { marker });
-      f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
+      // los hermanos, tengan o no cambios: un archivo cuyo cambio ya entró a su main no es «sin repo»
+      f = require('./compare-previous.js').freno({ storyPath: storyAbs, repos: reposParaComparar(marker), hermanos: hermanosDeLaCorrida(marker), runDir: rdc, stateDir: STATE_DIR, story: marker.storyId, marker });
     } catch (e) { noMedido = String(e.message || e).split('\n')[0]; }
   } else {
     noMedido = `no encuentro la historia (${marker.storyPath || 'el marcador no la nombra'})`;

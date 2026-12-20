@@ -173,10 +173,39 @@ function consolaConOtraForma(linea, { casa, sistema = 'mac', formas } = {}) {
     if (!/\/\.claude\/shell-snapshots\/snapshot-bash-|pwd -P >\| \S*\/AppData\/Local\/Temp\/claude-[0-9a-f]+-cwd/.test(l)) return false;
     return reconocerConsola(l, { casa, sistema, formas }) === null;
   }
-  // la consola, con cualquier palabra de arranque antes del `-c` (`-l -c`, `--login -c`) o lanzada con `env`
-  if (!/^(?:(?:\/[\w.+-]+)*\/env(?: +-[-\w]+)* +)?(?:(?:\/[\w.+-]+)*\/)?(?:zsh|bash)(?: +-[-\w]+)*? +-c /.test(l)) return false;
+  // primero las marcas, que es lo barato: así una línea cualquiera del árbol de procesos no pasa por el resto
   if (!/\/\.claude\/shell-snapshots\/snapshot-|pwd -P >\| (?:\/private)?\/tmp\/claude-[0-9a-f]+-cwd/.test(l)) return false;
+  if (!arrancaComoConsolaDeMac(l)) return false;
   return reconocerConsola(l, { casa, formas }) === null;
+}
+
+const PROGRAMA_DE_CONSOLA = /^(?:(?:\/[\w.+-]+)*\/)?(?:zsh|bash)$/;
+const PROGRAMA_ENV = /^(?:(?:\/[\w.+-]+)*\/)?env$/;
+// las opciones de zsh y bash que llevan su valor en la palabra siguiente (`-o errexit`)
+const OPCIONES_CON_VALOR = new Set(['-o', '+o', '-O', '+O']);
+
+/**
+ * ¿La línea es zsh o bash con `-c`, con cualquier palabra de arranque antes (`-l -c`, `--login -c`, `-o errexit -c`,
+ * `-lc`), o lanzada con `env`, con ruta o sin ella y con sus opciones o variables delante (`env -i`, `env FOO=1`)? Se
+ * lee palabra por palabra, una sola vez: una línea larga sin `-c` se contesta enseguida. La primera palabra que no es una
+ * opción es un guion y sus palabras, no la consola con `-c`.
+ */
+function arrancaComoConsolaDeMac(linea) {
+  const w = linea.split(/ +/);
+  let i = 0;
+  if (PROGRAMA_ENV.test(w[0])) {
+    for (i = 1; i < w.length && !PROGRAMA_DE_CONSOLA.test(w[i]); i++) {
+      if (!/^(?:-[-\w]*|[A-Za-z_]\w*=\S*|[\w.+-]+)$/.test(w[i])) return false;
+    }
+  }
+  if (i >= w.length || !PROGRAMA_DE_CONSOLA.test(w[i])) return false;
+  // el `-c` (solo o al final de un grupo de letras) tiene que tener un texto después
+  for (let j = i + 1; j < w.length - 1; j++) {
+    if (/^-[A-Za-z]*c$/.test(w[j])) return true;
+    if (OPCIONES_CON_VALOR.has(w[j])) { j++; continue; }
+    if (!/^[-+][-\w]+$/.test(w[j])) return false;
+  }
+  return false;
 }
 
 // --- las reglas de la consola y del árbol de procesos -----------------------------------------------------------------

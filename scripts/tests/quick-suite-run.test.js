@@ -23,9 +23,14 @@ const { spawn, spawnSync } = require('child_process');
 
 const RUNNER = path.join(__dirname, '..', 'lib', 'quick-suite-run.js');
 
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); creadas.push(d); return d; };
+
 /** Una carpeta con suites de mentira que anotan cada corrida en `corridas.log`. */
 function armar() {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-'));
+  const base = tmp('quick-suite-');
   const watch = path.join(base, 'scripts');
   const state = path.join(base, 'state');
   fs.mkdirSync(path.join(watch, 'tests'), { recursive: true });
@@ -266,4 +271,152 @@ test('arnes', () => { fs.writeFileSync(${JSON.stringify(visto)}, process.env.TYC
   r = correr(c, [f], { TYCON_GUIDES_DIR: path.join(c.base, 'otro-arnes') });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(fs.readFileSync(visto, 'utf8'), path.join(c.base, 'otro-arnes'));
+});
+
+// ── La carpeta temporal y el entorno de cada suite ──
+const SIN_GRUPOS = process.platform === 'win32' && 'Windows no tiene grupos de procesos: la suite corre dentro del árbol de quien la lanza';
+// tmp-de-la-maquina: la suite de juguete deja un archivo a propósito, en la carpeta temporal que le da el corredor bajo
+// prueba: se mira que el corredor lo cuente y la dé roja.
+/** Una suite que anota su carpeta temporal, sus tres variables, su grupo de procesos y su ambiente en `<nombre>.json`. */
+function suiteInforme(c, nombre, { deja = false, duerme = false } = {}) {
+  const f = path.join(c.watch, 'tests', `${nombre}.test.js`);
+  fs.writeFileSync(f, `'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { test } = require('node:test');
+test('${nombre}', async () => {
+  const pg = process.platform === 'win32' ? null : spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(${JSON.stringify(path.join(c.base, `${nombre}.json`))}, JSON.stringify({ tmp: os.tmpdir(), TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP, pgid: pg, env: process.env }));
+  ${deja ? "fs.writeFileSync(path.join(os.tmpdir(), 'quedo.txt'), 'x');" : ''}
+  ${duerme ? "spawn('sleep', ['300'], { stdio: 'ignore' }); await new Promise((r) => setTimeout(r, 300000));" : ''}
+});
+`);
+  return f;
+}
+const visto = (c, nombre) => JSON.parse(fs.readFileSync(path.join(c.base, `${nombre}.json`), 'utf8'));
+function maquina(c) {
+  const m = path.join(c.base, 'maquina');
+  fs.mkdirSync(m, { recursive: true });
+  return { m, env: { TMPDIR: m, TEMP: m, TMP: m } };
+}
+async function grupoMuerto(g) {
+  for (let i = 0; i < 40; i++) {
+    try { process.kill(-Number(g), 0); } catch (e) { if (e.code === 'ESRCH') return true; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+// 🔴 mutación: correr todas las suites en un solo `node --test` con la carpeta de la máquina, o no poner TEMP/TMP, o
+//    dejarle a la suite las marcas de la sesión.
+test('T2 QuickSuite_CadaSuiteSuCarpetaTemporal @story-10.33 @ac-1 @ac-4 — una carpeta por suite, sin marcas, y se borra', () => {
+  const c = armar();
+  const files = ['qa', 'qb'].map((n) => suiteInforme(c, n));
+  const { m, env } = maquina(c);
+  const r = correr(c, files, { ...env, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'sesion', TYCON_TEST_GATE_RUN: 'corrida', ANTHROPIC_API_KEY: 'llave-de-prueba' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const [a, b] = ['qa', 'qb'].map((n) => visto(c, n));
+  for (const v of [a, b]) {
+    assert.strictEqual(v.tmp, v.TMPDIR, 'os.tmpdir() de la suite es su TMPDIR');
+    assert.strictEqual(v.TEMP, v.TMPDIR);
+    assert.strictEqual(v.TMP, v.TMPDIR);
+    assert.ok(v.tmp.startsWith(m + path.sep), `la carpeta (${v.tmp}) es del corredor`);
+    assert.ok(!fs.existsSync(v.tmp), 'se borra al terminar');
+    for (const k of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'TYCON_TEST_GATE_RUN']) assert.ok(!(k in v.env), `${k} llega a la suite`);
+    assert.strictEqual(v.env.ANTHROPIC_API_KEY, 'llave-de-prueba', 'la credencial no es una marca');
+  }
+  assert.notStrictEqual(a.tmp, b.tmp, 'cada suite con la suya');
+  if (!SIN_GRUPOS) assert.notStrictEqual(a.pgid, b.pgid, 'cada suite en su propio grupo de procesos');
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'no queda nada en la carpeta temporal de la máquina');
+});
+
+// 🔴 mutación: no contar lo que queda → el arranque sella verde una suite que ensucia la máquina.
+test('QuickSuite_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — no se sella el verde y queda escrito', () => {
+  const c = armar();
+  const f = suiteInforme(c, 'deja', { deja: true });
+  assert.strictEqual(correr(c, [f], maquina(c).env).status, 1);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /tests\/deja\.test\.js dejó 1 entradas en su carpeta temporal: quedo\.txt/);
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')), 'una suite que deja algo no se sella como verde');
+});
+
+// 🔴 mutación: sin tope por suite → una colgada traba el arranque; o cortar sólo al hijo directo → su nieto queda.
+test('QuickSuite_TopePorSuite_CortaSuGrupo @story-10.33 @ac-5 — pasado su tope, el grupo entero muere y la suite es roja', { skip: SIN_GRUPOS }, async () => {
+  const c = armar();
+  const f = suiteInforme(c, 'colgada', { duerme: true });
+  const { m, env } = maquina(c);
+  const t0 = Date.now();   // stable-data: mide que el corte no espera a la colgada; ninguna fecha entra al resultado
+  const r = correr(c, [f], { ...env, TYCON_SUITE_MAX_SECONDS: '2' });
+  assert.strictEqual(r.status, 1, r.stderr);
+  assert.ok(Date.now() - t0 < 30000, 'esperó a la colgada');
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /tests\/colgada\.test\.js cortada por el tope de 2 s/);
+  assert.ok(await grupoMuerto(visto(c, 'colgada').pgid), 'queda un proceso del grupo de la suite');
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'la carpeta de la cortada se borra');
+});
+
+// 🔴 mutación: que el corte (la señal al corredor) mate sólo al último hijo → las demás suites quedan corriendo.
+test('QuickSuite_Corte_MataElGrupoDeCadaSuite @story-10.33 @ac-5 — dos suites a la vez y una señal: no queda ninguna', { skip: SIN_GRUPOS }, async () => {
+  const c = armar();
+  const files = ['c1', 'c2'].map((n) => suiteInforme(c, n, { duerme: true }));
+  const { m, env } = maquina(c);
+  const p = spawn(process.execPath, args(c, files), { stdio: 'ignore', env: entorno(c, { ...env, TYCON_QUICK_SUITE_CORES: '4' }) });
+  const hasta = Date.now() + 20000;
+  while (!['c1', 'c2'].every((n) => fs.existsSync(path.join(c.base, `${n}.json`))) && Date.now() < hasta) await new Promise((r) => setTimeout(r, 50));
+  const fin = p.exitCode !== null ? Promise.resolve() : new Promise((r) => p.on('exit', r));
+  p.kill('SIGTERM');
+  await fin;
+  for (const n of ['c1', 'c2']) assert.ok(await grupoMuerto(visto(c, n).pgid), `queda corriendo el grupo de ${n}`);
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'las carpetas de las suites cortadas se borran');
+});
+
+// 🔴 mutación: armar la ruta con `scripts/` adelante → la línea de base y el registro de tiempos (la ruta de
+//    suites.json) no reconocen a la suite.
+test('QuickSuite_RutaComoSuitesJson_LaBasePerdona @story-10.33 @ac-2 — la misma ruta que los otros dos corredores', () => {
+  const { rutaDeSuite } = require(RUNNER);
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-ruta-'));
+  try {
+    fs.writeFileSync(path.join(repo, '.git'), 'gitdir: x\n');
+    const w = [path.join(repo, 'scripts')];
+    assert.strictEqual(rutaDeSuite(path.join(repo, 'scripts', 'tests', 'x.test.js'), w), 'tests/x.test.js');
+    assert.strictEqual(rutaDeSuite(path.join(repo, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'p.test.js'), w), 'tycon-pipeline/scripts/tests/p.test.js');
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+  // sin .git (una copia instalada), igual
+  const c = armar();
+  assert.strictEqual(rutaDeSuite(path.join(c.watch, 'tests', 'x.test.js'), [c.watch]), 'tests/x.test.js');
+});
+
+// 🔴 mutación: correr igual con la carpeta temporal de la máquina cuando la propia no se puede crear.
+test('QuickSuite_SinCarpetaTemporal_NoCorreYLoDice @story-10.33 @ac-10', () => {
+  const c = armar();
+  const f = suiteInforme(c, 'sincarpeta');
+  const falta = path.join(c.base, 'no-existe');
+  assert.strictEqual(correr(c, [f], { TMPDIR: falta, TEMP: falta, TMP: falta }).status, 1);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /no pude crear la casa o la carpeta temporal de esta ejecución/);
+  assert.ok(!fs.existsSync(path.join(c.base, 'sincarpeta.json')), 'la suite corrió sin su carpeta');
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')));
+});
+
+// 🔴 mutación: dar por verde la suite que se quedó sin su carpeta cuando otra de la misma corrida sí la tuvo.
+test('QuickSuite_UnaSuiteSinCarpeta_RojaYLoDice @story-10.33 @ac-10', { skip: process.platform === 'win32' && 'Windows no deja borrar la carpeta en uso' }, () => {
+  const c = armar();
+  const f = path.join(c.watch, 'tests', 'borratodo.test.js');
+  fs.writeFileSync(f, "'use strict';\nconst fs = require('fs');\nconst os = require('os');\nconst path = require('path');\nrequire('node:test').test('borratodo', () => { fs.rmSync(path.dirname(os.tmpdir()), { recursive: true, force: true }); });\n");
+  const { env } = maquina(c);
+  assert.strictEqual(correr(c, [f, suiteInforme(c, 'segunda')], { ...env, TYCON_QUICK_SUITE_CORES: '2' }).status, 1);
+  assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /tests\/segunda\.test\.js no corrió: .*ENOENT/);
+  assert.ok(!fs.existsSync(path.join(c.base, 'segunda.json')), 'la suite corrió sin su carpeta');
+  assert.ok(!fs.existsSync(path.join(c.state, 'quick-suite-ok')));
+});
+
+// 🔴 mutación: callar la carpeta que no se pudo borrar.
+test('QuickSuite_CarpetaQueNoSeBorra_SeDice @story-10.33 @ac-3', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no impide borrar acá' }, () => {
+  const c = armar();
+  const f = path.join(c.watch, 'tests', 'ocupada.test.js');
+  fs.writeFileSync(f, "'use strict';\nconst fs = require('fs');\nconst os = require('os');\nconst path = require('path');\nrequire('node:test').test('ocupada', () => { fs.chmodSync(path.dirname(os.tmpdir()), 0o500); });\n");
+  const { m, env } = maquina(c);
+  try {
+    assert.strictEqual(correr(c, [f], env).status, 0, 'el veredicto de la suite no cambia');
+    assert.match(fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8'), /no pude borrar la carpeta temporal de tests\/ocupada\.test\.js .*(EACCES|EPERM)/);
+  } finally { for (const d of fs.readdirSync(m)) fs.chmodSync(path.join(m, d), 0o700); }
 });

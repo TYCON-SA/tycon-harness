@@ -20,11 +20,13 @@ FALLAS=0
 ok() { echo "✅ safety-guard-sign: $1"; }
 no() { echo "❌ safety-guard-sign: $1"; FALLAS=$((FALLAS + 1)); }
 
-# correr <guion> <casa del arnés> <comando>: deja la salida de error en ERR
+# correr <guion> <casa del arnés> <comando>: deja la salida de error en ERR. Un freno que se colgó hasta su propio tope
+# frena con otro mensaje, sin ESC-C3: sin mirarlo, eso parecería un «pasa» o un «no frenó» y escondería el cuelgue
 correr() {
   local guion="$1" casa="$2" comando="$3"
   ERR="$(COMMAND="$comando" node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", session_id: "s-firma", cwd: process.cwd(), tool_input: { command: process.env.COMMAND } }))' \
     | HOME="$RAIZ/home" TYCON_HOME="$casa" bash "$guion" 2>&1 >/dev/null)"
+  case "$ERR" in *"no terminó de mirar el comando"*) no "el freno se colgó hasta su tope: $comando" ;; esac
 }
 
 pasa() { correr "$GUARD" "$RAIZ/sin-casa" "$1"; case "$ERR" in *ESC-C3*) no "T15 SignGate_ReaderTable @story-8.308 @ac-15 · frenó lo que sólo lee: $1" ;; *) ok "lee: $1" ;; esac; }

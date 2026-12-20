@@ -71,6 +71,8 @@
 const path = require('path');
 const { isTestPath, isImplPath } = require('./atdd-order.js');
 const { isInside } = require('./atdd-preedit.js');
+const R = require('./path-resolver.js');
+const { slashPath } = require('./path-resolver.js');
 const { homePath, signatureCommand, pipelineRel } = require('./home-command.js');
 const claudeDirName = () => require('./state-dir.js').claudeDirName();
 const estadoParaMostrar = () => { const sd = require('./state-dir.js'); return sd.paraMostrar(sd.stateDir()); };
@@ -153,9 +155,7 @@ const MARKER_JS = homePath(MARKER_REL);
 const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero(-sitio\.json|-cola\.jsonl|-cola-nombres\.json|\.json)$/;
 const BOARD_JS = homePath('.tycon/harness/scripts/tools/office/board.js');
 
-function norm(p) {
-  return String(p || '').replace(/\\/g, '/');
-}
+const norm = (p) => slashPath(p);
 
 /** ¿Es un archivo de CÓDIGO a efectos del carril? (impl o test, extensiones del equipo y de la organización) */
 function isCodeFile(filePath, { extra } = {}) {
@@ -192,7 +192,7 @@ function isHarnessPath(filePath) {
 }
 
 function sameFile(a, b) {
-  return norm(a).toLowerCase() === norm(b).toLowerCase();
+  return R.relativeInside(a, b, process.platform, { ignoreCase: true }) === '';
 }
 
 /**
@@ -407,7 +407,7 @@ function computeStoryGate({
   // La raíz del repo para estos dos frenos la resuelve el borde (`adhocRepoRoot`): sin ella, la de la llamada.
   const raizDelCarril = adhocRepoRoot || repoRoot;
   if (adhoc && adhoc.reason && (adhoc.via === 'delegacion' || adhoc.via === 'avisado') && raizDelCarril) {
-    const rels = [filePath, real].map((f) => norm(path.relative(raizDelCarril, f))).filter((rel) => !rel.startsWith('..'));
+    const rels = [filePath, real].map((f) => R.relativeInside(raizDelCarril, f)).filter(Boolean);
     let sensible;
     try {
       const esSensible = sensitiveCheck || require('./save-ok.js').esSensible;

@@ -1,5 +1,5 @@
 {
-  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, instinct-executor, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js.",
+  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, instinct-executor, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js. `census: true` = suite de censo: cuenta algo en el árbol real contra una línea de base sin nombrar los archivos que cuenta; la CI del pedido (scripts/ci/suites-for-change.js) no la saltea nunca (T-1846).",
   "diarias": [
     {
       "raiz": "arnes",
@@ -1419,6 +1419,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/grant-permissions-collection-profile.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/hooks-messages-dont-run.test.sh",
       "requiere": []
     },
@@ -1457,7 +1462,7 @@
       "requiere": []
     },
     {
-      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
+      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
       "requiere": [],
@@ -1467,6 +1472,12 @@
       "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-dollar-quotes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las comillas pegadas que el freno de la consola resuelve antes de juzgar un comando cuestan lo que el largo del comando, no su cuadrado: con k y 8k unidades, las letras que recorren sus expresiones crecen a lo sumo 2,5³ veces (T-1776).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/glued-quotes-linear.test.js",
       "requiere": []
     },
     {
@@ -3005,6 +3016,12 @@
       "requiere": []
     },
     {
+      "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-269: la lista del camino corto con rutas de Windows — la letra de unidad no distingue mayúsculas al guardar la lista, al compararla en el portón y al guardar, ni al ampliarla.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-list-windows.test.js",
@@ -4034,6 +4051,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1822: la medida de las pruebas de crecimiento por tiempo (scripts/tests/lib/growth-ratio.js), con medidas armadas a mano: un arranque medido en un rato cargado no achica el divisor y lo cuadrático sigue dando rojo.",
+      "raiz": "arnes",
+      "ruta": "tests/growth-ratio.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Parte 1 de 4 de tests/export.test.js (story 8.22, tramo F: ninguna suite pasa de 45 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.js). story 8.4 (tanda A): el exportador de la copia pública, sobre dos repos de mentira y configuraciones sintéticas — nunca lee la lista de denegación ni la tabla de reemplazos reales, que son privadas.",
       "raiz": "arnes",
       "ruta": "tests/export.p1.test.js",
@@ -4885,7 +4908,8 @@
       "__nota": "una regla que vale en varios lugares: cada lugar listado le pregunta a su función, y ningún archivo fuera de la lista y de la línea de base carga una parte de la regla por su cuenta. Lee el árbol; menos de un segundo.",
       "raiz": "arnes",
       "ruta": "tests/rule-places.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "el click del dueño vuelve a valer si el comando que lo gastó no llegó a ejecutarse (sale 126 o 127 con el pedido de la ventana sin consumir), una sola vez; si corrió, salió con otro código o es de otro comando, queda gastado. Y el detalle del cuadro dice el comando con su intérprete y su ruta entera (F27). En proceso, con una casa temporal; milisegundos.",
@@ -5077,6 +5101,12 @@
       "__nota": "T-1417: el aviso de la CI cuando un pedido toca un archivo que describe un modelo formal (scripts/ci/modeled-files.js): avisa por cada archivo tocado con modelo y nunca frena, sin la lista sale 2, y la lista de verdad nombra archivos y modelos que existen. Repos de juguete, segundos.",
       "raiz": "arnes",
       "ruta": "tests/modeled-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1438 a T-1441 (story 10.36 A): el termómetro de la calidad al tocar (scripts/metrics/quality-on-touch.js). Los cuatro números en árboles de juguete (renglones, bloques de código de navegador escritos como texto y nombres de entorno), lo que falta sale «no medido»; el repo de verdad contra su línea de base, que sólo baja; y el aviso de un pedido en repos de juguete: un archivo de una ficha tocado sin nombrarla y un «Cierra:» antes de la meta, que nunca frena ni escribe archivos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/quality-on-touch.test.js",
       "requiere": []
     },
     {
@@ -6411,6 +6441,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que el lector de comandos no entiende y nombra algo protegido pide permiso: la lista cerrada de formas que el lector común no lee (FORMAS_SIN_LEER de scripts/lib/shell-parse.js), y el «no sé» del freno de escrituras cuando un comando usa una y nombra una zona protegida. Sin la regla, cada forma nueva de bash pedía su arreglo y el arreglo dejaba ver la siguiente",
+      "raiz": "arnes",
+      "ruta": "tests/unread-forms.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
       "raiz": "arnes",
       "ruta": "tests/bash-version-language.test.js",
@@ -6722,6 +6758,13 @@
       "raiz": "arnes",
       "ruta": "tests/path-resolver.test.js",
       "requiere": []
+    },
+    {
+      "__nota": "story 10.25, tanda D (T25, T26): los frenos comparan rutas con una sola función. Cuenta en el árbol real las comparaciones de rutas propias que quedan en cada freno y en cada biblioteca que un freno carga, contra su línea de base (fixtures/brakes-path-shape-baseline.json), que sólo baja; y exige que cada freno tenga en el banco sus filas con las tres formas de una ruta de Windows, o diga por qué no mira rutas. Sólo lee.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-path-shape.test.js",
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
@@ -7258,7 +7301,8 @@
       "__nota": "Una prueba no depende de la máquina donde corre: no abre un puerto que no es el 0, no usa /tmp ni un nombre fijo en la temporal, no mide el reloj de pared (scripts/lib/test-machine-rules.js). Las que ya existían están en fixtures/test-machine-baseline.json (y, en el repo del equipo, en …baseline.team.json), con su regla, en una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/test-machine-rules.test.js",
-      "requiere": []
+      "requiere": [],
+      "census": true
     },
     {
       "__nota": "El ayudante único de los tiempos de una prueba (scripts/tests/lib/time-budget.js): espera por la condición con un tope en intentos y sale «no medido» al vencer; mide tiempo de procesador. Y el servidor de juguete del ensayo de Windows esperado con él. Sin red ni herramientas de afuera; viaja.",
@@ -7751,6 +7795,12 @@
       "requiere": []
     },
     {
+      "__nota": "cada prueba aislada de la máquina: la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-isolation.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",
@@ -7926,7 +7976,7 @@
       "requiere": []
     },
     {
-      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — cada vez que una forma de comando, de archivo o de texto se duplica, cuesta a lo sumo 2,5 veces más; se miden dos largos separados por tres duplicaciones (tope 15,6), para que la carga de la máquina no dé un rojo (T-1736); un crecimiento de más se confirma en vueltas con scripts/tests/lib/growth-ratio.js antes de fallar (T-1822). Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (de 10 a 20 min en una MacBook según la carga, unos 165 casos).",
       "raiz": "arnes",
       "ruta": "tests/brakes-growth.test.js",
       "requiere": [],

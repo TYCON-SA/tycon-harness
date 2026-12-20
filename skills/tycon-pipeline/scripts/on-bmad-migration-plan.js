@@ -43,7 +43,7 @@ function handle(event) {
   const ti = (event && event.tool_input) || {};
   const crudo = ti.file_path || ti.notebook_path;
   if (!crudo) return null;
-  const file = String(crudo).replace(/\\/g, '/');
+  const file = require('./lib/path-resolver.js').slashPath(String(crudo));
   if (!esPlan(file)) return null;
   const abs = path.isAbsolute(file) ? file : path.resolve(String((event && event.cwd) || process.cwd()), file);
   const carpeta = carpetaExistente(abs);

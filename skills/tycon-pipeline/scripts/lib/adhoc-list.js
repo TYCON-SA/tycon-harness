@@ -575,7 +575,6 @@ function negativaDelegada(clave, texto, { suspendida = null } = {}) {
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
 function riesgoDeLaLista(lista) {
-  const { riesgoDeArchivos } = require('./risk-paths.js');
   const porRepo = new Map();
   for (const f of lista) {
     const r = raizDe(f);
@@ -585,10 +584,21 @@ function riesgoDeLaLista(lista) {
   }
   for (const [repo, archivos] of porRepo) {
     let r;
-    try { r = riesgoDeArchivos(archivos, { repo }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
+    try { r = require('./risk-by-content.js').riesgoConElModo(archivos, { repo }, { repos: [repo], origen: 'carril', rutas: archivos }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
     if (r && r.value) return { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : archivos[0] };
   }
   return null;
+}
+
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js): por cada repo de la lista, pide aparte el juicio del modelo
+ * sobre lo preparado de sus archivos y vuelve en el acto. No cambia la decisión, que sigue siendo de la lista. Nunca tira.
+ */
+function sombraDelRiesgo(archivos) {
+  try {
+    const rbc = require('./risk-by-content.js');
+    for (const repo of reposDeLaLista(archivos)) rbc.pedirJuicio({ repo, origen: 'carril', rutas: archivos.filter((f) => raizDe(f) === repo) });
+  } catch (_) { /* sin sombra, la decisión no cambia */ }
 }
 
 /**
@@ -600,6 +610,7 @@ function riesgoDeLaLista(lista) {
  */
 function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  sombraDelRiesgo(archivos);
   const deLista = riesgoDeLaLista(archivos);
   // el arreglo de un rojo de CI: el freno de guardar no le pide revisores ni pase (lo sensible no entra en su lista), y lo
   // ya revisado del pedido no se le suma
@@ -847,16 +858,13 @@ const relSegura = (r) => typeof r === 'string' && r !== '' && !path.isAbsolute(r
  * hash, como la lee el juez de firmas, y se llama `<hash>.json`) y el blob de cada una es el de esa ruta en `HEAD`
  * (`borrado` si no está): así firma un cambio ya hecho, y no deja entrar uno nuevo. Lo que no se puede leer no pasa.
  */
-function firmaLoGuardado(c, ajenas, raiz, rel) {
-  const reglas = c.rules;
-  if (typeof c.hash !== 'string' || path.posix.basename(rel) !== `${c.hash}.json`) return false;
-  if (!reglas.every((x) => typeof x.blob === 'string')) return false;
+function firmaLoGuardado(texto, ajenas, raiz, rel) {
+  // entera y nombrada por su huella: la regla de control-change-prints.js, la misma del cierre de los cambios sin declarar
+  if (!require('./control-change-prints.js').constanciaEntera(rel, texto)) return false;
   // git contesta un renglón por ruta: una ruta con un salto de línea correría las respuestas de las que siguen
   if (ajenas.some((x) => /[\r\n\0]/.test(x.path))) return false;
   // una ruta escrita de otra forma (`a/./b`, `a//b`, `a/b/`) no es la de git: su `missing` se leería como `borrado`
   if (ajenas.some((x) => { const r = norm(x.path); return path.posix.normalize(r) !== r || r.endsWith('/'); })) return false;
-  const texto = reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('');
-  if (require('crypto').createHash('sha256').update(texto).digest('hex') !== c.hash) return false;
   const pedido = ajenas.map((x) => `HEAD:${norm(x.path)}`).join('\n') + '\n';
   const r = require('child_process').spawnSync('git', ['-C', raiz, 'cat-file', '--batch-check'], { input: pedido, encoding: 'utf8', windowsHide: true, timeout: 10000 });
   if (r.error || r.status !== 0) return false;
@@ -877,12 +885,13 @@ function esPapeleoDeLaLista(lista, abs, raiz, rel) {
   const set = new Set(lista.map(sinEnlaces));
   const esta = (r) => set.has(sinEnlaces(path.join(raiz, r)));
   if (CONSTANCIA.test(rel)) {
+    let texto;
     let c;
-    try { c = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { return false; }
+    try { texto = fs.readFileSync(abs, 'utf8'); c = JSON.parse(texto); } catch (_) { return false; }
     const reglas = esObjeto(c) && Array.isArray(c.rules) ? c.rules : [];
     if (!reglas.length || !reglas.every((x) => esObjeto(x) && relSegura(x.path))) return false;
     const ajenas = reglas.filter((x) => !esta(norm(x.path)));
-    return !ajenas.length || firmaLoGuardado(c, ajenas, raiz, rel);
+    return !ajenas.length || firmaLoGuardado(texto, ajenas, raiz, rel);
   }
   if (rel !== SUITES) return false;
   let ahora;

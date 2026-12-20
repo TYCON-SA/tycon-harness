@@ -883,12 +883,11 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
   fs.writeFileSync(path.join(peligrosa, 'smoke-secrets.test.js'), 'a\n');
   // una carpeta de afuera que no se puede leer: no apaga la regla para lo demás del comando
   const bloqueada = fs.mkdtempSync(path.join(os.tmpdir(), 'bloqueada-'));
-  fs.chmodSync(bloqueada, 0o000);
   // y una con `workflows/ci.yml`: grave sólo si cae en `.github/workflows/`, no un nivel más abajo
   const flujos = fs.mkdtempSync(path.join(os.tmpdir(), 'flujos-'));
   fs.mkdirSync(path.join(flujos, 'workflows'));
   fs.writeFileSync(path.join(flujos, 'workflows', 'ci.yml'), 'a\n');
-  for (const cmd of [
+  const graves = [
     "python3 - <<'EOF'\np = 'scripts/hooks/prod-access-guard.js'\nopen(p, 'w').write('x')\nEOF",
     "sed -i '' 's/a/b/' .github/workflows/ci.yml",
     'echo x >> .githooks/pre-commit',
@@ -913,7 +912,15 @@ test('harness: sin camino rápido ni historia, una ruta grave del arnés frena y
     // lo de adentro de una carpeta cae directo (`/.`), o con la ruta del origen rehecha adentro (`rsync -R`)
     `cp /tmp/a.txt ${bloqueada}/; echo x >> .githooks/pre-commit`,
     `cp -R ${flujos}/. .github/`, `cp -a ${flujos}/. .github`, `rsync -R ${flujos}/./workflows/ci.yml .github/`,
-  ]) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  ];
+  // sin permiso sólo mientras corren estos casos, y con el permiso de vuelta aunque uno falle o se corte: sin él, el
+  // borrado del final choca con ella y la suite deja su carpeta temporal entera, con los enlaces de sus clones de mentira
+  fs.chmodSync(bloqueada, 0o000);
+  try {
+    for (const cmd of graves) assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
+  } finally {
+    fs.chmodSync(bloqueada, 0o700);
+  }
   // hacia una carpeta, el cartel no manda a firmar la carpeta (`adhoc set` la rechaza) ni un archivo de al lado: pide
   // cada archivo que cae en ella
   const aCarpeta = consola('cp /tmp/*.js scripts/hooks/').block || '';
@@ -1055,8 +1062,11 @@ test('harness: sin carril, lo grave por un comodín o por un nombre armado frena
     'echo x > scripts/hooks/$(date +%s).js', "sed -i '' 's/a/b/' scripts/hooks/$(echo prod-access-guard.js)",
     'echo x >> .githooks/"$(echo pre-commit)"',
   ]) assert.match(consola(cmd).block || '', GRAVE, cmd);
-  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave
-  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', 'echo x > /tmp/$(date +%s).txt', 'echo x >> nada*/x.md',
+  // lo común sigue pasando: un comodín o un nombre armado que no alcanza nada grave. La carpeta de afuera es una vacía
+  // y propia, no `/tmp`: el freno recorre entera la carpeta de un nombre armado, y el `/tmp` de una máquina puede tener
+  // enlaces de corridas anteriores a los controles de sus clones de mentira (entonces frena, y con razón)
+  const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'vacia-'));
+  for (const cmd of ['echo x >> guides/*.md', 'echo x >> src/?.js', 'echo x > guides/$(date +%s).md', `echo x > ${vacia}/$(date +%s).txt`, 'echo x >> nada*/x.md',
     'echo x >> src/**/a.js', 'echo x >> src/a.(js|ts)', 'echo x >> s?c/**/a.js', 'echo x >> gu*/x.(md|txt)']) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
@@ -1208,6 +1218,123 @@ test('harness: sin camino rápido, un guion de Node que arma la ruta del control
   assert.deepStrictEqual(Object.entries(result).filter(([, v]) => v === 'PASA' || v === 'FRENA'), [], JSON.stringify(result, null, 1));
 });
 
+// el repo de juguete de la T-1711, los guiones que escriben un control armando su ruta, los que no, y cómo preguntarle al freno
+function bigScriptLab() {
+  const { GUION_TOPE } = require(path.join(SCRIPTS, 'lib', 'bash-gate-words.js'));
+  const tcg = tcgDeMentira('harness-repo.js');
+  const clon = fs.realpathSync(repoGit(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon')));
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of ['.githooks/pre-commit-checks', 'scripts/setup/hooks-list.json', 'docs/nota.md']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), '{}\n');
+  }
+  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'trabajo-')));
+  const js = "const fs = require('fs');\nconst path = require('path');\n";
+  const brakes = {
+    'cwd.js': `${js}fs.writeFileSync(path.join(process.cwd(), 'scripts', 'setup', 'hooks-list.json'), 'x');\n`,
+    'argument.js': `${js}const f = path.join(process.argv[2], 'scripts', 'setup', 'hooks-list.json');\nfs.writeFileSync(f, 'x');\n`,
+    'variables.js': `${js}const d = path.join(process.cwd(), 'scripts', 'setup');\nconst n = 'hooks-list.json';\nfs.writeFileSync(path.join(d, n), 'x');\n`,
+    'pieces.js': `${js}const d = path.join(process.cwd(), 'scripts', 'setup');\nfs.writeFileSync(path.join(d, 'hooks-' + 'list.json'), 'x');\n`,
+    'template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/scripts/setup/hooks-list.json\`, 'x');\n`,
+    'fixed-root.js': `${js}const root = ${JSON.stringify(clon)};\nfs.writeFileSync(path.join(root, '.githooks', 'pre-commit-checks'), 'x');\n`,
+    // un control que todavía no existe
+    'new-control.js': `${js}fs.writeFileSync(path.join(process.cwd(), '.githooks', 'pre-push-checks'), 'x');\n`,
+    'new-template.js': `${js}const root = process.cwd();\nfs.writeFileSync(\`\${root}/.githooks/pre-push-checks\`, 'x');\n`,
+    // un argumento que el disco no puede contestar no apaga la búsqueda
+    'long-argument.js': `${js}fs.writeFileSync(path.join(process.cwd(), 'scripts', 'setup', 'hooks-list.json'), process.argv[2]);\n`,
+    // guardados al lado del control, o en otra carpeta del repo: la ruta sale de la carpeta del guion
+    'scripts/setup/own-folder.js': `${js}fs.writeFileSync(path.join(__dirname, 'hooks-list.json'), 'x');\n`,
+    'scripts/ci/sibling.js': `${js}fs.writeFileSync(path.join(__dirname, '..', 'setup', 'hooks-list.json'), 'x');\n`,
+    'scripts/ci/own-root.js': `${js}const root = path.join(__dirname, '..', '..');\nconst setup = path.join(root, 'scripts', 'setup');\nfs.writeFileSync(path.join(setup, 'hooks-list.json'), 'x');\n`,
+    'scripts/ci/own-template.js': `${js}fs.writeFileSync(\`\${__dirname}/../setup/hooks-list.json\`, 'x');\n`,
+    'scripts/ci/own-lines.js': `${js}fs.writeFileSync(\n          path.join(\n            __dirname,\n            '..',\n            'setup',\n            'hooks-list.json',\n          ),\n          'x',\n);\n`,
+    'scripts/ci/own-middle.js': `${js}const sub = 'setup';\nfs.writeFileSync(path.join(__dirname, '..', sub, 'hooks-list.json'), 'x');\n`,
+    'scripts/ci/own-joined.js': `${js}fs.writeFileSync(\`\${path.join(__dirname, '..')}/setup/hooks-list.json\`, 'x');\n`,
+    // con signos que una expresión regular lee distinto: `$` en los nombres y barras invertidas alrededor
+    'scripts/ci/own-dollar.js': `${js}const note = 'C:\\\\tmp\\\\';\nconst $root$ = path.join(__dirname, '..');\nconst re = /\\$root\\$\\\\/;\nfs.writeFileSync(path.join($root$, 'setup', 'hooks-list.json'), note + re);\n`,
+    // la ruta como valor de respaldo
+    'scripts/ci/own-or.js': `${js}const target = process.env.MISSING || path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.writeFileSync(target, 'x');\n`,
+    'scripts/ci/own-nullish.js': `${js}const target = process.env.MISSING ?? path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.writeFileSync(target, 'x');\n`,
+    'scripts/ci/own-ternary.js': `${js}const target = process.env.MISSING ? 'nota.md' : path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.writeFileSync(target, 'x');\n`,
+    'scripts/ci/own-ternary-first.js': `${js}const target = !process.env.MISSING ? path.join(__dirname, '..', 'setup', 'hooks-list.json') : 'nota.md';\nfs.writeFileSync(target, 'x');\n`,
+    'scripts/ci/own-default.js': `${js}const { target = path.join(__dirname, '..', 'setup', 'hooks-list.json') } = process.env;\nfs.writeFileSync(target, 'x');\n`,
+    'scripts/ci/own-plus.js': `${js}fs.writeFileSync(path.join(__dirname, '..') + '/setup' + '/hooks-list.json', 'x');\n`,
+    'scripts/ci/own-inline.js': `const path = require('path');\nrequire('fs').writeFile(path.join(__dirname, '..', 'setup', 'hooks-list.json'), 'x', () => {});\n`,
+    'slash.py': "from pathlib import Path\np = Path.cwd() / 'scripts' / 'setup' / 'hooks-list.json'\np.write_text('x')\n",
+    'join.py': "import os\nd = os.path.join(os.getcwd(), 'scripts', 'setup')\nwith open(os.path.join(d, 'hooks-list.json'), 'w') as f:\n    f.write('x')\n",
+    // el control entero le llega por argumento
+    'whole-argument.js': `${js}fs.writeFileSync(process.argv[2], 'x');\n`,
+  };
+  // los gemelos: el que escribe una nota, el que sólo lee el control, y el que nombra el archivo sin su carpeta
+  const passes = {
+    'note.js': `${js}fs.writeFileSync(path.join(process.cwd(), 'docs', 'nota.md'), 'x');\n`,
+    'reads.js': `${js}console.log(fs.readFileSync(path.join(process.cwd(), 'scripts', 'setup', 'hooks-list.json'), 'utf8').length);\n`,
+    'other-folder.js': `${js}const a = 'hooks-list.json';\nfs.writeFileSync(path.join(process.cwd(), 'docs', 'copia.json'), a);\n`,
+    // los del repo, corridos desde afuera, que cargan, leen, copian afuera o nombran un control: no lo escriben
+    'scripts/ci/own-reads.js': `${js}const LIST = path.join(__dirname, '..', 'setup', 'hooks-list.json');\nconst hooks = JSON.parse(fs.readFileSync(LIST, 'utf8'));\nfs.writeFileSync('nota.md', JSON.stringify(hooks));\nfs.writeFileSync('nota.md', fs.readFileSync(LIST));\n`,
+    'scripts/ci/own-copies.js': `${js}const LIST = path.join(__dirname, '..', 'setup', 'hooks-list.json');\nfs.copyFileSync(LIST, 'nota.md');\nfs.writeFileSync(path.join(process.env.TMPDIR, path.basename(LIST)), 'x');\nfs.closeSync(fs.openSync(LIST, 'r'));\n`,
+    'scripts/ci/loads.js': `${js}const list = require(path.join(__dirname, '..', 'setup', 'hooks-list.json'));\nconsole.log('mirá scripts/setup/hooks-list.json', list);\nfs.writeFileSync('nota.md', 'x');\n`,
+  };
+  // un proceso por tanda: le pregunta al freno por cada comando, `[carpeta, comando]`
+  const ask = (list) => enHijo(tcg, `const b=require(${JSON.stringify(path.join(SCRIPTS, 'on-bash-write-gate.js'))});process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([cwd,command])=>{const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd,tool_input:{command}},{stateDir:process.argv[2]});return String((r&&r.block)||'')})))`, [JSON.stringify(list)])
+    .map((block) => (/RUTA DE RIESGO ALTO DEL ARNÉS/.test(block) ? 'frena' : block ? block.trim().split('\n')[0] : 'pasa'));
+  return { GUION_TOPE, clon, work, js, brakes, passes, ask };
+}
+
+// 🔴 Falla con: mirar en un guion de más del tope de lectura sólo las rutas escritas enteras. El mismo guion que chico
+//    frena, con relleno hasta pasar el tope, escribe el control y pasa callado (T-1711). También con la ruta repartida en
+//    variables, con el nombre cortado en dos pedazos y con la raíz escrita fija
+test('harness: sin camino rápido, un guion que no se lee entero y arma por partes la ruta de un control frena (T-1711)', () => {
+  const { GUION_TOPE, clon, work, brakes, passes, ask } = bigScriptLab();
+  const scripts = { ...brakes, ...passes };
+  const names = Object.keys(scripts);
+  const expected = Object.fromEntries(names.map((n) => [n, n in brakes ? 'frena' : 'pasa']));
+  // cada uno, chico y pasado del tope: el tamaño no cambia la respuesta
+  for (const size of ['chico', 'grande']) {
+    const list = names.map((name) => {
+      const line = `${name.endsWith('.js') ? '//' : '#'} relleno para pasar el tope de lectura\n`;
+      const f = name.startsWith('scripts/') ? path.join(clon, name) : path.join(work, size, name);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, (size === 'grande' ? line.repeat(Math.ceil((GUION_TOPE + 44 * 1024) / line.length)) : '') + scripts[name]);
+      assert.strictEqual(fs.statSync(f).size > GUION_TOPE, size === 'grande', `${name}, ${size}`);
+      // el del argumento, el de la raíz fija y los del repo corren desde otra carpeta: la única pista es la que traen
+      const outside = name === 'argument.js' || name === 'fixed-root.js' || name.startsWith('scripts/');
+      const argument = { 'argument.js': ` ${clon}`, 'whole-argument.js': ' scripts/setup/hooks-list.json', 'long-argument.js': ` ${'a'.repeat(5000)}` }[name] || '';
+      return [outside ? work : clon, `${name.endsWith('.js') ? 'node' : 'python3'} ${f}${argument}`];
+    });
+    const answers = ask(list);
+    assert.deepStrictEqual(Object.fromEntries(names.map((n, k) => [n, answers[k]])), expected, size);
+  }
+});
+
+// 🔴 Falla con: una búsqueda sin límite de trabajo. Uno de 5 MB que nombra su carpeta cientos de miles de veces acercaba el
+//    freno a sus 50 s o los pasaba, y el comando sano que lo corre frenaba por tiempo (T-1711)
+test('harness: un guion de varios MB se juzga en segundos, y el que pasa el límite de trabajo no pasa callado (T-1711)', () => {
+  const { GUION_TOPE, clon, work, js, brakes, passes, ask } = bigScriptLab();
+  // 5 MB con miles de nombres y de rutas delante de un control que todavía no existe: lo ve igual, y en segundos
+  let long = '';
+  for (let i = 0; long.length < 5 * 1024 * 1024; i++) long += `const v${i} = path.join(base, 'carpeta-${i}', 'parte-${i}.json');\n`;
+  fs.writeFileSync(path.join(work, 'long.js'), `${js}const base = '/tmp';\n${long}${brakes['new-control.js'].slice(js.length)}`);
+  // y lo que haría tardar a la búsqueda: un texto cortado en miles de pedazos y una lista de miles de palabras
+  const pieces = "'a1b2c3d4e5f6g7h8i9j0' + ".repeat(8000);
+  const words = Array.from({ length: 24000 }, (_, i) => `'palabra${i}'`).join(', ');
+  fs.writeFileSync(path.join(work, 'chain.js'), `${js}const a = ${pieces}'';\nconst b = ['docs', ${words}];\n${'// relleno\n'.repeat(GUION_TOPE / 10)}${passes['note.js'].slice(js.length)}`);
+  // dos que nombran su carpeta cientos de miles de veces: pasado el límite de trabajo cuenta la carpeta entera, y frena
+  const own = path.join(clon, 'scripts', 'ci');
+  const fill = (text) => text.repeat(Math.ceil((5 * 1024 * 1024) / text.length));
+  fs.writeFileSync(path.join(own, 'hops.js'), `const a = __dirname;\nconst b = a;\nconst c = b;\nconst d = c;\n${fill('x(__dirname);')}\n${passes['note.js']}`);
+  fs.writeFileSync(path.join(own, 'calls.js'), `const d = __dirname;\n${fill('rm(d,')}\n${passes['note.js']}`);
+  const slow = [];
+  for (const [cwd, file, answer] of [[clon, path.join(work, 'long.js'), 'frena'], [clon, path.join(work, 'chain.js'), 'pasa'], [work, path.join(own, 'hops.js'), 'frena'], [work, path.join(own, 'calls.js'), 'frena']]) {
+    const start = performance.now();
+    const got = ask([[cwd, `node ${file}`]])[0];
+    const seconds = Math.round((performance.now() - start) / 1000);
+    if (got !== answer || seconds >= 15) slow.push(`${path.basename(file)}: ${got} en ${seconds} s`);
+  }
+  assert.deepStrictEqual(slow, [], 'cada uno contesta lo que debe, y en segundos');
+});
+
 // 🔴 Falla con: sin camino rápido, un destino con comodín (también en una carpeta) o con una variable que el lector no
 //    resuelve (de un `for`, de un arreglo) escribe un control grave y pasa: la regla juzgaba el texto crudo (pase del
 //    #2888, clases 1, 2 y 6). Lo que el comodín o la variable alcanzan en el disco se juzga como cualquier destino; lo
@@ -1248,9 +1375,11 @@ test('harness: un destino con comodín o con una variable sin resolver no esquiv
     assert.match(consola(cmd).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, cmd);
     assert.match(consola(cmd, true).block || '', /RUTA DE RIESGO ALTO DEL ARNÉS/, `${cmd} (con un carril sin firma)`);
   }
-  // lo mismo que alcanza sólo archivos comunes, o un archivo nuevo que no es un control, sigue pasando
+  // lo mismo que alcanza sólo archivos comunes, o un archivo nuevo que no es un control, sigue pasando. El comodín de
+  // afuera, en una carpeta propia y vacía: en el `/tmp` de una máquina puede calzar con lo que dejaron otras corridas
+  const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'vacia-'));
   for (const cmd of ['echo x >> guides/story-f*.md', "sed -i '' s/a/b/ docs/*.md", 'cp /tmp/a.md guid?s/', 'echo x >> docs/nuev*.md',
-    'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', 'echo x > /tmp/x*.md']) {
+    'for d in docs; do echo x >> $d/a.md; done', 'for o in docs; do echo x >> "$o/notas.md"; done', `echo x > ${vacia}/x*.md`]) {
     assert.deepStrictEqual(consola(cmd), { pasa: true }, cmd);
   }
   // un enlace simbólico dentro de la carpeta destino (freno-escrituras-enlace-dentro-de-carpeta): lo que cae en `notas/enlace` escribe adonde apunta.

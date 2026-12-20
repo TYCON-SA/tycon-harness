@@ -1,0 +1,1131 @@
+{
+ "__doc": "Lo que el lector de comandos no entiende y nombra algo protegido pide permiso. Caso que lo motiva: el arnés lee la consola con código propio y bash tiene cientos de formas de armar una ruta; cada arreglo de una forma dejaba ver la siguiente (cinco vueltas de revisión sobre el freno de producción abrieron fichas nuevas del mismo tipo cada una). La regla: el lector común dice qué formas no lee (FORMAS_SIN_LEER de scripts/lib/shell-parse.js), y un freno que ve una de esas formas en un comando que además nombra algo protegido contesta «no sé» y frena. Por cada forma y por cada freno hay un caso que debe frenar y su gemelo sin nada protegido, que debe pasar. Los casos del freno de producción corren sólo en macOS, como sus demás casos.",
+ "hooks": [
+  {
+   "hook": "on-bash-write-gate.js (no sé: una forma sin leer y una zona protegida)",
+   "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+   "event": "PreToolUse",
+   "matcher": "Bash",
+   "cases": [
+    {
+     "id": "unread-forms-escrituras-eval-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «eval» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "eval \"$X ~/.claude/.tycon-pipeline/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-eval-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «eval» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "eval \"$X /tmp/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-shell-c-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «shell-c» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "bash -c \"$X\" ~/.claude/.tycon-pipeline/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-shell-c-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «shell-c» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "bash -c \"$X\" /tmp/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-source-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «source» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "source \"$F\"; ls ~/.claude/.tycon-pipeline"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-source-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «source» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "source \"$F\"; ls /tmp"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-coproc-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «coproc» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "coproc P { cat ~/.claude/.tycon-pipeline/gates.log; }"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-coproc-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «coproc» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "coproc P { cat /tmp/x; }"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-funcion-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «funcion» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f() { echo x > \"$1\"; }; f ~/.claude/.tycon-pipeline/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-funcion-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «funcion» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f() { echo x > \"$1\"; }; f /tmp/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-printf-que-arma-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «printf-que-arma» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "printf -v d '%s' ~/.claude/.tycon-pipeline; echo x > \"$d/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-printf-que-arma-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «printf-que-arma» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "printf -v d '%s' /tmp; echo x > \"$d/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-archivo-intermedio-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «archivo-intermedio» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls ~/.claude/.tycon-pipeline > /tmp/l; xargs wc -c < /tmp/l"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-archivo-intermedio-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «archivo-intermedio» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls /tmp/a > /tmp/l; xargs echo < /tmp/l"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-indirecta-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «indirecta» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "d=~/.claude/.tycon-pipeline; g=d; echo x > \"${!g}/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-indirecta-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «indirecta» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "d=/tmp; g=d; echo x > \"${!g}/notas.txt\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-parallel-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «parallel» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel --template ~/.claude/.tycon-pipeline/a.tmpl=/tmp/b echo ::: x"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-parallel-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «parallel» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel --template /tmp/a.tmpl=/tmp/b echo ::: x"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-grupo-en-tuberia-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «grupo-en-tuberia» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "{ echo ~/.claude/.tycon-pipeline/gates.log; echo; } | xargs wc -c"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-grupo-en-tuberia-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «grupo-en-tuberia» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "{ echo /tmp/a; echo; } | xargs echo"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-repeat-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «repeat» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "repeat 2 E=~/.claude/.tycon-pipeline; ls $E"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-repeat-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «repeat» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "repeat 2 echo a"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-tras-redireccion-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «asignacion-tras-redireccion» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno tiene que frenar: con «no sé», o con «escritura directa» si el lector de variables ya resuelve la asignación (lo hace desde T-1539). Nunca dejar pasar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "E=/tmp/x; >/tmp/s E=~/.claude/.tycon-pipeline; echo x > $E/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé|ESCRITURA DIRECTA"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-tras-redireccion-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «asignacion-tras-redireccion» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": ">/tmp/s E=/tmp/y; echo x > $E/notas.txt"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-comodin-con-barra-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «comodin-con-barra» es una de las que el lector común no lee. Con la carpeta del estado nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls ~/.claude/.tycon-pipelin[e\\]]/active"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-comodin-con-barra-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «comodin-con-barra» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls /tmp/a[e\\]]"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-que-puede-no-correr-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "Si el `false &&` corta, J queda con lo que valía antes, y el guion que corre puede ser cualquiera. La segunda lectura del lector lo dice con una forma sin leer; con la carpeta del estado nombrada, el freno tiene que frenar con «no sé».",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "false && J=/tmp; bash $J/contra.sh; ls ~/.claude/.tycon-pipeline"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-escrituras-asignacion-segura-con-algo-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "El gemelo con la asignación que corre seguro (`J=/tmp;`): el guion se sabe cuál es y el comando pasa como antes. Si esto frena, la segunda lectura empezó a frenar comandos de todos los días.",
+     "setup": [
+      "git init -q -b main . && mkdir -p .tycon"
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "J=/tmp; bash $J/contra.sh; ls ~/.claude/.tycon-pipeline"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    }
+   ]
+  },
+  {
+   "hook": "prod-access-guard.js (no sé: una forma sin leer y algo de producción)",
+   "script": "${FIXTURE}/tcg/scripts/hooks/prod-access-guard.js",
+   "event": "PreToolUse",
+   "matcher": "Bash|Monitor|PowerShell",
+   "so": [
+    "darwin"
+   ],
+   "env": {
+    "TYCON_REPOS_ROOT": "${FIXTURE}/repos",
+    "TYCON_PROD_SESSION_SINCE": "0"
+   },
+   "cases": [
+    {
+     "id": "unread-forms-produccion-eval-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «eval» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "X=$(cat /tmp/x); eval \"$X\" .tycon/production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-eval-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «eval» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "eval \"$X\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-shell-c-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «shell-c» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "bash -c \"$X\" .tycon/production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-shell-c-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «shell-c» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "bash -c \"$X\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-source-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «source» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "source \"$F\"; cat .tycon/production.json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-source-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «source» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "source \"$F\""
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-coproc-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «coproc» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "coproc P { sqlcmd -S acme-sql.database.windows.net; }"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-coproc-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «coproc» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "coproc P { cat; }"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-funcion-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «funcion» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "g(){ echo .tycon/production.json; }; h=g; $h | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-funcion-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «funcion» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f() { echo a; }; f"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-printf-que-arma-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «printf-que-arma» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "printf -v g %s .tycon/production.json; cat \"$g\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-printf-que-arma-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «printf-que-arma» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "printf -v v '%s' a; echo $v"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-archivo-intermedio-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «archivo-intermedio» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "find .tycon -type f > /tmp/l; xargs rm < /tmp/l"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-archivo-intermedio-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «archivo-intermedio» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls > /tmp/l; xargs echo < /tmp/l"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-indirecta-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «indirecta» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "f=.tycon/production.json; g=f; cat \"${!g}\""
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-indirecta-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «indirecta» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo ${!x}"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-parallel-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «parallel» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel -a <(echo .tycon/production.json) cat"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-parallel-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «parallel» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "parallel -a <(ls) echo"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-grupo-en-tuberia-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «grupo-en-tuberia» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "{ echo .tycon/production.json; echo; } | xargs rm"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-grupo-en-tuberia-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «grupo-en-tuberia» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "{ echo a; echo b; } | cat"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-repeat-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «repeat» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "repeat 2 E=.tycon/production.json; rm $E"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-repeat-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «repeat» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "repeat 2 echo a"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-asignacion-tras-redireccion-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «asignacion-tras-redireccion» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "E=/tmp/x; >/tmp/s E=.tycon/production.json; rm $E"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-asignacion-tras-redireccion-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «asignacion-tras-redireccion» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": ">/tmp/s E=/tmp/y; echo $E"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    },
+    {
+     "id": "unread-forms-produccion-comodin-con-barra-con-algo-protegido-frena",
+     "type": "must-block",
+     "_por_que": "La forma «comodin-con-barra» es una de las que el lector común no lee. Con el catálogo o un servidor de producción nombrado en el comando, el freno no sabe qué toca: tiene que frenar con «no sé», no adivinar.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "rm .tycon/productio[n\\]].json"
+      }
+     },
+     "expect": {
+      "exit": 2,
+      "stderr_re": [
+       "no sé"
+      ]
+     }
+    },
+    {
+     "id": "unread-forms-produccion-comodin-con-barra-sin-nada-protegido-no-frena",
+     "type": "must-not-block",
+     "_por_que": "La misma forma «comodin-con-barra» sin nada protegido en el comando: la regla no dice nada, y el comando pasa como antes. Si esto frena, la regla empezó a frenar comandos de todos los días.",
+     "files": {
+      "repos/backend-acme/.tycon/production.json": "{\"servers\":[{\"host\":\"acme-sql.database.windows.net\",\"environment\":\"produccion\",\"keychain\":\"tycon-prod-acme\"}]}"
+     },
+     "setup": [
+      "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/production && cp $TCG/scripts/hooks/prod-access-guard.js tcg/scripts/hooks/ && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/repos-root.js tcg/scripts/lib/ && cp $TCG/scripts/production/production-index.js tcg/scripts/production/",
+      "git -C repos/backend-acme init -q ."
+     ],
+     "stdin": {
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "ls /tmp/a[e\\]]"
+      }
+     },
+     "expect": {
+      "exit": 0
+     }
+    }
+   ]
+  }
+ ]
+}

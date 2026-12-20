@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
+const { crecimientoEstable } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'growth-ratio.js'));
 
 const GATE = path.join(__dirname, '..', 'on-bash-write-gate.js');
 const BENCH = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'controls-bench', 'runner.js');
@@ -899,9 +900,10 @@ test('T44 Bucles_SinTardarConBlancos @A50 — un for con muchos blancos no crece
     return Number(process.hrtime.bigint() - t) / 1e6;
   };
   medir(1000);
-  const chico = Math.max(medir(4000), 1);
-  const grande = medir(32000);
-  assert.ok(grande < chico * 40, `8 veces más texto tardó ${grande.toFixed(1)} ms contra ${chico.toFixed(1)} ms`);
+  // en vueltas de los dos largos seguidos, con la mediana de cada uno (scripts/tests/lib/growth-ratio.js, T-1822): un
+  // rato libre en la medida chica no la achica contra una grande cargada
+  const r = crecimientoEstable({ medir, chico: 4000, grande: 32000, tope: 40, vueltas: 3, deMas: 4 });
+  assert.ok(r.veces < 40, `8 veces más texto tardó ${r.grande.toFixed(1)} ms contra ${r.chico.toFixed(1)} ms (${r.vueltas} vueltas)`);
   // con miles de bucles sin cerrar (o bien cerrados), el tope de bucles leídos lo deja en menos de un segundo
   // lo que sigue al `done` armado para enredar la expresión de las redirecciones (CodeQL, js/redos): lineal
   {

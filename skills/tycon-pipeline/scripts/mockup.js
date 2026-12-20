@@ -929,7 +929,7 @@ function main() {
       res = { screen: true, signal: sc.signal, key: p.key, path: p.mockup, exists, approval: ap.state === 'ok' ? ap.data : ap.state === 'bad' ? { error: ap.error } : null, changed };
     }
     if (argv.includes('--json')) { console.log(JSON.stringify(res, null, 2)); return; }
-    if (!res.screen) { console.log(`la story no tiene pantalla: no lleva maqueta${sc.detail && sc.detail.proseDropped ? ' (la palabra del frente sólo está en la prosa)' : ''}`); return; }
+    if (!res.screen) { console.log(`la story no tiene pantalla: no lleva maqueta${!(sc.detail && sc.detail.proseDropped) ? '' : sc.detail.dropReason === 'navegador' ? ' (la prueba de navegador sólo está en el encabezado)' : ' (la palabra del frente sólo está en la prosa)'}`); return; }
     console.log(`la story tiene pantalla (señal: ${res.signal}): su maqueta va en ${res.path}`);
     console.log(`  ${res.exists ? 'existe' : 'todavía no existe: armala con mockup.js render --data <modelo.json> --story <spec>'}`);
     if (res.approval && res.approval.sha256) console.log(`  aprobada (${res.approval.sha256.slice(0, 12)})${res.changed ? ' — y CAMBIÓ después de aprobada' : ''}`);

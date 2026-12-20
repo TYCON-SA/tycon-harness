@@ -36,6 +36,8 @@ const { execFileSync } = require('child_process');
 const configSource = require('./config-source.js');
 const { gitRecordado } = require('./bash-gate-decision-memo.js');
 const { matchGlob } = require('./match-glob.js');
+const { relativeInside } = require('./path-resolver.js');
+const { slashPath } = require('./path-resolver.js');
 const { stateDir: stateDirOf } = require('./state-dir.js');
 
 const NIVELES = ['frozen', 'dead'];
@@ -138,7 +140,7 @@ function parsear(texto) {
       delete e.review_by;
     }
     if (malos.length) { out.problems.push({ entry: e, motivo: `línea ${e.linea}: ${malos.join(', ')}` }); return false; }
-    e.path = e.path.replace(/\\/g, '/').replace(/^\.\//, '');
+    e.path = slashPath(e.path).replace(/^\.\//, '');
     return true;
   });
   return out;
@@ -232,9 +234,7 @@ function real(abs) {
 /** La ruta relativa al repo, con barras; null si cae afuera. */
 function relativa(repo, ruta) {
   const abs = path.isAbsolute(ruta) ? ruta : path.join(repo, ruta);
-  const rel = path.relative(real(repo), real(abs)).replace(/\\/g, '/');
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  return rel;
+  return relativeInside(real(repo), real(abs)) || null;
 }
 
 /**
@@ -338,7 +338,7 @@ function entradasDelFrontmatter(texto, clave) {
     const pre = t.match(/^\(([^)]*)\)\s+(.*)$/);
     const repo = pre ? pre[1].trim() : null;
     if (pre) t = pre[2].trim();
-    t = t.replace(/^(['"])(.*)\1$/, '$2').replace(/\\/g, '/').replace(/^\.\//, '');
+    t = slashPath(t.replace(/^(['"])(.*)\1$/, '$2')).replace(/^\.\//, '');
     if (t) out.push({ ruta: t, repo });
   }
   return out;

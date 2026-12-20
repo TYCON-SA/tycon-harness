@@ -280,6 +280,94 @@ test('T1202 Cierre_LaFirmaQueEscribeElArnes_NoSobra', () => {
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
+// 🔴 Falla con: la constancia de un cambio de controles que escribe la firma del dueño (`run-base-controls.sh approve`)
+// frenada como «cambio sin declarar» al cerrar «Preparar el pull request»: nombrarla toca la historia y pide otra vuelta
+// de revisores (T-1722). Sólo la constancia entera y nombrada por su huella no cuenta: un archivo cualquiera en la carpeta,
+// uno a medias, uno con otro nombre o con un hash que sus reglas no dan siguen contando.
+test('T1722 Cierre_LaConstanciaDeControlesFirmada_NoSobra', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = corral({ modificar: ['src/a.ts'] });
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  const sha = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+  const huella = (reglas) => sha(reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join(''));
+  const texto = (reglas, hash = huella(reglas)) => `${JSON.stringify({ hash, rules: reglas, at: '2026-12-19', by: 'dueño' })}\n`;
+  const poner = (rel, t) => { fs.mkdirSync(path.dirname(path.join(c.repo, rel)), { recursive: true }); fs.writeFileSync(path.join(c.repo, rel), t); return rel; };
+  const reglas = (n) => [{ path: `scripts/ci/control-${n}.js`, blob: String(n).repeat(40) }];
+  // las dos carpetas de constancias: la del repo público y la del repo de mantenimiento
+  const buena = poner(`.github/control-changes/${huella(reglas(1))}.json`, texto(reglas(1)));
+  const deMantenimiento = poner(`.tycon/control-changes/${huella(reglas(2))}.json`, texto(reglas(2)));
+  const malas = [
+    poner('.github/control-changes/notas.json', '{"x":1}\n'),
+    poner(`.github/control-changes/${huella(reglas(3))}.json`, texto(reglas(3)).slice(0, 40)),
+    poner('.github/control-changes/otro-nombre.json', texto(reglas(4))),
+    poner(`.github/control-changes/${'0'.repeat(64)}.json`, texto(reglas(5), '0'.repeat(64))),
+    poner(`.github/control-changes/${sha('')}.json`, texto([], sha(''))),
+    poner(`.github/control-changes/sub/${huella(reglas(6))}.json`, texto(reglas(6))),
+    poner(`.github/control-changes/${huella([{ path: '../fuera.js', blob: 'a' }])}.json`, texto([{ path: '../fuera.js', blob: 'a' }])),
+    poner(`.github/control-changes/${huella(reglas(7))}.txt`, texto(reglas(7))),
+    // una regla sin blob
+    poner(`.github/control-changes/${huella([{ path: 'scripts/ci/x.js' }])}.json`, texto([{ path: 'scripts/ci/x.js' }])),
+  ];
+  // una vía o una clase que el juez no acepta (run-base-controls.sh approvalProblem): el hash sólo cubre las reglas
+  for (const [n, extra] of [[10, { via: 'cualquiera' }], [11, { clase: 'refresh-after-main' }], [12, { via: 'delegacion' }],
+    [13, { via: 'delegacion', clase: 'otra', quote: 'q', maquina: 'm', signed_by_session: 's' }]]) {
+    malas.push(poner(`.github/control-changes/${huella(reglas(n))}.json`, `${JSON.stringify({ hash: huella(reglas(n)), rules: reglas(n), ...extra })}\n`));
+  }
+  const delegada = poner(`.github/control-changes/${huella(reglas(14))}.json`,
+    `${JSON.stringify({ hash: huella(reglas(14)), rules: reglas(14), via: 'delegacion', quote: 'sí', maquina: 'm', signed_by_session: 's' })}\n`);
+  // un enlace con el nombre de una constancia entera: lo que cuenta es el archivo, no a dónde apunta
+  const destino = poner('src/c.json', texto(reglas(8)));
+  const enlace = `.github/control-changes/${huella(reglas(8))}.json`;
+  let conEnlace = true;
+  try { fs.symlinkSync(path.join(c.repo, destino), path.join(c.repo, enlace)); } catch (_) { conEnlace = false; }
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  assert.equal(r.medido, true);
+  assert.ok(!r.sobra.includes(buena), `la constancia entera no sobra: ${JSON.stringify(r)}`);
+  assert.ok(!r.sobra.includes(deMantenimiento), `la de la carpeta de mantenimiento tampoco: ${JSON.stringify(r)}`);
+  assert.ok(!r.sobra.includes(delegada), `la delegada con sus campos tampoco: ${JSON.stringify(r)}`);
+  for (const m of malas) assert.ok(r.sobra.includes(m), `${m} cuenta: ${JSON.stringify(r.sobra)}`);
+  if (conEnlace) assert.ok(r.sobra.includes(enlace), `el enlace cuenta: ${JSON.stringify(r.sobra)}`);
+  assert.match(r.avisos.join('\n'), /constancia\(s\) de cambio de control/);
+  // editada a mano después de la firma: su nombre ya no es su huella
+  fs.writeFileSync(path.join(c.repo, buena), texto([...reglas(1), { path: 'src/a.ts', blob: 'f'.repeat(40) }], huella(reglas(1))));
+  assert.ok(uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] }).sobra.includes(buena), 'editada, cuenta');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: una constancia que ya estaba guardada al arrancar, editada después en un campo que su hash no cubre (la
+// ficha), eximida porque conserva su nombre; o la ejecución en una subcarpeta del repo, que eximiría una carpeta con el
+// nombre de la de constancias que no es la del repo (T-1722).
+test('T1722 Cierre_ConstanciaYaGuardadaOEnUnaSubcarpeta_Sobra', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const huella = (reglas) => require('crypto').createHash('sha256').update(reglas.map((x) => `${x.path}\t${x.blob}\n`).sort().join('')).digest('hex');
+  const reglas = [{ path: 'scripts/ci/control.js', blob: '1'.repeat(40) }];
+  const texto = (extra = {}) => `${JSON.stringify({ hash: huella(reglas), rules: reglas, at: '2026-12-19', by: 'dueño', ...extra })}\n`;
+  const rel = `.github/control-changes/${huella(reglas)}.json`;
+  // guardada en el arranque y editada después
+  const c = corral({ modificar: ['src/a.ts'] });
+  fs.mkdirSync(path.join(c.repo, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(c.repo, rel), texto({ ficha: 'T-1' }));
+  git(c.repo, 'add', '-A');
+  git(c.repo, 'commit', '-q', '-m', 'con la constancia');
+  const base = git(c.repo, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(c.repo, rel), texto({ ficha: 'T-2' }));
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: base, storyPath: c.storyPath });
+  assert.ok(r.sobra.includes(rel), `la editada cuenta: ${JSON.stringify(r)}`);
+  fs.rmSync(c.home, { recursive: true, force: true });
+  // la ejecución en una subcarpeta: su `.github/control-changes/` no es la carpeta de constancias del repo
+  const d = corral({ modificar: ['src/a.ts'] });
+  const sub = path.join(d.repo, 'sub');
+  fs.mkdirSync(path.join(sub, '.github', 'control-changes'), { recursive: true });
+  fs.writeFileSync(path.join(sub, 'x.txt'), 'x\n');
+  git(d.repo, 'add', '-A');
+  git(d.repo, 'commit', '-q', '-m', 'sub');
+  const baseSub = git(d.repo, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(sub, rel), texto());
+  const r2 = uc.computeUndeclared({ repo: sub, baseSha: baseSub, storyPath: d.storyPath });
+  assert.ok(r2.sobra.includes(rel), `en la subcarpeta cuenta: ${JSON.stringify(r2)}`);
+  fs.rmSync(d.home, { recursive: true, force: true });
+});
+
 test('T35 Cierre_RepoEnUnaSubcarpeta_YFileListConSubtitulos', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = corral();

@@ -1125,11 +1125,16 @@ function nightlyRan(dir, { ran, unmeasured = [], ageHours = 10, complete = false
     complete, failures: unmeasured.map((n) => `${n}(no-medida)`), unmeasured: unmeasured.map((n) => `${n}(no-medida)`), ran }));
 }
 // `addedRemoved`: lo que el cambio agrega o borra; null = la validación no pudo calcularlo (no pasa la lista).
-function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false, env = process.env } = {}) {
+// `docs`: los .md del cambio; van, con lo de `changed`, en la lista entera (`--changed-with-docs`), como en la CI pública.
+function directPlan(dir, changed, { photo = true, addedRemoved = [], queue = false, env = process.env, docs = null } = {}) {
   fs.writeFileSync(path.join(dir, 'changed.txt'), `${changed.join('\n')}\n`);
   const args = [path.join(dir, 'scripts', 'ci', 'suites-for-change.js'), '--suites', path.join(dir, 'scripts', 'tests', 'suites.json'),
     '--scripts', path.join(dir, 'scripts'), '--skills', SKILLS, '--heavy', path.join(dir, 'scripts', 'ci', 'heavy-suites.json'),
     '--changed', path.join(dir, 'changed.txt'), '--direct'];
+  if (docs) {
+    fs.writeFileSync(path.join(dir, 'with-docs.txt'), `${changed.concat(docs).join('\n')}\n`);
+    args.push('--changed-with-docs', path.join(dir, 'with-docs.txt'));
+  }
   if (photo) args.push('--nightly', path.join(dir, 'nightly.json'));
   if (queue) args.push('--net-queue');
   if (addedRemoved) {
@@ -1390,6 +1395,90 @@ test('Direct_FolderWalker_RunsWhenTheChangeIsInsideTheFolderItReads @T-801 — u
   const fuera = directPlan(dir, ['scripts/lib/util.js']);
   assert.ok(!fuera.run.includes('w.test.js') && !fuera.run.includes('r.test.js'), `fuera de sus carpetas se saltea como siempre\n${fuera.err}`);
   assert.ok(fuera.skip.some((s) => s.startsWith('SKIP\tw.test.js\t')), 'y lo dice en el plan');
+});
+
+// 🔴 Falla con: los .md no entran en la regla de las carpetas (sólo la lista de código). El #3063 agrandó una ficha de
+//    guides/pieces/ por encima de su tope, el pedido salteó pieces-cards.test.js (que lee esa carpeta) y el rojo salió
+//    recién en la cola de merge (T-1831).
+test('Direct_FolderWalker_MdInsideTheFolderItReads @T-1831 — un .md dentro de una carpeta que la suite lee la corre', { skip: NO_RULE }, () => {
+  const dir = depsRepo({ whole: false });
+  const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  put('guides/pieces/ci.md', '# CI\n');
+  put('guides/suelta.md', '# suelta\n');
+  // p lee guides/pieces escrita en la llamada; v la lee por una variable; t lee guides entera escrita en la llamada;
+  // g nombra guides para armar la ruta de una guía y lee otra carpeta
+  put('scripts/tests/p.test.js', "for (const f of fs.readdirSync(path.join(ROOT, 'guides', 'pieces'))) leer(f);\n");
+  put('scripts/tests/v.test.js', "for (const d of ['guides/pieces']) for (const e of fs.readdirSync(path.join(ROOT, d))) mirar(e);\n");
+  put('scripts/tests/t.test.js', "for (const f of fs.readdirSync(path.join(ROOT, 'guides'))) leer(f);\n");
+  put('scripts/tests/g.test.js', "const una = path.join(ROOT, 'guides', 'otra.md'); for (const e of fs.readdirSync(lugar)) mirar(e);\n");
+  const suites = JSON.parse(fs.readFileSync(path.join(dir, 'scripts/tests/suites.json'), 'utf8'));
+  for (const n of ['p.test.js', 'v.test.js', 't.test.js', 'g.test.js']) suites.diarias.push({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] });
+  fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify(suites));
+  nightlyRan(dir, { ran: ['a.test.js', 'b.test.sh', 'd.test.js', 'p.test.js', 'v.test.js', 't.test.js', 'g.test.js'], complete: true });
+  const ficha = directPlan(dir, ['scripts/lib/util.js'], { docs: ['guides/pieces/ci.md'] });
+  assert.ok(ficha.run.includes('p.test.js'), `una ficha de la carpeta que p lee: corre\n${ficha.skip.join('\n')}`);
+  assert.ok(ficha.run.includes('v.test.js'), 'también leída por una variable, con la carpeta de dos tramos nombrada');
+  assert.ok(ficha.run.includes('t.test.js'), 'y la que lee la carpeta de arriba escrita en la llamada');
+  assert.ok(!ficha.run.includes('g.test.js'), '«guides» para armar la ruta de una guía no es leer la carpeta');
+  const suelta = directPlan(dir, ['scripts/lib/util.js'], { docs: ['guides/suelta.md'] });
+  assert.ok(suelta.run.includes('t.test.js'), 'una guía suelta: la que lee guides escrita en la llamada');
+  assert.ok(!suelta.run.includes('p.test.js') && !suelta.run.includes('v.test.js') && !suelta.run.includes('g.test.js'), `fuera de sus carpetas se saltea\n${suelta.err}`);
+  // sin la lista entera (quien llama sin --changed-with-docs) nada cambia: sólo la lista de código
+  assert.ok(!directPlan(dir, ['scripts/lib/util.js']).run.includes('p.test.js'), 'sin la lista entera, como antes');
+});
+
+// 🔴 Falla con: la suite real que lee las fichas no se elige al tocar una (el caso del #3063, T-1831).
+test('Direct_PiecesCard_ElectsPiecesCards @T-1831 — en el repo real, tocar una ficha de guides/pieces/ corre pieces-cards.test.js', { skip: NO_RULE }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-pieces-'));
+  clones.push(tmp);
+  fs.writeFileSync(path.join(tmp, 'code.txt'), '');
+  fs.writeFileSync(path.join(tmp, 'docs.txt'), 'guides/pieces/ci.md\n');
+  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', path.join(tmp, 'code.txt'), '--changed-with-docs', path.join(tmp, 'docs.txt'), '--direct', '--net-queue'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^RUN\t.*[\\/]pieces-cards\.test\.js$/m, r.stdout.split('\n').filter((l) => /pieces/.test(l)).join('\n'));
+});
+
+// 🔴 Falla con: la suite de censo real se saltea cuando el pedido mueve una comparación de rutas a un archivo nuevo que
+//    ella no nombra (el caso del #3053: owner-window.js bajó y owner-window-rules.js quedó sin entrada en la base), y el
+//    rojo sale recién en la cola de merge (T-1846).
+test('Direct_CensusSuite_RunsWithoutNamingTheChange @T-1846 — en el repo real, brakes-path-shape corre aunque no nombre lo tocado', { skip: NO_RULE }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-census-'));
+  clones.push(tmp);
+  const changed = 'scripts/lib/owner-window.js\nscripts/lib/owner-window-rules.js\n';
+  fs.writeFileSync(path.join(tmp, 'code.txt'), changed);
+  fs.writeFileSync(path.join(tmp, 'docs.txt'), changed);
+  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', path.join(tmp, 'code.txt'), '--changed-with-docs', path.join(tmp, 'docs.txt'), '--direct', '--net-queue'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^SKIP\t/m, `el plan saltea algo: si corre todo, la prueba no mide nada\n${r.stderr}`);
+  assert.match(r.stdout, /^RUN\t.*[\\/]brakes-path-shape\.test\.js$/m, r.stdout.split('\n').filter((l) => /brakes-path-shape/.test(l)).join('\n'));
+  // las otras dos de la familia: cuentan quién carga las partes de quién firma (rule-places) y las reglas de cada prueba
+  // contra su lista (test-machine-rules); un freno o una prueba nuevos cambian lo que cuentan sin que lo nombren
+  for (const n of ['rule-places', 'test-machine-rules']) {
+    assert.match(r.stdout, new RegExp(`^RUN\\t.*[\\\\/]${n}\\.test\\.js$`, 'm'), r.stdout.split('\n').filter((l) => l.includes(n)).join('\n'));
+  }
+});
+
+// 🔴 mutación: sacar la línea de `census` en depsSkip → k.test.js sale SKIP con --direct y con --deps.
+test('Census_NeverSkipped @T-1846 — una suite con census: true corre con --direct y con --deps aunque no nombre nada del cambio', { skip: NO_RULE }, () => {
+  const dir = depsRepo({ whole: false });
+  fs.writeFileSync(path.join(dir, 'scripts', 'tests', 'k.test.js'), "const base = require('./fixtures/k-baseline.json');\n");
+  const suitesFile = path.join(dir, 'scripts', 'tests', 'suites.json');
+  const suites = JSON.parse(fs.readFileSync(suitesFile, 'utf8'));
+  const write = (census) => fs.writeFileSync(suitesFile, JSON.stringify({ ...suites,
+    diarias: [...suites.diarias, { raiz: 'arnes', ruta: 'tests/k.test.js', requiere: [], ...(census ? { census: true } : {}) }] }));
+  nightlyRan(dir, { ran: [...ALL4, 'k.test.js'], complete: true });
+  write(false);
+  assert.ok(!directPlan(dir, ['scripts/lib/util.js'], { queue: true }).run.includes('k.test.js'), 'sin la marca, se saltea: el juguete es el hueco de verdad');
+  write(true);
+  const direct = directPlan(dir, ['scripts/lib/util.js'], { queue: true });
+  assert.ok(direct.run.includes('k.test.js'), `con --direct\n${direct.err}`);
+  assert.ok(direct.run.includes('a.test.js') && !direct.run.includes('d.test.js'), 'las demás siguen su regla');
+  const deps = depsPlan(dir, ['scripts/lib/util.js']);
+  assert.ok(deps.run.includes('k.test.js'), `con --deps\n${deps.err}`);
 });
 
 test('Direct_DoesNotAskTheDiskForEveryNamedPath — elegir no le pregunta al disco por cada ruta que nombran las suites (T-907)', { skip: NO_RULE }, () => {
