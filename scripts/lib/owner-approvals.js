@@ -1603,41 +1603,68 @@ function opcionesDeLaSesion({ casa, herramienta, arbol, sesion }) {
 }
 
 /**
- * Las opciones con que corría la sesión vieja `vieja`: las de su ficha de fondo, que sigue en `jobs/` después de la
- * retomada (la de la nueva es otra). `relaunch` retoma sesiones de fondo: sin esa ficha no se saben, y una ilegible puede
- * ser la suya. `{ banderas }` o `{ motivo }`.
+ * Las opciones con que corría la sesión vieja `vieja`: las de sus fichas de fondo, que siguen en `jobs/` después de la
+ * retomada (la de la nueva es otra). `relaunch` retoma sesiones de fondo: sin ficha no se saben. Se suman las de todas
+ * las fichas de esa sesión, y una ilegible niega porque puede ser una de ellas. `{ banderas }` o `{ motivo }`.
  */
 function opcionesDeLaVieja(casa, vieja) {
   const dir = path.join(carpetaClaude(casa), 'jobs');
   let nombres;
-  try { nombres = fs.readdirSync(dir); } catch (e) { return { motivo: `no pude leer las fichas de fondo (${e.code || e.message}), y sin la de la sesión ${vieja} no sé con qué opciones corría` }; }
-  let ilegible = null;
+  try { nombres = fs.readdirSync(dir).sort(); } catch (e) { return { motivo: `no pude leer las fichas de fondo (${e.code || e.message}), y sin la de la sesión ${vieja} no sé con qué opciones corría` }; }
+  const banderas = { settings: [], pluginDirs: [] };
+  let halladas = 0;
   for (const n of nombres) {
     let j;
     try { j = JSON.parse(fs.readFileSync(path.join(dir, n, 'state.json'), 'utf8')); } catch (e) {
-      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') ilegible = ilegible || n;
-      continue;
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') continue;
+      return { motivo: `no pude leer la ficha de fondo ${n}, que puede ser la de la sesión ${vieja}` };
     }
     if (!j || j.sessionId !== vieja) continue;
-    return Array.isArray(j.respawnFlags) ? { banderas: banderasDeLista(j.respawnFlags) } : { motivo: `la ficha de fondo de la sesión ${vieja} no dice con qué opciones corría` };
+    if (!Array.isArray(j.respawnFlags)) return { motivo: `la ficha de fondo ${n} de la sesión ${vieja} no dice con qué opciones corría` };
+    const b = banderasDeLista(j.respawnFlags);
+    banderas.settings.push(...b.settings);
+    banderas.pluginDirs.push(...b.pluginDirs);
+    halladas++;
   }
-  return { motivo: ilegible ? `no pude leer la ficha de fondo ${ilegible}, que puede ser la de la sesión ${vieja}` : `no encontré la ficha de fondo de la sesión ${vieja}, y sin ella no sé con qué opciones corría` };
+  return halladas ? { banderas } : { motivo: `no encontré la ficha de fondo de la sesión ${vieja}, y sin ella no sé con qué opciones corría` };
+}
+
+/** Todas las conversaciones de `sesion`, una por carpeta de proyecto (la misma sesión puede estar en dos). */
+function transcripcionesDe(casa, sesion) {
+  if (!SESION.test(String(sesion || ''))) return [];
+  const raiz = path.join(casa, '.claude', 'projects');
+  let dirs;
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return []; }
+  return dirs.filter((d) => d.isDirectory()).map((d) => path.join(raiz, d.name, `${sesion}.jsonl`)).filter((r) => fs.existsSync(r));
 }
 
 /**
- * ¿El dueño contestó el cuadro con el sello `sello` en la conversación de `sesion` después de `desde`? Esa respuesta es
- * posterior al click de la vieja y le gana: un «Sí» ya lo encontró la búsqueda propia, y un «No» no se anota. Una
- * respuesta sin hora cuenta como posterior. `{ contesto }` o `{ motivo }` si la conversación no se pudo leer.
+ * ¿El cuadro con el sello `sello` volvió a aparecer en la conversación de `sesion` después de `desde`? Lo que el dueño
+ * hizo con él después del click le gana: un «Sí» ya lo encontró la búsqueda propia, y un «No» o cerrarlo sin elegir no
+ * se anotan. Cuenta el cuadro mostrado (con el sello en cualquier lugar de la pregunta) y la respuesta; un renglón sin
+ * hora cuenta como posterior. El cuadro del click mismo (`excluir`, su tool_use_id) no cuenta, ni sus copias.
+ * `{ volvio }` o `{ motivo }` si la conversación no se pudo leer.
  */
-function contestadoDespues(casa, sesion, sello, desde) {
-  const ruta = transcripcionDe(casa, sesion);
-  if (!ruta) return { motivo: `no encontré la conversación de la sesión ${sesion}, y sin ella no sé si el dueño ya contestó este cuadro ahí` };
+function cuadroDespues(casa, sesion, sello, desde, excluir) {
+  const rutas = transcripcionesDe(casa, sesion);
+  if (!rutas.length) return { motivo: `no encontré la conversación de la sesión ${sesion}, y sin ella no sé si el dueño ya vio este cuadro ahí` };
   const t0 = Date.parse(desde);
-  const contesta = (r) => r && r.type === 'user' && r.toolUseResult && r.toolUseResult.answers && typeof r.toolUseResult.answers === 'object'
-    && Object.keys(r.toolUseResult.answers).some((p) => selloAlFinal(p) === sello) && !(Date.parse(r.timestamp) <= t0);
-  let rs;
-  try { rs = desdeElFinal(ruta, { filtro: sello, hasta: (_, hora) => Number.isFinite(hora) && hora < t0 }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
-  return { contesto: rs.some(contesta) };
+  const tieneSello = (p) => typeof p === 'string' && p.includes(sello);
+  const vuelve = (r) => {
+    if (!r || Date.parse(r.timestamp) <= t0) return false;
+    const bs = bloques(r);
+    if (bs.some((b) => b && ((b.type === 'tool_use' && b.id === excluir) || (b.type === 'tool_result' && b.tool_use_id === excluir)))) return false;
+    if (r.type === 'assistant' && bs.some((b) => b && b.type === 'tool_use' && b.input && Array.isArray(b.input.questions)
+      && b.input.questions.some((q) => q && tieneSello(q.question)))) return true;
+    const ans = r.type === 'user' && r.toolUseResult && r.toolUseResult.answers;
+    return !!(ans && typeof ans === 'object' && Object.keys(ans).some(tieneSello));
+  };
+  for (const ruta of rutas) {
+    let rs;
+    try { rs = desdeElFinal(ruta, { filtro: sello, hasta: (_, hora) => Number.isFinite(hora) && hora < t0 }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+    if (rs.some(vuelve)) return { volvio: true };
+  }
+  return { volvio: false };
 }
 
 /** La carpeta donde se contestó el cuadro del click `a`: la del renglón de la respuesta en la transcripción. */
@@ -1700,9 +1727,10 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       op.banderas.settings.push(...deLaVieja.banderas.settings);
       op.banderas.pluginDirs.push(...deLaVieja.banderas.pluginDirs);
       // las sesiones de la cadena después de la vieja, hasta la que pide: si el dueño ya contestó ahí este cuadro, gana
-      const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja))];
-      const contestada = despues.map((s) => ({ s, c: contestadoDespues(casa, s, cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `), a.ts) })).find((x) => x.c.motivo || x.c.contesto);
-      if (contestada) { no(contestada.c.motivo || `el dueño contestó este cuadro en la sesión ${contestada.s} después del click`); continue; }
+      // de la vieja a la que pide: si el cuadro volvió a aparecer después del click, lo que el dueño hizo ahí gana
+      const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja) + 1)];
+      const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);
+      if (volvio) { no(volvio.c.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${volvio.s} después del click`); continue; }
       const ruta = transcripcionDe(casa, vieja);
       if (!ruta) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
       const donde = carpetaDelClick(ruta, a);
