@@ -1467,3 +1467,79 @@ test('Fila215 T5 AvisosDeHermanos_SoloLosTocados — el aviso del checkout princ
   assert.match(r.stderr, /Front se lee del checkout principal/);
   assert.doesNotMatch(r.stderr, /Otro se lee del checkout principal/);
 });
+
+// 🔴 Falla con: varias copias del hermano nombran la misma historia (una por tanda, cada una con su corrida) y el número no
+// elige: el congelado del pase y la matriz leían el checkout compartido, aunque el marcador de la corrida sabía en qué
+// copia editó (T-1807). Con el marcador de esta sesión, se elige esa copia; sin él, o con el de otra historia, como antes.
+test('T-1807 CompanionRepos_VariasCopiasDeLaHistoria_EligeLaDondeEditoLaCorrida', () => {
+  const l = laboratorioMain();
+  const raiz = path.dirname(l.pub);
+  const otra = path.join(raiz, 'pub-wt-b2');
+  git(l.pub, 'worktree', 'add', '-q', '-b', 'story/9.1-tanda-b2', otra);
+  const editado = escribir(l.wt, 'story.js', 'lo de esta corrida\n');
+  const home = casa();
+  const sid = 'sid-t1807-copia';
+  // el repo de la historia, en la rama de la corrida (la copia propia de la sesión)
+  const specs = fs.realpathSync(repoGit(path.join(raiz, 'specs-repo'), { 'specs/story-9.1-x.md': STORY().replace('story: "9.26"', 'story: "9.1"') }));
+  git(specs, 'switch', '-q', '-c', 'wt/sesion-de-la-tanda');
+  const historia = path.join(specs, 'specs', 'story-9.1-x.md');
+  const anotar = (marcador) => escribir(require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(home), path.join('active', `${sid}.json`), JSON.stringify(marcador));
+  const elegirEn = (rama = 'wt/sesion-de-la-tanda') => {
+    const r = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(COMPANION_LIB)}).enLaMismaRama(...JSON.parse(process.argv[1]))))`,
+      JSON.stringify([l.pub, rama, '9.1'])], { encoding: 'utf8', windowsHide: true, env: entorno(home, sid) });
+    assert.equal(r.status, 0, r.stderr);
+    return { eleccion: JSON.parse(r.stdout), avisos: r.stderr };
+  };
+  // sin marcador: dos copias nombran la historia y no adivina
+  const sinMarcador = elegirEn();
+  assert.equal(sinMarcador.eleccion, l.pub, sinMarcador.avisos);
+  assert.match(sinMarcador.avisos, /2 worktrees nombran la story 9\.1/);
+  // con el marcador de esta historia y un archivo editado en una de las copias: ésa, y se dice
+  const marcador = { storyId: '9.1', storyPath: historia, repoPath: specs, fileEvents: [{ path: editado }], filesTouched: [path.join(specs, 'specs', 'notas.md')] };
+  anotar(marcador);
+  const conMarcador = elegirEn();
+  assert.equal(conMarcador.eleccion, l.wt, conMarcador.avisos);
+  assert.match(conMarcador.avisos, /donde editó la corrida de esta sesión/);
+  // la historia se reconoce también por su ruta, y una ruta tocada relativa se lee contra el repo de la corrida
+  anotar({ ...marcador, storyId: 'otro-id', storyPath: 'specs/story-9.1-x.md', fileEvents: [], filesTouched: [path.relative(specs, editado)] });
+  assert.equal(elegirEn().eleccion, l.wt);
+  // se pregunta por la corrida de otra sesión de la misma historia (su repo, en otra rama): el marcador propio no elige
+  assert.equal(elegirEn('wt/otra-sesion').eleccion, l.pub);
+  // la copia de la corrida en una rama que no nombra la historia: se elige igual
+  const sinNombre = path.join(raiz, 'pub-wt-sin-nombre');
+  git(l.pub, 'worktree', 'add', '-q', '-b', 'wt/copia-de-la-sesion', sinNombre);
+  anotar({ ...marcador, fileEvents: [{ path: escribir(sinNombre, 'b.js', 'x\n') }] });
+  assert.equal(elegirEn().eleccion, fs.realpathSync(sinNombre));
+  // una copia adentro de la carpeta de otra: cuenta la más honda
+  const anidada = path.join(sinNombre, 'anidada');
+  git(l.pub, 'worktree', 'add', '-q', '-b', 'wt/copia-anidada', anidada);
+  anotar({ ...marcador, fileEvents: [{ path: escribir(anidada, 'c.js', 'x\n') }] });
+  assert.equal(elegirEn().eleccion, fs.realpathSync(anidada));
+  git(l.pub, 'worktree', 'remove', '--force', anidada);
+  git(l.pub, 'worktree', 'remove', '--force', sinNombre);
+  // una copia con la cabeza suelta no es la de una corrida: no se elige
+  const suelta = path.join(raiz, 'pub-wt-suelta');
+  git(l.pub, 'worktree', 'add', '-q', '--detach', suelta);
+  anotar({ ...marcador, fileEvents: [{ path: escribir(suelta, 'd.js', 'x\n') }] });
+  assert.equal(elegirEn().eleccion, l.pub);
+  git(l.pub, 'worktree', 'remove', '--force', suelta);
+  // con la historia en `main` (el clon compartido) el marcador no elige: dos sesiones la tienen en la misma rama
+  // (el checkout compartido del hermano, con cambios: no se lo elige por el nombre de la rama y se llega a la elección)
+  git(specs, 'switch', '-q', 'main');
+  escribir(l.pub, 'a.js', 'a medio hacer\n');
+  anotar(marcador);
+  const enMain = elegirEn('main');
+  assert.equal(enMain.eleccion, l.pub, enMain.avisos);
+  assert.match(enMain.avisos, /2 worktrees nombran la story 9\.1/);
+  git(l.pub, 'checkout', '-q', '--', 'a.js');
+  git(specs, 'switch', '-q', 'wt/sesion-de-la-tanda');
+  // lo editado en el checkout compartido no cuenta como otra copia
+  anotar({ ...marcador, filesTouched: [path.join(l.pub, 'a.js')] });
+  assert.equal(elegirEn().eleccion, l.wt);
+  // editó en las dos copias: no adivina
+  anotar({ ...marcador, filesTouched: [path.join(otra, 'a.js')] });
+  assert.equal(elegirEn().eleccion, l.pub);
+  // el marcador de otra historia no elige
+  anotar({ ...marcador, storyId: '9.2', storyPath: path.join(raiz, 'specs-repo', 'specs', 'story-9.2-y.md') });
+  assert.equal(elegirEn().eleccion, l.pub);
+});

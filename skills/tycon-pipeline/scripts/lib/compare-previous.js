@@ -33,6 +33,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { relativeInside, nativeRecord } = require('./path-resolver.js');
 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 const SHIMS = path.join(__dirname, 'compare-shims');
@@ -61,8 +62,11 @@ const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 // un nombre que se vuelve carpeta: sin barras, y nunca «.», «..» ni con punto adelante (saldría de su carpeta)
 const seguro = (s) => { const t = String(s).replace(/[^\w.-]/g, '_') || '_'; return t.startsWith('.') ? `_${t}` : t; };
-/** ¿`p` queda dentro de `base`? Se mira antes de borrar o escribir en una carpeta armada con un nombre. */
-const dentroDe = (base, p) => { const r = path.relative(path.resolve(base), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+/**
+ * ¿`p` queda dentro de `base`, sin ser `base`? Se mira antes de borrar o escribir en una carpeta armada con un nombre.
+ * La regla común de rutas: en Windows lee igual `C:\a`, `C:/a` y `/c/a`.
+ */
+const dentroDe = (base, p) => !!relativeInside(path.resolve(base), path.resolve(p));
 const hash8 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 8);
 function borrar(dir) {
   if (!fs.existsSync(dir)) return;
@@ -174,9 +178,35 @@ function perfilSandbox(escribibles, { red = false, fatales = [], mensaje = null,
     + ` (with send-signal SIGKILL)${mensaje ? ` (with message ${sbplString(mensaje)})` : ''})`;
 }
 
+/** La carpeta de las herramientas de Apple que usa la máquina: `DEVELOPER_DIR` si está puesta, o la elegida. null si no hay. */
+function herramientasDeApple(env = process.env) {
+  const r = spawnSync('/usr/bin/xcode-select', ['-p'], { windowsHide: true, encoding: 'utf8', timeout: 5000, env });
+  return !r.error && r.status === 0 ? String(r.stdout).trim() || null : null;
+}
+/**
+ * El git para una corrida encerrada. En macOS /usr/bin/git es un lanzador de Apple: con un Xcode activo pregunta por la
+ * licencia con `xcodebuild` (segundos) y guarda la respuesta por casa. La corrida estrena una casa y el encierro no la
+ * deja guardar, así que cada git la preguntaría otra vez. Se usa el git al que llama el lanzador, el mismo programa; abrir
+ * esa caché al encierro dejaría que un guion cambie lo que corren los git de la cuenta. Con las herramientas sueltas, sin
+ * `xcodebuild`, no hay licencia que preguntar: queda el de siempre. Se llama por su ruta entera, nunca por un enlace: de
+ * ahí saca dónde están sus ayudantes. Lo que se pierde: el lanzador les deja SDKROOT, CPATH, LIBRARY_PATH y MANPATH a los
+ * hijos de git (un gancho, un alias). Uno que compila con /usr/bin/clang no los necesita: ése también es un lanzador y los
+ * pone. Para las pruebas: `platform` y `activa`.
+ */
+function gitSinLanzador(git, { env = process.env, platform = process.platform, activa = herramientasDeApple } = {}) {
+  if (platform !== 'darwin' || git !== '/usr/bin/git') return git;
+  const dir = activa(env);
+  if (!dir) return git;
+  const suyo = path.join(dir, 'usr', 'bin', 'git');
+  try {
+    for (const p of [suyo, path.join(dir, 'usr', 'bin', 'xcodebuild')]) fs.accessSync(p, fs.constants.X_OK);
+    return suyo;
+  } catch (_) { return git; }
+}
+
 /** El git de verdad, para los reemplazos: el primero del PATH que no es el de compare-shims. */
-function gitDeVerdad() {
-  for (const d of String(process.env.PATH || '').split(path.delimiter)) {
+function gitDeVerdad(env = process.env) {
+  for (const d of String(env.PATH || '').split(path.delimiter)) {
     if (!d || real(d) === real(SHIMS)) continue;
     const p = path.join(d, 'git');
     try { fs.accessSync(p, fs.constants.X_OK); return p; } catch (_) { /* el siguiente */ }
@@ -362,7 +392,7 @@ function archivoQueCorre(argv, { cwd, raiz }) {
 function reposDeLaSesion({ stateDir, sid, cwd }) {
   const out = [];
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8')));
     for (const p of [m.storyPath && (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || cwd, m.storyPath)), m.repoPath]) {
       const r = p ? raizDe(p) : null;
       if (r && !out.includes(r)) out.push(r);
@@ -518,7 +548,8 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   const repo = r.repo;
   entrada.repo = repo;
   const archivo = archivoQueCorre(argv, { cwd, raiz: repo });
-  entrada.archivo = archivo && archivo.startsWith(`${repo}${path.sep}`) ? path.relative(repo, archivo).split(path.sep).join('/') : null;
+  // la ruta desde el repo, con `/`; null si el archivo no está adentro (o es el repo mismo)
+  entrada.archivo = relativeInside(repo, archivo) || null;
   // `main` al día: el arnés trae `origin/main` en el repo real, no el comando
   const traer = git(['-C', repo, 'fetch', '-q', 'origin', 'main'], { timeout: Math.min(60000, quedaMs) });
   if (!traer.ok) return noComparado(`sin main al día: el git fetch de origin main falló (${unaLinea(traer.err)})`);
@@ -533,9 +564,8 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   entrada.clones = { main: c.reusados.main ? 'reusado' : 'nuevo', cambio: c.reusados.cambio ? 'reusado' : 'nuevo', ...(c.metaIlegible ? { aviso: c.metaIlegible } : {}) };
   // el árbol que se probó: el freno cuenta la entrada sólo mientras el código del repo siga siendo ése
   entrada.sello = c.sello;
-  const rel = path.relative(repo, real(cwd));
-  const cwdRel = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : '';
-  const gitReal = gitDeVerdad();
+  const cwdRel = relativeInside(repo, real(cwd)) || '';
+  const gitReal = enc.nombre === 'sandbox-exec' ? gitSinLanzador(gitDeVerdad()) : gitDeVerdad();
   // las casas se borran al terminar, salga como salga la comparación
   const casas = [];
   try {
@@ -890,6 +920,22 @@ function analizar(lineas, renglones, sh) {
   return { subcomandos: sinSubcomando ? [] : [...subs], funciones: [...funciones], sinSubcomando, ...(sinSubcomando && subs.size ? { tocaTambien: [...subs] } : {}) };
 }
 
+/**
+ * El punto en común del cambio con `punta` (la de main), como `git()`. Con una mezcla sin cerrar (`MERGE_HEAD`: un choque
+ * resuelto antes del commit) `HEAD` sigue siendo el de antes de la mezcla, pero lo que trae ya está en la carpeta: vale el
+ * punto en común de la mezcla si es más nuevo, como en `puntoComunConMain` de frozen-tree.js. Si no, lo que sólo trajo
+ * main contaría como del cambio.
+ */
+function puntoComun(repo, punta) {
+  const mb = git(['-C', repo, 'merge-base', 'HEAD', punta]);
+  if (!mb.ok || !/^[0-9a-f]{40}$/.test(mb.out)) return mb;
+  if (!git(['-C', repo, 'rev-parse', '--verify', '-q', 'MERGE_HEAD^{commit}']).ok) return mb;
+  const enMezcla = git(['-C', repo, 'merge-base', 'MERGE_HEAD', punta]);
+  if (enMezcla.ok && /^[0-9a-f]{40}$/.test(enMezcla.out) && enMezcla.out !== mb.out
+    && git(['-C', repo, 'merge-base', '--is-ancestor', mb.out, enMezcla.out]).ok) return enMezcla;
+  return mb;
+}
+
 /** Los renglones del archivo nuevo que el diff toca (los borrados, en el renglón que sigue). */
 function renglonesTocados(repo, base, rel) {
   const d = git(['-C', repo, 'diff', '-U0', '--no-color', '--no-ext-diff', base, '--', rel]);
@@ -950,7 +996,13 @@ function archivosDeLaTanda(marker, storyPath) {
   return { files: p.files, tanda, motivo: null };
 }
 
-function candidatos({ storyPath, storyText, repos = [], files = null, renombres }) {
+/**
+ * `hermanos`: los repos hermanos de la corrida (`companion-repos.js`), tengan o no cambios. Un hermano sin nada fuera de
+ * `main` no es un repo de la corrida: un archivo que no está en ninguno de `repos` se busca ahí antes de darlo «sin repo».
+ * Si el hermano no trae nada para él desde su punto en común con `main`, su cambio ya entró (o nunca hubo): va a
+ * `yaEnMain` y cuenta como comparado, porque el pedido no lo trae. Si lo trae, es candidato como cualquiera.
+ */
+function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = null, files = null, renombres }) {
   const texto = storyText != null ? storyText : (() => { try { return fs.readFileSync(storyPath, 'utf8'); } catch (_) { return ''; } })();
   const avisos = [];
   // con la lista de la tanda, sólo sus archivos: lo de otra tanda ya está en main o todavía no empezó. Las dos listas se
@@ -963,11 +1015,24 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
   const raizHistoria = storyPath ? raizDe(storyPath) : null;
   const puntas = new Map(raices.map((r) => [r, puntaDeMain(r)]));
   for (const [r, p] of puntas) if (!p) avisos.push(`${path.basename(r)}: sin origin/main ni main, sus archivos no se miran`);
-  // lo de una ruta: cada repo donde está, y si es candidata. Devuelve si estaba en alguno (en el árbol o en main)
-  const mirar = (ruta) => {
+  // los hermanos que no son repos de la corrida: su punta de main se busca recién cuando hace falta
+  const hermanas = [...new Set(hermanos.filter(Boolean).map(real))].filter((r) => !raices.includes(r));
+  const yaEnMain = [];
+  const sinCambioEnHermano = [];
+  const puntaDe = (repo) => {
+    if (!puntas.has(repo)) {
+      const p = puntaDeMain(repo);
+      puntas.set(repo, p);
+      if (!p) avisos.push(`${path.basename(repo)}: sin origin/main ni main, sus archivos no se miran`);
+    }
+    return puntas.get(repo);
+  };
+  // lo de una ruta: cada repo donde está, y si es candidata. Devuelve si estaba en alguno (en el árbol o en main). En un
+  // hermano (`sinCambio`), el comando que no cambió desde el punto en común con main se anota ahí
+  const mirar = (ruta, donde = raices, sinCambio = null) => {
     let enAlguno = false;
-    for (const { repo, rel } of ubicar(ruta, raices, raizHistoria)) {
-      const punta = puntas.get(repo);
+    for (const { repo, rel } of ubicar(ruta, donde, raizHistoria)) {
+      const punta = puntaDe(repo);
       const enArbol = fs.existsSync(path.join(repo, rel));
       const enMain = punta ? git(['-C', repo, 'cat-file', '-e', `${punta}:${rel}`]).ok : false;
       if (enArbol || enMain) enAlguno = true;
@@ -977,11 +1042,11 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
       if (!deMain.ok) { noMedidos.push({ archivo: rel, repo, motivo: `no pude leer su versión de main (${unaLinea(deMain.err)})` }); continue; }
       const esComando = /^#!/.test(deMain.crudo) || (ES_JS.test(rel) && /require\.main\s*===\s*module/.test(deMain.crudo));
       if (!esComando) continue;
-      const desde = git(['-C', repo, 'merge-base', 'HEAD', punta]);
+      const desde = puntoComun(repo, punta);
       if (!desde.ok || !desde.out) avisos.push(`${rel}: no encontré el punto en común con main en ${path.basename(repo)}; comparo contra la punta de main`);
       const t = renglonesTocados(repo, desde.ok && desde.out ? desde.out : punta, rel);
       if (t.error) { noMedidos.push({ archivo: rel, repo, motivo: `no pude leer su diff (${t.error})` }); continue; }
-      if (!t.renglones.length) continue;
+      if (!t.renglones.length) { if (sinCambio) sinCambio.push({ archivo: rel, repo }); continue; }
       const sh = /\.sh$/.test(rel) || /^#!.*\b(ba|z)?sh\b/.test(deMain.crudo);
       let lineas;
       try { lineas = fs.readFileSync(path.join(repo, rel), 'utf8').split('\n'); } catch (e) {
@@ -992,6 +1057,8 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
     }
     return enAlguno;
   };
+  // en los hermanos que no son repos de la corrida: se miran después de los repos de la corrida y del mapa de renombres
+  const enHermano = (ruta) => hermanas.length > 0 && mirar(ruta, hermanas, sinCambioEnHermano);
   // cada archivo una vez: la historia puede nombrar la ruta vieja y la nueva, o dos viejas que el mapa lleva a la misma
   const vistos = new Set();
   for (const ruta of rutasAModificar(texto)) {
@@ -1004,12 +1071,52 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
     // un archivo que otro pedido mudó: se mira donde está ahora, sea cual sea su extensión, y si tampoco está, falta el de
     // ahora
     const final = rutaMudada(enLaLista, renombres);
+    const mudado = final && !esPrueba(final) && !vistos.has(final) ? final : null;
+    if (mudado) { vistos.add(mudado); if (mirar(mudado)) continue; }
+    if (enHermano(ruta) || (mudado && enHermano(mudado))) continue;
     if (!final) { if (PARECE_GUION.test(ruta)) sinRepo.push({ archivo: ruta }); continue; }
-    if (esPrueba(final) || vistos.has(final)) continue;
-    vistos.add(final);
-    if (!mirar(final) && (PARECE_GUION.test(final) || PARECE_GUION.test(ruta))) sinRepo.push({ archivo: final, mudadoDe: ruta });
+    if (mudado && (PARECE_GUION.test(final) || PARECE_GUION.test(ruta))) sinRepo.push({ archivo: final, mudadoDe: ruta });
   }
-  return { candidatos: out, sinRepo, noMedidos, avisos };
+  // lo que el hermano no trae cuenta como comparado sólo si ninguna rama de la historia en él lo sigue trayendo
+  const numero = storyPath ? require('./companion-repos.js').numeroDeLaStory(storyPath) : null;
+  for (const s of sinCambioEnHermano) {
+    const r = ramaQueLoTrae(s.repo, puntas.get(s.repo), s.archivo, numero, tanda);
+    // no poder comprobarlo no es «ya entró»: falta, como cuando no estaba en ningún repo
+    if (r.error) sinRepo.push({ archivo: s.archivo, sinComprobar: r.error });
+    else if (r.rama) sinRepo.push({ archivo: s.archivo, enRama: `${path.basename(s.repo)} ${r.rama}` });
+    else {
+      yaEnMain.push(s);
+      avisos.push(`${s.archivo}: su cambio ya entró a main de ${path.basename(s.repo)} y este pedido no lo trae: cuenta como comparado`);
+    }
+  }
+  return { candidatos: out, sinRepo, noMedidos, avisos, yaEnMain };
+}
+
+/**
+ * La rama de la historia (`numero`, como la nombra `ramaNombraLaStory`) que en el hermano `repo` todavía trae algo para
+ * `rel` que `main` no tiene: `{ rama }`, `{ rama: null }` o `{ error }`. Una copia del hermano parada en la rama de esta
+ * corrida (nombra la historia y, con `tanda`, su prefijo; la elige `companion-repos.js`, `enLaMismaRama`): si no trae nada,
+ * el cambio de esta tanda ya entró, y las ramas de otras tandas no son de este pedido. Parada en otra, se buscan las de la
+ * historia: cuenta una, local o de `origin`, con cambios en `rel` desde su punto en común con `main` y un `rel` distinto
+ * del de `main` (una mezclada con squash, sin cambios de `main` después, no trae nada). Sin número, `{ error }`.
+ */
+function ramaQueLoTrae(repo, punta, rel, numero, tanda = null) {
+  if (!numero) return { error: 'la historia no tiene número: no puedo buscar su rama en el hermano para saber si su cambio ya entró a main' };
+  const nombra = require('./companion-repos.js').ramaNombraLaStory;
+  const actual = git(['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD']);
+  // con tanda, la rama de la corrida nombra también su prefijo (`B2` en `story/10.34-tanda-b2`)
+  const prefijo = tanda ? String(tanda).split('-')[0] : null;
+  if (actual.ok && nombra(actual.out, numero) && (!prefijo || nombra(actual.out, prefijo))) return { rama: null };
+  const refs = git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes/origin']);
+  if (!refs.ok) return { error: `no pude leer las ramas de ${path.basename(repo)} (${unaLinea(refs.err)})` };
+  for (const ref of refs.out.split('\n').filter(Boolean)) {
+    if (!nombra(ref, numero)) continue;
+    const desde = git(['-C', repo, 'diff', '--name-only', `${punta}...${ref}`, '--', rel]);
+    const contra = desde.ok && desde.out ? git(['-C', repo, 'diff', '--name-only', punta, ref, '--', rel]) : desde;
+    if (!desde.ok || !contra.ok) return { error: `no pude comparar la rama ${ref} de ${path.basename(repo)} con main (${unaLinea((desde.ok ? contra : desde).err)})` };
+    if (desde.out && contra.out) return { rama: ref };
+  }
+  return { rama: null };
 }
 
 // ── El juicio del freno (decisiones 2, 7, 8 y 11) ───────────────────────────────────────────────────────────────────
@@ -1123,7 +1230,10 @@ function juicio({ candidatos: cands = [], sinRepo = [], entradas = [], exencione
   for (const s of sinRepo) {
     const exencion = exenciones.get(s.archivo);
     if (exencion) { avisos.push(`exención de la comparación: ${s.archivo} — motivo: ${exencion.reason} — firmó: ${firmo(exencion)}`); continue; }
-    faltan.push({ archivo: s.archivo, subcomandos: [], motivo: 'no comparado: sin repo — no está en ningún repo de la corrida' });
+    faltan.push({ archivo: s.archivo, subcomandos: [], motivo: s.enRama
+      ? `no comparado: su cambio está en la rama ${s.enRama}, que no entró a main ni es un repo de la corrida`
+      : s.sinComprobar ? `no comparado: no pude comprobar que su cambio entró a main del hermano (${s.sinComprobar})`
+      : 'no comparado: sin repo — no está en ningún repo de la corrida' });
   }
   const declarados = cambiosDeclarados(storyText);
   const noDeclaradas = humos.filter((h) => h.resultado === 'distinto' && !declarados.some((r) => declara(r, h.cmd)));
@@ -1166,11 +1276,11 @@ function delCodigoDeAhora(entradas, storyPath) {
  * `{ medido, candidatos, bloquea, lineas, avisos, juicio }`. Sin candidatos no hace nada (`candidatos: []`). Escribe los
  * avisos en `compare-avisos.md` de la corrida, para el texto del pedido.
  */
-function freno({ storyPath, repos, runDir, stateDir, story, marker = null }) {
+function freno({ storyPath, repos, hermanos = [], runDir, stateDir, story, marker = null }) {
   let storyText = '';
   try { storyText = fs.readFileSync(storyPath, 'utf8'); } catch (e) { return { medido: false, motivo: `no pude leer la historia (${e.code || e.message})`, candidatos: [] }; }
   const t = archivosDeLaTanda(marker, storyPath);
-  const c = candidatos({ storyPath, storyText, repos, files: t.files });
+  const c = candidatos({ storyPath, storyText, repos, hermanos, tanda: t.tanda, files: t.files });
   if (!t.files) c.avisos.unshift(`sin parte medible${t.tanda ? ` de la tanda ${t.tanda}` : ''}: comparo la historia entera (${t.motivo})`);
   const noMedidos = (c.noMedidos || []).map((x) => `${x.archivo} (${path.basename(x.repo)}): ${x.motivo}`);
   if (!c.candidatos.length && !c.sinRepo.length) {
@@ -1223,7 +1333,7 @@ function freno({ storyPath, repos, runDir, stateDir, story, marker = null }) {
   return { medido: true, candidatos: c.candidatos, sinRepo: c.sinRepo, noMedidos: c.noMedidos || [], bloquea: !!(j.faltan.length || j.noDeclaradas.length), lineas, avisos, juicio: j };
 }
 
-module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
+module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, gitDeVerdad, gitSinLanzador, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
   candidatos, archivosDeLaTanda, rutaDeLaLista, juicio, freno, rutasAModificar, alcanceDe, analizar, declara, cambiosDeclarados, ultimas, delCodigoDeAhora, leerInformeDetallado, seguro, INFORME, AVISOS };
 
 // La línea de comando, para smoke-run.sh:
@@ -1249,7 +1359,7 @@ if (require.main === module) {
     let runDir = val('--run-dir');
     if (!runDir) {
       try {
-        const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8'));
+        const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8')));
         // las rutas del marcador, absolutas contra su repo (lib/run-dir.js); nunca contra la carpeta del proceso
         const r = require('./run-dir.js').rutasDeLaCorrida(m);
         const abs = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : null);

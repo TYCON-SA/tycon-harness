@@ -249,8 +249,9 @@ test('LS8 Slot_Windows_SameFolderOtherSpelling @fix-T-595', () => {
   // git anota el puesto como C:/x y realpath lo devuelve como C:\x, con otras mayúsculas: es el mismo puesto
   assert.ok(LS.mismaCarpeta('C:/Src/repo--slot-1', 'c:\\src\\REPO--slot-1\\', 'win32'));
   assert.ok(!LS.mismaCarpeta('C:/Src/repo--slot-1', 'C:\\Src\\repo--slot-2', 'win32'));
-  // fuera de Windows las mayúsculas cuentan
-  assert.ok(!LS.mismaCarpeta('/src/Repo', '/src/repo', 'darwin'));
+  // las mayúsculas cuentan donde el disco las distingue: en Linux sí, en Mac no
+  assert.ok(!LS.mismaCarpeta('/src/Repo', '/src/repo', 'linux'));
+  assert.ok(LS.mismaCarpeta('/src/Repo', '/src/repo', 'darwin'));
   const t = toy();
   slotLog(t, [{ at: 2, action: 'release', slot: 'C:/Src/repo--slot-1', session: 'soltó' }, { at: 3, action: 'take', slot: 'C:/Src/repo--slot-3', session: 'soltó' }]);
   assert.deepStrictEqual([...LS.soltaronElPuesto('c:\\src\\repo--slot-1', t.home, [], 'win32')], ['soltó']);

@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_e) { return path.resolve(p); } };
 
@@ -48,14 +49,14 @@ function dondeViveLaHistoria(storyPath) {
  * en otra copia del mismo repo (la misma carpeta git común). null si es de otro repo o no se sabe.
  */
 function rutaDeLaHistoriaEn(repo, storyAbs) {
-  const directa = path.relative(real(repo), real(storyAbs));
-  if (directa && !directa.startsWith('..') && !path.isAbsolute(directa)) return directa;
+  const directa = relativeInside(real(repo), real(storyAbs));
+  if (directa) return directa;
   const donde = dondeViveLaHistoria(storyAbs);
   if (!donde.storyRel || !donde.repoCommon) return null;
   try {
     const comun = execFileSync('git', ['-C', repo, 'rev-parse', '--git-common-dir'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim();
-    return real(path.resolve(repo, comun)) === real(donde.repoCommon) ? donde.storyRel : null;
+    return real(path.resolve(repo, comun)) === real(donde.repoCommon) ? slashPath(donde.storyRel) : null;
   } catch (_e) { return null; }
 }
 
@@ -73,7 +74,7 @@ function sinCodigoParaLaVuelta(marker, storyAbs) {
     try {
       const abs = path.join(repo, rel);
       if (storyAbs && real(abs) === real(storyAbs)) return false;
-      if (storyRel && rel === String(storyRel).split(path.sep).join('/')) return false;
+      if (storyRel && rel === slashPath(storyRel)) return false;
       if (rel.split('/').some((p) => p.startsWith('.')) || CONFIGURACION.test(path.posix.basename(rel))) return false;
       if (rc.cuentaSiempre(abs)) return false;
       const ls = spawnSync('git', ['-C', repo, 'ls-tree', tree, '--', rel], { windowsHide: true, encoding: 'utf8', timeout: 10000 });
@@ -155,7 +156,8 @@ function comparar({ marker, v, storyAbs, stateDir, cierre }) {
     if (pm.error) out.sinSepararMain.push(pm.error);
     let c;
     try {
-      c = ft.changed(r.repo, r.tree, ahora.tree, { storyRel: rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null,
+      // `rel` ya es la ruta de la historia adentro del repo, con `/` (rutaDeLaHistoriaEn), o null
+      c = ft.changed(r.repo, r.tree, ahora.tree, { storyRel: rel || null,
         mainAntes: r.mainBase || null, mainAhora: pm.sha || null, comentarios: conComentarios });
     } catch (e) { c = { error: String((e && e.message) || e).split('\n')[0] }; }
     if (c.error) return { error: `no pude comparar lo que se guarda con lo revisado (${c.error}).` };

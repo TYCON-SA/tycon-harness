@@ -38,6 +38,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 
+const { nativeRecord } = require('./path-resolver.js');
 const RAIZ = path.resolve(__dirname, '..', '..', '..', '..');
 const SIN_ARREGLO_ESPERANDO = new Set(['sin_plataforma', 'sin_credencial', 'no_soportado', 'rechazado', 'no_encontrado']);
 const MALOS = /^(failed|failure|canceled|cancelled|timed_out|action_required|startup_failure|partiallysucceeded)$/i;
@@ -166,7 +167,7 @@ function avisar({ stateDir, session, storyId, resultado, origen = null, encabeza
 function cerrarArreglo(session, { pedido = null, stateDir = null, correr = require('child_process').spawnSync } = {}) {
   if (pedido !== null) {
     let a = null;
-    try { a = JSON.parse(fs.readFileSync(path.join(stateDir || require('./state-dir.js').stateDir(), 'adhoc', `${session}.json`), 'utf8')); } catch (_) { a = null; }
+    try { a = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir || require('./state-dir.js').stateDir(), 'adhoc', `${session}.json`), 'utf8'))); } catch (_) { a = null; }
     if (!a || !a.ciRojo || Number(a.ciRojo.pedido) !== Number(pedido)) return false;
   }
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: session, TYCON_SESSION_ID: session };

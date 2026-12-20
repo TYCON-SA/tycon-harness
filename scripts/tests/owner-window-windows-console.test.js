@@ -10,9 +10,14 @@
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const ow = require('../lib/owner-window.js');
 const rw = require('../../skills/tycon-pipeline/scripts/lib/runtime-waiver.js');
+const R = require('../lib/owner-window-rules.js');
+const { tiempoDeProcesador } = require('./lib/time-budget.js');
 
 const CASA = 'C:\\Users\\dev';
 const GIT = 'C:\\Program Files\\Git';
@@ -129,4 +134,231 @@ test('Windows_VentanaSinArrancarElComando_NoDiceQueNoSeAbrio', () => {
   const r = ow.porLaVentana({ argv: ['C:\\h\\pipeline.js'], t: { abrir: () => v }, salir: () => {}, aprobador: () => ({ label: 'x' }) });
   assert.strictEqual(r.codigo, 1);
   assert.doesNotMatch(r.motivo, /no pude abrir la ventana/);
+});
+
+// --- la tabla de formas de la consola ---------------------------------------------------------------------------------
+// `reconocerConsola` (owner-window-rules.js) lee las formas de la Mac y de Windows de una tabla con una entrada por forma
+// medida, con la versión en que se midió y una línea real; `desenvolver`, `desenvolverWindows` y `consolaDesconocida` la
+// usan. Una forma que no está en la tabla no firma y queda anotada.
+
+const RAIZ = path.join(__dirname, '..', '..');
+const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
+const AHORA = Date.parse('2026-12-17T20:00:00Z');
+const INICIO = 'Thu Dec 17 16:00:00 2026';
+const MAC_TOOL = { pid: 100, ppid: 1, inicio: INICIO, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' };
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { APPROVERS } = require('../lib/approver.js');
+const hookErrors = (casa) => {
+  const log = path.join(require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa), 'hook-errors.log');
+  try { return fs.readFileSync(log, 'utf8'); } catch (_) { return ''; }
+};
+
+/** Una casa temporal con la carpeta de la herramienta (la del bloque de `rm`) y el marcador de la sesión destino. */
+function casaTemporal(t) {
+  const casa = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owner-window-consola-')));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  return casa;
+}
+
+/** La línea de un ejemplo de la tabla con la casa y el comando puestos (el comando citado como lo cita la herramienta). */
+const lineaDelEjemplo = (forma, casa, cmd) => forma.ejemplo.split('<casa>').join(casa).split('<msys>').join(msys(casa))
+  .split('<comando>').join(cmd.replace(/'/g, `'"'"'`));
+const forma = (id) => R.FORMAS_DE_CONSOLA.find((f) => f.id === id);
+
+// 🔴 Falla con: la forma con el bloque que protege rm escrita adentro de `desenvolver`, sin entrada en la tabla: una
+//    versión nueva se medía sin dejar dicho en qué versión ni con qué línea.
+test('T8 ReconocerConsola_FormaConGuardaDeRm @story-10.35 @ac-8', (t) => {
+  const casa = casaTemporal(t);
+  const f = forma('mac-rm-guard');
+  assert.ok(f, 'la tabla tiene la forma con el bloque de rm');
+  assert.strictEqual(f.sistema, 'mac');
+  assert.strictEqual(f.version, '2.1.351');
+  assert.match(f.ejemplo, /rm-guard\/[0-9a-f]+\/rm/);
+  assert.match(f.ejemplo, /eval '<comando>'/, 'el ejemplo va sin el comando de la persona');
+  // la línea de la consola de la coordinadora del 17/12, con un comando de juguete
+  const cmd = `node ${MARKER} adhoc set --reason "arreglo de juguete" --file a.js --max-files 1 --for-session ses-a`;
+  const linea = lineaDelEjemplo(f, casa, cmd);
+  assert.deepStrictEqual(R.reconocerConsola(linea, { casa }), { comando: cmd, consola: 'zsh' });
+  assert.strictEqual(ow.desenvolver(linea, casa), cmd, 'desenvolver la lee con la tabla');
+  // sin su entrada, la misma línea no se reconoce: la regla lee la tabla
+  const sin = R.FORMAS_DE_CONSOLA.filter((x) => x.id !== 'mac-rm-guard');
+  assert.strictEqual(R.reconocerConsola(linea, { casa, formas: sin }), null);
+  assert.strictEqual(R.consolaConOtraForma(linea, { casa, formas: sin }), true, 'y cuenta como una consola de otra forma');
+  // la firma con esa consola pasa: el freno la pide y el guion la reconoce
+  const plan = `node ${MARKER} complete-step approve-plan --approved "dale"`;
+  const r = ow.decidir({ evento: { session_id: 'ses-a', tool_use_id: 'toolu_01', tool_name: 'Bash', tool_input: { command: plan }, permission_mode: 'default' },
+    arbol: [MAC_TOOL, { pid: 200, ppid: 100, inicio: INICIO, comando: '/bin/bash /h/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/owner-window.js gate' }],
+    pid: 201, casa, ahora: AHORA, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite: () => ({ ok: false, motivo: null }),
+    clasificar: () => null, comprobar: () => null, aprobador: () => APPROVERS.maintainers, plataforma: 'darwin' });
+  assert.strictEqual(r.decision, 'ask', r.texto);
+  const arbol = [MAC_TOOL, { pid: 300, ppid: 100, inicio: INICIO, comando: lineaDelEjemplo(f, casa, plan) }, { pid: 301, ppid: 300, inicio: INICIO, comando: plan }];
+  const v = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale'], pid: 301, arbol, casa, ahora: AHORA + 60000, plataforma: 'darwin' });
+  assert.ok(v.ok, v.motivo);
+});
+
+// 🔴 Falla con: una tabla que no dice si la forma de Windows de la versión nueva se midió o no.
+test('T9 ReconocerConsola_WindowsMedidaODeclarada @story-10.35 @ac-9', () => {
+  const medidaODeclarada = (formas) => {
+    const f = formas.find((x) => x.sistema === 'windows' && x.version === '2.1.351');
+    if (!f) return 'falta la entrada de Windows 2.1.351';
+    if (f.medida === false) return typeof f.motivo === 'string' && f.motivo.length > 20 ? null : 'declarada no medida sin motivo';
+    return typeof f.ejemplo === 'string' && f.ejemplo.includes('<comando>') && typeof f.piezas === 'function' ? null : 'medida sin ejemplo o sin pieza';
+  };
+  assert.strictEqual(medidaODeclarada(R.FORMAS_DE_CONSOLA), null);
+  const sinLaDeWindows = R.FORMAS_DE_CONSOLA.filter((x) => !(x.sistema === 'windows' && x.version === '2.1.351'));
+  assert.match(medidaODeclarada(sinLaDeWindows), /falta/);
+  assert.match(medidaODeclarada([...sinLaDeWindows, { sistema: 'windows', version: '2.1.351', medida: false }]), /sin motivo/);
+  // cada forma medida trae su versión, la fecha y un ejemplo sin el comando de la persona, y el ejemplo se reconoce
+  for (const f of R.FORMAS_DE_CONSOLA.filter((x) => x.medida !== false)) {
+    assert.match(f.version, /^\d+\.\d+\.\d+$/, f.id);
+    assert.match(f.medidaEl, /^\d{4}-\d{2}-\d{2}$/, f.id);
+    const casaF = f.sistema === 'windows' ? CASA : '/Users/dev';
+    const cmd = 'node marker.js mark-tested --acs 3';
+    const guardia = `${escRe('/Users/dev/.claude')}/rm-guard/`;
+    const r = R.reconocerConsola(lineaDelEjemplo(f, casaF, cmd), { casa: casaF, sistema: f.sistema, guardia });
+    assert.strictEqual(r && r.comando, cmd, `${f.id}: su ejemplo se reconoce`);
+  }
+});
+
+// 🔴 Falla con: una forma que no está en la tabla que firma, o que se niega sin dejarlo anotado (en Windows no se anotaba).
+test('T10 ReconocerConsola_FormaDesconocida_Niega @story-10.35 @ac-10', (t) => {
+  const OTRA = ' && \\builtin typeset -g CLAUDE_NUEVO=1 2>/dev/null || true && { \\builtin unalias';
+  // la Mac: la foto del ambiente y un bloque que ninguna versión medida trae
+  {
+    const casa = casaTemporal(t);
+    const plan = `node ${MARKER} complete-step approve-plan --approved "dale"`;
+    const otra = lineaDelEjemplo(forma('mac-foto'), casa, plan).replace(' && { \\builtin unalias', OTRA);
+    assert.strictEqual(R.reconocerConsola(otra, { casa }), null);
+    assert.strictEqual(R.consolaConOtraForma(otra, { casa }), true);
+    const arbol = [MAC_TOOL, { pid: 300, ppid: 100, inicio: INICIO, comando: otra }, { pid: 301, ppid: 300, inicio: INICIO, comando: plan }];
+    const v = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale'], pid: 301, arbol, casa, ahora: AHORA, plataforma: 'darwin' });
+    assert.strictEqual(v.ok, false);
+    assert.match(v.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/);
+    assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+    assert.doesNotMatch(hookErrors(casa), /approve-plan|CLAUDE_NUEVO/, 'sin la línea de comando');
+  }
+  // Windows: la consola Bash de Git con la foto de bash y el mismo bloque nuevo
+  {
+    const casa = casaTemporal(t);
+    const plan = `node ${MARKER} mark-tested --acs 3`;
+    const texto = lineaDelEjemplo(forma('windows-builtin'), casa, plan).replace(' && { \\builtin unalias', OTRA);
+    assert.strictEqual(R.reconocerConsola(texto, { casa, sistema: 'windows' }), null);
+    const { m, yo } = cadena([[W_USR, texto]]);
+    const c = ow.consolaDeWindows(m, yo, casa);
+    assert.match(c.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/);
+    const arbol = [...m.values()].map((p) => ({ inicio: '2026-12-17T16:00:00.0000000Z', ...p }));
+    const v = ow.verificar({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '3'], pid: 400, arbol, casa, ahora: AHORA, plataforma: 'win32', gitBash: () => ({ path: W_BIN }) });
+    assert.strictEqual(v.ok, false);
+    assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
+    assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+    assert.doesNotMatch(hookErrors(casa), /mark-tested|CLAUDE_NUEVO/, 'sin la línea de comando');
+    // una consola Bash de Git sin las marcas de la herramienta no es una forma nueva: el motivo de siempre, sin anotar
+    const casa2 = casaTemporal(t);
+    const ajena = cadena([[W_USR, 'echo hola']]);
+    assert.doesNotMatch(ow.consolaDeWindows(ajena.m, ajena.yo, casa2).motivo, /cambió la forma/);
+    assert.strictEqual(hookErrors(casa2), '');
+  }
+});
+
+// 🔴 Falla con: en Windows sólo se anotaba la forma nueva adentro del texto de `-c`; si la herramienta cambiaba las
+//    palabras de arranque (como hizo la Mac con `-c -l`), se negaba con el motivo genérico y nadie se enteraba.
+test('T10b ConsolaDeWindows_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t) => {
+  const plan = `node ${MARKER} mark-tested --acs 3`;
+  const OTRA = ' && \\builtin typeset -g CLAUDE_NUEVO=1 2>/dev/null || true && { \\builtin unalias';
+  const formas = [
+    (txt) => `"${W_USR}" -l -c ${citar(txt)}`,
+    (txt) => `"${W_USR}" -c -l ${citar(txt)}`,
+    (txt) => `"${W_USR}" --login -c ${citar(txt)}`,
+    (txt) => `"${W_USR}" -c ${citar(txt)} sobra`,
+  ];
+  for (const armar of formas) {
+    for (const nuevo of [false, true]) {
+      const casa = casaTemporal(t);
+      const medido = lineaDelEjemplo(forma('windows-builtin'), casa, plan);
+      const texto = nuevo ? medido.replace(' && { \\builtin unalias', OTRA) : medido;
+      const l = armar(texto);
+      assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(l, casa), true, `${l.slice(0, 60)}: es la consola con otra forma`);
+      const { m, yo } = cadena([[W_USR, texto]]);
+      m.get(300).comando = l;
+      const c = ow.consolaDeWindows(m, yo, casa);
+      assert.strictEqual(c.otraForma, true, c.motivo);
+      assert.match(c.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/);
+      const arbol = [...m.values()].map((p) => ({ inicio: '2026-12-17T16:00:00.0000000Z', ...p }));
+      const v = ow.verificar({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '3'], pid: 400, arbol, casa, ahora: AHORA, plataforma: 'win32', gitBash: () => ({ path: W_BIN }) });
+      assert.strictEqual(v.ok, false);
+      assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
+      assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+      assert.doesNotMatch(hookErrors(casa), /mark-tested|CLAUDE_NUEVO/, 'sin la línea de comando');
+    }
+  }
+  // la forma medida sigue firmando: tres palabras con `-c` y un texto de la tabla
+  {
+    const casa = casaTemporal(t);
+    const medida = linea(W_USR, lineaDelEjemplo(forma('windows-builtin'), casa, plan));
+    assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(medida, casa), false);
+    assert.strictEqual(ow.desenvolverWindows(medida, casa), plan);
+  }
+  // Git Bash con otras palabras y sin las marcas de la herramienta no es su consola: el motivo de siempre, sin anotar
+  for (const ajena of [`"${W_USR}" -l -c "echo hola"`, `"${W_USR}" --login -i`, `"${W_USR}"`]) {
+    const casa = casaTemporal(t);
+    assert.strictEqual(ow.consolaBashDeWindowsConOtraForma(ajena, casa), false, ajena);
+    const { m, yo } = cadena([[W_USR, 'echo hola']]);
+    m.get(300).comando = ajena;
+    assert.doesNotMatch(ow.consolaDeWindows(m, yo, casa).motivo, /cambió la forma/);
+    assert.strictEqual(hookErrors(casa), '');
+  }
+});
+
+// 🔴 Falla con: en la Mac sólo contaba como consola de la herramienta la línea que arranca con `zsh -c `: con `zsh -l -c`
+//    o lanzada con `env`, la forma nueva se negaba con el motivo genérico y no se anotaba.
+test('T10c ConsolaDeMac_OtrasPalabrasDeArranque_SeAnota @story-10.35 @ac-10', (t) => {
+  const plan = `node ${MARKER} complete-step approve-plan --approved "dale"`;
+  const variantes = [
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -l -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -c -l '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh --login -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env -i /bin/zsh -c '),
+    // `env` sin ruta, una variable delante del programa, las letras juntas y una opción con su valor
+    (l) => l.replace(/^\/bin\/zsh -c /, 'env zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/usr/bin/env FOO=1 /bin/zsh -c '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -lc '),
+    (l) => l.replace(/^\/bin\/zsh -c /, '/bin/zsh -o errexit -c '),
+  ];
+  for (const variar of variantes) {
+    const casa = casaTemporal(t);
+    const otra = variar(lineaDelEjemplo(forma('mac-foto'), casa, plan));
+    assert.notStrictEqual(otra, lineaDelEjemplo(forma('mac-foto'), casa, plan), 'la variante cambia la línea');
+    assert.strictEqual(R.reconocerConsola(otra, { casa }), null, otra.slice(0, 40));
+    assert.strictEqual(R.consolaConOtraForma(otra, { casa }), true, otra.slice(0, 40));
+    const arbol = [MAC_TOOL, { pid: 300, ppid: 100, inicio: INICIO, comando: otra }, { pid: 301, ppid: 300, inicio: INICIO, comando: plan }];
+    const v = ow.verificar({ firma: 'plan-approval', argv: [MARKER, 'complete-step', 'approve-plan', '--approved', 'dale'], pid: 301, arbol, casa, ahora: AHORA, plataforma: 'darwin' });
+    assert.strictEqual(v.ok, false);
+    assert.match(v.motivo, /la herramienta cambió la forma de su consola y el arnés no la reconoce/, otra.slice(0, 40));
+    assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
+    assert.doesNotMatch(hookErrors(casa), /approve-plan/, 'sin la línea de comando');
+  }
+  // una consola de la persona sin las marcas de la herramienta no es una forma nueva
+  const casa = casaTemporal(t);
+  for (const ajena of ['/bin/zsh -l -c echo hola', '/usr/bin/env zsh -c ls', '/bin/zsh -c source ~/.zshrc']) {
+    assert.strictEqual(R.consolaConOtraForma(ajena, { casa }), false, ajena);
+  }
+  // y lo que no es una consola, aunque nombre la foto, tampoco
+  assert.strictEqual(R.consolaConOtraForma(`/usr/bin/vim ${casa}/.claude/shell-snapshots/snapshot-zsh-1-a.sh`, { casa }), false);
+  // un guion lanzado con la consola no es la consola con `-c`: lo que va después del guion son sus palabras
+  const foto = `${casa}/.claude/shell-snapshots/snapshot-zsh-1-a.sh`;
+  assert.strictEqual(R.consolaConOtraForma(`/bin/bash run.sh -exec ${foto}`, { casa }), false);
+  // una línea con muchas opciones y sin `-c` se contesta enseguida, con las marcas o sin ellas
+  for (const cola of ['x', `x ${foto}`]) {
+    for (const prefijo of ['/bin/zsh', '/usr/bin/env', '/usr/bin/env /bin/bash']) {
+      const larga = `${prefijo} ${'-a '.repeat(40)}${cola}`;
+      let dio;
+      const ms = tiempoDeProcesador(() => { dio = R.consolaConOtraForma(larga, { casa }); });
+      assert.strictEqual(dio, false, larga.slice(0, 40));
+      assert.ok(ms < 200, `tardó ${ms} ms de procesador con ${prefijo}`);
+    }
+  }
 });

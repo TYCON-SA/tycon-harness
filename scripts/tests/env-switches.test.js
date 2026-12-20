@@ -23,7 +23,10 @@ const lecturasDeRoot = () => lecturasDelArbol || (lecturasDelArbol = ES.lecturas
 const GUARD = path.join(ROOT, 'scripts', 'hooks', 'safety-guard-pre.sh');
 const ATDD = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-atdd-preedit.js');
 
-const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+const tmp = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); creadas.push(d); return d; };
 const CLASES = ['debilita-evidencia', 'kill-switch', 'escape-de-diseno', 'configuracion', 'mas-control', 'sin-lector'];
 
 /** Lo que una función escribe por la salida de error mientras corre. */

@@ -30,6 +30,7 @@ const path = require('path');
 const { ORDER_REQUIRES, isPending } = require('./steps.js');
 const { veredictoPaseAdversarial } = require('./adversarial-verdict.js');
 const { stateDir } = require('./state-dir.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 // `reemplazada`: abierta, y su arreglo ya entró a main por otro lado (lib/replaced-run.js, `marker.js clear --replaced-by`)
 const ESTADOS = ['completa', 'deuda', 'abortada', 'abandonada', 'reemplazada'];
@@ -138,7 +139,7 @@ function cierreDe(marker, { sid, home, ahora = new Date().toISOString(), reempla
 function consulta(sid, home) {
   if (!sid || !/^[\w-]+$/.test(String(sid))) return { hay: false };
   let m;
-  try { m = JSON.parse(fs.readFileSync(path.join(stateDir(home), 'active', `${sid}.json`), 'utf8')); } catch (err) {
+  try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir(home), 'active', `${sid}.json`), 'utf8'))); } catch (err) {
     if (err && err.code === 'ENOENT') return { hay: false };
     return { hay: '?', motivo: `no pude leer el marcador de la sesión (${(err && (err.code || err.message)) || 'error'})` };
   }
@@ -186,7 +187,7 @@ if (require.main === module) {
         const sha = rr.shaDe(l.args);
         if (!sha) return false;
         let m = null;
-        try { m = JSON.parse(fs.readFileSync(path.join(stateDir(), 'active', `${sid}.json`), 'utf8')); } catch (_) { return false; }
+        try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir(), 'active', `${sid}.json`), 'utf8'))); } catch (_) { return false; }
         // una detenida espera la decisión del dueño: la cierra él
         if (m && m.needs_human === true) return false;
         return rr.comprobar({ marker: m, sha }).ok;

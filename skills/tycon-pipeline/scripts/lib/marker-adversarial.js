@@ -14,6 +14,7 @@ const {
   veredictoPaseAdversarial, writeMarker,
 } = require('./marker-shared.js');
 const { homeCommand, pipelineRel } = require('./home-command.js');
+const { isInside, slashPath } = require('./path-resolver.js');
 
 // Estado estructurado del pase adversarial
 // cuando se lanza TEMPRANO (al cierre de «Correr las pruebas», en paralelo con los revisores).
@@ -121,7 +122,7 @@ function apartarLasSinMedir(medicion, ruta, quien) {
 
 // La herramienta con la que los cazadores arman su repo de prueba y corren sus pruebas (hunter-lab.js). Va a los args del
 // pase tal cual: sin ella, el cazador arma el laboratorio a mano y los frenos de la sesión lo frenan
-const rutaDelLaboratorio = () => path.join(SCRIPTS_DIR, 'hunter-lab.js').replace(/\\/g, '/');
+const rutaDelLaboratorio = () => slashPath(path.join(SCRIPTS_DIR, 'hunter-lab.js'));
 
 /**
  * `freeze-adversarial --adhoc`: los args del pase de un camino corto firmado: `{ repos: [{ repo, base }], laboratorio,
@@ -169,7 +170,7 @@ function argsDelPaseDelCarril(marker) {
  */
 function carpetaDelPaseDelCarril(repos) {
   const primero = Array.isArray(repos) && repos[0] && repos[0].repo;
-  return primero ? path.join(primero, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida').replace(/\\/g, '/') : null;
+  return primero ? slashPath(path.join(primero, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida')) : null;
 }
 
 /**
@@ -307,7 +308,8 @@ function salteoDelCaminoCorto() {
   const ab = require('./adhoc-base.js');
   const { huella, sello } = ab.constanciaDelCarril(a);
   if (!ab.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-  const story = `camino-corto-${sid.slice(0, 8)}`;
+  // la constancia se nombra por la sesión que abrió el carril: tomado por otra (adhoc-take.js), sigue siendo la misma
+  const story = `camino-corto-${require('./adhoc-take.js').sesionQueAbrio(a, sid).slice(0, 8)}`;
   // la constancia es de este cambio: la ejecución lleva la huella del carril, así que un cambio de código después (o
   // ampliar el carril, que conserva su firma) pide otra firma en lugar de renovar la anterior
   const ejecucion = `${a.firmadaEn || a.declaredAt || 'sin-firma'}·${String(huella).slice(0, 16)}`;
@@ -894,8 +896,10 @@ function verificarPruebasPropias(rutas, marker, tipo) {
       actual = padre;
     }
   };
-  const clave = (p) => canon(p).split(path.sep).join('/').toLowerCase();
-  const adentro = (k, raiz) => k === raiz || k.startsWith(raiz.endsWith('/') ? raiz : `${raiz}/`);
+  // la ruta canónica sin mayúsculas en todos los sistemas (fs.realpathSync las conserva como vienen, y
+  // una prueba anotada con otras mayúsculas se acepta también en Linux), y «adentro» con la regla común
+  const clave = (p) => slashPath(canon(p)).toLowerCase();
+  const adentro = (k, raiz) => isInside(k, raiz);
   const falla = (ruta, por) => {
     console.error(`marker.js mark-adversarial-result: --in ${ruta}: ${por} — no se anotó nada.`);
     process.exit(2);
@@ -1010,7 +1014,7 @@ function cmdPromoteProbe(probeDir) {
   }
   const repo = path.resolve(marker.repoPath);
   const dest = path.resolve(repo, destRel);
-  if (dest !== repo && !dest.startsWith(repo + path.sep)) {
+  if (!isInside(dest, repo)) {
     console.error(`marker.js promote-probe: el destino ${dest} queda fuera del repo ${repo}`);
     process.exit(2);
   }

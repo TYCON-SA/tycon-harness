@@ -22,6 +22,12 @@ const RUNNER = path.join(__dirname, '..', 'lib', 'run-suites-json.js');
 // del recorte; los que la prueban la ponen ellos en su propio entorno.
 delete process.env.TYCON_GATE_ALL_SUITES;
 
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+const mkdtempReal = fs.mkdtempSync;
+fs.mkdtempSync = (...a) => { const d = mkdtempReal(...a); creadas.push(d); return d; };
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+
 function armar(suites, { conSkills = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-json-'));
   const repo = path.join(root, 'repo');
@@ -110,6 +116,168 @@ test('una suite AUSENTE es una falla, no un salteo en silencio', () => {
   assert.equal(r.resumen.ausentes.length, 1);
   assert.match(r.resumen.ausentes[0], /no-existe\.test\.js$/);
   assert.equal(r.resumen.verdes, 1, 'la que sí estaba se corrió igual');
+});
+
+// Una suite de node:test de juguete: `casos` es una lista de 'pasa' | 'falla' | ['salta', motivo] | ['pendiente', motivo].
+const suiteDeNode = (casos) => ["const { test } = require('node:test');",
+  ...casos.map((c, i) => (c === 'pasa' ? `test('c${i}', () => {});`
+    : c === 'falla' ? `test('c${i}', () => { throw new Error('mal'); });`
+      : `test('c${i}', { ${c[0] === 'salta' ? 'skip' : 'todo'}: ${JSON.stringify(c[1])} }, () => {});`))].join('\n');
+
+test('T-1694 RunSuites_AllSkipped_NotMeasuredWithReason — una suite que sale 0 sin ejecutar ninguna prueba sale «no medida» con su motivo, nunca verde', () => {
+  // 🔴 mutación: no mirar `nadaEjecutado` al terminar (o contarla verde) → la suite salteada entera da «ok» y exit 0, como
+  //    el laboratorio de Windows en una Mac sin pwsh (19/12/2026).
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/lab.test.js' },
+    { raiz: 'arnes', ruta: 'tests/pendiente.test.js' },
+    { raiz: 'arnes', ruta: 'tests/una-corre.test.js' },
+  ] });
+  f.escribir('arnes', 'tests/lab.test.js', suiteDeNode([['salta', 'NO MEDIDO — sin pwsh: la página pide PowerShell 7'], ['salta', 'NO MEDIDO — sin pwsh']]));
+  f.escribir('arnes', 'tests/pendiente.test.js', suiteDeNode([['pendiente', 'falta escribirla']]));
+  f.escribir('arnes', 'tests/una-corre.test.js', suiteDeNode(['pasa', ['salta', 'sólo en Windows']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 1, `no medida no es verde: ${r.stdout}${r.stderr}`);
+  assert.equal(resumen.corridas, 3);
+  assert.equal(resumen.verdes, 1, 'la que ejecutó una prueba sigue verde aunque saltee otra');
+  const lab = path.join(f.repo, 'scripts', 'tests', 'lab.test.js');
+  const pend = path.join(f.repo, 'scripts', 'tests', 'pendiente.test.js');
+  assert.deepEqual(resumen.unmeasured_suites, [
+    { suite: lab, reason: 'no ejecutó ninguna prueba: sus 2 pruebas se saltearon (NO MEDIDO — sin pwsh: la página pide PowerShell 7)' },
+    { suite: pend, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (falta escribirla)' },
+  ]);
+  assert.deepEqual(resumen.ausentes, [lab, pend], 'cuentan como ausentes: no medido no es verde');
+  assert.deepEqual(resumen.suites.map((s) => [path.basename(s.ruta), s.exit, s.no_medida === true]),
+    [['lab.test.js', 0, true], ['pendiente.test.js', 0, true], ['una-corre.test.js', 0, false]]);
+  assert.match(r.stdout, /^NO MEDIDA lab\.test\.js — no ejecutó ninguna prueba: sus 2 pruebas se saltearon \(NO MEDIDO — sin pwsh/m, 'lo dice al terminar la suite');
+  assert.match(r.stdout, /3 corridas · 1 verdes · 0 rojas · 2 ausentes \(2 no medidas: todas sus pruebas salteadas\)/, 'y en el total, con el motivo');
+  assert.doesNotMatch(r.stdout, /^ok\s+lab\.test\.js/m, 'nunca «ok»');
+});
+
+test('T-1694 RunSuites_AllSkipped_Declared_NotRunWithoutBlocking — la que declara lo que necesita, o está en la lista de su plataforma, sale «sin ejecutar»: nombrada, no verde, no frena', () => {
+  // 🔴 mutación: no mirar `requiere` ni la lista de la plataforma → npm-published (requiere red) deja rojo cada pedido
+  //    que sube la versión, y Windows queda rojo fijo en las tres suites que su lista declara. Al revés: contarlas
+  //    verdes, o no nombrarlas.
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/con-red.test.js', requiere: ['red'] },
+    { raiz: 'arnes', ruta: 'tests/de-otra-plataforma.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/verde.test.js', requiere: [] },
+  ] });
+  f.escribir('arnes', 'tests/con-red.test.js', suiteDeNode([['salta', 'NO MEDIDO: todavía no está publicada']]));
+  f.escribir('arnes', 'tests/de-otra-plataforma.test.js', suiteDeNode([['salta', 'el armado corre en otra plataforma']]));
+  f.escribir('arnes', 'tests/verde.test.js', suiteDeNode(['pasa']));
+  f.escribir('arnes', 'tests/skips-baseline.json', JSON.stringify({ plataformas: { [process.platform]: { sin_ejecutar: ['tests/de-otra-plataforma.test.js'] } } }));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 0, `lo declarado no frena: ${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 1, 'pero no cuenta verde');
+  assert.deepEqual(resumen.unmeasured_suites, []);
+  assert.deepEqual(resumen.ausentes, []);
+  const t = (n) => path.join(f.repo, 'scripts', 'tests', n);
+  assert.deepEqual(resumen.not_run_suites, [
+    { suite: t('con-red.test.js'), reason: 'no ejecutó ninguna prueba: su única prueba se salteó (NO MEDIDO: todavía no está publicada) — requiere red',
+      entrada: { raiz: 'arnes', ruta: 'tests/con-red.test.js' } },
+    { suite: t('de-otra-plataforma.test.js'), reason: `no ejecutó ninguna prueba: su única prueba se salteó (el armado corre en otra plataforma) — declarada sin ejecutar en ${process.platform} (scripts/tests/skips-baseline.json)`,
+      entrada: { raiz: 'arnes', ruta: 'tests/de-otra-plataforma.test.js' } },
+  ]);
+  assert.match(r.stdout, /^SIN EJECUTAR con-red\.test\.js — /m, 'lo dice');
+  assert.match(r.stdout, /3 corridas · 1 verdes · 0 rojas · 0 ausentes · 2 sin ejecutar \(declaradas: no cuentan verdes\)/);
+  // la misma suite de otra plataforma, sin la línea de base: no la declaró nadie, y es rojo
+  fs.rmSync(path.join(f.repo, 'scripts', 'tests', 'skips-baseline.json'));
+  const r2 = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen2 = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r2.status, 1, `sin declararla, no medida es rojo: ${r2.stdout}`);
+  assert.deepEqual(resumen2.ausentes, [t('de-otra-plataforma.test.js')]);
+  assert.deepEqual(resumen2.not_run_suites.map((u) => path.basename(u.suite)), ['con-red.test.js']);
+});
+
+test('T-1694 RunSuites_SuiteOnly_NotRun_SameRule — sola (`--suite`), la declarada que no ejecutó nada tampoco frena, y queda nombrada', () => {
+  // 🔴 mutación: salir distinto de 0 con `--suite` → la repetición de una roja declarada queda trabada (la completa no
+  //    arranca con repeticiones pendientes, vuelta 3 de Fable); o no nombrarla en `not_run_suites`.
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/con-red.test.js', requiere: ['red'] }] });
+  f.escribir('arnes', 'tests/con-red.test.js', suiteDeNode([['salta', 'NO MEDIDO: sin red']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills, '--suite', 'tests/con-red.test.js'], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 0, 'no cuenta verde');
+  assert.deepEqual(resumen.not_run_suites.map((u) => path.basename(u.suite)), ['con-red.test.js']);
+  assert.match(r.stdout, /^SIN EJECUTAR con-red\.test\.js — .*requiere red$/m);
+});
+
+test('T-1694 FailedFirstMerge_NotRun_LatestWins — al juntar, la que volvió a correr sale de «sin ejecutar» y ninguna va dos veces', () => {
+  // 🔴 mutación: juntar las dos listas sin filtrar → la que midió en lo nuevo sigue nombrada «sin ejecutar», o va dos veces.
+  const { merge } = require(path.join(__dirname, '..', 'lib', 'failed-first.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-merge-nr-'));
+  const ent = (n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js` });
+  const nr = (n, base) => ({ suite: `${base}/scripts/tests/${n}.test.js`, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (x) — requiere red', entrada: ent(n) });
+  fs.writeFileSync(path.join(dir, 'resumen.json'), JSON.stringify({ suites: [], fallas: [], ausentes: [], not_run_suites: [nr('a', '/viejo'), nr('b', '/viejo')] }));
+  fs.writeFileSync(path.join(dir, 'repetidas.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ at: '2026-12-20T00:00:00Z', origen: 'verde' }));
+  const nueva = { suites: [{ ruta: '/nuevo/scripts/tests/a.test.js', exit: 0, ms: 1, entrada: ent('a') }, { ruta: '/nuevo/scripts/tests/b.test.js', exit: 0, ms: 1, entrada: ent('b'), no_medida: true }],
+    fallas: [], ausentes: [], not_run_suites: [nr('b', '/nuevo')] };
+  const out = merge({ dir, newSummary: nueva });
+  assert.deepEqual(out.not_run_suites.map((u) => u.suite), ['/nuevo/scripts/tests/b.test.js'], 'a midió en lo nuevo; b va una vez, la nueva');
+  assert.equal(out.verdes, 1);
+});
+
+test('T-1694 RunSuites_AllSkipped_WithCoverage — con la cobertura pedida, la salteada entera tampoco es verde', () => {
+  // 🔴 mutación: leer el resumen sólo sin el envoltorio de cobertura → con --coverage la salteada vuelve a dar verde.
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/lab.test.js' }] });
+  f.escribir('arnes', 'tests/lab.test.js', suiteDeNode([['salta', 'NO MEDIDO — sin pwsh']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_V8_COVERAGE;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills, '--coverage', path.join(f.root, 'cov')], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 0);
+  assert.match(resumen.unmeasured_suites[0].reason, /^no ejecutó ninguna prueba: su única prueba se salteó \(NO MEDIDO — sin pwsh\)$/);
+});
+
+test('T-1694 nadaEjecutado — lee el resumen de node:test en sus dos formas y no adivina', () => {
+  // 🔴 mutación: contar `todo` como ejecutada, aceptar un resumen que no cuadra, o leer el primer resumen y no el último.
+  const { nadaEjecutado } = require(RUNNER);
+  const spec = (t, p, f, s, td = 0) => `ℹ tests ${t}\nℹ suites 0\nℹ pass ${p}\nℹ fail ${f}\nℹ cancelled 0\nℹ skipped ${s}\nℹ todo ${td}\nℹ duration_ms 3\n`;
+  assert.deepEqual(nadaEjecutado(`﹣ caso (0.3ms) # NO MEDIDO — sin pwsh\n${spec(1, 0, 0, 1)}`), { tests: 1, salteadas: 1, motivo: 'NO MEDIDO — sin pwsh' });
+  assert.deepEqual(nadaEjecutado('TAP version 13\nok 1 - caso # SKIP sin git\n1..1\n# tests 1\n# pass 0\n# fail 0\n# skipped 1\n'),
+    { tests: 1, salteadas: 1, motivo: 'sin git' }, 'TAP, el de los Node viejos o con --test-reporter=tap');
+  assert.deepEqual(nadaEjecutado(`\x1b[34mℹ tests 2\x1b[39m\n\x1b[34mℹ pass 0\x1b[39m\n\x1b[34mℹ fail 0\x1b[39m\n\x1b[34mℹ skipped 1\x1b[39m\n\x1b[34mℹ todo 1\x1b[39m\n`),
+    { tests: 2, salteadas: 2, motivo: null }, 'con color, y sin un renglón de salto que se lea: sin motivo');
+  assert.equal(nadaEjecutado(spec(2, 1, 0, 1)), null, 'ejecutó una');
+  assert.equal(nadaEjecutado(spec(1, 0, 1, 0)), null, 'una roja la juzga su código de salida');
+  assert.equal(nadaEjecutado(spec(3, 0, 0, 1)), null, 'un resumen que no cuadra no se adivina');
+  assert.equal(nadaEjecutado(spec(1, 1, 0, 1)), null, 'tampoco uno que suma de más (1 prueba, 1 pasó y 1 salteada)');
+  assert.equal(nadaEjecutado(spec(0, 0, 0, 0)), null, 'sin pruebas no es «todas salteadas»');
+  assert.equal(nadaEjecutado('todo bien\n'), null, 'sin resumen: no es de node:test');
+  assert.equal(nadaEjecutado(`${spec(1, 0, 0, 1)}${spec(5, 5, 0, 0)}`), null, 'vale el último resumen, el de la suite');
+  assert.equal(nadaEjecutado(`${spec(5, 5, 0, 0)}${spec(1, 0, 0, 1)}`).tests, 1);
+});
+
+test('T-1694 FailedFirstMerge_NotMeasuredSuite_NotCountedGreen — al juntar la completa con sus repeticiones, la no medida no cuenta verde', () => {
+  // 🔴 mutación: contar verdes por `exit === 0` sin mirar `no_medida` (lib/failed-first.js `merge`) → la salteada entera
+  //    salió 0 y el juntado la sumaba a las verdes.
+  const { merge, mergedRed } = require(path.join(__dirname, '..', 'lib', 'failed-first.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-merge-'));
+  const lab = { ruta: '/r/scripts/tests/lab.test.js', exit: 0, ms: 5, entrada: { raiz: 'arnes', ruta: 'tests/lab.test.js' }, no_medida: true };
+  const ok = { ruta: '/r/scripts/tests/ok.test.js', exit: 0, ms: 5, entrada: { raiz: 'arnes', ruta: 'tests/ok.test.js' } };
+  fs.writeFileSync(path.join(dir, 'resumen.json'), JSON.stringify({ suites: [lab, ok], fallas: [], ausentes: [lab.ruta],
+    unmeasured_suites: [{ suite: lab.ruta, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (sin pwsh)' }] }));
+  fs.writeFileSync(path.join(dir, 'repetidas.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ at: '2026-12-20T00:00:00Z', origen: 'roja' }));
+  const out = merge({ dir });
+  assert.equal(out.corridas, 2);
+  assert.equal(out.verdes, 1, 'sólo la que midió');
+  assert.equal(mergedRed(out), true, 'y el juntado sigue rojo: no medido no es verde');
 });
 
 test('sin suites.json legible → exit 3 y NO escribe un resumen verde', () => {
@@ -1255,7 +1423,8 @@ test('T19 RunSuites_PortableSuite_NoGlobalGitConfig — un gancho global de la m
     "g('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(d, 'a'), '1'); g('add', '-A'); g('commit', '-q', '-m', 'a');",
     "g('checkout', '-q', '-b', 'otra'); fs.writeFileSync(path.join(d, 'b'), '1'); g('add', '-A'); g('commit', '-q', '-m', 'b');",
     "g('checkout', '-q', 'main'); fs.writeFileSync(path.join(d, 'c'), '1'); g('add', '-A'); g('commit', '-q', '-m', 'c');",
-    "g('merge', '--no-edit', 'otra'); console.log('merge ok');",
+    // borra su repo de juguete: lo que deja en su carpeta temporal la pondría roja
+    "g('merge', '--no-edit', 'otra'); fs.rmSync(d, { recursive: true, force: true }); console.log('merge ok');",
   ].join('\n'));
   for (const env of [
     { HOME: casaReal },
@@ -1450,6 +1619,8 @@ test('T20c RunSuites_PortableSuite_OrphanTmpSwept — la carpeta temporal de un 
 test('T20d RunSuites_PortableSuite_LockedTmpRemoved — una carpeta sin permisos en la temporal no tumba la corrida', () => {
   const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/cerrada.test.js', requiere: [] }] });
   f.escribir('arnes', 'tests/cerrada.test.js', `const os=require('os'),fs=require('fs'),path=require('path');const d=path.join(os.tmpdir(),'sandbox','home','.claude','skills');fs.mkdirSync(d,{recursive:true});fs.chmodSync(d,0);fs.writeFileSync(${JSON.stringify(path.join(f.root, 'tmp.json'))},JSON.stringify({tmp:os.tmpdir()}));`);
+  // lo que deja (una carpeta, con otras adentro) está en la línea de base: sale verde y su carpeta se borra igual
+  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/cerrada.test.js': 1 } }));
   const r = runWith(f);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.ok(r.resumen, `el resumen se escribe: ${r.stderr}`);
@@ -2021,3 +2192,255 @@ test('Launch_SinElGitDelPadre (A378): GIT_DIR y compañía no llegan a la suite'
     assert.strictEqual(env.OTRA, 'queda', 'el resto del ambiente pasa');
   }
 });
+
+// ── La carpeta temporal y el entorno de cada suite ──
+// Una suite de juguete que anota, al lado de su archivo, su carpeta temporal, sus tres variables, su grupo de procesos y
+// su ambiente entero.
+const CUERPO_INFORME = `const fs=require('fs'),os=require('os'),{spawnSync}=require('child_process');
+const pg=process.platform==='win32'?null:spawnSync('ps',['-o','pgid=','-p',String(process.pid)],{encoding:'utf8'}).stdout.trim();
+fs.writeFileSync(__filename+'.informe.json',JSON.stringify({tmp:os.tmpdir(),TMPDIR:process.env.TMPDIR,TEMP:process.env.TEMP,TMP:process.env.TMP,pgid:pg,env:process.env}));`;
+const informe = (f, ruta) => JSON.parse(fs.readFileSync(path.join(f.repo, 'scripts', ruta + '.informe.json'), 'utf8'));
+// la carpeta temporal «de la máquina» del corredor: una propia de la prueba, para ver qué queda en ella
+function maquinaDe(f) {
+  const m = path.join(f.root, 'maquina');
+  fs.mkdirSync(m, { recursive: true });
+  return { m, env: { TMPDIR: m, TEMP: m, TMP: m, TYCON_SUITE_TIMES: 'off' } };
+}
+const SIN_GRUPOS = process.platform === 'win32' && 'Windows no tiene grupos de procesos: la suite corre dentro del árbol de quien la lanza';
+
+// 🔴 mutación: dar carpeta propia sólo a las portables (como antes), compartirla entre suites, o no poner TEMP/TMP →
+//    la no portable escribe en la carpeta temporal de la máquina.
+test('T1 Corredor_CadaSuiteSuCarpetaTemporal @story-10.33 @ac-1 — portable y no portable, cada una con la suya, bajo la del corredor', () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/n.test.js', requiere: ['red'] }] });
+  f.escribir('arnes', 'tests/p.test.js', CUERPO_INFORME);
+  f.escribir('arnes', 'tests/n.test.js', CUERPO_INFORME);
+  const { m, env } = maquinaDe(f);
+  const r = runWith(f, { env });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const vistos = ['tests/p.test.js', 'tests/n.test.js'].map((ruta) => informe(f, ruta));
+  for (const v of vistos) {
+    assert.strictEqual(v.tmp, v.TMPDIR, 'os.tmpdir() de la suite es su TMPDIR');
+    assert.strictEqual(v.TEMP, v.TMPDIR);
+    assert.strictEqual(v.TMP, v.TMPDIR);
+    const rel = path.relative(m, v.tmp).split(path.sep);
+    assert.strictEqual(rel.length, 2, `la de la suite va adentro de la del corredor: ${v.tmp}`);
+    assert.match(rel[0], /^suite-tmps-/);
+    assert.ok(!fs.existsSync(v.tmp), 'se borra al terminar');
+  }
+  assert.notStrictEqual(vistos[0].tmp, vistos[1].tmp, 'cada suite con la suya');
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'el corredor no deja nada en la carpeta temporal de la máquina');
+});
+
+// 🔴 mutación: no contar lo que queda, perdonar sin mirar la base, juzgar a la cortada, o no borrar la carpeta.
+test('T4 Corredor_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 @ac-5 — deja algo, en la base, sale de la base, cortada', () => {
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/deja.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/base.test.js', requiere: ['red'] },
+    { raiz: 'arnes', ruta: 'tests/limpia.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/cortada.test.js', requiere: ['red'] },
+  ] });
+  const pgid = path.join(f.root, 'cortada.pgid');
+  f.escribir('arnes', 'tests/deja.test.js', "require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'x.txt'), 'x');");
+  f.escribir('arnes', 'tests/base.test.js', "require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'y.txt'), 'y');");
+  f.escribir('arnes', 'tests/limpia.test.js', '');
+  f.escribir('arnes', 'tests/cortada.test.js', [
+    "const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');",
+    "fs.writeFileSync(path.join(os.tmpdir(), 'z.txt'), 'z');",
+    "spawn('sleep', ['300'], { stdio: 'ignore' });",
+    `if (process.platform !== 'win32') fs.writeFileSync(${JSON.stringify(pgid)}, require('child_process').spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim());`,
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/base.test.js': 1, 'tests/limpia.test.js': 2 } }));
+  const { m, env } = maquinaDe(f);
+  const r = runWith(f, { env: { ...env, TYCON_SUITE_MAX_SECONDS: '2' } });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  const fallas = new Map(r.resumen.fallas.map((x) => [x.entrada.ruta, x]));
+  const deja = fallas.get('tests/deja.test.js');
+  assert.ok(deja, 'la que deja algo sale roja');
+  assert.ok(deja.casos.some((c) => /dejó 1 entradas en su carpeta temporal/.test(c) && /x\.txt/.test(c)), JSON.stringify(deja.casos));
+  assert.ok(!fallas.has('tests/base.test.js'), 'la de la base con el mismo número queda verde');
+  assert.ok(!fallas.has('tests/limpia.test.js'));
+  assert.deepStrictEqual(r.resumen.leftover.leave_baseline, ['tests/limpia.test.js'], 'la de la base que ya no deja nada pide salir');
+  assert.match(r.stdout, /tests\/limpia\.test\.js.*sacala de .*leftover-tmp-baseline\.json/);
+  const cortada = fallas.get('tests/cortada.test.js');
+  assert.strictEqual(cortada && cortada.exit, 124, 'la cortada sale con el veredicto del tope');
+  assert.ok(!cortada.casos.some((c) => /dejó \d+ entradas/.test(c)), 'lo que dejó la cortada no se juzga');
+  assert.deepStrictEqual(r.resumen.leftover.cut, [{ suite: 'tests/cortada.test.js', entries: 1 }]);
+  assert.match(r.stdout, /cortada por el tope: dejó 1 entradas, no se juzgan/);
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'ninguna carpeta queda, tampoco la de la cortada');
+  if (!SIN_GRUPOS) {
+    const g = Number(fs.readFileSync(pgid, 'utf8'));
+    let vivo = true;
+    for (let i = 0; i < 30 && vivo; i++) {
+      try { process.kill(-g, 0); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } catch (e) { vivo = e.code !== 'ESRCH'; }
+    }
+    assert.ok(!vivo, `queda un proceso del grupo ${g} de la cortada`);
+  }
+});
+
+// 🔴 mutación: poner las rutas adentro del nombre del caso → una suite que deja una carpeta de nombre al azar parece traer
+//    un caso nuevo en cada corrida, y un rojo que ya estaba en la base frena a quien no lo tocó.
+test('T4b Corredor_LoQueDejo_ConNombreFijo @story-10.33 @ac-2 @ac-8 — el nombre del caso no cambia entre corridas', () => {
+  const { nombreDeCaso } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'ci', 'pr-verdict.js'));
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/azar.test.js', requiere: [] }] });
+  f.escribir('arnes', 'tests/azar.test.js', "require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'azar-'));");
+  const { env } = maquinaDe(f);
+  const casos = [1, 2].map(() => {
+    const r = runWith(f, { env });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    const c = r.resumen.fallas[0].casos;
+    assert.strictEqual(c.length, 1, JSON.stringify(c));
+    assert.match(c[0], /dejó 1 entradas en su carpeta temporal: azar-/);
+    return c[0];
+  });
+  assert.notStrictEqual(casos[0], casos[1], 'las rutas, en el detalle');
+  assert.strictEqual(nombreDeCaso(casos[0]), nombreDeCaso(casos[1]));
+});
+
+// 🔴 mutación: anotar en el orden en que terminan → el resumen de la misma corrida cambia de una vez a la otra.
+test('T4c Corredor_LoQueDejan_EnElOrdenDeLaLista @story-10.33 @ac-2', () => {
+  const f = armar({ diarias: ['lenta', 'rapida'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] })) });
+  const deja = "require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'x'), 'x');";
+  f.escribir('arnes', 'tests/lenta.test.js', `${deja} setTimeout(() => {}, 1500);`);
+  f.escribir('arnes', 'tests/rapida.test.js', deja);
+  const r = runWith(f, { env: { ...maquinaDe(f).env, TYCON_SUITES_MAX_WORKERS: '2' } });
+  assert.deepStrictEqual(r.resumen.leftover.red.map((x) => x.suite), ['tests/lenta.test.js', 'tests/rapida.test.js'], r.stdout);
+});
+
+// 🔴 mutación: callar la carpeta que no se pudo borrar, o cambiar el veredicto de la suite por eso.
+test('T5 Corredor_CarpetaQueNoSeBorra_SeDice @story-10.33 @ac-3 — la nombra con la suite y el motivo; la suite sigue verde', { skip: SIN_CHMOD }, () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/ocupada.test.js', requiere: [] }] });
+  // la suite deja un archivo (en la base) y le saca el permiso de escritura a la carpeta del corredor: la suya no se
+  // puede borrar al terminar; al final de la corrida, el corredor le devuelve el permiso a la suya y la borra
+  f.escribir('arnes', 'tests/ocupada.test.js', "const fs=require('fs'),os=require('os'),path=require('path');fs.writeFileSync(path.join(os.tmpdir(),'a'),'a');fs.chmodSync(path.dirname(os.tmpdir()),0o500);");
+  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/ocupada.test.js': 1 } }));
+  const { m, env } = maquinaDe(f);
+  try {
+    const r = runWith(f, { env });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.strictEqual(r.resumen.verdes, 1, 'el veredicto de la suite no cambia');
+    const nb = r.resumen.leftover.not_removed;
+    assert.strictEqual(nb.length, 1, JSON.stringify(r.resumen.leftover));
+    assert.strictEqual(nb[0].suite, 'tests/ocupada.test.js');
+    assert.match(nb[0].reason, /EACCES|EPERM/);
+    assert.ok(nb[0].dir.startsWith(m), nb[0].dir);
+    assert.match(r.stdout, /no pude borrar la carpeta temporal de tests\/ocupada\.test\.js/);
+  } finally {
+    for (const d of fs.readdirSync(m)) { try { fs.chmodSync(path.join(m, d), 0o700); } catch { /* ya no está */ } }
+  }
+});
+
+// 🔴 mutación: no sacar las marcas, sacarlas por prefijo (se llevaría la credencial), o sólo a las portables.
+test('T6 Corredor_SinMarcasDeLaSesion @story-10.33 @ac-4 — ninguna marca llega a la suite; las credenciales sí', () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/n.test.js', requiere: ['red'] }] });
+  f.escribir('arnes', 'tests/p.test.js', CUERPO_INFORME);
+  f.escribir('arnes', 'tests/n.test.js', CUERPO_INFORME);
+  const marcas = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'sesion', CLAUDE_CODE_ENABLE_TASKS: '1', CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1', TYCON_SESSION_ID: 's', TYCON_TEST_GATE_RUN: 'corrida', CODEX_THREAD_ID: 'hilo' };
+  const r = runWith(f, { env: { ...maquinaDe(f).env, ...marcas, ANTHROPIC_API_KEY: 'llave-de-prueba' } });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  for (const ruta of ['tests/p.test.js', 'tests/n.test.js']) {
+    const v = informe(f, ruta);
+    for (const k of Object.keys(marcas)) assert.ok(!(k in v.env), `${ruta}: ${k} llega a la suite`);
+    assert.strictEqual(v.env.ANTHROPIC_API_KEY, 'llave-de-prueba', `${ruta}: la credencial no es una marca`);
+  }
+});
+
+// 🔴 mutación: lanzar sin `detached` → la suite queda en el grupo de quien corre el corredor.
+test('T7 Corredor_FueraDelArbolDeQuienLanza @story-10.33 @ac-5 — cada suite en su propio grupo de procesos', { skip: SIN_GRUPOS }, () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/n.test.js', requiere: ['red'] }] });
+  f.escribir('arnes', 'tests/p.test.js', CUERPO_INFORME);
+  f.escribir('arnes', 'tests/n.test.js', CUERPO_INFORME);
+  const r = runWith(f, { env: maquinaDe(f).env });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const mio = spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+  const grupos = ['tests/p.test.js', 'tests/n.test.js'].map((ruta) => informe(f, ruta).pgid);
+  for (const g of grupos) assert.ok(g && g !== mio, `la suite corre en el grupo de quien la lanza (${g})`);
+  assert.notStrictEqual(grupos[0], grupos[1], 'cada suite en el suyo');
+});
+
+// Lo que el resumen nombra contra la foto del «antes»: las diferencias, cada una con su nombre.
+function contraLaFoto(resumen, foto) {
+  const dif = [];
+  const comparar = (que, hoy, antes) => {
+    for (const n of hoy) if (!antes.includes(n)) dif.push(`${que}: de más ${n}`);
+    for (const n of antes) if (!hoy.includes(n)) dif.push(`${que}: falta ${n}`);
+  };
+  comparar('suites', resumen.suites.map((s) => s.entrada.ruta), foto.suites);
+  comparar('diferidas', resumen.deferred_suites.map((s) => (s && s.suite) || s), foto.deferred_suites);
+  comparar('no medidas', resumen.unmeasured_suites.map((s) => s.suite), foto.unmeasured_suites);
+  return dif;
+}
+
+// 🔴 mutación: correr la suite con la carpeta de la máquina cuando no se pudo crear la suya, o cambiar qué suites corren.
+test('T12 Corredor_SinCarpetaTemporal_NoMedido @story-10.33 @ac-10 @ac-11 — sin carpeta no corre; y corren las mismas suites que antes', () => {
+  // sin carpeta: la carpeta temporal del corredor es un archivo
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }, { raiz: 'arnes', ruta: 'tests/n.test.js', requiere: ['red'] }] });
+  const corrio = path.join(f.root, 'corrio');
+  for (const n of ['p', 'n']) f.escribir('arnes', `tests/${n}.test.js`, `require('fs').writeFileSync(${JSON.stringify(corrio)}, 'x')`);
+  const archivo = path.join(f.root, 'no-es-carpeta');
+  fs.writeFileSync(archivo, 'x');
+  const r = runWith(f, { env: { TMPDIR: archivo, TEMP: archivo, TMP: archivo, TYCON_SUITE_TIMES: 'off' } });
+  assert.notStrictEqual(r.status, 0, 'no medido no es verde');
+  assert.ok(!fs.existsSync(corrio), 'una suite corrió sin su carpeta');
+  assert.deepStrictEqual(r.resumen.unmeasured_suites.map((u) => path.basename(u.suite)).sort(), ['n.test.js', 'p.test.js']);
+  for (const u of r.resumen.unmeasured_suites) assert.match(u.reason, /no pude crear su carpeta temporal/);
+  assert.match(r.stdout, /NO MEDIDA/);
+
+  // la foto del «antes»: la suites.json de juguete con una portable, una no portable, una exclusiva y una diferible
+  const g = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/portable.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/no-portable.test.js', requiere: ['red'] },
+    { raiz: 'arnes', ruta: 'tests/exclusiva.test.sh', requiere: [], exclusive: true },
+    { raiz: 'arnes', ruta: 'tests/diferible.test.sh', requiere: [], gate_only_when_touching: ['scripts/nightly/**'] },
+  ] });
+  spawnSync('git', ['init', '-q'], { cwd: g.repo });
+  for (const n of ['portable.test.js', 'no-portable.test.js']) g.escribir('arnes', `tests/${n}`, 'process.exit(0)');
+  for (const n of ['exclusiva.test.sh', 'diferible.test.sh']) g.escribir('arnes', `tests/${n}`, 'exit 0');
+  const r2 = runWith(g, { env: maquinaDe(g).env });
+  assert.strictEqual(r2.status, 0, r2.stdout + r2.stderr);
+  const foto = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'fixtures', 'run-suites-json-list-before.json'), 'utf8'));
+  assert.deepStrictEqual(contraLaFoto(r2.resumen, foto), []);
+  // una suite de más o de menos se nombra
+  assert.deepStrictEqual(contraLaFoto(r2.resumen, { ...foto, suites: [...foto.suites.slice(1), 'tests/otra.test.js'] }),
+    ['suites: de más tests/portable.test.js', 'suites: falta tests/otra.test.js']);
+});
+
+// 🔴 mutación: caer al cargar, o correr las suites con la carpeta de la máquina, cuando lab-home.js no está al lado.
+test('Corredor_SinLabHome_NoMedido @story-10.33 @ac-10 — una copia suelta del corredor no corre las suites y dice por qué', () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }] });
+  const corrio = path.join(f.root, 'corrio');
+  f.escribir('arnes', 'tests/p.test.js', `require('fs').writeFileSync(${JSON.stringify(corrio)}, 'x')`);
+  const copia = path.join(f.root, 'copia', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+  fs.cpSync(path.dirname(RUNNER), copia, { recursive: true });
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync(process.execPath, [path.join(copia, 'run-suites-json.js'), f.repo, out, '--skills', f.skills],
+    { encoding: 'utf8', env: { ...process.env, ...maquinaDe(f).env } });
+  assert.notStrictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!fs.existsSync(corrio), 'la suite corrió sin la pieza que le da su carpeta');
+  const res = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.strictEqual(res.unmeasured_suites.length, 1);
+  assert.match(res.unmeasured_suites[0].reason, /no encontré scripts\/lib\/lab-home\.js/);
+});
+
+// 🔴 mutación: dejar el reporte de paridad adentro de la carpeta de la suite → un proceso de fondo que escribe después de
+//    que la suite salió la deja roja por algo que no dejó ella.
+test('Corredor_ReporteDeParidad_FueraDeLaCarpetaDeLaSuite @story-10.33 @ac-2 — lo que escribe el proceso de fondo no se cuenta', () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/p.test.js', requiere: [] }] });
+  const vio = path.join(f.root, 'paridad.txt');
+  // la suite lanza de fondo un proceso que, medio segundo después de que ella sale, escribe en el reporte de paridad
+  f.escribir('arnes', 'tests/p.test.js', [
+    "const { spawn } = require('child_process'), os = require('os'), path = require('path');",
+    `require('fs').writeFileSync(${JSON.stringify(vio)}, process.env.TYCON_PARITY_BENCH_DIR + '\\n' + os.tmpdir());`,
+    "const c = spawn(process.execPath, ['-e', \"setTimeout(() => { const fs = require('fs'); fs.mkdirSync(process.argv[1], { recursive: true }); fs.writeFileSync(require('path').join(process.argv[1], 'r.json'), '{}'); }, 500)\", process.env.TYCON_PARITY_BENCH_DIR], { detached: true, stdio: 'ignore' });",
+    'c.unref();',
+  ].join('\n'));
+  const r = runWith(f, { env: maquinaDe(f).env });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const [paridad, tmp] = fs.readFileSync(vio, 'utf8').split('\n');
+  assert.ok(!LAB_ADENTRO(paridad, tmp), `el reporte de paridad (${paridad}) cae adentro de la carpeta de la suite (${tmp})`);
+  // el proceso de fondo termina de escribir antes de que la prueba borre lo suyo: si escribe después, la carpeta vuelve a nacer
+  const reporte = path.join(paridad, 'r.json');
+  for (let i = 0; i < 100 && !fs.existsSync(reporte); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  assert.ok(fs.existsSync(reporte), 'el proceso de fondo no llegó a escribir su reporte en 10 s');
+});
+const LAB_ADENTRO = (p, base) => path.resolve(p) === path.resolve(base) || path.resolve(p).startsWith(path.resolve(base) + path.sep);

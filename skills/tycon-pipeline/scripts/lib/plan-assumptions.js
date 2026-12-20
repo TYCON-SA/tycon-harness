@@ -21,6 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isInside, slashPath } = require('./path-resolver.js');
 
 const TITULO = 'Suposiciones sobre el código';
 const EJEMPLO = '«- skills/tycon-pipeline/scripts/lib/steps.js:27 — el paso del plan se llama plan»';
@@ -60,14 +61,14 @@ function conCodigo(texto) {
 
 /** Una cita contra las raíces: `{ ok, archivo, linea }` o `{ ok: false, problema }`. */
 function comprobar(c, donde) {
-  const archivo = c[1].replace(/\\/g, '/');
+  const archivo = slashPath(c[1]);
   const linea = Number(c[2]);
   const hasta = c[3] ? Number(c[3]) : linea;
   let largo = null;
   for (const raiz of donde) {
     const abs = path.resolve(raiz, archivo);
     // una ruta que sale de las raíces (absoluta o con ../) no es del código de la ejecución
-    if (abs !== raiz && !abs.startsWith(raiz + path.sep)) continue;
+    if (!isInside(abs, raiz)) continue;
     let texto;
     try { texto = fs.readFileSync(abs, 'utf8'); } catch (_) { continue; }
     largo = texto.split(/\r?\n/).length;

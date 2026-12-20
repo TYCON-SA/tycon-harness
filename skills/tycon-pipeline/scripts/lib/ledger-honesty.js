@@ -34,6 +34,7 @@
  */
 
 const path = require('path');
+const { isInside, nativePath } = require('./path-resolver.js');
 
 /**
  * Nombres reservados para los probes transitorios del pase adversarial.
@@ -89,17 +90,16 @@ function esDelRepo(p, repoPath) {
   // y una línea `blind` falsa en gates.log. El diagnóstico de ceguera tiene que ser difícil de
   // disparar por accidente: un falso ciego cuesta el set completo, que es el camino más caro.
   // realpath primero (macOS: /tmp y os.tmpdir() son symlinks a /private/...), path.resolve como
-  // respaldo si el archivo ya no existe — un archivo borrado sigue siendo "del repo".
+  // respaldo si el archivo ya no existe — un archivo borrado sigue siendo "del repo". La forma nativa antes: en Windows
+  // `/c/a` (Git Bash) es `C:\a`. La comparación es la regla común (barras, mayúsculas y barra final).
   const norm = (x) => {
-    const crudo = String(x);
-    try { return require('fs').realpathSync(crudo).replace(/\\/g, '/').replace(/\/+$/, ''); }
+    const crudo = nativePath(String(x));
+    try { return require('fs').realpathSync(crudo); }
     catch { /* no existe o no se puede resolver → seguimos con resolve */ }
-    try { return path.resolve(crudo).replace(/\\/g, '/').replace(/\/+$/, ''); }
-    catch { return crudo.replace(/\\/g, '/').replace(/\/+$/, ''); }
+    // una relativa con la carpeta del proceso borrada no se resuelve: se compara el texto tal cual
+    try { return path.resolve(crudo); } catch { return crudo; }
   };
-  const f = norm(p);
-  const r = norm(repoPath);
-  return f === r || f.startsWith(`${r}/`);
+  return isInside(norm(p), norm(repoPath));
 }
 
 /**

@@ -39,6 +39,7 @@ const path = require('path');
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // la carpeta del estado, de una sola pieza
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
+const { nativeRecord } = require('./lib/path-resolver.js');
 // Multi-sesión sin race: marker per-session en active/<sessionId>.json.
 // on-edit.js de dos sesiones concurrentes escribe archivos distintos → sin race.
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -66,7 +67,7 @@ function readMarker(sessionId) {
   const own = markerFilePath(sessionId);
   if (fs.existsSync(own)) {
     try {
-      const m = JSON.parse(fs.readFileSync(own, 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(own, 'utf8')));
       if (m && m.storyId) return m;
     } catch { /* ignore */ }
   }

@@ -204,10 +204,13 @@ it: if it had released it, it keeps working there, and free it would be given to
 already took it, it does not relaunch it and says who has it. The coordinator does not choose a mode other than its own. From a person's terminal,
 `--mode <mode>` chooses it, and without `--mode` it keeps the one it had. `--model <model>` resumes it with another model
 (for example, when the one it had ran out), with `claude --bg --resume` and `--model` changed, because `respawn` repeats
-the old one. Resumed, it comes back with another session number, and what was in the old one's name passes to the new
-one: `relaunch` names it successor of its short path (it adopts it with `marker.js adhoc adopt`, with the signature the
-owner already gave) and hands it its turn reservation. An owner's click does not pass: it was for the old session, and
-the new one asks for the box again (T-1553). The same holds when it resumes it with another mode. A session relaunched by hand with
+the old one. Resumed, it comes back with another session number, and `relaunch` records that it is the resumed one of
+the old session (`coordination/resumed.jsonl`). With that it carries on with its work without adopting anything: its
+short path and its turn reservation belong to its repo and branch, not to the session number. It takes them on its own,
+with the signature the owner already gave, the first time it uses them. If `relaunch` did not see it alive, it does not
+record the resume: the new one takes its short path from the copy of its work (`marker.js adhoc get`) once the old one
+shows as closed. An owner's click does not pass: it was for the old session, and the new one asks for the box again
+(T-1553). The same holds when it resumes it with another mode. A session relaunched by hand with
 `claude --bg --resume` is not recorded as opened by the coordinator: that is why `relaunch` is better. By hand,
 `claude stop <id>` and `claude rm <id>` need the id that `claude agents` shows: neither the name nor the ref that
 ListAgents shows (the six characters in brackets) works, and they answer that they cannot find it (measured on
@@ -327,9 +330,11 @@ request, and closing too early loses the run.
   `clear-session <session> --lost`, which the owner signs. If it cannot tell whether the session is alive (Codex leaves
   no session record), it says so and gives no command.
 - **A shortcut lane of a session that ran out of context** is not closed: another one carries it on, with the signature
-  the owner already gave. The coordinator names the successor (`marker.js adhoc successor '{"de":"<old>","a":"<new>"}'`)
-  and the successor adopts it (`marker.js adhoc adopt <old>`). With a live coordinator, only the named one adopts;
-  without one, the session adopts on its own. The successor's name stays in the lane and in the adoption record.
+  the owner already gave. The lane carries the key of its work (the repo and branch of its copy). The session that
+  carries on that work takes it on its own, without anyone naming it: the one resumed by `relaunch` from any folder, and
+  another session from the same copy with `marker.js adhoc get`, once the old one is closed. A live session, or one
+  whose liveness is unknown, does not lose its lane. If the branch or the copy are gone, nobody takes it and the startup
+  notice names it, with its `adhoc clear-orphan <session>`. The take is recorded in `adhoc.log` (`ADHOC_TAKE`).
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
@@ -1172,7 +1177,8 @@ in every mode. It stops too much with the `WHERE` on another line, with a foreig
 UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, and the same click decides it.
 
 **In the harness repo, the tests of what you touched.** The command is `marker.js adhoc test -- node
-scripts/tools/test-changed.js --lane`: the touched suites and the ones that name what changed, all of them. Each pull
+scripts/tools/test-changed.js --lane`: the touched suites and the ones that name what changed since the last push or
+the last green run, up to 30. Each pull
 request's CI does the wide run, and the merge queue runs all of them before `main`. Details in
 `test-execution-discipline.en.md`.
 

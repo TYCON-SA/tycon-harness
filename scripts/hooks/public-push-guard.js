@@ -100,6 +100,33 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const detector = () => require(path.join(ROOT, 'scripts', 'publishing', 'detector.js'));
 const harnessRepo = () => require(path.join(ROOT, 'scripts', 'lib', 'harness-repo.js'));
+// La regla de rutas del pipeline, si está: este hook viaja suelto (laboratorios, el banco de la base). Sin ella el
+// evento queda tal cual, y «adentro» se compara con path.relative, como antes de usarla: el freno lee el comando y
+// frena lo que frenaba. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue
+// saliendo.
+const relativoAdentro = (root, p) => {
+  if (!root || !p) return null;
+  const rel = path.relative(path.resolve(root), path.resolve(p));
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+};
+const SIN_REGLA_DE_RUTAS = {
+  nativeEvent: (evento) => evento,
+  relativeInside: relativoAdentro,
+  isInside: (p, root) => relativoAdentro(root, p) !== null,
+  insideOf: (root, { strict = false } = {}) => (p) => { const rel = relativoAdentro(root, p); return rel !== null && !(strict && rel === ''); },
+};
+let reglaDeRutas;
+const resolver = () => {
+  if (reglaDeRutas === undefined) {
+    try { reglaDeRutas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+      if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+      reglaDeRutas = SIN_REGLA_DE_RUTAS;
+    }
+  }
+  return reglaDeRutas;
+};
+const nativeEvent = (evento) => resolver().nativeEvent(evento);
 
 const TREE_MARK = 'scripts/install-tycon-hooks.sh';
 // el perfil del equipo con su nombre de hoy o el de antes (los dos dicen «este árbol es del equipo»)
@@ -213,11 +240,11 @@ function realOf(p) {
   }
 }
 /** ¿`file` está adentro de la carpeta `dir`? Con las rutas reales de los dos lados (nunca como están escritas). */
-function isInside(file, dir) { return realOf(file).startsWith(realOf(dir) + path.sep); }
+function isInside(file, dir) { return resolver().insideOf(realOf(dir), { strict: true })(realOf(file)); }
 function treatedAsPublic(dir, env) {
   const real = realOf(dir);
   return String(env.TYCON_PUBLIC_PUSH_TREAT_AS_PUBLIC || '').split(path.delimiter).filter(Boolean).map(realOf)
-    .some((p) => real === p || real.startsWith(p + path.sep));
+    .some((p) => resolver().isInside(real, p));
 }
 /**
  * `{ kind: 'public' | 'private' | 'local' }`. Privado: Azure DevOps. Local: una carpeta de esta máquina cuya cadena de
@@ -511,8 +538,8 @@ function listClone(file, env) {
     return { why: notARepo ? 'la lista no vive en un clon de git' : 'git no contestó dónde vive la lista', clone: null };
   }
   const clone = path.resolve(top);
-  const rel = path.relative(realOf(clone), real).split(path.sep).join('/');
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { why: 'git no contestó dónde vive la lista', clone };
+  const rel = resolver().relativeInside(realOf(clone), real);
+  if (!rel) return { why: 'git no contestó dónde vive la lista', clone };
   // la rama principal del remoto, como la conoce este clon: la que `origin/HEAD` nombra; sin eso, `origin/main`
   const tipOf = (name) => { const sha = said(ask(clone, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${name}^{commit}`])); return sha && SHA.test(sha) ? sha : null; };
   let ref = said(ask(clone, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']));
@@ -1856,7 +1883,7 @@ function hookMode(payloadText, env = process.env) {
   const said = (what) => `[public-push-guard] ${what}: no freno, pero tampoco miré.`;
   if (payloadText === null) return { code: 0, lines: [said('no pude leer la entrada del hook')] };
   let payload;
-  try { payload = JSON.parse(payloadText || 'null'); } catch (_) { payload = undefined; }
+  try { payload = nativeEvent(JSON.parse(payloadText || 'null')); } catch (_) { payload = undefined; }
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.tool_input : undefined;
   const command = input && typeof input === 'object' && typeof input.command === 'string' ? input.command : null;
   if (command === null) {

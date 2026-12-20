@@ -15,12 +15,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { homeCommand } = require('./home-command.js');
+const { samePath } = require('./path-resolver.js');
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
 const mismo = (a, b) => {
   const ra = real(a);
   const rb = real(b);
-  return !!ra && !!rb && (process.platform === 'win32' || process.platform === 'darwin' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb);
+  return samePath(ra, rb);
 };
 
 /** El estado del arnés con el lector del árbol que corre: `{ status, state, reason }`. */

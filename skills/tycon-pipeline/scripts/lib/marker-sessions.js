@@ -14,6 +14,7 @@ const {
   pruneStale, readMarker, sessionLiveness, syncSessionState, untilIso,
   warnPastUntil, writeMarker,
 } = require('./marker-shared.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 // ============================================================
 // Cross-session discovery
@@ -33,7 +34,7 @@ function listAllMarkers() {
   for (const f of files) {
     if (!f.endsWith('.json')) continue;
     try {
-      const m = JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8')));
       if (m && m.storyId) markers.push(m);
     } catch (_e) { /* ignore */ }
   }
@@ -121,7 +122,7 @@ function cmdClearSession(sid, rest = []) {
     process.exit(1);
   }
   frenarSiIlegible(p, safe, `clear-session ${safe}`);
-  const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const m = nativeRecord(JSON.parse(fs.readFileSync(p, 'utf8')));
   frenarSiPerdida(safe, 'clear-session', m.repoPath);
   // una ejecución detenida espera la decisión del dueño: desde otra sesión no se borra; la cierra él o la retoma
   if (m.needs_human === true) {
@@ -314,7 +315,7 @@ function cmdSalidaPerdida(modo, sesion) {
   }
   // restore: el marcador vuelve con lo que dice la copia de la apertura, en la sesión que la pide
   let copia = null;
-  try { copia = JSON.parse(fs.readFileSync(path.join(apertura.runDir, 'run-open.json'), 'utf8')); } catch (_e) { copia = null; }
+  try { copia = nativeRecord(JSON.parse(fs.readFileSync(path.join(apertura.runDir, 'run-open.json'), 'utf8'))); } catch (_e) { copia = null; }
   const copiaUbicada = copia && copia.sesion === sesion ? ubicar(copia) : null;
   // una copia de esta sesión que no se ubica no se usa, y se dice: se restaura con la apertura elegida
   if (copiaUbicada && !copiaUbicada.apertura) process.stderr.write(`⚠️  marker.js ${nombre}: la copia de la apertura no se puede ubicar (${copiaUbicada.motivo}): uso la apertura del registro.\n`);
@@ -612,8 +613,12 @@ function cmdAdoptSession(sid) {
   const safe = String(sid).replace(/[/\\]/g, '_');
   const otherPath = path.join(ACTIVE_DIR, `${safe}.json`);
   if (!fs.existsSync(otherPath)) {
-    // sin historia, la sesión puede haber dejado un camino corto: se adopta ése, con la firma que ya dio el dueño (T-880)
-    if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) return require('./marker-adhoc.js').cmdAdhocAdopt(safe);
+    // sin historia, la sesión puede haber dejado un camino corto: ése no se adopta, lo toma sola la sesión que sigue su
+    // trabajo, con la firma que ya dio el dueño (@story-10.34)
+    if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) {
+      console.error(`marker.js adopt-session: la sesión ${safe} dejó un camino corto, no una historia. No se adopta: la sesión que sigue su trabajo (la retomada, o la que abre su misma copia cuando ${safe} terminó) lo toma sola con adhoc get desde su copia.`);
+      process.exit(2);
+    }
     console.error(`marker.js adopt-session: no existe marker de la sesión ${safe}, ni un camino corto suyo`);
     process.exit(1);
   }
@@ -663,8 +668,8 @@ function cmdAdoptSession(sid) {
     process.stdout.write(JSON.stringify(adopted, null, 2));
     process.exit(1);
   }
-  // la sesión vieja tenía también un camino corto: no se adopta solo con la historia, se dice cómo
-  if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) process.stderr.write(`[marker] adopt-session: la sesión ${safe} tenía también un camino corto; para retomarlo: marker.js adhoc adopt ${safe}\n`);
+  // la sesión vieja tenía también un camino corto: no pasa con la historia; lo toma sola la sesión que sigue su trabajo
+  if (fs.existsSync(require('./story-gate-io.js').adhocPath(STATE_DIR, safe))) process.stderr.write(`[marker] adopt-session: la sesión ${safe} tenía también un camino corto; no pasa con la historia: lo toma esta sesión con adhoc get desde su copia, cuando ${safe} esté cerrada\n`);
   process.stdout.write(JSON.stringify(adopted, null, 2));
 }
 

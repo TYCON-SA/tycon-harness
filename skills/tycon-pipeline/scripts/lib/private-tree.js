@@ -39,8 +39,10 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 const { OVERLAY, detectThin, isThinPrivate } = require('./thin-private.js');
+const { insideOf, slashPath } = require('./path-resolver.js');
 
 class NoPublic extends Error {}
 // La salida de `detect` cuando el repo NO es el privado adelgazado. No es 1: es lo que da node al caerse.
@@ -94,12 +96,13 @@ function declaraDelPublico(repo, story, base) {
   const { parseDeclaredFiles } = require('./test-scope.js');
   const raiz = real(base);
   const nombre = label(base);
-  const dentro = (p) => { const rel = path.relative(raiz, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+  // adentro del público, sin contar su carpeta misma
+  const dentro = insideOf(raiz, { strict: true });
   for (const decl of parseDeclaredFiles(fs.readFileSync(story, 'utf8'))) {
     const r = resolveDeclared(decl, repo, [base]);
     if (r.where === 'companion' && r.root === raiz) return true;
     if (r.where === 'repo') continue;
-    const d = String(decl).replace(/\\/g, '/').replace(/^\.\//, '');
+    const d = slashPath(String(decl)).replace(/^\.\//, '');
     if (d.startsWith(`${nombre}/`) || dentro(path.resolve(repo, d))) return true;
   }
   return false;
@@ -359,8 +362,12 @@ function desdeLaBifurcacion(repo, story, motivo, base) {
   let main;
   try { main = tf.branchCommits(repo, base); } catch (_) { return null; }
   if (!main || !main.main) return null;
-  const mb = spawnSync('git', ['-C', repo, 'merge-base', 'HEAD', main.main], { windowsHide: true, encoding: 'utf8' });
-  const sha = mb.status === 0 ? String(mb.stdout || '').trim() : '';
+  // con una mezcla de main sin cerrar, la bifurcación de la mezcla: lo que trae ya está en la carpeta y no es de la rama
+  const mb = mergeBaseWithOpenMerge(main.main, (a) => {
+    const r = spawnSync('git', ['-C', repo, ...a], { windowsHide: true, encoding: 'utf8' });
+    return { ok: !r.error && r.status === 0, out: String(r.stdout || '').trim(), err: String(r.stderr || '') };
+  });
+  const sha = mb.sha || '';
   if (!sha) return null;
   const b = { sha, rama: main.main };
   let r;
@@ -384,7 +391,7 @@ function touchedBoth(repo, pub, story) {
     bases: [a.base, b.base].filter(Boolean), reason, ...(a.must_measure || b.must_measure ? { must_measure: true } : {}) };
 }
 
-module.exports = { isThinPrivate, detectThin, findPublic, cloneWithDisk, teamLayer, build, buildAtMain, touchedBoth, NoPublic };
+module.exports = { isThinPrivate, detectThin, findPublic, cloneWithDisk, teamLayer, build, buildAtMain, touchedBoth, desdeLaBifurcacion, NoPublic };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

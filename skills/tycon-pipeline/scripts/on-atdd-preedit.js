@@ -41,13 +41,14 @@ const { computeAtddPreEdit, preEditBlockMessage, storyDeclaresTests } = require(
 const { readFileEvents } = require('./lib/atdd-commit-gate.js');
 const { declaredFiles } = require('./lib/run-size.js');
 const { resolveSessionId } = require('./lib/session-id.js');
+const { nativeRecord } = require('./lib/path-resolver.js');
 
 const DEFAULT_STATE_DIR = path.join(stateDirOf(os.homedir()));
 
 function readMarker(stateDir, sessionId) {
   try {
     const safe = String(sessionId || '_nosession').replace(/[/\\]/g, '_');
-    const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${safe}.json`), 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${safe}.json`), 'utf8')));
     return m && m.storyId ? m : null;
   } catch {
     return null; // sin marker (o ilegible) = sin pipeline activo → este portón no aplica

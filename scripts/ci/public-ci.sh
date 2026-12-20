@@ -62,7 +62,10 @@
 #   7g escape-expiry       sólo con --range: node scripts/ci/check-escape-expiry.js --range <rango>: rojo si una variable
 #                          que apaga un control o una suite excluida no trae fecha y ficha, si ya venció, o si el rango
 #                          cierra su ficha con el escape puesto; a 14 días de vencer, `::warning::` del pedido
-#   8 spanish-names       sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
+#   7h quality-notice      sólo con --range: node scripts/metrics/quality-on-touch.js notice --range <rango>: el pedido toca
+#                          un archivo de las fichas de la calidad al tocar (T-1438 a T-1441) sin nombrarla, o cierra una
+#                          antes de su meta. AVISA Y NUNCA FRENA, como control-size; lo que no pudo leer dice «no medido»
+#   8 spanish-names      sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
 #   9 repo-lint            sólo con --range: los controles del pre-commit (.githooks/pre-commit-checks, con la punta
 #                          como arnés y sin el chequeo de vida de un revisor tocado, que pide una sesión) sobre lo que trae el
 #                          rango, como si se commiteara: en una copia de trabajo aparte de la punta, con el índice en la
@@ -289,12 +292,16 @@ run_step() {
     [ "${name}" != controls-bench-base ] || grep -E '^(controls-bench-base:|✅ con la constancia del dueño)' "${log}" | ci_neutral | sed 's/^/     /'
     # el banco del pedido en verde dice si no corrió porque el pedido no toca lo que lee
     [ "${name}" != controls-bench ] || grep -E '^controls-bench: ' "${log}" | ci_neutral | sed 's/^/     /'
+    # las portables en verde dicen cuántas corrieron, cuántas pruebas se saltearon y qué suites no midieron o no
+    # ejecutaron ninguna, con el motivo: sin esto, una parte verde no dejaba saber si una suite corrió (T-1694)
+    [ "${name}" != portable-suites ] || grep -E '^(⏭ |suites-portables: ([0-9]+ |salteadas en|sin ejecutar ninguna))' "${log}" | ci_neutral | sed 's/^/     /'
     # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != fix-reproduces ] || grep -E '^⚠️ fix-reproduces: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != modeled-files ] || grep -E '^⚠️ modeled-files: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != escape-expiry ] || grep -E '^⚠️ escape-expiry: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
+    [ "${name}" != quality-notice ] || grep -E '^⚠️ quality-notice: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != lint ] || grep -E '^⚠️ lint: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != shell ] || grep -E '^⚠️ shellcheck: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
   elif [ "${kind}" = "own" ] && [ "${rc}" -eq "${BLOCKED_EXIT}" ]; then
@@ -680,9 +687,8 @@ lint_step() {
 #   - shellcheck (la versión de build/shellcheck/version, que instala el workflow) y las formas de bash 4, contra
 #     build/shellcheck/baseline.json; con --base, además los `|| true` sin motivo de los renglones que el pedido cambia;
 #   - `bash -n` de cada guion con la imagen oficial de bash 3.2 (la misma huella que
-#     baja el workflow: una etiqueta sola podría cambiar de imagen). Este guion no usa la red: `--pull never`. La huella
-#     tiene dos nombres, y se usa el que esté bajado: su copia de public.ecr.aws (el registro sin corte) o el de Docker
-#     Hub (el que bajaba el workflow antes; sale cuando el workflow ya baje la copia, T-1706). Sólo esos dos, tal cual;
+#     baja el workflow: una etiqueta sola podría cambiar de imagen). Este guion no usa la red: `--pull never`. La imagen es
+#     su copia de public.ecr.aws, el registro sin corte (T-1706);
 #   - la tabla de gemelos .sh/.ps1 contra el árbol y, con --range, cada commit del pedido desde el ancestro común:
 #     tocar un solo gemelo pide «Twin-not-needed: <motivo>» en el mensaje.
 # Corren las tres aunque una falle. Una que no pudo mirar (sin shellcheck, sin docker o sin la imagen, un rango que no
@@ -695,9 +701,7 @@ shell_step() {
   printf '%s\n' "${out}"
   if [ "${rc}" -eq 1 ]; then red=1
   elif [ "${rc}" -ne 0 ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="shellcheck: ${why:-no pudo medir y no dijo por qué}"; fi
-  local bash32="public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643"
-  docker image inspect "${bash32}" > /dev/null 2>&1 || bash32="bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643"
-  out="$(node "${ROOT}/scripts/ci/shell-check.js" parse --docker "${bash32}" --root "${ROOT}" < /dev/null 2>&1)"; rc=$?
+  out="$(node "${ROOT}/scripts/ci/shell-check.js" parse --docker "public.ecr.aws/docker/library/bash:3.2@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643" --root "${ROOT}" < /dev/null 2>&1)"; rc=$?
   printf '%s\n' "${out}"
   if [ "${rc}" -eq 1 ]; then red=1
   elif [ "${rc}" -ne 0 ] && [ -z "${why}" ]; then why="$(printf '%s\n' "${out}" | sed -n 's/^⚠️ shellcheck: no medido — //p' | tail -n 1)"; why="bash 3.2: ${why:-no pudo leer los guiones y no dijo por qué}"; fi
@@ -872,6 +876,20 @@ modeled_files() {
   return 0
 }
 
+# ── la calidad al tocar (sólo con --range) ────────────────────────────────────────────────────────────────────
+# Cuatro números del arnés tienen ficha y meta (scripts/metrics/quality-on-touch.json): el pedido que toca uno de sus
+# archivos sin nombrar la ficha, o que la cierra antes de llegar a la meta, recibe un aviso. El guion escribe sus
+# renglones con «⚠️ quality-notice: » y sale 0 siempre; el «::warning::» lo pone run_step. Casos:
+# scripts/tests/quality-on-touch.test.js y T9 de scripts/tests/public-ci.test.sh. Avisa y nunca frena, como control-size.
+quality_notice() {
+  local rc
+  if [ ! -f "${ROOT}/scripts/metrics/quality-on-touch.js" ]; then echo "⚠️ quality-notice: no medido: falta scripts/metrics/quality-on-touch.js"; return 0; fi
+  if ! command -v node >/dev/null 2>&1; then echo "⚠️ quality-notice: no medido: no encuentro node en el PATH"; return 0; fi
+  node "${ROOT}/scripts/metrics/quality-on-touch.js" notice --root "${ROOT}" --range "${RANGE}" < /dev/null > "${WORK}/quality-notice.txt" 2>&1; rc=$?
+  if [ "${rc}" -eq 0 ]; then cat "${WORK}/quality-notice.txt"; else echo "⚠️ quality-notice: no medido: el guion salió ${rc}: $(tail -n 1 "${WORK}/quality-notice.txt")"; fi
+  return 0
+}
+
 # ── paso 10 · la versión ──────────────────────────────────────────────────────────────────────────
 # Con la marca `numbering: "merge-tag"` en el version.json de la base, el número lo pone la etiqueta del merge y el pedido
 # no lo toca; sin la marca (antes de la transición), el número de la punta tiene que ser mayor. La regla vive en
@@ -957,6 +975,7 @@ wants control-size && run_step control-size own "" "" control_size
 # con su ficha cerrada por el pedido, es rojo; a 14 días, aviso del pedido
 [ "${WITH_RANGE}" -eq 0 ] || ! wants escape-expiry || run_step escape-expiry file scripts/ci/check-escape-expiry.js "git node" \
   node scripts/ci/check-escape-expiry.js --range "${RANGE}"
+[ "${WITH_RANGE}" -eq 0 ] || ! wants quality-notice || run_step quality-notice own "" "" quality_notice
 [ "${WITH_RANGE}" -eq 0 ] || ! wants spanish-names || run_step spanish-names own scripts/publishing/spanish-names.js "git node" spanish_names
 if [ -n "${BASE_ARG}" ]; then
   # con --base el pre-commit del árbol puede faltar (el pedido lo borró): lo que tiene que existir es la base

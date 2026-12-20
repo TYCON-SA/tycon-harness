@@ -34,10 +34,21 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── EL CAMINO CORTO (`--lane`) ───────────────────────────────────────────────────────────────────────────────────
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
- * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos),
+ * y las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector). Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
+ *
+ * Lo tocado, para guardar, es lo que cambió desde lo último guardado (T-1795), no la rama entera contra main: de los
+ * archivos de la rama, los que también cambiaron desde lo último empujado (`origin/<rama>`) o desde la última ejecución
+ * del camino corto en verde (su árbol queda anotado en la carpeta de estado), el más cercano de los dos. Lo que trajo
+ * main no cuenta. Una rama nueva, sin empujar y sin verde, se prueba entera. Nada cambió desde lo guardado, o lo que
+ * cambió no es código (guías, la lista de suites): verde sin correr; código que ninguna suite nombra: la rama entera. Un
+ * rojo deja lo tocado pendiente hasta la próxima verde, aunque se empuje; una verde con algo que esta máquina no midió
+ * no se anota. El tope es de `LANE_MAX_SUITES`: las suites tocadas corren siempre y, de las que nombran lo tocado, las más
+ * cortas por el peso de la CI; lo demás lo corre la CI del pedido. La lista de suites y sus pesos (`LANE_NO_NAMES`) no
+ * eligen suites por nombre. `--all` vuelve a la rama entera, sin tope y sin lo anotado.
  *
  * Una ejecución del camino corto que termina en rojo deja anotado qué suites dieron verde y cuáles no, con la huella de
  * lo tocado (la base común con la base, el contenido de cada archivo tocado y la lista de suites). La siguiente, con la
@@ -64,14 +75,21 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const LAB = require('../lib/lab-home.js');
 const { SUITES: REPO_RULES, ARGS: REPO_RULES_ARGS, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
 
+// el tope del camino corto en local: las suites tocadas corren siempre; de las que nombran lo tocado, las más cortas hasta
+// completarlo. Lo demás lo corre la CI del pedido (T-1795: una biblioteca compartida elegía 74 suites)
+const LANE_MAX_SUITES = 30;
+// la lista de suites y sus pesos: sumarle un renglón no es tocar lo que leen las suites que la nombran (110 por suites.json)
+const LANE_NO_NAMES = /^scripts\/(tests\/suites\.json|ci\/(suites-weights|heavy-suites)\.json)$/;
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
   --base      contra qué se compara lo tocado (origin/main si no se dice)
   --budget    cuántos segundos de suites corre como mucho (120); las que no entran quedan para la CI
-  --lane      el camino corto: todas las suites tocadas y las que nombran lo tocado, sin tope; lo demás, la CI del pedido.
+  --lane      el camino corto: las suites tocadas y las que nombran lo que cambió desde lo último empujado o desde la
+              última verde, hasta ${LANE_MAX_SUITES}; lo demás, la CI del pedido.
               Después de un rojo, con lo tocado igual, repite sólo las que no quedaron en verde
-  --all       con --lane: corre todas las de lo tocado aunque la ejecución anterior haya dejado verdes anotadas
+  --all       con --lane: la rama entera contra la base, sin tope y sin usar lo anotado
   --repo      el clon del arnés (la carpeta de git donde se lo llama, si no se dice)
   --pre-push  lo llama el empuje: sólo suites de menos de 15 s y sin las reglas del repo, que el empuje ya corrió
 Sale 0 verde · 1 rojo · 3 verde con suites para la CI · 77 no medido · 2 mal llamado.`;
@@ -110,7 +128,7 @@ function parseArgs(argv) {
     return { ok: false, error: `no conozco «${a}»` };
   }
   // el camino corto corre todas las suites de lo tocado: un tope o el empuje lo contradicen
-  if (opts.all && !opts.lane) return { ok: false, error: '--all va con --lane: corre todas las suites de lo tocado, sin usar las verdes anotadas' };
+  if (opts.all && !opts.lane) return { ok: false, error: '--all va con --lane: corre las suites de la rama entera, sin tope y sin usar lo anotado' };
   if (opts.lane && (conBudget || opts.prePush)) return { ok: false, error: `--lane corre todas las suites de lo tocado, sin tope: no va con ${opts.prePush ? '--pre-push' : '--budget'}` };
   return { ok: true, opts };
 }
@@ -172,10 +190,87 @@ function changedFiles({ repo, base, env }) {
   return { files: [...files] };
 }
 
+/**
+ * El árbol de git de lo que hay en el disco ahora, con lo sin commitear y lo nuevo sin seguimiento (respetando lo que git
+ * ignora), sin tocar el índice de verdad: una copia del índice en `tmpDir`. `{ tree }` o `{ error }`. Escribe los objetos
+ * del contenido en el repo, como un `git add`; no cambia ninguna rama ni el índice.
+ */
+function worktreeTree({ repo, env, tmpDir }) {
+  const r = git(repo, ['rev-parse', '--git-path', 'index'], env);
+  if (r.status !== 0) return { error: `git no dice dónde está el índice: ${lineas(r.stderr).pop() || `salió ${r.status}`}` };
+  const real = path.resolve(repo, lineas(r.stdout)[0] || '.git/index');
+  let carpeta;
+  try { carpeta = fs.mkdtempSync(path.join(tmpDir, 'indice-')); } catch (e) { return { error: `no pude crear la carpeta del índice (${(e && e.code) || e})` }; }
+  const copia = path.join(carpeta, 'index');
+  try {
+    try { fs.copyFileSync(real, copia); } catch (e) { if (!e || e.code !== 'ENOENT') return { error: `no pude copiar el índice (${(e && e.code) || e})` }; }
+    const conCopia = Object.assign({}, env, { GIT_INDEX_FILE: copia });
+    const add = git(repo, ['add', '-A', '--', '.'], conCopia);
+    if (add.status !== 0) return { error: `git add no pudo leer el disco: ${lineas(add.stderr).pop() || `salió ${add.status}`}` };
+    const w = git(repo, ['write-tree'], conCopia);
+    const tree = lineas(w.stdout)[0];
+    if (w.status !== 0 || !/^[0-9a-f]{40,64}$/.test(tree || '')) return { error: `git write-tree no dio un árbol: ${lineas(w.stderr).pop() || `salió ${w.status}`}` };
+    return { tree };
+  } finally {
+    try { fs.rmSync(carpeta, { recursive: true, force: true }); } catch (_) { /* una copia temporal: la limpia la máquina */ }
+  }
+}
+
+/**
+ * Lo que cambió desde lo último guardado (T-1795), contra el árbol del disco `tree`: desde lo último empujado de esta rama
+ * (`origin/<rama>`) y desde la última ejecución del camino corto en verde (`green`: `{ tree, branch, at }`, de esta misma
+ * rama y con su árbol en git). Vale el más cercano: el que deja menos archivos. Lo que dio rojo después de esa verde
+ * (`green.pendientes`, de la misma rama) se suma: empujar un rojo no lo da por probado. `{ files, desde }`; null si no
+ * hay ninguno (una rama nueva: se prueba la rama entera); `{ error }` si git no contestó. Un renombrado da sus dos nombres.
+ */
+function sinceSaved({ repo, env, tree, green }) {
+  const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], env);
+  const rama = s.status === 0 ? lineas(s.stdout)[0] : null;
+  const puntos = [];
+  if (rama) {
+    const p = git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${rama}^{commit}`], env);
+    if (p.status === 0 && lineas(p.stdout)[0]) puntos.push({ ref: lineas(p.stdout)[0], desde: `lo último empujado (origin/${rama})` });
+  }
+  if (rama && green && typeof green.tree === 'string' && /^[0-9a-f]{40,64}$/.test(green.tree) && green.branch === rama
+    && git(repo, ['cat-file', '-e', `${green.tree}^{tree}`], env).status === 0) {
+    const at = new Date(Number(green.at));
+    const hora = Number.isFinite(at.getTime()) ? ` de las ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+    puntos.push({ ref: green.tree, desde: `la ejecución en verde${hora}` });
+  }
+  if (!puntos.length) return null;
+  let mejor = null;
+  for (const p of puntos) {
+    const d = git(repo, ['diff', '--name-only', '--no-renames', p.ref, tree], env);
+    if (d.status !== 0) return { error: `git diff no pudo comparar con ${p.desde}: ${lineas(d.stderr).pop() || `salió ${d.status}`}` };
+    const files = lineas(d.stdout);
+    if (!mejor || files.length <= mejor.files.length) mejor = { files, desde: p.desde };
+  }
+  // lo que dio rojo después de la última verde sigue pendiente aunque se haya empujado: se suma a lo nuevo
+  const pendientes = green && green.branch === rama && Array.isArray(green.pendientes) ? green.pendientes.filter((f) => typeof f === 'string') : [];
+  const mas = pendientes.filter((f) => !mejor.files.includes(f));
+  return mas.length ? { files: mejor.files.concat(mas), desde: `${mejor.desde}, más lo que dio rojo después` } : mejor;
+}
+
+/**
+ * El tope del camino corto: hasta `max` suites. Las tocadas (`propias`) corren siempre; las demás, de la más corta a la
+ * más larga por el peso de la CI pública (no por los tiempos de esta máquina, que cambian con cada ejecución y harían
+ * otra lista en la siguiente). `{ run, left }`, cada una en el orden de `run`.
+ */
+function laneCap({ run, propias = [], weights, max }) {
+  if (run.length <= max) return { run: run.slice(), left: [] };
+  const fijas = run.filter((s) => propias.includes(s));
+  const resto = run.filter((s) => !propias.includes(s)).map((ruta, i) => ({ ruta, i, ms: estimateMs(ruta, {}, weights || {}) }))
+    .sort((a, b) => a.ms - b.ms || a.i - b.i);
+  const entran = new Set(fijas.concat(resto.slice(0, Math.max(0, max - fijas.length)).map((x) => x.ruta)));
+  return { run: run.filter((s) => entran.has(s)), left: run.filter((s) => !entran.has(s)) };
+}
+
 /** La lista de código (sin los .md) y la entera: el selector elige con la primera; las pesadas que leen prosa, con la segunda. */
 function splitLists(files) {
   return { code: files.filter((f) => !/\.md$/.test(f)), all: files.slice() };
 }
+// los .md de lo tocado: eligen sólo la suite que lee su carpeta (T-1831)
+const mdTocados = (files) => files.filter((f) => /\.md$/.test(f));
 
 /** Los argumentos del selector, los de un pedido de la CI pública. */
 function selectorArgs({ repo, skillsRepo, codeFile, docsFile }) {
@@ -218,13 +313,21 @@ function portablesToRun({ planText, suites, scriptsDir, skillsDir }) {
  * El camino corto (`--lane`): de las suites del pedido, las tocadas y las que nombran un archivo de código tocado, con
  * la regla del selector (`names`). Una suite partida (`x.p1.test.js`) se lee también por su entero (`x.test.js`), donde
  * viven sus casos, y tocar el entero la elige. Una suite que no se deja leer corre: ante la duda, corre. `read(abs)`
- * devuelve el texto o tira; `exists(abs)` dice si el entero está. Devuelve las rutas elegidas, en el orden de `rutas`.
+ * devuelve el texto o tira; `exists(abs)` dice si el entero está. Con `readsFolder` (la regla de las carpetas del
+ * selector), también la que lee la carpeta donde cae un .md tocado (`docs`); `isDir(abs)` dice si la carpeta está
+ * (T-1831). Los archivos de código no entran en esa regla acá: la que lee una carpeta de código la elige la CI del
+ * pedido, y sumarla multiplicaba por cinco las suites del camino corto (de 27 a 154 al tocar una parte de marker.js).
+ * Devuelve las rutas elegidas, en el orden de `rutas`; con `tocadas` (una lista), suma ahí las que fueron tocadas, que
+ * el tope no deja afuera. La lista de suites y sus pesos (`LANE_NO_NAMES`) no eligen por nombre: sumarles un renglón no
+ * cambia lo que leen las suites que los nombran.
  */
-function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, ambiguous }) {
+function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, isDir = exists, tocadas = null }) {
   const porRuta = new Map([].concat(suites.diarias || [], suites.semanales || []).filter((e) => e && typeof e.ruta === 'string').map((e) => [e.ruta, e]));
   const tocados = new Set(files);
+  const nombrables = files.filter((f) => !LANE_NO_NAMES.test(f));
   const rel = (abs) => path.relative(repo, abs).split(path.sep).join('/');
   const out = [];
+  const carpetas = new Map();
   // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293)
   let lanzan = null;
   const tocaLanzamientos = () => {
@@ -262,14 +365,16 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
     const propias = [abs];
     const parte = /^(.*)\.p[1-9]\d*\.test\.(js|sh)$/.exec(abs);
     if (parte && exists(`${parte[1]}.test.${parte[2]}`)) propias.push(`${parte[1]}.test.${parte[2]}`);
-    if (propias.some((a) => tocados.has(rel(a)))) { out.push(ruta); continue; }
+    if (propias.some((a) => tocados.has(rel(a)))) { out.push(ruta); if (tocadas) tocadas.push(ruta); continue; }
     let nombra = false;
     for (const a of propias) {
       let texto = null;
       try { texto = read(a); } catch (_) { texto = null; }
       const cubre = texto === null ? [] : [...laneCovers(texto), ...deAyudantes(texto)];
-      if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || cubre.some((re) => re.test(f)))) { nombra = true; break; }
+      if (texto === null || files.some((f) => (nombrables.includes(f) && names(texto, f, { rel: rel(a), ambiguous })) || cubre.some((re) => re.test(f)))) { nombra = true; break; }
       if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
+      // la que lee una carpeta entera sin nombrar cada archivo (pieces-cards con guides/pieces/, T-1831)
+      if (readsFolder && readsFolder({ text: texto, rel: rel(a), code: [], docs, cache: carpetas, isDir: (d) => isDir(path.resolve(repo, d)) })) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);
   }
@@ -370,13 +475,17 @@ function safeTmp(env) {
   return t;
 }
 
-/** El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas. */
-function runnerEnv(env, { only }) {
+/**
+ * El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas y, en `redsFile`,
+ * el archivo donde deja la salida entera de cada suite roja.
+ */
+function runnerEnv(env, { only, redsFile = null }) {
   const out = {};
   // la carpeta interna de git al final del PATH: el corredor enlaza el primer git, y el de ahí no encuentra sus plantillas
   const base = require('../lib/clean-git-env.js').gitCoreLast(env);
   for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = base[k];
   out.TYCON_PORTABLE_ONLY = only.join(',');
+  if (redsFile) out.TYCON_PORTABLE_REDS_FILE = redsFile;
   out.TMPDIR = safeTmp(env);
   // el corredor enlaza el primer `node` del PATH: el de este proceso, no otro
   return sameNodeFirst(out);
@@ -484,19 +593,52 @@ function runAll(opts, d) {
   const cuenta = { files: 0, ran: 0, red: 0, left: 0, bench: 0, cut: false, load: Math.round(os.loadavg()[0] * 100) / 100 };
   const terminar = (code, last) => {
     say(last);
-    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load, ...(cuenta.kept ? { kept: cuenta.kept } : {}) }); } catch (_) { /* anotar no cambia el resultado */ }
+    try { d.gates({ ts: new Date().toISOString(), name: 'test-changed', mode, code, files: cuenta.files, ran: cuenta.ran, red: cuenta.red, left: cuenta.left, bench: cuenta.bench, cut: cuenta.cut, load: cuenta.load, ...(cuenta.kept ? { kept: cuenta.kept } : {}), ...(cuenta.capped ? { capped: cuenta.capped } : {}) }); } catch (_) { /* anotar no cambia el resultado */ }
     return { code, lines };
   };
   const noMedido = (why) => terminar(77, `⏸ test-changed: no medido — ${why}. No cuenta como verde.`);
+  // sin suites que correr desde lo guardado, las reglas del repo corren igual: miran la lista de suites y los contratos
+  const conLasReglas = (verde) => {
+    const r = d.runRules();
+    if (r.code !== 0) {
+      cuenta.red = 1;
+      say(`❌ ${`regla del repo ${r.failed || ''}`.trim()}`);
+      for (const l of String(r.tail || `salió ${r.code}`).split('\n').slice(-TAIL)) if (l.trim()) say(`     ${l.trim()}`);
+      if (r.failed) say(`   Para correrla sola: node ${r.failed}`);
+      return terminar(1, '❌ test-changed: rojo — una regla del repo');
+    }
+    if (!r.ran) return noMedido('no encontré ninguna de las reglas del repo en este árbol');
+    say(`✅ reglas del repo: ${r.ran} en verde`);
+    return terminar(0, verde);
+  };
 
   const ch = d.changedFiles({ base: opts.base });
   if (ch.error) return noMedido(ch.error);
   const files = ch.files;
+  // lo que se prueba en el camino corto: lo de la rama que cambió desde lo último guardado (la rama entera, sin punto)
+  let tocado = files;
+  let guardado = null;
   cuenta.files = files.length;
   if (!files.length) return terminar(0, `✅ test-changed: nada tocado contra ${opts.base}: no hay pruebas que correr`);
   const aviso = upstreamWarning(d.upstream());
   if (aviso) say(aviso);
   say(`test-changed: base ${opts.base} · ${files.length} archivo(s) tocado(s)${opts.prePush ? ' · desde el empuje' : ''}`);
+  // el camino corto guarda con lo que cambió desde lo último guardado (T-1795): lo de la rama que también cambió desde lo
+  // último empujado o desde la última ejecución en verde. Lo que trajo main no es de la rama; lo ya guardado lo mide la CI
+  // del pedido. Sin punto de guardado (una rama nueva), con `--all` o si git no contesta, la rama entera, como antes
+  if (opts.lane && d.savedPoint) {
+    let s;
+    try { s = d.savedPoint.since(); } catch (e) { s = { error: String((e && e.message) || e).split('\n')[0] }; }
+    if (!opts.all && s && s.error) say(`⚠️  test-changed --lane: no pude saber qué cambió desde lo último guardado (${s.error}): pruebo la rama entera`);
+    else if (!opts.all && s && Array.isArray(s.files)) {
+      const nuevos = new Set(s.files);
+      tocado = files.filter((f) => nuevos.has(f));
+      guardado = s;
+      cuenta.files = tocado.length;
+      say(`test-changed --lane: desde ${s.desde}: ${tocado.length} de los ${files.length} archivo(s) de la rama; lo demás ya se guardó y lo mide la CI del pedido (la rama entera: --lane --all)`);
+      if (!tocado.length) return conLasReglas(`✅ test-changed: nada cambió desde ${s.desde}: no hay pruebas de lo tocado que correr; el resto de las pruebas lo corre la CI del pedido`);
+    }
+  }
 
   const plan = d.plan(files);
   if (plan.error) return noMedido(`el selector no pudo elegir: ${plan.error}`);
@@ -512,17 +654,39 @@ function runAll(opts, d) {
   let laneRun = null;
   if (opts.lane) {
     // el camino corto: las de lo tocado, todas; el resto de las pruebas lo corre la CI del pedido, no queda pendiente acá
-    const lane = d.laneSuites(candidatas, splitLists(files).code);
+    let lane = d.laneSuites(candidatas, splitLists(tocado).code, mdTocados(tocado));
     if (lane.error) return noMedido(`no pude elegir las suites de lo tocado: ${lane.error}`);
+    if (!lane.run.length && guardado) {
+      // lo nuevo no elige ninguna suite: si no es código (guías, la lista de suites), no hay qué probar acá; si es código
+      // que nadie nombra, la rama entera, como antes de T-1795 (no se pide más que antes)
+      if (!splitLists(tocado).code.filter((f) => !LANE_NO_NAMES.test(f)).length) {
+        return conLasReglas(`✅ test-changed: lo que cambió desde ${guardado.desde} no es código que elija pruebas (guías o la lista de suites): no hay pruebas de lo tocado que correr; el resto lo corre la CI del pedido`);
+      }
+      say(`test-changed --lane: ninguna suite nombra lo que cambió desde ${guardado.desde}: pruebo la rama entera`);
+      tocado = files;
+      guardado = null;
+      cuenta.files = tocado.length;
+      lane = d.laneSuites(candidatas, splitLists(tocado).code, mdTocados(tocado));
+      if (lane.error) return noMedido(`no pude elegir las suites de lo tocado: ${lane.error}`);
+    }
     if (!lane.run.length) return noMedido('ninguna suite del pedido nombra lo tocado ni fue tocada: no hay con qué guardar (sumá la prueba de lo que cambiaste)');
-    elegidas = { run: lane.run, left: [] };
-    say(`test-changed --lane: ${candidatas.length} suite(s) del pedido · corro las ${lane.run.length} de lo tocado; las demás las corre la CI del pedido`);
+    // el tope en local (T-1795): las tocadas siempre; de las demás, las más cortas. Con `--all`, sin tope
+    let deLoTocado = lane.run;
+    if (!opts.all && lane.run.length > LANE_MAX_SUITES) {
+      const cap = laneCap({ run: lane.run, propias: lane.propias || [], weights: d.weights(), max: LANE_MAX_SUITES });
+      deLoTocado = cap.run;
+      cuenta.capped = cap.left.length;
+      const muestra = cap.left.slice(0, LEFT_SHOWN).join(', ') + (cap.left.length > LEFT_SHOWN ? ` y ${cap.left.length - LEFT_SHOWN} más` : '');
+      say(`test-changed --lane: tope de ${LANE_MAX_SUITES} en local: quedan ${cap.left.length} para la CI del pedido: ${muestra} (todas: --lane --all)`);
+    }
+    elegidas = { run: deLoTocado, left: [] };
+    say(`test-changed --lane: ${candidatas.length} suite(s) del pedido · corro las ${deLoTocado.length} de lo tocado; las demás las corre la CI del pedido`);
     // después de un rojo, con lo tocado igual, sólo las que no quedaron en verde (T-1446); lo anotado no frena ni da verde solo
     if (d.laneRecord) {
-      laneRun = { suites: lane.run.slice(), fingerprint: null, earlier: null };
+      laneRun = { suites: deLoTocado.slice(), fingerprint: null, earlier: null };
       try {
-        laneRun.fingerprint = d.laneRecord.fingerprint({ files, base: opts.base, suites: lane.run });
-        laneRun.earlier = opts.all ? null : laneRetry({ record: d.laneRecord.read(), fingerprint: laneRun.fingerprint, suites: lane.run, now: d.now ? d.now() : Date.now() });
+        laneRun.fingerprint = d.laneRecord.fingerprint({ files: tocado, base: opts.base, suites: deLoTocado });
+        laneRun.earlier = opts.all ? null : laneRetry({ record: d.laneRecord.read(), fingerprint: laneRun.fingerprint, suites: deLoTocado, now: d.now ? d.now() : Date.now() });
       } catch (_) { laneRun.fingerprint = null; laneRun.earlier = null; }
       if (laneRun.earlier) {
         elegidas = { run: laneRun.earlier.again, left: [] };
@@ -572,9 +736,11 @@ function runAll(opts, d) {
   let greens = [];
   let notMeasuredNow = [];
   let runnerWhole = n === 0;
+  // algo de lo tocado que esta máquina no midió (una suite, un banco): la verde no se anota, la próxima lo vuelve a probar
+  let sinMedirEnLaMaquina = false;
   const queda = () => (opts.deadline ? opts.deadline - Date.now() : null);
   try {
-    const hooks = touchedHooks({ hooks: d.benchHooks(), files });
+    const hooks = touchedHooks({ hooks: d.benchHooks(), files: opts.lane ? tocado : files });
     cuenta.bench = hooks.length;
     if (!hooks.length) say('test-changed: banco: lo tocado no es el guion de ningún gancho del banco');
     // primero, y con un tercio del tope: es lo que mide el gancho tocado, y detrás de las suites se quedaba sin tiempo
@@ -585,7 +751,7 @@ function runAll(opts, d) {
       const b = d.runBench(h, t);
       if (b.code === 0) say(`✅ banco · ${h}: ${b.cases} caso(s)`);
       // en el camino corto, lo que esta máquina no puede medir lo mide la CI del pedido: no deja el carril sin guardar
-      else if (b.code === 3 || b.code === 77) { if (!opts.lane) cuenta.left += 1; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}${opts.lane ? '; lo mide la CI del pedido' : ''}`); }
+      else if (b.code === 3 || b.code === 77) { if (!opts.lane) cuenta.left += 1; else sinMedirEnLaMaquina = true; say(`🟡 banco · ${h}: ${b.code === 77 ? (b.message || 'no medido') : 'el filtro no dejó ningún caso en esta máquina'}${opts.lane ? '; lo mide la CI del pedido' : ''}`); }
       else rojas.push({ ruta: `banco · ${h}`, tail: b.message || `salió ${b.code}`, sola: false, cmd: `node scripts/controls-bench/runner.js ${benchArgs(h, '<archivo>').join(' ')}` });
     }
     if (n > 0) {
@@ -621,12 +787,28 @@ function runAll(opts, d) {
     }
     if (!opts.prePush) {
       const r = d.runRules();
+      for (const nota of r.notes || []) say(`⚠️  ${nota}`);
       if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
       else if (!r.ran) sinMedir = sinMedir || 'no encontré ninguna de las reglas del repo en este árbol';
       else say(`✅ reglas del repo: ${r.ran} en verde`);
     }
   } finally {
     if (suelta) { try { suelta(); } catch (_) { /* el registro se descarta con el proceso */ } }
+  }
+  // En el camino corto, una suite roja que ya estaba roja antes del cambio (en la foto nocturna o en la base) avisa y no
+  // frena: el juez es el mismo de la puerta (inherited-reds.js). La que sólo falla en la rama, sigue frenando; si el juez
+  // no decide, el rojo frena como siempre.
+  const deSuite = rojas.filter((r) => r.sola !== false);
+  if (opts.lane && deSuite.length && d.inheritedReds) {
+    const j = d.inheritedReds(deSuite, { notMeasured: notMeasuredNow });
+    if (j.code === 0 || j.code === 1) {
+      const viejas = new Set((j.inherited || []).filter((s) => s.measured_on === 'snapshot' || s.measured_on === 'base').map((s) => s.ruta));
+      for (const r of deSuite.filter((x) => viejas.has(x.ruta))) {
+        rojas.splice(rojas.indexOf(r), 1);
+        say(`🟡 ${r.ruta} ya estaba roja antes del cambio — avisa, no frena`);
+      }
+      for (const l of j.lines || []) say(`   ${l}`);
+    } else say(`🟡 test-changed: el juez de los rojos heredados no decidió (salió ${j.code}): lo rojo frena como siempre${(j.lines || []).length ? ` — ${j.lines[j.lines.length - 1]}` : ''}`);
   }
   cuenta.red = rojas.length;
   for (const r of rojas) {
@@ -654,6 +836,14 @@ function runAll(opts, d) {
       try { d.laneRecord.write({}); voided = true; } catch (_) { voided = false; }
       say(`⚠️  test-changed --lane: no pude ${voided ? 'anotar' : 'anotar ni anular'} lo de esta ejecución (${String((e && (e.code || e.message)) || e).split('\n')[0]})${voided ? ': la próxima corre todas' : ': corré la próxima con --lane --all, que no usa lo anotado'}`);
     }
+  }
+  // la verde del camino corto queda anotada con el árbol que se probó: la próxima prueba sólo lo que cambie desde acá (T-1795)
+  // un rojo deja lo tocado pendiente: la próxima lo vuelve a probar aunque se empuje en el medio
+  if (opts.lane && d.savedPoint && (code === 0 || code === 1)) {
+    try {
+      if (code === 1 && typeof d.savedPoint.markRed === 'function') d.savedPoint.markRed(tocado);
+      else if (code === 0 && !sinMedirEnLaMaquina && notMeasuredNow.length === 0 && typeof d.savedPoint.markGreen === 'function') d.savedPoint.markGreen({ conservarPendientes: Boolean(cuenta.capped) });
+    } catch (e) { say(`⚠️  test-changed --lane: no pude anotar ${code === 0 ? 'esta verde' : 'este rojo'} (${String((e && (e.code || e.message)) || e).split('\n')[0]})${code === 0 ? ': la próxima prueba desde lo último empujado' : ': la próxima, con --lane --all'}`); }
   }
   const keptBefore = laneRun && laneRun.earlier ? laneRun.earlier.green.length : 0;
   if (keptBefore) cuenta.kept = keptBefore;
@@ -727,10 +917,26 @@ function tope(ms) {
   return ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {};
 }
 
+/**
+ * La salida entera de cada suite roja, por su ruta, como la dejó el corredor (TYCON_PORTABLE_REDS_FILE). Un renglón que no
+ * se lee (el corredor cortado a mitad de escribirlo) no suma: esa suite queda sin su salida y el juez no la perdona.
+ */
+function wholeOutputs(file) {
+  const out = new Map();
+  let texto = '';
+  try { texto = fs.readFileSync(file, 'utf8'); } catch (_) { return out; }
+  for (const l of texto.split('\n')) {
+    if (!l) continue;
+    try { const x = JSON.parse(l); if (x && typeof x.salida === 'string') out.set(x.ruta, x.salida); } catch (_) { /* cortado a mitad: queda sin salida */ }
+  }
+  return out;
+}
+
 function realDeps(repo, env) {
-  const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
-  const skillsRepo = skillsRepoOf(repo);
+  // antes de crear la carpeta: si la lista no se deja leer, esto corta acá y nadie borraría lo creado
   const suitesJson = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const skillsRepo = skillsRepoOf(repo);
+  const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
   // el bash con el que el arnés corre sus guiones: en Windows, `bash` a secas puede ser el lanzador de WSL
   let bash = 'bash';
   let bashWhy = '';
@@ -769,17 +975,21 @@ function realDeps(repo, env) {
       return { planText: r.stdout };
     },
     suites: () => suitesJson,
-    laneSuites: (rutas, codeFiles) => {
+    laneSuites: (rutas, codeFiles, docFiles = []) => {
       const sel = require(path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
       if (typeof sel.names !== 'function') return { error: 'el selector no exporta su regla de nombres (names)' };
       const ambiguous = typeof sel.repeatedNames === 'function' ? sel.repeatedNames(repo) : null;
+      const propias = [];
       const run = laneSuites({
-        rutas, files: codeFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
+        rutas, files: codeFiles, docs: docFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
+        readsFolder: typeof sel.readsTouchedFolder === 'function' ? sel.readsTouchedFolder : null,
+        isDir: (abs) => { try { return fs.statSync(abs).isDirectory(); } catch (_) { return false; } },
         dirs: { scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') },
-        read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs),
+        read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), tocadas: propias,
       });
-      return { run };
+      return { run, propias };
     },
+    savedPoint: realSavedPoint(repo, env, tmpRoot),
     dirs: () => ({ scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') }),
     times: () => {
       try { return knownTimes(fs.readFileSync(path.join(stateDirOf(), 'suite-times.jsonl'), 'utf8')); } catch (_) { return {}; }
@@ -814,14 +1024,55 @@ function realDeps(repo, env) {
       // errores): la salida normal se lee al final, y una corrida de cientos de suites no decía cuánto faltaba (T-1207).
       // En Windows el bash de Git no pasa ese descriptor: ahí no hay avance.
       const conAvance = process.platform !== 'win32';
+      const redsFile = path.join(fs.mkdtempSync(path.join(tmpRoot, 'rojas-')), 'rojas.jsonl');
       const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')].concat(conAvance ? ['--progress-fd', '3'] : []),
-        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
+        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only, redsFile }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
       const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
       if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
       const { red, green, notMeasured, unfinished } = readRunner(r.stdout, only);
+      const salidas = wholeOutputs(redsFile);
+      for (const x of red) if (salidas.has(x.ruta)) x.salida = salidas.get(x.ruta);
       if (cut) return { code: 77, red, green, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, green, notMeasured, message: last };
+    },
+    // El juez de la puerta sobre las suites rojas del camino corto: `{ code, lines, inherited: [{ ruta, measured_on }] }`.
+    // Arma un resumen como el del corredor de la puerta (cada roja con su entrada de suites.json y sus casos rojos) y lo
+    // juzga. Sin el juez, sin el lector de casos, sin la lista de suites o sin la salida entera de una roja, 10: no decide
+    // y lo rojo frena. Los casos salen de la salida entera: con un extracto, uno nuevo que no entró pasaría por heredado.
+    // `notMeasured` (las que el corredor no midió) va en el resumen: con alguna sin medir, el juez no perdona nada.
+    inheritedReds: (reds, { notMeasured = [] } = {}) => {
+      const noDecide = (motivo) => ({ code: 10, lines: [motivo], inherited: [] });
+      const lib = path.join(repo, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+      let ir;
+      let failedCases;
+      try { ir = require(path.join(lib, 'inherited-reds.js')); } catch (e) { return noDecide(`no encontré el juez de los rojos heredados (${e.code || e.message})`); }
+      try { ({ failedCases } = require(path.join(lib, 'run-suites-json.js'))); } catch (e) { return noDecide(`no pude cargar el lector de los casos rojos (${e.code || e.message})`); }
+      if (typeof failedCases !== 'function') return noDecide('run-suites-json.js no exporta el lector de los casos rojos (failedCases)');
+      let lista;
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+        lista = [...(j.diarias || []), ...(j.semanales || [])];
+      } catch (e) { return noDecide(`no pude leer scripts/tests/suites.json (${e.code || e.message})`); }
+      const sinSalida = reds.filter((r) => typeof r.salida !== 'string').map((r) => r.ruta);
+      if (sinSalida.length) return noDecide(`${sinSalida.join(', ')}: no tengo su salida entera, y sin ella un caso nuevo pasaría por heredado`);
+      const dir = fs.mkdtempSync(path.join(tmpRoot, 'heredados-'));
+      try {
+        const resumen = path.join(dir, 'resumen.json');
+        const fallas = reds.map((r) => {
+          const e = lista.find((x) => x && x.ruta === r.ruta);
+          return { ruta: r.ruta, casos: failedCases(r.salida), ...(e ? { entrada: { raiz: e.raiz, ruta: e.ruta } } : {}) };
+        });
+        fs.writeFileSync(resumen, JSON.stringify({ fallas, ausentes: [], unmeasured_suites: notMeasured.map((s) => ({ suite: s, reason: 'el corredor portable no la midió' })) }));
+        const res = ir.apply(repo, resumen);
+        let suites = [];
+        try { suites = (JSON.parse(fs.readFileSync(resumen, 'utf8')).inherited || {}).suites || []; } catch (_) { /* sin heredadas */ }
+        return { code: res.code, lines: res.lines || [], inherited: suites.map((s) => ({ ruta: (s.entrada && s.entrada.ruta) || s.ruta, measured_on: s.measured_on })) };
+      } catch (e) {
+        return { code: 2, lines: [`el juez de los rojos heredados falló (${e.message})`], inherited: [] };
+      } finally {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* se va con la carpeta de la corrida */ }
+      }
     },
     runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
@@ -833,17 +1084,28 @@ function realDeps(repo, env) {
       try { cases = JSON.parse(fs.readFileSync(json, 'utf8')).ran || 0; } catch (_) { /* sin reporte, lo dice su salida */ }
       return { code: r.status === null ? 1 : r.status, cases, message: lineas(r.stdout).concat(lineas(r.stderr)).slice(-TAIL).join('\n') };
     },
+    // Cada regla corre como las demás suites: con su carpeta temporal propia, sin las marcas de la sesión, y roja si deja
+    // algo que la línea de base no perdona.
     runRules: () => {
+      const base = LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')).suites;
       let ran = 0;
+      const notes = [];
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
-        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        const carpeta = LAB.carpetaDeSuite(tmpRoot, path.basename(s));
+        if (carpeta.problem) return { code: 1, failed: s, tail: carpeta.problem };
+        const suyo = LAB.entornoDeSuite(LAB.sinMarcasDeLaSesion(cleanEnv(env)), carpeta.dir);
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const queda = LAB.juzgarLoQueQueda(carpeta.dir, s.replace(/^(scripts|skills)\//, ''), base);
+        if (queda.noBorrada) notes.push(`no pude borrar la carpeta temporal de ${s} (${carpeta.dir}): ${queda.noBorrada}`);
+        if (r.error) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
+        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        if (queda.rojo) return { code: 1, failed: s, notes, tail: LAB.detalleDeLoQueDejo(queda) };
         // un filtro que no encuentra su caso sale 0 sin correr nada
-        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
+        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, notes, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
         ran += 1;
       }
-      return { code: 0, ran };
+      return { code: 0, ran, notes };
     },
     laneRecord: realLaneRecord(repo, env),
     turn: turnApi,
@@ -861,9 +1123,65 @@ function realDeps(repo, env) {
  * la base común con la base, cada archivo tocado con su contenido de ahora (o que ya no está), las suites y el Node. Un
  * commit del mismo contenido no la cambia; traer la base, tocar un archivo o cambiar la lista de suites, sí.
  */
+/** El archivo de estado del camino corto de este clon, en la carpeta de estado (`.json` el del rojo, `.green.json` la verde). */
+function laneStateFile(repo, ext) {
+  const crypto = require('crypto');
+  return path.join(stateDirOf(), 'test-changed-lane', `${crypto.createHash('sha256').update(path.resolve(repo)).digest('hex').slice(0, 24)}${ext}`);
+}
+
+/**
+ * Lo último guardado de este clon (T-1795): `since()` dice qué cambió desde lo último empujado o desde la última verde
+ * anotada, contra el árbol del disco de ahora; `markGreen()` anota ese mismo árbol, el de antes de correr, con la rama.
+ * El árbol se toma una vez por ejecución: lo que se anota es lo que se probó, aunque las pruebas escriban algo.
+ */
+function realSavedPoint(repo, env, tmpRoot, file = laneStateFile(repo, '.green.json')) {
+  let snap = null;
+  const tree = () => snap || (snap = worktreeTree({ repo, env: cleanEnv(env), tmpDir: tmpRoot }));
+  // lo anotado: null si no hay; un archivo que no se lee o no es JSON se dice, no se toma por «nada anotado»
+  const leer = () => {
+    let texto;
+    try { texto = fs.readFileSync(file, 'utf8'); } catch (e) { if (e && e.code === 'ENOENT') return { rec: null }; return { error: `no pude leer lo anotado (${(e && e.code) || e})` }; }
+    try { const rec = JSON.parse(texto); return rec && typeof rec === 'object' ? { rec } : { error: 'lo anotado está roto' }; } catch (_) { return { error: 'lo anotado está roto (no es JSON)' }; }
+  };
+  return {
+    since: () => {
+      const t = tree();
+      if (t.error) return { error: t.error };
+      const l = leer();
+      if (l.error) return { error: l.error };
+      return sinceSaved({ repo, env: cleanEnv(env), tree: t.tree, green: l.rec });
+    },
+    // `conservarPendientes`: con el tope, la suite de un rojo pendiente pudo quedar afuera; lo pendiente sigue
+    markGreen: ({ conservarPendientes = false } = {}) => {
+      const t = tree();
+      if (t.error) throw new Error(t.error);
+      const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], cleanEnv(env));
+      const branch = s.status === 0 ? lineas(s.stdout)[0] : null;
+      if (!branch) { try { fs.unlinkSync(file); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; } return; }
+      const l = conservarPendientes ? leer() : { rec: null };
+      const previos = l.rec && l.rec.branch === branch && Array.isArray(l.rec.pendientes) ? l.rec.pendientes : [];
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ tree: t.tree, branch, at: Date.now(), ...(previos.length ? { pendientes: previos } : {}) }));
+    },
+    // lo que dio rojo queda pendiente hasta la próxima verde, sumado a lo anotado de la misma rama
+    markRed: (files) => {
+      const s = git(repo, ['symbolic-ref', '--short', '-q', 'HEAD'], cleanEnv(env));
+      const branch = s.status === 0 ? lineas(s.stdout)[0] : null;
+      if (!branch) return;
+      // lo anotado roto se reemplaza por este rojo solo (sin árbol: la próxima prueba desde lo empujado más esto)
+      const antes = leer().rec || null;
+      const misma = antes && typeof antes === 'object' && antes.branch === branch;
+      const previos = misma && Array.isArray(antes.pendientes) ? antes.pendientes : [];
+      const rec = { ...(misma ? antes : {}), branch, pendientes: [...new Set(previos.concat(files))] };
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(rec));
+    },
+  };
+}
+
 function realLaneRecord(repo, env) {
   const crypto = require('crypto');
-  const file = path.join(stateDirOf(), 'test-changed-lane', `${crypto.createHash('sha256').update(path.resolve(repo)).digest('hex').slice(0, 24)}.json`);
+  const file = laneStateFile(repo, '.json');
   return {
     fingerprint: ({ files, base, suites }) => {
       const mb = git(repo, ['merge-base', base, 'HEAD'], cleanEnv(env));
@@ -921,5 +1239,6 @@ if (require.main === module) {
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, laneSuites, laneCovers, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice,
+  knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice, realDeps,
+  worktreeTree, sinceSaved, laneCap, LANE_MAX_SUITES, realSavedPoint,
 };

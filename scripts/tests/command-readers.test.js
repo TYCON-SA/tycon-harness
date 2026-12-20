@@ -69,7 +69,7 @@ test('CommandReaders_SinElLectorDeAz_LosFrenosDePedidosFrenan: el freno dice que
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'command-readers-sin-az-'));
   dirs.push(d);
   // el arnés sin el conector de Azure DevOps: el núcleo y el lector de gh
-  for (const rel of ['scripts/lib', 'scripts/setup', 'integrations/github']) fs.cpSync(path.join(ROOT, rel), path.join(d, rel), { recursive: true });
+  for (const rel of ['scripts/lib', 'scripts/setup', 'integrations/github', 'skills/tycon-pipeline/scripts/lib']) fs.cpSync(path.join(ROOT, rel), path.join(d, rel), { recursive: true });
   fs.mkdirSync(path.join(d, 'scripts', 'hooks'), { recursive: true });
   for (const h of ['pr-auto-complete-guard.js', 'pr-one-per-repo-guard.js', 'retro-pending.js']) fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', h), path.join(d, 'scripts', 'hooks', h));
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'command-readers-casa-'));

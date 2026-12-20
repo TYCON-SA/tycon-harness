@@ -6,6 +6,7 @@
       "paths": [
         "scripts/lib/signatures.js",
         "scripts/lib/owner-window.js",
+        "scripts/lib/owner-window-rules.js",
         "scripts/lib/delegated-signing.js",
         "scripts/lib/who-signs.js",
         "scripts/lib/signature-sources.js",
@@ -132,7 +133,17 @@
         "skills/tycon-pipeline/scripts/lib/pipeline-*.js",
         "skills/tycon-pipeline/scripts/lib/bash-gate-*.js",
         "skills/tycon-pipeline/scripts/lib/shared-clone-rule.js",
-        "skills/tycon-pipeline/scripts/lib/frontmatter-list.js"
+        "skills/tycon-pipeline/scripts/lib/frontmatter-list.js",
+        "skills/tycon-pipeline/scripts/lib/path-resolver.js",
+        "skills/tycon-pipeline/scripts/lib/path-shape.js"
+      ]
+    },
+    {
+      "why": "de quién es un camino corto cuando la sesión cambia de número: la clave del trabajo, la toma del carril y la cadena de retomadas. Los carga marker.js y deciden qué carril (y qué firma) hereda una sesión",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/work-id.js",
+        "skills/tycon-pipeline/scripts/lib/adhoc-take.js",
+        "scripts/lib/resumed-sessions.js"
       ]
     },
     {
@@ -310,6 +321,13 @@
       ]
     },
     {
+      "why": "el juicio del riesgo por el contenido del cambio: hoy en sombra, y el día que el dueño lo pase a decidir cambia qué cambio pide revisores y plan con persona; lo carga pipeline-risk.js",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/risk-by-content.js",
+        "skills/tycon-pipeline/scripts/risk-judge.workflow.js"
+      ]
+    },
+    {
       "why": "lo que decide si el dueño se entera",
       "paths": [
         "scripts/lib/notify.js",
@@ -351,6 +369,7 @@
   "requires_sensitive": [
     "signatures.js",
     "owner-window.js",
+    "owner-window-rules.js",
     "delegated-signing.js",
     "approvals.js",
     "notify.js"

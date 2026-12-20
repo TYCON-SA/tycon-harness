@@ -23,7 +23,41 @@ const { nativePath, nativeEvent } = require(path.join(__dirname, '..', 'lib', 'p
 const gate = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
 const dispatch = require(path.join(__dirname, '..', 'dispatch.js'));
 
+const { slashPath, nativeRecord } = require(path.join(__dirname, '..', 'lib', 'path-shape.js'));
+
 const NATIVE = 'C:\\lab\\fixture\\src\\Foo.cs';
+
+// Mutación: que `slashPath` sólo cambie las barras (la forma de Git Bash sale sin su unidad).
+test('slashPath: la ruta nativa escrita con barras comunes, para mirarla con una expresión o mostrarla @story-10.25 @ac-27', () => {
+  for (const p of [NATIVE, 'C:/lab/fixture/src/Foo.cs', '/c/lab/fixture/src/Foo.cs']) assert.strictEqual(slashPath(p, 'win32'), 'C:/lab/fixture/src/Foo.cs', p);
+  assert.strictEqual(slashPath('src\\a\\b.js', 'win32'), 'src/a/b.js', 'una relativa');
+  // fuera de Windows la barra invertida se cambia igual (una ruta de Windows guardada en un registro), y /c/lab no se toca
+  assert.strictEqual(slashPath('src\\a\\b.js', 'linux'), 'src/a/b.js');
+  assert.strictEqual(slashPath('/c/lab/x', 'darwin'), '/c/lab/x');
+  for (const v of ['', null, undefined]) assert.strictEqual(slashPath(v, 'win32'), '', 'sin ruta, un texto vacío');
+});
+
+// Mutación: sacar una clave de la lista, o volver nativa una relativa (le cambia las barras y deja de ser la que se guardó).
+test('nativeRecord: las rutas absolutas de un registro guardado, en una copia @story-10.25 @ac-27', () => {
+  const R = '/c/lab/repo';
+  const N = 'C:\\lab\\repo';
+  const saved = {
+    repoPath: R, storyPath: `${R}/specs/story-1.md`, runDir: `${R}/.advisors/x`, repo: 'frontend', cwd: R,
+    allowedFiles: [`${R}/a.js`, 'src/b.js'], files: [`${R}/a.js`], rutas: [`${R}/a.js`], filesTouched: [`${R}/a.js`],
+    fileEvents: [{ path: `${R}/a.js`, at: 1 }], prepareCommitHuellas: [{ repo: R, huella: 'h' }], bases: { [R]: 'abc' },
+    mockup: { file: `${R}/m.png` }, capture: { file: `${R}/c.png` }, riesgoAlto: { archivo: `${R}/r.js` }, note: 'texto con /c/lab', branch: '/c/rama',
+  };
+  const copy = JSON.parse(JSON.stringify(saved));
+  assert.deepStrictEqual(nativeRecord(saved, 'win32'), {
+    repoPath: N, storyPath: `${N}\\specs\\story-1.md`, runDir: `${N}\\.advisors\\x`, repo: 'frontend', cwd: N,
+    allowedFiles: [`${N}\\a.js`, 'src/b.js'], files: [`${N}\\a.js`], rutas: [`${N}\\a.js`], filesTouched: [`${N}\\a.js`],
+    fileEvents: [{ path: `${N}\\a.js`, at: 1 }], prepareCommitHuellas: [{ repo: N, huella: 'h' }], bases: { [N]: 'abc' },
+    mockup: { file: `${N}\\m.png` }, capture: { file: `${N}\\c.png` }, riesgoAlto: { archivo: `${N}\\r.js` }, note: 'texto con /c/lab', branch: '/c/rama',
+  });
+  assert.deepStrictEqual(saved, copy, 'lo que llegó no se modifica');
+  assert.strictEqual(nativeRecord(saved, 'linux'), saved, 'fuera de Windows es el mismo objeto');
+  for (const v of [null, undefined, 'texto', 3, [], {}]) assert.deepStrictEqual(nativeRecord(v, 'win32'), v);
+});
 
 // Mutación: devolver `p` sin tocar en Windows.
 test('nativePath: las tres formas de Windows dan la misma ruta', () => {
@@ -152,10 +186,10 @@ test('el aviso de colisión entre sesiones reconoce el mismo archivo aunque est�
   assert.strictEqual(collision.samePath('/c/lab/fixture/src/Foo.cs', NATIVE, 'win32'), true);
   assert.strictEqual(collision.samePath('c:\\LAB\\fixture\\src\\foo.cs', NATIVE, 'win32'), true, 'en Windows las mayúsculas no distinguen un archivo de otro');
   assert.strictEqual(collision.samePath('C:\\lab\\fixture\\src\\Bar.cs', NATIVE, 'win32'), false, 'otro archivo no es el mismo');
-  // fuera de Windows, la comparación de siempre: texto contra texto
+  // fuera de Windows no hay formas que traducir: la comparación de rutas del arnés (path-resolver.js), que resuelve los `..`
   assert.strictEqual(collision.samePath('/lab/fixture/src/Foo.cs', '/lab/fixture/src/Foo.cs', 'linux'), true);
   assert.strictEqual(collision.samePath('/lab/fixture/src/foo.cs', '/lab/fixture/src/Foo.cs', 'linux'), false);
-  assert.strictEqual(collision.samePath('/lab/fixture/src/../src/Foo.cs', '/lab/fixture/src/Foo.cs', 'darwin'), false, 'fuera de Windows no se normaliza nada');
+  assert.strictEqual(collision.samePath('/lab/fixture/src/../src/Foo.cs', '/lab/fixture/src/Foo.cs', 'darwin'), true, 'es el mismo archivo, escrito con un rodeo');
 });
 
 // Mutación: volver al `require('./lib/path-shape.js')` sin respaldo en on-bash-write-gate.js.
@@ -175,6 +209,12 @@ test('sin la lib de rutas el portón de la terminal sigue cargando (y resuelve c
     const r = spawnSync(process.execPath, ['-e', `const g = require(${gate}); process.stdout.write(g.resolveTarget('src/a.cs', ${JSON.stringify(dir)}));`], { encoding: 'utf8', env });
     assert.strictEqual(r.status, 0, `el portón carga sin la lib: ${r.stderr}`);
     assert.strictEqual(r.stdout, path.resolve(dir, 'src/a.cs'));
+    // y cada freno y biblioteca que toma la función de forma carga igual: uno que se cae al cargar no frena
+    // 🔴 Falla con: pedirle la función a path-shape.js en lugar de a path-resolver.js, que tiene el respaldo
+    const guiones = path.join(dir, 'skills', 'tycon-pipeline', 'scripts');
+    const sinRespaldo = [guiones, path.join(guiones, 'lib')].flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.js'))
+      .filter((f) => fs.readFileSync(path.join(d, f), 'utf8').split('\n').some((l) => /^(const|let|var)\b.*require\([^)]*path-shape\.js'\)/.test(l))));
+    assert.deepStrictEqual(sinRespaldo, [], 'nadie pide path-shape.js sin respaldo');
     // un heredoc a un intérprete sigue contando como programa: lo que escribe es un destino
     const cmd = "python3 - <<'EOF'\nopen('src/a.cs','w').write('x')\nEOF";
     const h = spawnSync(process.execPath, ['-e', `const g = require(${gate}); process.stdout.write(JSON.stringify(g.extractWriteTargets(${JSON.stringify(cmd)})));`], { encoding: 'utf8', env });

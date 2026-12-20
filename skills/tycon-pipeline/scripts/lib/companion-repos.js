@@ -107,8 +107,8 @@ function companionRoots(repo, storyPath, opts) {
   return out;
 }
 
-// en Windows y en Mac el disco no distingue mayúsculas: `front/x` nombra al hermano `Front`
-const sinMayusculas = (s) => (process.platform === 'win32' || process.platform === 'darwin' ? String(s).toLowerCase() : String(s));
+// el nombre de una carpeta como lo compara el disco (en Windows y en Mac sin mayúsculas): `front/x` nombra al hermano `Front`
+const sinMayusculas = (s) => R.pathKey(String(s));
 
 /**
  * Los hermanos que la historia toca, de `roots`: un `Set` de rutas reales, o null si no hay con qué elegir (la historia
@@ -139,11 +139,11 @@ function hermanosDeLaStory(repo, storyPath, roots) {
       if (nombre) out.add(nombre);
       continue;
     }
-    const d = String(decl).replace(/\\/g, '/').replace(/^(\.\.?\/)+/, '');
+    const d = R.slashPath(String(decl)).replace(/^(\.\.?\/)+/, '');
     const primero = sinMayusculas(d.split('/')[0]);
     if (porNombre.has(primero)) out.add(porNombre.get(primero));
     // `../<carpeta>/<hermano declarado como subcarpeta>/x`: adentro de la raíz del hermano o de su carpeta declarada
-    const abs = path.resolve(repo, String(decl).replace(/\\/g, '/'));
+    const abs = path.resolve(repo, R.slashPath(String(decl)));
     for (const c of roots) {
       const decl0 = DECLARADO.get(real(c));
       if (adentro(abs, c) || (decl0 && adentro(abs, decl0))) out.add(real(c));
@@ -332,6 +332,13 @@ function enLaMismaRama(declarado, rama, numero) {
     mismoNombre = null;
   }
   if (mismoNombre) return rama === 'main' ? elegir(mismoNombre.ruta) : alDiaOVieja(mismoNombre, worktrees, nombre, elegir, null);
+  // la copia donde editó la corrida de esta sesión va antes que el número: con varias copias que nombran la historia
+  // (una por tanda, cada una con su corrida) el número no elige, y la suya puede estar en una rama que no la nombra
+  const deLaSesion = rama ? copiaDeLaSesion(worktrees, raiz, numero, rama) : null;
+  if (deLaSesion) {
+    return alDiaOVieja(deLaSesion, worktrees, nombre, elegir,
+      (wt) => `${nombre} se lee del worktree ${wt} (rama ${deLaSesion.rama}): es donde editó la corrida de esta sesión`);
+  }
   // un número con el prefijo de su producto (`BCRA-1.1`) cuya rama nombra sólo el número (`feature/1-1-…`): si ninguna lo
   // nombra entero, se busca sin el prefijo, con la misma regla de un único candidato
   let candidatos = worktrees.filter((w) => ramaNombraLaStory(w.rama, numero));
@@ -363,6 +370,44 @@ function enLaMismaRama(declarado, rama, numero) {
     avisar(`${nombre} se lee del checkout principal ${declarado}, que está en la rama ${propio.rama} (la story está en ${rama}): si el código de la story está en otro worktree, que su rama nombre la story`);
   }
   return declarado;
+}
+
+/**
+ * El worktree de `worktrees` donde editó la corrida de esta sesión, o null. Vale sólo con el marcador de esta sesión, de
+ * la historia `numero` y de la corrida por la que se pregunta: su repo está en `rama`, la de la corrida. Si se pregunta
+ * por la corrida de otra sesión (otra copia, otra rama) o por otro producto, el marcador no elige. Y sólo si sus archivos
+ * tocados (`fileEvents` y `filesTouched`) caen en UNA copia con rama que no es el checkout principal (`raiz`). Con dos
+ * o más copias, o con ninguna, se sigue eligiendo por la rama. Es lo que ata una copia a esta corrida cuando el número
+ * no alcanza: el congelado del pase, la matriz y el portón eligen la misma.
+ */
+function copiaDeLaSesion(worktrees, raiz, numero, rama) {
+  // `main` no es la rama de ninguna corrida: dos sesiones con la historia en el clon compartido la tienen las dos
+  if (!numero || !rama || rama === 'main') return null;
+  let m = null;
+  try {
+    const sid = require('./session-id.js').sessionIdFileKey();
+    m = sid === '_nosession' ? null : require('./repo-attrib.js').readMarkerFile(sid);
+  } catch (_) { return null; }
+  if (!m || typeof m.repoPath !== 'string' || !m.repoPath) return null;
+  const suya = typeof m.storyPath === 'string' && m.storyPath ? numeroDeLaStory(path.resolve(m.repoPath, m.storyPath)) : null;
+  if (![String(m.storyId), suya].includes(String(numero))) return null;
+  const deLaHistoria = typeof m.storyPath === 'string' && m.storyPath ? path.dirname(path.resolve(m.repoPath, m.storyPath)) : null;
+  if (![m.repoPath, deLaHistoria].some((d) => d && esDir(d) && ramaDe(d) === rama)) return null;
+  const tocadas = new Set([
+    ...(Array.isArray(m.fileEvents) ? m.fileEvents.map((e) => e && e.path) : []),
+    ...(Array.isArray(m.filesTouched) ? m.filesTouched : []),
+  ].filter((p) => typeof p === 'string' && p).map((p) => real(path.resolve(m.repoPath, p))));
+  const copias = worktrees.map((w) => ({ w, dir: real(w.ruta) })).filter((x) => x.dir !== raiz);
+  const donde = new Set();
+  for (const p of tocadas) {
+    // la copia más honda que la contiene: una copia puede vivir adentro de la carpeta de otra
+    let mejor = null;
+    for (const x of copias) if (R.isInside(p, x.dir) && (!mejor || x.dir.length > mejor.dir.length)) mejor = x;
+    if (mejor) donde.add(mejor);
+  }
+  // una copia con la cabeza suelta no es la de una corrida: no se elige
+  const unica = donde.size === 1 ? [...donde][0].w : null;
+  return unica && unica.rama ? unica : null;
 }
 
 /**
@@ -607,7 +652,7 @@ function groupByRepo(files, repo) {
  * no está en ningún lado sigue siendo del repo (el cruce de cobertura la lista como «declarada que no existe»).
  */
 function resolveDeclared(decl, repo, companions) {
-  const d = String(decl || '').replace(/\\/g, '/').replace(/^\.\//, '').trim();
+  const d = R.slashPath(String(decl || '')).replace(/^\.\//, '').trim();
   if (!d) return { where: null, root: null, rel: d };
   // Del repo sólo si cae ADENTRO: `path.join(repo, '../Front/x')` sale del repo y encuentra el archivo del hermano;
   // sin esta guarda, `../<hermano>/ruta` —una forma que se promete en el contrato— se tomaría como del repo.
@@ -770,7 +815,7 @@ function declaredFor(storyRepo, storyPath, targetRepo) {
       const raiz = resolveRepoRef(prefijada.ref, storyRepo, companions).root;
       const rr = raiz ? real(raiz) : null;
       const deObjetivo = rr && (rr === objetivo || (comunObjetivo && comunDe(rr) === comunObjetivo));
-      r = { where: rr === propio ? 'repo' : 'companion', root: deObjetivo ? objetivo : rr, rel: prefijada.rest.replace(/\\/g, '/').replace(/^\.\//, '') };
+      r = { where: rr === propio ? 'repo' : 'companion', root: deObjetivo ? objetivo : rr, rel: R.slashPath(prefijada.rest).replace(/^\.\//, '') };
     } else {
       r = resolveDeclared(d, storyRepo, companions);
       if (r.where === null) r = porCarpeta(r.rel, storyRepo, companions);

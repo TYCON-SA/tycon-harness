@@ -241,6 +241,8 @@ const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-froz
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
+const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
+  throw Object.assign(new Error('bash-gate-unread-forms.js rota'), { code: 'MODULE_NOT_FOUND' }); });
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -301,6 +303,12 @@ function handle(event, opts = {}) {
 }
 
 function decidir(event, opts = {}) {
+  const r = decidirPorLasReglas(event, opts);
+  if ((r && r.block) || !deConsola(event) || !event?.tool_input?.command) return r;
+  return noSe(event, opts, logHookError) || r;
+}
+
+function decidirPorLasReglas(event, opts = {}) {
   const r = handleConComentarios(event, opts);
   if (r && r.block) return r;
   const original = event?.tool_input?.command;
@@ -848,7 +856,8 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (sinCarrilFirmado === null) {
       try {
         const sid = resolveSessionId(event?.session_id);
-        const a = io.readAdhoc(stateDir, sid);
+        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
+        const a = io.readAdhoc(stateDir, sid, { tomar: true });
         sinCarrilFirmado = !(a && a.reason && io.adhocFirmado(stateDir, sid, a));
       } catch (e) { logHookError(e); sinCarrilFirmado = true; }
     }
@@ -1010,7 +1019,7 @@ function handleCarrilEHistoria(event, opts = {}) {
     let conLista = false;
     // sin carril, todo destino va al portón: en el repo del arnés frena una ruta de riesgo alto, sea código o no (T-1205)
     try {
-      const a = io.readAdhoc(stateDir, sessionId);
+      const a = io.readAdhoc(stateDir, sessionId, { tomar: true });
       delegado = !!(a && (a.via === 'delegacion' || Array.isArray(a.allowedFiles)));
       conLista = !!(a && Array.isArray(a.allowedFiles));
     } catch (e) { logHookError(e); }
@@ -1249,7 +1258,7 @@ function leeCuentas(event) {
   return event?.tool_name === 'Bash' && !require('./lib/story-skill-gate-io.js').isCodexEvent(event);
 }
 
-module.exports = { handle, programasPorEntrada, sinComentarioAlFinal, sinCierre, blancoPorRedireccion, splitSegments, SHELL_CON_C, BORRA_O_MUEVE, guionesEnArchivo, carpetasQueBorraOMueve, borraEjecucionAbierta, corredoresDeLaOrganizacion, anotarBorradosDeLaStory, resolveTarget, cwdDelComando, destinosResueltos, extractWriteTargets, destinosArmados, destinosBorrados, stripNonCommandText, leadingCd, heredocs, heredocBodies, inlineStoryText, nameSuggestsStory, renameOrCopyOfExistingStory, PIPELINE_LISTA, frenaLaRed, quitarCuerposDeHeredoc, vaAUnShell, comandosAnidados, comandosPorOtroPrograma };
+module.exports = { handle, mencionaZona, programasPorEntrada, sinComentarioAlFinal, sinCierre, blancoPorRedireccion, splitSegments, SHELL_CON_C, BORRA_O_MUEVE, guionesEnArchivo, carpetasQueBorraOMueve, borraEjecucionAbierta, corredoresDeLaOrganizacion, anotarBorradosDeLaStory, resolveTarget, cwdDelComando, destinosResueltos, extractWriteTargets, destinosArmados, destinosBorrados, stripNonCommandText, leadingCd, heredocs, heredocBodies, inlineStoryText, nameSuggestsStory, renameOrCopyOfExistingStory, PIPELINE_LISTA, frenaLaRed, quitarCuerposDeHeredoc, vaAUnShell, comandosAnidados, comandosPorOtroPrograma };
 
 if (require.main === module) {
   const cruda = leerEntrada();
@@ -1269,20 +1278,11 @@ if (require.main === module) {
   }
   yaDecidio = true;
   paso('armando los avisos para la persona');
-  // Lo que se le muestra a la persona (el plan, el crítico, los criterios, la oferta de la prueba con navegador), en un aviso
-  const avisos = [];
-  // el código deprecado que se escribe por la terminal con `deprecated.edit: warn`
-  if (r && r.aviso) avisos.push({ systemMessage: r.aviso, anotar() {} });
-  if (sinMirar) avisos.push({ systemMessage: sinMirar, anotar() {} });
-  const pedido = {
-    command: event && event.tool_input && event.tool_input.command,
-    sessionId: resolveSessionId(event && event.session_id), stateDir: require('./lib/story-gate-io.js').DEFAULT_STATE_DIR,
-  };
-  try { const pd = require('./lib/plan-display.js').planParaMostrar(pedido); if (pd) avisos.push(pd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el plan para mostrarlo (${e.message})\n`); }
-  try { const cd = require('./lib/critical-display.js').paraMostrar(pedido); if (cd) avisos.push(cd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el crítico para mostrarlo (${e.message})\n`); }
-  try { const mc = require('./lib/manual-checks.js').paraMostrar(pedido); if (mc) avisos.push(mc); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar los criterios para mostrarlos (${e.message})\n`); }
-  try { const wd = require('./lib/waiver-display.js').paraMostrar(pedido); if (wd) avisos.push(wd); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude armar el criterio para mostrarlo (${e.message})\n`); }
-  try { const of = require('./lib/browser-test.js').offerToShow(pedido); if (of) avisos.push(of); } catch (e) { logHookError(e); process.stderr.write(`⚠️  no pude decidir si va la oferta de la prueba con navegador (${e.message})\n`); }
+  let avisos = [];
+  try { avisos = require('./lib/bash-gate-notices.js').avisosParaLaPersona(r, sinMirar, event, logHookError); } catch (e) {
+    logHookError(e); process.stderr.write(`⚠️  no pude armar los avisos para mostrarlos (${e.message})\n`);
+    avisos = [r && r.aviso, sinMirar].filter(Boolean).map((m) => ({ systemMessage: m, anotar() {} }));
+  }
   if (avisos.length) {
     process.stdout.write(JSON.stringify({ systemMessage: avisos.map((a) => a.systemMessage).join('\n\n') }));
     for (const a of avisos) { try { a.anotar(); } catch (e) { logHookError(e); } }

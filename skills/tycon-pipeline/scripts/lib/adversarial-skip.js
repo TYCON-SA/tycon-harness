@@ -26,6 +26,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { stateDir } = require('./state-dir.js');
+const { samePath } = require('./path-resolver.js');
 
 const FILE = 'adversarial-skips.jsonl';
 const MOSTRADA = 'adversarial-skip-shown';
@@ -48,9 +49,7 @@ const registro = (casa) => path.join(stateDir(casa), 'gates.log');
 
 /** ¿`HOME` apunta a otra casa que la de la cuenta? Con eso no se anota ni se firma nada: no sería la misma casa. */
 function casaDistinta(casa) {
-  const a = path.resolve(os.homedir());
-  const b = path.resolve(casa);
-  return process.platform === 'win32' ? a.toLowerCase() !== b.toLowerCase() : a !== b;
+  return !samePath(path.resolve(os.homedir()), path.resolve(casa));
 }
 
 // las vías en que la firma la dio una persona. El click o el «aprobado» se saben recién después de firmar, y la huella va en

@@ -28,6 +28,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { nativeRecord } = require('./path-resolver.js');
 
 const TAG = '[stash-guard]';
 const ESCAPE = /(^|[;&|]\s*)TYCON_STASH_GUARD_OK=1\s/;
@@ -114,7 +115,7 @@ function leerStash(st) {
 }
 
 function marcador(stateDir, sid, avisar) {
-  try { return JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`), 'utf8')); } catch (e) {
+  try { return nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`), 'utf8'))); } catch (e) {
     if (e.code !== 'ENOENT') avisar(`no pude leer el marcador de la sesión ${corto(sid)} (${e.code || e.message}): lo suyo no cuenta como propio`);
     return null;
   }

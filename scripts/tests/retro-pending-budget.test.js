@@ -76,6 +76,7 @@ function laboratorio(bin) {
   const gancho = path.join(arnes, 'scripts', 'hooks', 'retro-pending.js');
   fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', 'retro-pending.js'), gancho);
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(arnes, 'scripts', 'lib'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib'), path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib'), { recursive: true });   // la regla de rutas
   // la consulta del pedido va por la capa de plataforma, que lee sus conectores de integrations/
   fs.cpSync(path.join(ROOT, 'integrations'), path.join(arnes, 'integrations'), { recursive: true });
   const ledger = path.join(estado, 'retro-pending.jsonl');

@@ -74,6 +74,12 @@
  * 🔴 Una suite AUSENTE es una falla, no un salteo: «no pude mirar» y «miré y está bien» no se
  *    escriben igual. 🔴 Una suite cuya RAÍZ no existe sale «NO MEDIDA» con su motivo (la raíz y de qué
  *    regla salió) en `unmeasured_suites`, y cuenta además como ausente: nunca verde, nunca salteada.
+ *    🔴 Una suite de node que sale 0 sin ejecutar ninguna prueba (su resumen de node:test dice que todas se saltearon:
+ *    le falta una herramienta, como pwsh, o no es su plataforma) tampoco es verde: sale «NO MEDIDA» con el motivo que da
+ *    la prueba, va a `unmeasured_suites` y cuenta como ausente (`nadaEjecutado`). La de bash no deja un resumen que se lea.
+ *    Si lo había avisado —declara lo que necesita (`requiere` no vacío) o está en `sin_ejecutar` de su plataforma en
+ *    scripts/tests/skips-baseline.json—, sale «SIN EJECUTAR» en `not_run_suites`: nombrada con su motivo, nunca verde, y
+ *    no frena (la misma regla que la CI con las portables).
  *    🔴 El exit es el acumulado, no el del último comando. 🔴 Sin suites.json legible
  *    no se escribe un resumen que se pueda leer como verde. 🔴 El resumen va en el ORDEN DE LA LISTA,
  *    no en el de llegada. 🔴 Cortado a mitad: se matan los grupos de proceso de las suites (no quedan
@@ -116,14 +122,29 @@ const PIEZA_CENTRAL_MIN = 40;
  * corridas de `node --test` (con ella el medidor no escribe su reporte) ni una carpeta de V8 de afuera (cada suite mide
  * en la suya).
  */
-// Las variables con que test-gate.sh describe ESTA corrida (la clave de la copia sellada, las marcas del hermano y de la
-// corrida cruzada): una suite que corre su propio portón de juguete las tomaría como suyas. TYCON_TEST_GATE es la marca
-// con que run-check anota la procedencia del check `tests`: heredada, la suite del freno de cierre cambiaría de conducta
-// (roja dentro del portón, verde sola; casos: tests/run-suites-json.test.js T15b). TYCON_GATE_ALL_SUITES es una orden a
-// este corredor (correr todo): heredada, una suite que corre su propio portón de juguete dejaría de acotar y daría rojo.
-const DEL_PORTON = ['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO',
-  'TYCON_TEST_GATE_CROSS_REPO', 'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS',
-  'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN'];
+// La pieza común con que los corredores aíslan cada suite de la máquina (scripts/lib/lab-home.js del arnés de al lado):
+// la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja. Una
+// copia suelta de este archivo no la encuentra: entonces ninguna suite corre (cada una sale «no medida», con el motivo),
+// porque sin su carpeta propia una suite escribiría en la carpeta temporal de la máquina.
+let LAB = null;
+let LAB_FALTA = null;
+try { LAB = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')); } catch (e) {
+  LAB_FALTA = `no encontré scripts/lib/lab-home.js al lado de este corredor (${e.code || e.message}): es la pieza que le da a cada suite su carpeta temporal propia`;
+}
+// Las marcas de la sesión y de la corrida (la clave de la copia sellada, la marca de run-check, «correr todas»): una
+// suite que corre su propio portón de juguete las tomaría como suyas (casos: tests/run-suites-json.test.js T15 y T15b).
+// Sin la pieza común, las de la corrida, para que el informe del ambiente y `launch` sigan andando en una copia suelta.
+const DEL_PORTON = LAB ? LAB.MARCAS_DE_LA_SESION.filter((m) => m.de === 'corrida').map((m) => m.nombre)
+  : ['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
+    'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN'];
+const sinMarcas = (env) => {
+  if (LAB) return LAB.sinMarcasDeLaSesion(env);
+  const out = { ...env };
+  for (const k of DEL_PORTON) delete out[k];
+  return out;
+};
+// Las marcas que una suite no recibe y estaban en `env`: las del informe del ambiente.
+const marcasQuitadas = (env) => Object.keys(env).filter((k) => !(k in sinMarcas({ [k]: '' })));
 
 // Las variables que git les pasa a sus ganchos: le llegan al portón si lo lanza un gancho o si quien lo corre las exportó,
 // y con ellas heredadas los git de una suite sobre su repo de juguete caerían sobre el repo de verdad (commits y empujes
@@ -134,8 +155,7 @@ try { GIT_DEL_PADRE = require(path.join(__dirname, '..', '..', '..', '..', 'scri
 
 function launch(p, covDir, env0) {
   const ej = p.ruta.endsWith('.js') ? process.execPath : 'bash';
-  const env = { ...env0 };
-  for (const k of DEL_PORTON) delete env[k];
+  const env = sinMarcas(env0);
   for (const k of GIT_DEL_PADRE) delete env[k];
   // un corredor que una suite lance sobre su repo de juguete no anota en el registro de tiempos de la máquina
   env.TYCON_SUITE_TIMES = 'off';
@@ -162,7 +182,7 @@ function gateEnvironment(env, runCheck, workers) {
   const childEnv = launch({ ruta: 'x.js' }, null, env)[2];
   const marks = {};
   for (const k of GATE_MARKS) if (k in childEnv) marks[k] = String(childEnv[k]);
-  const removed = DEL_PORTON.filter((k) => k in env);
+  const removed = marcasQuitadas(env).sort();
   const otherNames = Object.keys(childEnv).filter((k) => k.startsWith('TYCON_') && !GATE_MARKS.includes(k)).sort();
   return { run_check: runCheck, workers, marks, removed, other_names: otherNames };
 }
@@ -206,6 +226,52 @@ function failedCases(salida) {
     out.push([clip(head), ...ctx].join('\n'));
   }
   return out;
+}
+
+/**
+ * Una suite de node que salió 0 sin ejecutar ninguna prueba: su resumen de node:test («ℹ tests N», o «# tests N» en TAP)
+ * cuadra, no falló ninguna y todas las que tiene se saltearon (skipped + todo). Devuelve `{ tests, salteadas, motivo }`,
+ * con el motivo del primer salto que lo dice («﹣ <caso> (…) # <motivo>», «✔ <caso> (…) # <motivo>» si es pendiente, o
+ * «ok N - <caso> # SKIP <motivo>» en TAP), o
+ * null si ejecutó alguna, si no dejó resumen o si el resumen no cuadra (eso lo juzga su código de salida, como siempre).
+ * Vale la ÚLTIMA aparición de cada clave: el resumen de la suite va después del de cualquier proceso hijo. Es la misma
+ * lectura que hace la CI con las portables (`resumenNode` de scripts/tests/portable-suites.test.sh).
+ */
+function nadaEjecutado(salida) {
+  const txt = String(salida).replace(ANSI, '');
+  const ult = (k) => {
+    const m = [...txt.matchAll(new RegExp(`^\\s*(?:ℹ|#)\\s*${k}\\s+(\\d+)\\s*$`, 'gm'))];
+    return m.length ? Number(m[m.length - 1][1]) : null;
+  };
+  const tests = ult('tests');
+  const pass = ult('pass');
+  const fail = ult('fail');
+  const skipped = ult('skipped');
+  if (tests === null || pass === null || fail === null || skipped === null) return null;
+  const todo = ult('todo') || 0;
+  const cancelled = ult('cancelled') || 0;
+  const salteadas = skipped + todo;
+  if (pass + fail + skipped + todo + cancelled !== tests || fail || cancelled || salteadas === 0 || tests - salteadas !== 0) return null;
+  // el motivo va después de la duración («(0.4ms) # »): un «#» escrito en el nombre del caso no cuenta
+  const m = txt.split(/\r?\n/).map((l) => /^\s*(?:[﹣✔] .*?\([\d.]+m?s\)\s*#|ok \d+ .*?# (?:SKIP|TODO)\b)\s*(.*\S)\s*$/i.exec(l)).find(Boolean);
+  return { tests, salteadas, motivo: m ? clip(m[1]) : null };
+}
+
+const NADA_EJECUTADO = 'no ejecutó ninguna prueba';
+/** El motivo de una suite que no ejecutó ninguna prueba, como va al resumen y a la pantalla. */
+function motivoDeNada(n) {
+  return `${NADA_EJECUTADO}: ${n.tests === 1 ? 'su única prueba se salteó' : `sus ${n.tests} pruebas se saltearon`} (${n.motivo || 'sin motivo en su salida'})${n.declarada ? ` — ${n.declarada}` : ''}`;
+}
+
+/**
+ * Las rutas que la línea de base de las salteadas declara sin ejecutar en `plataforma` (`plataformas.<p>.sin_ejecutar`,
+ * rutas de `raiz: arnes`). Sin archivo, ilegible o con otra forma: ninguna (lo seguro: la suite sale «no medida»).
+ */
+function sinEjecutarDeclaradas(archivo, plataforma) {
+  try {
+    const l = JSON.parse(fs.readFileSync(archivo, 'utf8')).plataformas[plataforma].sin_ejecutar;
+    return new Set(Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []);
+  } catch { return new Set(); }
 }
 
 /** La salida recortada a `max` bytes: el principio y el final, con un aviso en el medio. */
@@ -634,7 +700,7 @@ function main(argv, env = process.env) {
       portable: Array.isArray(s.requiere) && s.requiere.length === 0, requiere: Array.isArray(s.requiere) ? s.requiere : [] };
   });
 
-  const resumen = { corridas: 0, verdes: 0, fallas: [], ausentes: [], suites: [], workers, nucleos: maquina.nucleos, carga: maquina.carga, esperas: { veces: 0, ms: 0 }, wall_ms: 0, deferred_suites: [], unmeasured_suites: [], skills_root: skillsRoot, ...(light ? { light: true } : {}),
+  const resumen = { corridas: 0, verdes: 0, fallas: [], ausentes: [], suites: [], workers, nucleos: maquina.nucleos, carga: maquina.carga, esperas: { veces: 0, ms: 0 }, wall_ms: 0, deferred_suites: [], unmeasured_suites: [], not_run_suites: [], skills_root: skillsRoot, ...(light ? { light: true } : {}),
     // la corrida de una sola suite (`--suite`): quien juzga el rojo sabe que ya se midió sola
     ...(suiteOnly ? { suite_only: suiteOnly } : {}),
     // la suite completa: ni acotada a lo tocado, ni liviana, ni una suite sola (el cierre de turno, on-stop-dod-gate.js)
@@ -1000,12 +1066,21 @@ function main(argv, env = process.env) {
     }
   } catch (_) { /* la carpeta temporal no se deja leer: queda lo viejo, no frena la corrida */ }
   const skillsAbs = path.resolve(skills);
+  // La carpeta del corredor en la carpeta temporal de la máquina: adentro van la carpeta propia de cada suite, la de
+  // los reportes de fondo y la de «sin la máquina». `{ dir }` o `{ problem }`; se crea una vez.
+  let tmpsProblem = null;
+  const tmpsRoot = () => {
+    if (tmpsDir) return { dir: tmpsDir };
+    if (tmpsProblem) return { problem: tmpsProblem };
+    try { tmpsDir = fs.mkdtempSync(path.join(os.tmpdir(), `suite-tmps-${process.pid}-`)); return { dir: tmpsDir }; } catch (e) {
+      tmpsProblem = `no pude crear su carpeta temporal: la del corredor no se crea en ${os.tmpdir()} (${e.code || e.message})`;
+      return { problem: tmpsProblem };
+    }
+  };
   const emptyHome = (p) => {
     const h = path.join(homesDir, `h${p.idx}`);
     const installed = installedSkillsIn(h);
     fs.mkdirSync(path.dirname(installed), { recursive: true });
-    if (!tmpsDir) tmpsDir = fs.mkdtempSync(path.join(os.tmpdir(), `suite-tmps-${process.pid}-`));
-    fs.mkdirSync(path.join(tmpsDir, `t${p.idx}`), { recursive: true });
     const agentSkills = path.dirname(skillsAbs);
     const tipo = process.platform === 'win32' ? 'junction' : 'dir';
     if (isDir(skillsAbs)) fs.symlinkSync(agentSkills, installed, tipo);
@@ -1026,17 +1101,18 @@ function main(argv, env = process.env) {
   // gancho global de la máquina (rechazar un merge sin mensaje propio) frenaba acá lo que en la CI pasa. Git la lee de
   // la HOME, pero también de estas variables. Tampoco las que mudan las casas de quien corre (`TYCON_HOME`, `CODEX_HOME`,
   // `CLAUDE_CONFIG_DIR`): con la HOME vacía, una suite que las lee saldría de ella y otra que no, no; la CI no las tiene.
+  // El reporte de paridad lo escribe un proceso de fondo del instalador (`nohup … &`), que puede terminar después que la
+  // suite: va a una carpeta del corredor fuera de la de la suite, y se borra con la del corredor al final.
   const isolatedEnv = (home, p) => {
     const e = { ...env };
     for (const k of Object.keys(e)) {
       if (k === 'GIT_CONFIG_GLOBAL' || k === 'XDG_CONFIG_HOME' || k === 'GIT_CONFIG_PARAMETERS' || /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(k)) delete e[k];
       if (k === 'TYCON_HOME' || k === 'CODEX_HOME' || k === 'CLAUDE_CONFIG_DIR') delete e[k];
     }
-    const tmp = path.join(tmpsDir, `t${p.idx}`);
     return Object.assign(e, {
-      HOME: home, USERPROFILE: home, TMPDIR: tmp, GIT_CONFIG_NOSYSTEM: '1',
+      HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1',
       TYCON_PROFILE: '0', TYCON_CHROME: '0', TYCON_GUIDES_DIR: path.resolve(repo), TYCON_SKILLS_DIR: skillsAbs,
-      TYCON_MAILBOX_JSON: path.join(home, 'no-hay-llave.json'), TYCON_PARITY_BENCH_DIR: path.join(tmp, 'parity-bench'),
+      TYCON_MAILBOX_JSON: path.join(home, 'no-hay-llave.json'), TYCON_PARITY_BENCH_DIR: path.join(tmpsDir, `parity-${p.idx}`),
       GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
     });
   };
@@ -1055,8 +1131,9 @@ function main(argv, env = process.env) {
   let machineless = null;
   const machinelessDir = () => {
     if (machineless) return machineless;
-    if (!tmpsDir) tmpsDir = fs.mkdtempSync(path.join(os.tmpdir(), `suite-tmps-${process.pid}-`));
-    machineless = path.join(tmpsDir, 'sin-maquina');
+    const r = tmpsRoot();
+    if (r.problem) throw new Error(r.problem);
+    machineless = path.join(r.dir, 'sin-maquina');
     fs.mkdirSync(path.join(machineless, 'repos'), { recursive: true });
     return machineless;
   };
@@ -1080,13 +1157,32 @@ function main(argv, env = process.env) {
   // el registro de tiempos de la máquina, una vez por corrida: de ahí sale el tope de cada suite (topeDeSuite)
   const historial = historialDeTiempos(env);
 
+  // Lo que dejan las suites en su carpeta temporal, contra la línea de base del repo (sólo baja).
+  // Las que en esta plataforma no ejecutan ninguna prueba a propósito (`sin_ejecutar` de la línea de base de las
+  // salteadas, la misma que lee la CI con las portables): una que sale sin ejecutar ninguna no frena (`sinEjecutarDeclaradas`)
+  const sinEjecutarAca = sinEjecutarDeclaradas(path.join(repo, 'scripts', 'tests', 'skips-baseline.json'), process.platform);
+  const baseQueda = LAB ? LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')) : { suites: {} };
+  const leftover = { red: [], in_baseline: [], leave_baseline: [], cut: [], not_removed: [], ...(baseQueda.problem ? { baseline_problem: baseQueda.problem } : {}) };
+  const sinCarpeta = [];
+
   const runOne = (p) => new Promise((resolve) => {
+    // Cada suite, con su carpeta temporal propia: sin ella no corre (con la de la máquina, lo que deja quedaría ahí).
+    let carpeta = LAB ? tmpsRoot() : { problem: LAB_FALTA };
+    if (!carpeta.problem) carpeta = LAB.carpetaDeSuite(carpeta.dir, `t${p.idx}`);
+    if (carpeta.problem) {
+      sinCarpeta.push({ suite: p.ruta, reason: carpeta.problem });
+      console.log(`NO MEDIDA ${p.name} — ${carpeta.problem}`);
+      resolve();
+      return;
+    }
+    const tmp = carpeta.dir;
     let home = null;
     if (p.portable) {
       // Sin su HOME vacía la suite corre igual, con la real, y lo dice: una falla al armarla no tumba la corrida.
       try { home = emptyHome(p); } catch (e) { console.log(`[suites.json] ${p.ruta}: no pude armarle la HOME vacía (${e.code || e.message}); corre con la real`); }
     }
-    const [ej, args, childEnv] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p, !!home));
+    const [ej, args, env1] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p, !!home));
+    const childEnv = LAB.entornoDeSuite(env1, tmp);
     const t0 = Date.now();
     // detached = grupo de proceso propio: al cortar se mata el grupo entero (la suite y sus hijos).
     const c = spawn(ej, args, { windowsHide: true, cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
@@ -1131,12 +1227,38 @@ function main(argv, env = process.env) {
       if (home) removeTree(home);   // lo que quede, lo vuelve a intentar removeHomes al final
       const ms = Date.now() - t0;
       // null = murió por señal: se cuenta como rojo; la que se cortó por su tope también, aunque saliera con otro código
-      const exit = vencida || status === null ? 124 : status;
+      let exit = vencida || status === null ? 124 : status;
       let salida = spawnError ? `${spawnError.message}\n` : Buffer.concat(chunks).toString('utf8');
       if (vencida) salida += `\n❌ cortada por tiempo: pasó su tope de ${duracion(tope.ms)} (${tope.por})\n`;
+      // Lo que dejó en su carpeta temporal: roja si deja algo que la línea de base no perdona. La cortada (por su tope o
+      // por el corte de la corrida) ya tiene su veredicto: lo que dejó se dice aparte y no se juzga.
+      const suite = p.entrada.ruta;
+      const j = LAB.juzgarLoQueQueda(tmp, suite, baseQueda.suites, { rm: (d) => { const e = removeTree(d); if (e) throw e; } });
+      if (j.noBorrada) {
+        leftover.not_removed.push({ suite, dir: tmp, reason: j.noBorrada });
+        console.log(`[suites.json] ⚠️  no pude borrar la carpeta temporal de ${suite} (${tmp}): ${j.noBorrada} — no cuenta como limpia; el resultado de la suite no cambia`);
+      }
+      if (vencida || interrupted) {
+        if (j.dejo) leftover.cut.push({ suite, entries: j.dejo });
+      } else if (j.rojo) {
+        leftover.red.push({ suite, entries: j.dejo, paths: j.rutas });
+        salida += LAB.casoDeLoQueDejo(j);
+        if (exit === 0) exit = 1;
+      } else if (j.dejo) leftover.in_baseline.push({ suite, entries: j.dejo });
+      if (j.pideSalir && !vencida && !interrupted) leftover.leave_baseline.push(suite);
       // la que termina por el corte, o por su tope, no se midió: su tiempo no va al registro
-      results[p.idx] = { idx: p.idx, ruta: p.ruta, entrada: p.entrada, exit, ms, salida, ...(interrupted || vencida ? { cortada: true } : {}) };
-      console.log(exit === 0 ? `ok       ${p.name} (${ms} ms)` : `ROJO(${exit}) ${p.ruta}${vencida ? ` — cortada por tiempo (tope ${duracion(tope.ms)})` : ''}`);
+      // la de node que salió 0 sin ejecutar ninguna prueba (todas salteadas: le falta una herramienta, no es su
+      // plataforma) no midió nada: no es verde, sale «no medida» con el motivo que da la prueba
+      let nada = exit === 0 && !vencida && !interrupted && p.ruta.endsWith('.js') ? nadaEjecutado(salida) : null;
+      // la que declara lo que necesita (`requiere`) o está en la lista de su plataforma avisó que acá puede no medir
+      if (nada) {
+        const declarada = p.requiere.length ? `requiere ${p.requiere.join(', ')}`
+          : p.entrada.raiz === 'arnes' && sinEjecutarAca.has(p.entrada.ruta) ? `declarada sin ejecutar en ${process.platform} (scripts/tests/skips-baseline.json)` : null;
+        if (declarada) nada = { ...nada, declarada };
+      }
+      results[p.idx] = { idx: p.idx, ruta: p.ruta, entrada: p.entrada, exit, ms, salida, ...(nada ? { nada } : {}), ...(interrupted || vencida ? { cortada: true } : {}) };
+      console.log(nada ? `${nada.declarada ? 'SIN EJECUTAR' : 'NO MEDIDA'} ${p.name} — ${motivoDeNada(nada)}`
+        : exit === 0 ? `ok       ${p.name} (${ms} ms)` : `ROJO(${exit}) ${p.ruta}${vencida ? ` — cortada por tiempo (tope ${duracion(tope.ms)})` : ''}`);
       resolve();
     };
     c.on('error', (e) => done(127, e));
@@ -1161,14 +1283,37 @@ function main(argv, env = process.env) {
     resumen.wall_ms = Date.now() - t0;
     resumen.ambiente = { ...gateEnvironment(env, runCheck, workers), empty_home: portables };
     const outputBudget = { left: RUN_OUTPUT_MAX };
+    // las que no corrieron por no tener su carpeta temporal: no medidas, y cuentan como ausentes (no medido no es verde)
+    for (const s of sinCarpeta) {
+      resumen.unmeasured_suites.push(s);
+      resumen.ausentes.push(s.suite);
+    }
+    const deWindows = LAB ? LAB.avisoDeWindows() : null;
+    if (deWindows) leftover.windows = deWindows;
+    // en el orden de la lista de suites, no en el que terminaron: con varias a la vez cambiaría de una corrida a la otra
+    const lugar = new Map(plan.map((p) => [p.entrada.ruta, p.idx]));
+    const rutaDe = (x) => (typeof x === 'string' ? x : x.suite);
+    for (const l of Object.values(leftover)) if (Array.isArray(l)) l.sort((a, b) => lugar.get(rutaDe(a)) - lugar.get(rutaDe(b)));
+    resumen.leftover = leftover;
+    if (leftover.baseline_problem) console.log(`[suites.json] ⚠️  la línea de base de lo que dejan las suites no se deja leer: ${leftover.baseline_problem} — no perdona nada`);
+    for (const c of leftover.cut) console.log(`[suites.json] ${c.suite} cortada por el tope: dejó ${c.entries} entradas, no se juzgan`);
+    for (const s of leftover.leave_baseline) console.log(`[suites.json] ${s} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
+    if (leftover.windows) console.log(`[suites.json] ${leftover.windows}`);
 
     for (const r of results) {
       if (!r) continue;
       resumen.corridas += 1;
       // con su entrada de la lista: al juntar con lo guardado (failed-first.js `merge`), la misma suite de otra corrida
       // se reconoce por ella, aunque la ruta absoluta cambie (el árbol armado es una carpeta nueva cada vez)
-      resumen.suites.push({ ruta: r.ruta, exit: r.exit, ms: r.ms, entrada: r.entrada });
-      if (r.exit === 0) resumen.verdes += 1;
+      resumen.suites.push({ ruta: r.ruta, exit: r.exit, ms: r.ms, entrada: r.entrada, ...(r.nada ? { no_medida: true } : {}) });
+      if (r.nada && r.nada.declarada) {
+        // no ejecutó ninguna, y lo había avisado: se nombra con su motivo, nunca cuenta verde y no frena
+        resumen.not_run_suites.push({ suite: r.ruta, reason: motivoDeNada(r.nada), entrada: r.entrada });
+      } else if (r.nada) {
+        // corrió y salió 0, pero no ejecutó ninguna prueba: no medida, y cuenta como ausente (no medido no es verde)
+        resumen.unmeasured_suites.push({ suite: r.ruta, reason: motivoDeNada(r.nada) });
+        resumen.ausentes.push(r.ruta);
+      } else if (r.exit === 0) resumen.verdes += 1;
       else {
         // El rojo se lee sin re-correr: los casos que fallaron (estén donde estén en la salida), la salida entera en un
         // archivo y la cola, para quien ya la leía.
@@ -1211,10 +1356,15 @@ function main(argv, env = process.env) {
         for (const c of f.casos) console.log(c.split('\n').map((l) => `  ${l}`).join('\n'));
       }
     }
+    // las que no ejecutaron ninguna prueba, con su motivo, justo antes del total: también las lee quien sólo ve la cola
+    for (const u of resumen.unmeasured_suites) if (u.reason.startsWith(NADA_EJECUTADO)) console.log(`NO MEDIDA ${path.basename(u.suite)} — ${u.reason}`);
+    for (const u of resumen.not_run_suites) console.log(`SIN EJECUTAR ${path.basename(u.suite)} — ${u.reason}`);
     const rojas = resumen.fallas.length;
     const ausentes = resumen.ausentes.length;
     const unmeasured = resumen.unmeasured_suites.length;
-    console.log(`[suites.json] ${resumen.corridas} corridas · ${resumen.verdes} verdes · ${rojas} rojas · ${ausentes} ausentes${unmeasured ? ` (${unmeasured} no medidas: su raíz no existe)` : ''} · ${resumen.deferred_suites.length} diferidas · ${(resumen.wall_ms / 60000).toFixed(1)} min con ${workers} a la vez`);
+    console.log(`[suites.json] ${resumen.corridas} corridas · ${resumen.verdes} verdes · ${rojas} rojas · ${ausentes} ausentes${unmeasured ? ` (${unmeasured} no medidas: ${[...new Set(resumen.unmeasured_suites.map((u) => (u.reason.startsWith(NADA_EJECUTADO) ? 'todas sus pruebas salteadas' : /carpeta temporal|lab-home/.test(u.reason) ? 'sin su carpeta temporal' : 'su raíz no existe')))].join(' o ')})` : ''}${resumen.not_run_suites.length ? ` · ${resumen.not_run_suites.length} sin ejecutar (declaradas: no cuentan verdes)` : ''} · ${resumen.deferred_suites.length} diferidas · ${(resumen.wall_ms / 60000).toFixed(1)} min con ${workers} a la vez`);
+    // Lo declarado no frena tampoco con `--suite` (la repetición de una roja): salir distinto de 0 dejaría la roja trabada,
+    // porque la completa no arranca con repeticiones pendientes. Queda nombrada en `not_run_suites`.
     return rojas === 0 && ausentes === 0 ? 0 : 1;
   })();
 }
@@ -1365,4 +1515,4 @@ if (require.main === module) {
 function turnWhat(count, carpeta, completa) {
   return `${count} suites de ${completa ? 'la completa de ' : ''}${carpeta}`;
 }
-module.exports = { turnWhat, main, resolveWorkers, launch, launchGate, pool, failedCases, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };
+module.exports = { turnWhat, main, resolveWorkers, launch, launchGate, pool, failedCases, nadaEjecutado, sinEjecutarDeclaradas, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };

@@ -198,10 +198,12 @@ opciones con que corría (su nombre, su modelo, sus carpetas extra), cambiando s
 `respawn` repite el modo viejo. Retomada así, Claude Code le da otro id de fondo (medido el 2026-12-09 con la versión 2.1.340): `relaunch` la reconoce por su nombre y su carpeta. Antes de lanzarla mira lo mismo que `open`: relanzada es una sesión más que trabaja, así que en el tope no la relanza, ni si otra sesión viva o recién abierta ya usa su nombre (T-1379, T-1378). Si su carpeta ya no existe, o se volvió a crear después de abrirse la sesión (es la copia de otra con el mismo nombre), no la relanza y lo dice (T-1380). El barrido de copias no borra la de una sesión parada en las últimas 72 horas (`TYCON_WORKTREE_SWEEP_STOPPED_HOURS` lo cambia en la máquina). Si su carpeta es un puesto, antes de lanzarla lo vuelve a tomar a su nombre: si lo había soltado, sigue trabajando ahí, y libre se lo darían a otra sesión. Si otra sesión ya lo tomó, no la relanza y dice quién lo tiene. La coordinadora no elige otro modo
 que el suyo. Desde la terminal de una persona, `--mode <modo>` lo elige, y sin `--mode` queda el que tenía.
 `--model <modelo>` la retoma con otro modelo (por ejemplo, cuando se agotó el que tenía), con `claude --bg --resume` y
-`--model` cambiado, porque `respawn` repite el viejo. Retomada, vuelve con otro número de sesión, y lo que estaba a nombre
-del viejo pasa al nuevo: `relaunch` la nombra sucesora de su camino corto (lo adopta ella con `marker.js adhoc adopt`, con
-la firma que ya dio el dueño) y le pasa su reserva del turno. Un click del dueño no pasa: era para la sesión vieja, y la
-nueva pide el cuadro otra vez (T-1553). Lo mismo vale cuando la retoma con otro modo. Una sesión
+`--model` cambiado, porque `respawn` repite el viejo. Retomada, vuelve con otro número de sesión, y `relaunch` anota que
+es la retomada de la vieja (`coordination/resumed.jsonl`). Con eso sigue con su trabajo sin adoptar nada: su camino corto
+y su reserva del turno son de su repo y su rama, no del número de la sesión. Lo toma sola, con la firma que ya dio el
+dueño, la primera vez que lo usa. Si `relaunch` no la vio viva, no anota la retomada: la nueva toma su camino corto desde
+la copia de su trabajo (`marker.js adhoc get`) cuando la vieja figure cerrada. Un click del dueño no pasa: era para la
+sesión vieja, y la nueva pide el cuadro otra vez (T-1553). Lo mismo vale cuando la retoma con otro modo. Una sesión
 relanzada a mano con `claude --bg --resume` no queda anotada como abierta por la coordinadora: por eso conviene
 `relaunch`. A mano, `claude stop <id>` y
 `claude rm <id>` piden el id que muestra `claude agents`: ni el nombre ni el ref que muestra ListAgents (los seis
@@ -314,9 +316,11 @@ pedido, y un cierre de más pierde la ejecución.
   para un camino corto. Si su ejecución está perdida, da `clear-session <sesión> --lost`, que firma el dueño. Si no se
   sabe si vive (Codex no deja registro de sesión), lo dice y no da comando.
 - **Un camino corto de una sesión que se quedó sin contexto** no se cierra: lo sigue otra, con la firma que ya dio el
-  dueño. La coordinadora nombra la sucesora (`marker.js adhoc successor '{"de":"<vieja>","a":"<nueva>"}'`) y la
-  sucesora lo adopta (`marker.js adhoc adopt <vieja>`). Con una coordinadora viva, sólo adopta la nombrada; sin ella, la
-  sesión adopta sola. El nombre de la sucesora queda en el carril y en el registro de la adopción.
+  dueño. El camino corto lleva la clave de su trabajo (el repo y la rama de su copia). La sesión que sigue ese trabajo
+  lo toma sola, sin que nadie la nombre: la retomada por `relaunch` desde cualquier carpeta, y otra sesión desde la misma
+  copia con `marker.js adhoc get`, cuando la vieja ya está cerrada. Una sesión viva, o una de la que no se sabe si vive,
+  no pierde su camino corto. Si la rama o la copia ya no están, nadie lo toma y el aviso del arranque lo nombra, con su
+  `adhoc clear-orphan <sesión>`. La toma queda en `adhoc.log` (`ADHOC_TAKE`).
 - **Al arrancar, también las carpetas de trabajo sin commitear**: cada worktree de los repos del arnés y de la raíz de repos
   con cambios sin commitear y ninguna sesión viva adentro, con su rama, cuántos archivos y desde cuándo nadie los toca.
   No toca nada. `TYCON_UNSAVED_FOLDERS=0` lo apaga.
@@ -1156,7 +1160,8 @@ renglón frena en cualquier modo. Frena de más con el `WHERE` en otro renglón,
 DEFAULT` de una clave foránea y con un `DROP … IF EXISTS`: es el costo aceptado, y lo decide el mismo click.
 
 **En el repo del arnés, las pruebas de lo tocado.** El comando es `marker.js adhoc test -- node
-scripts/tools/test-changed.js --lane`: las suites tocadas y las que nombran lo tocado, todas. La ejecución amplia la hace
+scripts/tools/test-changed.js --lane`: las suites tocadas y las que nombran lo que cambió desde lo último empujado o la
+última verde, hasta 30. La ejecución amplia la hace
 la CI de cada pedido, y la cola de merge corre todas antes de `main`. Detalle en `test-execution-discipline.md`.
 
 **Sin pruebas no es verde.** `marker.js adhoc test` lee la salida del comando. Si sale 0 sin correr ninguna prueba

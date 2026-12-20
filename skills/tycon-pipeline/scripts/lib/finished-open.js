@@ -28,6 +28,7 @@ const sinTiempo = (ms) => `se acabó el tope de ${ms / 1000} s`;
 const SIN_TIEMPO = sinTiempo(TOPE_MS);
 const RAMAS_PRINCIPALES = ['main', 'master'];
 const PREFIJO = '🔔 [tycon-pipeline] ';
+const { nativeRecord } = require('./path-resolver.js');
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const PLATFORM = path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js');
 const WIP = path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js');
@@ -53,11 +54,11 @@ function hace(desde, now) {
   return `${Math.floor(min / 1440)} días`;
 }
 
-/** Un JSON del disco: { data }, { ausente: true } o { error: '<motivo>' }. */
+/** Un JSON del disco, con sus rutas en la forma nativa: { data }, { ausente: true } o { error: '<motivo>' }. */
 function leer(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? { ausente: true } : { error: causa(e.code || e.message) }; }
-  try { return { data: JSON.parse(text) }; } catch (e) { return { error: causa(`JSON roto: ${e.message}`) }; }
+  try { return { data: nativeRecord(JSON.parse(text)) }; } catch (e) { return { error: causa(`JSON roto: ${e.message}`) }; }
 }
 function escribir(file, data) {
   try {
@@ -256,6 +257,20 @@ function comoSeCierra(vida, comando) {
  */
 const deQuien = (cierre) => cierre.de || (cierre.vive === true ? 'su-sesion' : 'coordinadora');
 
+/**
+ * Lo que se perdió del trabajo de un camino corto de una sesión que terminó: su copia ya no está, o su rama cambió (la
+ * clave guardada no es la de su carpeta). null si sigue, si la sesión vive o no se sabe, o si git no contestó.
+ */
+function trabajoPerdido(adhoc, vida) {
+  if (!vida || vida.alive || vida.unknown || !adhoc.cwd) return null;
+  if (!fs.existsSync(adhoc.cwd)) return `su copia (${legible(adhoc.cwd)}) ya no está`;
+  const guardada = adhoc.trabajo && adhoc.trabajo.clave;
+  if (!guardada) return null;
+  const t = require('./work-id.js').trabajoDe(adhoc.cwd);
+  if (t.noMedido || t.clave === guardada) return null;
+  return `su rama ${legible(adhoc.trabajo.rama || '(sin nombre)')} ya no está en ${legible(adhoc.cwd)}`;
+}
+
 /** La última vez que se tocó un camino corto, como lo cuenta `adhoc clear-orphan`: lastTouch, declaredAt o la del archivo. */
 function tocadoDe(adhoc, file) {
   const t = [adhoc && adhoc.lastTouch, adhoc && adhoc.declaredAt].map((v) => Date.parse(v || '')).find(Number.isFinite);
@@ -332,6 +347,15 @@ function machine({ home = os.homedir(), stateDir, now = Date.now(), env, markerJ
       if (!vida.unknown && !vida.alive) { viejos.push(sid); return; }
     }
     if (tarde()) { sinMirar.caminos += 1; return; }
+    // de una sesión que terminó, con su rama o su copia que ya no están: nadie lo toma por la clave de su trabajo
+    // (@story-10.34), y queda nombrado hasta que se cierra
+    const perdido = a.data && SID_SEGURO.test(sid) && trabajoPerdido(a.data, vidaDe(sid));
+    if (perdido) {
+      const quien = `camino corto «${motivo(a.data)}» (sesión ${legible(corto(sid))})`;
+      const cierre = comoSeCierra(vidaDe(sid), `${node} adhoc clear-orphan ${sid}`);
+      items.push({ sid, tipo: 'camino-corto', nombre: quien, de: deQuien(cierre), texto: `${quien}: ${perdido}, y nadie lo toma por su trabajo; ${cierre.texto}` });
+      return;
+    }
     const s = a.data && adhocState(a.data, ctx);
     if (!s) return;
     const quien = `camino corto «${motivo(a.data)}» (sesión ${legible(corto(sid))})`;

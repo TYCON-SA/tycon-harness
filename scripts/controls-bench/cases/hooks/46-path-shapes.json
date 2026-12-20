@@ -1,5 +1,5 @@
 {
-  "__doc": "Story 8.17, tanda W1 (T21, AC 15): cada portón que decide por la RUTA de un archivo, con la misma ruta escrita de las cuatro formas en que puede llegar. `forma-nativa` es la de siempre (/a/b) y corre en Linux y en Mac; las otras tres son las de Windows —C:\\a\\b (${FIXTURE_BACKSLASH}), C:/a/b (${FIXTURE_SLASH}) y /c/a/b, la de Git Bash (${FIXTURE_MSYS})— y corren sólo ahí (`so`): fuera de Windows no nombran ninguna carpeta que exista. El veredicto tiene que ser el mismo en las cuatro. Cada portón va de a pares —el que frena o avisa y el parecido que pasa—, y los dos de un par sólo se distinguen por la ruta: si el portón no entiende la forma, uno de los dos sale rojo. Los pares son los de 05-pipeline-preedit.json, 06-pipeline-bash-stop.json y 29-story-skill-gate.json; en el portón de la terminal la ruta va absoluta y entre comillas.",
+  "__doc": "Story 8.17, tanda W1 (T21, AC 15): cada portón que decide por la RUTA de un archivo, con la misma ruta escrita de las cuatro formas en que puede llegar. `forma-nativa` es la de siempre (/a/b) y corre en Linux y en Mac; las otras tres son las de Windows —C:\\a\\b (${FIXTURE_BACKSLASH}), C:/a/b (${FIXTURE_SLASH}) y /c/a/b, la de Git Bash (${FIXTURE_MSYS})— y corren sólo ahí (`so`): fuera de Windows no nombran ninguna carpeta que exista. El veredicto tiene que ser el mismo en las cuatro. Cada portón va de a pares —el que frena o avisa y el parecido que pasa—, y los dos de un par sólo se distinguen por la ruta: si el portón no entiende la forma, uno de los dos sale rojo. Los pares son los de 05-pipeline-preedit.json, 06-pipeline-bash-stop.json y 29-story-skill-gate.json; en el portón de la terminal la ruta va absoluta y entre comillas. Los frenos que deciden por la carpeta de la sesión o por la de un comando (historia 10.25) llevan su par con esa carpeta en cada forma; los que no deciden por una ruta están dichos, con su motivo, en brakes-path-shape.test.js (NO_PATHS).",
   "hooks": [
     {
       "hook": "hook-pre-edit.js → los portones por ruta (story-gate, evidencia de cierre, frontmatter, artefactos de planning), en cada forma de ruta",
@@ -365,7 +365,9 @@
         },
         {
           "id": "frontmatter-frena-forma-nativa",
-          "env": { "TYCON_STATUS_GATE": "off" },
+          "env": {
+            "TYCON_STATUS_GATE": "off"
+          },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-block",
           "so": [
@@ -396,7 +398,7 @@
         {
           "id": "frontmatter-frena-forma-barras-invertidas",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-block",
@@ -427,7 +429,7 @@
         {
           "id": "frontmatter-frena-forma-barras",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-block",
@@ -458,7 +460,7 @@
         {
           "id": "frontmatter-frena-forma-git-bash",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-block",
@@ -488,7 +490,9 @@
         },
         {
           "id": "frontmatter-pasa-forma-nativa",
-          "env": { "TYCON_STATUS_GATE": "off" },
+          "env": {
+            "TYCON_STATUS_GATE": "off"
+          },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-not-block",
           "so": [
@@ -516,7 +520,7 @@
         {
           "id": "frontmatter-pasa-forma-barras-invertidas",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-not-block",
@@ -544,7 +548,7 @@
         {
           "id": "frontmatter-pasa-forma-barras",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-not-block",
@@ -572,7 +576,7 @@
         {
           "id": "frontmatter-pasa-forma-git-bash",
           "env": {
-           "TYCON_STATUS_GATE": "off"
+            "TYCON_STATUS_GATE": "off"
           },
           "_env": "8.109: mide la evidencia, no el freno del estado a mano; ése se apaga en el ambiente del gancho",
           "type": "must-not-block",
@@ -1236,6 +1240,2266 @@
           },
           "expect": {
             "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "on-pre-commit.js, con la carpeta en cada forma de ruta",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-pre-commit.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "on-pre-commit-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          }
+        },
+        {
+          "id": "on-pre-commit-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          }
+        },
+        {
+          "id": "on-pre-commit-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          }
+        },
+        {
+          "id": "on-pre-commit-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "mkdir -p specs/stories",
+            "printf '%s\\n' '---' 'story: \"4.2\"' 'epic: \"4\"' 'status: in-progress' 'dod_runtime_exempt: true' 'dod_runtime_exempt_reason: \"puro docs\"' '---' '# Story 4.2' '' '## Acceptance Criteria' '1. AC uno' > specs/stories/4-2.md",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "node -e \"const fs=require('fs');const p='specs/stories/4-2.md';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('status: in-progress','status: done'))\"",
+            "git add specs/stories/4-2.md"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"story 4.2 done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "advisors",
+              "pipeline.js\" start"
+            ]
+          }
+        },
+        {
+          "id": "on-pre-commit-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main . && echo 'const a=1' > a.ts && git add a.ts"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"chore: x\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "on-pre-commit-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && echo 'const a=1' > a.ts && git add a.ts"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"chore: x\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "on-pre-commit-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && echo 'const a=1' > a.ts && git add a.ts"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"chore: x\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "on-pre-commit-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && echo 'const a=1' > a.ts && git add a.ts"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"chore: x\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "on-stop-dod-gate.js, con la carpeta en cada forma de ruta",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-stop-dod-gate.js",
+      "event": "Stop",
+      "matcher": "",
+      "cases": [
+        {
+          "id": "on-stop-dod-gate-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "EJECUCIÓN PERDIDA",
+              "--terminal --for-session bench-turno"
+            ],
+            "stdout_not_re": [
+              "versions/"
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "EJECUCIÓN PERDIDA",
+              "--terminal --for-session bench-turno"
+            ],
+            "stdout_not_re": [
+              "versions/"
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "EJECUCIÓN PERDIDA",
+              "--terminal --for-session bench-turno"
+            ],
+            "stdout_not_re": [
+              "versions/"
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "EJECUCIÓN PERDIDA",
+              "--terminal --for-session bench-turno"
+            ],
+            "stdout_not_re": [
+              "versions/"
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "systemMessage",
+              "a la segunda"
+            ],
+            "stdout_not_re": [
+              "\"decision\"\\s*:\\s*\"block\""
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "systemMessage",
+              "a la segunda"
+            ],
+            "stdout_not_re": [
+              "\"decision\"\\s*:\\s*\"block\""
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "systemMessage",
+              "a la segunda"
+            ],
+            "stdout_not_re": [
+              "\"decision\"\\s*:\\s*\"block\""
+            ]
+          }
+        },
+        {
+          "id": "on-stop-dod-gate-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main .",
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "hook_event_name": "Stop",
+            "session_id": "bench-turno",
+            "stop_hook_active": false
+          },
+          "expect": {
+            "exit": 0,
+            "stdout_re": [
+              "systemMessage",
+              "a la segunda"
+            ],
+            "stdout_not_re": [
+              "\"decision\"\\s*:\\s*\"block\""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "hook": "public-push-guard.js, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/public-push-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "public-push-guard-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: Zorblax\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "public-push-guard-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: Zorblax\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "public-push-guard-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: Zorblax\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "public-push-guard-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: Zorblax\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "FRENADO"
+            ],
+            "stderr_not_re": [
+              "[Zz]orblax"
+            ],
+            "stdout_not_re": [
+              "[Zz]orblax"
+            ]
+          }
+        },
+        {
+          "id": "public-push-guard-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: limpio\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "public-push-guard-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: limpio\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "public-push-guard-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: limpio\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "public-push-guard-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh pr edit 12 --title \"feat: limpio\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "pr-auto-complete-guard.js, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/pr-auto-complete-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "pr-auto-complete-guard-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 5 --squash \"true\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "squash"
+            ]
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 5 --squash \"true\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "squash"
+            ]
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 5 --squash \"true\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "squash"
+            ]
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 5 --squash \"true\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "squash"
+            ]
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --draft true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --draft true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --draft true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-auto-complete-guard-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr create --org https://x --project P --repository R --source-branch ci/a --target-branch main --title t --draft true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "pr-one-per-repo-guard.js, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/pr-one-per-repo-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "pr-one-per-repo-guard-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "files": {
+            "ficha.js": "const [root, casa, repo, sesion] = process.argv.slice(2);\nconst p = require('path');\nconst fs = require('fs');\nconst WMC = require(p.join(root, 'scripts/lib/work-mode-choice.js'));\nconst HOOK = require(p.join(root, 'scripts/hooks/owner-approval-record.js'));\nconst oa = require(p.join(root, 'scripts/lib/owner-approvals.js'));\nconst cambio = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();\nconst ahora = Date.now();\nconst o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require('os').tmpdir(), 'banco912-')), sesion, cambio, tanda: null, ahora };\nconst c = WMC.askFor(o);\nconst ev = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'toolu_banco912', tool_response: { answers: { [c.pregunta]: 'Urgencia' } } };\nfor (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });\nconst r = WMC.record({ ...o, repo: fs.realpathSync(repo) });\nif (!r.ok) { console.error(r.motivo); process.exit(1); }\nconst origen = 'dev.azure.com/acme/totora/frontend';\nconst h = require('crypto').createHash('sha256').update(origen).digest('hex').slice(0, 16);\nconst esperas = p.join(require(p.join(root, 'scripts/setup/harness/tycon-home.js')).stateDir(casa), 'coordination', 'pr-waits');\nfs.mkdirSync(esperas, { recursive: true });\nfs.writeFileSync(p.join(esperas, `${h}-${sesion}.json`), JSON.stringify({ sid: sesion, origen, desde: new Date().toISOString() }));\nconst ses = p.join(require(p.join(root, 'skills/tycon-pipeline/scripts/lib/state-dir.js')).claudeDir(casa), 'sessions');\nfs.mkdirSync(ses, { recursive: true });\nfor (const [sid, name] of [[sesion, 'Prio'], ['ses-otra', 'Otra']]) fs.writeFileSync(p.join(ses, `${sid}.json`), JSON.stringify({ pid: 1, sessionId: sid, name, nameSource: 'user', status: 'idle' }));\n"
+          },
+          "setup": [
+            "mkdir -p bin && printf '#!/bin/sh\\nif [ \"$2\" = pr ] && [ \"$3\" = list ]; then echo \"[]\"; else echo \"[]\"; fi\\n' > bin/az && chmod +x bin/az",
+            "git init -q -b main clon && git -C clon -c user.email=b@b -c user.name=b -c commit.gpgsign=false commit -q --allow-empty -m base && git -C clon checkout -q -b wt/prio && git -C clon remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd",
+            "\"${NODE}\" ficha.js \"$TCG\" \"$HOME\" clon ses-prio"
+          ],
+          "env": {
+            "TYCON_PR_ONE_PER_REPO": "1",
+            "PATH": "${FIXTURE}/bin:/usr/bin:/bin"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "session_id": "ses-otra",
+            "tool_input": {
+              "command": "az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --source-branch feat/otra --target-branch main --title t"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9]{2}:[0-9]{2}",
+              "Cómo seguir:"
+            ]
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "ficha.js": "const [root, casa, repo, sesion] = process.argv.slice(2);\nconst p = require('path');\nconst fs = require('fs');\nconst WMC = require(p.join(root, 'scripts/lib/work-mode-choice.js'));\nconst HOOK = require(p.join(root, 'scripts/hooks/owner-approval-record.js'));\nconst oa = require(p.join(root, 'scripts/lib/owner-approvals.js'));\nconst cambio = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();\nconst ahora = Date.now();\nconst o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require('os').tmpdir(), 'banco912-')), sesion, cambio, tanda: null, ahora };\nconst c = WMC.askFor(o);\nconst ev = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'toolu_banco912', tool_response: { answers: { [c.pregunta]: 'Urgencia' } } };\nfor (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });\nconst r = WMC.record({ ...o, repo: fs.realpathSync(repo) });\nif (!r.ok) { console.error(r.motivo); process.exit(1); }\nconst origen = 'dev.azure.com/acme/totora/frontend';\nconst h = require('crypto').createHash('sha256').update(origen).digest('hex').slice(0, 16);\nconst esperas = p.join(require(p.join(root, 'scripts/setup/harness/tycon-home.js')).stateDir(casa), 'coordination', 'pr-waits');\nfs.mkdirSync(esperas, { recursive: true });\nfs.writeFileSync(p.join(esperas, `${h}-${sesion}.json`), JSON.stringify({ sid: sesion, origen, desde: new Date().toISOString() }));\nconst ses = p.join(require(p.join(root, 'skills/tycon-pipeline/scripts/lib/state-dir.js')).claudeDir(casa), 'sessions');\nfs.mkdirSync(ses, { recursive: true });\nfor (const [sid, name] of [[sesion, 'Prio'], ['ses-otra', 'Otra']]) fs.writeFileSync(p.join(ses, `${sid}.json`), JSON.stringify({ pid: Number(process.argv[6]) || 1, sessionId: sid, name, nameSource: 'user', status: 'idle' }));\n"
+          },
+          "setup": [
+            "mkdir -p bin && printf '#!/bin/sh\\nif [ \"$2\" = pr ] && [ \"$3\" = list ]; then echo \"[]\"; else echo \"[]\"; fi\\n' > bin/az && chmod +x bin/az && printf '@echo []\\r\\n' > bin/az.cmd",
+            "git init -q -b main clon && git -C clon -c user.email=b@b -c user.name=b -c commit.gpgsign=false commit -q --allow-empty -m base && git -C clon checkout -q -b wt/prio && git -C clon remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd",
+            "\"${NODE}\" ficha.js \"$TCG\" \"$HOME\" clon ses-prio ${BENCH_PID}"
+          ],
+          "env": {
+            "TYCON_PR_ONE_PER_REPO": "1",
+            "PATH": "${FIXTURE}/bin${PATH_SEP}${BASE_PATH}"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "session_id": "ses-otra",
+            "tool_input": {
+              "command": "az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --source-branch feat/otra --target-branch main --title t"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9]{2}:[0-9]{2}",
+              "Cómo seguir:"
+            ]
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "ficha.js": "const [root, casa, repo, sesion] = process.argv.slice(2);\nconst p = require('path');\nconst fs = require('fs');\nconst WMC = require(p.join(root, 'scripts/lib/work-mode-choice.js'));\nconst HOOK = require(p.join(root, 'scripts/hooks/owner-approval-record.js'));\nconst oa = require(p.join(root, 'scripts/lib/owner-approvals.js'));\nconst cambio = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();\nconst ahora = Date.now();\nconst o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require('os').tmpdir(), 'banco912-')), sesion, cambio, tanda: null, ahora };\nconst c = WMC.askFor(o);\nconst ev = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'toolu_banco912', tool_response: { answers: { [c.pregunta]: 'Urgencia' } } };\nfor (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });\nconst r = WMC.record({ ...o, repo: fs.realpathSync(repo) });\nif (!r.ok) { console.error(r.motivo); process.exit(1); }\nconst origen = 'dev.azure.com/acme/totora/frontend';\nconst h = require('crypto').createHash('sha256').update(origen).digest('hex').slice(0, 16);\nconst esperas = p.join(require(p.join(root, 'scripts/setup/harness/tycon-home.js')).stateDir(casa), 'coordination', 'pr-waits');\nfs.mkdirSync(esperas, { recursive: true });\nfs.writeFileSync(p.join(esperas, `${h}-${sesion}.json`), JSON.stringify({ sid: sesion, origen, desde: new Date().toISOString() }));\nconst ses = p.join(require(p.join(root, 'skills/tycon-pipeline/scripts/lib/state-dir.js')).claudeDir(casa), 'sessions');\nfs.mkdirSync(ses, { recursive: true });\nfor (const [sid, name] of [[sesion, 'Prio'], ['ses-otra', 'Otra']]) fs.writeFileSync(p.join(ses, `${sid}.json`), JSON.stringify({ pid: Number(process.argv[6]) || 1, sessionId: sid, name, nameSource: 'user', status: 'idle' }));\n"
+          },
+          "setup": [
+            "mkdir -p bin && printf '#!/bin/sh\\nif [ \"$2\" = pr ] && [ \"$3\" = list ]; then echo \"[]\"; else echo \"[]\"; fi\\n' > bin/az && chmod +x bin/az && printf '@echo []\\r\\n' > bin/az.cmd",
+            "git init -q -b main clon && git -C clon -c user.email=b@b -c user.name=b -c commit.gpgsign=false commit -q --allow-empty -m base && git -C clon checkout -q -b wt/prio && git -C clon remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd",
+            "\"${NODE}\" ficha.js \"$TCG\" \"$HOME\" clon ses-prio ${BENCH_PID}"
+          ],
+          "env": {
+            "TYCON_PR_ONE_PER_REPO": "1",
+            "PATH": "${FIXTURE}/bin${PATH_SEP}${BASE_PATH}"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "session_id": "ses-otra",
+            "tool_input": {
+              "command": "az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --source-branch feat/otra --target-branch main --title t"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9]{2}:[0-9]{2}",
+              "Cómo seguir:"
+            ]
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "files": {
+            "ficha.js": "const [root, casa, repo, sesion] = process.argv.slice(2);\nconst p = require('path');\nconst fs = require('fs');\nconst WMC = require(p.join(root, 'scripts/lib/work-mode-choice.js'));\nconst HOOK = require(p.join(root, 'scripts/hooks/owner-approval-record.js'));\nconst oa = require(p.join(root, 'scripts/lib/owner-approvals.js'));\nconst cambio = require('child_process').execFileSync('git', ['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();\nconst ahora = Date.now();\nconst o = { live: true, presencia: null, casa, tree: fs.mkdtempSync(p.join(require('os').tmpdir(), 'banco912-')), sesion, cambio, tanda: null, ahora };\nconst c = WMC.askFor(o);\nconst ev = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: 'toolu_banco912', tool_response: { answers: { [c.pregunta]: 'Urgencia' } } };\nfor (const r of HOOK.registrosDe(ev, { ahora: ahora - 60000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });\nconst r = WMC.record({ ...o, repo: fs.realpathSync(repo) });\nif (!r.ok) { console.error(r.motivo); process.exit(1); }\nconst origen = 'dev.azure.com/acme/totora/frontend';\nconst h = require('crypto').createHash('sha256').update(origen).digest('hex').slice(0, 16);\nconst esperas = p.join(require(p.join(root, 'scripts/setup/harness/tycon-home.js')).stateDir(casa), 'coordination', 'pr-waits');\nfs.mkdirSync(esperas, { recursive: true });\nfs.writeFileSync(p.join(esperas, `${h}-${sesion}.json`), JSON.stringify({ sid: sesion, origen, desde: new Date().toISOString() }));\nconst ses = p.join(require(p.join(root, 'skills/tycon-pipeline/scripts/lib/state-dir.js')).claudeDir(casa), 'sessions');\nfs.mkdirSync(ses, { recursive: true });\nfor (const [sid, name] of [[sesion, 'Prio'], ['ses-otra', 'Otra']]) fs.writeFileSync(p.join(ses, `${sid}.json`), JSON.stringify({ pid: Number(process.argv[6]) || 1, sessionId: sid, name, nameSource: 'user', status: 'idle' }));\n"
+          },
+          "setup": [
+            "mkdir -p bin && printf '#!/bin/sh\\nif [ \"$2\" = pr ] && [ \"$3\" = list ]; then echo \"[]\"; else echo \"[]\"; fi\\n' > bin/az && chmod +x bin/az && printf '@echo []\\r\\n' > bin/az.cmd",
+            "git init -q -b main clon && git -C clon -c user.email=b@b -c user.name=b -c commit.gpgsign=false commit -q --allow-empty -m base && git -C clon checkout -q -b wt/prio && git -C clon remote add origin https://dev.azure.com/acme/Totora/_git/FrontEnd",
+            "\"${NODE}\" ficha.js \"$TCG\" \"$HOME\" clon ses-prio ${BENCH_PID}"
+          ],
+          "env": {
+            "TYCON_PR_ONE_PER_REPO": "1",
+            "PATH": "${FIXTURE}/bin${PATH_SEP}${BASE_PATH}"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "session_id": "ses-otra",
+            "tool_input": {
+              "command": "az repos pr create --org https://dev.azure.com/acme --project Totora --repository FrontEnd --source-branch feat/otra --target-branch main --title t"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "una tarea con prioridad espera para abrir su pedido en este repo: Prio, desde [0-9]{2}:[0-9]{2}",
+              "Cómo seguir:"
+            ]
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 1 --auto-complete true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 1 --auto-complete true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 1 --auto-complete true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "pr-one-per-repo-guard-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "az repos pr update --id 1 --auto-complete true"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "retro-pending.js, con la carpeta en cada forma de ruta",
+      "script": "${FIXTURE}/tcg/scripts/hooks/retro-pending.js",
+      "event": "PostToolUse",
+      "matcher": "Bash",
+      "env": {
+        "TYCON_RETRO_LAB_DIRS": "",
+        "TYCON_RETRO_ASK_REMOTE": "0"
+      },
+      "cases": [
+        {
+          "id": "retro-pending-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            }
+          },
+          "expect": {
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl",
+                "re": "\"branch\":\"main\""
+              }
+            ],
+            "exit": 2,
+            "stderr_re": [
+              "retro-pending"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            }
+          },
+          "expect": {
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl",
+                "re": "\"branch\":\"main\""
+              }
+            ],
+            "exit": 2,
+            "stderr_re": [
+              "retro-pending"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            }
+          },
+          "expect": {
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl",
+                "re": "\"branch\":\"main\""
+              }
+            ],
+            "exit": 2,
+            "stderr_re": [
+              "retro-pending"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            }
+          },
+          "expect": {
+            "file_contains": [
+              {
+                "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl",
+                "re": "\"branch\":\"main\""
+              }
+            ],
+            "exit": 2,
+            "stderr_re": [
+              "retro-pending"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-pasa-forma-nativa",
+          "type": "must-stay-quiet",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "git checkout -q -b dev"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin dev"
+            }
+          },
+          "expect": {
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-pasa-forma-barras-invertidas",
+          "type": "must-stay-quiet",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "git checkout -q -b dev"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin dev"
+            }
+          },
+          "expect": {
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-pasa-forma-barras",
+          "type": "must-stay-quiet",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "git checkout -q -b dev"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin dev"
+            }
+          },
+          "expect": {
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl"
+            ]
+          }
+        },
+        {
+          "id": "retro-pending-pasa-forma-git-bash",
+          "type": "must-stay-quiet",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
+            "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
+            "git checkout -q -b dev"
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "session_id": "bench-s1",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin dev"
+            }
+          },
+          "expect": {
+            "file_absent": [
+              "${SANDBOX_HOME}/.claude/.tycon-pipeline/retro-pending.jsonl"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "hook": "unpushed-work-notice.js, con la carpeta en cada forma de ruta",
+      "script": "${FIXTURE}/tcg/scripts/hooks/unpushed-work-notice.js",
+      "event": "Stop",
+      "cases": [
+        {
+          "id": "unpushed-work-notice-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "feat/story-1\\.1",
+              "esta sesión commiteó"
+            ]
+          }
+        },
+        {
+          "id": "unpushed-work-notice-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}\\grupo\\Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "feat/story-1\\.1",
+              "esta sesión commiteó"
+            ]
+          }
+        },
+        {
+          "id": "unpushed-work-notice-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "feat/story-1\\.1",
+              "esta sesión commiteó"
+            ]
+          }
+        },
+        {
+          "id": "unpushed-work-notice-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {
+            "stdout_re": [
+              "\"decision\"\\s*:\\s*\"block\"",
+              "feat/story-1\\.1",
+              "esta sesión commiteó"
+            ]
+          }
+        },
+        {
+          "id": "unpushed-work-notice-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {}
+        },
+        {
+          "id": "unpushed-work-notice-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}\\grupo\\Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {}
+        },
+        {
+          "id": "unpushed-work-notice-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {}
+        },
+        {
+          "id": "unpushed-work-notice-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
+            "git init -q --bare o1.git && mkdir -p grupo/Back",
+            "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}/grupo/Back",
+            "session_id": "bench-s1",
+            "hook_event_name": "Stop"
+          },
+          "expect": {}
+        }
+      ]
+    },
+    {
+      "hook": "session-collision-guard.js, con la carpeta en cada forma de ruta",
+      "script": "${FIXTURE}/tcg/scripts/hooks/session-collision-guard.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "session-collision-guard-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          }
+        },
+        {
+          "id": "session-collision-guard-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          }
+        },
+        {
+          "id": "session-collision-guard-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          }
+        },
+        {
+          "id": "session-collision-guard-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\" && printf '%s\\n' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"dale\"}}' > \"$D/aaaa1111-otra-sesion.jsonl\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "D=.; git -C \"$D\" commit --allow-empty -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "OTRA sesi[oó]n viva",
+              "aaaa1111"
+            ]
+          }
+        },
+        {
+          "id": "session-collision-guard-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          }
+        },
+        {
+          "id": "session-collision-guard-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          }
+        },
+        {
+          "id": "session-collision-guard-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          }
+        },
+        {
+          "id": "session-collision-guard-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/scripts/setup/harness && cp $TCG/scripts/hooks/session-collision-guard.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/live-sessions.js tcg/scripts/lib/ && cp $TCG/scripts/setup/harness/place.js $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/",
+            "git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base",
+            "D=\"$HOME/.claude/projects/$(node -e 'console.log(process.env.FIXTURE.replace(/[\\/\\\\:]/g,\"-\"))')\" && mkdir -p \"$D\""
+          ],
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "session_id": "bbbb2222-la-mia",
+            "tool_input": {
+              "command": "git commit -m \"feat: algo\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "hook": "safety-guard-pre.sh, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/safety-guard-pre.sh",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "safety-guard-pre-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE}\" commit -m x -n"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C2"
+            ]
+          }
+        },
+        {
+          "id": "safety-guard-pre-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_BACKSLASH}\" commit -m x -n"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C2"
+            ]
+          }
+        },
+        {
+          "id": "safety-guard-pre-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_SLASH}\" commit -m x -n"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C2"
+            ]
+          }
+        },
+        {
+          "id": "safety-guard-pre-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_MSYS}\" commit -m x -n"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "GIT-C2"
+            ]
+          }
+        },
+        {
+          "id": "safety-guard-pre-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE}\" log -n 5"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "safety-guard-pre-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_BACKSLASH}\" log -n 5"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "safety-guard-pre-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_SLASH}\" log -n 5"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "safety-guard-pre-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git -C \"${FIXTURE_MSYS}\" log -n 5"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "test-scope-guard-pre.sh, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/test-scope-guard-pre.sh",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "test-scope-guard-pre-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE}\" && pytest -n auto"
+            }
+          },
+          "expect": {
+            "exit": 2
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_BACKSLASH}\" && pytest -n auto"
+            }
+          },
+          "expect": {
+            "exit": 2
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_SLASH}\" && pytest -n auto"
+            }
+          },
+          "expect": {
+            "exit": 2
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_MSYS}\" && pytest -n auto"
+            }
+          },
+          "expect": {
+            "exit": 2
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE}\" && pytest tests/test_a.py"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_BACKSLASH}\" && pytest tests/test_a.py"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_SLASH}\" && pytest tests/test_a.py"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "test-scope-guard-pre-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd \"${FIXTURE_MSYS}\" && pytest tests/test_a.py"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        }
+      ]
+    },
+    {
+      "hook": "engram-pre-commit.sh, con la carpeta en cada forma de ruta",
+      "script": "${TCG}/scripts/hooks/engram-pre-commit.sh",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "env": {
+        "TYCON_ENGRAM": "1"
+      },
+      "cases": [
+        {
+          "id": "engram-pre-commit-frena-forma-nativa",
+          "type": "must-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "printf 'benchproj' > .engram-project",
+            "mkdir -p $SANDBOX_HOME/bin .engram/chunks",
+            "printf 'x' | gzip -c > .engram/chunks/aaaa1111.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/bbbb2222.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/cccc3333.jsonl.gz",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"cccc3333\",\"created_by\":\"t\",\"created_at\":\"2026-03-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -qm base",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "printf '#!/bin/sh\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram",
+            "ENGRAM_HOOK_DEBUG": "1",
+            "ENGRAM_HOOK_LOG": "${FIXTURE}/hook.log"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit --all -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "cccc3333"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-frena-forma-barras-invertidas",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "printf 'benchproj' > .engram-project",
+            "mkdir -p $SANDBOX_HOME/bin .engram/chunks",
+            "printf 'x' | gzip -c > .engram/chunks/aaaa1111.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/bbbb2222.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/cccc3333.jsonl.gz",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"cccc3333\",\"created_by\":\"t\",\"created_at\":\"2026-03-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -qm base",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "printf '#!/bin/sh\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram",
+            "ENGRAM_HOOK_DEBUG": "1",
+            "ENGRAM_HOOK_LOG": "${FIXTURE}/hook.log"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit --all -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "cccc3333"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-frena-forma-barras",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "printf 'benchproj' > .engram-project",
+            "mkdir -p $SANDBOX_HOME/bin .engram/chunks",
+            "printf 'x' | gzip -c > .engram/chunks/aaaa1111.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/bbbb2222.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/cccc3333.jsonl.gz",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"cccc3333\",\"created_by\":\"t\",\"created_at\":\"2026-03-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -qm base",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "printf '#!/bin/sh\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram",
+            "ENGRAM_HOOK_DEBUG": "1",
+            "ENGRAM_HOOK_LOG": "${FIXTURE}/hook.log"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit --all -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "cccc3333"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-frena-forma-git-bash",
+          "type": "must-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "printf 'benchproj' > .engram-project",
+            "mkdir -p $SANDBOX_HOME/bin .engram/chunks",
+            "printf 'x' | gzip -c > .engram/chunks/aaaa1111.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/bbbb2222.jsonl.gz",
+            "printf 'x' | gzip -c > .engram/chunks/cccc3333.jsonl.gz",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"cccc3333\",\"created_by\":\"t\",\"created_at\":\"2026-03-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "git add -A && git -c user.email=b@b -c user.name=b commit -qm base",
+            "printf '%s' '{\"version\":1,\"chunks\":[{\"id\":\"aaaa1111\",\"created_by\":\"t\",\"created_at\":\"2026-01-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0},{\"id\":\"bbbb2222\",\"created_by\":\"t\",\"created_at\":\"2026-02-01T00:00:00Z\",\"sessions\":0,\"memories\":1,\"prompts\":0}]}' > .engram/manifest.json",
+            "printf '#!/bin/sh\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram",
+            "ENGRAM_HOOK_DEBUG": "1",
+            "ENGRAM_HOOK_LOG": "${FIXTURE}/hook.log"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit --all -m x"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "cccc3333"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-pasa-forma-nativa",
+          "type": "must-not-block",
+          "so": [
+            "linux",
+            "darwin"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "mkdir -p $SANDBOX_HOME/bin",
+            "printf '#!/bin/sh\\necho \"$@\" > \"$FIXTURE/engram-called\"\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"fix: x\""
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${FIXTURE}/engram-called"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-pasa-forma-barras-invertidas",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "mkdir -p $SANDBOX_HOME/bin",
+            "printf '#!/bin/sh\\necho \"$@\" > \"$FIXTURE/engram-called\"\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_BACKSLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"fix: x\""
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${FIXTURE}/engram-called"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-pasa-forma-barras",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "mkdir -p $SANDBOX_HOME/bin",
+            "printf '#!/bin/sh\\necho \"$@\" > \"$FIXTURE/engram-called\"\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_SLASH}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"fix: x\""
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${FIXTURE}/engram-called"
+            ]
+          }
+        },
+        {
+          "id": "engram-pre-commit-pasa-forma-git-bash",
+          "type": "must-not-block",
+          "so": [
+            "win32"
+          ],
+          "setup": [
+            "git init -q -b main . && git -c user.email=b@b -c user.name=b commit -q --allow-empty -m x",
+            "mkdir -p $SANDBOX_HOME/bin",
+            "printf '#!/bin/sh\\necho \"$@\" > \"$FIXTURE/engram-called\"\\nexit 0\\n' > $SANDBOX_HOME/bin/engram && chmod +x $SANDBOX_HOME/bin/engram"
+          ],
+          "env": {
+            "ENGRAM_BIN": "${SANDBOX_HOME}/bin/engram"
+          },
+          "stdin": {
+            "cwd": "${FIXTURE_MSYS}",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m \"fix: x\""
+            }
+          },
+          "expect": {
+            "exit": 0,
+            "file_absent": [
+              "${FIXTURE}/engram-called"
+            ]
           }
         }
       ]

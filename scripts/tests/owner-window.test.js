@@ -4163,6 +4163,83 @@ test('Freno_NiegaConCuadro_DejaUnRenglon (T1) — @story-8.153 @ac-1', (t) => {
   hoy(casa);
 });
 
+// T-1829: una sesión de fondo pidió la vuelta extra antes del aviso del tope; el chequeo del guion no contestó a tiempo
+// (smart-reloop calcula el set antes de mirar el tope), el pedido quedó en la lista de la coordinadora, el dueño hizo
+// click y la firma no sirvió, porque el guion la iba a negar. Lo que se comprueba antes del cuadro y no se pudo
+// comprobar no se anota en una lista que nadie mira desde la sesión: la sesión recibe el motivo.
+// 🔴 Falla con: el renglón anotado para un pedido de fondo cuyo chequeo no llegó a contestar.
+test('ListaDeFondo_ChequeoAntesDelCuadroSinRespuesta_NoSeAnota (T-1829)', (t) => {
+  for (const [firma, cmd] of GUIONES.filter((g) => ow.CHEQUEO_ANTES_DEL_CUADRO.has(g[0]))) {
+    const casa = casaDeLista(t);
+    const r = pedirConLista(casa, cmd, { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+    assert.strictEqual(r.decision, 'deny', `${cmd}: ${r.texto}`);
+    assert.strictEqual(renglones(casa).length, 0, `${firma}: sin renglón en la lista (${r.texto})`);
+    assert.doesNotMatch(r.texto, AVISAN, `${firma}: no manda a esperar el aviso de la coordinadora`);
+    assert.match(r.texto, /no terminó en 12 s/, `${firma}: dice por qué`);
+  }
+});
+
+// T-1832: la familia. De fondo, las demás firmas con chequeo del guion (salvo guardar) se comprueban antes de anotarse:
+// lo que el guion negaría no deja renglón. Guardar sigue como hoy (T14).
+// 🔴 Falla con: el renglón anotado de fondo para un pedido que el guion niega.
+test('ListaDeFondo_PedidoQueElGuionNegaria_NoSeAnota (T-1832)', (t) => {
+  for (const [firma, cmd] of GUIONES.filter((g) => ow.CON_PRECHEQUEO.has(g[0]) && g[0] !== 'save')) {
+    const casa = casaDeLista(t);
+    let visto = null;
+    const r = pedirConLista(casa, cmd, { comprobar: (o) => { visto = o; return { niega: '🛑 falta un requisito del guion' }; } });
+    assert.strictEqual(r.decision, 'deny', `${cmd}: ${r.texto}`);
+    assert.strictEqual(renglones(casa).length, 0, `${firma}: sin renglón en la lista (${r.texto})`);
+    assert.doesNotMatch(r.texto, AVISAN, `${firma}: no manda a esperar el aviso de la coordinadora`);
+    // el cambio de control con huellas fuera de la punta se niega antes, sin consultar al guion (T-976)
+    if (visto) {
+      assert.strictEqual(visto.firma, firma, cmd);
+      assert.match(r.texto, /falta un requisito del guion/, `${firma}: dice lo que contestó el guion`);
+    }
+  }
+  // sin respuesta del chequeo, la que no se comprueba antes del cuadro se anota como hoy
+  const casa = casaDeLista(t);
+  const r = pedirConLista(casa, MANUAL_T, { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.match(r.texto, AVISAN, r.texto);
+  assert.strictEqual(renglones(casa).length, 1);
+});
+
+test('ListaDeFondo_VueltaExtraSinRespuestaDelChequeo_NoSeAnota (T-1829)', (t) => {
+  const casa = casaDeLista(t);
+  const r = pedirConLista(casa, EXTRA[1], { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.strictEqual(renglones(casa).length, 0, r.texto);
+  assert.doesNotMatch(r.texto, AVISAN);
+  assert.match(r.texto, /no terminó en 12 s/, 'dice por qué no se anotó');
+  assert.match(r.texto, /mismo comando/, 'dice cómo seguir');
+  // de fondo sin coordinadora: tampoco, y el texto no nombra una coordinadora que no hay
+  const sola = casaDeLista(t, { coord: null });
+  const rs = pedirConLista(sola, EXTRA[1], { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(rs.decision, 'deny', rs.texto);
+  assert.strictEqual(renglones(sola).length, 0, rs.texto);
+  assert.match(rs.texto, /No anoté el pedido en la lista ni te doy el cuadro/);
+  assert.doesNotMatch(rs.texto, /coordinadora/);
+  // una pestaña que pregunta, de una sesión que abrió la coordinadora (su firma va a ella): tampoco
+  const abierta = casaDeLista(t);
+  fs.writeFileSync(path.join(abierta, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', status: 'idle', cwd: '/r', kind: 'bg', startedAt: 1796000003000 }));
+  fs.mkdirSync(path.dirname(require('../tools/coordination.js').launchedFile(abierta)), { recursive: true });
+  fs.writeFileSync(require('../tools/coordination.js').launchedFile(abierta), JSON.stringify([{ name: 'ses-a', cwd: '/r', at: 1796000000000, por: 'ses-coord' }]));
+  const ra = pedirConLista(abierta, EXTRA[1], { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'default' }, comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(ra.decision, 'deny', ra.texto);
+  assert.match(ra.texto, /no terminó en 12 s/);
+  assert.strictEqual(renglones(abierta).length, 0, ra.texto);
+  // la pestaña sin permisos, con la persona delante y sin coordinadora: el renglón de siempre
+  const delante = casaDeLista(t, { coord: null });
+  const rd = pedirConLista(delante, EXTRA[1], { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' }, comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(rd.decision, 'deny', rd.texto);
+  assert.strictEqual(renglones(delante).length, 1, rd.texto);
+  // con el chequeo en regla, el renglón de siempre
+  const bien = casaDeLista(t);
+  const ok = pedirConLista(bien, EXTRA[1], { comprobar: () => ({ ok: true }) });
+  assert.strictEqual(ok.decision, 'deny');
+  assert.match(ok.texto, AVISAN);
+  assert.strictEqual(renglones(bien).length, 1);
+});
+
 test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   const nada = (casa, r) => { assert.strictEqual(renglones(casa).length, 0, r.texto); assert.doesNotMatch(r.texto, AVISAN); };
   // el destino distinto de la sesión del evento: lo corre otra sesión, ya frente a la persona
@@ -4269,7 +4346,8 @@ test('T13 OwnerWindow_ExtraRoundReady_SameFingerprintAfterClick @story-8.272 @ac
 });
 
 test('T14 OwnerWindow_ExtraRoundPrecheckTimeout_RowAsToday + OwnerWindow_OtherSignatures_NoPrecheckAsToday @story-8.272 @ac-16 @ac-27', (t) => {
-  // el guion no contestó a tiempo: el renglón se anota como hoy, y el guion vuelve a comprobar al firmar
+  // el chequeo no dio nada que leer: el renglón se anota como hoy, y el guion vuelve a comprobar al firmar. El que no
+  // terminó en su plazo ya no deja renglón de fondo (T-1829, ListaDeFondo_ChequeoAntesDelCuadroSinRespuesta_NoSeAnota)
   let casa = casaDeLista(t);
   const r = PIDE_EXTRA(casa, () => null);
   assert.strictEqual(r.decision, 'deny');

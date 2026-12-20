@@ -28,6 +28,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
 // la tabla de los pasos: nombres, orden, equivalencia con el marcador viejo
 const STEPS_LIB = require('./steps.js');
+const { nativePath, nativeRecord } = require('./path-resolver.js');
 const { posixRelative } = require('./path-forms.js');   // rutas relativas al repo con `/`, también en Windows
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -221,7 +222,7 @@ function pruneStale() {
     }
     if (!f.endsWith('.json')) continue;
     try {
-      const m = JSON.parse(fs.readFileSync(full, 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(full, 'utf8')));
       if (m && m.lastTouch && new Date(m.lastTouch).getTime() < cutoff) {
         // una ejecución perdida no se poda: sale por la salida del dueño, o se cierra sola tras días quieta (cerrarPerdidasViejas)
         if (perdidaSinFrenar(m.sessionId || f.replace(/\.json$/, ''), m.repoPath)) {
@@ -388,7 +389,7 @@ function cerrarPerdidasViejas(ahora = Date.now()) { // stable-data: el corte de 
     if (vive.unknown) process.stderr.write(`[marker] no sé si la sesión ${sesion} vive (${vive.unknown}): su ejecución perdida no se cierra sola.\n`);
     if (vive.alive || vive.unknown) continue;
     let m = null;
-    try { m = JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8')); } catch (_e) { m = null; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8'))); } catch (_e) { m = null; }
     const comoMarcador = m || { storyId: apertura.story, storyPath: apertura.storyPath, repoPath: apertura.repo, startedAt: apertura.ts };
     if (marcaDe(sesion, comoMarcador) || (m && esperaGuardar(m)) || io.waitingTurn(STATE_DIR, sesion)) continue;
     const firma = firmadaDespuesDe(sesion, corte);
@@ -735,9 +736,12 @@ function comprobarLoRevisado(marker, quien) {
     // las vueltas hechas: la etiqueta del sello o las fotos del marcador, la mayor (pedidas sin --iter caen en la misma etiqueta)
     let hechas = iter - 1;
     try { hechas = Math.max(hechas, require('./review-rounds.js').vueltas(marker)); } catch (_e) { /* la etiqueta */ }
-    // las vueltas de main no cuentan para el tope
+    // las vueltas de main de esta corrida no cuentan para el tope; las de otra tanda de la misma historia, sí
     let deMainHechas = 0;
-    try { deMainHechas = marker.startedAt ? require('./review-rounds.js').vueltasDeMain({ stateDir: STATE_DIR, story: marker.storyId, desde: marker.startedAt }).filter((n) => n <= hechas).length : 0; } catch (_e) { deMainHechas = 0; }
+    try {
+      const rr = require('./review-rounds.js');
+      deMainHechas = marker.startedAt ? rr.vueltasDeMain({ stateDir: STATE_DIR, story: marker.storyId, ...rr.deLaCorrida(marker, estado.SID) }).filter((n) => n <= hechas).length : 0;
+    } catch (_e) { deMainHechas = 0; }
     if (tope !== null && hechas - deMainHechas >= tope) {
       console.error(`  Pasaste el tope de ${tope} ${tope === 1 ? 'vuelta' : 'vueltas'} de revisores. Lo que cambió después de la última tiene tres salidas:`);
       console.error('  (a) Volver a lo revisado: estos comandos lo guardan aparte (stash) y dejan el disco como lo vieron los revisores.');
@@ -1181,7 +1185,7 @@ const VALID_CHECKS = ['build', 'tests', 'tests-suite', 'advisors', 'dod', 'acmat
  */
 function resolveStoryPath(raw, marker) {
   if (!raw) { return null; }
-  let p = String(raw);
+  let p = nativePath(String(raw));
   if (!path.isAbsolute(p)) {
     const base = (marker && marker.repoPath) || process.cwd();
     p = path.join(base, p);

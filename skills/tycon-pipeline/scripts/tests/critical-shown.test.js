@@ -281,6 +281,24 @@ test('CriticalShown_8_94_OtrosAbiertos_RamasYAviso @story-8.94 @ac-2', () => {
   assert.deepEqual(cd.otrosAbiertos({ sessionId: 'otra-sesion', stateDir: stateDirDe(lab2), pedidos: [] }), { lista: [], aviso: null });
 });
 
+// 🔴 Falla con: la muestra que le ofrece a la persona eximir un crítico que findings.json ya da por arreglado (T-1767).
+// El que no dice nada, o dice otra cosa, se sigue mostrando; y los archivos de la regla no se recortan.
+test('CriticalShown_OtrosAbiertos_SinLosArreglados @T-1767 — un crítico «fixed» no se ofrece; sin disposition o con otra, sí', () => {
+  const cd = require(path.join(SCRIPTS, 'lib', 'critical-display.js'));
+  const lab = laboratorio({ sid: 's-cs-fixed', criticos: [
+    { rule_id: 'ADV-C3', file: 'b.js', disposition: 'fixed' },
+    { rule_id: 'ADV-C4', file: 'c.js', disposition: ' Fixed ' },
+    { rule_id: 'ADV-C5', file: 'd.js', disposition: undefined },
+    { rule_id: 'ADV-C6', file: 'e.js', disposition: 'otra-cosa' },
+    { rule_id: 'ADV-C7', file: 'f.js' },
+  ] });
+  const o = cd.otrosAbiertos({ sessionId: lab.sid, stateDir: stateDirDe(lab), pedidos: [] });
+  assert.equal(o.aviso, null);
+  assert.deepEqual(o.lista.map((x) => x.rule), ['ADV-C5', 'ADV-C6', 'ADV-C7']);
+  const a = cd.archivosDeLaRegla({ stateDir: stateDirDe(lab), sessionId: lab.sid, storyId: '9.93', rule: 'ADV-C3', runDir: lab.runDir });
+  assert.deepEqual(a.archivos, ['b.js'], 'los archivos de la regla siguen contando el arreglado');
+});
+
 test('CriticalShown_8_94_CasoReal273 @story-8.94 @ac-1 @ac-2', () => {
   const lab = laboratorio({ sid: 's-cs-273', criticos: CRITICOS_273 });
   // el agente pide la muestra con el ejecutable en una variable: el arnés muestra los dos, con el código largo entero

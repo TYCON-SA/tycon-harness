@@ -13,6 +13,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 // Los criterios que siguen a la marca de la historia, hasta la marca de otra: `@story-9.9 @ac-1 @story-9.8 @ac-2` le da
 // a la 9.9 sólo el 1.
@@ -47,7 +48,7 @@ function suitesDiarias(raiz) {
 // Las formas en que una historia puede nombrar un archivo de su repo: tal cual, sin `./` ni `../`, y sin la carpeta de
 // arriba (`<repo>/scripts/…`). Sobra alguna, y eso sólo puede hacer sensible de más.
 function formasDe(rel) {
-  const limpia = String(rel).replace(/\\/g, '/').replace(/^(\.\.?\/)+/, '');
+  const limpia = slashPath(String(rel)).replace(/^(\.\.?\/)+/, '');
   const sinPrimera = limpia.includes('/') ? limpia.slice(limpia.indexOf('/') + 1) : null;
   return [limpia, sinPrimera].filter(Boolean);
 }
