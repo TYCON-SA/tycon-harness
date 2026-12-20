@@ -37,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // `autoriz` es el castellano de `authoriz`; `rol` va al comienzo de un tramo de la ruta y sin una `l` después, para no
 // confundir `Controller`, `Payroll`, `Patrol`, `Enrollment` ni `rollback` (`UsuarioRol.ts` no avisa: límite conocido)
@@ -372,8 +373,10 @@ function buscarEnCorrida({ repo, base = null, hermanos = [] } = {}, senales, { g
     vistos.add(real(r));
     try {
       let sha = dado === repo ? base : null;
+      // un hermano con una mezcla de main sin cerrar se mide desde la base de la mezcla: lo que trae no es del cambio
+      const correr = (a) => { try { return { ok: true, out: String(git(r, a)).trim() }; } catch (e) { return { ok: false, err: primerRenglon(e) }; } };
       for (const ref of sha ? [] : ['origin/main', 'main']) {
-        try { sha = git(r, ['merge-base', 'HEAD', ref]).trim(); } catch (_) { sha = null; }
+        sha = mergeBaseWithOpenMerge(ref, correr).sha || null;
         if (sha) break;
       }
       if (!sha) { out.fallas.push(`la corrida: ${r} no tiene base con main: no se midió`); continue; }

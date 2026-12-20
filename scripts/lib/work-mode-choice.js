@@ -87,6 +87,11 @@ function git(cwd, args) {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true });
   return r.status === 0 ? r.stdout : null;
 }
+/** El punto en común de la rama con `base`, o el de una mezcla sin cerrar si es más nuevo (open-merge-base.js); null si git falla. */
+function puntoComun(repo, base) {
+  const run = (a) => { const r = git(repo, a); return { ok: r != null, out: r == null ? '' : r.trim() }; };
+  return require(path.join(LIB, 'open-merge-base.js')).mergeBaseWithOpenMerge(base, run).sha || null;
+}
 const ramaDe = (repo) => { const r = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']); return r ? r.trim() : null; };
 const devDe = (repo) => { const r = git(repo, ['config', 'user.name']); return r && r.trim() ? r.trim() : null; };
 /** La base del cambio: la dada, o la primera que exista de origin/main, origin/master, main, master. */
@@ -242,25 +247,25 @@ function sube(vigente, nuevo) {
 
 /**
  * El primer archivo de código del cambio (commits desde la base y lo que no está commiteado), o null si no hay. Si git
- * no deja mirar (sin base, sin merge-base, un diff o un status que fallan) devuelve `{ ciego: <por qué> }`: no poder
+ * no deja mirar (sin base, sin merge-base, un diff o un ls-files que fallan) devuelve `{ ciego: <por qué> }`: no poder
  * mirar no es «no hay código».
  */
 function primerCodigo(repo, base) {
   const cambiados = [];
   const b = baseDe(repo, base);
   if (!b) return { ciego: base ? `la base ${base} no existe` : 'no encontré la base (origin/main, origin/master, main ni master)' };
-  const mb = git(repo, ['merge-base', 'HEAD', b]);
+  const mb = puntoComun(repo, b);
   if (!mb) return { ciego: `git merge-base con ${b} falló` };
-  const diff = git(repo, ['diff', '--name-only', `${mb.trim()}..HEAD`]);
-  if (diff == null) return { ciego: 'git diff falló' };
-  cambiados.push(...diff.split('\n'));
-  const estado = git(repo, ['status', '--porcelain', '--untracked-files=all']);
-  if (estado == null) return { ciego: 'git status falló' };
-  for (const l of estado.split('\n')) {
-    if (!l.trim()) continue;
-    const p = l.slice(3);
-    cambiados.push(p.includes(' -> ') ? p.split(' -> ').pop() : p);
-  }
+  // la carpeta y lo preparado contra el punto en común, no los commits más el estado contra HEAD: con una mezcla de main
+  // sin cerrar, el estado muestra lo que trae la mezcla como tocado, y no es del cambio
+  const diff = git(repo, ['diff', '--name-only', mb]);
+  const preparado = git(repo, ['diff', '--name-only', '--cached', mb]);
+  if (diff == null || preparado == null) return { ciego: 'git diff falló' };
+  cambiados.push(...diff.split('\n'), ...preparado.split('\n'));
+  // todo el repo y desde su raíz, como el diff: `repo` puede ser una subcarpeta
+  const sinSeguir = git(repo, ['ls-files', '--others', '--exclude-standard', '--full-name', '--', ':/']);
+  if (sinSeguir == null) return { ciego: 'git ls-files falló' };
+  cambiados.push(...sinSeguir.split('\n'));
   return cambiados.map((p) => p.trim().replace(/^"|"$/g, '')).filter(Boolean).find((p) => !NO_ES_CODIGO.some((re) => re.test(p))) || null;
 }
 
@@ -753,9 +758,9 @@ function nucleoTocado(repo, base, o) {
   const SS = require(path.join(LIB, 'source-signals.js'));
   let senales = o.senales;
   try { if (!senales) senales = SS.cargar({ repo, packsDir: o.packsDir }).senales; } catch (e) { return { ciego: `no pude cargar las señales de los paquetes (${e.message})` }; }
-  const mb = git(repo, ['merge-base', 'HEAD', base]);
+  const mb = puntoComun(repo, base);
   if (!mb) return { ciego: `git merge-base con ${base} falló` };
-  const carril = { reason: 'elegir el modo de trabajo', maxFiles: 100000, files: [], bases: { [repo]: { sha: mb.trim(), traida: true } } };
+  const carril = { reason: 'elegir el modo de trabajo', maxFiles: 100000, files: [], bases: { [repo]: { sha: mb, traida: true } } };
   let r;
   try { r = SS.buscar(carril, senales, { repos: [repo], sinSeguir: true }); } catch (e) { return { ciego: e.message }; }
   if (r.fallas && r.fallas.length) return { ciego: r.fallas[0] };

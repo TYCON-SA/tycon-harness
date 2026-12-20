@@ -21,6 +21,7 @@
  * última vez que alguna sesión la trajo. Lo que no se puede medir se dice («no medido»), nunca se toma por «al día».
  */
 const { spawnSync } = require('child_process');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // commits de la principal (por su primer padre) que una rama puede tener atrás al arrancar sin que se haga nada: más o
 // menos un día de pedidos que entran
@@ -87,9 +88,12 @@ function alArrancar(repo, { max = MAX_ATRAS } = {}) {
 function reanclar(repo, baseVieja) {
   const p = principal(repo);
   if (p.motivo) return p;
-  const mb = git(repo, ['merge-base', 'HEAD', p.sha]);
-  if (mb.error || mb.status !== 0 || !mb.out) return { motivo: `no encontré la bifurcación de la rama con ${p.rama} (${mb.error || mb.err || 'sin ancestro común'})` };
-  const nueva = mb.out;
+  const mb = mergeBaseWithOpenMerge(p.sha, (a) => { const r = git(repo, a); return { ok: !r.error && r.status === 0, out: r.out, err: r.error || r.err }; });
+  if (mb.error) return { motivo: `no encontré la bifurcación de la rama con ${p.rama} (${mb.error})` };
+  // con una mezcla de la principal sin cerrar no se mueve: la de antes contaría lo que trae como tocado, y la de la mezcla
+  // no es ancestro de HEAD (un `git merge --abort` la dejaría trabada y la daría vuelta)
+  if (mb.enMezcla) return { motivo: `hay una mezcla con ${p.rama} sin cerrar: commiteala (o abortala) y volvé a re-anclar la base` };
+  const nueva = mb.sha;
   if (!baseVieja) return { base: nueva, desde: null, rama: p.rama };
   const v = git(repo, ['rev-parse', '--verify', '-q', `${baseVieja}^{commit}`]);
   if (v.error || v.status !== 0) return { motivo: `la base de la ejecución (${String(baseVieja).slice(0, 12)}) no es un commit de este repo` };

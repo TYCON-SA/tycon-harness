@@ -687,6 +687,7 @@
 /skills/tycon-pipeline/scripts/lib/node-coverage.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/node-floor.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/old-gate-results.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/open-merge-base.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/open-runs.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/packs.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/part-keep.js @TYCON-SA/harness-owners
