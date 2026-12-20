@@ -33,6 +33,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { relativeInside, nativeRecord } = require('./path-resolver.js');
 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 const SHIMS = path.join(__dirname, 'compare-shims');
@@ -61,8 +62,11 @@ const unaLinea = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 // un nombre que se vuelve carpeta: sin barras, y nunca «.», «..» ni con punto adelante (saldría de su carpeta)
 const seguro = (s) => { const t = String(s).replace(/[^\w.-]/g, '_') || '_'; return t.startsWith('.') ? `_${t}` : t; };
-/** ¿`p` queda dentro de `base`? Se mira antes de borrar o escribir en una carpeta armada con un nombre. */
-const dentroDe = (base, p) => { const r = path.relative(path.resolve(base), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+/**
+ * ¿`p` queda dentro de `base`, sin ser `base`? Se mira antes de borrar o escribir en una carpeta armada con un nombre.
+ * La regla común de rutas: en Windows lee igual `C:\a`, `C:/a` y `/c/a`.
+ */
+const dentroDe = (base, p) => !!relativeInside(path.resolve(base), path.resolve(p));
 const hash8 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 8);
 function borrar(dir) {
   if (!fs.existsSync(dir)) return;
@@ -388,7 +392,7 @@ function archivoQueCorre(argv, { cwd, raiz }) {
 function reposDeLaSesion({ stateDir, sid, cwd }) {
   const out = [];
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8')));
     for (const p of [m.storyPath && (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(m.repoPath || cwd, m.storyPath)), m.repoPath]) {
       const r = p ? raizDe(p) : null;
       if (r && !out.includes(r)) out.push(r);
@@ -544,7 +548,8 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   const repo = r.repo;
   entrada.repo = repo;
   const archivo = archivoQueCorre(argv, { cwd, raiz: repo });
-  entrada.archivo = archivo && archivo.startsWith(`${repo}${path.sep}`) ? path.relative(repo, archivo).split(path.sep).join('/') : null;
+  // la ruta desde el repo, con `/`; null si el archivo no está adentro (o es el repo mismo)
+  entrada.archivo = relativeInside(repo, archivo) || null;
   // `main` al día: el arnés trae `origin/main` en el repo real, no el comando
   const traer = git(['-C', repo, 'fetch', '-q', 'origin', 'main'], { timeout: Math.min(60000, quedaMs) });
   if (!traer.ok) return noComparado(`sin main al día: el git fetch de origin main falló (${unaLinea(traer.err)})`);
@@ -559,8 +564,7 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   entrada.clones = { main: c.reusados.main ? 'reusado' : 'nuevo', cambio: c.reusados.cambio ? 'reusado' : 'nuevo', ...(c.metaIlegible ? { aviso: c.metaIlegible } : {}) };
   // el árbol que se probó: el freno cuenta la entrada sólo mientras el código del repo siga siendo ése
   entrada.sello = c.sello;
-  const rel = path.relative(repo, real(cwd));
-  const cwdRel = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : '';
+  const cwdRel = relativeInside(repo, real(cwd)) || '';
   const gitReal = enc.nombre === 'sandbox-exec' ? gitSinLanzador(gitDeVerdad()) : gitDeVerdad();
   // las casas se borran al terminar, salga como salga la comparación
   const casas = [];
@@ -1275,7 +1279,7 @@ if (require.main === module) {
     let runDir = val('--run-dir');
     if (!runDir) {
       try {
-        const m = JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8'));
+        const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${seguro(sid)}.json`), 'utf8')));
         // las rutas del marcador, absolutas contra su repo (lib/run-dir.js); nunca contra la carpeta del proceso
         const r = require('./run-dir.js').rutasDeLaCorrida(m);
         const abs = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : null);

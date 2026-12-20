@@ -458,18 +458,18 @@ function destinoComun(destino, ctx) {
 
 // La ruta del destino como la puede mirar Node, o null si no se sabe cuál es. Fuera de Windows, la misma. En Windows el
 // comando corre en el bash de Git y su ruta absoluta (`/c/Users/x/a.md`, `/tmp/a.md`) no es la que abre Node: mirada tal
-// cual nunca existe, y un `b.md` que es otro nombre de un guion pasaba por archivo nuevo (T-1451). Se traduce sólo la de
-// una unidad (`/c/…` es `C:\…`), que es exacta. Cualquier otra (`/tmp/…`, `/usr/…`) la ubica el bash según su
-// instalación y la carpeta temporal con que arrancó, que puede no ser la de este proceso: no se adivina, y frena. Si la
-// carpeta donde iría el archivo no está, la traducción no sirvió: tampoco se sabe.
+// cual nunca existe, y un `b.md` que es otro nombre de un guion pasaba por archivo nuevo (T-1451). La traduce la regla
+// común (nativePath) y vale sólo si da una unidad (`/c/…` es `C:\…`), que es exacta. Cualquier otra (`/tmp/…`, `/usr/…`)
+// la ubica el bash según su instalación y la carpeta temporal con que arrancó, que puede no ser la de este proceso: no
+// se adivina, y frena. Si la carpeta donde iría el archivo no está, la traducción no sirvió: tampoco se sabe.
 function rutaQueVeNode(destino, ctx) {
   const plataforma = (ctx && ctx.platform) || process.platform;
   if (plataforma !== 'win32') return destino;
   const fs = require('fs');
   const win = require('path').win32;
-  const unidad = /^\/([A-Za-z])\/(.+)$/.exec(destino);
-  const ruta = unidad ? `${unidad[1].toUpperCase()}:\\${unidad[2].replace(/\//g, '\\')}` : null;
-  if (!ruta) return null;
+  const { nativePath } = require('./path-resolver.js');
+  const ruta = nativePath(destino, 'win32');
+  if (!/^[A-Za-z]:\\./.test(ruta)) return null;
   try { if (!fs.statSync(win.dirname(ruta)).isDirectory()) return null; } catch (_) { return null; }
   return ruta;
 }

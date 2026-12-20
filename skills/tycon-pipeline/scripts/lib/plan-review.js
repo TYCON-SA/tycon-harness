@@ -25,6 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { nativeRecord } = require('./path-resolver.js');
 
 const CARPETA = 'plan-review';
 const PLAN_FILE = 'step-02-bmad-plan.md';
@@ -297,7 +298,7 @@ function marcadorDe(estado, sid) {
     throw new Error(`no pude leer el marcador de la sesión ${sid} (${e.code || e.message})`);
   }
   let m;
-  try { m = JSON.parse(texto); } catch (e) { throw new Error(`no pude leer el marcador de la sesión ${sid} (${e.message})`); }
+  try { m = nativeRecord(JSON.parse(texto)); } catch (e) { throw new Error(`no pude leer el marcador de la sesión ${sid} (${e.message})`); }
   if (!esObjeto(m)) throw new Error(`no pude leer el marcador de la sesión ${sid} (no es un marcador)`);
   return m;
 }
@@ -436,7 +437,7 @@ function renglones(estado, problemas) {
     return [];
   }
   const out = [];
-  for (const l of lineas) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch (_) { /* un renglón roto no cuenta */ } }
+  for (const l of lineas) { if (!l.trim()) continue; try { out.push(nativeRecord(JSON.parse(l))); } catch (_) { /* un renglón roto no cuenta */ } }
   return out;
 }
 

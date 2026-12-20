@@ -7,6 +7,7 @@
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
 const { estadoPipeline, companionLib, deepReviewConfig, esLaStoryDelMarcador, fs, matchGlob, parseFrontmatterPipeline, path, readSessionMarker, readText } = require('./pipeline-shared.js');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 // ── Frontmatter helpers para next/start/risk-class ───────────────────────────
 // parseFrontmatterPipeline (más abajo) es single-line; esto da las LISTAS del frontmatter (`files_to_modify`,
@@ -44,7 +45,8 @@ function computeRunSize(args) {
   // con una parte válida (sólo como argumento explícito: el plan), lo declarado es su lista
   const parte = parteDelArg(args);
   const declared = parte ? parte.files : runSizeLib.declaredFiles(content);
-  const rel = (f) => (repo && path.isAbsolute(f) && !path.relative(repo, f).startsWith('..') ? path.relative(repo, f) : f);
+  // la absoluta que cae en el repo, como su ruta desde él (con `/`); la de afuera, como vino
+  const rel = (f) => { const r = repo && path.isAbsolute(f) ? relativeInside(repo, f) : null; return r !== null ? r : f; };
   const touched = Array.isArray(args.files) ? args.files.map(rel) : [];
   if (!declared.length) return runSizeLib.classifyStory({ files: [] });
   const files = [...new Set([...declared, ...touched])];
@@ -159,7 +161,7 @@ function frenosDelManifiesto(raiz) {
   const files = new Set([
     ...inv.controls.flatMap((c) => (c && typeof c === 'object' ? [c.script, ...(Array.isArray(c.rules) ? c.rules.map(ruta) : [])] : [])),
     ...(Array.isArray(inv.workflows) ? inv.workflows.map(ruta) : []),
-  ].filter((x) => typeof x === 'string' && x).map((x) => x.replace(/\\/g, '/').replace(/^\.\//, '')));
+  ].filter((x) => typeof x === 'string' && x).map((x) => slashPath(x).replace(/^\.\//, '')));
   return { files };
 }
 
@@ -276,13 +278,14 @@ function rutasQueCuentanDelPlan(texto, { repo = null, raices = [] } = {}) {
  * comillas, con `/`, y relativa a la raíz que la contiene cuando es absoluta. `{ rel, abs, base }`.
  */
 function rutaComparable(f, raices) {
-  let s = String(f).replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '').replace(/\\/g, '/');
+  let s = slashPath(String(f).replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, ''));
   const absoluta = path.isAbsolute(s) || /^[A-Za-z]:\//.test(s);
   let rel = s.replace(/^\.\//, '');
   if (absoluta) {
     for (const r of raices) {
-      const x = path.relative(r, s).replace(/\\/g, '/');
-      if (x && !x.startsWith('..') && !path.isAbsolute(x)) { rel = x; break; }
+      // la raíz misma no da una ruta relativa: sigue con la próxima
+      const x = relativeInside(r, s);
+      if (x) { rel = x; break; }
     }
   }
   return { rel, abs: absoluta ? s : null, base: path.posix.basename(rel.replace(/\/$/, '')) };

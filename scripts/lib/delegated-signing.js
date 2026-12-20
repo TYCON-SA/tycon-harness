@@ -23,6 +23,14 @@ const fs = require('fs');
 const path = require('path');
 
 const PIPELINE_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
+// Un registro leído del estado con sus rutas en la forma nativa (la regla de rutas del pipeline). Sin la skill, como se
+// guardó, como en main. Sólo la pieza que falta lleva a eso: otra falla sigue saliendo.
+function nativeRecord(record) {
+  try { return require(path.join(PIPELINE_LIB, 'path-resolver.js')).nativeRecord(record); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return record;
+  }
+}
 // lo que no tiene vía delegada aunque el perfil lo liste, con el motivo que se dice: nombrar y retirar a la coordinadora,
 // y mergear salteando la CI (es lo mismo que aflojar todos los controles juntos). El motivo dice «sólo del dueño»: la
 // ventana lo calla, porque no delegar es lo normal (owner-window.js)
@@ -66,7 +74,7 @@ function readGates(p) {
   let raw;
   try { raw = fs.readFileSync(p.gates, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? { lines: [] } : { error: `no pude leer el registro del arnés (${e.code || e.message})` }; }
   const lines = [];
-  for (const l of raw.split('\n')) { if (!l.trim()) continue; try { lines.push(JSON.parse(l)); } catch (_) { /* un renglón roto no tapa a los demás */ } }
+  for (const l of raw.split('\n')) { if (!l.trim()) continue; try { lines.push(nativeRecord(JSON.parse(l))); } catch (_) { /* un renglón roto no tapa a los demás */ } }
   return { lines };
 }
 function appendGatesLine(p, obj) {
@@ -240,7 +248,7 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   if (!d.ok) return sinCoordinadora ? noAca(d.reason) : no(d.reason);
   if (d.designacion.sesion !== sesion) return no('la sesión del pedido no es la designada');
   // la story del destino no puede ser la de una ejecución abierta de la sesión del pedido
-  const storyDe = (sid) => { try { const m = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); return m.storyId || m.storyPath || null; } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
+  const storyDe = (sid) => { try { const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8'))); return m.storyId || m.storyPath || null; } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
   const propia = storyDe(sesion);
   if (propia === undefined) return no('no pude leer el marcador de la sesión del pedido');
   const suya = propia ? storyDe(destino) : null;
@@ -250,7 +258,7 @@ function delegaSinVentana({ firma, sesion, destino, home, estado, env, arnes, pe
   // detenida, el camino corto de riesgo alto)
   if (susp.activa) return { ok: true, maquina: fp.huella, ...suspendida };
   // el marcador de la sesión destino: null si no hay, undefined si no se lee
-  const marcadorDe = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
+  const marcadorDe = (sid) => { try { return nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', `${safeSid(sid)}.json`), 'utf8'))); } catch (e) { return e.code === 'ENOENT' ? null : undefined; } };
   // volver al modo autónomo: con el tope de retomas de esa historia hecho, la decide una persona
   if (firma === 'autonomy-resume') {
     // sin marcador no hay detención que retomar (el guion la niega); el marcador ilegible o sin historia lo decide una persona

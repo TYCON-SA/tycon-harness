@@ -1465,7 +1465,7 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
           ],
           "stdin": {
             "cwd": "${FIXTURE}",
@@ -1493,7 +1493,7 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_BACKSLASH}",
@@ -1521,7 +1521,7 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_SLASH}",
@@ -1549,7 +1549,7 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_MSYS}",
@@ -1578,8 +1578,8 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
-            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -W 2>/dev/null || pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
           ],
           "stdin": {
             "cwd": "${FIXTURE}",
@@ -1606,8 +1606,8 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
-            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -W 2>/dev/null || pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
           ],
           "stdin": {
             "cwd": "${FIXTURE_BACKSLASH}",
@@ -1634,8 +1634,8 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
-            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -W 2>/dev/null || pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
           ],
           "stdin": {
             "cwd": "${FIXTURE_SLASH}",
@@ -1662,8 +1662,8 @@
           ],
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
-            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -W 2>/dev/null || pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
           ],
           "stdin": {
             "cwd": "${FIXTURE_MSYS}",
@@ -2572,7 +2572,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "cwd": "${FIXTURE}/grupo/Back",
@@ -2597,7 +2597,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_BACKSLASH}\\grupo\\Back",
@@ -2622,7 +2622,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_SLASH}/grupo/Back",
@@ -2647,7 +2647,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "cwd": "${FIXTURE_MSYS}/grupo/Back",
@@ -2673,7 +2673,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
           ],
           "stdin": {
@@ -2693,7 +2693,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
           ],
           "stdin": {
@@ -2713,7 +2713,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
           ],
           "stdin": {
@@ -2733,7 +2733,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
           ],
           "stdin": {

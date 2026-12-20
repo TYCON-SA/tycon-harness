@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 const ARCHIVO = /(^|\/)\.tycon\/runtime-waivers\.jsonl$/i;
 const GIT_TIMEOUT_MS = 5000;
@@ -110,14 +111,14 @@ function git(repo, args) {
  * o `{ ok: false, motivo }`. Lo usa el freno de edición (story-gate-io.js `evaluate`) antes de frenar el archivo.
  */
 function cierraElMergeConLaUnion({ abs, tool, entrada }) {
-  if (!ARCHIVO.test(String(abs || '').replace(/\\/g, '/'))) return { ok: false, motivo: 'no es el archivo de las exenciones en vivo' };
+  if (!ARCHIVO.test(slashPath(abs))) return { ok: false, motivo: 'no es el archivo de las exenciones en vivo' };
   let st = null;
   try { st = fs.lstatSync(abs); } catch (_) { /* sin archivo: no hay choque que cerrar */ }
   if (!st || !st.isFile()) return { ok: false, motivo: 'el archivo no está, o en su lugar hay un enlace' };
   const repo = (git(path.dirname(abs), ['rev-parse', '--show-toplevel']) || '').trim();
   if (!repo) return { ok: false, motivo: 'no está en un repo de git' };
-  const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(abs)).split(path.sep).join('/');
-  if (rel.startsWith('..') || !ARCHIVO.test(rel)) return { ok: false, motivo: 'el archivo no es el de su repo' };
+  const rel = relativeInside(fs.realpathSync(repo), fs.realpathSync(abs));
+  if (rel === null || !ARCHIVO.test(rel)) return { ok: false, motivo: 'el archivo no es el de su repo' };
   if (!(git(repo, ['rev-parse', '--verify', '-q', 'MERGE_HEAD^{commit}']) || '').trim()) return { ok: false, motivo: 'no hay un merge en curso' };
   let actual;
   try { actual = fs.readFileSync(abs, 'utf8'); } catch (_) { return { ok: false, motivo: 'no pude leer el archivo' }; }

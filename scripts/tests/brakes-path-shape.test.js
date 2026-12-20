@@ -50,6 +50,23 @@ const EXCEPTIONS = [
   { file: 'scripts/lib/live-sessions.js', text: 'const claveWindows = (p) =>', why: 'respaldo sin la regla de rutas: la clave de main en Windows, sólo si falta la pieza' },
   { file: 'scripts/lib/live-sessions.js', text: 'String(p).startsWith(root + path.sep)', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
   { file: 'scripts/lib/retro-coverage.js', text: "let slashPath = (p) => String(p || '')", why: 'respaldo sin la regla de rutas: el slashPath de antes, sólo si falta la pieza' },
+  { file: 'scripts/lib/canonical-path.js', text: '(sinMayusculasDeMain() && a.toLowerCase()', why: 'respaldo sin la regla de rutas: la comparación de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/canonical-path.js', text: 'const [x, y] = sinMayusculas && sinMayusculasDeMain()', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/canonical-path.js', text: 'return (!estricto && x === y) || x.startsWith(y + path.sep)', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/office-messages.js', text: 'isInside: (p, root) => p === root || p.startsWith(root + path.sep)', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/shared-files.js', text: "const s = platform === 'win32' ? String(k).replace(", why: 'respaldo sin la regla de rutas: la clave de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/shared-files.js', text: "return platform === 'win32' || platform === 'darwin' ? s.toLowerCase() : s;", why: 'respaldo sin la regla de rutas: la clave de main, sólo si falta la pieza' },
+  { file: 'scripts/lib/canonical-path.js', text: 'const sameFile = (a, b) => {', why: 'compara el nodo del disco de dos archivos (los enlaces duros), no dos rutas escritas' },
+  { file: 'scripts/lib/canonical-path.js', text: 'f.path.startsWith(`${side}/`)', why: 'rutas relativas al árbol, con «/», del manifiesto de la versión' },
+  { file: 'scripts/lib/dependency-project.js', text: 'String(label).startsWith(`${repoLabel(r)}/`)', why: 'etiquetas de repo de la configuración, no carpetas' },
+  { file: 'scripts/lib/file-zones.js', text: 'const limpia = (r) => path.posix.normalize(', why: 'la ruta relativa que escribió el plan: la zona sale del nombre, no compara dos rutas' },
+  { file: 'scripts/lib/maintainers-sync.js', text: 'a.startsWith(`${u}/`) || u.startsWith(`${a}/`)', why: 'rutas relativas al repo, con «/», como las da git' },
+  { file: 'scripts/lib/owner-away.js', text: 'try { j = JSON.parse(l); } catch (_) { continue; }', why: 'sólo mira el nombre, la vía y la hora de una firma: no usa ninguna ruta' },
+  { file: 'scripts/lib/ready-to-queue.js', text: "git('config', '--get', 'remote.origin.url')", why: 'es la dirección del remoto de git, no una carpeta' },
+  { file: 'scripts/lib/signed-record-approval.js', text: 'const sinBarras = (ruta) => String(ruta', why: 'una ruta relativa al repo que se mira con una expresión del catálogo: no compara dos rutas' },
+  { file: 'scripts/lib/suspension.js', text: 'susp.repos.some((r) => r.toLowerCase() === nombre.toLowerCase())', why: 'compara nombres de repo de la lista de la suspensión' },
+  { file: 'scripts/lib/suspension.js', text: "const r = String((f && f.rel) || f || '').replace(", why: 'mira el nombre del archivo con una expresión: no compara dos rutas' },
+  { file: 'scripts/lib/test-scope.js', text: 'resto[0].texto.replace(', why: 'una palabra del comando que se mira con una expresión, no una ruta para comparar' },
   { file: 'scripts/lib/git-bash.js', text: 'win.normalize(String(candidate', why: 'mira el nombre de la carpeta de un programa (System32, WindowsApps), no si dos rutas son la misma' },
   { file: 'scripts/lib/platform/platform.js', text: 'String(r.repo).toLowerCase() === wanted', why: 'compara nombres de repos de la plataforma' },
   { file: `${SKILL}/lib/atdd-order.js`, text: 'tasks\\/measurement-', why: 'las dos son relativas a la raíz del repo y ya están con «/»' },
@@ -67,6 +84,41 @@ const EXCEPTIONS = [
   { file: `${SKILL}/lib/save-brake.js`, text: 'empuje.startsWith(`${remoto}/`)', why: 'un nombre de remoto adelante de una rama de git' },
   { file: `${SKILL}/lib/save-ok.js`, text: 'startsWith(`${EVIDENCIA}/`)', why: 'rutas relativas a la raíz del repo, como las da git' },
   { file: `${SKILL}/lib/shared-clone-rule.js`, text: 'n.startsWith(`${x}/`)', why: 'un nombre de remoto adelante de una rama de git' },
+  // lecturas de registros que no usan sus rutas, y textos que parecen una ruta y no lo son
+  { file: `${SKILL}/lib/compare-waiver.js`, text: 'g = JSON.parse(linea)', why: 'compara el comando, la hora y la huella de la constancia: no usa ninguna ruta' },
+  { file: `${SKILL}/lib/critical-waivers.js`, text: 'g = JSON.parse(linea)', why: 'compara la regla, la hora, la historia y la huella; el archivo eximido, como lo anotó el mismo comando' },
+  { file: `${SKILL}/lib/marker-lifecycle.js`, text: 'const obj = JSON.parse(fs.readFileSync(LEGACY_MARKER_PATH', why: 'borra la entrada de esta sesión del marcador viejo y lo vuelve a escribir: no usa sus rutas' },
+  { file: `${SKILL}/lib/marker-lifecycle.js`, text: 'm = crudo === null ? null : JSON.parse(crudo)', why: 'sólo mira si el marcador se lee y dice su historia: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/marker-lifecycle.js`, text: "JSON.parse(fs.readFileSync(opt('--measured')", why: 'el resumen de la puerta de pruebas: sus suites son rutas relativas al repo y se comparan como se anotaron' },
+  { file: `${SKILL}/lib/marker-lifecycle.js`, text: "JSON.parse(fs.readFileSync(opt('--summary')", why: 'el resumen de la puerta de pruebas: sus suites son rutas relativas al repo y se comparan como se anotaron' },
+  { file: `${SKILL}/lib/marker-sessions.js`, text: 'const m = JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f)', why: 'sólo mira de qué historia es el marcador y su sesión: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/marker-sessions.js`, text: 'catch (_e) { m = podada || null; }', why: 'sólo mira la tanda del marcador: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/marker-sessions.js`, text: 'prev = JSON.parse(fs.readFileSync(file', why: 'sólo conserva el texto y las horas de la nota de la sesión: no usa ninguna ruta' },
+  { file: `${SKILL}/lib/marker-sessions.js`, text: "catch (e) { return !(e && e.code === 'ENOENT'); }", why: 'sólo mira si el marcador espera a una persona: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/pipeline-models.js`, text: 'const m = JSON.parse(fs.readFileSync(markerPath', why: 'suma las claves de modelos avisadas y vuelve a escribir el marcador: no usa sus rutas' },
+  { file: `${SKILL}/lib/pipeline-shared.js`, text: 'try { m = JSON.parse(fs.readFileSync(markerPath', why: 'cambia marcas y avisos del marcador y lo vuelve a escribir: no usa sus rutas' },
+  { file: `${SKILL}/lib/review-rounds.js`, text: 'let g; try { g = JSON.parse(l); }', why: 'sólo mira la vuelta, la sesión, la vía y la hora de cada renglón: no usa ninguna ruta' },
+  { file: `${SKILL}/lib/story-claim-check.js`, text: 'try { state = JSON.parse(fs.readFileSync(file', why: 'el conteo de vueltas del validador por historia: sus claves las arma este mismo freno, no vienen de afuera' },
+  { file: `${SKILL}/lib/story-revalidation.js`, text: 'try { r = JSON.parse(l); }', why: 'sólo mira el veredicto, la historia, la hora y la sesión de la revisión del plan: no usa ninguna ruta' },
+  { file: `${SKILL}/lib/code-files.js`, text: 's.startsWith(`${dir}/`) || s.includes(`/${dir}/`)', why: 'una ruta relativa al repo contra la carpeta de pruebas que declara el repo, las dos con «/»' },
+  { file: `${SKILL}/lib/companion-repos.js`, text: 'if (d.startsWith(`${nombre}/`)) candidatos.push(d.slice(nombre.length + 1));', why: 'la ruta relativa que escribe la historia empieza con el nombre del repo hermano: un nombre, no una carpeta' },
+  { file: `${SKILL}/lib/compare-previous.js`, text: "if (g.name === 'compare-previous' && g.huella) huellas.add(g.huella);", why: 'sólo mira el nombre y la huella de cada renglón de gates.log: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/isolated-run.js`, text: '--require "${arranque.replace(', why: 'el texto de la opción --require de NODE_OPTIONS: node lee «\\» como escape adentro de las comillas' },
+  { file: `${SKILL}/lib/pipeline-reports.js`, text: 's.startsWith(base + ', why: 'una ruta relativa al repo contra el nombre de su carpeta: no compara carpetas absolutas' },
+  { file: `${SKILL}/lib/pipeline-reports.js`, text: 'f.startsWith(sp + ', why: 'rutas relativas de git, ya con «/», contra las rutas compartidas declaradas' },
+  { file: `${SKILL}/lib/pipeline-reports.js`, text: 'f.startsWith(r + ', why: 'rutas relativas de git, ya con «/», contra la carpeta relativa de cada app' },
+  { file: `${SKILL}/lib/pipeline-reports.js`, text: 'return JSON.parse(l); } catch { return null; } })', why: 'sólo mira la hora, el control y el estado de cada apertura de gates.log: no usa ninguna de sus rutas' },
+  { file: `${SKILL}/lib/private-tree.js`, text: 'd.startsWith(`${nombre}/`)', why: 'una ruta declarada relativa que empieza con el nombre del repo público: compara un nombre de repo' },
+  { file: `${SKILL}/lib/repo-group.js`, text: 'const partes = String(rel ||', why: 'parte una relativa escrita por una persona y mira si su primer tramo es «..»: no compara dos rutas' },
+  { file: `${SKILL}/lib/runtime-waiver.js`, text: 'function dentroDeLaVentana()', why: 'anota la ventana de consola nueva: no es una comparación de rutas' },
+  { file: `${SKILL}/lib/test-scope.js`, text: 'const isUnder = (dir, anc) =>', why: 'carpetas relativas de git, ya con «/»: no son carpetas absolutas' },
+  { file: `${SKILL}/lib/test-scope.js`, text: 'const owner = dirs.find((d) =>', why: 'una relativa de git contra las carpetas relativas de cada proyecto' },
+  { file: `${SKILL}/lib/test-scope.js`, text: 'const terr = terrDirs.find((d) =>', why: 'una relativa de git contra las carpetas relativas que declara el manifiesto' },
+  { file: `${SKILL}/lib/test-scope.js`, text: 'const limpias = files.map((f) =>', why: 'relativas que pueden empezar con «../», y el código mira ese tramo: no compara dos rutas' },
+  { file: `${SKILL}/lib/topics.js`, text: "if (c.startsWith('..') ||", why: 'una relativa posix ya normalizada que sale del repo: mira el «..», no compara carpetas' },
+  { file: `${SKILL}/lib/topics.js`, text: 'sale del repo con «..»', why: 'rechaza un glob con «..»: slashPath lo colapsaría en Windows y el glob pasaría' },
+  { file: `${SKILL}/lib/test-deps.js`, text: 'isInside: (p, root) => { const rel = path.relative(root, p);', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
+  { file: `${SKILL}/lib/test-deps.js`, text: "slashPath: (p) => String(p || '')", why: 'respaldo sin la regla de rutas: las barras de main, sólo si falta la pieza' },
 ];
 
 /** Los frenos en JavaScript, con las rutas desde la raíz del arnés. */
@@ -309,4 +361,107 @@ test('@story-10.25 @ac-27 T26 cada freno de la lista tiene en el banco sus filas
     assert.ok(specs.some((s) => nameOf(s) === name), `${name}: declarado sin rutas y no está en la lista de ganchos`);
     assert.ok(why.length > 10, `${name}: no dice por qué`);
   }
+});
+
+// ── Los casos del banco escriben las rutas en la forma común ─────────────────────────────────────────────────────────
+// Un caso que arma su registro con `pwd -W` o `cygpath -w` pasa en Windows porque le da al freno la ruta ya en la forma
+// que el freno sabe comparar: tapa que el freno no lee las otras dos. En la forma común (`pwd`, `pwd -P`) el registro
+// llega como lo escribe Git Bash (`/c/…`), y el freno tiene que leerlo con la regla común. `46-path-shapes.json` arma sus
+// tres formas con `${FIXTURE_*}` y `${SANDBOX_HOME_*}`, que no son una ruta escrita: no los mira esta prueba.
+const BANK_DIR = path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'hooks');
+// `pwd -W`, `cygpath -w|-m`, `cmd //c cd` y una unidad escrita a mano (`C:\`, `C:/`), no precedida de `\` ni de una letra
+const WINDOWS_FORM = /pwd\s+-W|cygpath\s+-[wm]\b|cmd\s+\/\/c\s+cd\b|(?<![A-Za-z0-9_$\\])[A-Za-z]:[\\/]/;
+// donde un caso le da rutas al freno; del evento sólo la carpeta y el archivo: el texto del comando es lo que el freno juzga
+const CASE_FIELDS = ['setup', 'env', 'script', 'files'];
+const EVENT_PATHS = (stdin) => [stdin && stdin.cwd, ...['file_path', 'notebook_path'].map((k) => stdin && stdin.tool_input && stdin.tool_input[k])];
+
+/**
+ * Los casos que todavía escriben la ruta a la Windows, cada uno con su motivo. Los de la última parte de la historia
+ * esperan a que su freno (el de escrituras por consola, o el camino corto, que lee `adhoc-list.js` y `story-gate-io.js`)
+ * compare con la regla común. Un caso de la lista que ya no la usa da rojo: la lista no tapa lo que venga.
+ */
+const POR_LA_D3 = 'su freno lee el registro con una regla propia hasta la última parte de la historia';
+const BANK_WAITING = [
+  ...['frena-borrar-codigo-con-la-corrida-abierta', 'frena-deshacer-un-manifiesto-con-la-corrida-abierta', 'pasa-borrar-node-modules-y-queda-anotado',
+    'frena-escribir-un-manifiesto-con-node-e', 'pasa-el-gestor-de-paquetes-con-la-corrida-abierta', 'frena-un-destino-armado-con-la-corrida-abierta',
+    'pasa-un-destino-literal-fuera-del-repo'].map((id) => ({ file: '64-delete-and-undo.json', id, why: `escrituras por consola (on-bash-write-gate): ${POR_LA_D3}` })),
+  { file: '77-camino-corto-tope.json', id: 'camino-corto-tope-al-editar-frena-el-que-pasa', why: `camino corto (adhoc-list): ${POR_LA_D3}` },
+  ...['camino-corto-maqueta-texto-que-falta-no-guarda', 'camino-corto-maqueta-diferencia-declarada-pasa-y-se-muestra']
+    .map((id) => ({ file: '78-camino-corto-maqueta.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
+  ...['camino-corto-lista-dentro-pasa', 'camino-corto-lista-md-fuera-frena', 'camino-corto-lista-prueba-del-archivo-pasa', 'camino-corto-lista-consola-afuera-frena',
+    'camino-corto-lista-guardar-fuera-frena'].map((id) => ({ file: '84-camino-corto-lista.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
+  ...['camino-corto-riesgo-alto-marcado-sin-constancias-frena', 'camino-corto-riesgo-alto-con-constancias-pregunta']
+    .map((id) => ({ file: '85-camino-corto-riesgo-alto.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
+  ...['camino-corto-pruebas-commit-sin-pruebas-frena', 'camino-corto-pruebas-en-verde-pregunta', 'camino-corto-pruebas-editar-despues-frena',
+    'camino-corto-rama-sobre-cupo-en-main-frena', 'camino-corto-rama-sobre-cupo-en-otra-rama-pregunta']
+    .map((id) => ({ file: '86-camino-corto-pruebas-y-rama.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
+  ...['guardado-ajeno-sin-permiso-frena-con-el-pedido', 'guardado-ajeno-con-el-permiso-del-click-pasa', 'guardado-del-carril-frena-sin-ofrecer-el-click']
+    .map((id) => ({ file: '88-guardado-ajeno.json', id, why: `el registro del camino corto lo lee story-gate-io.js: ${POR_LA_D3}` })),
+  { file: '93-ejecucion-perdida-una-vez-y-borrados.json', id: 'ejecucion-abierta-worktree-remove-frena', why: `escrituras por consola (on-bash-write-gate): ${POR_LA_D3}` },
+  // las que no son una ruta para pasarle al freno
+  { file: '49-harness-startup.json', id: 'copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0', why: 'cygpath -w convierte la ruta del guion para lanzarlo con pwsh: no es una ruta que el freno compare' },
+  { file: '01-frenos-duros.json', id: 'ps-git-add-A-en-agent-skills-con-cwd-de-windows', why: 'una carpeta inventada en el evento: prueba que el freno lee una carpeta de Windows escrita con «\\», no una carpeta del banco' },
+];
+
+/** Los casos con una ruta a la Windows: `[{ file, id, where }]`. `files` es `{ nombre: texto del archivo }`. */
+function windowsFormCases(files) {
+  const out = [];
+  for (const [file, text] of Object.entries(files)) {
+    let doc;
+    try { doc = JSON.parse(text); } catch (_) { continue; }
+    for (const h of doc.hooks || []) {
+      for (const c of h.cases || []) {
+        const where = CASE_FIELDS.filter((k) => c[k] !== undefined && WINDOWS_FORM.test(typeof c[k] === 'string' ? c[k] : JSON.stringify(c[k])));
+        if (EVENT_PATHS(c.stdin).some((v) => typeof v === 'string' && WINDOWS_FORM.test(v))) where.push('stdin');
+        if (where.length) out.push({ file, id: c.id, where });
+      }
+    }
+  }
+  return out;
+}
+
+/** Los problemas del banco contra la lista de los que esperan, en renglones para leer. Vacío = está bien. */
+function bankProblems(files, waiting = BANK_WAITING) {
+  const found = windowsFormCases(files);
+  const listed = (x) => waiting.some((w) => w.file === x.file && w.id === x.id);
+  const out = found.filter((x) => !listed(x)).map((x) => `${x.file} «${x.id}»: escribe la ruta a la Windows en ${x.where.join(', ')} (pwd -W, cygpath -w, una unidad a mano). Usá la forma común (pwd, pwd -P) y que el freno compare con la regla común`);
+  for (const w of waiting) {
+    if (!found.some((x) => x.file === w.file && x.id === w.id)) out.push(`${w.file} «${w.id}»: está en la lista de los que esperan y ya no escribe la ruta a la Windows: sacalo de la lista`);
+  }
+  return out;
+}
+
+const bankFiles = () => Object.fromEntries(fs.readdirSync(BANK_DIR).filter((f) => f.endsWith('.json')).sort().map((f) => [f, fs.readFileSync(path.join(BANK_DIR, f), 'utf8')]));
+
+// Mutación: volver a `$(pwd -W 2>/dev/null || pwd -P)` en un caso de 70-freno-de-guardar.json, o sacar uno de la lista.
+test('@story-10.25 @ac-28 T27 Banco_CasoConRutaALaWindows_Rojo', () => {
+  assert.deepEqual(bankProblems(bankFiles()), []);
+  for (const w of BANK_WAITING) assert.ok(String(w.why || '').length > 10, `${w.file} «${w.id}»: no dice por qué espera`);
+});
+
+test('@story-10.25 @ac-28 T27 un caso de juguete con la ruta a la Windows da rojo con su archivo y su id, y uno de la lista que ya no la usa también', () => {
+  const caso = (id, extra) => JSON.stringify({ hooks: [{ script: 'x.js', cases: [Object.assign({ id, type: 'must-block', stdin: {} }, extra)] }] });
+  const sembrados = {
+    'pwd -W': { setup: ['R="$(pwd -W 2>/dev/null || pwd -P)"'] },
+    'cygpath -w': { setup: ['R="$(cygpath -w "$PWD")"'] },
+    'cygpath -m': { setup: 'R=$(cygpath -m .)' },
+    'cmd //c cd': { setup: ['R=$(cmd //c cd)'] },
+    'unidad en env': { env: { REPO: 'C:\\lab\\repo' } },
+    'unidad en files': { files: { 'a.json': '{"repo":"D:/lab"}' } },
+    'unidad en la carpeta del evento': { stdin: { cwd: 'C:\\lab' } },
+    'unidad en el archivo del evento': { stdin: { tool_input: { file_path: 'C:/lab/a.js' } } },
+  };
+  for (const [what, extra] of Object.entries(sembrados)) {
+    const p = bankProblems({ '99-de-juguete.json': caso('caso-de-juguete', extra) }, []);
+    assert.equal(p.length, 1, what);
+    assert.match(p[0], /^99-de-juguete\.json «caso-de-juguete»: escribe la ruta a la Windows/, what);
+  }
+  // lo que no es una ruta para el freno: el texto del comando, un `\n:` dentro de un guion, `${FIXTURE_BACKSLASH}`
+  for (const fine of [{ stdin: { tool_input: { command: 'git -C C:\\lab add -A' } } }, { setup: ['printf "a\\n:b"'] },
+    { stdin: { cwd: '${FIXTURE_BACKSLASH}' } }, { setup: ['R="$(pwd -P)"'] }]) {
+    assert.deepEqual(bankProblems({ '99-de-juguete.json': caso('limpio', fine) }, []), [], JSON.stringify(fine));
+  }
+  const listado = [{ file: '99-de-juguete.json', id: 'limpio', why: 'espera a su freno' }];
+  assert.match(bankProblems({ '99-de-juguete.json': caso('limpio', { setup: ['R="$(pwd -P)"'] }) }, listado)[0], /ya no escribe la ruta a la Windows: sacalo de la lista/);
+  assert.deepEqual(bankProblems({ '99-de-juguete.json': caso('limpio', { setup: ['R="$(pwd -W)"'] }) }, listado), []);
 });

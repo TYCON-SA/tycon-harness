@@ -10,6 +10,7 @@ const { salidaGrande, estadoPipeline, MODELOS, RUNS_DIR, STEPS_TABLE, ejecucionD
 const { computeModelHint, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const { computeGitignoreNeeds, e2eConfig, gitIgnoraProbe } = require('./pipeline-reports.js');
 const { computeRiskClass, computeRunSize, runSizeLib } = require('./pipeline-risk.js');
+const { isInside, nativeRecord, pathKey, relativeInside } = require('./path-resolver.js');
 // `run-start`: la corrida nueva corta la ronda de la anterior en el mismo registro (lib/advisor-round.js →
 // inicioDeLaRonda). Sin la marca, el set esperado de la última vuelta de la corrida anterior seguía abierto.
 function logRunStart(story) {
@@ -295,8 +296,9 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
   if (fetched.code !== 0) return pausa(`${motivoMayus} y no pude traer main de origin para crear la copia de la historia: ${fetched.err || `git salió con código ${fetched.code}`}. No creé una copia ni escribí el marcador.`);
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const abs = real(path.resolve(storyPath));
-  const dentro = abs.startsWith(real(raiz) + path.sep);
-  const rel = dentro ? path.relative(real(raiz), abs).split(path.sep).join('/') : null;
+  // la historia desde la raíz, con «/» como la pide git; null si está afuera (o si es la raíz misma)
+  const rel = relativeInside(real(raiz), abs) || null;
+  const dentro = rel !== null;
   let baseLabel = 'origin/main';
   if (dentro) {
     const texto = fs.readFileSync(abs, 'utf8');
@@ -343,8 +345,9 @@ function copiaPropiaDelArranque({ storyId, storyPath, repo }) {
 function baseDeLaCopia({ raiz, storyPath, sib, principal }) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const abs = real(path.resolve(storyPath));
-  const dentro = abs.startsWith(real(raiz) + path.sep);
-  const rel = dentro ? path.relative(real(raiz), abs) : null;
+  // la historia desde la raíz, con «/»; null si está afuera (o si es la raíz misma)
+  const rel = relativeInside(real(raiz), abs) || null;
+  const dentro = rel !== null;
   const remota = principal ? `origin/${principal}` : null;
   const tieneRemota = remota && sib.gitIn(raiz, ['rev-parse', '--verify', '--quiet', `${remota}^{commit}`]).code === 0;
   const defecto = tieneRemota ? remota : 'HEAD';
@@ -365,7 +368,7 @@ function baseDeLaCopia({ raiz, storyPath, sib, principal }) {
 // ¿El marcador de esta sesión es una ejecución de esta historia abierta en esta carpeta?
 function ejecucionPropiaEn(storyId, storyPath, raiz) {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8')));
     return Boolean(m && String(m.storyId) === String(storyId) && typeof m.repoPath === 'string' && typeof m.storyPath === 'string'
       && fs.realpathSync(m.repoPath) === fs.realpathSync(raiz) && fs.realpathSync(m.storyPath) === fs.realpathSync(storyPath));
   } catch (_) { return false; }
@@ -373,7 +376,7 @@ function ejecucionPropiaEn(storyId, storyPath, raiz) {
 
 function copiaYaAbierta({ storyId, storyPath, raiz, main, sib }) {
   let m;
-  try { m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8')); } catch (e) {
+  try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8'))); } catch (e) {
     return e.code === 'ENOENT' ? null : { warning: `no pude leer el marcador de esta sesión (${e.code || e.message}): si ya tenía una copia de esta historia, queda abandonada` };
   }
   if (!m || String(m.storyId) !== String(storyId) || typeof m.repoPath !== 'string' || !fs.existsSync(m.repoPath)) return null;
@@ -381,7 +384,8 @@ function copiaYaAbierta({ storyId, storyPath, raiz, main, sib }) {
   const dir = real(m.repoPath);
   if (dir === real(raiz) || sib.mainOf(dir) !== main) return null;
   const abs = real(path.resolve(storyPath));
-  const storyInCopy = abs.startsWith(real(raiz) + path.sep) ? path.join(dir, path.relative(real(raiz), abs)) : abs;
+  const enLaRaiz = relativeInside(real(raiz), abs);
+  const storyInCopy = enLaRaiz ? path.join(dir, enLaRaiz) : abs;
   if (typeof m.storyPath === 'string' && path.resolve(m.storyPath) !== storyInCopy && real(m.storyPath) !== real(storyInCopy)) {
     return { warning: `no puedo seguir en la copia ${dir}: su ejecución es de la historia en ${m.storyPath}, no en ${storyInCopy}; abro otra y esa queda abandonada` };
   }
@@ -406,7 +410,7 @@ function checklistDeLaCopia(dir) {
 // ¿El marcador de esta sesión quedó apuntando a la copia? (la re-entrada pudo pausar antes o después de escribirlo)
 function marcadorEnLaCopia(dir) {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`), 'utf8')));
     return Boolean(m && m.repoPath && fs.realpathSync(m.repoPath) === fs.realpathSync(dir));
   } catch { return false; }
 }
@@ -465,7 +469,7 @@ function computeStart(args) {
     for (const f of (fs.existsSync(activeDir) ? fs.readdirSync(activeDir) : [])) {
       if (!f.endsWith('.json') || f === `${sid}.json`) continue;
       try {
-        const m = JSON.parse(fs.readFileSync(path.join(activeDir, f), 'utf8'));
+        const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(activeDir, f), 'utf8')));
         if (!m || String(m.storyId) !== String(storyId)) continue;
         const suRuta = m.storyPath ? rutaEnRepo(m.storyPath, m.repoPath) : null;
         if (suRuta && miRuta && suRuta !== miRuta) continue; // otra story con el mismo número
@@ -596,7 +600,7 @@ function computeStart(args) {
       let porque = null;
       if (repoReal === real(os.homedir())) porque = 'es tu carpeta personal';
       else if (repoReal === path.parse(repoReal).root) porque = 'es la raíz del disco';
-      else if (path.relative(repoReal, storyReal).startsWith('..') || path.isAbsolute(path.relative(repoReal, storyReal))) porque = 'la historia está fuera de esa carpeta';
+      else if (!isInside(storyReal, repoReal)) porque = 'la historia está fuera de esa carpeta';
       if (porque) {
         pauses.push({ id: 'PIPE-C1-sin-git', detail: `La carpeta ${repo} no tiene git y no lo inicio solo: ${porque}. Si es la carpeta del proyecto, inicialo a mano y volvé a correr start: ${aMano}` });
       } else {
@@ -1096,7 +1100,7 @@ function computeMissingBeforeStart({ repo, fm, env = process.env, home = os.home
       const cfg = leer(path.join(home, '.claude.json')) || {};
       const delRepo = leer(path.join(repo, '.mcp.json')) || {};
       // Claude Code guarda cada proyecto con la ruta real, con `/` en Windows, y la del repo principal en un worktree.
-      const clave = (p) => { const s = String(p).replace(/\\/g, '/').replace(/\/+$/, ''); return process.platform === 'win32' ? s.toLowerCase() : s; };
+      const clave = (p) => pathKey(p);
       const candidatas = new Set([path.resolve(repo)]);
       try { candidatas.add(fs.realpathSync.native(repo)); } catch { /* sin ruta real: queda la resuelta */ }
       try {

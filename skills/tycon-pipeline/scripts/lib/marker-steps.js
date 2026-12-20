@@ -19,6 +19,7 @@ const {
   citaDe, conPersona, hechaSinPersona, modoDeLaFirma, quienDeLaMaqueta, reemplazada, soloLaPersona, aprobadaPorPersona, noPisaLaPersona,
 } = require('./marker-shared.js');
 const frenarEstadoSiEsperaMain = (...a) => require('./marker-lifecycle.js').frenarEstadoSiEsperaMain(...a);
+const { nativeRecord } = require('./path-resolver.js');
 
 function cmdSnapshotIter(nRaw, flags) {
   const fecharAlUltimo = Array.isArray(flags) && flags.includes('--date-at-last-reviewer');
@@ -782,7 +783,7 @@ function frenarDoneSinMatriz(storyPath) {
   const porTanda = new Map();
   for (const t of lineas) {
     let l;
-    try { l = JSON.parse(t); } catch (_e) { continue; }
+    try { l = nativeRecord(JSON.parse(t)); } catch (_e) { continue; }
     if (!l || typeof l.ts !== 'string' || !misma(l)) continue;
     if (l.name === 'acmatrix-green' && l.batch) { if (!porTanda.has(l.batch) || l.ts > porTanda.get(l.batch)) porTanda.set(l.batch, l.ts); continue; }
     if (l.name === 'acmatrix-green' && (!verde || l.ts > verde)) verde = l.ts;

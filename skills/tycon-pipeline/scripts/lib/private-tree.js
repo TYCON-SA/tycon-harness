@@ -41,6 +41,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { OVERLAY, detectThin, isThinPrivate } = require('./thin-private.js');
+const { insideOf, slashPath } = require('./path-resolver.js');
 
 class NoPublic extends Error {}
 // La salida de `detect` cuando el repo NO es el privado adelgazado. No es 1: es lo que da node al caerse.
@@ -94,12 +95,13 @@ function declaraDelPublico(repo, story, base) {
   const { parseDeclaredFiles } = require('./test-scope.js');
   const raiz = real(base);
   const nombre = label(base);
-  const dentro = (p) => { const rel = path.relative(raiz, p); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+  // adentro del público, sin contar su carpeta misma
+  const dentro = insideOf(raiz, { strict: true });
   for (const decl of parseDeclaredFiles(fs.readFileSync(story, 'utf8'))) {
     const r = resolveDeclared(decl, repo, [base]);
     if (r.where === 'companion' && r.root === raiz) return true;
     if (r.where === 'repo') continue;
-    const d = String(decl).replace(/\\/g, '/').replace(/^\.\//, '');
+    const d = slashPath(String(decl)).replace(/^\.\//, '');
     if (d.startsWith(`${nombre}/`) || dentro(path.resolve(repo, d))) return true;
   }
   return false;

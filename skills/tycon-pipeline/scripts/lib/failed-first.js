@@ -73,6 +73,7 @@ function prune(lista, suitesJson) {
 const crypto = require('crypto');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./path-resolver.js');
 
 const RED_FILES = ['resumen.json', 'medido.json', 'meta.json', 'repetidas.json', 'lcov.info', 'lcov-repetidas.info'];
 const SUITE_LISTS = ['scripts/tests/suites.json', 'scripts/ci/heavy-suites.json'];
@@ -327,7 +328,7 @@ function dropRecords(lcov, files) {
   for (const linea of lcov.split('\n')) {
     reg.push(linea);
     if (linea === 'end_of_record') {
-      const sf = (reg.find((l) => l.startsWith('SF:')) || 'SF:').slice(3).split('\\').join('/');
+      const sf = slashPath((reg.find((l) => l.startsWith('SF:')) || 'SF:').slice(3));
       if (!fuera(sf)) out.push(...reg);
       reg = [];
     }

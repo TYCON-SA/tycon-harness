@@ -27,6 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 // las expresiones y los lectores de lo que es riesgo alto viven en topics.js (una sola copia, @story-9.9): el tema de cada
 // regla los usa igual que acá. El portón incluye una migración.
@@ -111,7 +112,7 @@ const RE_CONTROL_DE_SEGURIDAD = Object.freeze([
   /(^|\/)extra-actions\.js$/,
 ]);
 
-const comoSeCompara = (rel) => String(rel || '').replace(/\\/g, '/').toLowerCase();
+const comoSeCompara = (rel) => slashPath(rel).toLowerCase();
 
 /** ¿Un archivo de control es de lo grave (lo que deja entrar a producción o las firmas del dueño)? */
 function esControlGrave(rel) {
@@ -133,13 +134,14 @@ function superficiePorDefecto(repo, files) {
 /** Una ruta en la forma en que se compara: `{ rel, abs, base }`, con `/` y relativa al repo cuando está adentro. */
 function comparable(f, repo) {
   if (f && typeof f === 'object' && 'rel' in f) return f;
-  const s = String(f).replace(/\\/g, '/');
+  const s = slashPath(String(f));
   const absoluta = path.isAbsolute(s) || /^[A-Za-z]:\//.test(s);
   let rel = s.replace(/^\.\//, '');
   let fuera = false;
   if (absoluta && repo) {
-    const x = path.relative(repo, s).replace(/\\/g, '/');
-    if (x && !x.startsWith('..') && !path.isAbsolute(x)) rel = x;
+    // la raíz del repo misma no es un archivo de adentro: cuenta como afuera
+    const x = relativeInside(repo, s);
+    if (x) rel = x;
     else fuera = true;
   }
   return { rel, abs: absoluta ? s : null, base: path.posix.basename(rel.replace(/\/$/, '')), fuera };
