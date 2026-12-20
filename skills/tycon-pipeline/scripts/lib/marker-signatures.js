@@ -480,7 +480,7 @@ function cmdCompareWaiver(argv) {
   try {
     const cp = require('./compare-previous.js');
     tanda = cp.archivosDeLaTanda(m, storyAbs);
-    c = cp.candidatos({ storyPath: storyAbs, repos: reposParaComparar(m), files: tanda.files });
+    c = cp.candidatos({ storyPath: storyAbs, repos: reposParaComparar(m), hermanos: hermanosDeLaCorrida(m), tanda: tanda.tanda, files: tanda.files });
   } catch (e) {
     console.error(`marker.js compare-waiver: no pude calcular los candidatos (${e.message}). No se pidió la firma.`);
     process.exit(2);
