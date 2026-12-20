@@ -1440,6 +1440,42 @@ test('Direct_PiecesCard_ElectsPiecesCards @T-1831 — en el repo real, tocar una
   assert.match(r.stdout, /^RUN\t.*[\\/]pieces-cards\.test\.js$/m, r.stdout.split('\n').filter((l) => /pieces/.test(l)).join('\n'));
 });
 
+// 🔴 Falla con: la suite de censo real se saltea cuando el pedido mueve una comparación de rutas a un archivo nuevo que
+//    ella no nombra (el caso del #3053: owner-window.js bajó y owner-window-rules.js quedó sin entrada en la base), y el
+//    rojo sale recién en la cola de merge (T-1846).
+test('Direct_CensusSuite_RunsWithoutNamingTheChange @T-1846 — en el repo real, brakes-path-shape corre aunque no nombre lo tocado', { skip: NO_RULE }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-census-'));
+  clones.push(tmp);
+  const changed = 'scripts/lib/owner-window.js\nscripts/lib/owner-window-rules.js\n';
+  fs.writeFileSync(path.join(tmp, 'code.txt'), changed);
+  fs.writeFileSync(path.join(tmp, 'docs.txt'), changed);
+  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', path.join(tmp, 'code.txt'), '--changed-with-docs', path.join(tmp, 'docs.txt'), '--direct', '--net-queue'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^SKIP\t/m, `el plan saltea algo: si corre todo, la prueba no mide nada\n${r.stderr}`);
+  assert.match(r.stdout, /^RUN\t.*[\\/]brakes-path-shape\.test\.js$/m, r.stdout.split('\n').filter((l) => /brakes-path-shape/.test(l)).join('\n'));
+});
+
+// 🔴 mutación: sacar la línea de `census` en depsSkip → k.test.js sale SKIP con --direct y con --deps.
+test('Census_NeverSkipped @T-1846 — una suite con census: true corre con --direct y con --deps aunque no nombre nada del cambio', { skip: NO_RULE }, () => {
+  const dir = depsRepo({ whole: false });
+  fs.writeFileSync(path.join(dir, 'scripts', 'tests', 'k.test.js'), "const base = require('./fixtures/k-baseline.json');\n");
+  const suitesFile = path.join(dir, 'scripts', 'tests', 'suites.json');
+  const suites = JSON.parse(fs.readFileSync(suitesFile, 'utf8'));
+  const write = (census) => fs.writeFileSync(suitesFile, JSON.stringify({ ...suites,
+    diarias: [...suites.diarias, { raiz: 'arnes', ruta: 'tests/k.test.js', requiere: [], ...(census ? { census: true } : {}) }] }));
+  nightlyRan(dir, { ran: [...ALL4, 'k.test.js'], complete: true });
+  write(false);
+  assert.ok(!directPlan(dir, ['scripts/lib/util.js'], { queue: true }).run.includes('k.test.js'), 'sin la marca, se saltea: el juguete es el hueco de verdad');
+  write(true);
+  const direct = directPlan(dir, ['scripts/lib/util.js'], { queue: true });
+  assert.ok(direct.run.includes('k.test.js'), `con --direct\n${direct.err}`);
+  assert.ok(direct.run.includes('a.test.js') && !direct.run.includes('d.test.js'), 'las demás siguen su regla');
+  const deps = depsPlan(dir, ['scripts/lib/util.js']);
+  assert.ok(deps.run.includes('k.test.js'), `con --deps\n${deps.err}`);
+});
+
 test('Direct_DoesNotAskTheDiskForEveryNamedPath — elegir no le pregunta al disco por cada ruta que nombran las suites (T-907)', { skip: NO_RULE }, () => {
   // 🔴 mutación: volver a armar las dependencias enteras (`suiteDeps`) para saber si una suite recorre el repo, o mirar en
   //    el disco cada carpeta nombrada antes de saber si el cambio cae adentro. Con el repo entero son cientos de miles de
