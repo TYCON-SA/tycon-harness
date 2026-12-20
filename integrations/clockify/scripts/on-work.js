@@ -23,7 +23,7 @@ function handle(ev) {
   const tool = (name) => lib.mcpTool(name, ev.mcpServer);
   const description = `Story ${ev.storyId || '?'}${ev.title ? ` — ${ev.title}` : ''}`.slice(0, 100);
   let found = null;
-  try { found = ev.repo && ev.sessionId ? lib.findActiveEntryForCwd(lib.readActive(), lib.normalizeCwd(ev.repo), ev.sessionId) : null; } catch (_) { found = null; }
+  try { found = ev.repo && ev.sessionId ? lib.findSessionEntry(lib.readActive(), lib.normalizeCwd(ev.repo), ev.sessionId) : null; } catch (_) { found = null; }
   // `tracked`: esta integración anota sus entradas, así que sin una es «no hay ninguna anotada»
   if (ev.event === 'entry') return found ? { entryId: found.entry.entryId, tracked: true } : { tracked: true };
   if (ev.event === 'start') {
