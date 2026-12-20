@@ -102,6 +102,7 @@
     "scripts/ci/suites-over-limit.json",
     "scripts/ci/suites-weights.json",
     "docs/signature-model/modeled-files.json",
+    "scripts/metrics/quality-on-touch.json",
     "scripts/controls-bench/baseline/claude-advisors.json",
     "scripts/controls-bench/baseline/claude.json",
     "scripts/controls-bench/exam-config.json",

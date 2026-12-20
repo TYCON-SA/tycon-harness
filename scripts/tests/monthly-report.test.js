@@ -452,3 +452,55 @@ test('MonthlyReport_Termometro_RepoPorConsola', (t) => {
   assert.strictEqual(sin.status, 2);
   assert.match(sin.stderr, /--repo va con un valor/);
 });
+
+// 🔴 Falla con: la sección que no sale, un «cerrala» para una ficha arriba de su meta, un «no medido» sin el motivo, o la
+// sección cuando no se pidió la medida (informe() no mide por su cuenta: la medida la pide el comando).
+test('T5 MonthlyReport_CalidadAlTocar_NumerosMetaYFicha @story-10.36 @ac-4', (t) => {
+  const { casa } = casaNueva(t);
+  const calidad = {
+    filas: [
+      { ficha: 'T-1438', estado: 'bajo', valor: 590, base: 7118, meta: 600, sinMeta: false },
+      { ficha: 'T-1439', estado: 'igual', valor: 5880, base: 5880, meta: 600, sinMeta: false },
+      { ficha: 'T-1440', estado: 'noMedido', motivo: 'no está scripts/site/tabs/findings.js', base: 3, meta: 0, sinMeta: false },
+      { ficha: 'T-1441', estado: 'igual', valor: 308, base: 308, meta: null, sinMeta: true },
+    ],
+    total: { valor: 9 },
+  };
+  const r = mr.informe({ home: casa, mes: MES, ahora: AHORA, modelOf: sinModelo, calidad });
+  const md = r.md;
+  const desde = md.indexOf('## Calidad al tocar');
+  assert.ok(desde > md.indexOf('## El termómetro'), 'debajo del termómetro');
+  const seccion = md.slice(desde, md.indexOf('\n## ', desde + 1));
+  assert.match(seccion, /T-1438\*\*: 590 \(base 7118, meta 600\)/);
+  assert.match(seccion, /T-1438 llegó a su meta: cerrala/);
+  assert.match(seccion, /T-1439\*\*: 5880 \(base 5880, meta 600\)/);
+  assert.doesNotMatch(seccion, /T-1439 llegó/, 'arriba de su meta no se cierra');
+  assert.match(seccion, /T-1440: no medido\*\* \(no está scripts\/site\/tabs\/findings\.js\)/);
+  assert.match(seccion, /T-1441\*\*: 308 \(base 308, sin meta\)/);
+  assert.doesNotMatch(seccion, /T-1441 llegó/);
+  assert.match(seccion, /todos los \.js \(sin meta\): 9/);
+  assert.deepStrictEqual(r.numeros.calidad, calidad, 'el --json la lleva');
+
+  // una línea de base rota: las filas salen sin base y el informe dice por qué, no sólo «sin base»
+  const arbol = fs.mkdtempSync(path.join(os.tmpdir(), 'monthly-report-calidad-'));
+  t.after(() => fs.rmSync(arbol, { recursive: true, force: true }));
+  for (const [rel, texto] of Object.entries({
+    'scripts/tools/coordination.js': '1;\n', 'scripts/setup/harness.js': '1;\n', 'scripts/metrics/quality-on-touch.json': '{roto',
+  })) {
+    fs.mkdirSync(path.dirname(path.join(arbol, rel)), { recursive: true });
+    fs.writeFileSync(path.join(arbol, rel), texto);
+  }
+  const rota = mr.calidadDelArnes(arbol);
+  assert.match(rota.sinBase, /quality-on-touch\.json no se deja leer/);
+  const renglones = mr.lineasDeCalidad(rota).join('\n');
+  assert.match(renglones, /Línea de base: no medido\*\* \(scripts\/metrics\/quality-on-touch\.json no se deja leer/);
+
+  const sin = informeDe(casa);
+  assert.ok(!sin.md.includes('## Calidad al tocar'), 'sin la medida no sale ni se mide');
+  assert.strictEqual(sin.numeros.calidad, undefined);
+
+  // el comando la pide sobre el arnés donde vive el guion, no sobre los --repo
+  const cli = correr(casa, ['--month', MES, '--out', '-']);
+  assert.strictEqual(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /## Calidad al tocar[\s\S]*T-1438\*\*: \d+ \(base \d+, meta 600\)/);
+});
