@@ -89,18 +89,38 @@ test('T2 GuionEscritoConPrintfEnCarpetaTemporal_SeLee — `node $L/p.js` detrás
   assert.equal(freno(c, llena), '');
 });
 
-// 🔴 Falla con («guion que no se puede leer entero»): `F=<copia>; B=<laboratorio>; cd <carpeta>` y un
-// `printf … > $B/perfil/x.json` antes de `node $F/scripts/lib/x.js`: el `$B` del destino dejaba `$F` sin leer.
-test('T3 GuionDeUnaCopiaConPrintfAlLaboratorio_SeLee — `node $F/scripts/lib/x.js` con `F` escrita pasa', () => {
-  const llena = carpetaLlena();
-  const copia = tmp('t1504-copia-');
+/** El comando de T3: una copia con su guion, un laboratorio y la carpeta llena, todo adentro de `dentro`. */
+function guionDeUnaCopia(dentro) {
+  const sub = (p) => fs.realpathSync(fs.mkdtempSync(path.join(dentro, p)));
+  const llena = sub('t1504-llena_');
+  for (let i = 0; i < 210; i++) fs.mkdirSync(path.join(llena, `c${i}`));
+  const copia = sub('t1504-copia_');
   fs.mkdirSync(path.join(copia, 'scripts', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(copia, 'scripts', 'lib', 'reglas.js'), "console.log(process.argv.slice(2).join(' '));\n");
-  const lab = tmp('t1504-lab-');
+  const lab = sub('t1504-lab_');
   const c = [`F=${copia}; B=${lab}/repo; cd ${llena}`, 'mkdir -p $B/perfil2',
     `printf '%s\\n' '{"version":1,"public":{"platform":"github","org":"acme","repo":"h"}}' > $B/perfil2/team-repos.json`,
     // casa-de-prueba: el HOME= es texto del comando que el freno juzga; no se ejecuta
     `HOME=${lab}/casa node $F/scripts/lib/reglas.js convert --tree $B/perfil2 --repo $B/proj >/dev/null; echo "exit $?"`].join('\n');
+  return { c, llena };
+}
+
+// 🔴 Falla con («guion que no se puede leer entero»): `F=<copia>; B=<laboratorio>; cd <carpeta>` y un
+// `printf … > $B/perfil/x.json` antes de `node $F/scripts/lib/x.js`: el `$B` del destino dejaba `$F` sin leer.
+test('T3 GuionDeUnaCopiaConPrintfAlLaboratorio_SeLee — `node $F/scripts/lib/x.js` con `F` escrita pasa', () => {
+  const { c, llena } = guionDeUnaCopia(tmp('t1504-t3_'));
+  assert.equal(freno(c, llena), '');
+});
+
+// 🔴 Falla con («guion que no se puede leer entero», T-1815): el mismo comando de T3 con las carpetas debajo de una que
+// lleva un `-v` en el medio del nombre (`…/t85-vAdYj9/…`, la carpeta temporal que le dio a la CI otra prueba). Un
+// `printf` con un `-v` en cualquier lugar después dejaba el comando sin leer, aunque fuera el medio de una ruta: `$F`
+// pasaba a ser un comodín sobre la carpeta llena. Salía en rojo una vez cada tanto, según el nombre al azar de la
+// carpeta temporal de la corrida.
+test('T6 RutaConGuionVEnElMedio_NoEsUnPrintfV — con las carpetas debajo de `…/t85-vAdYj9/` sigue pasando', () => {
+  const conV = path.join(tmp('t1504-t6_'), 't85-vAdYj9');
+  fs.mkdirSync(conV);
+  const { c, llena } = guionDeUnaCopia(conV);
   assert.equal(freno(c, llena), '');
 });
 
@@ -127,13 +147,20 @@ test('T5 LectorDeVariables_SoloLoQueNoAsigna — el destino de una redirección 
   const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} }).sinResolver;
   // se leen: el destino de la redirección de un printf no es un argumento, y adentro de unas comillas no se asigna
   for (const lee of ['printf x > $F', 'printf x >> $F/a', 'printf %s a 2>$E', 'printf x 1>$F', 'printf x <$F', 'printf x>$F',
-    'python3 -c "d[\'k\']=1"', "python3 -c \"import json; d={}; d['a']='b'\"", 'echo "$(D[0]=/etc)"']) {
+    'python3 -c "d[\'k\']=1"', "python3 -c \"import json; d={}; d['a']='b'\"", 'echo "$(D[0]=/etc)"',
+    // un `-v` en el medio de una palabra escrita tal cual no es la opción de printf (T-1815)
+    'printf x; ls /tmp/t85-vAdYj9/a', 'printf x > /tmp/mi-venv/a', 'printf a-vD /etc', 'printf x /-vD']) {
     assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${lee}; cat > $D/a.cs`), [], lee);
   }
   // no se leen: un printf con un `$` o un `-v` en sus argumentos, y las asignaciones de arreglo del shell actual
   for (const asigna of ['printf $P D > f', 'printf x > $F -vD /etc', 'printf x > $F $P D', 'printf x <(cat $F) $P D', 'D[0]=/etc',
     'D[0]="/etc"', 'x="a"; D[0]=/etc', 'eval "D[0]=/etc"', "eval 'D[0]=/etc'", 'declare "D[0]=/etc"', 'typeset "D[0]=/etc"',
-    'local "D[0]=/etc"', 'readonly "D[0]=/etc"', 'export D[0]=/etc', 'D["0"]=/etc']) {
+    'local "D[0]=/etc"', 'readonly "D[0]=/etc"', 'export D[0]=/etc', 'D["0"]=/etc',
+    // y el `-v` que puede quedar al principio de la palabra sigue contando: detrás de unas comillas vacías, de una
+    // expansión vacía, entre llaves o en un `$'…'` (T-1815)
+    'printf ""-vD /etc', "printf ''-vD /etc", 'printf x; printf $E-vD /etc', 'printf x; printf "$E"-vD /etc',
+    'printf $(true)-vD /etc', 'printf {,-vD} /etc', "printf $'-vD' /etc", 'printf x; grep -v y /tmp/t85-vAdYj9/a',
+    'printf x; V=-vD; printf "$V" /etc']) {
     assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${asigna}; cat > $D/a.cs`), ['D'], asigna);
   }
 });
