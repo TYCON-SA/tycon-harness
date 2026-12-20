@@ -821,6 +821,10 @@ function informe(argv) {
           // Las no medidas ya cuentan como ausentes; acá va su motivo (sólo si hay alguna: el informe de siempre no cambia).
           const noMedidas = get(r, 'unmeasured_suites', []);
           if (pyLen(noMedidas)) Object.assign(result.totals, { unmeasured: pyLen(noMedidas), unmeasured_suites: noMedidas });
+          // las que no ejecutaron ninguna prueba y lo habían declarado (requiere, o la lista de su plataforma): no frenan,
+          // pero no son verdes, y el informe las nombra con su motivo
+          const sinEjecutar = get(r, 'not_run_suites', []);
+          if (pyLen(sinEjecutar)) Object.assign(result.totals, { not_run: pyLen(sinEjecutar), not_run_suites: sinEjecutar });
         }
       } else {
         result.totals_error = 'el runner de suites.json no dejó su resumen';

@@ -629,6 +629,25 @@ variant partred; echo 'exit 4' >> "${R}/scripts/tests/portable-suites.test.sh"; 
 export TYCON_PUBLIC_CI_PART=suites-1-of-1; run_ci; unset TYCON_PUBLIC_CI_PART
 is "T24 (a) una parte con su paso en rojo sale 1" 1 "${RC}"
 is "T24 (a) …y el resumen nombra el paso y la parte" "❌ public-ci: 1 de 1 pasos en rojo (sólo la parte suites-1-of-1): portable-suites" "$(tail -n 1 "${R}.out")"
+# T-1694: una parte verde de las portables dice qué suites no midieron o no ejecutaron ninguna, con el motivo, y cuántas
+# pruebas se saltearon; lo demás de su registro (cada suite verde) no sube
+# 🔴 mutación: sacar la línea de portable-suites de run_step en verde → las tres primeras de abajo dejan de estar
+variant partgreen
+cat >> "${R}/scripts/tests/portable-suites.test.sh" <<'SH'
+echo "✅ verde.test.js (1s)"
+echo "⏭ lab.test.js — NO MEDIDA: sus 2 pruebas se saltean como no medidas (NO MEDIDO — sin pwsh)"
+echo "suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s), de 5 con resumen de node:test"
+echo "suites-portables: salteadas por suite en linux: {\"a\":1}"
+echo ""
+echo "suites-portables: 5 corridas · 4 verdes · 0 rojas · 1 no medidas · 3s con 4 a la vez"
+SH
+commit_all "portables en verde con una no medida"
+export TYCON_PUBLIC_CI_PART=suites-1-of-1; run_ci; unset TYCON_PUBLIC_CI_PART
+is "T-1694 una parte verde de las portables sale 0" 0 "${RC}"
+has "T-1694 …y nombra la suite no medida con su motivo" "${R}.out" "     ⏭ lab.test.js — NO MEDIDA: sus 2 pruebas se saltean como no medidas (NO MEDIDO — sin pwsh)"
+has "T-1694 …y cuántas pruebas se saltearon" "${R}.out" "     suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s)"
+has "T-1694 …y cuántas corrieron" "${R}.out" "     suites-portables: 5 corridas · 4 verdes · 0 rojas · 1 no medidas"
+lacks "T-1694 …pero no cada suite verde" "${R}.out" "verde.test.js"
 # sin parte, la corrida entera corre TODAS las portables aunque quien llama tenga puesta una parte de las portables
 variant partnone; export TYCON_PORTABLE_SHARD=1/3; run_ci; unset TYCON_PORTABLE_SHARD
 is "T24 (a) sin TYCON_PUBLIC_CI_PART corre los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"
