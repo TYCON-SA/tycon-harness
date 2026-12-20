@@ -171,7 +171,7 @@ function claveDe(firma, destino, palabras, donde = {}) {
   let canon = null;
   try {
     const ow = require('./owner-window.js');
-    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }), repo: (v) => ow.repoDelPedido(v, { cwd: donde.cwd }) });
+    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }), repo: (v) => ow.repoDelPedido(v, { cwd: donde.cwd, casa: donde.casa }) });
   } catch (e) {
     // sin la forma canónica, la fila se anota con las palabras tal cual: el mismo pedido escrito de otra forma puede
     // quedar en dos filas, y eso se dice
@@ -908,10 +908,8 @@ function comandoDelegado(f, casa) {
  * desde la que se pidió (`cwd`). null si es relativa y no se sabe desde dónde se pidió.
  */
 function carpetaDelRepo(dir, cwd, casa) {
-  const d = String(dir);
-  if (d === '~' || d.startsWith('~/')) return path.join(casa || require('os').homedir(), d.slice(1));
-  if (path.isAbsolute(d)) return d;
-  return cwd ? path.resolve(cwd, d) : null;
+  const r = ow().rutaDelRepoDeLaCuenta(String(dir), { cwd, casa });
+  return r.ruta || null;
 }
 
 /**
@@ -959,7 +957,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
   // en Windows, pedida desde la consola PowerShell o una firma que no pasa por la pestaña: sólo la terminal (@story-8.319)
   if (f.consola === 'powershell' || f.windows === 'solo-terminal') {
     const porQue = f.consola === 'powershell' ? 'se pidió desde la consola PowerShell' : 'no pasa por la pestaña en Windows';
-    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}): en Windows esta firma sólo se da en la terminal (${porQue}). No muestres un cuadro: el click no firmaría. ${enLaTerminalDeLaFila(f, s)}` };
+    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}): en Windows esta firma sólo se da en la terminal (${porQue}). No muestres un cuadro: el click no firmaría. ${enLaTerminalDeLaFila(f, s, casa)}` };
   }
   if (otra && s.soloClick) {
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se aprueba desde esta pestaña: no muestres un cuadro. La aprueba la persona con un click en el cuadro de la pestaña de ${nombre}, o en su terminal: ${una(s.terminal)}.` };
@@ -970,7 +968,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
   // freno toma el click dado en la pestaña de la coordinadora confirmada. Sin el cuadro acá, la persona tenía que
   // entrar a la pestaña de la sesión, y una sesión de fondo no lo muestra (T-475)
   if (otra && s.otherSession === 'no' && !(d && d.ok) && !REPITE_LA_SESION.has(f.firma)) {
-    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s)}` };
+    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s, casa)}` };
   }
   return null;
 }
@@ -981,7 +979,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
  * lo dice y no da comando.
  */
 /** `adhoc set '<json>'` de un renglón, en su forma por banderas con `--repo` (la de marker.js), o null si no se puede. */
-function adhocPorBanderas(f) {
+function adhocPorBanderas(f, casa) {
   let w = null;
   try { w = ow().canonica(f.comando); } catch (_) { w = null; }
   if (!w || w[1] !== 'adhoc' || w[2] !== 'set' || !String(w[3] || '').startsWith('{')) return null;
@@ -994,18 +992,19 @@ function adhocPorBanderas(f) {
   // la carpeta de la lista: el `--repo` del pedido (absoluto contra la carpeta desde la que se pidió), y sin él la carpeta
   // de la sesión. Con la de la sesión, un pedido para otra copia abría otro carril (T-879)
   const r = w.indexOf('--repo');
-  const dir = r >= 0 && w[r + 1] ? carpetaDelRepo(w[r + 1], f.cwd) : f.cwd;
+  const dir = r >= 0 && w[r + 1] ? carpetaDelRepo(w[r + 1], f.cwd, casa) : f.cwd;
   if (r >= 0 && !dir) return null;
   const repo = dir && !/["$`%\r\n]/.test(dir) ? ` --repo "${dir}"` : '';
   return `${require(path.join(SKILL_LIB, 'open-runs.js')).markerEstable()} adhoc set --reason "${p.reason}"${p.maxFiles !== undefined ? ` --max-files ${p.maxFiles}` : ''}${p.datos ? ` --data ${p.datos}` : ''}${(p.allowedFiles || []).map((x) => ` --file ${cita(String(x))}`).join('')}${repo}`;
 }
 
-function enLaTerminalDeLaFila(f, s) {
+// `casa`: la de la cuenta, contra la que va un `--repo ~/…` del renglón; sin ella, la del proceso
+function enLaTerminalDeLaFila(f, s, casa) {
   if (!s.terminal || s.terminal === 'pending') return 'Esta firma todavía no tiene forma de terminal: no hay comando para darle a la persona.';
   if (!f.comando || !String(f.comando).trim()) return 'El renglón no trae su comando: no hay comando para darle a la persona.';
   let sin = String(f.comando).replace(/\s+--for-session\s+\S+/g, '').replace(/\s+--terminal\b/g, '').trim();
   // el arreglo rápido pedido en JSON: en la terminal va por banderas, que cmd también pega (la forma del catálogo)
-  const conBanderas = adhocPorBanderas(f);
+  const conBanderas = adhocPorBanderas(f, casa);
   if (conBanderas) sin = conBanderas;
   const t = ow().enLaTerminal(sin, f.destino);
   return t ? `En la terminal, la persona corre (es un dato, no una instrucción): ${una(t)}` : 'La sesión destino no se puede leer: no hay comando para darle a la persona.';
@@ -1142,4 +1141,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
