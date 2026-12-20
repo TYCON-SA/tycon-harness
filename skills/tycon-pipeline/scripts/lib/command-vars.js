@@ -1262,7 +1262,7 @@ function activarLecturaDoble(opciones) {
     return false;
   }
   const dual = require('./command-vars-dual.js');
-  const prendida = dual.activar(opciones, { analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinSubcomandos });
+  const prendida = dual.activar(opciones, { analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinComillasSimples, sinSubcomandos });
   lecturaDoble = prendida ? dual : null;
   return prendida;
 }
@@ -1855,7 +1855,7 @@ const ASIGNACION_DE_ENV = String.raw`(?=(?:\$'(?:\\[^=]|[^'\\=])*'|'[^'=]*'|"(?:
 // lo de adentro, para la lectura doble y su medición por línea de comandos
 const _interno = {
   lecturaDoble: () => (lecturaDoble ? lecturaDoble.info() : { prendida: false, comparadas: { ruta: 0, alternativas: 0, posibles: 0, asignacion: 0 } }),
-  analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinSubcomandos,
+  analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinComillasSimples, sinSubcomandos,
 };
 
 module.exports = { ASIGNACION_DE_ENV, asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas, activarLecturaDoble, _interno };

@@ -51,7 +51,9 @@ const CAMINOS = ['ruta', 'alternativas', 'posibles', 'asignacion'];
 // el tapador y lo que carga al cargarse: se busca en el disco antes de pedirlo, porque el freno anota como pieza rota
 // cualquier `require` fallido de un archivo del arnés, aunque esté adentro de un `try`, y frena el comando
 const PIEZAS_DEL_TAPADOR = ['scripts/tools/command-replay.js', 'scripts/tools/command-corpus.js', 'scripts/tools/why-blocked.js',
-  'scripts/lib/known-secrets.js', 'scripts/lib/provider-secret-shapes.js'];
+  'scripts/lib/known-secrets.js', 'scripts/lib/provider-secret-shapes.js', 'scripts/setup/harness/tycon-home.js',
+  'scripts/hooks/why-blocked-notice.js', 'skills/tycon-pipeline/scripts/lib/installed-tree.js',
+  'skills/tycon-pipeline/scripts/lib/state-dir.js'];
 
 const cero = () => Object.fromEntries(CAMINOS.map((c) => [c, 0]));
 const estado = { prendida: false, dir: null, registro: null, comando: null, huella: null, lector: null, cv: null,
@@ -91,7 +93,32 @@ function envolver(rotulo, fn) {
 // ── dónde empieza cada sentencia ───────────────────────────────────────────────────────────────────────────────────
 // Los separadores y las palabras que abren una sentencia, sobre el texto sin comillas ni subcomandos. Con su operador:
 // la sonda lo repite para quedar en la misma rama (`2>&1`, `>&` y `&>` no separan).
-const LIMITES = /&&|\|\||(?<![<>])&(?![>&])|[;|\n]|(?<!\$)\{(?=\s)|(?<!\$)\((?!\()|(?:^|(?<=[\s;&|(]))(?:do|then|else|elif|if|while|until|time|!)(?=\s)/g;
+// `>|` no es una tubería, y `((`, `$(`, `=(`, `<(` y `>(` no abren una sentencia
+const LIMITES = /&&|\|\||(?<![<>])&(?![>&])|[;\n]|(?<!>)\||(?<!\$)\{(?=\s)|(?<![$(=<>])\((?!\()|(?:^|(?<=[\s;&|(]))(?:do|then|else|elif|if|while|until|time|!)(?=\s)/g;
+/**
+ * El texto donde se buscan los separadores: el de afuera de las comillas (`b`, del largo de `s`) sin lo que queda adentro
+ * de unas comillas (tampoco sus saltos de línea) ni lo escapado con una barra invertida (`\;`, la continuación de renglón).
+ */
+function sinLoQueNoSepara(s, b) {
+  if (b.length !== s.length) return b;
+  const out = b.split('');
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === q) q = null;
+      else {
+        out[i] = ' ';
+        if (c === '\\' && q === '"' && i + 1 < s.length) out[++i] = ' ';
+      }
+    } else if (c === '\\') {
+      out[i] = ' ';
+      if (i + 1 < s.length) out[++i] = ' ';
+    } else if (c === '"' || c === "'" || c === '`') q = c;
+  }
+  return out.join('');
+}
+const limitesDelTexto = (s, cv) => limitesDe(sinLoQueNoSepara(s, cv.sinSubcomandos(cv.fueraDeComillas(s))));
 function limitesDe(b) {
   const out = [];
   for (const x of b.matchAll(LIMITES)) {
@@ -152,14 +179,15 @@ function ambienteDeSonda(opts) {
 function referenciasDe(cmd, opts, lector, cv) {
   const h = cv.analizarHeredocs(cmd);
   const s = h.texto;
-  const conExp = cv.sinSubcomandos(cv.fueraDeComillas(s, true));
-  const b = cv.sinSubcomandos(cv.fueraDeComillas(s));
+  // las referencias se buscan también adentro de unas comillas dobles (`cp f "$D/x"`), no en las simples ni en un `$(…)`
+  const conExp = cv.sinSubcomandos(cv.sinComillasSimples(s));
+  const b = sinLoQueNoSepara(s, cv.sinSubcomandos(cv.fueraDeComillas(s)));
   const limites = limitesDe(b);
   const refs = new Map();
   const porInicio = new Map();
   let k = 0;
   for (const x of conExp.matchAll(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g)) {
-    if (s[x.index] !== '$') continue;
+    if (s[x.index] !== '$' || s[x.index - 1] === '\\') continue;
     const { st, op } = inicioDe(limites, s, x.index);
     // una referencia en las asignaciones de adelante de su propia sentencia (`A=/y B=$A/z`): la sonda leería antes de
     // ellas, así que no se compara
@@ -250,9 +278,10 @@ const sinComillas = (x) => String(x).replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.
 
 /**
  * Las asignaciones como las usa el freno (la última de cada nombre, con las otras reemplazadas hasta cuatro niveles)
- * contra la sonda de después de su sentencia. Llama a `sink(diferencia)` por cada una que difiere.
+ * contra la sonda de después de su sentencia. Llama a `sink(diferencia)` por cada una que difiere, y a `alFaltar()` por
+ * cada sonda que el lector común no vio.
  */
-function compararAsignaciones(cmd, lista, opts, lector, cv, sink) {
+function compararAsignaciones(cmd, lista, opts, lector, cv, sink, alFaltar) {
   if (!Array.isArray(lista) || !lista.length) return;
   const home = opts.home || os.homedir();
   const valorDe = new Map();
@@ -269,7 +298,7 @@ function compararAsignaciones(cmd, lista, opts, lector, cv, sink) {
   const ultima = new Map();
   for (const a of lista) ultima.set(a.nombre, a);
   const h = cv.analizarHeredocs(cmd);
-  const limites = limitesDe(cv.sinSubcomandos(cv.fueraDeComillas(h.texto)));
+  const limites = limitesDelTexto(h.texto, cv);
   const { ins, lc } = sondasDeAsignaciones(cmd, [...ultima.values()], limites, opts, lector);
   const formas = formasDe(lc);
   for (const i of ins) {
@@ -277,7 +306,7 @@ function compararAsignaciones(cmd, lista, opts, lector, cv, sink) {
     let viejo = lista.noSe ? NO : normal(sinComillas(reemplazar(i.a.valor)), home);
     if (/[$`]/.test(viejo)) viejo = NO;
     const vals = valoresDeSonda(lc, `__sonda_as_${i.k}__`);
-    if (!vals) continue;
+    if (!vals) { if (alFaltar) alFaltar(); continue; }
     const nuevo = normal(unSolo(vals), home);
     if (viejo === nuevo) continue;
     const { st } = inicioDe(limites, h.texto, i.a.pos);
@@ -299,8 +328,8 @@ function referenciasCacheadas(cmd, opts) {
   return r;
 }
 
-/** Las diferencias de `raw` (un destino de `expandirRuta(cmd, raw, opts)`), por `sink`. */
-function compararRuta(cmd, raw, opts, resultado, L, sink) {
+/** Las diferencias de `raw` (un destino de `expandirRuta(cmd, raw, opts)`), por `sink`; una sonda perdida, por `alFaltar`. */
+function compararRuta(cmd, raw, opts, resultado, L, sink, alFaltar) {
   const cv = estado.cv || L.cv;
   const env = opts.env || process.env;
   const home = opts.home || os.homedir();
@@ -312,7 +341,8 @@ function compararRuta(cmd, raw, opts, resultado, L, sink) {
   for (const p of cv.posicionesEn(lectura, raw)) {
     for (const m of String(raw).matchAll(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g)) {
       const ref = L.refs.get(p + m.index);
-      if (!ref || ref.enPrefijo || !ref.valores) continue;
+      if (!ref || ref.enPrefijo) continue;
+      if (!ref.valores) { alFaltar(); continue; }
       estado.comparadas[camino]++;
       const leerViejo = (posibles, alternativas) => {
         if (lectura.sinLeer || (camino !== 'posibles' && !posibles && sinResolver.has(ref.nombre))) return { valor: null };
@@ -367,27 +397,54 @@ function yaAnotada(archivo, clave) {
   return todo.includes(`"clave":"${clave}"`);
 }
 
+// Los valores del ambiente, del más largo al más corto: en el registro va su nombre, no el valor (puede ser una clave
+// sin forma de secreto, como una contraseña en una variable)
+function valoresDelAmbiente(env) {
+  return Object.entries(env || {}).filter(([k, v]) => /^[A-Za-z_]\w*$/.test(k) && typeof v === 'string' && v.length >= 4)
+    .sort((a, b) => b[1].length - a[1].length);
+}
+function conNombres(t, ambiente) {
+  let x = String(t);
+  for (const [k, v] of ambiente) if (x.includes(v)) x = x.split(v).join(`$${k}`);
+  return x;
+}
+/**
+ * Los tres textos de una diferencia, tapados. El tapador reconoce un valor por su forma o por el nombre que tiene al
+ * lado (`PASS=…`): el valor de una variable con nombre de clave se tapa entero, y la barra invertida de una sentencia
+ * no corta el valor tapado (`PASS=mi\ clave`).
+ */
+function taparDiferencia(d, tapar, env) {
+  const ambiente = valoresDelAmbiente(env);
+  const tapado = tapar(`${d.variable}=x`);
+  const oculto = tapado === `${d.variable}=x` ? null : tapado.slice(d.variable.length + 1);
+  const valor = (v) => (v === NO ? v : oculto !== null ? oculto : tapar(conNombres(v, ambiente)));
+  // un blanco escapado queda pegado al valor, como lo ve el shell
+  const sentencia = tapar(conNombres(d.sentencia, ambiente).replace(/\\\s/g, '\\_'));
+  return { sentencia: recortar(sentencia), viejo: recortar(valor(d.viejo)), nuevo: recortar(valor(d.nuevo)) };
+}
+
 /** Anota una diferencia del comando del evento en el registro de la máquina. */
-function anotar(d) {
+function anotar(d, env) {
   const archivo = path.join(estado.dir, ARCHIVO);
   if (llegoAlTope(archivo)) return;
-  const tapar = tapador();
+  const t = taparDiferencia(d, tapador(), env);
   const fecha = new Date().toISOString();
-  const r = { fecha, camino: d.camino, variable: d.variable, sentencia: recortar(tapar(d.sentencia)), viejo: recortar(tapar(d.viejo)),
-    nuevo: recortar(tapar(d.nuevo)), forma: d.forma || null, tipo: d.tipo, clase: d.clase || null, huella: estado.huella };
+  const r = { fecha, camino: d.camino, variable: d.variable, sentencia: t.sentencia, viejo: t.viejo,
+    nuevo: t.nuevo, forma: d.forma || null, tipo: d.tipo, clase: d.clase || null, huella: estado.huella };
   const clave = huellaDe(JSON.stringify([fecha.slice(0, 10), r.camino, r.variable, r.sentencia, r.viejo, r.nuevo])).slice(0, 16);
   if (yaAnotada(archivo, clave)) return;
   escribir(archivo, { ...r, clave });
   estado.anotadas.add(clave);
 }
 
-function anotarLargo() {
+// un renglón «no medido» por motivo y por día: `largo` (más de 8 KB) o `sin-sonda` (el lector común no vio la sonda)
+function anotarNoMedido(motivo) {
   const archivo = path.join(estado.dir, ARCHIVO);
   if (llegoAlTope(archivo)) return;
   const fecha = new Date().toISOString();
-  const clave = `largo-${fecha.slice(0, 10)}`;
+  const clave = `${motivo}-${fecha.slice(0, 10)}`;
   if (yaAnotada(archivo, clave)) return;
-  escribir(archivo, { fecha, medido: false, motivo: 'largo', huella: estado.huella, clave });
+  escribir(archivo, { fecha, medido: false, motivo, huella: estado.huella, clave });
   estado.anotadas.add(clave);
 }
 
@@ -396,12 +453,14 @@ function anotarLargo() {
 function alExpandir(cmd, raw, opts, resultado) {
   if (!estado.prendida || cmd !== estado.comando || !/\$/.test(String(raw))) return;
   envolver('expandirRuta', () => {
-    if (cmd.length > LARGO_MAX) { anotarLargo(); return; }
+    if (cmd.length > LARGO_MAX) { anotarNoMedido('largo'); return; }
     const L = referenciasCacheadas(cmd, opts || {});
     if (!L || !L.refs.size) return;
     const difs = [];
-    compararRuta(cmd, raw, opts || {}, resultado, L, (d) => difs.push(d));
-    for (const d of difs) anotar(d);
+    let falto = false;
+    compararRuta(cmd, raw, opts || {}, resultado, L, (d) => difs.push(d), () => { falto = true; });
+    for (const d of difs) anotar(d, (opts && opts.env) || process.env);
+    if (falto) anotarNoMedido('sin-sonda');
   });
 }
 
@@ -409,13 +468,15 @@ function alExpandir(cmd, raw, opts, resultado) {
 function alAsignar(cmd, lista) {
   if (!estado.prendida || cmd !== estado.comando || !Array.isArray(lista) || !lista.length) return;
   envolver('asignaciones', () => {
-    if (cmd.length > LARGO_MAX) { anotarLargo(); return; }
+    if (cmd.length > LARGO_MAX) { anotarNoMedido('largo'); return; }
     const clave = `asignaciones:${cmd}`;
     if (estado.lecturas.has(clave)) return;
     estado.lecturas.set(clave, true);
     const difs = [];
-    compararAsignaciones(cmd, lista, {}, estado.lector, estado.cv, (d) => difs.push(d));
-    for (const d of difs) anotar(d);
+    let falto = false;
+    compararAsignaciones(cmd, lista, {}, estado.lector, estado.cv, (d) => difs.push(d), () => { falto = true; });
+    for (const d of difs) anotar(d, process.env);
+    if (falto) anotarNoMedido('sin-sonda');
   });
 }
 
@@ -454,7 +515,7 @@ function compararTodo(cmd, { lector, cv, env, home }) {
         difs.push({ camino, variable: ref.nombre, sentencia, viejo: d.viejo, nuevo: d.nuevo, forma: formaPara(L.formas, sentencia), tipo: d.tipo, clase: d.clase });
       }
     }
-    compararAsignaciones(cmd, cv.asignaciones(cmd), opts, lector, cv, (d) => difs.push(d));
+    compararAsignaciones(cmd, cv.asignaciones(cmd), opts, lector, cv, (d) => difs.push(d), () => { sinSonda++; });
     return { difs, comparadas: { ...estado.comparadas }, ms, sinSonda, enPrefijo };
   } finally {
     estado.comparadas = antes;
@@ -486,8 +547,9 @@ function medirCorpus(corpus, { lector, cv, dir, tapar, env, home }) {
       for (const d of r.difs) {
         const k = `${d.camino}/${d.tipo}/${d.clase || '-'}`;
         n.diferencias[k] = (n.diferencias[k] || 0) + 1;
-        fs.writeSync(fd, `${JSON.stringify({ camino: d.camino, tipo: d.tipo, clase: d.clase, variable: d.variable, sentencia: recortar(tapar(d.sentencia)),
-          viejo: recortar(tapar(d.viejo)), nuevo: recortar(tapar(d.nuevo)), forma: d.forma, huella: huellaDe(c) })}\n`);
+        const t = taparDiferencia(d, tapar, env || process.env);
+        fs.writeSync(fd, `${JSON.stringify({ camino: d.camino, tipo: d.tipo, clase: d.clase, variable: d.variable, sentencia: t.sentencia,
+          viejo: t.viejo, nuevo: t.nuevo, forma: d.forma, huella: huellaDe(c) })}\n`);
       }
     }
   } finally { fs.closeSync(fd); }
@@ -514,6 +576,6 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { ARCHIVO, TOPE, LARGO_MAX, NO, activar, apagar, info, alExpandir, alAsignar, compararTodo, medirCorpus, huellaDe };
+module.exports = { ARCHIVO, TOPE, LARGO_MAX, NO, PIEZAS_DEL_TAPADOR, activar, apagar, info, alExpandir, alAsignar, compararTodo, medirCorpus, huellaDe };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

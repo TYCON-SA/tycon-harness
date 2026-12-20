@@ -943,3 +943,70 @@ test('CommandVars_LecturaDoble_HuellaYLasDosLecturas @story-10.32 @ac-15', () =>
     assert.ok(doble.fallas.some((f) => /lector común roto/.test(f)), JSON.stringify(doble.fallas));
   } finally { CV.activarLecturaDoble(null); }
 });
+
+// 🔴 Falla con: un secreto sin forma de proveedor que llega al registro (del ambiente del gancho, o con un nombre de
+// clave y una barra invertida en el valor), una referencia entre comillas dobles que no se compara, una sonda que cae
+// en medio de un comando o de una cadena, una sonda perdida que no deja rastro, o un tapador al que le falta una pieza
+// de las que carga.
+test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15', () => {
+  const contenido = (doble) => (fs.existsSync(doble.archivo) ? fs.readFileSync(doble.archivo, 'utf8') : '');
+  const con = (comando, llamar) => {
+    try {
+      const doble = prenderDoble({ comando });
+      llamar(comando);
+      return { doble, renglones: doble.renglones(), texto: contenido(doble) };
+    } finally { CV.activarLecturaDoble(null); }
+  };
+
+  // un secreto del ambiente del gancho: el lector común lo resuelve y el propio no; en el registro va su nombre
+  const SIN_FORMA = ['hunter', '2pwXYZ'].join('');
+  const antes = process.env.LD_TEST_PASS;
+  process.env.LD_TEST_PASS = SIN_FORMA;
+  try {
+    const amb = con('T=$LD_TEST_PASS; cp f "$T/x"', (c) => CV.asignaciones(c));
+    assert.ok(amb.renglones.length >= 1, 'la diferencia del ambiente queda anotada');
+    assert.ok(!amb.texto.includes(SIN_FORMA), amb.texto);
+    assert.ok(amb.renglones.some((r) => r.nuevo === '$LD_TEST_PASS'), JSON.stringify(amb.renglones));
+  } finally { if (antes === undefined) delete process.env.LD_TEST_PASS; else process.env.LD_TEST_PASS = antes; }
+
+  // un valor con nombre de clave y una barra invertida: ni el valor ni la sentencia lo dejan ver
+  const clave = ['mi\\ zq', 'xw1'].join('');
+  for (const [comando, llamar] of [
+    [`cd x && PASS=${clave}; cp f $PASS/y`, (c) => CV.expandirRuta(c, '$PASS/y', { env: {} })],
+    [`PASS=${clave}; cp f "$PASS"`, (c) => CV.asignaciones(c)],
+  ]) {
+    const r = con(comando, llamar);
+    assert.ok(r.renglones.length >= 1, `${comando}: hay diferencia`);
+    assert.ok(!/zq|xw1/.test(r.texto), `${comando}: ${r.texto}`);
+  }
+
+  // una referencia entre comillas dobles se compara como una suelta
+  const comillas = con('cd x && R=/a; cp f "$R/y"', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+  assert.deepStrictEqual(comillas.renglones.map((r) => [r.camino, r.variable, r.tipo]), [['ruta', 'R', 'viejo-no-sabe']]);
+
+  // la sonda no cae en medio de un comando ni de una cadena: cada uno deja su diferencia, no una sonda perdida
+  for (const comando of [
+    'cd x && R=/a; cp a \\\n $R/y',
+    'cd x && R=/a; echo "l1\nl2" > $R/y',
+    'cd x && R=/a; find . -exec rm {} \; > $R/y',
+    'cd x && R=/a; echo a >| $R/y',
+  ]) {
+    const r = con(comando, (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+    assert.deepStrictEqual(r.renglones.map((x) => [x.camino, x.tipo]), [['ruta', 'viejo-no-sabe']], JSON.stringify(comando));
+  }
+
+  // una sonda que igual se pierde (adentro del patrón de un case) deja un renglón «sin-sonda», una vez por día
+  const perdida = 'cd x && R=/a; case q in z|w) cp f $R/y;; esac';
+  const r = con(perdida, (c) => { CV.expandirRuta(c, '$R/y', { env: {} }); CV.expandirRuta(c, '$R/y', { env: {} }); });
+  assert.deepStrictEqual(r.renglones.map((x) => [x.medido, x.motivo]), [[false, 'sin-sonda']], JSON.stringify(r.renglones));
+
+  // el tapador: cada archivo del arnés que carga command-replay.js está en la lista que se busca en el disco
+  const guion = `const M = require('module'); const path = require('path'); const vistos = new Set(); const orig = M._load;
+    M._load = function (p, padre, ...r) { try { vistos.add(M._resolveFilename(p, padre)); } catch {} return orig.call(this, p, padre, ...r); };
+    require(process.argv[1]); process.stdout.write(JSON.stringify([...vistos]));`;
+  const sal = spawnSync(process.execPath, ['-e', guion, path.join(RAIZ_ARNES, 'scripts', 'tools', 'command-replay.js')], { encoding: 'utf8', timeout: 30000 });
+  assert.strictEqual(sal.status, 0, sal.stderr);
+  const delArnes = JSON.parse(sal.stdout).filter((f) => f.startsWith(RAIZ_ARNES + path.sep)).map((f) => path.relative(RAIZ_ARNES, f).split(path.sep).join('/'));
+  const DUAL = require(path.join(SCRIPTS, 'lib', 'command-vars-dual.js'));
+  assert.deepStrictEqual(delArnes.filter((f) => !DUAL.PIEZAS_DEL_TAPADOR.includes(f)), [], 'piezas del tapador que no se buscan en el disco');
+});
