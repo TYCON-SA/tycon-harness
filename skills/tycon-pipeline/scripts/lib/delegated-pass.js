@@ -36,6 +36,7 @@ const companionLib = require('./companion-repos.js');
 const { parseEvidenceConfig, discoverRepoRoot } = require('./evidence-config.js');
 const { stateDir } = require('./state-dir.js');
 const { liveness } = require('./session-liveness.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 // el plazo de un marcador ajeno, como en on-prompt.js y story-gate-io.js
 const STALE_HOURS = 6;
@@ -77,7 +78,7 @@ function ejecucionesAbiertas(estado, { ahora = Date.now() } = {}) {
   const out = [];
   for (const f of nombres) {
     let m;
-    try { m = JSON.parse(fs.readFileSync(path.join(estado, 'active', f), 'utf8')); } catch (_) { continue; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', f), 'utf8'))); } catch (_) { continue; }
     if (!m || typeof m !== 'object' || Array.isArray(m) || m.cierre) continue;
     const toque = Date.parse(m.lastTouch || '');
     if (!Number.isFinite(toque) || ahora - toque > STALE_HOURS * 3600 * 1000) continue;

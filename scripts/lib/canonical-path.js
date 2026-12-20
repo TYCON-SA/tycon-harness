@@ -84,21 +84,38 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 
 function real(p) { try { return fs.realpathSync(p); } catch (_) { return null; } }
 /**
- * Dos rutas reales son la misma: la regla del resolvedor de rutas de la skill del pipeline (en Windows y en Mac sin
- * mayúsculas, los acentos en una sola forma, en Windows las dos barras). Se carga al preguntar. En un árbol sin la skill
- * (un clon de antes del corte, o el laboratorio que copia scripts/lib/ suelta) queda la regla de antes: en Windows y en
- * Mac, sin mayúsculas.
+ * La regla de rutas de la skill del pipeline (path-resolver.js: en Windows y en Mac sin mayúsculas, los acentos en una
+ * sola forma, en Windows las tres formas de la misma ruta). Se carga al preguntar. En un árbol sin la skill (un clon de
+ * antes del corte, o las pruebas que copian este archivo suelto) queda la regla de main. Sólo la pieza que falta lleva a
+ * eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
  */
 let resolvedor;
-function samePath(a, b) {
+function reglaDeRutas() {
   if (resolvedor === undefined) {
     try { resolvedor = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
-      if (!e || e.code !== 'MODULE_NOT_FOUND') throw e;
+      if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
       resolvedor = null;
     }
   }
-  if (resolvedor) return resolvedor.samePath(a, b);
-  return !!a && !!b && (a === b || ((process.platform === 'win32' || process.platform === 'darwin') && a.toLowerCase() === b.toLowerCase()));
+  return resolvedor;
+}
+const sinMayusculasDeMain = () => process.platform === 'win32' || process.platform === 'darwin';
+/** Dos rutas son la misma. Sin la regla: en Windows y en Mac, sin mayúsculas. */
+function samePath(a, b) {
+  const r = reglaDeRutas();
+  if (r) return r.samePath(a, b);
+  return !!a && !!b && (a === b || (sinMayusculasDeMain() && a.toLowerCase() === b.toLowerCase()));
+}
+/**
+ * `p` está adentro de `root`, o es `root` (con `estricto`, la raíz misma no cuenta). Sin la regla, la comparación de
+ * main: letra por letra, salvo donde main ya no distinguía mayúsculas en Windows y en Mac (`sinMayusculas`).
+ */
+function adentro(p, root, { estricto = false, sinMayusculas = false } = {}) {
+  if (!p || !root) return false;
+  const r = reglaDeRutas();
+  if (r) return r.isInside(p, root) && !(estricto && r.samePath(p, root));
+  const [x, y] = sinMayusculas && sinMayusculasDeMain() ? [p.toLowerCase(), root.toLowerCase()] : [p, root];
+  return (!estricto && x === y) || x.startsWith(y + path.sep);
 }
 function rutaEnlace(home) { return PLACE().placePath(home); }
 /** «Clon válido del arnés» = existe y tiene el instalador. */
@@ -512,7 +529,7 @@ function ensurePlace({ clon, home, check = false, forzar = null, prefer = null, 
 function underName(p, name) {
   const a = path.resolve(p); const b = path.resolve(name);
   if (PLACE().samePath(a, b) || samePath(a, b)) return true;
-  if ((process.platform === 'win32' || process.platform === 'darwin') ? a.toLowerCase().startsWith(b.toLowerCase() + path.sep) : a.startsWith(b + path.sep)) return true;
+  if (adentro(a, b, { sinMayusculas: true })) return true;
   let id;
   try { const st = fs.lstatSync(b); id = `${st.dev}:${st.ino}`; } catch (_) { return false; }
   if (id === '0:0') return false;   // un sistema que no da nodos: sólo la ruta escrita
@@ -1328,7 +1345,7 @@ const fileId = (p) => {
 const sameId = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.mtime === b.mtime && a.size === b.size;
 // la ruta comparable: la carpeta resuelta (/var y /private/var son la misma) y el nombre tal cual
 const linkKey = (p) => { const d = path.dirname(path.resolve(p)); return path.join(real(d) || d, path.basename(p)); };
-const under = (p, roots) => roots.some((r) => p === r || p.startsWith(r + path.sep));
+const under = (p, roots) => roots.some((r) => adentro(p, r));
 /** @returns {{links:{where:string,target:string,id:object}[], broken:string|null}} */
 function readHardLinks(home) {
   let raw;
@@ -1413,12 +1430,12 @@ function linkEntries({ dir, src, written, id, check, links, home, extra = [], re
     if (targets.has(x.name)) { out.clashes.push(`${id}/${x.name} (del paquete ${x.pack}: ya hay una entrada con ese nombre)`); continue; }
     targets.set(x.name, x.src);
   }
-  const underRetire = (abs) => retire.some((r) => abs === r || abs.startsWith(r + path.sep));
+  const underRetire = (abs) => retire.some((r) => adentro(abs, r));
   // una entrada que el árbol ya no trae en su lugar de antes y sí dentro de un paquete inactivo (se mudó a un paquete que la
   // organización no activa): su enlace viejo sale por colgado, y cuenta como pieza de ese paquete
   const movedToInactive = (name) => retireNames.includes(name) && !targets.has(name);
   // lo que apunta a una carpeta protegida (la de paquetes, con la configuración ilegible) no se saca en esta corrida
-  const isProtected = (abs) => !!abs && protect.some((r) => abs === r || abs.startsWith(r + path.sep));
+  const isProtected = (abs) => !!abs && protect.some((r) => adentro(abs, r));
   for (const [name, target] of targets) {
     const where = path.join(dir, name);
     // una entrada del clon que es ella misma un enlace colgado no se enlaza: el enlace nacería colgado, el barrido de
@@ -1478,7 +1495,7 @@ function linkEntries({ dir, src, written, id, check, links, home, extra = [], re
     }
     if (e.estado !== 'colgado' || !e.destino) continue;
     const abs = path.resolve(dir, e.destino);
-    if (!written.some((w) => abs.startsWith(w + path.sep))) continue;
+    if (!written.some((w) => adentro(abs, w, { estricto: true }))) continue;
     if (isProtected(abs)) continue;
     if (check) { out.removed++; out.toRemove.push(name); if (movedToInactive(name)) out.retired.push(name); continue; }
     try { borrarEnlace(where); out.removed++; if (movedToInactive(name)) out.retired.push(name); } catch (err) { out.failed.push({ name: `${id}/${name}`, why: (err && (err.code || err.message)) || 'error' }); }
@@ -1623,12 +1640,12 @@ function convertWholeLink({ where, src, side, tree, check = false }) {
     const a = estadoEnlace({ enlace: aside }).estado;
     if (a !== 'carpeta' && a !== 'falta') { out.failed.push(...out.same.map((p) => `${p} (${aside} no es una carpeta)`)); out.same = []; return kept; }
     for (const p of out.same) {
-      const root = roots.find((r) => p === r || p.startsWith(r + path.sep)) || path.dirname(p);
+      const root = roots.find((r) => adentro(p, r)) || path.dirname(p);
       let dst = path.join(aside, path.relative(root, p));
       for (let i = 2; fs.existsSync(dst); i++) dst = `${path.join(aside, path.relative(root, p))}-${i}`;
       try { fs.mkdirSync(path.dirname(dst), { recursive: true }); moveEntry(p, dst); kept.push(path.relative(aside, dst)); } catch (e) { out.failed.push(`${p} (${why(e)})`); continue; }
       // las carpetas que quedaron vacías al sacarlo (hasta la raíz, sin ella): si no, el nombre seguiría en el árbol
-      for (let d = path.dirname(p); d !== root && d.startsWith(root + path.sep); d = path.dirname(d)) {
+      for (let d = path.dirname(p); adentro(d, root, { estricto: true }); d = path.dirname(d)) {
         try { if (fs.readdirSync(d).length) break; fs.rmdirSync(d); } catch (_) { break; }
       }
     }

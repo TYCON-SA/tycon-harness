@@ -13,6 +13,7 @@ const {
   avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
+const { relativeInside } = require('./path-resolver.js');
 
 function cmdAdhocClearOrphan(sid) {
   if (!sid) {
@@ -111,8 +112,8 @@ function cmdAdhocAllowDataChange(io) {
     // un repo que no se pudo medir: lo anotado ahí queda como «no pude saber», nunca para borrar
     for (const repo of medida.sinMedir) {
       for (const f of [...(a.files || []), ...(a.rutas || [])]) {
-        const rel = path.relative(repo, String(f));
-        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) lineas.push(`  ⚠ no pude saber si ${path.join(repo, rel)} está en la base: miralo a mano antes de restaurarlo o borrarlo.`);
+        const rel = relativeInside(repo, String(f));
+        if (rel) lineas.push(`  ⚠ no pude saber si ${path.join(repo, rel)} está en la base: miralo a mano antes de restaurarlo o borrarlo.`);
       }
     }
     const spawn = require('child_process').spawnSync;
@@ -840,7 +841,7 @@ function cmdAdhoc(sub, payloadJson) {
     const reposDeLaLista = LISTA.reposDeLaLista(allowedFiles);
     const variosRepos = reposDeLaLista.length > 1;
     const nombreDelRepo = (raiz) => pedidaLista.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz);
-    const enRepos = variosRepos ? ` en ${reposDeLaLista.length} repos: ${reposDeLaLista.map((r) => `${nombreDelRepo(r)} (${allowedFiles.filter((f) => f.startsWith(r + path.sep)).length})`).join(', ')}` : '';
+    const enRepos = variosRepos ? ` en ${reposDeLaLista.length} repos: ${reposDeLaLista.map((r) => `${nombreDelRepo(r)} (${allowedFiles.filter((f) => relativeInside(r, f)).length})`).join(', ')}` : '';
     // otra sesión viva en el checkout de un hermano: dos sesiones no editan el mismo archivo sin saberlo
     for (const raiz of pedidaLista.hermanos.keys()) {
       let vivas = [];

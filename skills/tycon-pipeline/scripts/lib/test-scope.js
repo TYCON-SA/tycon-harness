@@ -27,6 +27,7 @@
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const path = require('path');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 const SKIP_DIRS = new Set(['node_modules', 'bin', 'obj', 'dist', 'coverage', 'TestResults']);
 
@@ -304,7 +305,7 @@ function deduceScope({ files, candidates }) {
   let viaTerritory = 0;
   const list = Array.isArray(files) ? files : [];
   for (const raw of list) {
-    const f = String(raw).replace(/\\/g, '/').replace(/^\.\//, '').trim();
+    const f = slashPath(String(raw)).replace(/^\.\//, '').trim();
     if (!f) continue;
     const owner = dirs.find((d) => f === d || f.startsWith(`${d}/`));
     if (owner) { votes[owner] += 1; considered += 1; continue; }
@@ -375,8 +376,8 @@ function changedFiles(repoDir) {
  */
 function delRepo(files, repoDir, storyPath) {
   const raiz = path.resolve(repoDir);
-  const rel = path.relative(raiz, storyPath);
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return files;
+  // la story adentro del repo (no la raíz misma): sus rutas son de este repo y quedan como están
+  if (relativeInside(raiz, storyPath)) return files;
   const nombres = new Set([path.basename(raiz).toLowerCase()]);
   try {
     const comun = require('child_process').execFileSync('git', ['-C', raiz, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {

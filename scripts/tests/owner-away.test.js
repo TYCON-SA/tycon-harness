@@ -586,3 +586,77 @@ test('MensajeRealDelDueno_SiempreSeConfirma @t-pulso-ausente — en cola, con bl
   assert.strictEqual(n.away, true);
   assert.match(n.reason, /mensaje de hace 30 minutos que la conversación no confirmó/);
 });
+
+// ── T-1835: la frase escrita mientras la sesión trabaja ──
+// 🔴 Falla con: la frase sólo se buscaba en renglones `user`. Lo que el dueño escribe con la sesión trabajando, la
+// extensión lo guarda como un adjunto `queued_command` (forma medida en la conversación de la coordinadora, 20/12, Claude
+// Code 2.1.352), y `owner-away set` decía «no está en un mensaje tipeado por la persona» con su frase exacta.
+const FRASE_EN_TURNO = 'segui autonoma, me tengo que ir un rato';
+function enTurno(home, sesion, renglones) {
+  const dir = path.join(home, '.claude', 'projects', '-repo');
+  fs.mkdirSync(dir, { recursive: true });
+  const hora = new Date(T0 - 5 * 60000).toISOString();
+  fs.writeFileSync(path.join(dir, `${sesion}.jsonl`), renglones.map((r) => JSON.stringify({ timestamp: hora, sessionId: sesion, entrypoint: 'claude-vscode', version: '2.1.352', ...r })).join('\n') + '\n');
+}
+// el adjunto tal como lo escribió la extensión, con sus campos
+const adjuntoEnTurno = (extra = {}, texto = FRASE_EN_TURNO) => ({ type: 'attachment', isSidechain: false,
+  attachment: { type: 'queued_command', prompt: texto, source_uuid: '00000000-0000-4000-8000-000000000001', delivery_id: '00000000-0000-4000-8000-000000000002',
+    commandMode: 'prompt', origin: { kind: 'human' }, timestamp: new Date(T0 - 5 * 60000).toISOString(), humanTurn: true, ...extra } });
+
+test('T-1835a OwnerAway_FraseEscritaAMitadDeTurno_PoneLaMarca @t-1835 — el adjunto encolado de la persona cuenta como su mensaje', (t) => {
+  const L = lab(t);
+  const sesion = 'ses-en-turno';
+  enTurno(L.home, sesion, [
+    adjuntoEnTurno(),
+    { type: 'queue-operation', operation: 'remove', content: FRASE_EN_TURNO, reason: 'absorbed_mid_turn' },
+  ]);
+  const verificar = (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 });
+  const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: FRASE_EN_TURNO, ahora: T0, verificar });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  // con bloques también: la extensión a veces guarda el texto como una lista
+  OA.clear({ estado: L.estado, motivo: 'prueba', ahora: T0 });
+  enTurno(L.home, sesion, [adjuntoEnTurno({ prompt: [{ type: 'text', text: FRASE_EN_TURNO }] })]);
+  assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: 'me tengo que ir', ahora: T0, verificar }).codigo, 0);
+});
+
+// 🔴 Falla con: contar como del dueño un texto que no escribió él. Cada caso trae la frase y no pone la marca.
+test('T-1835b OwnerAway_TextoAjenoEnTurno_NoPoneLaMarca @t-1835 — otra sesión, un aviso, un canal, un resultado de herramienta o un bloque de otro autor', (t) => {
+  const L = lab(t);
+  const F = FRASE_EN_TURNO;
+  const casos = {
+    'otra sesión en cola': adjuntoEnTurno({ origin: { kind: 'peer', from: 'uds:otra-sesion.sock', name: 'Otra-1', body: F }, humanTurn: undefined }),
+    'otra sesión en cola con turno humano': adjuntoEnTurno({ origin: { kind: 'peer', name: 'Otra-1', body: F } }),
+    'en cola de un turno programado': { ...adjuntoEnTurno(), turnOrigin: 'scheduled' },
+    'en cola del despertador': { ...adjuntoEnTurno(), wakeupSource: 'schedule_wakeup' },
+    'en cola con autores ilegibles': adjuntoEnTurno({ textAuthors: { author: 'app' } }),
+    'en cola con un resultado de herramienta': adjuntoEnTurno({ prompt: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }, { type: 'text', text: F }] }),
+    'renglón programado con origen humano': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', turnOrigin: 'scheduled', message: { role: 'user', content: F } },
+    'aviso de tarea en cola': adjuntoEnTurno({ origin: { kind: 'task-notification', producer: 'session-task' }, commandMode: 'task-notification', humanTurn: undefined }),
+    'en cola sin turno humano': adjuntoEnTurno({ humanTurn: undefined }),
+    'en cola, no un pedido': adjuntoEnTurno({ commandMode: 'bash' }),
+    'en cola marcado como meta': adjuntoEnTurno({ isMeta: true }),
+    'en cola de un canal': adjuntoEnTurno({}, `<channel source="telegram" chat_id="1">${F}</channel>`),
+    'en cola de un subagente': { ...adjuntoEnTurno(), isSidechain: true },
+    'en cola bajo claude -p': { ...adjuntoEnTurno(), entrypoint: 'sdk-cli' },
+    'en cola con la app de autora': adjuntoEnTurno({ textAuthors: [{ author: 'app', block: 0, from: 0, to: F.length }] }),
+    'otro adjunto': { type: 'attachment', attachment: { type: 'edited_text_file', prompt: F, origin: { kind: 'human' }, humanTurn: true, commandMode: 'prompt' } },
+    'resultado de herramienta': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }, { type: 'text', text: `The user sent a new message while you were working:\n${F}` }] } },
+    'bloque del editor': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', textAuthors: [{ author: 'other', block: 0, from: 0, to: F.length }],
+      message: { role: 'user', content: [{ type: 'text', text: F }, { type: 'text', text: 'hola' }] } },
+    'bloque de la app': { type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', textAuthors: [{ author: 'app', block: 1, from: 0, to: F.length }],
+      message: { role: 'user', content: [{ type: 'text', text: 'hola' }, { type: 'text', text: F }] } },
+  };
+  for (const [caso, renglon] of Object.entries(casos)) {
+    const sesion = `ses-ajeno-${Object.keys(casos).indexOf(caso)}`;
+    enTurno(L.home, sesion, [renglon]);
+    const r = OA.set({ estado: L.estado, quien: 'coordinadora', frase: F, ahora: T0, verificar: (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion, frase, ahora: T0 }) });
+    assert.strictEqual(r.codigo, 2, caso);
+    assert.match(r.motivo, /tipeado por la persona/, caso);
+    assert.ok(!OA.get({ estado: L.estado, ahora: T0 }).mark, `${caso}: sin marca`);
+  }
+  // la persona escribió su parte en otro bloque del mismo mensaje: esa sí cuenta
+  enTurno(L.home, 'ses-propio', [{ type: 'user', origin: { kind: 'human' }, promptSource: 'sdk', textAuthors: [{ author: 'app', block: 1, from: 0, to: 10 }],
+    message: { role: 'user', content: [{ type: 'text', text: F }, { type: 'text', text: '<browser_instruction>x</browser_instruction>' }] } }]);
+  assert.strictEqual(OA.set({ estado: L.estado, quien: 'coordinadora', frase: F, ahora: T0, verificar: (frase) => AP.fraseTipeadaReciente({ casa: L.home, sesion: 'ses-propio', frase, ahora: T0 }) }).codigo, 0);
+});

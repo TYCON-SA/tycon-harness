@@ -25,6 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 const { stateDir } = require('./state-dir.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 // los títulos que deciden el tipo de lo que está debajo, comparados en minúsculas, sin acentos ni lo que va entre
 // paréntesis («Tests (12 verificaciones)» es «tests»). Lo que no está en ninguna lista es comportamiento
@@ -213,7 +214,7 @@ function rechazoDespuesDe(estado, storyId, desde, storyPath) {
   }
   if (!ultimo || ultimo.veredicto !== 'rechazado' || !/^[\w-]+$/.test(String(ultimo.destino || ''))) return null;
   let marker;
-  try { marker = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${ultimo.destino}.json`), 'utf8')); } catch (_) { return null; }
+  try { marker = nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', `${ultimo.destino}.json`), 'utf8'))); } catch (_) { return null; }
   // la ruta del marcador, relativa a su repo si no es absoluta; la de la historia, relativa a donde se corre
   const delMarcador = marker && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(marker.repoPath || '', marker.storyPath)) : null;
   if (!delMarcador || realPath(delMarcador) !== realPath(path.resolve(storyPath))) return null;

@@ -16,6 +16,7 @@
  */
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 /** Las dos últimas vueltas de revisores de la historia en la sesión, como alcance; null si hay menos de dos. */
 function alcanceDelArreglo({ stateDir, sid, story }) {
@@ -59,15 +60,16 @@ function estaFuera(f, alcance) {
   // ninguno, no se sabe de cuál es, y ante la duda es del arreglo
   let candidatos = alcance.repos;
   if (!path.isAbsolute(f.file)) {
-    const rel = String(f.file).replace(/\\/g, '/');
+    const rel = slashPath(String(f.file));
     candidatos = alcance.repos.filter((r) => enElSello(r, rel));
     if (candidatos.length !== 1) return false;
   }
   for (const r of candidatos) {
     const abs = path.isAbsolute(f.file) ? f.file : path.join(r.repo, f.file);
-    const rel = path.relative(r.repo, abs);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
-    const l = lineasDelArreglo(r, rel.split(path.sep).join('/'));
+    // la ruta desde el repo, con `/`; null si el archivo queda afuera
+    const rel = relativeInside(r.repo, abs);
+    if (rel === null) continue;
+    const l = lineasDelArreglo(r, rel);
     if (!l) return false;
     if (!l.cambio) return true;
     if (!Number.isInteger(f.line)) return false;

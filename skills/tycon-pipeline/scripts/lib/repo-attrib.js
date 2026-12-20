@@ -21,6 +21,7 @@ const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./state-dir.js');   // la carpeta del estado, de una sola pieza
 const { execFileSync } = require('child_process');
+const { nativeRecord } = require('./path-resolver.js');
 
 // Resolución PEREZOSA del directorio de estado: `os.homedir()` congelado al cargar el módulo hace
 // que un HOME de laboratorio no tenga efecto, y un test que no puede aislar el estado real o lo
@@ -51,7 +52,7 @@ function gitRoot(cwd) {
 function readMarkerFile(sessionIdKey) {
   try {
     const p = path.join(stateDir(), 'active', `${String(sessionIdKey).replace(/[/\\]/g, '_')}.json`);
-    const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const m = nativeRecord(JSON.parse(fs.readFileSync(p, 'utf8')));
     if (m && m.storyId) return m;
   } catch (_e) { /* sin marker */ }
   return null;

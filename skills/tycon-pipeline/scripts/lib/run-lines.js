@@ -21,6 +21,7 @@ const STEPS_LIB = require('./steps.js');
 const RR = require('./review-rounds.js');
 const APPROVALS = require('./approvals.js');
 const { stateDir: stateDirDe } = require('./state-dir.js');
+const { slashPath } = require('./path-resolver.js');
 
 const STEP_TIMES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'metrics', 'step-times.js');
 const SECRET_SHAPES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'provider-secret-shapes.js');
@@ -271,7 +272,7 @@ function hallazgoDelPaseSinCerrar(c) {
   const r = leerJson(path.join(c.dir, 'step-05b-adversarial.json'));
   const confirmados = r && Array.isArray(r.confirmed) ? r.confirmed : [];
   const delPase = RR.hallazgosDe(c.dir).lista.filter((f) => f && FIRMA_DEL_PASE.test(String(f.advisor || '')));
-  const norma = (p) => String(p || '').split(path.sep).join('/').replace(/^\.\//, '');
+  const norma = (p) => slashPath(p).replace(/^\.\//, '');
   const mismoArchivo = (a, b) => { const x = norma(a); const y = norma(b); return !!x && !!y && (x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`)); };
   const sinCerrar = (f) => SIN_CERRAR.has(String(f.disposition || 'open').trim().toLowerCase());
   const h = confirmados.find((x) => {

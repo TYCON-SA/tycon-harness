@@ -38,6 +38,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope');
 const { trunkOf } = require('./trunk-branch.js');
+const { slashPath } = require('./path-resolver.js');
 
 // «<carpeta>/**»: ruta relativa, sin comodines antes del /** final. Otra forma no se interpreta.
 // Cada segmento excluye «/» (una barra doble no calza) y no puede ser «.» ni «..»: «scripts//<carpeta>/**»
@@ -55,7 +56,7 @@ function isValidPattern(p) {
 /** true si algún archivo cae bajo alguna carpeta `<carpeta>/**` válida. */
 function touches(files, patterns) {
   const prefixes = (patterns || []).filter(isValidPattern).map((p) => p.slice(0, -2));   // «a/b/»
-  return (files || []).some((f) => prefixes.some((pre) => String(f).replace(/\\/g, '/').startsWith(pre)));
+  return (files || []).some((f) => prefixes.some((pre) => slashPath(String(f)).startsWith(pre)));
 }
 
 function git(repo, args) {
@@ -179,7 +180,7 @@ function touchedFiles({ repo, storyPath, baseRef, baseSource, onlyCommitsBeforeB
     try {
       // Las entradas `(otro-repo) ruta` son de OTRO repo: no se comparan contra carpetas de éste.
       sources.declared = parseDeclaredFiles(fs.readFileSync(storyPath, 'utf8'))
-        .filter((f) => !/^\(/.test(f)).map((f) => f.replace(/\\/g, '/'));
+        .filter((f) => !/^\(/.test(f)).map((f) => slashPath(f));
     } catch (e) {
       storyError = `no pude leer la story ${storyPath} (${e.code || e.message})`;
     }

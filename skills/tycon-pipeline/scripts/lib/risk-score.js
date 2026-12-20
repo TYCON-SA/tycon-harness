@@ -28,6 +28,7 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 const RP = require('./risk-paths.js');
+const { slashPath } = require('./path-resolver.js');
 
 const LIMITE_TRIVIAL = 6;
 const BASE = 'origin/main';
@@ -82,7 +83,7 @@ function puntaje({ repos = [], findings = null, archivosDe = archivosDeGit } = {
     try { r = archivosDe(repo); } catch (e) { r = { error: e.message }; }
     if (!r || r.error) return { estado: 'no_medido', motivo: `${path.basename(repo)}: ${(r && r.error) || 'sin respuesta'}` };
     // en Windows la ruta puede venir con barra invertida y un `\r` final (un renglón CRLF): se comparan en la forma de git
-    porRepo.push({ repo, rutas: (r.archivos || []).map((f) => String(f).replace(/\r$/, '').replace(/\\/g, '/')).filter((f) => f && !DE_LA_EVIDENCIA.test(f)) });
+    porRepo.push({ repo, rutas: (r.archivos || []).map((f) => slashPath(String(f).replace(/\r$/, ''))).filter((f) => f && !DE_LA_EVIDENCIA.test(f)) });
   }
   const todas = porRepo.flatMap((x) => x.rutas);
   if (!todas.length) return { estado: 'no_medido', motivo: 'la ejecución no cambió archivos propios (lo de .advisors/ es del pipeline)' };
