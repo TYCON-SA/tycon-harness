@@ -34,7 +34,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * ── EL CAMINO CORTO (`--lane`) ───────────────────────────────────────────────────────────────────────────────────
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
- * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos),
+ * y las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector), todas, sin presupuesto. Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Sale 0 en
  * verde aunque la lista del pedido sea más larga: lo demás no queda pendiente acá, lo mide el pedido. Si ninguna suite
  * nombra lo tocado, no hay con qué guardar: «no medido».
@@ -219,13 +220,18 @@ function portablesToRun({ planText, suites, scriptsDir, skillsDir }) {
  * El camino corto (`--lane`): de las suites del pedido, las tocadas y las que nombran un archivo de código tocado, con
  * la regla del selector (`names`). Una suite partida (`x.p1.test.js`) se lee también por su entero (`x.test.js`), donde
  * viven sus casos, y tocar el entero la elige. Una suite que no se deja leer corre: ante la duda, corre. `read(abs)`
- * devuelve el texto o tira; `exists(abs)` dice si el entero está. Devuelve las rutas elegidas, en el orden de `rutas`.
+ * devuelve el texto o tira; `exists(abs)` dice si el entero está. Con `readsFolder` (la regla de las carpetas del
+ * selector), también la que lee la carpeta donde cae un .md tocado (`docs`); `isDir(abs)` dice si la carpeta está
+ * (T-1831). Los archivos de código no entran en esa regla acá: la que lee una carpeta de código la elige la CI del
+ * pedido, y sumarla multiplicaba por cinco las suites del camino corto (de 27 a 154 al tocar una parte de marker.js).
+ * Devuelve las rutas elegidas, en el orden de `rutas`.
  */
-function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, ambiguous }) {
+function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, isDir = exists }) {
   const porRuta = new Map([].concat(suites.diarias || [], suites.semanales || []).filter((e) => e && typeof e.ruta === 'string').map((e) => [e.ruta, e]));
   const tocados = new Set(files);
   const rel = (abs) => path.relative(repo, abs).split(path.sep).join('/');
   const out = [];
+  const carpetas = new Map();
   // lo tocado que lanza procesos (carga child_process): lo eligen las suites que revisan todos los lanzamientos (T-1293)
   let lanzan = null;
   const tocaLanzamientos = () => {
@@ -271,6 +277,8 @@ function laneSuites({ rutas, files, suites, dirs, repo, read, exists, names, amb
       const cubre = texto === null ? [] : [...laneCovers(texto), ...deAyudantes(texto)];
       if (texto === null || files.some((f) => names(texto, f, { rel: rel(a), ambiguous }) || cubre.some((re) => re.test(f)))) { nombra = true; break; }
       if (LANE_COVERS_LAUNCHES.test(texto) && tocaLanzamientos()) { nombra = true; break; }
+      // la que lee una carpeta entera sin nombrar cada archivo (pieces-cards con guides/pieces/, T-1831)
+      if (readsFolder && readsFolder({ text: texto, rel: rel(a), code: [], docs, cache: carpetas, isDir: (d) => isDir(path.resolve(repo, d)) })) { nombra = true; break; }
     }
     if (nombra) out.push(ruta);
   }
@@ -517,7 +525,7 @@ function runAll(opts, d) {
   let laneRun = null;
   if (opts.lane) {
     // el camino corto: las de lo tocado, todas; el resto de las pruebas lo corre la CI del pedido, no queda pendiente acá
-    const lane = d.laneSuites(candidatas, splitLists(files).code);
+    const lane = d.laneSuites(candidatas, splitLists(files).code, splitLists(files).all.filter((f) => /\.md$/.test(f)));
     if (lane.error) return noMedido(`no pude elegir las suites de lo tocado: ${lane.error}`);
     if (!lane.run.length) return noMedido('ninguna suite del pedido nombra lo tocado ni fue tocada: no hay con qué guardar (sumá la prueba de lo que cambiaste)');
     elegidas = { run: lane.run, left: [] };
@@ -806,12 +814,14 @@ function realDeps(repo, env) {
       return { planText: r.stdout };
     },
     suites: () => suitesJson,
-    laneSuites: (rutas, codeFiles) => {
+    laneSuites: (rutas, codeFiles, docFiles = []) => {
       const sel = require(path.join(repo, 'scripts', 'ci', 'suites-for-change.js'));
       if (typeof sel.names !== 'function') return { error: 'el selector no exporta su regla de nombres (names)' };
       const ambiguous = typeof sel.repeatedNames === 'function' ? sel.repeatedNames(repo) : null;
       const run = laneSuites({
-        rutas, files: codeFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
+        rutas, files: codeFiles, docs: docFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
+        readsFolder: typeof sel.readsTouchedFolder === 'function' ? sel.readsTouchedFolder : null,
+        isDir: (abs) => { try { return fs.statSync(abs).isDirectory(); } catch (_) { return false; } },
         dirs: { scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') },
         read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs),
       });
