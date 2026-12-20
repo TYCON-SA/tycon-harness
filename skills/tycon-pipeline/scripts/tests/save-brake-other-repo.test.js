@@ -128,7 +128,7 @@ const nombra = (g, archivo) => Boolean(g && g.texto && g.texto.includes(archivo)
  * Dos copias del trabajo: la pública, con el carril abierto, y la privada, con borradores escritos antes de abrirlo: uno
  * cambiado sin preparar, uno nuevo preparado, uno de riesgo alto (una migración) preparado y uno sin seguir.
  */
-function dosCopias(t, sid) {
+function dosCopias(t, sid, antes) {
   const { raiz, home } = casa(t);
   const publica = repo(raiz, 'publica');
   const privada = repo(raiz, 'privada');
@@ -142,6 +142,7 @@ function dosCopias(t, sid) {
   escribir(privada, 'db/migrations/001.sql', 'select 1;\n');
   git(privada, 'add', 'docs/borrador.md', 'db/migrations/001.sql');
   escribir(privada, 'notas/previo.md', 'borrador previo\n');
+  if (antes) antes(privada);
   // más que el margen de la regla de la fecha (2 s)
   esperar(2600);
   const a = escribir(publica, 'src/a.js');
@@ -262,4 +263,54 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, con la maqueta en la
   const g = e.decidir('git commit -m arreglo', e.publica);
   assert.ok(!fueraDeLaLista(g), JSON.stringify(g));
   assert.ok(!enBases(leerCarril(e.state, 's17c'), e.privada));
+});
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, lo sin seguir que sube cualquier add @story-10.34 @ac-15', (t) => {
+  const e = dosCopias(t, 's17d');
+  // un guion escribe en la privada con el carril abierto: nuevo, sin seguir y fuera de la lista
+  porGuion(e.privada, 'src/nuevo.js', 'nuevo\n');
+  // la privada nombrada por un enlace (como /tmp en mac): el add la sube igual
+  const enlace = path.join(path.dirname(e.privada), 'enlace-a-la-privada');
+  fs.symlinkSync(e.privada, enlace);
+  const casos = [
+    ['git add src/nuevo.js && git commit -m x', enlace],
+    ['git add src && git commit -m x', enlace],
+    ['git add -Av && git commit -m x', e.privada],
+    ['git add -fA && git commit -m x', e.privada],
+    ['git add --al && git commit -m x', e.privada],
+    ['git stage -A && git commit -m x', e.privada],
+    [`git -C ${enlace} add src/nuevo.js && git -C ${enlace} commit -m x`, e.publica],
+  ];
+  for (const [command, cwd] of casos) {
+    const g = e.decidir(command, cwd);
+    assert.ok(fueraDeLaLista(g) && nombra(g, path.join('src', 'nuevo.js')), `${command}: ${JSON.stringify(g)}`);
+  }
+  // un commit solo no sube lo sin seguir
+  const solo = e.decidir('git commit -m x', e.privada);
+  assert.ok(!nombra(solo, path.join('src', 'nuevo.js')), JSON.stringify(solo));
+});
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, la baja preparada de un ignorado @story-10.34 @ac-15', (t) => {
+  const e = dosCopias(t, 's17e2', (privada) => {
+    escribir(privada, 'cfg/local.json', '{}\n');
+    git(privada, 'add', 'cfg/local.json');
+    commitear(privada, 'la config');
+    escribir(privada, '.gitignore', 'cfg/\n');
+    git(privada, 'add', '.gitignore');
+    commitear(privada, 'la config se ignora');
+  });
+  // con el carril abierto, se da de baja del índice un archivo viejo que ahora está ignorado
+  git(e.privada, 'rm', '-q', '--cached', 'cfg/local.json');
+  const g = e.decidir('git commit -m x', e.privada);
+  assert.ok(fueraDeLaLista(g) && nombra(g, path.join('cfg', 'local.json')), JSON.stringify(g));
+});
+
+test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, una carpeta que empieza con dos puntos @story-10.34 @ac-14', (t) => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(require('os').tmpdir(), 'lista-')));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const ido = path.join(d, 'ido');
+  // una copia retirada: su archivo de la lista vive en «..raro», adentro de la copia, y sigue siendo de su base
+  const r = adhocBase.reposDeLaLista({ allowedFiles: [path.join(ido, '..raro', 'b.js')], bases: { [ido]: { sha: 'abc' } } });
+  assert.deepStrictEqual(r && r.repos, [ido]);
+  assert.strictEqual(adhocBase.reposDeLaLista({ allowedFiles: [path.join(d, 'otro', 'b.js')], bases: { [ido]: { sha: 'abc' } } }), null);
 });

@@ -346,7 +346,7 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
 function adentro(raiz, f) {
   return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
     const rel = path.relative(r, x);
-    return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   });
 }
 

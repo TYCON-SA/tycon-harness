@@ -2067,13 +2067,14 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   // siempre con el carril abierto (abajo)
   // un commit en un repo que el carril no mide, con archivos fuera de la lista (escritos por un guion: el portón de edición
   // no los vio), tampoco pasa (T-1234)
-  // lo que git no sigue cuenta si el comando lo sube en ese repo (un `add -A`, un `add .`, el `add` que lo nombra), o
-  // si no se lee entero
+  // lo que git no sigue no cuenta sólo si, en ese repo, el comando no hace más que commits (un `commit` no sube lo sin
+  // seguir); cualquier otra cosa lo puede subir (un `add` en cualquiera de sus formas, `stage`, un alias, un guion), y
+  // un comando que no se lee entero, también
   const gitsDelComando = leido ? gitsDelShell(command, donde, home) : null;
   const subeSinSeguir = (r) => {
-    if (!gitsDelComando) return { todo: true, rutas: [] };
-    const g = loQueGuardaAntes(gitsDelRepo(gitsDelComando, r));
-    return { todo: g.sinSeguir, rutas: g.rutas };
+    if (!gitsDelComando) return true;
+    if (gitsDelComando.some((g) => g.otro)) return true;
+    return gitsDelRepo(gitsDelComando, r).some((g) => g.sub !== 'commit');
   };
   const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz, subeSinSeguir) : null;
   if (enOtro) return enOtro;
@@ -2679,7 +2680,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
  * Cuenta sólo lo escrito con el carril abierto (@story-10.34): los borradores de antes, en la otra copia del mismo
  * trabajo, no son del carril. Ver `escritoConElCarril`.
  */
-function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeguir = () => ({ todo: true, rutas: [] })) {
+function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeguir = () => true) {
   if (!a || !Array.isArray(a.allowedFiles) || !commits.length) return null;
   const LISTA = require('./adhoc-list.js');
   const io = require('./story-gate-io.js');
@@ -2697,17 +2698,15 @@ function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeg
     const cambiados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '-z']);
     // lo que git no sigue: un `add -A && commit` lo sube en el mismo comando
     const sinSeguir = gitEn(r, ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z']);
-    if (preparados === null || cambiados === null || sinSeguir === null) {
+    // las bajas preparadas (`rm --cached`): lo preparado no es lo que hay en el disco, aunque el archivo esté ignorado
+    const bajas = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=D', '-z']);
+    if (preparados === null || cambiados === null || sinSeguir === null || bajas === null) {
       io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: no pude medir el commit en otro repo (${r})` });
       return { texto: `🔒 GUARDAR: no pude medir qué guarda este commit en ${r}, un repo que el camino corto no mide. Sin medir no guarda: arreglá eso y repetí el comando.` };
     }
     const partes = (x) => x.split('\0').filter(Boolean);
-    const escrito = escritoConElCarril(a, { preparados: new Set(partes(preparados)), cambiados: new Set(partes(cambiados)), sinSeguir: new Set(partes(sinSeguir)) });
-    const sube = subeSinSeguir(r);
-    const loSinSeguirQueSube = partes(sinSeguir).filter((rel) => sube.todo || sube.rutas.some((x) => {
-      const dentro = path.relative(path.resolve(x), path.join(r, rel));
-      return dentro === '' || (!dentro.startsWith('..') && !path.isAbsolute(dentro));
-    }));
+    const escrito = escritoConElCarril(a, { preparados: new Set(partes(preparados)), cambiados: new Set(partes(cambiados)), sinSeguir: new Set(partes(sinSeguir)), bajas: new Set(partes(bajas)) });
+    const loSinSeguirQueSube = subeSinSeguir(r) ? partes(sinSeguir) : [];
     for (const rel of new Set([...partes(preparados), ...partes(cambiados), ...loSinSeguirQueSube])) {
       const abs = path.join(r, rel);
       if (!escrito(rel, abs)) continue;
@@ -2730,14 +2729,14 @@ const MARGEN_DE_LA_FECHA_MS = 2000;
  * de estado, es de la apertura del carril (`declaredAt`) o después. La de cambio de estado la mueven también `mv`,
  * `cp -p` y `touch` con otra fecha. Sin `declaredAt` legible, todo cuenta, como antes.
  */
-function escritoConElCarril(a, { preparados, cambiados, sinSeguir }) {
+function escritoConElCarril(a, { preparados, cambiados, sinSeguir, bajas = new Set() }) {
   const gate = require('./story-gate.js');
   const desde = Date.parse(a && a.declaredAt);
   const rutas = (a && Array.isArray(a.rutas) ? a.rutas : []).filter((f) => typeof f === 'string');
   return (rel, abs) => {
     if (!Number.isFinite(desde)) return true;
     if (rutas.some((f) => gate.sameFile(f, abs))) return true;
-    if (preparados.has(rel) && (cambiados.has(rel) || sinSeguir.has(rel))) return true;
+    if (preparados.has(rel) && (cambiados.has(rel) || sinSeguir.has(rel) || bajas.has(rel))) return true;
     let st;
     try { st = fs.lstatSync(abs); } catch (_) { return true; }
     return Math.max(st.mtimeMs, st.ctimeMs) >= desde - MARGEN_DE_LA_FECHA_MS;
