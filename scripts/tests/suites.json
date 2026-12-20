@@ -977,6 +977,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1847 (historia 10.36): con una mezcla de main abierta (MERGE_HEAD), las partes que comparan contra la carpeta toman el punto en común de la mezcla: la función común y ocho partes (cobertura, base re-anclada, rojos heredados, árbol privado, señales, modo de trabajo, matriz, cambios sin declarar). Repos de juguete con casa vacía, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/open-merge-base.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
@@ -4918,9 +4924,15 @@
       "requiere": []
     },
     {
-      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». En proceso; milisegundos.",
+      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». La tabla de formas de la consola: la de la Mac con el bloque de rm se reconoce por su entrada, la de Windows de esa versión está medida o declarada, y una forma que no está en la tabla niega y queda anotada en la Mac y en Windows. En proceso, con casas temporales; milisegundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-windows-console.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las reglas de la consola y del árbol de procesos de la ventana del dueño, cada una con su nombre (owner-window-rules.js): con las demás en «sigo», cada una niega con el texto de siempre, y sin ella el pedido llega a la siguiente; se llaman en el orden de siempre, y la de otra herramienta arriba se mira después de una firma de trámite. La tabla de formas arma la misma expresión de antes. En proceso, con casas temporales; menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-rules.test.js",
       "requiere": []
     },
     {
@@ -6759,6 +6771,12 @@
       "ruta": "tests/brakes-path-shape.test.js",
       "requiere": [],
       "census": true
+    },
+    {
+      "__nota": "story 10.25, tanda D (T25): las bibliotecas de scripts/lib que comparan rutas con la regla común andan sin la skill (un árbol con scripts/ copiada sola) y deciden lo mismo que con ella; con la regla presente pero rota, la falla sale en vez de taparse con el respaldo.",
+      "raiz": "arnes",
+      "ruta": "tests/path-rule-fallback.test.js",
+      "requiere": []
     },
     {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",

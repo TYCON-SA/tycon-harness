@@ -358,6 +358,29 @@ function esCarpetaQueSeAbre(c) {
 }
 
 /**
+ * La ruta absoluta de un `--repo` como lo escribió la sesión, sin mirar si existe: `{ ruta }` o `{ problema }`. `~` y
+ * `~/…` van contra la casa, como los expande la terminal antes de que corra el guion (el cuadro y la delegación leen las
+ * palabras sin esa terminal). Las otras formas de `~` (`~usuario`, `~+`, `~\x`) también las expande la terminal, con datos
+ * que el arnés no tiene: son un problema, nunca una carpeta relativa. Con la carpeta del pedido (`cwd`), siempre contra
+ * ella; sin ella, sólo una ruta entera de esta máquina. La usan la lista, el cuadro de la firma, la lista de firmas y la
+ * delegación: los cuatro resuelven el mismo `--repo` en la misma carpeta.
+ */
+function rutaDelRepo(dicha, { cwd = null, casa = os.homedir(), plataforma = process.platform } = {}) {
+  const d = String(dicha);
+  const corta = d.slice(0, 200);
+  if (!d) return { problema: '--repo necesita la carpeta' };
+  // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
+  // contra la del pedido: el cuadro y el guion darían dos listas
+  if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(d)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${d.slice(0, 2)}\\…)` };
+  if (d === '~' || d.startsWith('~/')) return { ruta: path.join(casa, d.slice(1)) };
+  if (d.startsWith('~')) return { problema: `--repo «${corta}»: esa forma de «~» la expande la terminal con datos que el arnés no tiene: pasala entera` };
+  // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
+  // distintas, y resolver contra la del proceso les daría dos listas
+  const ruta = cwd ? path.resolve(cwd, d) : esRutaEntera(d, plataforma) ? path.resolve(d) : null;
+  return ruta ? { ruta } : { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
+}
+
+/**
  * La carpeta contra la que se resuelve la lista de un `adhoc set`. La usan el cuadro de la firma (el sello), el guion
  * (el carril que abre) y el cupo delegado: los tres resuelven igual, y el dueño firma los archivos que después se abren.
  * El pedido llega como `palabras` del comando o con `repo` y `forSession` sueltos; `sesion` es la que corre el pedido y
@@ -373,21 +396,10 @@ function carpetaDeLaLista({ palabras = null, repo, forSession, sesion = null, cw
   const r = repo !== undefined ? repo : banderaDe(palabras, '--repo');
   const pedida = forSession !== undefined ? forSession : banderaDe(palabras, '--for-session');
   if (r !== null && r !== undefined) {
-    const dicha = String(r);
-    const corta = dicha.slice(0, 200);
-    if (!dicha) return { problema: '--repo necesita la carpeta' };
-    // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
-    // contra la del pedido: el cuadro y el guion darían dos listas
-    if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(dicha)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${dicha.slice(0, 2)}\\…)` };
-    // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
-    // distintas, y resolver contra la del proceso les daría dos listas. Sin ella, sólo una ruta entera de esta máquina
-    // `~/…` en las palabras del comando (el cuadro y la delegación las leen sin la terminal que la expande) va contra la
-    // casa, como la expande la terminal antes de que corra el guion
-    const deLaCasa = dicha === '~' || dicha.startsWith('~/') ? path.join(casa, dicha.slice(1)) : null;
-    const carpeta = deLaCasa || (cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null);
-    if (!carpeta) return { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
-    if (!esCarpetaQueSeAbre(carpeta)) return { problema: `--repo «${corta}» no es una carpeta`, carpetaQueNoEs: carpeta };
-    return { carpeta };
+    const dicha = rutaDelRepo(r, { cwd, casa, plataforma });
+    if (dicha.problema) return { problema: dicha.problema };
+    if (!esCarpetaQueSeAbre(dicha.ruta)) return { problema: `--repo «${String(r).slice(0, 200)}» no es una carpeta`, carpetaQueNoEs: dicha.ruta };
+    return { carpeta: dicha.ruta };
   }
   if (pedida && pedida !== sesion) {
     const c = carpetaDeLaSesion({ casa, sesion: pedida });
@@ -1143,7 +1155,7 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 
 module.exports = {
   ampliacionSinFirma, camposDeLaFirma, carpetaQueSigue,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

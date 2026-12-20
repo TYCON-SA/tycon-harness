@@ -43,6 +43,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isInside } = require('./path-resolver.js');
 
 const { parseJsonl, esRevisor, vistaPorRevisor } = require('./round-seen.js');
 const { isCodeFile } = require('./story-gate.js');
@@ -121,7 +122,8 @@ function cuenta(p) {
   if (!p) return false;
   if (honesty.sinProbes([p]).length === 0) return false;             // probe transitorio de diagnóstico
   const enHome = require('./state-dir.js').claudeDir();
-  if (String(p) === enHome || String(p).startsWith(`${enHome}${path.sep}`)) return false;  // estado del arnés
+  // estado del arnés; sólo una ruta absoluta: una relativa no se resuelve contra la carpeta del proceso
+  if (path.isAbsolute(String(p)) && isInside(String(p), enHome)) return false;
   return isCodeFile(p);
 }
 

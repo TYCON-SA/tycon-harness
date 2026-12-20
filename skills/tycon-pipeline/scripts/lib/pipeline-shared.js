@@ -372,10 +372,12 @@ function paraOtraSesion(cmd, args, argv) {
       process.stderr.write(`⚠️  No pude leer los repos hermanos de ${raiz} (${e.message}): la vuelta va sólo con los archivos de ese repo.\n`);
       hermanos = [];
     }
-    const dentro = (f, r) => { const rel = path.relative(r, f); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    // adentro de la raíz, sin ser la raíz misma: el tramo desde ella (con «/») o nada
+    const { relativeInside } = require('./path-resolver.js');
+    const dentro = (f, r) => Boolean(relativeInside(r, f));
     const suyos = lh.sinRuido((Array.isArray(abierta.filesTouched) ? abierta.filesTouched : []).map((f) => path.resolve(raiz, String(f))))
       .filter((f) => exists(f) && (dentro(f, raiz) || hermanos.some((h) => dentro(f, path.resolve(h)))))
-      .map((f) => (dentro(f, raiz) ? path.relative(raiz, f) : f));
+      .map((f) => relativeInside(raiz, f) || f);
     if (!suyos.length) return `🛑 La corrida de la sesión ${pedida} no tocó archivos en ${raiz} ni en sus repos hermanos: pasá --files con los de la vuelta. No escribí nada.\n`;
     args.files = [...new Set(suyos)];
     args.filesDeclarado = true;

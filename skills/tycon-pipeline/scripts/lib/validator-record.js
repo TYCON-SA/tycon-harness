@@ -18,6 +18,7 @@
  */
 const os = require('os');
 const path = require('path');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 
 const VALIDADOR = /(^|:)tycon-story-validator$/;
 const ESCRITURAS = ['Write', 'Edit', 'MultiEdit'];
@@ -25,25 +26,28 @@ const ACUSE = /^\s*Async agent launched/i;
 
 const contenido = (r) => (r && r.message && Array.isArray(r.message.content) ? r.message.content : []);
 const texto = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
-const unificar = (p) => String(p || '').replace(/\\/g, '/');
+const unificar = (p) => slashPath(p);
 
 /** Las formas en que un agente nombra la historia, de la más larga a la más corta. */
 function nombres(ruta, { repoRoot, home = os.homedir() } = {}) {
   const abs = unificar(path.resolve(String(ruta)));
   const out = [abs];
+  // desde el repo y desde la casa, sólo si la historia está adentro (no la carpeta misma)
   if (repoRoot) {
-    const rel = unificar(path.relative(path.resolve(repoRoot), path.resolve(String(ruta))));
-    if (rel && !rel.startsWith('..')) out.push(rel);
+    const rel = relativeInside(path.resolve(repoRoot), path.resolve(String(ruta)));
+    if (rel) out.push(rel);
   }
   const h = unificar(home);
-  if (h && abs.startsWith(h + '/')) out.push('~' + abs.slice(h.length));
+  const desdeLaCasa = h ? relativeInside(h, abs) : null;
+  if (desdeLaCasa) out.push(`~/${desdeLaCasa}`);
   out.push(path.basename(abs));
   return [...new Set(out)];
 }
 
 /** ¿El texto nombra la historia? El nombre tiene que terminar ahí: `story-x.md.bak` no es `story-x.md`. */
 function nombra(t, formas) {
-  const s = unificar(t);
+  // el texto entero del pedido, no una ruta: sólo se dan vuelta las barras (normalizarlo como ruta colapsaría su prosa)
+  const s = String(t || '').split('\\').join('/');
   for (const f of formas) {
     let i = s.indexOf(f);
     while (i >= 0) {

@@ -1805,7 +1805,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
   if (!cs.length && !dudas.length) return null;
   const c0 = cs[0] || { forma: OPACO };
   let m = null;
-  try { m = crudo === null ? null : JSON.parse(crudo); } catch (_) { m = null; }
+  // el marcador con sus rutas en la forma nativa: en Windows puede traerlas escritas `/c/…` o `C:/…`
+  try { m = crudo === null ? null : require('./path-resolver.js').nativeRecord(JSON.parse(crudo)); } catch (_) { m = null; }
   if (!m || typeof m !== 'object' || Array.isArray(m) || !m.storyId) {
     const haciaElEquipo = dudas.length || cs.some((c) => c.opaco || c.tipo === 'pr' || (c.tipo === 'push' && destinoDelEmpuje(c).compartida));
     if (haciaElEquipo) return { texto: TEXTO_MARCADOR };

@@ -161,16 +161,16 @@ function deUnaPersona({ firma, casa, destino, palabras = null, cwd = null, soloR
       if (r >= 0) {
         const dir = comoLaCoordinadora[r + 1];
         if (!dir) return sinCarpeta;
-        // `~/…` va contra la casa, como lo arma el comando delegado (signature-list.js `carpetaDelRepo`), no contra cwd
-        if (dir === '~' || dir.startsWith('~/')) comoLaCoordinadora[r + 1] = path.join(casa || require('os').homedir(), dir.slice(1));
-        else if (!path.isAbsolute(dir)) {
-          if (!cwd) return sinCarpeta;
-          comoLaCoordinadora[r + 1] = path.resolve(cwd, dir);
-        }
+        // la misma resolución que el comando delegado y el guion (adhoc-list.js `rutaDelRepo`): `~/…` contra la casa,
+        // una relativa contra cwd, y lo que no se puede resolver sin la terminal, con su motivo
+        const ruta = ow().rutaDelRepoDeLaCuenta(dir, { cwd, casa });
+        if (!ruta.ruta) return `${sinCarpeta} (${ruta.problema})`;
+        comoLaCoordinadora[r + 1] = ruta.ruta;
       }
       comoLaCoordinadora.push('--for-session', destino);
       // `sesion: null`: quien corre el comando delegado no es el destino, así que la carpeta sale de su transcripción
-      if (!ow().carpetaDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null })) return sinCarpeta;
+      const carpeta = ow().carpetaYMotivoDelPedido({ palabras: comoLaCoordinadora, cwd: null, casa, sesion: null });
+      if (!carpeta.carpeta) return `${sinCarpeta} (${carpeta.problema})`;
       // la que la coordinadora firma sólo de fábrica se le ofrece sólo con riesgo bajo, como lo mide el freno (T-1026): lo
       // dice la delegación que ya se consultó; sin ella, el perfil
       const deFabrica = soloRiesgoBajo !== undefined ? !!soloRiesgoBajo : require('./delegated-signing.js').delegadaDeFabrica('adhoc-lane', { home: casa });

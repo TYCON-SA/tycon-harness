@@ -25,6 +25,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const VERSION = 1;
 const OUTPUT_MAX_BYTES = 8192;
@@ -58,7 +59,7 @@ function trimOutput(raw) {
 // Mayúsculas y forma de la ruta tampoco cambian el hallazgo: `SEC-C1` y `sec-c1`, `./src/a.js`, `src//a.js` y
 // `src\a.js` son el mismo. Se comparan en minúsculas y con la ruta normalizada (barras hacia adelante, sin `./`).
 function normPath(p) {
-  const s = text(p).replace(/\\/g, '/');
+  const s = slashPath(text(p));
   if (!s) return '';
   return path.posix.normalize(s).replace(/^(\.\/)+/, '').toLowerCase();
 }

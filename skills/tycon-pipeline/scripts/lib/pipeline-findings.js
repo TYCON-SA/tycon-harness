@@ -8,6 +8,7 @@
  */
 const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
 const { salidaGrande } = require('./pipeline-shared.js');
+const { relativeInside } = require('./path-resolver.js');
 
 // ── Review Follow-ups persistidos EN la story ────────
 // La mejor idea de bmad-dev-story: el ciclo dev↔review vive DENTRO del artefacto
@@ -239,7 +240,8 @@ function computeDodCheckerNeeded(args, deps = {}) {
       const ilegibles = [];
       for (const abs of tocados) {
         if (!exists(abs)) continue; // borrado en la corrida: no hay worker que verificar
-        const rel = abs.startsWith(top + path.sep) ? abs.slice(top.length + 1) : abs;
+        // la ruta desde la raíz, con `/`; fuera de la raíz (o la raíz misma), la absoluta
+        const rel = relativeInside(top, abs) || abs;
         try {
           if (fs.statSync(abs).size > TOPE_WORKER_BYTES) { ilegibles.push(rel); continue; }
           const grupo = grupoDeWorker(rel === abs ? path.basename(abs) : rel);

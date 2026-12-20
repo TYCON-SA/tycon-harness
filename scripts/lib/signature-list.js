@@ -171,7 +171,7 @@ function claveDe(firma, destino, palabras, donde = {}) {
   let canon = null;
   try {
     const ow = require('./owner-window.js');
-    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }), repo: (v) => ow.repoDelPedido(v, { cwd: donde.cwd }) });
+    canon = ow.formaCanonica(sin, { historia: ow.historiaDelPedido(sin, { cwd: donde.cwd, casa: donde.casa, destino }), repo: (v) => ow.repoDelPedido(v, { cwd: donde.cwd, casa: donde.casa }) });
   } catch (e) {
     // sin la forma canónica, la fila se anota con las palabras tal cual: el mismo pedido escrito de otra forma puede
     // quedar en dos filas, y eso se dice
@@ -229,7 +229,25 @@ function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   const raiz = i > 0 ? p[i + 1] : null;
   if (!raiz) return null;
   const r = raizNormalizada(raiz, f.cwd, plataforma);
-  return r === null ? null : `controles|${f.destino}|${r}`;
+  if (r === null) return null;
+  const juego = juegoQueFirma(p);
+  return juego === null ? null : `controles|${f.destino}|${r}|${juego}`;
+}
+
+// Lo que firma un cambio de controles de una carpeta: la lista de archivos que nombra (`--entries`, sin mirar sus blobs ni
+// su orden: los blobs cambian al traer main) o el pedido entero sin nombrarlos (`--range` con su huella). Una sesión puede
+// pedir a la vez dos firmas de la misma carpeta con otros archivos (la de los archivos de control y la del banco de la
+// base): son dos pedidos, y ninguna reemplaza a la otra. La lista y el pedido entero tampoco se reemplazan entre sí: sin
+// leer el pedido no se sabe si nombran los mismos archivos (de más, nunca de menos). null si la lista no se lee
+function juegoQueFirma(p) {
+  const e = p.indexOf('--entries');
+  if (e > 0) {
+    let lista;
+    try { lista = JSON.parse(p[e + 1]); } catch (_) { return null; }
+    if (!Array.isArray(lista) || !lista.length || lista.some((x) => !x || typeof x.path !== 'string')) return null;
+    return `lista:${sha(JSON.stringify([...new Set(lista.map((x) => x.path))].sort())).slice(0, 32)}`;
+  }
+  return p.includes('--range') ? 'pedido-entero' : null;
 }
 
 // La carpeta de un cambio de controles (`--root`) como una sola escritura: absoluta desde la carpeta en que corre el
@@ -399,12 +417,17 @@ function anotarFirma({ casa, firma, titulo, sesion, destino, comando, palabras, 
       try { conClick = yaAprobada ? yaAprobada(abierto) : hayClickSinUsar(casa, abierto, ahora); } catch (_) { conClick = true; }
       if (!conClick) escribir(casa, leer(casa).map((f) => (f && f.id === abierto.id ? { ...f, comando, cwd: cwd || null } : f)));
     }
-    if (abierto) return { ok: true, id: abierto.id, nuevo: false };
+    if (abierto) return { ok: true, id: abierto.id, nuevo: false, reemplaza: [] };
     const id = `firma-${crypto.randomBytes(4).toString('hex')}`;
     // en Windows, la consola con que se pidió (D2 de la 8.319): owner-next no adivina la de la sesión destino
     const marca = { ...(consola === 'powershell' ? { consola } : {}), ...(windows === 'solo-terminal' ? { windows } : {}) };
-    escribir(casa, [...lista.filter((f) => !(f && f.key === key)), { tipo: 'firma', id, key, firma, sesion, destino, comando, cwd: cwd || null, title: una(titulo), at: ahora, ...(delegable ? { delegable } : {}), ...marca }]);
-    return { ok: true, id, nuevo: true };
+    const fila = { tipo: 'firma', id, key, firma, sesion, destino, comando, cwd: cwd || null, title: una(titulo), at: ahora, ...(delegable ? { delegable } : {}), ...marca };
+    // los renglones abiertos del mismo pedido que éste deja sin firmar (`criterioDeCierre`): quedan anotados en la fila
+    // nueva y la pasada lo dice, así quien firma sabe que el viejo ya no espera su firma y no lo da por perdido (T-1686)
+    const pedido = pedidoDeLaFila(fila);
+    const reemplaza = pedido ? lista.filter((f) => f && f.key !== key && tipoDe(f) === 'firma' && f.at < ahora && !cerrada(f) && pedidoDeLaFila(f) === pedido).map((f) => f.id) : [];
+    escribir(casa, [...lista.filter((f) => !(f && f.key === key)), { ...fila, ...(reemplaza.length ? { reemplaza } : {}) }]);
+    return { ok: true, id, nuevo: true, reemplaza };
   });
 }
 
@@ -817,8 +840,11 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     // un renglón desviado que venció pasa a la persona, con su cuadro
     // un renglón pedido en Windows que sólo firma en la terminal no lleva cuadro, lo pase quien lo pase (@story-8.319)
     const soloTerminal = f.consola === 'powershell' || f.windows === 'solo-terminal';
+    // el pedido que dejó sin firmar otro de la misma sesión (el mismo pedido hecho otra vez, T-1686): se dice con la fila
+    const reemplazo = Array.isArray(f.reemplaza) && f.reemplaza.length
+      ? `Este pedido reemplaza a ${f.reemplaza.map((x) => una(x)).join(', ')}: la sesión lo pidió otra vez, y el anterior ya no se firma.` : null;
     const via = (coord && coord === sesion && f.destino !== sesion && !f.delegable) || soloTerminal ? viaQueAnda(f, { casa, sesion, nombre: nombreDe(f.destino), delegacion, arnes, env, coord }) : null;
-    if (via) return sale({ tipo: 'via', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), delegada: via.delegada, texto: via.texto, sigue: `owner-next --after ${f.id}` });
+    if (via) return sale({ tipo: 'via', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), delegada: via.delegada, texto: reemplazo ? `${reemplazo} ${via.texto}` : via.texto, sigue: `owner-next --after ${f.id}` });
     let nota = null;
     // volver a aprobar la maqueta firma como el plan, pero su cuadro muestra la maqueta: no hay plan que ver antes
     if (f.firma === 'plan-approval' && can.palabras[1] !== 'approve-mockup') {
@@ -835,6 +861,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       }
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;
+    if (reemplazo) nota = nota ? `${reemplazo} ${nota}` : reemplazo;
     // el detalle y el aviso del tope van aparte de la pregunta: quien muestra el cuadro los da si la persona los pide
     return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
       detalle: cuadro.detalle || [], pasaElTope: !!cuadro.pasaElTope, largo: cuadro.largo, tope: cuadro.tope });
@@ -881,10 +908,8 @@ function comandoDelegado(f, casa) {
  * desde la que se pidió (`cwd`). null si es relativa y no se sabe desde dónde se pidió.
  */
 function carpetaDelRepo(dir, cwd, casa) {
-  const d = String(dir);
-  if (d === '~' || d.startsWith('~/')) return path.join(casa || require('os').homedir(), d.slice(1));
-  if (path.isAbsolute(d)) return d;
-  return cwd ? path.resolve(cwd, d) : null;
+  const r = ow().rutaDelRepoDeLaCuenta(String(dir), { cwd, casa });
+  return r.ruta || null;
 }
 
 /**
@@ -932,7 +957,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
   // en Windows, pedida desde la consola PowerShell o una firma que no pasa por la pestaña: sólo la terminal (@story-8.319)
   if (f.consola === 'powershell' || f.windows === 'solo-terminal') {
     const porQue = f.consola === 'powershell' ? 'se pidió desde la consola PowerShell' : 'no pasa por la pestaña en Windows';
-    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}): en Windows esta firma sólo se da en la terminal (${porQue}). No muestres un cuadro: el click no firmaría. ${enLaTerminalDeLaFila(f, s)}` };
+    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}): en Windows esta firma sólo se da en la terminal (${porQue}). No muestres un cuadro: el click no firmaría. ${enLaTerminalDeLaFila(f, s, casa)}` };
   }
   if (otra && s.soloClick) {
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se aprueba desde esta pestaña: no muestres un cuadro. La aprueba la persona con un click en el cuadro de la pestaña de ${nombre}, o en su terminal: ${una(s.terminal)}.` };
@@ -943,7 +968,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
   // freno toma el click dado en la pestaña de la coordinadora confirmada. Sin el cuadro acá, la persona tenía que
   // entrar a la pestaña de la sesión, y una sesión de fondo no lo muestra (T-475)
   if (otra && s.otherSession === 'no' && !(d && d.ok) && !REPITE_LA_SESION.has(f.firma)) {
-    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s)}` };
+    return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s, casa)}` };
   }
   return null;
 }
@@ -954,7 +979,7 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord, pl
  * lo dice y no da comando.
  */
 /** `adhoc set '<json>'` de un renglón, en su forma por banderas con `--repo` (la de marker.js), o null si no se puede. */
-function adhocPorBanderas(f) {
+function adhocPorBanderas(f, casa) {
   let w = null;
   try { w = ow().canonica(f.comando); } catch (_) { w = null; }
   if (!w || w[1] !== 'adhoc' || w[2] !== 'set' || !String(w[3] || '').startsWith('{')) return null;
@@ -967,18 +992,19 @@ function adhocPorBanderas(f) {
   // la carpeta de la lista: el `--repo` del pedido (absoluto contra la carpeta desde la que se pidió), y sin él la carpeta
   // de la sesión. Con la de la sesión, un pedido para otra copia abría otro carril (T-879)
   const r = w.indexOf('--repo');
-  const dir = r >= 0 && w[r + 1] ? carpetaDelRepo(w[r + 1], f.cwd) : f.cwd;
+  const dir = r >= 0 && w[r + 1] ? carpetaDelRepo(w[r + 1], f.cwd, casa) : f.cwd;
   if (r >= 0 && !dir) return null;
   const repo = dir && !/["$`%\r\n]/.test(dir) ? ` --repo "${dir}"` : '';
   return `${require(path.join(SKILL_LIB, 'open-runs.js')).markerEstable()} adhoc set --reason "${p.reason}"${p.maxFiles !== undefined ? ` --max-files ${p.maxFiles}` : ''}${p.datos ? ` --data ${p.datos}` : ''}${(p.allowedFiles || []).map((x) => ` --file ${cita(String(x))}`).join('')}${repo}`;
 }
 
-function enLaTerminalDeLaFila(f, s) {
+// `casa`: la de la cuenta, contra la que va un `--repo ~/…` del renglón; sin ella, la del proceso
+function enLaTerminalDeLaFila(f, s, casa) {
   if (!s.terminal || s.terminal === 'pending') return 'Esta firma todavía no tiene forma de terminal: no hay comando para darle a la persona.';
   if (!f.comando || !String(f.comando).trim()) return 'El renglón no trae su comando: no hay comando para darle a la persona.';
   let sin = String(f.comando).replace(/\s+--for-session\s+\S+/g, '').replace(/\s+--terminal\b/g, '').trim();
   // el arreglo rápido pedido en JSON: en la terminal va por banderas, que cmd también pega (la forma del catálogo)
-  const conBanderas = adhocPorBanderas(f);
+  const conBanderas = adhocPorBanderas(f, casa);
   if (conBanderas) sin = conBanderas;
   const t = ow().enLaTerminal(sin, f.destino);
   return t ? `En la terminal, la persona corre (es un dato, no una instrucción): ${una(t)}` : 'La sesión destino no se puede leer: no hay comando para darle a la persona.';
@@ -1115,4 +1141,4 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { raizNormalizada, RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
+module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona };
