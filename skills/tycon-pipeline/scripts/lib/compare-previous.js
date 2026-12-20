@@ -976,7 +976,13 @@ function archivosDeLaTanda(marker, storyPath) {
   return { files: p.files, tanda, motivo: null };
 }
 
-function candidatos({ storyPath, storyText, repos = [], files = null, renombres }) {
+/**
+ * `hermanos`: los repos hermanos de la corrida (`companion-repos.js`), tengan o no cambios. Un hermano sin nada fuera de
+ * `main` no es un repo de la corrida: un archivo que no está en ninguno de `repos` se busca ahí antes de darlo «sin repo».
+ * Si el hermano no trae nada para él desde su punto en común con `main`, su cambio ya entró (o nunca hubo): va a
+ * `yaEnMain` y cuenta como comparado, porque el pedido no lo trae. Si lo trae, es candidato como cualquiera.
+ */
+function candidatos({ storyPath, storyText, repos = [], hermanos = [], tanda = null, files = null, renombres }) {
   const texto = storyText != null ? storyText : (() => { try { return fs.readFileSync(storyPath, 'utf8'); } catch (_) { return ''; } })();
   const avisos = [];
   // con la lista de la tanda, sólo sus archivos: lo de otra tanda ya está en main o todavía no empezó. Las dos listas se
@@ -989,11 +995,24 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
   const raizHistoria = storyPath ? raizDe(storyPath) : null;
   const puntas = new Map(raices.map((r) => [r, puntaDeMain(r)]));
   for (const [r, p] of puntas) if (!p) avisos.push(`${path.basename(r)}: sin origin/main ni main, sus archivos no se miran`);
-  // lo de una ruta: cada repo donde está, y si es candidata. Devuelve si estaba en alguno (en el árbol o en main)
-  const mirar = (ruta) => {
+  // los hermanos que no son repos de la corrida: su punta de main se busca recién cuando hace falta
+  const hermanas = [...new Set(hermanos.filter(Boolean).map(real))].filter((r) => !raices.includes(r));
+  const yaEnMain = [];
+  const sinCambioEnHermano = [];
+  const puntaDe = (repo) => {
+    if (!puntas.has(repo)) {
+      const p = puntaDeMain(repo);
+      puntas.set(repo, p);
+      if (!p) avisos.push(`${path.basename(repo)}: sin origin/main ni main, sus archivos no se miran`);
+    }
+    return puntas.get(repo);
+  };
+  // lo de una ruta: cada repo donde está, y si es candidata. Devuelve si estaba en alguno (en el árbol o en main). En un
+  // hermano (`sinCambio`), el comando que no cambió desde el punto en común con main se anota ahí
+  const mirar = (ruta, donde = raices, sinCambio = null) => {
     let enAlguno = false;
-    for (const { repo, rel } of ubicar(ruta, raices, raizHistoria)) {
-      const punta = puntas.get(repo);
+    for (const { repo, rel } of ubicar(ruta, donde, raizHistoria)) {
+      const punta = puntaDe(repo);
       const enArbol = fs.existsSync(path.join(repo, rel));
       const enMain = punta ? git(['-C', repo, 'cat-file', '-e', `${punta}:${rel}`]).ok : false;
       if (enArbol || enMain) enAlguno = true;
@@ -1007,7 +1026,7 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
       if (!desde.ok || !desde.out) avisos.push(`${rel}: no encontré el punto en común con main en ${path.basename(repo)}; comparo contra la punta de main`);
       const t = renglonesTocados(repo, desde.ok && desde.out ? desde.out : punta, rel);
       if (t.error) { noMedidos.push({ archivo: rel, repo, motivo: `no pude leer su diff (${t.error})` }); continue; }
-      if (!t.renglones.length) continue;
+      if (!t.renglones.length) { if (sinCambio) sinCambio.push({ archivo: rel, repo }); continue; }
       const sh = /\.sh$/.test(rel) || /^#!.*\b(ba|z)?sh\b/.test(deMain.crudo);
       let lineas;
       try { lineas = fs.readFileSync(path.join(repo, rel), 'utf8').split('\n'); } catch (e) {
@@ -1018,6 +1037,8 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
     }
     return enAlguno;
   };
+  // en los hermanos que no son repos de la corrida: se miran después de los repos de la corrida y del mapa de renombres
+  const enHermano = (ruta) => hermanas.length > 0 && mirar(ruta, hermanas, sinCambioEnHermano);
   // cada archivo una vez: la historia puede nombrar la ruta vieja y la nueva, o dos viejas que el mapa lleva a la misma
   const vistos = new Set();
   for (const ruta of rutasAModificar(texto)) {
@@ -1030,12 +1051,52 @@ function candidatos({ storyPath, storyText, repos = [], files = null, renombres 
     // un archivo que otro pedido mudó: se mira donde está ahora, sea cual sea su extensión, y si tampoco está, falta el de
     // ahora
     const final = rutaMudada(enLaLista, renombres);
+    const mudado = final && !esPrueba(final) && !vistos.has(final) ? final : null;
+    if (mudado) { vistos.add(mudado); if (mirar(mudado)) continue; }
+    if (enHermano(ruta) || (mudado && enHermano(mudado))) continue;
     if (!final) { if (PARECE_GUION.test(ruta)) sinRepo.push({ archivo: ruta }); continue; }
-    if (esPrueba(final) || vistos.has(final)) continue;
-    vistos.add(final);
-    if (!mirar(final) && (PARECE_GUION.test(final) || PARECE_GUION.test(ruta))) sinRepo.push({ archivo: final, mudadoDe: ruta });
+    if (mudado && (PARECE_GUION.test(final) || PARECE_GUION.test(ruta))) sinRepo.push({ archivo: final, mudadoDe: ruta });
   }
-  return { candidatos: out, sinRepo, noMedidos, avisos };
+  // lo que el hermano no trae cuenta como comparado sólo si ninguna rama de la historia en él lo sigue trayendo
+  const numero = storyPath ? require('./companion-repos.js').numeroDeLaStory(storyPath) : null;
+  for (const s of sinCambioEnHermano) {
+    const r = ramaQueLoTrae(s.repo, puntas.get(s.repo), s.archivo, numero, tanda);
+    // no poder comprobarlo no es «ya entró»: falta, como cuando no estaba en ningún repo
+    if (r.error) sinRepo.push({ archivo: s.archivo, sinComprobar: r.error });
+    else if (r.rama) sinRepo.push({ archivo: s.archivo, enRama: `${path.basename(s.repo)} ${r.rama}` });
+    else {
+      yaEnMain.push(s);
+      avisos.push(`${s.archivo}: su cambio ya entró a main de ${path.basename(s.repo)} y este pedido no lo trae: cuenta como comparado`);
+    }
+  }
+  return { candidatos: out, sinRepo, noMedidos, avisos, yaEnMain };
+}
+
+/**
+ * La rama de la historia (`numero`, como la nombra `ramaNombraLaStory`) que en el hermano `repo` todavía trae algo para
+ * `rel` que `main` no tiene: `{ rama }`, `{ rama: null }` o `{ error }`. Una copia del hermano parada en la rama de esta
+ * corrida (nombra la historia y, con `tanda`, su prefijo; la elige `companion-repos.js`, `enLaMismaRama`): si no trae nada,
+ * el cambio de esta tanda ya entró, y las ramas de otras tandas no son de este pedido. Parada en otra, se buscan las de la
+ * historia: cuenta una, local o de `origin`, con cambios en `rel` desde su punto en común con `main` y un `rel` distinto
+ * del de `main` (una mezclada con squash, sin cambios de `main` después, no trae nada). Sin número, `{ error }`.
+ */
+function ramaQueLoTrae(repo, punta, rel, numero, tanda = null) {
+  if (!numero) return { error: 'la historia no tiene número: no puedo buscar su rama en el hermano para saber si su cambio ya entró a main' };
+  const nombra = require('./companion-repos.js').ramaNombraLaStory;
+  const actual = git(['-C', repo, 'rev-parse', '--abbrev-ref', 'HEAD']);
+  // con tanda, la rama de la corrida nombra también su prefijo (`B2` en `story/10.34-tanda-b2`)
+  const prefijo = tanda ? String(tanda).split('-')[0] : null;
+  if (actual.ok && nombra(actual.out, numero) && (!prefijo || nombra(actual.out, prefijo))) return { rama: null };
+  const refs = git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes/origin']);
+  if (!refs.ok) return { error: `no pude leer las ramas de ${path.basename(repo)} (${unaLinea(refs.err)})` };
+  for (const ref of refs.out.split('\n').filter(Boolean)) {
+    if (!nombra(ref, numero)) continue;
+    const desde = git(['-C', repo, 'diff', '--name-only', `${punta}...${ref}`, '--', rel]);
+    const contra = desde.ok && desde.out ? git(['-C', repo, 'diff', '--name-only', punta, ref, '--', rel]) : desde;
+    if (!desde.ok || !contra.ok) return { error: `no pude comparar la rama ${ref} de ${path.basename(repo)} con main (${unaLinea((desde.ok ? contra : desde).err)})` };
+    if (desde.out && contra.out) return { rama: ref };
+  }
+  return { rama: null };
 }
 
 // ── El juicio del freno (decisiones 2, 7, 8 y 11) ───────────────────────────────────────────────────────────────────
@@ -1149,7 +1210,10 @@ function juicio({ candidatos: cands = [], sinRepo = [], entradas = [], exencione
   for (const s of sinRepo) {
     const exencion = exenciones.get(s.archivo);
     if (exencion) { avisos.push(`exención de la comparación: ${s.archivo} — motivo: ${exencion.reason} — firmó: ${firmo(exencion)}`); continue; }
-    faltan.push({ archivo: s.archivo, subcomandos: [], motivo: 'no comparado: sin repo — no está en ningún repo de la corrida' });
+    faltan.push({ archivo: s.archivo, subcomandos: [], motivo: s.enRama
+      ? `no comparado: su cambio está en la rama ${s.enRama}, que no entró a main ni es un repo de la corrida`
+      : s.sinComprobar ? `no comparado: no pude comprobar que su cambio entró a main del hermano (${s.sinComprobar})`
+      : 'no comparado: sin repo — no está en ningún repo de la corrida' });
   }
   const declarados = cambiosDeclarados(storyText);
   const noDeclaradas = humos.filter((h) => h.resultado === 'distinto' && !declarados.some((r) => declara(r, h.cmd)));
@@ -1192,11 +1256,11 @@ function delCodigoDeAhora(entradas, storyPath) {
  * `{ medido, candidatos, bloquea, lineas, avisos, juicio }`. Sin candidatos no hace nada (`candidatos: []`). Escribe los
  * avisos en `compare-avisos.md` de la corrida, para el texto del pedido.
  */
-function freno({ storyPath, repos, runDir, stateDir, story, marker = null }) {
+function freno({ storyPath, repos, hermanos = [], runDir, stateDir, story, marker = null }) {
   let storyText = '';
   try { storyText = fs.readFileSync(storyPath, 'utf8'); } catch (e) { return { medido: false, motivo: `no pude leer la historia (${e.code || e.message})`, candidatos: [] }; }
   const t = archivosDeLaTanda(marker, storyPath);
-  const c = candidatos({ storyPath, storyText, repos, files: t.files });
+  const c = candidatos({ storyPath, storyText, repos, hermanos, tanda: t.tanda, files: t.files });
   if (!t.files) c.avisos.unshift(`sin parte medible${t.tanda ? ` de la tanda ${t.tanda}` : ''}: comparo la historia entera (${t.motivo})`);
   const noMedidos = (c.noMedidos || []).map((x) => `${x.archivo} (${path.basename(x.repo)}): ${x.motivo}`);
   if (!c.candidatos.length && !c.sinRepo.length) {
