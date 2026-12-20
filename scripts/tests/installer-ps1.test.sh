@@ -552,6 +552,11 @@ else no "(i) (error) sin skills en ningún lado (rc $RC): $(grep -c 'agent-skill
 # vez. El `.ps1` reconoce sus hooks por la ruta DENTRO del repo y sin mirar la caja: la carpeta por la que se llega no
 # entra en la comparación. Acá queda medido con pwsh, en los dos órdenes (es la vara: no tiene el defecto, y que nadie se
 # lo ponga). En un disco que SÍ distingue mayúsculas la otra ruta no existe: NO MEDIDO.
+# Dónde se mide: en la Mac de quien lo corre y en las suites de Windows de cada noche (sus discos no distinguen
+# mayúsculas). La CI del pedido corre en Linux y la da por no medida: no tiene una máquina Mac, y sumarla es un trabajo
+# nuevo de la CI. Lo que decide la (j) en el aplicador (la ruta del lanzador o del piso de Node ya escrita con otras
+# letras que lleva al mismo archivo queda como estaba, T-1783) lo mide en cada pedido la prueba del aplicador, con un
+# enlace que hace de la otra caja.
 OTHER_CLONE="$T/CLONE"
 if [ "$OTHER_CLONE/scripts/install-tycon-hooks.ps1" -ef "$CLONE/scripts/install-tycon-hooks.ps1" ]; then
   PS1_ENTRY="$OTHER_CLONE/scripts/install-tycon-hooks.ps1" installer "$HB" > "$T/j1.out" 2>&1; RC=$?
