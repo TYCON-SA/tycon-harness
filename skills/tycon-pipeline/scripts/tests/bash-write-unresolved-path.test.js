@@ -775,16 +775,15 @@ const CASOS_QUE_DIFIEREN = [
 test('CommandVars_LecturaDoble_AnotaYNoDecide @story-10.32 @ac-15', () => {
   const estado = path.join(tmp('lectura-doble-t16-'), 'estado');
   try {
-    let doble = null;
     for (const caso of CASOS_QUE_DIFIEREN) {
       const antes = sinDoble(() => caso.llamar(caso.comando));
-      doble = prenderDoble({ comando: caso.comando, estado });
+      prenderDoble({ comando: caso.comando, estado });
       assert.deepStrictEqual(caso.llamar(caso.comando), antes, `${caso.camino}: lo que devuelve no cambia`);
     }
     // uno que coincide, uno repetido y una consulta sobre otro texto: no suman renglones
-    doble = prenderDoble({ comando: 'R=/a; cp f $R/y', estado });
+    prenderDoble({ comando: 'R=/a; cp f $R/y', estado });
     CV.expandirRuta('R=/a; cp f $R/y', '$R/y', { env: {} });
-    doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando, estado });
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando, estado });
     CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
     CV.expandirRuta('cd x && R=/a; cp f $R/z', '$R/z', { env: {} });
     // con `posibles` el valor viejo está en el conjunto del común: se compara y coincide
@@ -800,7 +799,10 @@ test('CommandVars_LecturaDoble_AnotaYNoDecide @story-10.32 @ac-15', () => {
       assert.ok(['otro-valor', 'nuevo-no-sabe', 'viejo-no-sabe', 'ramas-distintas'].includes(x.tipo), x.tipo);
     }
     assert.ok(!fs.readFileSync(doble.archivo, 'utf8').includes(SECRETO), 'el secreto sale tapado');
-    assert.strictEqual((fs.statSync(doble.archivo).mode & 0o777).toString(8), '600', 'sólo lo lee su dueño');
+    // Windows no tiene los permisos de dueño, grupo y otros: ahí el modo no dice quién lo lee
+    if (process.platform !== 'win32') {
+      assert.strictEqual((fs.statSync(doble.archivo).mode & 0o777).toString(8), '600', 'sólo lo lee su dueño');
+    }
     assert.deepStrictEqual(doble.fallas, []);
   } finally { CV.activarLecturaDoble(null); }
 
