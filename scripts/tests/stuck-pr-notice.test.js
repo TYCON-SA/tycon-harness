@@ -443,8 +443,12 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   assert.ok(fs.existsSync(fotoArchivo(w)), 'la lectura de fondo dejó la foto');
   // después de la foto la lectura de fondo sigue (los pedidos propios, las alertas, las constancias), y cada llamada al az
   // lento tarda 6 s: desde acá el az contesta enseguida. Lo último que hace es soltar el candado: sin él terminó, y no
-  // escribe nada más en la casa
-  fs.writeFileSync(lento, `#!/bin/sh\nexec "${w.az}" "$@"\n`);
+  // escribe nada más en la casa. El az rápido va a un archivo vecino y se renombra encima: el `sh` que está durmiendo
+  // sigue leyendo el archivo viejo (reescrito en el lugar, bash lo leería a medias y fallaría)
+  const rapido = `${lento}-rapido`;
+  fs.writeFileSync(rapido, `#!/bin/sh\nexec "${w.az}" "$@"\n`);
+  fs.chmodSync(rapido, 0o755);
+  fs.renameSync(rapido, lento);
   const fin = Date.now() + 60000;
   while (fs.existsSync(candadoArchivo(w)) && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 200));
   assert.ok(!fs.existsSync(candadoArchivo(w)), 'la lectura de fondo terminó');
