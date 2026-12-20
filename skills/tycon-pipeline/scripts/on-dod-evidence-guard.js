@@ -24,6 +24,7 @@ const os = require('os');
 const path = require('path');
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const { homeCommand, pipelineRel } = require('./lib/home-command.js');
+const { slashPath } = require('./lib/path-resolver.js');
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -52,7 +53,7 @@ function handle(event, { casa } = {}) {
   const tool = event.tool_name;
   if (tool !== 'Edit' && tool !== 'Write') return null;
   const filePath = event.tool_input?.file_path || '';
-  const normPath = filePath.replace(/\\/g, '/');
+  const normPath = slashPath(filePath);
   if (!/\.advisors\/dod-runtime\/[^/]+\.md$/.test(normPath)) return null;
 
   // EXENCIÓN — el self-audit (ACCOV-C8) lo AUTORIZA el protocolo a escribir el agente:

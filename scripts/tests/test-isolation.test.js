@@ -270,6 +270,35 @@ test('EntornoDeSuite_MktempEnMac_CaeEnLaDeLaSuite @story-10.33 @ac-1 @ac-2', { s
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: buscar el `mktemp` que sigue como el primero del PATH que no es el del arnés → un `mktemp` falso puesto
+//    antes en el PATH que llama al del arnés (safety-guard-sign.test.sh) es ese primero, y se llaman uno al otro sin fin.
+test('EntornoDeSuite_MktempEnMac_UnEnvoltorioAdelanteNoLoEnciclaEnUnBucle @story-10.33 @ac-1', { skip: process.platform !== 'darwin' && 'sólo el mktemp de Mac no mira TMPDIR' }, () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-')));
+  const { dir } = LAB.carpetaDeSuite(raiz, 't');
+  try {
+    const env = LAB.entornoDeSuite({ ...process.env, PATH: '/usr/bin:/bin' }, dir);
+    const delArnes = spawnSync('/bin/sh', ['-c', 'command -v mktemp'], { env, encoding: 'utf8' }).stdout.trim();
+    const envoltorio = path.join(raiz, 'envoltorio');
+    fs.mkdirSync(envoltorio);
+    // como el de safety-guard-sign: sin argumentos falla, con argumentos le pasa todo al que encontró con `command -v`
+    fs.writeFileSync(path.join(envoltorio, 'mktemp'), `#!/bin/sh\n[ "$#" -eq 0 ] && exit 1\nexec "${delArnes}" "$@"\n`, { mode: 0o755 });
+    const correr = (cmd, PATH = `${envoltorio}:${env.PATH}`) => {
+      // un bucle no termina nunca: el tope lo vuelve una falla en vez de una prueba colgada
+      const r = spawnSync('/bin/sh', ['-c', cmd], { env: { ...env, PATH }, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+      assert.strictEqual(r.signal, null, `${cmd} con PATH=${PATH}: no terminó en 20 s`);
+      return r;
+    };
+    const conPlantilla = correr(`mktemp "${dir}/propia.XXXXXX"`);
+    assert.strictEqual(conPlantilla.status, 0, conPlantilla.stderr);
+    assert.match(conPlantilla.stdout.trim(), /\/propia\.\w{6}$/);
+    assert.strictEqual(correr('env -u TMPDIR mktemp').status, 1, 'sin argumentos, el envoltorio falla como pidió');
+    // el envoltorio entre dos entradas del del arnés (una suite dentro de otra) tampoco lo encicla
+    const entreDos = correr('mktemp -d', `${path.dirname(delArnes)}:${envoltorio}:${env.PATH}`);
+    assert.strictEqual(entreDos.status, 0, entreDos.stderr);
+    assert.strictEqual(path.dirname(entreDos.stdout.trim()), dir);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: seguir callado cuando no se pudo armar el `mktemp` de Mac → la suite escribe en la carpeta de la persona
 //    y nadie se entera.
 test('EntornoDeSuite_SinMktempDeMac_LoDiceUnaVez @story-10.33 @ac-10', () => {

@@ -963,6 +963,29 @@ test('T74 TestGate_SuitesJson_UnmeasuredReasonReachesArtifact — la suite no me
   assert.strictEqual(art.suite_green, false, 'nunca verde');
 });
 
+test('T-1694 TestGate_SuitesJson_NotRunReachesArtifact — la que no ejecutó ninguna y lo había declarado llega nombrada, sin contar verde', () => {
+  // 🔴 rojo: el informe no copia `not_run_suites` → la suite que no ejecutó nada no se nombra en tests-result.json.
+  const tmp = tmpReal('tgr-sinejecutar-');
+  const repo = path.join(tmp, 'repo');
+  const results = path.join(tmp, 'results');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q', repo], { stdio: 'ignore' });
+  escribir(repo, { 'scripts/tests/suites.json': { text: '{"diarias":[],"semanales":[]}\n' } });
+  git(repo, ['add', '-A']); git(repo, ['commit', '-qm', 'base']);
+  fs.mkdirSync(results, { recursive: true });
+  const sinEjecutar = { suite: 'scripts/tests/npm-published.test.js', reason: 'no ejecutó ninguna prueba: sus 2 pruebas se saltearon (NO MEDIDO: sin red) — requiere red' };
+  fs.writeFileSync(path.join(results, 'suites.json'), JSON.stringify({ corridas: 2, verdes: 1, fallas: [], ausentes: [], deferred_suites: [], unmeasured_suites: [], not_run_suites: [sinEjecutar] }));
+  const out = path.join(tmp, 'out.json');
+  const r = spawnSync(process.execPath, [REPORT, 'suites-json', repo, repo, results, out, '0', '10.6', '75', '2026-12-20T03:00:00Z',
+    '0', '', 'explicito', '', '{"git":true}', '', '{"ref":null,"source":null,"descartadas":[]}'],
+  { encoding: 'utf8', env: { ...process.env, HOME: tmp, USERPROFILE: tmp, TYCON_GUIDES_DIR: tmp, TYCON_EVIDENCE_DIR: path.join(tmp, 'ev') } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const art = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.strictEqual(art.totals.passed, 1, 'no cuenta verde');
+  assert.strictEqual(art.totals.not_run, 1);
+  assert.deepStrictEqual(art.totals.not_run_suites, [sinEjecutar]);
+});
+
 test('T76 TestGate_TouchedLines_GitPrefixConfig — con diff.mnemonicPrefix o diff.noprefix en la máquina, las líneas tocadas salen igual', () => {
   // 🔴 rojo si: el diff de las líneas tocadas usa los prefijos que configura la máquina → las rutas salen «w/…» o sin
   //    prefijo, no calzan con la cobertura y el número queda en null con un motivo que no es el de verdad.

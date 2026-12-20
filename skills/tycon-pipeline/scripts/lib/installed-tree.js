@@ -96,10 +96,9 @@ function roots({ home = os.homedir() } = {}) {
   return [...new Set(out)];
 }
 
-function isInside(root, file) {
-  const r = String(root).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const f = String(file).replace(/\\/g, '/').toLowerCase();
-  return f === r || f.startsWith(r + '/');
+/** ¿`file` está adentro de `root`? Sin distinguir mayúsculas en ningún sistema. */
+function isInside(root, file, platform) {
+  return require('./path-resolver.js').insideOf(root, { platform, ignoreCase: true })(file);
 }
 
 /** ¿`file` (ruta cualquiera, o ya real con `{ real: true }`) cae bajo alguna de las raíces? */
@@ -109,4 +108,4 @@ function inside(rootList, file, { real = false } = {}) {
   return rootList.some((r) => isInside(r, f));
 }
 
-module.exports = { roots, inside, realPath };
+module.exports = { roots, inside, isInside, realPath };

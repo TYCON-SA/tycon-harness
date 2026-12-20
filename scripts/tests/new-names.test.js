@@ -2083,6 +2083,11 @@ function buildPublishedTemplate() {
     fs.mkdirSync(path.dirname(path.join(pub, 'scripts', f)), { recursive: true });
     fs.copyFileSync(path.join(RAIZ, 'scripts', f), path.join(pub, 'scripts', f));
   }
+  // la regla de rutas, que carga el freno antes de publicar
+  fs.mkdirSync(path.join(pub, 'skills', 'tycon-pipeline', 'scripts', 'lib'), { recursive: true });
+  for (const f of ['path-shape.js', 'path-resolver.js']) {
+    fs.copyFileSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', f), path.join(pub, 'skills', 'tycon-pipeline', 'scripts', 'lib', f));
+  }
   // el pre-commit como viaja en la copia: el despachador y sus dos guiones
   fs.mkdirSync(path.join(pub, '.githooks'));
   for (const f of fs.readdirSync(path.join(RAIZ, '.githooks'))) {

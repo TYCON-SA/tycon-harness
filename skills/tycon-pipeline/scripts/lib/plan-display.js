@@ -21,6 +21,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const PLAN_FILE = 'step-02-bmad-plan.md';
 const CIERRE_DEL_PASO_3 = /\bmarker\.js["']?\s+complete-step\s+["']?3(?![\w.])/;
@@ -32,7 +34,7 @@ const huella = (planTxt) => crypto.createHash('sha256').update(String(planTxt).t
 function leerMarcador(stateDir, sessionId) {
   let txt;
   try { txt = fs.readFileSync(path.join(stateDir, 'active', `${sessionId}.json`), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  return JSON.parse(txt);
+  return nativeRecord(JSON.parse(txt));
 }
 
 function rutaDeLaStory(marker) {
@@ -46,7 +48,7 @@ function planParaMostrar({ command, sessionId, stateDir, home = os.homedir() }) 
   return mostrar({ sessionId, stateDir, home });
 }
 
-const mismaRuta = (a, b) => path.resolve(String(a)).replace(/\\/g, '/').toLowerCase() === path.resolve(String(b)).replace(/\\/g, '/').toLowerCase();
+const mismaRuta = (a, b) => R.sameResolvedPath(a, b);
 
 function handle(event, opts = {}) {
   const tool = event && event.tool_name;

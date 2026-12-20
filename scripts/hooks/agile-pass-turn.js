@@ -244,6 +244,15 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
 }
 
 // el módulo del turno, cargado cuando hay un pase que mirar: lo que no es pase sale antes, sin cargarlo
+// La regla de rutas del pipeline, si está: sin ella el evento queda como viene, como antes de usarla. Sólo la pieza
+// que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo (y lo dice la red de arranque).
+function nativeEvent(evento) {
+  let formas = null;
+  try { formas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativeEvent(evento) : evento;
+}
 const turnModule = () => require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
 
 /**
@@ -362,6 +371,7 @@ function responder(ev, env, leer, modo = MODO) {
 function main() {
   let ev;
   try { ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { return; }
+  ev = nativeEvent(ev);   // fuera del try: si la biblioteca no carga por otra cosa que faltar, lo dice la red de arranque
   const home = os.homedir();
   const sid = ev.session_id || process.env.CLAUDE_CODE_SESSION_ID || null;
   const r = responder(ev, process.env, () => lectores(home, Date.now(), typeof ev.cwd === 'string' && ev.cwd ? ev.cwd : undefined, sid));

@@ -12,6 +12,8 @@
 //            un «no comparado» que no borra un «distinto», y un humo de otra versión del código que no cuenta
 //   T28      el papeleo que escribe el cierre (los seguimientos y el renglón propio de sprint-status) no
 //            vuelve viejo un humo; el renglón de otra historia, sí
+//   T35      un archivo cuyo cambio ya entró a main del repo hermano cuenta como comparado (el privado de una tanda
+//            que sólo trae la historia); uno que el hermano todavía trae sigue pidiendo su humo
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/compare-previous-gate.test.js < /dev/null
 
@@ -784,5 +786,134 @@ test('T15 Compare_MissingNotInMap_StillSinRepo @story-8.276 @ac-17 — sin entra
     const { repo, storyPath } = conMudanzas(t, { 'scripts/nuevo.js': CLI }, ['scripts/viejo.js']);
     const r = cp().candidatos({ storyPath, repos: [repo], renombres: null });
     assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/viejo.js' }]);
+  });
+});
+
+// El hermano cuyo cambio ya entró a main: un repo con la rama de la historia ya mezclada en su main (la del pedido
+// público que entró antes que el privado). No tiene cambios propios, así que no es un repo de la corrida.
+function hermanoYaMezclado(base, nombre, home) {
+  const h = repoCon(base, nombre, { 'scripts/cli.js': CLI }, {}, home);
+  fs.writeFileSync(path.join(h.repo, 'scripts/cli.js'), enGet);
+  h.g('commit', '-qam', 'el código de la tanda');
+  h.g('push', '-q', 'origin', 'story/9.9:main');
+  h.g('fetch', '-q', 'origin');
+  return h;
+}
+
+// 🔴 Falla con: el privado 7898 (10.34 B2, sólo historia y evidencia) pedía una exención por cada archivo de código de la
+// historia, porque el público ya no tenía nada fuera de main y sus archivos quedaban «sin repo».
+test('T35 Compare_ChangeAlreadyInSiblingMain_CountsAsCompared @story-10.34 — lo que el pedido no trae no pide humo ni exención', async (t) => {
+  await t.test('candidatos: el archivo del hermano sin nada fuera de main cuenta como comparado', () => {
+    const base = tmp('cpg-herm-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const privado = repoCon(base, 'privado', { 'specs/.keep': '' }, {}, home);
+    const storyPath = historia(privado.repo, { modificar: ['scripts/cli.js', 'scripts/fantasma.js'] });
+    const publico = hermanoYaMezclado(base, 'publico', home);
+    // otra tanda de la misma historia, abierta en su rama: no es de este pedido
+    publico.g('checkout', '-q', '-b', 'story/9.9-tanda-b4');
+    fs.writeFileSync(path.join(publico.repo, 'scripts/cli.js'), enDespedir);
+    publico.g('commit', '-qam', 'otra tanda');
+    publico.g('checkout', '-q', 'story/9.9');
+    const r = cp().candidatos({ storyPath, repos: [privado.repo], hermanos: [publico.repo] });
+    assert.deepStrictEqual(r.candidatos, []);
+    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/fantasma.js' }], 'el que no está en ningún hermano sigue «sin repo»');
+    assert.deepStrictEqual(r.yaEnMain, [{ archivo: 'scripts/cli.js', repo: publico.repo }]);
+    assert.ok(r.avisos.some((a) => /scripts\/cli\.js/.test(a) && /ya entró a main/.test(a)), r.avisos.join('\n'));
+  });
+  // 🔴 Falla con: un hermano sin entrar a la corrida que perdona un cambio que todavía no está en main
+  await t.test('un hermano que sí trae el cambio: el archivo es candidato y pide su humo', () => {
+    const base = tmp('cpg-herm2-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const privado = repoCon(base, 'privado', { 'specs/.keep': '' }, {}, home);
+    const storyPath = historia(privado.repo, { modificar: ['scripts/cli.js'] });
+    const publico = repoCon(base, 'publico', { 'scripts/cli.js': CLI }, { 'scripts/cli.js': enGet }, home);
+    const r = cp().candidatos({ storyPath, repos: [privado.repo], hermanos: [publico.repo] });
+    assert.deepStrictEqual(r.candidatos.map((c) => [c.archivo, c.repo, c.subcomandos]), [['scripts/cli.js', publico.repo, ['get']]]);
+    assert.deepStrictEqual([r.sinRepo, r.yaEnMain], [[], []]);
+  });
+  // 🔴 Falla con: la carpeta del hermano parada en main dando por comparado lo que su rama de la historia todavía trae
+  await t.test('un hermano en main con la rama de la historia sin mezclar: sigue faltando, y dice la rama', () => {
+    const base = tmp('cpg-herm3-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const privado = repoCon(base, 'privado', { 'specs/.keep': '' }, {}, home);
+    const storyPath = historia(privado.repo, { modificar: ['scripts/cli.js'] });
+    const publico = repoCon(base, 'publico', { 'scripts/cli.js': CLI }, {}, home);
+    fs.writeFileSync(path.join(publico.repo, 'scripts/cli.js'), enGet);
+    publico.g('commit', '-qam', 'el código, sin mezclar');
+    publico.g('checkout', '-q', 'main');
+    const r = cp().candidatos({ storyPath, repos: [privado.repo], hermanos: [publico.repo] });
+    assert.deepStrictEqual([r.candidatos, r.yaEnMain], [[], []]);
+    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/cli.js', enRama: 'publico story/9.9' }]);
+    const j = cp().juicio({ ...r, entradas: [], exenciones: new Map(), storyText: '' });
+    assert.match(j.faltan[0].motivo, /rama publico story\/9\.9, que no entró a main/);
+  });
+  // 🔴 Falla con: la copia del hermano en la rama de otra tanda dando por comparado lo que la rama de esta todavía trae
+  await t.test('con tanda, sólo se le cree a la copia en la rama de esa tanda', () => {
+    const base = tmp('cpg-herm5-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const privado = repoCon(base, 'privado', { 'specs/.keep': '' }, {}, home);
+    const storyPath = historia(privado.repo, { modificar: ['scripts/cli.js'] });
+    const publico = repoCon(base, 'publico', { 'scripts/cli.js': CLI }, {}, home);
+    publico.g('checkout', '-q', '-b', 'story/9.9-tanda-b2', 'main');
+    fs.writeFileSync(path.join(publico.repo, 'scripts/cli.js'), enGet);
+    publico.g('commit', '-qam', 'la tanda b2, sin mezclar');
+    publico.g('checkout', '-q', '-b', 'story/9.9-tanda-b3', 'main');
+    const r = cp().candidatos({ storyPath, repos: [privado.repo], hermanos: [publico.repo], tanda: 'B2-el-cambio' });
+    assert.deepStrictEqual(r.yaEnMain, []);
+    assert.deepStrictEqual(r.sinRepo, [{ archivo: 'scripts/cli.js', enRama: 'publico story/9.9-tanda-b2' }]);
+  });
+  // 🔴 Falla con: «no pude comprobar que entró» pasando como un «no medido» que sólo avisa
+  await t.test('sin número de historia no se puede comprobar: falta, con su motivo', () => {
+    const base = tmp('cpg-herm6-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const privado = repoCon(base, 'privado', { 'specs/.keep': '' }, {}, home);
+    const storyPath = path.join(privado.repo, 'specs', 'sin-numero.md');
+    fs.writeFileSync(storyPath, '---\nstatus: in-progress\nfiles_to_modify:\n  - scripts/cli.js\n---\n\n# Sin número\n');
+    const publico = hermanoYaMezclado(base, 'publico', home);
+    const r = cp().candidatos({ storyPath, repos: [privado.repo], hermanos: [publico.repo] });
+    assert.deepStrictEqual([r.yaEnMain, r.noMedidos], [[], []]);
+    assert.deepStrictEqual(r.sinRepo.map((s) => s.archivo), ['scripts/cli.js']);
+    const j = cp().juicio({ ...r, entradas: [], exenciones: new Map(), storyText: '' });
+    assert.match(j.faltan[0].motivo, /no pude comprobar que su cambio entró a main del hermano/);
+  });
+  // 🔴 Falla con: un hermano con la ruta vieja tapando la ruta nueva que el mapa de renombres lleva al repo de la corrida
+  await t.test('el mapa de renombres se mira antes que los hermanos', () => {
+    const base = tmp('cpg-herm4-');
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
+    const corrida = repoCon(base, 'corrida', { 'scripts/nuevo.js': CLI }, { 'scripts/nuevo.js': enGet }, home);
+    const storyPath = historia(corrida.repo, { modificar: ['scripts/viejo.js'] });
+    const publico = hermanoYaMezclado(base, 'publico', home);
+    fs.renameSync(path.join(publico.repo, 'scripts/cli.js'), path.join(publico.repo, 'scripts/viejo.js'));
+    publico.g('add', '-A');
+    publico.g('commit', '-qm', 'la ruta vieja en el hermano');
+    publico.g('push', '-q', 'origin', 'story/9.9:main');
+    publico.g('fetch', '-q', 'origin');
+    const renombres = { entries: [mudanza('scripts/viejo.js', 'scripts/nuevo.js')] };
+    const r = cp().candidatos({ storyPath, repos: [corrida.repo], hermanos: [publico.repo], renombres });
+    assert.deepStrictEqual(r.candidatos.map((c) => [c.archivo, c.repo]), [['scripts/nuevo.js', corrida.repo]]);
+    assert.deepStrictEqual([r.sinRepo, r.yaEnMain], [[], []]);
+  });
+  await t.test('Preparar, compare-candidates y compare-waiver: los tres leen al hermano de la corrida', () => {
+    const L = laboratorio({
+      archivos: { 'README.md': 'x\n', '.tycon/advisors.yaml': 'evidence:\n  companion_repos:\n    - ../publico\n' },
+      cambios: { 'README.md': 'y\n' }, modificar: ['README.md', 'scripts/cli.js'],
+    });
+    hermanoYaMezclado(L.base, 'publico', L.home);
+    const cierre = L.cerrar();
+    assert.doesNotMatch(cierre.stderr, FRENO);
+    assert.deepStrictEqual(lineasDelFreno(L.state).filter((g) => (g.faltan || []).length), []);
+    const cli = spawnSync(process.execPath, [PIPELINE, 'compare-candidates', '--story', L.storyPath, '--json'], { cwd: L.repo, encoding: 'utf8', env: L.env() });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    const j = JSON.parse(cli.stdout);
+    assert.deepStrictEqual([j.candidatos, j.sinRepo, j.yaEnMain.map((x) => x.archivo)], [[], [], ['scripts/cli.js']]);
+    const w = L.marker(['compare-waiver', '--story', L.storyPath, '--command', 'scripts/cli.js', '--reason', 'ya está en main'], { ventana: false });
+    assert.strictEqual(w.status, 2, w.stderr);
+    assert.match(w.stderr, /no es candidato/);
   });
 });

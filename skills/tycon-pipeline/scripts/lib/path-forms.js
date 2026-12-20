@@ -5,46 +5,42 @@
  * En Windows una ruta llega con `\` (la herramienta), con `/` (git), con letra de unidad o en otra caja, y el mismo
  * archivo puede escribirse de varias formas. Una decisión que compara texto, o que usa una expresión que sólo entiende
  * `/`, da otra respuesta según quién escribió la ruta, y a veces esa respuesta es «nada»: un aviso que no sale, una
- * selección vacía. Cada función recibe el módulo `path` (por omisión, el de la plataforma) para que la prueba la mida
- * con `path.win32` desde cualquier sistema. Ante la duda, la respuesta es la que hace avisar o correr más.
+ * selección vacía. Comparan con `path-resolver.js` y `path-shape.js`. Cada función recibe el módulo `path` (por omisión,
+ * el de la plataforma) para que la prueba la mida con `path.win32` desde cualquier sistema. Ante la duda, la respuesta es
+ * la que hace avisar o correr más.
  */
 
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativePath, slashPath } = require('./path-resolver.js');
 
-const aBarras = (s) => String(s).replace(/\\/g, '/');
+const platformOf = (p) => (p === path ? process.platform : p.sep === '\\' ? 'win32' : 'linux');
 
 /** ¿Es un archivo de pruebas de navegador? Con las carpetas y terminaciones de code-files.js, la única lista. */
 function isE2eSpecPath(file) {
-  return require('./code-files.js').isE2eSpec(aBarras(file));
+  return require('./code-files.js').isE2eSpec(slashPath(file));
 }
 
 /**
- * La ruta de `file` relativa a `root`, con `/`, o `null` si queda fuera del repo. Fuera es subir (`..`) y también
- * seguir siendo absoluta: entre dos unidades de Windows `path.relative` devuelve la ruta de la otra unidad, no un `..`.
+ * La ruta de `file` relativa a `root`, con `/`, o `null` si queda fuera del repo (también en otra unidad de Windows).
  * La raíz misma no es un archivo del repo.
  */
 function relativeInsideRepo(root, file, p = path) {
-  const rel = p.relative(root, file);
-  if (!rel || p.isAbsolute(rel)) return null;
-  const r = aBarras(rel);
-  return (r === '..' || r.startsWith('../')) ? null : r;
+  return R.relativeInside(root, file, platformOf(p)) || null;
 }
 
 /** La ruta de `file` relativa a `root`, escrita con `/` como las demás rutas relativas al repo. */
 function posixRelative(root, file, p = path) {
-  return aBarras(p.relative(root, file));
+  const platform = platformOf(p);
+  return slashPath(p.relative(nativePath(root, platform), nativePath(file, platform)), platform);
 }
 
 /**
- * ¿`file` está dentro de `root`? Con el separador final siempre (`/repos/back` no es `/repos/back2`), las barras
- * unificadas donde el separador es `\`, y sin distinguir mayúsculas en ningún sistema: Windows y la Mac las ignoran por
- * defecto, y encontrar de más hace avisar más, nunca menos.
+ * ¿`file` está dentro de `root`, sin ser `root`? Sin distinguir mayúsculas en ningún sistema: Windows y la Mac las
+ * ignoran por defecto, y encontrar de más hace avisar más, nunca menos.
  */
 function isInsideRepo(file, root, p = path) {
-  const forma = (s) => (p.sep === '\\' ? String(s).replace(/\//g, '\\') : String(s)).toLowerCase();
-  const r = forma(root);
-  const prefijo = r.endsWith(p.sep) ? r : r + p.sep;
-  return forma(file).startsWith(prefijo);
+  return R.insideOf(root, { platform: platformOf(p), strict: true, ignoreCase: true })(file);
 }
 
 module.exports = { isE2eSpecPath, relativeInsideRepo, posixRelative, isInsideRepo };

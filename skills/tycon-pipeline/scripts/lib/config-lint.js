@@ -26,6 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 /**
  * EL CATÁLOGO: las llaves que el arnés LEE y QUIÉN las lee.
@@ -298,7 +299,7 @@ function specsE2e(repoRoot, tope = 400) {
       const full = path.join(dir, e.name);
       if (e.isFile()) {
         // la carpeta se mira con barras normales: en Windows `full` trae barras invertidas y ningún spec contaba (la regla muerta no se decía)
-        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(full.split(path.sep).join('/'))) out.push(full);
+        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(slashPath(full))) out.push(full);
       } else if (e.isDirectory()) walk(full, depth + 1);
     }
   };

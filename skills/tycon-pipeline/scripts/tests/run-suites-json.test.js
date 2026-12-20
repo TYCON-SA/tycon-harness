@@ -118,6 +118,168 @@ test('una suite AUSENTE es una falla, no un salteo en silencio', () => {
   assert.equal(r.resumen.verdes, 1, 'la que sí estaba se corrió igual');
 });
 
+// Una suite de node:test de juguete: `casos` es una lista de 'pasa' | 'falla' | ['salta', motivo] | ['pendiente', motivo].
+const suiteDeNode = (casos) => ["const { test } = require('node:test');",
+  ...casos.map((c, i) => (c === 'pasa' ? `test('c${i}', () => {});`
+    : c === 'falla' ? `test('c${i}', () => { throw new Error('mal'); });`
+      : `test('c${i}', { ${c[0] === 'salta' ? 'skip' : 'todo'}: ${JSON.stringify(c[1])} }, () => {});`))].join('\n');
+
+test('T-1694 RunSuites_AllSkipped_NotMeasuredWithReason — una suite que sale 0 sin ejecutar ninguna prueba sale «no medida» con su motivo, nunca verde', () => {
+  // 🔴 mutación: no mirar `nadaEjecutado` al terminar (o contarla verde) → la suite salteada entera da «ok» y exit 0, como
+  //    el laboratorio de Windows en una Mac sin pwsh (19/12/2026).
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/lab.test.js' },
+    { raiz: 'arnes', ruta: 'tests/pendiente.test.js' },
+    { raiz: 'arnes', ruta: 'tests/una-corre.test.js' },
+  ] });
+  f.escribir('arnes', 'tests/lab.test.js', suiteDeNode([['salta', 'NO MEDIDO — sin pwsh: la página pide PowerShell 7'], ['salta', 'NO MEDIDO — sin pwsh']]));
+  f.escribir('arnes', 'tests/pendiente.test.js', suiteDeNode([['pendiente', 'falta escribirla']]));
+  f.escribir('arnes', 'tests/una-corre.test.js', suiteDeNode(['pasa', ['salta', 'sólo en Windows']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 1, `no medida no es verde: ${r.stdout}${r.stderr}`);
+  assert.equal(resumen.corridas, 3);
+  assert.equal(resumen.verdes, 1, 'la que ejecutó una prueba sigue verde aunque saltee otra');
+  const lab = path.join(f.repo, 'scripts', 'tests', 'lab.test.js');
+  const pend = path.join(f.repo, 'scripts', 'tests', 'pendiente.test.js');
+  assert.deepEqual(resumen.unmeasured_suites, [
+    { suite: lab, reason: 'no ejecutó ninguna prueba: sus 2 pruebas se saltearon (NO MEDIDO — sin pwsh: la página pide PowerShell 7)' },
+    { suite: pend, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (falta escribirla)' },
+  ]);
+  assert.deepEqual(resumen.ausentes, [lab, pend], 'cuentan como ausentes: no medido no es verde');
+  assert.deepEqual(resumen.suites.map((s) => [path.basename(s.ruta), s.exit, s.no_medida === true]),
+    [['lab.test.js', 0, true], ['pendiente.test.js', 0, true], ['una-corre.test.js', 0, false]]);
+  assert.match(r.stdout, /^NO MEDIDA lab\.test\.js — no ejecutó ninguna prueba: sus 2 pruebas se saltearon \(NO MEDIDO — sin pwsh/m, 'lo dice al terminar la suite');
+  assert.match(r.stdout, /3 corridas · 1 verdes · 0 rojas · 2 ausentes \(2 no medidas: todas sus pruebas salteadas\)/, 'y en el total, con el motivo');
+  assert.doesNotMatch(r.stdout, /^ok\s+lab\.test\.js/m, 'nunca «ok»');
+});
+
+test('T-1694 RunSuites_AllSkipped_Declared_NotRunWithoutBlocking — la que declara lo que necesita, o está en la lista de su plataforma, sale «sin ejecutar»: nombrada, no verde, no frena', () => {
+  // 🔴 mutación: no mirar `requiere` ni la lista de la plataforma → npm-published (requiere red) deja rojo cada pedido
+  //    que sube la versión, y Windows queda rojo fijo en las tres suites que su lista declara. Al revés: contarlas
+  //    verdes, o no nombrarlas.
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/con-red.test.js', requiere: ['red'] },
+    { raiz: 'arnes', ruta: 'tests/de-otra-plataforma.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/verde.test.js', requiere: [] },
+  ] });
+  f.escribir('arnes', 'tests/con-red.test.js', suiteDeNode([['salta', 'NO MEDIDO: todavía no está publicada']]));
+  f.escribir('arnes', 'tests/de-otra-plataforma.test.js', suiteDeNode([['salta', 'el armado corre en otra plataforma']]));
+  f.escribir('arnes', 'tests/verde.test.js', suiteDeNode(['pasa']));
+  f.escribir('arnes', 'tests/skips-baseline.json', JSON.stringify({ plataformas: { [process.platform]: { sin_ejecutar: ['tests/de-otra-plataforma.test.js'] } } }));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 0, `lo declarado no frena: ${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 1, 'pero no cuenta verde');
+  assert.deepEqual(resumen.unmeasured_suites, []);
+  assert.deepEqual(resumen.ausentes, []);
+  const t = (n) => path.join(f.repo, 'scripts', 'tests', n);
+  assert.deepEqual(resumen.not_run_suites, [
+    { suite: t('con-red.test.js'), reason: 'no ejecutó ninguna prueba: su única prueba se salteó (NO MEDIDO: todavía no está publicada) — requiere red',
+      entrada: { raiz: 'arnes', ruta: 'tests/con-red.test.js' } },
+    { suite: t('de-otra-plataforma.test.js'), reason: `no ejecutó ninguna prueba: su única prueba se salteó (el armado corre en otra plataforma) — declarada sin ejecutar en ${process.platform} (scripts/tests/skips-baseline.json)`,
+      entrada: { raiz: 'arnes', ruta: 'tests/de-otra-plataforma.test.js' } },
+  ]);
+  assert.match(r.stdout, /^SIN EJECUTAR con-red\.test\.js — /m, 'lo dice');
+  assert.match(r.stdout, /3 corridas · 1 verdes · 0 rojas · 0 ausentes · 2 sin ejecutar \(declaradas: no cuentan verdes\)/);
+  // la misma suite de otra plataforma, sin la línea de base: no la declaró nadie, y es rojo
+  fs.rmSync(path.join(f.repo, 'scripts', 'tests', 'skips-baseline.json'));
+  const r2 = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills], { encoding: 'utf8', env });
+  const resumen2 = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r2.status, 1, `sin declararla, no medida es rojo: ${r2.stdout}`);
+  assert.deepEqual(resumen2.ausentes, [t('de-otra-plataforma.test.js')]);
+  assert.deepEqual(resumen2.not_run_suites.map((u) => path.basename(u.suite)), ['con-red.test.js']);
+});
+
+test('T-1694 RunSuites_SuiteOnly_NotRun_SameRule — sola (`--suite`), la declarada que no ejecutó nada tampoco frena, y queda nombrada', () => {
+  // 🔴 mutación: salir distinto de 0 con `--suite` → la repetición de una roja declarada queda trabada (la completa no
+  //    arranca con repeticiones pendientes, vuelta 3 de Fable); o no nombrarla en `not_run_suites`.
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/con-red.test.js', requiere: ['red'] }] });
+  f.escribir('arnes', 'tests/con-red.test.js', suiteDeNode([['salta', 'NO MEDIDO: sin red']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills, '--suite', 'tests/con-red.test.js'], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 0, 'no cuenta verde');
+  assert.deepEqual(resumen.not_run_suites.map((u) => path.basename(u.suite)), ['con-red.test.js']);
+  assert.match(r.stdout, /^SIN EJECUTAR con-red\.test\.js — .*requiere red$/m);
+});
+
+test('T-1694 FailedFirstMerge_NotRun_LatestWins — al juntar, la que volvió a correr sale de «sin ejecutar» y ninguna va dos veces', () => {
+  // 🔴 mutación: juntar las dos listas sin filtrar → la que midió en lo nuevo sigue nombrada «sin ejecutar», o va dos veces.
+  const { merge } = require(path.join(__dirname, '..', 'lib', 'failed-first.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-merge-nr-'));
+  const ent = (n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js` });
+  const nr = (n, base) => ({ suite: `${base}/scripts/tests/${n}.test.js`, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (x) — requiere red', entrada: ent(n) });
+  fs.writeFileSync(path.join(dir, 'resumen.json'), JSON.stringify({ suites: [], fallas: [], ausentes: [], not_run_suites: [nr('a', '/viejo'), nr('b', '/viejo')] }));
+  fs.writeFileSync(path.join(dir, 'repetidas.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ at: '2026-12-20T00:00:00Z', origen: 'verde' }));
+  const nueva = { suites: [{ ruta: '/nuevo/scripts/tests/a.test.js', exit: 0, ms: 1, entrada: ent('a') }, { ruta: '/nuevo/scripts/tests/b.test.js', exit: 0, ms: 1, entrada: ent('b'), no_medida: true }],
+    fallas: [], ausentes: [], not_run_suites: [nr('b', '/nuevo')] };
+  const out = merge({ dir, newSummary: nueva });
+  assert.deepEqual(out.not_run_suites.map((u) => u.suite), ['/nuevo/scripts/tests/b.test.js'], 'a midió en lo nuevo; b va una vez, la nueva');
+  assert.equal(out.verdes, 1);
+});
+
+test('T-1694 RunSuites_AllSkipped_WithCoverage — con la cobertura pedida, la salteada entera tampoco es verde', () => {
+  // 🔴 mutación: leer el resumen sólo sin el envoltorio de cobertura → con --coverage la salteada vuelve a dar verde.
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/lab.test.js' }] });
+  f.escribir('arnes', 'tests/lab.test.js', suiteDeNode([['salta', 'NO MEDIDO — sin pwsh']]));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_V8_COVERAGE;
+  const out = path.join(f.root, 'out.json');
+  const r = spawnSync('node', [RUNNER, f.repo, out, '--skills', f.skills, '--coverage', path.join(f.root, 'cov')], { encoding: 'utf8', env });
+  const resumen = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.equal(resumen.verdes, 0);
+  assert.match(resumen.unmeasured_suites[0].reason, /^no ejecutó ninguna prueba: su única prueba se salteó \(NO MEDIDO — sin pwsh\)$/);
+});
+
+test('T-1694 nadaEjecutado — lee el resumen de node:test en sus dos formas y no adivina', () => {
+  // 🔴 mutación: contar `todo` como ejecutada, aceptar un resumen que no cuadra, o leer el primer resumen y no el último.
+  const { nadaEjecutado } = require(RUNNER);
+  const spec = (t, p, f, s, td = 0) => `ℹ tests ${t}\nℹ suites 0\nℹ pass ${p}\nℹ fail ${f}\nℹ cancelled 0\nℹ skipped ${s}\nℹ todo ${td}\nℹ duration_ms 3\n`;
+  assert.deepEqual(nadaEjecutado(`﹣ caso (0.3ms) # NO MEDIDO — sin pwsh\n${spec(1, 0, 0, 1)}`), { tests: 1, salteadas: 1, motivo: 'NO MEDIDO — sin pwsh' });
+  assert.deepEqual(nadaEjecutado('TAP version 13\nok 1 - caso # SKIP sin git\n1..1\n# tests 1\n# pass 0\n# fail 0\n# skipped 1\n'),
+    { tests: 1, salteadas: 1, motivo: 'sin git' }, 'TAP, el de los Node viejos o con --test-reporter=tap');
+  assert.deepEqual(nadaEjecutado(`\x1b[34mℹ tests 2\x1b[39m\n\x1b[34mℹ pass 0\x1b[39m\n\x1b[34mℹ fail 0\x1b[39m\n\x1b[34mℹ skipped 1\x1b[39m\n\x1b[34mℹ todo 1\x1b[39m\n`),
+    { tests: 2, salteadas: 2, motivo: null }, 'con color, y sin un renglón de salto que se lea: sin motivo');
+  assert.equal(nadaEjecutado(spec(2, 1, 0, 1)), null, 'ejecutó una');
+  assert.equal(nadaEjecutado(spec(1, 0, 1, 0)), null, 'una roja la juzga su código de salida');
+  assert.equal(nadaEjecutado(spec(3, 0, 0, 1)), null, 'un resumen que no cuadra no se adivina');
+  assert.equal(nadaEjecutado(spec(1, 1, 0, 1)), null, 'tampoco uno que suma de más (1 prueba, 1 pasó y 1 salteada)');
+  assert.equal(nadaEjecutado(spec(0, 0, 0, 0)), null, 'sin pruebas no es «todas salteadas»');
+  assert.equal(nadaEjecutado('todo bien\n'), null, 'sin resumen: no es de node:test');
+  assert.equal(nadaEjecutado(`${spec(1, 0, 0, 1)}${spec(5, 5, 0, 0)}`), null, 'vale el último resumen, el de la suite');
+  assert.equal(nadaEjecutado(`${spec(5, 5, 0, 0)}${spec(1, 0, 0, 1)}`).tests, 1);
+});
+
+test('T-1694 FailedFirstMerge_NotMeasuredSuite_NotCountedGreen — al juntar la completa con sus repeticiones, la no medida no cuenta verde', () => {
+  // 🔴 mutación: contar verdes por `exit === 0` sin mirar `no_medida` (lib/failed-first.js `merge`) → la salteada entera
+  //    salió 0 y el juntado la sumaba a las verdes.
+  const { merge, mergedRed } = require(path.join(__dirname, '..', 'lib', 'failed-first.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-merge-'));
+  const lab = { ruta: '/r/scripts/tests/lab.test.js', exit: 0, ms: 5, entrada: { raiz: 'arnes', ruta: 'tests/lab.test.js' }, no_medida: true };
+  const ok = { ruta: '/r/scripts/tests/ok.test.js', exit: 0, ms: 5, entrada: { raiz: 'arnes', ruta: 'tests/ok.test.js' } };
+  fs.writeFileSync(path.join(dir, 'resumen.json'), JSON.stringify({ suites: [lab, ok], fallas: [], ausentes: [lab.ruta],
+    unmeasured_suites: [{ suite: lab.ruta, reason: 'no ejecutó ninguna prueba: su única prueba se salteó (sin pwsh)' }] }));
+  fs.writeFileSync(path.join(dir, 'repetidas.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ at: '2026-12-20T00:00:00Z', origen: 'roja' }));
+  const out = merge({ dir });
+  assert.equal(out.corridas, 2);
+  assert.equal(out.verdes, 1, 'sólo la que midió');
+  assert.equal(mergedRed(out), true, 'y el juntado sigue rojo: no medido no es verde');
+});
+
 test('sin suites.json legible → exit 3 y NO escribe un resumen verde', () => {
   // 🔴 mutación: tratar un JSON roto como lista vacía → «0 suites, 0 rojas», verde, sin haber
   //    corrido nada. Es el cero falso que el arnés persigue en todos lados.

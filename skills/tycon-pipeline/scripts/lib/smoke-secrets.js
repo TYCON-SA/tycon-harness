@@ -282,7 +282,7 @@ function findLeaksInContent(content) {
 
 /** ¿La ruta (relativa al repo) es de una carpeta de evidencia de cierre? */
 function isEvidencePath(file) {
-  return /(?:^|\/)\.advisors\/dod-runtime\//.test(String(file || '').replace(/\\/g, '/'));
+  return /(?:^|\/)\.advisors\/dod-runtime\//.test(require('./path-resolver.js').slashPath(file));
 }
 
 /** `-c`, `-lc`, `-ec`…: la opción tras la cual va el texto de un guion (`bash -lc '…'`). */
@@ -500,11 +500,11 @@ function liveScript(o) {
     if (!abs || path.dirname(abs) !== dir) continue;
     const nombre = path.basename(abs);
     if (!nombre.startsWith(prefijo)) continue;
-    const rel = path.relative(repo, abs);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    const rel = require('./path-resolver.js').relativeInside(repo, abs);
+    if (!rel) continue;
     let contenido;
     try { if (!fs.statSync(abs).isFile()) continue; contenido = fs.readFileSync(abs); } catch (_) { continue; }
-    return { script: rel.split(path.sep).join('/'), script_sha: crypto.createHash('sha256').update(contenido).digest('hex') };
+    return { script: rel, script_sha: crypto.createHash('sha256').update(contenido).digest('hex') };
   }
   return null;
 }

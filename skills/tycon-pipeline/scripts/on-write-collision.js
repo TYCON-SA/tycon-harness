@@ -36,19 +36,10 @@ const path = require('path');
 if (require.main === module) try { require('./lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // la carpeta del estado, de una sola pieza
-// Las formas de una ruta de Windows. Sin la lib, la comparación de siempre.
-let nativePath = (p) => p;
-try { ({ nativePath } = require('./lib/path-shape.js')); } catch { /* sin normalización de rutas: se compara el texto */ }
-
-/**
- * ¿Las dos rutas nombran el mismo archivo? Fuera de Windows, texto contra texto, como siempre. En Windows el mismo
- * archivo se escribe de varias formas (`C:\a\b`, `C:/a/b`, `/c/a/b`, con otras mayúsculas): comparadas como texto, lo
- * que anotó una sesión y lo que trae el evento de otra pueden no coincidir y el aviso no sale.
- */
-function samePath(a, b, platform = process.platform) {
-  if (platform !== 'win32') return a === b;
-  return String(nativePath(a, platform)).toLowerCase() === String(nativePath(b, platform)).toLowerCase();
-}
+// ¿Las dos rutas nombran el mismo archivo? Comparadas como texto, lo que anotó una sesión y lo que trae el evento de otra
+// pueden no coincidir (`C:\a\b`, `C:/a/b`, `/c/a/b`) y el aviso no sale.
+const { samePath } = require('./lib/path-resolver.js');
+const { nativeRecord } = require('./lib/path-resolver.js');
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
 const ACTIVE_DIR = path.join(STATE_DIR, 'active');
@@ -63,7 +54,7 @@ function listActiveMarkers() {
   for (const f of files) {
     if (!f.endsWith('.json')) continue;
     try {
-      const m = JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8')));
       if (!m || !m.storyId) continue;
       if (m.lastTouch && new Date(m.lastTouch).getTime() < cutoff) continue;
       markers.push(m);

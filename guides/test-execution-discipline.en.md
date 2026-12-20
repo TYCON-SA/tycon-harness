@@ -154,12 +154,17 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   line in `suites.json` or a script without the Node floor guard is blocked already at commit time.
 
 - **To save a short path, the tests of what you touched.** `marker.js adhoc test -- node scripts/tools/test-changed.js
-  --lane` runs, from the pull request's list, only the touched suites and the ones that name a touched code file: all
-  of them, with no budget (usually tens, not hundreds). The ones that walk the whole repo, or that are picked because the
-  change touches how tests run, are left out: each pull request's CI runs them, and the merge queue runs all of them
-  before `main`. It exits 0 when green; if no suite names what changed, it says «no medido» and does not save: the
-  test of the change is missing. The cost: a red in a distant suite shows up in the pull request (about 30 minutes) and
-  not earlier. `--lane` does not go with `--budget` or `--pre-push`.
+  --lane` runs, from the pull request's list, only the touched suites and the ones that name a touched code file.
+  What you touched is what changed since the last save, not the whole branch: of the branch's files, the ones that
+  changed since the last push or since the last green run, whichever is closer (what came from `main` does not
+  count). A new branch, never pushed and with no green run, is tested whole; if nothing changed since the last save, it
+  is green without running. The cap is 30 suites: the touched ones always run and, of the rest, the shortest; what is
+  left runs in the pull request's CI. Adding a line to `suites.json` or to its weights picks no suites. The ones that
+  walk the whole repo, or that are picked because the change touches how tests run, are left out: each pull request's
+  CI runs them, and the merge queue runs all of them before `main`. It exits 0 when green; if no suite names what
+  changed, it says «no medido» and does not save: the test of the change is missing. The cost: a red in a distant suite
+  shows up in the pull request (about 30 minutes) and not earlier. `--lane --all` runs the whole branch, with no cap.
+  `--lane` does not go with `--budget` or `--pre-push`.
 
 - **How many at once.** The gate (`test-gate.sh`) and the portable suites run `min(núcleos menos dos, núcleos menos la
   carga de 1 min)` (min of cores minus two, cores minus the 1-minute load) suites at once, never fewer than four (or cores minus two on a small machine). The load is measured
