@@ -20,7 +20,9 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *   report({ estado, dias })             → las cuatro cuentas (los dos, sólo la lista, sólo el modelo, ninguno), las
  *       fallas aparte y hasta diez huellas de cada desacuerdo con sus rutas.
  *
- * El registro guarda la huella, las rutas y los veredictos; nunca el texto del diff. Al juez le llega sólo el diff que da
+ * El registro guarda la huella, las rutas y los veredictos; nunca el texto del diff, y lo guardado por la huella es el
+ * veredicto solo, sin el motivo del modelo (podría citar el diff). El registro se aparta pasados 2 MB y el informe lee el
+ * actual y el anterior. Lo que no se puede anotar va al registro de fallas del arnés. Al juez le llega sólo el diff que da
  * git, entre marcas de dato (risk-judge.workflow.js): ningún argumento, historia ni mensaje del agente.
  *
  * Desde la línea de comandos:
@@ -97,10 +99,13 @@ function escribirDeUnaVez(archivo, texto) {
   fs.renameSync(tmp, archivo);
 }
 
-/** Sólo un veredicto del modelo se guarda: una falla vuelve a pedir el juicio la próxima vez. */
+/**
+ * Sólo un veredicto del modelo se guarda: una falla vuelve a pedir el juicio la próxima vez. Se guarda el veredicto
+ * solo, sin el motivo: el motivo lo escribe el modelo y podría citar el diff, que nunca queda en disco.
+ */
 function guardar(estado, huella, r) {
   if (!r || !VEREDICTOS.includes(r.veredicto)) return;
-  try { escribirDeUnaVez(archivoGuardado(estado, huella), `${JSON.stringify({ veredicto: r.veredicto, motivo: r.motivo || '' })}\n`); } catch (_) { /* sin guardar: la próxima vez se vuelve a pedir */ }
+  try { escribirDeUnaVez(archivoGuardado(estado, huella), `${JSON.stringify({ veredicto: r.veredicto })}\n`); } catch (_) { /* sin guardar: la próxima vez se vuelve a pedir */ }
 }
 
 // ── el juicio ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,7 +127,7 @@ async function juzgar({ diff, estado, juez, tope = TOPE_DEL_DIFF, espera = ESPER
     return { huella, veredicto: 'alto', causa: 'grande', motivo: `sin juzgar: grande (más de ${tope} bytes)`, guardado: false };
   }
   const ya = estado ? leerGuardado(estado, huella) : null;
-  if (ya) return { huella, veredicto: ya.veredicto, causa: null, motivo: ya.motivo || '', guardado: true };
+  if (ya) return { huella, veredicto: ya.veredicto, causa: null, motivo: 'guardado por la huella', guardado: true };
   let r;
   try { r = await conTope(Promise.resolve().then(() => juez(normal)), espera); } catch (e) {
     return { huella, veredicto: 'alto', causa: 'falla', motivo: `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`, guardado: false };
@@ -144,6 +149,7 @@ function juezPorElCorredor({ carpeta, repo = null, modelo = MODELO, espera = ESP
     try {
       const pedido = crypto.randomBytes(16).toString('hex');
       fs.mkdirSync(carpeta, { recursive: true });
+      barrerJuez(carpeta, espera);
       const argsFile = path.join(carpeta, `${pedido}.args.json`);
       const out = path.join(carpeta, `${pedido}.resultado.json`);
       escribirDeUnaVez(argsFile, `${JSON.stringify({ pedido, model: modelo, diff })}\n`);
@@ -168,6 +174,27 @@ function juezPorElCorredor({ carpeta, repo = null, modelo = MODELO, espera = ESP
   };
 }
 
+/**
+ * Borra de la carpeta del juez los pedidos y las respuestas más viejos que la espera del juez y un minuto: los de un
+ * juicio cuyo proceso murió antes de borrarlos (judge-now cortado por su tope). El pedido lleva el diff, que no queda en
+ * disco. Devuelve cuántos borró. Nunca tira.
+ */
+function barrerJuez(carpeta, espera = ESPERA_DEL_JUEZ_MS, ahora = Date.now()) {
+  let borrados = 0;
+  let nombres = [];
+  try { nombres = fs.readdirSync(carpeta); } catch (_) { return 0; }
+  for (const n of nombres) {
+    if (!/\.(args|resultado)\.json$/.test(n)) continue;
+    const f = path.join(carpeta, n);
+    try {
+      if (ahora - fs.statSync(f).mtimeMs <= espera + 60 * 1000) continue;
+      fs.rmSync(f, { force: true });
+      borrados += 1;
+    } catch (_) { /* lo borró otro, o no se pudo: lo intenta el próximo */ }
+  }
+  return borrados;
+}
+
 // ── el diff de git ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // lo que se lee de un diff: más que esto ya es más grande que cualquier tope del juez
@@ -176,7 +203,10 @@ const LECTURA_DEL_DIFF = 16 * 1024 * 1024;
 /** git sin el entorno de otro repo: `{ out }`, `{ grande: true }` si la salida no entra, o `{ falla }`. */
 // La salida no depende de la configuración de git de la máquina (prefijos, comillas de las rutas, rutas relativas,
 // algoritmo, contexto) y las rutas son literales, no comodines: el mismo cambio da la misma huella en cualquier máquina.
-const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '--literal-pathspecs'];
+// `diff.orderFile` en /dev/null: un archivo de orden de la máquina cambiaría el orden de los archivos del diff, y con él
+// la huella (vacío no vale: git lo lee como un archivo sin nombre y sale con error; Git for Windows lee /dev/null como nul)
+const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false',
+  '-c', 'diff.orderFile=/dev/null', '--literal-pathspecs'];
 const DIFF_FIJO = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative',
   '--diff-algorithm=myers', '--unified=3'];
 
@@ -228,31 +258,153 @@ function diffDeGit({ repo, origen, rutas = [] }) {
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
 
-function anotar(estado, entrada) {
+// el tope del registro: pasado, el registro se renombra a registro.1.jsonl (pisando el que haya) y se empieza otro.
+// El informe lee los dos: con unos 300 bytes por renglón, son miles de juicios, más que los días que mira
+const TOPE_DEL_REGISTRO = 2 * 1024 * 1024;
+const archivoDelRegistroAnterior = (estado) => path.join(carpetaDe(estado), 'registro.1.jsonl');
+
+/**
+ * Aparta el registro si pasó el tope. Primero lo renombra a un nombre propio de este proceso, y recién ahí mira su
+ * tamaño: si dos procesos lo ven lleno a la vez, el segundo se lleva el registro nuevo, chico, que acaba de empezar el
+ * primero. Ése no pisa al anterior: sus renglones vuelven al registro. Si el segundo paso falla (el anterior abierto
+ * en Windows, el proceso que muere entre los dos), el apartado queda con su nombre propio: leerRegistro lo lee igual y
+ * el próximo apartado lo recoge.
+ */
+function apartarSiPasoElTope(estado, tope) {
+  const archivo = archivoDelRegistro(estado);
+  try { if (fs.statSync(archivo).size < tope) return; } catch (_) { return; }
+  const propio = `${archivo}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.apartando`;
+  try { fs.renameSync(archivo, propio); } catch (_) { return; /* lo apartó otro proceso */ }
+  try {
+    if (fs.statSync(propio).size >= tope) { fs.renameSync(propio, archivoDelRegistroAnterior(estado)); return; }
+    fs.appendFileSync(archivo, fs.readFileSync(propio));
+    fs.rmSync(propio, { force: true });
+  } catch (_) { /* queda el apartado con su nombre propio: lo lee leerRegistro y lo recoge el próximo */ }
+}
+
+/** Los apartados que no llegaron a su lugar, del más viejo al más nuevo. */
+function apartadosSueltos(estado) {
+  try {
+    const dir = carpetaDe(estado);
+    return fs.readdirSync(dir).filter((n) => /^registro\.jsonl\.\d+\.[0-9a-f]+\.apartando$/.test(n)).map((n) => path.join(dir, n))
+      .map((f) => { try { return [f, fs.statSync(f).mtimeMs]; } catch (_) { return null; } }).filter(Boolean)
+      .sort((a, b) => a[1] - b[1]).map(([f]) => f);
+  } catch (_) { return []; }
+}
+
+/**
+ * Un apartado suelto sin renglones nuevos hace más de un minuto (el renombre no cambia su hora: cuenta desde su último
+ * renglón) es de un proceso que ya no lo mueve. Si pasa el tope, es el anterior; si no, sus renglones vuelven al
+ * registro: un suelto chico nunca pisa al anterior.
+ */
+function recogerSueltos(estado, tope, ahora = Date.now()) {
+  for (const f of apartadosSueltos(estado)) {
+    try {
+      const st = fs.statSync(f);
+      if (ahora - st.mtimeMs <= 60 * 1000) continue;
+      if (st.size >= tope) { fs.renameSync(f, archivoDelRegistroAnterior(estado)); continue; }
+      fs.appendFileSync(archivoDelRegistro(estado), fs.readFileSync(f));
+      fs.rmSync(f, { force: true });
+    } catch (_) { /* lo intenta el próximo */ }
+  }
+}
+
+function anotar(estado, entrada, { tope = TOPE_DEL_REGISTRO } = {}) {
   const archivo = archivoDelRegistro(estado);
   fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  apartarSiPasoElTope(estado, tope);
+  recogerSueltos(estado, tope);
   // un solo renglón por escritura: dos procesos que anotan a la vez no se mezclan
   fs.appendFileSync(archivo, `${JSON.stringify(entrada)}\n`);
 }
 
+// El mismo veredicto guardado de la misma huella y el mismo origen suma un renglón por día: computeDelicate se calcula
+// varias veces por corrida, y el informe cuenta cada cambio una vez con su último juicio. Cada cambio tiene dos marcas:
+// `anotados/` se toca al sumar su renglón y decide si hoy ya se anotó (un renglón que salió por el tope vuelve al día
+// siguiente); `vistos/` se toca en cada juicio, y el informe toma su hora como la del último: un cambio juzgado otra
+// vez hoy cuenta hoy aunque su renglón sea de ayer.
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
+const marcaDe = (cual, estado, origen, huella) => path.join(carpetaDe(estado), cual, `${String(origen).replace(/[^a-z]/g, '')}-${huella}`);
+
+function horaDeLaMarca(estado, origen, huella, cual = 'vistos') {
+  try { return fs.statSync(marcaDe(cual, estado, origen, huella)).mtimeMs; } catch (_) { return null; }
+}
+
+function anotadoHoy(estado, origen, huella, ahora = Date.now()) {
+  const t = horaDeLaMarca(estado, origen, huella, 'anotados');
+  return t !== null && ahora - t < UN_DIA_MS;
+}
+
+function tocarMarca(estado, origen, huella, cual = 'vistos') {
+  try {
+    const f = marcaDe(cual, estado, origen, huella);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, '');
+  } catch (_) { /* sin la marca, la próxima vez se anota de nuevo: el informe lo cuenta una vez igual */ }
+}
+
 /**
- * Los renglones del registro. Sin registro, ninguno. Lo que no se pudo leer queda a la vista en dos campos del arreglo
- * (no enumerables): `ilegible`, el motivo si el archivo existe y no se pudo leer, y `rotos`, los renglones que no son
- * JSON. El informe los muestra: un registro ilegible no se ve igual que «0 juicios».
+ * Los renglones del registro: los del anterior (si lo hay), los de un apartado suelto y los del actual. Sin registro, ninguno. Lo que no se pudo
+ * leer queda a la vista en dos campos del arreglo (no enumerables): `ilegible`, el motivo si un archivo existe y no se
+ * pudo leer, y `rotos`, los renglones que no son JSON. El informe los muestra: un registro ilegible no se ve igual que
+ * «0 juicios».
  */
 function leerRegistro(estado) {
   const out = [];
-  const marcar = (ilegible, rotos) => Object.defineProperties(out, { ilegible: { value: ilegible }, rotos: { value: rotos } });
-  let texto;
-  try { texto = fs.readFileSync(archivoDelRegistro(estado), 'utf8'); } catch (e) {
-    return marcar(e && e.code === 'ENOENT' ? null : String((e && e.message) || e).split('\n')[0], 0);
-  }
+  let ilegible = null;
   let rotos = 0;
-  for (const l of texto.split('\n')) {
-    if (!l.trim()) continue;
-    try { out.push(JSON.parse(l)); } catch (_) { rotos += 1; }
+  for (const archivo of [archivoDelRegistroAnterior(estado), ...apartadosSueltos(estado), archivoDelRegistro(estado)]) {
+    let texto;
+    try { texto = fs.readFileSync(archivo, 'utf8'); } catch (e) {
+      if (!(e && e.code === 'ENOENT') && !ilegible) ilegible = String((e && e.message) || e).split('\n')[0];
+      continue;
+    }
+    for (const l of texto.split('\n')) {
+      if (!l.trim()) continue;
+      try { out.push(JSON.parse(l)); } catch (_) { rotos += 1; }
+    }
   }
-  return marcar(null, rotos);
+  return Object.defineProperties(out, { ilegible: { value: ilegible }, rotos: { value: rotos } });
+}
+
+/**
+ * El último recurso: lo que no se pudo anotar en el registro va al registro de fallas del arnés (`hook-errors.log` de la
+ * carpeta del estado), que cuenta el aviso de arranque de cada sesión. Sólo si la carpeta ya existe: crearla cambia
+ * qué estado usa la máquina. Si tampoco se puede, queda la salida de errores. Nunca tira.
+ */
+function ultimoRecurso(motivo) {
+  const texto = `risk-by-content FAILED OPEN: no se pudo anotar el juicio (${String(motivo).split('\n')[0].slice(0, 300)})`;
+  try {
+    const dir = estadoPorDefecto();
+    if (fs.existsSync(dir)) {
+      fs.appendFileSync(path.join(dir, 'hook-errors.log'), `[${new Date().toISOString()}] ${texto}\n`);
+      return true;
+    }
+  } catch (_) { /* queda la salida de errores */ }
+  try { process.stderr.write(`${texto}\n`); } catch (_) { /* no hay otro canal */ }
+  return false;
+}
+
+/**
+ * Anota un juicio que no se pudo hacer como `alto` por falla, con la huella del pedido: ningún cambio queda sin renglón.
+ * Si ni eso se puede anotar, va al último recurso. Devuelve el renglón (con el motivo). Nunca tira.
+ */
+function anotarFalla(q, motivo, tipo = 'sin juicio') {
+  const p = q && typeof q === 'object' ? q : {};
+  const rutas = Array.isArray(p.rutas) ? p.rutas : [];
+  const repo = String(p.repo || '?');
+  const origen = p.origen || 'desconocido';
+  const huella = huellaDe(`${tipo}|${repo}|${origen}|${rutas.join(',')}`);
+  let e2 = null;
+  let anotado = false;
+  try {
+    e2 = renglon({ ...p, repo, origen }, { huella, rutas, veredicto: 'alto', causa: 'falla' });
+    anotar(p.estado || estadoPorDefecto(), e2);
+    anotado = true;
+  } catch (e3) {
+    ultimoRecurso(`${motivo}: ${String((e3 && e3.message) || e3).split('\n')[0]}`);
+  }
+  return { ...(e2 || { veredicto: 'alto', causa: 'falla' }), modelo: 'alto', motivo, anotado };
 }
 
 /**
@@ -272,7 +424,9 @@ function report({ estado = estadoPorDefecto(), dias = 14, ahora = Date.now() } =
     if (e && e.juez === 'prueba') continue;
     const t = e ? Date.parse(e.ts) : NaN;
     if (!e || !e.huella || !Number.isFinite(t) || !VALE.includes(e.modelo) || !VALE.includes(e.lista)) { rotos += 1; continue; }
-    if (t < desde) continue;
+    // un veredicto vuelto a juzgar sin renglón nuevo (lo guardado ya anotado ese día) tiene la hora de su marca
+    const marca = e.causa ? null : horaDeLaMarca(estado, e.origen, e.huella);
+    if (Math.max(t, marca || 0) < desde) continue;
     ultimos.set(`${e.origen}:${e.huella}`, e);
   }
   const cuentas = { ambos: 0, soloLista: 0, soloModelo: 0, ninguno: 0 };
@@ -386,27 +540,48 @@ function relativas(repo, rutas) {
 /**
  * Lanza el juicio aparte y vuelve en el acto: `{ lanzado: true }` o `{ lanzado: false, motivo }`. Del pedido pasan sólo
  * el repo, el origen y las rutas del carril: lo demás que traiga el llamador no llega al juez. Nunca tira.
+ *
+ * Cuando la sombra se lanza acá y el juicio no sale (sin repo, un origen desconocido, el pedido que no se pudo escribir,
+ * el proceso que no arrancó), queda su renglón `alto` por falla en el registro (`anotado: true`): los llamadores no miran
+ * lo que devuelve, y el cambio no puede faltar en las cuentas del informe. No se anota cuando la sombra no se lanza acá
+ * (bajo pruebas, en la CI, fuera de una sesión de Claude Code) ni cuando no hay cambio del carril que juzgar.
  */
 function pedirJuicio({ repo, origen, rutas = [], estado = null } = {}) {
+  const dest = estado || null;
+  const fallo = (motivo, l) => {
+    const r = anotarFalla({ repo: repo ? String(repo) : '?', origen, rutas: Array.isArray(rutas) ? rutas.filter((x) => typeof x === 'string') : [],
+      estado: dest || estadoPorDefecto(), juezModulo: l && l.juezModulo }, `alto por falla: ${motivo}`, 'sin lanzar');
+    return { lanzado: false, motivo, anotado: r.anotado };
+  };
+  let l = null;
   try {
-    if (!repo || !fs.existsSync(repo)) return { lanzado: false, motivo: 'sin repo' };
-    const l = seLanza(repo);
+    l = seLanza(repo || null);
     if (!l.si) return { lanzado: false, motivo: l.motivo };
-    if (!['historia', 'carril'].includes(origen)) return { lanzado: false, motivo: `origen desconocido: ${origen}` };
+    if (!repo || !fs.existsSync(repo)) return fallo('sin repo', l);
+    if (!['historia', 'carril'].includes(origen)) return fallo(`origen desconocido: ${origen}`, l);
     const rels = relativas(repo, rutas);
     // el llamador nombró rutas y ninguna es de este repo: no hay cambio del carril que juzgar (sin rutas, git daría todo
     // lo preparado)
     if (Array.isArray(rutas) && rutas.length && !rels.length) return { lanzado: false, motivo: 'ninguna ruta del carril es de este repo' };
-    const dest = estado || estadoPorDefecto();
-    const pedido = { repo: real(repo), origen, rutas: rels, estado: dest, juezModulo: l.juezModulo };
-    const argsFile = path.join(carpetaDe(dest), 'pedidos', `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.json`);
-    escribirDeUnaVez(argsFile, `${JSON.stringify(pedido)}\n`);
+    const destino = dest || estadoPorDefecto();
+    const pedido = { repo: real(repo), origen, rutas: rels, estado: destino, juezModulo: l.juezModulo };
+    const argsFile = path.join(carpetaDe(destino), 'pedidos', `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.json`);
+    try { escribirDeUnaVez(argsFile, `${JSON.stringify(pedido)}\n`); } catch (e) {
+      return fallo(`no se pudo escribir el pedido (${String((e && e.message) || e).split('\n')[0]})`, l);
+    }
     const ch = spawn(process.execPath, [__filename, 'judge', '--args-file', argsFile], { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.tmpdir() });
-    ch.on('error', () => { /* sin proceso: no hay juicio, y la decisión no cambia */ });
+    // sin proceso no hay juicio: la decisión no cambia, pero el cambio queda anotado como falla y el pedido se borra
+    ch.on('error', (e) => {
+      try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ }
+      fallo(`el proceso del juez no arrancó (${String((e && e.message) || e).split('\n')[0]})`, l);
+    });
     ch.unref();
     return { lanzado: true };
   } catch (e) {
-    return { lanzado: false, motivo: String((e && e.message) || e).split('\n')[0] };
+    const motivo = String((e && e.message) || e).split('\n')[0];
+    // seLanza no llegó a decir que sí: sin saber si la sombra corre acá, no se anota
+    if (!l || !l.si) return { lanzado: false, motivo };
+    return fallo(motivo, l);
   }
 }
 
@@ -461,7 +636,13 @@ async function juicioDelPedido(p) {
     // el juicio de un juez de prueba no se guarda por huella: lo guardado lo da por bueno el modelo de verdad
     const j = await juzgar({ diff: g.diff, estado: p.juezModulo ? null : p.estado, juez });
     const e = renglon(p, { huella: j.huella, rutas: g.rutas, veredicto: j.veredicto, causa: j.causa, guardado: j.guardado });
+    // lo guardado que ya se anotó hoy no suma otro renglón igual: sólo toca su marca, que el informe lee como la hora
+    if (j.guardado && anotadoHoy(p.estado, p.origen, j.huella)) {
+      tocarMarca(p.estado, p.origen, j.huella);
+      return { ...e, motivo: j.motivo, repetido: true };
+    }
     anotar(p.estado, e);
+    if (!j.causa) { tocarMarca(p.estado, p.origen, j.huella, 'anotados'); tocarMarca(p.estado, p.origen, j.huella); }
     return { ...e, motivo: j.motivo };
   } finally { soltar(); }
 }
@@ -469,7 +650,8 @@ async function juicioDelPedido(p) {
 /**
  * El proceso aparte: lee su pedido, lo borra y lo juzga. Lo que tire en el camino (un pedido ilegible, un juez de prueba
  * que no carga, el candado o el disco) se anota como `alto` por falla, con la huella del pedido: ningún cambio queda sin
- * renglón. Si ni eso se puede anotar, lo dice en la salida de error.
+ * renglón. Si ni eso se puede anotar, va al registro de fallas del arnés (`ultimoRecurso`): este proceso se lanza sin
+ * salida, y la salida de errores no la lee nadie.
  */
 async function trabajar(argsFile) {
   let p = null;
@@ -477,17 +659,7 @@ async function trabajar(argsFile) {
     try { p = JSON.parse(fs.readFileSync(argsFile, 'utf8')); } finally { try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ } }
     return await juicioDelPedido(p);
   } catch (e) {
-    const motivo = `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`;
-    const q = p && typeof p === 'object' ? p : { repo: '?', origen: 'desconocido', rutas: [], estado: null, juezModulo: null };
-    try {
-      const huella = huellaDe(`sin juicio|${q.repo}|${q.origen}|${(q.rutas || []).join(',')}`);
-      const e2 = renglon({ ...q, repo: String(q.repo || '?') }, { huella, rutas: q.rutas || [], veredicto: 'alto', causa: 'falla' });
-      anotar(q.estado || estadoPorDefecto(), e2);
-      return { ...e2, motivo };
-    } catch (e3) {
-      process.stderr.write(`risk-by-content.js: no se pudo anotar la falla (${motivo}): ${String((e3 && e3.message) || e3).split('\n')[0]}\n`);
-      return { veredicto: 'alto', causa: 'falla', motivo };
-    }
+    return anotarFalla(p, `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`);
   }
 }
 
@@ -520,8 +692,9 @@ const fallasDelProceso = new Map();
 
 /**
  * El juicio de un cambio esperado en el acto, para el modo `decide`: `{ veredicto, causa, motivo }`, o null si no hay
- * nada que juzgar (el cambio está vacío, o las rutas nombradas no son del repo) o el modelo no se llama acá (bajo
- * pruebas, en la CI): entonces decide la regla de hoy. Lo corre un proceso aparte con el juez de verdad; `juezModulo`
+ * nada que juzgar (el cambio está vacío, o las rutas nombradas no son del repo) o el modelo no se llama acá (`seLanza`
+ * dice que no: bajo pruebas, en la CI, con la casa o el repo en la temporal y, lo más común, fuera de una sesión de
+ * Claude Code): entonces decide la regla de hoy, sin renglón en el registro, porque no es una falla del juez. Lo corre un proceso aparte con el juez de verdad; `juezModulo`
  * sólo lo pasan las pruebas. Si otro proceso juzga el mismo cambio, espera su respuesta guardada. Nunca tira: lo que
  * falla es `alto` por falla.
  */
@@ -549,20 +722,28 @@ function juicioAhora({ repo, origen, rutas = [], estado = null, juezModulo = nul
   }
 }
 
-/** `judge-now`: el juicio del pedido (`{ veredicto, causa, motivo }` o `{ sinCambio }`); si otro proceso juzga el mismo cambio, espera lo que guarde. */
+/**
+ * `judge-now`: el juicio del pedido (`{ veredicto, causa, motivo }` o `{ sinCambio }`); si otro proceso juzga el mismo
+ * cambio, espera lo que guarde. Nunca tira: lo que falla en el camino (un pedido ilegible, el disco) queda anotado como
+ * `alto` por falla, con su motivo, igual que en el proceso aparte.
+ */
 async function juzgarAhora(argsFile) {
-  const p = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+  let p = null;
   try {
+    p = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
     const hasta = Date.now() + ESPERA_DEL_JUEZ_MS;
     for (;;) {
       const r = await juicioDelPedido(p);
       if (r.sinCambio) return r;
       if (!r.enCurso) return { veredicto: r.modelo, causa: r.causa || null, motivo: r.motivo || '' };
       const g = leerGuardado(p.estado, r.enCurso);
-      if (g) return { veredicto: g.veredicto, causa: null, motivo: g.motivo || '' };
+      if (g) return { veredicto: g.veredicto, causa: null, motivo: 'guardado por la huella' };
       if (Date.now() > hasta) return { veredicto: 'alto', causa: 'falla', motivo: 'alto por falla: otro proceso juzga el mismo cambio y no contestó' };
       await new Promise((ok) => setTimeout(ok, 1000));
     }
+  } catch (e) {
+    const f = anotarFalla(p, `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`);
+    return { veredicto: 'alto', causa: 'falla', motivo: f.motivo };
   } finally { try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ } }
 }
 
@@ -588,7 +769,7 @@ module.exports = {
   MODO, MODOS, VEREDICTOS, MODELO, TOPE_DEL_DIFF, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
   normalizarDiff, huellaDe, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
   report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
-  relativas,
+  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO,
 };
 
 if (require.main === module) {
@@ -598,11 +779,17 @@ if (require.main === module) {
   if (cmd === 'judge') {
     const f = valor('--args-file');
     if (!f) { process.stderr.write('uso: risk-by-content.js judge --args-file <archivo>\n'); process.exit(2); }
-    trabajar(f).then(() => process.exit(0), (e) => { process.stderr.write(`risk-by-content.js judge: ${String((e && e.message) || e).split('\n')[0]}\n`); process.exit(0); });
+    // este proceso se lanza sin salida: lo que se escape de trabajar (que no tira) va al registro de fallas del arnés
+    trabajar(f).then(() => process.exit(0), (e) => { ultimoRecurso(`judge: ${String((e && e.message) || e).split('\n')[0]}`); process.exit(0); });
   } else if (cmd === 'judge-now') {
     const f = valor('--args-file');
     if (!f) { process.stderr.write('uso: risk-by-content.js judge-now --args-file <archivo>\n'); process.exit(2); }
-    juzgarAhora(f).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); process.exit(0); }, () => process.exit(1));
+    // juzgarAhora no tira; si igual algo se escapa, la respuesta es alto por falla, con su motivo y en el registro
+    juzgarAhora(f).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); process.exit(0); }, (e) => {
+      const g = anotarFalla(null, `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`);
+      process.stdout.write(`${JSON.stringify({ veredicto: 'alto', causa: 'falla', motivo: g.motivo })}\n`);
+      process.exit(0);
+    });
   } else if (cmd === 'report') {
     const dias = valor('--days') === null ? 14 : Number(valor('--days'));
     if (!Number.isFinite(dias) || dias <= 0 || dias > 3650) { process.stderr.write('risk-by-content.js report: --days pide un número de días entre 1 y 3650\n'); process.exit(2); }
