@@ -16,6 +16,8 @@
  *   T10 — un comodín con barra invertida sobre la carpeta del estado, en Windows: frena
  *   T15 — el lector que tira o que no trae la lista: con mención frena con «no sé»; sin mención, como antes
  *   T23 — la comparación contra comandos reales lista el comando que pasa a frenar; sin corpus, «no medido»
+ *   T27 — una asignación que puede no correr (`false && J=/tmp; bash $J/x.sh`) y algo protegido: producción y escrituras
+ *         frenan con «no sé»; la segunda lectura que falla deja `formasSinLeer` en null; la copia del freno da lo mismo
  *
  * 🔴 Las mutaciones que más pesan: T1 (una forma que deja de detectarse), T8 (la regla frena sin mención) y T15 (un
  * lector roto que deja pasar).
@@ -402,4 +404,83 @@ test('WriteGate_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-7',
       tool_input: { command: `echo ${estado}/active/x.json > l; touch $(cat ./l)` } }, { stateDir: estado, installedRoots: [instalado], home: casa });
     assert.match(r && r.block ? r.block : '', NO_SE, `con cwd ${JSON.stringify(cwd)}: «no sé»`);
   } } finally { process.chdir(antes); }
+});
+
+// ── T27 (criterio 23) · la asignación que puede no correr, en los frenos ──────────────────────────────────────────
+// `false && J=/tmp; bash $J/contra.sh; ls .tycon`: si la asignación no corre, `J` vale lo de antes, y el guion que corre
+// no se sabe cuál es. La segunda lectura del lector lo dice con una forma sin leer, y los dos frenos que la miran
+// (producción y escrituras) frenan con «no sé» si el comando nombra algo protegido. Los demás frenos leen sólo la lectura
+// de siempre, que no cambia (T26 de shell-parse-expand.test.js).
+const { casaDePrueba: casaDeLaboratorio } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+const PROD_GUARD = path.join(ROOT, 'scripts', 'hooks', 'prod-access-guard.js');
+
+/** El freno de producción de este árbol, con una casa de juguete que declara un servidor; `frena(cmd)` → true/false. */
+function frenoDeProduccion(t) {
+  const c = casaDeLaboratorio('unread-forms-prod');
+  t.after(() => c.limpiar());
+  const repo = path.join(c.repos, 'backend-acme');
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'production.json'), JSON.stringify({ servers: [{ host: ['acme-sql', 'database', 'windows', 'net'].join('.'), environment: 'production', keychain: 'tycon-prod-acme' }] }));
+  return (command) => {
+    const ev = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo, session_id: 'unread-forms-prod' });
+    const r = spawnSync(process.execPath, [PROD_GUARD], { cwd: repo, input: ev, env: { ...c.env, TYCON_PROD_SESSION_SINCE: '0' }, encoding: 'utf8', timeout: 30000 });
+    assert.ok(r.status === 0 || r.status === 2, `el freno contestó (${r.status}): ${String(r.stderr).slice(0, 300)}`);
+    return { frena: r.status === 2, cartel: String(r.stderr || '') };
+  };
+}
+
+test('Frenos_AsignacionTrasAndQueFalla_NoDejanPasar @story-10.32 @ac-23 (el freno de producción)', (t) => {
+  const frena = frenoDeProduccion(t);
+  const dudosas = ['false && J=/tmp; ', '( J=/tmp ); ', 'J=/tmp & ', 'cat x | { J=/tmp; }; '];
+  // el guion con bash y el directo, con o sin comillas: el lugar del guion depende de J
+  const corridas = ['bash $J/contra.sh', '$J/contra.sh', '"$J/contra.sh"'];
+  for (const antes of dudosas) for (const corre of corridas) {
+    const cmd = `${antes}${corre}; ls .tycon`;
+    const r = frena(cmd);
+    assert.ok(r.frena, `tiene que frenar: ${cmd}`);
+    assert.match(r.cartel, /no sé/, `con «no sé»: ${cmd}\n${r.cartel.slice(0, 300)}`);
+  }
+  // con la asignación segura, el guion se sabe cuál es: pasa como hoy
+  for (const corre of corridas) assert.ok(!frena(`J=/tmp; ${corre}; ls .tycon`).frena, `con J=/tmp; pasa: ${corre}`);
+  // sin nada protegido nombrado, la forma sola no frena
+  assert.ok(!frena('false && J=/tmp; bash $J/contra.sh; ls /tmp').frena, 'sin mención, como hoy');
+  // lo que corre un intérprete queda afuera a propósito: es el mismo hueco con cualquier variable que no se conoce, y va
+  // en su ficha (T-1802). Cuando se arregle, esta línea pasa a esperar que frene
+  assert.ok(!frena('false && J=/tmp; node $J/contra.js; ls .tycon').frena, 'el intérprete, como hoy (T-1802)');
+  // lo que ya frenaba sigue frenando: el valor nuevo protegido, el `read` con nombre armado y el guion escrito y corrido
+  for (const cmd of ['false && J=.tycon; rm $J/production.json', 'true && n=y; echo .tycon/production.json | while read "$n"; do rm $y; done',
+    'true && S=/tmp/q; echo "rm .tycon/production.json" > $S/a.sh; bash $S/a.sh']) assert.ok(frena(cmd).frena, `sigue frenando: ${cmd}`);
+});
+
+test('Frenos_AsignacionTrasAndQueFalla_NoDejanPasar @story-10.32 @ac-23 (el freno de escrituras)', () => {
+  const { estado, freno } = casaDePrueba();
+  for (const antes of ['false && J=/tmp; ', '( J=/tmp ); ', 'J=/tmp & ']) {
+    for (const corre of ['bash $J/contra.sh', '$J/contra.sh', '"$J/contra.sh"']) {
+      assert.match(freno(`${antes}${corre}; ls ${estado}`), NO_SE, `tiene que frenar con «no sé»: ${antes}${corre}`);
+    }
+  }
+  assert.doesNotMatch(freno(`J=/tmp; bash $J/contra.sh; ls ${estado}`), /no sé adónde escribe/, 'con J=/tmp; pasa por esta regla');
+});
+
+test('LeerComando_SegundaLecturaQueFalla_FormasEnNull @story-10.32 @ac-23', () => {
+  const opciones = { cwd: '/w', home: '/h', secondReader: () => { throw new Error('segunda rota'); } };
+  const r = sp.leerComando('false && J=/tmp; bash $J/contra.sh', opciones);
+  assert.strictEqual(r.formasSinLeer, null, 'sin la segunda lectura no se sabe qué formas hay: null, que los frenos leen como «no sé»');
+  assert.strictEqual(r.priorReading, null);
+  assert.ok(r.comandos.some((c) => c.programa === 'bash'), 'la lectura de siempre no se pierde');
+  // un comando sin asignación dudosa no la lee: la falla no lo toca
+  assert.ok(Array.isArray(sp.leerComando('J=/tmp; bash $J/contra.sh', opciones).formasSinLeer));
+  // el freno de escrituras con esa lectura: con mención frena, sin mención decide como hoy
+  const { estado, freno } = casaDePrueba();
+  const lectorComun = () => ({ FORMAS_SIN_LEER: sp.FORMAS_SIN_LEER, leerComando: (cmd, o) => sp.leerComando(cmd, { ...o, secondReader: opciones.secondReader }) });
+  assert.match(freno(`false && J=/tmp; bash $J/contra.sh; ls ${estado}`, { lectorComun }), NO_SE);
+  assert.doesNotMatch(freno('false && J=/tmp; bash $J/contra.sh; ls /tmp', { lectorComun }), /no sé adónde escribe/);
+});
+
+test('LeerComando_CopiaDelFrenoDeProduccion_DaLoMismo @story-10.32 @ac-23', () => {
+  const copia = require(path.join(ROOT, 'scripts', 'production', 'guard-libs', 'lib', 'shell-parse.js'));
+  for (const cmd of ['false && J=/tmp; bash $J/contra.sh; ls .tycon', 'cat x | { J=/tmp; }; $J/x.sh', 'false && J=/tmp; node $J/x.js', 'cd x && R=/a; cp f $R/y']) {
+    assert.deepStrictEqual(copia.leerComando(cmd, { cwd: '/w', home: '/h' }), sp.leerComando(cmd, { cwd: '/w', home: '/h' }), cmd);
+  }
 });

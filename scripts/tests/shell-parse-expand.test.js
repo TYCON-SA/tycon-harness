@@ -633,3 +633,56 @@ test('Segments_SubshellAfterReservedWordOrZshHead', () => {
   assert.deepEqual(segmentos('rm -f p/x-*.json(N) a(b|c)').map((x) => x.texto), ['rm -f p/x-*.json(N) a(b|c)']);
   assert.deepEqual(segmentos('for f (a b) echo $f').map((x) => x.texto), ['for f (a b) echo $f']);
 });
+
+// ── T26 (historia 10.32, criterio 23) · la asignación que puede no correr ───────────────────────────────────────
+// `cd x && R=/a; cp f $R/y`: si el `cd` falla, `R` queda con lo de antes. La lectura de siempre sigue diciendo `/a`
+// (los frenos que la usan no cambian); la segunda, en `priorReading`, dice lo de antes o «no sé» (null en la palabra).
+const lecturaDe = (cmd, env) => sp.leerComando(cmd, { cwd: '/w', home: '/h', env: env || {} });
+const destinosDeCp = (r) => (r ? r.comandos.filter((c) => c.programa === 'cp').map((c) => c.palabras.slice(2)) : null);
+
+test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac-23', () => {
+  // [comando, ambiente, lo que dice la lectura de siempre, lo que dice la segunda]
+  const puedeNoCorrer = [
+    ['cd x && R=/a; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['a || R=/a; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['a | R=/a; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['( R=/a ); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['if a; then R=/a; fi; cp f $R/y', null, [['/a/y']], [[null]]],
+    // con el valor del ambiente, el de antes es ése
+    ['cd x && R=/a; cp f $R/y', { R: '/amb' }, [['/a/y']], [['/amb/y', '/a/y']]],
+    // lo armado con una variable dudosa también es dudoso
+    ['cd x && A=/a && B=$A/b; cp f $B/y', null, [['/a/b/y']], [[null]]],
+    ['cd x && R=(/a); cp f ${R[0]}/y', null, [['/a/y']], [[null]]],
+    // los grupos: lo que recibe una tubería corre en otro shell (H2), y un grupo que no es lo primero puede no correr
+    ['cat x | ( R=/a ); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['cat x | { R=/a; }; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['cd x && { cd y; R=/a; }; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['{ R=/a; } > l & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['true | { R=/a; } ; cp f $R/y', null, [['/a/y']], [[null]]],
+  ];
+  for (const [cmd, env, hoy, antes] of puedeNoCorrer) {
+    const r = lecturaDe(cmd, env);
+    assert.deepStrictEqual(destinosDeCp(r), hoy, `la lectura de siempre no cambia: ${cmd}`);
+    assert.ok(r.priorReading && typeof r.priorReading === 'object', `lleva segunda lectura: ${cmd}`);
+    assert.deepStrictEqual(destinosDeCp(r.priorReading), antes, `la segunda dice lo de antes o «no sé»: ${cmd}`);
+    assert.strictEqual(r.priorReading.priorReading, undefined, `la segunda no lleva otra adentro: ${cmd}`);
+  }
+  // las formas simples no llevan segunda lectura: la asignación corre seguro, en el mismo shell
+  for (const cmd of ['R=/a; cp f $R/y', 'export R=/a; cp f $R/y', 'R=/a && cp f $R/y', 'cp f /a/y', 'R=/b; R=/a; cp f $R/y']) {
+    const r = lecturaDe(cmd);
+    assert.strictEqual(r.priorReading, null, `sin segunda lectura: ${cmd}`);
+    assert.deepStrictEqual(destinosDeCp(r), [['/a/y']], cmd);
+  }
+  // una asignación segura después de la dudosa vale en las dos lecturas
+  assert.deepStrictEqual(destinosDeCp(lecturaDe('cd x && R=/a; R=/c; cp f $R/y').priorReading), [['/c/y']]);
+  // la lectura de siempre de dos comandos que aflojaban un diseño descartado: el orden de los comandos no cambia
+  const programas = (cmd) => lecturaDe(cmd).comandos.map((c) => `${c.programa} ${c.palabras.slice(1, 2).join('')}`.trim());
+  assert.deepStrictEqual(programas('true && V=1; git log $V; ( cd /otra ); git push origin rama'), ['true', 'git log', 'cd /otra', 'git push']);
+  assert.deepStrictEqual(programas('true && V=1; echo $V; dotnet test; echo $V; export TYCON_FULL_SUITE=1; dotnet test --filter X'),
+    ['true', 'echo 1', 'dotnet test', 'echo 1', 'export', 'dotnet test']);
+  // la segunda trae los mismos campos que la de siempre, y `formasSinLeer` de la de siempre suma las de la segunda
+  const r = lecturaDe('false && J=/tmp; bash $J/x.sh');
+  assert.deepStrictEqual(Object.keys(r.priorReading).sort(), Object.keys(r).filter((k) => k !== 'priorReading').sort());
+  for (const f of r.priorReading.formasSinLeer) assert.ok(r.formasSinLeer.some((g) => JSON.stringify(g) === JSON.stringify(f)), JSON.stringify(f));
+});

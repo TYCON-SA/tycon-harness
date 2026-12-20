@@ -1940,8 +1940,14 @@ const CLOSES_BRANCH = new Set(['fi', 'done', 'esac', 'end']);
  */
 function applyAssignments(ctx, parsed, opts) {
   ctx.vars = ctx.vars || {}; ctx.arrays = ctx.arrays || {};
+  // `ctx.keepPrior` (la segunda lectura de `leerComando`): una variable sin valor en este comando arranca con lo
+  // que valía antes de él, el del ambiente o «no sé», en vez de nada. `ctx.mayNotRun` avisa que hubo una asignación que
+  // puede no correr, y que hace falta la segunda lectura
   const sumar = (mapa, nombre, valores) => {
-    const prev = Object.prototype.hasOwnProperty.call(mapa, nombre) ? [].concat(mapa[nombre]) : [];
+    const tiene = Object.prototype.hasOwnProperty.call(mapa, nombre);
+    if (!tiene) ctx.mayNotRun = true;
+    const delAmbiente = mapa === ctx.vars && ctx.env && Object.prototype.hasOwnProperty.call(ctx.env, nombre);
+    const prev = tiene ? [].concat(mapa[nombre]) : ctx.keepPrior ? [delAmbiente ? escLit(ctx.env[nombre]) : DESCONOCIDO] : [];
     mapa[nombre] = [...new Set([...prev, ...valores])];
   };
   // la profundidad de ramas (`if`, `case`, `for`, `while`…) se lleva en ctx: adentro, siempre la unión
@@ -1952,7 +1958,15 @@ function applyAssignments(ctx, parsed, opts) {
   // `X=a cmd` sólo vale para ese comando: no reemplaza la X del shell (`export`/`typeset`… sí). `ctx.replaced` dice qué
   // nombres reemplazó ESTE comando, para que quien lleva datos propios de cada variable los olvide también
   ctx.replaced = new Set();
-  const reemplazar = (mapa, nombre, valores) => { mapa[nombre] = [...new Set(valores)]; ctx.replaced.add(nombre); };
+  // `opts.apart`: el segmento corre en otro shell o adentro de un grupo que puede no correr (`segmentsApart`). En la
+  // segunda lectura no reemplaza: suma a lo de antes. En la de siempre reemplaza como hasta ahora
+  const reemplazar = (mapa, nombre, valores) => {
+    if (opts && opts.apart) {
+      ctx.mayNotRun = true;
+      if (ctx.keepPrior) { sumar(mapa, nombre, valores); return; }
+    }
+    mapa[nombre] = [...new Set(valores)]; ctx.replaced.add(nombre);
+  };
   const setterFor = (a) => (replaces && (!parsed.words.length || a.builtin) ? reemplazar : sumar);
   // un valor que es SÓLO algo sin resolver (`F=$(ls …)`, `F=$X`) se guarda como DESCONOCIDO, no como el comodín `*`: al
   // usarla, quien juzga tiene que poder distinguir «no sé qué vale» de «el shell expande un comodín» (8.14, T30)
@@ -1988,6 +2002,42 @@ function applyAssignments(ctx, parsed, opts) {
   }
   if (w[0] === 'unset') for (const x of w.slice(1)) { delete ctx.vars[x]; delete ctx.arrays[x]; }
   return ctx;
+}
+
+const APART = ['|', '|&', '&'];
+// ¿El segmento es sólo redirecciones (`> l`, `2>&1`)? El partidor lo deja aparte después de un grupo que se cierra. Se
+// mira palabra por palabra: el destino va pegado al operador o en la palabra que sigue
+function onlyRedirections(texto) {
+  const w = String(texto).trim().split(/\s+/);
+  if (!w[0]) return false;
+  for (let i = 0; i < w.length; i++) {
+    const m = /^\d*(?:&>>?|>>?\|?|>&|<&|<<<|<>|<)(.*)$/.exec(w[i]);
+    if (!m) return false;
+    if (!m[1]) { if (i + 1 >= w.length) return false; i++; }
+  }
+  return true;
+}
+/**
+ * Por segmento (`segmentos(…, { conGrupos: true })`): ¿corre en otro shell, o adentro de un grupo que puede no correr?
+ * Corre aparte el seguido de `|`, `|&` o `&`, y todo lo de adentro de `( … )`. Un `{ … }` puede no correr si no es lo
+ * primero (no se distingue `; {` de `&& {`: los dos cuentan) o si termina en `|` o `&`, también con una redirección en el
+ * medio (`{ R=/a; } > l &`). Lo que recibe una tubería (`cat x | { R=/a; }`) no se ve acá: lo lleva `leerSegmentos`.
+ */
+function segmentsApart(segs) {
+  const unsure = new Set();
+  const sepAfter = (k) => {
+    let j = k;
+    while (segs[j].sep === ')' && segs[j + 1] && !(segs[j + 1].grupos || []).length && onlyRedirections(segs[j + 1].texto)) j++;
+    return segs[j].sep;
+  };
+  segs.forEach((seg, k) => {
+    for (const g of seg.grupos || []) {
+      const opens = !k || !(segs[k - 1].grupos || []).some((x) => x.id === g.id);
+      const closes = !segs[k + 1] || !(segs[k + 1].grupos || []).some((x) => x.id === g.id);
+      if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';') || (closes && APART.includes(sepAfter(k)))) unsure.add(g.id);
+    }
+  });
+  return segs.map((seg) => APART.includes(seg.sep) || (seg.grupos || []).some((g) => unsure.has(g.id)));
 }
 
 /** Las variables y arreglos que define todo el texto, en orden (segmento por segmento). */
@@ -3223,10 +3273,47 @@ function formasDelCruce(est) {
 
 /**
  * Lee el comando entero. Ver el comentario de arriba de la sección para lo que devuelve.
+ *
+ * La segunda lectura: si el comando tiene una asignación que puede no correr (`cd x && R=/a;`,
+ * `( R=/a );`, `R=/a &`), se lee otra vez entero con lo que la variable valía antes (el ambiente o «no sé») y el
+ * resultado va en `priorReading`; sin esa asignación, `priorReading` es null. La lectura que devuelve es la de siempre,
+ * con los mismos campos y valores: sólo `formasSinLeer` suma al final las formas de la segunda que no estaban, y el guion
+ * que corre un shell cuyo lugar sabía la de siempre y la segunda no (`$J/x.sh`, `bash $J/x.sh`). Si la segunda lectura
+ * falla, `formasSinLeer` es null: los frenos que la miran lo leen como «no sé». Quien compare lecturas (el registro de
+ * diferencias entre lectores) tiene que mirar las DOS: la de siempre no dice que la variable pudo quedar con lo de antes.
+ * `secondReader`: sólo para las pruebas, reemplaza la segunda lectura.
  * @param {string} cmd
- * @param {{ cwd?: string|null, home?: string, env?: object, seguirLoEscrito?: boolean }} [opciones]
+ * @param {{ cwd?: string|null, home?: string, env?: object, seguirLoEscrito?: boolean, secondReader?: Function }} [opciones]
  */
 function leerComando(cmd, opciones) {
+  const today = readOnce(cmd, opciones, false);
+  const { mayNotRun } = today;
+  delete today.mayNotRun;
+  today.priorReading = null;
+  if (!mayNotRun) return today;
+  let prior;
+  try {
+    prior = opciones && typeof opciones.secondReader === 'function' ? opciones.secondReader(cmd, opciones) : readOnce(cmd, opciones, true);
+    delete prior.mayNotRun;
+  } catch {
+    today.formasSinLeer = null;
+    return today;
+  }
+  today.priorReading = prior;
+  const formas = { formas: today.formasSinLeer };
+  for (const f of prior.formasSinLeer) anotarForma(formas, f.forma, f.tramo);
+  // un guion que corre un shell (directo o con bash), que la de siempre sabía cuál es y la segunda no. Si la de siempre
+  // tampoco lo sabía (una variable que nunca se asignó), el hueco no es de la asignación que puede no correr: no se anota
+  // acá. Lo que corre un intérprete (`node $J/x.js`) no se anota: es el mismo hueco con cualquier variable que no se
+  // conoce, y anotarlo sólo acá frenaba comandos de todos los días (T-1802)
+  const unknownToday = new Set(today.corridos.filter((c) => !c.ruta).map((c) => String(c.nombre)));
+  for (const c of prior.corridos) {
+    if (c.porShell && !c.ruta && !unknownToday.has(String(c.nombre))) anotarForma(formas, 'shell-c', `${c.como} ${c.nombre || '<no se sabe>'}`);
+  }
+  return today;
+}
+
+function readOnce(cmd, opciones, keepPrior) {
   opciones = opciones || {};
   const home = opciones.home || os.homedir();
   const cwd = opciones.cwd === undefined ? process.cwd() : opciones.cwd;
@@ -3234,7 +3321,7 @@ function leerComando(cmd, opciones) {
   if (cwd && env.PWD === undefined) env.PWD = cwd;
   if (env.HOME === undefined) env.HOME = home;
   const est = {
-    home, carpeta: cwd, carpetaSiSale: cwd, paso: 0, ctx: { vars: {}, arrays: {}, env, home, budget: new ExpansionBudget() },
+    home, carpeta: cwd, carpetaSiSale: cwd, paso: 0, ctx: { vars: {}, arrays: {}, env, home, budget: new ExpansionBudget(), keepPrior },
     comandos: [], textos: [], escrituras: [], corridos: [], copias: [], dudas: [], etapasPorTuberia: [],
     yaCorrio: new Set(),                                  // textos que algo corrió como comandos: no son texto
     // un CDPATH puesto en cualquier lado del texto: un `cd x` relativo puede ir a otra carpeta (del lado seguro)
@@ -3272,7 +3359,7 @@ function leerComando(cmd, opciones) {
   }
   const textos = [...new Set(est.textos)].filter((t) => !est.yaCorrio.has(t) && !conMarca(t));
   return { comandos, textos, escrituras, corridos, copias, escritoYCorrido, dudas: [...new Set(est.dudas)], etapasPorTuberia: est.etapasPorTuberia,
-    dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba, formasSinLeer: est.formas };
+    dudasDeLoEscrito: [...new Set(est.dudas)].filter((d) => !dudasDeArriba.has(d)), comandosDeArriba, formasSinLeer: est.formas, mayNotRun: !!est.ctx.mayNotRun };
 }
 
 /**
@@ -3457,8 +3544,9 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
       }
     }
   }
+  const aparte = segmentsApart(segs);
   let anterior = null;
-  let cadenaConCd = false;                                    // un `cd x &&` de este texto, y la cadena de `&&` sigue
+  let cadenaConCd = false;                                   // un `cd x &&` de este texto, y la cadena de `&&` sigue
   // lo que imprimieron hasta acá los comandos de este texto: es lo que escribe un grupo o un subshell redirigido
   // (`{ echo a; echo b; } > x.sh`), que el partidor deja como un comando sin programa detrás del `)`
   const impresos = [];
@@ -3480,7 +3568,9 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
     if (marca && compuestos[marca.n] !== undefined) {
       // lo que recibe una tubería corre en otro shell: su `cd` no le cambia la carpeta «si sale» a lo que sigue
       const siSale = est.carpetaSiSale;
-      leerSegmentos(compuestos[marca.n], via, hondo + 1, est, cuerpos, entrada || { texto: null });
+      // y sus asignaciones no le llegan al shell de afuera: lo de adentro cuenta como aparte
+      est.enTuberia = (est.enTuberia || 0) + 1;
+      try { leerSegmentos(compuestos[marca.n], via, hondo + 1, est, cuerpos, entrada || { texto: null }); } finally { est.enTuberia -= 1; }
       est.carpetaSiSale = siSale;
       // sus redirecciones (`… done > x`) escriben como las de cualquier comando
       if (marca.resto) leerSegmento({ ...segs[k], texto: marca.resto, grupos: [] }, { via, hondo, est, cuerpos, entrada: null, previo: '', hayGrupo, porTuberia: false, leidas });
@@ -3497,7 +3587,7 @@ function leerSegmentos(sin0, via, hondo, est, cuerpos, tuberia) {
     // un comando de fondo (`bash x.sh & echo … > x.sh`, también adentro de un subshell) y las etapas de una tubería
     // corren al mismo tiempo: el orden no se sabe
     if (segs[k].sep === '&' || segs[k].sep === '|') est.sinOrden = true;
-    const r = leerSegmento(segs[k], { via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia, leidas, impresos, recibe: segs[k + 1] ? segs[k + 1].texto : '' });
+    const r = leerSegmento(segs[k], { aparte: aparte[k] || est.enTuberia > 0, via, hondo, est, cuerpos, entrada, previo: k ? segs[k - 1].sep : '', hayGrupo, porTuberia, leidas, impresos, recibe: segs[k + 1] ? segs[k + 1].texto : '' });
     if (est.cdEnCadena) { cadenaConCd = true; est.cdEnCadena = false; }
     if (r.imprime && (typeof r.imprime.texto === 'string' || typeof r.imprime.aprox === 'string')) impresos.push(r.imprime);
     if (trasCd && trasCd === est.trasCdQuePuedeFallar) {
@@ -3680,7 +3770,7 @@ function finDelCompuesto(texto, j, f, cierre) {
  * que sigue en la tubería), si corrió como comandos lo que le llegó por la entrada, y los cuerpos de heredoc que pasó
  * por la tubería (son texto salvo que la etapa que sigue los corra).
  */
-function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos, recibe }) {
+function leerSegmento(seg, { aparte, via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos, recibe }) {
   const nada = { imprime: null, corrioLaEntrada: false, pendientes: [] };
   // `function f { …; }` (sin paréntesis): el partidor no abre el grupo, y su cuerpo queda pegado al nombre. Se lee lo
   // que sigue a la llave como comandos (puede correr después, si alguien llama a la función)
@@ -3698,7 +3788,7 @@ function leerSegmento(seg, { via, hondo, est, cuerpos, entrada, previo, hayGrupo
   }
   let parsed;
   try { parsed = parseSimpleCommand(seg.texto); } catch { est.dudas.push('un comando simple que no se pudo leer'); return nada; }
-  try { applyAssignments(est.ctx, parsed, { previousSep: previo }); } catch { /* sin variables: quedan desconocidas */ }
+  try { applyAssignments(est.ctx, parsed, { previousSep: previo, apart: aparte }); } catch { /* sin variables: quedan desconocidas */ }
   // en un bucle, lo que corre en una vuelta puede ser lo que se escribió en la anterior; `trap` corre su texto al final
   if (parsed.reserved.some((w) => ['do', 'while', 'until'].includes(w)) || ['for', 'select', 'while', 'until', 'trap', 'repeat', 'coproc'].includes(parsed.words[0])) est.sinOrden = true;
   // lo que corre adentro: las sustituciones de las palabras, de las asignaciones y de las redirecciones (antes del comando)
