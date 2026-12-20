@@ -2274,6 +2274,34 @@ function adhocDeUnaPersona({ palabras, cwd = null, casa = null, sesion = null, t
 }
 
 /**
+ * ¿El `adhoc set` de `palabras` (canónicas) es el camino corto que `destino` ya tiene abierto y firmado, tal cual? La
+ * regla de adhoc-list.js `pedidoYaAbierto`, con la lista resuelta en la misma carpeta que el guion. Lo que no se puede
+ * leer da false: sigue la firma de siempre (T-1799).
+ */
+function adhocYaAbierto({ palabras, destino, casa = null, cwd = null, sesion = null } = {}) {
+  try {
+    if (!palabras || palabras[1] !== 'adhoc' || palabras[2] !== 'set' || !destino) return false;
+    let pedido;
+    if (String(palabras[3] || '').startsWith('--')) {
+      const p = require(path.join(LIB, 'adhoc-screen.js')).pedidoPorBanderas(palabras.slice(3));
+      if (!p || p.problema || !p.payload) return false;
+      pedido = p.payload;
+    } else pedido = JSON.parse(palabras[3]);
+    if (!pedido || typeof pedido !== 'object' || !Array.isArray(pedido.allowedFiles)) return false;
+    const carpetaDeLaLista = carpetaDelPedido({ palabras, cwd, casa, sesion });
+    if (!carpetaDeLaLista) return false;
+    const L = require(path.join(LIB, 'adhoc-list.js'));
+    const n = L.normalizar(pedido.allowedFiles, { cwd: carpetaDeLaLista });
+    if (!n || n.problema || !Array.isArray(n.lista)) return false;
+    const io = require(path.join(LIB, 'story-gate-io.js'));
+    const dir = stateDir(casa || casaDeLaCuenta());
+    const actual = io.readAdhoc(dir, destino);
+    return L.pedidoYaAbierto({ actual, nueva: n.lista, reason: pedido.reason, maxFiles: pedido.maxFiles, datos: pedido.datos,
+      maqueta: pedido.mockup !== undefined || pedido.mockupApproved !== undefined, ciRojo: pedido.ciRojo, firmaVigente: !!(actual && io.adhocFirmado(dir, destino, actual)) });
+  } catch (_) { return false; }
+}
+
+/**
  * La carpeta contra la que se resuelve la lista de un `adhoc set`: con `--for-session` de otra sesión, la carpeta de
  * trabajo de esa sesión (su transcripción), o null si no se sabe (el guion lo niega igual); si no, `cwd`, la del evento.
  */
@@ -2643,6 +2671,14 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   }
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return negar(`no se pudo resolver la casa de la cuenta (${e.message})`, pedidas); }
+  }
+  // el mismo pedido sobre el camino corto que la sesión destino ya tiene abierto y firmado (T-1799): no se firma de
+  // nuevo. El guion lo reconoce, dice «ya está abierto» y no escribe nada; negarlo anotaba otro renglón en la lista de la
+  // coordinadora, que lo volvía a firmar. Si el guion no lo ve igual, pide la firma de siempre y, sin ella, no abre
+  // también el que pasó el tope: repetido igual, el guion tampoco lo firma de nuevo
+  if ((guion === 'adhoc-lane' || guion === SOBRE_CUPO) && pedidas.length === 1 && !escapes.length) {
+    const destinoDelPedido = destinoDe(can.palabras, sesion, guion);
+    if (SESION.test(destinoDelPedido) && adhocYaAbierto({ palabras: can.palabras, destino: destinoDelPedido, casa, cwd: evento.cwd || null, sesion })) return { decision: 'none', firmas: [] };
   }
   let pendientes = pedidas;
   // la firma de trámite la da el arnés solo (automatic-signing.js): un guion sin escapes, o un escape sin guion
@@ -3793,7 +3829,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 
 module.exports = { delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

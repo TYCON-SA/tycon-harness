@@ -2962,6 +2962,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1799: el pedido repetido de un camino corto ya abierto no pide otra firma (guion y freno), el guion niega por delegación más implementación que el cupo delegado, y el aviso del cupo en archivos de implementación.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-already-open.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.190: una sola medida de lo propio en el camino corto — el tope, la pantalla, los datos y el riesgo leen la misma; la base en un solo lugar, el mismo origin en sus formas, qué repos se miden y el empuje que sólo empuja.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-measure.test.js",
