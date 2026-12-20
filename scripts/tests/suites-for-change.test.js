@@ -1455,6 +1455,11 @@ test('Direct_CensusSuite_RunsWithoutNamingTheChange @T-1846 — en el repo real,
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^SKIP\t/m, `el plan saltea algo: si corre todo, la prueba no mide nada\n${r.stderr}`);
   assert.match(r.stdout, /^RUN\t.*[\\/]brakes-path-shape\.test\.js$/m, r.stdout.split('\n').filter((l) => /brakes-path-shape/.test(l)).join('\n'));
+  // las otras dos de la familia: cuentan quién carga las partes de quién firma (rule-places) y las reglas de cada prueba
+  // contra su lista (test-machine-rules); un freno o una prueba nuevos cambian lo que cuentan sin que lo nombren
+  for (const n of ['rule-places', 'test-machine-rules']) {
+    assert.match(r.stdout, new RegExp(`^RUN\\t.*[\\\\/]${n}\\.test\\.js$`, 'm'), r.stdout.split('\n').filter((l) => l.includes(n)).join('\n'));
+  }
 });
 
 // 🔴 mutación: sacar la línea de `census` en depsSkip → k.test.js sale SKIP con --direct y con --deps.
