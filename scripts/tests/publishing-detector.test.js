@@ -19,6 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { crecimientoEstable } = require(path.join(__dirname, 'lib', 'growth-ratio.js'));
 
 const DETECTOR = path.join(__dirname, '..', 'publishing', 'detector.js');
 
@@ -553,10 +554,11 @@ test('58 Detector_LongRunsOfSeparators_GrowLinearly — tiradas largas de guione
     'correo a medias': (n) => `${'a.'.repeat(n / 2)}@`,
   };
   for (const [nombre, armar] of Object.entries(tiradas)) {
-    const chico = Math.max(medir(armar(10000)), 2);   // piso de 2 ms: con tiempos de cero el cociente no dice nada
-    const grande = medir(armar(40000));
-    assert.ok(grande / chico < 9 && grande < 1000,
-      `${nombre}: 10.000 caracteres ${chico.toFixed(1)} ms, 40.000 caracteres ${grande.toFixed(1)} ms (lineal ≈ 4 veces, al cuadrado ≈ 16)`);
+    // en vueltas de los dos largos seguidos, con la mediana de cada uno (scripts/tests/lib/growth-ratio.js, T-1822): un
+    // rato libre en lo chico no lo achica contra un grande cargado. Piso de 2 ms: con tiempos de cero el cociente no dice nada
+    const r = crecimientoEstable({ medir: (n) => medir(armar(n)), chico: 10000, grande: 40000, tope: 9, piso: 2, vueltas: 3, deMas: 4 });
+    assert.ok(r.veces < 9 && r.grande < 1000,
+      `${nombre}: 10.000 caracteres ${r.chico.toFixed(1)} ms, 40.000 caracteres ${r.grande.toFixed(1)} ms (lineal ≈ 4 veces, al cuadrado ≈ 16; ${r.vueltas} vueltas)`);
   }
 });
 

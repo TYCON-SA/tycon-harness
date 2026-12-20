@@ -29,7 +29,10 @@ const CLI = path.join(ROOT, 'scripts', 'tools', 'suite-times.js');
 const PORTABLES = path.join(ROOT, 'scripts', 'tests', 'portable-suites.test.sh');
 const lib = () => require(LIB);
 
-const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+// Lo que crea cada caso se borra al terminar la suite: una suite que deja algo en su carpeta temporal sale roja.
+const creadas = [];
+process.on('exit', () => { for (const d of creadas) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* lo que no se pudo borrar lo cuenta el corredor */ } } });
+const tmp = (p) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); creadas.push(d); return d; };
 const CLEAN = ['TYCON_SUITE_TIMES', 'TYCON_SUITE_RUNNER', 'TYCON_HOME', 'TYCON_GATE_ALL_SUITES', 'TYCON_SUITES_MAX_WORKERS',
   'TYCON_SKILLS_DIR', 'NODE_TEST_CONTEXT', 'TYCON_PUBLIC_CI_OUT', 'TYCON_SUITE_TURN', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD'];
 function envWith(extra) {
@@ -128,19 +131,26 @@ test('T2 Registro_NoSePuedeEscribir_OcupadaOCortada — sin poder escribir avisa
   assert.match(rb.out, /el turno lo tiene otra corrida/, rb.out);
   assert.equal(fs.existsSync(fb), false, 'la corrida que no arrancó no anota');
 
-  // cortada: la primera termina, la segunda se queda esperando y se corta con SIGINT
+  // cortada: la primera termina, la segunda se queda esperando y se corta con UN SIGINT, cuando la primera ya terminó y
+  // la segunda avisó que arrancó (su marca). Sin depender de la carga: ni un plazo fijo ni una señal por cada salida del
+  // corredor (la que llega después de terminar las suites lo mata antes de anotar).
   const cut = toy([
     { name: 'a.test.js', body: 'process.exit(0)' },
-    { name: 'b.test.sh', body: 'sleep 30' },
+    { name: 'b.test.sh', body: 'touch "$0.arranco"; sleep 30' },
   ]);
+  const arranco = path.join(cut.repo, 'scripts', 'tests', 'b.test.sh.arranco');
   const fc = path.join(cut.root, 'times.jsonl');
   const child = spawn(process.execPath, [RUNNER, cut.repo, path.join(cut.root, 'out.json'), '--skills', cut.skills],
     { env: envWith({ TYCON_SUITE_TIMES: fc, TYCON_SUITES_MAX_WORKERS: '2' }), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
-  await new Promise((resolve) => {
-    child.stdout.on('data', (d) => { out += d; if (/ok\s+a\.test\.js/.test(out)) setTimeout(() => child.kill('SIGINT'), 300); });
-    child.on('close', resolve);
-  });
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const cerrado = new Promise((resolve) => child.on('close', resolve));
+  const hasta = Date.now() + 60000;   // stable-data: plazo de la espera; ninguna fecha entra al resultado
+  while (!(/ok\s+a\.test\.js/.test(out) && fs.existsSync(arranco)) && child.exitCode === null && Date.now() < hasta) await new Promise((r) => setTimeout(r, 50));
+  child.kill('SIGINT');
+  await cerrado;
+  assert.ok(fs.existsSync(fc), `la cortada no anotó nada:\n${out}`);
   const [e] = lines(fc);
   assert.equal(e.cortada, true, out);
   assert.deepEqual(e.suites.map((x) => x.s), ['tests/a.test.js']);
@@ -196,6 +206,9 @@ function portablesToy() {
   const root = tmp('suite-times-port-');
   fs.mkdirSync(path.join(root, 'scripts', 'tests'), { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
+  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
   fs.symlinkSync(path.join(ROOT, 'skills'), path.join(root, 'skills'));
   fs.writeFileSync(path.join(root, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [
     { raiz: 'arnes', ruta: 'tests/p1.test.js', requiere: [] },
