@@ -1641,7 +1641,8 @@ function transcripcionesDe(casa, sesion) {
 /**
  * ¿El cuadro con el sello `sello` volvió a aparecer en la conversación de `sesion` después de `desde`? Lo que el dueño
  * hizo con él después del click le gana: un «Sí» ya lo encontró la búsqueda propia, y un «No» o cerrarlo sin elegir no
- * se anotan. Cuenta el cuadro mostrado (con el sello en cualquier lugar de la pregunta) y la respuesta; un renglón sin
+ * se anotan. Cuenta el cuadro mostrado (con el sello en cualquier lugar de la pregunta, sin mirar los espacios) y la
+ * respuesta; un renglón sin
  * hora cuenta como posterior. El cuadro del click mismo (`excluir`, su tool_use_id) no cuenta, ni sus copias.
  * `{ volvio }` o `{ motivo }` si la conversación no se pudo leer.
  */
@@ -1649,7 +1650,10 @@ function cuadroDespues(casa, sesion, sello, desde, excluir) {
   const rutas = transcripcionesDe(casa, sesion);
   if (!rutas.length) return { motivo: `no encontré la conversación de la sesión ${sesion}, y sin ella no sé si el dueño ya vio este cuadro ahí` };
   const t0 = Date.parse(desde);
-  const tieneSello = (p) => typeof p === 'string' && p.includes(sello);
+  // la pregunta la escribe el agente: los espacios de más no esconden el sello, y el prefiltro es la huella, que no los tiene
+  const plano = (x) => String(x).replace(/\s+/g, ' ');
+  const huella = (/código\s+([0-9a-f]+)/.exec(sello) || [])[1] || sello;
+  const tieneSello = (p) => typeof p === 'string' && plano(p).includes(plano(sello));
   const vuelve = (r) => {
     if (!r || Date.parse(r.timestamp) <= t0) return false;
     const bs = bloques(r);
@@ -1661,7 +1665,8 @@ function cuadroDespues(casa, sesion, sello, desde, excluir) {
   };
   for (const ruta of rutas) {
     let rs;
-    try { rs = desdeElFinal(ruta, { filtro: sello, hasta: (_, hora) => Number.isFinite(hora) && hora < t0 }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+    // se lee entera: un renglón fuera de orden de hora no corta la búsqueda antes del cuadro que volvió
+    try { rs = renglones(ruta, { filtro: huella }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
     if (rs.some(vuelve)) return { volvio: true };
   }
   return { volvio: false };

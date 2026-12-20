@@ -2505,6 +2505,12 @@ test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.
   // con texto después del sello, el «No» cuenta igual
   const conCola = `${c2.pregunta} ¿Seguimos?`;
   assert.match(heredado(t, { enS2: [cuadro('toolu_s2', conCola, hace(4)), respuesta('toolu_s2', { pregunta: conCola, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
+  // con espacios de más dentro del sello, cuenta igual
+  const espaciado = c2.pregunta.replace(' · código ', ' ·  código ');
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', espaciado, hace(4)), respuesta('toolu_s2', { pregunta: espaciado, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
+  // un renglón con el sello y hora vieja después del «No» no corta la búsqueda
+  const viejo = { ...respuesta('toolu_viejo', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(9) }) };
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) }), viejo] }).busca().motivo, /vio este cuadro otra vez/);
   // la copia del cuadro del click en S2, aunque traiga el número de S2, no cuenta: es el mismo cuadro
   assert.ok(heredado(t, { enS2: [cuadro('toolu_s1', c2.pregunta, hace(4)), respuesta('toolu_s1', { pregunta: c2.pregunta, opciones: c2.opciones, ts: hace(4) })] }).busca().ok);
   // el «No» en una segunda conversación de S2, en otra carpeta de proyecto
