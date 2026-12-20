@@ -1702,7 +1702,7 @@ function carpetaDelClick(ruta, a) {
  * del proceso que lo anotó, que sólo sirve para negar: la carpeta sale de la conversación de la sesión vieja, las
  * opciones del proceso y de la ficha de la nueva, y quién firma, del registro de Claude Code. Lo que no se lee no hereda.
  */
-function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.now(), cwd, herramienta = null, arbol, vivaLaSesion = null } = {}) {
+function buscarHeredada({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, arbol, vivaLaSesion = null } = {}) {
   if (!cuadro || !cuadro.sello || cuadro.soloClick || destino !== sesion || !SESION.test(String(sesion || ''))) return null;
   const m = /^firma (\S+) · sesión /.exec(cuadro.sello);
   if (!m || !FIRMAS_HEREDABLES.includes(m[1])) return null;
@@ -1754,13 +1754,20 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       if (lleva.motivo || !lleva.trae) { no(lleva.motivo || `la conversación de esta sesión no trae el click de la sesión ${vieja}, y una retomada la copia`); continue; }
       // de la vieja a la que pide: si el cuadro volvió a aparecer después del click, lo que el dueño hizo ahí gana
       const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja) + 1)];
-      const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);
+      const selloDe = (s) => cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `);
+      const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, selloDe(s), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);
       if (volvio) { no(volvio.c.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${volvio.s} después del click`); continue; }
-      const ruta = transcripcionDe(casa, vieja);
-      if (!ruta) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
-      const donde = carpetaDelClick(ruta, a);
-      if (donde.motivo) { no(donde.motivo); continue; }
-      const val = validarEnClaude(a, { casa, cwd, cuadro: armado.cuadro, destino: vieja, linea: op.linea, banderas: op.banderas, cwdAprobacion: donde.cwd });
+      // la pestaña de la coordinadora muestra los cuadros de una sesión de fondo con el sello de esa sesión
+      const enLaCoordinadora = coordinadora && coordinadora !== sesion && SESION.test(String(coordinadora))
+        ? despues.map((s) => cuadroDespues(casa, coordinadora, selloDe(s), a.ts, a.tool_use_id)).find((c) => c.motivo || c.volvio) : null;
+      if (enLaCoordinadora) { no(enLaCoordinadora.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${coordinadora} después del click`); continue; }
+      // la vieja puede estar en dos carpetas de proyecto: vale la conversación que trae la respuesta del click
+      const rutas = transcripcionesDe(casa, vieja).sort();
+      if (!rutas.length) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
+      const conRespuesta = rutas.map((r) => ({ ruta: r, donde: carpetaDelClick(r, a) }));
+      const elegida = conRespuesta.find((x) => !x.donde.motivo) || conRespuesta[0];
+      if (elegida.donde.motivo) { no(elegida.donde.motivo); continue; }
+      const val = validarEnClaude(a, { casa, cwd, cuadro: armado.cuadro, destino: vieja, linea: op.linea, banderas: op.banderas, cwdAprobacion: elegida.donde.cwd, ruta: elegida.ruta });
       if (val && val.ok) return { ok: true, aprobacion: { ...a, heredadaDe: vieja }, via: 'click', plataforma: 'claude', heredadaDe: vieja };
       no((val && val.motivo) || 'no se pudo confirmar');
     }
@@ -1935,8 +1942,9 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente } = {}) {
-  const ruta = transcripcionDe(casa, a.sesion);
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente, ruta: dada = null } = {}) {
+  // `ruta`: la conversación ya elegida (la que trae la respuesta, cuando la sesión está en dos carpetas)
+  const ruta = dada || transcripcionDe(casa, a.sesion);
   if (!ruta) {
     const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
     return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };

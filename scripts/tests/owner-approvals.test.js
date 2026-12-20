@@ -2552,6 +2552,54 @@ test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.
   assert.match(rr.motivo, /registro de retomadas/);
 });
 
+test('ClickHeredado_LoQueEncontroElPase_DosCarpetasYPestañaDeLaCoordinadora @story-10.34 @ac-10', (t) => {
+  // S1 en dos carpetas de proyecto: el resultado no depende del orden en que se listan
+  for (const otra of ['-0-otro', '-z-otro']) {
+    const h = heredado(t);
+    const dir = path.join(h.casa, '.claude', 'projects', otra);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${S1}.jsonl`), JSON.stringify(agente('antes', hace(9))) + '\n');
+    const r = h.busca();
+    assert.ok(r.ok, `${otra}: ${r.motivo}`);
+    assert.strictEqual(r.heredadaDe, S1);
+  }
+  // un «No» del dueño en la pestaña de la coordinadora, después del click, gana: no hereda
+  const S5 = '55555555-aaaa-4bbb-8ccc-000000000005';
+  const c2 = cuadroDeLaFirma(S2);
+  const enLaCoord = heredado(t);
+  transcripcion(enLaCoord.casa, S5, [cuadro('toolu_coord', c2.pregunta, hace(4)), respuesta('toolu_coord', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })]);
+  assert.match(enLaCoord.busca({ coordinadora: S5, enLaLista: true }).motivo, /vio este cuadro otra vez en la sesión 55555555/);
+  // el cuadro de S1 mostrado en la pestaña de la coordinadora después del click, también
+  const deS1 = heredado(t);
+  transcripcion(deS1.casa, S5, [cuadro('toolu_coord', deS1.c1.pregunta, hace(4))]);
+  assert.match(deS1.busca({ coordinadora: S5 }).motivo, /vio este cuadro otra vez en la sesión 55555555/);
+  // con la coordinadora sin ese cuadro, hereda igual
+  const limpia = heredado(t);
+  transcripcion(limpia.casa, S5, [agente('otra cosa', hace(3))]);
+  assert.ok(limpia.busca({ coordinadora: S5 }).ok);
+});
+
+test('ClickHeredado_DosUsosALaVez_SoloUnoLoGasta @story-10.34 @ac-10', async (t) => {
+  // dos procesos gastan el mismo click heredado al mismo tiempo: la marca de usado es atómica y sólo uno gana
+  const h = heredado(t);
+  const r = h.busca();
+  assert.ok(r.ok, r.motivo);
+  const archivo = path.join(h.casa, 'aprobacion.json');
+  fs.writeFileSync(archivo, JSON.stringify(r.aprobacion));
+  const guion = `const oa=require(${JSON.stringify(require.resolve('../lib/owner-approvals.js'))});const a=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(JSON.stringify(oa.consumir(process.argv[2],a,{firma:'adhoc-lane',sesion:process.argv[3]})))`;
+  const uno = () => new Promise((listo) => {
+    const p = require('child_process').spawn(process.execPath, ['-e', guion, archivo, h.casa, S2], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('close', () => listo(JSON.parse(out || '{}')));
+  });
+  const [a, b] = await Promise.all([uno(), uno()]);
+  assert.strictEqual([a, b].filter((x) => x.ok).length, 1, JSON.stringify([a, b]));
+  assert.match([a, b].find((x) => !x.ok).motivo, /ya la usó otra firma/);
+  // y después ya no se hereda: pide el cuadro
+  assert.ok(!h.busca().ok);
+});
+
 test('FirmasHeredables_SonDelCatalogo_SinProduccionNiControles @story-10.34 @ac-10', () => {
   const ids = new Set(require('../lib/signatures.js').SIGNATURES.map((s) => s.id));
   assert.strictEqual(oa.FIRMAS_HEREDABLES.length, 16);
