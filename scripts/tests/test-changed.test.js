@@ -607,6 +607,38 @@ test('TestChanged_Lane_AyudanteConLaneCovers_EligeLaSuiteQueLoCarga (T-1436)', (
   }
 });
 
+// 🔴 Falla con: el camino corto elige sólo por nombre y por `lane-covers`, y con la lista de código: una suite que lee
+//    una carpeta entera sin nombrar el archivo no se elige. El #3063 agrandó una ficha de guides/pieces/ por encima de
+//    su tope y pieces-cards.test.js no corrió en la máquina; el rojo salió recién en la cola de merge (T-1831).
+test('TestChanged_Lane_SuiteQueLeeLaCarpeta_SeElige @T-1831', () => {
+  const sel = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const suites = { diarias: ['lee-fichas', 'lee-hooks', 'ajena'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.js`, requiere: [] })), semanales: [] };
+  const textos = {
+    '/r/scripts/tests/lee-fichas.test.js': "for (const f of fs.readdirSync(path.join(ROOT, 'guides', 'pieces'))) leer(f);",
+    '/r/scripts/tests/lee-hooks.test.js': "for (const f of fs.readdirSync(path.join(ROOT, 'scripts', 'hooks'))) leer(f);",
+    '/r/scripts/tests/ajena.test.js': "require('../lib/otra.js');",
+  };
+  const carpetas = new Set(['/r/guides/pieces', '/r/scripts/hooks']);
+  const elegir = (files, docs) => tc.laneSuites({
+    rutas: suites.diarias.map((e) => e.ruta), files, docs, suites, dirs: DIRS, repo: '/r', names: sel.names, ambiguous: null,
+    readsFolder: sel.readsTouchedFolder,
+    read: (abs) => { if (!(abs in textos)) throw new Error('no se deja leer'); return textos[abs]; },
+    exists: (abs) => abs in textos || carpetas.has(abs), isDir: (abs) => carpetas.has(abs),
+  });
+  assert.deepStrictEqual(elegir([], ['guides/pieces/ci.md']), ['tests/lee-fichas.test.js'], 'una ficha: la suite que lee su carpeta');
+  // un archivo de código en la carpeta que lee la elige la CI del pedido, no el camino corto (lo multiplicaba por cinco)
+  assert.deepStrictEqual(elegir(['scripts/hooks/x.js'], []), [], 'el código no entra en la regla de las carpetas del camino corto');
+  assert.deepStrictEqual(elegir([], ['scripts/hooks/LEEME.md']), ['tests/lee-hooks.test.js'], 'un .md en una carpeta de código, sí');
+  assert.deepStrictEqual(elegir(['scripts/lib/y.js'], ['guides/otra.md']), [], 'fuera de las carpetas que leen, nada');
+  // la suite real de las fichas, con su texto de verdad
+  const real = tc.laneSuites({
+    rutas: ['tests/pieces-cards.test.js'], files: [], docs: ['guides/pieces/ci.md'], suites: { diarias: [{ raiz: 'arnes', ruta: 'tests/pieces-cards.test.js', requiere: [] }], semanales: [] },
+    dirs: { scriptsDir: path.join(RAIZ, 'scripts'), skillsDir: path.join(RAIZ, 'skills') }, repo: RAIZ, names: sel.names, ambiguous: null, readsFolder: sel.readsTouchedFolder,
+    read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), isDir: (abs) => { try { return fs.statSync(abs).isDirectory(); } catch (_) { return false; } },
+  });
+  assert.deepStrictEqual(real, ['tests/pieces-cards.test.js'], 'tocar una ficha de guides/pieces/ elige pieces-cards.test.js');
+});
+
 // 🔴 Falla con: un cambio que agrega un lanzamiento de procesos no elige la suite que revisa todos los lanzamientos (la
 //    ventana oculta), y su rojo sale recién en la CI (T-1293).
 test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-1293)', () => {
