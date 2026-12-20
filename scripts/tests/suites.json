@@ -1462,7 +1462,7 @@
       "requiere": []
     },
     {
-      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
+      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
       "requiere": [],
@@ -1472,6 +1472,12 @@
       "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-dollar-quotes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las comillas pegadas que el freno de la consola resuelve antes de juzgar un comando cuestan lo que el largo del comando, no su cuadrado: con k y 8k unidades, las letras que recorren sus expresiones crecen a lo sumo 2,5³ veces (T-1776).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/glued-quotes-linear.test.js",
       "requiere": []
     },
     {
@@ -7750,6 +7756,12 @@
       "requiere": []
     },
     {
+      "__nota": "cada prueba aislada de la máquina: la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-isolation.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",
@@ -7925,7 +7937,7 @@
       "requiere": []
     },
     {
-      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — cada vez que una forma de comando, de archivo o de texto se duplica, cuesta a lo sumo 2,5 veces más; se miden dos largos separados por tres duplicaciones (tope 15,6), para que la carga de la máquina no dé un rojo (T-1736). Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (de 10 a 20 min en una MacBook según la carga, unos 165 casos).",
       "raiz": "arnes",
       "ruta": "tests/brakes-growth.test.js",
       "requiere": [],
