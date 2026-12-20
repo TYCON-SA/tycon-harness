@@ -256,6 +256,8 @@ function otrosAbiertos({ sessionId, stateDir, pedidos }) {
   for (const f of cs.lista) {
     const rule = reglaDe(f);
     const file = String(f.file || '').trim();
+    // el que findings.json da por arreglado no se ofrece para eximir; sin disposition, o con otra, se muestra (T-1767)
+    if (String(f.disposition || '').trim().toLowerCase() === 'fixed') continue;
     if (!rule || vistas.has(clave(rule, file))) continue;
     vistas.add(clave(rule, file));
     const ya = primeraMuestra({ stateDir, sessionId, storyId: String(marker.storyId), rule, file, desde: marker.startedAt });
