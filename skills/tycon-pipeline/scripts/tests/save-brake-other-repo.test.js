@@ -68,7 +68,7 @@ function conCarril(home, sid, dir, archivo, extra = {}) {
 const guardar = (dir, sid, home, command = 'git commit -m x') => saveBrake.decidir({ command, cwd: dir, sid, home });
 const frena = (g, archivo) => Boolean(g && g.texto && g.texto.includes(archivo) && /lista/.test(g.texto));
 
-test('@ficha-T-1234 Guardar_EscritoPorGuionEnElRepoDelCarril_Frena', (t) => {
+test('@ficha-T-1234 @story-10.34 @ac-15 Guardar_EscritoPorGuionEnElRepoDelCarril_Frena', (t) => {
   const { raiz, home } = casa(t);
   const dir = repo(raiz, 'producto');
   const a = escribir(dir, 'src/a.js');
@@ -79,7 +79,7 @@ test('@ficha-T-1234 Guardar_EscritoPorGuionEnElRepoDelCarril_Frena', (t) => {
   assert.ok(frena(g, path.join(dir, 'tests/viejo.test.js')), JSON.stringify(g));
 });
 
-test('@ficha-T-1234 Guardar_CommitEnOtroRepoConLoDeUnGuion_Frena', (t) => {
+test('@ficha-T-1234 @story-10.34 @ac-15 Guardar_CommitEnOtroRepoConLoDeUnGuion_Frena', (t) => {
   const { raiz, home } = casa(t);
   const dir = repo(raiz, 'producto');
   const otro = repo(raiz, 'vecino');
