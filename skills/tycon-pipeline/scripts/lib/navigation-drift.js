@@ -27,6 +27,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 /**
  * El revisor de cableado (el que aplica WIRING-C5) vive en un paquete: es el revisor de un paquete activo para
@@ -50,7 +51,7 @@ function rutaMarca(repoRoot) {
 
 /** ¿Este artefacto de planning ES el modelo de navegación / arquitectura de información? */
 function esMapaDeNavegacion(filePath) {
-  const p = String(filePath || '').replace(/\\/g, '/');
+  const p = slashPath(filePath);
   // también en una subcarpeta (BMAD 7 deja cada documento en la suya; el de una épica, dentro del `tickets/` de su
   // iniciativa), salvo los tickets (historias, planes, retrospectivas), que no son planificación
   if (!/\/specs\/planning-artifacts\/(?:[^/]+\/)*[^/]+\.md$/.test(p)) return false;
@@ -66,7 +67,7 @@ function marcar(repoRoot, artefacto, evento) {
     fs.mkdirSync(path.join(repoRoot, '.advisors'), { recursive: true });
     fs.writeFileSync(rutaMarca(repoRoot), JSON.stringify({
       ts: new Date().toISOString(),
-      artefacto: String(artefacto || '').replace(/\\/g, '/'),
+      artefacto: slashPath(artefacto),
       evento: evento || null,
     }, null, 2) + '\n', 'utf8');
     return true;

@@ -30,6 +30,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./path-resolver.js');
 
 // la lista única de las variables de entorno del arnés (scripts/lib/env-switches.json): dice cuáles apagan con
 // cualquier valor que no sea 0 ni vacío (`en_configuracion: cualquiera`) y con qué valores apaga cada una
@@ -77,11 +78,11 @@ const motivoApagado = (texto) => (ES.leer().ok ? texto : `${texto} (${SIN_LISTA}
 // Las dos configuraciones de Claude Code, relativas a la casa o al repo: son enchufes de la herramienta, que se quedan
 // donde Claude Code las lee aunque el arnés se mude
 const CONFIGS = [path.join('.claude', 'settings.json'), path.join('.claude', 'settings.local.json')]
-  .map((c) => c.replace(/\\/g, '/').toLowerCase());
+  .map((c) => slashPath(c).toLowerCase());
 
 /** ¿La ruta es una configuración de Claude Code? Un `settings.json` cualquiera (el de VS Code) no lo es. */
 function esConfig(ruta) {
-  const r = String(ruta || '').replace(/\\/g, '/').toLowerCase();
+  const r = slashPath(ruta).toLowerCase();
   return CONFIGS.some((c) => r === c || r.endsWith(`/${c}`));
 }
 
@@ -93,7 +94,7 @@ function esDelArnes(cmd) {
 /** El comando de un hook escrito siempre igual: sin comillas, con la casa como `~` y las barras derechas. */
 function normalizarComando(cmd, home) {
   let c = String(cmd || '').replace(/["']/g, '').replace(/\\/g, '/').replace(/\s+/g, ' ').trim();
-  const h = String(home || '').replace(/\\/g, '/');
+  const h = slashPath(home);
   if (h) c = c.split(h + '/').join('~/');
   return c.replace(/\$\{?HOME\}?\//g, '~/');
 }
@@ -301,9 +302,8 @@ function comandoDe(seg) {
 
 /** La ruta con `~`, `$HOME` o la casa de Windows expandidas, resuelta contra `cwd`. */
 function resolver(raw, cwd, home) {
-  let r = String(raw).replace(/^(?:~|\$\{?HOME\}?|\$env:USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, home);
-  r = r.replace(/\\/g, '/');
-  return path.resolve(cwd, r);
+  const r = String(raw).replace(/^(?:~|\$\{?HOME\}?|\$env:USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, home);
+  return path.resolve(cwd, slashPath(r));
 }
 
 const sinOpciones = (args) => {
@@ -558,7 +558,7 @@ function juzgarComando({ cmd, cwd, home = os.homedir(), shell = 'bash' }) {
       if (incierta) {
         const armaLaCasa = /\bHOME\b|homedir\(|expanduser\(|USERPROFILE/.test(codigo);
         for (const m of codigo.matchAll(/[^\s"'`<>|;&()=,+]*settings(?:\.local)?\.json/gi)) {
-          const enLaCasa = armaLaCasa && CONFIGS.includes(m[0].replace(/\\/g, '/').toLowerCase().replace(/^\/+/, ''));
+          const enLaCasa = armaLaCasa && CONFIGS.includes(slashPath(m[0]).toLowerCase().replace(/^\/+/, ''));
           const abs = enLaCasa ? path.join(home, m[0]) : resolver(m[0], d, home);
           if (esConfig(abs)) configs.set(abs, m[0]);
         }

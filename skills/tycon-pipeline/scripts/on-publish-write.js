@@ -64,9 +64,8 @@ function linesOf(r) {
  * `checksDir`: de dónde salen los controles (por defecto, scripts/publishing/ del propio árbol).
  */
 function review(file, top, { checksDir } = {}) {
-  const rel = path.relative(top, file);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return [];
-  const relGit = rel.split(path.sep).join('/');
+  const relGit = require('./lib/path-resolver.js').relativeInside(top, file);
+  if (!relGit) return [];
   if (relGit === '.git' || relGit.startsWith('.git/')) return [];
   const ignored = git(top, ['check-ignore', '-q', '--', relGit]);
   if (ignored.status === 0) return [];   // git lo ignora: no se commitea, no se publica

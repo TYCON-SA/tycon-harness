@@ -21,6 +21,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const PEDIDO = 'marca-pedida.json';
 const FILE = 'manual-checks.jsonl';
@@ -97,7 +99,7 @@ function leerGates(stateDir, nombre) {
   const lineas = [];
   for (const l of raw.split('\n')) {
     if (!l.includes(`"${nombre}"`)) continue;
-    try { const g = JSON.parse(l); if (g && g.name === nombre && !Number.isNaN(Date.parse(g.ts))) lineas.push(g); } catch (_e) { /* renglón roto: no cuenta */ }
+    try { const g = nativeRecord(JSON.parse(l)); if (g && g.name === nombre && !Number.isNaN(Date.parse(g.ts))) lineas.push(g); } catch (_e) { /* renglón roto: no cuenta */ }
   }
   return { lineas };
 }
@@ -124,7 +126,7 @@ function bloque({ storyId, lista }) {
 function leerMarcador(stateDir, sessionId) {
   let txt;
   try { txt = fs.readFileSync(path.join(stateDir, 'active', `${String(sessionId).replace(/[\\/]/g, '_')}.json`), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  return JSON.parse(txt);
+  return nativeRecord(JSON.parse(txt));
 }
 function storyDe(marker) {
   const repo = marker.repoPath || process.cwd();
@@ -183,7 +185,7 @@ function paraMostrar({ command, sessionId, stateDir, home = os.homedir(), arnes 
   return { systemMessage: listos.map((r) => r.systemMessage).join('\n\n'), anotar: () => { for (const r of listos) r.anotar(); } };
 }
 
-const mismaRuta = (a, b) => path.resolve(String(a)).replace(/\\/g, '/').toLowerCase() === path.resolve(String(b)).replace(/\\/g, '/').toLowerCase();
+const mismaRuta = (a, b) => R.sameResolvedPath(a, b);
 
 function handle(event, opts = {}) {
   const tool = event && event.tool_name;
@@ -209,7 +211,7 @@ function leer(runDir) {
   let raw = '';
   try { raw = fs.readFileSync(path.join(runDir, FILE), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { lineas: [] }; return { lineas: [], error: e.code || e.message }; }
   const lineas = [];
-  for (const l of raw.split('\n')) { if (!l.trim()) continue; try { lineas.push(JSON.parse(l)); } catch (_e) { /* renglón roto: no cuenta */ } }
+  for (const l of raw.split('\n')) { if (!l.trim()) continue; try { lineas.push(nativeRecord(JSON.parse(l))); } catch (_e) { /* renglón roto: no cuenta */ } }
   return { lineas };
 }
 

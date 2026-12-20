@@ -28,6 +28,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
 // la tabla de los pasos: nombres, orden, equivalencia con el marcador viejo
 const STEPS_LIB = require('./steps.js');
+const { nativePath, nativeRecord } = require('./path-resolver.js');
 const { posixRelative } = require('./path-forms.js');   // rutas relativas al repo con `/`, también en Windows
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
@@ -221,7 +222,7 @@ function pruneStale() {
     }
     if (!f.endsWith('.json')) continue;
     try {
-      const m = JSON.parse(fs.readFileSync(full, 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(full, 'utf8')));
       if (m && m.lastTouch && new Date(m.lastTouch).getTime() < cutoff) {
         // una ejecución perdida no se poda: sale por la salida del dueño, o se cierra sola tras días quieta (cerrarPerdidasViejas)
         if (perdidaSinFrenar(m.sessionId || f.replace(/\.json$/, ''), m.repoPath)) {
@@ -388,7 +389,7 @@ function cerrarPerdidasViejas(ahora = Date.now()) { // stable-data: el corte de 
     if (vive.unknown) process.stderr.write(`[marker] no sé si la sesión ${sesion} vive (${vive.unknown}): su ejecución perdida no se cierra sola.\n`);
     if (vive.alive || vive.unknown) continue;
     let m = null;
-    try { m = JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8')); } catch (_e) { m = null; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(markerFilePath(sesion), 'utf8'))); } catch (_e) { m = null; }
     const comoMarcador = m || { storyId: apertura.story, storyPath: apertura.storyPath, repoPath: apertura.repo, startedAt: apertura.ts };
     if (marcaDe(sesion, comoMarcador) || (m && esperaGuardar(m)) || io.waitingTurn(STATE_DIR, sesion)) continue;
     const firma = firmadaDespuesDe(sesion, corte);
@@ -1184,7 +1185,7 @@ const VALID_CHECKS = ['build', 'tests', 'tests-suite', 'advisors', 'dod', 'acmat
  */
 function resolveStoryPath(raw, marker) {
   if (!raw) { return null; }
-  let p = String(raw);
+  let p = nativePath(String(raw));
   if (!path.isAbsolute(p)) {
     const base = (marker && marker.repoPath) || process.cwd();
     p = path.join(base, p);

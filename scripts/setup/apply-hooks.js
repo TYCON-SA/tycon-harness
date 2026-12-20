@@ -1420,8 +1420,20 @@ function pluginDirsPlatform(platform, machine = process.platform) {
   return machine === 'win32' ? 'win32' : platform;
 }
 
+/**
+ * El aviso de una Windows sin el bash de Git, o null si está o si la máquina no es una Windows. Mira la máquina, no
+ * `--platform`. `ctx` es el de git-bash.js (`platform`, `env`, `exists`). Avisa y no corta: si no se puede buscar, calla.
+ */
+function gitBashNotice(ctx = {}) {
+  let notice = null;
+  try { notice = require('../lib/git-bash.js').windowsGitNotice(ctx); } catch (_) { /* un árbol copiado sin el buscador */ }
+  return notice && notice.level === 'warn' ? `⚠ tycon: ${notice.text}. La instalación sigue.` : null;
+}
+
 function main(argv = process.argv.slice(2), env = process.env, { runConfig = null } = {}) {
   const a = parseArgs(argv);
+  const sinGitBash = gitBashNotice({ env });
+  if (sinGitBash) process.stderr.write(`${sinGitBash}\n`);
   const platform = a.platform || (process.platform === 'win32' ? 'windows' : 'posix');
   if (!['posix', 'windows'].includes(platform)) throw new ApplyError(`apply-hooks: --platform es posix o windows, no «${platform}»`);
   const windows = platform === 'windows';
@@ -1649,6 +1661,6 @@ function cli(argv, opts = {}) {
   }
 }
 
-module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, main, cli, ApplyError };
+module.exports = { PRE_BASH_SPEC, PRE_BASH_MATCHER, withPreBashGroup, isPreBashCmd, preBashHead, preBashMembersOf, preBashPrevious, specRepoPath, startupDispatchOn, withStartupDispatch, STARTUP_DISPATCHER, STARTUP_SPEC,relocateLegacyHooks, legacyMoves, OLD_JUDGE_PREFIXES, OLD_JUDGE_EVENTS, reportableHookId, scriptOf, NODE_FLOOR, RUN_SH, isPreBashMember, windowsHookCommand, unsafeChar, TOP_CANONICAL, ENV_CANONICAL, lugarCanonico, harnessIndexOf, validateList, loadList, loadMinimalIds, readConfig, envWithOrgSwitches, decide, applyToSettings, normMatcher, invokesRepoPath, namesFile, runnerFor, normalizePullLine, pluginDirsPlatform, gitBashNotice, main, cli, ApplyError };
 
 if (require.main === module) process.exitCode = cli(process.argv.slice(2));

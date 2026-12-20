@@ -47,6 +47,21 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const H = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));
 const PLACE = require(path.join(__dirname, '..', 'setup', 'harness', 'place.js'));
+// La regla de rutas del pipeline, si está: esta biblioteca viaja con frenos sueltos, y sin ella las rutas se comparan
+// como antes de usarla (en Windows sin mayúsculas y con «/»; en el resto, letra por letra). Sólo la pieza que falta lleva
+// a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
+const claveWindows = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const SIN_REGLA_DE_RUTAS = {
+  pathKey: (p, plataforma = process.platform) => (plataforma === 'win32' ? claveWindows(p) : String(p)),
+  samePath: (a, b, plataforma = process.platform) => (plataforma === 'win32' ? claveWindows(a) === claveWindows(b) : a === b),
+  insideOf: (root, { strict = false } = {}) => (p) => String(p).startsWith(root + path.sep) || (!strict && p === root),
+};
+function rutas() {
+  try { return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
 
 const VENTANA_MIN_DEFAULT = 3;
 const MARKER_STALE_MS = 24 * 3600 * 1000;      // STALE_HOURS de marker.js
@@ -118,7 +133,7 @@ function carpetasDeSesiones(raiz, extras, home, selfTranscript) {
   }
   // Codex y otras herramientas no ordenan por cwd: la carpeta de la PROPIA transcripción es la pista, y se filtra por
   // cwd leyendo cada archivo (mejor esfuerzo).
-  if (selfTranscript && !selfTranscript.startsWith(base + path.sep)) dirs.push(path.dirname(selfTranscript));
+  if (selfTranscript && !rutas().insideOf(base, { strict: true })(selfTranscript)) dirs.push(path.dirname(selfTranscript));
   return { dirs: [...new Set(dirs)], problem: null };
 }
 
@@ -338,11 +353,7 @@ function copiasDelRepo(raiz) {
  * y deja afuera las paradas (`stopped: false`, ver «SIN PROCESO»).
  */
 // la misma carpeta, escrita como la anota git en Windows (C:/x) o como la devuelve realpath (C:\x), con otras mayúsculas
-const mismaCarpeta = (a, b, plataforma = process.platform) => {
-  if (plataforma !== 'win32') return a === b;
-  const n = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  return n(a) === n(b);
-};
+const mismaCarpeta = (a, b, plataforma = process.platform) => rutas().samePath(a, b, plataforma);
 
 /**
  * Las sesiones que soltaron el puesto `raiz` (work-slots.js release, en `<estado>/coordination/slot-log.jsonl`), no lo
@@ -366,7 +377,7 @@ function soltaronElPuesto(raiz, home, problems, plataforma = process.platform) {
     return reales.get(slot);
   };
   // en el orden del registro: lo último que hizo cada sesión con este puesto, y quién tiene cada uno de los otros
-  const clave = (slot) => (plataforma === 'win32' ? String(slot).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : String(slot));
+  const clave = (slot) => rutas().pathKey(slot, plataforma);
   const ultima = new Map();
   const duenoDe = new Map();
   for (const l of texto.split('\n')) {

@@ -41,6 +41,8 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { relativeInside } = require('./path-resolver.js');
+const { slashPath } = require('./path-resolver.js');
 
 const { stateDir: stateDirOf } = require('./state-dir.js');   // La carpeta del estado, de una sola pieza
 /**
@@ -587,9 +589,8 @@ function findStoryReferencing(editedAbsPath, opts = {}) {
   const repoRoot = opts.repoRoot === undefined || opts.repoRoot === null ? findRepoRoot(editedAbsPath) : opts.repoRoot;
   if (!repoRoot) return null;
 
-  const rel = path.relative(repoRoot, editedAbsPath);
-  if (!rel || rel.startsWith('..')) return null;
-  const relPosix = rel.split(path.sep).join('/');
+  const relPosix = relativeInside(repoRoot, editedAbsPath);
+  if (!relPosix) return null;
 
   const start = Date.now();
   const budget = nn(opts.budgetMs, BUDGET_MS);
@@ -608,7 +609,7 @@ function findStoryReferencing(editedAbsPath, opts = {}) {
     const fm = frontmatterBody(content);
     const declared = declaredFiles(fm === null ? content.slice(0, 4000) : fm);
     const match = declared.some((d) => {
-      const dp = d.split(path.sep).join('/');
+      const dp = slashPath(d);
       return relPosix === dp || relPosix.endsWith(`/${dp}`) || dp.endsWith(`/${relPosix}`);
     });
     if (!match) continue;

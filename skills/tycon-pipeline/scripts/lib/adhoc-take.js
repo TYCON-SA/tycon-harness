@@ -39,7 +39,7 @@ const desdeCuando = (c) => (c && (c.llevaDesde || c.adoptedAt || c.declaredAt)) 
 const candadoDe = (stateDir, sid) => `${io().adhocPath(stateDir, sid)}.toma`;
 const paseDe = (stateDir, sid) => path.join(stateDir, 'adhoc', `${limpio(sid)}-pase`);
 const estanteDe = (stateDir, sid) => require('./adhoc-base.js').estanteDe(stateDir, sid);
-const leerCrudo = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
+const leerCrudo = (f) => { try { return require('./path-resolver.js').nativeRecord(JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (_) { return null; } };
 
 function dormir(ms) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) { /* sin espera */ }

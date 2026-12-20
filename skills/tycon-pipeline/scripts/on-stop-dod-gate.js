@@ -67,6 +67,7 @@ const os = require('os');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza
 const { resolveSessionId } = require('./lib/session-id.js');
+const { nativeEvent, nativeRecord } = require('./lib/path-resolver.js');
 
 const CAP = 6;               // máx iteraciones del loop antes de escalar
 const MAX_NO_PROGRESS = 1;   // la primera vuelta que no resuelve ningún fallo escala: repetir el mismo intento no aprende nada
@@ -194,7 +195,7 @@ function firmaDeTerminalPendiente(sessionId) {
 }
 
 function readMarker(sessionId) {
-  try { return JSON.parse(fs.readFileSync(markerPath(sessionId), 'utf8')); } catch { return null; }
+  try { return nativeRecord(JSON.parse(fs.readFileSync(markerPath(sessionId), 'utf8'))); } catch { return null; }
 }
 function writeMarker(sessionId, m) {
   try {
@@ -456,7 +457,7 @@ function main() {
   let event;
   try {
     const stdin = fs.readFileSync(0, 'utf8');
-    event = stdin ? JSON.parse(stdin) : {};
+    event = stdin ? nativeEvent(JSON.parse(stdin)) : {};
   } catch { return allowStop(); }
 
   const sessionId = resolveSessionId(event.session_id);

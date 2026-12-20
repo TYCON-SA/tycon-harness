@@ -302,8 +302,8 @@ function nombresDeArchivos(absolutos, marker) {
   const { raizDelRepo } = require('./reloop-code.js');
   const partes = absolutos.map((abs) => {
     const base = raizDelRepo(abs) || (marker && marker.repoPath ? path.resolve(marker.repoPath) : null);
-    const rel = base ? path.relative(base, abs) : '';
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? { base, rel: rel.split(path.sep).join('/') } : { base: null, rel: abs };
+    const rel = require('./path-resolver.js').relativeInside(base, abs);
+    return rel ? { base, rel } : { base: null, rel: abs };
   });
   const veces = new Map();
   for (const p of partes) veces.set(p.rel, (veces.get(p.rel) || 0) + 1);

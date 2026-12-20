@@ -24,6 +24,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const R = require('./path-resolver.js');
+const { slashPath } = require('./path-resolver.js');
 
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const catalogo = () => require(path.join(RAIZ, 'scripts', 'lib', 'signatures.js'));
@@ -369,7 +371,7 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
   // entra aunque esté ahí, y los hermanos y lo que declara la story, siempre. «Sin origin» es la salida 2 de git (no existe
   // el remoto): si git no pudo contestar, no se sabe, y el repo entra
   const temporales = CARPETAS_TEMPORALES.map(real);
-  const enTemporal = (r) => temporales.some((d) => r === d || r.startsWith(`${d}${path.sep}`));
+  const enTemporal = (r) => temporales.some((d) => R.isInside(r, d));
   const deJuguete = (r) => enTemporal(r) && git(r, ['remote', 'get-url', 'origin']).status === 2;
   // la raíz de cada carpeta y si cada repo es de juguete, una vez por corrida de esta función: no entre corridas, porque
   // una carpeta puede pasar a ser un repo (`git init`) entre dos preguntas
@@ -904,7 +906,7 @@ function requiereSensible(texto, lista = catalogo().REQUIERE_SENSIBLE) {
  */
 /** ¿La ruta (relativa al repo) está en la lista de lo sensible del catálogo? Sin distinguir mayúsculas. */
 function esSensible(rel) {
-  return catalogo().SENSITIVE.map(patron).some((re) => re.test(String(rel).replace(/\\/g, '/').toLowerCase()));
+  return catalogo().SENSITIVE.map(patron).some((re) => re.test(slashPath(rel).toLowerCase()));
 }
 
 function sensibles({ repos = [] } = {}) {
@@ -916,8 +918,8 @@ function sensibles({ repos = [] } = {}) {
     const raizReal = real(repo);
     for (const rel of c.archivos) {
       const abs = path.join(repo, rel);
-      const relReal = path.relative(raizReal, real(abs));
-      if (es(rel) || (!relReal.startsWith('..') && es(relReal))) { out.push({ repo, archivo: rel, motivo: 'está en la lista de lo sensible' }); continue; }
+      const relReal = R.relativeInside(raizReal, real(abs));
+      if (es(rel) || (relReal && es(relReal))) { out.push({ repo, archivo: rel, motivo: 'está en la lista de lo sensible' }); continue; }
       // la huella y «el último cambio» no miran la evidencia: lo que no es evidencia ahí adentro no pasa sin verse. Las
       // salidas y capturas de una prueba en vivo que su registro nombra con la misma huella sí son evidencia
       if (rel.startsWith(`${EVIDENCIA}/`) && !esEvidencia(rel) && !esEvidenciaEnVivo(repo, rel) && !esCapturaDelPorton(repo, rel)) { out.push({ repo, archivo: rel, motivo: 'no es evidencia y está en la carpeta de la evidencia' }); continue; }

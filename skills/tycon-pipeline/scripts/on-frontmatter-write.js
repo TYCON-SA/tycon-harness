@@ -46,6 +46,7 @@ const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // la carpeta 
 const { homeCommand, homePath, pipelineRel } = require('./lib/home-command.js');
 const os = require('os');
 const { sessionIdFileKey } = require('./lib/session-id.js');
+const { nativeRecord } = require('./lib/path-resolver.js');
 
 function readEvent() {
   try {
@@ -299,7 +300,7 @@ function computeFreshnessFloor(sessionId) {
   try {
     const sid = sessionIdFileKey(sessionId);
     const markerPath = path.join(stateDirOf(os.homedir()), 'active', `${sid}.json`);
-    const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+    const marker = nativeRecord(JSON.parse(fs.readFileSync(markerPath, 'utf8')));
     const codeFiles = (marker.filesTouched || [])
       .filter((f) => !/\.md$/i.test(f) && !/\/specs\//.test(f))
       .filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });

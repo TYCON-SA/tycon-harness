@@ -49,9 +49,7 @@ const registro = (casa) => path.join(stateDir(casa), 'gates.log');
 
 /** ¿`HOME` apunta a otra casa que la de la cuenta? Con eso no se anota ni se firma nada: no sería la misma casa. */
 function casaDistinta(casa) {
-  const a = path.resolve(os.homedir());
-  const b = path.resolve(casa);
-  return process.platform === 'win32' ? a.toLowerCase() !== b.toLowerCase() : a !== b;
+  return !require('./path-resolver.js').sameResolvedPath(os.homedir(), casa);
 }
 
 /** La carpeta absoluta y sin enlaces (la de la carpeta madre si ésta todavía no existe): la misma ejecución da la misma. */
