@@ -164,3 +164,42 @@ test('T5 LectorDeVariables_SoloLoQueNoAsigna — el destino de una redirección 
     assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${asigna}; cat > $D/a.cs`), ['D'], asigna);
   }
 });
+
+// 🔴 Falla con (T-1818): el primer argumento de un `printf` armado entre comillas (`"$V"`, `"$@"`, `"${V#x}"`) o con una
+// tilde puede valer `-vD`, y el shell deja `D=/etc`; el lector lo leía con las comillas vaciadas y seguía leyendo
+// `$D/a.cs` como `/tmp/x/a.cs`. El `-v` en el medio de una ruta escrita tal cual (T-1815) y una expansión que no es el
+// primer argumento siguen sin frenar, y tampoco lo que deja detrás de la expansión algo que no cierra un nombre.
+test('T7 PrintfConPrimerArgumentoArmado_DejaLaVariableSinLeer — una expansión entre comillas o una tilde delante pueden ser su -v', () => {
+  const v = (cmd) => expandirRuta(cmd, '$D/a.cs', { env: {} }).sinResolver;
+  for (const asigna of ['V=-vD; printf "$V" /etc', 'HOME=-vD; printf ~ /etc', 'set -- -vD /etc; printf "$@"', 'V=-v; printf "$V" D /etc',
+    // la que T-1815 dejó de tapar de rebote
+    'printf x; V=x-vD; printf "${V#x}" /etc',
+    // detrás de sus redirecciones, de unas comillas vacías o de un envoltorio, igual
+    'printf >&2 "$V" /etc', 'printf 2>/dev/null "$V" /etc', 'printf &>/dev/null "$V" /etc', 'printf > "$F" "$V" /etc',
+    'printf """$V" /etc', 'command printf "$V" /etc', 'builtin printf "$(echo -vD)" /etc', 'noglob printf "$V" D /etc',
+    'true && printf "$V" /etc', 'printf "`echo -vD`" /etc', 'repeat 1 printf "$V" D /etc', 'PWD=-vD; printf ~+ /etc',
+    // con un guion escrito delante de la expansión, pegado a su redirección, o detrás de un destino raro (revisión de Fable)
+    'V=vD; printf "-$V" /etc', 'V=vD; printf -"$V" /etc', 'printf>/dev/null "$V" /etc', 'printf>&2 "$V" /etc',
+    'printf&>/dev/null "$V" /etc', 'printf >|/dev/null "$V" /etc', 'printf > a\\ b "$V" /etc', 'printf > >(cat -n) "$V" /etc',
+    'printf < <(echo a b) "$V" /etc', 'printf "$V]" /etc',
+    // comillas adentro de la sustitución, barras afuera, una cuenta con blancos y las formas de zsh (segunda vuelta)
+    'printf "$(cat "f")" /etc', 'printf "${V:-"x"}" /etc', 'printf "${V#"x"}" /etc', 'V=vD; printf \\-"$V" /etc',
+    'V=-v; printf "$V"\\D /etc', 'x=$((1 + 2)) printf "$V" /etc', 'printf > $((1 + 2)) "$V" /etc', 'printf "$=V" /etc',
+    'printf "$V:h" D /etc', 'for x (a) printf "$V" D /etc', 'printf "$@"',
+    // las redirecciones de zsh que terminan en `|` o `&`, y la forma corta con algo entre el `)` y el printf (tercera vuelta)
+    'printf >&|/dev/null "$V" D /etc', 'printf >>|/dev/null "$V" D /etc', 'printf &>|/dev/null "$V" D /etc',
+    'printf >>&/dev/null "$V" D /etc', 'printf >>&|/dev/null "$V" D /etc', 'for x (a) builtin printf "$V" D /etc',
+    'for x (a) noglob printf "$V" D /etc', 'for x (a) \\printf "$V" D /etc', 'for x (a) >/dev/null printf "$V" D /etc']) {
+    assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${asigna}; cat > $D/a.cs`), ['D'], asigna);
+  }
+  for (const lee of ['printf x; ls /tmp/t85-vAdYj9/a', 'printf "%s\\n" "$V"', 'printf "[%s]" "$V"', 'printf "Hola $V\\n"',
+    'printf -- "$V" /etc', 'printf "" "$V"', 'printf x > "$F"', 'X=$(printf "$V")', "grep -c 'printf \"$V\"' a.txt",
+    // lo que queda detrás de la expansión no cierra un nombre (`D\n`, `D/x`): el shell no asigna; y `printf` que no es el comando
+    'printf "$MSG\\n"', 'printf "${RED}error${NC}\\n" >&2', 'printf "$V"/x y', 'printf ~/x y', 'grep -rn printf "$F"', 'echo printf "$V"',
+    // un solo argumento simple: sin formato detrás, no asigna
+    'printf "$MSG" > "$F"', 'printf "${GREEN}listo"',
+    // el `$` adentro de comillas simples vale su texto (el único comando del corpus que pasaba a frenar)
+    "printf '#!/bin/sh\\nkill -9 $$\\n' > \"$F\"", "printf '%s $V' a"]) {
+    assert.deepEqual(v(`D=/tmp/x; F=/tmp/y; ${lee}; cat > $D/a.cs`), [], lee);
+  }
+});
