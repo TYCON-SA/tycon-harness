@@ -329,7 +329,13 @@ function todosLosCarriles(stateDir) {
   const trabajos = path.join(raiz, 'trabajos');
   for (const s of listar(trabajos)) {
     const dir = path.join(trabajos, s);
-    try { if (!fs.statSync(dir).isDirectory()) continue; } catch (_) { continue; }
+    try { if (!fs.statSync(dir).isDirectory()) continue; } catch (e) {
+      // la que no se puede mirar no es «no hay»: podría tener carriles
+      if (e && e.code === 'ENOENT') continue;
+      ilegibles.push(dir);
+      carpetas.push(`${dir} (${(e && e.code) || (e && e.message) || e})`);
+      continue;
+    }
     for (const n of listar(dir)) if (n.endsWith('.json')) sumar(s, `${s}${SEPARADOR_DE_COPIA}${n.slice(0, -'.json'.length)}`, path.join(dir, n));
   }
   return { carriles, ilegibles, problema: carpetas.length ? `no pude leer la carpeta de los carriles: ${carpetas.join(', ')}` : null };
@@ -341,15 +347,25 @@ function todosLosCarriles(stateDir) {
  * - dos o más, con `archivo` o `cwd`: el carril cuyas copias los contienen. De ninguno, o de dos, es un problema (si uno
  *   de los dos es el primero, gana el primero: el otro es un sobrante). Nunca cae a otro carril;
  * - dos o más, sin nada: un problema, salvo `paraMostrar` (sólo para mostrar, nunca para escribir): el más reciente.
+ * Un carril que no se lee no es «no hay»: con `archivo` o `cwd` que ningún carril legible contiene, es un problema
+ * (`{ problema, ilegibles }`) que nombra lo que no se leyó; la ruta podría ser de ése. Un carril legible sin carpeta ni
+ * lista (el formato de antes) es de cualquier copia.
  */
 function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMostrar = false } = {}) {
   const s = sesionDelNumero(sesion);
-  const { carriles } = carrilesQueLleva(stateDir, s);
+  const { carriles, ilegibles } = carrilesQueLleva(stateDir, s);
+  const ruta = archivo || cwd;
+  if (ilegibles.length && ruta && !paraMostrar
+    && !carriles.some((c) => !copiasDelCarril(c.carril).length || carrilContiene(c.carril, ruta))) {
+    return {
+      problema: `no pude leer ${ilegibles.join(', ')}, un camino corto de esta sesión: ${ruta} podría ser de ése. Arreglá ese archivo, o cerralo con marker.js adhoc clear desde su copia (o con --repo <copia>)`,
+      ilegibles,
+    };
+  }
   if (!carriles.length) return null;
   const elegido = ({ numero, archivo: f, carril }) => ({ numero, archivo: f, carril });
   if (carriles.length === 1) return elegido(carriles[0]);
   const n = carriles.length;
-  const ruta = archivo || cwd;
   if (ruta) {
     const son = carriles.filter((c) => carrilContiene(c.carril, ruta));
     if (son.length === 1) return elegido(son[0]);
@@ -1473,10 +1489,17 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
   tomarAntesDeLeer(stateDir, sessionId);
   const elegido = carrilDeLaSesion(stateDir, sessionId, { archivo: abs });
   const numeros = !elegido ? [] : elegido.problema ? carrilesQueLleva(stateDir, sessionId).carriles.map((c) => c.numero) : [elegido.numero];
+  // un carril de la sesión que no se lee y podría ser el de este archivo: se decide con cada legible y sin carril, y lo
+  // que frenaría frena nombrando el ilegible (sin leerlo no se sabe si lo abre: «fuera de la lista» de otro confunde)
+  const conIlegible = Boolean(elegido && elegido.ilegibles);
   let res = null;
-  for (const numero of numeros.length ? numeros : [null]) {
+  for (const numero of [...numeros, ...(conIlegible || !numeros.length ? [null] : [])]) {
     res = evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installedRoots, grupoDeps, toolInput });
-    if (res.verdict.action === 'block') return res;
+    if (res.verdict.action !== 'block') continue;
+    if (!conIlegible) return res;
+    const verdict = { action: 'block', kind: 'carril-ilegible', reason: elegido.problema };
+    appendLog(stateDir, 'gates.log', sessionId, { name: 'story-gate', status: 'blocked', kind: verdict.kind, file: abs, via: via || null, reason: verdict.reason });
+    return { verdict, message: `🔒 CAMINO CORTO: ${elegido.problema}.`, ctx: { filePath: abs, via, ilegibles: elegido.ilegibles } };
   }
   return res;
 }

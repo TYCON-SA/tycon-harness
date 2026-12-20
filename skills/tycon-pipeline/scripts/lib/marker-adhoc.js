@@ -48,14 +48,50 @@ function sobrantesDe(io, sesion, carriles = io.carrilesQueLleva(STATE_DIR, sesio
   return carriles.filter((c) => c !== primero && io.copiasDelCarril(c.carril).some((x) => suyas.some((y) => y.clave === x.clave)));
 }
 
-/** Borra los sobrantes de la sesión y lo anota; lo que no puede borrar lo dice y sigue. */
-function borrarSobrantes(io, sesion, comando) {
-  for (const c of sobrantesDe(io, sesion)) {
+/**
+ * Borra los sobrantes de la sesión y lo anota; lo que no puede borrar lo dice y sigue. `lista`: los ya calculados, para
+ * quien borró el primero antes (sin el primero, `sobrantesDe` ya no los encuentra).
+ */
+function borrarSobrantes(io, sesion, comando, lista = sobrantesDe(io, sesion)) {
+  for (const c of lista) {
     try {
       io.borrarCarril(STATE_DIR, c.numero);
       appendLog('adhoc.log', { kind: 'ADHOC_LEFTOVER_CLEARED', carril: c.numero, reason: c.carril.reason || null });
     } catch (e) { console.error(`⚠ marker.js adhoc ${comando}: no pude borrar el camino corto que sobra ${c.archivo} (${e.code || e.message}).`); }
   }
+}
+
+/**
+ * `adhoc clear` sin un carril legible de la carpeta y con carriles de la sesión que no se leen: los borra y lo dice (sale
+ * 0), así la sesión no queda trabada. La carpeta de sus carriles sin leer no se puede cerrar: sale 1 y la nombra.
+ */
+function cerrarIlegibles(io, sesion, ilegibles) {
+  const carpeta = ilegibles.find((f) => !f.endsWith('.json'));
+  if (carpeta) {
+    console.error(`marker.js adhoc clear: no pude leer ${carpeta}: sin saber qué caminos cortos tiene la sesión ahí, no cerré ninguno. Arreglá el permiso de esa carpeta y corré adhoc clear de nuevo.`);
+    process.exit(1);
+  }
+  const numeroDe = (f) => (f === io.archivoDelCarril(STATE_DIR, sesion) ? sesion : `${sesion}${io.SEPARADOR_DE_COPIA}${path.basename(f, '.json')}`);
+  const borrados = [];
+  let fallo = false;
+  for (const f of ilegibles) {
+    const numero = numeroDe(f);
+    require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, numero);
+    try {
+      io.borrarCarril(STATE_DIR, numero);
+      borrados.push(f);
+    } catch (e) {
+      fallo = true;
+      console.error(`marker.js adhoc clear: no pude borrar ${f} (${e.code || e.message}); ese camino corto sigue abierto.`);
+    }
+  }
+  if (borrados.length) console.error(`marker.js adhoc clear: cerré ${borrados.length === 1 ? 'el camino corto que no se leía' : 'los caminos cortos que no se leían'}: ${borrados.join(', ')}.`);
+  avisarOficina();
+  appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', carriles: borrados.map(numeroDe), reason: null, files: 0, sinMedir: 'declaración ilegible' });
+  syncSessionState(estado.SID);
+  if (fallo) process.exit(1);
+  process.stdout.write('adhoc: cleared\n');
+  process.exit(0);
 }
 
 /**
@@ -658,6 +694,17 @@ function cmdAdhoc(sub, payloadJson) {
     const { carriles: todos, ilegibles } = io.carrilesQueLleva(STATE_DIR, sesion, { todos: true });
     const sobran = sobrantesDe(io, sesion, todos);
     const carriles = todos.filter((c) => !sobran.some((x) => x.numero === c.numero));
+    // un segundo carril que no se lee, y ningún legible de esta carpeta: se cierra el ilegible (sin leerlo no se sabe de
+    // qué copia es, y dejarlo traba a la sesión: el portón frena lo de su copia). Uno de formato de antes (sin carpeta ni
+    // lista) es de cualquier copia
+    const enTrabajos = ilegibles.filter((f) => f !== io.archivoDelCarril(STATE_DIR, sesion));
+    if (enTrabajos.length) {
+      const carpeta = carpetaDelComando();
+      if (!carriles.some((c) => !io.copiasDelCarril(c.carril).length || io.carrilContiene(c.carril, carpeta))) {
+        cerrarIlegibles(io, sesion, ilegibles);
+        return;
+      }
+    }
     let CARRIL = sesion;
     let existing = null;
     if (carriles.length === 1) ({ numero: CARRIL, carril: existing } = carriles[0]);
@@ -680,7 +727,7 @@ function cmdAdhoc(sub, payloadJson) {
       console.error(`marker.js adhoc clear: no pude borrar la declaración (${e.code || e.message}); el arreglo rápido sigue abierto.`);
       process.exit(1);
     }
-    if (CARRIL === sesion) borrarSobrantes(io, sesion, 'clear');
+    if (CARRIL === sesion) borrarSobrantes(io, sesion, 'clear', sobran);
     avisarOficina();
     // el arreglo que pasó el tope deja lo que contó: es lo que mide si elegirlo valió la pena
     let contados = {};

@@ -263,3 +263,35 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, con la maqueta en la
   assert.ok(!fueraDeLaLista(g), JSON.stringify(g));
   assert.ok(!enBases(leerCarril(e.state, 's17c'), e.privada));
 });
+
+// 🔴 Falla con: con dos carriles, un comando que guardaba en uno y en un repo de ninguno lo decidía sólo el carril
+// tocado: lo que el otro carril frenaba en ese repo salía pegado al commit del primero (revisión de la B4)
+test('GuardadoMixto_CarrilYRepoDeNinguno_DecideElMasEstricto @story-10.34', (t) => {
+  const { raiz, home } = casa(t);
+  const repoA = repo(raiz, 'copia-a');
+  const repoB = repo(raiz, 'copia-b');
+  const repoX = repo(raiz, 'ajeno');
+  // el archivo de X es de antes de los carriles: sólo lo frena el carril que lo anotó (B)
+  const enX = escribir(repoX, 'docs/escrito-por-b.md');
+  git(repoX, 'add', 'docs/escrito-por-b.md');
+  esperar(2600);
+  // los archivos de los carriles no son código: el commit de A solo guarda sin pedir pruebas
+  const a = escribir(repoA, 'docs/a.md');
+  const state = conCarril(home, 's1034mx', repoA, a, { cwd: repoA });
+  const b = escribir(repoB, 'docs/b.md');
+  const ts = new Date().toISOString();
+  const archivoB = path.join(state, 'adhoc', 'trabajos', 's1034mx', 'bbbbbbbbbbbb.json');
+  fs.mkdirSync(path.dirname(archivoB), { recursive: true });
+  fs.writeFileSync(archivoB, JSON.stringify({ reason: 'arreglo del combo en la copia B', maxFiles: 5, files: [b], allowedFiles: [b], rutas: [enX], cwd: repoB,
+    declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio', bases: { [repoB]: { sha: git(repoB, 'rev-parse', 'HEAD') } } }));
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 's1034mx' })}\n`);
+  assert.equal(io.carrilesQueLleva(state, 's1034mx').carriles.length, 2);
+  git(repoA, 'add', 'docs/a.md');
+  const decidir = (command) => saveBrake.decidir({ command, cwd: repoA, sid: 's1034mx', home });
+  const soloA = decidir(['git', '-C', repoA, 'commit', '-m', 'a'].join(' '));
+  assert.ok(!soloA || !soloA.texto, `el commit de A solo guarda: ${JSON.stringify(soloA)}`);
+  const soloX = decidir(['git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  assert.ok(soloX && soloX.texto && soloX.texto.includes(enX), `el commit de X solo lo frena B: ${JSON.stringify(soloX)}`);
+  const mixto = decidir(['git', '-C', repoA, 'commit', '-m', 'a', '&&', 'git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  assert.ok(mixto && mixto.texto && mixto.texto.includes(enX), `pegado al commit de A, frena igual: ${JSON.stringify(mixto)}`);
+});

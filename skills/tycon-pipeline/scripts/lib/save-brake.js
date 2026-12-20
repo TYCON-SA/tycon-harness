@@ -1992,9 +1992,12 @@ function decidirCarrilUnaVez(args) {
   const { cs, dudas } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return conIlegible(null);
   const tocados = [];
+  // un guardado de ningún carril (o uno que no se lee) pegado a otro de un carril: lo decide cada carril, no sólo el tocado
+  let deNinguno = dudas.length > 0;
   for (const c of cs) {
     const el = io.carrilDeLaSesion(dir, sid, { cwd: c.dir || donde });
-    if (el && el.numero && !tocados.includes(el.numero)) tocados.push(el.numero);
+    if (!el || !el.numero) { deNinguno = true; continue; }
+    if (!tocados.includes(el.numero)) tocados.push(el.numero);
   }
   if (tocados.length > 1) {
     io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `un comando que guarda en ${tocados.length} caminos cortos de la sesión: ${tocados.join(', ')}` });
@@ -2005,8 +2008,9 @@ function decidirCarrilUnaVez(args) {
     });
     return { texto: `🔒 GUARDAR: este comando guarda en ${tocados.length} caminos cortos de esta sesión (${copias.join(' y ')}). Guardá cada uno por separado, con un comando desde su copia: cada uno pasa sus propios frenos.` };
   }
-  if (tocados.length === 1) return conIlegible(conCarril(carriles.find((x) => x.numero === tocados[0])));
-  // en ninguno: decide cada carril y gana el más estricto. Los que no tienen firma deciden como sin carril, una sola vez
+  if (tocados.length === 1 && !deNinguno) return conIlegible(conCarril(carriles.find((x) => x.numero === tocados[0])));
+  // en ninguno, o en uno y además en un repo de ninguno: decide cada carril y gana el más estricto. Los que no tienen
+  // firma deciden como sin carril, una sola vez
   const sinFirma = carriles.find((c) => !c.firmado);
   const decisiones = [...carriles.filter((c) => c.firmado).map(conCarril), ...(sinFirma ? [conCarril(sinFirma)] : [])];
   return conIlegible(decisionMasEstricta(decisiones));

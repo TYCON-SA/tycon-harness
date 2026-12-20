@@ -711,6 +711,13 @@ test('CarrilesIlegibles_NoSeTomaPorLaClave_YLoDice (@story-10.34 @ac-6 T31 T-173
       fs.chmodSync(d, 0o000);
       return d;
     }],
+    // 🔴 Falla con: la carpeta de una sesión en trabajos/ que no se podía mirar se salteaba en silencio (revisión de la B4)
+    ['trabajos/ se lista pero la carpeta de una sesión no se puede mirar', (state) => {
+      const d = path.join(state, 'adhoc', 'trabajos');
+      fs.mkdirSync(path.join(d, 's1034t31z'), { recursive: true });
+      fs.chmodSync(d, 0o444);
+      return path.join(d, 's1034t31z');
+    }],
   ];
   for (const [caso, romper] of casos) {
     const T = trabajo('s1034t31a');
@@ -723,4 +730,87 @@ test('CarrilesIlegibles_NoSeTomaPorLaClave_YLoDice (@story-10.34 @ac-6 T31 T-173
     assert.ok(r.stderr.includes(ruta), `${caso}: dice la ruta: ${r.stderr}`);
     assert.ok(lineas(path.join(T.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_TAKE_REFUSED' && String(l.motivo).includes(ruta)), `${caso}: deja ADHOC_TAKE_REFUSED con la ruta`);
   }
+});
+
+/** Escribe un carril de la sesión `S` en `trabajos/<S>/<nombre>.json`, legible (un objeto) o roto (un texto). */
+function carrilEnTrabajos(D, S, nombre, contenido) {
+  const f = path.join(D.state, 'adhoc', 'trabajos', S, `${nombre}.json`);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, typeof contenido === 'string' ? contenido : JSON.stringify(contenido));
+  return f;
+}
+const SIN_WINDOWS = { skip: process.platform === 'win32' ? 'las copias de juguete son de un sistema POSIX' : false };
+
+// 🔴 Falla con: tras una vuelta atrás (el primero y uno de trabajos/ de la misma copia), `adhoc clear` borraba el primero
+// y después buscaba los sobrantes sin él: no encontraba ninguno, y el de trabajos/ quedaba como carril de la sesión con
+// su firma y su lista viejas (revisión de la B4)
+test('AdhocClear_PrimeroYSobranteDeLaMismaCopia_LaSesionQuedaSinCarril (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034sob';
+  const enA = path.join(D.a, 'src', 'a.js');
+  try {
+    const ts = new Date().toISOString();
+    const carril = (reason) => ({ reason, maxFiles: 3, files: [], allowedFiles: [enA], cwd: D.a, declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' });
+    fs.writeFileSync(D.primero(S), JSON.stringify(carril('el de ahora en la copia A')));
+    const sobrante = carrilEnTrabajos(D, S, 'aaaaaaaaaaaa', carril('el de antes en la copia A'));
+    const r = D.marker(S, ['adhoc', 'clear'], D.a);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(!fs.existsSync(D.primero(S)), 'el primero se cierra');
+    assert.ok(!fs.existsSync(sobrante), 'el sobrante de la misma copia también');
+    assert.deepEqual(io.carrilesQueLleva(D.state, S, { todos: true }).carriles, [], 'la sesión queda sin carril');
+    assert.ok(lineas(path.join(D.state, 'adhoc.log')).some((l) => l.kind === 'ADHOC_LEFTOVER_CLEARED'), 'el borrado del sobrante queda anotado');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: un segundo carril que no se leía contaba como «no hay»: con un solo carril legible, la edición en la copia
+// del ilegible se medía y se contaba con el legible (revisión de la B4)
+test('CarrilIlegible_EdicionEnSuCopia_FrenaYLoNombra_YNoSumaAlOtro (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034ile';
+  const enA = path.join(D.a, 'src', 'a.js');
+  const enB = path.join(D.b, 'src', 'a.js');
+  try {
+    const abreA = D.abrir(S, D.a, { reason: 'arreglo del botón en la copia A', datos: 'sin-cambio', maxFiles: 3, allowedFiles: ['src/a.js'] });
+    assert.equal(abreA.status, 0, abreA.stderr + abreA.stdout);
+    const roto = carrilEnTrabajos(D, S, 'bbbbbbbbbbbb', '{ roto');
+    // el lector: en la copia de A, A; en otra, un problema que nombra el ilegible
+    assert.equal(io.carrilDeLaSesion(D.state, S, { archivo: enA }).numero, S);
+    const deB = io.carrilDeLaSesion(D.state, S, { archivo: enB });
+    assert.ok(deB && deB.problema && deB.problema.includes(roto), JSON.stringify(deB));
+    // el portón frena la edición de la copia de B y nombra el ilegible
+    const porton = D.gancho('on-story-gate.js', S, { tool_name: 'Edit', tool_input: { file_path: enB } }, D.b);
+    assert.equal(porton.status, 2, porton.stderr + porton.stdout);
+    assert.ok(`${porton.stderr}${porton.stdout}`.includes(roto), `nombra el ilegible: ${porton.stderr}${porton.stdout}`);
+    // una edición en la copia de B no suma al tope de A
+    fs.writeFileSync(enB, 'module.exports = 2;\n');
+    const edita = D.gancho('on-edit.js', S, { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: enB } }, D.b);
+    assert.equal(edita.status, 0, edita.stderr);
+    assert.ok(!(D.leer(D.primero(S)).files || []).includes(enB), 'no suma a A');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: con sólo un segundo carril que no se leía, `adhoc clear` decía que cerró y no cerraba nada: la sesión
+// quedaba trabada con el ilegible (revisión de la B4)
+test('AdhocClear_SoloUnSegundoCarrilIlegible_LoBorraYLoDice (@story-10.34)', SIN_WINDOWS, () => {
+  const D = dosCopias();
+  const S = 's1034cil';
+  try {
+    // sin primero: el único es el roto de trabajos/
+    const roto = carrilEnTrabajos(D, S, 'bbbbbbbbbbbb', 'esto no es json');
+    const r = D.marker(S, ['adhoc', 'clear'], D.b);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(!fs.existsSync(roto), 'el ilegible se borra');
+    assert.ok(r.stderr.includes(roto), `lo dice: ${r.stderr}`);
+    assert.deepEqual(io.carrilesQueLleva(D.state, S, { todos: true }), { carriles: [], ilegibles: [] });
+    // con el primero legible en A: desde la copia de B se borra el ilegible y A sigue abierto
+    const S2 = 's1034cil2';
+    const ts = new Date().toISOString();
+    fs.writeFileSync(D.primero(S2), JSON.stringify({ reason: 'arreglo del botón en la copia A', maxFiles: 3, files: [], allowedFiles: [path.join(D.a, 'src', 'a.js')], cwd: D.a, declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' }));
+    const roto2 = carrilEnTrabajos(D, S2, 'bbbbbbbbbbbb', '{ roto');
+    const r2 = D.marker(S2, ['adhoc', 'clear'], D.b);
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
+    assert.ok(!fs.existsSync(roto2), 'el ilegible se borra');
+    assert.ok(r2.stderr.includes(roto2), `lo dice: ${r2.stderr}`);
+    assert.equal(D.leer(D.primero(S2)).reason, 'arreglo del botón en la copia A', 'A sigue abierto');
+  } finally { fs.rmSync(D.base, { recursive: true, force: true }); }
 });
