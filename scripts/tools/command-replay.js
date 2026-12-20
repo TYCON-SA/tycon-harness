@@ -504,12 +504,13 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   const corpus = path.resolve(o.corpus || CORPUS.defaultOut(home));
   let entries;
   try { entries = CORPUS.readCorpus(corpus); } catch (e) {
-    process.stderr.write(`command-replay.js: no pude leer el corpus ${corpus} (${e.code || e.message}). Sacalo con command-corpus.js.\n`);
+    // sin corpus no se comparó nada: se dice «no medido», que no es lo mismo que «deciden igual»
+    process.stderr.write(`command-replay.js: no medido: no pude leer el corpus ${corpus} (${e.code || e.message}). Sacalo con command-corpus.js.\n`);
     return 2;
   }
   if (limit !== Infinity) entries = entries.slice(0, limit);
   if (!entries.length) {
-    process.stderr.write(`command-replay.js: el corpus ${corpus} está vacío: no hay nada que comparar. Sacalo de nuevo con command-corpus.js (¿el período era el correcto?).\n`);
+    process.stderr.write(`command-replay.js: no medido: el corpus ${corpus} está vacío: no hay nada que comparar. Sacalo de nuevo con command-corpus.js (¿el período era el correcto?).\n`);
     return 2;
   }
   const deciders = [];

@@ -6434,6 +6434,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que el lector de comandos no entiende y nombra algo protegido pide permiso: la lista cerrada de formas que el lector común no lee (FORMAS_SIN_LEER de scripts/lib/shell-parse.js), y el «no sé» del freno de escrituras cuando un comando usa una y nombra una zona protegida. Sin la regla, cada forma nueva de bash pedía su arreglo y el arreglo dejaba ver la siguiente",
+      "raiz": "arnes",
+      "ruta": "tests/unread-forms.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
       "raiz": "arnes",
       "ruta": "tests/bash-version-language.test.js",
