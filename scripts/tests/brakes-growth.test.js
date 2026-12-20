@@ -56,7 +56,6 @@ const RELOJ_MS = 120000;
 
 // Los frenos que hoy crecen de más, `<archivo del freno>|<forma>` → la ficha que lo arregla.
 const PENDIENTES = {
-  'on-bash-write-gate.js|comillas': 'T-1776',
   'on-bash-write-gate.js|heredoc': 'T-1586',
   'on-bash-write-gate.js|palabraLarga': 'T-1587',
   'on-bash-write-gate.js|secretoYCola': 'T-1587',
