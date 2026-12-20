@@ -26,9 +26,10 @@
  *   node risk-by-content.js report [--json] [--days N]
  *   node risk-by-content.js judge --args-file <archivo>   (el proceso aparte que lanza `pedirJuicio`)
  *
- * `TYCON_RISK_SHADOW=0` apaga la sombra. Bajo `node --test` o en la CI no se lanza al modelo de verdad: sólo con el juez
- * de las pruebas (`TYCON_RISK_JUDGE_MODULE`, un módulo que exporta `async (diff) => ({ veredicto, motivo })`), cuyos
- * juicios quedan marcados como de prueba y el informe no cuenta.
+ * Ninguna variable de entorno la apaga ni le cambia el juez. Bajo `node --test`, en la CI o con la casa o el repo en la
+ * carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
+ * proceso con `ponerJuezDePrueba(<módulo que exporta async (diff) => ({ veredicto, motivo })>)`. Sus juicios quedan
+ * marcados como de prueba y el informe no los cuenta.
  */
 
 const fs = require('fs');
@@ -323,15 +324,21 @@ function enLaTemporal(p) {
   return [os.tmpdir(), '/tmp', '/private/tmp'].map(real).some((t) => r === t || r.startsWith(t + path.sep));
 }
 
+// el juez de las pruebas: sólo lo pone una prueba en su propio proceso; ni el entorno ni un argumento del llamador lo cambian
+let juezDePrueba = null;
+
+/** Para las pruebas: la ruta del módulo que hace de juez en este proceso, o null para sacarlo. */
+function ponerJuezDePrueba(ruta) {
+  juezDePrueba = ruta ? String(ruta) : null;
+}
+
 /**
- * ¿Se lanza la sombra para `repo`? `{ si, juezModulo }` o `{ si: false, motivo }`. Con el juez de las pruebas sí. Sin
- * él, no bajo `node --test`, en una CI, con la casa o el repo en la carpeta temporal (una prueba que borra la marca de
- * `node --test` igual tiene sus repos ahí), ni con `TYCON_RISK_SHADOW=0`.
+ * ¿Se lanza la sombra para `repo`? `{ si, juezModulo }` o `{ si: false, motivo }`. Con el juez de las pruebas sí (salvo
+ * `conJuezDePrueba: false`). Sin él, no bajo `node --test`, en una CI ni con la casa o el repo en la carpeta temporal
+ * (una prueba que borra la marca de `node --test` igual tiene sus repos ahí).
  */
-function seLanza(repo, env = process.env) {
-  if (env.TYCON_RISK_SHADOW === '0') return { si: false, motivo: 'apagada (TYCON_RISK_SHADOW=0)' };
-  const juezModulo = env.TYCON_RISK_JUDGE_MODULE || null;
-  if (juezModulo) return { si: true, juezModulo };
+function seLanza(repo, env = process.env, { conJuezDePrueba = true } = {}) {
+  if (conJuezDePrueba && juezDePrueba) return { si: true, juezModulo: juezDePrueba };
   if (env.NODE_TEST_CONTEXT || MARCAS_DE_CI.some((k) => env[k])) return { si: false, motivo: 'bajo pruebas o en la CI no se llama al modelo' };
   const casa = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
   if (enLaTemporal(casa) || enLaTemporal(repo)) return { si: false, motivo: 'la casa o el repo están en la carpeta temporal (una prueba)' };
@@ -517,7 +524,7 @@ function juicioAhora({ repo, origen, rutas = [], estado = null, juezModulo = nul
   const falla = (motivo) => ({ veredicto: 'alto', causa: 'falla', motivo: `alto por falla: ${motivo}` });
   try {
     if (!repo || !fs.existsSync(repo)) return null;
-    if (!juezModulo && !seLanza(repo, { ...process.env, TYCON_RISK_JUDGE_MODULE: '' }).si) return null;
+    if (!juezModulo && !seLanza(repo, process.env, { conJuezDePrueba: false }).si) return null;
     const rels = relativas(repo, rutas);
     if (Array.isArray(rutas) && rutas.length && !rels.length) return null;
     const clave = JSON.stringify([real(repo), origen, rels]);
@@ -575,7 +582,7 @@ function riesgoConElModo(files, opciones = {}, { repos = [], origen = 'historia'
 module.exports = {
   MODO, MODOS, VEREDICTOS, MODELO, TOPE_DEL_DIFF, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
   normalizarDiff, huellaDe, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
-  report, textoDelInforme, seLanza, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
+  report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
   relativas,
 };
 

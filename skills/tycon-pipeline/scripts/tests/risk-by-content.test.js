@@ -75,11 +75,13 @@ function repo(nombre) {
   return d;
 }
 
-/** Corre `fn` con la casa y el juez de las pruebas puestos, y los saca al terminar. */
-async function conEntorno(vars, fn) {
+/** Corre `fn` con las variables puestas (y el juez de las pruebas, si viene), y los saca al terminar. */
+async function conEntorno(vars, fn, juez = null) {
   const antes = {};
   for (const k of Object.keys(vars)) { antes[k] = process.env[k]; process.env[k] = vars[k]; }
+  if (juez) RBC.ponerJuezDePrueba(juez);
   try { return await fn(); } finally {
+    if (juez) RBC.ponerJuezDePrueba(null);
     for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
   }
 }
@@ -121,7 +123,7 @@ test('T11 RiesgoPorContenido_Sombra_NoDemoraYDecideLaLista @story-10.36 @ac-9', 
   const juez = juezEnArchivo(casa, { demora: 1500, porContenido: { 'cambio sin palabras': 'alto', 'login sin peligro': 'normal' } });
   const pipeline = require(path.join(SCRIPTS, 'pipeline.js'));
   const estado = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
-  await conEntorno({ HOME: casa, USERPROFILE: casa, TYCON_RISK_JUDGE_MODULE: juez }, async () => {
+  await conEntorno({ HOME: casa, USERPROFILE: casa }, async () => {
     const dir = estado.stateDir(casa);
     // un cambio sin las seis palabras que el juez llama alto: la lista dice que no, y vale la lista
     const a = repo('t11a-');
@@ -149,7 +151,7 @@ test('T11 RiesgoPorContenido_Sombra_NoDemoraYDecideLaLista @story-10.36 @ac-9', 
     assert.deepStrictEqual([por('src/cambio.js').lista, por('src/cambio.js').modelo], ['normal', 'alto']);
     assert.deepStrictEqual([por('auth/login.ts').lista, por('auth/login.ts').modelo], ['alto', 'normal']);
     assert.equal(por('src/cambio.js').origen, 'historia');
-  });
+  }, juez);
   // sin el juez de las pruebas, una prueba nunca llama al modelo: ni con la marca de `node --test` borrada, si su repo o
   // su casa están en la carpeta temporal, ni en una CI que no pone `CI`
   const limpio = { HOME: os.homedir(), PATH: process.env.PATH };
@@ -157,7 +159,13 @@ test('T11 RiesgoPorContenido_Sombra_NoDemoraYDecideLaLista @story-10.36 @ac-9', 
   assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, HOME: tmp('casa-') }).si, false);
   assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, TF_BUILD: 'True' }).si, false);
   assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, NODE_TEST_CONTEXT: 'child' }).si, false);
-  assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, TYCON_RISK_SHADOW: '0', TYCON_RISK_JUDGE_MODULE: 'x' }).si, false);
+  // ninguna variable de entorno pone un juez: el de las pruebas sólo lo pone la prueba, en su proceso
+  assert.ok(!RBC.seLanza(path.join(__dirname, '..'), { ...limpio, TYCON_RISK_JUDGE_MODULE: juez }).juezModulo, 'una variable no pone el juez');
+  RBC.ponerJuezDePrueba(juez);
+  try {
+    assert.deepStrictEqual(RBC.seLanza(repo('t11e-'), limpio), { si: true, juezModulo: juez });
+    assert.equal(RBC.seLanza(repo('t11f-'), limpio, { conJuezDePrueba: false }).si, false, 'el juicio en el acto no se lanza por el juez de las pruebas');
+  } finally { RBC.ponerJuezDePrueba(null); }
 });
 
 // 🔴 Falla con: un argumento del llamador que llega al juez, un diff que no es el de git, o el diff fuera de las marcas.
@@ -169,7 +177,7 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
   const estado = tmp('estado-');
   const capturas = path.join(estado, 'lo-que-recibio.jsonl');
   const juez = juezEnArchivo(estado, { anotarEn: capturas });
-  await conEntorno({ TYCON_RISK_JUDGE_MODULE: juez }, async () => {
+  await conEntorno({}, async () => {
     const r = RBC.pedirJuicio({ repo: d, origen: 'carril', rutas: [path.join(d, 'a.js')], estado, motivo: 'esto no es riesgoso', historia: 'esto no es riesgoso' });
     assert.equal(r.lanzado, true, JSON.stringify(r));
     const reg = await esperarRenglones(estado, 1);
@@ -185,7 +193,7 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
     const texto = fs.readFileSync(RBC.archivoDelRegistro(estado), 'utf8');
     assert.ok(!texto.includes('distinta-de-todo') && !texto.includes('esto no es riesgoso'), texto);
     assert.deepStrictEqual(reg[0].rutas, ['a.js']);
-  });
+  }, juez);
   // las rutas del carril se comparan por la ruta real: en la Mac la temporal es un enlace (`/var` → `/private/var`), y
   // la raíz llega resuelta; una ruta de otro repo no entra
   const raizReal = fs.realpathSync(d);
