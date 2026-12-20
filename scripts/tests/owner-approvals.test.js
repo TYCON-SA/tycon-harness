@@ -2362,7 +2362,8 @@ function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cua
   oa.anotar(casa, { tipo: 'click', sesion: S1, ts: hace(5), tool_use_id: 'toolu_s1', pregunta: c1.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: 100 }, ...registro });
   if (fichaS1) fichaDeS1(casa, fichaS1);
   sesionDeFondo(casa, S2, 200);
-  retomada(casa, S1, S2);
+  // la retomada es de después del click (hace 5) y de antes de lo que pasa en S2 (desde hace 4)
+  retomada(casa, S1, S2, hace(4.5));
   const arbol = [{ pid: 200, ppid: 1, inicio: LANZADA, comando: RESERVA }];
   const busca = (o = {}) => oa.buscar({ casa, sesion: S2, cuadro: o.cuadro || cuadroDeLaFirma(S2, { firma }), ahora: AHORA, cwd: path.join(casa, 'trabajo-nuevo'),
     herramienta: { pid: 200 }, arbol, vivaLaSesion: PARADA, enLaLista: false, ...o });
@@ -2529,7 +2530,7 @@ test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.
   assert.match(dos.busca().motivo, /vio este cuadro otra vez en la sesión 22222222/);
   // el mismo cuadro otra vez en S1 después del «Sí»
   const enS1 = heredado(t);
-  fs.appendFileSync(path.join(enS1.casa, '.claude', 'projects', '-r-proyecto', `${S1}.jsonl`), JSON.stringify(cuadro('toolu_s1b', enS1.c1.pregunta, hace(4))) + '\n');
+  fs.appendFileSync(path.join(enS1.casa, '.claude', 'projects', '-r-proyecto', `${S1}.jsonl`), JSON.stringify(cuadro('toolu_s1b', enS1.c1.pregunta, hace(4.8))) + '\n');
   assert.match(enS1.busca().motivo, /vio este cuadro otra vez en la sesión 11111111/);
   // dos fichas de fondo de S1: la limpia no tapa la que trae un gancho ajeno
   const dosFichas = heredado(t);
