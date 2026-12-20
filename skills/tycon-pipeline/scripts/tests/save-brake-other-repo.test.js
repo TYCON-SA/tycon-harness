@@ -316,3 +316,33 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, una carpeta que empi
   assert.deepStrictEqual(r && r.repos, [ido]);
   assert.strictEqual(adhocBase.reposDeLaLista({ allowedFiles: [path.join(d, 'otro', 'b.js')], bases: { [ido]: { sha: 'abc' } } }), null);
 });
+
+// ── T-1806: la sesión parada en la otra copia guarda la del carril ─────────────────────────────────────────────────
+// El caso del 20/12 (10.36 C): la sesión está parada en la privada, el carril se abrió con la lista de la pública, y la
+// rama privada trae evidencia ya commiteada que main no tiene, más una edición anotada con el carril abierto. El commit
+// de la pública, con el `cd` y un `;` que deja la carpeta en duda, no cuenta lo de la privada: el carril y el freno de
+// guardar miden los repos de la lista, no el de la carpeta de la sesión.
+test('@ficha-T-1806 GuardarEnLaPublica_SesionParadaEnLaPrivada_NoCuentaLaRamaPrivada', (t) => {
+  const { raiz, home } = casa(t);
+  const publica = repo(raiz, 'publica');
+  const privada = repo(raiz, 'privada');
+  git(privada, 'checkout', '-q', '-b', 'trabajo');
+  const evidencia = ['e1', 'e2', 'e3'].map((n) => escribir(privada, `.advisors/dod-runtime/salidas/${n}.txt`, `${n}\n`));
+  git(privada, 'add', '-f', '.advisors');
+  commitear(privada, 'la evidencia de la tanda anterior');
+  const editada = escribir(privada, 'README.md', 'editado con el carril abierto\n');
+  // un archivo que no es código: el carril no pide corrida de pruebas, y el commit tiene que guardar
+  const a = escribir(publica, 'docs/a.md');
+  conCarril(home, 's1806', publica, a, { cwd: publica, rutas: [a, editada] });
+  const comandos = [
+    `cd ${publica} && git status --short | head; git add docs/a.md && git commit -q -m arreglo`,
+    `git -C ${publica} add docs/a.md && git -C ${publica} commit -q -m arreglo`,
+  ];
+  for (const command of comandos) {
+    const g = saveBrake.decidir({ command, cwd: privada, sid: 's1806', home });
+    assert.ok(!fueraDeLaLista(g), `${command}: ${JSON.stringify(g)}`);
+    // guarda: ningún freno del carril (ni el tope, la lista, la pantalla, los datos o el riesgo) lo para ni pregunta
+    assert.ok(!g || (!g.texto && !g.pregunta), `${command}: ${JSON.stringify(g)}`);
+    for (const f of [...evidencia, editada]) assert.ok(!nombra(g, f), `${command}: nombra ${f}: ${JSON.stringify(g)}`);
+  }
+});
