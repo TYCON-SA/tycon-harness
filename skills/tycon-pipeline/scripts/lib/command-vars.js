@@ -977,6 +977,11 @@ function subindiceQueAsigna(s) {
   return false;
 }
 
+// una palabra escrita tal cual, sin comillas ni barras ya: sin expansiones, llaves, comodines ni tilde, que no empieza
+// con un guion ni tiene un valor que empieza con guion detrás de un `=`. El shell la pasa como está: un `-v` en el medio
+// no la vuelve la opción de `printf`. La asignación con un valor así (`V=-vD`) sigue contando: llega a un `printf "$V"`
+const PALABRA_TAL_CUAL = /^(?![^=]*=-)[A-Za-z0-9_./:@%+][A-Za-z0-9_./:@%+=-]*$/;
+
 /**
  * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
  * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
@@ -1001,10 +1006,13 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
   // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
   // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
-  // lado seguro (en dos búsquedas lineales)
+  // lado seguro (en búsquedas lineales). No cuenta el `-v` adentro de una palabra escrita tal cual que no empieza con un
+  // guion (`/tmp/t85-vAdY/x`, `mi-venv`): esa palabra vale su texto, y no es una opción. Sí cuenta en cualquier palabra
+  // con una expansión, llaves, comodines o un `$'…'` (`$X-vD`, `{a,-vD}`, `$'-vD'`), que pueden dejar el `-v` al principio
   const sinComillasNiBarras = /p\W*r\W*i\W*n\W*t\W*f/.test(s) ? s.replace(/["'\\]/g, '') : '';
   const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
-  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
+  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)
+    && sinComillasNiBarras.slice(conPrintf).split(/[\s;&|()<>]+/).some((w) => w.includes('-v') && !PALABRA_TAL_CUAL.test(w))) return true;
   // las formas armadas de `printf -v` (T-1359): el nombre o la opción los arma el shell y el lector no los ve. Con los
   // escapes de `$'…'` decodificados (`$'\x2dvD'`, `$'\x70rintf'`), las llaves con su primera alternativa (`-{v,}D`,
   // `pri{n,}tf`) y sin las expansiones (`pr$()intf`, `-$x`, `pr${x}intf`): un `printf` con un `-v` después, o con un `$`
