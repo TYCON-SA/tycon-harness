@@ -170,20 +170,176 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
   const home = path.join(dir, 'home');
   const repos = path.join(dir, 'repos');
+  // `.tmp` y no `tmp`: varias pruebas ya arman su propia carpeta `tmp` en la casa
+  const tmp = path.join(dir, '.tmp');
   const gitconfig = path.join(dir, 'gitconfig');
   fs.mkdirSync(home);
   fs.mkdirSync(repos);
+  fs.mkdirSync(tmp);
   fs.writeFileSync(gitconfig, GITCONFIG);
   const base = { ...env };
   for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
   for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
-  const out = Object.assign(sinLaMaquina(base, home), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
-  return { dir, home, repos, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  const out = Object.assign(entornoDeSuite(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  return { dir, home, repos, tmp, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * Las marcas de la sesión: las variables que ponen el asistente, la sesión y la corrida de la puerta, que una suite
+ * nunca ve. Una sola tabla, por nombre exacto y sin prefijos: un prefijo como `CLAUDE_CODE_` se llevaría las credenciales
+ * (`credencialDeClaude`), que nunca están acá. `de` dice de dónde viene cada una:
+ *   - `identidad`: quién es la sesión (su id, su socket y su token de mensajes, su esfuerzo). La coordinadora se las
+ *     saca a las sesiones que abre: con la de la madre, la nueva hablaría en su nombre o dejaría de guardar la suya;
+ *   - `sesion`: el resto de lo que pone el asistente en una sesión (lo medido en una de hoy). Una sesión nueva la recibe
+ *     de su propio asistente; a una suite le cambia la conducta;
+ *   - `corrida`: lo que describe una corrida de la puerta o del carril (la clave de la copia sellada, la marca de
+ *     `run-check`, «correr todas»): una suite que corre su propio portón de juguete las tomaría como suyas.
+ * `GIT_EDITOR`, que también pone el asistente, no está: sin él, un `git commit` sin mensaje abre un editor y se cuelga.
+ */
+const MARCAS_DE_LA_SESION = Object.freeze([
+  ...['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_BRIDGE_SESSION_ID',
+    'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR', 'CLAUDE_CODE_SESSION_ATTENDED',
+    'CLAUDE_JOB_DIR', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_EFFORT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID',
+    'CODEX_THREAD_ID'].map((nombre) => ({ nombre, de: 'identidad' })),
+  ...['CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_EMIT_STARTUP_TIMING', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
+    'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_CHROME',
+    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS',
+    'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
+  ...['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
+    'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES',
+    'TYCON_TEST_GATE_RUN', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_OUT_FILE'].map((nombre) => ({ nombre, de: 'corrida' })),
+].map(Object.freeze));
+const TODAS_LAS_MARCAS = new Set(MARCAS_DE_LA_SESION.map((m) => m.nombre));
+const MARCAS_DE_IDENTIDAD = new Set(MARCAS_DE_LA_SESION.filter((m) => m.de === 'identidad').map((m) => m.nombre));
+// En Windows los nombres de las variables no distinguen mayúsculas: se compara en mayúscula.
+const sinLas = (env, nombres) => Object.fromEntries(Object.entries(env).filter(([k]) => !nombres.has(k.toUpperCase())));
+/** Copia de `env` sin ninguna marca de la sesión: la usan los corredores de pruebas. */
+const sinMarcasDeLaSesion = (env) => sinLas(env, TODAS_LAS_MARCAS);
+/** Copia de `env` sin la identidad de la sesión: la usa la coordinadora para las sesiones que abre. */
+const sinIdentidadDeLaSesion = (env) => sinLas(env, MARCAS_DE_IDENTIDAD);
+
+// Las variables de la carpeta temporal: `os.tmpdir()` lee TMPDIR fuera de Windows y TEMP o TMP en Windows; `mktemp`,
+// TMPDIR, salvo el de Mac sin plantilla, que usa la carpeta de la persona (`mktempDeMac`).
+const VARIABLES_TEMPORALES = ['TMPDIR', 'TEMP', 'TMP'];
+/**
+ * La carpeta con el `mktemp` que mira TMPDIR, un enlace a mac-temp-file.sh al lado de la carpeta de la suite (se va con la
+ * del corredor). null si no se pudo armar: la suite corre con el del sistema, y se dice una vez por proceso.
+ */
+let sinMktempDicho = false;
+function mktempDeMac(dir) {
+  const bin = path.join(path.dirname(dir), 'mac-bin');
+  const guion = path.join(__dirname, 'mac-temp-file.sh');
+  try {
+    fs.accessSync(guion, fs.constants.X_OK);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.symlinkSync(guion, path.join(bin, 'mktemp'));
+  } catch (e) {
+    if (e.code === 'EEXIST') return bin;
+    if (!sinMktempDicho) process.stderr.write(`⚠️  un mktemp sin plantilla escribe en la carpeta temporal de la persona, no en la de la suite: no pude armar el de Mac (${e.code || e.message}: ${e.path || guion})\n`);
+    sinMktempDicho = true;
+    return null;
+  }
+  return bin;
+}
+/**
+ * Copia de `env` con la carpeta temporal en `dir`: las tres variables, en cualquier sistema. En Windows (`plataforma`)
+ * también se borran las que difieren sólo en mayúsculas (`Temp`, `tmp`): una copia del ambiente las trae así, y la
+ * que queda gana al leerlas. En Mac, además, el `mktemp` que mira TMPDIR va primero en el PATH. La caché de compilación
+ * de Node va apagada: `npm` la prende y la deja en la carpeta temporal, cientos de archivos que no son de la suite.
+ */
+function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
+  const out = { ...env };
+  if (plataforma === 'win32') for (const k of Object.keys(out)) if (VARIABLES_TEMPORALES.includes(k.toUpperCase())) delete out[k];
+  for (const k of VARIABLES_TEMPORALES) out[k] = dir;
+  delete out.NODE_COMPILE_CACHE;
+  out.NODE_DISABLE_COMPILE_CACHE = '1';
+  const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
+  if (bin) out.PATH = [bin, ...String(out.PATH || '').split(':').filter((d) => d && d !== bin)].join(':');
+  return out;
+}
+
+/**
+ * Una carpeta temporal nueva para una suite, adentro de `raiz` (la del corredor): `{ dir }`, o `{ problem }` si no se
+ * pudo crear. Sin carpeta, la suite no corre (no se le da la de la máquina). `mkdtemp` se inyecta en las pruebas.
+ * Del nombre quedan las primeras letras: la temporal de una Mac ya es larga, y con una ruta de más de 100 caracteres
+ * una suite que mira un mensaje que se corta a un largo fijo sale roja sin motivo.
+ */
+function carpetaDeSuite(raiz, nombre, { mkdtemp = fs.mkdtempSync } = {}) {
+  try { return { dir: mkdtemp(path.join(raiz, `${String(nombre).replace(/[^\w.-]+/g, '-').slice(0, 6)}-`)) }; } catch (e) {
+    return { problem: `no pude crear su carpeta temporal en ${raiz} (${e.code || e.message})` };
+  }
+}
+
+/**
+ * Lo que hay en el primer nivel de `dir` (archivos, carpetas y enlaces), por nombre. Una carpeta cuenta como una entrada,
+ * tenga lo que tenga adentro: lo de adentro cambia solo entre dos corridas iguales (las carpetas de objetos de git salen
+ * de la huella de cada commit) y no dice si la suite olvidó algo más. La que no se puede listar cuenta como una: no se
+ * sabe qué hay, y eso no es estar limpia. La que no existe, no cuenta.
+ */
+function loQueHay(dir) {
+  try { return fs.readdirSync(dir).sort(); } catch (e) {
+    return e.code === 'ENOENT' ? [] : [`. (no se pudo listar: ${e.code || e.message})`];
+  }
+}
+
+/**
+ * Juzga lo que dejó una suite en su carpeta temporal y la borra: `{ dejo, rutas, rojo, pideSalir, noBorrada }`. `dejo`
+ * es cuántas entradas quedaron en el primer nivel, `rutas` las primeras cinco. Es roja si dejó algo y la línea de base
+ * (`base`, ruta de la suite → entradas) no la perdona con un número igual o mayor; `pideSalir` si está en la base y ya no
+ * deja nada.
+ * `noBorrada` es el motivo si la carpeta no se pudo borrar (el veredicto no cambia por eso). `rm` se inyecta.
+ */
+function juzgarLoQueQueda(dir, ruta, base, { rm = (d) => fs.rmSync(d, { recursive: true, force: true }) } = {}) {
+  const rutas = loQueHay(dir);
+  const permitidas = base && Number.isInteger(base[ruta]) ? base[ruta] : null;
+  let noBorrada = null;
+  try { rm(dir); } catch (e) { noBorrada = `${e.code || 'error'}: ${e.message}`; }
+  return {
+    dejo: rutas.length,
+    rutas: rutas.slice(0, 5),
+    rojo: rutas.length > 0 && !(permitidas !== null && permitidas >= rutas.length),
+    pideSalir: permitidas !== null && rutas.length === 0,
+    noBorrada,
+  };
+}
+
+/** Lo que dejó una suite, en un renglón: cuántas entradas y las primeras rutas (`j` es de `juzgarLoQueQueda`). */
+const detalleDeLoQueDejo = (j) => `dejó ${j.dejo} entradas en su carpeta temporal: ${j.rutas.join(', ')}${j.dejo > j.rutas.length ? ' …' : ''}`;
+/**
+ * Lo mismo como un caso rojo en la salida de la suite. El nombre del caso es fijo y las rutas van en el renglón de abajo:
+ * una carpeta de nombre al azar no puede parecer un caso nuevo en cada corrida a quien compara por nombre.
+ */
+const casoDeLoQueDejo = (j) => `\n❌ deja algo en su carpeta temporal\n     ${detalleDeLoQueDejo(j)}\n     La suite tiene que borrarlo al terminar. Si ya lo dejaba antes, se anota en «suites» de scripts/tests/fixtures/leftover-tmp-baseline.json, un renglón con su ruta de suites.json y ese número: "<ruta>": <número>\n`;
+
+/** En Windows no hay grupo de procesos aparte: la suite corre dentro del árbol de quien la lanza, y se dice. null en los demás. */
+const avisoDeWindows = (plataforma = process.platform) => (plataforma === 'win32'
+  ? 'corrió dentro del árbol de quien lanza: en Windows no hay grupo de procesos aparte' : null);
+
+/**
+ * La línea de base de lo que dejan las suites (`scripts/tests/fixtures/leftover-tmp-baseline.json`): `{ suites }`, ruta
+ * de la suite (la de suites.json) → entradas del primer nivel que deja hoy. Sin archivo, vacía. Ilegible o con otra forma,
+ * vacía y con `problem`: no perdona nada y se dice.
+ */
+function leerBaseDeLoQueQueda(archivo) {
+  let texto;
+  try { texto = fs.readFileSync(archivo, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { suites: {} };
+    return { suites: {}, problem: `no pude leer ${archivo} (${e.code || e.message})` };
+  }
+  let j;
+  try { j = JSON.parse(texto); } catch (e) { return { suites: {}, problem: `${archivo} no es JSON (${e.message})` }; }
+  const suites = j && typeof j.suites === 'object' && !Array.isArray(j.suites) ? j.suites : null;
+  if (!suites) return { suites: {}, problem: `${archivo} no trae «suites» con la ruta de cada suite y sus entradas` };
+  const mala = Object.entries(suites).find(([, n]) => !Number.isInteger(n) || n < 1);
+  if (mala) return { suites: {}, problem: `${archivo}: ${mala[0]} no tiene un número entero de entradas` };
+  return { suites };
 }
 
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
+  leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
 };
 
 if (require.main === module) {

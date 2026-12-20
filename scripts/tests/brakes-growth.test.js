@@ -56,7 +56,6 @@ const RELOJ_MS = 120000;
 
 // Los frenos que hoy crecen de más, `<archivo del freno>|<forma>` → la ficha que lo arregla.
 const PENDIENTES = {
-  'on-bash-write-gate.js|comillas': 'T-1776',
   'on-bash-write-gate.js|heredoc': 'T-1586',
   'on-bash-write-gate.js|palabraLarga': 'T-1587',
   'on-bash-write-gate.js|secretoYCola': 'T-1587',
@@ -161,7 +160,9 @@ function medir(freno, herramienta, entrada) {
   const r = spawnSync(cmd, args, {
     input: json, encoding: 'utf8', timeout: RELOJ_MS, maxBuffer: 1 << 26, cwd: path.join(casa, 'repo'),
     // TYCON_GUIDES_DIR: el freno carga el arnés de este árbol; sin él, en la casa de juguete no lo encuentra y sale sin juzgar
-    env: { ...lab.env, TYCON_GUIDES_DIR: RAIZ, TYCON_BRAKES_USAGE_FILE: anota,
+    // NODE_V8_COVERAGE vacía: se mide el freno, no el medidor de cobertura de la puerta completa. Vacía y no borrada: si
+    // falta, Node la vuelve a copiar al proceso hijo
+    env: { ...lab.env, TYCON_GUIDES_DIR: RAIZ, TYCON_BRAKES_USAGE_FILE: anota, NODE_V8_COVERAGE: '',
       ...(CON_BASH ? {} : { NODE_OPTIONS: `${lab.env.NODE_OPTIONS || ''} --require ${JSON.stringify(path.join(casa, 'sonda.js'))}`.trim() }) },
   });
   let total = 0;

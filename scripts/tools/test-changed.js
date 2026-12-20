@@ -64,6 +64,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const LAB = require('../lib/lab-home.js');
 const { SUITES: REPO_RULES, ARGS: REPO_RULES_ARGS, ONLY_CASE: REPO_RULES_ONLY_CASE, casesNotRun: repoRuleCasesNotRun } = require('../hooks/pre-push-repo-rules.js');
 
 const USO = `Uso: node scripts/tools/test-changed.js [--base <ref>] [--budget <segundos> | --lane [--all]] [--repo <carpeta>] [--pre-push]
@@ -370,13 +371,17 @@ function safeTmp(env) {
   return t;
 }
 
-/** El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas. */
-function runnerEnv(env, { only }) {
+/**
+ * El entorno del corredor: sin las variables de git ni del arnés de quien llama, con las suites elegidas y, en `redsFile`,
+ * el archivo donde deja la salida entera de cada suite roja.
+ */
+function runnerEnv(env, { only, redsFile = null }) {
   const out = {};
   // la carpeta interna de git al final del PATH: el corredor enlaza el primer git, y el de ahí no encuentra sus plantillas
   const base = require('../lib/clean-git-env.js').gitCoreLast(env);
   for (const k of Object.keys(base)) if (!/^(GIT_|TYCON_)/.test(k)) out[k] = base[k];
   out.TYCON_PORTABLE_ONLY = only.join(',');
+  if (redsFile) out.TYCON_PORTABLE_REDS_FILE = redsFile;
   out.TMPDIR = safeTmp(env);
   // el corredor enlaza el primer `node` del PATH: el de este proceso, no otro
   return sameNodeFirst(out);
@@ -621,12 +626,28 @@ function runAll(opts, d) {
     }
     if (!opts.prePush) {
       const r = d.runRules();
+      for (const nota of r.notes || []) say(`⚠️  ${nota}`);
       if (r.code !== 0) rojas.push({ ruta: `regla del repo ${r.failed || ''}`.trim(), tail: r.tail || `salió ${r.code}`, sola: false, cmd: r.failed ? `node ${r.failed}` : null });
       else if (!r.ran) sinMedir = sinMedir || 'no encontré ninguna de las reglas del repo en este árbol';
       else say(`✅ reglas del repo: ${r.ran} en verde`);
     }
   } finally {
     if (suelta) { try { suelta(); } catch (_) { /* el registro se descarta con el proceso */ } }
+  }
+  // En el camino corto, una suite roja que ya estaba roja antes del cambio (en la foto nocturna o en la base) avisa y no
+  // frena: el juez es el mismo de la puerta (inherited-reds.js). La que sólo falla en la rama, sigue frenando; si el juez
+  // no decide, el rojo frena como siempre.
+  const deSuite = rojas.filter((r) => r.sola !== false);
+  if (opts.lane && deSuite.length && d.inheritedReds) {
+    const j = d.inheritedReds(deSuite, { notMeasured: notMeasuredNow });
+    if (j.code === 0 || j.code === 1) {
+      const viejas = new Set((j.inherited || []).filter((s) => s.measured_on === 'snapshot' || s.measured_on === 'base').map((s) => s.ruta));
+      for (const r of deSuite.filter((x) => viejas.has(x.ruta))) {
+        rojas.splice(rojas.indexOf(r), 1);
+        say(`🟡 ${r.ruta} ya estaba roja antes del cambio — avisa, no frena`);
+      }
+      for (const l of j.lines || []) say(`   ${l}`);
+    } else say(`🟡 test-changed: el juez de los rojos heredados no decidió (salió ${j.code}): lo rojo frena como siempre${(j.lines || []).length ? ` — ${j.lines[j.lines.length - 1]}` : ''}`);
   }
   cuenta.red = rojas.length;
   for (const r of rojas) {
@@ -727,10 +748,26 @@ function tope(ms) {
   return ms !== null && ms !== undefined ? { timeout: Math.max(1, ms), killSignal: 'SIGKILL' } : {};
 }
 
+/**
+ * La salida entera de cada suite roja, por su ruta, como la dejó el corredor (TYCON_PORTABLE_REDS_FILE). Un renglón que no
+ * se lee (el corredor cortado a mitad de escribirlo) no suma: esa suite queda sin su salida y el juez no la perdona.
+ */
+function wholeOutputs(file) {
+  const out = new Map();
+  let texto = '';
+  try { texto = fs.readFileSync(file, 'utf8'); } catch (_) { return out; }
+  for (const l of texto.split('\n')) {
+    if (!l) continue;
+    try { const x = JSON.parse(l); if (x && typeof x.salida === 'string') out.set(x.ruta, x.salida); } catch (_) { /* cortado a mitad: queda sin salida */ }
+  }
+  return out;
+}
+
 function realDeps(repo, env) {
-  const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
-  const skillsRepo = skillsRepoOf(repo);
+  // antes de crear la carpeta: si la lista no se deja leer, esto corta acá y nadie borraría lo creado
   const suitesJson = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const skillsRepo = skillsRepoOf(repo);
+  const tmpRoot = fs.mkdtempSync(path.join(safeTmp(env), 'test-changed-'));
   // el bash con el que el arnés corre sus guiones: en Windows, `bash` a secas puede ser el lanzador de WSL
   let bash = 'bash';
   let bashWhy = '';
@@ -814,14 +851,55 @@ function realDeps(repo, env) {
       // errores): la salida normal se lee al final, y una corrida de cientos de suites no decía cuánto faltaba (T-1207).
       // En Windows el bash de Git no pasa ese descriptor: ahí no hay avance.
       const conAvance = process.platform !== 'win32';
+      const redsFile = path.join(fs.mkdtempSync(path.join(tmpRoot, 'rojas-')), 'rojas.jsonl');
       const r = spawnSync(bash, [path.join(repo, 'scripts', 'tests', 'portable-suites.test.sh')].concat(conAvance ? ['--progress-fd', '3'] : []),
-        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
+        { cwd: path.join(repo, 'scripts'), env: runnerEnv(env, { only, redsFile }), encoding: 'utf8', windowsHide: true, input: '', maxBuffer: 256 * 1024 * 1024, ...(conAvance ? { stdio: ['pipe', 'pipe', 'pipe', 2] } : {}), ...tope(ms) });
       const cut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
       if (r.error && !cut) return { code: 77, message: `no pude lanzar el corredor portable: ${r.error.message}` };
       const { red, green, notMeasured, unfinished } = readRunner(r.stdout, only);
+      const salidas = wholeOutputs(redsFile);
+      for (const x of red) if (salidas.has(x.ruta)) x.salida = salidas.get(x.ruta);
       if (cut) return { code: 77, red, green, notMeasured, unfinished, message: 'pasó el tope con las suites corriendo: las corté' };
       const last = lineas(r.stdout).concat(lineas(r.stderr)).slice(-3).join(' · ');
       return { code: r.status === null ? 1 : r.status, red, green, notMeasured, message: last };
+    },
+    // El juez de la puerta sobre las suites rojas del camino corto: `{ code, lines, inherited: [{ ruta, measured_on }] }`.
+    // Arma un resumen como el del corredor de la puerta (cada roja con su entrada de suites.json y sus casos rojos) y lo
+    // juzga. Sin el juez, sin el lector de casos, sin la lista de suites o sin la salida entera de una roja, 10: no decide
+    // y lo rojo frena. Los casos salen de la salida entera: con un extracto, uno nuevo que no entró pasaría por heredado.
+    // `notMeasured` (las que el corredor no midió) va en el resumen: con alguna sin medir, el juez no perdona nada.
+    inheritedReds: (reds, { notMeasured = [] } = {}) => {
+      const noDecide = (motivo) => ({ code: 10, lines: [motivo], inherited: [] });
+      const lib = path.join(repo, 'skills', 'tycon-pipeline', 'scripts', 'lib');
+      let ir;
+      let failedCases;
+      try { ir = require(path.join(lib, 'inherited-reds.js')); } catch (e) { return noDecide(`no encontré el juez de los rojos heredados (${e.code || e.message})`); }
+      try { ({ failedCases } = require(path.join(lib, 'run-suites-json.js'))); } catch (e) { return noDecide(`no pude cargar el lector de los casos rojos (${e.code || e.message})`); }
+      if (typeof failedCases !== 'function') return noDecide('run-suites-json.js no exporta el lector de los casos rojos (failedCases)');
+      let lista;
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), 'utf8'));
+        lista = [...(j.diarias || []), ...(j.semanales || [])];
+      } catch (e) { return noDecide(`no pude leer scripts/tests/suites.json (${e.code || e.message})`); }
+      const sinSalida = reds.filter((r) => typeof r.salida !== 'string').map((r) => r.ruta);
+      if (sinSalida.length) return noDecide(`${sinSalida.join(', ')}: no tengo su salida entera, y sin ella un caso nuevo pasaría por heredado`);
+      const dir = fs.mkdtempSync(path.join(tmpRoot, 'heredados-'));
+      try {
+        const resumen = path.join(dir, 'resumen.json');
+        const fallas = reds.map((r) => {
+          const e = lista.find((x) => x && x.ruta === r.ruta);
+          return { ruta: r.ruta, casos: failedCases(r.salida), ...(e ? { entrada: { raiz: e.raiz, ruta: e.ruta } } : {}) };
+        });
+        fs.writeFileSync(resumen, JSON.stringify({ fallas, ausentes: [], unmeasured_suites: notMeasured.map((s) => ({ suite: s, reason: 'el corredor portable no la midió' })) }));
+        const res = ir.apply(repo, resumen);
+        let suites = [];
+        try { suites = (JSON.parse(fs.readFileSync(resumen, 'utf8')).inherited || {}).suites || []; } catch (_) { /* sin heredadas */ }
+        return { code: res.code, lines: res.lines || [], inherited: suites.map((s) => ({ ruta: (s.entrada && s.entrada.ruta) || s.ruta, measured_on: s.measured_on })) };
+      } catch (e) {
+        return { code: 2, lines: [`el juez de los rojos heredados falló (${e.message})`], inherited: [] };
+      } finally {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* se va con la carpeta de la corrida */ }
+      }
     },
     runBench: (hook, ms) => {
       const home = fs.mkdtempSync(path.join(tmpRoot, 'banco-'));
@@ -833,17 +911,28 @@ function realDeps(repo, env) {
       try { cases = JSON.parse(fs.readFileSync(json, 'utf8')).ran || 0; } catch (_) { /* sin reporte, lo dice su salida */ }
       return { code: r.status === null ? 1 : r.status, cases, message: lineas(r.stdout).concat(lineas(r.stderr)).slice(-TAIL).join('\n') };
     },
+    // Cada regla corre como las demás suites: con su carpeta temporal propia, sin las marcas de la sesión, y roja si deja
+    // algo que la línea de base no perdona.
     runRules: () => {
+      const base = LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')).suites;
       let ran = 0;
+      const notes = [];
       for (const s of REPO_RULES) {
         if (!fs.existsSync(path.join(repo, s))) continue;
-        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        const carpeta = LAB.carpetaDeSuite(tmpRoot, path.basename(s));
+        if (carpeta.problem) return { code: 1, failed: s, tail: carpeta.problem };
+        const suyo = LAB.entornoDeSuite(LAB.sinMarcasDeLaSesion(cleanEnv(env)), carpeta.dir);
+        const r = spawnSync(process.execPath, [...(REPO_RULES_ONLY_CASE[s] || []), s, ...((REPO_RULES_ARGS || {})[s] || [])], { cwd: repo, env: suyo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const queda = LAB.juzgarLoQueQueda(carpeta.dir, s.replace(/^(scripts|skills)\//, ''), base);
+        if (queda.noBorrada) notes.push(`no pude borrar la carpeta temporal de ${s} (${carpeta.dir}): ${queda.noBorrada}`);
+        if (r.error) return { code: 1, failed: s, notes, tail: `no pude lanzarla: ${r.error.message}` };
+        if (r.status !== 0) return { code: r.status === null ? 1 : r.status, failed: s, notes, tail: lineas(String(r.stdout || '') + String(r.stderr || '')).slice(-TAIL).join('\n') };
+        if (queda.rojo) return { code: 1, failed: s, notes, tail: LAB.detalleDeLoQueDejo(queda) };
         // un filtro que no encuentra su caso sale 0 sin correr nada
-        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
+        if (repoRuleCasesNotRun(s, String(r.stdout || '') + String(r.stderr || '')).length) return { code: 1, failed: s, notes, tail: 'salió 0 sin correr su caso: ¿se renombró?' };
         ran += 1;
       }
-      return { code: 0, ran };
+      return { code: 0, ran, notes };
     },
     laneRecord: realLaneRecord(repo, env),
     turn: turnApi,
@@ -921,5 +1010,5 @@ if (require.main === module) {
 module.exports = {
   REPO_RULES, TURN_FROM_SUITES, PRE_PUSH_MAX_EACH_MS, parseArgs, changedFiles, splitLists, selectorArgs, portablesToRun,
   touchesRunner, laneSuites, laneCovers, estimateMs, pickByBudget, runnerEnv, safeTmp, upstreamWarning, touchedHooks, benchArgs, exitCode, runAll,
-  knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice,
+  knownTimes, readRunner, laneRecord, laneRetry, LANE_RECORD_MAX_MS, isHarness, main, sameNodeFirst, harnessNodeChoice, realDeps,
 };

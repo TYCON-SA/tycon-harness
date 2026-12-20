@@ -236,7 +236,6 @@
     "skills/tycon-pipeline/scripts/tests/bash-write-and-chain.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-big-script.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
-    "skills/tycon-pipeline/scripts/tests/bash-write-false-story.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-gate-failures-logged.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-git-other-copy.test.js",
     "skills/tycon-pipeline/scripts/tests/bash-write-long-blanks.test.js",

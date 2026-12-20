@@ -38,6 +38,9 @@
  *     lanzador niega con la respuesta «deny» y 0. Si un freno así no puede quedar en esa forma (falta el lanzador, o una
  *     ruta trae un carácter que un shell leería mal), no se escribe nada y sale 1 nombrándolo. La entrada única de los
  *     frenos de consola ya contesta así y no se envuelve.
+ *     La ruta del lanzador y la del piso salen de la carpeta por la que se llamó al aplicador: una ya escrita que sólo
+ *     cambia en las mayúsculas y lleva al mismo archivo queda como estaba (en Mac y Windows la carpeta del clon se
+ *     puede escribir con otras letras, y la línea no se reescribe en cada instalación).
  *   · las dos: una ruta con `$`, acento grave o comilla doble no se escribe en un comando (lo lee un shell) y se dice.
  *
  * ── SALIDAS ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -808,6 +811,29 @@ function crlfOnDisk(p) {
 }
 function unsafeChar(p) { for (const ch of ['$', '`', '"']) if (String(p).includes(ch)) return ch; return null; }
 
+/** Dos rutas que llevan al mismo archivo del disco (el mismo dispositivo y el mismo número de archivo). */
+function sameFileOnDisk(a, b) {
+  try {
+    const x = fs.statSync(a, { bigint: true }); const y = fs.statSync(b, { bigint: true });
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; }
+}
+/**
+ * El comando `next` que el aplicador armaría para un gancho ya escrito como `cur`: si sólo cambian rutas entre comillas
+ * que se escriben igual salvo las mayúsculas y llevan al mismo archivo, queda `cur`. En un disco que no distingue
+ * mayúsculas (Mac, Windows), el aplicador llamado por la carpeta del clon escrita con otras letras arma con ellas la ruta
+ * del lanzador y la del piso de Node: la línea ya escrita anda igual y no se reescribe.
+ */
+function keepSameFilePaths(next, cur) {
+  const before = String(cur).trim();
+  if (next === before) return next;
+  const rx = /"([^"]+)"/g;
+  const a = [...next.matchAll(rx)].map((m) => m[1]); const b = [...before.matchAll(rx)].map((m) => m[1]);
+  if (a.length !== b.length || next.replace(rx, '""') !== before.replace(rx, '""')) return next;
+  const same = a.every((p, i) => p === b[i] || (p.toLowerCase() === b[i].toLowerCase() && sameFileOnDisk(p, b[i])));
+  return same ? before : next;
+}
+
 function lugarCanonico(indices, mio) {
   let antes = -1; let despues = -1;
   indices.forEach((k, j) => {
@@ -1101,7 +1127,7 @@ function applyToSettings(settings, o) {
     // un `.sh` en Windows pasa a la forma con el lanzador (o se queda en ella), con el guion como estaba escrito si existe
     if (runner === 'bash' && shViaNode) {
       const sc = scriptOf(cmd);
-      const next = `${shHead(h)} "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`;
+      const next = keepSameFilePaths(`${shHead(h)} "${sc && fs.existsSync(sc) && !deadSame(cmd, h) ? sc : absCmd}"`, cmd);
       return next === String(cmd).trim() ? null : next;
     }
     // sin el Node del arnés, un `.sh` de Windows escrito con el lanzador vuelve a `bash "<guion>"` (ver shHead)
@@ -1123,7 +1149,7 @@ function applyToSettings(settings, o) {
     // cambia la línea
     const keptL = launched && /"([^"]+)"/.exec(launched[0])[1];
     const head = launcherOf(h) && keptL && fs.existsSync(keptL) ? `bash "${keptL}" ${jsHead(h)}` : headFor(h);
-    const next = `${head} "${script}"`;
+    const next = keepSameFilePaths(`${head} "${script}"`, cmd);
     return next === String(cmd).trim() ? null : next;
   };
   const takeNarrower = (bucket, h, abs, runner) => {
