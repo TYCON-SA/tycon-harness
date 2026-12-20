@@ -57,7 +57,7 @@ const PIEZAS_DEL_TAPADOR = ['scripts/tools/command-replay.js', 'scripts/tools/co
 
 const cero = () => Object.fromEntries(CAMINOS.map((c) => [c, 0]));
 const estado = { prendida: false, dir: null, registro: null, comando: null, huella: null, lector: null, cv: null,
-  lecturas: new Map(), anotadas: new Set(), comparadas: cero(), tapar: null };
+  lecturas: new Map(), anotadas: new Set(), pares: new Map(), comparadas: cero(), tapar: null };
 
 const huellaDe = (cmd) => crypto.createHash('sha256').update(String(cmd), 'utf8').digest('hex');
 const recortar = (x) => String(x).slice(0, RECORTE);
@@ -74,12 +74,12 @@ function activar(opciones, cv) {
     return false;
   }
   Object.assign(estado, { prendida: true, dir, registro: typeof registro === 'function' ? registro : null, comando,
-    huella: huellaDe(comando), lector, cv, lecturas: new Map(), anotadas: new Set(), comparadas: cero() });
+    huella: huellaDe(comando), lector, cv, lecturas: new Map(), anotadas: new Set(), pares: new Map(), comparadas: cero() });
   return true;
 }
 
 function apagar() {
-  Object.assign(estado, { prendida: false, dir: null, registro: null, comando: null, huella: null, lector: null, cv: null, lecturas: new Map() });
+  Object.assign(estado, { prendida: false, dir: null, registro: null, comando: null, huella: null, lector: null, cv: null, lecturas: new Map(), pares: new Map() });
 }
 
 /** Si está prendida y cuántas comparaciones hizo por camino desde que se prendió. */
@@ -94,7 +94,7 @@ function envolver(rotulo, fn) {
 // Los separadores y las palabras que abren una sentencia, sobre el texto sin comillas ni subcomandos. Con su operador:
 // la sonda lo repite para quedar en la misma rama (`2>&1`, `>&` y `&>` no separan).
 // `>|` no es una tubería, ni el `|` de un patrón de `case` (`z|w)`); y `((`, `$(`, `=(`, `<(` y `>(` no abren una sentencia
-const LIMITES = /&&|\|\||(?<![<>])&(?![>&])|[;\n]|(?<!>)\|(?![^\s|;&()]*\))|(?<!\$)\{(?=\s)|(?<![$(=<>])\((?!\()|(?:^|(?<=[\s;&|(]))(?:do|then|else|elif|if|while|until|time|!)(?=\s)/g;
+const LIMITES = /&&|\|\||(?<![<>])&(?![>&])|[;\n]|(?<!>)\|(?![^\s;&()]*\))|(?<!\$)\{(?=\s)|(?<![$(=<>])\((?!\()|(?:^|(?<=[\s;&|(]))(?:do|then|else|elif|if|while|until|time|!)(?=\s)/g;
 /**
  * El texto donde se buscan los separadores: el de afuera de las comillas (`b`, del largo de `s`) sin lo que queda adentro
  * de unas comillas (tampoco sus saltos de línea) ni lo escapado con una barra invertida (`\;`, la continuación de renglón).
@@ -399,40 +399,42 @@ function yaAnotada(archivo, clave) {
 
 // Los valores que en el registro van con su nombre, del más largo al más corto: los del ambiente (pueden ser una clave
 // sin forma de secreto, como una contraseña en una variable) y los de las asignaciones del comando a una variable con
-// nombre de clave (`PASS=…; T=pre-$PASS` no deja ver la clave en el valor de `T`)
+// nombre de clave (`PASS=…; T=pre-$PASS` no deja ver la clave en el valor de `T`). Los de menos de 4 letras no: `BYPASS=1`
+// reescribiría cada `1`. Cada par: `[nombre, valor, esDeClave]`. Se arman una vez por comando y ambiente.
+const LARGO_MINIMO = 4;
 const LARGO_ENTERO = 8;
-function valoresConNombre(env, cmd, esClave) {
-  const pares = Object.entries(env || {}).filter(([k, v]) => /^[A-Za-z_]\w*$/.test(k) && typeof v === 'string' && v.length >= 4);
+function paresConNombre(env, cmd, tapar) {
+  const esClave = (nombre) => tapar(`${nombre}=x`) !== `${nombre}=x`;
+  const pares = Object.entries(env || {}).filter(([k, v]) => /^[A-Za-z_]\w*$/.test(k) && typeof v === 'string' && v.length >= LARGO_MINIMO)
+    .map(([k, v]) => [k, v, esClave(k)]);
   for (const m of String(cmd || '').matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)\+?=('[^']*'|"(?:[^"\\]|\\.)*"|(?:\\.|[^\s;&|'"()<>])+)/g)) {
     const valor = sinComillas(m[2]);
-    if (valor && !/[$`]/.test(valor) && esClave(m[1])) pares.push([m[1], valor]);
+    if (valor.length >= LARGO_MINIMO && !/[$`]/.test(valor) && esClave(m[1])) pares.push([m[1], valor, true]);
   }
   return pares.sort((a, b) => b[1].length - a[1].length);
 }
-// un valor corto se cambia sólo como palabra entera (`CI=true` no toca el `true` de una sentencia); uno largo, en
-// cualquier lugar, porque una clave puede ir pegada a otro texto
+// el valor de una clave, o uno de 8 letras o más, se cambia en cualquier lugar, porque puede ir pegado a otro texto
+// (`pre-$PASS`); uno corto que no es de clave, sólo como palabra entera (`CI=true` no toca el `true` de una sentencia)
 const escapado = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function conNombres(t, pares) {
   let x = String(t);
-  for (const [k, v] of pares) {
+  for (const [k, v, deClave] of pares) {
     if (!x.includes(v)) continue;
-    x = v.length >= LARGO_ENTERO ? x.split(v).join(`$${k}`) : x.replace(new RegExp(`(?<![\\w.-])${escapado(v)}(?![\\w.-])`, 'g'), `$${k}`);
+    x = deClave || v.length >= LARGO_ENTERO ? x.split(v).join(`$${k}`) : x.replace(new RegExp(`(?<![\\w.-])${escapado(v)}(?![\\w.-])`, 'g'), `$${k}`);
   }
   return x;
 }
 /**
  * Los tres textos de una diferencia, tapados. El tapador reconoce un valor por su forma o por el nombre que tiene al
  * lado (`PASS=…`): el valor de una variable con nombre de clave se tapa entero, y la barra invertida de una sentencia
- * no corta el valor tapado (`PASS=mi\ clave`).
+ * no corta el valor tapado (`PASS=mi\ clave`). `pares`: los de `paresConNombre`.
  */
-function taparDiferencia(d, tapar, env, cmd) {
-  const esClave = (nombre) => tapar(`${nombre}=x`) !== `${nombre}=x`;
-  const ambiente = valoresConNombre(env, cmd, esClave);
+function taparDiferencia(d, tapar, pares) {
   const tapado = tapar(`${d.variable}=x`);
   const oculto = tapado === `${d.variable}=x` ? null : tapado.slice(d.variable.length + 1);
-  const valor = (v) => (v === NO ? v : oculto !== null ? oculto : tapar(conNombres(v, ambiente)));
+  const valor = (v) => (v === NO ? v : oculto !== null ? oculto : tapar(conNombres(v, pares)));
   // un blanco escapado queda pegado al valor, como lo ve el shell
-  const sentencia = tapar(conNombres(d.sentencia, ambiente).replace(/\\\s/g, '\\_'));
+  const sentencia = tapar(conNombres(d.sentencia, pares).replace(/\\\s/g, '\\_'));
   return { sentencia: recortar(sentencia), viejo: recortar(valor(d.viejo)), nuevo: recortar(valor(d.nuevo)) };
 }
 
@@ -440,7 +442,9 @@ function taparDiferencia(d, tapar, env, cmd) {
 function anotar(d, env) {
   const archivo = path.join(estado.dir, ARCHIVO);
   if (llegoAlTope(archivo)) return;
-  const t = taparDiferencia(d, tapador(), env, estado.comando);
+  const tapar = tapador();
+  if (!estado.pares.has(env)) estado.pares.set(env, paresConNombre(env, estado.comando, tapar));
+  const t = taparDiferencia(d, tapar, estado.pares.get(env));
   const fecha = new Date().toISOString();
   const r = { fecha, camino: d.camino, variable: d.variable, sentencia: t.sentencia, viejo: t.viejo,
     nuevo: t.nuevo, forma: d.forma || null, tipo: d.tipo, clase: d.clase || null, huella: estado.huella };
@@ -557,10 +561,12 @@ function medirCorpus(corpus, { lector, cv, dir, tapar, env, home }) {
       n.enPrefijo += r.enPrefijo;
       for (const k of CAMINOS) n.comparadas[k] += r.comparadas[k];
       if (r.difs.length) n.conDiferencia++;
+      let pares = null;
       for (const d of r.difs) {
         const k = `${d.camino}/${d.tipo}/${d.clase || '-'}`;
         n.diferencias[k] = (n.diferencias[k] || 0) + 1;
-        const t = taparDiferencia(d, tapar, env || process.env, c);
+        if (!pares) pares = paresConNombre(env || process.env, c, tapar);
+        const t = taparDiferencia(d, tapar, pares);
         fs.writeSync(fd, `${JSON.stringify({ camino: d.camino, tipo: d.tipo, clase: d.clase, variable: d.variable, sentencia: t.sentencia,
           viejo: t.viejo, nuevo: t.nuevo, forma: d.forma, huella: huellaDe(c) })}\n`);
       }

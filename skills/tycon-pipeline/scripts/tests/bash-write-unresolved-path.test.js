@@ -990,6 +990,7 @@ test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15',
     'cd x && R=/a; echo "l1\nl2" > $R/y',
     'cd x && R=/a; find . -exec rm {} \\; > $R/y',
     'cd x && R=/a; case q in z|w) cp f $R/y;; esac',
+    'cd x && R=/a; case q in -h|--help|help) cp f $R/y;; esac',
     'cd x && R=/a; echo a >| $R/y',
   ]) {
     const r = con(comando, (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
@@ -1005,10 +1006,14 @@ test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15',
   assert.deepStrictEqual(r.renglones.map((x) => [x.medido, x.motivo]), [[false, 'sin-sonda']], JSON.stringify(r.renglones));
 
   // un valor armado con una clave escrita en el mismo comando tampoco llega en claro
-  const derivada = ['hun', 'ter2pw'].join('');
-  const der = con(`PASS=${derivada}; cd x && T=pre-$PASS; cp f $T/y`, (c) => CV.expandirRuta(c, '$T/y', { env: {} }));
-  assert.ok(der.renglones.length >= 1, JSON.stringify(der.renglones));
-  assert.ok(!der.texto.includes(derivada), der.texto);
+  for (const derivada of [['hun', 'ter2pw'].join(''), ['ab', 'c123'].join('')]) {
+    const der = con(`PASS=${derivada}; cd x && T=pre-$PASS; cp f $T/y`, (c) => CV.expandirRuta(c, '$T/y', { env: {} }));
+    assert.ok(der.renglones.length >= 1, JSON.stringify(der.renglones));
+    assert.ok(!der.texto.includes(derivada), der.texto);
+  }
+  // un valor de menos de 4 letras no se cambia por su nombre (`BYPASS=1` no reescribe cada `1`)
+  const corto = con('BYPASS=1; cd x && R=/a1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+  assert.ok(corto.renglones.some((x) => x.nuevo === '/a1'), JSON.stringify(corto.renglones));
 
   // un valor corto del ambiente se nombra sólo como palabra entera: `CI=true` no reescribe el `true` de la sentencia
   const antesCi = process.env.CI;
