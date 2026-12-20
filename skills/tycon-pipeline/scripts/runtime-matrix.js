@@ -452,6 +452,16 @@ function sinComentariosDe(texto) {
 }
 
 /**
+ * La base común de la copia con la punta del clon (`delClon`): lo que la copia trae de ahí viaja por git. Con una mezcla
+ * sin cerrar en la copia, la de la mezcla si es más nueva: lo que trae ya está en la copia y no lo guardó ella
+ * (open-merge-base.js). `gitDeLaCopia(args)` da la salida de git en la copia, o null si falla. null sin base común.
+ */
+function baseComunConElClon(delClon, gitDeLaCopia) {
+  const run = (a) => { const r = gitDeLaCopia(a); return { ok: r != null, out: r == null ? '' : r.trim() }; };
+  return require(path.join(__dirname, 'lib', 'open-merge-base.js')).mergeBaseWithOpenMerge(delClon, run).sha || null;
+}
+
+/**
  * El código que cargan las pruebas de la historia, un nivel: por cada prueba de `codeFiles` que nombra
  * `@story-<sid>`, las cargas relativas literales (`require`, `require.resolve`, `import … from`, `import '…'`,
  * `export … from` e `import()`) que caen en un archivo que no está en la lista, con los criterios que esa prueba nombra
@@ -2074,7 +2084,7 @@ function compute(opts) {
   const enLaBaseComun = (rel, linea) => {
     if (baseComun === undefined) {
       const delClon = companionLib.real(repoRoot) === companionLib.real(copiaPropia) ? null : gitDeLaCopia(['-C', repoRoot, 'rev-parse', 'HEAD']);
-      baseComun = delClon ? (gitDeLaCopia(['merge-base', 'HEAD', delClon.trim()]) || '').trim() || null : null;
+      baseComun = delClon ? baseComunConElClon(delClon.trim(), gitDeLaCopia) : null;
     }
     // una lectura por archivo: cada humo guardado en la copia pregunta por el mismo registro
     if (!enLaBase.has(rel)) enLaBase.set(rel, baseComun ? gitDeLaCopia(['show', `${baseComun}:./${rel.split(path.sep).join('/')}`]) : null);
@@ -3513,7 +3523,7 @@ function sinLoQueTrajoMain(repo, changed) {
 // `acEsDeAccion` se exporta para poder testear la heurística de DODRT-C8 como función PURA
 // (mismo criterio que lib/atdd-order.js): sus falsos positivos se miden con texto de ACs
 // reales, no armando un workspace entero.
-module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado };
+module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado, baseComunConElClon };
 
 if (require.main === module) {
   main();

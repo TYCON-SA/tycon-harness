@@ -977,6 +977,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1847 (historia 10.36): con una mezcla de main abierta (MERGE_HEAD), las partes que comparan contra la carpeta toman el punto en común de la mezcla: la función común y ocho partes (cobertura, base re-anclada, rojos heredados, árbol privado, señales, modo de trabajo, matriz, cambios sin declarar). Repos de juguete con casa vacía, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/open-merge-base.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
