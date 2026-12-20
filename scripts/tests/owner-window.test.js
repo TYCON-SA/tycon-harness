@@ -4179,6 +4179,30 @@ test('ListaDeFondo_ChequeoAntesDelCuadroSinRespuesta_NoSeAnota (T-1829)', (t) =>
   }
 });
 
+// T-1832: la familia. De fondo, las demás firmas con chequeo del guion (salvo guardar) se comprueban antes de anotarse:
+// lo que el guion negaría no deja renglón. Guardar sigue como hoy (T14).
+// 🔴 Falla con: el renglón anotado de fondo para un pedido que el guion niega.
+test('ListaDeFondo_PedidoQueElGuionNegaria_NoSeAnota (T-1832)', (t) => {
+  for (const [firma, cmd] of GUIONES.filter((g) => ow.CON_PRECHEQUEO.has(g[0]) && g[0] !== 'save')) {
+    const casa = casaDeLista(t);
+    let visto = null;
+    const r = pedirConLista(casa, cmd, { comprobar: (o) => { visto = o; return { niega: '🛑 falta un requisito del guion' }; } });
+    assert.strictEqual(r.decision, 'deny', `${cmd}: ${r.texto}`);
+    assert.strictEqual(renglones(casa).length, 0, `${firma}: sin renglón en la lista (${r.texto})`);
+    assert.doesNotMatch(r.texto, AVISAN, `${firma}: no manda a esperar el aviso de la coordinadora`);
+    // el cambio de control con huellas fuera de la punta se niega antes, sin consultar al guion (T-976)
+    if (visto) {
+      assert.strictEqual(visto.firma, firma, cmd);
+      assert.match(r.texto, /falta un requisito del guion/, `${firma}: dice lo que contestó el guion`);
+    }
+  }
+  // sin respuesta del chequeo, la que no se comprueba antes del cuadro se anota como hoy
+  const casa = casaDeLista(t);
+  const r = pedirConLista(casa, MANUAL_T, { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.match(r.texto, AVISAN, r.texto);
+  assert.strictEqual(renglones(casa).length, 1);
+});
+
 test('ListaDeFondo_VueltaExtraSinRespuestaDelChequeo_NoSeAnota (T-1829)', (t) => {
   const casa = casaDeLista(t);
   const r = pedirConLista(casa, EXTRA[1], { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
@@ -4187,6 +4211,27 @@ test('ListaDeFondo_VueltaExtraSinRespuestaDelChequeo_NoSeAnota (T-1829)', (t) =>
   assert.doesNotMatch(r.texto, AVISAN);
   assert.match(r.texto, /no terminó en 12 s/, 'dice por qué no se anotó');
   assert.match(r.texto, /mismo comando/, 'dice cómo seguir');
+  // de fondo sin coordinadora: tampoco, y el texto no nombra una coordinadora que no hay
+  const sola = casaDeLista(t, { coord: null });
+  const rs = pedirConLista(sola, EXTRA[1], { comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(rs.decision, 'deny', rs.texto);
+  assert.strictEqual(renglones(sola).length, 0, rs.texto);
+  assert.match(rs.texto, /No anoté el pedido en la lista ni te doy el cuadro/);
+  assert.doesNotMatch(rs.texto, /coordinadora/);
+  // una pestaña que pregunta, de una sesión que abrió la coordinadora (su firma va a ella): tampoco
+  const abierta = casaDeLista(t);
+  fs.writeFileSync(path.join(abierta, '.claude', 'sessions', 'ses-a.json'), JSON.stringify({ pid: process.pid, sessionId: 'ses-a', name: 'ses-a', status: 'idle', cwd: '/r', kind: 'bg', startedAt: 1796000003000 }));
+  fs.mkdirSync(path.dirname(require('../tools/coordination.js').launchedFile(abierta)), { recursive: true });
+  fs.writeFileSync(require('../tools/coordination.js').launchedFile(abierta), JSON.stringify([{ name: 'ses-a', cwd: '/r', at: 1796000000000, por: 'ses-coord' }]));
+  const ra = pedirConLista(abierta, EXTRA[1], { arbol: [...arbolDelFreno(), COORD_VIVA], evento: { permission_mode: 'default' }, comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(ra.decision, 'deny', ra.texto);
+  assert.match(ra.texto, /no terminó en 12 s/);
+  assert.strictEqual(renglones(abierta).length, 0, ra.texto);
+  // la pestaña sin permisos, con la persona delante y sin coordinadora: el renglón de siempre
+  const delante = casaDeLista(t, { coord: null });
+  const rd = pedirConLista(delante, EXTRA[1], { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' }, comprobar: () => ({ sinRespuesta: 'el chequeo del guion no terminó en 12 s' }) });
+  assert.strictEqual(rd.decision, 'deny', rd.texto);
+  assert.strictEqual(renglones(delante).length, 1, rd.texto);
   // con el chequeo en regla, el renglón de siempre
   const bien = casaDeLista(t);
   const ok = pedirConLista(bien, EXTRA[1], { comprobar: () => ({ ok: true }) });
