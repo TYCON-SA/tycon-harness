@@ -1757,8 +1757,10 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, coordinadora =
       const selloDe = (s) => cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `);
       const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, selloDe(s), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);
       if (volvio) { no(volvio.c.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${volvio.s} después del click`); continue; }
-      // la pestaña de la coordinadora muestra los cuadros de una sesión de fondo con el sello de esa sesión
-      const enLaCoordinadora = coordinadora && coordinadora !== sesion && SESION.test(String(coordinadora))
+      // la pestaña de la coordinadora muestra los cuadros de una sesión de fondo con el sello de esa sesión; una que no se
+      // puede leer niega, no se saltea
+      if (coordinadora && !SESION.test(String(coordinadora))) { no(`la coordinadora «${String(coordinadora).slice(0, 40)}» no es un id de sesión, y sin leer su pestaña no sé si el dueño ya vio el cuadro`); continue; }
+      const enLaCoordinadora = coordinadora && coordinadora !== sesion
         ? despues.map((s) => cuadroDespues(casa, coordinadora, selloDe(s), a.ts, a.tool_use_id)).find((c) => c.motivo || c.volvio) : null;
       if (enLaCoordinadora) { no(enLaCoordinadora.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${coordinadora} después del click`); continue; }
       // la vieja puede estar en dos carpetas de proyecto: vale la conversación que trae la respuesta del click

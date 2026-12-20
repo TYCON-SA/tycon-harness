@@ -2573,6 +2573,9 @@ test('ClickHeredado_LoQueEncontroElPase_DosCarpetasYPestañaDeLaCoordinadora @st
   const deS1 = heredado(t);
   transcripcion(deS1.casa, S5, [cuadro('toolu_coord', deS1.c1.pregunta, hace(4))]);
   assert.match(deS1.busca({ coordinadora: S5 }).motivo, /vio este cuadro otra vez en la sesión 55555555/);
+  // una coordinadora que no es un id de sesión no se puede leer: niega, no la saltea
+  const rara = heredado(t);
+  assert.match(String(rara.busca({ coordinadora: '../fuera' }).motivo), /la coordinadora .* no es un id de sesión/);
   // con la coordinadora sin ese cuadro, hereda igual
   const limpia = heredado(t);
   transcripcion(limpia.casa, S5, [agente('otra cosa', hace(3))]);
