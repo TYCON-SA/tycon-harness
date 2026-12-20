@@ -280,6 +280,8 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, lo sin seguir que su
     ['git add --al && git commit -m x', e.privada],
     ['git stage -A && git commit -m x', e.privada],
     [`git -C ${enlace} add src/nuevo.js && git -C ${enlace} commit -m x`, e.publica],
+    // otro programa en el mismo comando (un guion, xargs, un alias) puede subirlo: cuenta
+    ['node -e 1 && git commit -m x', e.privada],
   ];
   for (const [command, cwd] of casos) {
     const g = e.decidir(command, cwd);
