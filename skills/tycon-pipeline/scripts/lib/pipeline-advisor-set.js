@@ -8,7 +8,7 @@
  */
 const { estadoPipeline, MODELOS, codeFiles, companionLib, deriveStoryId, fs, logGate, matchGlob, os, packsLib, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, stackConfig, stateDirOf } = require('./pipeline-shared.js');
 const { normalizeFindingRecord } = require('./pipeline-findings.js');
-const { isInside, slashPath } = require('./path-resolver.js');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 function lanzadorCodex(args) {
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`);
   // sin --story en la llamada, el comando tampoco lo lleva: reviewers-run toma la story del marcador
@@ -73,7 +73,11 @@ function readAddedContents(repo, files, exts) {
     // Un archivo del repo hermano (fuera de `--repo`) se mira con el git de SU repo. Sin esto quedaría
     // `../Front/…`, no aparecería en el diff de `--repo` y se leería el archivo entero: un `try` viejo del hermano
     // dispararía al cazador de fallos silenciosos como si fuera nuevo.
-    if (!isInside(abs, repo)) {
+    // adentro, el tramo relativo sale de la misma regla que decide (mayúsculas y forma de la ruta incluidas): el de
+    // `path.relative` daría `../…` para la misma carpeta escrita de otra forma
+    const adentro = relativeInside(repo, abs);
+    if (adentro !== null) rel = adentro;
+    else {
       const o = companionLib.ownerOf(f, repo);
       if (o.root) { raiz = o.root; rel = o.rel; }
     }

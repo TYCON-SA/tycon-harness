@@ -96,7 +96,8 @@ function esDelRepo(p, repoPath) {
     const crudo = nativePath(String(x));
     try { return require('fs').realpathSync(crudo); }
     catch { /* no existe o no se puede resolver → seguimos con resolve */ }
-    return path.resolve(crudo);
+    // una relativa con la carpeta del proceso borrada no se resuelve: se compara el texto tal cual
+    try { return path.resolve(crudo); } catch { return crudo; }
   };
   return isInside(norm(p), norm(repoPath));
 }

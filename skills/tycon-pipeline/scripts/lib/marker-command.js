@@ -468,6 +468,8 @@ function rutaQueVeNode(destino, ctx) {
   const fs = require('fs');
   const win = require('path').win32;
   const { nativePath } = require('./path-resolver.js');
+  // sólo `/c/…` (o ya `C:\…`): `/cygdrive/c/…` el bash de Git lo ubica adentro de su instalación, no en la unidad
+  if (!/^(?:\/[A-Za-z](?:\/|$)|[A-Za-z]:[\\/])/.test(String(destino))) return null;
   const ruta = nativePath(destino, 'win32');
   if (!/^[A-Za-z]:\\./.test(ruta)) return null;
   try { if (!fs.statSync(win.dirname(ruta)).isDirectory()) return null; } catch (_) { return null; }
