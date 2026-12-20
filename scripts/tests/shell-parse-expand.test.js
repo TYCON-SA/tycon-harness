@@ -666,9 +666,29 @@ test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac
     ['{ R=/a; } && true & cp f $R/y', null, [['/a/y']], [[null]]],
     ['R=/a && { true; } & cp f $R/y', null, [['/a/y']], [[null]]],
     ['{ R=/a; } >& l & cp f $R/y', null, [['/a/y']], [[null]]],
+    // lo que el partidor junta con la apertura o el cierre de un grupo, y la lista con un subshell, un `if` o un lazo
+    ['R=/a && ( true ) & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a && true | cat & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['{ R=/a; } && true |& cat & cp f $R/y', null, [['/a/y']], [[null]]],
+    // un `eval` que puede no correr o corre aparte: lo de adentro también
+    ['cd x && eval "R=/a"; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['echo x | eval "R=/a"; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['( eval "R=/a" ); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['a || R[0]=/a; cp f ${R[0]}/y', null, [['/a/y']], [[null]]],
+    ['R=/a & { true; }; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a & ( true ); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['{ R=/a & }; cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a && if x; then y; fi & cp f $R/y', null, [['/a/y']], [[null]]],
+    ['R=/a && while x; do y; done & cp f $R/y', null, [['/a/y']], [[null]]],
+    // las redirecciones del cierre de un grupo de adentro, seguidas de una tubería
+    ['{ { R=/a; } > l | cat; }; cp f $R/y', null, [['/a/y']], [[null]]],
+    // el elemento de un arreglo que puede no correr
+    ['cd x && R[0]=/a; cp f ${R[0]}/y', null, [['/a/y']], [[null]]],
+    ['if c; then R[0]=/a; fi; cp f ${R[0]}/y', null, [['/a/y']], [[null]]],
     // lo asignado en otro shell (una sustitución) no le llega al de afuera
     ['echo $(R=/a); cp f $R/y', null, [['/a/y']], [[null]]],
     ['V=$(R=/a; echo $R); cp f $R/y', null, [['/a/y']], [[null]]],
+    ['echo $(echo $(R=/a)); cp f $R/y', null, [['/a/y']], [[null]]],
   ];
   for (const [cmd, env, hoy, antes] of puedeNoCorrer) {
     const r = lecturaDe(cmd, env);
@@ -679,7 +699,9 @@ test('LeerComando_AsignacionQuePuedeNoCorrer_ValeLoDeAntesONoSe @story-10.32 @ac
   }
   // las formas simples no llevan segunda lectura: la asignación corre seguro, en el mismo shell
   for (const cmd of ['R=/a; cp f $R/y', 'export R=/a; cp f $R/y', 'R=/a && cp f $R/y', 'cp f /a/y', 'R=/b; R=/a; cp f $R/y',
-    'R[0]=/a; cp f ${R[0]}/y', 'R=/a && true; cp f $R/y']) {
+    'R[0]=/a; cp f ${R[0]}/y', 'R=/a && true; cp f $R/y', 'eval "R=/a"; cp f $R/y',
+    // `source` corre en el mismo shell: lo que asigna le llega al de afuera
+    "source /dev/stdin <<'E'\nR=/a\nE\ncp f $R/y", ". /dev/stdin <<'E'\nR=/a\nE\ncp f $R/y"]) {
     const r = lecturaDe(cmd);
     assert.strictEqual(r.priorReading, null, `sin segunda lectura: ${cmd}`);
     assert.deepStrictEqual(destinosDeCp(r), [['/a/y']], cmd);

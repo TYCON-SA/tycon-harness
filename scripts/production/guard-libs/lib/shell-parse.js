@@ -618,6 +618,8 @@ const MODIFICADOR_Y = /:(?:gs|[aAcehlpqQrstux&])/y;
  * saca con `substitutions()` y se juzga aparte.
  * @returns {{texto:string, sep:string}[]}
  */
+// por segmento con grupos: todos los separadores que el partidor juntó en su `sep` (`lex`), en orden
+const SEPARATORS_SEEN = new WeakMap();
 function lex(texto, opciones) {
   const keep = !!(opciones && opciones.keepSubst);
   // `conGrupos`: cada segmento lleva `grupos`, los subshells y grupos abiertos donde está, de afuera hacia adentro:
@@ -777,6 +779,9 @@ function lex(texto, opciones) {
     if (t) limpio.push(seg.grupos ? { texto: t, sep: seg.sep, grupos: seg.grupos } : { texto: t, sep: seg.sep });
     else if (limpio.length && seg.sep) {
       const previo = limpio[limpio.length - 1];
+      // con grupos, los separadores que se juntan en uno quedan anotados aparte (`R=/a & { …`: el `&` lo pisa la
+      // apertura del grupo, y quien pregunta si algo corre aparte lo necesita)
+      if (previo.grupos) SEPARATORS_SEEN.set(previo, [...(SEPARATORS_SEEN.get(previo) || [previo.sep]), seg.sep]);
       const tuberia = previo.sep === '|' && (seg.sep === ';' || seg.sep === '(' || seg.sep === ')');
       if (!tuberia && !(seg.sep === ';' && ['&&', '||', '&'].includes(previo.sep))) previo.sep = seg.sep;
     }
@@ -1948,6 +1953,7 @@ function applyAssignments(ctx, parsed, opts) {
     if (!tiene) ctx.mayNotRun = true;
     const delAmbiente = mapa === ctx.vars && ctx.env && Object.prototype.hasOwnProperty.call(ctx.env, nombre);
     const prev = tiene ? [].concat(mapa[nombre]) : ctx.keepPrior ? [delAmbiente ? escLit(ctx.env[nombre]) : DESCONOCIDO] : [];
+    noteOuter(ctx, mapa, nombre);
     mapa[nombre] = [...new Set([...prev, ...valores])];
   };
   // la profundidad de ramas (`if`, `case`, `for`, `while`…) se lleva en ctx: adentro, siempre la unión
@@ -1965,6 +1971,7 @@ function applyAssignments(ctx, parsed, opts) {
       ctx.mayNotRun = true;
       if (ctx.keepPrior) { sumar(mapa, nombre, valores); return; }
     }
+    noteOuter(ctx, mapa, nombre);
     mapa[nombre] = [...new Set(valores)]; ctx.replaced.add(nombre);
   };
   const setterFor = (a) => (replaces && (!parsed.words.length || a.builtin) ? reemplazar : sumar);
@@ -1980,11 +1987,11 @@ function applyAssignments(ctx, parsed, opts) {
       continue;
     }
     const valores = patrones(expandWord(a.raw, ctx, { assignment: true }));
-    // un elemento (`J[0]=x`) siempre suma a los otros del arreglo, como hasta ahora; sólo pide la segunda lectura si
-    // corre aparte
+    // un elemento (`J[0]=x`) siempre suma a los otros del arreglo, como hasta ahora; pide la segunda lectura si puede no
+    // correr o corre aparte, como una variable
     if (a.element) {
-      if (opts && opts.apart) sumar(ctx.arrays, a.name, valores);
-      else ctx.arrays[a.name] = [...new Set([...[].concat(ctx.arrays[a.name] || []), ...valores])];
+      if (assign !== reemplazar || (opts && opts.apart)) sumar(ctx.arrays, a.name, valores);
+      else { noteOuter(ctx, ctx.arrays, a.name); ctx.arrays[a.name] = [...new Set([...[].concat(ctx.arrays[a.name] || []), ...valores])]; }
       continue;
     }
     if (a.op === '+=') {
@@ -2006,59 +2013,48 @@ function applyAssignments(ctx, parsed, opts) {
       if (/^[A-Za-z_]\w*$/.test(w[k])) sumar(ctx.vars, w[k], [DESCONOCIDO]);
     }
   }
-  if (w[0] === 'unset') for (const x of w.slice(1)) { delete ctx.vars[x]; delete ctx.arrays[x]; }
+  if (w[0] === 'unset') {
+    for (const x of w.slice(1)) { noteOuter(ctx, ctx.vars, x); noteOuter(ctx, ctx.arrays, x); delete ctx.vars[x]; delete ctx.arrays[x]; }
+  }
   return ctx;
 }
 
 const APART = ['|', '|&', '&'];
-// los separadores que siguen una misma lista `a && b || c`: la lista entera corre aparte si termina en `&`. `)` es el
-// cierre o la apertura de un grupo, que no dice qué separador había: cuenta como que sigue
-const LIST_GOES_ON = ['&&', '||', ')'];
 /**
  * Por segmento (`segmentos(…, { conGrupos: true })`): ¿corre en otro shell, o adentro de un grupo que puede no correr?
- * Corre aparte el seguido de `|`, `|&` o `&`, toda la lista `a && b` que termina en `&` (`J=/a && true &`), y todo lo de
- * adentro de `( … )`. Un `{ … }` puede no correr si no es lo primero (no se distingue `; {` de `&& {`: los dos cuentan) o
- * si termina en `|` o `&`, también con una redirección en el medio (`{ R=/a; } > l &`) o detrás de su lista. Lo que
- * recibe una tubería (`cat x | { R=/a; }`) no se ve acá: lo lleva `leerSegmentos`. Los grupos de cada segmento se miran
- * en conjuntos y el fin de cada lista se calcula una vez, de atrás hacia adelante: el costo no crece con la hondura.
+ * Corre aparte:
+ * - el seguido de `|`, `|&` o `&`, también cuando el partidor juntó ese separador con la apertura o el cierre de un
+ *   grupo (`R=/a & { …`);
+ * - todo lo que está antes de un `&`: puede ser parte de la lista que se manda al fondo (`R=/a && ( true ) &`,
+ *   `R=/a && if x; then y; fi &`). Puede contar de más (`R=/a; x &`), y eso sólo pide la segunda lectura;
+ * - todo lo de adentro de `( … )`, y de un `{ … }` que no es lo primero (no se distingue `; {` de `&& {`: los dos cuentan)
+ *   o que termina en `|` o `&`, también con redirecciones en el medio (`{ R=/a; } > l |`).
+ * Lo que recibe una tubería (`cat x | { R=/a; }`) no se ve acá: lo lleva `leerSegmentos`. Cada segmento se mira una
+ * vez, más las redirecciones que siguen al cierre de un grupo.
  */
 function segmentsApart(segs) {
   const ids = segs.map((s) => new Set((s.grupos || []).map((g) => g.id)));
-  const lastOf = new Map();
-  segs.forEach((s, k) => { for (const id of ids[k]) lastOf.set(id, k); });
-  // detrás del cierre de un grupo, el partidor deja aparte sus redirecciones (`} > l &`): el separador es el de ellas
+  const seen = (k) => SEPARATORS_SEEN.get(segs[k]) || [segs[k].sep];
+  const apartSep = (k) => seen(k).some((s) => APART.includes(s));
+  // detrás del cierre de un grupo, el partidor deja aparte sus redirecciones (`} > l |`): un segmento de afuera (con
+  // menos grupos) hecho sólo de redirecciones. El separador que cuenta es el de la última
+  const outer = (j) => ids[j + 1].size < ids[j].size && [...ids[j + 1]].every((id) => ids[j].has(id));
   const skipRedirections = (k) => {
     let j = k;
-    while (segs[j].sep === ')' && segs[j + 1] && !ids[j + 1].size && String(segs[j + 1].texto).trim() && soloRedirecciones(segs[j + 1].texto)) j++;
+    while (segs[j].sep === ')' && segs[j + 1] && outer(j) && String(segs[j + 1].texto).trim() && soloRedirecciones(segs[j + 1].texto)) j++;
     return j;
   };
-  const sameIds = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
-  // el separador que cierra la lista del segmento k: salta los grupos que se abren adentro y sigue hacia afuera
-  const ends = new Array(segs.length);
-  const endOfList = (k) => {
-    let base = ids[k];
-    for (let j = k; ;) {
-      const inner = [...ids[j]].filter((id) => !base.has(id));
-      if (inner.length) j = Math.max(...inner.map((id) => lastOf.get(id)));
-      const e = skipRedirections(j);
-      const s = segs[e].sep;
-      if (!segs[e + 1] || !LIST_GOES_ON.includes(s)) return s;
-      j = e + 1;
-      base = new Set([...base].filter((id) => ids[j].has(id)));
-      if (ends[j] !== undefined && sameIds(base, ids[j])) return ends[j];
-    }
-  };
-  for (let k = segs.length - 1; k >= 0; k--) ends[k] = endOfList(k);
+  let lastBackground = -1;
+  segs.forEach((s, k) => { if (seen(k).includes('&')) lastBackground = k; });
   const unsure = new Set();
   segs.forEach((seg, k) => {
     for (const g of seg.grupos || []) {
       const opens = !k || !ids[k - 1].has(g.id);
       const closes = !segs[k + 1] || !ids[k + 1].has(g.id);
-      if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';')
-        || (closes && (APART.includes(segs[skipRedirections(k)].sep) || ends[k] === '&'))) unsure.add(g.id);
+      if (g.k === 'sub' || (opens && k && segs[k - 1].sep !== ';') || (closes && apartSep(skipRedirections(k)))) unsure.add(g.id);
     }
   });
-  return segs.map((seg, k) => APART.includes(seg.sep) || ends[k] === '&' || [...ids[k]].some((id) => unsure.has(id)));
+  return segs.map((seg, k) => apartSep(k) || k < lastBackground || [...ids[k]].some((id) => unsure.has(id)));
 }
 
 /** Las variables y arreglos que define todo el texto, en orden (segmento por segmento). */
@@ -3791,7 +3787,19 @@ function finDelCompuesto(texto, j, f, cierre) {
  * que sigue en la tubería), si corrió como comandos lo que le llegó por la entrada, y los cuerpos de heredoc que pasó
  * por la tubería (son texto salvo que la etapa que sigue los corra).
  */
-function leerSegmento(seg, { aparte, via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos, recibe }) {
+/**
+ * Si el comando puede no correr o corre aparte (detrás de `&&`, `||`, `|`, `&`, en un grupo dudoso), lo que corre
+ * adentro de él (`cd x && eval 'R=/a'`) también: mientras se lee, sus asignaciones cuentan como aparte. Las del
+ * comando mismo se deciden con su `aparte` y su `previo`, como siempre.
+ */
+function leerSegmento(seg, o) {
+  const dudoso = !!o.aparte || (o.previo !== '' && o.previo !== ';' && o.previo !== undefined);
+  if (!dudoso) return leerUnSegmento(seg, o);
+  o.est.enTuberia = (o.est.enTuberia || 0) + 1;
+  try { return leerUnSegmento(seg, o); } finally { o.est.enTuberia -= 1; }
+}
+
+function leerUnSegmento(seg, { aparte, via, hondo, est, cuerpos, entrada, previo, hayGrupo, porTuberia, leidas, impresos, recibe }) {
   const nada = { imprime: null, corrioLaEntrada: false, pendientes: [] };
   // `function f { …; }` (sin paréntesis): el partidor no abre el grupo, y su cuerpo queda pegado al nombre. Se lee lo
   // que sigue a la llave como comandos (puede correr después, si alguien llama a la función)
@@ -3951,37 +3959,50 @@ function sustitucionesQueCorren(raw, hondo = 0) {
 /** Lo que corre en otro shell (`bash -c`, una sustitución, `ssh`…) no le cambia la carpeta al resto del comando. */
 const adentroDe = (est) => (est.adentro ? { adentro: true } : {});
 
-function enOtroShell(est, fn, carpeta) {
+function enOtroShell(est, fn, carpeta, opciones) {
   const antes = est.carpeta;
   const siSale = est.carpetaSiSale;
   if (carpeta !== undefined) { est.carpeta = carpeta; est.carpetaSiSale = carpeta; }
-  const ctx = est.ctx;
-  const outer = ctx ? { vars: { ...(ctx.vars || {}) }, arrays: { ...(ctx.arrays || {}) } } : null;
+  const ctx = opciones && opciones.sameShell ? null : est.ctx;
+  if (ctx) (ctx.otherShells = ctx.otherShells || []).push(new Map());
   try { return fn(); } finally {
     est.carpeta = antes; est.carpetaSiSale = siSale;
-    if (outer) keepOuterValues(ctx, outer);
+    if (ctx) keepOuterValues(ctx, ctx.otherShells.pop());
   }
+}
+
+/**
+ * Adentro de otro shell (`enOtroShell`), antes de tocar una variable o un arreglo: anota lo que valía, una vez por nombre.
+ * Afuera de otro shell no hace nada.
+ */
+function noteOuter(ctx, mapa, nombre) {
+  const frames = ctx.otherShells;
+  if (!frames || !frames.length) return;
+  const which = mapa === ctx.arrays ? 'arrays' : 'vars';
+  const key = `${which} ${nombre}`;
+  const top = frames[frames.length - 1];
+  if (!top.has(key)) top.set(key, { which, nombre, had: Object.prototype.hasOwnProperty.call(mapa, nombre), value: mapa[nombre] });
 }
 
 /**
  * Lo que se asigna en otro shell (`$(J=/a)`, `bash -c 'J=/a'`) no le llega al de afuera. La lectura de siempre lo deja
  * como hasta ahora; si cambió algo, pide la segunda lectura, y en ella cada variable que cambió vale lo de antes junto
- * con lo nuevo: lo de antes en el comando o, si no tenía, lo del ambiente o «no sé».
+ * con lo nuevo: lo de antes en el comando o, si no tenía, lo del ambiente o «no sé». Mira sólo lo que `noteOuter` anotó,
+ * y le pasa lo anotado al shell de afuera si también es otro.
  */
-function keepOuterValues(ctx, outer) {
-  for (const which of ['vars', 'arrays']) {
-    const now = ctx[which] || {};
-    const before = outer[which];
-    const names = new Set([...Object.keys(now), ...Object.keys(before)]);
-    for (const n of names) {
-      if (JSON.stringify(now[n]) === JSON.stringify(before[n])) continue;
-      ctx.mayNotRun = true;
-      if (!ctx.keepPrior) continue;
-      const fromEnv = which === 'vars' && ctx.env && Object.prototype.hasOwnProperty.call(ctx.env, n);
-      const prev = Object.prototype.hasOwnProperty.call(before, n) ? [].concat(before[n]) : [fromEnv ? escLit(ctx.env[n]) : DESCONOCIDO];
-      now[n] = [...new Set([...prev, ...[].concat(now[n] || [])])];
-      ctx[which] = now;
-    }
+function keepOuterValues(ctx, frame) {
+  const frames = ctx.otherShells || [];
+  const outerFrame = frames.length ? frames[frames.length - 1] : null;
+  for (const [key, e] of frame) {
+    if (outerFrame && !outerFrame.has(key)) outerFrame.set(key, e);
+    const mapa = ctx[e.which] || {};
+    if (Object.prototype.hasOwnProperty.call(mapa, e.nombre) === e.had && mapa[e.nombre] === e.value) continue;
+    ctx.mayNotRun = true;
+    if (!ctx.keepPrior) continue;
+    const fromEnv = e.which === 'vars' && ctx.env && Object.prototype.hasOwnProperty.call(ctx.env, e.nombre);
+    const prev = e.had ? [].concat(e.value) : [fromEnv ? escLit(ctx.env[e.nombre]) : DESCONOCIDO];
+    mapa[e.nombre] = [...new Set([...prev, ...[].concat(mapa[e.nombre] || [])])];
+    ctx[e.which] = mapa;
   }
 }
 
@@ -4140,9 +4161,10 @@ function clasificar(palabras00, crudas0, ctx) {
     if (forma) anotarForma(est, forma, crudas.map((c) => (c ? c.raw : '')).join(' '));
   };
   // un texto que corre otro shell; `eval` corre en el mismo (su `cd` vale para lo que sigue)
+  // (`source` también corre en el mismo shell: sus asignaciones le llegan al de afuera, aunque su carpeta se lea aparte)
   const sigue = (texto, como, carpeta) => {
     if (como === 'eval') leerTexto(texto, como, hondo + 1, est);
-    else enOtroShell(est, () => leerTexto(texto, como, hondo + 1, est), carpeta);
+    else enOtroShell(est, () => leerTexto(texto, como, hondo + 1, est), carpeta, { sameShell: como === 'source' || prog === 'source' || prog === '.' });
   };
   // lo que corre quien recibe una sustitución que lee archivos o un heredoc (`eval "$(cat x)"`, `bash -c "$(cat <<E …)"`)
   const correrLoQueLee = (archivos, como) => {
