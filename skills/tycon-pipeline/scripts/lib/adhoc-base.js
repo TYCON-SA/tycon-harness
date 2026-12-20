@@ -41,6 +41,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 // las preguntas de ruta, repo y copia (la misma ruta, adentro de una raíz, la carpeta con `.git` más cercana)
 const R = require('./path-resolver.js');
+const { slashPath, nativeRecord } = require('./path-resolver.js');
 
 const RAMA = 'main';
 const RAMA_DE_TRABAJO = 'dev';
@@ -177,7 +178,7 @@ function formaDeLaRemota(url) {
   const scp = /^(?:[^@/]+@)?([^/:]+):(?!\/)(.*)$/.exec(u);
   if (conEsquema) [servidor, ruta] = [conEsquema[1], conEsquema[2]];
   else if (scp && !/^[A-Za-z]$/.test(scp[1])) [servidor, ruta] = [scp[1], scp[2]];
-  if (servidor === null) return u.replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '');
+  if (servidor === null) return slashPath(u).replace(/\/+$/, '').replace(/\.git$/i, '');
   servidor = servidor.toLowerCase();
   ruta = ruta.replace(/\/+$/, '').replace(/\.git$/i, '');
   const vs = /^([^.]+)\.visualstudio\.com$/.exec(servidor);
@@ -300,13 +301,16 @@ function anotadasDe(adhoc, { sinMarca = false } = {}) {
  * entre llamadas (ver `ubicar`).
  */
 function reposYHuerfanas(adhoc, avisos = [], { ubicados } = {}) {
-  const repos = new Set(Object.keys((adhoc && adhoc.bases) || {}));
-  const huerfanas = [];
+  // con lista, los repos del carril son los de la lista: una edición en otro repo (la otra copia del mismo trabajo) se
+  // anota, pero ese repo no es del carril (@story-10.34)
+  const deLaLista = reposDeLaLista(adhoc, { ubicados });
+  const repos = new Set(deLaLista ? deLaLista.repos : Object.keys((adhoc && adhoc.bases) || {}));
+  const huerfanas = deLaLista ? [...deLaLista.huerfanas] : [];
   for (const f of [...((adhoc && adhoc.rutas) || []), ...((adhoc && adhoc.files) || [])]) {
     if (typeof f !== 'string') continue;
     const u = ubicar(f, ubicados);
     if (u.falla) { huerfanas.push(String(f)); continue; }
-    if (!u.raiz || repos.has(u.raiz)) continue;
+    if (!u.raiz || repos.has(u.raiz) || deLaLista) continue;
     if (fs.existsSync(f)) { repos.add(u.raiz); continue; }
     const rel = relDe(u.raiz, rutaResuelta(f));
     if (rel && repoConoce(u.raiz, rel, avisos)) repos.add(u.raiz);
@@ -314,6 +318,38 @@ function reposYHuerfanas(adhoc, avisos = [], { ubicados } = {}) {
   return { repos: [...repos], huerfanas };
 }
 function reposDelCarril(adhoc, opts = {}) { return reposYHuerfanas(adhoc, [], opts).repos; }
+
+/**
+ * Los repos de la lista del carril (`allowedFiles`): `{ repos, huerfanas }`, cada repo escrito como la clave
+ * de `bases` si es el mismo, así la medida encuentra su base. Un carril sin lista (el formato viejo) da null, y uno cuya
+ * lista no cae en ningún repo (un arreglo en la carpeta personal) también: los dos cuentan sus repos como antes, por las
+ * bases y las rutas anotadas. Una entrada cuyo repo no se ubica (git que no contesta) es una huérfana.
+ */
+function reposDeLaLista(adhoc, { ubicados } = {}) {
+  if (!adhoc || !Array.isArray(adhoc.allowedFiles)) return null;
+  const claves = Object.keys(adhoc.bases || {});
+  const repos = [];
+  const huerfanas = [];
+  // la maqueta no suma su repo: puede vivir en otra copia, y esa copia entera no es del carril (el freno de la pantalla
+  // la mide por su archivo)
+  for (const f of adhoc.allowedFiles) {
+    if (typeof f !== 'string' || !path.isAbsolute(f)) continue;
+    const u = ubicar(f, ubicados);
+    if (u.falla) { huerfanas.push(f); continue; }
+    // una copia retirada (ya no está en disco) sigue siendo del carril por su base anotada: quien la mide dice que no está
+    const r = u.raiz ? (claves.find((k) => k === u.raiz) || claves.find((k) => mismoRepo(k, u.raiz)) || u.raiz) : claves.find((k) => adentro(k, f));
+    if (!r) continue;
+    if (!repos.includes(r)) repos.push(r);
+  }
+  return repos.length || huerfanas.length ? { repos, huerfanas } : null;
+}
+/** ¿`f` está adentro de la carpeta `raiz`? Por la ruta escrita y por la real: la carpeta puede no estar en disco. */
+function adentro(raiz, f) {
+  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
+    const rel = path.relative(r, x);
+    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  });
+}
 
 // Las rutas que lista git, separadas por NUL (`-z`): sin comillas ni escapes en los nombres con acentos o espacios.
 // `-z` va antes de todo lo demás: después de un `--` git lo leería como una ruta.
@@ -627,7 +663,7 @@ function arbolesRevisados(dir, real) {
   let rotos = 0;
   for (const n of nombres) {
     let m;
-    try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', n), 'utf8')); } catch (_) { rotos += 1; continue; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', n), 'utf8'))); } catch (_) { rotos += 1; continue; }
     const v = ft.vueltaCerradaDeLosRevisores(m, reviewersClose(m), { stateDir: dir });
     for (const r of (v && v.repos) || []) if (r && ES_SHA.test(String(r.tree)) && rutaReal(String(r.repo)) === real) arboles.push(r.tree);
   }
@@ -932,7 +968,8 @@ function medirCadaRepo(adhoc, { repos: extra = [], pedidoAbierto, estado } = {})
   const fallas = [];
   const sinMedir = [];
   const anotadas = anotadasDe(adhoc);
-  const { repos, huerfanas } = reposYHuerfanas({ bases: adhoc && adhoc.bases, rutas: anotadas }, avisos);
+  // con la lista: los repos que se miden son los mismos que cuenta `reposDelCarril`
+  const { repos, huerfanas } = reposYHuerfanas({ bases: adhoc && adhoc.bases, rutas: anotadas, allowedFiles: adhoc && adhoc.allowedFiles, mockup: adhoc && adhoc.mockup }, avisos);
   // una ruta anotada cuyo repo no se ubica (git que no contesta) es una medición incompleta, no «nada que medir»
   for (const f of huerfanas) fallas.push(`camino corto: no pude ubicar el repo de ${f}: queda sin medir`);
   const casa = rutaReal(os.homedir());
@@ -1473,6 +1510,6 @@ function olvidarDeLaCopia(stateDir, sid, allowedFiles) {
 const huellaCompleta = (h) => typeof h === 'string' && !h.startsWith('incompleta:');
 
 module.exports = { traerBase, conBase, loQueLaRamaYaGuardo, conBasesAlDia, mismoOrigen, formaDeLaRemota, repoConoce, medirLoPropio, rutasDe, reposQueSeMiden, marcaSinSustento,
-  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
+  anotarGuardadoDelCarril, ramasDelCarril, idDelCarril, puntaConConstancia, reposDelCarril, reposDeLaLista, cuentaDelCarril, juezDeLaboratorios, sigueElRepo, huellaDelCarril, huellaCompleta, mismoRepo, raizDe, ubicar, sumaAlTope, RAMA, copiasQueSeReemplazan,
   guardarAlCambiarDeCopia, recuperarDeLaCopia, olvidarDeLaCopia, estanteDe,
   selloDelCarril, constanciaDelCarril, constanciaVigente, estadoDeLaConstancia, choquesEnTexto, loQueVenceDesdeElSello, pruebaQueNoVence, conMemoria, deLaDecision };

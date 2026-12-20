@@ -28,6 +28,7 @@ const sinTiempo = (ms) => `se acabó el tope de ${ms / 1000} s`;
 const SIN_TIEMPO = sinTiempo(TOPE_MS);
 const RAMAS_PRINCIPALES = ['main', 'master'];
 const PREFIJO = '🔔 [tycon-pipeline] ';
+const { nativeRecord } = require('./path-resolver.js');
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const PLATFORM = path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js');
 const WIP = path.join(RAIZ, 'scripts', 'tools', 'work-in-progress.js');
@@ -53,11 +54,11 @@ function hace(desde, now) {
   return `${Math.floor(min / 1440)} días`;
 }
 
-/** Un JSON del disco: { data }, { ausente: true } o { error: '<motivo>' }. */
+/** Un JSON del disco, con sus rutas en la forma nativa: { data }, { ausente: true } o { error: '<motivo>' }. */
 function leer(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? { ausente: true } : { error: causa(e.code || e.message) }; }
-  try { return { data: JSON.parse(text) }; } catch (e) { return { error: causa(`JSON roto: ${e.message}`) }; }
+  try { return { data: nativeRecord(JSON.parse(text)) }; } catch (e) { return { error: causa(`JSON roto: ${e.message}`) }; }
 }
 function escribir(file, data) {
   try {

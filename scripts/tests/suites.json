@@ -1462,7 +1462,7 @@
       "requiere": []
     },
     {
-      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques.",
+      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
       "requiere": [],
@@ -1472,6 +1472,12 @@
       "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-dollar-quotes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las comillas pegadas que el freno de la consola resuelve antes de juzgar un comando cuestan lo que el largo del comando, no su cuadrado: con k y 8k unidades, las letras que recorren sus expresiones crecen a lo sumo 2,5³ veces (T-1776).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/glued-quotes-linear.test.js",
       "requiere": []
     },
     {
@@ -3016,6 +3022,12 @@
       "requiere": []
     },
     {
+      "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-269: la lista del camino corto con rutas de Windows — la letra de unidad no distingue mayúsculas al guardar la lista, al compararla en el portón y al guardar, ni al ampliarla.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-list-windows.test.js",
@@ -4042,6 +4054,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/publishing-detector.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1822: la medida de las pruebas de crecimiento por tiempo (scripts/tests/lib/growth-ratio.js), con medidas armadas a mano: un arranque medido en un rato cargado no achica el divisor y lo cuadrático sigue dando rojo.",
+      "raiz": "arnes",
+      "ruta": "tests/growth-ratio.test.js",
       "requiere": []
     },
     {
@@ -5082,6 +5100,12 @@
       "__nota": "T-1417: el aviso de la CI cuando un pedido toca un archivo que describe un modelo formal (scripts/ci/modeled-files.js): avisa por cada archivo tocado con modelo y nunca frena, sin la lista sale 2, y la lista de verdad nombra archivos y modelos que existen. Repos de juguete, segundos.",
       "raiz": "arnes",
       "ruta": "tests/modeled-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1438 a T-1441 (story 10.36 A): el termómetro de la calidad al tocar (scripts/metrics/quality-on-touch.js). Los cuatro números en árboles de juguete (renglones, bloques de código de navegador escritos como texto y nombres de entorno), lo que falta sale «no medido»; el repo de verdad contra su línea de base, que sólo baja; y el aviso de un pedido en repos de juguete: un archivo de una ficha tocado sin nombrarla y un «Cierra:» antes de la meta, que nunca frena ni escribe archivos. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/quality-on-touch.test.js",
       "requiere": []
     },
     {
@@ -6729,6 +6753,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 10.25, tanda D (T25, T26): los frenos comparan rutas con una sola función. Cuenta en el árbol real las comparaciones de rutas propias que quedan en cada freno y en cada biblioteca que un freno carga, contra su línea de base (fixtures/brakes-path-shape-baseline.json), que sólo baja; y exige que cada freno tenga en el banco sus filas con las tres formas de una ruta de Windows, o diga por qué no mira rutas. Sólo lee.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-path-shape.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",
       "raiz": "arnes",
       "ruta": "tests/bench-portable.test.js",
@@ -7756,6 +7786,12 @@
       "requiere": []
     },
     {
+      "__nota": "cada prueba aislada de la máquina: la tabla única de las marcas de la sesión, la carpeta temporal propia de cada suite y el juicio de lo que deja.",
+      "raiz": "arnes",
+      "ruta": "tests/test-isolation.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.18 (2026-10-05): salió de config-lint.test.js (suite del arranque); mira las configuraciones reales de la máquina.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/config-lint-real-configs.test.js",
@@ -7931,7 +7967,7 @@
       "requiere": []
     },
     {
-      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — duplicar cada forma de comando, de archivo o de texto cuesta a lo sumo 2,5 veces. Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (~7 min en una MacBook, 154 casos).",
+      "__nota": "la raíz 2 del plan «raíz por causa»: cuánto tarda CADA freno (los PreToolUse que frenan de scripts/setup/hooks-list.json) según el tamaño de lo que juzga — cada vez que una forma de comando, de archivo o de texto se duplica, cuesta a lo sumo 2,5 veces más; se miden dos largos separados por tres duplicaciones (tope 15,6), para que la carga de la máquina no dé un rojo (T-1736); un crecimiento de más se confirma en vueltas con scripts/tests/lib/growth-ratio.js antes de fallar (T-1822). Mide el procesador de todo lo que lanza el freno (en Mac y Linux, `times` de un bash que lo lanza; en Windows, una sonda por NODE_OPTIONS), sin el arranque; un caso que no se midió falla. Los que hoy crecen de más van a su lista de PENDIENTES con su ficha. Corre sola: mide tiempos y lanza miles de procesos (de 10 a 20 min en una MacBook según la carga, unos 165 casos).",
       "raiz": "arnes",
       "ruta": "tests/brakes-growth.test.js",
       "requiere": [],

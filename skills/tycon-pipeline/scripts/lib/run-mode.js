@@ -42,6 +42,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const S = require('./steps.js');
+const { isInside } = require('./path-resolver.js');
 const WMC = () => require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
 const WM = () => require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 
@@ -343,7 +344,7 @@ function addCore(marker, hallazgos, { log = gatesLog, step = null } = {}) {
     vistos.add(clave);
     // la raíz del repo de una corrida que arrancó en una carpeta de adentro es la misma corrida, no un hermano
     const suyo = h.repo ? real(h.repo) : deLaCorrida;
-    const hermano = suyo !== deLaCorrida && !deLaCorrida.startsWith(`${suyo}${path.sep}`) ? h.repo : null;
+    const hermano = isInside(deLaCorrida, suyo) ? null : h.repo;
     log({ name: 'mode-core-added', status: 'ok', repo: marker.repoPath, rama, tanda: wm.tanda == null ? null : wm.tanda,
       step, motivo: h.id, archivo: hermano ? `(${path.basename(hermano)}) ${h.file}` : h.file, ...(hermano ? { repo_del_archivo: hermano } : {}) });
   }

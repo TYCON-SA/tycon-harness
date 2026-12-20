@@ -136,32 +136,41 @@ function sinComillasPegadas(cmd, { zsh = false } = {}) {
   const s = String(cmd);
   const deLaPalabra = (ch) => ch !== undefined && !/[\s'"`;&|<>()]/.test(ch);
   const SIN_NADA_DEL_SHELL = /^[^\s'"`$\\;&|<>(){}*?[\]!#~]*$/;
+  const CORTA_LA_PALABRA = /[\s;&|<>()]/;
   let out = '';
+  // la palabra al final de `out`: si ya empezó y si empezó con `-` (una opción). Se lleva al agregar a `out`, letra por
+  // letra, para no recorrer `out` entero en cada comilla: así el costo crece con el largo del comando y no con su cuadrado
+  let enPalabra = false;
+  let deUnaOpcion = false;
+  const agregar = (t) => {
+    for (let m = 0; m < t.length; m++) {
+      if (CORTA_LA_PALABRA.test(t[m])) { enPalabra = false; deUnaOpcion = false; } else if (!enPalabra) { enPalabra = true; deUnaOpcion = t[m] === '-'; }
+    }
+    out += t;
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
+    if (ch === '\\') { agregar(ch + (s[i + 1] ?? '')); i++; continue; }
     if (ch === '$' && s[i + 1] === "'") {
       const j = cierreAnsiC(s, i);
-      if (j < 0) { out += s.slice(i); break; }
+      if (j < 0) { agregar(s.slice(i)); break; }
       const cadena = cadenaAnsiC(s.slice(i + 2, j));
       const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-      const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
       const valor = cadena && (zsh ? cadena.zsh : cadena.valor);
       // una sola y vacía queda como un argumento vacío: sacarla correría los que siguen
-      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { out += s.slice(i, j + 1); i = j; continue; }
-      out += valor;
+      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { agregar(s.slice(i, j + 1)); i = j; continue; }
+      agregar(valor);
       i = j;
       if (zsh && cadena.zshConNul) i = finDeLaPalabra(s, i, deLaPalabra);
       continue;
     }
-    if (ch !== "'" && ch !== '"') { out += ch; continue; }
+    if (ch !== "'" && ch !== '"') { agregar(ch); continue; }
     let j = i + 1;
     if (ch === "'") { while (j < s.length && s[j] !== "'") j++; } else { while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; }
-    if (j >= s.length) { out += s.slice(i); break; }
+    if (j >= s.length) { agregar(s.slice(i)); break; }
     const adentro = s.slice(i + 1, j);
     const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-    const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
-    out += pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1);
+    agregar(pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1));
     i = j;
   }
   return out;
@@ -967,6 +976,11 @@ function subindiceQueAsigna(s) {
   return false;
 }
 
+// una palabra escrita tal cual, sin comillas ni barras ya: sin expansiones, llaves, comodines ni tilde, que no empieza
+// con un guion ni tiene un valor que empieza con guion detrás de un `=`. El shell la pasa como está: un `-v` en el medio
+// no la vuelve la opción de `printf`. La asignación con un valor así (`V=-vD`) sigue contando: llega a un `printf "$V"`
+const PALABRA_TAL_CUAL = /^(?![^=]*=-)[A-Za-z0-9_./:@%+][A-Za-z0-9_./:@%+=-]*$/;
+
 /**
  * ¿El lector no puede decir nada seguro de las variables de este comando? Con `leidas` (un Map), las cuentas que se
  * leen enteras no lo deciden: quedan ahí para `conCuentasLeidas`.
@@ -991,10 +1005,13 @@ function noSeLee(s, sinCierre = false, leidas = null) {
   if (/(^|[\s;&|(!{`])[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(s) || /(^|[\s;&|(!{`])set\s+[-+][A-Za-z]*A/.test(s)) return true;
   // `printf -v` en cualquiera de sus formas (escapado o entre comillas, `$'-vD'`, con una redirección antes, entre llaves,
   // el nombre pegado con un subíndice): sin comillas ni barras, un `printf` con un `-v` en cualquier lugar después, del
-  // lado seguro (en dos búsquedas lineales)
+  // lado seguro (en búsquedas lineales). No cuenta el `-v` adentro de una palabra escrita tal cual que no empieza con un
+  // guion (`/tmp/t85-vAdY/x`, `mi-venv`): esa palabra vale su texto, y no es una opción. Sí cuenta en cualquier palabra
+  // con una expansión, llaves, comodines o un `$'…'` (`$X-vD`, `{a,-vD}`, `$'-vD'`), que pueden dejar el `-v` al principio
   const sinComillasNiBarras = /p\W*r\W*i\W*n\W*t\W*f/.test(s) ? s.replace(/["'\\]/g, '') : '';
   const conPrintf = sinComillasNiBarras.search(/(^|[^\w-])printf(?![\w-])/);
-  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)) return true;
+  if (conPrintf >= 0 && sinComillasNiBarras.includes('-v', conPrintf)
+    && sinComillasNiBarras.slice(conPrintf).split(/[\s;&|()<>]+/).some((w) => w.includes('-v') && !PALABRA_TAL_CUAL.test(w))) return true;
   // las formas armadas de `printf -v` (T-1359): el nombre o la opción los arma el shell y el lector no los ve. Con los
   // escapes de `$'…'` decodificados (`$'\x2dvD'`, `$'\x70rintf'`), las llaves con su primera alternativa (`-{v,}D`,
   // `pri{n,}tf`) y sin las expansiones (`pr$()intf`, `-$x`, `pr${x}intf`): un `printf` con un `-v` después, o con un `$`

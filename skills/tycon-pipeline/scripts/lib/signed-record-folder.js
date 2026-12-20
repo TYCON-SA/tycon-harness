@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { slashPath } = require('./path-resolver.js');
 
 // el archivo viejo → la carpeta de las firmas nuevas
 const CARPETAS = Object.freeze({
@@ -22,7 +23,7 @@ const CARPETAS = Object.freeze({
   '.tycon/runtime-waivers.jsonl': '.tycon/runtime-waivers',
 });
 
-const sinBarras = (r) => String(r || '').replace(/\\/g, '/').replace(/^\.\//, '');
+const sinBarras = (r) => slashPath(r).replace(/^\.\//, '');
 
 /** La carpeta (relativa a la raíz del repo) de las firmas nuevas de `rutaVieja`, o null si no tiene. */
 function carpetaDe(rutaVieja) {

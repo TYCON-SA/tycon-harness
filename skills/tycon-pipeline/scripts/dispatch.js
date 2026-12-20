@@ -143,7 +143,8 @@ const workItemsForStory = (event) => !ARNES_DIR || repoDeclaresWorkItems(event?.
 // Las tres formas de una ruta de Windows: el evento llega a los portones con su ruta ya
 // nativa. Sin la lib (un skill a medias): el evento tal cual.
 let nativeEvent = (event) => event;
-try { ({ nativeEvent } = require('./lib/path-shape.js')); } catch (e) { NORMALIZADORES_CAIDOS.push({ pieza: 'path-shape.js', error: e }); }
+let slashPath = (p) => p;
+try { ({ nativeEvent, slashPath } = require('./lib/path-shape.js')); } catch (e) { NORMALIZADORES_CAIDOS.push({ pieza: 'path-shape.js', error: e }); }
 
 const PIPELINE_SCRIPTS = __dirname;
 const SKILLS_DIR = path.join(__dirname, '..', '..');
@@ -186,7 +187,7 @@ const isStoryWrite = (event) => {
   if (event?.tool_name !== 'Write') return false;
   const fp = String(event?.tool_input?.file_path || '');
   if (!/\.md$/i.test(fp)) return false;
-  if (!declaresStoryIdentity) return /\/specs\/stories\/[^/]+\.md$/.test(fp.replace(/\\/g, '/'));
+  if (!declaresStoryIdentity) return /\/specs\/stories\/[^/]+\.md$/.test(slashPath(fp));
   const content = event?.tool_input?.content;
   if (typeof content === 'string' && content.length) return declaresStoryIdentity(content);
   try {
@@ -324,13 +325,11 @@ function readEvent() {
 function caeEnElEstado(events) {
   try {
     const { realPath } = require('./lib/installed-tree.js');
-    const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-    const estado = norm(realPath(stateDirOf(os.homedir())));
+    const enElEstado = require('./lib/path-resolver.js').insideOf(realPath(stateDirOf(os.homedir())));
     return events.some((ev) => {
       const fp = ev && ev.tool_input && ev.tool_input.file_path;
       if (typeof fp !== 'string' || !fp) return true;
-      const abs = norm(realPath(path.isAbsolute(fp) ? fp : path.join(String(ev.cwd || process.cwd()), fp)));
-      return abs === estado || abs.startsWith(estado.endsWith(path.sep) ? estado : estado + path.sep);
+      return enElEstado(realPath(path.isAbsolute(fp) ? fp : path.join(String(ev.cwd || process.cwd()), fp)));
     });
   } catch {
     return true;

@@ -28,6 +28,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { stateDir } = require('./state-dir.js');
+const R = require('./path-resolver.js');
+const { nativeRecord, slashPath } = require('./path-resolver.js');
 
 // los campos que sólo trae un cierre: una copia con alguno de ellos fue editada
 const CAMPOS_DE_CIERRE = ['estado', 'cierre', 'close', 'closed', 'closedAt', 'via', 'cita'];
@@ -47,15 +49,8 @@ const marcadorLegible = (p) => {
 };
 const copiaPath = (runDir) => path.join(runDir, 'run-open.json');
 
-/** La misma carpeta, comparada como el sistema: en Windows sin distinguir barras ni mayúsculas. */
-function mismaRuta(a, b, platform = process.platform) {
-  if (!a || !b) return false;
-  if (platform === 'win32') {
-    const n = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-    return n(a) === n(b);
-  }
-  return path.resolve(String(a)) === path.resolve(String(b));
-}
+/** La misma carpeta, comparada como el sistema. */
+const mismaRuta = (a, b, platform) => R.sameResolvedPath(a, b, platform);
 
 /**
  * Las aperturas y los cierres del registro, en orden: `{ ok: true, eventos }`, `{ ok: false, ausente: true }` si no hay
@@ -100,7 +95,7 @@ function leerEventosDelDisco(archivo) {
     const fin = raw.indexOf(10, s);
     let o;
     try { o = JSON.parse(raw.toString('utf8', s, fin === -1 ? raw.length : fin)); } catch { continue; }
-    if (o && (o.name === 'run-open' || o.name === 'run-close') && o.sesion) eventos.push(o);
+    if (o && (o.name === 'run-open' || o.name === 'run-close') && o.sesion) eventos.push(nativeRecord(o));
   }
   return { ok: true, eventos };
 }
@@ -195,7 +190,7 @@ function copiasDe(raiz, sid) {
       continue;
     }
     let c;
-    try { c = JSON.parse(txt); } catch {
+    try { c = nativeRecord(JSON.parse(txt)); } catch {
       out.ilegibles.push({ archivo, propia: txt.includes(JSON.stringify(String(sid))) || null });
       continue;
     }
@@ -245,7 +240,7 @@ function perdida({ sid, cwd, home, platform = process.platform } = {}) {
   // un archivo vacío o ilegible en el lugar del marcador es un marcador que falta: crearlo así no tapa la pérdida (T-1039)
   if (!hayMarcador || !marcadorLegible(markerPath(s, home))) return r('a', 'marcador', ult);
   let copia;
-  try { copia = JSON.parse(fs.readFileSync(copiaPath(ult.runDir), 'utf8')); } catch (e) {
+  try { copia = nativeRecord(JSON.parse(fs.readFileSync(copiaPath(ult.runDir), 'utf8'))); } catch (e) {
     return r('c', e && e.code === 'ENOENT' ? 'copia' : 'copia-ilegible', ult);
   }
   if (!copia || typeof copia !== 'object' || CAMPOS_DE_CIERRE.some((k) => k in copia)) return r('c', 'copia-cerrada', ult);
@@ -277,7 +272,7 @@ function aperturaParaSalida(sesion, { modo = 'lost', cwd, home, estado, propia }
   const eventos = reg.ok ? reg.eventos : [];
   if (modo === 'restore' && propia) {
     let m = null;
-    try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', `${sessionIdFileKey(propia)}.json`), 'utf8')); } catch { m = null; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', `${sessionIdFileKey(propia)}.json`), 'utf8'))); } catch { m = null; }
     if (m && String(m.restoredFrom) === s) {
       const campos = { sesion: s, storyPath: m.storyPath || null, repo: m.repoPath || null, runDir: m.runDir || null };
       const r = m.restorePendiente;
@@ -441,7 +436,8 @@ function abiertasDentro(carpeta, { home, eventos, platform = process.platform, c
  * Así un `rm -rf wt-*` se compara con cada ejecución abierta sin expandir la lista en el disco.
  */
 function casaConComodin(ruta, patron, platform = process.platform) {
-  const n = (p) => (platform === 'win32' ? String(p).replace(/\\/g, '/').toLowerCase() : String(p)).replace(/\/+$/, '');
+  // en Windows, en la forma en que se comparan dos rutas y con «/»; en otro sistema, como está: la barra invertida escapa
+  const n = (p) => (platform === 'win32' ? slashPath(R.pathKey(p, platform), platform) : String(p)).replace(/\/+$/, '');
   // la parte fija de adelante, con los enlaces resueltos: `/var/…` y `/private/var/…` en macOS son la misma
   const t0 = n(patron);
   const corte = t0.search(/[*?[]/);
@@ -512,33 +508,14 @@ function marcaDeEstacionada(sid, m, { home, avisar = (t) => process.stderr.write
   return until ? { kind: 'historia', until } : null;
 }
 
-/** ¿`hijo` es `padre` o está adentro? Como el sistema: en Windows sin distinguir barras ni mayúsculas; con los enlaces resueltos. */
+/**
+ * ¿`hijo` es `padre` o está adentro? Como el sistema, con las rutas dichas y con los enlaces resueltos, aunque la ruta ya
+ * no exista (una carpeta podada): se resuelve la carpeta de arriba que existe y se le suma el resto (`/var/…` y
+ * `/private/var/…` en macOS son la misma).
+ */
 function dentroDe(hijo, padre, platform = process.platform) {
-  // con los enlaces resueltos aunque la ruta ya no exista (una carpeta podada): se resuelve la carpeta de arriba que
-  // existe y se le suma el resto (`/var/…` y `/private/var/…` en macOS son la misma)
-  const real = (p) => {
-    let d = String(p);
-    const resto = [];
-    for (let i = 0; i < 64; i++) {
-      try { return path.join(fs.realpathSync.native(d), ...[...resto].reverse()); } catch { /* sube */ }
-      const arriba = path.dirname(d);
-      if (arriba === d) return null;
-      resto.push(path.basename(d));
-      d = arriba;
-    }
-    return null;
-  };
-  const formas = (p) => {
-    const out = [String(p)];
-    const r = platform === process.platform ? real(p) : null;
-    if (r) out.push(r);
-    return out.map((x) => (platform === 'win32' ? x.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : path.resolve(x)));
-  };
-  const sep = platform === 'win32' ? '/' : path.sep;
-  for (const h of formas(hijo)) for (const q of formas(padre)) {
-    if (h === q || h.startsWith(q.endsWith(sep) ? q : q + sep)) return true;
-  }
-  return false;
+  const formas = (p) => [String(p), ...(platform === process.platform ? [R.realPath(p)] : [])];
+  return formas(padre).some((q) => formas(hijo).some((h) => R.isInside(h, q, platform)));
 }
 
 module.exports = { CAMPOS_DE_CIERRE, markerRel, markerEstable, mismaRuta, leerEventos, vigente, abrir, cerrar, raizDeGit, copiasDe, perdida, aperturaParaSalida, cartel, cartelBorraAbierta, formaDeMarker, formasDeSalida, abiertasDentro, hayAbiertas, dentroDe, casaConComodin, gatesPath, markerPath, marcaDeEstacionada };

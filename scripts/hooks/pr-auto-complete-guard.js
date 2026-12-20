@@ -120,6 +120,15 @@ const puedeSerUnPedido = (texto) => {
   return /(^|[^\w-])(az|gh)(\.exe|\.cmd)?([^\w-]|$)/i.test(t) || /azure\.cli/i.test(t) || /\brepos\b[\s\S]*\bpr\b/i.test(t) || /\bpr\s+merge\b/i.test(t);
 };
 const constanciaFreno = require('../lib/guard-record.js');
+// La regla de rutas del pipeline, si está: sin ella el evento queda como viene, como antes de usarla. Sólo la pieza
+// que falta lleva a eso; si no carga por otra cosa, el freno lo dice como con una entrada ilegible.
+function nativeEvent(evento) {
+  let formas = null;
+  try { formas = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  }
+  return formas ? formas.nativeEvent(evento) : evento;
+}
 
 const TAG = '[pr-sin-auto-complete]';
 
@@ -133,7 +142,7 @@ let cmd = '';
 let carpeta = process.cwd();   // donde corre el comando: el repo cuya plataforma sabe la rama del pedido
 let sesion; // la del evento, para la constancia; guard-record.js descarta una de otra forma
 try {
-  const evento = JSON.parse(payload || '{}');
+  const evento = nativeEvent(JSON.parse(payload || '{}'));
   cmd = (evento.tool_input || {}).command || '';
   if (typeof evento.cwd === 'string' && evento.cwd) carpeta = evento.cwd;
   sesion = evento.session_id;
