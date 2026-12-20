@@ -2552,6 +2552,55 @@ test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.
   assert.match(rr.motivo, /registro de retomadas/);
 });
 
+test('ClickHeredado_LoQueEncontroFable_SelloRetocadoYNegativasConSuMotivo @story-10.34 @ac-10', (t) => {
+  // el cuadro que el dueño volvió a ver con el sello retocado (mayúscula, sin tilde, un carácter invisible, también
+  // dentro del código) es el mismo cuadro: su «No» gana sobre el «Sí» de S1
+  const c2 = cuadroDeLaFirma(S2);
+  const sello = `firma ${HEREDABLE} · sesión ${S2} · código ab12cd34`;
+  assert.ok(c2.pregunta.includes(sello), 'la forma del sello que retoca la prueba');
+  const retocados = [
+    c2.pregunta.replace(sello, sello.replace('firma', 'Firma')),
+    c2.pregunta.replace(sello, sello.replace('código', 'codigo')),
+    c2.pregunta.replace(sello, sello.replace('sesión', 'ses​ión')),
+    c2.pregunta.replace(sello, sello.replace('ab12', 'ab​12')),
+  ];
+  for (const p of retocados) {
+    const r = heredado(t, { enS2: [cuadro('toolu_s2', p, hace(4)), respuesta('toolu_s2', { pregunta: p, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca();
+    assert.ok(!r.ok, JSON.stringify(p.slice(-90)));
+    assert.match(r.motivo, /vio este cuadro otra vez en la sesión 22222222/);
+  }
+
+  // el click es de después de la retomada: no lo dio la S1 que S2 retomó
+  assert.match(heredado(t, { registro: { ts: hace(2) } }).busca().motivo, /el click es de después de la retomada/);
+  // el registro no dice qué proceso anotó el click, o lo dice en otra forma
+  assert.match(heredado(t, { registro: { herramienta: {} } }).busca().motivo, /no dice qué proceso anotó el click/);
+  assert.match(heredado(t, { registro: { herramienta: { pid: '100' } } }).busca().motivo, /no dice qué proceso anotó el click/);
+  // una cadena que vuelve sobre sí misma no da una sesión vigente
+  const ciclo = heredado(t);
+  retomada(ciclo.casa, S2, S1, hace(2));
+  assert.match(ciclo.busca().motivo, /vuelve sobre/);
+
+  // en cadena S1 → S2 → S3, el dueño contestó «No» al cuadro en S2, la del medio: S3 no hereda
+  const medio = heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] });
+  sesionDeFondo(medio.casa, S3, 300);
+  fs.copyFileSync(path.join(medio.casa, '.claude', 'projects', '-r-proyecto', `${S2}.jsonl`), path.join(medio.casa, '.claude', 'projects', '-r-proyecto', `${S3}.jsonl`));
+  retomada(medio.casa, S2, S3, hace(2));
+  const rm = medio.busca({ sesion: S3, cuadro: cuadroDeLaFirma(S3), herramienta: { pid: 300 }, arbol: [{ pid: 300, ppid: 1, inicio: LANZADA, comando: RESERVA }] });
+  assert.ok(!rm.ok, 'el «No» en la sesión del medio gana');
+  assert.match(rm.motivo, /vio este cuadro otra vez en la sesión 22222222/);
+
+  // un «aprobado» escrito que sí vale en S1 tampoco se hereda: sólo un click. El caso difícil: el renglón trae además el
+  // número del cuadro (así lo encuentran las otras comprobaciones) y la persona lo tipeó después de que el agente
+  // mostró la pregunta entera; lo único que lo niega es que no es un click
+  const escrito = heredado(t, { registro: { tipo: 'mensaje', texto: 'aprobado', ts: hace(5) } });
+  transcripcion(escrito.casa, S1, [cuadro('toolu_s1', escrito.c1.pregunta, hace(8)),
+    { ...respuesta('toolu_s1', { pregunta: escrito.c1.pregunta, opciones: escrito.c1.opciones, opcion: 'No', ts: hace(8) }), cwd: escrito.carpetaDelClick },
+    agente(escrito.c1.pregunta, hace(6)), tipeado('aprobado', hace(5))]);
+  const re = escrito.busca();
+  assert.ok(!re.ok && !re.heredadaDe, 'un «aprobado» no es un click: no hay nada que heredar');
+  assert.match(re.motivo, /no hay un click en el cuadro/);
+});
+
 test('ClickHeredado_LoQueEncontroElPase_DosCarpetasYPestañaDeLaCoordinadora @story-10.34 @ac-10', (t) => {
   // S1 en dos carpetas de proyecto: el resultado no depende del orden en que se listan
   for (const otra of ['-0-otro', '-z-otro']) {
