@@ -70,7 +70,7 @@ function main() {
   let event;
   try {
     const stdin = fs.readFileSync(0, 'utf8');
-    event = stdin ? JSON.parse(stdin) : null;
+    event = stdin ? require('./lib/path-resolver.js').nativeEvent(JSON.parse(stdin)) : null;
   } catch { return null; }
   if (!event || (event.hook_event_name && event.hook_event_name !== 'PreToolUse')) return null;
   const advisor = advisorDelEvento(event);

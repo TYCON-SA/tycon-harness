@@ -9,7 +9,8 @@
  *
  * LA REGLA. Toda ruta que llega de afuera (el `file_path` y el `cwd` de un evento, el destino de una escritura por la
  * terminal) pasa por `nativePath()` ANTES de que la mire un portón. Una sola función: cada portón no vuelve a decidir
- * qué forma entiende.
+ * qué forma entiende. Lo guardado en disco también llega de afuera: pasa por `nativeRecord()`. Y para mirar una ruta con
+ * una expresión regular, o mostrarla, `slashPath()`.
  *
  * Fuera de Windows no hace nada: `/c/a/b` ahí es una carpeta, no una unidad.
  *
@@ -75,6 +76,46 @@ function nativeEvent(event, platform = process.platform) {
     for (const k of ['file_path', 'notebook_path']) if (typeof input[k] === 'string') out.tool_input[k] = nativePath(input[k], platform);
   }
   return out;
+}
+
+/**
+ * La ruta nativa escrita con `/`, para mirarla con una expresión regular («¿es una prueba?», «¿está bajo `.advisors/`?»)
+ * o mostrarla. Fuera de Windows cambia igual `\` por `/`: un registro puede traer una ruta escrita en una Windows. Sin
+ * ruta, un texto vacío. Para comparar dos rutas están `samePath` e `isInside` (path-resolver.js).
+ */
+function slashPath(p, platform = process.platform) {
+  return String(nativePath(p, platform) || '').split('\\').join('/');
+}
+
+// Las claves que guardan rutas en lo que el arnés escribe en disco: el marcador de una ejecución, la declaración del
+// camino corto, las aperturas y cierres de `gates.log`, el registro de empujes y el de retrospectivas (`principal`).
+const PATH_KEYS = new Set(['repoPath', 'storyPath', 'runDir', 'repo', 'cwd', 'allowedFiles', 'files', 'rutas', 'filesTouched', 'principal']);
+// claves con un nombre común, que son una ruta sólo adentro de la suya: `{ fileEvents: [{ path }], mockup: { file } }`
+const NESTED_PATH_KEYS = { fileEvents: 'path', mockup: 'file', capture: 'file', riesgoAlto: 'archivo' };
+const ABSOLUTE = /^(?:[A-Za-z]:)?[\\/]/;
+
+/**
+ * Un registro guardado (`JSON.parse` de un archivo del estado) con sus rutas en forma nativa, en una copia. Sólo las
+ * absolutas: una relativa es la ruta desde su repo y se compara como se guardó. Fuera de Windows devuelve el mismo objeto.
+ */
+function nativeRecord(record, platform = process.platform) {
+  if (platform !== 'win32' || !record || typeof record !== 'object') return record;
+  const one = (v) => (typeof v === 'string' && ABSOLUTE.test(v) ? nativePath(v, platform) : v);
+  const walk = (v, inside) => {
+    if (Array.isArray(v)) return v.map((x) => walk(x, inside));
+    if (!v || typeof v !== 'object') return v;
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      const isPath = PATH_KEYS.has(k) || NESTED_PATH_KEYS[inside] === k;
+      // las claves de `bases` son las raíces de los repos
+      const key = inside === 'bases' ? one(k) : k;
+      if (isPath && typeof x === 'string') out[key] = one(x);
+      else if (isPath && Array.isArray(x)) out[key] = x.map((y) => (typeof y === 'string' ? one(y) : walk(y, k)));
+      else out[key] = walk(x, k);
+    }
+    return out;
+  };
+  return walk(record, null);
 }
 
 /**
@@ -155,4 +196,4 @@ function guionEnDisco(valor, base, real) {
   return null;
 }
 
-module.exports = { nativePath, nativeEvent, montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };
+module.exports = { nativePath, nativeEvent, slashPath, nativeRecord,montajeDeGitBash, formasDelGuion, guionEnDisco, usarConsola };

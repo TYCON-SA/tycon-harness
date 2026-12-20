@@ -22,6 +22,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const SIZES = ['liviana', 'completa'];
 const FIXED_MINUTES = { liviana: 45, completa: 180 };
@@ -39,7 +40,7 @@ const SENSITIVE = [
 ];
 
 // La lista del frontmatter puede traer el comentario de quien escribió la story: `- ruta   # para qué`.
-function norm(f) { return String(f || '').replace(/\s+#.*$/, '').trim().replace(/\\/g, '/').replace(/^\.\//, ''); }
+function norm(f) { return slashPath(String(f || '').replace(/\s+#.*$/, '').trim()).replace(/^\.\//, ''); }
 
 // Lo que acompaña al texto: no es lógica que corre en nombre de nadie.
 const COMPANION = [

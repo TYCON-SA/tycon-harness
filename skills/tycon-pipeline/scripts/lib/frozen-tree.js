@@ -21,6 +21,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const RAIZ = path.join(__dirname, '..', '..', '..', '..');
 const entornoDeGit = () => require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
@@ -470,7 +472,7 @@ function remover(dir) {
 const seguro = (s) => { const t = String(s).replace(/[^\w.-]/g, '_') || '_'; return t.startsWith('.') ? `_${t}` : t; };
 const raizDeCopias = (stateDir) => path.join(stateDir, 'frozen');
 /** ¿`p` queda dentro de `base`? Se mira antes de borrar o escribir en una carpeta armada con un nombre. */
-const dentroDe = (base, p) => { const r = path.relative(path.resolve(base), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+const dentroDe = (base, p) => R.insideOf(base, { strict: true })(p);
 
 /** La carpeta de la copia de un repo en una vuelta: `<estado>/frozen/<sesión>/<vuelta>/<nombre>-<8 del hash de la ruta>`. */
 function copyDir(stateDir, sid, etiqueta, repo) {
@@ -638,7 +640,7 @@ const conCarpetaCanonica = (p) => { const abs = path.resolve(p); return path.joi
  */
 function mismoArchivo(a, b) {
   if (a === b) return true;
-  if (path.dirname(a) !== path.dirname(b) || path.basename(a).toLowerCase() !== path.basename(b).toLowerCase()) return false;
+  if (!R.samePath(path.dirname(a), path.dirname(b)) || !R.sameName(path.basename(a), path.basename(b))) return false;
   try {
     const x = fs.lstatSync(a, { bigint: true });
     const y = fs.lstatSync(b, { bigint: true });
@@ -1391,9 +1393,9 @@ function tipoContraElSello(repo, tree, abs, { timeout, topeBytes = TOPE_DEL_LECT
     const st = fs.lstatSync(abs);
     // el lector no tiene tope de tiempo: corre en el gancho de cada edición, y un archivo grande cuenta como código
     if (!st.isFile() || st.size > topeBytes) return null;
-    const rel = path.relative(real(repo), real(abs));
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-    const sello = contenidoDelSello(repo, tree, rel.split(path.sep).join('/'), { timeout });
+    const rel = R.relativeInside(real(repo), real(abs));
+    if (!rel) return null;
+    const sello = contenidoDelSello(repo, tree, rel, { timeout });
     if (sello.error) return null;
     if (process.platform !== 'win32' && ((st.mode & 0o111) !== 0) !== (sello.modo === '100755')) return null;
     return require('./change-kind.js').queCambio(sello.buf, fs.readFileSync(abs), { archivo: abs });
@@ -1465,7 +1467,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
   if (sesion) {
     try {
       const dir = require('./state-dir.js').stateDir(home);
-      marcador = JSON.parse(fs.readFileSync(path.join(dir, 'active', `${String(sesion).replace(/[/\\]/g, '_')}.json`), 'utf8'));
+      marcador = nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', `${String(sesion).replace(/[/\\]/g, '_')}.json`), 'utf8')));
     } catch (e) { marcador = null; runError = `no pude leer el marcador de la sesión (${e.code || e.message})`; }
   }
   // la carpeta de la corrida: la que guarda el marcador, o la que calcula el pipeline para su historia

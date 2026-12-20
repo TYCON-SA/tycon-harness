@@ -335,6 +335,7 @@
 /scripts/metrics/heartbeat-rounds.js @TYCON-SA/harness-owners
 /scripts/metrics/mailbox-key-check.js @TYCON-SA/harness-owners
 /scripts/metrics/owner-cost.js @TYCON-SA/harness-owners
+/scripts/metrics/quality-on-touch.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-heartbeat.js @TYCON-SA/harness-owners
 /scripts/metrics/retro-sweep.js @TYCON-SA/harness-owners
 /scripts/metrics/reviewers-cost.js @TYCON-SA/harness-owners

@@ -177,6 +177,35 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execFileSync } = require('child_process');
+// La regla de rutas del pipeline, si está: este archivo viaja suelto, y sin ella el evento y el registro quedan como
+// vienen y «adentro» se compara con path.relative, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo
+// que falta adentro de ella, u otra falla, sigue saliendo.
+const formasDeRuta = (() => {
+  let m;
+  return () => {
+    if (m === undefined) {
+      try { m = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+        if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+        m = null;
+      }
+    }
+    return m;
+  };
+})();
+const nativeEvent = (evento) => (formasDeRuta() ? formasDeRuta().nativeEvent(evento) : evento);
+const nativeRecord = (registro) => (formasDeRuta() ? formasDeRuta().nativeRecord(registro) : registro);
+// se carga acá, fuera de todo try: una regla presente pero rota se cae al cargar y lo dice la red de arranque, en vez de
+// dejar el evento vacío en el try de quien la usa
+formasDeRuta();
+// sin la regla, como en main: sin mayúsculas en Mac y Windows, con corte en el separador
+function isInside(p, root) {
+  if (formasDeRuta()) return formasDeRuta().isInside(p, root);
+  if (!p || !root) return false;
+  const caja = (x) => (process.platform === 'win32' || process.platform === 'darwin' ? String(x).toLowerCase() : String(x));
+  const a = caja(p);
+  const b = caja(root);
+  return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+}
 // Lector COMPARTIDO de `az repos pr`: un regex propio que sólo entienda `--target-branch main` no
 // registraría un merge por PR con la forma corta `-t main`, y no habría retrospectiva — en silencio.
 // Se copia al sandbox del banco junto con el hook (setups).
@@ -244,7 +273,7 @@ const esPrincipal = (r) => /^(main|master)$/.test(ramaCorta(r));
 const LATIDO = path.resolve(__dirname, '..', 'metrics', 'retro-heartbeat.js');
 
 function readJsonl(file) {
-  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); }
+  try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return nativeRecord(JSON.parse(l)); } catch { return null; } }).filter(Boolean); }
   catch { return []; }
 }
 // Memo por proceso: el aviso de arranque resuelve las mismas rutas cientos de veces
@@ -913,8 +942,7 @@ const ENV_LAB_DIRS = 'TYCON_RETRO_LAB_DIRS';
 const CENSO_PROFUNDIDAD = 4;          // ~/repos/Producto/Backend/src: alcanza para las copias de trabajo del equipo
 const CENSO_TOPE = 4000;              // carpetas miradas como mucho: la raíz de repos de una máquina no se recorre entera
 const CENSO_SALTEA = new Set(['node_modules', 'bin', 'obj', 'dist', 'build', 'vendor', 'packages']);
-// En Mac y Windows el disco no distingue mayúsculas: `/TMP/x` y `/tmp/x` son la misma carpeta.
-const caja = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));
+
 let temporalesMemo = null;
 function carpetasTemporales() {
   if (temporalesMemo) return temporalesMemo;
@@ -923,21 +951,21 @@ function carpetasTemporales() {
     ? String(declaradas).split(path.delimiter)
     : [os.tmpdir(), process.env.TMPDIR, process.env.TEMP, process.env.TMP,
       ...(process.platform === 'win32' ? [] : ['/tmp', '/var/tmp', '/var/folders', '/private/tmp', '/private/var/tmp', '/private/var/folders'])];
-  const casa = caja(real(os.homedir()));
+  const casa = real(os.homedir());
   const out = [];
   for (const c of crudas) {
     const t = String(c || '').trim();
     if (!t || !path.isAbsolute(t) || !fs.existsSync(t)) continue;
     const r = real(t);
     // nunca el HOME ni algo que lo contenga (`/`, `/Users`): una variable mal puesta volvería laboratorio a todo
-    if (underOrEqual(casa, caja(r))) continue;
+    if (isInside(casa, r)) continue;
     if (!out.includes(r)) out.push(r);
   }
   return (temporalesMemo = out);
 }
 function enTemporal(p) {
-  const r = caja(real(p));
-  return carpetasTemporales().some((t) => underOrEqual(r, caja(t)));
+  const r = real(p);
+  return carpetasTemporales().some((t) => isInside(r, t));
 }
 /** El `origin` de una copia de trabajo, leído de su .git/config (sin lanzar git: el censo mira decenas). */
 function origenDeCopia(dir) {
@@ -1838,8 +1866,7 @@ function cortar(mine, foreign, avisos, { sid, safe, stateFile, stopHookActive = 
 // ── notice (SessionStart) ──────────────────────────────────────────────────────────────────────
 // ¿a está dentro de (o es) b? — sobre realpaths, con corte en separador (evita /Foo vs /FooBar).
 function underOrEqual(a, b) {
-  if (a === b) return true;
-  return a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+  return isInside(a, b);
 }
 // Un pendiente "es de esta sesión" si su repo cae bajo el cwd (workspace que contiene repos, ej.
 // Ceibo/ → CeiboBackend) o el cwd cae dentro del repo (sesión abierta en un subdirectorio).
@@ -2085,7 +2112,7 @@ function main() {
     return;
   }
   let event = {};
-  try { const s = fs.readFileSync(0, 'utf8'); event = s ? JSON.parse(s) : {}; } catch { event = {}; }
+  try { const s = fs.readFileSync(0, 'utf8'); event = s ? nativeEvent(JSON.parse(s)) : {}; } catch { event = {}; }
   const argMode = (process.argv.indexOf('--mode') >= 0) ? process.argv[process.argv.indexOf('--mode') + 1] : null;
   const evName = event.hook_event_name || '';
   const mode = argMode

@@ -22,6 +22,7 @@ if (require.main === module) try { require('./lib/script-output.js').salidaEnter
 
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');
 const { resolveSessionId } = require('./lib/session-id.js');
+const { nativeRecord } = require('./lib/path-resolver.js');
 const rte = require('./lib/red-test-edit.js');
 
 const RAIZ_DEL_ARNES = path.join(__dirname, '..', '..', '..');
@@ -35,7 +36,7 @@ function leerMarcador(stateDir, sessionId) {
     return e.code === 'ENOENT' ? { marker: null } : { marker: null, motivo: `el marcador de la sesión no se puede leer (${e.code || e.message})` };
   }
   try {
-    const m = JSON.parse(texto);
+    const m = nativeRecord(JSON.parse(texto));
     return { marker: m && m.storyId ? m : null };
   } catch (e) {
     return { marker: null, motivo: `el marcador de la sesión no es un JSON legible (${e.message})` };
@@ -76,8 +77,8 @@ function existiaEnMain(archivo) {
   const repo = repoDe(archivo);
   if (!repo) return null;
   if (git(repo, ['rev-parse', '--verify', '--quiet', 'origin/main^{commit}']).status !== 0) return null;
-  const rel = path.relative(rte.rutaReal(repo), archivo).split(path.sep).join('/');
-  if (!rel || rel.startsWith('..')) return null;
+  const rel = require('./lib/path-resolver.js').relativeInside(rte.rutaReal(repo), archivo);
+  if (!rel) return null;
   return git(repo, ['cat-file', '-e', `origin/main:${rel}`]).status === 0;
 }
 

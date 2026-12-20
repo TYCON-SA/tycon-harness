@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const R = require('./path-resolver.js');
 
 const DIAS_DE_LAS_COPIAS = 7;
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -224,12 +225,18 @@ function differences(foto, { stateDir }) {
   return out;
 }
 
+/** La raíz de la foto que contiene a un archivo: devuelve la función que la busca, con las raíces ya preparadas. */
+function raizEnLaFoto(foto) {
+  const raices = foto.roots.map((raiz) => ({ raiz, adentro: R.insideOf(raiz, { strict: true }) }));
+  return (abs) => (raices.find((x) => x.adentro(abs)) || {}).raiz;
+}
+
 /** ¿El camino real de la carpeta de `abs` es el que tenía en la foto? (sin un enlace puesto en el medio) */
 function carpetaSinEnlaces(foto, abs) {
   let d = path.dirname(abs);
   while (!fs.existsSync(d) && path.dirname(d) !== d) d = path.dirname(d);
   for (const [base, real] of foto.bases) {
-    if (d !== base && !d.startsWith(base + path.sep)) continue;
+    if (!R.isInside(d, base)) continue;
     return realOrNull(d) === real + d.slice(base.length);
   }
   return false;
@@ -244,7 +251,7 @@ const sinCrDeFinDeLinea = (b) => Buffer.from(b.toString('latin1').replace(/\r\n/
  * línea no cuentan: con `core.autocrlf` (lo común en Windows) git guarda LF y deja CRLF en el disco.
  */
 function traidasPorGit(foto, diferencias) {
-  const raizDe = (abs) => foto.roots.find((r) => abs.startsWith(r + path.sep));
+  const raizDe = raizEnLaFoto(foto);
   const show = (raiz, ref, rel) => {
     try { return execFileSync('git', ['-C', raiz, 'show', `${ref}:${rel}`], { windowsHide: true, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { return null; }
   };
@@ -345,4 +352,4 @@ function readBrake(stateDir, sid) {
 
 const clearBrake = (stateDir, sid) => borrar(archivoDelFreno(stateDir, sid), { recursive: true });
 
-module.exports = { setBrake, readBrake, clearBrake, brakeSession: sesionDelFreno, copyOf: copia, takePhoto, photoIntact, differences, undo, gitBrought: traidasPorGit, photosDir: dirFotos, writeWhole: escribirEntero, storyStatusOf: estadoDelTexto };
+module.exports = { setBrake, readBrake, clearBrake, brakeSession: sesionDelFreno, copyOf: copia, takePhoto, photoIntact, differences, undo, gitBrought: traidasPorGit, rootInPhoto: raizEnLaFoto, photosDir: dirFotos, writeWhole: escribirEntero, storyStatusOf: estadoDelTexto };

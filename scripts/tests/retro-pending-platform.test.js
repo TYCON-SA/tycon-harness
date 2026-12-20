@@ -87,6 +87,7 @@ function laboratorio(m) {
   fs.mkdirSync(path.join(arnes, '.dashboard'));
   fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', 'retro-pending.js'), path.join(arnes, 'scripts', 'hooks', 'retro-pending.js'));
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(arnes, 'scripts', 'lib'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib'), path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib'), { recursive: true });   // la regla de rutas
   const ledger = path.join(home, '.claude', '.tycon-pipeline', 'retro-pending.jsonl');
   const correr = (evento) => {
     const r = spawnSync(process.execPath, [path.join(arnes, 'scripts', 'hooks', 'retro-pending.js')], { input: JSON.stringify(evento), env: env(home, m), encoding: 'utf8' });
@@ -187,6 +188,7 @@ function ganchoSinCapa() {
   fs.mkdirSync(path.join(arnes, 'scripts', 'hooks'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', 'retro-pending.js'), path.join(arnes, 'scripts', 'hooks', 'retro-pending.js'));
   const lib = path.join(ROOT, 'scripts', 'lib');
+  fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib'), path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib'), { recursive: true });   // la regla de rutas
   fs.cpSync(lib, path.join(arnes, 'scripts', 'lib'), { recursive: true, filter: (src) => path.relative(lib, src).split(path.sep)[0] !== 'platform' });
   return path.join(arnes, 'scripts', 'hooks', 'retro-pending.js');
 }
