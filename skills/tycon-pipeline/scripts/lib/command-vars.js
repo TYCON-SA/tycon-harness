@@ -136,32 +136,41 @@ function sinComillasPegadas(cmd, { zsh = false } = {}) {
   const s = String(cmd);
   const deLaPalabra = (ch) => ch !== undefined && !/[\s'"`;&|<>()]/.test(ch);
   const SIN_NADA_DEL_SHELL = /^[^\s'"`$\\;&|<>(){}*?[\]!#~]*$/;
+  const CORTA_LA_PALABRA = /[\s;&|<>()]/;
   let out = '';
+  // la palabra al final de `out`: si ya empezó y si empezó con `-` (una opción). Se lleva al agregar a `out`, letra por
+  // letra, para no recorrer `out` entero en cada comilla: así el costo crece con el largo del comando y no con su cuadrado
+  let enPalabra = false;
+  let deUnaOpcion = false;
+  const agregar = (t) => {
+    for (let m = 0; m < t.length; m++) {
+      if (CORTA_LA_PALABRA.test(t[m])) { enPalabra = false; deUnaOpcion = false; } else if (!enPalabra) { enPalabra = true; deUnaOpcion = t[m] === '-'; }
+    }
+    out += t;
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
+    if (ch === '\\') { agregar(ch + (s[i + 1] ?? '')); i++; continue; }
     if (ch === '$' && s[i + 1] === "'") {
       const j = cierreAnsiC(s, i);
-      if (j < 0) { out += s.slice(i); break; }
+      if (j < 0) { agregar(s.slice(i)); break; }
       const cadena = cadenaAnsiC(s.slice(i + 2, j));
       const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-      const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
       const valor = cadena && (zsh ? cadena.zsh : cadena.valor);
       // una sola y vacía queda como un argumento vacío: sacarla correría los que siguen
-      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { out += s.slice(i, j + 1); i = j; continue; }
-      out += valor;
+      if (!cadena || deUnaOpcion || !SIN_NADA_DEL_SHELL.test(valor) || (!valor && !pegada)) { agregar(s.slice(i, j + 1)); i = j; continue; }
+      agregar(valor);
       i = j;
       if (zsh && cadena.zshConNul) i = finDeLaPalabra(s, i, deLaPalabra);
       continue;
     }
-    if (ch !== "'" && ch !== '"') { out += ch; continue; }
+    if (ch !== "'" && ch !== '"') { agregar(ch); continue; }
     let j = i + 1;
     if (ch === "'") { while (j < s.length && s[j] !== "'") j++; } else { while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; }
-    if (j >= s.length) { out += s.slice(i); break; }
+    if (j >= s.length) { agregar(s.slice(i)); break; }
     const adentro = s.slice(i + 1, j);
     const pegada = deLaPalabra(s[i - 1]) || deLaPalabra(s[j + 1]);
-    const deUnaOpcion = /(?:^|[\s;&|<>()])-[^\s;&|<>()]*$/.test(out);
-    out += pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1);
+    agregar(pegada && !deUnaOpcion && SIN_NADA_DEL_SHELL.test(adentro) ? adentro : s.slice(i, j + 1));
     i = j;
   }
   return out;

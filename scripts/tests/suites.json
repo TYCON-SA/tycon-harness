@@ -1475,6 +1475,12 @@
       "requiere": []
     },
     {
+      "__nota": "Las comillas pegadas que el freno de la consola resuelve antes de juzgar un comando cuestan lo que el largo del comando, no su cuadrado: con k y 8k unidades, las letras que recorren sus expresiones crecen a lo sumo 2,5³ veces (T-1776).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/glued-quotes-linear.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un cd a una carpeta que el freno de la consola no sabe resolver, un comando sin ninguna forma de escribir pasa con un aviso y uno con cualquier forma de escribir, también disfrazada, sigue frenando; cada decisión del freno va a frenos.jsonl con su regla, sólo con la huella (T-1027).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-folder-read-only.test.js",
