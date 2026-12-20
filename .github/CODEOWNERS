@@ -737,6 +737,7 @@
 /skills/tycon-pipeline/scripts/lib/reviewed-diff.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/reviewer-notes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/reviewer-rules.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/risk-by-content.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-paths.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/risk-score.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/round-seen.js @TYCON-SA/harness-owners
@@ -838,6 +839,7 @@
 /skills/tycon-pipeline/scripts/pipeline.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/plan-change-judge.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/qa-guide.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/risk-judge.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/runtime-matrix.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/same-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/smoke-run.sh @TYCON-SA/harness-owners
