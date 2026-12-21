@@ -24,5 +24,10 @@ raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # (TYCON_CHECKS_HARNESS_NAMED vacía), y en un repo sin arnés no corren los frenos del arnés, que ahí no tienen sus listas
 export TYCON_CHECKS_HARNESS_NAMED=""
 export TYCON_GUIDES_DIR="$raiz" TYCON_SKILLS_DIR="$raiz"
+# los controles leen los objetos de verdad de git: sin reemplazos (`git replace`) ni injertos, que muestran otro commit
+# que el que se guarda (T-1889). El archivo de injertos no puede existir: va adentro de este guion, que es un archivo y no
+# una carpeta, en cualquier sistema.
+unset GIT_REPLACE_REF_BASE
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE="$raiz/.githooks/pre-commit/no-grafts"
 if [ -x "$raiz/.githooks/pre-commit-checks" ]; then exec "$raiz/.githooks/pre-commit-checks"; fi
 exec bash "$raiz/.githooks/pre-commit-checks"

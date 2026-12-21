@@ -1079,12 +1079,12 @@ is "PAUSA el pedido que suma una regla al inventario: entra" "0" "$(salio pausa-
 # el que afloja y para el que declara el cambio (`Cambia-control:`). 🔴 Falla con: `<=` en vez de `<` en pausedUntil,
 # la pausa sin cubrir al que declara, o el inventario real con otra hora o con la aprobación en la plataforma.
 REAL_HASTA="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).control_change_paused_until)' "${ROOT}/scripts/ci/controls-from-base.json")"
-is "VENCE el inventario real vence el 23/12 a las 00:00 de la Argentina" "2026-12-23T03:00Z" "${REAL_HASTA}"
+is "VENCE el inventario real vence el 30/12 a las 00:00 de la Argentina" "2026-12-30T03:00Z" "${REAL_HASTA}"
 AFLOJA="${T}/vence-afloja"; pause_case "${AFLOJA}" "\"${REAL_HASTA}\""
 DECLARADO="${T}/vence-declara"; make_base "${DECLARADO}"
 inv "${DECLARADO}" "j.control_change_paused_until = \"${REAL_HASTA}\"; j.declared_control_change = { mode: 'block' }"; commit "${DECLARADO}" "la pausa y la regla en la base"
 pr "${DECLARADO}"; t575_change "${DECLARADO}" "${DECLARA}"
-for CASO in "un minuto antes|2026-12-23T02:59:00Z|0" "en la hora|2026-12-23T03:00:00Z|1" "un minuto después|2026-12-23T03:01:00Z|1"; do
+for CASO in "un minuto antes|2026-12-30T02:59:00Z|0" "en la hora|2026-12-30T03:00:00Z|1" "un minuto después|2026-12-30T03:01:00Z|1"; do
   CUANDO="${CASO%%|*}"; HORA="${CASO#*|}"; ESPERA="${HORA##*|}"; HORA="${HORA%|*}"
   # los dos a la vez, cada uno en su repo
   lanzar "${HORA}" vence-afloja run "${AFLOJA}"; lanzar "${HORA}" vence-declara run "${DECLARADO}"; juntar
@@ -1121,8 +1121,8 @@ lanzar - e-firmado approval-state "${ACORTA}" firmado
 lanzar - e-despues approval-state "${ACORTA}"
 lanzar - e-afloja approval-state "${T}/pausa-antes"
 lanzar - e-afloja-vencida approval-state "${T}/pausa-despues"
-lanzar 2026-12-23T02:59:00Z e-declara approval-state "${DECLARADO}"
-lanzar 2026-12-23T03:00:00Z e-declara-vencida approval-state "${DECLARADO}"
+lanzar 2026-12-30T02:59:00Z e-declara approval-state "${DECLARADO}"
+lanzar 2026-12-30T03:00:00Z e-declara-vencida approval-state "${DECLARADO}"
 lanzar - e-sombra approval-state "${T}/t575v"
 lanzar - e-docs approval-state "${DOCS}"
 lanzar - e-sin-inventario approval-state "${SIN}"

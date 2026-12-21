@@ -586,7 +586,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1896: el freno de guardar lee bien cada git del comando: un git que sólo mira con un -c, una variable que corre un programa, --output o un fetch que mueve una rama no vale como «sólo empuja»; una rama del empuje escrita con una variable no se mide como la actual; --git-dir/GIT_DIR con la carpeta de git de un árbol o de un repo desnudo se mide; --tags mide los commits de las etiquetas. Repo de git temporal con origin local, un árbol de trabajo y un repo desnudo, en una casa de prueba.",
+      "__nota": "T-1896: el freno de guardar lee bien cada git del comando: un git que sólo mira con un -c, una variable que corre un programa, --output o un fetch que mueve una rama no vale como «sólo empuja»; una rama del empuje escrita con una variable no se mide como la actual; --git-dir/GIT_DIR con la carpeta de git de un árbol o de un repo desnudo se mide; --tags mide los commits de las etiquetas; T-1906: un git que puede empujar y no se lee pregunta fuera de una ejecución. Repo de git temporal con origin local, un árbol de trabajo y un repo desnudo, en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-git-reading.test.js",
       "requiere": []
@@ -1729,6 +1729,12 @@
       "__nota": "el lector de variables del freno de escrituras no pierde las variables por el destino de la redirección de un printf ni por un subíndice entre comillas (seis frenos de más del corpus de comandos reales)",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1504.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "sin camino corto, en el repo del arnés, el programa de un intérprete que escribe sin que el freno sepa adónde (un shell, código armado, una ruta armada, php, deno, osascript, ruby -i) frena como escritura a lo grave que nombra y a su carpeta; lo que sólo lee y las rutas comunes pasan, y con el camino corto y la ruta en su lista pasa (T-1894)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-interpreter-writes.test.js",
       "requiere": []
     },
     {
@@ -4982,7 +4988,7 @@
       "requiere": []
     },
     {
-      "__nota": "las reglas de la ventana del dueño, cada una con su nombre (owner-window-rules.js): las de la consola y del árbol de procesos, las de la forma del comando y las de la sesión destino. Con las demás en «sigo», cada una niega con el texto de siempre, y sin ella el pedido llega a la siguiente; se llaman en el orden de siempre, y la de otra herramienta arriba se mira después de una firma de trámite. La tabla de casos de forma y de sesión (fixtures/owner-window-rules/shape-and-session-cases.json) guarda la respuesta entera de antes de mudarlas, y mudarlas no la cambia; lo que va sólo por la terminal en Windows deja su renglón, y el texto de la terminal nombra la sesión del evento o la destino según dónde niega. La tabla de formas arma la misma expresión de antes. En proceso, con casas temporales; un par de segundos.",
+      "__nota": "las reglas de la ventana del dueño, cada una con su nombre (owner-window-rules.js): las de la consola y del árbol de procesos, las de la forma del comando y las de la sesión destino. Con las demás en «sigo», cada una niega con el texto de siempre, y sin ella el pedido llega a la siguiente; se llaman en el orden de siempre, y la de otra herramienta arriba se mira después de una firma de trámite. La tabla de casos de forma y de sesión (fixtures/owner-window-rules/shape-and-session-cases.json) guarda la respuesta entera de antes de mudarlas, y mudarlas no la cambia; lo que va sólo por la terminal en Windows deja su renglón, y el texto de la terminal nombra la sesión del evento o la destino según dónde niega. La parte de quién firma (las reglas que preguntan al lugar único, who-signs.js) tiene su tabla (fixtures/owner-window-rules/who-signs-cases.json): un caso por salida de la ventana (el desvío, el camino corto ya abierto, el control fuera de la punta y el de control sin cuadro los miran sus suites; seguir en autónomo, acá sola), con la respuesta entera y lo que queda escrito, de antes de mudarla; cada regla obedece al lugar único inyectado, decidir da lo mismo con dos objetos que con la forma suelta, y un orden con dos reglas cambiadas lo nota la tabla. La tabla de formas arma la misma expresión de antes. En proceso, con casas temporales; unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-window-rules.test.js",
       "requiere": []
@@ -7178,6 +7184,12 @@
       "__nota": "story 10.27 (T1-T7, T11-T17, T22, T26): los frenos de consola en un solo proceso — la entrada única (scripts/hooks/pre-bash.js), el grupo que corre cada freno en su hilo (scripts/lib/pre-bash-group.js) y su envoltorio; con frenos de juguete en carpetas temporales: quién corre con cada herramienta, que corran todos aunque uno frene, cómo se juntan las respuestas, el respaldo cuando el grupo o un freno falla, el plazo, el lanzador sin Node; y lo que escribe el instalador (una sola entrada, los mismos frenos, sin repetidos al actualizar, la vuelta atrás, la salud, los lectores de settings.json). Usa git sólo para leer el instalador de antes (sin el commit en el clon, esa prueba se saltea).",
       "raiz": "arnes",
       "ruta": "tests/pre-bash-group.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1889: los frenos miden lo que cambió con los objetos de verdad de git: las entradas de los frenos (consola, ediciones, pre-push de git) ponen en su proceso el ambiente sin reemplazos (git replace) ni injertos, y lo heredan sus hilos y procesos; adhoc-base, risk-paths, risk-by-content y el freno de guardar arman su git con objetosDeVerdad. Repo de git temporal con un reemplazo y un injerto, un freno de juguete y una casa de prueba.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-real-objects.test.js",
       "requiere": []
     },
     {
