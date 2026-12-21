@@ -2491,7 +2491,16 @@ test('Corredor_ReporteDeParidad_FueraDeLaCarpetaDeLaSuite @story-10.33 @ac-2 —
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const [paridad, tmp] = fs.readFileSync(vio, 'utf8').split('\n');
   assert.ok(!LAB_ADENTRO(paridad, tmp), `el reporte de paridad (${paridad}) cae adentro de la carpeta de la suite (${tmp})`);
-  // el proceso de fondo termina de escribir antes de que la prueba borre lo suyo: si escribe después, la carpeta vuelve a nacer
+  assert.deepStrictEqual(r.resumen.leftover.red, [], 'lo que escribe el proceso de fondo no se cuenta');
+  if (process.platform !== 'win32') {
+    // el corredor espera a que el proceso de fondo escriba su reporte (T-1700) y después borra su carpeta con el reporte
+    // adentro: cuando la corrida vuelve, no queda un proceso suelto que la haga nacer de nuevo
+    assert.match(r.stdout, /tests\/p\.test\.js: esperé 1 proceso\(s\) de fondo de la suite/);
+    assert.ok(!fs.existsSync(paridad), `la carpeta del reporte (${paridad}) se borró con la del corredor`);
+    return;
+  }
+  // en Windows el corredor no ve los procesos y no espera: el de fondo termina de escribir antes de que la prueba borre lo
+  // suyo; si escribe después, la carpeta vuelve a nacer
   const reporte = path.join(paridad, 'r.json');
   for (let i = 0; i < 100 && !fs.existsSync(reporte); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.ok(fs.existsSync(reporte), 'el proceso de fondo no llegó a escribir su reporte en 10 s');
