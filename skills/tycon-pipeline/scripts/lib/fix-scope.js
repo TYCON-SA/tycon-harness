@@ -11,17 +11,18 @@
  * que la vuelta no selló o con un diff que no se pudo leer sigue como vino. Uno sin línea en un archivo que el arreglo
  * cambió, también.
  *
- *   · `alcanceDelArreglo({ stateDir, sid, story })` → `{ iter, repos: [{ repo, desde, hasta }] }` o null (sin dos vueltas).
+ *   · `alcanceDelArreglo({ stateDir, sid, story, marker })` → `{ iter, repos: [{ repo, desde, hasta }] }` o null (sin dos vueltas).
  *   · `aplicar(records, alcance)` → `{ records, fuera: [records movidos] }`.
  */
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { relativeInside, slashPath } = require('./path-resolver.js');
 
-/** Las dos últimas vueltas de revisores de la historia en la sesión, como alcance; null si hay menos de dos. */
-function alcanceDelArreglo({ stateDir, sid, story }) {
+/** Las dos últimas vueltas de revisores de la historia en la ejecución (con `marker`; sin él, en la sesión), como alcance; null si hay menos de dos. */
+function alcanceDelArreglo({ stateDir, sid, story, marker = null }) {
   const ft = require('./frozen-tree.js');
-  const todas = ft.vueltas(stateDir, String(sid).replace(/[/\\]/g, '_')).filter((v) => v.tipo === 'revisores' && String(v.story) === String(story));
+  // de toda la ejecución: después de adopt-session, las vueltas anteriores las selló la sesión de antes
+  const todas = ft.vueltasDelMarcador(stateDir, marker || null, sid).filter((v) => v.tipo === 'revisores' && String(v.story) === String(story));
   // una vuelta sellada dos veces (el set pedido de nuevo) cuenta una: vale su último sello
   const porEtiqueta = new Map();
   for (const v of todas) { porEtiqueta.delete(v.etiqueta); porEtiqueta.set(v.etiqueta, v); }

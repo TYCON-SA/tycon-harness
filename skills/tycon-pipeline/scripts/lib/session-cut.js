@@ -105,9 +105,10 @@ function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, 
   const dir = estado || estadoPorDefecto(home);
   let lineas = [];
   if (paso === 'findings') {
-    try { lineas = fs.readFileSync(path.join(dir, 'advisor-runs', `${seguro(sesion)}.jsonl`), 'utf8').split('\n'); } catch (e) {
-      if (e.code !== 'ENOENT') throw new Error(`no pude leer los revisores lanzados (${e.code || e.message})`);
-    }
+    // de toda la ejecución: después de adopt-session, los revisores en vuelo los lanzó la sesión de antes (T-1779)
+    const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: seguro(sesion), dir: path.join(dir, 'advisor-runs') });
+    if (ej.problemas.length) throw new Error(`no pude leer los revisores lanzados (${ej.problemas[0]})`);
+    lineas = ej.lineas.map((d) => JSON.stringify(d));
   }
   const lanzados = CD.lanzadosDe({ lineas, marker });
   // un revisor sigue en vuelo hasta que el arnés deja su informe: uno escrito a mano no lo da por terminado

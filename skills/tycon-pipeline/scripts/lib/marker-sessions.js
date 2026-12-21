@@ -332,7 +332,9 @@ function cmdSalidaPerdida(modo, sesion) {
     ...(sigue ? previo : guardada || {}),
     storyId: String(base.story), storyPath: base.storyPath || null, repoPath: base.repo || null, runDir: base.runDir,
     sessionId: estado.SID, lastTouch: nowIso(), restoredFrom: sesion, restoredAt: nowIso(), ...porDe(firma),
-    ...(sigue || guardada ? {} : { startedAt: nowIso(), stepScheme: STEPS_LIB.SCHEME, stepsCompleted: [], stepsPending: STEPS_LIB.STEPS.filter((s) => !s.flag).map((s) => s.id) }),
+    // sin marcador ni copia podada, la hora de arranque es la de la apertura: es la misma corrida, y lo que se le anotó desde
+    // entonces (la vuelta extra firmada, el aviso del tope) sigue siendo suyo; sus vueltas ya servidas también cuentan (T-1808)
+    ...(sigue || guardada ? {} : { startedAt: apertura.ts, stepScheme: STEPS_LIB.SCHEME, stepsCompleted: [], stepsPending: STEPS_LIB.STEPS.filter((s) => !s.flag).map((s) => s.id) }),
   };
   Object.assign(nuevo, conservarModo(nuevo));
   // lo que vuelve de la podada es de otra sesión: su aprobación del plan vale sólo con el mismo plan, como al adoptar. El

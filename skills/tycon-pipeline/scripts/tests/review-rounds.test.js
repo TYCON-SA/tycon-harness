@@ -1000,6 +1000,30 @@ test('Tope_CorridaSinSesion_LaSegundaVueltaExtraPideFirma @T-1709', () => {
   }
 });
 
+// 🔴 Falla con: la misma sesión que rehace la historia hereda lo de su corrida anterior. La vuelta extra autorizada para
+// esa sesión en la corrida que se cerró valía para la nueva sin firma, y lo mismo la vuelta de main y el aviso del tope.
+test('VueltaExtra_MismaSesionCorridaNueva_NoHeredaLaAnterior @T-1808', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const stateDir = tmp('rr-heredada-');
+  const l = (x) => `${JSON.stringify({ story: '9.8', status: 'ok', destino: 'a', ...x })}\n`;
+  // la corrida anterior de la sesión «a»: su vuelta extra firmada, su vuelta de main y su aviso del tope
+  fs.writeFileSync(path.join(stateDir, 'gates.log'), l({ ts: '2026-12-18T10:00:00.000Z', iter: 4, name: 'extra-round-signed', via: 'click', sesion: 'a' })
+    + l({ ts: '2026-12-18T10:00:01.000Z', iter: 4, name: 'extra-round', via: 'click' })
+    + l({ ts: '2026-12-18T10:05:00.000Z', iter: 3, name: 'main-merge-round' })
+    + l({ ts: '2026-12-18T10:10:00.000Z', iter: 5, name: 'review-cap-shown', status: 'blocked' }));
+  const nueva = { stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8', startedAt: '2026-12-19T00:00:00.000Z' }, 'a') };
+  assert.deepEqual(rr.extras(nueva), [], 'la vuelta extra de la corrida anterior no autoriza a la nueva');
+  assert.equal(rr.primeraExtraDeLaCorrida(nueva), true);
+  assert.deepEqual(rr.vueltasDeMain(nueva), []);
+  assert.equal(rr.avisoDelTope({ ...nueva, iter: 5 }), null);
+  // la corrida anterior, con su hora de arranque, sigue viendo lo suyo; y una adoptada (conserva la hora) también
+  const vieja = { stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8', startedAt: '2026-12-18T00:00:00.000Z' }, 'a') };
+  assert.deepEqual(rr.extras(vieja).map((g) => g.iter), [4]);
+  const adoptada = { stateDir, story: '9.8', ...rr.deLaCorrida({ storyId: '9.8', startedAt: '2026-12-18T00:00:00.000Z', adoptedFrom: 'a' }, 'b') };
+  assert.deepEqual(rr.extras(adoptada).map((g) => g.iter), [4]);
+  assert.ok(rr.avisoDelTope({ ...adoptada, iter: 5 }));
+});
+
 // 🔴 Falla con: una corrida viva, con su firma anotada antes de este cambio, que al instalarse pide otra y queda trabada.
 test('VueltaExtra_CorridaVivaConFirmaDeAntes_SigueSinPedirOtra @T-1709', () => {
   const a = alTope();
