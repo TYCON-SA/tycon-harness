@@ -581,6 +581,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-batch.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-heredoc-shell.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-inline-programs.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-interpreter-writes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-merge-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners
