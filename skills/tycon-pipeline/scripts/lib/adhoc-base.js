@@ -53,7 +53,8 @@ const topeDeConoce = () => { const v = process.env.TYCON_ADHOC_KNOWN_TIMEOUT_MS;
 // git en inglés: `ubicar` reconoce «fuera de un repo» por el texto del error, que se traduce. Se arma una vez, al
 // primer git: un script que carga este módulo sin llegar a git no carga la biblioteca.
 let gitEnv = null;
-const entornoDeGit = () => gitEnv || (gitEnv = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).idiomaFijo());
+// Con los objetos de verdad (sin reemplazos ni injertos, T-1889): un `git replace` de la base vaciaba lo medido.
+const entornoDeGit = () => gitEnv || (gitEnv = ((g) => g.objetosDeVerdad(g.idiomaFijo()))(require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js'))));
 // el tope de salida por defecto es de 1 MB: en un repo grande, la lista de archivos lo pasa y parece que git no contestó
 const SALIDA_MAX = 64 * 1024 * 1024;
 function git(repo, args, timeout = 5000) {
