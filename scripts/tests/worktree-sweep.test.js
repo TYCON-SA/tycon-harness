@@ -710,6 +710,18 @@ test('T-1905 UnaCarpeta_SuRegistroViajaConElla_YLasOtrasNoSeOlvidan @ficha-T-190
   fs.renameSync(lejos, ausente);
 });
 
+// 🔴 Falla con: un puesto fijo sin `git worktree lock` (`<principal>--slot-<n>`) se iba a la Papelera al cerrar la
+// sesión que lo usó, y la próxima que lo tomaba no lo encontraba.
+test('T-1905 UnaCarpeta_PuestoFijoSinBloquear_Queda @ficha-T-1905 — su rama entró, pero el puesto se reusa: no se mueve', () => {
+  const L = lugar();
+  const puesto = carpeta(L, 'producto--slot-2', 'wt/puesto');
+  git(puesto, 'push', '-q', 'origin', 'wt/puesto');
+  mergear(L, 'wt/puesto');
+  const r = aLaPapelera(L, puesto);
+  assert.strictEqual(r.trashed, false, JSON.stringify(r));
+  assert.ok(fs.existsSync(puesto), 'el puesto se fue a la Papelera');
+});
+
 test('T-1905 UnaCarpeta_ConSubmodulos_Queda @ficha-T-1905 — sus commits viven en el registro de git: no se mueve a medias', () => {
   const L = lugar();
   const wt = carpeta(L, 'producto-wt-sub', 'wt/sub');

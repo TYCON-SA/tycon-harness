@@ -61,6 +61,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node scripts/hooks/worktree-sweep.js --force [--dry-run]     ← la pasada de todas, ahora
  *   trashIfEntered(<carpeta>, { salvoSesion })                    ← una sola, a la Papelera (el cierre de una sesión
  *                                                                   y el cuidador al ver entrar su pedido)
+ *   closedFolderNote(<carpeta>, { salvoSesion })                  ← lo mismo, con el renglón que suma el cierre
  */
 const fs = require('fs');
 const os = require('os');
@@ -247,6 +248,16 @@ function sweep({ repos, cwd, story = null, idleMs = 0, now = Date.now(), dryRun 
 }
 
 /**
+ * Un puesto fijo (scripts/tools/work-slots.js): `<principal>--slot-<n>`, al lado del checkout principal. Se reusa entre
+ * sesiones: ni el barrido ni el cierre de una sesión lo sacan, esté o no bloqueado con `git worktree lock`.
+ */
+function esPuesto(repo, wtPath) {
+  const pre = `${path.basename(repo)}--slot-`;
+  const b = path.basename(wtPath);
+  return b.startsWith(pre) && /^\d+$/.test(b.slice(pre.length));
+}
+
+/**
  * Juzga una carpeta: la borra, la manda a la Papelera, la nombra en `res.kept` o la deja en silencio.
  *
  * Borrar (`git worktree remove`) pierde lo que git ignora; por eso sólo se borra la que no tiene nada así fuera de lo que
@@ -261,6 +272,7 @@ function juzgarCarpeta({ repo, target, w }, { res, name, cwd, story, idleMs, now
   const estricta = Boolean(story) || sinEspera;
   if (cwd && inside(cwd, w.path)) { res.kept.push({ name, why: 'es la carpeta de esta sesión' }); return; }
   if (w.locked) { if (estricta) res.kept.push({ name, why: 'está bloqueada (git worktree lock)' }); return; }
+  if (esPuesto(repo, w.path)) { if (estricta) res.kept.push({ name, why: 'es un puesto fijo: se reusa' }); return; }
   // al arrancar, una carpeta en uso o recién creada se deja en silencio: puede ser de otra sesión viva
   if (!estricta && idleMs > 0 && now - lastUsedMs(w.path) < idleMs) return;
   const st = git(w.path, ['status', '--porcelain']);
@@ -789,8 +801,8 @@ function trashIfEntered(dir, { home = os.homedir(), cwd = process.cwd(), fetch =
   const list = listWorktrees(repo);
   if (!list) return { trashed: false, why: `no pude listar las carpetas de ${path.basename(repo)}` };
   const w = list.slice(1).find((x) => inside(dir, x.path) && inside(x.path, dir));
-  // un puesto fijo (work-slots.js) está bloqueado: se reusa, no es de una sesión
-  if (!w || w.locked) return { trashed: false };
+  // un puesto fijo (work-slots.js), bloqueado o no: se reusa, no es de una sesión
+  if (!w || w.locked || esPuesto(repo, w.path)) return { trashed: false };
   if (fetch) git(repo, ['fetch', '--quiet', 'origin'], ONE_FETCH_TIMEOUT_MS);
   const target = targetRef(repo);
   if (!target) return { trashed: false, why: `${path.basename(repo)} no tiene origin/main` };
@@ -861,9 +873,24 @@ function main() {
   return 0;
 }
 
+/**
+ * El renglón que suma el cierre de una sesión (coordination.js close) sobre su carpeta: la manda a la Papelera con
+ * `trashIfEntered` si su trabajo entró a main, y dice qué pasó. Vacío si no era una carpeta de trabajo. Nunca tira: el
+ * cierre ya pasó, y una falla acá sólo se cuenta. `trashFolder` reemplaza a `trashIfEntered` en las pruebas.
+ */
+function closedFolderNote(dir, { trashFolder = null, ...opts } = {}) {
+  const cut = (s, max) => Array.from(String(s).replace(/\s+/g, ' ').replace(/[<>]/g, '')).slice(0, max).join('');
+  let r;
+  try { r = (typeof trashFolder === 'function' ? trashFolder : trashIfEntered)(dir, opts); } catch (e) {
+    return ` No pude ver si su carpeta va a la Papelera (${cut((e && e.message) || String(e), 120)}).`;
+  }
+  if (r && r.trashed) return ` Su carpeta fue a la Papelera${r.dest ? ` (${r.dest})` : ''}: su trabajo ya está en main.`;
+  return r && r.why ? ` Su carpeta quedó: ${cut(r.why, 160)}.` : '';
+}
+
 if (require.main === module) {
   try { main(); } catch (_) { /* un hook de arranque nunca frena una sesión */ }
   process.exit(0);
 }
 
-module.exports = { sweep, trashIfEntered, knownRepos, listWorktrees, branchNamesStory, startupLine };
+module.exports = { sweep, trashIfEntered, closedFolderNote, knownRepos, listWorktrees, branchNamesStory, startupLine };

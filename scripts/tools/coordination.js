@@ -6183,28 +6183,10 @@ function close(opts = {}) {
   }
   // la rama que sigue el cuidador se dice: no entró a main, y no es un olvido
   const sigue = folder.followed ? ` Su rama ${folder.followed} no entró a main: la sigue el cuidador con el ${handoffText(traspaso)}.` : '';
-  // su carpeta de trabajo, con el trabajo ya en main, va a la Papelera (T-1905): la que sigue el cuidador la manda él
-  // cuando entra su pedido. Un puesto fijo, el checkout principal o una carpeta con algo sin guardar quedan
-  const papelera = folder.followed || sinCarpeta || !s.cwd ? '' : trashClosedFolder(s.cwd, { home, sid, opts });
+  // su carpeta, con el trabajo ya en main, a la Papelera (T-1905); la que sigue el cuidador la manda él al entrar el pedido
+  const papelera = folder.followed || sinCarpeta || !s.cwd ? '' : require(path.join(__dirname, '..', 'hooks', 'worktree-sweep.js')).closedFolderNote(s.cwd, { home, salvoSesion: sid, cwd: opts.cwd || process.cwd(), trashFolder: opts.trashFolder });
   if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${papelera}${unlaunched}${guardados}`) };
   return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}${guardados}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${papelera}${guardados}` };
-}
-
-/**
- * La carpeta de una sesión recién cerrada, a la Papelera si su trabajo entró a main (scripts/hooks/worktree-sweep.js
- * `trashIfEntered`, con sus protecciones: ni un puesto fijo, ni el checkout principal, ni otra sesión viva adentro, ni
- * nada sin guardar). Dejarla en el disco las juntaba de a decenas, y la oficina las recorría con git en cada lectura
- * de «Tu firma» (T-1905). El texto que se suma al mensaje del cierre: vacío si no era una carpeta de trabajo.
- * `opts.trashFolder` reemplaza a `trashIfEntered` en las pruebas.
- */
-function trashClosedFolder(dir, { home, sid, opts = {} }) {
-  let r;
-  try {
-    const trashIt = typeof opts.trashFolder === 'function' ? opts.trashFolder : require(path.join(__dirname, '..', 'hooks', 'worktree-sweep.js')).trashIfEntered;
-    r = trashIt(dir, { home, salvoSesion: sid, cwd: opts.cwd || process.cwd() });
-  } catch (e) { return ` No pude ver si su carpeta va a la Papelera (${label((e && e.message) || String(e), 120)}).`; }
-  if (r && r.trashed) return ` Su carpeta fue a la Papelera${r.dest ? ` (${r.dest})` : ''}: su trabajo ya está en main.`;
-  return r && r.why ? ` Su carpeta quedó: ${label(r.why, 160)}.` : '';
 }
 
 /**

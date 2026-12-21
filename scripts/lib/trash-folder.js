@@ -35,6 +35,9 @@ function trashDir({ home = os.homedir(), platform = process.platform, env = proc
   return { files: path.join(base, 'Trash', 'files'), info: path.join(base, 'Trash', 'info') };
 }
 
+/** `hijo` es `padre` o está adentro, como compara rutas el sistema (mayúsculas en macOS y Windows). */
+const dentroDe = (hijo, padre) => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')).isInside(hijo, padre);
+
 const stamp = (now) => new Date(now).toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
 
 /** Mueve `dir` a la Papelera. Nunca borra: si no puede mover, la carpeta queda y dice por qué. */
@@ -44,7 +47,7 @@ function trash(dir, { home = os.homedir(), platform = process.platform, env = pr
   if (path.dirname(src) === src) return { ok: false, why: 'no muevo la raíz del disco' };
   const t = trashDir({ home, platform, env, stateDir });
   const resolvedHome = path.resolve(home);
-  if (src === resolvedHome || resolvedHome.startsWith(src + path.sep)) return { ok: false, why: 'no muevo la casa ni una carpeta que la contiene' };
+  if (dentroDe(resolvedHome, src)) return { ok: false, why: 'no muevo la casa ni una carpeta que la contiene' };
   try { fs.mkdirSync(t.files, { recursive: true }); if (t.info) fs.mkdirSync(t.info, { recursive: true }); } catch (e) {
     return { ok: false, why: `no pude preparar la Papelera ${t.files} (${e.code || e.message})` };
   }
