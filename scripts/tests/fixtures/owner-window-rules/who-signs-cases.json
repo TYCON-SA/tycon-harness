@@ -61,7 +61,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/rojo-propio/ses-a.json": "{\"firma\":\"adhoc-lane:ci-rojo\",\"sesion\":\"ses-a\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js adhoc set --ci-red 3100 --check build --reason \\\"el rojo\\\" --data sin-cambio --file scripts/x.js\",\"sha256\":\"c2170083823d3d26bd7dede88fcc85096bcd92cf926706265e64a790bc25379e\",\"palabras\":[\"<raiz>/skills/tycon-pipeline/scripts/marker.js\",\"adhoc\",\"set\",\"--ci-red\",\"3100\",\"--check\",\"build\",\"--reason\",\"el rojo\",\"--data\",\"sin-cambio\",\"--file\",\"scripts/x.js\"],\"cwd\":\"<casa>\",\"ts\":\"2026-12-19T06:00:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/rojo-propio/ses-a.json": "{\"firma\":\"adhoc-lane:ci-rojo\",\"sesion\":\"ses-a\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js adhoc set --ci-red 3100 --check build --reason \\\"el rojo\\\" --data sin-cambio --file scripts/x.js\",\"sha256\":\"<huella>\",\"palabras\":[\"<raiz>/skills/tycon-pipeline/scripts/marker.js\",\"adhoc\",\"set\",\"--ci-red\",\"3100\",\"--check\",\"build\",\"--reason\",\"el rojo\",\"--data\",\"sin-cambio\",\"--file\",\"scripts/x.js\"],\"cwd\":\"<casa>\",\"ts\":\"2026-12-19T06:00:00.000Z\"}"
           }
         }
       }
@@ -137,7 +137,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
           }
         }
       }
@@ -192,7 +192,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -218,7 +218,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -244,7 +244,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/control-change--ses-a--ses-a.json": "{\"firma\":\"control-change\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"074f50f031fda0fec6b100a43e155a661e5bd27f3d156cf94a79a4d2a18ab487\",\"comando\":\"bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\\\"path\\\":\\\"scripts/ci/x.sh\\\",\\\"blob\\\":\\\"b1\\\"}]'\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/control-change--ses-a--ses-a.json": "{\"firma\":\"control-change\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\\\"path\\\":\\\"scripts/ci/x.sh\\\",\\\"blob\\\":\\\"b1\\\"}]'\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -275,7 +275,7 @@
             "consumir ap-1"
           ],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
           }
         }
       }
@@ -302,7 +302,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -329,7 +329,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -361,7 +361,7 @@
             "consumir ap-1"
           ],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
           }
         }
       }
@@ -390,7 +390,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
           }
         }
       }
@@ -492,7 +492,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
           }
         }
       }
@@ -518,7 +518,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -546,7 +546,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-b--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-b\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"baeec9f0d706c3e6d44e967d8b4987c3c66563b8cab970793ca81c4a32fdc374\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\" --for-session ses-b\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":null,\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-b--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-b\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\" --for-session ses-b\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":null,\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
           }
         }
       }
@@ -574,7 +574,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"avisado\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"avisado\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
           }
         }
       }
@@ -631,7 +631,7 @@
             "consumir ap-1"
           ],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
           }
         }
       }
@@ -662,7 +662,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
           }
         }
       }
@@ -742,7 +742,7 @@
             "consumir ap-1"
           ],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
           }
         }
       }
@@ -860,7 +860,7 @@
             "consumir ap-1"
           ],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
           }
         }
       }
@@ -907,7 +907,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
@@ -1094,7 +1094,7 @@
         "rastro": {
           "aprobaciones": [],
           "archivos": {
-            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"<huella>\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
           }
         }
       }
