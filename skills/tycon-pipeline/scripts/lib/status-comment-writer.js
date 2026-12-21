@@ -143,21 +143,42 @@ async function writeFor({ marker, stateDir, env = process.env, run, matrix = nul
   return out;
 }
 
+// La carpeta, dentro de la carpeta del estado, de las copias del marcador que `launch` le deja al escritor de fondo
+const COPIAS = 'status-comment-copies';
+// una copia más vieja que esto es de un escritor que no llegó a leerla (cortado, máquina apagada): se barre
+const COPIA_VIEJA_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Lanza el escritor de fondo, sin esperar: lo llama marker.js con el marcador de ese momento (al cerrar, el marcador
  * se borra enseguida: el escritor lee una copia, que borra al terminar). Nunca lanza un error.
+ *
+ * La copia va a la carpeta del estado (`status-comment-copies/`), no a la carpeta temporal: la temporal es de quien
+ * lanzó marker.js (una suite de pruebas, la CI), y el escritor, que nadie espera, la borraba recién al arrancar; con la
+ * máquina cargada seguía ahí cuando quien lanzó ya había terminado y contaba lo que dejó (T-1879).
  */
 function launch({ marker, final = null, measure = false, env = process.env } = {}) {
   try {
     if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env })) return;
     const { spawn } = require('child_process');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-comment-'));
-    const copia = path.join(dir, 'marker.json');
+    const dir = path.join(require('./state-dir.js').stateDir(os.homedir()), COPIAS);
+    fs.mkdirSync(dir, { recursive: true });
+    barrerCopiasViejas(dir);
+    const copia = path.join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.json`);
     fs.writeFileSync(copia, JSON.stringify(marker));
     const args = [__filename, '--marker', copia, '--snapshot', ...(measure ? ['--measure'] : []), ...(final ? ['--final', String(final)] : [])];
     const c = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env, windowsHide: true });
     c.unref();
   } catch (_) { /* el comentario no frena nada */ }
+}
+
+function barrerCopiasViejas(dir, ahora = Date.now()) {
+  let nombres = [];
+  try { nombres = fs.readdirSync(dir); } catch (_) { return; }
+  for (const n of nombres) {
+    if (!n.endsWith('.json')) continue;
+    const f = path.join(dir, n);
+    try { if (ahora - fs.statSync(f).mtimeMs > COPIA_VIEJA_MS) fs.rmSync(f, { force: true }); } catch (_) { /* la borró otro */ }
+  }
 }
 
 async function main(argv) {
@@ -167,8 +188,8 @@ async function main(argv) {
   const dir = stateDir(os.homedir());
   const marcador = opt('--marker') || path.join(dir, 'active', `${String(sid || '').replace(/[/\\]/g, '_')}.json`);
   const marker = leerJson(marcador);
-  // la copia que dejó `launch` es de este proceso: se borra apenas se leyó
-  if (argv.includes('--snapshot') && opt('--marker')) { try { fs.rmSync(path.dirname(opt('--marker')), { recursive: true, force: true }); } catch (_) { /* queda en la carpeta temporal */ } }
+  // la copia que dejó `launch` es de este proceso: se borra apenas se leyó (sólo el archivo: la carpeta es de todas)
+  if (argv.includes('--snapshot') && opt('--marker')) { try { fs.rmSync(opt('--marker'), { force: true }); } catch (_) { /* la barre el próximo launch */ } }
   if (!marker) return 0;
   let steps = [];
   try { steps = require('./run-lines.js').lines({ marker, runDir: marker.runDir, stateDir: dir }); } catch (_) { steps = []; }
