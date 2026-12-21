@@ -160,7 +160,7 @@ function primerArgumento(original, tapado, abre) {
 function constanteLiteral(original, tapado, abre) {
   const nombre = (tapado.slice(abre + 1).match(/^\s*([A-Za-z_$][\w$]*)\s*[,)]/) || [])[1];
   if (!nombre) return null;
-  const n = nombre.replace(/\$/g, '\\$');
+  const n = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const defs = [...tapado.matchAll(new RegExp(`(?:^|[^\\w$.])const\\s+${n}\\s*=\\s*`, 'g'))];
   if (defs.length !== 1) return null;
   const inicioDef = defs[0].index + defs[0][0].indexOf('const');
