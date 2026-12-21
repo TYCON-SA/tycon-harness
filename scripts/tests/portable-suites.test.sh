@@ -48,6 +48,8 @@
 # Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
 # trae se nombra aparte, con cada caso y su motivo. En la CI, un pendiente cuyo motivo empieza con «no medido» es rojo: la
 # CI instala lo que la prueba necesita (shfmt, ESLint), y si igual no midió, algo de la CI no llegó.
+# Lo que una suite verde de node escribe con `t.diagnostic` (lo que midió, contra qué tope; por qué no midió un caso) se
+# repite debajo de su renglón ✅, hasta MEDIDAS_MAX renglones: una medida que se acerca a su tope se ve antes de dar rojo.
 # Las entradas de agent-skills se declaran NO MEDIDAS si el árbol no está; nunca se cuentan como verdes.
 # Se excluye a sí misma (correrse adentro de sí misma sería infinito).
 # Costo: una segunda pasada de las portables (~600 suites, cerca de una hora con 4 en paralelo). Por eso NO está en suites.json
@@ -91,6 +93,15 @@ SUITES="$RAIZ/scripts/tests/suites.json"
 # --progress-fd <n>: el descriptor del avance (ver arriba); sin la opción, no hay avance
 PROGRESS_FD=""
 if [ "${1:-}" = "--progress-fd" ]; then PROGRESS_FD="${2:-}"; fi
+# El Node fijo del arnés (T-1886): las suites corren con la versión de scripts/production/node-official.json, la lista de
+# la que el instalador baja el Node propio del arnés; su carpeta va primera en el PATH (antes de armar el de las suites).
+# La elige scripts/lib/pinned-node.js (cabecera): sin ese Node en la máquina sigue con el del PATH y lo dice. Con
+# TYCON_PUBLIC_CI_PART=installer-floor no cambia nada (el piso del instalador).
+if [ -f "$RAIZ/scripts/lib/pinned-node.js" ]; then
+  _nodo_fijo="$(node "$RAIZ/scripts/lib/pinned-node.js" dir --root "$RAIZ")" || _nodo_fijo=""
+  if [ -n "$_nodo_fijo" ]; then PATH="$_nodo_fijo:$PATH"; export PATH; fi
+fi
+
 # --write-skips-baseline: escribe la línea de base de salteadas con lo medido (ver la cabecera), en cualquier lugar
 ESCRIBIR_SALTEADAS=0
 for _arg in "$@"; do if [ "$_arg" = "--write-skips-baseline" ]; then ESCRIBIR_SALTEADAS=1; fi; done
@@ -145,15 +156,25 @@ rm -rf "$CASA"; mkdir -p "$CASA" "$T/tmp"
 BIN="$T/bin"; mkdir -p "$BIN"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_GIT_BASH=1 ;; *) EN_GIT_BASH=0 ;; esac
 if [ "$EN_GIT_BASH" = 0 ]; then
-  IFS=':' read -r -a DIRS <<< "$PATH"
-  for d in "${DIRS[@]}"; do
-    [ -d "$d" ] || continue
-    for f in "$d"/*; do
-      b="${f##*/}"
-      case "$b" in az|engram|codegraph|codex|claude) continue ;; esac
-      [ -e "$BIN/$b" ] || ln -s "$f" "$BIN/$b" 2>/dev/null || true
-    done
-  done
+  # un enlace a cada programa del PATH menos esos cinco, en un solo proceso: con un `ln -s` por archivo eran unos 2.000
+  # procesos por arranque y más de un minuto con la máquina cargada (T-1770). Como en el shell, gana la primera carpeta
+  # del PATH; los nombres con punto no se enlazan (el `*` tampoco los toma); la ruta va tal cual, sin normalizar
+  node -e '
+    const fs = require("fs");
+    const [dest, ...skip] = process.argv.slice(1);
+    const excluded = new Set(skip);
+    const taken = new Set();
+    for (const dir of String(process.env.PATH || "").split(":")) {
+      if (!dir) continue;
+      let names;
+      try { names = fs.readdirSync(dir).sort(); } catch { continue; }
+      for (const name of names) {
+        if (name.startsWith(".") || excluded.has(name) || taken.has(name)) continue;
+        taken.add(name);
+        try { fs.symlinkSync(dir + "/" + name, dest + "/" + name); } catch { /* como ln -s … || true */ }
+      }
+    }' "$BIN" az engram codegraph codex claude \
+    || { echo "❌ suites-portables: no pude armar el PATH sin las cinco herramientas"; exit 1; }
   for b in az engram codegraph codex claude; do
     if PATH="$BIN" command -v "$b" >/dev/null 2>&1; then echo "❌ suites-portables: $b sigue en el PATH armado — la medición no vale"; exit 1; fi
   done
@@ -540,6 +561,21 @@ function pendientesNode(salida) {
 const noMidio = (c) => /^no medid[oa]\b/i.test(c.motivo);
 const conPendientes = [];
 const recorte = (s, n) => Array.from(String(s)).slice(0, n).join('');
+/**
+ * Lo que una suite de node escribió con `t.diagnostic`: «ℹ <texto>» en el informe de siempre, «# <texto>» en TAP, sin los
+ * renglones del resumen («ℹ tests N», «# pass N»…) ni los «# Subtest:» de TAP. Cada uno recortado a 200 caracteres.
+ */
+const RESUMEN_NODE = /^(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\s+[\d.]+$/;
+const MEDIDAS_MAX = 5;
+function medidasNode(salida) {
+  const out = [];
+  for (const l of sinAnsi(salida).split('\n')) {
+    const m = /^\s*(?:ℹ|#)\s+(.+?)\s*$/.exec(l);
+    if (!m || RESUMEN_NODE.test(m[1]) || /^Subtest:/.test(m[1])) continue;
+    out.push(recorte(m[1], 200));
+  }
+  return out;
+}
 
 /**
  * El motivo de cada caso rojo de una suite de node: el informe de node:test los junta al final, bajo «✖ failing tests:»,
@@ -707,10 +743,10 @@ function siguiente() {
       if (queda.noBorrada) console.log(`⚠️  no pude borrar la carpeta temporal de ${e.ruta} (${casa.tmp}): ${queda.noBorrada} — no cuenta como limpia; el resultado de la suite no cambia`);
       const dejo = queda.rojo && !agotado ? LAB.detalleDeLoQueDejo(queda) : null;
       // la salida entera para quien juzga, con los motivos que no están en ella como un caso más
-      const entera = () => salida + (agotado ? `\n❌ cortada por tiempo: pasó su tope de ${seg(TOPE_MS)}\n` : '')
-        + (retenida !== null && !agotado ? '\n❌ terminó y su salida quedó abierta\n' : '') + (dejo ? LAB.casoDeLoQueDejo(queda) : '');
+      // (los motivos de después, no medida y pendientes, se suman con `extra`: el nombre del caso es fijo y el detalle va abajo)
+      const entera = (extra = '') => salida + (agotado ? `\n❌ cortada por tiempo: pasó su tope de ${seg(TOPE_MS)}\n` : '')
+        + (retenida !== null && !agotado ? '\n❌ terminó y su salida quedó abierta\n' : '') + (dejo ? LAB.casoDeLoQueDejo(queda) : '') + extra;
       if (agotado && queda.dejo) console.log(`   ${e.ruta} cortada por el tope: dejó ${queda.dejo} entradas, no se juzgan`);
-      if (queda.pideSalir && !agotado) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
@@ -731,6 +767,9 @@ function siguiente() {
         const nm = saltosNoMedidos(salida);
         if (nm.length >= lectura.salteadas) { noMedida = true; porQueNoMedida = `sus ${lectura.salteadas} pruebas se saltean como no medidas (${Array.from(nm[0]).slice(0, 200).join('')})`; }
       }
+      // una que no midió, o que salió sin ejecutar ninguna prueba, no corrió nada: no dejar nada no prueba que dejó de dejarlo
+      const noCorrioNada = noMedida || Boolean(lectura && !lectura.ilegible && lectura.ejecutadas === 0);
+      if (queda.pideSalir && !agotado && !noCorrioNada) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       let sinVerde = code === 77 && !agotado && CI_DECLARADA ? 'salió 77 (no medida), y en la CI eso es rojo: la CI trae lo que la suite necesita' : null;
       let declarada = false;
       if (code === 0 && !agotado && !noMedida) {
@@ -756,15 +795,18 @@ function siguiente() {
         avance(l);
       } else if (code === 0 && !agotado && CI_DECLARADA && sinMedir.length) {
         const primero = `${recorte(sinMedir[0].caso, 200)} # ${recorte(sinMedir[0].motivo, 200)}`;
-        rojas.push(`${e.ruta} (en la CI, ${sinMedir.length} caso(s) pendiente(s) que no midieron) — ${primero}`);
-        console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
-        avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron`);
+        const ademas = dejo ? `; además ${dejo}` : '';
+        rojas.push(`${e.ruta} (en la CI, ${sinMedir.length} caso(s) pendiente(s) que no midieron${ademas}) — ${primero}`);
+        anotarRoja(e, entera(`\n❌ casos pendientes que no midieron en la CI\n${sinMedir.map((c) => `     ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}\n`));
+        console.log(`❌ ${b} — salió 0, pero en la CI ${sinMedir.length} caso(s) pendiente(s) dicen que no midieron${ademas} (${seg(Date.now() - t0)}):\n${sinMedir.slice(0, 10).map((c) => `       ${recorte(c.caso, 200)} # ${recorte(c.motivo, 200)}`).join('\n')}`);
+        avance(`❌ ${b} — en la CI, ${sinMedir.length} caso(s) que no midieron${ademas}`);
       } else if (dejo && !sinVerde && (code === 0 || noMedida)) {
         // también la que no midió o no ejecutó ninguna: lo que dejó está a la vista
-        rojas.push(`${e.ruta} (${dejo})`);
-        anotarRoja(e, entera());
-        console.log(`❌ ${b} — ${dejo} (${seg(Date.now() - t0)})`);
-        avance(`❌ ${b} — ${dejo}`);
+        const tambien = noMedida ? `; además no medida: ${porQueNoMedida}` : '';
+        rojas.push(`${e.ruta} (${dejo}${tambien})`);
+        anotarRoja(e, entera(noMedida ? `\n❌ no midió\n     ${porQueNoMedida}\n` : ''));
+        console.log(`❌ ${b} — ${dejo}${tambien} (${seg(Date.now() - t0)})`);
+        avance(`❌ ${b} — ${dejo}${tambien}`);
       } else if (declarada) {
         if (medida) medida.ok = true;
         sinEjecutar.push(e.ruta);
@@ -776,7 +818,11 @@ function siguiente() {
         verdes++;
         const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
         if (pend.n) conPendientes.push({ ruta: e.ruta, n: pend.n, casos: pend.casos });
-        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
+        // lo que midió, debajo: con sangría, para que quien lee el registro (windows-pr.js) lo tome como de esta suite
+        const dichas = esNode ? medidasNode(salida) : [];
+        const medidasTxt = dichas.slice(0, MEDIDAS_MAX).map((d) => `\n     ℹ ${d}`).join('')
+          + (dichas.length > MEDIDAS_MAX ? `\n     ℹ … y ${dichas.length - MEDIDAS_MAX} renglón(es) más de lo que midió` : '');
+        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}${medidasTxt}`);
         avance(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
       } else if (cargaAlTerminar !== null) {
         // roja con la máquina saturada: se repite una vez al final; un rojo de verdad falla las dos veces

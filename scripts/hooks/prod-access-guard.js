@@ -1879,7 +1879,7 @@ function comandoDePrefijo(texto) {
 
 // Lo que el código de un intérprete le pasa al shell: `system("…")`, `os.system(f'…')`, `subprocess.run(args="…")`,
 // `subprocess.run(['sqlcmd', '-S', …])` (la lista, unida con blancos), `execSync('…')`, `execFileSync('sqlcmd', [ … ])`,
-// `popen`, `shell_exec`, `passthru`, `os.execute`, `qx(…)`, `do shell script "…"` de osascript y `do script` /
+// `popen`, `shell_exec`, `passthru`, `os.execute`, `os.posix_spawn`, `execa` de node, `qx(…)`, `do shell script "…"` de osascript y `do script` /
 // `write text` de las terminales. Los nombres que se usan para otras cosas (`run`, `call`, `exec`, `spawn`) cuentan
 // sólo con su paréntesis. Se lee con un recorrido, sin expresiones que puedan volver atrás
 const LLAMADAS_AL_SHELL = ['system', 'popen', 'execSync', 'execFileSync', 'execFile', 'exec', 'spawnSync', 'spawn',
@@ -1887,7 +1887,8 @@ const LLAMADAS_AL_SHELL = ['system', 'popen', 'execSync', 'execFileSync', 'execF
   'proc_open', 'pcntl_exec', 'execute', 'execv', 'execvp', 'execve', 'execvpe', 'execl', 'execlp', 'execle', 'execlpe',
   'spawnl', 'spawnlp', 'spawnv', 'spawnvp', 'split', 'create_subprocess_exec', 'create_subprocess_shell', 'capture2',
   'capture2e', 'capture3', 'popen2', 'popen3', 'qx', '%x', 'do shell script', 'do script', 'write text', 'system2',
-  'shell', 'Command', 'pipe', 'cmd', 'Cmd'];
+  'shell', 'Command', 'pipe', 'cmd', 'Cmd', 'posix_spawn', 'posix_spawnp', 'execa', 'execaSync', 'execaCommand',
+  'execaCommandSync', 'execaNode'];
 // los nombres que se usan para otras cosas cuentan con su paréntesis o con un texto pegado (`os.execute"…"` de lua,
 // `shell "…"` de raku)
 const CON_PARENTESIS = new Set(['run', 'call', 'spawn', 'execute', 'split', 'shell', 'Command', 'pipe', 'cmd', 'Cmd']);
@@ -1945,21 +1946,79 @@ function listaDelCodigo(c, i) {
   while (k < c.length && partes.length < 256) {
     while (k < c.length && /[\s,]/.test(c[k])) k++;
     if (c[k] === cierre) return { texto: partes.join(' '), fin: k + 1 };
-    const t = textoDelCodigo(c, k);
-    if (t) { partes.push(t.texto); k = t.fin; continue; }
-    // otra cosa (una variable, una llamada): hasta la próxima coma o el cierre, al mismo nivel
-    let nivel = 0;
-    const desde = k;
-    while (k < c.length && !(nivel === 0 && (c[k] === ',' || c[k] === cierre))) {
-      if ('([{'.includes(c[k])) nivel++;
-      else if (')]}'.includes(c[k])) nivel--;
-      k++;
-    }
-    pasosDelCodigo -= k - desde;
-    if (k === desde || k >= c.length || sinPasos()) return null;
-    partes.push('$DESCONOCIDO');
+    const e = elementoDeLista(c, k, cierre);
+    if (!e) return null;
+    partes.push(e.texto);
+    k = e.fin;
   }
   return null;
+}
+// Un elemento de una lista desde `k`, hasta la próxima coma o el cierre al mismo nivel, o null: { texto, fin }. El
+// elemento armado por partes es UNA palabra, como la recibe el programa: `'-'+'S'`, `"-" "S"` (dos textos seguidos de
+// python) y `'-' .. 'S'` dan `-S`. Lo que no es un texto ni un número (una variable, una llamada) queda como
+// `${DESCONOCIDO}` pegado a lo demás: `'-' + f` da `-${DESCONOCIDO}`, que puede ser la bandera del servidor. Leído como
+// dos palabras, la bandera quedaba partida y el freno juzgaba el servidor anterior (T-1845)
+function elementoDeLista(c, k, cierre) {
+  const pedazos = [];
+  const desde = k;
+  while (k < c.length && c[k] !== ',' && c[k] !== cierre) {
+    if (sinPasos()) return null;
+    if (/\s/.test(c[k])) { k++; continue; }
+    const t = textoDelCodigo(c, k);
+    if (t) { pedazos.push(t.texto); k = t.fin; continue; }
+    // el formato de python (`'-%s' % x`, `'h,%d' % port`): cada marca del texto vale lo que no se sabe, y lo de la derecha
+    // del `%` (un texto, un nombre, una tupla) se salta
+    if (typeof pedazos[pedazos.length - 1] === 'string' && c[k] === '%' && c[k + 1] !== '=') {
+      pedazos[pedazos.length - 1] = pedazos[pedazos.length - 1].replace(/%[-# +]*\d*(?:\.\d+)?[sdifrxXeEgGc]/g, '${DESCONOCIDO}');
+      // el formato que empieza con una marca (`'%s-Schema.sql' % base`) empieza opaco: entero, como `base + '…'`
+      if (pedazos.length === 1 && pedazos[0].startsWith('${DESCONOCIDO}')) pedazos[0] = null;
+      k++;
+      while (k < c.length && /\s/.test(c[k])) k++;
+      const t3 = textoDelCodigo(c, k);
+      if (t3) { k = t3.fin; continue; }
+      if (c[k] === '(') {
+        let nivel = 0;
+        for (; k < c.length; k++) {
+          if (c[k] === '(') nivel++;
+          else if (c[k] === ')') { nivel -= 1; if (nivel === 0) { k++; break; } }
+        }
+        continue;
+      }
+      while (k < c.length && /[\w$@.]/.test(c[k])) k++;
+      continue;
+    }
+    // la suma de textos: `+` (python, node), `..` (lua), `.` (perl, php); un `.nombre` pegado es un método
+    if (pedazos.length && (c[k] === '+' || (c[k] === '.' && !/\w/.test(c[k + 1] || '')))) {
+      k += c.startsWith('..', k) ? 2 : 1;
+      continue;
+    }
+    const numero = /^\d+(?![\w.])/.exec(c.slice(k, k + 24));
+    if (numero && !pedazos.length) { pedazos.push(numero[0]); k += numero[0].length; continue; }
+    // otra cosa: un nombre, una llamada con sus paréntesis, un índice; los textos de adentro se saltan enteros
+    if (')]}'.includes(c[k])) return null;
+    if ('([{'.includes(c[k])) {
+      let nivel = 0;
+      while (k < c.length) {
+        const t2 = nivel > 0 ? textoDelCodigo(c, k) : null;
+        if (t2) { k = t2.fin; continue; }
+        if ('([{'.includes(c[k])) nivel++;
+        else if (')]}'.includes(c[k])) { nivel -= 1; if (nivel === 0) { k++; break; } }
+        k++;
+      }
+    } else if (/[\w$@]/.test(c[k])) {
+      while (k < c.length && /[\w$@.]/.test(c[k])) k++;
+    } else k++;
+    const antes = pedazos[pedazos.length - 1];
+    // el puerto que sale de una variable (`'localhost,' + str(port)`): el servidor es lo de antes de la coma
+    if (antes !== null && !(typeof antes === 'string' && antes.endsWith(','))) pedazos.push(null);
+  }
+  pasosDelCodigo -= k - desde;
+  if (k >= c.length || !pedazos.length) return null;
+  // lo que empieza opaco (`base + '-Schema.sql'`, `f + 'S'`) se lee entero como algo que no se sabe, como siempre
+  if (pedazos[0] === null) return { texto: '$DESCONOCIDO', fin: k };
+  // el puerto que no se sabe detrás de la coma no cambia el servidor
+  const unido = pedazos.map((p) => (p === null ? '${DESCONOCIDO}' : p)).join('').replace(/,(?:\$\{DESCONOCIDO\})+$/, ',');
+  return { texto: unido, fin: k };
 }
 // Una lista de R (`c('-S', 'x')`), un texto o una lista desde `i`, o null: { texto, fin }
 function valorDelCodigo(c, i) {
@@ -2955,8 +3014,13 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       const iX = t2.findIndex((w) => /^g?xargs$/.test(nombreDePrograma(w)));
       const porXargs = iX >= 0 ? loQueCorreXargs(t2, iX) : null;
       const corridoPorXargs = porXargs ? sinEnvoltorios(porXargs.resto) : [];
+      // el cliente también puede salir de una variable que el comando define (`xargs $S …`, T-1845)
+      const clienteXargs = (w) => nombreDeClienteEn(w) !== null || (() => {
+        const d = clienteDeVariable(w, vars, cmd);
+        return !!d && !d.soloProduccion;
+      })();
       const xargs2 = Boolean(porXargs && !porXargs.reemplaza && !porXargs.archivo && corridoPorXargs.length
-        && nombreDeClienteEn(corridoPorXargs[0]) !== null);
+        && clienteXargs(corridoPorXargs[0]));
       if (!lee2 && !codigo2 && !expect2 && !xargs2) continue;
       const p1 = tkLex.length ? nombreDePrograma(tkLex[0]) : (tk.length ? nombreDePrograma(tk[0]) : '');
       const aEstaMaquina = local && (sudo2 || (t2.length > 0 && ES_SHELL.has(nombreDePrograma(t2[0]))));
@@ -8853,6 +8917,79 @@ function fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER) {
   return out;
 }
 
+// El programa que es sólo una variable (`$SQLCMD -S …`, `"${SQLCMD}" -S …`), o null (T-1845):
+//  - con su valor a la vista y ese valor un cliente de base: ese cliente, juzgado como si estuviera escrito (sin servidor
+//    frena; con uno, se juzga ese);
+//  - sin valor a la vista: puede ser cualquier cliente. Sus banderas se leen como las de todos, y frena sólo un servidor
+//    declarado de producción: una bandera de un cliente (`-h`, `-S`) es también la de muchos otros programas.
+// Antes no se leía como cliente: `$SQLCMD -S <producción>` pasaba.
+// Un valor que el lector no pudo leer (`S=$HOME/bin/sqlcmd`, `S=$(command -v sqlcmd)`) o una asignación que la lectura no
+// alcanzó (`then S=…`): si lo que el texto le asigna nombra un cliente, es ese cliente, juzgado entero.
+const PROGRAMA_EN_VARIABLE = /^\$\{?([A-Za-z_]\w{0,63})\}?$/;
+function clienteDeVariable(w, vars, texto = '') {
+  const m = PROGRAMA_EN_VARIABLE.exec(sinComillas(String(w === undefined ? '' : w)));
+  if (!m) return null;
+  const { SIN_RESOLVER } = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
+  const conValor = !!vars && Object.prototype.hasOwnProperty.call(vars, m[1]) && vars[m[1]] !== SIN_RESOLVER;
+  if (conValor) {
+    const palabras = String(vars[m[1]]).trim().split(/\s+/);
+    const n = nombreDeClienteEn(palabras[0] || '');
+    if (n && CLIENTES[n]) return { clientes: [n], soloProduccion: false, nombre: m[1], palabras };
+  }
+  const asignados = clientesAsignados(texto, m[1]);
+  if (asignados.length) return { clientes: [...asignados], soloProduccion: false, nombre: m[1], palabras: asignados.palabras };
+  if (conValor) return null;
+  return { clientes: Object.keys(FORMAS_DE_SERVIDOR), soloProduccion: true, nombre: m[1] };
+}
+// Los clientes que nombran los valores que el texto le asigna a una variable (`S=/opt/…/sqlcmd`, `export S="…"`,
+// `S=${X:-/opt/…/sqlcmd}`, `S=$(which sqlcmd)`), en cualquier parte del texto
+function clientesAsignados(texto, nombre) {
+  const out = new Set();
+  const t = String(texto || '');
+  if (!t.includes(`${nombre}=`)) return [];
+  const re = new RegExp(`(?:^|[\\s;&|({])(?:(?:export|declare|typeset|readonly|local)(?:\\s+-[A-Za-z]+)*\\s+)?${nombre}=("[^"]*"|'[^']*'|\\$\\([^)]*\\)|[^\\s;&|)]*)`, 'g');
+  let m;
+  // las palabras del valor, si el texto le asigna uno solo y empieza con el cliente (`SQL="<cliente> -S h -P $CLAVE"`):
+  // con un pedazo sin leer, el lector no da el valor, y el servidor que trae se juzga igual por estas palabras
+  const valores = [];
+  for (let n = 0; n < 64 && (m = re.exec(t)); n++) {
+    // sin comillas, sin `$(`…`)` y sin el `${X:-`…`}` del valor por defecto: las palabras del valor
+    const v = sinComillas(m[1]).replace(/^\$\(|\)$/g, '').replace(/^\$\{[A-Za-z_]\w*:?[-=]/, '').replace(/\}$/, '');
+    const palabras = v.trim().split(/\s+/).filter(Boolean);
+    // el programa: la primera palabra, o lo que busca `command -v`, `which` o `type -p` (la última). Un pedazo de la ruta
+    // no cuenta: /opt/mssql/ es la carpeta de SQL Server en Linux, no el cliente
+    const buscador = /^(?:command|which|type|whereis)$/.test(basename(palabras[0] || ''));
+    const programa = buscador ? palabras[palabras.length - 1] : palabras[0];
+    const c = programa ? nombreDeClienteEn(programa) : null;
+    if (c && FORMAS_DE_SERVIDOR[c]) out.add(c);
+    valores.push(!buscador && /^["']/.test(m[1]) ? palabras : null);
+  }
+  const lista = [...out];
+  if (valores.length === 1 && valores[0] && valores[0].length > 1 && lista.length) lista.palabras = valores[0];
+  return lista;
+}
+// Las variables que en todo el texto se usan sólo como el programa de un tramo y que se leen como un cliente (con su
+// valor o con lo que el texto les asigna): su asignación no corre nada, y el uso ya se juzga entero. Una variable con
+// otro uso (`bash -c "$S …"`, un argumento) no entra: su asignación sigue contando como el cliente sin servidor
+function variablesJuzgadas(partes, tokens, PREFIJOS, vars, texto) {
+  // con `eval`, una indirección (`${!P}`, `${(P)P}`) o `$$`-armado, el nombre de la variable puede usarse sin escribirse:
+  // ningún uso se puede contar entero y ninguna asignación se calla
+  if (/\beval\b|\$\{[!(]|\$\{?\$/.test(String(texto))) return new Set();
+  const usos = new Map();
+  for (const { texto: p } of partes) {
+    const t = tokensDeSegmento(p, tokens, PREFIJOS);
+    if (!t.length) continue;
+    const d = clienteDeVariable(t[t.length - sinEnvoltorios(t).length], vars, texto);
+    if (d && !d.soloProduccion) usos.set(d.nombre, (usos.get(d.nombre) || 0) + 1);
+  }
+  const out = new Set();
+  for (const [nombre, n] of usos) {
+    const apariciones = (String(texto).match(new RegExp(`\\$(?:\\{(?:\\([^)]{0,16}\\))?[#!=~^+]*|[=~^]*)${nombre}(?!\\w)`, 'g')) || []).length;
+    if (apariciones === n) out.add(nombre);
+  }
+  return out;
+}
+
 function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false, textoEntero = '', esCodigo = false) {
   const out = [];
   const { normalizar, esLocal } = require(require('path').join(__dirname, '..', 'production', 'production-index.js'));
@@ -8933,6 +9070,8 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     out.push({ host: h, crudo: texto, via, valor: texto });
   };
 
+  const textoTodo = textoEntero || crudo || partes.map((p) => p.texto).join('\n');
+  const juzgadas = variablesJuzgadas(partes, tokens, PREFIJOS, vars, textoTodo);
   for (const [iParte, { texto, sep }] of partes.entries()) {
     const sinPrefijo = texto.replace(PREFIJOS, '');
     const t = tokensDeSegmento(texto, tokens, PREFIJOS);
@@ -8944,11 +9083,26 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
     // y con la ruta de Windows, de barras invertidas (`"C:\…\SQLCMD.EXE"`), que corre igual desde PowerShell o cmd
     const nombreDeCliente = (w) => nombreDeClienteEn(w);
     // el nombre partido en llaves (`sq{l,l}cmd`) se busca con las llaves abiertas, como lo corre el shell (T-1097)
-    const { palabras: tc, dudosos, exactos } = llavesAbiertas(t);
-    const clientes = tc.map((w, k) => (CLIENTES[nombreDeCliente(w)] || dudosos.has(k) ? k : -1)).filter((k) => k >= 0);
-    for (const i of clientes) for (const cliente of dudosos.get(i) || [nombreDeCliente(tc[i])]) {
+    let { palabras: tc, dudosos, exactos } = llavesAbiertas(t);
+    // el programa, detrás de los envoltorios (`gtimeout 30 $S …`), puede ser una variable
+    const posPrograma = tc.length - sinEnvoltorios(tc).length;
+    const deVariable = clienteDeVariable(tc[posPrograma], vars, textoTodo);
+    // la variable trae el comando entero (`SQL="<cliente> -S localhost,1433"; $SQL -Q x`): sus palabras van en su lugar,
+    // como las parte el shell, y el servidor que trae se juzga como si estuviera escrito
+    if (deVariable && deVariable.palabras && deVariable.palabras.length > 1 && !dudosos.size) {
+      tc = [...tc.slice(0, posPrograma), ...deVariable.palabras, ...tc.slice(posPrograma + 1)];
+    }
+    // una asignación (`SQLCMD=/opt/…/sqlcmd`) guarda el nombre y no corre nada: leída como el cliente sin servidor,
+    // frenaba el comando que después lo usa con el servidor escrito (T-1845). Deja de contar sólo si cada uso de la
+    // variable es el programa de un tramo y se juzga entero
+    const asignaJuzgada = (w) => { const a = /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/.exec(String(w)); return !!a && juzgadas.has(a[1]); };
+    const clientes = tc.map((w, k) => ((CLIENTES[nombreDeCliente(w)] && !asignaJuzgada(w)) || dudosos.has(k)
+      || (k === posPrograma && deVariable) ? k : -1)).filter((k) => k >= 0);
+    for (const i of clientes) for (const cliente of dudosos.get(i) || (i === posPrograma && deVariable ? deVariable.clientes : [nombreDeCliente(tc[i])])) {
       const t = tc;
       const antesNombrados = out.length;
+      const delaVariable = i === posPrograma && !!deVariable;
+      const soloProduccion = delaVariable && deVariable.soloProduccion;
       // cuántas veces ve el lector esta bandera (sola o pegada a su valor): el texto crudo tiene que ver las mismas
       const vecesDeLaBandera = (x) => t.filter((w) => w === x || (String(w).startsWith(x) && String(w).length > x.length)).length;
       const desescapado = (v, bandera) => (posix ? comoLoDejaElShell(texto, v, bandera, vecesDeLaBandera(bandera)) : v);
@@ -8991,8 +9145,14 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
       // sobre 4.000 comandos reales ése aparece de verdad (2026-09-15).
       // Una palabra con llaves que no se pudo abrir del todo (`dudosos`) no se frena por esto, porque puede no ser un
       // cliente; sí, si una de sus alternativas es el nombre exacto de un cliente (`exactos`).
-      if (i === 0 && (!dudosos.has(i) || exactos.has(i)) && out.length === antesDelEntorno && antesNombrados === out.length) {
-        out.push({ host: null, crudo: `${basename(t[i]).toLowerCase()} sin servidor explícito`, via: 'sin-servidor' });
+      if (soloProduccion) {
+        for (let k = antesNombrados; k < out.length; k++) {
+          if (out[k].host === null) out[k].benigno = true;
+          else out[k].soloSiProduccion = true;
+        }
+      } else if ((i === 0 || delaVariable) && (!dudosos.has(i) || exactos.has(i)) && out.length === antesDelEntorno && antesNombrados === out.length) {
+        const nombre = delaVariable ? cliente : basename(t[i]).toLowerCase();
+        out.push({ host: null, crudo: `${nombre} sin servidor explícito`, via: 'sin-servidor' });
       }
     }
 
@@ -9571,13 +9731,18 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null, soloSuelt
       try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
         if (soloSuelto && (raw !== primera || !/^[\w./-]+$/.test(raw))) continue;
-        if (e && e.patterns.length === 1 && !e.glob) {
-          const nombre = nombreDeClienteEn(sp.patternToLiteral(e.patterns[0])) || '';
-          if (FORMAS_DE_SERVIDOR[nombre]) {
-            cliente = nombre;
-            const oculta = entradaDeXargsOculta(palabras.slice(0, n), palabras.slice(n + 1), s > 0 ? segs[s - 1] : null, sp, conEntrada);
-            if (oculta !== null) return oculta;
-          }
+        let nombre = '';
+        if (e && e.patterns.length === 1 && !e.glob) nombre = nombreDeClienteEn(sp.patternToLiteral(e.patterns[0])) || '';
+        else if (e && e.unknown && PROGRAMA_EN_VARIABLE.test(sinComillas(raw))) {
+          // el cliente que sale de una variable que el mismo comando define (`SQLCMD=/opt/…/sqlcmd; $SQLCMD …`), en
+          // cualquier posición (detrás de `sudo`, `if`, `xargs`), como el cliente escrito (T-1845)
+          const d = clienteDeVariable(raw, vars, texto);
+          if (d && !d.soloProduccion) nombre = d.clientes[0];
+        }
+        if (FORMAS_DE_SERVIDOR[nombre]) {
+          cliente = nombre;
+          const oculta = entradaDeXargsOculta(palabras.slice(0, n), palabras.slice(n + 1), s > 0 ? segs[s - 1] : null, sp, conEntrada);
+          if (oculta !== null) return oculta;
         }
         continue;
       }

@@ -54,7 +54,13 @@ function cmdRevisoresDelCarril(cmd, args) {
   const sid = sessionIdFileKey();
   const salir = (texto, codigo = 2) => { process.stderr.write(`🛑 ${cmd} --adhoc: ${texto}\n`); process.exit(codigo); };
   if (io.readMarker(dir, sid)) salir('hay una corrida abierta en esta sesión: manda la corrida. Corré el comando sin --adhoc.');
-  const a = io.adhocFirmado(dir, sid, io.readAdhoc(dir, sid));
+  // el carril se elige una vez, por `--repo` o la carpeta del proceso (@story-10.34 B4): con dos caminos cortos en la
+  // sesión, el de esa copia; con uno, ése. De acá para abajo todo lee y escribe el carril de ese número
+  const elegido = io.carrilDeLaSesion(dir, sid, { cwd: path.resolve(String(args.repo || process.cwd())) });
+  if (elegido && elegido.problema) salir(elegido.problema);
+  const numero = elegido ? elegido.numero : sid;
+  const leerCarril = () => io.carrilVigente(dir, numero);
+  const a = elegido ? io.adhocFirmado(dir, numero, elegido.carril) : null;
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   // lo que miran los revisores: la medida del carril, con las dos rutas de cada cambio, lo anotado y lo que git no sigue
   const medida = base.medirLoPropio(a);
@@ -71,10 +77,17 @@ function cmdRevisoresDelCarril(cmd, args) {
   }
   if (!repo) salir('el camino rápido todavía no anotó ningún archivo: no hay nada que revisar.');
   const files = [...new Set(repos.flatMap((r) => porRepo[r].map((rel) => path.join(r, rel))))];
-  const escribir = (cambios) => io.writeAdhoc(dir, sid, { ...io.readAdhoc(dir, sid), ...cambios });
+  const escribir = (cambios) => io.writeAdhoc(dir, numero, { ...leerCarril(), ...cambios });
+
+  // una vuelta de revisores por sesión a la vez: `check-count` cuenta lo lanzado por la sesión desde una hora, y dos
+  // vueltas a la par de dos carriles se contarían mezcladas
+  if (cmd === 'advisors') {
+    const otra = vueltaPendienteEnOtroCarril(io, dir, sid, numero);
+    if (otra) salir(`el camino corto de ${otra.copia} (${otra.numero}) tiene una vuelta de revisores pedida desde ${otra.desde} sin su constancia: cerrala primero (\`pipeline.js check-count --adhoc\` desde esa copia). La sesión lleva una vuelta de revisores a la vez.`);
+  }
 
   if (cmd === 'advisors' && args.conflicto) {
-    const carril = io.readAdhoc(dir, sid);
+    const carril = leerCarril();
     const huella = base.huellaDelCarril(carril, medida);
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
     const rev = base.estadoDeLaConstancia(carril.revisores, carril, medida, { huella });
@@ -109,10 +122,10 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.files = files;
     set.repo = repo;
     set.adhoc = true;
-    set.pruebas = pruebasDelCarril(io.readAdhoc(dir, sid), base, repos, medida);
+    set.pruebas = pruebasDelCarril(leerCarril(), base, repos, medida);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
     // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen
-    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(io.readAdhoc(dir, sid)) } });
+    escribir({ revisoresEsperados: { expected: set.all, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(leerCarril()) } });
     set.nota = 'camino rápido: lanzá los revisores de `all` y después `pipeline.js check-count --adhoc`. Al de pruebas pasale `pruebas`: en el camino corto es su evidencia, no .advisors/tests-result.json.';
     salidaGrande(JSON.stringify(set, null, 2) + '\n', 0);
     return;
@@ -149,7 +162,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     const ran = [...new Set(lineas.filter((e) => e.advisor && Date.parse(e.ts) >= desde).map((e) => e.advisor))];
     const faltan = esperado.expected.filter((r) => !ran.includes(r));
     if (faltan.length) salir(`faltan ${faltan.length} de ${esperado.expected.length} revisores lanzados desde ${esperado.desde}: ${faltan.join(', ')}`);
-    const carril = io.readAdhoc(dir, sid);
+    const carril = leerCarril();
     const huella = base.huellaDelCarril(carril);
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
     if (esperado.huella && esperado.huella !== huella && !base.constanciaVigente(esperado, carril, undefined, { huella })) salir('los archivos del carril cambiaron después de pedir los revisores: lo que revisaron no es lo que se guarda. Volvé a correr `pipeline.js advisors --adhoc` y lanzalos de nuevo.');
@@ -191,11 +204,29 @@ function cmdRevisoresDelCarril(cmd, args) {
   }
   const { result, salteado } = veredictoDelCarril(decisiones);
   if (salteado) {
-    const { huella, sello } = base.constanciaDelCarril(io.readAdhoc(dir, sid));
+    const { huella, sello } = base.constanciaDelCarril(leerCarril());
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
     escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
   return salidaGrande(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, decision: d.res.decision || null, reason: d.res.reason })) }, null, 2)}\n`, 0);
+}
+
+/**
+ * La vuelta de revisores que otro carril de la misma sesión pidió y todavía no cerró: `{ numero, copia, desde }`, o
+ * null. Pedida es `revisoresEsperados`; cerrada, una constancia de revisores (`revisores.at`) de esa hora o después.
+ */
+function vueltaPendienteEnOtroCarril(io, dir, sid, numero) {
+  for (const c of io.carrilesQueLleva(dir, sid).carriles) {
+    if (c.numero === numero) continue;
+    const esperado = c.carril.revisoresEsperados;
+    if (!esperado || !esperado.desde) continue;
+    const pedida = Date.parse(esperado.desde);
+    const cerrada = Date.parse((c.carril.revisores && c.carril.revisores.at) || '');
+    if (Number.isFinite(cerrada) && (!Number.isFinite(pedida) || cerrada >= pedida)) continue;
+    const copia = io.copiaPrincipal(c.carril);
+    return { numero: c.numero, copia: (copia && copia.real) || c.carril.cwd || c.archivo, desde: esperado.desde };
+  }
+  return null;
 }
 
 /**
@@ -210,4 +241,4 @@ function veredictoDelCarril(decisiones) {
   return { result: { ...manda.res, repo: manda.repo }, salteado: !corre && !espera };
 }
 
-module.exports = { cmdRevisoresDelCarril, veredictoDelCarril };
+module.exports = { cmdRevisoresDelCarril, veredictoDelCarril, vueltaPendienteEnOtroCarril };

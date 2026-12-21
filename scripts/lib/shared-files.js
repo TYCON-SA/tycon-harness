@@ -211,11 +211,13 @@ function collect({ stateDir, isLive, labelOf = (sid) => sid, home = os.homedir()
       add(id, storyFiles(m.storyPath, m.repoPath, cache));
     } catch (_) { /* un marcador raro no apaga a los demás */ }
   }
-  for (const { sid, file } of jsonIn(path.join(stateDir, 'adhoc'))) {
+  // los carriles de todas las sesiones (una sesión puede llevar dos, uno por copia: los dos declaran por ella)
+  let carriles = [];
+  try { carriles = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).todosLosCarriles(stateDir).carriles; } catch (_) { /* sin carriles legibles no aporta nada */ }
+  for (const { sesion, carril: a } of carriles) {
     try {
-      if (!isLive(sid)) continue;
-      const a = readJson(file);
-      if (a && Array.isArray(a.allowedFiles)) add(sid, a.allowedFiles);
+      if (!isLive(sesion)) continue;
+      if (a && Array.isArray(a.allowedFiles)) add(sesion, a.allowedFiles);
     } catch (_) { /* un arreglo rápido raro no apaga a los demás */ }
   }
   return [...bySid.values()].filter((w) => w.files.length);

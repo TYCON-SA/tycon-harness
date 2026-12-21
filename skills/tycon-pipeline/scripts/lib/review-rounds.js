@@ -215,18 +215,21 @@ function renglonesDe({ stateDir, story, nombres }) {
 }
 
 /**
- * ¿El renglón es de la corrida? Por la sesión para la que se anotó (`destino`). Uno sin `destino`, de antes de que se
- * anotara, vale para toda corrida que ya estaba abierta a su hora: no se sabe de cuál es, y una corrida viva no pierde lo
- * que ya tenía autorizado. Uno anotado «sin sesión» tampoco dice de qué corrida es (es el mismo nombre para todas las
- * que no tienen sesión) y vale igual, por su hora. Sin la hora de arranque o la del renglón, no vale: no se sabe si es
- * de esta corrida. Sin `sesiones` ni `desde` no hay corrida que acote, y vale el de cualquiera.
+ * ¿El renglón es de la corrida? Por la sesión para la que se anotó (`destino`) y por su hora: la misma sesión pudo correr
+ * antes otra corrida de la misma historia, y lo que se le autorizó en ésa no es de ésta. Con la hora de arranque, uno
+ * con `destino` vale si es de una de sus sesiones y de después de que arrancó (adoptar o restaurar la conserva); sin
+ * ella, por la sesión sola. Uno sin `destino`, de antes de que se anotara, vale para toda corrida que ya estaba abierta a
+ * su hora: no se sabe de cuál es, y una corrida viva no pierde lo que ya tenía autorizado. Uno anotado «sin sesión»
+ * tampoco dice de qué corrida es (es el mismo nombre para todas las que no tienen sesión) y vale igual, por su hora. Sin
+ * la hora de arranque o la del renglón, no vale: no se sabe si es de esta corrida. Sin `sesiones` ni `desde` no hay
+ * corrida que acote, y vale el de cualquiera.
  */
 function esDeLaCorrida(g, { sesiones = null, desde = null } = {}) {
   if (!sesiones && !desde) return true;
   const destino = g.destino && g.destino !== '_nosession' ? g.destino : null;
-  if (destino) return !!sesiones && sesiones.includes(destino);
   const t = Date.parse(g.ts);
   const d = Date.parse(desde);
+  if (destino) return !!sesiones && sesiones.includes(destino) && (!desde || (Number.isFinite(t) && Number.isFinite(d) && t >= d));
   return Number.isFinite(t) && Number.isFinite(d) && t >= d;
 }
 
