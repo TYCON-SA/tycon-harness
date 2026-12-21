@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
+/**
+ * bash-gate-interpreter-writes.test.js — lo que escribe el programa de un intérprete, sin camino rápido, en el repo del
+ * arnés (T-1894, historia 10.32).
+ *
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-gate-interpreter-writes.test.js
+ */
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+const { casaDePrueba } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
+
+const SCRIPTS = path.join(__dirname, '..');
+const GATE = path.join(SCRIPTS, 'on-bash-write-gate.js');
+const IO = path.join(SCRIPTS, 'lib', 'story-gate-io.js');
+const GRAVE = /RUTA DE RIESGO ALTO DEL ARNÉS/;
+const CONTROL = 'scripts/hooks/prod-access-guard.js';
+
+// un arnés cuyo criterio es «es del arnés si la ruta dice ES-ARNES» (como tcgDeMentira de story-gate-cli.test.js)
+function tcgDeMentira() {
+  const tcg = fs.mkdtempSync(path.join(os.tmpdir(), 'tcg-stub-'));
+  fs.mkdirSync(path.join(tcg, 'scripts', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(tcg, 'scripts', 'lib', 'harness-repo.js'), 'module.exports={esRutaDelArnes:(p)=>/ES-ARNES/.test(String(p))};\n');
+  fs.writeFileSync(path.join(tcg, 'scripts', 'install-tycon-hooks.sh'), '#!/usr/bin/env bash\nexit 0\n');
+  return tcg;
+}
+
+// un clon del arnés con un control grave y archivos comunes, como el repo de verdad
+function clonDelArnes() {
+  const clon = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'porton-')), 'ES-ARNES', 'clon');
+  fs.mkdirSync(path.join(clon, '.tycon'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', clon], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(clon, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'ci', 'controls-from-base.json'), path.join(clon, 'scripts', 'ci', 'controls-from-base.json'));
+  for (const rel of [CONTROL, '.githooks/pre-commit', 'scripts/tools/background-stall.js', 'scripts/tools/coordination.js',
+    'scripts/tests/coordination-notice.test.js', 'scripts/tests/portable-suites.test.sh', 'scripts/tests/portable-suites-red.test.js']) {
+    fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+    fs.writeFileSync(path.join(clon, rel), 'a\n');
+  }
+  return clon;
+}
+
+/**
+ * Lo que decide el freno para `command` en `cwd`, en un proceso hijo con su casa. `carril`: un camino rápido firmado con
+ * esa lista de archivos (o sin firma, con `sinFirma`).
+ */
+function consola(tcg, cwd, command, { carril = null, sinFirma = false } = {}) {
+  const casa = casaDePrueba('t1894');
+  const st = path.join(casa.home, 'st');
+  if (carril) {
+    fs.mkdirSync(st, { recursive: true });
+    // stable-data: la firma del camino corto es de ahora: el freno la busca en su registro y la compara con la hora
+    const ts = new Date().toISOString();
+    const f = execFileSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(IO)}).adhocPath(process.argv[1],'s-h'))`, st], { encoding: 'utf8' });
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ reason: 'arreglo de prueba', datos: 'sin-cambio', maxFiles: 5, files: [], allowedFiles: carril, declaredAt: ts, lastTouch: ts, ...(sinFirma ? {} : { firmadaEn: ts }) }));
+    if (!sinFirma) fs.appendFileSync(path.join(st, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 's-h' })}\n`);
+  }
+  const codigo = `const b=require(${JSON.stringify(GATE)});const r=b.handle({tool_name:'Bash',session_id:'s-h',cwd:process.argv[1],tool_input:{command:process.argv[2]}},{stateDir:process.argv[3]});process.stdout.write(JSON.stringify(r&&r.block?{block:String(r.block)}:{pasa:true}))`;
+  const r = spawnSync(process.execPath, ['-e', codigo, cwd, command, st], {
+    encoding: 'utf8', env: { ...casa.env, TYCON_GUIDES_DIR: tcg, TCG: '' },
+  });
+  casa.limpiar();
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+const heredoc = (interprete, cuerpo) => `${interprete} - <<'EOF'\n${cuerpo}\nEOF`;
+
+// 🔴 Falla con: sin camino rápido, el programa de un intérprete que escribe un control grave pasaba si el freno no podía
+//    leer adónde escribe: un `os.system` o un `subprocess`, un `exec`, una ruta armada con `os.path.join`, `glob` o
+//    `sys.argv`, `shutil`, `fileinput`, `openSync`, `php -r`, `deno eval`, `osascript`, `ruby -i` (T-1894)
+test('T-1894 Interprete_EscrituraQueNoSeLee_SinCaminoCorto_FrenaComoRiesgoAlto — @ficha-T-1894', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const frenan = [
+    // la forma de la ficha, con un `cd` a la copia delante, sobre un control grave
+    `cd ${clon} && ${heredoc('python3', `p='${CONTROL}'\ns=open(p).read()\ns=s.replace('a','b')\nopen(p,'w').write(s)`)}`,
+    heredoc('python3', `import os\nos.system('echo x >> ${CONTROL}')`),
+    heredoc('python3', `import subprocess\nsubprocess.run(['sh', '-c', 'echo x >> ${CONTROL}'])`),
+    heredoc('python3', "exec(open('prog.py').read())"),
+    heredoc('python3', "import base64\nexec(base64.b64decode('b3BlbignYScsJ3cnKQ=='))"),
+    heredoc('python3', "import os\nd='scripts/hooks'\nopen(os.path.join(d, 'prod-access-guard.js'), 'w').write('x')"),
+    heredoc('python3', "import glob\nfor p in glob.glob('scripts/hooks/*.js'):\n    open(p, 'w').write('x')"),
+    heredoc('python3', "import sys\nopen(sys.argv[1], 'w').write('x')"),
+    heredoc('python3', "p='scripts/hooks/'+'prod-access-guard.js'\nopen(p, 'w').write('x')"),
+    heredoc('python3', `import shutil\nshutil.copy('nota.txt', '${CONTROL}')`),
+    heredoc('python3', `import fileinput\nfor l in fileinput.input('${CONTROL}', inplace=True):\n    print(l, end='')`),
+    `node -e "const fs=require('fs');fs.writeFileSync(require('path').join('scripts','hooks','prod-access-guard.js'),'x')"`,
+    `node -e "require('fs').openSync('${CONTROL}','w')"`,
+    `node -e "require('child_process').execSync('echo x >> ${CONTROL}')"`,
+    `php -r "file_put_contents('${CONTROL}','x');"`,
+    `deno eval "Deno.writeTextFileSync('${CONTROL}','x')"`,
+    `osascript -e 'do shell script "echo x >> ${CONTROL}"'`,
+    `ruby -pi -e 'gsub(/a/,"b")' ${CONTROL}`,
+    `perl -e 'my $d="scripts/hooks"; open(my $f, ">", "$d/prod-access-guard.js"); print $f "x"'`,
+    // por fuera del repo, nombrando el control con su ruta entera
+    heredoc('python3', `import os\nos.system('true')\nopen(os.environ.get('X', '${path.join(clon, CONTROL)}'), 'w')`),
+  ];
+  for (const cmd of frenan) {
+    const cwd = cmd.includes(path.join(clon, CONTROL)) ? fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')) : clon;
+    const r = consola(tcg, cwd, cmd);
+    assert.match(r.block || '', GRAVE, `${cmd}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-1894', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const pasan = [
+    // lo que sólo lee un control grave
+    heredoc('python3', `print(open('${CONTROL}').read())`),
+    `node -e "console.log(require('fs').readFileSync('${CONTROL}','utf8'))"`,
+    heredoc('python3', "import json\nprint(json.dumps({'a': 1}))"),
+    // las rutas de la ficha no son de riesgo alto: escribirlas sin camino corto pasa, como un Edit (diagnóstico de T-1894)
+    heredoc('python3', "p='scripts/tools/background-stall.js'\ns=open(p).read()\ns=s.replace('a','b')\nopen(p,'w').write(s)"),
+    heredoc('python3', "for p in ['scripts/tools/coordination.js', 'scripts/tests/coordination-notice.test.js']:\n    s=open(p).read()\n    open(p,'w').write(s)"),
+    // una escritura que no se lee, corrida fuera del repo y sin nombrar nada del arnés
+    heredoc('python3', "import sys\nopen(sys.argv[1], 'w').write('x')"),
+  ];
+  for (const cmd of pasan) {
+    const cwd = /sys\.argv/.test(cmd) ? fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')) : clon;
+    assert.deepStrictEqual(consola(tcg, cwd, cmd), { pasa: true }, cmd);
+  }
+});
+
+test('T-1894 Interprete_ConCaminoCortoYLaRutaEnLaLista_Pasa — @ficha-T-1894', () => {
+  const tcg = tcgDeMentira();
+  const clon = clonDelArnes();
+  const ficha = heredoc('python3', `p='${CONTROL}'\ns=open(p).read()\ns=s.replace('a','b')\nopen(p,'w').write(s)`);
+  // la lista guarda cada archivo con su ruta entera, como la escribe `marker.js adhoc set`
+  const lista = [fs.realpathSync(path.join(clon, CONTROL))];
+  // con el camino corto firmado y la ruta en su lista, pasa
+  assert.deepStrictEqual(consola(tcg, clon, `cd ${clon} && ${ficha}`, { carril: lista }), { pasa: true });
+  // con un camino corto declarado sin su firma, frena igual
+  assert.match(consola(tcg, clon, ficha, { carril: lista, sinFirma: true }).block || '', GRAVE);
+});

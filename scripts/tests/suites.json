@@ -1714,6 +1714,12 @@
       "requiere": []
     },
     {
+      "__nota": "sin camino corto, en el repo del arnés, el programa de un intérprete que escribe sin que el freno sepa adónde (un shell, código armado, una ruta armada, php, deno, osascript, ruby -i) frena como escritura a lo grave que nombra y a su carpeta; lo que sólo lee y las rutas comunes pasan, y con el camino corto y la ruta en su lista pasa (T-1894)",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-gate-interpreter-writes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "en Windows, el comodín con barra invertida ya resuelto (`[e\\]]`) se lee también como lo lee el bash de Git en todos los lectores del freno de escrituras, y la carpeta del estado frena igual que en Mac",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-gate-t1486.test.js",

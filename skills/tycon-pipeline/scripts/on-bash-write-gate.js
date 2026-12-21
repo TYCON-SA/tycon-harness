@@ -243,6 +243,7 @@ const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./
 const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
   throw Object.assign(new Error('bash-gate-unread-forms.js rota'), { code: 'MODULE_NOT_FOUND' }); });
+const { graveDeUnInterprete } = parte(() => require('./lib/bash-gate-interpreter-writes.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -906,6 +907,10 @@ function handleCarrilEHistoria(event, opts = {}) {
         via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (por un camino que el lector de destinos no ve)` });
       if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
     }
+    // lo que escribe el programa de un intérprete sin que se sepa adónde: escritura desconocida (T-1894)
+    const gi = graveDeUnInterprete({ cmd, cwd, primeraGrave, deLoGrave, alFallar: logHookError });
+    const rgi = gi && io.evaluate({ filePath: gi.grave, sessionId: resolveSessionId(event?.session_id), cwd, stateDir, installedRoots, via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (${gi.motivo})` });
+    if (rgi && rgi.verdict.action === 'block') return { block: rgi.message + '\n' };
   }
   // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
   const targets = extractWriteTargets(cmdDestinos, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1 });
