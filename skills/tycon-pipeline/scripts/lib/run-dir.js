@@ -217,26 +217,38 @@ function laMejorSinMarcador(runsBase, names) {
 //      Con create=true y ninguna → crea `<clave>-<sello>`. Sin create y ninguna → null.
 // El marcador lo da quien llama (`opts.marker`), o el de `opts.sessionId`, o el de la sesión del ambiente.
 // La clave es la de la evidencia (`lib/evidence-key.js`): el número solo si es único en el repo de la story,
-// `<tema>__<número>` si se repite. Con `storyPath` y sin poder calcular la clave → null: no se elige ni se crea una
-// carpeta a ciegas.
+// `<tema>__<número>` si se repite. Se calcula sólo en el paso 3: saber si el número se repite recorre todas las historias
+// del repo, y la carpeta que ya dice el marcador no lo necesita (con la máquina cargada ese recorrido no terminaba a
+// tiempo, y la carpeta del marcador quedaba sin encontrar: T-1769, T-1771). Con `storyPath` y sin poder calcular la clave
+// → null: no se elige ni se crea una carpeta a ciegas.
 function resolveRunDir(repo, storyId, create, storyPath, opts = {}) {
-  const runsBase = runsBaseDe(repo);
-  const { key } = runDirKey(storyId, storyPath);
-  if (!key) return null;
+  return resolveRunDirInfo(repo, storyId, create, storyPath, opts).dir;
+}
 
+/**
+ * La misma regla que `resolveRunDir`, con el porqué cuando no hay carpeta: `{ dir, motivo, error }`. `error` es true si la
+ * carpeta no se pudo calcular (la clave, una carpeta que no se lee): no es lo mismo que «la historia no tiene carpeta», y
+ * quien lo muestra puede reintentar. Sólo tira si no puede crear la carpeta que se le pidió crear.
+ */
+function resolveRunDirInfo(repo, storyId, create, storyPath, opts = {}) {
+  const runsBase = runsBaseDe(repo);
   const leido = marcadorDe(opts || {}, !!opts && Object.prototype.hasOwnProperty.call(opts, 'marker'));
   const m = leido.marker;
   let motivo = leido.motivo || null;
   if (m && String(m.storyId) === String(storyId)) {
     const d = carpetaDelMarcador(m, storyId, repo, { create });
-    if (d.dir) return d.dir;
+    if (d.dir) return { dir: d.dir, motivo: null, error: false };
     // la carpeta del marcador está y no se lee: ni se elige otra ni se crea una encima
     if (d.ilegible) {
       process.stderr.write(`⚠️  ${d.motivo}: no elijo ni abro otra carpeta de corrida.\n`);
-      return null;
+      return { dir: null, motivo: d.motivo, error: true };
     }
     motivo = d.motivo || null;
   }
+
+  const k = runDirKey(storyId, storyPath);
+  if (!k.key) return { dir: null, motivo: `no pude calcular la clave de la carpeta de la historia ${storyId}${k.error ? ` (${k.error})` : ''}`, error: true };
+  const { key } = k;
 
   const { ownsName } = require('./evidence-key.js');
   let names = [];
@@ -249,7 +261,7 @@ function resolveRunDir(repo, storyId, create, storyPath, opts = {}) {
     // sin carpeta de corridas no hay nada que elegir; una que está y no se lee no es «ninguna»: no se abre otra a ciegas
     if (e.code !== 'ENOENT') {
       process.stderr.write(`⚠️  no puedo leer ${runsBase} (${e.code || e.message}): no elijo ni abro una carpeta de corrida.\n`);
-      return null;
+      return { dir: null, motivo: `no puedo leer ${runsBase} (${e.code || e.message})`, error: true };
     }
     names = [];
   }
@@ -260,14 +272,14 @@ function resolveRunDir(repo, storyId, create, storyPath, opts = {}) {
       AVISADOS.add(motivo);
       process.stderr.write(`ℹ️  ${motivo}. Uso la regla sin marcador.\n`);
     }
-    return laMejorSinMarcador(runsBase, names);
+    return { dir: laMejorSinMarcador(runsBase, names), motivo: null, error: false };
   }
-  if (!create) return null;
+  if (!create) return { dir: null, motivo: motivo || `la historia ${storyId} no tiene carpeta de corrida en ${runsBase}`, error: false };
   const dir = path.join(runsBase, `${key}-${sello()}`);
   // una carpeta nueva cuando el marcador tenía una que no sirvió: se dice por qué no se usó la suya
   if (motivo) avisarUnaVez(`${motivo}. Abro una carpeta de corrida nueva (${path.basename(dir)})`);
   fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return { dir, motivo: null, error: false };
 }
 
 /**
@@ -286,4 +298,4 @@ function createRunDir(repo, storyId, storyPath) {
   return dir;
 }
 
-module.exports = { runDirKey, resolveRunDir, createRunDir, carpetaDelMarcador, bajoElRepo, rutasDeLaCorrida, marcadorConRutas };
+module.exports = { runDirKey, resolveRunDir, resolveRunDirInfo, createRunDir, carpetaDelMarcador, bajoElRepo, rutasDeLaCorrida, marcadorConRutas };
