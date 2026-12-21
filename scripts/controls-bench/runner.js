@@ -1143,6 +1143,9 @@ function loadCaseFiles() {
 function main(ctx) {
   if (LIST) return correrBanco(ctx);
   const ancla = tmpAnchor(ctx);
+  // sin el ancla lista, /tmp del bash de Git queda sobre otra temporal y `pwd` adentro de un caso puede dar `/tmp/…`, que
+  // la regla de rutas no traduce: los casos que arman su registro con `pwd` darían rojo sin que el freno tenga la culpa
+  if (ancla && !ancla.ready) process.stderr.write(`⚠️ el ancla de /tmp del bash de Git no quedó lista en ${Math.round(((ctx && ctx.anchorReadyMs) || TMP_ANCHOR_READY_MS) / 1000)} s: un caso que escribe su carpeta con pwd puede dar rojo por eso (corré el banco desde una consola sin otro bash de Git abierto)\n`);
   try { return correrBanco(ctx); } finally { if (ancla) ancla.stop(); }
 }
 

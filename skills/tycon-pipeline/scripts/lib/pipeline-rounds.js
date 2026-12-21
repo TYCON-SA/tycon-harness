@@ -11,6 +11,7 @@ const { PRECHEQUEO, anotarVueltaServida, aplicarModelosDeRevisores, filasDeRevis
 const { MECH_NUNCA_SACA, advisorAffectedByDelta, aplicarDecisionValidador, computeAdvisorSet, computeMechDiscount, readSessionMarkerStrict, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar } = require('./pipeline-advisor-set.js');
 const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos } = require('./pipeline-models.js');
 const honesty = require('./ledger-honesty.js');
+const { isInside } = require('./path-resolver.js');
 
 /**
  * Los críticos que findings.json da por arreglados (o abiertos) y que no reportó ningún revisor de la corrida: salieron
@@ -105,7 +106,7 @@ function gitArchivosDelWorkingTree(repo) {
   const dentro = real(repo);
   return [...new Set(rel)]
     .map((f) => real(path.resolve(raizGit, f)))
-    .filter((abs) => abs === dentro || abs.startsWith(`${dentro}${path.sep}`));
+    .filter((abs) => isInside(abs, dentro));
 }
 
 /**

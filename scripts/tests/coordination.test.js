@@ -4445,6 +4445,32 @@ test('T4 OwnerReplies_OrphanTakenFile_DeliveredOnce @story-8.290 @ac-5: el tomad
   assert.deepStrictEqual(t.taken(), []);
 });
 
+// 🔴 Falla con: la respuesta se confirmaba sólo en renglones `user`. Lo que la persona escribe en otra pestaña con la
+// sesión trabajando, la extensión lo guarda como un adjunto `queued_command` (Claude Code 2.1.352), y a los 10 minutos
+// salía «no encontré en su conversación» sin entregarla (T-1835).
+test('T-1835c OwnerReplies_EscritaAMitadDeTurno_SeEntrega @t-1835: el adjunto encolado de la persona se entrega; el de otra sesión no', () => {
+  const t = replyLab();
+  const adjunto = (texto, extra = {}) => JSON.stringify({ type: 'attachment', entrypoint: 'claude-vscode', timestamp: new Date(NOW - 60000).toISOString(),
+    attachment: { type: 'queued_command', prompt: texto, commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true, ...extra } });
+  const transcript = path.join(t.home, '.claude', 'projects', '-repo', 'ses-a.jsonl');
+  // lo ajeno, cada uno con su texto: ninguno se entrega aunque el gancho lo haya anotado
+  const ajenos = {
+    'de otra sesion': { origin: { kind: 'peer', name: 'Otra-1' } },
+    'de un aviso': { origin: { kind: 'task-notification', producer: 'session-task' }, commandMode: 'task-notification', humanTurn: undefined },
+    'con la app de autora': { textAuthors: [{ author: 'app', block: 0, from: 0, to: 20 }] },
+  };
+  const renglones = [adjunto('segui sola un rato'), ...Object.entries(ajenos).map(([texto, extra]) => adjunto(texto, extra))];
+  renglones.push(JSON.stringify({ ...JSON.parse(adjunto('bajo claude -p')), entrypoint: 'sdk-cli' }));
+  fs.writeFileSync(transcript, `${renglones.join('\n')}\n`);
+  const renglon = (text) => `${JSON.stringify({ sid: 'ses-a', at: new Date(NOW - 11 * 60000).toISOString(), text, sha: require('crypto').createHash('sha256').update(text).digest('hex'), transcript, from: 0 })}\n`;
+  fs.writeFileSync(t.file, ['segui sola un rato', ...Object.keys(ajenos), 'bajo claude -p'].map(renglon).join(''));
+  const r = t.read();
+  assert.strictEqual(t.times(r.text, 'segui sola un rato'), 1, r.text);
+  for (const texto of [...Object.keys(ajenos), 'bajo claude -p']) assert.strictEqual(t.times(r.text, texto), 0, `${texto}: ${r.text}`);
+  assert.ok(r.problems.some((p) => /no da como tipeadas por una persona/.test(p)), r.problems.join(' · '));
+  assert.ok(!r.problems.some((p) => /no encontré en su conversación/.test(p)), r.problems.join(' · '));
+});
+
 test('T5 OwnerReplies_LiveOrUnknownTakenFile_LeftAndSaid @story-8.290 @ac-6: el de un proceso vivo no se toca; el ilegible y el de pid raro quedan y se dicen', () => {
   const t = replyLab();
   const vivo = `${t.file}.${process.pid}.k1.leyendo`;

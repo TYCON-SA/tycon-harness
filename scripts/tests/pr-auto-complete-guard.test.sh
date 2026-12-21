@@ -8,7 +8,7 @@
 # 🔴 Los casos 11 a 18 son los SEIS caminos por los que un freno armado a la ligera se deja pasar.
 # Sin ellos, un verde no significaría nada.
 #
-# Sin red: el freno mira sólo el texto del comando.
+# Sin red: el freno mira el texto del comando, y lo que le preguntaría a Azure va a un az que no existe (abajo).
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$AQUI/scripts/hooks/pr-auto-complete-guard.js"
@@ -25,6 +25,11 @@ no(){ casos=$((casos+1)); echo "❌ pr-sin-ac: $1"; fallos=$((fallos+1)); }
 # escribiría escapes de PRUEBA en el registro de escapes HUMANOS del dev y después afirmaría sobre
 # ese registro vivo: el assert podría pasar con datos de otro.
 export HOME="$TMP/home"; mkdir -p "$HOME/.claude/.tycon-pipeline"
+# 🔴 Sin el az de la máquina: actualizar o publicar un pedido por su número hace que el freno le pregunte a Azure por
+# TYCON_ADO_CMD, que sin fijar es el `az` instalado. Ese az sale a la red y, cortado por el tope del freno, deja un
+# temporal de Python; el resultado dependería de la máquina. Acá apunta a un programa que no existe: la lectura falla
+# como en una máquina sin az, que es lo que ve la CI.
+export TYCON_ADO_CMD="$TMP/sin-az/az"
 corre(){ # <comando>
   node -e 'process.stdout.write(JSON.stringify({tool_input:{command:process.argv[1]}}))' "$1" \
     | node "$HOOK" >"$TMP/out.txt" 2>"$TMP/err.txt"
@@ -677,6 +682,12 @@ rc=$(corre "$BASE")
 grep -q "Los salteos de los otros frenos" "$TMP/err.txt" && ok "T1024-Cartel_SenalaLaGuia" || no "T1024-Cartel_SenalaLaGuia: $(head -c 300 "$TMP/err.txt")"
 rc=$(corre "TYCON_PR_BY_HAND=1 $BASE")
 [ "$rc" -eq 0 ] && grep -q "TYCON_PR_BY_HAND=1: dejo armar" "$TMP/err.txt" && ok "T1024-PrefijoUsado_SigueValiendoConSuConstancia" || no "T1024-PrefijoUsado_SigueValiendoConSuConstancia rc=$rc"
+
+# T-1858 — la suite nunca llega al az de la máquina: el freno pregunta por TYCON_ADO_CMD, y acá un espía toma su lugar.
+# Si el freno dejara de usar esa variable, este caso queda rojo: las demás lecturas volverían a ir al az instalado.
+printf '%s\n' "require('fs').writeFileSync(process.env.AZ_SPY_FILE, process.argv.slice(2).join(' ')); process.exit(1);" >"$TMP/az-espia.js"
+rc=$(AZ_SPY_FILE="$TMP/espia.txt" TYCON_ADO_CMD="$TMP/az-espia.js" corre "az repos pr update --id 5003 $ORG --auto-complete true --squash false --delete-source-branch true")
+grep -q "5003" "$TMP/espia.txt" 2>/dev/null && ok "T1858-SinAzReal_LaLecturaVaAlDobleDeLaPrueba" || no "T1858-SinAzReal_LaLecturaVaAlDobleDeLaPrueba: el freno no le preguntó al doble (rc=$rc): $(head -c 300 "$TMP/err.txt")"
 
 echo "─────────────"
 [ "$fallos" -eq 0 ] && { echo "✅ pr-sin-auto-complete: todo verde ($casos casos)"; exit 0; } || { echo "❌ pr-sin-auto-complete: $fallos falla(s) de $casos"; exit 1; }

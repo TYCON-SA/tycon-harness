@@ -24,6 +24,7 @@ const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope.js');
 const { esPapeleoDeLaHuella } = require('./save-ok.js');
 const { trunkOf } = require('./trunk-branch.js');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // el modo de git de un archivo de la carpeta: un enlace no es papeleo; uno borrado no tiene qué mirar
 function modoDe(abs) {
@@ -39,7 +40,8 @@ const LOCK_OF = {
   'packages.lock.json': ['*.csproj', 'Directory.Packages.props'],
 };
 
-const toPosix = (p) => String(p).replace(/\\/g, '/');
+const { relativeInside, slashPath } = require('./path-resolver.js');
+const toPosix = (p) => slashPath(p);
 
 function real(p) {
   try { return fs.realpathSync(p); } catch (_) { /* no existe: su carpeta */ }
@@ -172,10 +174,8 @@ function gitignoreDelArranque(repo, baseSha) {
 function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registrados = [], consola = [], consolaApagada = false, consolaProblemas = [] }) {
   const avisos = consolaProblemas.map((p) => `los borrados por la terminal pueden estar incompletos: ${p}`);
   const repoReal = repo ? real(repo) : null;
-  const relDe = (abs) => {
-    const r = toPosix(path.relative(repoReal, real(abs)));
-    return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : null;
-  };
+  // su ruta desde el repo, con `/`, si está adentro (la raíz misma no cuenta); null si no
+  const relDe = (abs) => relativeInside(repoReal, real(abs)) || null;
   const borrados = repoReal ? consola.filter((l) => l && l.kind === 'delete' && l.path && relDe(l.path) !== null).map((l) => relDe(l.path) || '.') : [];
   if (consolaApagada) avisos.push('los borrados por la terminal no se registraron (TYCON_NO_RUN_CHANGE=1): no sé si se borró algo por fuera de git');
   for (const b of [...new Set(borrados)]) avisos.push(`borrado por la terminal: ${b}`);
@@ -214,8 +214,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   // eximiría al código)
   const relSinSeguir = (abs) => {
     try { if (fs.lstatSync(abs).isSymbolicLink()) return null; } catch (_) { return null; }
-    const r = toPosix(path.relative(repoReal, path.join(real(path.dirname(abs)), path.basename(abs))));
-    return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : null;
+    return relativeInside(repoReal, path.join(real(path.dirname(abs)), path.basename(abs))) || null;
   };
   const gen = generadosDelArnes(storyPath);
   if (gen.error) avisos.push(`no pude calcular lo que el arnés genera para la historia (${gen.error}): todo cuenta`);
@@ -281,7 +280,9 @@ function entradosPorMain(repo, baseSha, candidatos, MAIN, avisos = []) {
   // Lo que la rama ya trajo de main después del arranque: lo que main cambió entre el punto en común del arranque y el
   // de ahora. Un archivo de esa lista igual a lo traído sigue siendo de main aunque main lo vuelva a cambiar, lo revierta
   // o lo borre después (el sello de lo revisado compara igual, con el punto en común). Sin traer nada, la lista es vacía.
-  const mb = git(repo, ['merge-base', 'HEAD', MAIN]);
+  // Con una mezcla de main sin cerrar, el punto de ahora es el de la mezcla: lo que trae ya está en la carpeta.
+  const pc = mergeBaseWithOpenMerge(MAIN, (a) => { const r = git(repo, a); return { ok: !r.error, out: r.out, err: r.error }; });
+  const mb = pc.error ? { error: pc.error } : { out: pc.sha };
   const mb0 = git(repo, ['merge-base', baseSha, MAIN]);
   // el punto de ahora tiene que venir después del del arranque: si la rama volvió a un main anterior, no trajo nada
   const avanza = !mb.error && !mb0.error && mb.out.trim() && mb.out.trim() !== mb0.out.trim()

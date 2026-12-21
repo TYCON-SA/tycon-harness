@@ -107,8 +107,8 @@ function companionRoots(repo, storyPath, opts) {
   return out;
 }
 
-// en Windows y en Mac el disco no distingue mayúsculas: `front/x` nombra al hermano `Front`
-const sinMayusculas = (s) => (process.platform === 'win32' || process.platform === 'darwin' ? String(s).toLowerCase() : String(s));
+// el nombre de una carpeta como lo compara el disco (en Windows y en Mac sin mayúsculas): `front/x` nombra al hermano `Front`
+const sinMayusculas = (s) => R.pathKey(String(s));
 
 /**
  * Los hermanos que la historia toca, de `roots`: un `Set` de rutas reales, o null si no hay con qué elegir (la historia
@@ -139,11 +139,11 @@ function hermanosDeLaStory(repo, storyPath, roots) {
       if (nombre) out.add(nombre);
       continue;
     }
-    const d = String(decl).replace(/\\/g, '/').replace(/^(\.\.?\/)+/, '');
+    const d = R.slashPath(String(decl)).replace(/^(\.\.?\/)+/, '');
     const primero = sinMayusculas(d.split('/')[0]);
     if (porNombre.has(primero)) out.add(porNombre.get(primero));
     // `../<carpeta>/<hermano declarado como subcarpeta>/x`: adentro de la raíz del hermano o de su carpeta declarada
-    const abs = path.resolve(repo, String(decl).replace(/\\/g, '/'));
+    const abs = path.resolve(repo, R.slashPath(String(decl)));
     for (const c of roots) {
       const decl0 = DECLARADO.get(real(c));
       if (adentro(abs, c) || (decl0 && adentro(abs, decl0))) out.add(real(c));
@@ -652,7 +652,7 @@ function groupByRepo(files, repo) {
  * no está en ningún lado sigue siendo del repo (el cruce de cobertura la lista como «declarada que no existe»).
  */
 function resolveDeclared(decl, repo, companions) {
-  const d = String(decl || '').replace(/\\/g, '/').replace(/^\.\//, '').trim();
+  const d = R.slashPath(String(decl || '')).replace(/^\.\//, '').trim();
   if (!d) return { where: null, root: null, rel: d };
   // Del repo sólo si cae ADENTRO: `path.join(repo, '../Front/x')` sale del repo y encuentra el archivo del hermano;
   // sin esta guarda, `../<hermano>/ruta` —una forma que se promete en el contrato— se tomaría como del repo.
@@ -815,7 +815,7 @@ function declaredFor(storyRepo, storyPath, targetRepo) {
       const raiz = resolveRepoRef(prefijada.ref, storyRepo, companions).root;
       const rr = raiz ? real(raiz) : null;
       const deObjetivo = rr && (rr === objetivo || (comunObjetivo && comunDe(rr) === comunObjetivo));
-      r = { where: rr === propio ? 'repo' : 'companion', root: deObjetivo ? objetivo : rr, rel: prefijada.rest.replace(/\\/g, '/').replace(/^\.\//, '') };
+      r = { where: rr === propio ? 'repo' : 'companion', root: deObjetivo ? objetivo : rr, rel: R.slashPath(prefijada.rest).replace(/^\.\//, '') };
     } else {
       r = resolveDeclared(d, storyRepo, companions);
       if (r.where === null) r = porCarpeta(r.rel, storyRepo, companions);

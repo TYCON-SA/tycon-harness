@@ -30,7 +30,12 @@ const { arrancarEmisor } = require('./lib/fake-oidc.js');
 const H = require('./lib/site-harness.js');
 
 const ROOT = path.resolve(H.SITE, '..', '..');
-const WS = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
+// La carpeta de las máquinas y los espejos de esta suite. La bajada del sitio escribe su índice al lado del espejo, y una
+// máquina que recibe un mensaje mientras se cierra vuelve a escribir su estado después de borrada: adentro de esta
+// carpeta, que se borra al final, ninguno de los dos queda en la carpeta temporal.
+const BASE_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'site-live-hub-'));
+test.after(() => fs.rmSync(BASE_TMP, { recursive: true, force: true }));
+const WS =require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
 const F = require(path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'));
 const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
 const { crearSitio, RUTAS_SIN_SESION, VARIABLES } = require(path.join(H.SITE, 'server.js'));
@@ -155,7 +160,7 @@ async function maquinaCruda(h, key, opciones) {
 
 /** Una máquina real: su clave, su estado y su conexión. */
 function maquinaReal(h, { sdir, estado = 'pedida' } = {}) {
-  const dir = sdir || fs.mkdtempSync(path.join(os.tmpdir(), 'maquina-'));
+  const dir = sdir || fs.mkdtempSync(path.join(BASE_TMP, 'maquina-'));
   const key = SL.ensureKey(dir);
   SL.writeLinkState(dir, estado);
   const link = SL.createLink({ site: h.base, sdir: dir, home: os.homedir(), WebSocket: WS, random: () => 0 });
@@ -198,7 +203,7 @@ async function dosMaquinasConectadas(h) {
 
 test('T11 Alta_HuellaPorElBuzon_AtaElPedidoALaMaquina — @story-8.171 @ac-9', async () => {
   const k = par(); const vieja = par(); const otra = par();
-  const espejo = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+  const espejo = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
   const archivo = (key) => JSON.stringify({ fingerprint: key.fingerprint, publicKey: key.publicKey });
   const volcado = JSON.stringify(H.volcado ? H.volcado({ story: '2.2' }) : {});
   const blobs = {
@@ -209,7 +214,7 @@ test('T11 Alta_HuellaPorElBuzon_AtaElPedidoALaMaquina — @story-8.171 @ac-9', a
   const buzon = await H.arrancarBuzon({ blobs });
   try {
     // el camino real: la bajada del buzón, sin armar la carpeta a mano
-    const sinHuellasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+    const sinHuellasDir = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
     const sin = await H.arrancarBuzon({ blobs: { 'maquina-a/2.2-2026-09-02T1000.json': volcado } });
     await bajar({ cuenta: 'cuentax', contenedor: 'runs', credencial: { sas: H.sas() }, urlBase: sin.base, dir: sinHuellasDir, budgetMs: 60000 });
     await sin.cerrar();
@@ -1304,7 +1309,7 @@ test('Regresion_NoSePudoGuardar_SeDiceEnLaVista — @story-8.171 @ac-15', () => 
 });
 
 test('Regresion_CarpetaLlena_CuentaLosArchivosYAvisaUnaVez — @story-8.171 @ac-9', () => {
-  const espejo = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+  const espejo = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
   try {
     const dir = path.join(espejo, 'maquina-a', 'office-keys');
     fs.mkdirSync(dir, { recursive: true });
@@ -1602,7 +1607,7 @@ test('Regresion_ClaveVencida_CierraLaConexionAbierta — @story-8.171 @ac-9', as
 
 test('Regresion_HuellaBorradaDelBuzon_SaleDelEspejo — @story-8.171 @ac-9', async () => {
   // si no sale, un conflicto causado por una huella ajena no se destraba nunca
-  const espejo = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+  const espejo = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
   const k = par();
   const volcado = JSON.stringify(H.volcado ? H.volcado({ story: '2.2' }) : {});
   const corrida = { 'maquina-a/2.2-2026-09-02T1000.json': volcado };
@@ -1924,7 +1929,7 @@ test('Direccion_RedQueCubreTodo_NoArranca_YElPuertoNoCuenta', () => {
 //    que no es el de una pasada entera), o no dice que cortó por tiempo.
 test('T12 DownloadRuns_OnlyOfficeKeys_BajaSoloHuellas @story-8.328 @ac-8', async () => {
   const k = par();
-  const espejo = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+  const espejo = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
   // lo que ya estaba en el espejo y el buzón no lista: una bajada sólo de huellas no lo poda, aunque se lo pidan
   fs.mkdirSync(path.join(espejo, 'maquina-x'), { recursive: true });
   fs.writeFileSync(path.join(espejo, 'maquina-x', '9.9-2026-09-01T1000.json'), '{}');
@@ -1963,7 +1968,7 @@ test('T17 DownloadRuns_OnlyOfficeKeys_NoTocaLosResumenesDelIndice @story-8.328 @
 
 test('T13 DownloadRuns_OnlyOfficeKeys_CortaPorTiempo_LoDice @story-8.328 @ac-10', async () => {
   const k = par();
-  const espejo = fs.mkdtempSync(path.join(os.tmpdir(), 'espejo-'));
+  const espejo = fs.mkdtempSync(path.join(BASE_TMP, 'espejo-'));
   const buzon = await H.arrancarBuzon({ blobs: { [`maquina-a/office-keys/${k.fingerprint}.json`]: JSON.stringify({ fingerprint: k.fingerprint, publicKey: k.publicKey }) } });
   try {
     // un presupuesto ya vencido: no baja nada y lo dice

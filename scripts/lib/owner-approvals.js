@@ -1030,6 +1030,61 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   return { ok: true };
 }
 
+/**
+ * El texto de los bloques que escribió la persona, o null: sin los que la herramienta marca con otro autor
+ * (`textAuthors`: `app` lo que agrega la extensión, `other` los bloques del editor, `pressed` lo que puso un botón; el
+ * `block` cuenta todos los bloques del contenido). Un bloque marcado sale entero. Con un resultado de herramienta, o con
+ * `textAuthors` que no se entiende, es null: ante la duda, no es de la persona.
+ */
+function textoPropio(contenido, autores) {
+  const bloques = typeof contenido === 'string' ? [{ type: 'text', text: contenido }] : Array.isArray(contenido) ? contenido : null;
+  if (!bloques || bloques.some((b) => b && b.type === 'tool_result')) return null;
+  if (autores !== undefined && !Array.isArray(autores)) return null;
+  const ajenos = new Set();
+  for (const x of autores || []) {
+    if (!x || !Number.isInteger(x.block)) return null;
+    ajenos.add(x.block);
+  }
+  return bloques.filter((b, i) => b && b.type === 'text' && typeof b.text === 'string' && !ajenos.has(i)).map((b) => b.text).join('\n');
+}
+
+/**
+ * Lo que escribió la persona en un renglón de la transcripción, o null. Dos formas: el renglón `user` tipeado (origen
+ * humano, `TIPEADO`), y lo que escribe mientras la sesión trabaja, que la extensión no anota como renglón `user` sino como
+ * un adjunto `queued_command` con origen humano, `humanTurn` y `commandMode: prompt` (medido en Claude Code 2.1.352,
+ * T-1835). Nunca cuenta: un mensaje de otra sesión (origen `peer`), un aviso
+ * (`task-notification`), uno envuelto (un canal, un aviso del sistema), un resultado de herramienta, uno de un subagente,
+ * uno de `claude -p` (`sdk-cli`), ni un bloque que la herramienta marca con otro autor.
+ */
+function dichoPorLaPersona(r) {
+  if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
+  // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
+  // aunque traiga el origen humano
+  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return null;
+  let texto = null;
+  if (r.type === 'user') {
+    if (!r.origin || r.origin.kind !== 'human' || !TIPEADO[r.entrypoint].includes(r.promptSource)) return null;
+    texto = textoPropio(r.message && r.message.content, r.textAuthors);
+  } else if (r.type === 'attachment') {
+    const a = r.attachment;
+    if (!a || a.type !== 'queued_command' || a.commandMode !== 'prompt' || a.humanTurn !== true || a.isMeta === true || !a.origin || a.origin.kind !== 'human') return null;
+    texto = textoPropio(a.prompt, a.textAuthors);
+  }
+  return texto === null || ENVUELTO.test(texto) ? null : texto;
+}
+
+/**
+ * La respuesta que la persona escribió en otra pestaña con la sesión trabajando, para la entrega de respuestas de
+ * coordination.js: `{ sha, typed, said }` de un adjunto `queued_command` con texto, o null. `typed` sólo si
+ * `dichoPorLaPersona` lo da por suyo entero: otra sesión, un aviso o un bloque de otro autor no se entregan.
+ */
+function respuestaEncolada(r) {
+  const a = r && r.type === 'attachment' && r.isSidechain !== true && r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
+  const p = a ? a.prompt : null;
+  const said = (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '').trim();
+  return said ? { sha: sha(said), typed: String(dichoPorLaPersona(r) || '').trim() === said, said } : null;
+}
+
 // lo que dice la marca de ausente cuando no hay mensajes de la persona que leer (Codex, `claude -p`, una transcripción
 // rota): se pierde el atajo de la marca, no la autonomía
 const SIN_MENSAJES_DE_LA_PERSONA = 'no pude leer los mensajes de la persona: el dueño cuenta como ausente por los minutos sin respuesta';
@@ -1060,10 +1115,8 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
     return false;
   };
   const tipeada = rs.some((r) => {
-    if (!r || r.type !== 'user' || r.isMeta === true || !r.origin || r.origin.kind !== 'human') return false;
-    if (!(TIPEADO[r.entrypoint] || []).includes(r.promptSource)) return false;
-    const texto = textoDe(r);
-    if (texto === null || ENVUELTO.test(texto)) return false;
+    const texto = dichoPorLaPersona(r);
+    if (texto === null) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
   });
@@ -1968,5 +2021,5 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 }
 
 module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
-  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

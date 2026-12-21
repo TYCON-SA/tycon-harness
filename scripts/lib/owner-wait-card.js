@@ -19,6 +19,7 @@ const { spawnSync } = require('child_process');
 
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const { recortar, carpetaDe } = require(path.join(LIB, 'run-lines.js'));
+const { nativeRecord } = require(path.join(LIB, 'path-resolver.js'));
 
 const PLAN_FILE = 'step-02-bmad-plan.md';
 const RISK_CALL_MS = 4000;
@@ -36,7 +37,7 @@ function newBudget({ until = Infinity, now = Date.now() } = {}) {
 /** El marcador de una sesión, null si no tiene corrida, o `{ unreadable: true }` si la tiene y no se puede leer. */
 function markerOf(stateDir, sid) {
   if (sid == null) return null;
-  try { return JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`), 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : { unreadable: true }; }
+  try { return nativeRecord(JSON.parse(fs.readFileSync(path.join(stateDir, 'active', `${String(sid).replace(/[/\\]/g, '_')}.json`), 'utf8'))); } catch (e) { return e.code === 'ENOENT' ? null : { unreadable: true }; }
 }
 
 /** La cuenta del riesgo, sobre la historia, el plan y la tanda de la corrida. Corre en el proceso de `--risk`. */

@@ -50,6 +50,7 @@
  */
 const { execFileSync } = require('child_process');
 const path = require('path');
+const { relativeInside } = require('./path-resolver.js');
 const { isTestPath } = require('./atdd-order.js');
 const { ramaDelAsunto, historiaDeLaRama, historiaDeLaFusion, nombraLaHistoria } = require('./commit-story.js');
 const changeKind = require('./change-kind.js');
@@ -486,8 +487,9 @@ function crearJuez({ correrGit = correrGitDeVerdad, repoDelIndice = null, histor
     if (!raizArchivo || !raizEvidencia || raizArchivo !== raizEvidencia) return null;
     let real = archivo;
     try { real = require('fs').realpathSync(archivo); } catch (_) { /* un archivo a crear: su ruta tal cual */ }
-    const rel = path.relative(raizArchivo, real).split(path.sep).join('/');
-    if (!rel || rel.startsWith('..') || isTestPath(rel)) return null;
+    // la ruta desde la raíz, con `/`: null si queda afuera, `''` si es la raíz misma
+    const rel = relativeInside(raizArchivo, real);
+    if (!rel || isTestPath(rel)) return null;
     if (!s.tree) return NO_CUENTA('sin-sello', 'sello', { error: s.error || null });
     if (preguntar(raizArchivo, ['cat-file', '-e', `${s.tree}^{tree}`]).codigo !== 0) return null;
     const ahora = selloDeAhora(raizArchivo);
