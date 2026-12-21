@@ -213,9 +213,14 @@ test('BLANKS8 TuberiasTrasRedireccionYSedRepetido_LeenEnUnaPasada', () => {
   const n = 200 * 1024;
   // stable-data: el reloj mide cuánto tarda la lectura, que es lo que se prueba
   const tarda = (comando) => { const desde = performance.now(); bash.extractWriteTargets(comando); return performance.now() - desde; };
-  for (const comando of [`echo x ${'>|'.repeat(n / 2)}`, `echo x ${'>&|'.repeat(Math.ceil(n / 3))}`]) {
-    const ms = tarda(comando);
-    assert.ok(ms < 1500, `${comando.slice(0, 20)}…: tardó ${ms} ms`);
+  // Con 200 KB, una pasada tarda unos 200 ms; una CI cargada llegó a 1,6 s con el gancho sano. Pasado el tope, lo que
+  // decide es cómo crece: con cuatro veces el largo, una pasada tarda unas cuatro veces más y recomponer el tramo en
+  // cada `|`, unas dieciséis
+  for (const [forma, armar] of [['>|', (b) => `echo x ${'>|'.repeat(Math.ceil(b / 2))}`], ['>&|', (b) => `echo x ${'>&|'.repeat(Math.ceil(b / 3))}`]]) {
+    const ms = tarda(armar(n));
+    if (ms < 1500) continue;
+    const r = crecimientoEstable({ medir: (kb) => tarda(armar(kb * 1024)), chico: 50, grande: 200, tope: 9, vueltas: 3, deMas: 4 });
+    assert.ok(r.veces < 9, `${forma} repetido: 200 KB tardó ${ms.toFixed(0)} ms; 50 KB ${r.chico.toFixed(0)} ms, 200 KB ${r.grande.toFixed(0)} ms (${r.vueltas} vueltas)`);
   }
   // miles de `sed -i` llevan su tiempo aunque se lean en una pasada: lo que se mira es cómo crece. Con cuatro veces el
   // largo, una pasada tarda unas cuatro veces más; recorrer el comando por cada sed, unas dieciséis. En vueltas de los dos
