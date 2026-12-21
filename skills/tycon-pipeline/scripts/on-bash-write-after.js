@@ -109,6 +109,11 @@ if (require.main === module) {
 }
 // ── fin de la red de arranque
 
+// Todo git del control, en el hilo y en los procesos que lance, lee los objetos de verdad: sin reemplazos
+// (`git replace`) ni injertos, que muestran otro commit que el de verdad (T-1889). Sin la biblioteca común (las skills en
+// un clon aparte), al menos sin los reemplazos.
+try { require(require('path').join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).useRealObjects(); } catch { process.env.GIT_NO_REPLACE_OBJECTS = '1'; }
+
 // El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (50 s,
 // TYCON_BASH_WRITE_AFTER_TIMEOUT_S, de 1 a 50), sale 2 y lo dice: lo que escribió el comando no se miró. Sin el reloj, la
 // herramienta lo cortaría a los 600 s y seguiría sin decir nada. Si la biblioteca del reloj no carga, decide como antes,

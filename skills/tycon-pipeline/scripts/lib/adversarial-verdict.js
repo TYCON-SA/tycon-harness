@@ -716,11 +716,13 @@ function lanzamientoDelPase({ stateDir, sessionId, cwd = process.cwd() } = {}) {
     const casa = casaDelEstado(stateDir);
     const sid = sessionId || require('./session-id.js').sessionIdFileKey();
     const m = io.readMarker(casa, sid);
-    if (m) return { de: 'corrida', desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
+    const deLaCorrida = { de: 'corrida', desde: m && m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
     // con dos caminos cortos en la sesión, el de la copia de `cwd` (@story-10.34 B4); sin uno claro, nada anotado
     const el = io.carrilDeLaSesion(casa, sid, { cwd });
-    if (!el || !el.numero) return nada;
+    if (!el || !el.numero || el.problema) return m ? deLaCorrida : nada;
     const a = io.adhocFirmado(casa, el.numero, el.carril);
+    // con la corrida abierta, el pase es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
+    if (m && io.quienManda(m, a).manda === 'corrida') return deLaCorrida;
     const p = a && a.paseLanzado;
     if (!p) return nada;
     const ab = require('./adhoc-base.js');

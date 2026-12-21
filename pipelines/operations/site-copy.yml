@@ -66,9 +66,8 @@ jobs:
         fetchDepth: 1
         persistCredentials: true
 
-      - task: UseNode@1
-        inputs:
-          version: '24.x'
+      # el Node fijo del arnés, leído de la lista del árbol que trajo `checkout: harness`; nunca «la última 24.x» (T-1908)
+      - template: pipelines/operations/templates/pinned-node.yml@harness
 
       - script: |
           set -euo pipefail
