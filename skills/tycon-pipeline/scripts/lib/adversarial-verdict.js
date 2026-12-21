@@ -707,8 +707,9 @@ function escribirResultado(ruta, obj, { stateDir } = {}) {
  * pipeline (`de: 'corrida'`), `desde` es la hora de su lanzamiento (`marker.adversarial.launchedAt`) y no hay huella
  * (manda el sello); en un camino corto firmado (`de: 'camino-corto'`), la hora y la huella de `paseLanzado`, y `actual`,
  * la huella del código de ahora (null si git no contestó), o la del lanzamiento si su constancia cubre lo de ahora. Sin nada anotado, o si no se pudo leer, `de: null`.
+ * Con dos caminos cortos en la sesión, el de la copia de `cwd` (por defecto, la carpeta del proceso).
  */
-function lanzamientoDelPase({ stateDir, sessionId } = {}) {
+function lanzamientoDelPase({ stateDir, sessionId, cwd = process.cwd() } = {}) {
   const nada = { de: null, desde: NaN, huella: null };
   try {
     const io = require('./story-gate-io.js');
@@ -716,7 +717,10 @@ function lanzamientoDelPase({ stateDir, sessionId } = {}) {
     const sid = sessionId || require('./session-id.js').sessionIdFileKey();
     const m = io.readMarker(casa, sid);
     if (m) return { de: 'corrida', desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
-    const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    // con dos caminos cortos en la sesión, el de la copia de `cwd` (@story-10.34 B4); sin uno claro, nada anotado
+    const el = io.carrilDeLaSesion(casa, sid, { cwd });
+    if (!el || !el.numero) return nada;
+    const a = io.adhocFirmado(casa, el.numero, el.carril);
     const p = a && a.paseLanzado;
     if (!p) return nada;
     const ab = require('./adhoc-base.js');
@@ -826,7 +830,7 @@ module.exports = {
 // del pase con las lentes limpias comprobadas en disco (comprobarLentes), y dice cuáles pasaron a sin-medir. Es la forma
 // de escribir el archivo cuando el control de antes de editar frenó un resultado que declaraba limpias sin constancia.
 // Sale 0 si quedó medido, 3 si quedó no medido (el archivo se escribe igual) y 2 si no lo pudo leer o escribir.
-// `node adversarial-verdict.js juntar <resultado del pase> <resultado de la repetición> --out <RUN_DIR>/step-05b-adversarial.json`:
+// `node adversarial-verdict.js juntar <resultado del pase> <resultado de la repetición> --out <RUN_DIR>/step-05b-adversarial.json [--repo <copia>]`:
 // junta el pase con la vuelta que repitió sólo sus lentes sin medir (juntarRepeticion). Mismas salidas que `comprobar`.
 if (require.main === module && process.argv[2] === 'juntar') {
   const argv = process.argv.slice(2);
@@ -843,7 +847,13 @@ if (require.main === module && process.argv[2] === 'juntar') {
   const textoPrevio = textoDe(argv[1]);
   let previoEscrito = horaDeEscrito(textoPrevio);
   if (!Number.isFinite(previoEscrito)) { try { previoEscrito = fs.statSync(path.resolve(argv[1])).mtimeMs; } catch (_) { previoEscrito = undefined; } }
-  const lanzamiento = lanzamientoDelPase();
+  // con dos caminos cortos en la sesión, el lanzamiento es el del carril del pase: el de `--repo <copia>` si viene, si no
+  // el de la copia donde vive el resultado (su carpeta de la ejecución es de esa copia), y sin uno ahí, el de la carpeta
+  // del proceso, como siempre (@story-10.34 B4)
+  const ir = argv.indexOf('--repo');
+  const repoPedido = ir >= 0 && argv[ir + 1] && !argv[ir + 1].startsWith('--') ? path.resolve(argv[ir + 1]) : null;
+  let lanzamiento = lanzamientoDelPase({ cwd: repoPedido || path.dirname(out) });
+  if (!lanzamiento.de && !repoPedido) lanzamiento = lanzamientoDelPase();
   const r = juntarRepeticion(leer(argv[1], textoPrevio), leer(argv[2], textoDe(argv[2])), { resultado: out, repo: process.cwd(), previoEscrito, lanzamiento });
   if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
   // el juntado es un resultado nuevo: queda anotado con la hora de ahora, y la siguiente repetición se mide contra ella

@@ -18,7 +18,8 @@
 #   · cada acción de terceros va fijada por el sha completo de su commit, con el tag al lado como comentario: un tag se
 #     puede mover; un sha, no;
 #   · el checkout trae la historia completa (fetch-depth: 0): el freno de nombres compara contra la rama de destino;
-#   · la corrida entera con Node 24, el que el arnés se instala, y un trabajo chico aparte (`installer-floor`) con Node
+#   · la corrida entera con el Node exacto que el arnés se instala (la versión de scripts/production/node-official.json,
+#     la lista del instalador, leída en el paso `node-fijo`; T-1886), y un trabajo chico aparte (`installer-floor`) con Node
 #     22, el más viejo que acepta el instalador. Lo que corre con el Node del SISTEMA,
 #     antes de que el arnés tenga el suyo —el arranque, la actualización, el Node propio, la versión bajada y su número—
 #     se prueba con ese piso; el resto corre siempre con Node 24 y no necesita la matriz de dos. Cuando el piso del
@@ -112,9 +113,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # T-1886: el Node exacto que fija el arnés, leído de la lista de la que el instalador baja el suyo
+      # (scripts/production/node-official.json), no «la última 24.x». Se lee el dato con jq, sin correr código del pedido
+      # antes del paso que decide si se hereda el verde. `matrix.node` queda como nombre del trabajo: el mayor de esa versión
+      - name: El Node fijo del arnés
+        id: node-fijo
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.version' scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de scripts/production/node-official.json"; exit 1; }
+          [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ steps.node-fijo.outputs.version }}
       # T-737: si este commit sólo suma una constancia, las partes que no la leen se quedan con el verde de la ejecución
       # de la punta anterior. Decide el guion de la BASE; cualquier duda, o algo que no se pudo leer, es «corre entera».
       # Corre antes que cualquier código del pedido y es el único paso con el token. Lo que imprime va sin `:` ni `#`

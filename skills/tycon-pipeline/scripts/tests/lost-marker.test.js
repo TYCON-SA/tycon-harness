@@ -561,6 +561,7 @@ test('T17 Restore_ConFrase_ReabreSinFraseFrena @story-8.121 @ac-19 — restore c
   E.arrancar('s-t17');
   const antes = E.apertura('s-t17');
   E.atrasarApertura('s-t17', 10);
+  const atrasada = E.apertura('s-t17');
   borrarMarcador(E, 's-t17');
   const r = E.correr('marker.js', ['restore', 's-t17'], 's-t17', conVentana({}));
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
@@ -568,6 +569,9 @@ test('T17 Restore_ConFrase_ReabreSinFraseFrena @story-8.121 @ac-19 — restore c
   assert.strictEqual(String(m.storyId), '9.9');
   assert.strictEqual(m.storyPath, E.story);
   assert.strictEqual(m.runDir, antes.runDir);
+  // la misma corrida: conserva la hora de arranque de su apertura, y lo que se le anotó desde entonces sigue siendo suyo
+  // (con una hora nueva, la vuelta extra firmada se perdía y la siguiente salía sin firma: T-1808, revisión de Fable)
+  assert.strictEqual(m.startedAt, atrasada.ts);
   const nueva = E.apertura('s-t17');
   assert.strictEqual(nueva.motivo, 'restaurada');
   assert.doesNotMatch(E.editar('s-t17').out, PERDIDA);
@@ -671,11 +675,14 @@ test('T14b NoRegresion_RegistroGrandeNoSubeElCosto @story-8.121 @ac-12 — el re
   // parte algún texto grande
   const MAYOR_RENGLON = Math.max(...partes.map((p) => Buffer.byteLength(p)));
   const cuenta = { comoTexto: 0, conversiones: 0, convertido: 0, parseos: 0, mayorPartido: 0 };
+  // lo que leerEventos carga perezoso se carga antes de espiar: con Node 24 el cargador de módulos lee su fuente con
+  // fs.readFileSync, y eso no es leer el registro. Y como texto cuenta sólo el registro (T-1886)
+  require(path.join(SCRIPTS, 'lib', 'bash-gate-decision-memo.js'));
   const { readFileSync } = fs;
   const { parse } = JSON;
   const { toString } = Buffer.prototype;
   const { split } = String.prototype;
-  fs.readFileSync = function (...a) { const out = readFileSync.apply(this, a); if (!Buffer.isBuffer(out)) cuenta.comoTexto += 1; return out; };
+  fs.readFileSync = function (...a) { const out = readFileSync.apply(this, a); if (!Buffer.isBuffer(out) && path.resolve(String(a[0])) === g) cuenta.comoTexto += 1; return out; };
   JSON.parse = function (...a) { cuenta.parseos += 1; return parse.apply(this, a); };
   Buffer.prototype.toString = function (...a) {
     const s = toString.apply(this, a);

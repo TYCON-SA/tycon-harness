@@ -84,7 +84,6 @@ const EXCEPTIONS = [
   { file: `${SKILL}/lib/marker-shared.js`, text: 'try { m = JSON.parse(txt); } catch (_e) { return null; }', why: 'sólo mira la hora del último toque: no usa ninguna de sus rutas' },
   { file: `${SKILL}/lib/open-runs.js`, text: "const m = JSON.parse(fs.readFileSync(p, 'utf8'));", why: 'sólo mira si hay un marcador legible: no usa ninguna de sus rutas' },
   { file: `${SKILL}/lib/plan-display.js`, text: 'const e = JSON.parse(l);', why: 'compara la sesión, la historia y la huella: no usa ninguna ruta' },
-  { file: `${SKILL}/lib/save-brake.js`, text: 'try { JSON.parse(crudo); } catch', why: 'sólo mira si el archivo es JSON: no usa ninguna de sus rutas' },
   { file: `${SKILL}/lib/portable-tools.js`, text: 'extname(', why: 'compara la extensión de un programa' },
   { file: `${SKILL}/lib/run-suites-json.js`, text: 'suiteDir.startsWith(`${dir}/`)', why: 'las dos son relativas a la raíz del repo y ya están con «/»' },
   { file: `${SKILL}/lib/save-brake.js`, text: 'empuje.startsWith(`${remoto}/`)', why: 'un nombre de remoto adelante de una rama de git' },
