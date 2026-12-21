@@ -277,8 +277,11 @@ function sinTextoEntreComillas(s) {
   }
   return out;
 }
+// un único comando, sin sustituciones ni subcapas: lo que se lee es lo que corre
+const comandoUnico = () => az.segmentos(cmd).length === 1 && !/[\n{}()`]|\$\(/.test(sinTextoEntreComillas(cmd));
 function fueraDelRepo(seg) {
-  if (az.segmentos(cmd).length !== 1 || /[\n{}()`]|\$\(/.test(sinTextoEntreComillas(cmd)) || !/^\s*az\s/.test(cmd)) {
+  // la firma del dueño puede ir pegada adelante: el comando sigue siendo el mismo az
+  if (!comandoUnico() || !new RegExp(`^\\s*(?:${ESCAPE_PUBLICAR_PRIVADO}=[A-Za-z0-9]*\\s+)?az\\s`).test(cmd)) {
     return 'el comando no es un único az: puede correr en otra carpeta o con otra organización';
   }
   const detect = az.valorDe(seg, 'detect');
@@ -379,6 +382,7 @@ function pideElSiDelDueno(seg) {
 const FALTA_DEL_DUENO = 'este repo entra sólo con el sí del dueño: con `--auto-complete` el pedido se completa solo apenas pasan sus controles, sin su voto. Se crea en borrador (`--draft true`) y sin `--auto-complete`';
 // Publicar el borrador (o prenderle el auto-completar, o completarlo) es la otra puerta al mismo resultado: el pedido entra
 // solo apenas pasan sus controles. Lo hace una persona, con su sí (T-1842: un pedido entró así, publicado por una sesión).
+const FALTA_VOTAR_DEL_DUENO = 'este pedido es del repo que entra sólo con el sí del dueño: votarlo a favor es ese sí, y lo deja entrar apenas pasan sus controles. Lo vota el dueño, o la coordinadora con su firma.';
 const FALTA_PUBLICAR_DEL_DUENO = 'este pedido es del repo que entra sólo con el sí del dueño: publicarlo (`--draft false`), prenderle `--auto-complete` o completarlo lo hace entrar solo apenas pasan sus controles, sin su voto. Lo publica una persona, con su sí';
 /** ¿El repo (`{ org, project, repo }`) entra sólo con el sí del dueño? El de mantenimiento, o el de la carpeta si la marca. */
 function esDelDueno(destino) {
@@ -390,6 +394,13 @@ function esDelDueno(destino) {
  * ¿Este `update` puede hacer entrar el pedido? Lo saca de borrador (`--draft false`), le prende el auto-completar, lo
  * completa o saltea las políticas. Un valor que no se lee en una de esas banderas cuenta como que sí.
  */
+// votar a favor (`approve`, `approve-with-suggestions`); un voto que no se lee puede serlo, y también uno con una palabra
+// que se arma al correr (`--vote reject $MAS`: la variable puede traer otro `--vote approve` o otro `--id`)
+function votaAFavor(seg) {
+  if (seg.some((f) => /[$`]/.test(f.texto))) return true;
+  const v = az.valorDe(seg, 'vote');
+  return Boolean(v && (!v.literal || /^approve(-with-suggestions)?$/i.test(v.texto)));
+}
 function abreLaPuerta(seg) {
   const v = (n) => az.valorDe(seg, n);
   const d = v('draft');
@@ -417,6 +428,8 @@ function orgDeLaPublicacion(seg, carpetaRepo) {
   if (az.valorDe(seg, 'org') || az.valorDe(seg, 'organization')) return orgUnicaEscrita(seg);
   return !fueraDelRepo(seg) && carpetaRepo && carpetaRepo.org ? String(carpetaRepo.org) : null;
 }
+/** El prefijo con el que el dueño firma publicar un pedido de su repo (signatures.js: `escape:TYCON_PRIVATE_PR_PUBLISH`). */
+const ESCAPE_PUBLICAR_PRIVADO = 'TYCON_PRIVATE_PR_PUBLISH';
 /** La falta de publicar un pedido que no se pudo leer, con el motivo de la lectura a la vista. */
 const faltaPublicarSinLeer = (motivo) => `no pude leer de qué repo es este pedido (${motivo}), y puede ser del repo que entra sólo con el sí del dueño: publicarlo, prenderle \`--auto-complete\` o completarlo lo haría entrar solo, sin su voto. Para que lo lea: un único az, con el número escrito y la organización escrita (\`--org\` con la dirección de la organización). Si Azure no contestó, esperá y probá de nuevo`;
 
@@ -494,7 +507,7 @@ function ordenesComoHoy(texto, cwd) {
 // opciones de cada una las sigue leyendo el lector de su plataforma. El comando escrito se lee entero, como
 // siempre. Sin la palabra de un pedido no se mira adentro; si el lector no carga, queda sólo el comando.
 function ordenesDe(texto, cwd) {
-  if (!/\b(create|update|merge)\b/.test(String(texto || ''))) return [texto];
+  if (!/\b(create|update|merge|set-vote)\b/i.test(String(texto || ''))) return [texto];
   let lectura;
   const comoHoy = ordenesComoHoy(texto, cwd || process.cwd());
   // si el lector común se rompe, queda lo que lee el de hoy: el freno no afloja
@@ -539,7 +552,9 @@ for (const seg of tramos) {
   }
 
   const verbo = az.verboDePr(seg);
-  if (verbo !== 'create' && verbo !== 'update') continue;
+  // votar a favor un pedido del repo que entra sólo con el sí del dueño es ese sí: se juzga como publicarlo (T-1865)
+  const vota = verbo === 'set-vote' && votaAFavor(seg);
+  if (verbo !== 'create' && verbo !== 'update' && !vota) continue;
 
   // En un repo que entra sólo con el sí del dueño, un create con `--auto-complete` (o con un valor que no se lee) frena
   // vaya a la rama que vaya, borrador o no, y el prefijo no lo cubre: el sí es del dueño, no de quien arma el pedido.
@@ -562,10 +577,10 @@ for (const seg of tramos) {
   // no se publica desde acá. Con la organización escrita se pregunta aunque el comando no sea un único az: el número
   // nombra un solo pedido en esa organización. Su rama, en cambio, se usa sólo con el comando simple, como siempre.
   let ramaDeOrigen = null;
-  if (verbo === 'update') {
+  if (verbo === 'update' || vota) {
     const borrar = az.valorDe(seg, 'delete-source-branch');
     const id = az.valorDe(seg, 'id');
-    const abre = abreLaPuerta(seg);
+    const abre = vota || abreLaPuerta(seg);
     let leida = null;
     if ((az.necesitaLaRama(seg) || abre) && id && id.literal && /^\d+$/.test(id.texto)) {
       const fuera = fueraDelRepo(seg);
@@ -584,7 +599,9 @@ for (const seg of tramos) {
     if (abre) {
       let delDuenoPub = false;
       let sinLeer = false;
-      if (leida && leida.repo) delDuenoPub = esDelDueno(leida.repo);
+      // un voto con algo que se arma al correr puede ir a otro número que el leído: se juzga como sin leer
+      const votoArmado = vota && seg.some((f) => /[$`]/.test(f.texto));
+      if (leida && leida.repo && !votoArmado) delDuenoPub = esDelDueno(leida.repo);
       else {
         // Sin saber de qué repo es, lo que no se sabe no está aprobado: frena si la carpeta es la del repo del dueño, o si
         // el pedido puede ser de la organización del repo de mantenimiento (la que az va a usar es ésa, o no se sabe cuál
@@ -602,15 +619,26 @@ for (const seg of tramos) {
         }
         sinLeer = delDuenoPub;
       }
+      // la firma del dueño: el prefijo `TYCON_PRIVATE_PR_PUBLISH=1` pegado al comando. Lo firma sólo el click del dueño
+      // (el freno de seguridad lo pide en la ventana, nunca por delegación); acá sólo se anota, y el comando sigue con
+      // las demás faltas (la estrategia y la rama)
+      // Vale sólo en un comando único: adentro de una sustitución (`echo ok`…``) el freno de seguridad puede no ver la
+      // asignación, y entonces nadie pidió el click
+      if (delDuenoPub && comandoUnico() && az.tieneEscape(seg, ESCAPE_PUBLICAR_PRIVADO)) {
+        constancia('PUBLICAR_PRIVADO', `${ESCAPE_PUBLICAR_PRIVADO}=1: el dueño firmó publicar este pedido del repo que entra sólo con su sí. Queda dicho.`, az.textoDe(seg));
+        delDuenoPub = false;
+      }
       if (delDuenoPub) {
         huboJuicio = true;
         // sin leerlo, el motivo de la lectura va a la vista: si Azure no contestó, se espera y se prueba otra vez
         const motivo = leida && leida.motivo ? leida.motivo : 'no se preguntó: el número del pedido no se lee';
-        problemas.push({ seg, verbo, delDueno: true, publica: true, sinLeer, faltas: [sinLeer ? faltaPublicarSinLeer(motivo) : FALTA_PUBLICAR_DEL_DUENO] });
+        problemas.push({ seg, verbo, delDueno: true, publica: true, sinLeer, faltas: [vota ? `${FALTA_VOTAR_DEL_DUENO}${sinLeer ? ` No pude leer de qué repo es (${motivo}).` : ''}` : sinLeer ? faltaPublicarSinLeer(motivo) : FALTA_PUBLICAR_DEL_DUENO] });
         continue;
       }
     }
   }
+  // el voto no tiene más reglas: a favor del pedido de otro repo, o con la firma del dueño, pasa
+  if (vota) continue;
   const { juzgado, borrador, faltas } = az.faltasDe(seg, { ramaDeOrigen });
   let sobra = false;
   if (az.tieneEscape(seg)) {
@@ -686,10 +714,11 @@ if (problemas.some((p) => p.delDueno && p.publica) && !problemas.some((p) => p.d
   console.error(`🔴 Este pedido ${dudoso ? 'puede ser' : 'es'} de un repo que entra sólo con el sí del dueño:
 ${detalle}
 
-Publicarlo, prenderle el auto-completar o completarlo lo hace entrar solo, sin su voto. Lo publica una persona, con
-su sí, desde Azure DevOps. Saltear este freno no reemplaza el sí del dueño.
+Publicarlo, prenderle el auto-completar o completarlo lo hace entrar solo, sin su voto. Lo publica la coordinadora
+con la firma del dueño (su click, nunca por delegación), o la persona desde Azure DevOps. Saltear este freno con
+otro salteo no reemplaza el sí del dueño.
 
-Cómo seguir: ${dudoso ? 'si el pedido es de otro repo, corré el update solo, con el número y la organización escritos, para que el freno lea de qué repo es; si es del repo del dueño, ' : ''}dejalo en borrador y pasale el número a quien pide el sí.`);
+Cómo seguir: ${dudoso ? 'si el pedido es de otro repo, corré el update solo, con el número y la organización escritos, para que el freno lea de qué repo es; si es del repo del dueño, ' : ''}dejalo en borrador y pasale el número a la coordinadora.`);
   process.exit(2);
 }
 if (problemas.some((p) => p.delDueno)) {

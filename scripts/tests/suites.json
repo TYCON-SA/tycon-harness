@@ -6282,6 +6282,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1886 (historia 10.33): el Node fijo del arnés con el que corren sus pruebas (scripts/lib/pinned-node.js) — la versión sale de scripts/production/node-official.json, la lista del instalador; con otra versión se elige el Node propio del arnés que dice la fija y, sin él, se sigue y se dice; la parte installer-floor no elige nada; la CI instala la de la lista sin repetir el número. Binarios de juguete y HOME de prueba. Menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/pinned-node.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.93, tanda A (T8, T12): lo mismo con un Node 12 de verdad, bajado de nodejs.org con su huella: los scripts de las instrucciones y un freno con Node 12 en el PATH, y los hooks cuando el Node del PATH cambia a mitad de sesión. Sin red o sin Rosetta en una Mac con Apple Silicon sale NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/node-old-real.test.sh",
@@ -7730,6 +7736,12 @@
       "__nota": "una sola lectura de los commits de un pedido (scripts/lib/pr-messages.js): qué fichas cierra y la explicación de un cambio de control. El latido de la retro, la oficina y la firma leen lo mismo: la descripción del merge no declara, y un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo. Repos de juguete con git de verdad. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pr-messages.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "historia 10.35 (T-1769, T-1771, T-1880): lo que muestra el cuadro de una firma sale de lo que se firma. La carpeta del plan sale del marcador sin recorrer las historias, lo que no se pudo calcular trae su motivo y se reintenta una vez, y un cuadro de plan sin el plan no se arma; un cuadro recorre las historias una sola vez; la constancia de un cambio de control no toma la explicación de los commits que trajo un merge que no toca lo firmado. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-sources-card.test.js",
       "requiere": []
     },
     {

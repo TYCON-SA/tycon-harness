@@ -351,6 +351,7 @@
       "why": "el poder de la coordinadora y cómo se usa el ok",
       "paths": [
         "scripts/tools/coordination.js",
+        "scripts/lib/coordination-reading.js",
         "skills/tycon-pipeline/steps/step-11-prepare-commit.md",
         "guides/coordination.md",
         "guides/coordination.en.md"

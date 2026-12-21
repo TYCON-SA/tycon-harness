@@ -379,7 +379,8 @@ function reviewersRound(marker, { aunConHallazgos = false, textosConVueltaChica 
 /**
  * La hora del sello de la última vuelta de revisores que sus revisores vieron entera (round-seen.js
  * `rondaVistaEntera`: su foto con los sellos de esa vuelta y cada revisor esperado lanzado después de sellarla), en
- * milisegundos, o null. Se busca con la sesión del marcador; ante cualquier duda, null.
+ * milisegundos, o null. Se busca en toda la ejecución del marcador (la sesión que adoptó sigue con los sellos de la
+ * anterior: frozen-tree.js `vueltasDelMarcador`); ante cualquier duda, null.
  */
 function selloDeLaUltimaVistaEntera(marker) {
   try {
@@ -397,7 +398,7 @@ function selloDeLaUltimaVistaEntera(marker) {
       ? Date.parse((marker.checksAt || {}).advisors || '') : NaN;
     for (const n of numeros) {
       if (!rr.rondaVistaEntera({ stateDir, sid, marker, n })) continue;
-      const v = ft.vueltas(stateDir, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${n}`).pop();
+      const v = ft.vueltaSelladaDelMarcador(stateDir, marker, sid, `rev-iter${n}`);
       if (!v || (v.story != null && String(v.story) !== String(marker.storyId))) return null;
       const ms = Date.parse(v.ts);
       return Number.isFinite(ms) && Number.isFinite(conteo) && conteo > ms ? ms : null;
