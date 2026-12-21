@@ -1,0 +1,42 @@
+# pipelines/operations/templates/pinned-node.yml — el Node de cada trabajo de operaciones es el Node fijo del arnés, no
+# «la última 24.x» (T-1908; la familia de T-1886 y T-1890).
+#
+# POR QUÉ EXISTE. El instalador le da al arnés su propio Node, en la versión de scripts/production/node-official.json.
+# Los modelos de operaciones instalaban `24.x`: la última de la serie, que cambia sola el día que sale una nueva. Así la
+# noche corría los guiones con otro Node que el de las máquinas, y un rojo o un verde no decía nada del arnés que corre.
+#
+# DE DÓNDE SALE LA VERSIÓN. De la lista del árbol que corre: el arnés ya está en `$(Build.SourcesDirectory)` (la carpeta
+# `s`; lo trae `checkout: harness` antes de este paso). Se lee con sed, sin node: todavía no hay un Node instalado que
+# sea de fiar. El número no se escribe acá: vive en un solo lugar.
+#
+# 🔴 SIN RESPALDO. Si la lista no está o la versión no tiene la forma `vX.Y.Z`, el trabajo sale ROJO con el motivo: nunca
+# cae a `24.x` ni al Node del agente. Después de instalarlo comprueba que el `node` del camino es ése.
+#
+# La incluyen fetch-harness.yml (el primer paso de los modelos) y site-copy.yml. Casos:
+# scripts/tests/pinned-node-workflows.test.js.
+
+steps:
+  - bash: |
+      set -uo pipefail
+      red() { echo "##vso[task.logissue type=error]$(printf '%s' "$1" | tr '\n' ' ' | sed 's/##vso/## vso/g') — el trabajo no corre con otro Node en su lugar"; exit 1; }
+      LIST="${BUILD_SOURCESDIRECTORY:-}/scripts/production/node-official.json"
+      [ -f "$LIST" ] || red "No encuentro la lista oficial de Node del arnés ($LIST): el paso checkout: harness, con path: s, va antes"
+      VERSION=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' "$LIST" | head -n 1)
+      [ -n "$VERSION" ] || red "La lista oficial de Node del arnés ($LIST) no dice la versión con la forma vX.Y.Z"
+      echo "el Node fijo del arnés: v$VERSION (scripts/production/node-official.json)"
+      echo "##vso[task.setvariable variable=HARNESS_NODE_VERSION]$VERSION"
+    displayName: 'El Node fijo del arnés: leer la versión de la lista oficial'
+
+  - task: UseNode@1
+    inputs:
+      version: '$(HARNESS_NODE_VERSION)'
+
+  - bash: |
+      set -uo pipefail
+      GOT=$(node --version 2>&1 | tr -d '\r')
+      if [ "$GOT" != "v${HARNESS_NODE_VERSION:-}" ]; then
+        echo "##vso[task.logissue type=error]El node del camino es «$(printf '%s' "$GOT" | sed 's/##vso/## vso/g')» y el fijo del arnés es v${HARNESS_NODE_VERSION:-}: el trabajo no corre con otro Node"
+        exit 1
+      fi
+      echo "node $GOT: el fijo del arnés"
+    displayName: 'El Node fijo del arnés: comprobar que es el del camino'

@@ -6954,6 +6954,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1908 (10.33): ningún flujo de GitHub ni pipeline de Azure del público instala un Node suelto. Cada setup-node instala la versión del paso node-fijo, que la lee con jq de scripts/production/node-official.json; UseNode sólo en pipelines/operations/templates/pinned-node.yml, que corrida con bash lee la lista, sale roja sin ella y comprueba el node del camino. T-1911: cada trabajo de GitHub que corre node instala el fijo o está declarado con su motivo (Windows por diseño, el análisis de código, la imagen del sitio). ci.yml lo cuida check-public-workflow.js. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pinned-node-workflows.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.40, tanda A (T13 a T16): .github/workflows/npm-publish.yml leído por texto con check-public-workflow.js --publisher (disparador, permisos, acciones por sha, npm exacto ≥ 11.15.0, npm stage publish desde la carpeta del paquete, la integridad antes de publicar) y sus pasos de shell corridos con un npm de mentira: ya publicada con el mismo contenido sale 0, con otro rojo, npm viejo rojo, el paquete inexistente o sin publicador de confianza salteado en verde con aviso. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/npm-publish-workflow.test.js",

@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'pipelines', 'operations');
 const MODELS = ['dependency-audit.yml', 'stage-metrics.yml', 'team-dashboard.yml', 'runs-review.yml', 'production-watch.yml'];
-const TEMPLATES = ['fetch-harness.yml', 'ops-data.yml', 'check-tree.yml', 'site-update-azure.yml'];
+const TEMPLATES = ['fetch-harness.yml', 'ops-data.yml', 'check-tree.yml', 'site-update-azure.yml', 'pinned-node.yml'];
 const read = (rel) => fs.readFileSync(path.join(DIR, rel), 'utf8');
 
 test('T1 Models_FilesInPlace: los cuatro modelos, las plantillas, la página y los ejemplos; cada template: existe y va con @harness', () => {
