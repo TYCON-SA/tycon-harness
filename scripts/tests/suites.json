@@ -3296,6 +3296,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-code-list-and-client-variable.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },
