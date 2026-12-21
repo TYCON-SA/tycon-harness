@@ -586,7 +586,7 @@
       "requiere": []
     },
     {
-      "__nota": "T-1896: el freno de guardar lee bien cada git del comando: un git que sólo mira con un -c, una variable que corre un programa, --output o un fetch que mueve una rama no vale como «sólo empuja»; una rama del empuje escrita con una variable no se mide como la actual; --git-dir/GIT_DIR con la carpeta de git de un árbol o de un repo desnudo se mide; --tags mide los commits de las etiquetas. Repo de git temporal con origin local, un árbol de trabajo y un repo desnudo, en una casa de prueba.",
+      "__nota": "T-1896: el freno de guardar lee bien cada git del comando: un git que sólo mira con un -c, una variable que corre un programa, --output o un fetch que mueve una rama no vale como «sólo empuja»; una rama del empuje escrita con una variable no se mide como la actual; --git-dir/GIT_DIR con la carpeta de git de un árbol o de un repo desnudo se mide; --tags mide los commits de las etiquetas; T-1906: un git que puede empujar y no se lee pregunta fuera de una ejecución. Repo de git temporal con origin local, un árbol de trabajo y un repo desnudo, en una casa de prueba.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-git-reading.test.js",
       "requiere": []
