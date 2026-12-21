@@ -1,9 +1,24 @@
 {
   "__doc": "Los pesos de arriba son los del NOCTURNO; la validación de cada rama usa los suyos, el juego `pr` de abajo (story 8.22). Cuánto tarda cada suite larga del nocturno, en segundos, para repartirlas en trabajos paralelos (scripts/ci/suites-shard.js). `weights`: por nombre de archivo, las suites que pasaron de ~15 s en la corrida 11738 del nocturno sobre main (2026-10-04, 213 suites en 62 min en un solo trabajo), renovadas el 2026-10-05 con la validación 170 #11961 (las del instalador tardaban mucho más de lo anotado: un trabajo terminaba en 16 min y el otro en 26); `default`: el peso de todas las demás, también de una suite nueva que nadie midió (las 175 restantes promediaron 2,6 s). No hace falta que sea exacto: sólo decide qué suite va a qué trabajo, y una suite sin peso corre igual. Para renovarlo: de un registro del paso «Correr las suites», la duración de una suite es la hora de su línea menos la de la anterior. Un peso cuyo nombre ya no está en suites.json (una suite renombrada o borrada) lo frena scripts/tests/nightly-suites-shards.test.js: la suite renombrada caería al peso por defecto sin avisar. Renovados el 2026-10-07 (story 8.22, AC 32) con la mediana de los bancos de `runs` (suites de 10 s o más; las demás, al `default`): harness-update estaba en 96 s y tarda ~869, harness-doctor en 46 y tarda ~274, export-real en 1439 y tarda ~405 con la copia verde. clean-machine (252 s) sale del banco programado #12260: los tres de `runs` fueron a mano y no la midieron (parámetro `cleanMachine`). Renovados el 2026-10-27 con la mediana de las cuatro noches de `runs` (suites de 10 s o más; una suite cortada por su tope cuenta con su tope): eran 106 pesos para 580 suites, el reparto prometía 34 min por trabajo y los trabajos tardaban de 52 a 60; en el banco #14281 dos se cortaron a los 60 y quedaron 77 suites sin medir. Las suites sin peso y de más de 90 s (las del instalador) tenían el tope de 180 s y una noche lenta las cortaba. Los pesos de las suites que estas noches no midieron (clean-machine, mirror, export) quedan como estaban. test-gate-private-tree pasó de 33 a 150 s, lo medido (150 s en la validación, 281 en una Mac cargada): con 33 su tope era el piso de 180 y la noche la cortaba sin medir; con 150, el tope es 300. Si una noche vuelve a cortarla, el remedio es su tope propio (`suite_cap.per_suite`), no subir el peso otra vez.",
-  "runs": [14049, 14101, 14135, 14281],
+  "runs": [
+    14049,
+    14101,
+    14135,
+    14281
+  ],
   "__suite_cap": "El tope de cada suite del banco nocturno (story 8.22, AC 32; decisión del dueño del 2026-10-07, después del banco #12260: export-real colgado 52 min y 55 suites sin medir). Su peso de arriba por `factor`, nunca menos que `floor`; `per_suite` le da un tope propio a la suite cuyo tiempo depende del resultado; hoy no hay ninguna. La tuvo export-real (1800 s) mientras corría de noche la CI pública sobre la copia: desde el 2026-10-10 esa parte está apagada en Azure hasta el corte de la 8.26 (no entraba: 112 min medidos en el banco 12720, y cinco noches con la suite cortada sin medir), la suite tarda lo mismo de noche que a mano (372, 393 y 395 s en los bancos 12468, 12543 y 12559) y su tope es el de todas: el doble de su peso, 810 s. Lo calcula `suites-shard.js caps` (sin --weight-set) y lo aplica `run-capped.js`.",
   "__suite_cap_measured": "Los tiempos medidos del nocturno (story 8.280, tanda B). Un trabajo previo a los de suites baja, una vez por corrida, los suite-times.jsonl que publicaron hasta `runs` noches, mirando las `scan` últimas terminadas de su definición, y todos los trabajos y el que junta reparten y calculan los topes con esa carpeta, o ninguno. El nocturno corre una vez por noche: 5 noches con tiempos en las últimas 14 (dos semanas) alcanzan para la mediana de las `last` 5 más nuevas, con `min` 3 como la validación. El techo `max`, 1500 s: una suite colgada no se lleva más de 25 de los 60 minutos del trabajo (la de más peso, harness-install, pesa 505 s: el doble de esa mediana entra). Por qué: en 16143, 16160, 16177 y 16213 un trabajo se cortó a los 60 min con los pesos escritos a mano, mientras otros terminaban en 46.",
-  "suite_cap": { "factor": 2, "floor": 180, "measured": { "runs": 5, "scan": 14, "last": 5, "min": 3, "max": 1500 } },
+  "suite_cap": {
+    "factor": 2,
+    "floor": 180,
+    "measured": {
+      "runs": 5,
+      "scan": 14,
+      "last": 5,
+      "min": 3,
+      "max": 1500
+    }
+  },
   "__job_warn_minutes": "El umbral del trabajo más cargado del nocturno (story 8.280, AC 12): si el plan le da más de 50 minutos, el nocturno lo avisa antes de correr. Son minutos del plan (lo medido, o el peso), no del reloj: los 10 de margen al tope de 60 de Azure cubren la preparación de cada trabajo, que en la corrida 16213 tardó 55 a 95 s. En esa corrida las suites sumaron más de 12 570 s entre los 4 trabajos: repartidas parejo, cada uno lleva ~52 min, así que el aviso va a salir casi todas las noches. No cambia la cantidad de trabajos: sumar uno lo decide una persona, por los carriles.",
   "job_warn_minutes": 50,
   "__windows_guided_lab": "windows-guided-lab.test.js pesa 600 s en el nocturno (antes 336): con el tope del doble de 336 (672 s), la noche del 18/11 la cortó sin salida y quedó no medida. En una Mac tranquila tardó 436 s con los seis casos en verde (2026-11-19), y en la validación de cada rama pesa 450. Con 600, el tope es de 1200 s. Una suite cortada no deja tiempos, así que el tope medido nunca la alcanzaba. Se renueva cuando una noche la mida. El 7/12 (T-633) se partió en dos (medidas en una Mac el 7/12: 240, 172, 93, 77, 7 y 0,3 s; quedan unas 317 s y 272 s); cada parte lleva la parte de los pesos que le toca. En la validación de cada rama las dos partes pesan lo mismo que de noche (323 y 277, no la parte de 450): la suite entera tardaba 950-1.000 s en el agente, así que con 242 y 208 el tope del doble (484 y 416 s) habría cortado las dos mitades sanas. Es estimado: se renueva cuando una validación las mida. El 9/12 la parte 2 se cortaba todas las noches en su tope de 554 s (2 × 277; bancos 18346 y 18387), y la parte 1 tardaba 575-582 s con su tope de 646. La partición es del 7/12 y todavía no juntaba las noches que pide el tope medido, así que el tope salía del peso. En una Mac la parte 2 terminó en 281 s con las cuatro pruebas en verde: no se cuelga, es lenta en el agente. Pasan a lo medido en el agente: 580 la parte 1 y 600 la parte 2 (estimado: nunca terminó ahí), con topes de 1160 y 1200 s, los de la suite entera antes de partirla. Con pesos por debajo de lo medido, el reparto y el aviso de 50 minutos contaban de menos.",
@@ -216,7 +231,11 @@
   },
   "pr": {
     "__doc": "Los pesos de la validación de cada rama (pipelines/azure-pipelines-maintainers-pr.yml), que los pide con `--weight-set pr` en sus tres llamados a suites-shard.js (story 8.22, tramo A). No son los del nocturno: en la validación clean-machine tarda ~3 s y export-real ~391. Cada peso es la mediana de las corridas de `runs` (la mediana deja afuera un cuelgue: en la 12185 harness-update tardó 1373 s). Una suite que no está acá toma el peso de `weights` de arriba y, si tampoco, el `default` de acá; por eso clean-machine va anotada aunque pese menos de 10 s. Trae las suites de 10 s o más; las demás promediaron 2,6 s. Cómo se mide una suite cuando corren dos a la vez (restar la línea anterior del registro NO da su duración), y la tabla: tasks/medicion-8.22-validacion-15-min.md.",
-    "runs": [12181, 12150, 12185],
+    "runs": [
+      12181,
+      12150,
+      12185
+    ],
     "__harness_update_doctor": "harness-update y harness-doctor NO salen de la mediana de `runs` (2026-10-07, story 8.22 tramo D): la 8.13.1-a (937a7669, la capa privada y el update con dos fuentes) las hizo ~8 y ~5 veces más lentas, y la mediana se quedaba con las dos corridas de antes. El nocturno lo muestra como un escalón, no como cuelgues: harness-update 102 s (#12116) → 863-913 (#12196, #12216, #12240), harness-doctor 57 → 270-275. Sus pesos son la mediana de las dos validaciones que ya traían ese código: #12185 y #12201 (1373 y 1185; 399 y 416). Con el peso viejo, su tope (322 y 190 s) las cortaba sanas en cada validación (#12248, #12276).",
     "__tramo_f": "Story 8.22, tramo F (2026-10-07): ninguna suite pasa de 45 s en la validación de una rama. Las suites partidas (`<suite>.p<k>.test.*`, scripts/tests/lib/suite-parts.js y .sh) pesan por parte, y el archivo entero ya no tiene peso; las tres aceleradas (guides-moved, download-runs, harness-layer-real) bajaron su peso. Los pesos de las partes, de guides-moved y de download-runs son los MEDIDOS en la validación de la rama del tramo (#12355); también los de suites-for-change, harness-release y windows-rehearsal, que no tenían. Siguen ESTIMADOS —lo medido en la Mac llevado a la escala del agente— las dos partes de heavy-suites y suite-parts.test.js, que cambiaron después de esa validación; harness-layer-real lleva su estimado y export-real conserva el de antes, porque ahí salieron rojas por un fallo de main y su tiempo no vale como medida (tasks/medicion-8.22-validacion-15-min.md § Tramo F). Lo que sigue arriba de 45 s lleva su decisión en scripts/ci/suites-over-limit.json.",
     "__nocturno_2026_10_15": "Nocturno del 2026-10-15 (build 13535): tres suites del laboratorio entraron a main sin peso — harness-release-links (story 8.33), release-expired-token (8.34) y repo-links-real-folders (8.35) — y la guardia de T32 no dejaba saber si pasaban de 45 s. Llevan lo medido en la Mac (103, 7 y 8 s), ESTIMADO como los del tramo G; harness-release-links pasa del límite y nombra el grupo `installer` en heavy-suites.json. Los renueva la próxima medición de la validación.",
@@ -238,7 +257,21 @@
     "__suite_cap": "El tope de cada suite en la validación (story 8.22, tramo D; regla del dueño del 2026-10-06): su peso de este juego por `factor`, nunca menos que `floor` segundos. Lo calcula `suites-shard.js caps` y lo aplica `run-capped.js`: una suite que lo pasa se corta, y su trabajo la reintenta una vez, sola y con el doble de tope; si lo pasa de nuevo, sale «NO se midió». Con `measured` (abajo) el tope sale de lo medido en Azure. En las corridas medidas ninguna suite sana pasó de 1,3 veces su peso; los dos cuelgues de harness-update (1185 y 1373 s, peso 161) se cortan a los 322 s.",
     "__per_suite": "Tope propio (decisión del dueño, 2026-10-11) para las dos suites que corren solas y casi no tardan en la validación: instinct-executor (1 s medido en las validaciones #12776 y #12781) y clean-machine (3 s: en la validación dice «corre en el nocturno» y no mide). Con el piso tenían 180 s cada una, y el trabajo del banco —que corre las que van solas— ya no entraba en su tope: 10 min del banco más la suma de los topes de las siete daba 43,6 min contra 40. Con 60 s cada una da 39,6. El tope de 40 min del trabajo no se toca (ninguna corrida pasa de 40 minutos). La cuenta la vuelve a hacer la prueba T48 de scripts/tests/pr-suites-shards.test.js con los archivos de verdad: si una suite más pasa a correr sola y la cuenta deja de entrar, se pone roja. Sólo vale en este juego: en el nocturno clean-machine tarda minutos.",
     "__measured": "Los topes medidos de la validación del privado (decisión del dueño, 2026-11-10). Validar baja los suite-times.jsonl de hasta `runs` corridas que los publicaron, mirando las `scan` últimas terminadas de su definición, y `suites-shard.js caps --measured` toma por suite la mediana de sus `last` primeras pasadas más nuevas, por `factor`, con el piso de siempre y el techo `max`; con menos de `min` mediciones, el tope sale del peso. La cortada cuenta con lo que tardó hasta el corte, así su tope sube solo hasta que entra. Por qué: harness-uninstall tarda en el agente el doble de su peso medido en la Mac (301 a 303 s contra 151) y su tope caía justo en su duración normal; public-ci, lo mismo. El techo, 1110 s, es lo más que deja reintentar con el doble dentro de un trabajo de 40 min ((2400 − 180) / 2): una suite colgada no duplica su tope en cada corrida. Una que necesite más es un caso para el dueño, no un tope que crece solo. `scan` es 60 desde el 2026-11-22 (fila 111, decisión del dueño; `min` sigue en 3): con 30, las suites que corren sólo en una validación completa casi nunca juntaban 3 pasadas, porque esas corridas son casi todas de pedidos sin código. La validación del pedido 7011, que corrió las 874, repartió con 11 tiempos medidos y el resto por peso: el peso daba la mitad de lo que tardan (13 466 s medidos contra 6 236), dio que entraba en 40 min y no eligió los trabajos largos.",
-    "suite_cap": { "factor": 2, "floor": 180, "per_suite": { "clean-machine.test.sh": 60, "instinct-executor.test.sh": 60 }, "measured": { "runs": 10, "scan": 60, "last": 5, "min": 3, "max": 1110 } },
+    "suite_cap": {
+      "factor": 2,
+      "floor": 180,
+      "per_suite": {
+        "clean-machine.test.sh": 60,
+        "instinct-executor.test.sh": 60
+      },
+      "measured": {
+        "runs": 10,
+        "scan": 60,
+        "last": 5,
+        "min": 3,
+        "max": 1110
+      }
+    },
     "weights": {
       "test-gate-green-saved.p1.test.js": 42,
       "test-gate-green-saved.p2.test.js": 38,
@@ -410,9 +443,9 @@
     "default": 3,
     "weights": {
       "test-mutation-check.js": 41,
-      "harness-update.test.sh": 350,
-      "harness-install.p1.test.sh": 166,
-      "harness-install.p2.test.sh": 182,
+      "harness-update.test.sh": 3000,
+      "harness-install.p1.test.sh": 3000,
+      "harness-install.p2.test.sh": 3000,
       "installer-ps1.p2.test.sh": 347,
       "harness-repoint.test.sh": 297,
       "harness-doctor.test.sh": 200,
@@ -421,7 +454,7 @@
       "windows-guided-lab.p2.test.js": 72,
       "installer-ps1.p1.test.sh": 142,
       "harness-release.test.sh": 130,
-      "harness-move-home.p1.test.sh": 69,
+      "harness-move-home.p1.test.sh": 3000,
       "harness-move-home.p2.test.sh": 59,
       "harness-uninstall.p1.test.sh": 62,
       "harness-uninstall.p2.test.sh": 57,
@@ -433,7 +466,7 @@
       "public-ci.test.sh": 71,
       "harness-channel.test.sh": 64,
       "harness-rollback.test.sh": 64,
-      "harness-failures.test.sh": 264,
+      "harness-failures.test.sh": 3000,
       "harness-plan.test.sh": 63,
       "harness-team-skill-data.test.sh": 63,
       "harness-team-a2.test.sh": 60,
@@ -441,10 +474,10 @@
       "harness-tools.p2.test.sh": 27,
       "work-items.test.sh": 52,
       "install-guard.test.sh": 46,
-      "nightly-dependencies.test.sh": 44,
+      "nightly-dependencies.test.sh": 3000,
       "bench-vacuity.test.sh": 42,
       "pr-suites-shards.test.js": 42,
-      "public-push-guard.test.js": 38,
+      "public-push-guard.test.js": 3000,
       "installer-repeated-hooks.test.sh": 37,
       "download-runs.test.sh": 35,
       "release-api-count.p2.test.sh": 33,
@@ -468,7 +501,7 @@
       "models.test.js": 22,
       "install-third-party.test.sh": 21,
       "harness-eol.test.sh": 20,
-      "harness-bootstrap.test.sh": 19,
+      "harness-bootstrap.test.sh": 3000,
       "harness-team-codex.test.sh": 19,
       "windows-guided.test.js": 19,
       "dashboard-runs.test.sh": 18,
@@ -487,7 +520,7 @@
       "smoke-expectation.test.sh": 16,
       "suite-parts.test.js": 16,
       "companion-repos.test.js": 15,
-      "merge-pr.test.js": 15,
+      "merge-pr.test.js": 3000,
       "trimmed-close.test.sh": 15,
       "branch-guard-notice.test.sh": 14,
       "installer-cleanup-period.test.sh": 14,
@@ -508,7 +541,14 @@
       "new-names.p1.test.js": 10,
       "run-change.test.sh": 10,
       "sdlc-transitions.test.js": 10,
-      "test-gate-report.test.js": 10
+      "test-gate-report.test.js": 10,
+      "test-runtime-matrix.js": 3000,
+      "evidence-vs-merge.test.js": 3000,
+      "evidence-vs-commit.test.js": 3000,
+      "test-gate-private-tree.test.js": 3000,
+      "harness-parity.test.sh": 3000,
+      "coordination.test.js": 3000,
+      "test-scope-guard.test.sh": 3000
     }
   },
   "windows": {

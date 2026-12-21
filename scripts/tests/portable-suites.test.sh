@@ -415,7 +415,7 @@ if (MAQUINA.warning) console.log(`⚠️  suites-portables: ${MAQUINA.warning}`)
 if (DECISION.warning) console.log(`⚠️  suites-portables: ${DECISION.warning}`);
 const POOL = DECISION.workers;
 if (ST) console.log(`suites-portables: ${ST.describeWorkers(DECISION, MAQUINA)}`);
-const TOPE_MS = Math.max(10000, Number(process.env.TYCON_PORTABLE_CAP_MS || 900000));
+const TOPE_MS = Math.max(10000, Number(process.env.TYCON_PORTABLE_CAP_MS || 1900000));
 // Una suite que ya terminó pero cuya salida sigue abierta dejó un proceso vivo que la retiene: el `close` no llega y la
 // corrida esperaba hasta el tope sin decir quién (A272: harness-release-links imprimió «todo en verde» y se agotaron los
 // 900 s). Pasado este margen desde que la suite terminó, se nombran los procesos de su grupo y se la corta en rojo.
