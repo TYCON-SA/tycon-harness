@@ -22,7 +22,8 @@
  *           cada palabra vuelve con las suyas, y una redirección de entrada (`< archivo`) se la quedó la terminal, que
  *           se avisa; con --stdin el comando llega tal cual.
  *           Los ganchos que hacen trabajo además de decidir (exportar la memoria, correr controles al commitear) y el
- *           freno de producción no se adelantan: se nombran y dicen lo suyo al correr.
+ *           freno de producción no se adelantan: se nombran y dicen lo suyo al correr (el de producción, siempre: no está
+ *           en la lista de ganchos de la persona, y sin nombrarlo un «pasa» parecía incluirlo).
  *
  * 🔴 SÓLO INFORMA. No corre el comando, no firma, no aprueba, no gasta ni guarda una firma y no escribe en el registro
  *    de frenos. Si un freno frenaría, el camino es el que dice su mensaje; probar otras formas del comando hasta que
@@ -348,6 +349,8 @@ function withoutSecrets(v) {
   return out;
 }
 
+const PROD_GUARD_NOT_CHECKED = 'Tampoco se adelanta el freno de producción, si esta máquina lo tiene: se instala aparte y dice lo suyo al correr.';
+
 function check(argv, { env = process.env, home = os.homedir(), out = process.stdout, readStdin = () => fs.readFileSync(0, 'utf8'), inputIsFile = stdinIsFile } = {}) {
   const o = parseArgs(argv, ['--cwd'], ['--json', '--stdin']);
   if (o.error) return usage(o.error);
@@ -382,7 +385,7 @@ function check(argv, { env = process.env, home = os.homedir(), out = process.std
   const stops = answers.filter((a) => a.verdict === 'frena' || a.verdict === 'pregunta');
   const lostInputWarning = 'La terminal le dio a esta consulta una entrada desde un archivo: si era un «< archivo» del comando, los frenos no lo vieron. Pasá el comando entero con --stdin.';
   if (o.json) {
-    out.write(`${JSON.stringify({ command: oneLine(command, COMMAND_MAX), wouldBlock: stops.some((a) => a.verdict === 'frena'), answers, notChecked: skipped, ...(lostInput ? { warning: lostInputWarning } : {}) }, null, 2)}\n`);
+    out.write(`${JSON.stringify({ command: oneLine(command, COMMAND_MAX), wouldBlock: stops.some((a) => a.verdict === 'frena'), answers, notChecked: skipped, notCheckedInstalledApart: ['prod-access-guard.js'], ...(lostInput ? { warning: lostInputWarning } : {}) }, null, 2)}\n`);
     return 0;
   }
   const L = [`¿Te frenaría? ${oneLine(command, COMMAND_MAX)}`,
@@ -398,6 +401,9 @@ function check(argv, { env = process.env, home = os.homedir(), out = process.std
     L.push(`    Cómo seguir: ${a.how || 'el freno no lo dice: preguntale a la persona'}`);
   }
   if (skipped.length) L.push('', `No se adelantan (hacen algo más que decidir, y dicen lo suyo al correr): ${skipped.join(', ')}.`);
+  // el freno de producción no está en la lista de ganchos de la persona (se instala aparte, como administrador): sin
+  // nombrarlo, un «pasa» de acá se leía como que tampoco frenaba él (T-1763)
+  L.push('', PROD_GUARD_NOT_CHECKED);
   L.push('', stops.length
     ? 'Esto sólo informa. El camino es el que dice el freno; probar otras formas del comando hasta que pase es esquivarlo.'
     : 'Esto sólo informa: al correrlo de verdad, una firma o una ejecución en curso pueden cambiar la respuesta.');
