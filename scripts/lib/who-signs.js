@@ -110,7 +110,15 @@ function suspensionQueNoVale({ perfil, casa, env, arnes, ahora } = {}) {
  *   sale como trámite: la forma con escapes, una aprobación explícita anotada, el cupo del camino corto, el chequeo del
  *   guion) y `carril` (`{ palabras, cwd, topes }` de un `adhoc set`: el camino corto delegado se mira con su pedido entero,
  *   la regla de owner-window.js `adhocDeUnaPersona`). Sin `carril`, la respuesta del camino corto es por la firma.
+ *   `solo: 'delegacion'` es la pregunta de la ventana (owner-window.js `delegacionDelFreno`), que ya miró o no le tocan las
+ *   tres primeras reglas: nadie por contexto, no para otra sesión y trámite. Con `enGrupo` (varias firmas en un comando)
+ *   tampoco se miran sólo click y el cuadro de la CI: la ventana las mira para el comando entero.
+ * - `delegacion`: la pregunta a la delegación del perfil, inyectable (`delegaSinVentana`).
  * - `perfil`, `huella`, `env`, `arnes`, `ahora`: inyectables para las pruebas, como en `delegaSinVentana`.
+ *
+ * Además de `quien`, `regla` y `motivo`, la respuesta trae `crudo` (el motivo sin el aviso de la suspensión que no vale);
+ * `delegacion`, lo que contestó la delegación del perfil, si se le preguntó; y `fallo`, el error que no dejó consultarla o
+ * medir el camino corto: con él la firma es del dueño, y la ventana niega en vez de preguntar.
  */
 function quienFirma(pedido = {}) {
   const r = decide(pedido);
@@ -118,48 +126,55 @@ function quienFirma(pedido = {}) {
   // una suspensión escrita que no vale cuenta como sin suspensión (suspension.js `vigente`): la respuesta es la del modo
   // normal, y el motivo lo dice para que quien la escribió la corrija
   const noVale = suspensionQueNoVale(pedido);
-  return noVale ? { ...r, motivo: `la suspensión no vale (${noVale}): ${r.motivo}` } : r;
+  return { ...r, crudo: r.motivo, motivo: noVale ? `la suspensión no vale (${noVale}): ${r.motivo}` : r.motivo };
 }
 
-function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora, ausente, plataforma = process.platform, contexto = {}, perfil, huella, env, arnes } = {}) {
+function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora, ausente, plataforma = process.platform, contexto = {}, delegacion: preguntar, perfil, huella, env, arnes } = {}) {
   const cat = CAT();
   const s = typeof firma === 'string' ? cat.SIGNATURES.find((x) => x.id === firma) : null;
   if (!s) return respuesta('dueno', 'fuera-del-catalogo', 'no es una firma del catálogo');
   const ctx = contexto || {};
-  // un escape se firma siempre para la sesión que lo corre (owner-window.js `destinoDe`): no tiene otra sesión destino
-  if (s.kind === 'freno') destino = sesion;
-  if (firma === 'refresh-after-main' && ctx.refirmaReconocida === true) return respuesta('nadie', 'nadie-por-contexto', 'la refirma tras traer main sin cambio propio la reconoce el guion: no pide firma');
-  if (firma === cat.CI_ROJO && ctx.rojoPropio === true) return respuesta('nadie', 'nadie-por-contexto', 'el arreglo del rojo de CI del propio pedido no pide firma');
-  const otra = Boolean(sesion && destino && destino !== sesion);
-  if (otra && s.kind === 'guion' && s.otherSession !== 'yes') return respuesta('dueno', 'no-para-otra-sesion', `«${s.approves}» no se corre desde la pestaña de otra sesión: la da el dueño en la sesión que la pide`);
-  // la firma de trámite la da el arnés solo; para otra sesión, no las que se escribirían a nombre de quien pide, y nunca
-  // la que la CI pide con el cuadro del dueño
-  let t;
-  try { t = TRAMITE().esDeTramite({ firma, perfil, env, home: casa, arnes }); } catch (e) { t = { ok: false, motivo: `no pude leer qué firmas son de trámite (${e.message})` }; }
-  if (t.ok && !ctx.sinTramite && !(otra && SIN_TRAMITE_PARA_OTRA.has(firma)) && !pideCuadro(firma) && (s.kind !== 'guion' || huellaLegible(huella))) {
-    return respuesta('tramite', 'tramite', 'firma de trámite: la da el arnés, sin persona');
+  const soloDelegacion = ctx.solo === 'delegacion';
+  if (!soloDelegacion) {
+    // un escape se firma siempre para la sesión que lo corre (owner-window.js `destinoDe`): no tiene otra sesión destino
+    if (s.kind === 'freno') destino = sesion;
+    if (firma === 'refresh-after-main' && ctx.refirmaReconocida === true) return respuesta('nadie', 'nadie-por-contexto', 'la refirma tras traer main sin cambio propio la reconoce el guion: no pide firma');
+    if (firma === cat.CI_ROJO && ctx.rojoPropio === true) return respuesta('nadie', 'nadie-por-contexto', 'el arreglo del rojo de CI del propio pedido no pide firma');
+    const otra = Boolean(sesion && destino && destino !== sesion);
+    if (otra && s.kind === 'guion' && s.otherSession !== 'yes') return respuesta('dueno', 'no-para-otra-sesion', `«${s.approves}» no se corre desde la pestaña de otra sesión: la da el dueño en la sesión que la pide`);
+    // la firma de trámite la da el arnés solo; para otra sesión, no las que se escribirían a nombre de quien pide, y nunca
+    // la que la CI pide con el cuadro del dueño
+    let t;
+    try { t = TRAMITE().esDeTramite({ firma, perfil, env, home: casa, arnes }); } catch (e) { t = { ok: false, motivo: `no pude leer qué firmas son de trámite (${e.message})` }; }
+    if (t.ok && !ctx.sinTramite && !(otra && SIN_TRAMITE_PARA_OTRA.has(firma)) && !pideCuadro(firma) && (s.kind !== 'guion' || huellaLegible(huella))) {
+      return respuesta('tramite', 'tramite', 'firma de trámite: la da el arnés, sin persona');
+    }
   }
   if (plataforma === 'win32') return respuesta('dueno', 'windows', 'en Windows no se delega: firman el click o el aprobado');
   const donde = repoDeLaSesion({ repo, sesion, destino, cwd, casa });
-  let suspendido = false;
-  try { suspendido = SUS().rigeEn(suspensionDe({ perfil, casa, env, arnes, ahora }), donde); } catch (_) { suspendido = false; }
-  // lo que aprueba sólo un click no se delega, salvo sus excepciones o con la suspensión; lo que es sólo del dueño aunque
-  // se pida para otra sesión, tampoco
-  const deClick = Boolean(s.soloClick || s.clickDelDueno) && !cat.DELEGABLE_EXCEPTIONS.includes(firma);
-  if (!suspendido && (deClick || cat.PARA_OTRA_SESION_SIN_DELEGAR.includes(firma))) {
-    return respuesta('dueno', 'solo-click', `«${s.approves}» la aprueba el dueño con su click: no se delega`);
+  if (!(soloDelegacion && ctx.enGrupo === true)) {
+    let suspendido = false;
+    try { suspendido = SUS().rigeEn(suspensionDe({ perfil, casa, env, arnes, ahora }), donde); } catch (_) { suspendido = false; }
+    // lo que aprueba sólo un click no se delega, salvo sus excepciones o con la suspensión; lo que es sólo del dueño aunque
+    // se pida para otra sesión, tampoco
+    const deClick = Boolean(s.soloClick || s.clickDelDueno) && !cat.DELEGABLE_EXCEPTIONS.includes(firma);
+    if (!suspendido && (deClick || cat.PARA_OTRA_SESION_SIN_DELEGAR.includes(firma))) {
+      return respuesta('dueno', 'solo-click', `«${s.approves}» la aprueba el dueño con su click: no se delega`);
+    }
+    if (pideCuadro(firma)) return respuesta('dueno', 'cuadro-de-la-ci', 'la CI pide el cuadro del dueño en esta constancia: no se delega');
   }
-  if (pideCuadro(firma)) return respuesta('dueno', 'cuadro-de-la-ci', 'la CI pide el cuadro del dueño en esta constancia: no se delega');
   let r;
   try {
     let est = estado;
     if (!est && casa) est = require(path.join(PIPELINE_LIB, 'state-dir.js')).stateDir(casa);
-    r = DS().delegaSinVentana({ firma, sesion, destino, home: casa, estado: est, ...(env ? { env } : {}), ...(arnes ? { arnes } : {}), ...(perfil ? { perfil } : {}),
+    r = (preguntar || ((o) => DS().delegaSinVentana(o)))({ firma, sesion, destino, home: casa, estado: est, ...(env ? { env } : {}), ...(arnes ? { arnes } : {}), ...(perfil ? { perfil } : {}),
       ...(huella ? { huella } : {}), ...(donde ? { repo: donde } : {}), ...(ausente !== undefined ? { ausente } : {}) });
-  } catch (e) { r = { ok: false, motivo: `no se pudo consultar la delegación del perfil (${e.message})` }; }
-  if (!r || !r.ok) return respuesta('dueno', 'delegacion', (r && r.motivo) || 'la delegación no contestó');
+  } catch (e) { return { ...respuesta('dueno', 'delegacion', `no se pudo consultar la delegación del perfil (${e.message})`), fallo: e }; }
+  // lo que contestó la delegación va entero en la respuesta, también cuando niega: la ventana dice su motivo o lo calla
+  const conDato = (quien, regla, motivo) => ({ ...respuesta(quien, regla, motivo), delegacion: r });
+  if (!r || !r.ok) return conDato('dueno', 'delegacion', (r && r.motivo) || 'la delegación no contestó');
   // pasar el tope del camino corto lo aprueba sólo la persona, nunca la delegación
-  if (firma === cat.SOBRE_CUPO) return respuesta('dueno', 'sobre-cupo', 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación');
+  if (firma === cat.SOBRE_CUPO) return conDato('dueno', 'sobre-cupo', 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación');
   // el camino corto delegado, con su pedido entero: el tope, la lista, el riesgo con la rama, la regla de fábrica y el
   // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`)
   if (firma === 'adhoc-lane' && ctx.carril && Array.isArray(ctx.carril.palabras)) {
@@ -167,10 +182,12 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
     try {
       n = require('./owner-window.js').adhocDeUnaPersona({ palabras: ctx.carril.palabras, cwd: ctx.carril.cwd || null, casa, sesion, topes: ctx.carril.topes || null,
         porDelegacion: true, soloRiesgoBajo: !!r.soloRiesgoBajo });
-    } catch (e) { n = `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`; }
-    if (n) return respuesta('dueno', 'carril', n);
+    } catch (e) {
+      return { ...conDato('dueno', 'carril', `no pude medir el camino corto que se pide (${e.message}), y sin saber si es de riesgo alto lo abre una persona`), fallo: e };
+    }
+    if (n) return conDato('dueno', 'carril', n);
   }
-  return respuesta('coordinadora', 'delegacion', r.suspendida ? `la firma la coordinadora por delegación: modo suspendido hasta el ${r.suspendida}` : 'la firma la coordinadora por delegación');
+  return conDato('coordinadora', 'delegacion', r.suspendida ? `la firma la coordinadora por delegación: modo suspendido hasta el ${r.suspendida}` : 'la firma la coordinadora por delegación');
 }
 
 // ── Las preguntas del modo, con nombre ────────────────────────────────────────────────────────────────────────────
@@ -221,4 +238,4 @@ const tramite = Object.freeze({
   aviso: (o) => TRAMITE().aviso(o),
 });
 
-module.exports = { quienFirma, repoDeLaSesion, SIN_TRAMITE_PARA_OTRA, QUIENES, REGLAS, modo, delegacion, tramite };
+module.exports = { quienFirma, pideCuadro, repoDeLaSesion,SIN_TRAMITE_PARA_OTRA, QUIENES, REGLAS, modo, delegacion, tramite };

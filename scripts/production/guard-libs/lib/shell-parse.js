@@ -572,7 +572,13 @@ function finDeSustitucion(s, i) {
     return s.length;
   }
   const k = cierreDe(s, i + 1);
-  return k < 0 ? s.length : k + 1;
+  if (k >= 0) return k + 1;
+  // El mapa de cierres saltea el cuerpo de un heredoc (es texto), pero el lector lee como comando el cuerpo de uno que
+  // corre un shell: un `$(` de ese cuerpo no tenía cierre, y todo lo que seguía quedaba pegado en una sola palabra
+  // (`D=$(date)⏎sqlcmd … || exit 1`: el `||` era el servidor, T-1763). Se busca el cierre desde donde empieza
+  const resto = s.slice(i);
+  const k2 = cierreDe(resto, 1);
+  return k2 < 0 ? s.length : i + k2 + 1;
 }
 
 // Palabras reservadas tras las que se sigue en posición de comando (`if (…)`, `then { …; }`).
@@ -1569,7 +1575,8 @@ function terminar(p, home) {
  * @param {object} [opts] `{ assignment: true }` para el valor de `X=…` (sin llaves ni alternancia; un comodín
  *   sin comillas queda comodín, porque bash lo expande al USAR la variable) · `{ hereString: true }` para el
  *   destino de `<<<` (ni llaves ni comodines: `<<< a{b,c}` y `<<< x*` llegan tal cual, en zsh y en bash)
- * @returns {{patterns:string[], unknown:boolean, glob:boolean, undecidable:boolean, exhausted:boolean, reason:string|null, substitutions:string[]}}
+ * @returns {{patterns:string[], unknown:boolean, glob:boolean, undecidable:boolean, exhausted:boolean, reason:string|null, substitutions:string[], unknownReadings?:string[]}}
+ *   `unknownReadings`, sólo con algo desconocido: las lecturas con lo desconocido vacío y terminado en barra
  */
 // El salto de lo que no es una letra suelta del texto crudo desde `s[j]`: un escape, comillas, `$(…)`, `${…}` o la comilla
 // invertida. Devuelve el índice de su última letra, o -1 si en `s[j]` no empieza nada de eso.
@@ -1754,6 +1761,22 @@ function expandWord(raw, ctx, opts) {
     const { patron, desconocido } = terminar(c, home);
     if (desconocido) res.unknown = true;
     if (!vistos.has(patron)) { vistos.add(patron); res.patterns.push(patron); }
+  }
+  // Lo desconocido vale `*`, y un `*` del shell no casa con un nombre que empieza con punto: `${P}.tycon` quedaba como
+  // `*.tycon`, que no puede ser `.tycon`. Pero una variable no es un comodín: vacía, deja `.tycon`; terminada en barra,
+  // deja `<alguna carpeta>/.tycon`. Esas dos lecturas van aparte, para quien juzga lo que se borra o se escribe. En la
+  // segunda lo desconocido es sólo la barra: lo que sigue es el nombre tal como está escrito, y no un comodín (`.$ext`
+  // como `.*` casaba con cualquier carpeta que empieza con punto)
+  if (res.unknown) {
+    const otras = new Set();
+    for (const c of lecturas) {
+      if (!c.includes(DESCONOCIDO)) continue;
+      for (const r of [c.split(DESCONOCIDO).join(''), c.split(DESCONOCIDO).join('/')]) {
+        const { patron } = terminar(r, home);
+        if (!vistos.has(patron)) otras.add(patron);
+      }
+    }
+    res.unknownReadings = [...otras];
   }
   res.glob = res.patterns.some((p) => !patternIsLiteral(p));
   if (ctx.shellOptionsChanged) { res.undecidable = true; res.reason = res.reason || 'un comando que cambia cómo el shell lee las palabras'; }
@@ -1981,7 +2004,8 @@ function applyAssignments(ctx, parsed, opts) {
   const setterFor = (a) => (replaces && (!parsed.words.length || a.builtin) ? reemplazar : sumar);
   // un valor que es SÓLO algo sin resolver (`F=$(ls …)`, `F=$X`) se guarda como DESCONOCIDO, no como el comodín `*`: al
   // usarla, quien juzga tiene que poder distinguir «no sé qué vale» de «el shell expande un comodín» (8.14, T30)
-  const patrones = (r) => r.patterns.map((p) => (r.unknown && p === '*' ? DESCONOCIDO : p));
+  // (`P="$A$B"` deja `**`: también es sólo lo que no se sabe, T-1756)
+  const patrones = (r) => r.patterns.map((p) => (r.unknown && /^\*+$/.test(p) ? DESCONOCIDO : p));
   for (const a of parsed.assignments) {
     const assign = setterFor(a);
     if (a.array) {
@@ -2593,7 +2617,8 @@ function posicionesFueraDeComillas(texto) {
 //     `ssh`…; todas las vías menos 'directo' y 'sustitucion'), donde la carpeta puede ser otra. También en `corridos`,
 //     `copias` y `comandos`; sin el campo, no.
 //     Una redirección trae además `cruda`: su destino tal como se escribió, con comillas y variables.
-//   · `corridos`: los archivos que corre como programa, `{ ruta, nombre, patron, como, porShell }`.
+//   · `corridos`: los archivos que corre como programa, `{ ruta, nombre, patron, como, porShell }` (y `interprete`, el
+//     nombre del intérprete que lo corre, cuando se sabe).
 //   · `copias`: `cp`, `mv`, `install` y `ln`, `{ desde: [...], hasta, como }`, con sus rutas como en `escrituras`.
 //     `conT: true`: la carpeta de destino vino por `-t` (`--target-directory`).
 //   · `escritoYCorrido`: los archivos que el comando escribe y después corre, siguiendo un `mv` o un `cp` del medio y
@@ -5072,13 +5097,20 @@ function leerInterprete(prog, w, ctx) {
   if (a && a.arg !== '-' && a.arg !== '/dev/stdin') {
     correr(null, 'interprete', false, est, ctx.lugarN(a.n));
     est.interpreteDe.set(est.corridos[est.corridos.length - 1], nombre);
+    // quién lo corre, a la vista de quien lee lo escrito y corrido: el freno de producción lee distinto el código de
+    // python o node que un guion de PowerShell con la misma extensión
+    est.corridos[est.corridos.length - 1].interprete = nombre;
     return null;
   }
   // sin archivo, lee su programa de la entrada: es código, no comandos de shell; si llama a un shell, la duda, y si no se
   // sabe qué le llega, también (T-1010: `python3 - <<EOF … os.system(…)`, `curl … | python3`)
   if (alEntrar) {
     if (alEntrar.archivos) {
-      for (const f of alEntrar.archivos) { correr(null, 'entrada', false, est, lugarDe(f, est)); est.interpreteDe.set(est.corridos[est.corridos.length - 1], nombre); }
+      for (const f of alEntrar.archivos) {
+        correr(null, 'entrada', false, est, lugarDe(f, est));
+        est.interpreteDe.set(est.corridos[est.corridos.length - 1], nombre);
+        est.corridos[est.corridos.length - 1].interprete = nombre;
+      }
     } else if (typeof alEntrar.texto === 'string') { est.textos.push(alEntrar.texto); dudaDeCodigo(nombre, alEntrar.texto, est); }
     else est.dudas.push(`lo que le llega a ${nombre} por la entrada no se sabe`);
   }
