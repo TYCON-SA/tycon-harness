@@ -426,7 +426,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
  * ni que la otra esté prendida: pasado CALLA_MS con la misma punta, se avisa y se arregla acá. Con un cuidador designado para la organización
  * (`designada`) no hay otro que lo avise: se avisa acá y se dice que la rama es de otra máquina.
  */
-async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada, ramaDe = ramaDeLaCarpeta, cerrarFichas = cerrarFichasDelPedido } = {}) {
+async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).teamTree({ env: process.env, home }), now = Date.now(), refresh, readOne = leerUno, ops, enEstaMaquina, designada, ramaDe = ramaDeLaCarpeta, cerrarFichas = cerrarFichasDelPedido, aLaPapelera = carpetaALaPapelera } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const tieneLaRama = enEstaMaquina || SPN.ramaDeEstaMaquina({ reposRoot: SPN.raizDeLosRepos() });
   const hayDesignada = designada === undefined ? Boolean(maquinaDelCuidador({ home, arnes: tree }).designada) : designada;
@@ -590,6 +590,10 @@ async function pass({ home = os.homedir(), tree = require(path.join(ROOT, 'scrip
             const linea = `pedido ${Number(n)} (${limpio(repo.repo, 60)}) entró, y sus fichas: ${limpio(l, 300)}`;
             try { avisar(`${clave}#${Number(n)}:fichas:${linea}`, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
           }
+          // la carpeta de la sesión que lo traspasó, con su trabajo ya en main, va a la Papelera (T-1905). La que
+          // todavía tiene una sesión viva adentro, algo sin guardar o es un puesto fijo queda: la barre el arranque
+          const t = traspasoDe(home, clave, n);
+          if (t) { try { aLaPapelera(t.folder, { home }); } catch (err) { problems.push(`pedido ${Number(n)}: no pude mandar su carpeta a la Papelera (${limpio((err && err.message) || err, 120)})`); } }
         }
         escribirJson(archivoDe(home, clave, n), { ...e, state: estado, closedAt: new Date(now).toISOString(), mergeCommit: x.value.mergeCommit || null, causes: [] });
         try { fs.rmSync(traspasoArchivo(home, clave, n), { force: true }); } catch { /* lo borra la vuelta siguiente */ }
@@ -759,6 +763,14 @@ async function handoff({ home = os.homedir(), repo, number, folder = process.cwd
     podarEntregados(home, (k) => k.startsWith(pre));
   } catch { /* queda lo avisado: el próximo aviso de otra punta lleva el traspaso */ }
   return { code: 0, text: `traspaso anotado: el cuidador mira el pedido ${n} de ${clave} y le avisa a la coordinadora un rojo o un choque, con esta carpeta para arreglarlo.${donde} Avisale el número a la coordinadora y terminá.` };
+}
+
+/**
+ * La carpeta de un pedido traspasado que entró, a la Papelera si su trabajo está en main y nada la frena
+ * (scripts/hooks/worktree-sweep.js `trashIfEntered`). `{ trashed, why? }`.
+ */
+function carpetaALaPapelera(folder, { home = os.homedir() } = {}) {
+  return require(path.join(ROOT, 'scripts', 'hooks', 'worktree-sweep.js')).trashIfEntered(folder, { home });
 }
 
 /** El traspaso anotado de un pedido, o null. */

@@ -6183,8 +6183,10 @@ function close(opts = {}) {
   }
   // la rama que sigue el cuidador se dice: no entró a main, y no es un olvido
   const sigue = folder.followed ? ` Su rama ${folder.followed} no entró a main: la sigue el cuidador con el ${handoffText(traspaso)}.` : '';
-  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${unlaunched}${guardados}`) };
-  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}${guardados}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${guardados}` };
+  // su carpeta, con el trabajo ya en main, a la Papelera (T-1905); la que sigue el cuidador la manda él al entrar el pedido
+  const papelera = folder.followed || sinCarpeta || !s.cwd ? '' : require(path.join(__dirname, '..', 'hooks', 'worktree-sweep.js')).closedFolderNote(s.cwd, { home, salvoSesion: sid, cwd: opts.cwd || process.cwd(), trashFolder: opts.trashFolder });
+  if (unlaunched) return { ok: true, closed: true, message: oneLine(`Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${papelera}${unlaunched}${guardados}`) };
+  return { ok: true, closed: true, message: sinCarpeta ? `Cerré «${name}», que ya no corría.${nota}${guardados}` : `Cerré «${name}»: quedó limpia, sin nada pendiente.${sigue}${papelera}${guardados}` };
 }
 
 /**
