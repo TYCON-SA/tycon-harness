@@ -7727,6 +7727,12 @@
       "requiere": []
     },
     {
+      "__nota": "historia 10.35 (T-1769, T-1771, T-1880): lo que muestra el cuadro de una firma sale de lo que se firma. La carpeta del plan sale del marcador sin recorrer las historias, lo que no se pudo calcular trae su motivo y se reintenta una vez, y un cuadro de plan sin el plan no se arma; un cuadro recorre las historias una sola vez; la constancia de un cambio de control no toma la explicación de los commits que trajo un merge que no toca lo firmado. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-sources-card.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-coverage-clone.test.js",

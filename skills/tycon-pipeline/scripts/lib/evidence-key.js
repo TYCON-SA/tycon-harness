@@ -150,7 +150,7 @@ function evidenceKey(storyPath, opts = {}) {
   }
   const repoRoot = discovery.findRepoRoot(abs);
   if (!repoRoot) return { key: id, id, topic: null, repeated: false, siblings: [], repoRoot: null, noRepo: true };
-  const d = discovery.discoverStories(repoRoot, { cache: false, budgetMs: opts.budgetMs ?? BUDGET_MS });
+  const d = recorrido(repoRoot, opts.budgetMs ?? BUDGET_MS);
   if (d.partial) {
     throw new EvidenceKeyError('RECORRIDO_INCOMPLETO',
       `no pude recorrer todas las stories de ${repoRoot} (tope ${opts.budgetMs ?? BUDGET_MS} ms) para saber si el número ${id} se repite. ` +
@@ -163,6 +163,27 @@ function evidenceKey(storyPath, opts = {}) {
   const siblings = [...d.stories, ...(d.excluded || [])].filter((s) => s && s.path && String(s.id) === String(id))
     .map((s) => canonica(path.resolve(s.path))).filter((p) => p !== abs);
   return { ...keyWithSiblings(abs, id, siblings, repoRoot), repoRoot };
+}
+
+/**
+ * Un recorrido por decisión (T-1771). Armar el cuadro de una firma preguntaba la clave varias veces (buscar el plan, la
+ * línea de su revisión), y cada pregunta recorría todas las historias del repo: con la máquina cargada, el freno se
+ * cortaba antes de terminar. Dentro de `conUnRecorrido(fn)` el recorrido completo de cada repo se recuerda hasta que `fn`
+ * termina; fuera, cada pregunta recorre de nuevo, para que una historia recién creada cuente ya (la caché de una hora del
+ * descubridor no sirve para esto). Un recorrido que no terminó no se recuerda: el siguiente lo intenta otra vez.
+ */
+let recorridos = null;
+function conUnRecorrido(fn) {
+  if (recorridos) return fn();
+  recorridos = new Map();
+  try { return fn(); } finally { recorridos = null; }
+}
+function recorrido(repoRoot, budgetMs) {
+  const clave = `${repoRoot}\0${budgetMs}`;
+  if (recorridos && recorridos.has(clave)) return recorridos.get(clave);
+  const d = discovery.discoverStories(repoRoot, { cache: false, budgetMs });
+  if (recorridos && !d.partial) recorridos.set(clave, d);
+  return d;
 }
 
 /** La regla, pura: la clave de una story dado su número y las OTRAS stories del repo con ese número. */
@@ -289,7 +310,7 @@ function evidencePrefix(storyPath, id) {
     : { prefix: null, error: `no pude calcular la clave de la evidencia de ${id} (${storyPath}): ${k.error}` };
 }
 
-module.exports = { evidenceKey, keyOr, keyInfoOr, evidencePrefix, ownsName, keysForStories, legacyFiles, storyIdFrom, topicOf, EvidenceKeyError };
+module.exports = { evidenceKey, conUnRecorrido, keyOr, keyInfoOr, evidencePrefix, ownsName, keysForStories, legacyFiles, storyIdFrom, topicOf, EvidenceKeyError };
 
 if (require.main === module) {
   const ruta = process.argv[2];
