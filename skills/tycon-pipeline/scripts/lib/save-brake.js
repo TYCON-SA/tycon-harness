@@ -2123,7 +2123,7 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
  */
 function sombraAlGuardar(a, repos) {
   try {
-    if (!repos || !repos.size) return;
+    if (!repos.size) return;
     const rbc = require('./risk-by-content.js');
     const lista = Array.isArray(a.allowedFiles) ? a.allowedFiles.filter((f) => typeof f === 'string' && path.isAbsolute(f)) : [];
     for (const repo of repos) rbc.pedirJuicio({ repo, origen: 'guardado', rutas: lista });
