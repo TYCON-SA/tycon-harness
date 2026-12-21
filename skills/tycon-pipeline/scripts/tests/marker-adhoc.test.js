@@ -1016,6 +1016,29 @@ test('CopiaAnidadaBorrada_SuCarpetaLoSigueEligiendo (@story-10.34)', () => {
   } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: con el primer carril en el repo R y el segundo en un árbol de trabajo borrado dentro de R, la carpeta
+// borrada la contenían los dos y ganaba el de R: el de la copia borrada no lo elegía nadie, y `adhoc clear --repo <x>`
+// cerraba sin avisar el carril vivo de R (Fable, vuelta 2)
+test('CopiaAnidadaBorrada_ConElRepoQueLaConteniaConCarril_GanaLaBorrada (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-anidada3-', 'R');
+  const R = J.repos.R;
+  const w = path.join(R, '.claude', 'worktrees', 'x');
+  const S = 's1034cr';
+  try {
+    fs.mkdirSync(path.join(w, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(w, '.git'), 'gitdir: ../../../.git/worktrees/x\n');
+    io.writeAdhoc(J.state, S, carrilDeJuguete(R, [path.join(R, 'src', 'foo.js')], 'carril en R'));
+    const deW = io.carrilDeLaCopia(J.state, S, w).numero;
+    assert.notEqual(deW, S);
+    io.writeAdhoc(J.state, deW, carrilDeJuguete(w, [path.join(w, 'src', 'x.js')], 'carril en x'));
+    fs.rmSync(w, { recursive: true, force: true });
+    assert.equal(io.carrilDeLaSesion(J.state, S, { cwd: w }).numero, deW, 'su carpeta borrada lo elige, no el de R');
+    assert.equal(io.carrilDeLaCopia(J.state, S, w).numero, deW, '`adhoc set` en x escribe en el de x');
+    assert.equal(io.carrilDeLaSesion(J.state, S, { cwd: R }).numero, S, 'R sigue con el suyo');
+    assert.equal(io.carrilDeLaSesion(J.state, S, { archivo: path.join(R, 'src', 'foo.js') }).numero, S, 'un archivo de R, el de R');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
 // 🔴 Falla con: una ruta de ninguna copia renovaba la hora de cada carril con su propio reloj: «el más reciente» que
 // muestran la oficina y el tablero dependía de si las escrituras cruzaban un milisegundo (pase de la B4)
 test('RutaDeNingunCarril_RenuevaTodosConLaMismaHora (@story-10.34)', () => {

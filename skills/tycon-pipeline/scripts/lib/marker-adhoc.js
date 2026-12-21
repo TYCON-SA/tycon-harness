@@ -514,7 +514,7 @@ function paraTomar(clave, trabajoDe, carpeta) {
   if (filas.problema) return `una sesión anterior (no sé cuál: ${filas.problema})`;
   for (const s of R.anteriores(STATE_DIR, PROPIA, filas)) {
     // el de la misma copia: uno de otra copia lo toma la cadena sin que la sesión abra nada
-    const c = io.carrilesQueLleva(STATE_DIR, s).carriles.find((x) => io.carrilContiene(x.carril, carpeta));
+    const c = io.losQueContienen(io.carrilesQueLleva(STATE_DIR, s).carriles, carpeta)[0];
     if (c && R.vigenteDe(STATE_DIR, s, filas).vigente === PROPIA) return toma.quienLoLleva({ sid: c.numero, sesion: s, carril: c.carril });
   }
   // sólo los que se pueden tomar: el de una sesión viva sigue siendo suyo, y abrir otro en la misma copia es como hoy
@@ -724,7 +724,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (carriles.length === 1) ({ numero: CARRIL, carril: existing } = carriles[0]);
     else if (carriles.length > 1) {
       const carpeta = carpetaDelComando();
-      const son = carriles.filter((c) => io.carrilContiene(c.carril, carpeta));
+      const son = io.losQueContienen(carriles, carpeta);
       const el = son.length === 1 ? son[0] : son.find((c) => c.numero === sesion);
       if (!el) {
         const cuales = carriles.map((c) => `${c.numero} en ${c.carril.cwd || '(sin carpeta)'} («${c.carril.reason || ''}»)`).join('; ');

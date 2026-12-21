@@ -264,6 +264,20 @@ function carrilContiene(carril, ruta, copias = copiasDelCarril(carril)) {
   return copias.some((c) => !c.repo && PR.isInside(clave, c.clave));
 }
 
+/**
+ * Los carriles (`[{ numero, carril, … }]`) que contienen la ruta. Si la ruta cae en la carpeta de un árbol de trabajo
+ * borrado de uno de ellos, ése gana sobre el del repo que lo contenía: la ruta, subiendo por `.git`, llega también a
+ * ese repo, y con el carril del repo primero el de la copia borrada no lo elegiría nadie (ni para cerrarlo).
+ */
+function losQueContienen(carriles, ruta) {
+  const son = carriles.filter((c) => carrilContiene(c.carril, ruta));
+  if (son.length < 2 || !ruta) return son;
+  const { clave } = comoSeCompara(ruta);
+  const PR = require('./path-resolver.js');
+  const porPerdida = son.filter((c) => copiasDelCarril(c.carril).some((x) => x.perdida && PR.isInside(clave, x.clave)));
+  return porPerdida.length ? porPerdida : son;
+}
+
 // El arreglo rápido vence a las STALE_HOURS sin tocarse, salvo que la sesión haya anotado que espera su turno: como a
 // las ejecuciones, la espera lo protege hasta su tope (WAIT_TURN_MAX_MS). Si no, al llegar el turno pide otra firma.
 function esVigente(stateDir, sesion, a) {
@@ -383,7 +397,7 @@ function carrilDeLaSesion(stateDir, sesion, { archivo = null, cwd = null, paraMo
   if (carriles.length === 1) return elegido(carriles[0]);
   const n = carriles.length;
   if (ruta) {
-    const son = carriles.filter((c) => carrilContiene(c.carril, ruta));
+    const son = losQueContienen(carriles, ruta);
     if (son.length === 1) return elegido(son[0]);
     const primero = son.find((c) => c.numero === s);
     if (primero) return elegido(primero);
@@ -408,7 +422,7 @@ function carrilDeLaCopia(stateDir, sesion, carpeta) {
   const s = sesionDelNumero(sesion);
   const { carriles } = carrilesQueLleva(stateDir, s);
   if (carriles.length === 1 && !copiasDelCarril(carriles[0].carril).length) return { numero: carriles[0].numero, carril: carriles[0].carril };
-  const son = carriles.filter((c) => carrilContiene(c.carril, carpeta));
+  const son = losQueContienen(carriles, carpeta);
   const hit = son.find((c) => c.numero === s) || son[0];
   if (hit) return { numero: hit.numero, carril: hit.carril };
   if (!carriles.some((c) => c.numero === s)) return { numero: s, carril: null };
@@ -1719,5 +1733,5 @@ module.exports = {
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,
-  carrilDeLaSesion, carrilDeLaCopia, numeroLibre, copiasDelCarril, copiaPrincipal, carrilContiene, huellaDeCopia, SEPARADOR_DE_COPIA,
+  carrilDeLaSesion, carrilDeLaCopia, numeroLibre, copiasDelCarril, copiaPrincipal, carrilContiene, losQueContienen, huellaDeCopia, SEPARADOR_DE_COPIA,
 };
