@@ -4,7 +4,6 @@
  * sesión (`advisor-runs/<sid>.jsonl`) y de las vueltas congeladas. Sin dependencias del resto del pipeline: lo carga
  * también el freno de la otra vuelta (steps.js `reviewersRound`), que corre dentro del sitio.
  */
-const fs = require('fs');
 const path = require('path');
 const { NO_REVISORES, ADHOC } = require('./advisor-round.js');
 
@@ -95,8 +94,10 @@ function vistaPorRevisor(lineas, iter) {
 
 /**
  * ¿La vuelta `n` la vieron entera sus revisores? Sí sólo si el marcador tiene su foto con los mismos sellos que la última
- * vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos de la sesión (`advisor-runs/<sid>.jsonl`)
- * muestra cada revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que pide la vuelta sin código). La
+ * vuelta sellada con su etiqueta (`rev-iter<n>`), y el registro de lanzamientos (`advisor-runs/<sid>.jsonl`) muestra cada
+ * revisor esperado de esa vuelta lanzado después de ese sello (lo mismo que pide la vuelta sin código). El sello y los
+ * lanzamientos se buscan en toda la ejecución, no sólo en la sesión actual: después de `adopt-session` los dejó la
+ * sesión anterior (frozen-tree.js `vueltasDelMarcador`, advisor-round.js `lineasDeLaEjecucion`). La
  * foto es la de la vuelta (`iterations`, la que toma el gancho al lanzar el último revisor) o, si ésa no quedó, la que
  * pipeline.js toma al sellarla (`fotosAlLanzar`, de esta historia): lleva los mismos sellos, y lo que prueba que la
  * vieron entera es el registro de lanzamientos. Una foto tomada a mano sobre una vuelta pedida y no lanzada, o lanzada a
@@ -114,12 +115,14 @@ function rondaVistaEntera({ stateDir, sid, marker, n }) {
     const sellos = foto && foto.sellos;
     if (!sellos || typeof sellos !== 'object') return false;
     const ft = require('./frozen-tree.js');
-    const v = ft.vueltas(stateDir, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${n}`).pop();
+    const v = ft.vueltaSelladaDelMarcador(stateDir, marker, sid, `rev-iter${n}`);
     if (!v || !(v.repos || []).length || !v.repos.every((r) => sellos[r.repo] === r.tree)) return false;
     const selloMs = Date.parse(v.ts);
     if (!Number.isFinite(selloMs)) return false;
-    const lineas = fs.readFileSync(path.join(stateDir, 'advisor-runs', `${String(sid).replace(/[/\\]/g, '_')}.jsonl`), 'utf8').split('\n');
-    const vista = vistaPorRevisor(lineas, n);
+    const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: String(sid).replace(/[/\\]/g, '_'), dir: path.join(stateDir, 'advisor-runs') });
+    // un registro de la cadena que no se pudo leer: no se sabe si la vieron entera
+    if (ej.problemas.length || !ej.lineas.length) return false;
+    const vista = vistaPorRevisor(ej.lineas.map((d) => JSON.stringify(d)), n);
     if (!vista.medible) return false;
     const deLaVuelta = [...vista.esperados].filter((a) => esRevisor(a));
     return deLaVuelta.length > 0 && deLaVuelta.every((a) => { const t = vista.lanzamientos.get(a); return Number.isFinite(t) && t >= selloMs; });

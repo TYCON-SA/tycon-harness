@@ -26,8 +26,9 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *     red. Lo que se niega sin matar, el sistema no lo anota para node. Y anota pocas muertes por minuto: si no anotó
  *     una, el proceso igual murió sin escribir.
  *     Sin el encierro, la red es la única defensa, y ese hijo escribe.
- *   - en una Mac con Xcode, el `git` del PATH adentro del encierro es el del Xcode activo, sin el lanzador de Apple
- *     (`gitSinLanzador`, en compare-previous.js). Quien llama a `/usr/bin/git` por su ruta sigue pasando por el lanzador.
+ *   - en una Mac con Xcode, `git`, `python3` y `make` del PATH adentro del encierro son los del Xcode activo, sin
+ *     el lanzador de Apple (`carpetaSinLanzador`, en compare-previous.js). Quien llama a `/usr/bin/git` por su ruta, y los
+ *     compiladores, siguen pasando por el lanzador.
  * Las raíces admitidas son la del repo del comando y, para un guion suelto, su carpeta; no se admite una que sea la
  * casa, que contenga una carpeta vigilada o que sea el arnés instalado.
  *
@@ -469,21 +470,14 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
         try { yaHay = fs.readdirSync(actual).some((n) => /^sh-thd-[0-9]+$/iu.test(n)); } catch (_) { /* sin leerla, no se admite */ }
         if (yaHay) err(`[aislada] ⚠️ ${actual} ya tiene un sh-thd-<n> o no se pudo leer: el here document del bash del sistema queda negado ahí (un enlace con ese nombre escribiría otro archivo)\n`);
         const perfil = cp().perfilSandbox([base, ...admitidas], { red: true, fatales: raicesVigiladas, mensaje: marca, heredoc: yaHay ? [] : [actual] });
-        // el git sin el lanzador de Apple, que adentro corre `xcodebuild` en cada llamada: una carpeta con sólo ese git,
-        // adelante en el PATH. Python, make y lo demás siguen saliendo de donde salían. Es un guion y no un enlace: el git
-        // de Apple busca sus ayudantes (submodule, remote-https) al lado de la ruta con que lo llaman. Sin /usr/bin en el
-        // PATH no se agrega: ahí no hay lanzador, y el comando vería un git que no tenía
-        const conLanzador = String(nuevo.PATH || '').split(path.delimiter).some((d) => d && path.resolve(d) === '/usr/bin');
-        const git = cp().gitDeVerdad(nuevo);
-        const directo = conLanzador ? cp().gitSinLanzador(git, { env: nuevo }) : git;
-        if (directo !== git) {
-          const carpetaGit = path.join(base, 'git');
-          try {
-            fs.mkdirSync(carpetaGit);
-            fs.writeFileSync(path.join(carpetaGit, 'git'), `#!/bin/sh\nexec '${directo.replace(/'/g, "'\\''")}' "$@"\n`, { mode: 0o755 });
-            nuevo.PATH = `${carpetaGit}${path.delimiter}${nuevo.PATH}`;
-          } catch (e) { err(`[aislada] ⚠️ no pude preparar el git de Xcode (${e.message}): cada git puede tardar segundos\n`); }
-        }
+        // git, python3 y make sin el lanzador de Apple, que adentro corre `xcodebuild` en cada llamada (T-1759): una
+        // carpeta con un guion por cada uno, adelante en el PATH (`carpetaSinLanzador`). Los compiladores siguen por el
+        // lanzador, que les pone el SDK. Uno que el PATH no resuelve a /usr/bin no se agrega: ahí no hay lanzador, y el
+        // comando vería un programa que no tenía
+        try {
+          const carpeta = cp().carpetaSinLanzador(path.join(base, 'sin-lanzador'), nuevo);
+          if (carpeta) nuevo.PATH = `${carpeta}${path.delimiter}${nuevo.PATH}`;
+        } catch (e) { err(`[aislada] ⚠️ no pude preparar los programas de Xcode (${e.message}): cada git o python3 puede tardar segundos\n`); }
         lanzar = ['/usr/bin/sandbox-exec', ['-p', perfil, ...argv]];
         // dicho al empezar y por la salida de error: adentro, una falla por el encierro parece del producto
         err(`[aislada] corro aislado: sólo se escribe en ${[...new Set([base, ...raices.map((r) => lh().real(r))])].join(' · ')}. No anda \`ps\` ni lo que lee la casa de la cuenta (por ejemplo, los certificados de dotnet)\n`);

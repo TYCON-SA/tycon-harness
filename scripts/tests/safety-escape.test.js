@@ -892,6 +892,48 @@ test('T2 EscC1_DodBypass_Frena @story-8.96 — DOD_BYPASS escrita por el agente'
   }
 });
 
+// 🔴 Falla con: publicar un pedido del repo privado con TYCON_PRIVATE_PR_PUBLISH sin el click del dueño, también con la
+//    asignación escondida en comillas invertidas pegada a otra palabra (revisión de Fable, T-1842): sin la comilla, el
+//    nombre quedaba pegado a «ok» y ESC-C1 no lo veía; tampoco DOD_BYPASS. Un comando con comillas invertidas sin la
+//    asignación, o la variable en 0, pasan.
+test('T1842-EscC1_PublicarPrivado_Frena — la firma de publicar el privado, también dentro de comillas invertidas', () => {
+  const PUB = 'az repos pr update --id 41 --org https://dev.azure.com/acme --draft false';
+  for (const c of [`TYCON_PRIVATE_PR_PUBLISH=1 ${PUB}`, `export TYCON_PRIVATE_PR_PUBLISH=yes && ${PUB}`, 'echo ok`TYCON_PRIVATE_PR_PUBLISH=1 ' + PUB + '`',
+    'echo ok`DOD_BYPASS=1 git commit -m x`']) {
+    const r = freno(c, { codex: true, conversacion: [deLaPersona('publicá el pedido')] });
+    assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
+    assert.match(r.stderr, /ESC-C1/, c);
+  }
+  const cartel = freno(`TYCON_PRIVATE_PR_PUBLISH=1 ${PUB}`, { codex: true, conversacion: [deLaPersona('publicá el pedido')] }).stderr;
+  assert.match(cartel, /coordinadora/);
+  for (const c of ['echo `date` hola', `TYCON_PRIVATE_PR_PUBLISH=0 ${PUB}`]) {
+    const r = freno(c, { codex: true, conversacion: [deLaPersona('publicá el pedido')] });
+    assert.doesNotMatch(r.stderr, /ESC-C1/, c);
+  }
+  // la copia del comando con la comilla invertida como espacio no cruza tramos: nombrar «harness» y «sign» con una comilla
+  // invertida no es firmar la emergencia (ESC-C3)
+  const conComilla = freno('echo ejecutar el paso sign despues de `harness.js`', { codex: true, conversacion: [deLaPersona('seguí')] });
+  assert.strictEqual(conComilla.status, 0, conComilla.stderr);
+  // ni ESC-C2: la redirección que va antes del `cd` no se junta con él a través de la copia
+  const redir = freno('echo `date` > out.jsonl; cd ~/.claude/projects/foo && ls', { codex: true, conversacion: [deLaPersona('seguí')] });
+  assert.doesNotMatch(redir.stderr, /ESC-C2/, redir.stderr);
+});
+
+// 🔴 Falla con: la copia del comando con la comilla invertida como espacio que queda vacía en silencio cuando `tr` falla
+//    (revisor de fallas silenciosas, T-1842): sin el respaldo de bash, la asignación escondida vuelve a pasar. El `tr` de
+//    mentira falla sólo al cambiar la comilla invertida; los demás usos van al de verdad.
+test('T1842-EscC1_TrQueFalla_UsaElRespaldo — con el tr que falla, la asignación escondida frena igual', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-que-falla-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'tr'), '#!/usr/bin/env bash\nif [ "$1" = \'`\' ]; then exit 1; fi\nexec /usr/bin/tr "$@"\n', { mode: 0o755 });
+  const PUB = 'az repos pr update --id 41 --org https://dev.azure.com/acme --draft false';
+  const escondida = freno('echo ok`TYCON_PRIVATE_PR_PUBLISH=1 ' + PUB + '`', { codex: true, path: dir, conversacion: [deLaPersona('publicá el pedido')] });
+  assert.strictEqual(escondida.status, 2, escondida.stderr);
+  assert.match(escondida.stderr, /ESC-C1/);
+  const comun = freno('echo `date` hola', { codex: true, path: dir, conversacion: [deLaPersona('seguí')] });
+  assert.strictEqual(comun.status, 0, comun.stderr);
+});
+
 test('T3 EscC1_TestGateYDodBypass_ConFrase_NoFirma @story-8.96 — la frase de la persona no deja pasar ninguna de las dos', () => {
   for (const [variable, c] of [['TYCON_TEST_GATE', B2_TEST_GATE_FRENA[0][1]], ['DOD_BYPASS', B2_DOD_BYPASS_FRENA[0][1]]]) {
     noFirmaLaFrase(c, { conversacion: [deLaPersona(`dale, autorizo ${variable}`)] });

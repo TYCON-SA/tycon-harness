@@ -195,13 +195,56 @@ function herramientasDeApple(env = process.env) {
  */
 function gitSinLanzador(git, { env = process.env, platform = process.platform, activa = herramientasDeApple } = {}) {
   if (platform !== 'darwin' || git !== '/usr/bin/git') return git;
+  return sinLanzador('git', { env, platform, activa }) || git;
+}
+
+// Los lanzadores de Apple de /usr/bin que una corrida encerrada usa sin compilar. Con un Xcode activo, cada uno pregunta
+// por la licencia con `xcodebuild`, y el encierro no deja guardar la respuesta: cada llamada la preguntaba otra vez
+// (T-1759). Los compiladores (clang, cc, ld, swift) siguen por el lanzador: él les pone el SDK (SDKROOT y compañía), y sin
+// él no encuentran los encabezados del sistema. `pip3` no va: el de Apple es un guion que abre con `#!/usr/bin/xcrun
+// python3` y vuelve a pasar por el lanzador. Lo que se pierde con python3 directo: el lanzador le exporta SDKROOT, CPATH y
+// LIBRARY_PATH; quien compila desde python con /usr/bin/clang no los necesita, porque ése es un lanzador y los pone.
+const LANZADORES_SIN_COMPILAR = Object.freeze(['git', 'python3', 'make']);
+/** El programa del Xcode activo al que llama el lanzador `/usr/bin/<nombre>`, o null (sin Xcode, otro sistema, no está). */
+function sinLanzador(nombre, { env = process.env, platform = process.platform, activa = herramientasDeApple } = {}) {
+  if (platform !== 'darwin') return null;
   const dir = activa(env);
-  if (!dir) return git;
-  const suyo = path.join(dir, 'usr', 'bin', 'git');
+  if (!dir) return null;
+  const suyo = path.join(dir, 'usr', 'bin', nombre);
   try {
     for (const p of [suyo, path.join(dir, 'usr', 'bin', 'xcodebuild')]) fs.accessSync(p, fs.constants.X_OK);
     return suyo;
-  } catch (_) { return git; }
+  } catch (_) { return null; }
+}
+/** La ruta del primero del PATH de `env` con ese nombre (sin la carpeta de los reemplazos), o null. */
+function primeroDelPath(nombre, env) {
+  for (const d of String(env.PATH || '').split(path.delimiter)) {
+    if (!d || real(d) === real(SHIMS)) continue;
+    const p = path.join(d, nombre);
+    try { fs.accessSync(p, fs.constants.X_OK); return path.resolve(p); } catch (_) { /* el siguiente */ }
+  }
+  return null;
+}
+/**
+ * Una carpeta `dir` con un guion por cada lanzador de `nombres` que el PATH de `env` resuelve a /usr/bin y que tiene su
+ * programa en el Xcode activo. Cada guion llama al programa por su ruta entera: el git de Apple busca sus ayudantes
+ * (submodule, remote-https) al lado de la ruta con que lo llaman, y por un enlace no los encuentra. Devuelve `dir` para
+ * ponerla adelante en el PATH de la corrida, o null si no hace falta ninguno (sin Xcode, sin /usr/bin en el PATH, otro
+ * sistema). Quien llama a `/usr/bin/<nombre>` por su ruta sigue pasando por el lanzador.
+ */
+function carpetaSinLanzador(dir, env, { nombres = LANZADORES_SIN_COMPILAR, platform = process.platform, activa = herramientasDeApple } = {}) {
+  if (platform !== 'darwin') return null;
+  const elegida = activa(env);
+  const hechos = [];
+  for (const n of nombres) {
+    if (primeroDelPath(n, env) !== path.join('/usr/bin', n)) continue;
+    const suyo = sinLanzador(n, { env, platform, activa: () => elegida });
+    if (!suyo) continue;
+    if (!hechos.length) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, n), `#!/bin/sh\nexec '${suyo.replace(/'/g, "'\\''")}' "$@"\n`, { mode: 0o755 });
+    hechos.push(n);
+  }
+  return hechos.length ? dir : null;
 }
 
 /** El git de verdad, para los reemplazos: el primero del PATH que no es el de compare-shims. */
@@ -341,7 +384,7 @@ function correr({ argv, cwd, env, enc, perfil, tiempoMs, salidaF, entradaF }) {
   });
 }
 
-function entornoDeCorrida({ casa, marcas, gitReal }) {
+function entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir = null }) {
   const e = entornoDeGit().sinGitDelPadre(process.env);
   // la cobertura del proceso que compara no viaja: su carpeta queda fuera del encierro, y el aviso de Node al no poder
   // escribirla lleva el número de proceso, distinto en cada corrida (una diferencia que no es del comando). Va vacía
@@ -354,7 +397,7 @@ function entornoDeCorrida({ casa, marcas, gitReal }) {
     // el navegador apagado, como en las suites y en la corrida única (isolated-run.js): con la casa aparte, envolver el
     // humo en `env HOME=… TYCON_CHROME=0` no hace falta
     TYCON_CHROME: '0',
-    PATH: `${SHIMS}${path.delimiter}${e.PATH || ''}`,
+    PATH: `${SHIMS}${path.delimiter}${sinLanzadorDir ? `${sinLanzadorDir}${path.delimiter}` : ''}${e.PATH || ''}`,
     GIT_ALLOW_PROTOCOL: '',
     HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     http_proxy: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', all_proxy: 'http://127.0.0.1:1',
@@ -569,6 +612,16 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
   // las casas se borran al terminar, salga como salga la comparación
   const casas = [];
   try {
+    // python3 y make sin el lanzador de Apple, como git (que va por su reemplazo): una carpeta de los dos lados,
+    // fuera de lo que el encierro deja escribir, y se borra con las casas
+    let sinLanzadorDir = null;
+    if (enc.nombre === 'sandbox-exec') {
+      const sl = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-sin-lanzador-'));
+      casas.push(sl);
+      try {
+        sinLanzadorDir = carpetaSinLanzador(path.join(sl, 'bin'), entornoDeGit().sinGitDelPadre(process.env), { nombres: LANZADORES_SIN_COMPILAR.filter((n) => n !== 'git') });
+      } catch (_) { sinLanzadorDir = null; }
+    }
     const lados = {};
     for (const lado of ['main', 'cambio']) {
       const raizClon = c[lado];
@@ -588,7 +641,7 @@ async function compararHumo({ argv, cmd, cwd = process.cwd(), runDir, sid, state
       const corrida = await correr({
         argv: argv.map((a) => String(a).split('{raiz}').join(raizClon)),
         cwd: fs.existsSync(dirTrabajo) ? dirTrabajo : raizClon,
-        env: { ...entornoDeCorrida({ casa, marcas, gitReal }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
+        env: { ...entornoDeCorrida({ casa, marcas, gitReal, sinLanzadorDir }), TMPDIR: temporal, TMP: temporal, TEMP: temporal },
         enc, perfil, tiempoMs: Math.min(tp.corridaMs, restante), salidaF: path.join(casa, 'salida.txt'), entradaF,
       });
       let marcasTxt = '';
@@ -1333,7 +1386,7 @@ function freno({ storyPath, repos, hermanos = [], runDir, stateDir, story, marke
   return { medido: true, candidatos: c.candidatos, sinRepo: c.sinRepo, noMedidos: c.noMedidos || [], bloquea: !!(j.faltan.length || j.noDeclaradas.length), lineas, avisos, juicio: j };
 }
 
-module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, gitDeVerdad, gitSinLanzador, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
+module.exports = { compararHumo, normalizar, comparar, tocaLoReal, encierro, perfilSandbox, gitDeVerdad, gitSinLanzador, sinLanzador, carpetaSinLanzador, LANZADORES_SIN_COMPILAR, barrer, limpiar, leerInforme, anotarEntrada, informeVerificado, raizDelHumo, reposDeLaSesion, archivoQueCorre, topes,
   candidatos, archivosDeLaTanda, rutaDeLaLista, juicio, freno, rutasAModificar, alcanceDe, analizar, declara, cambiosDeclarados, ultimas, delCodigoDeAhora, leerInformeDetallado, seguro, INFORME, AVISOS };
 
 // La línea de comando, para smoke-run.sh:

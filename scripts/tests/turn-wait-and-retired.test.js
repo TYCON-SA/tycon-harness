@@ -330,7 +330,8 @@ test('OwnerWait_DejaDeSerCoordinadora_DicePorQueTermina', async () => {
   const antes = OA.coordinadoraConfirmada;
   OA.coordinadoraConfirmada = (casa, o) => (++llamadas === 1 ? antes(casa, o) : null);
   try {
-    const r = await C.ownerWait({ ...t.opts, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
+    // dos lecturas que lo dicen, sin esperar los 30 s entre una y otra (T-1745)
+    const r = await C.ownerWait({ ...t.opts, goneMs: 0, env: { TYCON_OWNER_WAIT_POLL_MS: '1' } });
     assert.strictEqual(r.code, 0);
     assert.match(r.text, /ya no es la coordinadora confirmada/, 'no termina mudo');
   } finally { OA.coordinadoraConfirmada = antes; }
@@ -628,7 +629,7 @@ function owMemoriaHijo(raiz, casaBase, vueltasPedidas) {
     fs.writeFileSync(path.join(home, '.claude', 'jobs', corto, 'state.json'), JSON.stringify({ state: 'working', name: `trabajo-${i}`, sessionId: `${corto}-sesion`, daemonShort: corto, cwd: casaBase }));
   }
   fs.writeFileSync(path.join(home, '.claude', 'daemon.log'), `${renglones.join('\n')}\n`);
-  const opts = { home, arnes, sessionId: coord, env: { TYCON_OWNER_WAIT_POLL_MS: '1' }, ownerWaits: () => ({ esperas: [], problemas: [] }) };
+  const opts = { home, arnes, sessionId: coord, goneMs: 0, env: { TYCON_OWNER_WAIT_POLL_MS: '1' }, ownerWaits: () => ({ esperas: [], problemas: [] }) };
   const confirmada = OA.coordinadoraConfirmada;
   let vueltas = -1;
   const heap = [];
