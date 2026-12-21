@@ -1,0 +1,1253 @@
+{
+  "que_es": "La tabla de T16c (story 10.35, tanda E2): un caso por salida de la parte de quién firma de decidir (owner-window.js), corrido con todas las reglas reales. Cada caso guarda la respuesta entera y el rastro: lo que se escribió en la casa de prueba (el registro, la lista, hook-errors.log, la constancia del rojo propio) y la aprobación gastada o devuelta. Se escribió con el código de antes de mudar la parte de quién firma a reglas con nombre, y no cambia. Se completa una sola vez, con OWNER_WINDOW_WHO_SIGNS_WRITE=1 y ningún caso con su respuesta.",
+  "casos": [
+    {
+      "id": "q01",
+      "salida": "refirma",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\"path\":\"scripts/ci/x.sh\",\"blob\":\"b1\"}]'"
+      },
+      "inyectar": {
+        "clasificar": "refirma"
+      },
+      "marca": "none",
+      "esperado": {
+        "respuesta": {
+          "decision": "none",
+          "firmas": []
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q02",
+      "salida": "refirma sin clase a tiempo",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\"path\":\"scripts/ci/x.sh\",\"blob\":\"b1\"}]'"
+      },
+      "inyectar": {
+        "clasificar": "sinTiempo"
+      },
+      "marca": "deny",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "control-change"
+          ],
+          "texto": "no llegué a saber si esta firma es un cambio de control o una refirma tras traer main antes de que corte el reloj del freno: la máquina está cargada o es lenta. No se firmó nada y no se gastó ninguna aprobación. Volvé a correr el mismo comando cuando baje la carga."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q03",
+      "salida": "rojo propio",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js adhoc set --ci-red 3100 --check build --reason \"el rojo\" --data sin-cambio --file scripts/x.js"
+      },
+      "marca": "none",
+      "esperado": {
+        "respuesta": {
+          "decision": "none",
+          "firmas": []
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/rojo-propio/ses-a.json": "{\"firma\":\"adhoc-lane:ci-rojo\",\"sesion\":\"ses-a\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js adhoc set --ci-red 3100 --check build --reason \\\"el rojo\\\" --data sin-cambio --file scripts/x.js\",\"sha256\":\"c2170083823d3d26bd7dede88fcc85096bcd92cf926706265e64a790bc25379e\",\"palabras\":[\"<raiz>/skills/tycon-pipeline/scripts/marker.js\",\"adhoc\",\"set\",\"--ci-red\",\"3100\",\"--check\",\"build\",\"--reason\",\"el rojo\",\"--data\",\"sin-cambio\",\"--file\",\"scripts/x.js\"],\"cwd\":\"<casa>\",\"ts\":\"2026-12-19T06:00:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q03b",
+      "salida": "rojo propio sin poder anotar su constancia",
+      "preparar": {
+        "rojoPropioBloqueado": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js adhoc set --ci-red 3100 --check build --reason \"el rojo\" --data sin-cambio --file scripts/x.js"
+      },
+      "marca": "no pude anotar la constancia del arreglo del rojo propio",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "adhoc-lane:ci-rojo"
+          ],
+          "texto": "no pude anotar la constancia del arreglo del rojo propio (EEXIST). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q04",
+      "salida": "la casa de la cuenta que no se resuelve",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "sinCasa": true
+      },
+      "marca": "no se pudo resolver la casa de la cuenta",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "no se pudo resolver la casa de la cuenta (no se pudo resolver la casa de la cuenta: sin cuenta (prueba)). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q05",
+      "salida": "trámite de un guion",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si"
+      },
+      "marca": "firma de trámite: la da el arnés",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "automatica",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "firma de trámite: la da el arnés, sin persona (marcar un criterio como probado a mano)",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q06",
+      "salida": "trámite de un escape",
+      "pedido": {
+        "cmd": "TYCON_SAFETY_OFF=1 ls",
+        "escapes": [
+          "escape:TYCON_SAFETY_OFF"
+        ]
+      },
+      "inyectar": {
+        "tramite": "si"
+      },
+      "marca": "firma de trámite: la da el arnés",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "automatica",
+          "firmas": [
+            "escape:TYCON_SAFETY_OFF"
+          ],
+          "texto": "firma de trámite: la da el arnés, sin persona (apagar el freno de seguridad para un comando (retirada: ya no apaga nada))",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q07",
+      "salida": "trámite que no se pudo leer",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "tira"
+      },
+      "marca": "No salió como firma de trámite: no pude leer qué firmas son de trámite",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Marcar un criterio como probado a mano? Historia 9.99 (sin título en su archivo), sesión ses-a. Criterios: AC 3. Qué hace: AC 3: (no pude leer los criterios de la historia: ENOENT). Completo en: la historia 9.99. Si sale mal: un criterio queda como probado sin una prueba automática que lo repita. Lo que no entra en el cuadro: Completo en: /r/specs/story-9.99.md · El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3. No salió como firma de trámite: no pude leer qué firmas son de trámite (la lista de trámite se cayó (prueba)). No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q08",
+      "salida": "trámite que el perfil niega con motivo",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "niega"
+      },
+      "marca": "No salió como firma de trámite: el perfil no la tiene",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Marcar un criterio como probado a mano? Historia 9.99 (sin título en su archivo), sesión ses-a. Criterios: AC 3. Qué hace: AC 3: (no pude leer los criterios de la historia: ENOENT). Completo en: la historia 9.99. Si sale mal: un criterio queda como probado sin una prueba automática que lo repita. Lo que no entra en el cuadro: Completo en: /r/specs/story-9.99.md · El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3. No salió como firma de trámite: el perfil no la tiene de trámite (prueba). No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q10",
+      "salida": "trámite con el cuadro de la CI",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\"path\":\"scripts/ci/x.sh\",\"blob\":\"b1\"}]'"
+      },
+      "inyectar": {
+        "tramite": "si"
+      },
+      "marca": "la CI pide el cuadro del dueño en esta constancia",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "control-change"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Aprobar un cambio de los controles del repo? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no pude leer el cambio de 1 archivo(s) de control: git no pudo leer casa-de-prueba (fatal (sigue en el detalle). Archivos: 1 archivo: de código. Si sale mal: un control queda cambiado y lo que frenaba puede pasar; se revierte con otro pedido. Lo que no entra en el cuadro: Qué hace: no pude leer el cambio de 1 archivo(s) de control: git no pudo leer <casa> (fatal: not a git repository (or any of the parent directories): .git) · Archivos: 1 archivo: de código (x) · El comando: bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries (sus archivos). No salió como firma de trámite: la CI pide el cuadro del dueño en esta constancia, y la firma de trámite no lo trae. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/control-change--ses-a--ses-a.json": "{\"firma\":\"control-change\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"074f50f031fda0fec6b100a43e155a661e5bd27f3d156cf94a79a4d2a18ab487\",\"comando\":\"bash <raiz>/scripts/ci/run-base-controls.sh approve --base abc123 --entries '[{\\\"path\\\":\\\"scripts/ci/x.sh\\\",\\\"blob\\\":\\\"b1\\\"}]'\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q11",
+      "salida": "la aprobación gana al trámite",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si",
+        "aprobaciones": "click"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: marcar un criterio como probado a mano",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q13",
+      "salida": "trámite con el chequeo en contra",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "tramite": "si",
+        "comprobar": "niegaSinPersona"
+      },
+      "marca": "No salió como firma de trámite: sin persona no sale",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». Lo que no entra en el cuadro: El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale. No salió como firma de trámite: sin persona no sale (prueba). No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q14",
+      "salida": "trámite sin la huella",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si",
+        "huella": "ilegible"
+      },
+      "marca": "no pude leer la huella de esta máquina",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Marcar un criterio como probado a mano? Historia 9.99 (sin título en su archivo), sesión ses-a. Criterios: AC 3. Qué hace: AC 3: (no pude leer los criterios de la historia: ENOENT). Completo en: la historia 9.99. Si sale mal: un criterio queda como probado sin una prueba automática que lo repita. Lo que no entra en el cuadro: Completo en: /r/specs/story-9.99.md · El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3. No salió como firma de trámite: no pude leer la huella de esta máquina. No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q15",
+      "salida": "trámite sin la huella y con una aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si",
+        "huella": "ilegible",
+        "aprobaciones": "click"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: marcar un criterio como probado a mano",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q16a",
+      "salida": "trámite con otra herramienta arriba",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si",
+        "arbol": "otra"
+      },
+      "marca": "firma de trámite: la da el arnés",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "automatica",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "firma de trámite: la da el arnés, sin persona (marcar un criterio como probado a mano)",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"via\":\"automatica\",\"maquina\":\"maquina-de-prueba\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q16b",
+      "salida": "trámite caído con otra herramienta arriba",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si",
+        "huella": "ilegible",
+        "arbol": "otra"
+      },
+      "marca": "la herramienta la lanzó otra herramienta",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "la herramienta la lanzó otra herramienta o su consola (claude; procesos: bash → claude → claude → launchd). Esta firma se da en tu terminal: marker.js mark-tested --acs --terminal, con --for-session ses-a."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q16c",
+      "salida": "sin trámite con otra herramienta arriba",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "arbol": "otra"
+      },
+      "marca": "la herramienta la lanzó otra herramienta",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "la herramienta la lanzó otra herramienta o su consola (claude; procesos: bash → claude → claude → launchd). Esta firma se da en tu terminal: marker.js mark-tested --acs --terminal, con --for-session ses-a."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q17",
+      "salida": "la delegación que no se pudo consultar",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "delegacion": "tira"
+      },
+      "marca": "no se pudo consultar la delegación del perfil",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "no se pudo consultar la delegación del perfil (el perfil se cayó (prueba)). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q18",
+      "salida": "firmada por la delegación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "delegacion": "si"
+      },
+      "marca": "firmada por la delegación del perfil",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "delegacion",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "firmada por la delegación del perfil",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q19",
+      "salida": "la delegación niega con su motivo",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "delegacion": "niega"
+      },
+      "marca": "No se firmó por delegación: la coordinadora no está confirmada",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». Lo que no entra en el cuadro: El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale. No se firmó por delegación: la coordinadora no está confirmada (prueba). "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q21",
+      "salida": "delegada para otra sesión",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session ses-b"
+      },
+      "inyectar": {
+        "delegacion": "si"
+      },
+      "marca": "firmada por la delegación del perfil",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "delegacion",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "firmada por la delegación del perfil",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-b--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-b\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"baeec9f0d706c3e6d44e967d8b4987c3c66563b8cab970793ca81c4a32fdc374\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\" --for-session ses-b\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":null,\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q25",
+      "salida": "hecho y avisado",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
+        "evento": {
+          "permission_mode": "bypassPermissions"
+        }
+      },
+      "marca": "hecho y avisado",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "avisado",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "hecho y avisado: esta pestaña no pide permisos, así que aprobar el plan de una story se hace sin firma, con los controles de la delegación, y queda en el registro de firmas",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"avisado\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q26",
+      "salida": "pestaña sin permisos y no de rutina",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3",
+        "evento": {
+          "permission_mode": "bypassPermissions"
+        }
+      },
+      "marca": "la ventana se aprobaría sola",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "esta pestaña no pide permisos (bypassPermissions): la ventana se aprobaría sola, sin el Sí del dueño; no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Marcar un criterio como probado a mano? Historia 9.99 (sin título en su archivo), sesión ses-a. Criterios: AC 3. Qué hace: AC 3: (no pude leer los criterios de la historia: ENOENT). Completo en: la historia 9.99. Si sale mal: un criterio queda como probado sin una prueba automática que lo repita. (firma manual-test · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma manual-test · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- Completo en: /r/specs/story-9.99.md\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q26b",
+      "salida": "pestaña sin permisos con una aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3",
+        "evento": {
+          "permission_mode": "bypassPermissions"
+        }
+      },
+      "inyectar": {
+        "aprobaciones": "click"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: marcar un criterio como probado a mano",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q26c",
+      "salida": "pestaña sin permisos y delegada",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3",
+        "evento": {
+          "permission_mode": "bypassPermissions"
+        }
+      },
+      "inyectar": {
+        "delegacion": "si"
+      },
+      "marca": "firmada por la delegación del perfil",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "delegacion",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "firmada por la delegación del perfil",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"delegacion\",\"maquina\":\"maquina-de-prueba\",\"sin_aprobacion\":\"no hay un click ni un «aprobado» (prueba)\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q27",
+      "salida": "sesión de fondo sin aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "arbol": "fondo"
+      },
+      "marca": "esta sesión corre de fondo",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro; no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». (firma plan-approval · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma plan-approval · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q27b",
+      "salida": "sesión de fondo con el chequeo en contra",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "arbol": "fondo",
+        "comprobar": "niega"
+      },
+      "marca": "No anoté el pedido en la lista ni te doy el cuadro",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "No anoté el pedido en la lista ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: el guion la niega (prueba). Arreglá eso y volvé a pedirla"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q28",
+      "salida": "sesión de fondo con una aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "arbol": "fondo",
+        "aprobaciones": "click"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: aprobar el plan de una story",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q29",
+      "salida": "Windows sin aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
+        "plataforma": "win32"
+      },
+      "marca": "en Windows la ventana de permiso no firma",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "en Windows la ventana de permiso no firma; no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». (firma plan-approval · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma plan-approval · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale Si el click no se puede comprobar en esta máquina, va en la terminal: marker.js complete-step approve-plan --terminal, con --for-session ses-a."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q30",
+      "salida": "un click del dueño, sin aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js resume-autonomy"
+      },
+      "marca": "esto lo firma el click del dueño",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "autonomy-resume"
+          ],
+          "texto": "esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana; no hay una detención abierta en esa sesión: la anota el control de cierre al detener el modo autónomo. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q31",
+      "salida": "el chequeo antes del cuadro niega",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js designate-relay"
+      },
+      "inyectar": {
+        "comprobar": "niega"
+      },
+      "marca": "No abrí la ventana ni te doy el cuadro",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "designation-set"
+          ],
+          "texto": "No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: el guion la niega (prueba)"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q31b",
+      "salida": "sólo un click en esta pestaña",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js designate-relay"
+      },
+      "marca": "esto lo firma el dueño con un click en esta pestaña",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "designation-set"
+          ],
+          "texto": "esto lo firma el dueño con un click en esta pestaña, no la ventana; no hay un click ni un «aprobado» (prueba). Esto lo elige la persona con un click en el cuadro de opciones de esta pestaña: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Nombrar a esta sesión coordinadora de la máquina? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: La sesión ses-a pasa a ser la «coordinadora» de esta máquina: ordena, y las firmas siguen yendo a la persona · Su carpeta: casa-de-prueba. Si sale mal: una sesión que no querías ordena esta máquina, hasta que la retires o nombres otra; no firma por nadie, y las firmas siguen yendo a la persona. (firma designation-set · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar», con la descripción «Esa sesión ordena la máquina hasta que se nombre otra o la retires; no firma por nadie, y las firmas siguen yendo a la persona.», y «No», con la descripción «No cambia nada.». Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- Qué hace: La sesión ses-a pasa a ser la «coordinadora» de esta máquina: ordena, y las firmas siguen yendo a la persona\n- Qué hace: Su carpeta: <casa>\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js designate-relay"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q32",
+      "salida": "el plan con un click",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "aprobaciones": "click"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: aprobar el plan de una story",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\",\"via\":\"click\",\"aprobacion\":\"ap-1\",\"aprobada_en\":\"ses-a\",\"aprobada_remoto\":false,\"aprobada_ts\":\"2026-12-19T05:59:00.000Z\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q33",
+      "salida": "el plan que el guion niega",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "inyectar": {
+        "comprobar": "niega"
+      },
+      "marca": "el «Sí» se perdería",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "No abrí la ventana: el comando se iba a negar antes de usar la firma, y el «Sí» se perdería. Lo que dijo: el guion la niega (prueba). Arreglá eso y volvé a pedirla"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q34",
+      "salida": "el plan a la ventana",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "marca": "ask",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». Lo que no entra en el cuadro: El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale. No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/plan-approval--ses-a--ses-a.json": "{\"firma\":\"plan-approval\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"d6ada758ca86fd03cbc478e36e1b5d0e6d601f19e1e6b80224fda46e8e12488f\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \\\"dale\\\"\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q35",
+      "salida": "avisado que sin persona no sale",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
+        "evento": {
+          "permission_mode": "bypassPermissions"
+        }
+      },
+      "inyectar": {
+        "comprobar": "niegaSinPersona"
+      },
+      "marca": "sin persona el control previo de la firma la niega",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "plan-approval"
+          ],
+          "texto": "esta pestaña no pide permisos (bypassPermissions), y sin persona el control previo de la firma la niega: sin persona no sale (prueba); no hay un click ni un «aprobado» (prueba). Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «¿Aprobar el plan de una story? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: no encuentro el plan escrito (la sesión no tiene una ejecución con carpeta). Si sale mal: se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión. Cita de la sesión: «dale». (firma plan-approval · sesión ses-a · código <codigo>)», y las opciones «Sí, aprobar» y «No». Con su click, repetí el mismo comando. No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «firma plan-approval · sesión ses-a · código <codigo>» y ella contesta «aprobado».\nDetalle (no va en el cuadro; mostralo si la persona lo pide):\n- El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q36",
+      "salida": "el chequeo niega antes de la ventana",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js waive-critical C1"
+      },
+      "inyectar": {
+        "comprobar": "niega"
+      },
+      "marca": "No abrí la ventana: el comando se iba a negar",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "critical-waiver"
+          ],
+          "texto": "No abrí la ventana: el comando se iba a negar antes de usar la firma, y el «Sí» se perdería. Lo que dijo: el guion la niega (prueba). Arreglá eso y volvé a pedirla"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q37",
+      "salida": "la aprobación no se pudo gastar",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "aprobaciones": "noSeGasta",
+        "arbol": "fondo"
+      },
+      "marca": "la aprobación ya se usó",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "la aprobación ya se usó (prueba). Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle."
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q38",
+      "salida": "el registro no se pudo escribir",
+      "preparar": {
+        "registroBloqueado": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "aprobaciones": "click",
+        "arbol": "fondo"
+      },
+      "marca": "no se pudo escribir el registro de la ventana",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "no se pudo escribir el registro de la ventana (EEXIST). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1",
+            "devolver ap-1"
+          ],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q38b",
+      "salida": "el registro del trámite no se pudo escribir",
+      "preparar": {
+        "registroBloqueado": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "tramite": "si"
+      },
+      "marca": "no se pudo escribir el registro de la firma de trámite",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "no se pudo escribir el registro de la firma de trámite (EEXIST). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q39",
+      "salida": "sin tiempo para gastar la aprobación",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "inyectar": {
+        "aprobaciones": "click",
+        "arbol": "fondo",
+        "env": {
+          "TYCON_SAFETY_DEADLINE_S": "1797652801"
+        }
+      },
+      "marca": "al freno le quedan",
+      "esperado": {
+        "respuesta": {
+          "decision": "deny",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "al freno le quedan 0 s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, abrí una sesión nueva: una conversación larga hace más lenta la confirmación."
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q40",
+      "salida": "la ventana",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3"
+      },
+      "marca": "ask",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "manual-test"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Marcar un criterio como probado a mano? Historia 9.99 (sin título en su archivo), sesión ses-a. Criterios: AC 3. Qué hace: AC 3: (no pude leer los criterios de la historia: ENOENT). Completo en: la historia 9.99. Si sale mal: un criterio queda como probado sin una prueba automática que lo repita. Lo que no entra en el cuadro: Completo en: /r/specs/story-9.99.md · El comando: node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3. No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {
+            ".claude/.tycon-pipeline/owner-window/manual-test--ses-a--ses-a.json": "{\"firma\":\"manual-test\",\"sesion\":\"ses-a\",\"destino\":\"ses-a\",\"tool_use_id\":\"toolu_01\",\"sha256\":\"e6a5dfe70450125b0f677a64fe45b22b8b0c95f0f2aae2087e4821f1af502fd3\",\"comando\":\"node <raiz>/skills/tycon-pipeline/scripts/marker.js mark-tested --acs 3\",\"herramienta\":{\"pid\":100,\"inicio\":\"Sat Dec 19 02:00:00 2026\"},\"ts\":\"2026-12-19T06:00:00.000Z\",\"corrida\":{\"storyId\":\"9.99\",\"startedAt\":null},\"cwd\":\"<casa>\"}"
+          }
+        }
+      }
+    },
+    {
+      "id": "q41",
+      "salida": "el escape del merge con un click",
+      "pedido": {
+        "cmd": "gh pr merge 1 --admin",
+        "escapes": [
+          "escape:merge-bypass"
+        ]
+      },
+      "inyectar": {
+        "aprobaciones": "click",
+        "arbol": "fondo"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "escape:merge-bypass"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: mergear salteando la cola y la CI de main, o aflojar las políticas de la rama",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {
+            ".claude/.tycon-pipeline/signatures.jsonl": "{\"ts\":\"2026-12-19T06:00:00.000Z\",\"signature\":\"escape:merge-bypass\",\"level\":3,\"covers\":[\"escape:merge-bypass\"],\"via\":\"click\",\"delegated\":false,\"signer\":\"<usuario>\",\"ordered_by\":\"ses-a\",\"target\":\"ses-a\",\"machine\":\"<maquina>\",\"reason\":\"gh pr merge 1 --admin\",\"source\":\"owner-window.js\",\"remote_control\":false}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "q41b",
+      "salida": "un escape de variable con un click",
+      "pedido": {
+        "cmd": "DOD_BYPASS=1 ls",
+        "escapes": [
+          "escape:DOD_BYPASS"
+        ]
+      },
+      "inyectar": {
+        "aprobaciones": "click",
+        "arbol": "fondo"
+      },
+      "marca": "aprobada por tu click",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "click",
+          "firmas": [
+            "escape:DOD_BYPASS"
+          ],
+          "texto": "aprobada por tu click en el cuadro de opciones: saltear los controles del commit (queda anotado)",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [
+            "consumir ap-1"
+          ],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q42",
+      "salida": "dos escapes juntos, de trámite",
+      "pedido": {
+        "cmd": "DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls",
+        "escapes": [
+          "escape:DOD_BYPASS",
+          "escape:TYCON_NO_DEEP_REVIEW"
+        ]
+      },
+      "inyectar": {
+        "tramite": "si"
+      },
+      "marca": "ask",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "escape:DOD_BYPASS",
+            "escape:TYCON_NO_DEEP_REVIEW"
+          ],
+          "texto": "Lo aprueba el dueño: saltear los controles del commit (queda anotado); pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip). Story 9.99, sesión ses-a. El comando: DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls. No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q42b",
+      "salida": "dos escapes juntos, delegados",
+      "pedido": {
+        "cmd": "DOD_BYPASS=1 TYCON_NO_DEEP_REVIEW=1 ls",
+        "escapes": [
+          "escape:DOD_BYPASS",
+          "escape:TYCON_NO_DEEP_REVIEW"
+        ]
+      },
+      "inyectar": {
+        "delegacion": "si"
+      },
+      "marca": "firmada por la delegación del perfil",
+      "esperado": {
+        "respuesta": {
+          "decision": "allow",
+          "via": "delegacion",
+          "firmas": [
+            "escape:DOD_BYPASS",
+            "escape:TYCON_NO_DEEP_REVIEW"
+          ],
+          "texto": "firmada por la delegación del perfil",
+          "relevo": "ses-a"
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    },
+    {
+      "id": "q43",
+      "salida": "un escape de variable a la ventana",
+      "pedido": {
+        "cmd": "DOD_BYPASS=1 ls",
+        "escapes": [
+          "escape:DOD_BYPASS"
+        ]
+      },
+      "marca": "ask",
+      "esperado": {
+        "respuesta": {
+          "decision": "ask",
+          "firmas": [
+            "escape:DOD_BYPASS"
+          ],
+          "texto": "Lo aprueba el dueño: ¿Saltear los controles del commit (queda anotado)? Historia 9.99 (sin título en su archivo), sesión ses-a. Qué hace: El comando, tal cual: «DOD_BYPASS=1 ls». Si sale mal: el commit entra sin ningún control de cierre, y un criterio sin probar puede llegar a main; queda anotado. Lo que no entra en el cuadro: El comando: DOD_BYPASS=1 ls. No se firmó por delegación: sin delegación en la prueba. "
+        },
+        "rastro": {
+          "aprobaciones": [],
+          "archivos": {}
+        }
+      }
+    }
+  ]
+}

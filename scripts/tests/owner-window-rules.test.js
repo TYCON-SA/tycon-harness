@@ -401,3 +401,162 @@ test('T13 ReglaSacada_DevuelveUnaDeTres @story-10.35 @ac-13', async (t) => {
     else if (!sinNegar.has(nombre)) assert.ok(rs.some((r) => r.que !== 'sigo'), `${nombre}: ningún caso la disparó`);
   }
 });
+
+// --- la tabla de casos de la parte de quién firma ---------------------------------------------------------------------
+//
+// Un caso por salida de la parte de quién firma de `decidir`, corrido con todas las reglas reales. Cada caso guarda la
+// respuesta entera y el rastro: lo que se escribió en la casa de prueba (el registro, la lista, hook-errors.log, la
+// constancia del rojo propio) y la aprobación gastada o devuelta. Se escribió con el código de antes de mudar esa parte a
+// reglas con nombre, y la mudanza no la cambia: la tabla no se toca. Las piezas inyectadas van por nombre, así la tabla
+// es JSON. La tabla se completa una sola vez, con OWNER_WINDOW_WHO_SIGNS_WRITE=1 y ningún caso con su respuesta.
+const TABLA_QUIEN = path.join(__dirname, 'fixtures', 'owner-window-rules', 'who-signs-cases.json');
+const APROBACION_DE_PRUEBA = { id: 'ap-1', sesion: 'ses-a', ts: '2026-12-19T05:59:00.000Z', control_remoto: false, texto: 'Aprobado', tipo: 'click' };
+const INYECTABLES = {
+  delegacion: {
+    no: () => () => ({ ok: false, motivo: 'sin delegación en la prueba' }),
+    si: () => () => ({ ok: true, maquina: 'maquina-de-prueba' }),
+    niega: () => () => ({ ok: false, motivo: 'la coordinadora no está confirmada (prueba)' }),
+    tira: () => () => { throw new Error('el perfil se cayó (prueba)'); },
+  },
+  tramite: {
+    no: () => () => ({ ok: false, motivo: null }),
+    si: () => () => ({ ok: true, motivo: null }),
+    niega: () => () => ({ ok: false, motivo: 'el perfil no la tiene de trámite (prueba)' }),
+    tira: () => () => { throw new Error('la lista de trámite se cayó (prueba)'); },
+  },
+  huella: { ok: () => () => ({ huella: 'maquina-de-prueba' }), ilegible: () => () => ({ error: 'sin huella (prueba)' }) },
+  comprobar: {
+    nada: () => () => null,
+    niega: () => () => ({ niega: 'el guion la niega (prueba)' }),
+    sinRespuesta: () => () => ({ sinRespuesta: 'el chequeo no contestó (prueba)' }),
+    niegaSinPersona: () => (o) => (o.via === 'automatica' || o.via === 'avisado' ? { niega: 'sin persona no sale (prueba)' } : { ok: true }),
+  },
+  clasificar: {
+    nada: () => () => null,
+    refirma: () => () => ({ clase: 'refresh-after-main', refirma_de: 'abc123' }),
+    sinTiempo: () => () => ({ sinTiempo: true }),
+  },
+};
+const ARBOLES_QUIEN = { pestana: arbolDelFreno(), fondo: ARBOL_DE_FONDO, otra: ARBOL_CON_OTRA };
+
+/** El módulo de aprobaciones de la prueba: lo que se gasta y se devuelve queda en `rastro`. */
+function aprobacionesDePrueba(que, rastro) {
+  const hay = que === 'click' || que === 'noSeGasta';
+  return {
+    buscar: () => (hay ? { ok: true, via: 'click', aprobacion: { ...APROBACION_DE_PRUEBA } } : { ok: false, motivo: 'no hay un click ni un «aprobado» (prueba)' }),
+    consumir: (_casa, a) => { rastro.push(`consumir ${a.id}`); return que === 'noSeGasta' ? { ok: false, motivo: 'la aprobación ya se usó (prueba)' } : { ok: true }; },
+    devolver: (_casa, a) => { rastro.push(`devolver ${a.id}`); },
+    coordinadoraConfirmada: () => null,
+  };
+}
+
+/** Todos los archivos de la casa, con su contenido. */
+function fotoDe(casa) {
+  const out = {};
+  const recorrer = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) recorrer(f);
+      else if (e.isFile()) out[path.relative(casa, f)] = fs.readFileSync(f, 'utf8');
+    }
+  };
+  recorrer(casa);
+  return out;
+}
+
+/**
+ * La casa de un caso de quién firma, con un nombre fijo (su nombre sale en los textos), y lo que el caso prepara: la
+ * carpeta del registro o la del rojo propio tapadas por un archivo, para que no se puedan escribir.
+ */
+function casaDeQuien(t, p = {}) {
+  const casa = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owner-window-quien-'))), 'casa-de-prueba');
+  t.after(() => fs.rmSync(path.dirname(casa), { recursive: true, force: true }));
+  const activos = path.join(casa, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  fs.writeFileSync(path.join(activos, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: '/r/specs/story-9.99.md' }));
+  const tapar = (...partes) => {
+    const f = path.join(casa, '.claude', '.tycon-pipeline', ...partes);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'no es una carpeta');
+  };
+  if (p.registroBloqueado) tapar('owner-window');
+  if (p.rojoPropioBloqueado) tapar('owner-window', 'rojo-propio');
+  fs.mkdirSync(path.join(casa, 'arnes-vacio'), { recursive: true });
+  return casa;
+}
+
+/**
+ * Las opciones de `decidir` para un caso de quién firma, sueltas como hoy: el pedido de la tabla y las piezas
+ * inyectadas por nombre. `rastro` junta lo que se gasta, se devuelve y se avisa.
+ */
+function opcionesDeQuien(casa, caso, rastro, reglas) {
+  const conRaiz = (s) => String(s).split('<raiz>').join(RAIZ).split('<casa>').join(casa);
+  const p = caso.pedido;
+  const ev = { session_id: 'ses-a', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: conRaiz(p.cmd) }, permission_mode: 'default', cwd: casa };
+  for (const [k, v] of Object.entries(p.evento || {})) ev[k] = typeof v === 'string' ? conRaiz(v) : v;
+  const i = caso.inyectar || {};
+  return {
+    evento: ev, escapes: p.escapes || [], arbol: ARBOLES_QUIEN[i.arbol || 'pestana'], pid: 201, casa: i.sinCasa ? undefined : casa, ahora: AHORA,
+    ...(i.sinCasa ? { userInfo: () => { throw new Error('sin cuenta (prueba)'); } } : {}),
+    delegacion: INYECTABLES.delegacion[i.delegacion || 'no'](), tramite: INYECTABLES.tramite[i.tramite || 'no'](),
+    huellaDeLaMaquina: INYECTABLES.huella[i.huella || 'ok'](), clasificar: INYECTABLES.clasificar[i.clasificar || 'nada'](),
+    comprobar: INYECTABLES.comprobar[i.comprobar || 'nada'](), aprobador: () => ({ label: 'Lo aprueba el dueño' }),
+    aprobaciones: aprobacionesDePrueba(i.aprobaciones || 'nada', rastro), plataforma: p.plataforma || 'darwin', gitBash: CON_GIT_BASH,
+    lista: { arnes: path.join(casa, 'arnes-vacio'), env: {} }, env: i.env || {}, lanzarAviso: (d) => rastro.push(`aviso ${d.firma} ${d.via}`),
+    topes: { delegado: 5, maximo: 8 }, ...(reglas ? { reglas } : {}),
+  };
+}
+
+/** El caso de quién firma corrido: la respuesta entera y el rastro, con los textos que varían escritos fijos. */
+function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(o) } = {}) {
+  const casa = casaDeQuien(t, caso.preparar);
+  const rastro = [];
+  const antes = fotoDe(casa);
+  const r = llamar(opcionesDeQuien(casa, caso, rastro, reglas));
+  const despues = fotoDe(casa);
+  const fijo = (s) => {
+    let x = String(s);
+    if (r.id) x = x.split(r.id).join('<renglon>');
+    x = x.replace(/código [0-9a-f]{8}\b/g, 'código <codigo>');
+    // quién firmó y en qué máquina: los de la máquina que corre la prueba
+    x = x.replace(/"signer":"[^"]*"/g, '"signer":"<usuario>"').replace(/"machine":"[^"]*"/g, '"machine":"<maquina>"');
+    for (const de of [casa]) x = x.split(de).join('<casa>');
+    for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
+    return x;
+  };
+  const respuesta = {};
+  for (const k of ['decision', 'via', 'firmas', 'texto', 'relevo']) if (r[k] !== undefined) respuesta[k] = typeof r[k] === 'string' ? fijo(r[k]) : r[k];
+  const archivos = {};
+  for (const [f, c] of Object.entries(despues)) if (antes[f] !== c) archivos[fijo(f)] = fijo(c);
+  return { respuesta, rastro: { aprobaciones: rastro, archivos } };
+}
+
+/** ¿El caso cayó en su salida? La marca es la decisión, o una frase propia del texto de esa salida. */
+function enSuSalida(caso, respuesta) {
+  if (['ask', 'deny', 'none', 'allow'].includes(caso.marca)) return respuesta.decision === caso.marca;
+  return String(respuesta.texto || '').includes(caso.marca);
+}
+
+test('T16c CasosDeQuienFirma_MismaRespuestaAntesYDespues @story-10.35 @ac-16 @ac-26', async (t) => {
+  const tabla = JSON.parse(fs.readFileSync(TABLA_QUIEN, 'utf8'));
+  if (process.env.OWNER_WINDOW_WHO_SIGNS_WRITE === '1') {
+    // sólo una tabla sin respuestas: una ya escrita no se pisa
+    assert.ok(tabla.casos.every((c) => c.esperado === undefined), 'la tabla ya tiene respuestas: no se vuelve a escribir');
+    for (const caso of tabla.casos) {
+      await t.test(caso.id, (tt) => {
+        caso.esperado = correrCasoDeQuien(tt, caso);
+        assert.ok(enSuSalida(caso, caso.esperado.respuesta), `${caso.id}: no cayó en «${caso.salida}»: ${JSON.stringify(caso.esperado.respuesta)}`);
+      });
+    }
+    fs.writeFileSync(TABLA_QUIEN, `${JSON.stringify(tabla, null, 2)}\n`);
+    return;
+  }
+  for (const caso of tabla.casos) {
+    await t.test(`${caso.id} ${caso.salida}`, (tt) => {
+      assert.ok(caso.esperado, `${caso.id}: el caso no tiene su respuesta`);
+      const visto = correrCasoDeQuien(tt, caso);
+      assert.deepStrictEqual(visto, caso.esperado, caso.id);
+      assert.ok(enSuSalida(caso, visto.respuesta), `${caso.id}: cayó en otra salida`);
+    });
+  }
+});
