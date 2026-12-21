@@ -2256,6 +2256,11 @@ const PLAZO_DEL_PRECHEQUEO_MS = 12000;
 // no se corre: la ventana se abre como siempre, la firma la sigue dando el dueño y el guion comprueba todo al firmar.
 const MARGEN_DEL_FRENO_MS = 3000;
 const MINIMO_DEL_CHEQUEO_MS = 1000;
+// Sin una persona mirando (la firma automática y el desvío a la coordinadora) no hay ventana que esperar: el chequeo usa
+// todo lo que le queda al freno, hasta este techo. Con los 12 s de la ventana, con la máquina cargada el chequeo del
+// camino corto no terminaba, y sin él la firma no se desviaba ni se anotaba en la lista (T-1905, lo midió MB-T1700: tres
+// intentos seguidos con carga 12 a 21)
+const PLAZO_SIN_PERSONA_MS = 45000;
 
 /** Lo que le queda al freno de seguridad antes de que lo corte su reloj, en ms; null si no lo consulta el freno. */
 function quedaAlFreno(env, ahora = Date.now()) {
@@ -2280,9 +2285,13 @@ function sinTiempoParaFirmar(queda, ids, env) {
   return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, ${subir}abrí una sesión nueva: una conversación larga hace más lenta la confirmación.` };
 }
 
-/** El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. */
-function plazoDelChequeo(firma, env, ahora = Date.now()) {
-  const propio = PLAZO_DEL_CHEQUEO[firma] || PLAZO_DEL_PRECHEQUEO_MS;
+/**
+ * El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. Con
+ * `sinPersona` (nadie mira una ventana), al menos `PLAZO_SIN_PERSONA_MS`: lo que le quede al freno.
+ */
+function plazoDelChequeo(firma, env, ahora = Date.now(), { sinPersona = false } = {}) {
+  const suyo = PLAZO_DEL_CHEQUEO[firma] || PLAZO_DEL_PRECHEQUEO_MS;
+  const propio = sinPersona ? Math.max(suyo, PLAZO_SIN_PERSONA_MS) : suyo;
   env = env || process.env;
   const tope = String(env.TYCON_SAFETY_DEADLINE_S || '');
   if (!/^[1-9][0-9]{8,11}$/.test(tope)) return propio;
@@ -2298,14 +2307,14 @@ function plazoDelChequeo(firma, env, ahora = Date.now()) {
  * que null, pero la firma automática y el desvío a la coordinadora, que no tienen a una persona mirando, no siguen sin
  * él: la firma va a la ventana y la da el dueño.
  */
-function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = null }) {
+function comprobarConElGuion({ firma, palabras, cwd, sesion, casa, env, via = null, sinPersona = false }) {
   // el de los controles de la base vive en scripts/ci, y es de la consola o, por su entrada, de node; los demás, al lado
   // del pipeline y de node
   const nombre = base(palabras[0]);
   const etapa = require('./owner-approvals.js').anotarEtapa;
   const deControl = esGuionDeControl(palabras[0]);
   const [programa, guion] = deControl ? lanzadorDeControl(palabras) : [process.execPath, path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', nombre)];
-  const plazo = plazoDelChequeo(firma, env);
+  const plazo = plazoDelChequeo(firma, env, Date.now(), { sinPersona });
   if (!plazo) return { sinRespuesta: 'no quedó tiempo para el chequeo del guion antes de que corte el freno' };
   // la firma de controles por rango lleva la lista de esta decisión; sin ella, vacía (nunca la que traiga el ambiente)
   const l = listaDeLaDecision(palabras, cwd);
@@ -2832,7 +2841,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     if (!cupo.ok) automatica = { ok: false, motivo: cupo.motivo };
     else if (CON_PRECHEQUEO.has(firmaGuion)) {
       let c = null;
-      try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: 'automatica' }); } catch (e) { c = { niega: `no pude correr el chequeo del guion (${e.message})` }; }
+      try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: 'automatica', sinPersona: true }); } catch (e) { c = { niega: `no pude correr el chequeo del guion (${e.message})` }; }
       // sin el chequeo no se firma sola: va a la ventana y la da el dueño
       if (c && (c.niega || c.sinRespuesta)) automatica = { ok: false, motivo: una(c.niega || c.sinRespuesta, 300) };
     }
@@ -2899,7 +2908,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         let chequeo = null;
         if (CON_PRECHEQUEO.has(firmaGuion)) {
           let c = null;
-          try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (e) { chequeo = `no pude correr el chequeo del guion (${e.message})`; }
+          // nadie mira una ventana mientras se decide el desvío: el chequeo usa lo que le queda al freno, no los 12 s
+          try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null, sinPersona: true }); } catch (e) { chequeo = `no pude correr el chequeo del guion (${e.message})`; }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No te la desvié a la coordinadora: el comando se iba a negar antes de usar la firma. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
           // sin el chequeo no se desvía: la firma va a la ventana y la da el dueño
           if (c && c.sinRespuesta) chequeo = c.sinRespuesta;
@@ -2974,7 +2984,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
       let chequeoPrevio = null;
       if (CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion)) {
         let c = null;
-        try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa }); } catch (_) { c = null; }
+        // de fondo o hacia la coordinadora nadie espera el cuadro mirando: el chequeo usa lo que le queda al freno (T-1905)
+        try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
         if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` };
         chequeoPrevio = c;
       }
@@ -2990,7 +3001,8 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         if (guion && CON_PRECHEQUEO.has(firmaGuion) && (haciaLaCoordinadora || yaComprobada || (deFondo && firmaGuion !== 'save'))) {
           let c = chequeoPrevio;
           if (!yaComprobada) {
-            try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
+            // de fondo o hacia la coordinadora nadie mira una ventana: el chequeo usa lo que le queda al freno (T-1905)
+            try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
           }
           if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
           // sin respuesta, la firma que se comprueba antes del cuadro no va a una lista que nadie mira desde esta sesión:
@@ -3901,7 +3913,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
+module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera

@@ -212,6 +212,21 @@ HEAD **ya en origin/main**, con `git worktree remove` sin `--force` y `git branc
 Nunca toca el checkout principal, uno bloqueado (`git worktree lock`) ni el de la sesión. Apagar:
 `TYCON_WORKTREE_SWEEP=0`. Ver qué haría: `--force --dry-run`.
 
+**Lo que git ignora va a la Papelera, no se pierde** (2026-12-21, T-1905). Un worktree entrado que guarda algo que git
+ignora y no se vuelve a armar solo —la evidencia de `.advisors/` que deja cada ejecución y cada camino corto, una nota,
+un `.env`— no se borra: va a la Papelera de la máquina (`scripts/lib/trash-folder.js`: `~/.Trash` en macOS, la de
+freedesktop en Linux, `papelera/` de la carpeta del estado en Windows), con su registro del repo adentro
+(`.git-worktree-entry`), y el repo lo olvida. Una carpeta con submódulos queda.
+Antes quedaba en el disco para siempre: el 21/12 había 82 en la MacBook y 61 ya habían entrado, y la oficina las
+recorría con git en cada lectura. Para volver a usar uno: devolver la carpeta a su lugar y su `.git-worktree-entry` a
+`.git/worktrees/<nombre>` del repo.
+
+**Al cerrar una sesión y al entrar su pedido.** `coordination.js close` manda a la Papelera la carpeta de la sesión que
+cierra si su trabajo ya está en main y no tiene nada sin guardar, con las mismas protecciones del barrido (no toca un
+puesto fijo, el checkout principal ni una carpeta con otra sesión viva). Si su rama la sigue el cuidador de pedidos, la
+manda él cuando ve entrar el pedido (`pr-keeper.js`). Lo que no se puede mover queda, y el mensaje del cierre dice por
+qué.
+
 **Los temporales de las sesiones también.** Claude Code guarda lo temporal de cada sesión en
 `/tmp/claude-<uid>/<proyecto>/<sesión>/` y no lo borra al cerrarla. Las copias que una sesión arma en su `scratchpad/`
 viven ahí. `scripts/hooks/temp-sweep.js`, una vez por día al arrancar, borra la carpeta de una sesión que ya no vive y

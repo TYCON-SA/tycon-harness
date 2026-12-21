@@ -206,6 +206,20 @@ and with its HEAD **already in origin/main**, with `git worktree remove` without
 It never touches the main checkout, a locked one (`git worktree lock`) nor the session's own. Off:
 `TYCON_WORKTREE_SWEEP=0`. See what it would do: `--force --dry-run`.
 
+**What git ignores goes to the Trash, it is not lost** (2026-12-21, T-1905). A merged worktree that keeps something git
+ignores and that does not rebuild itself —the `.advisors/` evidence every run and every short path leaves, a note, a
+`.env`— is not deleted: it goes to the machine's Trash (`scripts/lib/trash-folder.js`: `~/.Trash` on macOS, the
+freedesktop one on Linux, `papelera/` in the state folder on Windows), with its repo entry inside
+(`.git-worktree-entry`), and the repo forgets it. A folder with submodules stays. Before, it stayed on disk forever: on 21/12 the MacBook had 82 and 61 had already merged, and the office walked
+them with git on every read. To use one again: put the folder back and its `.git-worktree-entry` back as
+`.git/worktrees/<name>` in the repo.
+
+**When a session closes and when its pull request merges.** `coordination.js close` sends the closing session's folder
+to the Trash if its work is already in main and nothing is unsaved, with the sweep's same safeguards (it does not touch
+a fixed slot, the main checkout or a folder with another live session). If the pull-request keeper follows its branch,
+the keeper sends it when it sees the pull request merge (`pr-keeper.js`). What cannot be moved stays, and the close
+message says why.
+
 **The sessions' temporary files too.** Claude Code keeps each session's temporary files in
 `/tmp/claude-<uid>/<project>/<session>/` and does not delete them when it closes. The copies a session builds in its
 `scratchpad/` live there. `scripts/hooks/temp-sweep.js`, once a day at start, deletes the folder of a session that is no
