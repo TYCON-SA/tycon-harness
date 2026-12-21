@@ -3291,6 +3291,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-unknown-and-heredoc.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-host-substitution.test.js",
       "requiere": []
     },

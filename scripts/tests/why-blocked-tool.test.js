@@ -128,6 +128,8 @@ test('T5 Check_OnlyDeciders — el gancho que hace trabajo no corre y se nombra;
   assert.strictEqual(r.status, 0, r.err);
   assert.match(r.out, /freno de seguridad: pasa\./);
   assert.match(r.out, /No se adelantan .*: engram-pre-commit\.sh\./);
+  // el freno de producción se instala aparte, fuera de la lista de ganchos: se nombra igual (T-1763)
+  assert.match(r.out, /Tampoco se adelanta el freno de producción/);
   assert.doesNotMatch(r.out, /hook-pre-edit/);
   assert.ok(!fs.existsSync(path.join(h, 'corrio-el-que-trabaja')), 'el gancho que trabaja no corrió');
 });
@@ -173,6 +175,7 @@ test('T6 Check_AskAndJson — un freno que pide permiso se dice así; --json da 
   assert.strictEqual(doc.wouldBlock, true);
   assert.strictEqual(doc.answers[0].verdict, 'frena');
   assert.deepStrictEqual(doc.notChecked, ['engram-pre-commit.sh']);
+  assert.deepStrictEqual(doc.notCheckedInstalledApart, ['prod-access-guard.js']);
 });
 
 // ── T-1094: lo que dice `check` es lo que dice el gancho real ─────────────────────────────────────────────────────
