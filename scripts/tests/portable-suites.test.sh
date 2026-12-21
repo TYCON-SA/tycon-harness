@@ -481,6 +481,8 @@ const inicio = Date.now();
 const tiempos = [];
 // cuántas entradas dejó cada suite en su carpeta temporal: de acá sale y se achica leftover-tmp-baseline.json
 const dejaron = {};
+// cuántos procesos de fondo se le cortaron a cada suite porque seguían vivos pasado el tope de la espera (T-1700)
+const cortesDeFondo = {};
 function seg(ms) { return `${Math.round(ms / 1000)}s`; }
 // El avance, a un descriptor aparte (--progress-fd): quien lanza el corredor lee su salida al final, y una
 // corrida de cientos de suites no decía cuánto faltaba. Si no se puede escribir, se deja de avisar; no cambia el veredicto.
@@ -689,13 +691,25 @@ function siguiente() {
       salioCon = code;
       gracia = setTimeout(() => { retenida = vivosDelGrupo(p.pid); matar(); }, GRACIA_MS);
     });
-    p.on('close', (code) => {
+    p.on('close', async (code) => {
       // muerto el bash que lo lanzó (el tope del empuje), la suite pudo fallar sólo porque le borraron la copia: no es
       // un resultado, y corta ya en vez de esperar al vigía
       if (!padreVivo()) { cortar('el bash que me lanzó ya no está', 143); return; }
       clearTimeout(timer);
       clearTimeout(gracia);
       if (retenida !== null && !agotado) code = null;
+      const msSuite = Date.now() - t0;
+      // Antes de medir y de borrar su casa, los procesos de fondo de la suite terminan (o se cortan pasado el tope): lo
+      // que escriben o borran tarde no cambia el veredicto según la carga de la máquina (T-1700)
+      // la cortada por el tope ya tiene su veredicto: lo suyo se corta enseguida
+      const espera = LAB.esperarALaSuite ? await LAB.esperarALaSuite(casa.tmp, { tope: agotado ? 0 : LAB.topeDeEspera(process.env) }) : null;
+      const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, e.ruta) : null;
+      if (dijoEspera) console.log(dijoEspera);
+      // el corte de los que seguían vivos queda a la vista: en la salida de la suite y en el renglón CORTE-DE-FONDO
+      if (espera && espera.cortados.length) {
+        salida += `\n${dijoEspera.trim()}\n`;
+        cortesDeFondo[e.ruta] = espera.cortados.length;
+      }
       enCurso.delete(p);
       avisarGuardian('-', p.pid);
       vivos--;
@@ -713,7 +727,7 @@ function siguiente() {
       if (queda.pideSalir && !agotado) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       if (dirCobertura) medirCobertura(dirCobertura);
       const b = path.basename(e.ruta);
-      tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
+      tiempos.push({ s: e.ruta, ms: msSuite, exit: agotado ? 124 : (code === null ? 124 : code) });
       // lo que la suite dice de sus pruebas (ver la cabecera): sólo las de node dejan un resumen que se lee
       const lectura = esNode ? resumenNode(salida) : null;
       if (lectura && !lectura.ilegible) {
@@ -893,6 +907,7 @@ function salteadasDeLaPlataforma() {
 function fin() {
   anotarTiempos();
   console.log(`LEFTOVER-TMP ${JSON.stringify(dejaron)}`);
+  if (Object.keys(cortesDeFondo).length) console.log(`BACKGROUND-CUT ${JSON.stringify(cortesDeFondo)}`);
   escribirCobertura();
   const corridas = verdes + rojas.length;
   console.log(`\nsuites-portables: ${corridas} corridas · ${verdes} verdes${conPendientes.length ? ` (${conPendientes.length} con casos pendientes)` : ''} · ${rojas.length} rojas · ${noMedidas.length} no medidas · ${seg(Date.now() - inicio)} con ${POOL} a la vez${esperas.veces ? ` · esperó ${esperas.veces} vez/veces (${seg(esperas.ms)}) por la carga` : ''}${sinEjecutar.length ? ` · ${sinEjecutar.length} sin ejecutar ninguna (declaradas en la línea de base)` : ''}`);

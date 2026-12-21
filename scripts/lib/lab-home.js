@@ -251,11 +251,106 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
   if (plataforma === 'win32') for (const k of Object.keys(out)) if (VARIABLES_TEMPORALES.includes(k.toUpperCase())) delete out[k];
   for (const k of VARIABLES_TEMPORALES) out[k] = dir;
+  out[MARCA_DE_SUITE] = dir;
   delete out.NODE_COMPILE_CACHE;
   out.NODE_DISABLE_COMPILE_CACHE = '1';
   const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
   if (bin) out.PATH = [bin, ...String(out.PATH || '').split(':').filter((d) => d && d !== bin)].join(':');
   return out;
+}
+
+// La marca de los procesos de una suite: su carpeta temporal, en una variable que la prueba no tiene motivo para tocar.
+// La heredan todos los que la suite lanza, también los de fondo que se van de su grupo, salvo los que reciben un ambiente
+// armado de cero; ésos se reconocen todavía por TMPDIR, TEMP o TMP adentro de la carpeta.
+const MARCA_DE_SUITE = 'TYCON_SUITE_TMP';
+const VARIABLES_DE_LA_MARCA = [MARCA_DE_SUITE, ...VARIABLES_TEMPORALES];
+/** ¿El renglón `KEY=valor` dice que el proceso es de la suite de `dir`? */
+function esDeLaSuite(renglon, dir) {
+  const i = renglon.indexOf('=');
+  if (i < 1 || !VARIABLES_DE_LA_MARCA.includes(renglon.slice(0, i))) return false;
+  const v = renglon.slice(i + 1);
+  return v === dir || v.startsWith(dir + path.sep);
+}
+
+/**
+ * Los procesos vivos que lanzó la suite de `dir`: `[{ pid, cmd }]`, o null si en este sistema no se pueden ver. En Linux
+ * se lee el ambiente de cada proceso en /proc; en Mac, el que muestra `ps -E` (el de los binarios del sistema, como
+ * `sleep` o `/bin/bash`, no se ve; el de `node`, sí). En Windows no hay forma: null. Nunca cuenta al proceso que pregunta.
+ * `leer` se inyecta en las pruebas: devuelve `[{ pid, cmd, env: [renglones KEY=valor] }]`.
+ */
+async function procesosDeLaSuite(dir, { plataforma = process.platform, leer = null, propio = process.pid } = {}) {
+  const lista = leer ? await leer() : await leerProcesos(plataforma);
+  if (!lista) return null;
+  return lista.filter((p) => p.pid !== propio && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd }));
+}
+
+/** Los procesos del usuario con su ambiente, o null si este sistema no lo deja ver. */
+async function leerProcesos(plataforma) {
+  if (plataforma === 'linux') {
+    let pids;
+    try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch { return null; }
+    const out = [];
+    for (const d of pids) {
+      let env;
+      try { env = fs.readFileSync(`/proc/${d}/environ`, 'utf8').split('\0'); } catch { continue; } // de otro usuario, o ya terminó
+      let cmd = '';
+      try { cmd = fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').join(' ').trim(); } catch { /* terminó recién */ }
+      out.push({ pid: Number(d), cmd, env });
+    }
+    return out;
+  }
+  if (plataforma === 'darwin') {
+    const { execFile } = require('child_process');
+    const texto = await new Promise((ok) => execFile('ps', ['-Eww', '-x', '-o', 'pid=,command='], { maxBuffer: 256 * 1024 * 1024 },
+      (e, so) => ok(e ? null : so)));
+    if (texto === null) return null;
+    // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
+    return texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
+      .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+  }
+  return null;
+}
+
+/**
+ * Espera a que terminen los procesos que lanzó la suite de `dir` antes de medir lo que dejó. Sin esto el resultado
+ * dependía de la carga de la máquina: un proceso de fondo de la suite (el que escribe un comentario, una lectura de
+ * fondo) borraba o escribía lo suyo antes o después de la medida según cuánto tardara. Con la espera, la medida es
+ * siempre la de después de que todos terminaron. Pasado `tope` ms se cortan los que quedan (SIGKILL, sólo los que
+ * todavía llevan la marca de esta suite) y se mide igual: `{ visto, esperados, ms, cortados }`. `visto` es false si el
+ * sistema no deja ver los procesos: no se espera nada, como antes. `leer`, `dormir` y `matar` se inyectan en las pruebas.
+ */
+async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
+  dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
+  const t0 = ahora();
+  let vivos = await procesosDeLaSuite(dir, { plataforma, leer });
+  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  const esperados = new Map(vivos.map((p) => [p.pid, p]));
+  while (vivos.length && ahora() - t0 < tope) {
+    await dormir(paso);
+    vivos = (await procesosDeLaSuite(dir, { plataforma, leer })) || [];
+    for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
+  }
+  const cortados = [];
+  for (const p of vivos) {
+    try { matar(p.pid); cortados.push(p); } catch { /* terminó entre la lectura y el corte */ }
+  }
+  // lo cortado suelta sus archivos al morir: se le da un momento antes de medir
+  if (cortados.length) await dormir(paso);
+  return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
+}
+
+/** El tope de la espera, en ms: `TYCON_SUITE_BACKGROUND_WAIT_MS` (un entero mayor que 0) o 10 s. */
+function topeDeEspera(env = process.env) {
+  const n = Number(env.TYCON_SUITE_BACKGROUND_WAIT_MS);
+  return Number.isInteger(n) && n > 0 ? n : 10000;
+}
+
+/** Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. */
+function detalleDeLaEspera(e, ruta) {
+  if (!e || !e.esperados.length) return null;
+  const cuales = e.esperados.slice(0, 3).map((p) => p.cmd || `pid ${p.pid}`).join(' · ');
+  if (e.cortados.length) return `⚠️  ${ruta}: ${e.cortados.length} proceso(s) de fondo de la suite seguían vivos ${Math.round(e.ms / 1000)} s después de terminar: los corté antes de medir su carpeta temporal (${cuales})`;
+  return `   ${ruta}: esperé ${e.esperados.length} proceso(s) de fondo de la suite (${e.ms} ms) antes de medir su carpeta temporal (${cuales})`;
 }
 
 /**
@@ -340,6 +435,7 @@ module.exports = {
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
   MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
+  MARCA_DE_SUITE, procesosDeLaSuite, esperarALaSuite, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {

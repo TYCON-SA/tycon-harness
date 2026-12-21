@@ -350,3 +350,103 @@ test('AvisoDeWindows_SoloEnWindows @story-10.33 @ac-10', () => {
   assert.match(LAB.avisoDeWindows('win32'), /corrió dentro del árbol de quien lanza/);
   for (const p of ['linux', 'darwin']) assert.strictEqual(LAB.avisoDeWindows(p), null);
 });
+
+// ─── T-1700: la medida no depende de la carga ────────────────────────────────────────────────────────────────────
+// Un proceso de fondo de la suite (el escritor del comentario de estado, una lectura de fondo) se va del grupo de la
+// suite y sigue trabajando en su carpeta temporal después de que la suite terminó. Medir apenas termina la suite daba
+// verde con la máquina libre y rojo con la máquina cargada. La carga se reemplaza acá por una puerta: el proceso de fondo
+// no termina hasta que la prueba la abre, así que el caso es el de la máquina más lenta, siempre.
+const SIN_VER_PROCESOS = process.platform === 'win32' && 'en Windows no se ve el ambiente de los procesos: el corredor no espera';
+const NODO = process.execPath;
+/** Lanza una «suite» de juguete con el ambiente de la suite de `dir` y espera a que salga. */
+function suiteDeJuguete(dir, codigo) {
+  return spawnSync(NODO, ['-e', codigo], { env: LAB.entornoDeSuite({ PATH: process.env.PATH }, dir), encoding: 'utf8', timeout: 20000 });
+}
+// el proceso de fondo: espera la puerta (o un tope propio, para no quedar suelto si la prueba falla) y hace `accion`
+const DE_FONDO = (puerta, accion) => `const fs = require('fs'), path = require('path'), os = require('os');
+  const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(puerta)})) { clearInterval(t); ${accion} } }, 50);
+  setTimeout(() => process.exit(0), 15000);`;
+const lanzarDeFondo = (codigo) => `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(codigo)}], { detached: true, stdio: 'ignore' }).unref();`;
+
+// 🔴 mutación: medir apenas termina la suite, sin esperar a sus procesos de fondo → la copia que el de fondo borra al
+//    arrancar cuenta como resto (el rojo de status-comment-* con la máquina cargada, T-1879).
+test('T-1700 EsperarALaSuite_ElDeFondoBorraLoSuyo_SeMideDespues @story-10.33 @ac-2', { skip: SIN_VER_PROCESOS }, async () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  const d = LAB.carpetaDeSuite(raiz, 't').dir;
+  const puerta = path.join(raiz, 'puerta');
+  try {
+    // tmp-de-la-maquina: la suite de juguete escribe en SU os.tmpdir(), que es la carpeta de la suite (`d`): es lo que se mide
+    const r = suiteDeJuguete(d, `const fs = require('fs'), path = require('path'), os = require('os');
+      fs.writeFileSync(path.join(os.tmpdir(), 'copia.json'), '{}');
+      ${lanzarDeFondo(DE_FONDO(puerta, "fs.rmSync(path.join(os.tmpdir(), 'copia.json'), { force: true }); process.exit(0);"))}`);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(fs.readdirSync(d), ['copia.json'], 'la suite ya salió y su proceso de fondo todavía no borró');
+    const vivos = await LAB.procesosDeLaSuite(d);
+    assert.strictEqual(vivos.length, 1, `se ve al proceso de fondo de la suite: ${JSON.stringify(vivos)}`);
+    // la puerta se abre recién cuando la espera ya lo vio vivo: en su primera pausa
+    const dormir = (ms) => { fs.writeFileSync(puerta, ''); return new Promise((ok) => setTimeout(ok, ms)); };
+    const e = await LAB.esperarALaSuite(d, { dormir });
+    assert.deepStrictEqual([e.visto, e.esperados.length, e.cortados.length], [true, 1, 0], JSON.stringify(e));
+    const j = LAB.juzgarLoQueQueda(d, 'tests/x.test.js', {});
+    assert.deepStrictEqual([j.dejo, j.rojo], [0, false], 'medida después de que terminó el de fondo: limpia');
+    assert.match(LAB.detalleDeLaEspera(e, 'tests/x.test.js'), /esperé 1 proceso\(s\) de fondo/);
+  } finally { await LAB.esperarALaSuite(d, { tope: 0 }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: esperar sin tope, o cortar también a los de otra suite → una suite que deja un servidor vivo cuelga la
+//    corrida, o una suite corta los procesos de la que corre al lado.
+test('T-1700 EsperarALaSuite_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', { skip: SIN_VER_PROCESOS }, async () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  const d = LAB.carpetaDeSuite(raiz, 'mia').dir;
+  const otra = LAB.carpetaDeSuite(raiz, 'otra').dir;
+  const puerta = path.join(raiz, 'puerta');
+  try {
+    const colgado = lanzarDeFondo(DE_FONDO(puerta, 'process.exit(0);'));
+    assert.strictEqual(suiteDeJuguete(d, colgado).status, 0);
+    assert.strictEqual(suiteDeJuguete(otra, colgado).status, 0);
+    const [mio] = await LAB.procesosDeLaSuite(d);
+    const [ajeno] = await LAB.procesosDeLaSuite(otra);
+    assert.ok(mio && ajeno, 'los dos de fondo están vivos');
+    const e = await LAB.esperarALaSuite(d, { tope: 600 });
+    assert.deepStrictEqual(e.cortados.map((p) => p.pid), [mio.pid], 'corta el suyo, pasado el tope');
+    assert.match(LAB.detalleDeLaEspera(e, 'tests/x.test.js'), /seguían vivos .* los corté/);
+    assert.deepStrictEqual(await LAB.procesosDeLaSuite(d), [], 'el suyo ya no está');
+    assert.deepStrictEqual((await LAB.procesosDeLaSuite(otra)).map((p) => p.pid), [ajeno.pid], 'el de la otra suite sigue');
+  } finally {
+    // los de fondo se cortan antes de borrar la carpeta que tiene su puerta: si no, siguen vivos hasta su propio tope
+    for (const dir of [d, otra]) await LAB.esperarALaSuite(dir, { tope: 0 });
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+// 🔴 mutación: reconocer sólo la marca propia → un proceso lanzado con un ambiente armado de cero, que lleva TMPDIR
+//    adentro de la carpeta de la suite, no se espera; o reconocer una carpeta vecina con el mismo comienzo.
+test('T-1700 ProcesosDeLaSuite_PorLaMarcaOPorSuCarpetaTemporal @story-10.33 @ac-2', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't3-abc');
+  const leer = async () => [
+    { pid: 10, cmd: 'marca', env: [`TYCON_SUITE_TMP=${d}`] },
+    { pid: 11, cmd: 'de cero', env: ['PATH=/bin', `TMPDIR=${path.join(d, 'sandbox')}`] },
+    { pid: 12, cmd: 'vecina', env: [`TMPDIR=${d}9`] },
+    // casa-de-prueba: no cambia HOME; es el ambiente de juguete de un proceso, que la marca no tiene que reconocer
+    { pid: 13, cmd: 'otra variable', env: [`HOME=${d}`] },
+    { pid: process.pid, cmd: 'el corredor', env: [`TMPDIR=${d}`] },
+  ];
+  assert.deepStrictEqual((await LAB.procesosDeLaSuite(d, { leer })).map((p) => p.pid), [10, 11]);
+  // sin poder ver los procesos, no se espera nada: igual que antes
+  const e = await LAB.esperarALaSuite(d, { leer: async () => null });
+  assert.deepStrictEqual(e, { visto: false, esperados: [], ms: 0, cortados: [] });
+  assert.strictEqual(LAB.detalleDeLaEspera(e, 'x'), null);
+  assert.strictEqual(LAB.entornoDeSuite({}, d, { plataforma: 'linux' }).TYCON_SUITE_TMP, d, 'la suite lleva la marca');
+});
+
+// 🔴 mutación: que un corredor juzgue lo que queda sin esperar antes a los procesos de la suite → en ese corredor el
+//    resultado vuelve a depender de la carga.
+test('T-1700 Corredores_EsperanALaSuiteAntesDeMedir @story-10.33 @ac-2', () => {
+  const sh = fs.readFileSync(path.join(RAIZ, 'scripts', 'tests', 'portable-suites.test.sh'), 'utf8');
+  const gate = fs.readFileSync(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-suites-json.js'), 'utf8');
+  for (const [quien, texto] of [['portable-suites.test.sh', sh], ['run-suites-json.js', gate]]) {
+    const espera = texto.indexOf('esperarALaSuite(');
+    const juicio = texto.indexOf('juzgarLoQueQueda(');
+    assert.ok(espera > 0 && espera < juicio, `${quien}: espera a los procesos de la suite antes de juzgar lo que queda`);
+  }
+});
