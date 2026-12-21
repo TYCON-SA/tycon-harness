@@ -187,6 +187,16 @@ fi
 _hn="$_TCG_DIR/scripts/lib/harness-node.sh"
 { [ -f "$_hn" ] && . "$_hn" 2>/dev/null; } || harness_node_bin() { echo node; }
 HNODE="$(harness_node_bin)"
+# Los guiones del arnés leen los objetos de verdad de git: sin reemplazos (`git replace`) ni injertos, que muestran otro
+# commit que el que se guarda (T-1889). El archivo de injertos no puede existir: va adentro de este guion, que es un
+# archivo y no una carpeta, en cualquier sistema (`/dev/null/…`, en el bash de Git para Windows, se traduce a otra cosa).
+# Los ganchos propios de la persona y del repo no lo reciben.
+harness_node_real_objects() (
+  unset GIT_REPLACE_REF_BASE
+  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")/no-grafts"
+  export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
+  exec "$HNODE" "$@"
+)
 _LEGACY_SH="$_TCG_DIR/scripts/lib/legacy-names.sh"
 if [ -f "$_LEGACY_SH" ] && . "$_LEGACY_SH" 2>/dev/null && command -v legacy_env >/dev/null 2>&1; then
   LEGACY_NAMES_WHERE="scripts/hooks/git-pre-commit-global.sh"
@@ -195,7 +205,7 @@ if [ -f "$_LEGACY_SH" ] && . "$_LEGACY_SH" 2>/dev/null && command -v legacy_env 
 fi
 SQL_COMPILA="$_TCG_DIR/scripts/ci/sql-compile.js"
 if [ "$SOLO_LECTURA" = 0 ] && [ "${TYCON_SQL_COMPILE:-1}" != "0" ] && [ -f "$SQL_COMPILA" ] && command -v "$HNODE" >/dev/null 2>&1; then
-  "$HNODE" "$SQL_COMPILA" --staged --repo "$REPO_ROOT" || true
+  harness_node_real_objects "$SQL_COMPILA" --staged --repo "$REPO_ROOT" || true
 fi
 # ── 1b'. Reglas del CLAUDE.md fuera de «Reglas para revisores»: AVISAR ──
 # Los revisores del pipeline no cargan el CLAUDE.md: las reglas propias del repo les llegan sólo
@@ -204,7 +214,7 @@ fi
 # sin llave avisa toda línea nueva fuera de la sección. Nunca rechaza. Off: TYCON_REVIEWER_RULES=0.
 REGLAS_REV="$_TCG_DIR/scripts/ci/reviewer-rules.js"
 if [ "$SOLO_LECTURA" = 0 ] && [ "${TYCON_REVIEWER_RULES:-1}" != "0" ] && [ -f "$REGLAS_REV" ] && command -v "$HNODE" >/dev/null 2>&1; then
-  "$HNODE" "$REGLAS_REV" --staged --repo "$REPO_ROOT" || true
+  harness_node_real_objects "$REGLAS_REV" --staged --repo "$REPO_ROOT" || true
 fi
 # ── 1c. El catálogo de producción: forma verificada, y RECHAZA ───────
 # `.tycon/production.json` declara qué servidores de base son de producción; el freno
@@ -220,16 +230,16 @@ if [ "${TYCON_PROD_LINT:-1}" = "0" ]; then
   echo "ℹ TYCON_PROD_LINT=0 ya no apaga la revisión del catálogo de producción: la salida es la emergencia (harness.js sign emergency)" >&2
 fi
 if [ -f "$LINT_PROD" ] && command -v "$HNODE" >/dev/null 2>&1; then
-  if ! "$HNODE" "$LINT_PROD" --staged --repo "$REPO_ROOT"; then
+  if ! harness_node_real_objects "$LINT_PROD" --staged --repo "$REPO_ROOT"; then
     # en el chequeo de sólo lectura la emergencia se mira sin gastarla: la necesita el commit que viene después
     if [ "$SOLO_LECTURA" = 1 ]; then
-      if [ -f "$SIGN_LIB" ] && "$HNODE" "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
+      if [ -f "$SIGN_LIB" ] && harness_node_real_objects "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
         echo "⚠ el catálogo de producción rechaza el commit; hay una emergencia firmada, y se gasta al commitear" >&2
       else
         echo "⛔ el catálogo de producción rechazaría el commit (.tycon/production.json): arreglalo, o que la persona firme la emergencia del commit" >&2
         exit 1
       fi
-    elif [ -f "$SIGN_LIB" ] && _emerg="$("$HNODE" "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
+    elif [ -f "$SIGN_LIB" ] && _emerg="$(harness_node_real_objects "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
       echo "⚠ el catálogo de producción rechazó el commit y pasa por la emergencia firmada: ${_emerg}" >&2
     else
       echo "⛔ el catálogo de producción rechazó el commit (.tycon/production.json)" >&2
@@ -251,15 +261,15 @@ fi
 # que el catálogo de producción.
 RUTAS_PRUEBA="$_TCG_DIR/scripts/ci/check-test-machine-paths.js"
 if [ -f "$RUTAS_PRUEBA" ] && command -v "$HNODE" >/dev/null 2>&1; then
-  "$HNODE" "$RUTAS_PRUEBA" --staged --repo "$REPO_ROOT"; _rp=$?
+  harness_node_real_objects "$RUTAS_PRUEBA" --staged --repo "$REPO_ROOT"; _rp=$?
   if [ "$_rp" = 1 ]; then
     if [ "$SOLO_LECTURA" = 1 ]; then
-      if [ -f "$SIGN_LIB" ] && "$HNODE" "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
+      if [ -f "$SIGN_LIB" ] && harness_node_real_objects "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
         echo "⚠ una prueba carga algo de esta máquina o del arnés; hay una emergencia firmada, y se gasta al commitear" >&2
       else
         exit 1
       fi
-    elif [ -f "$SIGN_LIB" ] && _emerg="$("$HNODE" "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
+    elif [ -f "$SIGN_LIB" ] && _emerg="$(harness_node_real_objects "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
       echo "⚠ una prueba carga algo de esta máquina o del arnés y el commit pasa por la emergencia firmada: ${_emerg}" >&2
     else
       echo "   Si hay que commitear igual, lo decide la persona: firma en su terminal, en este repo," >&2
@@ -287,7 +297,7 @@ _SECRETOS="$_TCG_DIR/scripts/lib/engram-chunk-secrets.js"
 revisar_memoria() {
   local rc
   if [ -f "$_SECRETOS" ] && command -v "$HNODE" >/dev/null 2>&1; then
-    "$HNODE" "$_SECRETOS" --repo "$REPO_ROOT"
+    harness_node_real_objects "$_SECRETOS" --repo "$REPO_ROOT"
     rc=$?
   else
     rc=2
@@ -314,7 +324,7 @@ if [ -f "$_CFG_JS" ] && command -v "$HNODE" >/dev/null 2>&1; then
   _AV="$(mktemp)"
   # --switch: TYCON_ENGRAM_HOOK puesto manda por encima de la llave, en los dos sentidos (=1 sincroniza aunque la llave
   # esté apagada; =0 ya salió arriba)
-  _ESTADO="$("$HNODE" "$_CFG_JS" key engram --hook --switch TYCON_ENGRAM_HOOK 2>"$_AV")" || _ESTADO="prendida"
+  _ESTADO="$(harness_node_real_objects "$_CFG_JS" key engram --hook --switch TYCON_ENGRAM_HOOK 2>"$_AV")" || _ESTADO="prendida"
   case "$_ESTADO" in
     apagada) rm -f "$_AV"; echo "engram apagado en esta máquina: este repo pide sincronizar su memoria (.engram-project) y no se hace (prender: integrations.engram=true en ~/.tycon/config.json o TYCON_ENGRAM=1)"; exit 0 ;;
     rota) cat "$_AV" >&2; rm -f "$_AV"; exit 0 ;;

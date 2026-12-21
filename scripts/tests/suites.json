@@ -7134,6 +7134,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1889: los frenos miden lo que cambió con los objetos de verdad de git: las entradas de los frenos (consola, ediciones, pre-push de git) ponen en su proceso el ambiente sin reemplazos (git replace) ni injertos, y lo heredan sus hilos y procesos; adhoc-base, risk-paths, risk-by-content y el freno de guardar arman su git con objetosDeVerdad. Repo de git temporal con un reemplazo y un injerto, un freno de juguete y una casa de prueba.",
+      "raiz": "arnes",
+      "ruta": "tests/brakes-real-objects.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 10.27 (T9, T23): cada freno de consola decide lo mismo dentro del grupo que solo, con cinco comandos y una casa temporal nueva en cada vuelta; y la lectura como texto de los frenos y lo que cargan, que frena una forma de entrada o salida que el envoltorio no atiende.",
       "raiz": "arnes",
       "ruta": "tests/pre-bash-parity.test.js",

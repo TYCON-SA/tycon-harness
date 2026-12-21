@@ -104,11 +104,19 @@ const SIN_INJERTOS = require('path').join(require('os').tmpdir(),
  * archivo que el empuje sí manda: el empuje manda los objetos de verdad (T-1775). Ningún extra los vuelve a prender.
  */
 function objetosDeVerdad(base, ...extras) {
-  const env = Object.assign({}, base || process.env, ...extras.filter(Boolean));
+  return useRealObjects(Object.assign({}, base || process.env, ...extras.filter(Boolean)));
+}
+
+/**
+ * Lo mismo, pero sobre `env` mismo (por defecto, el entorno de este proceso), y lo devuelve. Lo llaman las entradas de los
+ * frenos al arrancar (T-1889): desde ahí, todo git que corra el freno, y todo hilo o proceso hijo que herede el entorno,
+ * lee los objetos de verdad, aunque arme su ambiente de git por su cuenta.
+ */
+function useRealObjects(env = process.env) {
   delete env.GIT_REPLACE_REF_BASE;
   env.GIT_NO_REPLACE_OBJECTS = '1';
   env.GIT_GRAFT_FILE = SIN_INJERTOS;
   return env;
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad };
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad, useRealObjects };
