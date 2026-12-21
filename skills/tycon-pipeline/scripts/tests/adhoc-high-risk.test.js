@@ -68,6 +68,15 @@ const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { computeDelicate } = require(PIPELINE);
 
+// git corre sin la configuración global ni la del sistema de quien prueba, como en la CI: un `core.hooksPath` global
+// correría el `.githooks/pre-commit` que la prueba commitea (llama a un control que el repo de prueba no tiene), y un
+// `core.autocrlf` global cambiaría los fines de línea de lo que se commitea. Un archivo vacío anda también en Windows,
+// donde git no abre el nulo del sistema como configuración
+const EMPTY_GIT_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'git-config-vacia-'));
+process.on('exit', () => { try { fs.rmSync(EMPTY_GIT_CONFIG_DIR, { recursive: true, force: true }); } catch (_e) { /* la limpia el sistema */ } });
+fs.writeFileSync(path.join(EMPTY_GIT_CONFIG_DIR, 'gitconfig'), '');
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(EMPTY_GIT_CONFIG_DIR, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' });
+
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commitear = (dir, msg = 'x') => git(dir, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', msg);
 
