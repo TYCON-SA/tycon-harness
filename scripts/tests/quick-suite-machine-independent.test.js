@@ -14,7 +14,12 @@
  *   · la suite rápida —la lista EXACTA del instalador— pasa con una HOME que trae un proyecto con una llave
  *     desconocida;
  *   · el espejo: el caso que mira las configuraciones reales sigue existiendo (en su propia suite, fuera del
- *     arranque) y SÍ marca esa misma HOME. Sacarlo del arranque no es apagarlo;
+ *     arranque) y SÍ informa esa misma HOME, con el archivo y la llave, sin cambiar de color. Sacarlo del arranque no es
+ *     apagarlo, y el color no depende de los repos de la máquina (T-1719);
+ *   · la familia: ninguna prueba .js lee la raíz de repos de la máquina (`os.homedir()` + `SourceCode`) fuera de una
+ *     lista cerrada de las que sólo informan o sólo buscan el arnés. Una nueva que decide su color con los repos que
+ *     tiene cada Mac da verde en una y rojo en otra sin ningún cambio. Los guiones .sh no entran en la cuenta: arman
+ *     una HOME de laboratorio;
  *   · lo mismo por el AMBIENTE: un dev que deja exportada una variable que el propio arnés le recomienda subir
  *     (`TYCON_STORY_SCAN_BUDGET_MS`, «subilo si el repo es grande») no voltea la suite. `story-discovery.test.js` no
  *     lee el presupuesto «por defecto» del ambiente;
@@ -92,14 +97,16 @@ test('la suite rápida del arranque pasa con el presupuesto de escaneo subido en
   }
 });
 
-test('espejo: el caso de las configuraciones reales sigue vivo fuera del arranque y marca esa llave', () => {
+test('espejo: el caso de las configuraciones reales sigue vivo fuera del arranque, informa esa llave y no cambia de color', () => {
+  // El color no depende de los repos de la máquina (T-1719): la llave vieja de un proyecto es un aviso para ese proyecto.
+  // Se informa como diagnóstico, con el archivo y la llave; el catálogo se mide con copias guardadas.
   assert.ok(fs.existsSync(REAL_CONFIGS), `falta ${REAL_CONFIGS}: el caso de las configuraciones reales se perdió`);
   assert.ok(!quickSuites().includes(REAL_CONFIGS), 'el caso de las configuraciones reales volvió a la suite del arranque');
   const home = homeConProyectoViejo();
   try {
     const r = correr([REAL_CONFIGS], home);
-    assert.notEqual(r.status, 0, 'con una llave desconocida en un proyecto, el caso de las configuraciones reales tiene que fallar');
-    assert.match(r.stdout || '', /ProyectoViejo/, 'el rojo tiene que nombrar la configuración que lo dispara');
+    assert.equal(r.status, 0, `con una llave desconocida en un proyecto de la máquina, la prueba no cambia de color\n${(r.stdout || '').slice(0, 1200)}`);
+    assert.match(r.stdout || '', /ProyectoViejo[^\n]*advisors/, 'el aviso tiene que nombrar la configuración y la llave que lo disparan');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -136,5 +143,31 @@ test('la suite rápida del arranque pasa con las skills en un clon aparte, sin e
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Las pruebas .js que leen la raíz de repos de la máquina, cada una con su motivo. Cerrada: una que no está hace fallar la
+// prueba, y una que ya no la lee también (excepción muerta).
+const LEEN_LOS_REPOS_DE_LA_MAQUINA = Object.freeze({
+  'skills/tycon-pipeline/scripts/tests/config-lint-real-configs.test.js': 'informa los avisos de las configuraciones de la máquina; el catálogo se mide con copias guardadas',
+  'skills/tycon-pipeline/scripts/tests/guard-config.test.js': 'informa los avisos de los repos de la máquina; el control se mide con un laboratorio',
+  'skills/tycon-pipeline/scripts/tests/unit-steps-and-closure.test.js': 'busca el mapa de nombres del arnés entre sus lugares posibles; no juzga ningún repo',
+});
+const LEE_LA_RAIZ = /homedir\(\)\s*,\s*['"]SourceCode['"]/;
+
+test('ninguna prueba decide su color con los repos que hay en la máquina (T-1719)', () => {
+  const r = spawnSync('git', ['-C', RAIZ, 'ls-files', '-z', '--', 'scripts', 'skills'], { encoding: 'utf8', env: sinGitDelPadre() });
+  assert.equal(r.status, 0, `no pude listar las pruebas: ${r.stderr}`);
+  const pruebas = r.stdout.split('\0').filter((f) => /\.test\.js$/.test(f));
+  assert.ok(pruebas.length > 100, `esperaba las pruebas del arnés, encontré ${pruebas.length}`);
+  const leen = pruebas.filter((f) => { try { return LEE_LA_RAIZ.test(fs.readFileSync(path.join(RAIZ, f), 'utf8')); } catch (_) { return false; } });
+  const nuevas = leen.filter((f) => !LEEN_LOS_REPOS_DE_LA_MAQUINA[f]);
+  assert.deepEqual(nuevas, [], 'una prueba lee la raíz de repos de la máquina: su color dependería de los repos de cada Mac. '
+    + 'Medí con un laboratorio o con copias guardadas, e informá lo de la máquina con t.diagnostic; si sólo informa, sumala con su motivo');
+  const muertas = Object.keys(LEEN_LOS_REPOS_DE_LA_MAQUINA).filter((f) => !leen.includes(f));
+  assert.deepEqual(muertas, [], 'una excepción que ya no lee la raíz de repos: sacala de la lista');
+  // las que informan, informan: lo que encuentran en la máquina sale como diagnóstico
+  for (const f of Object.keys(LEEN_LOS_REPOS_DE_LA_MAQUINA).filter((x) => /informa/.test(LEEN_LOS_REPOS_DE_LA_MAQUINA[x]))) {
+    assert.match(fs.readFileSync(path.join(RAIZ, f), 'utf8'), /t\.diagnostic\(`aviso del/, `${f} tiene que informar lo de la máquina con t.diagnostic`);
   }
 });
