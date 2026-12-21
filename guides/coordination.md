@@ -846,6 +846,9 @@ probarla.
   corre otra sesión, lo delegado, lo «hecho y avisado», una ventana abierta, `designation-confirm`, lo irreversible y Codex.
   Lo que deja `coordination.js signature` queda en el mismo registro.
 - **Qué lo cierra.** La firma dada para ese pedido (misma firma, destino y comando) o que su sesión ya no viva: no vence por tiempo.
+  Una sesión de fondo que Claude Code paró (a las 8 h quieta, y la que espera una firma está quieta) no cuenta como cerrada
+  mientras se pueda relanzar con su número: su renglón sigue, y `owner-next` da `coordination.js relaunch --id <id>` para
+  relanzarla; al volver repite el pedido (T-1874). Terminada, retomada con otro número o sin su carpeta, se cierra.
   Usar una firma no cierra las otras pendientes de la misma sesión: cada renglón espera su firma. Una firma de antes, o
   una por la terminal sin `--for-session`, cierra como siempre: la misma firma para ese destino. Sin poder leer las sesiones, sigue. El mismo pedido, hecho otra vez con otra forma,
   reemplaza al viejo: el cambio de controles de la misma carpeta con otra base o huella (main se movió), o el plan de la misma

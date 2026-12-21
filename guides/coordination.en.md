@@ -865,7 +865,10 @@ turned on in the profile, or on the machine to try it out.
   comes from a request run by another session, a delegated signature, «done and notified», an open window,
   `designation-confirm`, anything irreversible or Codex. What `coordination.js signature` leaves goes in the same record.
 - **What closes it.** The signature given for that request (same signature, target and command), 24 hours, or its session
-  no longer being alive. Using one signature does not close the session's other pending ones: each row waits for its own
+  no longer being alive. A background session that Claude Code stopped (idle for 8 hours, and one waiting for a signature
+  is idle) does not count as closed while it can be relaunched with its own number: its row stays, and `owner-next` gives
+  `coordination.js relaunch --id <id>` to relaunch it; back, it repeats the request (T-1874). Finished, resumed with
+  another number or without its folder, the row closes. Using one signature does not close the session's other pending ones: each row waits for its own
   signature. An older signature, or one given in the terminal without `--for-session`, closes as always: the same
   signature for that target. If the sessions cannot be read, it stays. The same
   request asked again in another form replaces it: the control change of the same folder with another base or print

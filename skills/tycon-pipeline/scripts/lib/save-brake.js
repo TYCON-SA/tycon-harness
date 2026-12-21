@@ -1796,7 +1796,8 @@ function frenoDelPrivado(cs) {
  * el empuje de la rama de trabajo pasa antes de «Preparar el pull request», y después sólo con el código de su foto; el pedido y el empuje
  * a una rama compartida frenan sin «Preparar el pull request» o con el código cambiado, y si no, preguntan con la evidencia; el
  * borrador, antes de «Preparar el pull request», pregunta sin frenar (pasarlo a listo es un pedido como los otros). Lo que no
- * se lee con certeza pregunta como siempre antes de «Preparar el pull request», y después se juzga como un pedido. Un marcador que existe
+ * se lee con certeza pregunta como siempre antes de «Preparar el pull request», y después se juzga como un pedido. Con la
+ * corrida sin «Preparar» y sin nada en rojo, y un camino corto firmado (la tanda ágil, `tandaAgil`), decide el carril. Un marcador que existe
  * y no se lee deja pasar el commit con un aviso y frena lo que sale hacia el equipo. Sin corrida, decide el camino
  * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta. Lo delicado lo cubre la firma de control.
  * Si el perfil del equipo pide que la coordinadora firme cada commit (`approvals.local_commit: coordinator`), el commit
@@ -1825,6 +1826,18 @@ function decidir({ command, cwd, sid, home, arnes }) {
     }
     if (quien && quien.noSe) return { pregunta: preguntaCommitNoSe(cs.find((c) => c.tipo === 'commit').forma, null, quien.noSe) };
     return { aviso: `el marcador de la corrida no se puede leer o no dice de qué historia es: «${c0.forma}» guarda sin preguntar; un pull request no sale hasta arreglarlo.` };
+  }
+  // La tanda ágil (T-1871): la historia pasó a ágil con la corrida completa de antes todavía abierta, y la sesión trabaja
+  // con su camino corto firmado. Sin «Preparar» cerrado y sin nada en rojo en la corrida, lo que guarda lo juzga el carril
+  // (sus revisores, su pase, sus pruebas), como sin corrida: cerrarla pediría la firma del dueño sin nada que firmar.
+  // Con un control en rojo, pruebas sin turno, el pase sin cerrar o la corrida detenida, frena la corrida como siempre:
+  // cerrarla así es del dueño, y el carril no lo saltea.
+  if (!pasoPreparado(m) && tandaAgil({ m, sid, home, arnes, cs, dudas })) {
+    try {
+      const dir = path.dirname(path.dirname(markerPath));
+      require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `tanda ágil: lo juzga el camino corto; la corrida de la historia ${m.storyId} sigue abierta, sin rojos` });
+    } catch (_) { /* la decisión no depende del registro */ }
+    return decidirCarril({ command, cwd, sid, home, arnes });
   }
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
@@ -1932,6 +1945,42 @@ function decidir({ command, cwd, sid, home, arnes }) {
     require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason });
   }
   return null;
+}
+
+/**
+ * ¿La sesión trabaja en una tanda ágil al lado de una corrida vieja? Su camino corto está abierto y firmado; cada comando
+ * que guarda corre en un repo del carril (la firma del carril no cubre otro repo: un pedido de un repo ajeno lo sigue
+ * juzgando la corrida); la corrida no tiene nada que sólo el dueño puede dejar atrás: ni un control en rojo, ni pruebas
+ * sin turno, ni el pase adversarial sin cerrar, ni la decisión de una persona pendiente (lib/run-close.js `estado`); y si
+ * el comando commitea, el perfil no pide el ok de la coordinadora para cada commit (eso vive en el marcador de la
+ * corrida, y el carril no lo mira). Lo que no se lee con certeza, o no se puede ubicar, cuenta como no.
+ * Los pasos sin correr (`sinCorrer`) no la descartan a propósito: son lo que deja abierta a la corrida completa vieja, el
+ * caso mismo de la tanda ágil; lo que sólo el dueño puede dejar atrás es lo de arriba. Con la tanda ágil, el pedido y el
+ * empuje a una rama compartida preguntan en la ventana como en cualquier camino corto (en vez de no salir sin «Preparar»),
+ * con los frenos del carril: revisores, pase y pruebas.
+ */
+function tandaAgil({ m, sid, home, arnes, cs, dudas }) {
+  if (dudas.length || !cs.length || cs.some((c) => c.opaco || !c.dir)) return false;
+  let a = null;
+  try { a = carrilAbierto(sid, home); } catch (_) { return false; }
+  if (!a) return false;
+  let e;
+  try { e = require('./run-close.js').estado(m); } catch (_) { return false; }
+  if (e.rojos.length || (e.sinTurno || []).length || e.paseSinCerrar || e.detenida) return false;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+  let delCarril;
+  try { delCarril = require('./adhoc-base.js').reposDelCarril(a).map(real).filter(Boolean); } catch (_) { return false; }
+  if (!delCarril.length) return false;
+  for (const c of cs) {
+    let r = null;
+    try { r = SO().raizDe(c.dir); } catch (_) { return false; }
+    if (!r || !delCarril.includes(real(r))) return false;
+  }
+  if (cs.some((c) => c.tipo === 'commit')) {
+    const quien = commitLocalDelPerfil({ home, arnes });
+    if (quien && (quien.noSe || quien.valor === COMMIT_POR_LA_COORDINADORA)) return false;
+  }
+  return true;
 }
 
 /**

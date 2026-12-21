@@ -2772,3 +2772,40 @@ test('SaveBrake_SinCarril_MezclaConMain_SaleSinCarril_ElRestoNo (T-1303)', (t) =
   const nueva = brake().decidir({ command: 'git push origin sin-empujar', cwd: d, sid: SID, home: h });
   assert.match((nueva || {}).texto || '', /NO SALE/, 'una rama sin empujar');
 });
+
+// ── la tanda ágil con la corrida completa vieja abierta (T-1871) ────────────────────────────────────────────────────────
+// La historia pasó a ágil con su corrida completa de antes abierta: el freno juzgaba el pedido contra la corrida (sin
+// «Preparar», no sale), y cerrarla pedía la firma del dueño. Con el camino corto firmado en el repo del comando y la
+// corrida sin nada en rojo, lo juzga el carril, como sin corrida. Con un control en rojo, un carril de otro repo, un
+// carril sin firma o el perfil que pide el ok de la coordinadora para commitear, la corrida sigue mandando.
+// 🔴 Mutaciones: juzgar contra la corrida aunque el carril esté firmado; dejar pasar por el carril una corrida con un rojo,
+// un pedido de un repo que el carril no cubre (revisión de Fable) o un commit sin el ok de la coordinadora; tomar un
+// carril sin firma como tanda ágil.
+test('@story-10.35 @ficha-T-1871 SaveBrake_TandaAgilConLaCorridaViejaAbierta_LaJuzgaSuCarrilSalvoConRojo', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  const pedido = 'gh pr create --fill';
+  const decidir = (command = pedido, arnes) => brake().decidir({ command, cwd: d, sid: SID, home: h, arnes });
+  const deLaCorrida = (r) => Boolean(r && r.texto && /clear-session/.test(r.texto));
+  const bases = { [d]: { sha: sh(d, 'rev-parse', 'HEAD') } };
+  carril(h, { bases });
+  const sinCorrida = decidir();
+  abrir(h, corrida(d));
+  const conCorrida = decidir();
+  assert.deepStrictEqual(conCorrida, sinCorrida, 'con la corrida vieja abierta, el pedido no lo juzgó el carril');
+  // con un control en rojo, frena la corrida, y su salida es cerrarla (del dueño)
+  abrir(h, corrida(d, { checks: { tests: 'red' } }));
+  assert.ok(deLaCorrida(decidir()), 'con un rojo pasó por el carril');
+  // el carril firmado de OTRO repo no cubre el pedido de éste
+  abrir(h, corrida(d));
+  const otro = repoConOrigin(t, 'otro');
+  carril(h, { bases: { [otro]: { sha: sh(otro, 'rev-parse', 'HEAD') } } });
+  assert.ok(deLaCorrida(decidir()), 'un carril de otro repo dejó salir el pedido de la corrida');
+  // el carril sin firma no es una tanda ágil
+  carril(h, { bases, firmado: false });
+  assert.ok(deLaCorrida(decidir()), 'un carril sin firma abrió la tanda ágil');
+  // con el perfil que pide el ok de la coordinadora para cada commit, el commit lo sigue mirando la corrida
+  carril(h, { bases });
+  const arnes = arbolCon(t, { approvals: { relay_session: 'coordinadora', local_commit: 'coordinator' } });
+  assert.match((decidir('git commit -m x', arnes) || {}).texto || '', POR_LA_COORDINADORA);
+});
