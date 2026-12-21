@@ -579,8 +579,11 @@ if grep -q "Actualizar el freno pide \`sudo\`" "$GUIA"; then no "T43 · la guía
 # lo que la suite lanza de fondo (la actualización de T29) tiene que haber terminado antes de que la trampa borre la
 # carpeta: si sigue escribiendo mientras se borra, la carpeta de la suite queda a medias en la carpeta temporal y la CI
 # saca al pedido de la cola. El servidor de juguete no cuenta: lo apaga la trampa.
-lista="$(ps -axo pid=,command= 2>/dev/null)"
-if [ -z "$lista" ]; then no "T-1884 · no pude listar los procesos (ps -axo)"
+# en Windows (el bash de Git) `ps` no acepta -o: ahí no se mide, y se dice
+en_windows=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) en_windows=1 ;; esac
+lista=""; [ "$en_windows" = 1 ] || lista="$(ps -axo pid=,command= 2>/dev/null)"
+if [ "$en_windows" = 1 ]; then echo "ℹ️  update-guard: T-1884 · no medido en Windows (ps no lista la línea de comandos)"
+elif [ -z "$lista" ]; then no "T-1884 · no pude listar los procesos (ps -axo)"
 else
   vivos="$(printf '%s\n' "$lista" | grep -F -- "$TMP" | awk -v srv="$SRV_PID" '$1 != srv' | cut -c1-200)"
   if [ -z "$vivos" ]; then ok "T-1884 · al terminar no queda nada del laboratorio corriendo"
