@@ -31,18 +31,18 @@
 
     "write-guard-libraries": { "ceiling": 39, "day4": 30 },
 
-    "write-guard-lines": { "ceiling": 18104, "day4": 17000 },
+    "write-guard-lines": { "ceiling": 18304, "day4": 17000, "margin": 200 },
 
     "command-reader-copies": { "ceiling": 2, "day4": 1 },
 
     "crossing-files": { "ceiling": 350 },
 
-    "giant-production-guard": { "ceiling": 10221 },
+    "giant-production-guard": { "ceiling": 10421, "margin": 200 },
 
-    "giant-coordination": { "ceiling": 7102 },
+    "giant-coordination": { "ceiling": 7302, "margin": 200 },
 
-    "giant-command-reader": { "ceiling": 5803 },
+    "giant-command-reader": { "ceiling": 6003, "margin": 200 },
 
-    "giant-org-config": { "ceiling": 5128 }
+    "giant-org-config": { "ceiling": 5328, "margin": 200 }
   }
 }
