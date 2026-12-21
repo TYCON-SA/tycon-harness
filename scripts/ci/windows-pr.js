@@ -139,17 +139,20 @@ const NOT_ON_WINDOWS = Object.freeze({
 });
 const MODES = Object.freeze(['warn', 'block']);
 // Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
-// de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Pasan a frenar cuando lleguen a 0: esta
-// lista queda vacía en el pedido que arregla la última. Mientras tanto avisa lo anotado; una roja sin anotar frena (`newBlocks`)
+// de los frenos en Windows salieron con 36 rojas, todas anotadas con su ficha. Mientras tanto avisa lo anotado; una roja
+// sin anotar frena (`newBlocks`). La lista es fija (historia 10.25, criterio 30): un escenario sale de ella en un pedido,
+// cuando en las corridas de la cola no tiene ninguna roja, ni anotada ni cortada por su tope, y desde ahí frena: un rojo
+// ahí pone rojo el pedido, y también una anotación que ya no falla. El código no lo saca solo. Medido en las 8 corridas
+// de la cola del 21/12: las cuatro partes tienen rojas anotadas o cortadas por su tope en alguna de ellas, y siguen acá
 const WARN_UNTIL_GREEN = BRAKE_SCENARIOS;
-/** El modo que vale para un escenario: el del ci.yml, salvo los de WARN_UNTIL_GREEN, que avisan. */
-const modeFor = (scenario, mode) => (WARN_UNTIL_GREEN.includes(scenario) ? 'warn' : mode);
+/** El modo que vale para un escenario: el del ci.yml, salvo los de la lista (`WARN_UNTIL_GREEN`), que avisan. */
+const modeFor = (scenario, mode, warnList = WARN_UNTIL_GREEN) => (warnList.includes(scenario) ? 'warn' : mode);
 /**
- * ¿Una falla sin anotar frena aunque el escenario avise? En los de WARN_UNTIL_GREEN, sí, cuando el ci.yml pide `block`:
- * lo que avisa es lo anotado en windows-pr-known/ con su ficha. Una suite roja que nadie anotó es un rojo nuevo: con sólo
- * un aviso el trabajo salía verde y el rojo entraba a main sin que nadie lo viera.
+ * ¿Una falla sin anotar frena aunque el escenario avise? En los de la lista, sí, cuando el ci.yml pide `block`: lo que
+ * avisa es lo anotado en windows-pr-known/ con su ficha. Una suite roja que nadie anotó es un rojo nuevo: con sólo un
+ * aviso el trabajo salía verde y el rojo entraba a main sin que nadie lo viera.
  */
-const newBlocks = (scenario, mode) => mode === 'block' && WARN_UNTIL_GREEN.includes(scenario);
+const newBlocks = (scenario, mode, warnList = WARN_UNTIL_GREEN) => mode === 'block' && warnList.includes(scenario);
 // La que frena es la suite que corrió y falló. La que se cortó en su tope sigue avisando: con la máquina lenta le pasa a
 // una sana (las verdes más lentas de los frenos tardan hasta 494 s de los 600 de BRAKE_SUITE_CAP_S)
 const CUT_BY_CAP = /^\S+ \(se agotó el tope de \d+s/;
