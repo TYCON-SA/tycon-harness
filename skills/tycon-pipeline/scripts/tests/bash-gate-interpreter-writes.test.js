@@ -158,3 +158,11 @@ test('T-1894 Interprete_ConCaminoCortoYLaRutaEnLaLista_Pasa — @ficha-T-1894', 
   // con un camino corto declarado sin su firma, frena igual
   assert.match(consola(tcg, clon, ficha, { carril: lista, sinFirma: true }).block || '', GRAVE);
 });
+
+test('T-1894 RutasCitadas_RutaDeWindows_LaGuardaTalCual — @ficha-T-1894', () => {
+  // en Windows la barra invertida de una ruta citada es separador: quitarla como escape la vuelve irreconocible
+  const { rutasCitadas } = require(path.join(__dirname, '..', 'lib', 'bash-gate-interpreter-writes.js'));
+  const ruta = 'C:\\Users\\r\\clon\\scripts\\hooks\\prod-access-guard.js';
+  assert.ok(rutasCitadas(`open(os.environ.get('X', '${ruta}'), 'w')`).includes(ruta));
+  assert.ok(rutasCitadas(`open('dir/a\\'b.txt', 'w')`).includes("dir/a'b.txt"));
+});

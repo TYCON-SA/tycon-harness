@@ -154,8 +154,8 @@ function motivoDeDuda(c, { destinosArmados }) {
 function rutasCitadas(codigo) {
   const out = new Set();
   for (const m of String(codigo || '').matchAll(CITADO)) {
-    const t = m[2].replace(/\\(.)/g, '$1');
-    if (/[\\/]|^[~.]|\.\w{1,8}$/.test(t)) out.add(t);
+    // sin escapes y tal cual: en una ruta de Windows (`'C:\Users\…'`) la barra invertida es separador, no escape
+    for (const t of new Set([m[2].replace(/\\(.)/g, '$1'), m[2]])) if (/[\\/]|^[~.]|\.\w{1,8}$/.test(t)) out.add(t);
     if (out.size >= 2000) break;
   }
   return [...out];
