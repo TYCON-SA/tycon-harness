@@ -41,7 +41,7 @@ test('T1 PinnedNode_LaVersionSaleDeLaListaDelInstalador', () => {
 
 test('T2 PinnedNode_ConLaVersionFija_SigueConElQueCorre', () => {
   const c = PN.choose({ env: { TYCON_HOME: '/no/existe' }, execPath: '/ci/bin/node', version: PIN, exists: () => true, probe: () => OTRA });
-  assert.deepStrictEqual(c, { bin: '/ci/bin/node', exact: true, pinned: PIN, line: null });
+  assert.deepStrictEqual(c, { bin: '/ci/bin/node', switched: false, exact: true, pinned: PIN, line: null });
 });
 
 test('T3 PinnedNode_ConOtraVersion_EligeElNodeDelArnesQueDiceLaFija', (t) => {
@@ -52,6 +52,7 @@ test('T3 PinnedNode_ConOtraVersion_EligeElNodeDelArnesQueDiceLaFija', (t) => {
   // la carpeta de la versión fija, aunque `current` apunte a otra
   const c = PN.choose({ env, execPath: '/opt/homebrew/bin/node', version: OTRA, exists: (p) => p === k.versioned, probe: () => PIN });
   assert.strictEqual(c.bin, k.versioned);
+  assert.strictEqual(c.switched, true);
   assert.strictEqual(c.exact, true);
   assert.match(c.line, new RegExp(`Node fijo del arnés \\(${PIN}\\).*${OTRA}`));
   // o `current`, si es la que dice la fija
@@ -82,7 +83,7 @@ test('T5 PinnedNode_SinNodeDelArnes_SigueConElQueCorreYLoDice', (t) => {
 
 test('T6 PinnedNode_ElPisoDelInstalador_NoEligeNada', () => {
   const c = PN.choose({ env: { TYCON_PUBLIC_CI_PART: 'installer-floor' }, execPath: '/v22/bin/node', version: 'v22.0.0', exists: () => true, probe: () => PIN });
-  assert.deepStrictEqual(c, { bin: '/v22/bin/node', exact: false, pinned: null, line: null });
+  assert.deepStrictEqual(c, { bin: '/v22/bin/node', switched: false, exact: false, pinned: null, line: null });
 });
 
 test('T7 PinnedNode_ListaIlegible_NoEsCualquierVersion', (t) => {

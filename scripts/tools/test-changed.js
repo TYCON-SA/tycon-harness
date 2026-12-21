@@ -899,7 +899,7 @@ function sameNodeFirst(env, execPath) {
 function harnessNodeChoice({ env, execPath, version, realpath, exists, probe, root }) {
   const c = require('../lib/pinned-node.js').choose({ env: env || process.env, execPath: execPath || process.execPath, version: version || process.version, exists, probe, root });
   const real = realpath || ((p) => fs.realpathSync.native(p));
-  let same = true;
+  let same;
   try { same = real(c.bin) === real(execPath || process.execPath); } catch (_) { same = true; }
   if (!same) return { relaunch: c.bin, line: c.line };
   return c.line ? { relaunch: null, line: c.line } : null;

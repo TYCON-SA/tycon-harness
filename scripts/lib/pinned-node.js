@@ -73,8 +73,9 @@ function probeVersion(bin) {
 }
 
 /**
- * Con qué Node correr las pruebas. → `{ bin, exact, pinned, line }`
- *   bin     el binario elegido (el que corre si no hay otro mejor)
+ * Con qué Node correr las pruebas. → `{ bin, switched, exact, pinned, line }`
+ *   bin       el binario elegido (el que corre si no hay otro mejor)
+ *   switched  es otro que el que corre: el Node propio del arnés
  *   exact   es la versión fija
  *   pinned  la versión fija, o null si la lista no se leyó
  *   line    lo que se dice en una línea, o null
@@ -87,27 +88,23 @@ function choose(o) {
   var version = o.version || process.version;
   var exists = o.exists || fs.existsSync;
   var probe = o.probe || probeVersion;
-  if (String(env.TYCON_PUBLIC_CI_PART || '') === 'installer-floor') return { bin: execPath, exact: false, pinned: null, line: null };
+  if (String(env.TYCON_PUBLIC_CI_PART || '') === 'installer-floor') return { bin: execPath, switched: false, exact: false, pinned: null, line: null };
   var pin = readPin(o.root);
-  if (!pin.ok) return { bin: execPath, exact: false, pinned: null, line: 'pinned-node: ' + pin.reason + ': sigo con Node ' + version };
-  if (version === pin.version) return { bin: execPath, exact: true, pinned: pin.version, line: null };
+  if (!pin.ok) return { bin: execPath, switched: false, exact: false, pinned: null, line: 'pinned-node: ' + pin.reason + ': sigo con Node ' + version };
+  if (version === pin.version) return { bin: execPath, switched: false, exact: true, pinned: pin.version, line: null };
   var c = candidates(env, platform, pin.version);
   var list = [c.versioned, c.current];
   for (var i = 0; i < list.length; i++) {
     if (exists(list[i]) && probe(list[i]) === pin.version) {
-      return { bin: list[i], exact: true, pinned: pin.version, line: 'pinned-node: corro con el Node fijo del arnés (' + pin.version + '), no con el del PATH (' + version + ')' };
+      return { bin: list[i], switched: true, exact: true, pinned: pin.version, line: 'pinned-node: corro con el Node fijo del arnés (' + pin.version + '), no con el del PATH (' + version + ')' };
     }
   }
   var repair = floor.repairCommand(env, platform);
   var own = exists(c.current) ? probe(c.current) : null;
   if (own) {
-    return { bin: c.current, exact: false, pinned: pin.version, line: 'pinned-node: el arnés fija Node ' + pin.version + ' y el suyo en esta máquina dice ' + own + ': corro con ése, el de los ganchos; lo pone al día `' + repair + '`' };
+    return { bin: c.current, switched: true, exact: false, pinned: pin.version, line: 'pinned-node: el arnés fija Node ' + pin.version + ' y el suyo en esta máquina dice ' + own + ': corro con ése, el de los ganchos; lo pone al día `' + repair + '`' };
   }
-  return { bin: execPath, exact: false, pinned: pin.version, line: 'pinned-node: el arnés fija Node ' + pin.version + ' y en esta máquina no está: sigo con ' + version + '; lo baja `' + repair + '`' };
-}
-
-function sameFile(a, b) {
-  try { return fs.realpathSync.native(a) === fs.realpathSync.native(b); } catch (_) { return path.resolve(a) === path.resolve(b); }
+  return { bin: execPath, switched: false, exact: false, pinned: pin.version, line: 'pinned-node: el arnés fija Node ' + pin.version + ' y en esta máquina no está: sigo con ' + version + '; lo baja `' + repair + '`' };
 }
 
 function main(argv, env) {
@@ -126,7 +123,7 @@ function main(argv, env) {
     if (process.platform === 'win32') return 0;
     var c = choose({ root: root, env: env });
     if (c.line) process.stderr.write(c.line + '\n');
-    if (!sameFile(c.bin, process.execPath)) process.stdout.write(path.dirname(c.bin) + '\n');
+    if (c.switched) process.stdout.write(path.dirname(c.bin) + '\n');
     return 0;
   }
   process.stderr.write('uso: node scripts/lib/pinned-node.js version|dir [--root <árbol>]\n');
