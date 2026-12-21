@@ -1131,6 +1131,25 @@ function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, s
 }
 
 /**
+ * ¿El pedido es el camino corto que ya está abierto, tal cual? Sólo sobre uno firmado (por una persona o por la
+ * coordinadora) con la firma vigente, con la misma lista (en cualquier orden), el mismo motivo y, si los nombra, el mismo
+ * cupo y la misma respuesta sobre los datos; sin maqueta ni rojo de CI. Repetirlo no pide otra firma: no cambia nada, y
+ * pedirla anotaba otro renglón en la lista de la coordinadora, que lo firmaba de nuevo (T-1799). Lo preguntan el guion
+ * (que dice «ya está abierto» y no escribe) y el freno de firmas (owner-window.js `adhocYaAbierto`).
+ */
+function pedidoYaAbierto({ actual, nueva, reason, maxFiles, datos, maqueta, ciRojo, firmaVigente }) {
+  if (firmaVigente !== true || !actual || actual.ciRojo || (ciRojo !== undefined && ciRojo !== null && ciRojo !== false)) return false;
+  if (!VIAS_FIRMADAS.has(actual.via) || maqueta) return false;
+  if (!Array.isArray(actual.allowedFiles) || !Array.isArray(nueva) || !nueva.length) return false;
+  const abierta = new Set(actual.allowedFiles.map(unidadEnMayuscula));
+  const pedida = new Set(nueva.map(unidadEnMayuscula));
+  if (abierta.size !== pedida.size || [...pedida].some((f) => !abierta.has(f))) return false;
+  if (String(reason || '').trim() !== actual.reason) return false;
+  if (maxFiles !== undefined && maxFiles !== actual.maxFiles) return false;
+  return datos === undefined || datos === actual.datos;
+}
+
+/**
  * La hora de la firma de la declaración y sus ampliaciones. Ampliada sin firma conserva la de la lista firmada (el portón
  * busca su renglón en el registro con esa hora) y anota lo que sumó; con una firma nueva, la hora es la de ahora.
  */
@@ -1154,7 +1173,7 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 }
 
 module.exports = {
-  ampliacionSinFirma, camposDeLaFirma, carpetaQueSigue,
+  ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
