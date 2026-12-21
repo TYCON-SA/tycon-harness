@@ -567,7 +567,7 @@
       "status": 2,
       "signal": null,
       "stdout": "",
-      "stderr": "marker.js adhoc: uso — adhoc set '{\"reason\":\"…\",\"maxFiles\":N,\"mockup\":\"<ruta>\",\"mockupApproved\":\"<quién y por qué vía>\"}' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed \"…\" --recommends pasar|historia|descartar --why \"…\" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>]\n",
+      "stderr": "marker.js adhoc: uso — adhoc set '{\"reason\":\"…\",\"maxFiles\":N,\"mockup\":\"<ruta>\",\"mockupApproved\":\"<quién y por qué vía>\"}' [--for-session <id>] [--terminal] | adhoc capture <imagen> | adhoc allow-data-change --changed \"…\" --recommends pasar|historia|descartar --why \"…\" | adhoc allow-foreign-save | adhoc until HH:MM | adhoc get | adhoc clear [--repo <copia>] | adhoc clear-orphan <sessionId>[~<copia>] [--only]\n",
       "archivos": {}
     },
     "doing": {

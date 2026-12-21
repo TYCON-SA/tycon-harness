@@ -188,11 +188,9 @@ function borrarCarril(stateDir, numero) {
   return true;
 }
 
-// En Windows, `/d/x` (la forma de Git Bash) es `D:\x`, como en work-id.js
+// En Windows, `/d/x` (la forma de Git Bash) es `D:\x`: la lee el lector común de las formas de una ruta
 function rutaDeWindows(p) {
-  if (process.platform !== 'win32') return String(p);
-  const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(p));
-  return m ? `${m[1].toUpperCase()}:${(m[2] || '\\').replace(/\//g, '\\')}` : String(p);
+  return require('./path-shape.js').nativePath(String(p));
 }
 
 /** Una ruta real y su forma para comparar, la misma con que work-id.js compara rutas. */
