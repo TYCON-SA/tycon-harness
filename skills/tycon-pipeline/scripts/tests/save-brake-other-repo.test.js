@@ -265,6 +265,147 @@ test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, con la maqueta en la
   assert.ok(!enBases(leerCarril(e.state, 's17c'), e.privada));
 });
 
+// 🔴 Falla con: con dos carriles, un comando que guardaba en uno y en un repo de ninguno lo decidía sólo el carril
+// tocado: lo que el otro carril frenaba en ese repo salía pegado al commit del primero (revisión de la B4)
+test('GuardadoMixto_CarrilYRepoDeNinguno_DecideElMasEstricto @story-10.34', (t) => {
+  const { raiz, home } = casa(t);
+  const repoA = repo(raiz, 'copia-a');
+  const repoB = repo(raiz, 'copia-b');
+  const repoX = repo(raiz, 'ajeno');
+  // el archivo de X es de antes de los carriles: sólo lo frena el carril que lo anotó (B)
+  const enX = escribir(repoX, 'docs/escrito-por-b.md');
+  git(repoX, 'add', 'docs/escrito-por-b.md');
+  esperar(2600);
+  // los archivos de los carriles no son código: el commit de A solo guarda sin pedir pruebas
+  const a = escribir(repoA, 'docs/a.md');
+  const state = conCarril(home, 's1034mx', repoA, a, { cwd: repoA });
+  const b = escribir(repoB, 'docs/b.md');
+  const ts = new Date().toISOString();
+  const archivoB = path.join(state, 'adhoc', 'trabajos', 's1034mx', 'bbbbbbbbbbbb.json');
+  fs.mkdirSync(path.dirname(archivoB), { recursive: true });
+  fs.writeFileSync(archivoB, JSON.stringify({ reason: 'arreglo del combo en la copia B', maxFiles: 5, files: [b], allowedFiles: [b], rutas: [enX], cwd: repoB,
+    declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio', bases: { [repoB]: { sha: git(repoB, 'rev-parse', 'HEAD') } } }));
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: 's1034mx' })}\n`);
+  assert.equal(io.carrilesQueLleva(state, 's1034mx').carriles.length, 2);
+  git(repoA, 'add', 'docs/a.md');
+  const decidir = (command) => saveBrake.decidir({ command, cwd: repoA, sid: 's1034mx', home });
+  const soloA = decidir(['git', '-C', repoA, 'commit', '-m', 'a'].join(' '));
+  assert.ok(!soloA || !soloA.texto, `el commit de A solo guarda: ${JSON.stringify(soloA)}`);
+  const soloX = decidir(['git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  assert.ok(soloX && soloX.texto && soloX.texto.includes(enX), `el commit de X solo lo frena B: ${JSON.stringify(soloX)}`);
+  const mixto = decidir(['git', '-C', repoA, 'commit', '-m', 'a', '&&', 'git', '-C', repoX, 'commit', '-m', 'x'].join(' '));
+  assert.ok(mixto && mixto.texto && mixto.texto.includes(enX), `pegado al commit de A, frena igual: ${JSON.stringify(mixto)}`);
+});
+
+/**
+ * Una sesión con dos carriles firmados (el primero en `productoA`, el otro en `productoB`), cada uno esperando sus
+ * revisores por una migración de riesgo alto, y un commit preparado en un tercer repo, de ninguno. `soloA`: sin el de B.
+ */
+function dosCarrilesYUnAjeno(t, sid, { soloA = false } = {}) {
+  const c = casaDePrueba('save-brake-other-repo');
+  t.after(c.limpiar);
+  const raiz = fs.realpathSync(c.repos);
+  const { home } = c;
+  // el freno lee los ganchos y la configuración de git de la máquina para ofrecer el click: los de la casa de prueba
+  const antes = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = c.gitconfig;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  t.after(() => { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const state = path.join(home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
+  const ts = new Date().toISOString();
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts, name: 'adhoc-lane-signed', status: 'ok', destino: sid })}\n`);
+  const carrilEn = (prod, numero) => {
+    const mig = escribir(prod, 'db/migrations/001.sql', 'select 1;\n');
+    io.writeAdhoc(state, numero, { reason: `arreglo en ${path.basename(prod)}`, maxFiles: 5, files: [], declaredAt: ts, lastTouch: ts, firmadaEn: ts, cwd: prod,
+      rutas: [mig], bases: { [prod]: adhocBase.traerBase(prod) }, riesgoAlto: { regla: 'porton-instalador-migracion', archivo: mig, motivo: 'de prueba', ts } });
+  };
+  const prodA = repo(raiz, 'productoA');
+  const prodB = repo(raiz, 'productoB');
+  carrilEn(prodA, sid);
+  const numB = io.carrilDeLaCopia(state, sid, prodB).numero;
+  if (!soloA) carrilEn(prodB, numB);
+  const ajeno = repo(raiz, 'ajeno');
+  escribir(ajeno, 'docs/constancia.md', 'ok\n');
+  git(ajeno, 'add', '.');
+  const decidir = () => saveBrake.decidir({ command: 'git commit -m constancia', cwd: ajeno, sid, home });
+  // el click, como lo anota `adhoc allow-foreign-save`: el permiso con la huella del pedido del carril
+  const darClick = (numero) => {
+    const p = io.carrilVigente(state, numero).guardadoAjeno;
+    fs.writeFileSync(fa.permisoPath(state, numero), JSON.stringify({ huella: p.huella, comando: p.comando, cwd: p.cwd, repo: p.repo, via: 'click', by: sid, at: new Date().toISOString() }));
+  };
+  const hayPermiso = (numero) => fs.existsSync(fa.permisoPath(state, numero));
+  const pedido = (numero) => io.carrilVigente(state, numero).guardadoAjeno;
+  return { state, prodA, prodB, numB, ajeno, decidir, darClick, hayPermiso, pedido };
+}
+const fa = require(path.join(SCRIPTS, 'lib', 'adhoc-foreign-save.js'));
+
+// 🔴 Falla con: con dos carriles y un guardado de ninguno, cada carril se decidía con sus efectos: el click de uno se
+// gastaba aunque frenara el otro, y los dos anotaban su pedido. Siguiendo el freno (un click, repetir) nunca pasaba
+// (pase de la B4)
+test('DosCarriles_GuardadoAjeno_ElClickNoSeGastaSiFrenaElOtro @story-10.34', (t) => {
+  const e = dosCarrilesYUnAjeno(t, 's1034gaj');
+  const primero = e.decidir();
+  assert.ok(primero && primero.texto && /allow-foreign-save/.test(primero.texto), JSON.stringify(primero));
+  assert.ok(e.pedido('s1034gaj'), 'el pedido queda en el carril que frena (A)');
+  assert.ok(!e.pedido(e.numB), 'el otro carril no anota su pedido');
+  e.darClick('s1034gaj');
+  const segundo = e.decidir();
+  assert.ok(segundo && segundo.texto && /allow-foreign-save/.test(segundo.texto), `frena por el de B: ${JSON.stringify(segundo)}`);
+  assert.ok(e.hayPermiso('s1034gaj'), 'el click de A no se gasta: la decisión frenó');
+  assert.ok(e.pedido(e.numB), 'ahora el pedido queda en B');
+  e.darClick(e.numB);
+  const tercero = e.decidir();
+  assert.ok(!tercero || !tercero.texto, `con los dos clicks pasa: ${JSON.stringify(tercero)}`);
+  assert.ok(!e.hayPermiso('s1034gaj') && !e.hayPermiso(e.numB), 'al pasar se gastan los dos');
+});
+
+// 🔴 Falla con: con dos carriles, el freno del guardado ajeno decía `adhoc allow-foreign-save` sin `--repo`: corrido desde
+// el repo del guardado (de ninguno), el comando y el cuadro de la firma no encontraban el carril del pedido (pase de la B4)
+test('DosCarriles_GuardadoAjeno_ElPedidoDiceLaCopiaDeSuCarril @story-10.34', (t) => {
+  const e = dosCarrilesYUnAjeno(t, 's1034gar');
+  const g = e.decidir();
+  assert.ok(g && g.texto, JSON.stringify(g));
+  const m = /allow-foreign-save --repo '([^']+)'/.exec(g.texto);
+  assert.ok(m, `el pedido trae --repo: ${g.texto}`);
+  const el = io.carrilDeLaSesion(e.state, 's1034gar', { cwd: m[1] });
+  assert.ok(el && el.carril && el.carril.guardadoAjeno, `con esa copia se encuentra el carril del pedido: ${m[1]}`);
+});
+
+test('UnCarril_GuardadoAjeno_ElPedidoSigueSinRepo @story-10.34', (t) => {
+  const uno = dosCarrilesYUnAjeno(t, 's1034gas', { soloA: true });
+  const g = uno.decidir();
+  assert.ok(g && g.texto && /allow-foreign-save/.test(g.texto), JSON.stringify(g));
+  assert.doesNotMatch(g.texto, /allow-foreign-save --repo/, 'con un solo carril, como siempre');
+});
+
+// 🔴 Falla con: con dos carriles, el freno de datos quedaba en el carril del commit pero su mensaje pedía
+// `adhoc allow-data-change` sin --repo: desde la carpeta de la sesión no encontraba el freno (pase de la B4)
+test('DosCarriles_FrenoDeDatos_ElPedidoNombraLaCopiaDelCarril @story-10.34', (t) => {
+  const { raiz, home } = casa(t);
+  const repoA = repo(raiz, 'copia-a');
+  const repoB = repo(raiz, 'copia-b');
+  const a = escribir(repoA, 'docs/a.md');
+  const state = conCarril(home, 's1034fd', repoA, a, { cwd: repoA });
+  const b = escribir(repoB, 'src/b.js');
+  const ts = new Date().toISOString();
+  const numeroB = io.carrilDeLaCopia(state, 's1034fd', repoB).numero;
+  const carrilB = { reason: 'arreglo del combo en la copia B', maxFiles: 5, files: [b], allowedFiles: [b], cwd: repoB, declaredAt: ts, lastTouch: ts, firmadaEn: ts, datos: 'sin-cambio' };
+  io.writeAdhoc(state, numeroB, carrilB);
+  // una señal fuerte, como la deja la búsqueda de señales de datos
+  const medir = () => ({ hallazgos: [{ id: 'filtro-de-dueno', strength: 'strong', repo: repoB, file: 'src/b.js', line: 1, says: 'cambia un filtro de dueño', texto: 'where owner' }], avisos: [], fallas: [] });
+  const r = saveBrake.frenoDeDatos(carrilB, 's1034fd', home, [repoB], { medir, numero: numeroB });
+  assert.ok(r && r.texto, JSON.stringify(r));
+  const m = /allow-data-change --repo '([^']+)'/.exec(r.texto);
+  assert.ok(m, `el pedido trae --repo: ${r.texto}`);
+  const el = io.carrilDeLaSesion(state, 's1034fd', { cwd: m[1] });
+  assert.ok(el && el.carril && el.carril.frenoDatos, `con esa copia se encuentra el carril del freno: ${m[1]}`);
+  // con un solo carril, como siempre
+  io.borrarCarril(state, 's1034fd');
+  const uno = saveBrake.frenoDeDatos(carrilB, 's1034fd', home, [repoB], { medir, numero: numeroB });
+  assert.doesNotMatch(uno.texto, /allow-data-change --repo/);
+});
+
 test('T17 GuardarEnLaPublica_NoCuentaBorradoresDeLaPrivada, lo sin seguir que sube cualquier add @story-10.34 @ac-15', (t) => {
   const e = dosCopias(t, 's17d');
   // un guion escribe en la privada con el carril abierto: nuevo, sin seguir y fuera de la lista

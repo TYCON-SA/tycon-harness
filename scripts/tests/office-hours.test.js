@@ -255,7 +255,10 @@ test('T294 FirstCorrection_ReplacesThePromise: sólo la primera, en los 10 minut
 
 test('T51 AdhocSet_KeepsDeclaredHour: agrandar el carril no borra la hora declarada', () => {
   const src = require(path.join(path.dirname(MARKER), 'tests', 'lib', 'marker-source.js'))(path.dirname(MARKER));
-  const set = src.slice(src.indexOf('const existing = io.readAdhoc(STATE_DIR, destino);'), src.indexOf('io.writeAdhoc(STATE_DIR, destino, obj);'));
+  const desde = src.indexOf('const existing = io.carrilVigente(STATE_DIR, CARRIL);');
+  const hasta = src.indexOf('io.writeAdhoc(STATE_DIR, CARRIL, obj);', desde);
+  assert.ok(desde >= 0 && hasta > desde, 'adhoc set: no encontré dónde lee el carril que ya existía y dónde lo escribe');
+  const set = src.slice(desde, hasta);
   assert.match(set, /existing[^\n]*\.until/, 'adhoc set copia la hora del carril que ya existía');
 });
 

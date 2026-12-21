@@ -92,4 +92,23 @@ function gitCoreLast(base, { platform = process.platform } = {}) {
   return env;
 }
 
-module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast };
+// Un archivo de injertos que no existe: con él, git no lee `.git/info/grafts`. Uno por proceso, en una carpeta que no se
+// crea.
+const SIN_INJERTOS = require('path').join(require('os').tmpdir(),
+  `tycon-sin-injertos-${require('crypto').randomBytes(8).toString('hex')}`, 'grafts');
+
+/**
+ * Copia de `base` (por defecto, el entorno propio) con los extras, en la que git lee los objetos de verdad: sin los
+ * reemplazos de `git replace` (refs/replace) ni los injertos de `.git/info/grafts`. Con cualquiera de los dos, git muestra
+ * otro commit en lugar del de verdad (otro árbol u otros padres), y un freno que mide lo que sale con esa lectura no ve un
+ * archivo que el empuje sí manda: el empuje manda los objetos de verdad (T-1775). Ningún extra los vuelve a prender.
+ */
+function objetosDeVerdad(base, ...extras) {
+  const env = Object.assign({}, base || process.env, ...extras.filter(Boolean));
+  delete env.GIT_REPLACE_REF_BASE;
+  env.GIT_NO_REPLACE_OBJECTS = '1';
+  env.GIT_GRAFT_FILE = SIN_INJERTOS;
+  return env;
+}
+
+module.exports = { sinGitDelPadre, DEL_PADRE, idiomaFijo, IDIOMA_DE_GIT, conConfigDeGit, gitCoreLast, objetosDeVerdad };

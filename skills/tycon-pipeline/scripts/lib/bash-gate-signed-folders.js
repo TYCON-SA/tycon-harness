@@ -461,7 +461,13 @@ const SOLO_EL_DESTINO = new Set(['copyFile', 'cp', 'symlink', 'link']);
 // lo que puede haber entre el principio de un valor y la ruta: otra opción antes (`x || `, `x ?? `, `x ? y : `) y llamadas
 // que devuelven una ruta. `JSON.parse(fs.readFileSync(LISTA))` o `path.basename(LISTA)` no dan la de LISTA
 const OTRA_ANTES = '(?:[^;\\n{]{0,200}(?:\\|\\||\\?\\?|[?:])\\s{0,80})?';
-const DA_RUTA = '(?:(?:[\\w$]{1,20}\\.){0,2}(?:join|resolve|normalize|dirname|realpathSync(?:\\.native)?|fileURLToPath|String)\\(\\s{0,80}){0,8}';
+const DA_RUTA = '(?:(?:[\\w$]{1,20}\\.){0,2}(?:join|resolve|normalize|dirname|realpathSync(?:\\.native)?|fileURLToPath|String|Path|PurePath|abspath|realpath)\\(\\s{0,80}){0,8}';
+// lo que sube de carpeta pegado a una ruta de Python: `Path(__file__).resolve().parent.parents[1]` (T-1724)
+const SUBE_DE_CARPETA = /(?:\s{0,80}\))*((?:\s{0,8}\.\s{0,8}(?:parent\b|parents\[\s{0,8}\d+\s{0,8}\]|resolve\(\s{0,8}\)|absolute\(\s{0,8}\)))+)/y;
+// un pedazo que es una ruta cortada para volver a unirla: `, ...'../setup/x.json'.split('/')` (T-1714)
+const CORTADA = /\s{0,80},\s{0,80}\.\.\.\s{0,8}(?:'([^'\n]{0,400})'|"([^"\n]{0,400})")\s{0,8}\.\s{0,8}split\(\s{0,8}(?:'\/'|"\/"|path\.sep)\s{0,8}\)/y;
+// lo que un guion le hace a una ruta guardada que la escribe: `p.write_text(…)`, `p.open('w')`, `(raiz / 'x').touch()`
+const LA_ESCRIBE_ELLA = /^[\s)]{0,80}\.\s{0,8}(?:write_text|write_bytes|touch|unlink|rmdir|rename|replace|symlink_to|hardlink_to|open\(\s{0,8}(?:mode\s{0,8}=\s{0,8})?['"][^'"]{0,8}[wax+])/;
 const ABIERTAS = new RegExp(`${DA_RUTA}$`);
 const ES_EL_VALOR = new RegExp(`^\\s{0,80}${OTRA_ANTES}(?:\`\\$\\{\\s{0,8})?${DA_RUTA}$`);
 const GUARDA = new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)\\s{0,8}=(?![=>])\\s{0,80}${OTRA_ANTES}(?:\`\\$\\{\\s{0,8})?${DA_RUTA}$`);
@@ -498,18 +504,26 @@ function escribeAhi(previo, despues) {
  * (`path.join(__dirname, nombre)`) cuenta lo que hay de ahí para abajo y el guion nombra (`bajar`). Sólo lo que llega a una
  * llamada que escribe: un guion grande del repo nombra controles en sus carteles, los carga, los lee y los corre, y correrlo
  * desde afuera no los escribe. Pasado el tope de trabajo cuenta la raíz de su repo: lo que no se terminó de mirar no pasa
- * callado. No se ven una carpeta entera, una ruta que pasa por una función propia ni el `__file__` de Python (en un guion
- * chico tampoco se sigue).
+ * callado. En un guion de Python, también desde `__file__` con `.parent` y `os.path.dirname`, unida con `/` y escrita
+ * llamándola (`p.write_text(…)`, T-1724); una ruta cortada y vuelta a unir (`...'a/b'.split('/')`) es la ruta entera, y
+ * un pedazo unido que no se lee cuenta lo que hay debajo (T-1714). No se ven una carpeta entera ni una ruta que pasa por
+ * una función propia.
  */
 function rutasDesdeSuCarpeta(t, archivo, bajar) {
   const suya = path.dirname(archivo);
-  const desde = new Map([['__dirname', suya], ['import.meta.dirname', suya], ['__filename', archivo], ['import.meta.filename', archivo], ['import.meta.url', archivo]]);
+  const desde = new Map([['__dirname', suya], ['import.meta.dirname', suya], ['__filename', archivo], ['import.meta.filename', archivo], ['import.meta.url', archivo], ['__file__', archivo]]);
+  // en Python la ruta se arma también con `/` (`raiz / 'setup' / 'x.json'`) y se escribe llamándola (`p.write_text(…)`).
+  // Sólo en un guion de Python: en JavaScript, `p.replace(…)` es un texto y `a / b` una cuenta
+  const python = /\.pyw?$/i.test(String(archivo));
+  const sigueUnido = python ? /^[\s)]{0,80}(?:\+|\/(?![/*=]))/ : /^[\s)]{0,80}\+/;
   const out = new Set();
   // lo que el disco contestó de cada ruta, por si el guion la escribe miles de veces
   const carpetas = new Map();
   const carpeta = (p) => { if (!carpetas.has(p)) carpetas.set(p, esCarpeta(p)); return carpetas.get(p); };
   const bajadas = new Set();
-  const unidos = /(?:(?:\s{0,80},|[\s)]{0,80}\+)\s{0,80}(?:'[^'\n]{0,400}'|"[^"\n]{0,400}"|`[^`\n]{0,400}`|[A-Za-z_$][\w$.]{0,80})){1,40}/y;
+  const unidos = python
+    ? /(?:(?:\s{0,80},|[\s)]{0,80}\+|[\s)]{0,80}\/(?![/*=]))\s{0,80}(?:'[^'\n]{0,400}'|"[^"\n]{0,400}"|`[^`\n]{0,400}`|[A-Za-z_$][\w$.]{0,80})){1,40}/y
+    : /(?:(?:\s{0,80},|[\s)]{0,80}\+)\s{0,80}(?:'[^'\n]{0,400}'|"[^"\n]{0,400}"|`[^`\n]{0,400}`|[A-Za-z_$][\w$.]{0,80})){1,40}/y;
   const pegados = /[\s)]{0,40}\}((?:\/[\w.@+-]{1,200}){1,40})/y;
   const cierre = /\s{0,80}\)/y;
   let trabajo = 0;
@@ -533,15 +547,36 @@ function rutasDesdeSuCarpeta(t, archivo, bajar) {
         if (!cierre.test(t)) break;
         hasta = cierre.lastIndex;
       }
-      if (union || /^[\s)]{0,80}\+/.test(t.slice(hasta, hasta + 100))) {
-        unidos.lastIndex = hasta;
-        const pedazos = unidos.exec(t);
-        if (pedazos) hasta = unidos.lastIndex;
-        for (const c of (pedazos?.[0] || '').matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`\n]*)`|[A-Za-z_$][\w$.]*/g)) {
-          const escrito = c[1] ?? c[2] ?? c[3];
-          if (escrito === undefined || escrito.includes('${')) { sinEscribir = true; break; }
-          lugar = path.join(lugar, escrito);
+      // `Path(__file__).resolve().parent.parent`: cada `.parent` sube una carpeta, `.parents[N]`, N + 1
+      if (!union) {
+        SUBE_DE_CARPETA.lastIndex = hasta;
+        const sube = SUBE_DE_CARPETA.exec(t);
+        if (sube) {
+          for (const p of sube[1].matchAll(/parent\b|parents\[\s{0,8}(\d+)/g)) for (let k = 0; k <= Number(p[1] || 0); k++) lugar = path.dirname(lugar);
+          hasta = SUBE_DE_CARPETA.lastIndex;
         }
+      }
+      if (union || sigueUnido.test(t.slice(hasta, hasta + 100))) {
+        // los pedazos, y entre ellos una ruta cortada y vuelta a unir (`...'../setup/x.json'.split('/')`), que es la ruta
+        // entera (T-1714)
+        for (let vuelta = 0; vuelta < 40; vuelta++) {
+          const antes = hasta;
+          unidos.lastIndex = hasta;
+          const pedazos = unidos.exec(t);
+          if (pedazos) hasta = unidos.lastIndex;
+          for (const c of (pedazos?.[0] || '').matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`\n]*)`|[A-Za-z_$][\w$.]*/g)) {
+            const escrito = c[1] ?? c[2] ?? c[3];
+            if (escrito === undefined || escrito.includes('${')) { sinEscribir = true; break; }
+            lugar = path.join(lugar, escrito);
+          }
+          if (sinEscribir) break;
+          CORTADA.lastIndex = hasta;
+          const cortada = CORTADA.exec(t);
+          if (cortada) { lugar = path.join(lugar, cortada[1] ?? cortada[2]); hasta = CORTADA.lastIndex; }
+          if (hasta === antes) break;
+        }
+        // lo que sigue unido y no se lee (`...partes`, una llamada): puede ser cualquier cosa de ahí para abajo
+        if (union && /^\s{0,80},/.test(t.slice(hasta, hasta + 100))) sinEscribir = true;
       }
       // adentro de una plantilla, lo que le sigue pegado: `${path.join(__dirname, '..')}/setup/x.json`
       if (!sinEscribir && /\$\{\s{0,8}$/.test(previo.slice(0, previo.length - llamadas.length))) {
@@ -553,7 +588,7 @@ function rutasDesdeSuCarpeta(t, archivo, bajar) {
       // sólo si el valor termina ahí: `fin = cierre[2]` no guarda la ruta que tiene `cierre`
       const guarda = !sinEscribir && /^`?(?:[\s)]{0,80}(?:[;,:{}]|\|\||\?\?|$)|[ \t)]{0,16}\r?\n)/.test(sigue) && GUARDA.exec(previo);
       if (guarda && !desde.has(guarda[1])) desde.set(guarda[1], lugar);
-      if (!escribeAhi(previo, sigue)) continue;
+      if (!escribeAhi(previo, sigue) && !(python && LA_ESCRIBE_ELLA.test(sigue))) continue;
       if (!carpeta(lugar)) out.add(lugar);
       else if (sinEscribir) bajadas.add(lugar);
     }
@@ -627,7 +662,8 @@ function rutasPorPiezas(texto, bases, archivo) {
     return [...hay];
   };
   const desdeLasBases = bajar(bases);
-  const desdeLaSuya = rutasDesdeSuCarpeta(t, archivo, bajar);
+  // desde su carpeta, un `..` nombrado sube uno: `path.join(__dirname, ...partes)` con `partes = ['..', …]` (T-1714)
+  const desdeLaSuya = rutasDesdeSuCarpeta(t, archivo, (raices) => bajar(nombres.has('..') ? [...raices, ...raices.map((r) => path.dirname(r))] : raices));
   // primero los archivos que existen
   return [...new Set([...out, ...desdeLasBases, ...armadas, ...desdeLaSuya])];
 }
@@ -648,8 +684,10 @@ function graveFueraDelLector({ cmd, cwd, guionesDeShell, porNombre, primeraGrave
     if (p.abs) abs.push(...p.abs);
     else if (p.escribe) {
       nombradas(p.g.texto, p.aqui);
-      // un módulo chico que quedó más allá del recorrido también llega sin leer: de ése cuenta sólo lo que está a la vista
+      // un módulo chico que quedó más allá del recorrido (más módulos o más niveles que el tope) también llega como uno
+      // que no se lee entero, pero su texto está: las rutas que arma se siguen como en cualquier guion chico (T-1717)
       if (Buffer.byteLength(p.g.texto) > GUION_TOPE) grandes.push(p);
+      else abs.push(...rutasArmadasDelGuion(p.g, p.aqui, cmd, false));
     }
   }
   for (const g of guionesDeShell) if (g.grande && g.texto) nombradas(g.texto, g.carpeta || cwd);
@@ -737,12 +775,130 @@ function ladoDerecho(texto, desde) {
 }
 
 const TOPE_DE_ARMADAS = 400;
+// la marca de una ruta armada con una parte sin leer: lo de antes es una carpeta conocida (rutasArmadasDelGuion)
+const SIN_LEER = '\u0000…';
+// la carpeta de una ruta; la de una marcada, la de su parte conocida, y sigue marcada
+const subir = (x) => (x.includes(SIN_LEER) ? path.dirname(x.slice(0, x.indexOf(SIN_LEER))) + SIN_LEER : path.dirname(x));
+
+/**
+ * Los archivos que un guion puede alcanzar debajo de cada carpeta de `raices` por los nombres que trae escritos: se baja
+ * sólo por las carpetas cuyo nombre aparece en `texto` y cuenta cada archivo que hay ahí y también está nombrado. Una
+ * raíz que no es una carpeta cuenta ella misma; con más carpetas que el tope, cuentan las raíces: lo que no se terminó de
+ * mirar no pasa callado (T-1714).
+ */
+function bajarPorNombres(texto, raices) {
+  const nombres = new Set();
+  for (const m of String(texto).matchAll(/(?<=['"`/\\])[\w.@+-]+(?=['"`/\\])/g)) nombres.add(m[0].toLowerCase());
+  const hay = new Set();
+  const vistas = new Set();
+  const pendientes = [];
+  // un `..` nombrado puede subir uno desde la carpeta conocida
+  for (const r of raices) if (esCarpeta(r)) pendientes.push(r, ...(nombres.has('..') ? [path.dirname(r)] : [])); else hay.add(r);
+  while (pendientes.length) {
+    const carpeta = pendientes.pop();
+    const real = realPath(carpeta) || carpeta;
+    if (vistas.has(real)) continue;
+    if (vistas.size >= TOPE_DE_CARPETAS) { for (const r of raices) hay.add(r); break; }
+    vistas.add(real);
+    let entradas = [];
+    try { entradas = fs.readdirSync(carpeta, { withFileTypes: true }); } catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(e.code)) hay.add(carpeta); }
+    for (const e of entradas) {
+      if (!nombres.has(e.name.toLowerCase())) continue;
+      const p = path.join(carpeta, e.name);
+      if (e.isDirectory() || (e.isSymbolicLink() && esCarpeta(p))) pendientes.push(p); else hay.add(p);
+    }
+  }
+  return [...hay];
+}
 // lo que da la carpeta desde donde corre el guion, y lo que da la raíz de su repo
 const CARPETA_DE_TRABAJO = /^(?:process\.cwd\(\)|process\.env\.PWD|os\.getcwd\(\)|(?:pathlib\.)?Path\.cwd\(\)|(['"])\.\1)$/;
 const PIDE_LA_RAIZ = /\brev-parse\b[^)]*--show-toplevel/;
 const UNE_RUTAS = /^(?:(?:os\.)?path(?:\.posix)?\.(?:join|resolve)|(?:pathlib\.)?Path)\s*\(/;
 const ENVUELVE = /^(?:path\.normalize|String|str|os\.path\.(?:abspath|expanduser|realpath|normpath)|os\.fspath|fs\.realpathSync|path\.dirname|os\.path\.dirname)\s*\(/;
+const EL_GUION = /^(?:__file__|__filename|import\.meta\.filename)$/;
+// el final de un texto que está adentro de una llamada que parece escribir, con lo que va antes en sus argumentos
+const PARECE_ESCRIBIR = /\b(?:write|append|create\w*Stream|rename|copy|replace|move|open|unlink|rm|truncate|symlink|link|chmod|Set-Content|Out-File|Add-Content)\w*\s{0,8}\((?:[^()]|\((?:[^()]|\([^()]{0,200}\)){0,200}\)){0,300}$/i;
 const CARPETA_DEL_GUION = /^(?:__dirname|(?:os\.path\.dirname|path\.dirname)\(\s*(?:os\.path\.(?:abspath|realpath)\(\s*)?(?:__file__|__filename)\s*\)?\s*\))$/;
+
+/**
+ * Los bloques de llaves de un guion de JavaScript, `[abre, cierra]` por cada `{…}` (sin los de las plantillas), o null si
+ * no se pueden contar bien: una cadena, un comentario o una expresión regular que no cierra, o llaves que no cierran.
+ * Sin bloques, el lector de rutas no mira alcances y junta todos los valores de un nombre, como antes (T-1760). La lista
+ * trae también `textos`: los tramos `[desde, hasta]` de las cadenas y del texto de las plantillas, en orden.
+ */
+function bloquesDe(texto) {
+  const s = String(texto);
+  const bloques = [];
+  const textos = [];
+  // lo abierto: 'b' una llave de bloque (con dónde abre), 't' el `${` de una plantilla
+  const pila = [];
+  // el último carácter con sentido: decide si una barra abre una expresión regular o es una división
+  let previo = '';
+  let palabra = '';
+  // un blanco termina la palabra (`else return` no es `elsereturn`), sin olvidarla: decide si una barra abre una regex
+  let cortada = false;
+  const REGEX_DESPUES = /[(,=:[!&|?{};+*%<>~^-]/;
+  const PALABRAS_ANTES_DE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'yield', 'await', 'instanceof']);
+  // desde adentro de una plantilla hasta su cierre o un `${`: dónde sigue, o -1 si no cierra
+  const plantilla = (i) => {
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (c === '\\') { j++; continue; }
+      if (c === '`') { textos.push([i, j]); return { fin: j + 1 }; }
+      if (c === '$' && s[j + 1] === '{') { textos.push([i, j]); pila.push({ t: 't' }); return { fin: j + 2, abierta: true }; }
+    }
+    return { fin: -1 };
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n') { cortada = true; continue; }
+    if (c === '/' && s[i + 1] === '/') { const n = s.indexOf('\n', i); if (n < 0) break; i = n; continue; }
+    if (c === '/' && s[i + 1] === '*') { const n = s.indexOf('*/', i + 2); if (n < 0) return null; i = n + 1; continue; }
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      for (; j < s.length && s[j] !== c; j++) { if (s[j] === '\\') j++; else if (s[j] === '\n') return null; }
+      if (j >= s.length) return null;
+      textos.push([i, j]);
+      i = j; previo = c; palabra = ''; continue;
+    }
+    if (c === '`') {
+      const p = plantilla(i + 1);
+      if (p.fin < 0) return null;
+      i = p.fin - 1; previo = p.abierta ? '{' : '`'; palabra = ''; continue;
+    }
+    if (c === '/' && (previo === '' || REGEX_DESPUES.test(previo) || PALABRAS_ANTES_DE_REGEX.has(palabra))) {
+      let j = i + 1;
+      let clase = false;
+      for (; j < s.length; j++) {
+        const d = s[j];
+        if (d === '\\') { j++; continue; }
+        if (d === '\n') return null;
+        if (d === '[') clase = true; else if (d === ']') clase = false; else if (d === '/' && !clase) break;
+      }
+      if (j >= s.length) return null;
+      i = j; previo = '/'; palabra = ''; continue;
+    }
+    // una barra leída como división que podría ser una regex (después de un `)` o de una palabra): si en el mismo renglón
+    // hay otra barra con una llave o una comilla en el medio, no se sabe cuál es, y no se cuentan bloques
+    if (c === '/' && /^[^\n/]*[{}'"`][^\n/]*\//.test(s.slice(i + 1, i + 2000))) return null;
+    if (c === '{') pila.push({ t: 'b', abre: i });
+    else if (c === '}') {
+      const tope = pila.pop();
+      if (!tope) return null;
+      if (tope.t === 't') {
+        const p = plantilla(i + 1);
+        if (p.fin < 0) return null;
+        i = p.fin - 1; previo = p.abierta ? '{' : '`'; palabra = ''; continue;
+      }
+      bloques.push([tope.abre, i]);
+    }
+    palabra = /[\w$]/.test(c) ? (/[\w$]/.test(previo) && !cortada ? palabra : '') + c : '';
+    cortada = false;
+    previo = c;
+  }
+  if (pila.length) return null;
+  return Object.assign(bloques.sort((a, b) => a[0] - b[0]), { textos });
+}
 
 /**
  * Las rutas que un guion corrido por nombre puede escribir y que no están enteras en el comando ni en su texto (T-1462):
@@ -750,7 +906,9 @@ const CARPETA_DEL_GUION = /^(?:__dirname|(?:os\.path\.dirname|path\.dirname)\(\s
  * 'scripts', 'x.json')`, `root + '/x'`, `os.path.join(os.getcwd(), …)`), siguiendo las variables, los bucles sobre una
  * lista escrita y el parámetro de una función propia. Con `sinSaber` (un destino que no se termina de leer), también
  * cada argumento como lo deja el shell: `"$PWD"` y `$(pwd)` son la carpeta desde donde corre. Lo que arranca de algo
- * que no se lee (una carpeta temporal, lo que devuelve una función) no cuenta: no se adivina dónde cae.
+ * que no se lee (una carpeta temporal, lo que devuelve una función) no cuenta: no se adivina dónde cae. Lo que arranca en
+ * una carpeta conocida y sigue con un pedazo que no se lee cuenta lo que hay debajo y el guion nombra (T-1714). Cada
+ * nombre vale lo que se le asigna en el bloque desde donde se escribe (T-1760).
  */
 function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const W = require('./bash-gate-words.js');
@@ -769,6 +927,8 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const out = new Set();
   if (sinSaber) for (const a of g.argv) for (const r of deArgumento(a) || []) out.add(r);
   if (!texto) return [...out];
+  // las carpetas conocidas de las rutas con una parte sin leer
+  const bajadas = new Set();
   const python = /^python|^pypy/i.test(path.basename(String(g.interprete || '')));
   // un tope que corta deja rutas sin armar: se anota, y al final cuenta como una lectura que no terminó
   let cortado = false;
@@ -782,16 +942,29 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     if (u.length > TOPE_DE_ARMADAS) cortado = true;
     return u.length ? u.slice(0, TOPE_DE_ARMADAS) : null;
   };
-  // todas las partes se leen, o no se sabe: una parte sin leer puede llevar el destino a cualquier lado
-  const encadenar = (partes, pegar, ver) => {
+  // todas las partes se leen, o no se sabe: una parte sin leer puede llevar el destino a cualquier lado. Uniendo rutas,
+  // lo leído antes de la parte sin leer es una carpeta conocida: el destino puede ser cualquier cosa de ahí para abajo, y
+  // la ruta queda marcada (`SIN_LEER`) para contar lo que hay debajo y el guion nombra (T-1714). Si la primera no se lee,
+  // no se sabe de dónde arranca: no cuenta
+  const encadenar = (partes, pegar, ver, { bajar = false } = {}) => {
     let acc = null;
     for (const p of partes) {
       const v = ver(p);
-      if (!v) return null;
+      if (!v) return bajar && acc ? acc.map((x) => (x.includes(SIN_LEER) ? x : x + SIN_LEER)) : null;
       acc = acc ? producto(acc, v, pegar) : v;
     }
     return acc;
   };
+  // los argumentos de una unión con los desparramados abiertos: `...'a/b'.split('/')` es la ruta `a/b`, y `...['a', 'b']`
+  // son sus pedazos. Otro desparramado queda como está, y no se lee
+  const abiertos = (args) => args.flatMap((a) => {
+    const d = /^\.\.\.\s*([\s\S]+)$/.exec(String(a).trim());
+    if (!d) return [a];
+    const cortada = /^([\s\S]+?)\s*\.\s*split\(\s*(?:'\/'|"\/"|path\.sep)\s*\)$/.exec(d[1].trim());
+    if (cortada) return [cortada[1]];
+    const lista = /^\[([\s\S]*)\]$/.exec(d[1].trim());
+    return lista ? partirAfuera(lista[1], ',').filter(Boolean) : [a];
+  });
   // `path.resolve`, `os.path.join` y `Path(…)` arrancan de nuevo en un pedazo absoluto; `path.join` de Node lo pega
   const unir = (a, b) => (path.isAbsolute(b) ? b : path.join(a, b));
   const pegarSiempre = (a, b) => path.join(a, b);
@@ -812,16 +985,18 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     const m = abre > 0 && /^([\s\S]+)\.[ \t]*([A-Za-z_]\w*)$/.exec(e.slice(0, abre).trim());
     return m ? { receptor: m[1], metodo: m[2], dentro: e.slice(abre + 1, -1) } : null;
   };
-  const valores = (expr, nivel, viendo) => {
+  const valores = (expr, nivel, viendo, donde = null) => {
     let e = String(expr || '').trim();
     if (!e) return null;
     if (nivel > 10) { cortado = true; return null; }
     while (e[0] === '(' && e.endsWith(')') && W.primerArgumento(e, 1).fin === e.length - 1) e = e.slice(1, -1).trim();
-    const ver = (x) => valores(x, nivel + 1, viendo);
+    const ver = (x) => valores(x, nivel + 1, viendo, donde);
     const lit = /^(['"])((?:(?!\1)[^\\\n])*)\1$/.exec(e);
     if (lit) return [lit[2]];
     if (CARPETA_DE_TRABAJO.test(e)) return [aqui];
     if (CARPETA_DEL_GUION.test(e)) return [path.dirname(g.archivo)];
+    // el guion mismo: `Path(__file__)`, `os.path.abspath(__file__)`, `__filename` (T-1724)
+    if (EL_GUION.test(e)) return [g.archivo];
     if (PIDE_LA_RAIZ.test(e)) return [raiz];
     // `g.argv` son los argumentos del guion, sin él: `process.argv[2]` y `sys.argv[1]` son el primero
     const arg = /^(process|sys)\.argv\[(\d+)\]$/.exec(e);
@@ -856,44 +1031,131 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     if (suma.length > 1) return encadenar(suma, (a, b) => a + b, ver);
     if (python) {
       const barras = partirAfuera(e, '/');
-      if (barras.length > 1) return encadenar(barras, unir, ver);
+      if (barras.length > 1) return encadenar(barras, unir, ver, { bajar: true });
     }
     const lista = /^\[([\s\S]*)\]$/.exec(e);
     if (lista) return union(partirAfuera(lista[1], ',').filter(Boolean).map(ver));
     // `ruta.joinpath('a', 'b')` y `texto.concat('/a')`: el receptor y lo que se le agrega
     const llamada = ultimaLlamada(e);
     if (llamada && (llamada.metodo === 'joinpath' || llamada.metodo === 'concat')) {
-      const args = partirAfuera(llamada.dentro, ',').filter(Boolean);
-      return args.length ? encadenar([llamada.receptor, ...args], llamada.metodo === 'concat' ? (a, b) => a + b : unir, ver) : null;
+      const args = abiertos(partirAfuera(llamada.dentro, ',').filter(Boolean));
+      return args.length ? encadenar([llamada.receptor, ...args], llamada.metodo === 'concat' ? (a, b) => a + b : unir, ver, { bajar: llamada.metodo === 'joinpath' }) : null;
     }
     const une = UNE_RUTAS.exec(e);
     if (une && e.endsWith(')')) {
       const args = W.argumentosDeLlamada(e, une[0].length);
-      return args && args.length ? encadenar(args, /^path(?:\.posix)?\.join/.test(une[0]) ? pegarSiempre : unir, ver) : null;
+      return args && args.length ? encadenar(abiertos(args), /^path(?:\.posix)?\.join/.test(une[0]) ? pegarSiempre : unir, ver, { bajar: true }) : null;
     }
     const envuelve = ENVUELVE.exec(e);
     if (envuelve && e.endsWith(')')) {
       const args = W.argumentosDeLlamada(e, envuelve[0].length);
       if (!args || args.length !== 1) return null;
       const v = ver(args[0]);
-      return v && /dirname/.test(envuelve[0]) ? v.map((x) => path.dirname(x)) : v;
+      return v && /dirname/.test(envuelve[0]) ? v.map(subir) : v;
     }
     const metodo = /^([\s\S]+)\.(?:trim|toString|strip|rstrip|resolve|absolute|decode)\(\s*\)$/.exec(e);
     if (metodo) return ver(metodo[1]);
+    // la carpeta de una ruta de pathlib: `p.parent` sube una, `p.parents[1]` dos (T-1724)
+    const padre = /^([\s\S]+)\.(?:parent|parents\[[ \t]*(\d+)[ \t]*\])$/.exec(e);
+    if (padre) {
+      const v = ver(padre[1]);
+      return v && v.map((x) => { let d = x; for (let k = 0; k <= Number(padre[2] || 0); k++) d = subir(d); return d; });
+    }
     if (!/^\$?[A-Za-z_][\w$]*$/.test(e)) return null;
     if (fijos.has(e)) return fijos.get(e);
     if (viendo.has(e)) { cortes++; return null; }
     // cada nombre se busca una vez en el guion: un guion largo con muchos destinos no lo recorre por cada uno. Lo que
     // se cortó por un nombre que se nombra a sí mismo no se guarda: preguntado desde otro lado da otra cosa
-    if (porNombre.has(e)) return porNombre.get(e);
+    // el valor de un nombre depende de qué asignaciones se ven desde ahí: se guarda por nombre y por esas asignaciones
+    const clave = `${e}@${visibles(e, donde).join(',')}`;
+    if (porNombre.has(clave)) return porNombre.get(clave);
     const antes = cortes;
-    const r = deUnNombre(e, nivel, viendo);
-    if (cortes === antes) porNombre.set(e, r);
+    const r = deUnNombre(e, nivel, viendo, donde);
+    if (cortes === antes) porNombre.set(clave, r);
     return r;
   };
   const porNombre = new Map();
   const fijos = new Map();
   let cortes = 0;
+  // Los alcances (T-1760): un `const` o un `let` vale sólo adentro de su bloque, la variable de un `for (const x of …)`
+  // sólo en ese for, y el parámetro de una función propia sólo en su cuerpo. Sin esto, una prueba que en un caso sólo
+  // compara la ruta del registro de aprobaciones (`for (const f of ['/home/u/.tycon/state/owner-approvals/s.jsonl'])`)
+  // y en otro escribe su propia `f` frenaba como si escribiera el registro. Lo que no se sabe (Python, llaves que no
+  // cierran, una asignación sin `const` ni `let`) se ve desde todos lados, como antes: del lado seguro
+  const bloques = python ? null : bloquesDe(texto);
+  const bloqueDe = (i) => {
+    let mejor = null;
+    for (const b of bloques || []) { if (b[0] > i) break; if (b[1] > i && (!mejor || b[0] > mejor[0])) mejor = b; }
+    return mejor;
+  };
+  const alcanceDeDeclaracion = (i) => {
+    if (!bloques || !/(?:^|[^\w$.])(?:const|let)[ \t]+$/.test(texto.slice(Math.max(0, i - 16), i))) return null;
+    return bloqueDe(i);
+  };
+  // el cuerpo de lo que empieza en `inicio` y sigue en `desde` (después de la cabecera o de `=>`): de `inicio` al cierre de
+  // su bloque, o el bloque de afuera si no tiene llaves
+  const cuerpoDesde = (desde, inicio) => {
+    if (!bloques) return null;
+    let j = desde;
+    while (j < texto.length && /[\s)]/.test(texto[j])) j++;
+    if (texto.startsWith('=>', j)) { j += 2; while (j < texto.length && /\s/.test(texto[j])) j++; }
+    const abre = texto[j] === '{' ? j : texto[j - 1] === '{' ? j - 1 : -1;
+    const b = abre >= 0 && bloques.find((x) => x[0] === abre);
+    return b ? [inicio, b[1]] : bloqueDe(inicio);
+  };
+  const alcanceDelFor = (i) => {
+    if (!bloques) return null;
+    const abre = texto.indexOf('(', i);
+    if (abre < 0) return null;
+    let nivel = 0;
+    let q = null;
+    for (let j = abre; j < texto.length; j++) {
+      const c = texto[j];
+      if (q) { if (c === '\\') j++; else if (c === q) q = null; continue; }
+      if (c === '"' || c === "'" || c === '`') q = c;
+      else if (c === '(') nivel++;
+      else if (c === ')') { nivel -= 1; if (nivel === 0) return cuerpoDesde(j + 1, i); }
+    }
+    return null;
+  };
+  // si la posición `i` está adentro de una cadena o del texto de una plantilla (búsqueda binaria: los tramos van en orden)
+  const enUnTexto = (i) => {
+    const t = (bloques && bloques.textos) || [];
+    let a = 0;
+    let b = t.length - 1;
+    while (a <= b) {
+      const k = (a + b) >> 1;
+      if (t[k][1] < i) a = k + 1; else if (t[k][0] > i) b = k - 1; else return true;
+    }
+    return false;
+  };
+  const seVeDesde = (h, donde) => !h.alcance || donde == null || (donde >= h.alcance[0] && donde <= h.alcance[1]);
+  // las asignaciones de `e` que se ven desde `donde`, por su orden: la clave de lo guardado
+  const visibles = (e, donde) => {
+    const { hallados, propias } = loDichoDe(e);
+    return [...hallados, ...propias].map((h, k) => (seVeDesde(h, donde) ? k : -1)).filter((k) => k >= 0);
+  };
+  // dónde escribe el guion la expresión `expr`: los lugares donde es lo que escribe una llamada (`writeFileSync(expr, …)`).
+  // `completo` es falso si no se sabe si están todos: más de 50, o una aparición adentro de una llamada que parece
+  // escribir (`require('fs').writeFile(expr)`, `nodeFs.rename(x, expr)`) que la lectura de escrituras no reconoce. Ahí
+  // el nombre se lee también desde ningún lugar, con todos sus valores, como antes
+  const dondeSeEscribe = (expr) => {
+    if (!bloques) return { lugares: [], completo: true };
+    const lugares = [];
+    const re = /^\$?[A-Za-z_][\w$]*$/.test(expr) ? new RegExp(`(?<![\\w$.])${escRe(expr)}(?![\\w$])`, 'g') : new RegExp(escRe(expr), 'g');
+    for (const m of texto.matchAll(re)) {
+      const previo = texto.slice(Math.max(0, m.index - 400), m.index);
+      if (escribeAhi(previo, texto.slice(m.index + m[0].length, m.index + m[0].length + 120))) lugares.push(m.index);
+      else {
+        // lo de adentro de las comillas, cambiado por blancos del mismo largo: la llamada se ubica en el texto
+        const llamada = PARECE_ESCRIBIR.exec(previo.replace(/'[^'\n]*'|"[^"\n]*"/g, (q) => q[0] + ' '.repeat(q.length - 2) + q[0]));
+        // la que está escrita adentro de un texto (el comando de ejemplo de una prueba) no corre
+        if (llamada && !enUnTexto(m.index - previo.length + llamada.index)) return { lugares, completo: false };
+      }
+      if (lugares.length >= 50) return { lugares, completo: false };
+    }
+    return { lugares, completo: true };
+  };
   // Lo que se busca en el texto entero se busca una vez y se guarda: las funciones del guion, las llamadas a cada una, los
   // desempaquetados de los argumentos y, por nombre, los lugares que le dan un valor. El valor de un nombre puede
   // cambiar según desde dónde se lo pregunta (un ciclo cortado) y se calcula de nuevo; dónde está escrito, no. Sin esto,
@@ -904,7 +1166,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     ...texto.matchAll(/(?:function|def)[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^()]*)\)/g),
     ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?(?:function[ \t]*)?\(([^()]*)\)[ \t]*(?:=>|\{)/g),
     ...texto.matchAll(/(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]+)?([A-Za-z_$][\w$]*)[ \t]*=>/g),
-  ].map((f) => ({ nombre: f[1], parametros: f[2].split(',').map((x) => x.trim().replace(/[ \t]*[=:][\s\S]*$/, '')) })));
+  ].map((f) => ({ nombre: f[1], parametros: f[2].split(',').map((x) => x.trim().replace(/[ \t]*[=:][\s\S]*$/, '')), alcance: cuerpoDesde(f.index + f[0].length, f.index) })));
   // un desempaquetado de los argumentos: `const [, , root] = process.argv`, `[a, root] = process.argv.slice(2)`,
   // `_, root = sys.argv`
   const desempaquetados = () => guardado(delTexto, 'desempaquetados', () => [...texto.matchAll(/(?:\[([\w$,\s]{0,400})\]|(?:^|\n)[ \t]*(\w[\w \t]{0,200}(?:,[\w \t]{0,200}){1,16}))[ \t]{0,8}=(?!=)[ \t]*(?:process\.argv(?:\.slice\((\d+)\))?|sys\.argv(?:\[(\d+):\])?)[ \t]*(?=[;\n]|$)/g)]
@@ -914,7 +1176,7 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
   const recorridosPorFuncion = () => guardado(delTexto, 'recorridos', () => new Set([...texto.matchAll(/\.[ \t]*(?:forEach|map|filter|some|every)[ \t]*\([ \t]*(?:async[ \t]+)?(?:\([ \t]*)?(\$?[A-Za-z_][\w$]*)[ \t]*[,)=]/g)].map((m) => m[1])));
   const llamadas = new Map();
   const llamadasA = (funcion) => guardado(llamadas, funcion, () => [...texto.matchAll(new RegExp(`(?<!(?:function|def)[ \\t]+)(?<![\\w$.])${escRe(funcion)}[ \\t]*\\(`, 'g'))]
-    .map((c) => W.argumentosDeLlamada(texto, c.index + c[0].length)));
+    .map((c) => ({ args: W.argumentosDeLlamada(texto, c.index + c[0].length), pos: c.index })));
   const dichos = new Map();
   // `{ hallados, propias }`: los lugares del guion que le dan un valor a `e`, en orden. Cada hallado es una expresión por
   // leer (`expr`) o un valor ya leído (`valor`)
@@ -928,8 +1190,9 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     for (const m of texto.matchAll(new RegExp(`(?<![\\w$.])${n}[ \\t]*(?::[^=\\n;:]+)?=(?![=>])[ \\t]*`, 'g'))) {
       const derecho = ladoDerecho(texto, m.index + m[0].length);
       if (derecho.length >= 4096) cortado = true;
+      const dicho = { expr: derecho, pos: m.index + m[0].length, alcance: alcanceDeDeclaracion(m.index) };
       // sin lo escrito entre comillas: `out = path.join(root, 'out')` no se nombra a sí misma
-      if (seNombra.test(derecho.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, "''"))) propias.push(derecho); else hallados.push({ expr: derecho });
+      if (seNombra.test(derecho.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, "''"))) propias.push(dicho); else hallados.push(dicho);
     }
     for (const d of desempaquetados()) {
       const k = d.nombres.indexOf(e);
@@ -939,22 +1202,25 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     for (const m of texto.matchAll(new RegExp(`\\bfor[ \\t]*\\(?[ \\t]*(?:const[ \\t]+|let[ \\t]+|var[ \\t]+)?${n}[ \\t]+(?:in|of)[ \\t]+`, 'g'))) {
       const recorrido = ladoDerecho(texto, m.index + m[0].length);
       if (recorrido.length >= 4096) cortado = true;
-      hallados.push({ expr: recorrido.replace(/[:{][\s\S]*$/, '') });
+      hallados.push({ expr: recorrido.replace(/[:{][\s\S]*$/, ''), pos: m.index, alcance: /\b(?:const|let)\b/.test(m[0]) ? alcanceDelFor(m.index) : null });
     }
-    if (recorridosPorFuncion().has(e)) for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?(?:\\([ \\t]*)?${n}[ \\t]*[,)=]`, 'g'))) hallados.push({ expr: m[1] });
+    if (recorridosPorFuncion().has(e)) for (const m of texto.matchAll(new RegExp(`(\\[[^\\]]{0,2000}\\]|(?<![\\w$])[A-Za-z_$][\\w$]*)[ \\t\\n]*\\.[ \\t]*(?:forEach|map|filter|some|every)[ \\t]*\\([ \\t]*(?:async[ \\t]+)?(?:\\([ \\t]*)?${n}[ \\t]*[,)=]`, 'g'))) hallados.push({ expr: m[1], pos: m.index });
     // el parámetro de una función propia: lo que le pasa cada llamada en ese lugar
     for (const f of funcionesDelGuion()) {
       const k = f.parametros.indexOf(e);
       if (k < 0) continue;
-      for (const args of llamadasA(f.nombre)) if (args && args[k] != null) hallados.push({ expr: args[k] });
+      for (const { args, pos } of llamadasA(f.nombre)) if (args && args[k] != null) hallados.push({ expr: args[k], pos, alcance: f.alcance });
     }
     return { hallados, propias };
   });
-  const deUnNombre = (e, nivel, viendo) => {
+  const deUnNombre = (e, nivel, viendo, donde) => {
     const dentro = new Set([...viendo, e]);
-    const mas = (x) => valores(x, nivel + 1, dentro);
-    const { hallados, propias } = loDichoDe(e);
-    let acc = union(hallados.map((h) => (h.expr === undefined ? h.valor : mas(h.expr))));
+    // cada asignación se lee desde su lugar: los nombres de su lado derecho valen lo que se ve desde ahí
+    const mas = (h) => valores(h.expr, nivel + 1, dentro, h.pos ?? donde);
+    const todo = loDichoDe(e);
+    const hallados = todo.hallados.filter((h) => seVeDesde(h, donde));
+    const propias = todo.propias.filter((h) => seVeDesde(h, donde));
+    let acc = union(hallados.map((h) => (h.expr === undefined ? h.valor : mas(h))));
     // sin otra asignación de dónde partir, las que parecían nombrarse a sí mismas se leen como cualquiera: el nombre
     // podía estar en un texto de una plantilla (`out = \`${root}/out\``)
     if (!acc && propias.length) return union(propias.map(mas));
@@ -1003,15 +1269,28 @@ function rutasArmadasDelGuion(g, aqui, cmd, sinSaber) {
     const distintos = [...new Set(pendientes)];
     if (distintos.length > 200) cortado = true;
     for (const expr of distintos.slice(0, 200)) {
-      for (const v of valores(expr, 0, new Set()) || []) {
+      // desde cada lugar donde se escribe: un nombre vale lo que se ve desde ahí. Si no se halla ninguno, desde ningún
+      // lugar: todos sus valores, como antes
+      // dos lugares en el mismo bloque ven las mismas asignaciones: se lee una vez por bloque (un guion con miles de
+      // llamadas iguales no lee la expresión miles de veces)
+      const porBloque = new Map();
+      const escrito = dondeSeEscribe(expr);
+      for (const p of escrito.lugares) { const b = bloqueDe(p); const k = b ? b.join(':') : ''; if (!porBloque.has(k)) porBloque.set(k, p); }
+      const lugares = [...porBloque.values()];
+      if (!escrito.completo || !lugares.length) lugares.push(null);
+      const leidos = union(lugares.map((p) => valores(expr, 0, new Set(), p)));
+      for (const v of leidos || []) {
         if (out.size >= TOPE_DE_ARMADAS * 4) { cortado = true; break; }
-        out.add(resolver(v));
+        // lo marcado como sin leer cuenta lo que hay debajo de la carpeta conocida (abajo)
+        const k = v.indexOf(SIN_LEER);
+        if (k >= 0) bajadas.add(resolver(v.slice(0, k))); else out.add(resolver(v));
       }
     }
   } catch (e) {
     require('./bash-gate-net.js').logHookError(e);
     sinTerminar();
   }
+  if (bajadas.size) for (const r of bajarPorNombres(texto, [...bajadas])) out.add(r);
   if (cortado) sinTerminar();
   return [...out];
 }
