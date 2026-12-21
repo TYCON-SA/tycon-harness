@@ -5183,7 +5183,7 @@
       "requiere": []
     },
     {
-      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; el parte del día (--controls): los controles que entraron con y sin constancia, los borrados, el commit directo y los clicks por tipo; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
       "raiz": "arnes",
       "ruta": "tests/owner-cost.test.js",
       "requiere": []

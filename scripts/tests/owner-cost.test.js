@@ -257,3 +257,113 @@ test('OwnerCost_RespetaElPeriodoYRechazaArgumentosRaros', (t) => {
   const res = spawnSync(process.execPath, [GUION, '--repo', r.repo, '--home', casa, '--month', 'noviembre'], { encoding: 'utf8', env: { ...process.env, HOME: casa } });
   assert.strictEqual(res.status, 2);
 });
+
+// ── el parte del día (--controls) ─────────────────────────────────────────────────────────────────────────────────────
+
+const INVENTARIO = 'scripts/ci/controls-from-base.json';
+const inventario = (...guiones) => JSON.stringify({ controls: guiones.map((script) => ({ id: script, script, rules: [] })) });
+
+/** Un repo con dos controles en su inventario, ya en main antes del período. */
+function repoConControles(t, casa) {
+  const r = repoNuevo(t, casa);
+  r.pedido({ rama: 'wt/base', mensaje: 'Merge pull request #1 from acme-org/wt/base', inicio: '2026-11-02T08:00:00Z', entra: '2026-11-02T09:00:00Z',
+    archivos: { [INVENTARIO]: inventario('scripts/freno-a.js', 'scripts/freno-b.js'), 'scripts/freno-a.js': "require('./pieza.js');\n", 'scripts/pieza.js': '// uno\n', 'scripts/freno-b.js': '// uno\n' } });
+  return r;
+}
+const constancia = (reglas) => JSON.stringify({ hash: 'x', by: 'dueño', rules: reglas });
+const blobDe = (r, sha, ruta) => r.git(['rev-parse', `${sha}:${ruta}`]);
+
+// 🔴 Falla con: un control cambiado sin constancia que sale firmado o no sale; una pieza que el control carga y no se cuenta;
+//    o un archivo cualquiera contado como control.
+test('OwnerCost_ElParteSeparaLosControlesConYSinConstancia', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  const firmado = r.pedido({ rama: 'wt/firmado', mensaje: 'Merge pull request #2 from acme-org/wt/firmado', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T09:00:00Z', archivos: { 'scripts/freno-b.js': '// dos\n' } });
+  r.pedido({ rama: 'wt/constancia', mensaje: 'Merge pull request #3 from acme-org/wt/constancia', inicio: '2026-11-09T10:00:00Z', entra: '2026-11-09T11:00:00Z',
+    archivos: { '.github/control-changes/x.json': constancia([{ path: 'scripts/freno-b.js', blob: blobDe(r, firmado, 'scripts/freno-b.js') }]) } });
+  r.pedido({ rama: 'wt/pieza', mensaje: 'Merge pull request #4 from acme-org/wt/pieza', inicio: '2026-11-09T12:00:00Z', entra: '2026-11-09T13:00:00Z', archivos: { 'scripts/pieza.js': '// dos\n' } });
+  r.pedido({ rama: 'wt/nota', mensaje: 'Merge pull request #5 from acme-org/wt/nota', inicio: '2026-11-09T14:00:00Z', entra: '2026-11-09T15:00:00Z', archivos: { 'notas.md': 'hola\n' } });
+  const m = oc.parte({ repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' });
+  assert.deepStrictEqual(m.entradas.map((e) => [e.numero, e.con_constancia, e.sin_constancia, e.solo_constancia]), [
+    [2, ['scripts/freno-b.js'], [], false],
+    [3, [], [], true],
+    [4, [], ['scripts/pieza.js'], false],
+    [5, [], [], false],
+  ]);
+  const texto = oc.textoDelParte(m);
+  assert.match(texto, /Entradas a main: 4\. Traen sólo constancias: 1\./);
+  assert.match(texto, /Cambian un control: 2\. Con algo sin constancia o borrado: 1\./);
+  assert.ok(texto.indexOf('| #4 |') < texto.indexOf('| #2 |'), 'lo que no tiene constancia va primero');
+  assert.ok(!texto.includes('| #5 |'));
+});
+
+// 🔴 Falla con: un control borrado junto con su renglón del inventario que no aparece en el parte, porque la lista de hoy ya
+//    no lo nombra; o un commit directo a main callado.
+test('OwnerCost_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  r.git(['checkout', '-q', 'main']);
+  fs.rmSync(path.join(r.repo, 'scripts', 'freno-b.js'));
+  escribir(path.join(r.repo, 'scripts', 'ci'), 'controls-from-base.json', inventario('scripts/freno-a.js'));
+  r.git(['add', '-A']);
+  r.git(['commit', '-q', '-m', 'saca el freno b'], '2026-11-09T09:00:00Z');
+  const m = oc.parte({ repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' });
+  assert.strictEqual(m.entradas.length, 1);
+  assert.strictEqual(m.entradas[0].numero, null);
+  assert.deepStrictEqual(m.entradas[0].borrados, ['scripts/freno-b.js']);
+  assert.match(oc.textoDelParte(m), /\(sin pedido\) \| acme-app \| saca el freno b \|/);
+});
+
+// 🔴 Falla con: un pedido firmado que sale «sin constancia» porque su archivo se juntó con otro cambio de main al entrar.
+test('OwnerCost_LoFirmadoEsLaPuntaDelPedido', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  const cuerpo = (a, z) => `// ${a}\n${'// x\n'.repeat(12)}// ${z}\n`;
+  r.pedido({ rama: 'wt/largo', mensaje: 'Merge pull request #2 from acme-org/wt/largo', inicio: '2026-11-03T08:00:00Z', entra: '2026-11-03T09:00:00Z', archivos: { 'scripts/freno-b.js': cuerpo('uno', 'uno') } });
+  r.git(['checkout', '-q', '-b', 'wt/firmado', 'main']);
+  fs.writeFileSync(path.join(r.repo, 'scripts', 'freno-b.js'), cuerpo('dos', 'uno'));
+  const blob = r.git(['hash-object', 'scripts/freno-b.js']);
+  escribir(path.join(r.repo, '.github', 'control-changes'), 'x.json', constancia([{ path: 'scripts/freno-b.js', blob }]));
+  r.git(['add', '.']);
+  r.git(['commit', '-q', '-m', 'cambio firmado'], '2026-11-04T08:00:00Z');
+  r.pedido({ rama: 'wt/otro', mensaje: 'Merge pull request #3 from acme-org/wt/otro', inicio: '2026-11-04T09:00:00Z', entra: '2026-11-04T10:00:00Z', archivos: { 'scripts/freno-b.js': cuerpo('uno', 'dos') } });
+  r.git(['merge', '-q', '--no-ff', 'wt/firmado', '-m', 'Merge pull request #4 from acme-org/wt/firmado'], '2026-11-09T09:00:00Z');
+  const [e] = oc.parte({ repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' }).entradas;
+  assert.notStrictEqual(blobDe(r, 'main', 'scripts/freno-b.js'), blob);
+  assert.deepStrictEqual([e.con_constancia, e.sin_constancia], [['scripts/freno-b.js'], []]);
+});
+
+// 🔴 Falla con: los clicks mal contados por tipo, un «aprobado» escrito contado como click, o la semana del lunes que no
+//    termina el domingo.
+test('OwnerCost_ElParteDelLunesSumaLosClicksDeLaSemana', (t) => {
+  const { casa, estado } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  r.pedido({ rama: 'wt/a', mensaje: 'Merge pull request #2 from acme-org/wt/a', inicio: '2026-11-10T08:00:00Z', entra: '2026-11-10T09:00:00Z' });
+  r.pedido({ rama: 'wt/b', mensaje: 'Merge pull request #3 from acme-org/wt/b', inicio: '2026-11-15T08:00:00Z', entra: '2026-11-15T09:00:00Z' });
+  const click = (ts, firma, tipo = 'click') => ({ ts, tipo, sesion: SES_A, pregunta: `¿Firmo?${firma ? ` (firma ${firma} · código abc123)` : ''}`, respuesta: 'Sí' });
+  escribir(path.join(estado, 'owner-approvals'), `${SES_A}.jsonl`, jsonl([
+    click('2026-11-08T10:00:00Z', 'plan-approval'), click('2026-11-09T10:00:00Z', 'control-change'), click('2026-11-15T10:00:00Z', 'control-change'),
+    click('2026-11-15T11:00:00Z', null), click('2026-11-15T12:00:00Z', 'plan-approval', 'mensaje'), click('2026-11-16T10:00:00Z', 'control-change')]));
+  const lunes = oc.parseArgs(['--controls', '--repo', r.repo], '2026-11-16');
+  assert.deepStrictEqual([lunes.desde, lunes.hasta, lunes.semana], ['2026-11-15', '2026-11-15', { desde: '2026-11-09', hasta: '2026-11-15' }]);
+  assert.strictEqual(oc.parseArgs(['--controls', '--repo', r.repo], '2026-11-17').semana, undefined);
+  const m = oc.parte({ repos: [r.repo], ...lunes, home: casa });
+  assert.deepStrictEqual(m.clicks, { total: 2, por_tipo: { 'control-change': 1, 'sin tipo': 1 } });
+  assert.deepStrictEqual([m.semana.clicks.total, m.semana.entradas, m.semana.clicks_por_entrada], [3, 2, 1.5]);
+});
+
+// 🔴 Falla con: un repo sin inventario, o una máquina sin registro de clicks, publicados como 0.
+test('OwnerCost_ElParteNoDiceCeroDeLoQueNoMidio', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoNuevo(t, casa);
+  const m = oc.parte({ repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09', semana: { desde: '2026-11-03', hasta: '2026-11-09' } });
+  assert.strictEqual(m.clicks, null);
+  assert.strictEqual(m.semana.clicks_por_entrada, null);
+  const texto = oc.textoDelParte(m);
+  assert.match(texto, /Entradas a main: no medido\./);
+  assert.match(texto, /Clicks del dueño en esta máquina: no medido\./);
+  assert.match(texto, /Repo sin medir: acme-app \(no tiene scripts\/ci\/controls-from-base\.json\)/);
+  const cli = spawnSync(process.execPath, [GUION, '--controls', '--repo', r.repo, '--home', casa, '--since', '2026-11-09', '--until', '2026-11-09', '--json'], { encoding: 'utf8' });
+  assert.strictEqual(cli.status, 0, cli.stderr);
+  assert.strictEqual(JSON.parse(cli.stdout).repos_sin_medir.length, 1);
+});
