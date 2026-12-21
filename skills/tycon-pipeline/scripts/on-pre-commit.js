@@ -1159,14 +1159,15 @@ function fuentesBuscadas(calc) {
 /**
  * El contenido en el índice de cada archivo de `archivos`, en un Map, con una sola pasada de `git cat-file --batch`. Un
  * nombre con salto de línea no entra en esa pasada (cat-file lee un nombre por renglón) y se lee con `uno`, igual que
- * un archivo que la pasada no devolvió. Si la pasada falla, tira: no poder leer no es «no hay nada».
+ * un archivo que la pasada no devolvió. Si la pasada falla, tira: no poder leer no es «no hay nada». Con `ref` (`HEAD`),
+ * el de ese commit en vez del índice.
  */
-function contenidosDelIndice(archivos, cwd, uno) {
+function contenidosDelIndice(archivos, cwd, uno, ref = '') {
   const out = new Map();
   const enLote = archivos.filter((f) => !/[\r\n]/.test(f));
   if (enLote.length) {
     const crudo = execFileSync('git', ['cat-file', '--batch'], {
-      windowsHide: true, cwd, input: enLote.map((f) => `:${f}\n`).join(''),
+      windowsHide: true, cwd, input: enLote.map((f) => `${ref}:${f}\n`).join(''),
       stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
     });
     let i = 0;
@@ -1185,6 +1186,132 @@ function contenidosDelIndice(archivos, cwd, uno) {
   }
   for (const f of archivos) if (!out.has(f)) out.set(f, uno(f));
   return out;
+}
+
+// ============================================================
+// Una aprobación y su registro viajan juntos (T-1933)
+// ============================================================
+// La firma de una persona deja el mismo id de aprobación (`cuadro.aprobacion`) en más de una constancia: una excepción
+// de prueba en vivo lo deja en `.tycon/runtime-waivers/` y en las líneas manuales del registro de la corrida
+// (`.advisors/pipeline-runs/<corrida>/approvals.jsonl`). El portón de la CI acepta un id una sola vez en la historia de
+// main (scripts/lib/signed-record-approval.js): la constancia que llega en un pedido posterior queda afuera para
+// siempre. Pasa cuando la corrida se pausa y sólo se commitean las excepciones, o al revés.
+// Este paso no frena: si el commit trae un id nuevo y otra constancia del disco con ese id queda afuera, la suma al
+// índice de la persona (`git add -f`: un .gitignore viejo traga la carpeta de la corrida), junto con el
+// `review-roster.json` de esa corrida, y dice qué sumó. No mira el marcador: con la corrida pausada no hay. Un commit con
+// rutas deja afuera lo stageado: ahí no suma y avisa qué rutas agregar. Si git no contesta, avisa y el commit sigue.
+// Límite conocido: como el resto del gancho, mira la carpeta de la sesión, no la de `git -C <otro repo>`.
+
+// el índice de la persona antes de la copia de los `add` encadenados (prepararIndiceConLosAdd), o null si no hubo copia
+let indiceDeLaPersona = null;
+
+/** ¿Las palabras de este `git commit` nombran rutas (`-- <ruta>`, una ruta suelta, `-o`, `-i`)? Entonces lo stageado no va. */
+function commitConRutas(ps) {
+  for (let i = 0; i < ps.length; i += 1) {
+    const p = ps[i];
+    if (typeof p !== 'string') continue;
+    if (p === '--' || p === '-o' || p === '--only' || p === '-i' || p === '--include' || !p.startsWith('-')) return true;
+    const corta = /^-([a-zA-Z]+)$/.exec(p);
+    if (corta) {
+      if (/[oi]/.test(corta[1].replace(/[mFCct].*$/, ''))) return true;
+      if (corta[1].search(/[mFCct]/) === corta[1].length - 1) i += 1;
+      continue;
+    }
+    if (llevaValor(p)) i += 1;
+  }
+  return false;
+}
+
+/** Las constancias del catálogo del cuadro que hay en el disco: las del repo y los registros de las corridas. */
+function constanciasDelDisco(raiz, SRA) {
+  const out = [];
+  const listar = (rel) => { try { return fs.readdirSync(path.join(raiz, rel)); } catch { return []; } };
+  const sumar = (rel) => { if (SRA.entradaDe(rel, { fase: 'freno' }) && fs.existsSync(path.join(raiz, rel))) out.push(rel); };
+  for (const dir of ['.tycon', '.github']) {
+    for (const n of listar(dir)) {
+      const rel = `${dir}/${n}`;
+      if (n.endsWith('.jsonl')) sumar(rel);
+      else for (const m of listar(rel)) if (m.endsWith('.json')) sumar(`${rel}/${m}`);
+    }
+  }
+  // las corridas, en la raíz o en una subcarpeta (como las busca approvals.js `carpetasDeCorrida`)
+  const bases = ['.advisors/pipeline-runs'];
+  for (const e of listar('.')) {
+    if (e.startsWith('.') || e === 'node_modules') continue;
+    try { if (fs.statSync(path.join(raiz, e)).isDirectory()) bases.push(`${e}/.advisors/pipeline-runs`); } catch { /* se fue */ }
+  }
+  for (const b of bases) for (const n of listar(b)) sumar(`${b}/${n}/approvals.jsonl`);
+  return out;
+}
+
+function registroJuntoConSusFirmas(event, command) {
+  const cwd = event.cwd || process.cwd();
+  let sumados = [];
+  let aprobaciones = [];
+  try {
+    const SRA = require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js'));
+    const git = (args, env) => execFileSync('git', args, {
+      windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024, env: env || process.env,
+    });
+    // 1) las constancias que el commit trae o cambia, y los ids que no estaban en HEAD
+    const enElCommit = git(['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=AM', '-z']).split('\0')
+      .filter((f) => f && SRA.entradaDe(f, { fase: 'freno' }));
+    if (!enElCommit.length) return;
+    const raiz = git(['rev-parse', '--show-toplevel']).trim();
+    const vacio = () => '';
+    const delIndice = (rutas) => contenidosDelIndice(rutas, cwd, (f) => { try { return git(['show', `:${f}`]); } catch { return ''; } });
+    const indice = delIndice(enElCommit);
+    let head = new Map();
+    try { git(['rev-parse', '-q', '--verify', 'HEAD^{commit}']); head = contenidosDelIndice(enElCommit, cwd, vacio, 'HEAD'); } catch { /* sin commits */ }
+    const nuevas = new Set();
+    for (const f of enElCommit) {
+      const antes = SRA.aprobacionesEnTexto(head.get(f) || '');
+      for (const a of SRA.aprobacionesEnTexto(indice.get(f) || '')) if (!antes.has(a)) nuevas.add(a);
+    }
+    if (!nuevas.size) return;
+    // 2) las otras constancias del disco con esos ids, que el commit no lleva como están en el disco
+    const disco = constanciasDelDisco(raiz, SRA);
+    const enIndice = delIndice(disco);
+    const faltan = new Set();
+    const vistas = new Set();
+    for (const rel of disco) {
+      let texto;
+      try { texto = fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch { continue; }
+      const comunes = [...SRA.aprobacionesEnTexto(texto)].filter((a) => nuevas.has(a));
+      if (!comunes.length) continue;
+      comunes.forEach((a) => vistas.add(a));
+      if (enIndice.get(rel) !== texto) faltan.add(rel);
+      // el registro de revisores de la misma corrida viaja con su registro de aprobaciones
+      if (rel.endsWith('/approvals.jsonl')) {
+        const roster = `${rel.slice(0, -'approvals.jsonl'.length)}review-roster.json`;
+        let r = null;
+        try { r = fs.readFileSync(path.join(raiz, roster), 'utf8'); } catch { r = null; }
+        if (r !== null && delIndice([roster]).get(roster) !== r) faltan.add(roster);
+      }
+    }
+    if (!faltan.size) return;
+    sumados = [...faltan].sort();
+    aprobaciones = [...vistas].map((a) => a.slice(0, 8));
+    // 3) un commit con rutas no lleva lo stageado: avisar qué rutas agregar
+    if (commitsDelShell(command, { cwd }).some(commitConRutas)) {
+      process.stderr.write(`⚠️  aprobación ${aprobaciones.join(', ')}: este commit lleva rutas y deja afuera otra constancia de la misma firma. `
+        + `Sumalas a las rutas del commit: ${sumados.join(' ')}. Si entran en pedidos distintos, el portón frena la segunda para siempre (T-1933).\n`);
+      return;
+    }
+    // 4) sumarlas al índice de la persona y, si hay copia de los `add` encadenados, también a la copia
+    const envReal = { ...process.env };
+    if (indiceDeLaPersona) { if (indiceDeLaPersona.valor === undefined) delete envReal.GIT_INDEX_FILE; else envReal.GIT_INDEX_FILE = indiceDeLaPersona.valor; }
+    git(['add', '-f', '--', ...sumados], envReal);
+    if (indiceDeLaPersona) git(['add', '-f', '--', ...sumados]);
+  } catch (e) {
+    process.stderr.write(`⚠️  no pude mirar si el commit lleva el registro de la corrida junto con sus firmas (${String((e && e.message) || e).split('\n')[0]}): no sumé nada. `
+      + 'Si commiteás excepciones de prueba en vivo, sumá en el mismo commit el approvals.jsonl y el review-roster.json de su corrida (T-1933).\n');
+    return;
+  }
+  if (sumados.length) {
+    process.stderr.write(`ℹ️  sumé al commit ${sumados.join(', ')}: llevan la misma aprobación (${aprobaciones.join(', ')}) que una constancia del commit. `
+      + 'Separadas, el portón frenaría para siempre la que entre después (T-1933).\n');
+  }
 }
 
 function frenoSecretosEnEvidencia(event) {
@@ -1281,6 +1408,7 @@ function prepararIndiceConLosAdd(command, cwd) {
     pedirAddAparte(`no se pudo reproducir: ${det.trim().slice(0, 120)}`);
     return;
   }
+  indiceDeLaPersona = { valor: process.env.GIT_INDEX_FILE };
   process.env.GIT_INDEX_FILE = copia;
   notaAlFrenar(`\nℹ️  Evaluado sobre lo que quedaría stageado después de los \`git add\` de este mismo comando (${plan.adds.map((a) => `git add ${a.join(' ')}`).join(' · ')}).\n`);
 }
@@ -1498,6 +1626,10 @@ function main() {
   // evalúa una COPIA del índice con los `add` ya aplicados (GIT_INDEX_FILE: lo heredan todos los `git` de este hook);
   // si no, mira lo stageado hoy y, si frena, dice que corra el `add` aparte. Motivo y límites: lib/chained-add.js.
   prepararIndiceConLosAdd(command, event.cwd || process.cwd());
+
+  paso('sumando el registro de la corrida a sus firmas');
+  // Va antes del `--no-verify`: separadas, la segunda constancia ya no entra nunca (T-1933). No frena: suma y avisa.
+  registroJuntoConSusFirmas(event, command);
 
   paso('mirando los secretos en la evidencia');
   // Secretos en la evidencia: va ANTES del `--no-verify`, que no lo saltea. Una contraseña commiteada llega al
