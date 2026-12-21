@@ -148,7 +148,7 @@ test('RealObjects_GanchosDeGit_CadaGuionDelArnesCorreConLosObjetosDeVerdad @fich
     const bare = text.split('\n').filter((l) => /"\$HNODE" +"?\$/.test(l) && !/exec "\$HNODE" "\$@"/.test(l));
     assert.deepStrictEqual(bare, [], `${name}: un guion del arnés corre sin el ambiente limpio`);
     assert.ok(/harness_node_real_objects\(\) \(/.test(text), `${name}: falta el envoltorio`);
-    assert.ok(/GIT_NO_REPLACE_OBJECTS=1/.test(text) && /GIT_GRAFT_FILE="\$\(cd "\$\(dirname "\$0"\)" 2>\/dev\/null && pwd\)\/\$\(basename "\$0"\)\/no-grafts"/.test(text), `${name}: el envoltorio no apaga reemplazos e injertos`);
+    assert.ok(/GIT_NO_REPLACE_OBJECTS=1/.test(text) && /GIT_GRAFT_FILE="\$\(cd "\$\(dirname "\$0"\)" && pwd\)\/\$\(basename "\$0"\)\/no-grafts"/.test(text), `${name}: el envoltorio no apaga reemplazos e injertos`);
   }
   // el gancho de commit del repo del arnés corre sólo sus controles: el ambiente limpio va para todo el gancho
   const own = fs.readFileSync(path.join(ROOT, '.githooks', 'pre-commit'), 'utf8');

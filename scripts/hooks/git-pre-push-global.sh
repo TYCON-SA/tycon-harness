@@ -174,7 +174,7 @@ if [ -z "$WHY" ] && ! command -v "$HNODE" >/dev/null 2>&1; then WHY="falta node 
 # ganchos propios de la persona y del repo no lo reciben.
 harness_node_real_objects() (
   unset GIT_REPLACE_REF_BASE
-  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")/no-grafts"
+  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")/no-grafts"
   export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
   exec "$HNODE" "$@"
 )
@@ -186,6 +186,7 @@ salir() {
   local rc="$1" notice
   notice="$(harness_dir)/scripts/hooks/pre-push-signature-notice.js"
   if [ "$rc" -eq 0 ] && [ "$INPUT_OK" -eq 1 ] && [ -f "$notice" ] && command -v "$HNODE" >/dev/null 2>&1; then
+    # tolera: el aviso nunca frena; la salida del gancho es la ya decidida
     feed | harness_node_real_objects "$notice" "$REMOTE_NAME" "$REMOTE_URL" || true
   fi
   exit "$rc"

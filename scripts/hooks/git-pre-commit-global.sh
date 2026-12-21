@@ -193,7 +193,7 @@ HNODE="$(harness_node_bin)"
 # Los ganchos propios de la persona y del repo no lo reciben.
 harness_node_real_objects() (
   unset GIT_REPLACE_REF_BASE
-  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")/no-grafts"
+  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")/no-grafts"
   export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
   exec "$HNODE" "$@"
 )
@@ -205,6 +205,7 @@ if [ -f "$_LEGACY_SH" ] && . "$_LEGACY_SH" 2>/dev/null && command -v legacy_env 
 fi
 SQL_COMPILA="$_TCG_DIR/scripts/ci/sql-compile.js"
 if [ "$SOLO_LECTURA" = 0 ] && [ "${TYCON_SQL_COMPILE:-1}" != "0" ] && [ -f "$SQL_COMPILA" ] && command -v "$HNODE" >/dev/null 2>&1; then
+  # tolera: la compilación de las migraciones avisa y nunca frena el commit
   harness_node_real_objects "$SQL_COMPILA" --staged --repo "$REPO_ROOT" || true
 fi
 # ── 1b'. Reglas del CLAUDE.md fuera de «Reglas para revisores»: AVISAR ──
@@ -214,6 +215,7 @@ fi
 # sin llave avisa toda línea nueva fuera de la sección. Nunca rechaza. Off: TYCON_REVIEWER_RULES=0.
 REGLAS_REV="$_TCG_DIR/scripts/ci/reviewer-rules.js"
 if [ "$SOLO_LECTURA" = 0 ] && [ "${TYCON_REVIEWER_RULES:-1}" != "0" ] && [ -f "$REGLAS_REV" ] && command -v "$HNODE" >/dev/null 2>&1; then
+  # tolera: el aviso de las reglas del CLAUDE.md nunca rechaza el commit
   harness_node_real_objects "$REGLAS_REV" --staged --repo "$REPO_ROOT" || true
 fi
 # ── 1c. El catálogo de producción: forma verificada, y RECHAZA ───────
@@ -233,12 +235,14 @@ if [ -f "$LINT_PROD" ] && command -v "$HNODE" >/dev/null 2>&1; then
   if ! harness_node_real_objects "$LINT_PROD" --staged --repo "$REPO_ROOT"; then
     # en el chequeo de sólo lectura la emergencia se mira sin gastarla: la necesita el commit que viene después
     if [ "$SOLO_LECTURA" = 1 ]; then
+      # tolera: sin emergencia firmada, has-commit sale distinto de 0 y su texto no le sirve a quien commitea
       if [ -f "$SIGN_LIB" ] && harness_node_real_objects "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
         echo "⚠ el catálogo de producción rechaza el commit; hay una emergencia firmada, y se gasta al commitear" >&2
       else
         echo "⛔ el catálogo de producción rechazaría el commit (.tycon/production.json): arreglalo, o que la persona firme la emergencia del commit" >&2
         exit 1
       fi
+    # tolera: sin emergencia que gastar, consume-commit sale distinto de 0; el rechazo del catálogo lo dice abajo
     elif [ -f "$SIGN_LIB" ] && _emerg="$(harness_node_real_objects "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
       echo "⚠ el catálogo de producción rechazó el commit y pasa por la emergencia firmada: ${_emerg}" >&2
     else
@@ -264,11 +268,13 @@ if [ -f "$RUTAS_PRUEBA" ] && command -v "$HNODE" >/dev/null 2>&1; then
   harness_node_real_objects "$RUTAS_PRUEBA" --staged --repo "$REPO_ROOT"; _rp=$?
   if [ "$_rp" = 1 ]; then
     if [ "$SOLO_LECTURA" = 1 ]; then
+      # tolera: sin emergencia firmada, has-commit sale distinto de 0 y su texto no le sirve a quien commitea
       if [ -f "$SIGN_LIB" ] && harness_node_real_objects "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
         echo "⚠ una prueba carga algo de esta máquina o del arnés; hay una emergencia firmada, y se gasta al commitear" >&2
       else
         exit 1
       fi
+    # tolera: sin emergencia que gastar, consume-commit sale distinto de 0; el rechazo del catálogo lo dice abajo
     elif [ -f "$SIGN_LIB" ] && _emerg="$(harness_node_real_objects "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
       echo "⚠ una prueba carga algo de esta máquina o del arnés y el commit pasa por la emergencia firmada: ${_emerg}" >&2
     else
