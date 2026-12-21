@@ -298,7 +298,7 @@ async function leerProcesos(plataforma) {
   }
   if (plataforma === 'darwin') {
     const { execFile } = require('child_process');
-    const texto = await new Promise((ok) => execFile('ps', ['-Eww', '-x', '-o', 'pid=,command='], { maxBuffer: 256 * 1024 * 1024 },
+    const texto = await new Promise((ok) => execFile('ps', ['-Eww', '-x', '-o', 'pid=,command='], { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
       (e, so) => ok(e ? null : so)));
     if (texto === null) return null;
     // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
