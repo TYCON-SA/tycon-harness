@@ -314,7 +314,8 @@ function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
  */
 function frenoDelCierre({ markerPath, estado, sid }) {
   let marker;
-  try { marker = JSON.parse(fs.readFileSync(markerPath, 'utf8')); } catch (e) {
+  // el marcador puede venir escrito por el bash de Git (`/c/…`): sus rutas van a git, en la forma de esta máquina
+  try { marker = require('./path-resolver.js').nativeRecord(JSON.parse(fs.readFileSync(markerPath, 'utf8'))); } catch (e) {
     // sin marcador no hay corrida que cerrar; uno que no se lee (roto, sin permiso) no deja saber si el plan era delegado
     if (e && e.code === 'ENOENT') return null;
     return { texto: `🔒 cierre: no pude leer el marcador de la corrida (${String(e.message || e).split('\n')[0]}). Sin leerlo no sé si el plan lo aprobó la coordinadora: no se guarda.` };

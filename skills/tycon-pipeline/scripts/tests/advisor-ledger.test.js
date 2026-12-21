@@ -146,7 +146,8 @@ test('attribution — el marker manda: aporta repo Y story', () => {
     assert.ok(m, 'el marker del HOME de laboratorio tiene que leerse (resolución perezosa del state dir)');
     assert.equal(m.storyId, '7.6');
     assert.equal(attribution('sid', '/tmp').story, '7.6');
-    assert.equal(attribution('sid', '/tmp').repo, '/r/Extensions');
+    // el marcador se lee en la forma de esta máquina: en Windows `/r/Extensions` es como el bash de Git escribe `R:\Extensions`
+    assert.equal(attribution('sid', '/tmp').repo, require('../lib/path-resolver.js').nativePath('/r/Extensions'));
   });
 });
 

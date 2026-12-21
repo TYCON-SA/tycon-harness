@@ -24,6 +24,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { mergeBaseWithOpenMerge } = require('./open-merge-base.js');
 
 // Devuelve { out } o { error } con el detalle de git: un git que FALLA (binario ausente, carpeta que no
 // existe, permisos) no puede leerse como «ref inválida» o «no es un repo» sin decir por qué.
@@ -67,8 +68,9 @@ function bifurcacion(top) {
   for (const rama of ['origin/HEAD', 'origin/main', 'main']) {
     const v = git(top, ['rev-parse', '--verify', '-q', `${rama}^{commit}`]);
     if (v.error) { probadas.push(rama); continue; }
-    const mb = git(top, ['merge-base', 'HEAD', v.out]);
-    if (mb.out) return { sha: mb.out, rama };
+    // con una mezcla sin cerrar, la de la mezcla: lo que trae ya está en la carpeta y no es de la rama
+    const mb = mergeBaseWithOpenMerge(v.out, (a) => { const r = git(top, a); return { ok: !r.error, out: r.out, err: r.error }; });
+    if (mb.sha) return { sha: mb.sha, rama };
     probadas.push(`${rama} (sin ancestro común con HEAD${mb.error ? `: ${mb.error}` : ''})`);
   }
   return { motivo: `no encontré la rama principal contra la que buscar la bifurcación (probé ${probadas.join(', ')})` };

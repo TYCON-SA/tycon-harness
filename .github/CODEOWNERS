@@ -153,6 +153,7 @@
 /scripts/hooks/test-scope-guard-pre.sh @TYCON-SA/harness-owners
 /scripts/hooks/unpushed-work-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/wait-notice.js @TYCON-SA/harness-owners
+/scripts/hooks/why-blocked-notice.js @TYCON-SA/harness-owners
 /scripts/install-tycon-hooks.sh @TYCON-SA/harness-owners
 /scripts/instincts/instinct-dirs.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-draft.js @TYCON-SA/harness-owners
@@ -493,6 +494,8 @@
 /scripts/tests/suites-unlisted.json @TYCON-SA/harness-owners
 /scripts/tools/background-stall.js @TYCON-SA/harness-owners
 /scripts/tools/branch-approval.js @TYCON-SA/harness-owners
+/scripts/tools/command-corpus.js @TYCON-SA/harness-owners
+/scripts/tools/command-replay.js @TYCON-SA/harness-owners
 /scripts/tools/context-budget.js @TYCON-SA/harness-owners
 /scripts/tools/coordination.js @TYCON-SA/harness-owners
 /scripts/tools/fails-on-base.js @TYCON-SA/harness-owners
@@ -527,6 +530,7 @@
 /scripts/tools/suite-times.js @TYCON-SA/harness-owners
 /scripts/tools/test-changed.js @TYCON-SA/harness-owners
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
+/scripts/tools/why-blocked.js @TYCON-SA/harness-owners
 /scripts/tools/work-in-progress.js @TYCON-SA/harness-owners
 /scripts/tools/work-slots.js @TYCON-SA/harness-owners
 /settings*.json @TYCON-SA/harness-owners
@@ -605,6 +609,7 @@
 /skills/tycon-pipeline/scripts/lib/closure-blocks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/code-files.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/codex-reviewers.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/command-vars-dual.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/command-vars.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/comment-only.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/commit-checks-first.js @TYCON-SA/harness-owners
@@ -687,6 +692,7 @@
 /skills/tycon-pipeline/scripts/lib/node-coverage.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/node-floor.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/old-gate-results.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/open-merge-base.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/open-runs.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/packs.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/part-keep.js @TYCON-SA/harness-owners

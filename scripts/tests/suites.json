@@ -977,6 +977,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1847 (historia 10.36): con una mezcla de main abierta (MERGE_HEAD), las partes que comparan contra la carpeta toman el punto en común de la mezcla: la función común y ocho partes (cobertura, base re-anclada, rojos heredados, árbol privado, señales, modo de trabajo, matriz, cambios sin declarar). Repos de juguete con casa vacía, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/open-merge-base.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
@@ -1462,11 +1468,17 @@
       "requiere": []
     },
     {
-      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736).",
+      "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736). Con la lectura doble prendida, el lector de variables lee también con el lector común y anota cada diferencia con la huella del comando y los textos tapados, sin cambiar lo que decide.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
       "requiere": [],
       "no_coverage": "su T13 mide que una lectura tarde menos de 1,5 s, y con la medición de la cobertura tardó 1,8 s en la CI (#2395)"
+    },
+    {
+      "__nota": "El lector de variables del freno de escrituras contra bash y zsh de verdad: da el valor de bash o «no sé», nunca otro valor. Fuera de las Mac del equipo (zsh y bash 3.2) se saltea diciéndolo; la lectura del lector común se mide igual y sus contraejemplos se imprimen sin dar rojo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/command-vars-real-shells.test.js",
+      "requiere": []
     },
     {
       "__nota": "El freno de la consola lee una ruta escrita en una cadena $'…' como bash: decodifica sus escapes y la corta en el NUL, en el borrado, el truncado, el valor de una variable y una cadena pegada; con un NUL y algo detrás, también como zsh. La que nombra una historia frena; la de otro archivo pasa (T-1061).",
@@ -2965,6 +2977,12 @@
       "__nota": "story 8.174: el camino rápido de riesgo alto — una sola regla de riesgo (risk-paths.js), la base del carril, el delegado que no la escribe, la marca, y los revisores y el pase antes de guardar.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-high-risk.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1799: el pedido repetido de un camino corto ya abierto no pide otra firma (guion y freno), el guion niega por delegación más implementación que el cupo delegado, y el aviso del cupo en archivos de implementación.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-already-open.test.js",
       "requiere": []
     },
     {
@@ -6765,6 +6783,12 @@
       "ruta": "tests/brakes-path-shape.test.js",
       "requiere": [],
       "census": true
+    },
+    {
+      "__nota": "story 10.25, tanda D (T25): las bibliotecas de scripts/lib que comparan rutas con la regla común andan sin la skill (un árbol con scripts/ copiada sola) y deciden lo mismo que con ella; con la regla presente pero rota, la falla sale en vez de taparse con el respaldo.",
+      "raiz": "arnes",
+      "ruta": "tests/path-rule-fallback.test.js",
+      "requiere": []
     },
     {
       "__nota": "story 8.17, tanda W1 (T19): el banco de controles con Windows inyectado — USERPROFILE en el aislamiento, la preparación y los hooks de bash por el bash de findGitBash() (con un testigo), «NO MEDIDO: falta Git for Windows» sin ningún verde, la línea de base sobre un banco de juguete, el marcador de live-fire.js en Node y missing-path-notice.js sin la variable HOME. Fuera de Windows fija que el entorno de un caso es, clave por clave, el de siempre.",

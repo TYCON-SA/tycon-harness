@@ -19,7 +19,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const slash = (p) => String(p).split('\\').join('/');
+const { isInside, slashPath } = require('./path-resolver.js');
+
+const slash = (p) => slashPath(String(p));
 const isAbs = (p) => path.isAbsolute(p) || /^[A-Za-z]:\//.test(p);
 // La misma ruta real que `rutaReal` de test-gate-report.js: en Windows, la versión nativa (mayúsculas y nombres cortos
 // canónicos); con la otra, la clave del lcov y la ruta que busca el informe no coinciden.
@@ -117,7 +119,7 @@ function readLcov(lcovPath, { base = process.cwd(), within = null, label = null,
       abierto = ln.slice(3);
       const sf = slash(abierto);
       const key = realKey(isAbs(sf) ? sf : path.join(base, sf));
-      if (raiz && key !== raiz && !key.startsWith(raiz + '/')) { outside.add(key); actual = { key: null }; continue; }
+      if (raiz && !isInside(key, raiz)) { outside.add(key); actual = { key: null }; continue; }
       if (!map.has(key)) map.set(key, new Map());
       actual = { key, lines: map.get(key) };
     } else if (ln === 'end_of_record') {

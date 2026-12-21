@@ -16,6 +16,7 @@
 
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const SOURCE_EXTS = Object.freeze([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts',
@@ -63,7 +64,7 @@ function byLanguage() {
 const EXT_RE = /^\.[a-z0-9]+(?:\.[a-z0-9]+)?$/;
 
 function extOf(f) {
-  return path.extname(String(f || '').replace(/\\/g, '/')).toLowerCase();
+  return path.extname(slashPath(f)).toLowerCase();
 }
 
 /** Por la terminación completa, no por `path.extname`: una extensión de dos tramos (`.blade.php`) también calza. */
@@ -89,7 +90,7 @@ function isCode(f, { extra } = {}) {
  * carpeta `tests/` (pytest junta ahí sus ayudantes y `conftest.py`) y todo `.rs` bajo `tests/` (las de integración de Rust).
  */
 function isTestFile(f) {
-  const s = String(f || '').replace(/\\/g, '/');
+  const s = slashPath(f);
   const base = s.slice(s.lastIndexOf('/') + 1);
   if (/\.(test|spec)\.[cm]?[jt]sx?$/i.test(base)) return true;
   if (/\.(test|spec)\.sh$/i.test(base)) return true;
@@ -115,8 +116,8 @@ const TEST_DIR_RE = /(?:^|\/)(?:tests|__tests__|e2e)\/|^(?:test|playwright)\/|(?
  * `x.test.sh#T6`) no cuenta. `story`: la ruta de la historia, si se sabe.
  */
 function classifyFindingFile(f, { story = null } = {}) {
-  const s = String(f || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/(?::\d+(?::\d+)?|#[^/]*)$/, '');
-  const st = story ? String(story).replace(/\\/g, '/') : null;
+  const s = slashPath(f).replace(/^(?:\.\/)+/, '').replace(/(?::\d+(?::\d+)?|#[^/]*)$/, '');
+  const st = story ? slashPath(String(story)) : null;
   // la historia, también con una de las dos rutas absoluta y la otra relativa a la raíz
   if (st && (s === st || s.endsWith(`/${st}`) || st.endsWith(`/${s}`))) return 'story_spec';
   // una prueba por el nombre gana a `spec/`: ahí viven las de RSpec (`spec/pedido_spec.rb`)
@@ -181,13 +182,13 @@ const E2E_DIRS = Object.freeze(['e2e', 'playwright']);
 
 /** ¿Prueba de punta a punta? `specsDir`: la carpeta que declara el repo, relativa a su raíz. */
 function isE2eSpec(f, { specsDir } = {}) {
-  const s = String(f || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  const s = slashPath(f).replace(/^\.\//, '');
   if (!E2E_SPEC_EXTS.some((e) => s.toLowerCase().endsWith(e))) return false;
   const carpetas = s.split('/').slice(0, -1);
   // las de Cypress tienen su propio formato: este revisor es de Playwright
   if (carpetas.includes('cypress')) return false;
   if (typeof specsDir === 'string' && specsDir.trim()) {
-    const dir = specsDir.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    const dir = slashPath(specsDir.trim()).replace(/^\.\//, '').replace(/\/+$/, '');
     // `.` es todo el repo; la ruta puede venir con el repo adelante (absoluta o de un repo hermano)
     if (dir === '' || dir === '.' || s.startsWith(`${dir}/`) || s.includes(`/${dir}/`)) return true;
   }

@@ -226,7 +226,7 @@
     },
     {
       "hook": "unpushed-work-notice.js (stop)",
-      "__windows": "Story 8.17, W1 (medido en Windows, corrida 11694): la ruta del repo que estos casos escriben en el registro sale de `pwd -W` (en el bash de Git, `C:/a/b`; fuera de Windows esa opción no existe y vale `pwd`), no de `$PWD`, que ahí es `/c/a/b` y para un programa de Node no es una ruta. Y la marca «ya avisado» se escribe con Node y `realpathSync`, que es con lo que el control arma su clave.",
+      "__windows": "Historia 10.25: la ruta del repo que estos casos escriben en el registro sale de `pwd`, que en el bash de Git de Windows es `/c/a/b` (medido en la corrida 11694). El control lee el registro con la regla común de rutas (`nativeRecord`), que la pasa a `C:\\a\\b`: el caso pasa sólo si el control lee esa forma. Y la marca «ya avisado» se escribe con Node y `realpathSync`, que es con lo que el control arma su clave.",
       "script": "${FIXTURE}/tcg/scripts/hooks/unpushed-work-notice.js",
       "event": "Stop",
       "cases": [
@@ -237,7 +237,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",
@@ -259,7 +259,7 @@
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib && cp $TCG/scripts/hooks/unpushed-work-notice.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && cp $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js tcg/scripts/lib/",
             "git init -q --bare o1.git && mkdir -p grupo/Back",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b feat/story-1.1 && echo y > b.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: endpoints'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && SHA=$(cd grupo/Back && git rev-parse HEAD) && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Back')+'|feat/story-1.1|own';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-25T00:00:00Z'}}}))\""
           ],
           "stdin": {
@@ -279,7 +279,7 @@
             "git init -q --bare o1.git && git init -q --bare o2.git && mkdir -p grupo/Back grupo/Front",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"push-main\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"push-main\"}\\n' \"$(pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",
@@ -307,7 +307,7 @@
             "git init -q --bare o1.git && git init -q --bare o2.git && mkdir -p grupo/Back grupo/Front",
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
-            "SHA=$(cd grupo/Front && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Front\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "SHA=$(cd grupo/Front && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Front\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",
@@ -335,7 +335,7 @@
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
             "cd grupo/Back && git checkout -q -b feat && echo z > c.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: propio'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"0000000000000000000000000000000000000000\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"0000000000000000000000000000000000000000\"}\\n' \"$(pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",
@@ -363,7 +363,7 @@
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
             "cd grupo/Back && git checkout -q -b feat && echo z > c.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: propio'",
-            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-25T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\"}\\n' \"$(pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",
@@ -391,7 +391,7 @@
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
             "cd grupo/Front && echo w > propio.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: propio encima'",
-            "SHA=$(cd grupo/Front && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Front\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
+            "SHA=$(cd grupo/Front && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Front\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n' \"$(pwd)\" \"$SHA\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\"",
             "node -e \"const fs=require('fs');const k='bench-s1|'+fs.realpathSync('grupo/Front')+'|dev|foreign';fs.writeFileSync(process.env.HOME+'/.claude/.tycon-pipeline/unpushed-notice.json',JSON.stringify({stopSeen:{[k]:{ts:'2026-08-31T00:00:00Z'}}}))\""
           ],
           "stdin": {
@@ -417,7 +417,7 @@
             "cd grupo/Back && git init -q -b main . && git remote add origin ../../o1.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main",
             "cd grupo/Front && git init -q -b main . && git remote add origin ../../o2.git && mkdir .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm base && git push -q origin main && git checkout -q -b dev && echo y > senuelo.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'test: señuelo de OTRA sesión'",
             "cd grupo/Back && git checkout -q -b feat && echo z > c.txt && git add -A && git -c user.email=b@b -c user.name=b commit -qm 'feat: propio'",
-            "SHA=$(cd grupo/Back && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n{\"ts\":\"2026-08-31T00:00:01Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"push-main\"}\\n' \"$(pwd -W 2>/dev/null || pwd)\" \"$SHA\" \"$(pwd -W 2>/dev/null || pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
+            "SHA=$(cd grupo/Back && git rev-parse HEAD) && mkdir -p \"$HOME/.claude/.tycon-pipeline\" && printf '{\"ts\":\"2026-08-31T00:00:00Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"commit\",\"sha\":\"%s\"}\\n{\"ts\":\"2026-08-31T00:00:01Z\",\"repo\":\"%s/grupo/Back\",\"kind\":\"push-main\"}\\n' \"$(pwd)\" \"$SHA\" \"$(pwd)\" > \"$HOME/.claude/.tycon-pipeline/unpushed-commits-bench-s1.jsonl\""
           ],
           "stdin": {
             "session_id": "bench-s1",

@@ -29,6 +29,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { isInside } = require('./path-resolver.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
@@ -109,7 +110,7 @@ async function writeFor({ marker, stateDir, env = process.env, run, matrix = nul
   let texto = '';
   try { texto = storyAbs ? fs.readFileSync(storyAbs, 'utf8') : ''; } catch (_) { texto = ''; }
   const wi = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(texto);
-  const mismoRepo = Boolean(storyAbs && marker.repoPath && !path.relative(path.resolve(marker.repoPath), storyAbs).startsWith('..'));
+  const mismoRepo = Boolean(storyAbs && marker.repoPath && isInside(storyAbs, path.resolve(marker.repoPath)));
   // la matriz se mide sólo cuando se pide (al medirla de verdad y al cerrar); en cada paso, la última guardada
   let m = estado.matrix || { unmeasured: 'todavía no medida' };
   if (matrix) { m = matrix(storyAbs); estado.matrix = m; }

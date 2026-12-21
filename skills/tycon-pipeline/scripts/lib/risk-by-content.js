@@ -78,7 +78,8 @@ function huellaDe(diff) {
 /** ¿La lista de seis palabras marca alguna de las rutas? `'alto'` o `'normal'`. */
 function loQueDiceLaLista(rutas) {
   const { RE_RUTA_SENSIBLE } = require('./risk-paths.js');
-  return (rutas || []).some((r) => RE_RUTA_SENSIBLE.test(String(r).replace(/\\/g, '/'))) ? 'alto' : 'normal';
+  const { slashPath } = require('./path-resolver.js');
+  return (rutas || []).some((r) => RE_RUTA_SENSIBLE.test(slashPath(String(r)))) ? 'alto' : 'normal';
 }
 
 // ── lo guardado por huella ────────────────────────────────────────────────────────────────────────────────────────────
@@ -476,7 +477,8 @@ function real(p) {
 function enLaTemporal(p) {
   if (!p) return false;
   const r = real(p);
-  return [os.tmpdir(), '/tmp', '/private/tmp'].map(real).some((t) => r === t || r.startsWith(t + path.sep));
+  const { isInside } = require('./path-resolver.js');
+  return [os.tmpdir(), '/tmp', '/private/tmp'].map(real).some((t) => isInside(r, t));
 }
 
 // el juez de las pruebas: sólo lo pone una prueba en su propio proceso; ni el entorno ni un argumento del llamador lo cambian
@@ -523,15 +525,13 @@ function realHastaDondeExiste(p) {
  */
 function relativas(repo, rutas) {
   const raiz = real(repo);
-  const igual = process.platform === 'win32' ? (a, b) => a.toLowerCase() === b.toLowerCase() : (a, b) => a === b;
+  const { relativeInside, slashPath } = require('./path-resolver.js');
   const out = [];
   for (const r of Array.isArray(rutas) ? rutas : []) {
     if (typeof r !== 'string' || !r) continue;
-    if (!path.isAbsolute(r)) { out.push(r.replace(/\\/g, '/')); continue; }
-    const abs = realHastaDondeExiste(r);
-    const arriba = abs.slice(0, raiz.length);
-    if (!igual(arriba, raiz) || (abs.length > raiz.length && abs[raiz.length] !== path.sep)) continue;
-    const rel = abs.slice(raiz.length + 1).replace(/\\/g, '/');
+    if (!path.isAbsolute(r)) { out.push(slashPath(r)); continue; }
+    // la regla común compara (barras, mayúsculas de la unidad) y da el tramo con «/»; la carpeta misma no es un archivo
+    const rel = relativeInside(raiz, realHastaDondeExiste(r));
     if (rel) out.push(rel);
   }
   return out;

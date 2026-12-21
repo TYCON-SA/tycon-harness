@@ -25,6 +25,17 @@
 const fs = require('fs');
 const path = require('path');
 const { builtinModules } = require('module');
+// La regla común de rutas. Una copia suelta de este archivo, sin la pieza al lado, carga igual con un respaldo de las
+// dos funciones que usa: un archivo que se cae al cargar deja a los validadores sin medir las dependencias.
+let reglaDeRutas;
+try { reglaDeRutas = require('./path-resolver.js'); } catch (e) {
+  if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+  reglaDeRutas = {
+    isInside: (p, root) => { const rel = path.relative(root, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); },
+    slashPath: (p) => String(p || '').replace(/\\/g, '/'),
+  };
+}
+const { isInside, slashPath } = reglaDeRutas;
 
 const SECCIONES = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const JS_TS = /\.[cm]?[jt]sx?$/i;
@@ -38,12 +49,11 @@ const USA_NODE = new RegExp(
 // invertidas: en la prosa suelta puede ser cualquier cosa.
 const IMPORTA_SCOPE = /(?:from\s+|require\(\s*|import\s+)['"](@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*)(?:\/[^'"]*)?['"]|`(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*)(?:\/[^`]*)?`/gi;
 
-const norm = (f) => String(f).replace(/\\/g, '/').replace(/^\.\//, '');
+const norm = (f) => slashPath(String(f)).replace(/^\.\//, '');
 const sinBom = (t) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
-/** ¿`abs` queda dentro de `repo`? (`/a/b2` no está dentro de `/a/b`). */
+/** ¿`abs` queda dentro de `repo`, o es `repo`? (`/a/b2` no está dentro de `/a/b`). */
 function dentro(repo, abs) {
-  const rel = path.relative(repo, abs);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return isInside(abs, repo);
 }
 
 function tabla() {

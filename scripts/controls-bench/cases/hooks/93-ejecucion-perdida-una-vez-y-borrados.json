@@ -13,7 +13,7 @@
           "_por_que": "8.318 AC 1: con la ejecución perdida (falta su copia de la apertura), el primer cierre del turno frena con el cartel y anota el contador. ROJO PREVIO: sin freno, el agente sigue como si no hubiera pipeline.",
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\""
           ],
           "stdin": {
             "hook_event_name": "Stop",
@@ -38,8 +38,8 @@
           "_por_que": "8.318 AC 2: el segundo cierre seguido deja cerrar el turno, con el cartel para la persona en systemMessage. ROJO PREVIO: el bucle del 19/11, unas diez firmas pedidas seguidas.",
           "setup": [
             "git init -q -b main .",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -W 2>/dev/null || pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -W 2>/dev/null || pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
-            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -W 2>/dev/null || pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
+            "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/active\" .advisors/pipeline-runs/9.9-banco; R=\"$(pwd -P)/.advisors/pipeline-runs/9.9-banco\"; T=2026-11-19T10:00:00.000Z; printf '{\"ts\":\"%s\",\"sessionId\":\"bench-turno\",\"name\":\"run-open\",\"sesion\":\"bench-turno\",\"story\":\"9.9\",\"repo\":\"%s\",\"runDir\":\"%s\"}\\n' \"$T\" \"$(pwd -P)\" \"$R\" >> \"$S/gates.log\"; printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-turno\",\"runDir\":\"%s\",\"stepsCompleted\":[\"start\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" \"$R\" > \"$S/active/bench-turno.json\"",
+            "printf '{\"hook_event_name\":\"Stop\",\"session_id\":\"bench-turno\",\"cwd\":\"%s\"}' \"$(pwd -P)\" | node \"$SKILLS/skills/tycon-pipeline/scripts/on-stop-dod-gate.js\" > /dev/null"
           ],
           "stdin": {
             "hook_event_name": "Stop",

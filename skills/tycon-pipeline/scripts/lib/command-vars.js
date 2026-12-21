@@ -44,10 +44,15 @@
  *   · `$(…)` o comillas invertidas en la ruta misma: «no sé»;
  *   · si el texto del destino aparece varias veces y en cada lugar daría otra ruta: «no sé».
  * Quien llama decide qué hacer con «no sé»; la puerta de la consola lo resuelve del lado seguro y lo dice en el mensaje.
+ *
+ * El lector común se mide en sombra: con la lectura doble prendida (`activarLecturaDoble`, que el freno llama sólo
+ * cuando corre como gancho), `expandirRuta` y `asignaciones` leen también con `leerComando` y anotan cada diferencia en
+ * la máquina (lib/command-vars-dual.js). Lo que devuelven es siempre lo de este lector.
  */
 
 const os = require('os');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const NO_SE = Symbol('no-se');
 
@@ -1235,11 +1240,32 @@ function asignacionesLeidas(cmd) {
   return ultimasAsignaciones;
 }
 function asignaciones(cmd) {
+  const copia = asignacionesPropias(cmd);
+  if (lecturaDoble) lecturaDoble.alAsignar(cmd, copia);
+  return copia;
+}
+
+function asignacionesPropias(cmd) {
   const o = asignacionesLeidas(cmd).out;
   const copia = o.map((a) => ({ ...a }));
   copia.bucles = o.bucles;
   if (o.noSe) copia.noSe = true;
   return copia;
+}
+
+// La lectura doble (lib/command-vars-dual.js): apagada salvo que el freno, corriendo como gancho, la prenda con el
+// comando del evento y el lector común que ya cargó. `activarLecturaDoble(null)` la apaga.
+let lecturaDoble = null;
+function activarLecturaDoble(opciones) {
+  if (!opciones) {
+    if (lecturaDoble) lecturaDoble.apagar();
+    lecturaDoble = null;
+    return false;
+  }
+  const dual = require('./command-vars-dual.js');
+  const prendida = dual.activar(opciones, { analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinComillasSimples, sinSubcomandos });
+  lecturaDoble = prendida ? dual : null;
+  return prendida;
 }
 
 // Una redirección con su destino (`>s`, `2>&1`, `>|"s p"`, `&>>f`, `{fd}>f`, `<<EOF`): dónde termina, o -1 si en `i` no
@@ -1508,7 +1534,7 @@ function abreComillasDobles(s, pos) {
 // relativa a la carpeta de esa unidad). null si es relativa
 const absolutaConBarras = (v) => {
   if (v.startsWith('/')) return v;
-  return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? v.split('\\').join('/') : null;
+  return process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(v) ? slashPath(v) : null;
 };
 
 /**
@@ -1660,6 +1686,12 @@ function expandirEn(t, pos, ctx, env, home, prof = 0, alternativas = false) {
  *   nombre real.
  */
 function expandirRuta(cmd, raw, opts = {}) {
+  const r = expandirRutaPropia(cmd, raw, opts);
+  if (lecturaDoble) lecturaDoble.alExpandir(cmd, raw, opts, r);
+  return r;
+}
+
+function expandirRutaPropia(cmd, raw, opts) {
   if (!/[$`]/.test(String(raw))) return { valor: raw, sinResolver: [] };
   // Nunca tira: un error acá apagaría el freno (el hook falla abierto). Ante un error, «no sé», que frena avisando.
   const todas = () => {
@@ -1821,4 +1853,10 @@ function expandirRutaSinRed(cmd, lectura, raw, opts) {
 // crezcan al doble con cada `$'…'` (T-1095)
 const ASIGNACION_DE_ENV = String.raw`(?=(?:\$'(?:\\[^=]|[^'\\=])*'|'[^'=]*'|"(?:\\[^=]|[^"\\=])*"|\\[^=]|\$(?!')|[^\s'"\\=$])*(?:\\?=|\$'(?:\\[^=]|[^'\\=])*\\?=|'[^'=]*=|"(?:\\[^=]|[^"\\=])*\\?=))`;
 
-module.exports = { ASIGNACION_DE_ENV, asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas };
+// lo de adentro, para la lectura doble y su medición por línea de comandos
+const _interno = {
+  lecturaDoble: () => (lecturaDoble ? lecturaDoble.info() : { prendida: false, comparadas: { ruta: 0, alternativas: 0, posibles: 0, asignacion: 0 } }),
+  analizarHeredocs, expandirEn, contextoDe, lecturaDe, posicionesEn, fueraDeComillas, sinComillasSimples, sinSubcomandos,
+};
+
+module.exports = { ASIGNACION_DE_ENV, asignaciones, expandirRuta, carpetaDeMktemp, sinCuerposDeHeredoc, abreComillasDobles, cadenaAnsiC, sinEscapesDelShell, sinComillasPegadas, activarLecturaDoble, _interno };
