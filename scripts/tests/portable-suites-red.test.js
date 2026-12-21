@@ -354,3 +354,61 @@ test('T12 SuiteRoja_SuSalidaEnteraParaQuienJuzga @story-10.33 @ac-8 — los diec
     assert.strictEqual(x.salida.split('\n').filter((l) => /^❌ caso/.test(l)).length, 16);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+// ── Una roja con más de un motivo los dice todos (T-1744) ──
+// 🔴 mutación: en la no medida que dejó algo, decir sólo lo que dejó (el resumen y quien juzga los rojos heredados no
+//    ven que además no midió).
+test('T13 @ficha-T-1744 NoMedidaQueDejaAlgo_DiceLosDosMotivos — en el resumen y en la salida para quien juzga', () => {
+  const root = juguete({ 'nm-deja.sh': 'echo x > "$TMPDIR/quedo.txt"\necho "⏭ nm: NO MEDIDO — falta la-herramienta"\nexit 0\n' });
+  const rojasA = path.join(root, 'rojas.jsonl');
+  try {
+    const r = correr(root, { TYCON_PORTABLE_REDS_FILE: rojasA });
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    const resumen = r.stdout.slice(r.stdout.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/nm-deja\.sh \(.*dejó 1 entradas.*no medida: salió 0 con la marca de no medida \(⏭ nm: NO MEDIDO — falta la-herramienta\)/.test(resumen), aviso);
+    assert.ok(/❌ nm-deja\.sh — .*dejó 1 entradas.*no medida/.test(r.stdout), aviso);
+    const [x] = fs.readFileSync(rojasA, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(/^❌ deja algo en su carpeta temporal$/m.test(x.salida), citar(x.salida));
+    assert.ok(/^❌ no midió$/m.test(x.salida) && /falta la-herramienta/.test(x.salida), citar(x.salida));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: en la CI, la que sale 0 con pendientes que no midieron y además dejó algo dice sólo lo de los pendientes,
+//    y no anota su salida entera para quien juzga.
+test('T14 @ficha-T-1744 PendientesNoMedidosEnLaCIQueDejaAlgo_DiceLosDosMotivos — y anota su salida entera', () => {
+  const cuerpo = `${NODE_PENDIENTE}require('fs').writeFileSync(require('path').join(process.env.TMPDIR, 'quedo.txt'), 'x');\n`;
+  const root = juguete({ 'pend-deja.test.js': cuerpo });
+  const rojasA = path.join(root, 'rojas.jsonl');
+  try {
+    const r = correr(root, { CI: 'true', TYCON_PORTABLE_REDS_FILE: rojasA });
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    const resumen = r.stdout.slice(r.stdout.lastIndexOf('NO dieron verde'));
+    assert.ok(/· tests\/pend-deja\.test\.js \(en la CI, 1 caso\(s\) pendiente\(s\) que no midieron; además dejó 1 entradas en su carpeta temporal: quedo\.txt\)/.test(resumen), aviso);
+    assert.ok(/❌ pend-deja\.test\.js — salió 0, pero en la CI .*; además dejó 1 entradas/.test(r.stdout), aviso);
+    assert.ok(fs.existsSync(rojasA), `no anotó la salida entera:\n${aviso}`);
+    const [x] = fs.readFileSync(rojasA, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.strictEqual(x.ruta, 'tests/pend-deja.test.js');
+    assert.ok(/^❌ deja algo en su carpeta temporal$/m.test(x.salida), citar(x.salida));
+    assert.ok(/^❌ casos pendientes que no midieron en la CI$/m.test(x.salida) && /T2 SinHerramienta # no medido/.test(x.salida), citar(x.salida));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: pedir que se saque de la lista de lo que dejan las suites a una que no midió (no corrió nada: no dejar
+//    nada no prueba que dejó de dejarlo).
+test('T15 @ficha-T-1744 NoMedidaEnLaListaDeLoQueDeja_NoPideSacarla — la que midió y ya no deja nada, sí', () => {
+  const root = juguete({
+    'nm.sh': 'echo "⏭ nm: NO MEDIDO — falta la-herramienta"\nexit 0\n',
+    'limpia.sh': 'exit 0\n',
+  });
+  fs.mkdirSync(path.join(root, 'scripts', 'tests', 'fixtures'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json'), JSON.stringify({ suites: { 'tests/nm.sh': 1, 'tests/limpia.sh': 1 } }));
+  try {
+    const r = correr(root);
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.ok(/⏭ nm\.sh — NO MEDIDA/.test(r.stdout), aviso);
+    assert.ok(!/tests\/nm\.sh ya no deja nada/.test(r.stdout), `pidió sacar de la lista a una que no midió:\n${aviso}`);
+    assert.ok(/tests\/limpia\.sh ya no deja nada en su carpeta temporal: sacala/.test(r.stdout), aviso);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
