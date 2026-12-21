@@ -2278,6 +2278,59 @@ test('T4 Corredor_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 @ac-5 — deja algo, 
   }
 });
 
+// 🔴 mutación: medir apenas cierra la suite, sin esperar a sus procesos de fondo → la copia que el de fondo borra más
+//    tarde cuenta como resto: verde con la máquina libre, rojo con la máquina cargada (T-1700, el caso de T-1879).
+test('T-1700 Corredor_EsperaAlDeFondoDeLaSuite_AntesDeMedir @story-10.33 @ac-2', { skip: process.platform === 'win32' && 'en Windows no se ve el ambiente de los procesos: el corredor no espera' }, () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/fondo.test.js', requiere: [] }] });
+  // el de fondo tarda más que cualquier medida inmediata: es la máquina cargada, siempre
+  const deFondo = "setTimeout(() => { require('fs').rmSync(require('path').join(require('os').tmpdir(), 'copia.json'), { force: true }); }, 1500);";
+  f.escribir('arnes', 'tests/fondo.test.js', [
+    "const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');",
+    "fs.writeFileSync(path.join(os.tmpdir(), 'copia.json'), '{}');",
+    `spawn(process.execPath, ['-e', ${JSON.stringify(deFondo)}], { detached: true, stdio: 'ignore' }).unref();`,
+  ].join('\n'));
+  const { m, env } = maquinaDe(f);
+  const r = runWith(f, { env });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.deepStrictEqual(r.resumen.leftover.red, [], 'lo que el de fondo borra al terminar no es un resto');
+  assert.match(r.stdout, /tests\/fondo\.test\.js: esperé 1 proceso\(s\) de fondo de la suite/);
+  assert.deepStrictEqual(fs.readdirSync(m), [], 'ninguna carpeta queda');
+});
+
+// 🔴 mutación: cortar a los procesos de fondo pasado el tope sin decirlo → una suite que deja un servidor vivo pasa
+//    callada (el corte tiene que quedar en el reporte de la suite y en el resumen).
+test('T-1700 Corredor_CorteDeLosDeFondo_QuedaEnElReporte @story-10.33 @ac-2', { skip: process.platform === 'win32' && 'en Windows no se ve el ambiente de los procesos: el corredor no espera' }, () => {
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/servidor.test.js', requiere: [] }] });
+  f.escribir('arnes', 'tests/servidor.test.js', [
+    "const { spawn } = require('child_process');",
+    "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' }).unref();",
+  ].join('\n'));
+  const { env } = maquinaDe(f);
+  const r = runWith(f, { env: { ...env, TYCON_WAIT_TIMES: 'suites.background_wait_ms=500' } });
+  assert.deepStrictEqual(r.resumen.leftover.background_cut.map((x) => [x.suite, x.processes]), [['tests/servidor.test.js', 1]], JSON.stringify(r.resumen.leftover));
+  const s = r.resumen.suites.find((x) => x.entrada.ruta === 'tests/servidor.test.js');
+  assert.strictEqual(s.background_cut, 1, 'en el renglón de la suite');
+  assert.match(r.stdout, /servidor\.test\.js: 1 proceso\(s\) de fondo de la suite seguían vivos/);
+});
+
+// 🔴 mutación: anotar «sacala» antes de saber si la suite midió → una suite de la línea de base que no corrió nada pide
+//    salir de la lista, y la lista de las que dejan restos deja de ser honesta (T-1885).
+test('T-1885 Corredor_NoMedida_NoPideSalirDeLaBase @story-10.33 @ac-2', () => {
+  const f = armar({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/salteada.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/limpia.test.js', requiere: [] },
+  ] });
+  f.escribir('arnes', 'tests/salteada.test.js', suiteDeNode([['salta', 'falta una herramienta']]));
+  f.escribir('arnes', 'tests/limpia.test.js', suiteDeNode(['pasa']));
+  f.escribir('arnes', 'tests/fixtures/leftover-tmp-baseline.json', JSON.stringify({ suites: { 'tests/salteada.test.js': 1, 'tests/limpia.test.js': 1 } }));
+  const { env } = maquinaDe(f);
+  env.NODE_TEST_CONTEXT = ''; // con la marca de quien corre esta prueba, node:test no escribe su resumen
+  const r = runWith(f, { env });
+  assert.match(r.stdout, /NO MEDIDA salteada\.test\.js/, r.stdout);
+  assert.deepStrictEqual(r.resumen.leftover.leave_baseline, ['tests/limpia.test.js'], 'sólo la que midió pide salir');
+  assert.doesNotMatch(r.stdout, /salteada\.test\.js ya no deja nada/);
+});
+
 // 🔴 mutación: poner las rutas adentro del nombre del caso → una suite que deja una carpeta de nombre al azar parece traer
 //    un caso nuevo en cada corrida, y un rojo que ya estaba en la base frena a quien no lo tocó.
 test('T4b Corredor_LoQueDejo_ConNombreFijo @story-10.33 @ac-2 @ac-8 — el nombre del caso no cambia entre corridas', () => {
@@ -2438,7 +2491,16 @@ test('Corredor_ReporteDeParidad_FueraDeLaCarpetaDeLaSuite @story-10.33 @ac-2 —
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const [paridad, tmp] = fs.readFileSync(vio, 'utf8').split('\n');
   assert.ok(!LAB_ADENTRO(paridad, tmp), `el reporte de paridad (${paridad}) cae adentro de la carpeta de la suite (${tmp})`);
-  // el proceso de fondo termina de escribir antes de que la prueba borre lo suyo: si escribe después, la carpeta vuelve a nacer
+  assert.deepStrictEqual(r.resumen.leftover.red, [], 'lo que escribe el proceso de fondo no se cuenta');
+  if (process.platform !== 'win32') {
+    // el corredor espera a que el proceso de fondo escriba su reporte (T-1700) y después borra su carpeta con el reporte
+    // adentro: cuando la corrida vuelve, no queda un proceso suelto que la haga nacer de nuevo
+    assert.match(r.stdout, /tests\/p\.test\.js: esperé 1 proceso\(s\) de fondo de la suite/);
+    assert.ok(!fs.existsSync(paridad), `la carpeta del reporte (${paridad}) se borró con la del corredor`);
+    return;
+  }
+  // en Windows el corredor no ve los procesos y no espera: el de fondo termina de escribir antes de que la prueba borre lo
+  // suyo; si escribe después, la carpeta vuelve a nacer
   const reporte = path.join(paridad, 'r.json');
   for (let i = 0; i < 100 && !fs.existsSync(reporte); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   assert.ok(fs.existsSync(reporte), 'el proceso de fondo no llegó a escribir su reporte en 10 s');

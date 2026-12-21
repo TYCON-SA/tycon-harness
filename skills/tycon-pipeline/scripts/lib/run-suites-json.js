@@ -1162,7 +1162,7 @@ function main(argv, env = process.env) {
   // salteadas, la misma que lee la CI con las portables): una que sale sin ejecutar ninguna no frena (`sinEjecutarDeclaradas`)
   const sinEjecutarAca = sinEjecutarDeclaradas(path.join(repo, 'scripts', 'tests', 'skips-baseline.json'), process.platform);
   const baseQueda = LAB ? LAB.leerBaseDeLoQueQueda(path.join(repo, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json')) : { suites: {} };
-  const leftover = { red: [], in_baseline: [], leave_baseline: [], cut: [], not_removed: [], ...(baseQueda.problem ? { baseline_problem: baseQueda.problem } : {}) };
+  const leftover = { red: [], in_baseline: [], leave_baseline: [], cut: [], not_removed: [], background_cut: [], ...(baseQueda.problem ? { baseline_problem: baseQueda.problem } : {}) };
   const sinCarpeta = [];
 
   const runOne = (p) => new Promise((resolve) => {
@@ -1218,17 +1218,29 @@ function main(argv, env = process.env) {
       }, gracia);
     }, tope.ms);
     let settled = false;
-    const done = (status, spawnError) => {
+    const done = async (status, spawnError) => {
       // 'error' y 'close' pueden llegar los dos (un binario que no arranca): se anota una sola vez.
       if (settled) return;
       settled = true;
       for (const t of [reloj, rematar, soltar]) if (t) clearTimeout(t);
       live.delete(c);
-      if (home) removeTree(home);   // lo que quede, lo vuelve a intentar removeHomes al final
       const ms = Date.now() - t0;
+      // Antes de medir y de borrar su casa, los procesos de fondo de la suite terminan (o se cortan pasado el tope): lo
+      // que escriben o borran tarde no cambia el veredicto según la carga de la máquina. La corrida cortada no espera.
+      // Los que siguen vivos pasado el tope se cortan, y el corte queda a la vista: en la salida de la suite, en su renglón
+      // del resumen y en `leftover.background_cut`. No la pone roja: lo que dejaron se juzga igual, como el de cualquiera.
+      // La cortada por su tope ya tiene su veredicto y lo que deja no se juzga: lo suyo se corta enseguida, sin esperar.
+      const espera = interrupted || !LAB.esperarALaSuite ? null
+        : await LAB.esperarALaSuite(tmp, { tope: vencida ? 0 : LAB.topeDeEspera(env) });
+      const dijoEspera = LAB.detalleDeLaEspera ? LAB.detalleDeLaEspera(espera, p.entrada.ruta) : null;
+      if (dijoEspera) console.log(`[suites.json] ${dijoEspera.trim()}`);
+      const cortados = espera && espera.cortados.length ? espera.cortados.length : 0;
+      if (cortados) leftover.background_cut.push({ suite: p.entrada.ruta, processes: cortados, commands: espera.cortados.slice(0, 3).map((x) => x.cmd) });
+      if (home) removeTree(home);   // lo que quede, lo vuelve a intentar removeHomes al final
       // null = murió por señal: se cuenta como rojo; la que se cortó por su tope también, aunque saliera con otro código
       let exit = vencida || status === null ? 124 : status;
       let salida = spawnError ? `${spawnError.message}\n` : Buffer.concat(chunks).toString('utf8');
+      if (cortados) salida += `\n${dijoEspera.trim()}\n`;
       if (vencida) salida += `\n❌ cortada por tiempo: pasó su tope de ${duracion(tope.ms)} (${tope.por})\n`;
       // Lo que dejó en su carpeta temporal: roja si deja algo que la línea de base no perdona. La cortada (por su tope o
       // por el corte de la corrida) ya tiene su veredicto: lo que dejó se dice aparte y no se juzga.
@@ -1245,7 +1257,6 @@ function main(argv, env = process.env) {
         salida += LAB.casoDeLoQueDejo(j);
         if (exit === 0) exit = 1;
       } else if (j.dejo) leftover.in_baseline.push({ suite, entries: j.dejo });
-      if (j.pideSalir && !vencida && !interrupted) leftover.leave_baseline.push(suite);
       // la que termina por el corte, o por su tope, no se midió: su tiempo no va al registro
       // la de node que salió 0 sin ejecutar ninguna prueba (todas salteadas: le falta una herramienta, no es su
       // plataforma) no midió nada: no es verde, sale «no medida» con el motivo que da la prueba
@@ -1256,7 +1267,10 @@ function main(argv, env = process.env) {
           : p.entrada.raiz === 'arnes' && sinEjecutarAca.has(p.entrada.ruta) ? `declarada sin ejecutar en ${process.platform} (scripts/tests/skips-baseline.json)` : null;
         if (declarada) nada = { ...nada, declarada };
       }
-      results[p.idx] = { idx: p.idx, ruta: p.ruta, entrada: p.entrada, exit, ms, salida, ...(nada ? { nada } : {}), ...(interrupted || vencida ? { cortada: true } : {}) };
+      // pide salir de la línea de base sólo la que midió: una no medida o sin ejecutar no corrió nada, y no dejar nada
+      // no prueba que dejó de dejarlo (T-1885; el corredor de las portables ya lo corta)
+      if (j.pideSalir && !vencida && !interrupted && !nada) leftover.leave_baseline.push(suite);
+      results[p.idx] = { idx: p.idx, ruta: p.ruta, entrada: p.entrada, exit, ms, salida, ...(cortados ? { background_cut: cortados } : {}), ...(nada ? { nada } : {}), ...(interrupted || vencida ? { cortada: true } : {}) };
       console.log(nada ? `${nada.declarada ? 'SIN EJECUTAR' : 'NO MEDIDA'} ${p.name} — ${motivoDeNada(nada)}`
         : exit === 0 ? `ok       ${p.name} (${ms} ms)` : `ROJO(${exit}) ${p.ruta}${vencida ? ` — cortada por tiempo (tope ${duracion(tope.ms)})` : ''}`);
       resolve();
@@ -1297,6 +1311,7 @@ function main(argv, env = process.env) {
     resumen.leftover = leftover;
     if (leftover.baseline_problem) console.log(`[suites.json] ⚠️  la línea de base de lo que dejan las suites no se deja leer: ${leftover.baseline_problem} — no perdona nada`);
     for (const c of leftover.cut) console.log(`[suites.json] ${c.suite} cortada por el tope: dejó ${c.entries} entradas, no se juzgan`);
+    for (const b of leftover.background_cut) console.log(`[suites.json] ⚠️  ${b.suite}: le corté ${b.processes} proceso(s) de fondo que seguían vivos después de terminar (${b.commands.join(' · ')})`);
     for (const s of leftover.leave_baseline) console.log(`[suites.json] ${s} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
     if (leftover.windows) console.log(`[suites.json] ${leftover.windows}`);
 
@@ -1305,7 +1320,7 @@ function main(argv, env = process.env) {
       resumen.corridas += 1;
       // con su entrada de la lista: al juntar con lo guardado (failed-first.js `merge`), la misma suite de otra corrida
       // se reconoce por ella, aunque la ruta absoluta cambie (el árbol armado es una carpeta nueva cada vez)
-      resumen.suites.push({ ruta: r.ruta, exit: r.exit, ms: r.ms, entrada: r.entrada, ...(r.nada ? { no_medida: true } : {}) });
+      resumen.suites.push({ ruta: r.ruta, exit: r.exit, ms: r.ms, entrada: r.entrada, ...(r.background_cut ? { background_cut: r.background_cut } : {}), ...(r.nada ? { no_medida: true } : {}) });
       if (r.nada && r.nada.declarada) {
         // no ejecutó ninguna, y lo había avisado: se nombra con su motivo, nunca cuenta verde y no frena
         resumen.not_run_suites.push({ suite: r.ruta, reason: motivoDeNada(r.nada), entrada: r.entrada });
