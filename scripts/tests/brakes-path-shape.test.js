@@ -139,6 +139,7 @@ const EXCEPTIONS = [
   { file: `${SKILL}/lib/control-change-prints.js`, text: 'CARPETAS.some((c) => archivo.startsWith(`${c}/`))', why: 'rutas relativas al repo, con «/», como las da git' },
   { file: `${SKILL}/lib/story-gate-io.js`, text: 'return b.toLowerCase() === n.toLowerCase() ? b : n;', why: 'el nombre de un archivo contra el que da el disco, sin mayúsculas: no compara dos rutas' },
   { file: `${SKILL}/lib/story-gate-io.js`, text: 'try { j = JSON.parse(l); } catch (_) { continue; }', why: 'la lista de la parte que anotó el freno al aprobar el plan: rutas relativas a su repo, atadas a su huella' },
+  { file: 'scripts/lib/owner-window-rules.js', text: "const msys = slashPath(String(ctx.casa), 'win32').replace(", why: 'escribe la casa en la forma de Git Bash (`/c/…`) para armar la expresión de la línea de la consola: no compara rutas' },
   { file: 'scripts/lib/signature-list.js', text: 'try { p = JSON.parse(w[3]); }', why: 'el texto de un pedido `adhoc set`: su lista es relativa y la resuelve adhoc-list.js; no es un registro guardado' },
   { file: 'scripts/lib/signature-sources.js', text: "try { p = JSON.parse(palabras[3] || ''); }", why: 'el texto de un pedido `adhoc set`: su lista es relativa y la resuelve adhoc-list.js; no es un registro guardado' },
 ];

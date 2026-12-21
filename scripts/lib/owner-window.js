@@ -51,6 +51,10 @@ const { casaDeLaCuenta } = require('./real-home.js');
 
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
+// el recurso administrativo de un equipo (`\\equipo\c$\…`): la regla común lo lee como la unidad de esta máquina, y puede
+// ser otro equipo. Donde una ruta igual gasta un click, no se compara
+const RECURSO_ADMINISTRATIVO = /^[\\/]{2}[^\\/?.][^\\/]*[\\/]+[A-Za-z]\$(?:[\\/]|$)/;
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 // quién firma, la suspensión, la delegación y la firma de trámite se le preguntan al lugar único (rule-places.json)
 const WS = () => require('./who-signs.js');
@@ -530,18 +534,22 @@ function consolaDeWindows(m, yo, casa) {
 }
 
 /**
- * Una ruta como la ve Windows: Git Bash le pasa a un programa `/c/x` como `C:/x`, y la casa de `~/` ya sale así. Sin
- * distinguir mayúsculas. Sólo para comparar.
+ * Una ruta como la ve Windows, con la regla común (`pathKey`): Git Bash le pasa a un programa `/c/x` como `C:/x`, y la
+ * casa de `~/` ya sale así. Sin distinguir mayúsculas. Sólo para comparar; null para el recurso administrativo.
  */
 function rutaDeWindows(w) {
-  const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(w));
-  return path.win32.normalize(m ? `${m[1]}:${m[2] || '/'}` : String(w)).toLowerCase();
+  return RECURSO_ADMINISTRATIVO.test(String(w)) ? null : rutas().pathKey(String(w), 'win32');
 }
 
 function mismaRutaDeWindows(a, b, casa) {
   const conCasa = (w) => (String(w).startsWith('~/') ? path.win32.join(casa, String(w).slice(2)) : String(w));
-  const real = (w) => { const r = rutaDeWindows(conCasa(w)); try { return rutaDeWindows(fs.realpathSync(r)); } catch (_) { return r; } };
-  return real(a) === real(b);
+  const real = (w) => {
+    const r = rutaDeWindows(conCasa(w));
+    if (r === null) return null;
+    try { return rutaDeWindows(fs.realpathSync(r)); } catch (_) { return r; }
+  };
+  const x = real(a);
+  return x !== null && x === real(b);
 }
 
 function porPid(arbol) { return new Map(arbol.map((p) => [p.pid, p])); }
@@ -671,7 +679,7 @@ function controlEnLaOtraForma(palabras, { casa, raices, existe } = {}) {
   try { otro = controlInstalado(a, { casa, raices, existe }).guion; } catch (_) { otro = null; }
   const escrito = String(palabras[0]);
   if (!otro) otro = `${escrito.slice(0, escrito.length - de.length)}${a}`;
-  otro = otro.replace(/\\/g, '/');
+  otro = rutas().slashPath(otro);
   // `~/` queda fuera de las comillas: entre comillas la consola no la expande
   const citado = otro.startsWith('~/') ? `~/${rutaParaLaConsola(otro.slice(2))}` : rutaParaLaConsola(otro);
   return [aNode ? 'node' : 'bash', citado, ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
@@ -697,16 +705,15 @@ function firmaDeControlConGuionDeCopia(comando, { cwd, casa, plataforma = proces
   let ruta = String(palabras[0]);
   if (/^~(?=[\\/]|$)/.test(ruta)) ruta = (casa || os.homedir()) + ruta.slice(1);
   if (plataforma === 'win32') {
-    ruta = ruta.replace(/\\/g, '/');
-    const gitBash = /^\/([A-Za-z])(\/|$)/.exec(ruta);
-    if (gitBash) ruta = `${gitBash[1].toUpperCase()}:/${ruta.slice(3)}`;
+    // `/c/x`, `C:\x` y `C:/x` quedan `C:/x`
+    ruta = rutas().slashPath(ruta, 'win32');
   }
   // con las reglas de ruta de Windows aunque el freno corra en otra (las pruebas, la CI): `C:/…` es absoluta
   const p = plataforma === 'win32' ? path.win32 : path;
   const absoluta = p.isAbsolute(ruta) ? ruta : p.resolve(cwd || process.cwd(), ruta);
   // la ruta real resuelve los enlaces; una de Windows leída desde otro sistema se compara tal cual (minúsculas y barras)
-  if (it.inside(instalados, plataforma === 'win32' ? absoluta.replace(/\\/g, '/') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
-  const repetir = [porNode ? 'node' : 'bash', rutaParaLaConsola(conGuion.replace(/\\/g, '/')), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
+  if (it.inside(instalados, plataforma === 'win32' ? rutas().slashPath(absoluta, 'win32') : absoluta, { real: plataforma === 'win32' && process.platform !== 'win32' })) return null;
+  const repetir = [porNode ? 'node' : 'bash', rutaParaLaConsola(rutas().slashPath(conGuion)), ...palabras.slice(1).map((w) => rutaParaLaConsola(String(w)))].join(' ');
   return `la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (${una(String(palabras[0]), 200)}): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: ${una(repetir, 900)}`;
 }
 
@@ -2992,14 +2999,15 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
   try { archivos = fs.readdirSync(dir).filter((f) => f.startsWith(prefijo) && f.endsWith('.json')); } catch (_) { archivos = []; }
   const vigentes = [];
   if (!sesion) return { dir, vigentes };
-  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas
+  // en Windows, la forma de Git Bash (`/c/x`) es la misma carpeta que `C:\x`, sin distinguir mayúsculas (la regla común);
+  // el recurso administrativo de un equipo no es ninguna carpeta de acá
   const real = (c) => {
-    let w = String(c);
-    const bash = enWindows ? /^\/([A-Za-z])(\/.*)?$/.exec(w) : null;
-    if (bash) w = `${bash[1]}:${bash[2] || '/'}`;
+    if (!enWindows) { try { return fs.realpathSync(String(c)); } catch (_) { return null; } }
+    if (RECURSO_ADMINISTRATIVO.test(String(c))) return null;
+    const w = rutas().nativePath(String(c), 'win32');
     let r;
-    try { r = fs.realpathSync(w); } catch (_) { if (!enWindows) return null; r = path.win32.normalize(w); }
-    return enWindows ? path.win32.normalize(r).replace(/[\\/]+$/, '').toLowerCase() : r;
+    try { r = fs.realpathSync(w); } catch (_) { r = w; }
+    return rutas().pathKey(r, 'win32');
   };
   const aca = real(cwd);
   for (const f of archivos) {
