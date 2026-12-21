@@ -116,6 +116,14 @@ test('Check_UntaggedTip_OffersTheLastNumbered_NotBackwards', (t) => {
   const state = { ...L.state, failed: undefined };
   const fresh = RL.check(L.ctx, state, { channel: 'stable' });
   assert.deepStrictEqual([fresh.status, fresh.target && fresh.target.commit, fresh.target && fresh.target.version], ['new', FALLIDA, '2026.11.24.42'], fresh.lines.join(' | '));
+  // instalada esa versión: al día, y con una semana de merges sin número lo dice
+  const same = { ...state, sources: [{ ...state.sources[0], commit: FALLIDA, version: '2026.11.24.42', etags: {} }] };
+  assert.strictEqual(RL.check(L.ctx, same, { channel: 'stable' }).status, 'up_to_date');
+  assert.strictEqual(same.sources[0].etags.unnumbered.version, '2026.11.24.42');
+  same.sources[0].etags.unnumbered.since = '2026-01-01T00:00:00.000Z';
+  const stuck = RL.check(L.ctx, same, { channel: 'stable' });
+  assert.deepStrictEqual([stuck.status, stuck.code], ['blocked', 2]);
+  assert.match(stuck.lines[0], /lleva \d+ días con merges sin número/);
   const floor = { ...state, sources: [{ ...state.sources[0], commit: '4'.repeat(40), version: '2026.11.20.1' }] };
   installedHasIt = true;
   const ahead = RL.check(L.ctx, floor, { channel: 'stable' });

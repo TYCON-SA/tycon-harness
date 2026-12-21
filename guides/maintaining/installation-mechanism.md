@@ -137,7 +137,7 @@ red». Se niega si el `origin` de una fuente no es el que `install` fijó (`sour
   número de un commit es el de su etiqueta; un commit sin etiqueta y sin la marca, el de su archivo (los de antes). Una
   punta con la marca y todavía sin etiqueta **no se baja**: la máquina sigue la última versión numerada que `main` contiene.
   La máquina sin clon lo comprueba con la API antes de bajarla (una consulta, sólo si hay algo más nuevo): una etiqueta en
-  un commit que no está en `main` no se instala. Sin ninguna versión numerada, espera, y si pasan horas lo dice. El clon trae las etiquetas en el mismo
+  un commit que no está en `main` no se instala. Sin ninguna versión numerada, espera, y si pasan horas lo dice; con una, lo dice a los 7 días de merges sin número. El clon trae las etiquetas en el mismo
   `fetch`; la máquina sin clon, en el mismo `info/refs` (con permiso guardado, una consulta a la API más, sólo si la punta
   trae la marca).
 - **No bajar**: se decide por número (partes numéricas: `2026.09.30.10` es mayor que `2026.09.30.9`), no por ancestría. Pasar a

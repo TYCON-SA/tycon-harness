@@ -53,6 +53,8 @@ const PUBLIC_REMOTES_FILE = path.join('scripts', 'setup', 'public-remotes.json')
 const VERSION_FILE = 'version.json';
 /** Cuánto puede esperar una punta su etiqueta antes de que se diga (la pone un proceso de GitHub en un minuto). */
 const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
+/** Cuántos días puede seguir main con merges sin número, ya con una versión numerada, antes de que se diga (UNNUMBERED_SAY_MS de release.js). */
+const UNNUMBERED_SAY_DAYS = 7;
 const THIRD_PARTY_STATE = 'third-party-state.json';   // en la carpeta del estado (tycon-home.js stateDir())
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
@@ -638,6 +640,13 @@ function check(src, { budgetS, env = process.env, channel } = {}) {
     const waiting = `la punta de origin/${ref} (${to.slice(0, 7)}) todavía no tiene su número: la última versión numerada es ${numbered.version}`;
     const contained = ancestor(src.dir, numbered.sha, from, env);
     if (contained === null) return out({ reason: `no pude mirar ${src.name}: ${cannotCompare(`la versión ${numbered.version}`, 'lo instalado (HEAD)')}`, to: numbered.sha, ref, mainTip: m.to });
+    if (contained) {
+      // el primer merge después de esa versión, por su hora: si lleva días, el proceso que numera no corre y se dice
+      const first = git(src.dir, ['log', '--first-parent', '--format=%ct', `${numbered.sha}..${to}`], { env, timeout: 10000 });
+      const since = first.ok ? Number(lines(first.out).pop()) * 1000 : NaN;
+      const days = Math.floor((Date.now() - since) / 86400000);
+      if (days >= UNNUMBERED_SAY_DAYS) return out({ reason: `no pude mirar ${src.name}: origin/${ref} lleva ${days} días con merges sin número (la última versión numerada es ${numbered.version}): ninguna máquina se actualiza — avisá a quien mantiene el arnés`, to: numbered.sha, ref, mainTip: m.to });
+    }
     if (contained) return out({ status: 'up_to_date', to: numbered.sha, ref, mainTip: m.to, numbers: { from: a.numbers.from, to: numbered.version }, note: waiting });
     const b = assess(src, from, numbered.sha, { env, channel, labels: { to: `la versión ${numbered.version}` } });
     if (b.status === 'unknown') return out({ reason: `no pude mirar ${src.name}: ${b.reason}`, to: numbered.sha, ref, mainTip: m.to });

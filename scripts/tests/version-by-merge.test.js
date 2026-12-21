@@ -475,6 +475,17 @@ test('Sources_UntaggedTip_FollowsTheLastNumbered_NeverTheTip_NeverBack', () => {
   assert.strictEqual(again.status, 'up_to_date', JSON.stringify(again));
   assert.match(again.note, /todavía no tiene su número: la última versión numerada es 2030\.01\.16\.2/);
   assert.strictEqual(SRC.plan(src, { env: ENV, home: SCRATCH }).upToDate, true);
+  // con días de merges sin número, lo dice: los commits de juguete se fechan hace 8 días
+  const old = new Date(Date.now() - 8 * 86400000).toISOString();
+  const dated = path.join(SCRATCH, `c${serial += 1}`);
+  execFileSync('git', ['clone', '--quiet', pub, dated], { env: ENV });
+  git(dated, ['checkout', '--quiet', '-B', 'main', numbered]);
+  execFileSync('git', ['-C', dated, 'commit', '--quiet', '--allow-empty', '-m', 'viejo'], { env: Object.assign({}, ENV, { GIT_COMMITTER_DATE: old }) });
+  git(dated, ['push', '--quiet', '--force', 'origin', 'main']);
+  const late = look();
+  assert.strictEqual(late.status, 'unknown', JSON.stringify(late));
+  assert.match(late.reason, /lleva 8 días con merges sin número .* ninguna máquina se actualiza/);
+  git(work, ['push', '--quiet', '--force', 'origin', 'main']);
   // instalada la punta sin número (quedó con el piso): ya contiene la numerada, no se vuelve atrás
   git(clone, ['reset', '--quiet', '--hard', tip]);
   merge(work, 'd');

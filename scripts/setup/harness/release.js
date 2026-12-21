@@ -581,8 +581,10 @@ function check(ctx, state, { channel, log = null, deadlineAt = null, waitUntil =
   }
   if (log && t.note) log(`update: ${t.note}`);
   const notes = t.note ? [t.note] : [];
+  const stuck = unnumberedFor(src, t);
   if (t.commit === src.commit) {
     if (isObject(src.etags)) delete src.etags.pending;
+    if (stuck) return { status: 'blocked', code: 2, lines: [`harness.js update: ${stuck}`, ...notes] };
     if (adoptTag(src, state, t)) return { status: 'up_to_date', code: 0, lines: [`arnés al día (la versión instalada recibió su número: ${t.version})`, ...notes] };
     return { status: 'up_to_date', code: 0, lines: ['arnés al día', ...notes] };
   }
@@ -627,6 +629,24 @@ function adoptTag(src, state, t) {
   if (state && isObject(state.version)) state.version.number = t.version;
   return true;
 }
+
+/** Cuánto puede seguir main con merges sin número antes de que se diga: varias noches sin versión, y un fin de semana. */
+const UNNUMBERED_SAY_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Main sigue recibiendo merges y ninguno recibe número: el motivo para la persona, o null. Se cuenta desde la primera vez
+ * que esta máquina vio la punta sin número con la misma última versión (`src.etags.unnumbered`); una versión nueva, o una
+ * punta con número, corta la cuenta.
+ */
+function unnumberedFor(src, t) {
+  const etags = isObject(src.etags) ? src.etags : {};
+  if (!t.behindTip) { delete etags.unnumbered; return null; }
+  const prev = isObject(etags.unnumbered) ? etags.unnumbered : null;
+  const was = prev && prev.version === t.version && Date.parse(prev.since) ? prev : { version: t.version, since: nowIso() };
+  src.etags = Object.assign(etags, { unnumbered: was });
+  const waited = Date.now() - Date.parse(was.since);
+  return waited >= UNNUMBERED_SAY_MS ? unnumberedText(t.ref, Math.floor(waited / 86400000), t.version) : null;
+}
+const unnumberedText = (ref, days, version) => `${ref} lleva ${days} días con merges sin número (la última versión numerada es ${version}): ninguna máquina se actualiza — avisá a quien mantiene el arnés`;
 
 /** Cuánto puede esperar una punta su etiqueta antes de que se diga: la pone un proceso de GitHub en un minuto. */
 const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
@@ -2924,7 +2944,7 @@ module.exports = {
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
-  resolvePublic, followNumbered, numberAt, tagNumberOf, tagsByApi, tagsFor, tagCommit, pendingTag, PENDING_TAG_SAY_MS, trustedCache, fromCache, adoptTag, treeNumberOk, stampVersion,
+  resolvePublic, followNumbered, numberAt, tagNumberOf, tagsByApi, tagsFor, tagCommit, pendingTag, PENDING_TAG_SAY_MS, UNNUMBERED_SAY_MS, trustedCache, fromCache, adoptTag, treeNumberOk, stampVersion,
   download, readManifest, restoreThirdParty, missingThirdParty, swap, swapBack, repair, cleanupDeferred, isNamed, makeSource, shortPlanOf,
   convertLayout, swapLinks, swapBackLinks, repairLinks,
   cmdInstall, update, failedNotUpToDate, rollback, auditTree, refreshTeam, refreshTeamWithNewCode,

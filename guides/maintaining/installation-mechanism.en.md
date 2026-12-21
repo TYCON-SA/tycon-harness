@@ -127,7 +127,7 @@ red» (no network). It refuses if a source's `origin` is not the one `install` f
   number of a commit is that of its tag; a commit without a tag and without the mark, that of its file (the earlier ones). A
   tip with the mark and still without a tag **is not downloaded**: the machine follows the last numbered version `main` contains.
   The machine without a clone checks it with the API before downloading (one query, only if there is something newer): a tag on
-  a commit that is not in `main` is not installed. With no numbered version it waits, and says so after hours. The clone brings the tags in the same
+  a commit that is not in `main` is not installed. With no numbered version it waits, and says so after hours; with one, it says so after 7 days of merges without a number. The clone brings the tags in the same
   `fetch`; the machine without a clone, in the same `info/refs` (with a saved permission, one more API query, only if the tip
   brings the mark).
 - **Do not go down**: it is decided by number (numeric parts: `2026.09.30.10` is greater than `2026.09.30.9`), not by ancestry. Moving to
