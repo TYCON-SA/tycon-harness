@@ -14,6 +14,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// las rutas de Windows dentro de un comando, con `/` como las escribe un agente (bash se come cada `\` sin comillas)
+const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const edit = require(path.join(SCRIPTS, 'on-story-gate.js'));
@@ -64,17 +66,17 @@ test('T39 WriteGate_ConsolaSobreTablero_Frena — @story-8.198 @ac-39', () => {
   conEnv(ENV, () => {
     const ev = (command) => ({ tool_name: 'Bash', session_id: SID, cwd: c.raiz, tool_input: { command } });
     const frenan = [
-      `echo '{}' > ${c.tablero}`,
-      `mv ${c.aparte} ${c.tablero}`,
-      `cp ${c.aparte} ${c.tablero}`,
-      `node -e "require('fs').writeFileSync('${c.tablero}', '{}')"`,
+      sh`echo '{}' > ${c.tablero}`,
+      sh`mv ${c.aparte} ${c.tablero}`,
+      sh`cp ${c.aparte} ${c.tablero}`,
+      sh`node -e "require('fs').writeFileSync('${c.tablero}', '{}')"`,
     ];
     for (const cmd of frenan) {
       const r = bash.handle(ev(cmd), { stateDir: c.estado, installedRoots: [] });
       assert.ok(r && r.block, `frena: ${cmd}`);
       assert.match(r.block, BOARD_TEXT, cmd);
     }
-    for (const cmd of [`node ${board} set T-1 nota=hola --state-dir ${c.estado}`, `cat ${c.tablero}`]) {
+    for (const cmd of [sh`node ${board} set T-1 nota=hola --state-dir ${c.estado}`, sh`cat ${c.tablero}`]) {
       const r = bash.handle(ev(cmd), { stateDir: c.estado, installedRoots: [] });
       assert.ok(!r || !r.block, `no frena: ${cmd}${r && r.block ? `\n${r.block}` : ''}`);
     }
