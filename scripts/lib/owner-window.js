@@ -1450,23 +1450,109 @@ function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = 
   return `la coordinadora no escribe en los repos: sin --for-session la firma quedaría a su nombre y no le serviría a nadie. ${cual}`;
 }
 
+// lo que va sin comillas en una palabra que zsh y bash leen igual y sin expandir nada
+const SIN_COMILLAS = /[\p{L}\p{N}_./:@%+,=-]/u;
+// lo que no se ve o separa de otra forma que un espacio: un comando que lo trae no se lee por palabras
+const NO_SE_VE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\P{Zs} ]/u;
+
+/**
+ * ¿La palabra cruda (con sus comillas) se lee igual en zsh y en bash, sin que la consola expanda nada? Sin comillas, sólo
+ * letras, dígitos y `_./:@%+,=-`, y un `=` sólo detrás de otro carácter sin comillas que no sea `:` ni `=` (zsh cambia
+ * `=ls` por la ruta de `ls`, también en `''=ls`, en `X=a:=ls` y en `export X==ls`); entre comillas simples,
+ * cualquier cosa que se vea; entre dobles, sin `$`, comilla invertida, barra invertida ni `!`. Lo demás (un calificador
+ * de zsh `(…)`, una tilde, un comodín, una barra invertida) deja el pedido como su texto. `vacia`: un valor vacío vale
+ * (el de una asignación).
+ */
+function palabraSinDudas(raw, { vacia = false } = {}) {
+  const w = String(raw);
+  if (!w.length) return vacia;
+  let q = null;
+  // el carácter crudo de antes, si iba sin comillas (null si era una comilla o no hay): zsh expande un `=` sin comillas
+  // al principio de la palabra aunque lo precedan comillas vacías (`''=ls`), y en una asignación después de cada `:`
+  let antes = null;
+  for (const c of w) {
+    if (q === "'") { if (c === "'") q = null; antes = null; continue; }
+    if (q === '"') { if (c === '"') q = null; else if ('$`\\!'.includes(c)) return false; antes = null; continue; }
+    if (c === "'" || c === '"') { q = c; antes = null; continue; }
+    if (!SIN_COMILLAS.test(c)) return false;
+    if (c === '=' && (antes === null || antes === ':' || antes === '=')) return false;
+    antes = c;
+  }
+  return q === null;
+}
+
+/**
+ * Las palabras de un comando simple como las lee la consola, con el lector común (shell-parse.js): `{ asignaciones:
+ * [[nombre, valor]], palabras }`, sin comillas. El mismo comando escrito con otras comillas o espacios da lo mismo. null
+ * si no se puede leer entero y sin dudas: más de un comando, una redirección o un heredoc, una palabra reservada, algo que
+ * no se ve o un separador que no es un espacio, o una palabra con algo que la consola interpreta (`palabraSinDudas`). Ahí
+ * el pedido sigue siendo su texto, como se escribió.
+ */
+function palabrasLeidas(comando) {
+  try {
+    const texto = String(comando == null ? '' : comando);
+    if (NO_SE_VE.test(texto.replace(/\t/g, ' '))) return null;
+    const sp = require('./shell-parse.js');
+    if (sp.heredocs(texto).length) return null;
+    const segs = sp.segmentos(texto);
+    if (segs.length !== 1 || segs[0].sep) return null;
+    const p = sp.parseSimpleCommand(segs[0].texto);
+    if (p.redirections.length || p.reserved.length || !p.words.length) return null;
+    // el valor de una palabra sin dudas: un solo patrón literal, que se vuelve texto (lo citado `?` llega como `\?`)
+    const una = (raw, opts) => {
+      if (!palabraSinDudas(raw, opts)) return null;
+      const e = sp.expandWord(raw, {});
+      const segura = e && !e.unknown && !e.glob && !e.undecidable && !e.exhausted && !(e.substitutions || []).length && e.patterns.length === 1 && sp.patternIsLiteral(e.patterns[0]);
+      return segura ? sp.patternToLiteral(e.patterns[0]) : null;
+    };
+    const asignaciones = [];
+    for (const a of p.assignments) {
+      if (a.array || a.element || a.builtin || a.op !== '=') return null;
+      const v = una(a.raw, { vacia: true });
+      if (v === null) return null;
+      asignaciones.push([a.name, v]);
+    }
+    const palabras = [];
+    for (const w of p.words) {
+      const v = una(w);
+      if (v === null) return null;
+      palabras.push(v);
+    }
+    return { asignaciones, palabras };
+  } catch (_) { return null; }
+}
+
+// una palabra leída como se la vuelve a escribir para la consola: entre comillas simples si leería otra cosa
+// (un `=` detrás de `:` o de otro `=` también va citado: zsh lo expandiría, como en `palabraSinDudas`)
+const palabraParaLaConsola = (w) => (w.length && /^[\p{L}\p{N}_./:@%+,-][\p{L}\p{N}_./:@%+,=-]*$/u.test(w) && !/[:=]=/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
+// el comando leído, escrito de nuevo: las asignaciones con su valor citado aparte (`X='a b' cmd`, no `'X=a b' cmd`)
+// El programa con un `=` va citado: sin comillas se leería como una asignación
+const comandoLeido = (l) => [...l.asignaciones.map(([n, v]) => `${n}=${palabraParaLaConsola(v)}`),
+  ...l.palabras.map((w, k) => (k === 0 && w.includes('=') ? `'${w.replace(/'/g, "'\\''")}'` : palabraParaLaConsola(w)))].join(' ');
+
 /**
  * El cuadro de opciones de una firma, armado por este módulo y no por el agente (owner-approvals.js `cuadroDe`). El mismo
  * pedido da el mismo cuadro: la huella y el comando que se muestra salen de su forma canónica (`formaCanonica`), sin la
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
- * las opciones. Sin forma canónica, del texto como se escribió. `{ pregunta, sello, opciones }` o `{ error }`.
+ * las opciones. Sin forma canónica, de las palabras que lee la consola (`palabrasLeidas`): el mismo comando con otras
+ * comillas o espacios da el mismo cuadro. Si no se puede leer entero, del texto como se escribió.
+ * `{ pregunta, sello, opciones }` o `{ error }`.
  */
 function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corre = sesion, memo }) {
   const s = firmaDe(firma);
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
-  const literal = sinDestino ? [base(sinDestino[0]), ...sinDestino.slice(1)].join(' ') : String(comando).trim();
+  // sin las palabras de un guion (un escape), las del lector común: la sesión que repite el comando con otras comillas
+  // (owner-next se lo da con comillas en cada palabra) recibe el mismo cuadro, y el click que ya dio el dueño le sirve
+  const leidas = sinDestino ? null : palabrasLeidas(comando);
+  const literal = sinDestino ? [base(sinDestino[0]), ...sinDestino.slice(1)].join(' ') : leidas ? comandoLeido(leidas) : String(comando).trim();
   const canon = sinDestino ? formaCanonica(sinDestino, { historia: historiaDelPedido(sinDestino, { cwd, casa, destino }), repo: (v) => repoDelPedido(v, { cwd, casa }) }) : null;
   // lo que entra en la pregunta: el pedido en su forma canónica, o el texto si no la tiene
   const texto = canon ? canon.join(' ') : literal;
   // y en la huella, con su marca: un click dado a un sello de antes (sobre el texto) no se toma, aunque el comando ya
-  // viniera en orden; sin forma canónica, la huella de siempre
-  const delPedido = canon ? JSON.stringify(['forma-canonica', ...canon]) : literal;
+  // viniera en orden. Lo leído va como lista: una palabra con un espacio no son dos, y una asignación no es una palabra
+  // (`'X=1' cmd` corre un programa llamado `X=1`). Si no, la de siempre
+  const delPedido = canon ? JSON.stringify(['forma-canonica', ...canon]) : leidas ? JSON.stringify(['palabras-leidas', leidas.asignaciones, leidas.palabras]) : literal;
   let m = null;
   try { m = casa === undefined || !destino ? null : marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`)); } catch (_) { m = null; }
   const fuentes = require('./signature-sources.js');
