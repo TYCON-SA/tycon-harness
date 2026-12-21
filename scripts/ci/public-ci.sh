@@ -65,6 +65,9 @@
 #   7h quality-notice      sólo con --range: node scripts/metrics/quality-on-touch.js notice --range <rango>: el pedido toca
 #                          un archivo de las fichas de la calidad al tocar (T-1438 a T-1441) sin nombrarla, o cierra una
 #                          antes de su meta. AVISA Y NUNCA FRENA, como control-size; lo que no pudo leer dice «no medido»
+#   7i brake-windows-case sólo con --range: node scripts/ci/check-brake-windows-case.js --range <rango>: un freno de la
+#                          lista de ganchos que el pedido suma o cambia sin un caso del banco que corra en Windows con una
+#                          ruta del bash de Git (/c/…) es rojo, nombrando el freno (historia 10.25, T-1467)
 #   8 spanish-names      sólo con --range: node scripts/publishing/spanish-names.js --range <rango>
 #   9 repo-lint            sólo con --range: los controles del pre-commit (.githooks/pre-commit-checks, con la punta
 #                          como arnés y sin el chequeo de vida de un revisor tocado, que pide una sesión) sobre lo que trae el
@@ -975,6 +978,9 @@ wants control-size && run_step control-size own "" "" control_size
 # con su ficha cerrada por el pedido, es rojo; a 14 días, aviso del pedido
 [ "${WITH_RANGE}" -eq 0 ] || ! wants escape-expiry || run_step escape-expiry file scripts/ci/check-escape-expiry.js "git node" \
   node scripts/ci/check-escape-expiry.js --range "${RANGE}"
+# un freno que entra o cambia trae su caso de Windows con una ruta del bash de Git (historia 10.25, T-1467): sin él, rojo
+[ "${WITH_RANGE}" -eq 0 ] || ! wants brake-windows-case || run_step brake-windows-case file scripts/ci/check-brake-windows-case.js "git node" \
+  node scripts/ci/check-brake-windows-case.js --range "${RANGE}"
 [ "${WITH_RANGE}" -eq 0 ] || ! wants quality-notice || run_step quality-notice own "" "" quality_notice
 [ "${WITH_RANGE}" -eq 0 ] || ! wants spanish-names || run_step spanish-names own scripts/publishing/spanish-names.js "git node" spanish_names
 if [ -n "${BASE_ARG}" ]; then

@@ -1,4 +1,4 @@
-# windows-nightly — todas las suites portables en Windows, cada noche (T-1101).
+# windows-nightly — todas las suites portables y el banco de controles en Windows, cada noche (T-1101, T-1490).
 #
 # En cada pedido corren sólo las suites de los frenos en Windows (el job `windows-pr` de ci.yml); todas no entran: en
 # Windows tardan unas 10 veces lo de Linux. Acá corren todas, repartidas en las 14 partes de scripts/ci/windows-pr.js
@@ -43,6 +43,33 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
           WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
+          exit $LASTEXITCODE
+
+  # El banco de controles entero en Windows, también cada noche (historia 10.25, T-1490): las mismas partes de
+  # windows-pr.js que corren en la cola (`bench-<i>-of-6`, el trabajo `windows-bench` de ci.yml), una máquina por parte.
+  # Ve de noche lo que cambia sin un pedido: la máquina de Windows de la nube, el bash de Git, una fecha que vence. Avisa y no
+  # frena, como las suites; el resumen de cada parte cuenta los casos corridos, los salteados por sistema y los no medidos,
+  # y una parte que no midió (ningún caso corrido, sin el bash de Git o sin node) sale roja: nunca verde.
+  bench:
+    name: Windows de noche · ${{ matrix.scenario }}
+    runs-on: windows-latest
+    # el tope del trabajo del banco en la cola (ci.yml, `windows-bench`)
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una parte del banco de controles en Windows
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.temp }}\windows-bench
         run: |
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
           exit $LASTEXITCODE

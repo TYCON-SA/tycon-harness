@@ -60,6 +60,7 @@
 /scripts/ci/bench-copied-deps.js @TYCON-SA/harness-owners
 /scripts/ci/bench-for-change.js @TYCON-SA/harness-owners
 /scripts/ci/check-bash32-quoting.sh @TYCON-SA/harness-owners
+/scripts/ci/check-brake-windows-case.js @TYCON-SA/harness-owners
 /scripts/ci/check-branch-rules.js @TYCON-SA/harness-owners
 /scripts/ci/check-claude-md-blocks.js @TYCON-SA/harness-owners
 /scripts/ci/check-core-neutrality.js @TYCON-SA/harness-owners
