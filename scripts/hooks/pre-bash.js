@@ -24,6 +24,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// Todo git de los frenos, en sus hilos y en sus procesos hijos, lee los objetos de verdad: sin reemplazos (`git replace`)
+// ni injertos, que muestran otro commit que el que se guarda o sale (T-1889). Va antes de correr ningún freno. Sin la
+// biblioteca común, al menos sin los reemplazos.
+try { require(path.join(__dirname, '..', 'lib', 'clean-git-env.js')).useRealObjects(); } catch { process.env.GIT_NO_REPLACE_OBJECTS = '1'; }
+
 const ORDEN = { deny: 4, defer: 3, ask: 2, allow: 1 };
 
 function parseArgs(argv) {

@@ -216,7 +216,7 @@ them with git on every read. To use one again: put the folder back and its `.git
 
 **When a session closes and when its pull request merges.** `coordination.js close` sends the closing session's folder
 to the Trash if its work is already in main and nothing is unsaved, with the sweep's same safeguards (it does not touch
-a fixed slot, the main checkout or a folder with another live session). If the pull-request keeper follows its branch,
+a folder reused across sessions, the main checkout or a folder with another live session). If the pull-request keeper follows its branch,
 the keeper sends it when it sees the pull request merge (`pr-keeper.js`). What cannot be moved stays, and the close
 message says why.
 

@@ -222,8 +222,8 @@ recorría con git en cada lectura. Para volver a usar uno: devolver la carpeta a
 `.git/worktrees/<nombre>` del repo.
 
 **Al cerrar una sesión y al entrar su pedido.** `coordination.js close` manda a la Papelera la carpeta de la sesión que
-cierra si su trabajo ya está en main y no tiene nada sin guardar, con las mismas protecciones del barrido (no toca un
-puesto fijo, el checkout principal ni una carpeta con otra sesión viva). Si su rama la sigue el cuidador de pedidos, la
+cierra si su trabajo ya está en main y no tiene nada sin guardar, con las mismas protecciones del barrido (no toca una
+carpeta que se reusa entre sesiones, el checkout principal ni una carpeta con otra sesión viva). Si su rama la sigue el cuidador de pedidos, la
 manda él cuando ve entrar el pedido (`pr-keeper.js`). Lo que no se puede mover queda, y el mensaje del cierre dice por
 qué.
 
