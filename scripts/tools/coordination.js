@@ -661,8 +661,8 @@ function noteCloseHold(home, sid, rec) {
     writeJson(closeHoldFile(home), all);
   } catch { /* sin anotarlo, el próximo aviso mide de nuevo */ }
 }
-// ¿La sesión ya dijo qué son sus archivos sin commitear? Sí, si cada uno está en la lista de su carril firmado
-// (adhoc/<sesión>.json) o su nota de `marker.js doing` lo nombra (la ruta desde la raíz del repo o el nombre del
+// ¿La sesión ya dijo qué son sus archivos sin commitear? Sí, si cada uno está en la lista de alguno de los carriles que
+// lleva (del almacén del camino corto: uno por copia) o su nota de `marker.js doing` lo nombra (la ruta desde la raíz del repo o el nombre del
 // archivo). Así la coordinadora no vuelve a preguntar lo que la sesión ya contestó y dejó escrito (T-1204), y tampoco la
 // manda cerrar: `close` se negaría por esos mismos archivos. Lo que no se puede leer no explica nada: se pregunta como antes.
 function uncommittedExplained(home, sid, cwd, rutas) {
@@ -672,8 +672,8 @@ function uncommittedExplained(home, sid, cwd, rutas) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   let permitidos = new Set();
   try {
-    const lane = readJson(path.join(stateDir(home), 'adhoc', `${sid}.json`), null);
-    if (lane && Array.isArray(lane.allowedFiles)) permitidos = new Set(lane.allowedFiles.filter((f) => typeof f === 'string').map(real));
+    const { carriles } = require(path.join(SKILL_LIB, 'story-gate-io.js')).carrilesQueLleva(stateDir(home), sid, { todos: true });
+    permitidos = new Set(carriles.flatMap(({ carril }) => (Array.isArray(carril.allowedFiles) ? carril.allowedFiles : [])).filter((f) => typeof f === 'string').map(real));
   } catch { /* sin carril legible, la nota */ }
   let nota = '';
   try {
@@ -1544,7 +1544,7 @@ function status(opts = {}) {
   let backgroundStalled = [];
   try {
     backgroundStalled = require('./background-stall.js').stalled({ sessions: withPid, stateDir: stateDir(home), now,
-      ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}), ...(opts.readProcesses ? { readProcesses: opts.readProcesses } : {}), problems })
+      ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}), ...(opts.readProcesses ? { readProcesses: opts.readProcesses } : {}), ...(opts.readHolders ? { readHolders: opts.readHolders } : {}), problems })
       .map((b) => ({ session: nameOf(b.sid), sid: b.sid, minutes: b.minutes, tasks: b.tasks }));
   } catch (e) { problems.push(`las tareas de fondo (${e.message})`); }
   for (const c of codexThreads(opts.codexHome || path.join(home, '.codex'), problems)) {
@@ -5978,18 +5978,16 @@ function runGaps(sid, home) {
   const m = markersBySid(home, problems).get(String(sid));
   unknown.push(...problems);
   if (m && !(Array.isArray(m.stepsPending) && m.stepsPending.length === 0)) missing.push(`su ejecución de la historia ${m.storyId || '(sin nombre)'} sigue abierta`);
-  let crudo = null;
-  try { crudo = fs.readFileSync(io.adhocPath(stateDir(home), sid), 'utf8'); } catch (e) {
-    if (e.code !== 'ENOENT') unknown.push(`no pude leer su arreglo rápido (${e.code || e.message})`);
+  // cada carril que lleva (uno por copia), del almacén; uno que no se lee no es «no lleva»
+  const { carriles, ilegibles } = io.carrilesQueLleva(stateDir(home), sid, { todos: true });
+  for (const f of ilegibles) {
+    let motivo;
+    try { JSON.parse(fs.readFileSync(f, 'utf8')); motivo = 'no es un objeto'; } catch (e) { motivo = e.code || e.message; }
+    unknown.push(`no pude leer su arreglo rápido (${motivo})`);
   }
-  if (crudo !== null) {
-    try {
-      const a = JSON.parse(crudo);
-      if (!a || !a.reason) unknown.push('no pude leer su arreglo rápido: no dice su motivo');
-      else if (io.readAdhoc(stateDir(home), sid)) missing.push('su arreglo rápido sigue abierto: marker.js adhoc clear');
-    } catch (e) {
-      unknown.push(`no pude leer su arreglo rápido (${e.message})`);
-    }
+  for (const { carril, vigente } of carriles) {
+    if (!carril.reason) unknown.push('no pude leer su arreglo rápido: no dice su motivo');
+    else if (vigente) missing.push(`su arreglo rápido sigue abierto: marker.js adhoc clear${carriles.length > 1 && carril.cwd ? ` --repo ${carril.cwd}` : ''}`);
   }
   return { missing, unknown };
 }

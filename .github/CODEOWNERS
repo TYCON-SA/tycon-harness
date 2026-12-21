@@ -248,6 +248,7 @@
 /scripts/lib/pending/pending.js @TYCON-SA/harness-owners
 /scripts/lib/pending/site-connector.js @TYCON-SA/harness-owners
 /scripts/lib/people.js @TYCON-SA/harness-owners
+/scripts/lib/pinned-node.js @TYCON-SA/harness-owners
 /scripts/lib/pinned-playwright.js @TYCON-SA/harness-owners
 /scripts/lib/pipelines-block.js @TYCON-SA/harness-owners
 /scripts/lib/platform/contract.js @TYCON-SA/harness-owners

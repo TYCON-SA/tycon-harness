@@ -973,14 +973,32 @@ function bandera(palabras, nombre) {
   return i >= 0 && typeof palabras[i + 1] === 'string' ? palabras[i + 1] : null;
 }
 
+/**
+ * El carril de la sesión `destino` sobre el que actúa un `marker.js adhoc allow-*`, elegido como lo elige el guion
+ * (marker-adhoc.js `carrilDelComando`): por la carpeta de `--repo` de las palabras, si viene, o por la del evento, con el
+ * mismo lector del almacén (story-gate-io.js `carrilDeLaSesion`). `{ carril }` (null si no lleva ninguno) o
+ * `{ problema }` si lleva varios y la carpeta no es de uno: entonces el cuadro no ofrece firmar (@story-10.34 B4).
+ */
+function carrilDelComando(palabras, estado, destino, cwd) {
+  const repo = bandera(palabras || [], '--repo');
+  const carpeta = repo && !repo.startsWith('--') ? path.resolve(cwd || process.cwd(), repo) : (cwd || process.cwd());
+  let el;
+  try {
+    el = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).carrilDeLaSesion(estado, destino, { cwd: carpeta });
+  } catch (e) { return { problema: `no pude leer el camino corto de la sesión (${String((e && e.message) || e).slice(0, 200)})` }; }
+  if (el && el.problema) return { problema: el.problema };
+  return { carril: el ? el.carril : null };
+}
+
 const RECOMIENDA = { pasar: 'dejar pasar', historia: 'escribir la historia', descartar: 'descartar lo del carril' };
 /**
  * Dejar pasar el freno de los datos: qué lo frenó (lo anotó el freno de guardar en el carril, con el texto de la línea),
  * qué cambió de verdad y qué recomienda la sesión. El código del cuadro sale de esas señales: con otras, otro cuadro.
  */
-function delFrenoDeDatos(palabras, estado, destino) {
-  let a = null;
-  try { a = JSON.parse(fs.readFileSync(path.join(estado, 'adhoc', `${destino}.json`), 'utf8')); } catch (_) { a = null; }
+function delFrenoDeDatos(palabras, estado, destino, cwd = null) {
+  const el = carrilDelComando(palabras, estado, destino, cwd);
+  if (el.problema) return { error: el.problema };
+  const a = el.carril;
   const f = a && a.frenoDatos;
   const ss = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'source-signals.js'));
   const h = f && Array.isArray(f.hallazgos) && f.hallazgos[0];
@@ -997,9 +1015,10 @@ function delFrenoDeDatos(palabras, estado, destino) {
  * el repo, la rama, hasta cinco nombres y cuántos más, los hooks y la configuración de la máquina que corre programas).
  * El código del cuadro sale de la huella del pedido: con otro pedido, otro cuadro. Sin pedido, no hay nada que firmar.
  */
-function delGuardadoAjeno(estado, destino) {
-  let a = null;
-  try { a = JSON.parse(fs.readFileSync(path.join(estado, 'adhoc', `${destino}.json`), 'utf8')); } catch (_) { a = null; }
+function delGuardadoAjeno(estado, destino, { palabras = null, cwd = null } = {}) {
+  const el = carrilDelComando(palabras, estado, destino, cwd);
+  if (el.problema) return { error: el.problema };
+  const a = el.carril;
   const p = a && a.guardadoAjeno;
   if (!p || !p.huella) return { error: 'no hay un guardado ajeno frenado en ese carril: lo anota el freno de guardar cuando frena' };
   const fa = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-foreign-save.js'));
@@ -1443,8 +1462,9 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   if (firma === 'extra-round' && palabras[1] === 'review-answer') return deLaCuartaVueltaDelPlan(marcador);
   if (firma === 'extra-round') return deLaVuelta(palabras, marcador);
   if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') return delArreglo(palabras, topes, { cwd, casa, sesion });
-  if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino);
-  if (firma === 'adhoc-lane:guardado-ajeno') return estado && destino ? delGuardadoAjeno(estado, destino) : { error: 'no sé de qué sesión es el guardado ajeno' };
+  // los dos eligen el carril con la carpeta del guion: `--repo` de las palabras, o la del evento (@story-10.34 B4)
+  if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino, cwd);
+  if (firma === 'adhoc-lane:guardado-ajeno') return estado && destino ? delGuardadoAjeno(estado, destino, { palabras, cwd }) : { error: 'no sé de qué sesión es el guardado ajeno' };
   if (firma === 'lost-run') return deLaSalidaPerdida(palabras, cwd, estado, destino);
   return null;
 }
