@@ -288,6 +288,7 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
   if (nuevos.out === undefined) return { motivo: `git no dio los archivos nuevos (${nuevos.falla || 'la salida no entra'})`, causa: nuevos.grande ? 'grande' : 'falla' };
   let texto = diff.out;
   const rutasDelDiff = lista(nombres.out);
+  const nuevosLeidos = [];
   // git nombra un repo anidado como su carpeta, con la barra al final: no es un archivo de este repo
   const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/'));
   for (const f of archivosNuevos) {
@@ -299,9 +300,25 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
     // sin salida es una falla, no un archivo que el modelo vio
     if (!d.out) return { motivo: `git no dio el diff de ${f} (${d.falla || 'sin salida'})`, causa: 'falla' };
     texto += d.out;
-    rutasDelDiff.push(f);
+    nuevosLeidos.push({ ruta: f, diff: d.out });
   }
-  return { diff: texto, rutas: rutasDelDiff };
+  return enElOrdenDeGit(diff.out, rutasDelDiff, nuevosLeidos);
+}
+
+/**
+ * Lo editado y los archivos nuevos en un solo diff, archivo por archivo en el orden de las rutas de git (por bytes),
+ * como lo da `git diff` después del commit: el mismo cambio tiene el mismo diff y la misma huella gane el commit o el
+ * juez. Con `--no-renames` cada archivo de lo editado es un bloque `diff --git`, en el orden de sus nombres; si no
+ * coinciden, los nuevos van al final.
+ */
+function enElOrdenDeGit(editado, rutas, nuevos) {
+  const bloques = String(editado || '').split(/^(?=diff --git )/m).filter(Boolean);
+  if (bloques.length !== rutas.length) {
+    return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: [...rutas, ...nuevos.map((n) => n.ruta)] };
+  }
+  const todos = [...rutas.map((r, i) => ({ ruta: r, diff: bloques[i] })), ...nuevos];
+  todos.sort((a, b) => Buffer.compare(Buffer.from(a.ruta, 'utf8'), Buffer.from(b.ruta, 'utf8')));
+  return { diff: todos.map((x) => x.diff).join(''), rutas: todos.map((x) => x.ruta) };
 }
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
@@ -739,7 +756,8 @@ async function trabajar(argsFile) {
 function fueraDelDiff(files, juicio) {
   const diffs = Array.isArray(juicio.diffs) ? juicio.diffs : [{ repo: juicio.repo, rutas: juicio.rutas }];
   if (!diffs.length || diffs.some((d) => !d || !Array.isArray(d.rutas))) return [...files];
-  const limpia = (x) => String(x).replace(/\\/g, '/').replace(/^\.\//, '');
+  const { slashPath } = require('./path-resolver.js');
+  const limpia = (x) => slashPath(String(x)).replace(/^\.\//, '');
   return files.filter((f) => {
     const o = f && typeof f === 'object' ? f : { rel: String(f), abs: path.isAbsolute(String(f)) ? String(f) : null };
     if (o.abs) return !diffs.some((d) => d.repo && relativas(d.repo, [o.abs]).some((rel) => d.rutas.includes(rel)));

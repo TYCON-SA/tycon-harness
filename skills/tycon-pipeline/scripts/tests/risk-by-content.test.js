@@ -21,6 +21,7 @@
  *   T26 al guardar se juzga lo ya editado del carril, con los archivos nuevos (T-1805, D4)
  *   T27 el guardado no pierde el juicio por un repo anidado ni por el commit que le gana al juez (T-1805)
  *   T28 un enlace simbólico nuevo a una carpeta no tira el diff del guardado (T-1805)
+ *   T29 el guardado da el mismo diff, en el orden de git, antes y después del commit (T-1805)
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -876,4 +877,19 @@ test('T28 RiesgoPorContenido_GuardadoConEnlaceACarpeta @story-10.36 T-1805', (t)
   assert.deepStrictEqual([...g.rutas].sort(), ['destino/x.txt', 'enlace', 'src/nuevo.js']);
   assert.match(g.diff, /new file mode 120000/);
   assert.match(g.diff, /\+destino/);
+});
+
+test('T29 RiesgoPorContenido_GuardadoMismoOrdenAntesYDespues @story-10.36 T-1805', () => {
+  // el mismo cambio da el mismo diff, y la misma huella, gane el commit o el juez: los archivos van en el orden de git
+  const d = repo('t29-');
+  escribir(d, 'README.md', 'base\neditado\n');
+  escribir(d, 'AB-otro.txt', 'nuevo\n');
+  const desde = git(d, 'rev-parse', 'HEAD').trim();
+  const antes = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [], desde });
+  git(d, 'add', '.');
+  git(d, 'commit', '-q', '-m', 'guardado');
+  const despues = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [], desde });
+  assert.deepStrictEqual(antes.rutas, ['AB-otro.txt', 'README.md'], JSON.stringify(antes));
+  assert.deepStrictEqual(despues.rutas, antes.rutas);
+  assert.equal(RBC.huellaDe(despues.diff), RBC.huellaDe(antes.diff));
 });
