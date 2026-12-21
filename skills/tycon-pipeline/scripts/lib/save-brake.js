@@ -1854,6 +1854,15 @@ function decidir({ command, cwd, sid, home, arnes }) {
   }
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
+  // con un camino corto firmado después de la corrida y del mismo trabajo, guardar se juzga por el carril (sus frenos:
+  // tope, lista, revisores, pase, riesgo), no por los pasos que la corrida ya no va a cerrar (story-gate-io.js
+  // `quienManda`, T-1785). Un registro del carril ilegible no lo reemplaza: manda la corrida
+  const regla = carrilQueReemplaza({ m, cs, dudas, cwd: cwd || process.cwd(), sid, home });
+  if (regla) {
+    process.stderr.write(`save-brake: ${regla.motivo}: guardar se juzga por el carril\n`);
+    try { require('./story-gate-io.js').appendLog(path.dirname(path.dirname(markerPath)), 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `${regla.motivo}: guardar se juzga por el carril` }); } catch (_) { /* no poder anotar no frena */ }
+    return decidirCarril({ command, cwd, sid, home, arnes });
+  }
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
   // lo que sale en un pull request es lo que ya está en la rama remota, leída en vivo, y también tiene que ser lo
@@ -1958,6 +1967,38 @@ function decidir({ command, cwd, sid, home, arnes }) {
     require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason });
   }
   return null;
+}
+
+/**
+ * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
+ * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
+ * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
+ * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
+ */
+/**
+ * El motivo de la regla común (story-gate-io.js `quienManda`, T-1785) si el camino corto de la sesión reemplaza a su
+ * corrida para este comando, o null. Sólo con el comando leído entero, cada guardado en la copia de un mismo carril
+ * firmado (la elección de carril por copia) y en un repo de ese carril: lo que guarda en otro repo de la corrida (el de la
+ * historia, un hermano), o lo que no se lee, lo sigue juzgando la corrida.
+ */
+function carrilQueReemplaza({ m, cs, dudas, cwd, sid, home }) {
+  if (dudas.length || !cs.length) return null;
+  const io = require('./story-gate-io.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  let elegido = null;
+  for (const c of cs) {
+    if (c.opaco) return null;
+    let el;
+    let raiz;
+    try { el = io.carrilDeLaSesion(dir, sid, { cwd: c.dir || cwd }); raiz = SO().raizDe(c.dir || cwd); } catch (_) { return null; }
+    if (!el || !el.numero || el.problema || !raiz) return null;
+    if (elegido && elegido.numero !== el.numero) return null;
+    const a = elegido ? elegido.a : io.adhocFirmado(dir, el.numero, el.carril);
+    if (!a || !io.esRepoDelCarril(a, raiz)) return null;
+    elegido = { numero: el.numero, a };
+  }
+  const regla = io.quienManda(m, elegido.a);
+  return regla.manda === 'carril' ? regla : null;
 }
 
 /**

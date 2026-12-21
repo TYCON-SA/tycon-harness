@@ -149,10 +149,12 @@ const rutaDelLaboratorio = () => slashPath(path.join(SCRIPTS_DIR, 'hunter-lab.js
  */
 function argsDelPaseDelCarril(marker) {
   const salir = (t) => { console.error(`marker.js freeze-adversarial --adhoc: ${t}`); process.exit(2); };
-  if (marker) salir('hay una corrida abierta en esta sesión: manda la corrida. Corrélo sin --adhoc.');
   const io = require('./story-gate-io.js');
   const el = carrilDelPase(salir);
   const a = el ? io.adhocFirmado(STATE_DIR, el.numero, el.carril) : null;
+  // con la corrida abierta, el pase es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
+  const regla = io.quienManda(marker, a);
+  if (regla.manda === 'corrida') salir(`hay una ejecución abierta en esta sesión y manda la ejecución (${regla.motivo}). Corrélo sin --adhoc.`);
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   const ab = require('./adhoc-base.js');
   const huella = ab.huellaDelCarril(a);
@@ -314,6 +316,16 @@ function salteoDelPortonDelCarril(carpeta) {
   return { salteado: true, motivo: gate.reason || null };
 }
 
+/** ¿El camino corto firmado de la sesión reemplaza a su corrida abierta? La regla común (story-gate-io.js `quienManda`). */
+function mandaElCarril(marker) {
+  const io = require('./story-gate-io.js');
+  const i = process.argv.indexOf('--repo');
+  const el = io.carrilDeLaSesion(STATE_DIR, estado.SID, { cwd: path.resolve(i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : process.cwd()) });
+  // sin un carril claro en esta copia (ninguno, o la elección con un problema) manda la corrida
+  if (!el || !el.numero || el.problema) return false;
+  return io.quienManda(marker, io.adhocFirmado(STATE_DIR, el.numero, el.carril)).manda === 'carril';
+}
+
 function salteoDelCaminoCorto() {
   const salir = (t) => { console.error(`marker.js mark-adversarial-skipped: ${t}`); process.exit(2); };
   const io = require('./story-gate-io.js');
@@ -354,7 +366,8 @@ function salteoDelCaminoCorto() {
 
 function cmdMarkAdversarialSkipped(argsGate) {
   const marker = readMarker();
-  if (!marker) {
+  // con un camino corto que reemplaza a la corrida (story-gate-io.js `quienManda`, T-1785), el salteo es el del carril
+  if (!marker || mandaElCarril(marker)) {
     salteoDelCaminoCorto();
     return;
   }
@@ -515,10 +528,11 @@ function cmdMarkAdversarialGate(raw) {
  */
 function anotarPaseDelCarril({ confirmados, marker, flag }) {
   const salir = (t) => { console.error(`marker.js mark-adversarial-result --adhoc: ${t}`); process.exit(2); };
-  if (marker) salir('hay una corrida abierta en esta sesión: manda la corrida. Anotalo sin --adhoc.');
   const io = require('./story-gate-io.js');
   const el = carrilDelPase(salir);
   const a = el ? io.adhocFirmado(STATE_DIR, el.numero, el.carril) : null;
+  const regla = io.quienManda(marker, a);
+  if (regla.manda === 'corrida') salir(`hay una ejecución abierta en esta sesión y manda la ejecución (${regla.motivo}). Anotalo sin --adhoc.`);
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   const ruta = flag('--result');
   if (!ruta) salir('el pase se anota con --result <archivo>: el JSON que devolvió. El número sale de ahí, no del que anota.');
