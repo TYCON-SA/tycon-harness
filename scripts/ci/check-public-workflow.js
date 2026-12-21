@@ -1050,6 +1050,14 @@ const NIGHTLY_SHAPE = [
   '        with:',
   '          fetch-depth: 0',
   '          persist-credentials: false',
+  // el banco corre los frenos con el Node de la máquina: el Node exacto que fija el arnés (T-1886). En Windows, el jq
+  // termina la línea con «\r\n»: el paso saca el «\r» antes de validar la versión
+  ...PINNED_NODE_STEP.slice(0, 5),
+  `          VERSION="\${VERSION%$'\\r'}"`,
+  ...PINNED_NODE_STEP.slice(5),
+  pinned('      - uses: ', 'actions/setup-node'),
+  '        with:',
+  '          node-version: ${{ steps.node-fijo.outputs.version }}',
   '      - name: Una parte del banco de controles en Windows',
   '        env:',
   '          SCENARIO: ${{ matrix.scenario }}',
