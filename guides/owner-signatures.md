@@ -120,6 +120,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `emergency` | 3 · irreversible | dev y mantenimiento | la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo | todavía no se pide |
 | `escape:merge-bypass` | 3 · irreversible | dev y mantenimiento | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación | `escape:merge-bypass` |
 | `escape:external-pr` | 3 · irreversible | dev y mantenimiento | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación | `escape:external-pr` |
+| `escape:TYCON_PRIVATE_PR_PUBLISH` | 3 · irreversible | dev y mantenimiento | publicar un pull request del repo que entra sólo con el sí del dueño (sacarlo de borrador, prenderle el auto-completar, completarlo o votarlo a favor): un comando, con el click del dueño, nunca por delegación ni con la suspensión | `escape:TYCON_PRIVATE_PR_PUBLISH` |
 | `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
 | `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
 | `owner-key` | 3 · irreversible | dev y mantenimiento | la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación | `owner-key` |
@@ -187,7 +188,7 @@ guion la niegan antes del cuadro: a nombre de la coordinadora no le serviría a 
 comando exacto.
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:TYCON_PRIVATE_PR_PUBLISH`, `escape:origin-change`, `escape:global-git-config`, `owner-key`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
@@ -377,7 +378,7 @@ sirve una vez para ese plan y no vence. Está probado el click desde el teléfon
 también desde claude.ai en un navegador: el dueño firmó así el cuadro de un cambio de control y la constancia quedó
 escrita. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
-(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
+(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:TYCON_PRIVATE_PR_PUBLISH`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
 máquina, así que también a distancia.
 
 El riesgo que se acepta: quien tenga tu cuenta de claude.ai o tu teléfono con la sesión abierta puede contestar el
@@ -699,6 +700,7 @@ vuelve a pedir la firma del dueño.
 | `escape:DOD_BYPASS` | saltear los controles del commit (queda anotado) | `DOD_BYPASS=1 <comando>` | no, en la pestaña de esa sesión | `DOD_BYPASS=1 <comando>` |
 | `escape:TYCON_NO_DEEP_REVIEW` | pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip) | `TYCON_NO_DEEP_REVIEW=1 <comando>` | no, en la pestaña de esa sesión | `TYCON_NO_DEEP_REVIEW=1 <comando>` |
 | `escape:TYCON_STATUS_GATE` | cambiar a mano el estado de una story | `TYCON_STATUS_GATE=off <comando>` | no, en la pestaña de esa sesión | `TYCON_STATUS_GATE=off <comando>` |
+| `escape:TYCON_PRIVATE_PR_PUBLISH` | publicar un pull request del repo que entra sólo con el sí del dueño | `TYCON_PRIVATE_PR_PUBLISH=1 <comando>` | no, en la pestaña de esa sesión | `TYCON_PRIVATE_PR_PUBLISH=1 <comando>` |
 | `escape:TYCON_MUTATION_CHECK` | saltear el chequeo de mutantes de las pruebas | `TYCON_MUTATION_CHECK=off <comando>` | no, en la pestaña de esa sesión | `TYCON_MUTATION_CHECK=off <comando>` |
 | `escape:TYCON_STORY_REVIEW` | saltear la revisión de la historia antes del plan | `TYCON_STORY_REVIEW=0 <comando>` | no, en la pestaña de esa sesión | `TYCON_STORY_REVIEW=0 <comando>` |
 | `escape:story-skill-bypass` | escribir una story sin la skill de stories | `marker.js sign-file story-skill-bypass <archivo>` | sí | `marker.js sign-file story-skill-bypass <archivo> --terminal --for-session <sesión del agente>` |
@@ -881,6 +883,15 @@ el CLI de GitHub está autenticado en la máquina; si no se puede leer, frena. E
 número, el título y cuántos archivos toca el pedido. Es nivel 3, se aprueba como `merge-bypass` y vale para ese comando,
 una vez. Si el freno no puede saber de quién es el pedido (sin red, el número armado por la terminal, el perfil roto),
 frena sin pedir firma. Los pedidos del equipo pasan sin pregunta.
+
+**Publicar un pedido del repo que entra sólo con el sí del dueño (`TYCON_PRIVATE_PR_PUBLISH`) tampoco se delega, ni vale con la
+suspensión.** El freno de pedidos no deja sacar de borrador, prender el auto-completar, completar ni votar a favor un
+pedido de ese repo (el de mantenimiento del perfil, o uno que pide `merge.owner_approval`): apenas pasan sus controles, entra a main.
+Lo publica la coordinadora con `TYCON_PRIVATE_PR_PUBLISH=1` pegado al comando, y el freno de la sesión (regla ESC-C1) le pide al
+dueño su click para ese comando, una vez: esa firma es el sí del dueño. El resto del freno de pedidos sigue (la
+estrategia y la rama). Sin el prefijo, o con otro salteo, el pedido no se publica. Caso que lo motivó (T-1842): un
+borrador del repo privado entró a main sin que nadie lo aprobara; el voto se sumó después (T-1865): votarlo a favor
+era ese sí, y no lo frenaba nadie.
 
 **Cambiar a dónde apunta `origin` (`origin-change`) tampoco se delega.** La pide el freno de la sesión (regla GIT-C8)
 cuando el comando es `git remote set-url origin <url>`, solo y con la dirección a la vista. El cuadro muestra la dirección, y

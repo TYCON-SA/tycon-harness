@@ -192,6 +192,36 @@ function archivosDeMergeFile(args) {
 // ── Lo que git escribe en la copia de trabajo (T-848) ─────────────────────────────────────────────────────────────
 // Lo que estas funciones toman del resto del freno, que carga este módulo: se pide al usarlo, no al cargar
 const partes = () => ({ expandirRuta: require('./command-vars.js').expandirRuta, palabras: require('./bash-gate-words.js').palabras, REDIRECCION: require('./bash-gate-expansions.js').REDIRECCION, TOPE_DE_CARPETAS_DE_CD: require('./bash-gate-expansions.js').TOPE_DE_CARPETAS_DE_CD, nombreDeComando: require('./bash-gate-expansions.js').nombreDeComando, palabraDelShell: require('./bash-gate-expansions.js').palabraDelShell, pelarEnv: require('./bash-gate-expansions.js').pelarEnv, posicionesFueraDeComillas: require('./bash-gate-expansions.js').posicionesFueraDeComillas, resolveTarget: require('./bash-gate-expansions.js').resolveTarget, sinCierreDeGrupo: require('./bash-gate-expansions.js').sinCierreDeGrupo, sinPalabrasDelShell: require('./bash-gate-expansions.js').sinPalabrasDelShell, quitarCuerposDeHeredoc: require('./bash-gate-targets.js').quitarCuerposDeHeredoc, tramos: require('./bash-gate-targets.js').tramos, comandosAnidados: require('./bash-gate-commands.js').comandosAnidados, comandosPorOtroPrograma: require('./bash-gate-commands.js').comandosPorOtroPrograma, cwdDelComando: require('./bash-gate-commands.js').cwdDelComando });
+/**
+ * Si lo que va antes de `tramo` en el comando son sólo `cd` y órdenes de git que no crean un repo: nada de eso puede
+ * crear la carpeta donde corre el git (`gh repo clone o/r r && cd r && git checkout …`, `./armar.sh && cd r && …` sí
+ * pueden). Una sustitución (`$(…)`, comillas invertidas) o un tramo que no se encuentra en el comando cuentan como que no.
+ */
+function soloCdYGitAntes(cmd, tramo) {
+  const s = String(cmd);
+  const k = s.indexOf(String(tramo).trim());
+  if (k < 0) return false;
+  const antes = s.slice(0, k);
+  if (/`|\$\(|<\(/.test(antes)) return false;
+  return antes.split(/&&|\|\||[;&|\n]/).every((t) => {
+    const x = t.trim();
+    return !x || /^(?:cd|pushd|popd)(?:\s|$)/.test(x) || (/^git(?:\s|$)/.test(x) && !/\b(?:init|clone|worktree|submodule)\b/.test(x));
+  });
+}
+
+/**
+ * Si el git de `tramo` que corre en `dir` se puede saltar (T-1752): `dir` no existe o no está en un repo, otra de las
+ * carpetas donde puede correr el mismo comando (`otras`) sí es un repo, el repo no llega de otro lado
+ * (`repoDeOtroLado`: un `--git-dir`, un `--work-tree`, un `-c` o una variable GIT_*) y lo que va antes en el comando no
+ * puede crear la carpeta (soloCdYGitAntes). Un comando se mira en cada carpeta donde puede correr, y en la de partida,
+ * sin repo, el git fallaba y el freno frenaba por las dudas. Sin otra carpeta que sea un repo no se salta.
+ */
+function gitSinRepoEn(dir, otras, cmd, repoDeOtroLado, tramo) {
+  if (repoDeOtroLado || /\bGIT_[A-Z_]+=/.test(String(cmd)) || !soloCdYGitAntes(cmd, tramo)) return false;
+  const esRepo = (d) => fs.existsSync(d) && raizDelRepo(d) !== null;
+  return !esRepo(dir) && otras.some((d) => d !== dir && esRepo(d));
+}
+
 /** La raíz del repo de `carpeta` (la primera carpeta hacia arriba con `.git`), o null. */
 function raizDelRepo(carpeta) {
   let d = path.resolve(carpeta);
@@ -474,8 +504,11 @@ function escriturasDeGit(cmd, sesion) {
       let fija = false;
       let trabajo = null;
       let sinVer = null;
+      // el repo que llega de otro lado (`--git-dir`, `--work-tree`, `-c`): no es el de la carpeta
+      let repoDeOtroLado = false;
       let i = 1;
       while (i < w.length && /^-/.test(w[i])) {
+        if (/^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(w[i])) repoDeOtroLado = true;
         const pegada = /^-C(.+)$/.exec(w[i]);
         if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) {
           const crudo = pegada ? pegada[1] : w[i + 1];
@@ -515,6 +548,9 @@ function escriturasDeGit(cmd, sesion) {
       }
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
+        // checkout, restore y am en una carpeta sin repo no escriben nada ahí, si el comando corre en otra que sí es un
+        // repo (T-1752). apply sí: fuera de un repo hace lo mismo que patch
+        if (sub !== 'apply' && gitSinRepoEn(dir, dirs, cmd, repoDeOtroLado, tramo)) continue;
         const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
         // con `--work-tree` el contenido del commit va a otra copia: ahí no es volver a su base
         const base = new Set(!trabajo && Array.isArray(r.aLaBase) ? r.aLaBase : []);
@@ -835,4 +871,4 @@ function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, registrarFalla 
   } catch (e) { registrarFalla(e); return ''; }
 }
 
-module.exports = { formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+module.exports = { gitSinRepoEn, formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };

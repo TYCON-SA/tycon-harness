@@ -146,6 +146,8 @@ test('TCF4 la exención sin respuesta de su chequeo no va a la coordinadora, y s
   const ahora = Date.now();
   assert.ok(OW.plazoDelChequeo('runtime-waiver', { TYCON_SAFETY_DEADLINE_S: String(Math.floor(ahora / 1000) + 10) }, ahora) <= 7000);
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8');
-  assert.match(src, /c\.sinRespuesta && CHEQUEO_APARTE\[firmaGuion\]/);
+  // la regla que lo decide vive en la lista de reglas de la ventana; la tabla de los chequeos aparte, en la ventana
+  const reglas = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window-rules.js'), 'utf8');
+  assert.match(reglas, /c\.sinRespuesta && a\.CHEQUEO_APARTE\[firmaGuion\]/);
   assert.match(src, /'runtime-waiver': 'check-runtime-waiver'/);
 });

@@ -388,15 +388,17 @@ test('reposConConfig encuentra los repos con configuración, a uno y dos niveles
   fs.rmSync(raiz, { recursive: true, force: true });
 });
 
-test('los repos REALES del equipo no disparan ningún aviso', (t) => {
-  // Un lint nuevo que pone en rojo a los repos que ya funcionan es un lint que alguien apaga.
+test('los repos de la máquina: lo que avisan se informa, no cambia el color', (t) => {
+  // Un lint nuevo que pone en rojo a los repos que ya funcionan es un lint que alguien apaga; pero lo que avisa un repo
+  // de la máquina depende de qué repos tiene cada Mac, y el color de la prueba no (T-1719). El control se mide con el
+  // laboratorio del caso de arriba; acá se informa, con el repo y el aviso, para que el arreglo vaya a ese repo.
   const raiz = process.env.TYCON_REPOS_ROOT || path.join(os.homedir(), 'SourceCode');
   const { repos: reales, ilegibles, motivo } = reposConConfig(raiz);
-  // una raíz que EXISTE y no se deja leer es un rojo: ahí hay repos que nadie miró. Que no exista es otra máquina.
-  assert.ok(!motivo || /no existe/.test(motivo), `no pude mirar los repos: ${motivo}`);
+  if (motivo) t.diagnostic(`no medido: ${motivo}`);
   for (const d of ilegibles) t.diagnostic(`no pude leer ${d} (bajo la raíz de repos): los repos de ahí adentro no se miraron`);
-  if (!reales.length) { t.skip(`NO MEDIDO: ${motivo || `ningún repo con .tycon/advisors.yaml bajo ${raiz}`}`); return; }
   for (const d of reales) {
-    assert.deepEqual(e2eCfg(d).json.config_warnings || [], [], `${path.relative(raiz, d)} no debería avisar nada`);
+    const avisos = e2eCfg(d).json.config_warnings || [];
+    if (avisos.length) t.diagnostic(`aviso del repo ${path.relative(raiz, d)}: ${JSON.stringify(avisos)}`);
   }
+  t.diagnostic(`${reales.length} repo(s) de la máquina mirado(s)`);
 });

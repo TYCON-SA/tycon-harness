@@ -521,12 +521,17 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
       // sólo con la ventana a la vista)
       assert.deepStrictEqual(ahora, hoy, `«${cmd}»${conAdhoc ? ' con adhoc' : ''}: la salida es la de hoy`);
     }
-    // el empuje que se lee pregunta; el que no se lee pasa como antes
+    // el empuje que se lee pregunta, y el git que puede empujar y no se lee también (T-1906); lo demás que no se lee
+    // pasa como antes
     let preguntan = 0;
     for (const cmd of empujes) {
       const d = brake().decidir({ command: cmd, cwd: a, sid: SID, home: h });
-      const seLee = brake().leerComando(cmd, a, 0, [], h).cs.some((c) => c.tipo === 'push');
+      const { cs } = brake().leerComando(cmd, a, 0, [], h);
+      const seLee = cs.some((c) => c.tipo === 'push');
       if (seLee) { preguntan += 1; assert.match((d || {}).pregunta || '', /¿EMPUJO\?/, `«${cmd}» pregunta sin corrida`); }
+      else if (cs.some((c) => c.opaco && c.puedeEmpujar)) {
+        assert.match((d || {}).pregunta || '', /^¿EMPUJO\? este comando puede empujar y no sé leer/, `«${cmd}» puede empujar y no se lee`);
+      }
       else assert.strictEqual(d, null, `«${cmd}» no se lee: pasa sin corrida`);
     }
     assert.ok(preguntan >= PUSHES.length / 2, `la mayoría de los empujes se leen y preguntan: ${preguntan} de ${PUSHES.length}`);
@@ -566,7 +571,8 @@ test('OkDelChat_NoSaltaLaVentana (T7) @story-8.151 @ac-7', async (t) => {
 
 // T8 NoSePuedeLeer_Pregunta
 // 🔴 Falla con: no poder leer el marcador o un comando escondido en una variable leídos como «no hay nada que guardar»
-// dentro de una corrida; o el freno que no carga dejando pasar adentro.
+// dentro de una corrida; el freno que no carga dejando pasar adentro; o, fuera de una corrida, un git que puede empujar
+// y no se lee (`${G} push`) saliendo sin preguntar mientras uno que se lee pregunta (T-1906).
 test('NoSePuedeLeer_Pregunta (T8) @story-8.151 @ac-8', (t) => {
   const h = home(t);
   const a = repoConOrigin(t);
@@ -605,10 +611,15 @@ test('NoSePuedeLeer_Pregunta (T8) @story-8.151 @ac-8', (t) => {
     assert.strictEqual(r.status, 2, `«${cmd}»: el freno que no carga frena adentro: ${r.stderr}`);
     assert.match(r.stderr, /freno de guardar no pudo correr/);
   }
-  // afuera
+  // afuera: un git que puede empujar y no se lee pregunta, como un empuje que se lee (T-1906); lo demás pasa sin
+  // corrida
   fs.rmSync(marcadorPath(h));
+  const EMPUJAN = new Set(['${G} push', '$(which git) push', 'cd - && git push', 'git --git-dir=$D/.git push', "find . -exec git push \\;",
+    'function g { git "$@"; }; g push']);
   for (const cmd of [...OPACOS, ...DUDAS]) {
-    assert.strictEqual(brake().decidir({ command: cmd, cwd: a, sid: SID, home: h }), null, `«${cmd}» pasa sin corrida`);
+    const d = brake().decidir({ command: cmd, cwd: a, sid: SID, home: h });
+    if (EMPUJAN.has(cmd)) assert.match((d || {}).pregunta || '', /^¿EMPUJO\?/, `«${cmd}» puede empujar y no se lee: pregunta sin corrida: ${JSON.stringify(d)}`);
+    else assert.strictEqual(d, null, `«${cmd}» pasa sin corrida`);
   }
   // el freno que no carga deja pasar afuera, y lo dice
   let r = gancho(h, 'git push', { cwd: a, preload: frenoRoto(t) });
