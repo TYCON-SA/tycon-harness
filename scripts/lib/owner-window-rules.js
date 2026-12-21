@@ -113,7 +113,7 @@ function piezasDe(sistema, ctx, formas) {
 function expresionDe(sistema, ctx, formas = FORMAS_DE_CONSOLA) {
   if (sistema === 'windows') {
     // la casa como la escribe Git Bash: `C:\Users\x` es `/c/Users/x`
-    const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-shape.js'));
+    const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
     const msys = slashPath(String(ctx.casa), 'win32').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
     const temp = escRe(`${ctx.casa}\\AppData\\Local\\Temp`);
     const { arranques, antesDelEval } = piezasDe('windows', { ...ctx, msys, temp }, formas);

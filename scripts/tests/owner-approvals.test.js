@@ -2667,6 +2667,13 @@ test('@story-10.25 @ac-26 rutaComparable: sin msys, «\\c\\x» no es una ruta lo
   assert.strictEqual(oa.rutaComparable('/c/Users/x/a.js'), null);
   assert.strictEqual(oa.rutaComparable('\\\\otro\\c$\\Users\\x\\a.js'), null);
   assert.strictEqual(oa.rutaComparable('//otro/c$/Users/x/a.js', { msys: true }), null);
+  // el mismo recurso en otras escrituras que la forma nativa lee como la unidad de acá
+  for (const otra of ['\\\\?\\UNC\\otro\\c$\\Users\\x\\a.js', '//?/UNC/otro/c$/Users/x/a.js', '\\\\otro\\x\\..\\c$\\Users\\x\\a.js',
+    '//otro/./c$/Users/x/a.js', '\\\\.otro\\c$\\Users\\x\\a.js', '\\\\?\\c$\\Users\\x\\a.js', '\\\\.\\c$\\Users\\x\\a.js']) {
+    assert.strictEqual(oa.rutaComparable(otra), null, otra);
+  }
+  // el prefijo largo de una unidad sí es de acá
+  assert.strictEqual(oa.rutaComparable('\\\\?\\C:\\Users\\X\\a.js'), oa.rutaComparable('C:\\Users\\X\\a.js'));
   // una carpeta de red común sí: una casa puede estar en un servidor
   assert.ok(oa.rutaComparable('//servidor/casas/dev/a.js'));
   assert.notStrictEqual(oa.rutaComparable('//servidor/casas/dev/a.js'), oa.rutaComparable('C:/casas/dev/a.js'));

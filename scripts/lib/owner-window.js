@@ -52,9 +52,9 @@ const { casaDeLaCuenta } = require('./real-home.js');
 const LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const markerCommand = () => require(path.join(LIB, 'marker-command.js'));
 const rutas = () => require(path.join(LIB, 'path-resolver.js'));
-// el recurso administrativo de un equipo (`\\equipo\c$\…`): la regla común lo lee como la unidad de esta máquina, y puede
-// ser otro equipo. Donde una ruta igual gasta un click, no se compara
-const RECURSO_ADMINISTRATIVO = /^[\\/]{2}[^\\/?.][^\\/]*[\\/]+[A-Za-z]\$(?:[\\/]|$)/;
+// el recurso administrativo de un equipo (`\\equipo\c$\…`, en cualquier escritura): la regla común lo lee como la unidad de
+// esta máquina, y puede ser otro equipo. Donde una ruta igual gasta un click, no se compara
+const deOtroEquipo = (w) => rutas().remoteAsLocal(w);
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
 // quién firma, la suspensión, la delegación y la firma de trámite se le preguntan al lugar único (rule-places.json)
 const WS = () => require('./who-signs.js');
@@ -538,7 +538,7 @@ function consolaDeWindows(m, yo, casa) {
  * casa de `~/` ya sale así. Sin distinguir mayúsculas. Sólo para comparar; null para el recurso administrativo.
  */
 function rutaDeWindows(w) {
-  return RECURSO_ADMINISTRATIVO.test(String(w)) ? null : rutas().pathKey(String(w), 'win32');
+  return deOtroEquipo(w) ? null : rutas().pathKey(String(w), 'win32');
 }
 
 function mismaRutaDeWindows(a, b, casa) {
@@ -3003,7 +3003,7 @@ function pedidosPorClick({ firma, argv, casa, ahora, sesion, destino, enWindows,
   // el recurso administrativo de un equipo no es ninguna carpeta de acá
   const real = (c) => {
     if (!enWindows) { try { return fs.realpathSync(String(c)); } catch (_) { return null; } }
-    if (RECURSO_ADMINISTRATIVO.test(String(c))) return null;
+    if (deOtroEquipo(c)) return null;
     const w = rutas().nativePath(String(c), 'win32');
     let r;
     try { r = fs.realpathSync(w); } catch (_) { r = w; }

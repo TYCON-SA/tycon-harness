@@ -725,9 +725,9 @@ function rutaComparable(r, { msys = false } = {}) {
   // `/c/x` (o `\c\x`) es la unidad sólo para Bash: sin `msys` no es una ruta absoluta de Windows, es `\c\x` de la
   // unidad actual
   if (!msys && /^[\\/](?![\\/])/.test(crudo)) return null;
-  // el recurso administrativo de un equipo (`\\equipo\c$\…`) no se compara: la forma nativa lo leería como la unidad de
-  // esta máquina, y puede ser otro equipo. Una carpeta de red común (`\\servidor\casas\…`) sí, como se escribe
-  if (/^[\\/]{2}[^\\/?.][^\\/]*[\\/]+[A-Za-z]\$(?:[\\/]|$)/.test(crudo)) return null;
+  // el recurso administrativo de un equipo (`\\equipo\c$\…`, en cualquier escritura) no se compara: la forma nativa lo
+  // leería como la unidad de esta máquina, y puede ser otro equipo. Una carpeta de red común (`\\servidor\casas\…`) sí
+  if (rutas().remoteAsLocal(crudo)) return null;
   const t = rutas().pathKey(crudo, 'win32');
   return /^(?:[a-z]:\\|\\\\[^\\]+\\)/.test(t) ? t : null;
 }
