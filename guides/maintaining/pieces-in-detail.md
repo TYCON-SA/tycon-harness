@@ -299,6 +299,19 @@ El freno que impide **promover a producción un paquete MENOR que el instalado**
 
 ¿Un merge de **sólo documentación** construye, despliega y pide producción? Por qué: un pull request sin una línea de código —una story, su evidencia y la guía del tester— que entra a `main` hace que el CI compile, despliegue a staging, **suba la versión** y encole el pedido de aprobación de **producción** sin que nadie lo pida. Parchar a mano un pipeline es el arreglo en un repo con el problema en todos. 🔴 Dos causas, ninguna de un repo: `.tycon/**` en `paths.include` —por paridad y no por necesidad: ningún paso del build lee `.tycon/`, y el pipeline TYCON escribe `.tycon/runtime-waivers.jsonl` en casi toda story— y los sitios **sin filtro de rutas**, que construyen con cualquier commit (para Azure, sin filtro la raíz está incluida). El control toma el `trigger:` de push de cada pipeline **publicado** (`origin/main`, como el de paridad) y le enfrenta el juego de archivos de un merge de sólo documentación —la lista **real** de un pull request así, más lo que toca un commit de documentación en un sitio— aplicando las reglas de Azure citadas en su cabecera (raíz incluida por defecto, gana el patrón más específico, `*` no cruza carpetas); si algún archivo queda incluido, dice **por cuál y por qué patrón**, y qué cambiar. 🔴 Después la **contra-prueba**: el mismo pipeline tiene que disparar con código; un filtro que apaga todo también está roto, y sin esa mitad un `include` vacío saldría verde. `trigger: none` (producción) no se mide: lo encola el CI, así que hereda su veredicto. Un repo ausente se **dice**, no se cuenta como «no construye». Los repos salen de `product-parity.json` (los sitios entran como grupo `sitio`). Casos en `scripts/tests/trigger-without-docs.test.sh` (suite diaria). El arreglo en los repos va en un pull request por repo: sacar `.tycon/**` del include, o agregar el `paths.exclude` canónico donde no hay filtro.
 
+## scripts/ci/growth-census.js
+
+_(scripts/ci/growth-census.js + scripts/ci/growth-census.json + scripts/tests/growth-census.test.js)_
+
+¿El arnés creció? Cuenta el árbol real —líneas y archivos de código, renglones copiados, funciones repetidas, archivos
+que llaman a git por su cuenta, controles, ganchos, bibliotecas del freno de escrituras, los cuatro archivos más
+grandes— y compara cada número con su techo. 🔴 **Frena**: su prueba corre en cada pedido, nunca se saltea, y sale en
+rojo si un contador pasa su techo. Por qué: la regla «un control nuevo sólo si reemplaza a otro» era de palabra, y los
+controles subieron de 29 a 32 sin que nadie contara. Un techo sólo baja: el pedido que saca algo corre
+`node scripts/ci/growth-census.js --lower` y guarda el renglón nuevo. Subir uno es aflojar un control y pide la firma
+del dueño. En la lista de techos hay un renglón en blanco entre contador y contador, para que dos pedidos que bajan
+contadores distintos no choquen. Límite: ve copias iguales, no código parecido. Red: `scripts/tests/growth-census.test.js`.
+
 ## scripts/ci/control-size.js
 
 _(scripts/ci/control-size.js + el paso `control-size` de scripts/ci/public-ci.sh)_
