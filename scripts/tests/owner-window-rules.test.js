@@ -507,6 +507,9 @@ function opcionesDeQuien(casa, caso, rastro, reglas) {
   };
 }
 
+/** La huella del comando se calcula con la carpeta de la copia que corre la prueba: en otra carpeta da otra. */
+const huellaFija = (s) => String(s).replace(/"sha256":"[0-9a-f]{64}"/g, '"sha256":"<huella>"');
+
 /** El caso de quién firma corrido: la respuesta entera y el rastro, con los textos que varían escritos fijos. */
 function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(o), extra = {} } = {}) {
   const casa = casaDeQuien(t, caso.preparar);
@@ -522,7 +525,7 @@ function correrCasoDeQuien(t, caso, { reglas = null, llamar = (o) => ow.decidir(
     x = x.replace(/"signer":"[^"]*"/g, '"signer":"<usuario>"').replace(/"machine":"[^"]*"/g, '"machine":"<maquina>"');
     for (const de of [casa]) x = x.split(de).join('<casa>');
     for (const de of [fs.realpathSync(RAIZ), RAIZ]) x = x.split(de).join('<raiz>');
-    return x;
+    return huellaFija(x);
   };
   const respuesta = {};
   for (const k of ['decision', 'via', 'firmas', 'texto', 'relevo']) if (r[k] !== undefined) respuesta[k] = typeof r[k] === 'string' ? fijo(r[k]) : r[k];
