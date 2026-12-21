@@ -1205,6 +1205,10 @@ function contenidosDelIndice(archivos, cwd, uno, ref = '') {
 // el índice de la persona antes de la copia de los `add` encadenados (prepararIndiceConLosAdd), o null si no hubo copia
 let indiceDeLaPersona = null;
 
+// Las opciones de un grupo de cortas (`-am`): hasta la primera que lleva valor. Lo que sigue a `-u` o `-S` es su valor
+// pegado (`-uall`, `-Sclave`), no otras opciones
+const letrasSueltas = (grupo) => grupo.replace(/[mFCctuS].*$/, '');
+
 /** ¿Las palabras de este `git commit` nombran rutas (`-- <ruta>`, una ruta suelta, `-o`, `-i`)? Entonces lo stageado no va. */
 function commitConRutas(ps) {
   for (let i = 0; i < ps.length; i += 1) {
@@ -1213,7 +1217,7 @@ function commitConRutas(ps) {
     if (p === '--' || p === '-o' || p === '--only' || p === '-i' || p === '--include' || !p.startsWith('-')) return true;
     const corta = /^-([a-zA-Z]+)$/.exec(p);
     if (corta) {
-      if (/[oi]/.test(corta[1].replace(/[mFCct].*$/, ''))) return true;
+      if (/[oi]/.test(letrasSueltas(corta[1]))) return true;
       if (corta[1].search(/[mFCct]/) === corta[1].length - 1) i += 1;
       continue;
     }
@@ -1252,7 +1256,7 @@ function commitConTodo(ps) {
     if (p === '--all') return true;
     const corta = /^-([a-zA-Z]+)$/.exec(p);
     if (corta) {
-      if (corta[1].replace(/[mFCct].*$/, '').includes('a')) return true;
+      if (letrasSueltas(corta[1]).includes('a')) return true;
       if (corta[1].search(/[mFCct]/) === corta[1].length - 1) i += 1;
       continue;
     }

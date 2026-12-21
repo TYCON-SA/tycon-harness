@@ -214,6 +214,17 @@ test('@ficha-T-1933 T14 es transitivo: el registro sumado trae otra aprobación 
   assert.deepEqual(r.commit, [EXCEPCION, OTRA_EXCEPCION, REGISTRO, ROSTER].sort());
 });
 
+test('@ficha-T-1933 T15 `-uall` no es `-a`: el registro seguido sin stagear no viaja, y la excepción tampoco se suma', (t) => {
+  const c = armar(t);
+  c.escribir(REGISTRO, `${JSON.stringify(lineaAuto)}\n`);
+  c.git('add', REGISTRO, ROSTER); c.git('commit', '-q', '-m', 'el registro');
+  c.escribir(REGISTRO, `${JSON.stringify(lineaAuto)}\n${JSON.stringify(lineaManual(APROBACION))}\n`);
+  c.git('add', 'codigo.txt');
+  const r = correr(c, 'git commit -uall -m "fix(9.9): sólo código"');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.commit, ['codigo.txt']);
+});
+
 test('@ficha-T-1933 T10 un commit con rutas deja afuera lo stageado: no suma y avisa qué rutas agregar', (t) => {
   const c = armar(t);
   c.git('add', EXCEPCION);
