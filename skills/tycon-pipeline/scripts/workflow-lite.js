@@ -346,7 +346,7 @@ function makeAgent(opts, corredor) {
   if (stub) corredor.dePrueba = true;
   // los corredores que no reciben esfuerzo, avisados una vez por corrida
   const sinEsfuerzoDicho = new Set();
-  return async function agent(prompt, aopts) {
+  const agent = async function agent(prompt, aopts) {
     aopts = aopts || {};
     const id = ++seq.n;
     const label = aopts.label || `agent-${id}`;
@@ -446,6 +446,9 @@ function makeAgent(opts, corredor) {
     // semántica de la tool: agente muerto → null; el guion lo cuenta como lente sin medir o hallazgo sin veredicto
     return null;
   };
+  // la carpeta de las respuestas y los esquemas: la borra runWorkflow al terminar la corrida, haya salido bien o no
+  agent.limpiar = () => { try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch (e) { process.stderr.write(`wflite: no pude borrar ${tmpBase} (${e.code || e.message})\n`); } };
+  return agent;
 }
 
 /**
@@ -508,8 +511,13 @@ async function runWorkflow(scriptPath, argsValue, opts) {
     return pool(thunks, JOBS);
   };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  const fn = new AsyncFunction('args', 'log', 'agent', 'parallel', 'pipeline', source);
-  const result = await fn(argsValue, log, agent, parallel, pipelineFn);
+  let result;
+  // la carpeta temporal de los agentes se borra al terminar, también si el guion falla o no compila: una por corrida
+  // se juntaba
+  try {
+    const fn = new AsyncFunction('args', 'log', 'agent', 'parallel', 'pipeline', source);
+    result = await fn(argsValue, log, agent, parallel, pipelineFn);
+  } finally { if (typeof agent.limpiar === 'function') agent.limpiar(); }
   if (typeof agent.cerrar === 'function') agent.cerrar();
   if (corredor.usoPorAgente) escribirUso(corredor, true);
   if (result && typeof result === 'object' && !Array.isArray(result)) {
