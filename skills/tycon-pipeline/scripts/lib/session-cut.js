@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const CD = require('./resume-state.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
@@ -214,7 +215,7 @@ function vigencia(reg, { estado, ahora = Date.now() } = {}) {
   if (!Number.isFinite(at)) return no('registro sin hora');
   if (ahora - at >= VIGENCIA_H * 3600000) return no(`tiene más de ${VIGENCIA_H} h`);
   let marker;
-  try { marker = JSON.parse(fs.readFileSync(path.join(estado, 'active', `${seguro(reg.sesion)}.json`), 'utf8')); } catch (_) {
+  try { marker = nativeRecord(JSON.parse(fs.readFileSync(path.join(estado, 'active', `${seguro(reg.sesion)}.json`), 'utf8'))); } catch (_) {
     return no('la ejecución ya no está en la sesión cortada');
   }
   if (!marker.cut || marker.cut.at !== reg.at) return no('la ejecución tiene otro corte');

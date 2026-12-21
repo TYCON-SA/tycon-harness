@@ -29,6 +29,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { relativeInside } = require('./path-resolver.js');
 
 const BASES_QUE_SIRVEN = new Set(['marcador', 'env']);
 const TOPE = 64 * 1024 * 1024;
@@ -169,10 +170,11 @@ function comprobar(lista, { repo, marker = null } = {}) {
     const { file, line } = dondeEsta(f);
     if (!file) { rechazados.push({ f, motivo: 'no dice en qué archivo está' }); continue; }
     const abs = path.isAbsolute(file) ? file : path.join(raiz, file);
-    let rel = path.relative(raiz, abs);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) rel = path.relative(real, abs);
-    const adentro = !(rel.startsWith('..') || path.isAbsolute(rel));
-    rel = rel.split(path.sep).join('/');
+    // su ruta desde el repo, con `/`: desde la raíz que dio git o, si cae afuera, desde la real
+    const desdeLaRaiz = relativeInside(raiz, abs);
+    const desdeElRepo = desdeLaRaiz !== null ? desdeLaRaiz : relativeInside(real, abs);
+    const adentro = desdeElRepo !== null;
+    const rel = adentro ? desdeElRepo : path.relative(real, abs).split(path.sep).join('/');
     // dónde vive: en el repo de la historia (en disco o en su base: uno que la historia borró) y en cada hermano que la tiene
     const donde = [];
     if (adentro) {

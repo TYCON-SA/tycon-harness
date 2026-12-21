@@ -8,6 +8,7 @@
  */
 const { estadoPipeline, MODELOS, codeFiles, companionLib, deriveStoryId, fs, logGate, matchGlob, os, packsLib, path, readSessionMarker, readText, resolveRunDir, resolveSessionId, sessionIdFileKey, stackConfig, stateDirOf } = require('./pipeline-shared.js');
 const { normalizeFindingRecord } = require('./pipeline-findings.js');
+const { relativeInside, slashPath } = require('./path-resolver.js');
 function lanzadorCodex(args) {
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`);
   // sin --story en la llamada, el comando tampoco lo lleva: reviewers-run toma la story del marcador
@@ -72,7 +73,11 @@ function readAddedContents(repo, files, exts) {
     // Un archivo del repo hermano (fuera de `--repo`) se mira con el git de SU repo. Sin esto quedaría
     // `../Front/…`, no aparecería en el diff de `--repo` y se leería el archivo entero: un `try` viejo del hermano
     // dispararía al cazador de fallos silenciosos como si fuera nuevo.
-    if (path.relative(path.resolve(repo), path.resolve(abs)).startsWith('..')) {
+    // adentro, el tramo relativo sale de la misma regla que decide (mayúsculas y forma de la ruta incluidas): el de
+    // `path.relative` daría `../…` para la misma carpeta escrita de otra forma
+    const adentro = relativeInside(repo, abs);
+    if (adentro !== null) rel = adentro;
+    else {
       const o = companionLib.ownerOf(f, repo);
       if (o.root) { raiz = o.root; rel = o.rel; }
     }
@@ -238,7 +243,7 @@ function collectPackageDeps(repo, files) {
 // REACT-W14 (peer desalineado). optionalDependencies se suma: se instalan cuando se puede, así que un cambio ahí cambia lo
 // que corre igual que uno en dependencies.
 function dependenciaCambiada(repo, files) {
-  const pkgs = files.filter((f) => /(^|\/)package\.json$/.test(String(f).replace(/\\/g, '/')));
+  const pkgs = files.filter((f) => /(^|\/)package\.json$/.test(slashPath(String(f))));
   if (!pkgs.length) return false;
   const { execFileSync } = require('child_process');
   const mapa = depsDelPaquete;
@@ -284,7 +289,7 @@ function detectStack(repo, files) {
   // entregar nunca: un diff de sólo config se clasificaría `onlyDocs` y el set quedaría vacío. O sea
   // que reglas escritas sobre secretos, cadenas de conexión y settings faltantes existirían,
   // documentadas, y no podrían dispararse por su propio objeto.
-  const norm = (f) => String(f).replace(/\\/g, '/');
+  const norm = (f) => slashPath(String(f));
   const pluginCfgModified = files.some((f) => /(^|\/)plugin\.json(\.example)?$/i.test(norm(f)));
   // `appsettings.Development.json` queda AFUERA a propósito: hay repos que lo regeneran en cada
   // build local, y un disparador que se activa solo entrena a ignorarlo.

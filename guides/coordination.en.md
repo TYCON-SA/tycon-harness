@@ -1177,7 +1177,8 @@ in every mode. It stops too much with the `WHERE` on another line, with a foreig
 UPDATE SET DEFAULT` and with a `DROP … IF EXISTS`: that is the accepted cost, and the same click decides it.
 
 **In the harness repo, the tests of what you touched.** The command is `marker.js adhoc test -- node
-scripts/tools/test-changed.js --lane`: the touched suites and the ones that name what changed, all of them. Each pull
+scripts/tools/test-changed.js --lane`: the touched suites and the ones that name what changed since the last push or
+the last green run, up to 30. Each pull
 request's CI does the wide run, and the merge queue runs all of them before `main`. Details in
 `test-execution-discipline.en.md`.
 

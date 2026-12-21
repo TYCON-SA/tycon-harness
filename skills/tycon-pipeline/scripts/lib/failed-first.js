@@ -73,6 +73,7 @@ function prune(lista, suitesJson) {
 const crypto = require('crypto');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./path-resolver.js');
 
 const RED_FILES = ['resumen.json', 'medido.json', 'meta.json', 'repetidas.json', 'lcov.info', 'lcov-repetidas.info'];
 const SUITE_LISTS = ['scripts/tests/suites.json', 'scripts/ci/heavy-suites.json'];
@@ -327,7 +328,7 @@ function dropRecords(lcov, files) {
   for (const linea of lcov.split('\n')) {
     reg.push(linea);
     if (linea === 'end_of_record') {
-      const sf = (reg.find((l) => l.startsWith('SF:')) || 'SF:').slice(3).split('\\').join('/');
+      const sf = slashPath((reg.find((l) => l.startsWith('SF:')) || 'SF:').slice(3));
       if (!fuera(sf)) out.push(...reg);
       reg = [];
     }
@@ -492,6 +493,12 @@ function merge({ dir, newSummary = null, covDir = null, changed = [] }) {
     for (const a of ausentes) for (const [k, s] of porRuta) if (k === a || s.ruta === a) porRuta.delete(k);
     extra.ausentes = [...new Set([...(resumen.ausentes || []), ...ausentes])];
     extra.unmeasured_suites = [...(resumen.unmeasured_suites || []), ...(newSummary.unmeasured_suites || [])];
+    // las que no ejecutaron ninguna y lo habían declarado: nombradas, no verdes (run-suites-json.js `not_run_suites`)
+    // La de la completa que volvió a correr en lo nuevo sale de la lista (vale lo nuevo); la misma suite no va dos veces.
+    const sinEjecutar = new Map();
+    for (const u of (resumen.not_run_suites || [])) if (!corridas.has(claveDeSuite(u))) sinEjecutar.set(claveDeSuite(u), u);
+    for (const u of (newSummary.not_run_suites || [])) sinEjecutar.set(claveDeSuite(u), u);
+    extra.not_run_suites = [...sinEjecutar.values()];
     if (newSummary.no_medido) extra.no_medido = newSummary.no_medido;
     // una diferida que corrió en lo nuevo (volvió por su carpeta) deja de ser diferida: sale por su `entrada`, la misma
     // clave con que se junta su resultado; una de un resumen viejo, sin `entrada`, se queda (vuelve a correr de más)
@@ -499,7 +506,7 @@ function merge({ dir, newSummary = null, covDir = null, changed = [] }) {
   }
   const suites = [...porRuta.values()];
   const origen = meta.origen === 'verde' ? 'verde' : 'roja';
-  const out = { ...resumen, ...extra, suites, fallas, corridas: suites.length, verdes: suites.filter((s) => s.exit === 0).length,
+  const out = { ...resumen, ...extra, suites, fallas, corridas: suites.length, verdes: suites.filter((s) => s.exit === 0 && !s.no_medida).length,
     cerrada: { completa: meta.at, origen_at: meta.origen_at || meta.at, repetidas: Object.keys(rep).length, nuevas, origen, cambiados: changed } };
   // lo guardado verde es de antes del perdón: el de las heredadas lo vuelve a dar el juez al final del portón, con la foto
   // del nocturno de ahora

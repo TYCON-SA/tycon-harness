@@ -295,12 +295,26 @@ function verify(sdir, id, sid, { now = Date.now() } = {}) {
   return { code: 0, text: sent.texto };
 }
 
+// La regla de rutas del pipeline, si está: esta biblioteca viaja sin la skill, y sin ella se compara como en main (letra
+// por letra). Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
+const SIN_REGLA_DE_RUTAS = {
+  samePath: (a, b) => a === b,
+  isInside: (p, root) => p === root || p.startsWith(root + path.sep),
+};
+function reglaDeRutas() {
+  try { return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
+
 /** ¿La ruta es del buzón, de lo tomado, de lo usado, del registro o de un candado? Es lo que el freno no deja escribir. */
 function isMailboxPath(sdir, file) {
   const p = paths(sdir);
+  const { isInside, samePath } = reglaDeRutas();
   const abs = path.resolve(String(file));
-  const inside = (root) => abs === root || abs.startsWith(root + path.sep);
-  return inside(p.inboxRoot) || inside(p.takenRoot) || inside(p.used) || inside(p.watchers) || abs === p.log || abs === p.logPrevious;
+  const inside = (root) => isInside(abs, root);
+  return inside(p.inboxRoot) || inside(p.takenRoot) || inside(p.used) || inside(p.watchers) || samePath(abs, p.log) || samePath(abs, p.logPrevious);
 }
 
 // --- el vigilante de cada sesión ----------------------------------------------------------------------------------

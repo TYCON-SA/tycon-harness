@@ -654,7 +654,11 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
 function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, storyId, storyPath = null, sesion = null, vueltaChica = false, sinCodigo = false, baseIter = null, vueltaDeMain = false }) {
   const tope = rr.tope({ repo: repoAbs, marker: marcador });
   const stateDir = stateDirOf(os.homedir());
-  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g })}\n`); };
+  // lo que se anota y lo que se lee es de esta corrida, no de la historia: otra tanda de la misma historia, con su sesión,
+  // lleva el mismo número de vuelta. Pedida para otra sesión, la de la variable ya es la de esa corrida (paraOtraSesion)
+  const sid = sesion || sessionIdFileKey();
+  const corrida = rr.deLaCorrida(marcador, sid);
+  const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g, destino: g.destino || sid })}\n`); };
   // pedida para otra sesión sin firma que dar: se dice por qué no la necesita y quién la pide
   const laPideLaCorrida = 'La pide la sesión de la corrida, con el set sin --extra-round ni --for-session';
   // la vuelta extra para otra sesión es de la historia de su corrida, no de la que diga --story
@@ -671,7 +675,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     return null;
   }
   // sólo las de esta corrida: sin la hora de arranque del marcador, ninguna cuenta
-  const deMainAntes = marcador && marcador.startedAt ? rr.vueltasDeMain({ stateDir, story: storyId, desde: marcador.startedAt }).filter((n) => n < iter).length : 0;
+  const deMainAntes = marcador && marcador.startedAt ? rr.vueltasDeMain({ stateDir, story: storyId, ...corrida }).filter((n) => n < iter).length : 0;
   if (iter - deMainAntes <= tope.value) {
     if (estadoPipeline.paraOtra) return `🛑 La vuelta ${iter} está dentro del tope de ${tope.value}: no necesita la vuelta extra ni la firma. ${laPideLaCorrida}.\n`;
     if (args.extraRound) return `🛑 La vuelta ${iter} no necesita la vuelta extra ni la firma: está dentro del tope de ${tope.value}. Pedí el set sin --extra-round.\n`;
@@ -698,7 +702,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     process.stderr.write(`ℹ️  La vuelta ${iter} pasa el tope de ${tope.value} sin revisores: desde la última vuelta no cambió código, y se cierra sola, sin firma.\n`);
     return null;
   }
-  if (rr.extras({ stateDir, story: storyId }).some((e) => e.iter === iter)) {
+  if (rr.extras({ stateDir, story: storyId, ...corrida }).some((e) => e.iter === iter)) {
     if (estadoPipeline.paraOtra) return `🛑 La vuelta extra ${iter} ya está autorizada. ${laPideLaCorrida}, sin otra firma.\n`;
     if (args.extraRound) return `🛑 La vuelta extra ${iter} ya está autorizada: pedí el set sin --extra-round, sin otra firma.\n`;
     // una vuelta extra que firmó el dueño no sale sin revisores (cmdSmartReloop)
@@ -744,7 +748,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   // otra sesión: eso sigue con la persona. Desde la segunda, la firma el dueño
   const hayQueRevisar = conCambios || !!(porConfirmar && !porConfirmar.error && (porConfirmar.agregar.length || porConfirmar.fuera.length));
   if (!estadoPipeline.paraOtra && !noMirado && !bloquean.length && hayQueRevisar
-    && rr.primeraExtraDeLaCorrida({ stateDir, story: storyId, desde: marcador && marcador.startedAt })) {
+    && rr.primeraExtraDeLaCorrida({ stateDir, story: storyId, ...corrida })) {
     if (args.extraRound) return `🛑 La vuelta ${iter} es la primera vuelta extra de la ejecución: sale sin firma. Pedí el set sin --extra-round.\n`;
     const rt = require('./rethink.js');
     if (iter >= rt.FIRST_ITER) {
@@ -764,7 +768,7 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
   }
   if (args.extraRound) {
     // la aprueba la persona en la ventana de permiso (o con --terminal), después del aviso del tope de ESTA vuelta
-    const aviso = rr.avisoDelTope({ stateDir, story: storyId, iter });
+    const aviso = rr.avisoDelTope({ stateDir, story: storyId, iter, ...corrida });
     if (!aviso || !aviso.ts) return `🛑 No se autorizó la vuelta extra ${iter}: todavía no se avisó el tope de esta vuelta. Pedí el set sin --extra-round, el arnés dice qué quedó abierto, y recién ahí vale la aprobación.\n`;
     if (args.quote) return `🛑 No se autorizó la vuelta extra ${iter}: la cita ya no la autoriza. La aprueba una persona en la ventana de permiso (este comando sin --quote) o en su terminal (--terminal).\n`;
     // desde la tercera vuelta, la nota de repensar se pide antes de gastar la firma: sin ella el set no se sirve igual
@@ -787,7 +791,8 @@ function topeDeVueltas({ args, iter, rr, marcador = null, runDir, repoAbs, story
     if (r.codigo !== 0) return `🛑 No se autorizó la vuelta extra ${iter}: ${r.motivo}.\n`;
     const f = ow.fijarDestino({ r, propia: PROPIA, necesitaMarcador: !!estadoPipeline.paraOtra, leerMarcador: (sid) => ow.marcadorEn(path.join(stateDir, 'active', `${sid}.json`)) });
     if (f.codigo !== 0) { process.stderr.write(`🛑 No se sirvió la vuelta extra ${iter}: ${f.motivo}. No escribí nada.\n`); process.exit(f.codigo); }
-    anotar({ name: 'extra-round', status: 'ok', quien: args.approvedBy || process.env.USER || 'persona', via: r.via, ...(f.constancia.por ? { por: f.constancia.por } : {}) });
+    // la vuelta queda para la sesión que nombra la firma, no para la que diga la variable del proceso
+    anotar({ name: 'extra-round', status: 'ok', quien: args.approvedBy || process.env.USER || 'persona', via: r.via, ...(f.constancia.por ? { por: f.constancia.por } : {}), ...(f.destino ? { destino: f.destino } : {}) });
     estadoPipeline.vueltaExtraAutorizada = iter;
     return null;
   }

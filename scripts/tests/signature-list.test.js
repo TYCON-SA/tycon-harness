@@ -1698,3 +1698,71 @@ test('Lista_SesionCerradaConClickSinUsar_LaPasadaLoAvisa — @fix-T-1318', (t) =
   assert.strictEqual(crudas(toy).length, 1);
   assert.strictEqual(sl.textoDeHuerfanos([]), null);
 });
+
+// ── T-1686: dos firmas de controles de la misma sesión y carpeta, con otros archivos, son dos pedidos ──────────────────
+// La sesión pidió la constancia de los archivos de control y después la del banco de la base: en la lista quedó sólo la
+// segunda, sin aviso, y la persona firmó una creyendo que terminó. El pedido de la fila era la carpeta, sin los archivos.
+// 🔴 Mutaciones: el pedido de la fila sin el juego de archivos (vuelve a quedar una sola); el juego con los blobs o con el
+// orden (traer main deja la vieja abierta); el reemplazo sin anotar en la fila nueva; la pasada sin la nota del reemplazo
+const APROBAR_LISTA = (raiz, rutas, blob = 'a') => `bash '${GUION_CONTROLES}' approve --root '${raiz}' --base 'b1' --out '.github/control-changes/' --entries '${JSON.stringify(rutas.map((p) => ({ path: p, blob: blob.repeat(40) })))}'`;
+
+test('Lista_DosFirmasDeControlesConOtrosArchivos_SonDosPedidos — @fix-T-1686', (t) => {
+  const nueva = () => { const toy = casaNueva(t); sesion(toy.casa, 'ses-a'); const slot = path.join(toy.raiz, 'slot-2'); fs.mkdirSync(slot); return { toy, slot }; };
+  const pide = (toy, slot, rutas, min, blob) => firma(toy, { firmaId: 'control-change', ses: 'ses-a', comando: APROBAR_LISTA(slot, rutas, blob), titulo: 'aprobar un cambio de los controles del repo', ahora: antes(min) });
+  const ids = (toy) => abiertos(toy).filas.map((f) => f.id).sort();
+
+  // los archivos de control y el banco de la base, pedidos seguidos por la misma sesión
+  let { toy, slot } = nueva();
+  const deControles = pide(toy, slot, ['.github/CODEOWNERS', 'scripts/ci/run-base-controls.sh'], 30);
+  const delBanco = pide(toy, slot, ['scripts/hooks/pre-bash.js', 'scripts/lib/a.js', 'scripts/tests/a.test.js'], 20);
+  assert.deepStrictEqual(ids(toy), [deControles.id, delBanco.id].sort(), 'la segunda reemplazó a la primera');
+  assert.deepStrictEqual(delBanco.reemplaza, []);
+  assert.ok(!('reemplaza' in filaDe(toy, delBanco.id)), 'sin reemplazo, la fila no lo anota');
+  // firmar una no cierra la otra
+  appendSignature({ signature: 'control-change', via: 'click', target: 'ses-a', key: filaDe(toy, delBanco.id).key, home: toy.casa, now: antes(10), huella: () => ({ huella: 'h' }) });
+  assert.deepStrictEqual(ids(toy), [deControles.id]);
+
+  // el mismo juego pedido otra vez (otro orden, otros blobs: trajo main) es el mismo pedido: reemplaza y lo anota
+  ({ toy, slot } = nueva());
+  const vieja = pide(toy, slot, ['a.yml', 'b.js'], 30);
+  const otraVez = pide(toy, slot, ['b.js', 'a.yml', 'a.yml'], 20, 'c');
+  assert.notStrictEqual(vieja.id, otraVez.id);
+  assert.deepStrictEqual(ids(toy), [otraVez.id]);
+  assert.deepStrictEqual(otraVez.reemplaza, [vieja.id]);
+  assert.deepStrictEqual(filaDe(toy, otraVez.id).reemplaza, [vieja.id]);
+  // la refirma tras traer main del mismo juego también; la ya reemplazada no se nombra otra vez
+  const refirma = firma(toy, { firmaId: 'refresh-after-main', ses: 'ses-a', comando: APROBAR_LISTA(slot, ['a.yml', 'b.js'], 'd'), titulo: 'refirmar', ahora: antes(10) });
+  assert.deepStrictEqual(ids(toy), [refirma.id]);
+  assert.deepStrictEqual(refirma.reemplaza, [otraVez.id]);
+
+  // la lista y el pedido entero (--range con su huella) no se reemplazan: sin leer el pedido no se sabe si son los mismos
+  ({ toy, slot } = nueva());
+  const lista = pide(toy, slot, ['a.yml'], 30);
+  const entero = controles(toy, slot, 'a', 20, { ses: 'ses-a' });
+  assert.deepStrictEqual(ids(toy), [lista.id, entero.id].sort());
+
+  // una lista que no se lee no tiene pedido: la cierra sólo su clave
+  for (const mala of ["'no-es-json'", "'[]'", `'${JSON.stringify([{ blob: 'a' }])}'`]) {
+    assert.strictEqual(sl.pedidoDeLaFila({ firma: 'control-change', destino: 'ses', cwd: '/r', comando: `bash '${GUION_CONTROLES}' approve --root /r --entries ${mala}` }), null, mala);
+  }
+});
+
+test('Lista_PedidoQueReemplaza_LaPasadaLoAvisa — @fix-T-1686', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-a');
+  const f = firma(toy);
+  let r = sl.siguiente(opts(toy, { sesion: 'ses-a', validar: () => ({ ok: false }) }));
+  assert.strictEqual(r.id, f.id);
+  assert.ok(!/reemplaza/.test(r.nota || ''), 'sin reemplazo no hay nota de reemplazo');
+  sl.escribir(toy.casa, crudas(toy).map((x) => (x.id === f.id ? { ...x, reemplaza: ['firma-0000aaaa'] } : x)));
+  r = sl.siguiente(opts(toy, { sesion: 'ses-a', validar: () => ({ ok: false }) }));
+  assert.strictEqual(r.id, f.id);
+  assert.match(r.nota || '', /reemplaza a firma-0000aaaa/);
+  assert.match(C.ownerNextText(r, 'ses-a'), /reemplaza a firma-0000aaaa/);
+  // por la vía (en Windows sólo la terminal, o la de otra sesión que pasa la coordinadora) el aviso va al frente del texto
+  sl.escribir(toy.casa, crudas(toy).map((x) => (x.id === f.id ? { ...x, consola: 'powershell' } : x)));
+  r = sl.siguiente(opts(toy, { sesion: 'ses-a', validar: () => ({ ok: false }) }));
+  assert.strictEqual(r.tipo, 'via');
+  assert.match(r.texto, /^Este pedido reemplaza a firma-0000aaaa/);
+  assert.match(C.ownerNextText(r, 'ses-a'), /reemplaza a firma-0000aaaa/);
+});

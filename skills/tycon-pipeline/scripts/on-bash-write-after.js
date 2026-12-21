@@ -129,6 +129,8 @@ const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');
 const { homeCommand } = require('./lib/home-command.js');
 const photo = require('./lib/protected-photo.js');
+const R = require('./lib/path-resolver.js');
+const { nativeEvent } = require('./lib/path-resolver.js');
 
 // El comando del orquestador que se le muestra al agente: la carpeta de Claude Code la da tycon-home.js; sin él (una
 // copia sin el instalador), la ruta absoluta de este marker.js
@@ -253,9 +255,7 @@ function destinosDeRedireccion(comando) {
 
 /** La ruta real por el sistema (en un disco que no distingue mayúsculas, con las del disco), o null. */
 const realNativa = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
-// en macOS y Windows el disco no distingue mayúsculas: `/TMP/x` y `/tmp/x` son el mismo archivo
-const igualCaja = (p) => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);
-const adentroDe = (p, raiz) => { const a = igualCaja(p); const r = igualCaja(raiz); return a === r || a.startsWith(r + path.sep); };
+
 
 /**
  * Las carpetas temporales: la del sistema, /tmp, /var/tmp y la de cada trabajo de fondo de Claude Code
@@ -286,7 +286,7 @@ function redireccionATemporal(palabra, protegido) {
     const st = fs.lstatSync(destino);
     if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) return false;
   } catch (e) { if (e.code !== 'ENOENT') return false; }
-  if (!carpetasTemporales().some((t) => adentroDe(carpeta, t))) return false;
+  if (!carpetasTemporales().some((t) => R.isInside(carpeta, t))) return false;
   return ![abs, destino].some((r) => protegido(r));
 }
 
@@ -299,7 +299,7 @@ const realOrNull = (p) => { try { return fs.realpathSync(p); } catch (_) { retur
 function guionDelArnes(palabra, cwd) {
   const real = realOrNull(path.resolve(cwd, expandirCasa(palabra)));
   const raiz = realOrNull(RAIZ_DEL_ARNES);
-  if (!real || !raiz || !real.startsWith(raiz + path.sep) || !/\.(c?js|sh)$/.test(real)) return false;
+  if (!real || !raiz || !R.insideOf(raiz, { strict: true })(real) || !/\.(c?js|sh)$/.test(real)) return false;
   if (real === realOrNull(path.join(__dirname, 'marker.js'))) return true;
   const rel = path.relative(raiz, real);
   // el arnés instalado (la versión bajada) no trae .git: vale su manifiesto, con la huella de git de cada archivo. Un
@@ -484,7 +484,7 @@ function programas(comando, cwd, { powershell = false, protegido = null } = {}) 
 function leerEntrada() {
   let raw = '';
   try { raw = fs.readFileSync(0, 'utf8'); } catch (_) { return null; }
-  try { return JSON.parse(raw); } catch (_) { return null; }
+  try { return nativeEvent(JSON.parse(raw)); } catch (_) { return null; }
 }
 
 function archivoDeLaFoto(stateDir, input) {
@@ -723,7 +723,7 @@ function llamadaEnSuConversacion(r, real, desde, hasta) {
     const proyectos = realOrNull(path.join(require('./lib/state-dir.js').claudeDir(), 'projects'));
     const tReal = realOrNull(t);
     const suya = path.basename(t) === `${r.sesion}.jsonl` || t.includes(`${path.sep}${r.sesion}${path.sep}subagents${path.sep}`);
-    if (!proyectos || !tReal || !tReal.startsWith(proyectos + path.sep) || !suya) return false;
+    if (!proyectos || !tReal || !R.insideOf(proyectos, { strict: true })(tReal) || !suya) return false;
     // la llamada, con su hora dentro del comando: una llamada vieja y real no respalda un registro nuevo
     const fd = fs.openSync(tReal, 'r');
     let texto;
@@ -802,6 +802,7 @@ function separar(foto, diferencias, input, stateDir) {
   const deshacer = [];
   const dudosas = [];
   const ajenas = [];
+  const raizDe = photo.rootInPhoto(foto);
   for (const d of diferencias) {
     // una edición pedida en el mismo mensaje basta para esta excepción, aunque todavía no haya corrido: el comando pudo
     // escribir con su id. No se deshace, pero se anota y se avisa
@@ -810,7 +811,7 @@ function separar(foto, diferencias, input, stateDir) {
     if ((d.kind === 'story' || d.kind === 'md') && escritoPorOtraSesion(stateDir, input, foto, d)) { ajenas.push(d); continue; }
     if (d.kind === 'marker' && !marcadorPropio(d.abs) && marcadorVivo(stateDir, d)) { dudosas.push({ ...d, porque: 'es el marcador de otra sesión, que puede haber cerrado su ejecución' }); continue; }
     if (nombradosPorMarker.has(rutaReal(d.abs)) || (d.kind === 'marker' && juntas.some((r) => r.reconocido))) { dudosas.push({ ...d, porque: 'mientras corría, otro comando de esta sesión corría el del orquestador (marker.js) sobre ese archivo' }); continue; }
-    const raiz = foto.roots.find((r) => d.abs.startsWith(r + path.sep));
+    const raiz = raizDe(d.abs);
     const otras = raiz ? strings(antes[raiz]).filter((id) => strings(ahora[raiz]).includes(id)) : [];
     if (otras.length) { dudosas.push({ ...d, porque: `otra sesión trabaja en el mismo repo (${otras.map((s) => s.slice(0, 8)).join(', ')})` }); continue; }
     deshacer.push(d);
@@ -940,17 +941,18 @@ function despues(input, stateDir) {
   const cwd = input.cwd || process.cwd();
   // lo que se mira: los repos de la foto y la carpeta del estado, por su ruta y por su ruta real
   const zonas = [...foto.roots, stateDir].flatMap((r) => [r, realOrNull(r)]).filter(Boolean);
-  const protegido = (abs) => zonas.some((z) => adentroDe(abs, z));
+  const protegido = (abs) => zonas.some((z) => R.isInside(abs, z));
   const prog = programas(comando, cwd, { powershell: input.tool_name === 'PowerShell', protegido });
   if (prog.todosReconocidos) return;
   // una copia de trabajo que desapareció entera (movida a la Papelera, borrada) no se restaura: se anota. Restaurar la
   // haría nacer de nuevo, con sus historias y constancias, donde ya no tiene que estar
-  const ausentes = diferencias.filter((d) => { const r = foto.roots.find((x) => d.abs.startsWith(x + path.sep)); return r && !fs.existsSync(r); });
+  const raizDe = photo.rootInPhoto(foto);
+  const ausentes = diferencias.filter((d) => { const r = raizDe(d.abs); return r && !fs.existsSync(r); });
   if (ausentes.length) {
     const ts0 = new Date().toISOString(); // stable-data: la hora del renglón del registro
-    const raices = [...new Set(ausentes.map((d) => foto.roots.find((x) => d.abs.startsWith(x + path.sep))))];
+    const raices = [...new Set(ausentes.map((d) => raizDe(d.abs)))];
     for (const r of raices) anotarEnGates(stateDir, { ts: ts0, name: 'copia-ausente', status: 'kept', modo: modo(), id: input.tool_use_id || null, sesion: input.session_id || null,
-      raiz: r, archivos: ausentes.filter((d) => d.abs.startsWith(r + path.sep)).length, programa: comando.replace(/\s+/g, ' ').slice(0, 160) });
+      raiz: r, archivos: ausentes.filter((d) => raizDe(d.abs) === r).length, programa: comando.replace(/\s+/g, ' ').slice(0, 160) });
     diferencias = diferencias.filter((d) => !ausentes.includes(d));
     if (!diferencias.length) return;
   }

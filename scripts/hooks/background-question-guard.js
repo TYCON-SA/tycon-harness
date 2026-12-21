@@ -112,6 +112,17 @@ const SELLO = /\bfirma ([\w:.-]+) · sesi[oó]n ([\w-]+) · c[oó]digo [\w-]+/;
 const CODIGO_DEL_GUION = /\b(?:firma|permiso) [\w:.-]+ · sesi[oó]n [\w-]+ · c[oó]digo [\w-]+/;
 const NOMBRE = 'background-question-guard';
 
+// La regla de rutas del pipeline, al usarla y si está: este hook viaja suelto, y sin ella el evento queda como viene y
+// las rutas se escriben con «/» a mano, como antes de usarla. Sólo la pieza que falta lleva a eso: un módulo que falta
+// adentro de ella, u otra falla, sigue saliendo (y lo dice la red de arranque).
+function formas() {
+  try { return require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js'); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return null;
+  }
+}
+const nativeEvent = (evento) => (formas() ? formas().nativeEvent(evento) : evento);
+const slashPath = (p) => (formas() ? formas().slashPath(p) : String(p || '').split('\\').join('/'));
 const stateDirOf = (home) => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(home);
 
 function logError(home, message) {
@@ -497,8 +508,8 @@ function reglasQuePreguntan(administrada) {
  */
 function caeEnLaRegla(abs, patron, home) {
   let p;
-  if (patron.startsWith('//')) p = patron.slice(1);
-  else if (patron.startsWith('~/')) p = `${home.replace(/\\/g, '/').replace(/\/$/, '')}/${patron.slice(2)}`;
+  if (patron.startsWith('//')) p = slashPath(patron.slice(1));
+  else if (patron.startsWith('~/')) p = `${slashPath(home).replace(/\/$/, '')}/${patron.slice(2)}`;
   else return false;
   let re = '';
   for (let i = 0; i < p.length; i++) {
@@ -519,7 +530,7 @@ function decidirEdicion(d, { home, env, administrada }) {
   const ti = d.tool_input || {};
   const ruta = typeof ti.file_path === 'string' ? ti.file_path : (typeof ti.notebook_path === 'string' ? ti.notebook_path : '');
   if (!ruta) return null;
-  const abs = path.resolve(typeof d.cwd === 'string' ? d.cwd : process.cwd(), ruta).replace(/\\/g, '/');
+  const abs = slashPath(path.resolve(typeof d.cwd === 'string' ? d.cwd : process.cwd(), ruta));
   const regla = reglasQuePreguntan(administrada).find((p) => caeEnLaRegla(abs, p, home));
   if (!regla) return null;
   const sid = d.session_id;
@@ -595,6 +606,7 @@ if (require.main === module) {
     logError(os.homedir(), `la entrada del gancho no es JSON (${e.message})`);
     process.exit(0);
   }
+  d = nativeEvent(d);
   const r = decidir(d);
   if (r) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.reason } }));
   process.exit(0);

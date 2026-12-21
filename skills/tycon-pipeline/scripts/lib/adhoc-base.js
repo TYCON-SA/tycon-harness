@@ -41,6 +41,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 // las preguntas de ruta, repo y copia (la misma ruta, adentro de una raíz, la carpeta con `.git` más cercana)
 const R = require('./path-resolver.js');
+const { slashPath, nativeRecord } = require('./path-resolver.js');
 
 const RAMA = 'main';
 const RAMA_DE_TRABAJO = 'dev';
@@ -177,7 +178,7 @@ function formaDeLaRemota(url) {
   const scp = /^(?:[^@/]+@)?([^/:]+):(?!\/)(.*)$/.exec(u);
   if (conEsquema) [servidor, ruta] = [conEsquema[1], conEsquema[2]];
   else if (scp && !/^[A-Za-z]$/.test(scp[1])) [servidor, ruta] = [scp[1], scp[2]];
-  if (servidor === null) return u.replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '');
+  if (servidor === null) return slashPath(u).replace(/\/+$/, '').replace(/\.git$/i, '');
   servidor = servidor.toLowerCase();
   ruta = ruta.replace(/\/+$/, '').replace(/\.git$/i, '');
   const vs = /^([^.]+)\.visualstudio\.com$/.exec(servidor);
@@ -346,7 +347,7 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
 function adentro(raiz, f) {
   return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
     const rel = path.relative(r, x);
-    return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   });
 }
 
@@ -662,7 +663,7 @@ function arbolesRevisados(dir, real) {
   let rotos = 0;
   for (const n of nombres) {
     let m;
-    try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', n), 'utf8')); } catch (_) { rotos += 1; continue; }
+    try { m = nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', n), 'utf8'))); } catch (_) { rotos += 1; continue; }
     const v = ft.vueltaCerradaDeLosRevisores(m, reviewersClose(m), { stateDir: dir });
     for (const r of (v && v.repos) || []) if (r && ES_SHA.test(String(r.tree)) && rutaReal(String(r.repo)) === real) arboles.push(r.tree);
   }

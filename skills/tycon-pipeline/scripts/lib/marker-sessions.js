@@ -14,6 +14,7 @@ const {
   pruneStale, readMarker, sessionLiveness, syncSessionState, untilIso,
   warnPastUntil, writeMarker,
 } = require('./marker-shared.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 // ============================================================
 // Cross-session discovery
@@ -33,7 +34,7 @@ function listAllMarkers() {
   for (const f of files) {
     if (!f.endsWith('.json')) continue;
     try {
-      const m = JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8'));
+      const m = nativeRecord(JSON.parse(fs.readFileSync(path.join(ACTIVE_DIR, f), 'utf8')));
       if (m && m.storyId) markers.push(m);
     } catch (_e) { /* ignore */ }
   }
@@ -121,7 +122,7 @@ function cmdClearSession(sid, rest = []) {
     process.exit(1);
   }
   frenarSiIlegible(p, safe, `clear-session ${safe}`);
-  const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const m = nativeRecord(JSON.parse(fs.readFileSync(p, 'utf8')));
   frenarSiPerdida(safe, 'clear-session', m.repoPath);
   // una ejecución detenida espera la decisión del dueño: desde otra sesión no se borra; la cierra él o la retoma
   if (m.needs_human === true) {
@@ -314,7 +315,7 @@ function cmdSalidaPerdida(modo, sesion) {
   }
   // restore: el marcador vuelve con lo que dice la copia de la apertura, en la sesión que la pide
   let copia = null;
-  try { copia = JSON.parse(fs.readFileSync(path.join(apertura.runDir, 'run-open.json'), 'utf8')); } catch (_e) { copia = null; }
+  try { copia = nativeRecord(JSON.parse(fs.readFileSync(path.join(apertura.runDir, 'run-open.json'), 'utf8'))); } catch (_e) { copia = null; }
   const copiaUbicada = copia && copia.sesion === sesion ? ubicar(copia) : null;
   // una copia de esta sesión que no se ubica no se usa, y se dice: se restaura con la apertura elegida
   if (copiaUbicada && !copiaUbicada.apertura) process.stderr.write(`⚠️  marker.js ${nombre}: la copia de la apertura no se puede ubicar (${copiaUbicada.motivo}): uso la apertura del registro.\n`);

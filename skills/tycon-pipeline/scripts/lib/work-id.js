@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { pathKey } = require('./path-resolver.js');
+const { pathKey, nativePath } = require('./path-resolver.js');
 
 /** La rama que deja anotada quien arma un clon en un commit suelto (la misma que lee companion-repos.js `ramaDe`). */
 const RAMA_DE_LA_CORRIDA = 'tycon.runBranch';
@@ -26,11 +26,8 @@ function gitDeVerdad(dir, args) {
   return spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, env });
 }
 
-/** En Windows, `/d/x` (la forma de Git Bash) es `D:\x`; las otras formas las lleva `pathKey` a una sola. */
-function rutaDeWindows(p) {
-  const m = /^\/([A-Za-z])(\/.*)?$/.exec(String(p));
-  return m ? `${m[1].toUpperCase()}:${(m[2] || '\\').replace(/\//g, '\\')}` : String(p);
-}
+/** En Windows, `/d/x` (la forma de Git Bash) es `D:\x`: la regla de rutas del arnés (path-shape.js). */
+const rutaDeWindows = (p) => String(nativePath(String(p), 'win32'));
 
 function laRutaComoSeCompara(p, plataforma) {
   const cruda = plataforma === 'win32' ? rutaDeWindows(p) : String(p);

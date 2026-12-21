@@ -121,10 +121,11 @@ test('Retomadas_RegistroIlegible_NoEsQueNoHuboYSeDice (@story-10.34)', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 @ac-10', () => {
+test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 @ac-10', (t) => {
   // el click heredado lee el registro entero: una retomada vieja que la cola ya no ve no puede esconder a otra sesión
   // que también retomó a S1, ni dejar sin cadena a la que la retomó
   const st = estado();
+  t.after(() => fs.rmSync(st, { recursive: true, force: true }));
   R.anotarRetomada(st, { de: 'S1', a: 'S2' });
   const relleno = `${JSON.stringify({ ts: '2026-12-19T12:00:00.000Z', de: 'X0', a: 'Y0', por: 'c', cwd: null, nota: 'x'.repeat(200) })}\n`;
   fs.appendFileSync(R.archivoDe(st), relleno.repeat(Math.ceil((300 * 1024) / relleno.length)));
@@ -135,4 +136,17 @@ test('Retomadas_LecturaEntera_VeLaPrimeraRetomadaDeUnRegistroLargo @story-10.34 
   assert.ok(!entero.problema);
   assert.ok(R.vigenteDe(st, 'S1', entero).ambigua, 'con el registro entero se ve que S1 tiene dos retomadas');
   assert.deepStrictEqual(R.anteriores(st, 'S2', entero), ['S1']);
+});
+
+test('Retomadas_LecturaEntera_UnRenglonRotoNoSeSigue @story-10.34 @ac-10', (t) => {
+  // un renglón cortado puede ser una retomada que no se ve: quien decide con el registro entero no lo sigue
+  const st = estado();
+  t.after(() => fs.rmSync(st, { recursive: true, force: true }));
+  R.anotarRetomada(st, { de: 'S1', a: 'S2' });
+  fs.appendFileSync(R.archivoDe(st), '{"ts":"2026-12-19T12:00:00.000Z","de":"S1","a":"S4"\n');
+  const entero = R.leer(st, { entero: true });
+  assert.match(String(entero.problema), /no se entienden/);
+  assert.strictEqual(entero.length, 0);
+  // la cola de siempre lo saltea, como antes
+  assert.deepStrictEqual(R.leer(st).map((r) => [r.de, r.a]), [['S1', 'S2']]);
 });

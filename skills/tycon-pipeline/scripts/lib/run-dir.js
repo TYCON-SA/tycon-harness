@@ -12,6 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { nativeRecord } = require('./path-resolver.js');
 
 // La clave con que se nombra la carpeta de corrida, con el MOTIVO si no se puede calcular: `resolveRunDir` devuelve
 // null en los dos casos («no hay carpeta» y «no hay clave»), y quien tiene que explicarle al dev qué pasó pregunta acá.
@@ -70,8 +71,9 @@ function raizDeGitDe(dir) {
   }
 }
 
-function rutasDeLaCorrida(m) {
-  if (!m || typeof m !== 'object') return m;
+function rutasDeLaCorrida(guardada) {
+  if (!guardada || typeof guardada !== 'object') return guardada;
+  const m = nativeRecord(guardada);
   const out = { ...m };
   const motivos = [];
   const absoluta = (p) => typeof p === 'string' && p !== '' && path.isAbsolute(p);

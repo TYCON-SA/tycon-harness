@@ -358,6 +358,29 @@ function esCarpetaQueSeAbre(c) {
 }
 
 /**
+ * La ruta absoluta de un `--repo` como lo escribió la sesión, sin mirar si existe: `{ ruta }` o `{ problema }`. `~` y
+ * `~/…` van contra la casa, como los expande la terminal antes de que corra el guion (el cuadro y la delegación leen las
+ * palabras sin esa terminal). Las otras formas de `~` (`~usuario`, `~+`, `~\x`) también las expande la terminal, con datos
+ * que el arnés no tiene: son un problema, nunca una carpeta relativa. Con la carpeta del pedido (`cwd`), siempre contra
+ * ella; sin ella, sólo una ruta entera de esta máquina. La usan la lista, el cuadro de la firma, la lista de firmas y la
+ * delegación: los cuatro resuelven el mismo `--repo` en la misma carpeta.
+ */
+function rutaDelRepo(dicha, { cwd = null, casa = os.homedir(), plataforma = process.platform } = {}) {
+  const d = String(dicha);
+  const corta = d.slice(0, 200);
+  if (!d) return { problema: '--repo necesita la carpeta' };
+  // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
+  // contra la del pedido: el cuadro y el guion darían dos listas
+  if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(d)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${d.slice(0, 2)}\\…)` };
+  if (d === '~' || d.startsWith('~/')) return { ruta: path.join(casa, d.slice(1)) };
+  if (d.startsWith('~')) return { problema: `--repo «${corta}»: esa forma de «~» la expande la terminal con datos que el arnés no tiene: pasala entera` };
+  // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
+  // distintas, y resolver contra la del proceso les daría dos listas
+  const ruta = cwd ? path.resolve(cwd, d) : esRutaEntera(d, plataforma) ? path.resolve(d) : null;
+  return ruta ? { ruta } : { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
+}
+
+/**
  * La carpeta contra la que se resuelve la lista de un `adhoc set`. La usan el cuadro de la firma (el sello), el guion
  * (el carril que abre) y el cupo delegado: los tres resuelven igual, y el dueño firma los archivos que después se abren.
  * El pedido llega como `palabras` del comando o con `repo` y `forSession` sueltos; `sesion` es la que corre el pedido y
@@ -373,21 +396,10 @@ function carpetaDeLaLista({ palabras = null, repo, forSession, sesion = null, cw
   const r = repo !== undefined ? repo : banderaDe(palabras, '--repo');
   const pedida = forSession !== undefined ? forSession : banderaDe(palabras, '--for-session');
   if (r !== null && r !== undefined) {
-    const dicha = String(r);
-    const corta = dicha.slice(0, 200);
-    if (!dicha) return { problema: '--repo necesita la carpeta' };
-    // en Windows, `C:otra` (unidad sin barra) se resuelve contra la carpeta que el proceso tiene en esa unidad, no
-    // contra la del pedido: el cuadro y el guion darían dos listas
-    if (plataforma === 'win32' && /^[A-Za-z]:(?![\\/])/.test(dicha)) return { problema: `--repo «${corta}» tiene unidad pero no barra: pasala entera (${dicha.slice(0, 2)}\\…)` };
-    // con la carpeta del pedido, siempre contra ella (una absoluta queda igual): el cuadro y el guion corren en carpetas
-    // distintas, y resolver contra la del proceso les daría dos listas. Sin ella, sólo una ruta entera de esta máquina
-    // `~/…` en las palabras del comando (el cuadro y la delegación las leen sin la terminal que la expande) va contra la
-    // casa, como la expande la terminal antes de que corra el guion
-    const deLaCasa = dicha === '~' || dicha.startsWith('~/') ? path.join(casa, dicha.slice(1)) : null;
-    const carpeta = deLaCasa || (cwd ? path.resolve(cwd, dicha) : esRutaEntera(dicha, plataforma) ? path.resolve(dicha) : null);
-    if (!carpeta) return { problema: `--repo «${corta}» es relativa y no sé contra qué carpeta resolverla: pasala entera` };
-    if (!esCarpetaQueSeAbre(carpeta)) return { problema: `--repo «${corta}» no es una carpeta`, carpetaQueNoEs: carpeta };
-    return { carpeta };
+    const dicha = rutaDelRepo(r, { cwd, casa, plataforma });
+    if (dicha.problema) return { problema: dicha.problema };
+    if (!esCarpetaQueSeAbre(dicha.ruta)) return { problema: `--repo «${String(r).slice(0, 200)}» no es una carpeta`, carpetaQueNoEs: dicha.ruta };
+    return { carpeta: dicha.ruta };
   }
   if (pedida && pedida !== sesion) {
     const c = carpetaDeLaSesion({ casa, sesion: pedida });
@@ -563,7 +575,6 @@ function negativaDelegada(clave, texto, { suspendida = null } = {}) {
  * null: `{ regla, archivo }`. Lo que no se pudo medir es riesgo alto («no-pude-saber»): en duda, lo abre una persona.
  */
 function riesgoDeLaLista(lista) {
-  const { riesgoDeArchivos } = require('./risk-paths.js');
   const porRepo = new Map();
   for (const f of lista) {
     const r = raizDe(f);
@@ -573,10 +584,21 @@ function riesgoDeLaLista(lista) {
   }
   for (const [repo, archivos] of porRepo) {
     let r;
-    try { r = riesgoDeArchivos(archivos, { repo }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
+    try { r = require('./risk-by-content.js').riesgoConElModo(archivos, { repo }, { repos: [repo], origen: 'carril', rutas: archivos }); } catch (e) { return { regla: 'no-pude-saber', archivo: archivos[0] }; }
     if (r && r.value) return { regla: r.rule, archivo: r.file ? path.join(repo, r.file) : archivos[0] };
   }
   return null;
+}
+
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js): por cada repo de la lista, pide aparte el juicio del modelo
+ * sobre lo preparado de sus archivos y vuelve en el acto. No cambia la decisión, que sigue siendo de la lista. Nunca tira.
+ */
+function sombraDelRiesgo(archivos) {
+  try {
+    const rbc = require('./risk-by-content.js');
+    for (const repo of reposDeLaLista(archivos)) rbc.pedirJuicio({ repo, origen: 'carril', rutas: archivos.filter((f) => raizDe(f) === repo) });
+  } catch (_) { /* sin sombra, la decisión no cambia */ }
 }
 
 /**
@@ -588,6 +610,7 @@ function riesgoDeLaLista(lista) {
  */
 function riesgoConLaRama(lista, { medir = null, ciRojo = false } = {}) {
   const archivos = Array.isArray(lista) ? lista.filter((f) => typeof f === 'string' && f) : [];
+  sombraDelRiesgo(archivos);
   const deLista = riesgoDeLaLista(archivos);
   // el arreglo de un rojo de CI: el freno de guardar no le pide revisores ni pase (lo sensible no entra en su lista), y lo
   // ya revisado del pedido no se le suma
@@ -1108,6 +1131,25 @@ function ampliacionSinFirma({ actual, nueva, reason, maxFiles, datos, maqueta, s
 }
 
 /**
+ * ¿El pedido es el camino corto que ya está abierto, tal cual? Sólo sobre uno firmado (por una persona o por la
+ * coordinadora) con la firma vigente, con la misma lista (en cualquier orden), el mismo motivo y, si los nombra, el mismo
+ * cupo y la misma respuesta sobre los datos; sin maqueta ni rojo de CI. Repetirlo no pide otra firma: no cambia nada, y
+ * pedirla anotaba otro renglón en la lista de la coordinadora, que lo firmaba de nuevo (T-1799). Lo preguntan el guion
+ * (que dice «ya está abierto» y no escribe) y el freno de firmas (owner-window.js `adhocYaAbierto`).
+ */
+function pedidoYaAbierto({ actual, nueva, reason, maxFiles, datos, maqueta, ciRojo, firmaVigente }) {
+  if (firmaVigente !== true || !actual || actual.ciRojo || (ciRojo !== undefined && ciRojo !== null && ciRojo !== false)) return false;
+  if (!VIAS_FIRMADAS.has(actual.via) || maqueta) return false;
+  if (!Array.isArray(actual.allowedFiles) || !Array.isArray(nueva) || !nueva.length) return false;
+  const abierta = new Set(actual.allowedFiles.map(unidadEnMayuscula));
+  const pedida = new Set(nueva.map(unidadEnMayuscula));
+  if (abierta.size !== pedida.size || [...pedida].some((f) => !abierta.has(f))) return false;
+  if (String(reason || '').trim() !== actual.reason) return false;
+  if (maxFiles !== undefined && maxFiles !== actual.maxFiles) return false;
+  return datos === undefined || datos === actual.datos;
+}
+
+/**
  * La hora de la firma de la declaración y sus ampliaciones. Ampliada sin firma conserva la de la lista firmada (el portón
  * busca su renglón en el registro con esa hora) y anota lo que sumó; con una firma nueva, la hora es la de ahora.
  */
@@ -1131,8 +1173,8 @@ function carpetaQueSigue({ antes, repo = null, forSession, sesion = null, cwd = 
 }
 
 module.exports = {
-  ampliacionSinFirma, camposDeLaFirma, carpetaQueSigue,
-  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
+  ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
+  sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo, variosTemas, vago, sinUnaPersona,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
   esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

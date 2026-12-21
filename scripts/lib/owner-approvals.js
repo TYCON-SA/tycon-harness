@@ -1030,6 +1030,61 @@ function mensajeEnLaTranscripcion(ruta, a, { sello, destino, pregunta } = {}) {
   return { ok: true };
 }
 
+/**
+ * El texto de los bloques que escribió la persona, o null: sin los que la herramienta marca con otro autor
+ * (`textAuthors`: `app` lo que agrega la extensión, `other` los bloques del editor, `pressed` lo que puso un botón; el
+ * `block` cuenta todos los bloques del contenido). Un bloque marcado sale entero. Con un resultado de herramienta, o con
+ * `textAuthors` que no se entiende, es null: ante la duda, no es de la persona.
+ */
+function textoPropio(contenido, autores) {
+  const bloques = typeof contenido === 'string' ? [{ type: 'text', text: contenido }] : Array.isArray(contenido) ? contenido : null;
+  if (!bloques || bloques.some((b) => b && b.type === 'tool_result')) return null;
+  if (autores !== undefined && !Array.isArray(autores)) return null;
+  const ajenos = new Set();
+  for (const x of autores || []) {
+    if (!x || !Number.isInteger(x.block)) return null;
+    ajenos.add(x.block);
+  }
+  return bloques.filter((b, i) => b && b.type === 'text' && typeof b.text === 'string' && !ajenos.has(i)).map((b) => b.text).join('\n');
+}
+
+/**
+ * Lo que escribió la persona en un renglón de la transcripción, o null. Dos formas: el renglón `user` tipeado (origen
+ * humano, `TIPEADO`), y lo que escribe mientras la sesión trabaja, que la extensión no anota como renglón `user` sino como
+ * un adjunto `queued_command` con origen humano, `humanTurn` y `commandMode: prompt` (medido en Claude Code 2.1.352,
+ * T-1835). Nunca cuenta: un mensaje de otra sesión (origen `peer`), un aviso
+ * (`task-notification`), uno envuelto (un canal, un aviso del sistema), un resultado de herramienta, uno de un subagente,
+ * uno de `claude -p` (`sdk-cli`), ni un bloque que la herramienta marca con otro autor.
+ */
+function dichoPorLaPersona(r) {
+  if (!r || typeof r !== 'object' || r.isSidechain === true || r.isMeta === true || !Object.hasOwn(TIPEADO, String(r.entrypoint))) return null;
+  // un turno que la conversación anota como no humano (programado, de otra sesión, del despertador) no es de la persona
+  // aunque traiga el origen humano
+  if (r.wakeupSource || (r.turnOrigin !== undefined && r.turnOrigin !== 'human')) return null;
+  let texto = null;
+  if (r.type === 'user') {
+    if (!r.origin || r.origin.kind !== 'human' || !TIPEADO[r.entrypoint].includes(r.promptSource)) return null;
+    texto = textoPropio(r.message && r.message.content, r.textAuthors);
+  } else if (r.type === 'attachment') {
+    const a = r.attachment;
+    if (!a || a.type !== 'queued_command' || a.commandMode !== 'prompt' || a.humanTurn !== true || a.isMeta === true || !a.origin || a.origin.kind !== 'human') return null;
+    texto = textoPropio(a.prompt, a.textAuthors);
+  }
+  return texto === null || ENVUELTO.test(texto) ? null : texto;
+}
+
+/**
+ * La respuesta que la persona escribió en otra pestaña con la sesión trabajando, para la entrega de respuestas de
+ * coordination.js: `{ sha, typed, said }` de un adjunto `queued_command` con texto, o null. `typed` sólo si
+ * `dichoPorLaPersona` lo da por suyo entero: otra sesión, un aviso o un bloque de otro autor no se entregan.
+ */
+function respuestaEncolada(r) {
+  const a = r && r.type === 'attachment' && r.isSidechain !== true && r.attachment && r.attachment.type === 'queued_command' ? r.attachment : null;
+  const p = a ? a.prompt : null;
+  const said = (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '').trim();
+  return said ? { sha: sha(said), typed: String(dichoPorLaPersona(r) || '').trim() === said, said } : null;
+}
+
 // lo que dice la marca de ausente cuando no hay mensajes de la persona que leer (Codex, `claude -p`, una transcripción
 // rota): se pierde el atajo de la marca, no la autonomía
 const SIN_MENSAJES_DE_LA_PERSONA = 'no pude leer los mensajes de la persona: el dueño cuenta como ausente por los minutos sin respuesta';
@@ -1060,10 +1115,8 @@ function fraseTipeadaReciente({ casa = os.homedir(), sesion, frase, ahora = Date
     return false;
   };
   const tipeada = rs.some((r) => {
-    if (!r || r.type !== 'user' || r.isMeta === true || !r.origin || r.origin.kind !== 'human') return false;
-    if (!(TIPEADO[r.entrypoint] || []).includes(r.promptSource)) return false;
-    const texto = textoDe(r);
-    if (texto === null || ENVUELTO.test(texto)) return false;
+    const texto = dichoPorLaPersona(r);
+    if (texto === null) return false;
     const t = Date.parse(r.timestamp);
     return Number.isFinite(t) && t <= ahora + MARGEN_MS && ahora - t <= FRASE_RECIENTE_MS && contiene(texto);
   });
@@ -1590,7 +1643,7 @@ function opcionesDeLaSesion({ casa, herramienta, arbol, sesion }) {
   try { s = leer(path.join(carpetaClaude(casa), 'sessions', `${p.pid}.json`)); } catch (e) { return { motivo: `no pude leer de qué sesión es el proceso ${p.pid} (${e.code || 'no se entiende'})` }; }
   if (!s || s.sessionId !== sesion) return { motivo: `el proceso ${p.pid} no es de la sesión ${sesion}` };
   const banderas = banderasDe(p.comando);
-  if (s.kind === 'bg' || /^claude(\.exe)?\s+bg-spare(\s|$)/.test(String(p.comando || ''))) {
+  if (s.kind === 'bg' || /^(?:\S*[\\/])?claude(\.exe)?\s+bg-spare(\s|$)/.test(String(p.comando || ''))) {
     if (!SESION.test(String(s.jobId || ''))) return { motivo: `la sesión de fondo ${sesion} no dice cuál es su ficha` };
     let j;
     try { j = leer(path.join(carpetaClaude(casa), 'jobs', String(s.jobId), 'state.json')); } catch (e) { return { motivo: `no pude leer la ficha de fondo de la sesión ${sesion} (${e.code || 'no se entiende'})` }; }
@@ -1600,6 +1653,93 @@ function opcionesDeLaSesion({ casa, herramienta, arbol, sesion }) {
     banderas.pluginDirs.push(...deLaFicha.pluginDirs);
   }
   return { linea: p.comando, banderas };
+}
+
+/**
+ * Las opciones con que corría la sesión vieja `vieja`: las de sus fichas de fondo, que siguen en `jobs/` después de la
+ * retomada (la de la nueva es otra). `relaunch` retoma sesiones de fondo: sin ficha no se saben. Se suman las de todas
+ * las fichas de esa sesión, y una ilegible niega porque puede ser una de ellas. `{ banderas }` o `{ motivo }`.
+ */
+function opcionesDeLaVieja(casa, vieja) {
+  const dir = path.join(carpetaClaude(casa), 'jobs');
+  let nombres;
+  try { nombres = fs.readdirSync(dir).sort(); } catch (e) { return { motivo: `no pude leer las fichas de fondo (${e.code || e.message}), y sin la de la sesión ${vieja} no sé con qué opciones corría` }; }
+  const banderas = { settings: [], pluginDirs: [] };
+  let halladas = 0;
+  for (const n of nombres) {
+    let j;
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, n, 'state.json'), 'utf8')); } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') continue;
+      return { motivo: `no pude leer la ficha de fondo ${n}, que puede ser la de la sesión ${vieja}` };
+    }
+    if (!j || j.sessionId !== vieja) continue;
+    if (!Array.isArray(j.respawnFlags)) return { motivo: `la ficha de fondo ${n} de la sesión ${vieja} no dice con qué opciones corría` };
+    const b = banderasDeLista(j.respawnFlags);
+    banderas.settings.push(...b.settings);
+    banderas.pluginDirs.push(...b.pluginDirs);
+    halladas++;
+  }
+  return halladas ? { banderas } : { motivo: `no encontré la ficha de fondo de la sesión ${vieja}, y sin ella no sé con qué opciones corría` };
+}
+
+/** Todas las conversaciones de `sesion`, una por carpeta de proyecto (la misma sesión puede estar en dos). */
+function transcripcionesDe(casa, sesion) {
+  if (!SESION.test(String(sesion || ''))) return [];
+  const raiz = path.join(casa, '.claude', 'projects');
+  let dirs;
+  try { dirs = fs.readdirSync(raiz, { withFileTypes: true }); } catch (_) { return []; }
+  return dirs.filter((d) => d.isDirectory()).map((d) => path.join(raiz, d.name, `${sesion}.jsonl`)).filter((r) => fs.existsSync(r));
+}
+
+/**
+ * ¿El cuadro con el sello `sello` volvió a aparecer en la conversación de `sesion` después de `desde`? Lo que el dueño
+ * hizo con él después del click le gana: un «Sí» ya lo encontró la búsqueda propia, y un «No» o cerrarlo sin elegir no
+ * se anotan. Cuenta el cuadro mostrado (con el sello en cualquier lugar de la pregunta) y la respuesta; un renglón sin
+ * hora cuenta como posterior. El sello se compara como en `nombraLaMismaFirmaYSesion`: sin tildes, sin mayúsculas, sin
+ * caracteres invisibles y con los espacios juntados, porque la pregunta la escribe el agente y un sello que se ve igual
+ * es el mismo cuadro para el dueño. El cuadro del click mismo (`excluir`, su tool_use_id) no cuenta, ni sus copias.
+ * `{ volvio }` o `{ motivo }` si la conversación no se pudo leer.
+ */
+function cuadroDespues(casa, sesion, sello, desde, excluir) {
+  const rutas = transcripcionesDe(casa, sesion);
+  if (!rutas.length) return { motivo: `no encontré la conversación de la sesión ${sesion}, y sin ella no sé si el dueño ya vio este cuadro ahí` };
+  const t0 = Date.parse(desde);
+  const plano = (x) => String(x).normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').replace(/\s+/g, ' ').toLowerCase();
+  const buscado = plano(sello);
+  const tieneSello = (p) => typeof p === 'string' && plano(p).includes(buscado);
+  // el prefiltro es la forma del cuadro, no su texto: la huella retocada (un carácter invisible en el medio) no lo saltea.
+  // El cuadro mostrado y su respuesta traen `questions` en el renglón; uno cerrado sin elegir cuenta por el mostrado
+  const PREFILTRO = '"questions"';
+  const vuelve = (r) => {
+    if (!r || Date.parse(r.timestamp) <= t0) return false;
+    const bs = bloques(r);
+    if (bs.some((b) => b && ((b.type === 'tool_use' && b.id === excluir) || (b.type === 'tool_result' && b.tool_use_id === excluir)))) return false;
+    if (r.type === 'assistant' && bs.some((b) => b && b.type === 'tool_use' && b.input && Array.isArray(b.input.questions)
+      && b.input.questions.some((q) => q && tieneSello(q.question)))) return true;
+    const ans = r.type === 'user' && r.toolUseResult && r.toolUseResult.answers;
+    return !!(ans && typeof ans === 'object' && Object.keys(ans).some(tieneSello));
+  };
+  for (const ruta of rutas) {
+    let rs;
+    // se lee entera: un renglón fuera de orden de hora no corta la búsqueda antes del cuadro que volvió
+    try { rs = renglones(ruta, { filtro: PREFILTRO }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+    if (rs.some(vuelve)) return { volvio: true };
+  }
+  return { volvio: false };
+}
+
+/** ¿Alguna conversación de `sesion` trae el cuadro o la respuesta con el id `id`? `{ trae }` o `{ motivo }`. */
+function llevaElClick(casa, sesion, id) {
+  const rutas = transcripcionesDe(casa, sesion);
+  if (!rutas.length) return { motivo: `no encontré la conversación de la sesión ${sesion}` };
+  if (typeof id !== 'string' || !id) return { motivo: 'el registro no dice qué cuadro es el click' };
+  const nombra = (r) => bloques(r).some((b) => b && ((b.type === 'tool_use' && b.id === id) || (b.type === 'tool_result' && b.tool_use_id === id)));
+  for (const ruta of rutas) {
+    let rs;
+    try { rs = renglones(ruta, { filtro: id }); } catch (e) { return { motivo: `no pude leer la conversación de la sesión ${sesion} (${e.code || e.message})` }; }
+    if (rs.some(nombra)) return { trae: true };
+  }
+  return { trae: false };
 }
 
 /** La carpeta donde se contestó el cuadro del click `a`: la del renglón de la respuesta en la transcripción. */
@@ -1618,7 +1758,7 @@ function carpetaDelClick(ruta, a) {
  * del proceso que lo anotó, que sólo sirve para negar: la carpeta sale de la conversación de la sesión vieja, las
  * opciones del proceso y de la ficha de la nueva, y quién firma, del registro de Claude Code. Lo que no se lee no hereda.
  */
-function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.now(), cwd, herramienta = null, arbol, vivaLaSesion = null } = {}) {
+function buscarHeredada({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, arbol, vivaLaSesion = null } = {}) {
   if (!cuadro || !cuadro.sello || cuadro.soloClick || destino !== sesion || !SESION.test(String(sesion || ''))) return null;
   const m = /^firma (\S+) · sesión /.exec(cuadro.sello);
   if (!m || !FIRMAS_HEREDABLES.includes(m[1])) return null;
@@ -1630,7 +1770,10 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
   let leido = arbol;
   let motivo = null;
   let de = null;
-  for (const vieja of rs.anteriores(estado, sesion, filas)) {
+  const cadena = rs.anteriores(estado, sesion, filas);
+  for (const vieja of cadena) {
+    // el número sale de un registro que se escribe a mano: si no es un id de sesión, no se usa como nombre de archivo
+    if (!SESION.test(String(vieja))) { motivo = motivo || `el registro de retomadas nombra «${String(vieja).slice(0, 60)}», que no es un id de sesión`; de = de || String(vieja); continue; }
     let suyas;
     try { suyas = leerSesion(casa, vieja); } catch (e) { motivo = motivo || e.message; de = de || vieja; continue; }
     const armado = cuadroDeLaVieja(cuadro, { de: vieja, a: sesion });
@@ -1646,20 +1789,43 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, ahora = Date.n
       if (v.vigente !== sesion) { no(`la última retomada de ${vieja} es ${v.vigente}, no esta sesión`); continue; }
       const salida = filas.filter((f) => f.de === vieja).pop();
       if (!salida || !(Date.parse(salida.ts) > Date.parse(a.ts))) { no('el click es de después de la retomada'); continue; }
-      const vida = viva(vieja) || {};
+      const vida = viva(vieja);
+      if (!vida || typeof vida !== 'object') { no(`no sé si la sesión ${vieja} sigue corriendo`); continue; }
       if (vida.unknown) { no(`no sé si la sesión ${vieja} sigue corriendo (${vida.unknown})`); continue; }
       if (vida.alive) { no(`la sesión ${vieja} sigue corriendo`); continue; }
       if (!a.herramienta || !Number.isInteger(a.herramienta.pid)) { no('el registro no dice qué proceso anotó el click'); continue; }
       if (leido === undefined) leido = ow().arbolDeLaPlataforma(undefined, process.platform, { pid: process.pid, herramientas: true });
       if (!leido) { no('no pude leer los procesos de la máquina'); continue; }
-      if (leido.some((p) => p.pid === a.herramienta.pid && (!a.herramienta.inicio || p.inicio === a.herramienta.inicio))) { no('el proceso que anotó el click sigue vivo'); continue; }
+      // con el mismo número es el mismo proceso, salvo que las dos horas de inicio se sepan y sean distintas
+      if (leido.some((p) => p.pid === a.herramienta.pid && (!a.herramienta.inicio || !p.inicio || p.inicio === a.herramienta.inicio))) { no('el proceso que anotó el click sigue vivo'); continue; }
       const op = opcionesDeLaSesion({ casa, herramienta, arbol: leido, sesion });
       if (op.motivo) { no(op.motivo); continue; }
-      const ruta = transcripcionDe(casa, vieja);
-      if (!ruta) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
-      const donde = carpetaDelClick(ruta, a);
-      if (donde.motivo) { no(donde.motivo); continue; }
-      const val = validarEnClaude(a, { casa, cwd, cuadro: armado.cuadro, destino: vieja, linea: op.linea, banderas: op.banderas, cwdAprobacion: donde.cwd });
+      const deLaVieja = opcionesDeLaVieja(casa, vieja);
+      if (deLaVieja.motivo) { no(deLaVieja.motivo); continue; }
+      op.banderas.settings.push(...deLaVieja.banderas.settings);
+      op.banderas.pluginDirs.push(...deLaVieja.banderas.pluginDirs);
+      // la retomada copia la conversación: la de esta sesión trae el click de la vieja. Un renglón falso en el registro de
+      // retomadas no alcanza para heredar
+      const lleva = llevaElClick(casa, sesion, a.tool_use_id);
+      if (lleva.motivo || !lleva.trae) { no(lleva.motivo || `la conversación de esta sesión no trae el click de la sesión ${vieja}, y una retomada la copia`); continue; }
+      // de la vieja a la que pide: si el cuadro volvió a aparecer después del click, lo que el dueño hizo ahí gana
+      const despues = [sesion, ...cadena.slice(0, cadena.indexOf(vieja) + 1)];
+      const selloDe = (s) => cuadro.sello.replace(` · sesión ${sesion} · `, ` · sesión ${s} · `);
+      const volvio = despues.map((s) => ({ s, c: cuadroDespues(casa, s, selloDe(s), a.ts, a.tool_use_id) })).find((x) => x.c.motivo || x.c.volvio);
+      if (volvio) { no(volvio.c.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${volvio.s} después del click`); continue; }
+      // la pestaña de la coordinadora muestra los cuadros de una sesión de fondo con el sello de esa sesión; una que no se
+      // puede leer niega, no se saltea
+      if (coordinadora && !SESION.test(String(coordinadora))) { no(`la coordinadora «${String(coordinadora).slice(0, 40)}» no es un id de sesión, y sin leer su pestaña no sé si el dueño ya vio el cuadro`); continue; }
+      const enLaCoordinadora = coordinadora && coordinadora !== sesion
+        ? despues.map((s) => cuadroDespues(casa, coordinadora, selloDe(s), a.ts, a.tool_use_id)).find((c) => c.motivo || c.volvio) : null;
+      if (enLaCoordinadora) { no(enLaCoordinadora.motivo || `el dueño ya vio este cuadro otra vez en la sesión ${coordinadora} después del click`); continue; }
+      // la vieja puede estar en dos carpetas de proyecto: vale la conversación que trae la respuesta del click
+      const rutas = transcripcionesDe(casa, vieja).sort();
+      if (!rutas.length) { no(`no encontré la conversación de la sesión ${vieja}`); continue; }
+      const conRespuesta = rutas.map((r) => ({ ruta: r, donde: carpetaDelClick(r, a) }));
+      const elegida = conRespuesta.find((x) => !x.donde.motivo) || conRespuesta[0];
+      if (elegida.donde.motivo) { no(elegida.donde.motivo); continue; }
+      const val = validarEnClaude(a, { casa, cwd, cuadro: armado.cuadro, destino: vieja, linea: op.linea, banderas: op.banderas, cwdAprobacion: elegida.donde.cwd, ruta: elegida.ruta });
       if (val && val.ok) return { ok: true, aprobacion: { ...a, heredadaDe: vieja }, via: 'click', plataforma: 'claude', heredadaDe: vieja };
       no((val && val.motivo) || 'no se pudo confirmar');
     }
@@ -1834,8 +2000,9 @@ function anotarEtapa(texto, env = process.env) {
  * `linea`: la del proceso de la herramienta que lo mostró. El «aprobado» sólo tiene que traer el sello: el texto lo
  * escribió el agente, y lo que lo ata a esta firma es el sello.
  */
-function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente } = {}) {
-  const ruta = transcripcionDe(casa, a.sesion);
+function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, banderas = null, cwdAprobacion, env, casaDelAmbiente, ruta: dada = null } = {}) {
+  // `ruta`: la conversación ya elegida (la que trae la respuesta, cuando la sesión está en dos carpetas)
+  const ruta = dada || transcripcionDe(casa, a.sesion);
   if (!ruta) {
     const otra = transcripcionEnOtraCasa(casa, a.sesion, { ...(env ? { env } : {}), ...(casaDelAmbiente !== undefined ? { casaDelAmbiente } : {}) });
     return { ok: false, motivo: otra || `no encontré la transcripción de la sesión ${a.sesion}`, noLeida: true };
@@ -1854,5 +2021,5 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
 }
 
 module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
-  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
+  anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

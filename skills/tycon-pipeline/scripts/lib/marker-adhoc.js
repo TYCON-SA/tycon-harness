@@ -13,6 +13,7 @@ const {
   avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
   sessionLiveness, syncSessionState, untilIso, warnPastUntil,
 } = require('./marker-shared.js');
+const { relativeInside } = require('./path-resolver.js');
 
 // ── el número del carril de cada comando (@story-10.34 B4) ───────────────────────────────────────────────────────────
 //
@@ -248,8 +249,8 @@ function cmdAdhocAllowDataChange(io) {
     // un repo que no se pudo medir: lo anotado ahí queda como «no pude saber», nunca para borrar
     for (const repo of medida.sinMedir) {
       for (const f of [...(a.files || []), ...(a.rutas || [])]) {
-        const rel = path.relative(repo, String(f));
-        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) lineas.push(`  ⚠ no pude saber si ${path.join(repo, rel)} está en la base: miralo a mano antes de restaurarlo o borrarlo.`);
+        const rel = relativeInside(repo, String(f));
+        if (rel) lineas.push(`  ⚠ no pude saber si ${path.join(repo, rel)} está en la base: miralo a mano antes de restaurarlo o borrarlo.`);
       }
     }
     const spawn = require('child_process').spawnSync;
@@ -1033,6 +1034,8 @@ function cmdAdhoc(sub, payloadJson) {
       process.exit(2);
     }
     // una lista con más código que el tope de la organización es pasar el tope: el cupo sube a lo que nombra la lista
+    // el cupo como se escribió, antes de completarlo: con él se compara el pedido repetido, como lo compara el freno
+    const cupoEscrito = payload.maxFiles;
     if (payload.maxFiles === undefined && deCodigo > topes.maximo) payload.maxFiles = deCodigo;
     const cupoDeLaLista = payload.maxFiles !== undefined ? payload.maxFiles : (actual ? actual.maxFiles : topes.maximo);
     const malosTopes = LISTA.problemaDeTopes(allowedFiles, cupoDeLaLista);
@@ -1048,7 +1051,7 @@ function cmdAdhoc(sub, payloadJson) {
     const reposDeLaLista = LISTA.reposDeLaLista(allowedFiles);
     const variosRepos = reposDeLaLista.length > 1;
     const nombreDelRepo = (raiz) => pedidaLista.hermanos.get(raiz) || path.basename(RG.checkoutPrincipal(raiz) || raiz);
-    const enRepos = variosRepos ? ` en ${reposDeLaLista.length} repos: ${reposDeLaLista.map((r) => `${nombreDelRepo(r)} (${allowedFiles.filter((f) => f.startsWith(r + path.sep)).length})`).join(', ')}` : '';
+    const enRepos = variosRepos ? ` en ${reposDeLaLista.length} repos: ${reposDeLaLista.map((r) => `${nombreDelRepo(r)} (${allowedFiles.filter((f) => relativeInside(r, f)).length})`).join(', ')}` : '';
     // otra sesión viva en el checkout de un hermano: dos sesiones no editan el mismo archivo sin saberlo
     for (const raiz of pedidaLista.hermanos.keys()) {
       let vivas = [];
@@ -1087,6 +1090,10 @@ function cmdAdhoc(sub, payloadJson) {
       // renglón de la lista de firmas sin decisión del dueño y sin nada aplicado (T-1347)
       const sobreCupo = LISTA.negativaDelegada('sobre-cupo', firmaDelPedido === firmas.SOBRE_CUPO ? 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos' : null);
       if (sobreCupo) return { codigo: 1, motivo: sobreCupo };
+      // la lista con más archivos de implementación que el cupo delegado: la niega también el freno (owner-window.js
+      // `pasaDelCupoDelegado`); acá, para no guardar una lista más larga que el cupo con que queda (T-1799)
+      const fueraDelDelegado = LISTA.negativaDelegada('tope-delegado', deCodigo > topes.delegado ? `la lista nombra ${deCodigo} archivos de implementación y sin una persona se abren hasta ${topes.delegado}: uno mayor lo abre una persona, con su click` : null);
+      if (fueraDelDelegado) return { codigo: 1, motivo: fueraDelDelegado };
       // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
       // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
       const suspendido = viaPedida === 'delegacion' && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
@@ -1193,6 +1200,12 @@ function cmdAdhoc(sub, payloadJson) {
     const delRojo = ciRojo ? `arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}${ciRojo.etapa ? `, falló «${ciRojo.etapa}»` : ''}), control «${ciRojo.control}», sin plan ni revisores, de la sesión ${destino}` : null;
     // ampliar la lista firmada sin otra firma: con las condiciones de `ampliacionSinFirma` y el aviso a la persona
     // entregado. Si falta una de las dos, la firma de siempre
+    if (LISTA.pedidoYaAbierto({ actual, nueva: allowedFiles, reason, maxFiles: cupoEscrito, datos: payload.datos, maqueta, ciRojo: payload.ciRojo,
+      firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) })) {
+      console.error(`marker.js adhoc set: el camino corto de la sesión ${destino} ya está abierto con esta lista y este motivo (firmado por ${actual.via}): no hace falta otra firma y no cambié nada. Seguí con el trabajo; no lo pidas de nuevo.`);
+      process.stdout.write(JSON.stringify(actual, null, 2) + '\n');
+      process.exit(0);
+    }
     let r = null;
     const ampliacion = LISTA.ampliacionSinFirma({ actual, nueva: allowedFiles, reason, maxFiles: payload.maxFiles, datos: payload.datos, maqueta,
       sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO, otraSesion: deOtraSesion, firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, CARRIL, actual)),
@@ -1355,8 +1368,11 @@ function cmdAdhoc(sub, payloadJson) {
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
     if (ciRojo) appendLog('gates.log', { name: 'ci-red-lane', status: 'open', pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre, via, files: relLista });
     if (!gateOn) appendLog('bypass.log', { kind: 'STORY_GATE_OFF_ADHOC', reason, cwd: process.cwd() });
+    // el cupo cuenta archivos de implementación: con más entradas que el cupo, se dice cuántas cuentan, para que nadie lea
+    // el cupo contra el largo de la lista (T-1799)
+    if (!ciRojo && allowedFiles.length > maxFiles) console.error(`marker.js adhoc set: cupo de ${maxFiles} archivos de implementación: la lista nombra ${deCodigo} de implementación de sus ${allowedFiles.length} archivos (las pruebas, los datos y las guías no cuentan para el cupo).`);
     if (maxFiles < pedido) {
-      const antes = Number(payload.maxFiles) > 0 ? `pediste ${pedido}` : `tenía ${pedido}`;
+      const antes = Number(payload.maxFiles) > 0 ? `pediste ${pedido}` : (existing ? `tenía ${pedido}` : `el de la organización es ${pedido}`);
       console.error(`⚠ marker.js adhoc set: por la delegación el cupo queda en hasta ${maxFiles} archivos (${antes}); uno mayor lo aprueba una persona en su ventana.`);
     }
     // el modo de trabajo del camino corto que se abre (scripts/lib/work-mode-choice.js), detrás de su LIVE: apagado hasta

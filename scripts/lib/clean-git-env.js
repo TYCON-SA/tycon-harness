@@ -78,12 +78,10 @@ function gitCoreLast(base, { platform = process.platform } = {}) {
   const env = Object.assign({}, base || process.env);
   const win = platform === 'win32';
   const sep = win ? ';' : ':';
-  const norm = (d) => {
-    let x = String(d).trim();
-    if (win) x = x.replace(/^"(.*)"$/, '$1').replace(/\//g, '\\').toLowerCase();
-    while (x.length > 1 && /[\\/]$/.test(x) && !/^[a-z]:\\$/.test(x)) x = x.slice(0, -1);
-    return x;
-  };
+  // esta biblioteca también se copia sola (bancos, instaladores): sin la regla de rutas al lado, compara tal cual
+  let pathKey = (x) => x;
+  try { ({ pathKey } = require('../../skills/tycon-pipeline/scripts/lib/path-resolver.js')); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+  const norm = (d) => { const x = String(d).trim(); return pathKey(win ? x.replace(/^"(.*)"$/, '$1') : x, platform); };
   if (!env.GIT_EXEC_PATH) return env;
   const core = norm(env.GIT_EXEC_PATH);
   for (const k of Object.keys(env).filter((x) => (win ? x.toUpperCase() === 'PATH' : x === 'PATH'))) {

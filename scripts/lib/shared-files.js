@@ -223,8 +223,18 @@ function collect({ stateDir, isLive, labelOf = (sid) => sid, home = os.homedir()
   return [...bySid.values()].filter((w) => w.files.length);
 }
 
-/** La clave para comparar: sin distinguir mayúsculas en Windows y Mac; en Windows, tampoco las barras. */
+// La regla de rutas del pipeline, si está: esta biblioteca viaja sin la skill, y sin ella la clave es la de main. Sólo la
+// pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue saliendo.
+function reglaDeRutas() {
+  try { return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return null;
+  }
+}
+/** La clave para comparar (`pathKey`): sin distinguir mayúsculas en Windows y Mac; en Windows, ninguna de sus tres formas. */
 function keyOf(k, platform) {
+  const r = reglaDeRutas();
+  if (r) return r.pathKey(k, platform);
   const s = platform === 'win32' ? String(k).replace(/\\/g, '/') : String(k);
   return platform === 'win32' || platform === 'darwin' ? s.toLowerCase() : s;
 }

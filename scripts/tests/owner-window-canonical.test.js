@@ -473,3 +473,106 @@ test('T-1426 Fila_MismoSelloQueElFreno_ConForSessionDeOtra @T-1426', (t) => {
   const vieja = sl.cuadroDeLaFila({ firma: 'adhoc-lane', comando, destino: 'ses-a', cwd: c.R }, casa);
   assert.strictEqual(vieja.pregunta, ow.cuadroPara({ firma: 'adhoc-lane', comando, palabras: ow.canonica(comando), destino: 'ses-a', sesion: 'ses-a', casa, cwd: c.R }).pregunta);
 });
+
+// Un escape no trae las palabras de un guion de firma: el cuadro salía del texto tal como se escribió, y la sesión que
+// repetía el comando con otras comillas (owner-next se lo da con comillas en cada palabra) recibía otro cuadro y el click
+// del dueño no valía (T-1851). Ahora sale de las palabras que lee el lector común, si el comando se puede leer entero.
+// 🔴 Falla con: la huella o la pregunta armadas con el texto crudo (T-1851 a), dar por igual otra sesión, otra ruta o una
+// bandera de más (T-1851 b), inventar las palabras de un comando que no se puede leer entero (T-1851 c), o el click de A
+// que no vale para el mismo pedido con comillas (T-1851 d).
+const CERRAR = 'escape:cerrar-la-ejecucion';
+const cuadroDeEscape = (casa, cmd) => ow.cuadroPara({ firma: CERRAR, comando: cmd, palabras: null, destino: 'ses-a', sesion: 'ses-a', casa, cwd: '/' });
+
+test('T-1851 a Escape_OtrasComillasYEspacios_MismoCuadro @T-1851', (t) => {
+  const casa = casaNueva(t);
+  const formas = [
+    `node ${MARKER} clear --for-session ses-a`,
+    `node '${MARKER}' 'clear' '--for-session' 'ses-a'`,
+    `node "${MARKER}" "clear" --for-session "ses-a"`,
+    `  node   ${MARKER}   clear --for-session\tses-a  `,
+    `node ${MARKER} cle'ar' --for-session s"es-a"`,
+  ];
+  const a = cuadroDeEscape(casa, formas[0]);
+  assert.ok(!a.error, a.error);
+  for (const f of formas.slice(1)) {
+    const b = cuadroDeEscape(casa, f);
+    assert.strictEqual(b.sello, a.sello, f);
+    assert.strictEqual(b.pregunta, a.pregunta, `${f}: la pregunta cambia y el click no se encontraría`);
+  }
+  // el cuadro muestra el comando como lo lee la consola, con comillas sólo donde hacen falta
+  assert.match(a.pregunta, new RegExp(`node ${MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} clear --for-session ses-a`));
+  // una asignación de adelante también se lee: con o sin comillas, la misma
+  assert.strictEqual(cuadroDeEscape(casa, `DOD_BYPASS=1 git commit -m "un cambio"`).sello, cuadroDeEscape(casa, `DOD_BYPASS='1' git commit -m 'un cambio'`).sello);
+  // lo citado se muestra como texto, no como patrón, y una asignación con espacios se muestra como corre
+  const citado = cuadroDeEscape(casa, `git commit -m '¿sirve? [wip] a*b'`).pregunta;
+  assert.ok(citado.includes(`'¿sirve? [wip] a*b'`), citado);
+  const asig = cuadroDeEscape(casa, `X="a b" git status`).pregunta;
+  assert.ok(asig.includes(`X='a b' git status`), asig);
+});
+
+test('T-1851 b Escape_OtroArgumento_OtroCuadro @T-1851', (t) => {
+  const casa = casaNueva(t);
+  const s = (cmd) => cuadroDeEscape(casa, cmd).sello;
+  const base = s(`node ${MARKER} clear --for-session ses-a`);
+  for (const otro of [
+    `node ${MARKER} clear --for-session ses-b`,
+    `node /otra/copia/marker.js clear --for-session ses-a`,
+    `node ${MARKER} clear --for-session ses-a --force`,
+    `node ${MARKER} clear`,
+    // una palabra con un espacio no son dos palabras
+    `node ${MARKER} 'clear --for-session' ses-a`,
+    `DOD_BYPASS=1 node ${MARKER} clear --for-session ses-a`,
+  ]) assert.notStrictEqual(s(otro), base, otro);
+  assert.notStrictEqual(s(`DOD_BYPASS=1 git commit -m x`), s(`DOD_BYPASS=0 git commit -m x`));
+  // una asignación no es una palabra: `'X=1' cmd` corre un programa llamado `X=1`
+  assert.notStrictEqual(s(`'X=1' git status`), s(`X=1 git status`));
+  // y se muestra como corre: el programa con `=` va citado
+  assert.ok(cuadroDeEscape(casa, `X=1 'Y=2' git status`).pregunta.includes(`X=1 'Y=2' git status`));
+  // un `=` que zsh expandiría, citado en la vista
+  assert.ok(cuadroDeEscape(casa, `X='a:=ls' git status`).pregunta.includes(`X='a:=ls' git status`));
+});
+
+test('T-1851 c Escape_QueNoSeLeeEntero_ComoHoy @T-1851', (t) => {
+  const casa = casaNueva(t);
+  const s = (cmd) => cuadroDeEscape(casa, cmd).sello;
+  // una variable, una sustitución, un comodín, llaves, dos comandos, una redirección: el texto tal como se escribió,
+  // y otras comillas siguen preguntando de nuevo
+  for (const [a, b] of [
+    [`node ${MARKER} clear --for-session $SES`, `node ${MARKER} clear --for-session "$SES"`],
+    [`node ${MARKER} clear --for-session $(cat s)`, `node ${MARKER} clear --for-session "$(cat s)"`],
+    [`node ${MARKER} clear *.md`, `node ${MARKER} clear '*.md'`],
+    [`node ${MARKER} clear a{b,c}`, `node ${MARKER} clear 'a{b,c}'`],
+    [`node ${MARKER} clear && echo ok`, `node '${MARKER}' clear && echo ok`],
+    [`node ${MARKER} clear > /dev/null`, `node '${MARKER}' clear > /dev/null`],
+    // lo que zsh corre distinto que la palabra citada (revisión de Fable): un calificador, `=programa`, una tilde
+    [`node ${MARKER}(e:'true':) clear --for-session ses-a`, `node '${MARKER}(e:'true':)' clear --for-session ses-a`],
+    [`node ${MARKER} clear =ls`, `node ${MARKER} clear '=ls'`],
+    [`node ${MARKER} clear ''=ls`, `node ${MARKER} clear '=ls'`],
+    [`X=a:=ls node ${MARKER} clear`, `X='a:=ls' node ${MARKER} clear`],
+    [`X=''=ls node ${MARKER} clear`, `X='=ls' node ${MARKER} clear`],
+    [`builtin export X==ls`, `builtin export 'X==ls'`],
+    [`node ${MARKER} clear ~/x`, `node ${MARKER} clear '~/x'`],
+  ]) {
+    assert.notStrictEqual(s(a), s(b), `${a}\n${b}`);
+    assert.match(cuadroDeEscape(casa, a).pregunta, new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'muestra el texto tal cual');
+  }
+  // un separador que no es un espacio, o algo que no se ve: la consola puede leer otras palabras. Y un heredoc: su cuerpo
+  // es parte de lo que corre, y el lector lo saca
+  const comun = s(`node ${MARKER} clear --for-session ses-a`);
+  for (const raro of [`node ${MARKER} clear\u00a0--for-session ses-a`, `node ${MARKER} clear --for-session\rses-a`, `node ${MARKER} clear\u2028--for-session ses-a`,
+    `node ${MARKER} clear --for-session ses-a\ufeff`]) assert.notStrictEqual(s(raro), comun, JSON.stringify(raro));
+  assert.notStrictEqual(s(`node ${MARKER} clear <<EOF\nuno\nEOF`), s(`node ${MARKER} clear <<EOF\ndos\nEOF`));
+});
+
+test('T-1851 d Click_EscapeConOtrasComillas_FirmaSinOtroCuadro @T-1851', (t) => {
+  const casa = casaNueva(t);
+  const A = `node ${MARKER} clear --for-session ses-a`;
+  const B = `node '${MARKER}' 'clear' '--for-session' 'ses-a'`;
+  anotarClick(casa, cuadroDeEscape(casa, A).pregunta);
+  const { buscar } = aprobaciones;
+  const encontrada = buscar({ casa, sesion: 'ses-a', destino: 'ses-a', cuadro: cuadroDeEscape(casa, B), ahora: AHORA, arbol: arbolDelFreno() });
+  assert.ok(encontrada && encontrada.ok, JSON.stringify(encontrada));
+  // con otra sesión en el pedido, el click de A no se encuentra
+  const otra = buscar({ casa, sesion: 'ses-a', destino: 'ses-a', cuadro: cuadroDeEscape(casa, `node '${MARKER}' clear --for-session ses-b`), ahora: AHORA, arbol: arbolDelFreno() });
+  assert.ok(!(otra && otra.ok), JSON.stringify(otra));
+});

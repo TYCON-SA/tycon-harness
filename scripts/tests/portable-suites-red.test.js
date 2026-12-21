@@ -26,6 +26,9 @@ function juguete(suites) {
   const tests = path.join(root, 'scripts', 'tests');
   fs.mkdirSync(tests, { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(tests, 'portable-suites.test.sh'));
+  // la pieza que le da a cada suite su carpeta temporal: sin ella el corredor no corre ninguna
+  fs.mkdirSync(path.join(root, 'scripts', 'lib'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'), path.join(root, 'scripts', 'lib', 'lab-home.js'));
   fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({
     diarias: Object.keys(suites).map((n) => ({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] })), semanales: [],
   }));
@@ -272,4 +275,82 @@ test('T9 @fix-T-1598 PendienteDeVariosRenglonesOQueFalla_SeLeeUnaVez — un nomb
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ── La carpeta temporal de cada suite ──
+// 🔴 mutación: no sumar a las rojas la que deja algo, o no escribirlo como un caso (el juez de los rojos heredados no lo ve).
+test('T10 SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — dice cuántas entradas y cuáles; la limpia queda verde', () => {
+  const root = juguete({
+    'deja.sh': 'echo x > "$TMPDIR/quedo.txt"\nexit 0\n',
+    'doble.sh': 'echo "❌ doble: caso viejo"\necho x > "$TMPDIR/quedo.txt"\nexit 1\n',
+    'limpia.sh': 'echo x > "$TMPDIR/a"; rm "$TMPDIR/a"\nexit 0\n',
+  });
+  const rojasA = path.join(root, 'rojas.jsonl');
+  try {
+    const r = correr(root, { TYCON_PORTABLE_REDS_FILE: rojasA });
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/❌ deja\.sh — .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
+    assert.ok(/❌ doble\.sh — exit 1; además .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
+    assert.ok(/✅ limpia\.sh/.test(r.stdout), aviso);
+    // el renglón con lo que dejó cada una: con él se arma la lista en una sola corrida de la CI
+    const cuentas = /^LEFTOVER-TMP (.*)$/m.exec(r.stdout);
+    assert.deepStrictEqual(cuentas && JSON.parse(cuentas[1]), { 'tests/deja.sh': 1, 'tests/doble.sh': 1 }, aviso);
+    const rojas = new Map(fs.readFileSync(rojasA, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((x) => [x.ruta, x.salida]));
+    assert.deepStrictEqual([...rojas.keys()].sort(), ['tests/deja.sh', 'tests/doble.sh']);
+    for (const salida of rojas.values()) assert.ok(/^❌ deja algo en su carpeta temporal$/m.test(salida), citar(salida));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: mirar primero si la suite midió → una que se declara no medida deja archivos y nadie lo ve.
+test('T10b NoMedidaQueDejaAlgo_Roja @story-10.33 @ac-2 — no medir no tapa lo que dejó; la no medida limpia sigue no medida', () => {
+  const root = juguete({
+    'nm-deja.sh': 'echo x > "$TMPDIR/quedo.txt"\necho "⏭ nm: NO MEDIDO — falta algo"\nexit 0\n',
+    'nm-limpia.sh': 'echo "⏭ nm: NO MEDIDO — falta algo"\nexit 0\n',
+    'verde.sh': 'exit 0\n',
+  });
+  try {
+    const r = correr(root, {});
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/❌ nm-deja\.sh — .*dejó 1 entradas en su carpeta temporal: quedo\.txt/.test(r.stdout), aviso);
+    assert.ok(/⏭ nm-limpia\.sh — NO MEDIDA/.test(r.stdout), aviso);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: no mirar las que quedaron sin carpeta al cerrar, o no cerrar cuando no se lanzó ninguna → la CI termina
+//    verde con suites que no corrieron.
+test('T11 SuiteSinCarpetaTemporal_LaCorridaNoEsVerde @story-10.33 @ac-10 — todas, y sólo algunas', () => {
+  const todas = juguete({ 'a.sh': 'exit 0\n', 'b.sh': 'echo "❌ rota de verdad"\nexit 1\n' });
+  fs.rmSync(path.join(todas, 'scripts', 'lib', 'lab-home.js'));
+  try {
+    const r = correr(todas);
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/0 corridas · 0 verdes · 0 rojas · 2 no medidas/.test(r.stdout), aviso);
+    assert.ok(/no se corrió ninguna/.test(r.stdout), aviso);
+  } finally { fs.rmSync(todas, { recursive: true, force: true }); }
+  // la primera, verde, cambia la carpeta de las temporales por un archivo: la segunda ya no puede tener la suya
+  const algunas = juguete({ 'a.sh': 'd="$(dirname "$TMPDIR")"; rm -rf "$d"; echo x > "$d"\nexit 0\n', 'b.sh': 'echo "❌ rota de verdad"\nexit 1\n' });
+  try {
+    const r = correr(algunas, { TYCON_PORTABLE_PARALLEL: '1' });
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.ok(/⏭ b\.sh — NO MEDIDA/.test(r.stdout), aviso);
+    assert.strictEqual(r.status, 1, aviso);
+    assert.ok(/❌ suites-portables: 1 sin su carpeta temporal.*tests\/b\.sh/.test(r.stdout), aviso);
+    assert.ok(!/portables dan verde/.test(r.stdout), aviso);
+  } finally { fs.rmSync(algunas, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: pasarle a quien juzga sólo los primeros diez casos → el caso nuevo que viene después no se ve.
+test('T12 SuiteRoja_SuSalidaEnteraParaQuienJuzga @story-10.33 @ac-8 — los dieciséis casos, no los primeros diez', () => {
+  const root = juguete({ 'muchas.sh': 'for i in $(seq 1 16); do echo "❌ caso $i"; done\nexit 1\n' });
+  const rojasA = path.join(root, 'rojas.jsonl');
+  try {
+    const r = correr(root, { TYCON_PORTABLE_REDS_FILE: rojasA });
+    assert.strictEqual(r.status, 1);
+    const [x] = fs.readFileSync(rojasA, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.strictEqual(x.ruta, 'tests/muchas.sh');
+    assert.strictEqual(x.salida.split('\n').filter((l) => /^❌ caso/.test(l)).length, 16);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

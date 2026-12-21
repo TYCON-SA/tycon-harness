@@ -37,7 +37,7 @@ function anotarRetomada(stateDir, { de, a, por = null, cwd = null } = {}) {
  * Los renglones legibles de la cola del registro, en orden. Sin archivo, ninguno. Un archivo que está y no se puede leer
  * (permisos, disco) no es «no hubo retomadas»: la lista vuelve vacía con `problema`, y quien la lee lo dice. Con
  * `entero`, el archivo entero y no sólo la cola: lo pide quien decide con el registro (el click que pasa a la retomada),
- * para que una retomada vieja no quede fuera de la cuenta.
+ * para que una retomada vieja no quede fuera de la cuenta; ahí un renglón roto también vuelve con `problema`.
  */
 function leer(stateDir, { entero = false } = {}) {
   const f = archivoDe(stateDir);
@@ -60,13 +60,16 @@ function leer(stateDir, { entero = false } = {}) {
     return Object.assign([], { problema: `no pude leer el registro de retomadas (${(e && (e.code || e.message)) || e})` });
   }
   const filas = [];
+  let rotos = 0;
   for (const linea of txt.split('\n')) {
     if (!linea.trim()) continue;
     try {
       const r = JSON.parse(linea);
       if (r && typeof r.de === 'string' && typeof r.a === 'string' && r.de && r.a) filas.push(r);
-    } catch (_) { /* un renglón roto no tumba el registro */ }
+    } catch (_) { rotos++; /* un renglón roto no tumba el registro */ }
   }
+  // quien lee el registro entero decide con él: un renglón roto puede ser una retomada que no se ve, y no se sigue
+  if (entero && rotos) return Object.assign([], { problema: `el registro de retomadas tiene ${rotos} renglón(es) que no se entienden, y uno puede ser una retomada que no veo` });
   return filas;
 }
 

@@ -297,8 +297,8 @@ function hooksDelRepo(repo, { home, subs } = {}) {
     if (delRepo.motivo) return { motivo: delRepo.motivo };
     return { hooks: [...hooksDe(dir), ...delRepo.hooks], carpeta: `${valor}, de la configuración de la máquina` };
   }
-  const rel = path.relative(repo, dir);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { motivo: `core.hooksPath apunta afuera del repo (${valor})` };
+  const rel = require('./path-resolver.js').relativeInside(repo, dir);
+  if (!rel) return { motivo: `core.hooksPath apunta afuera del repo (${valor})` };
   if (!git(repo, ['ls-files', '-z', '--', rel]).salida) return { motivo: `core.hooksPath apunta a una carpeta que el repo no versiona (${rel})` };
   if (git(repo, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--', rel]).salida) {
     return { motivo: `los hooks de ${rel} tienen cambios o archivos nuevos contra HEAD` };

@@ -47,6 +47,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { slashPath } = require('./path-resolver.js');
 const { memo } = require('./git-stamp.js');
 
 const NOMBRES = ['advisors.yaml', 'advisors.yml'];
@@ -206,7 +207,7 @@ function textoParaFreno(repoRoot, opciones = {}) {
  */
 function archivoParaFreno(repoRoot, relativo) {
   if (!repoRoot || !relativo) return null;
-  const rel = String(relativo).replace(/\\/g, '/');
+  const rel = slashPath(relativo);
   const commiteado = commiteadoDe(repoRoot, rel);
   if (commiteado !== null) return commiteado;
   // Sin el archivo en HEAD: si el repo TIENE historia, esa ausencia es la respuesta (no está

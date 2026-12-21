@@ -1383,6 +1383,96 @@
       "casos": [
         "pushd /c/repos/app 2>&1 && git push origin HEAD:main"
       ]
+    },
+    {
+      "lector": "shell-parse",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "shell-parse-copia-produccion",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "command-tokens",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "command-reader",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "bash-gate-words",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "marker-command",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "save-brake",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "stash-guard",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "chained-add",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
+    },
+    {
+      "lector": "on-deprecated-edit",
+      "forma": "sin-leer-coproc",
+      "clase": "defecto-conocido",
+      "motivo": "toma `coproc` por el programa y lo que sigue por sus palabras: es una palabra reservada de bash, y lo que corre es el comando de después. No se arregla acá: `coproc` es una de las formas que el lector común declara sin leer, y un freno que la ve junto a algo protegido frena",
+      "casos": [
+        "coproc cat"
+      ]
     }
   ]
 }

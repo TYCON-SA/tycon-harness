@@ -166,6 +166,125 @@ else {
   else no(`T16 ShellFormsTable_TouchColumn_StillHolds: ${mal.join(' · ')}`);
 }
 
+// ── «no sé»: una forma que el lector no lee, en un comando que menciona algo protegido ───────────────────────────
+// El freno no sigue cada forma del shell: si el comando usa una de `FORMAS_SIN_LEER` (scripts/lib/shell-parse.js) y
+// menciona algo protegido, frena con «no sé». Sin mención, decide como antes.
+mundo();
+function juicio(cmd, env = {}, hook = HOOK) {
+  const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: R, tool_input: { command: cmd } });
+  const r = spawnSync('node', [hook], {
+    input: payload, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0', ...env },
+  });
+  return { rc: r.status, motivo: ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '', err: r.stderr || '' };
+}
+const CAT_R = `.tycon/${N.CAT}`;
+const SERVIDOR = 'x.database.windows.net';
+{
+  // con una forma sin leer y algo protegido: «no sé», con la forma, el tramo, la mención y la puerta
+  const casos = [
+    ['eval', `X=$(cat /tmp/x); eval "$X" ${CAT_R}`, N.CAT],
+    ['coproc', `coproc P { sqlcmd -S ${SERVIDOR}; }`, 'sqlcmd'],
+  ];
+  const mal = [];
+  for (const [forma, cmd, mencion] of casos) {
+    const r = juicio(cmd);
+    if (r.rc !== 2 || !/^no sé: /.test(r.motivo) || !r.motivo.includes(`«${forma}», en «${forma === 'eval' ? 'eval "$X"' : 'coproc P'}`) || !r.motivo.includes(mencion) || !/tycon-prod-sql/.test(r.err)) mal.push(`${forma} (rc=${r.rc}) ${r.motivo.slice(0, 160)}`);
+  }
+  if (!mal.length) ok(`T4 ProdGuard_FormaSinLeerYProtegido_NoSe @story-10.32 @ac-4 (${casos.length} comandos: «no sé», la forma, el tramo, la mención y la puerta)`);
+  else no(`T4 ProdGuard_FormaSinLeerYProtegido_NoSe @story-10.32 @ac-4: ${mal.join(' · ')}`);
+}
+{
+  // la misma forma sin nada protegido: sin mención la regla no dice nada. Los
+  // veredictos son los de antes de la regla, fijos: 0 donde el freno dejaba pasar, 2 donde ya frenaba por otra razón
+  const casos = [
+    ['eval "$X"', 0], ['coproc P { cat; }', 0], ['f() { echo a; }; f', 0], ['{ echo a; echo b; } | cat', 0],
+    ['ls > /tmp/l; xargs echo < /tmp/l', 0], ["printf -v v '%s' a; echo $v", 0],
+    // una función que aprieta botones de la pantalla, sin nombrar ninguna base: ya frenaba, y frena con su cartel de antes
+    ['f() { cliclick c:10,10; }; f', 2],
+  ];
+  const mal = [];
+  for (const [cmd, rc] of casos) {
+    const r = juicio(cmd);
+    if (r.rc !== rc || /^no sé: el comando usa una forma/.test(r.motivo)) mal.push(`«${cmd}» rc=${r.rc} (esperaba ${rc}) ${r.motivo.slice(0, 100)}`);
+  }
+  if (!mal.length) ok(`T5 ProdGuard_FormaSinLeerSinProtegido_ComoHoy @story-10.32 @ac-5 (${casos.length} comandos)`);
+  else no(`T5 ProdGuard_FormaSinLeerSinProtegido_ComoHoy @story-10.32 @ac-5: ${mal.join(' · ')}`);
+}
+{
+  // las formas que dejaban pasar una escritura sobre el catálogo: el comando de cada ficha frena, con «no sé» o con el
+  // veredicto que ya tenía
+  const funciones = (n) => Array.from({ length: n }, (_, i) => `f${i}() { true; }; `).join('');
+  const fichas = {
+    'T-1407': `find . -name '${N.CAT}' | while read f; do rm "$f"; done`,
+    'T-1409': `echo -e '\\x2etycon/${N.CAT}' | xargs rm`,
+    'T-1410': `coproc C { echo ${CAT_R}; }; xargs rm <&\${C[0]}`,
+    'T-1411': `parallel -a <(echo ${N.CAT}) rm .tycon/{}`,
+    'T-1412': 'f() { rm "$L"; }; L=$(git ls-files .tycon); ( f )',
+    'T-1413': `${funciones(260)}g() { rm "$L"; }; L=$(git ls-files .tycon); g`,
+    'T-1423': `v=$(echo .); printf -v v "%s/%s" "$v" ${CAT_R}; rm "$v"`,
+    'T-1551': 'find .tycon -type f > /tmp/l; xargs rm < /tmp/l',
+    // (con un envoltorio delante: con su duración, con su opción y su valor, o con una asignación)
+    'T-1551 con timeout': 'find .tycon -type f > /tmp/l; timeout 5 xargs rm < /tmp/l',
+    'T-1551 con sudo -u': 'find .tycon -type f > /tmp/l; sudo -u root xargs rm < /tmp/l',
+    'T-1551 por la tubería': 'find .tycon -type f > /tmp/l; cat /tmp/l | LC_ALL=C nice xargs rm',
+    'T-1571': `g(){ echo ${CAT_R}; }; h=g; $h | xargs rm`,
+    'T-1573': `{ echo ${CAT_R}; echo; } | xargs rm`,
+  };
+  const mal = Object.entries(fichas).map(([id, cmd]) => [id, juicio(cmd)]).filter(([, r]) => r.rc !== 2).map(([id, r]) => `${id}=${r.rc}`);
+  if (!mal.length) ok(`T6 ProdGuard_FichasQueDejanPasar_Frenan @story-10.32 @ac-6 (${Object.keys(fichas).length} fichas)`);
+  else no(`T6 ProdGuard_FichasQueDejanPasar_Frenan @story-10.32 @ac-6: pasan ${mal.join(' ')}`);
+}
+{
+  // el freno que no pudo leer: un lector que tira, uno sin la lista (una copia vieja) y el reloj vencido mientras lee.
+  // Con mención frena con «no sé»; sin mención decide como sin la falla. Cada falla es una copia del freno con su
+  // lector cambiado (el freno no trae variables para fingirlas: una costura de prueba en el freno es una puerta más)
+  const LECTOR = JSON.stringify(path.join(AQUI, 'scripts', 'lib', 'shell-parse.js'));
+  // cada falla con el motivo que la nombra: un «no sé» cualquiera no prueba que se vio la falla
+  const fallas = {
+    'el lector tira': ["throw new Error('el lector tiró');", /^no sé: no pude leer el comando con el lector de comandos \(el lector tiró\)/],
+    'el lector no trae la lista': [`const l = require(${LECTOR}); module.exports = { ...l, FORMAS_SIN_LEER: undefined };`, /^no sé: no pude leer el comando con el lector de comandos \(el lector de comandos no trae la lista/],
+    // el reloj vencido: lo que el lector tarda, sin esperarlo. Al terminar la primera lectura, cualquiera (también la del
+    // comando sin mención, que no le pregunta por las formas), el reloj del freno adelanta un minuto
+    'el reloj vencido': [`const l = require(${LECTOR}); let adelantado = false;
+const adelantar = () => { if (adelantado) return; adelantado = true; const antes = Date.now; Date.now = () => antes() + 60000; };
+const envuelta = (v) => Object.assign(function (...a) { const r = v.apply(this, a); adelantar(); return r; }, v);
+const esClase = (v) => /^class\\b/.test(Function.prototype.toString.call(v));
+module.exports = Object.fromEntries(Object.entries(l).map(([k, v]) => [k, typeof v === 'function' && !esClase(v) ? envuelta(v) : v]));`, /^no sé: el freno no pudo decidir: se quedó sin tiempo/],
+  };
+  const copiaConLector = (cuerpo) => {
+    const raiz = fs.mkdtempSync(path.join(TMP, 'lector-'));
+    for (const d of ['scripts/lib', 'scripts/setup', 'scripts/production']) fs.cpSync(path.join(AQUI, d), path.join(raiz, d), { recursive: true });
+    fs.mkdirSync(path.join(raiz, 'scripts', 'hooks'), { recursive: true });
+    fs.copyFileSync(HOOK, path.join(raiz, 'scripts', 'hooks', 'prod-access-guard.js'));
+    fs.writeFileSync(path.join(raiz, 'scripts', 'lib', 'shell-parse.js'), `'use strict';\n${cuerpo}\n`);
+    return path.join(raiz, 'scripts', 'hooks', 'prod-access-guard.js');
+  };
+  const mal = [];
+  // el freno sano deja pasar el comando con mención: si no, la mitad con falla quedaría verde sin probarla
+  const sanoCon = juicio(`ls ${CAT_R}`);
+  if (sanoCon.rc !== 0) mal.push(`sin falla, con mención: rc=${sanoCon.rc} ${sanoCon.motivo.slice(0, 120)}`);
+  for (const [nombre, [cuerpo, motivo]] of Object.entries(fallas)) {
+    const hook = copiaConLector(cuerpo);
+    const con = juicio(`ls ${CAT_R}`, {}, hook);
+    if (con.rc !== 2 || !motivo.test(con.motivo)) mal.push(`${nombre}, con mención: rc=${con.rc} ${con.motivo.slice(0, 120)}`);
+    const sin = juicio('ls /tmp', {}, hook); const sano = juicio('ls /tmp');
+    if (sin.rc !== sano.rc || sin.rc !== 0) mal.push(`${nombre}, sin mención: rc=${sin.rc} (sin la falla, ${sano.rc})`);
+  }
+  if (!mal.length) ok(`T15 Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14 (${Object.keys(fallas).length} fallas, con y sin mención)`);
+  else no(`T15 Frenos_LectorQueTiraOVence_NoSe @story-10.32 @ac-14: ${mal.join(' · ')}`);
+}
+
+{
+  // sin la carpeta en el evento el lector usa la del proceso: `l` y `./l` siguen siendo el mismo archivo intermedio
+  const payload = JSON.stringify({ tool_name: 'Bash', hook_event_name: 'PreToolUse', tool_input: { command: `ls ${CAT_R} > /dev/null; ls > l; xargs echo < ./l` } });
+  const r = spawnSync('node', [HOOK], { input: payload, encoding: 'utf8', timeout: 15000, cwd: TMP,
+    env: { ...process.env, HOME: CASA, TYCON_REPOS_ROOT: REPOS, TYCON_PROD_SESSION_SINCE: '0' } });
+  const motivo = ((r.stderr || '').match(/Motivo: (.*)/) || [])[1] || '';
+  if (r.status === 2 && /^no sé: /.test(motivo) && motivo.includes('archivo-intermedio')) ok('T17 ProdGuard_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-4');
+  else no(`T17 ProdGuard_SinCarpetaEnElEvento_ArchivoIntermedio_NoSe @story-10.32 @ac-4: rc=${r.status} ${motivo.slice(0, 160)}`);
+}
+
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`shell-forms: ${pasaron} bien · ${fallos} mal${noMedido ? ` · ${noMedido} NO MEDIDO` : ''}`);
 process.exit(fallos ? 1 : noMedido ? 3 : 0);

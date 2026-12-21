@@ -102,7 +102,7 @@ function main({ home = os.homedir(), now = Date.now(), write = (t) => process.st
   if (consola) {
     const hace = Math.max(1, Math.round((now - consola.primera) / 3600000));
     const de = consola.versiones.length ? ` (versión ${consola.versiones.join(', ')})` : '';
-    write(`🔴 la herramienta cambió la forma de su consola${de}: ${consola.veces} vez(ces) en las últimas 24 h, la primera hace ${hace} h. Las firmas por la ventana de esta máquina no van a pasar y el freno de firmas no ve sus consolas de fondo. Hay que medir la forma nueva en desenvolver (scripts/lib/owner-window.js).\n`);
+    write(`🔴 la herramienta cambió la forma de su consola${de}: ${consola.veces} vez(ces) en las últimas 24 h, la primera hace ${hace} h. Las firmas por la ventana de esta máquina no van a pasar y el freno de firmas no ve sus consolas de fondo. Hay que medir la forma nueva y sumarla a la tabla FORMAS_DE_CONSOLA (scripts/lib/owner-window-rules.js).\n`);
   }
   const filas = [...cuentas].sort(([na, a], [nb, b]) => (b.cerradas + b.abiertas) - (a.cerradas + a.abiertas) || na.localeCompare(nb))
     .map(([nombre, c]) => `  · ${nombre}: ${[c.abiertas && `${c.abiertas} dejando pasar`, c.cerradas && `${c.cerradas} frenando`].filter(Boolean).join(', ')}`);

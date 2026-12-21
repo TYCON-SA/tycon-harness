@@ -20,6 +20,7 @@
 
 const { test } = require('node:test');
 const { sh } = require('../../../../scripts/tests/lib/shell-path.js');
+const { contarEnHijo } = require('../../../../scripts/tests/lib/step-count.js');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -612,77 +613,97 @@ test('T24 AsignacionTrasRedireccionOPrefijoDeZsh_NoSigueConLaRutaDeAntes', () =>
 
 // 🔴 Falla con (T-1539): buscar cada nombre en todo el comando (los contadores, los nombres sueltos, los gemelos de zsh) o
 // cruzar cada asignación con cada cuenta. Con miles de nombres distintos el lector crecía con el cuadrado: 20.000 cuentas
-// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos, duplicada, cuesta a lo sumo 2,5
-// veces (lo lineal ~2×, lo cuadrático ~4×). Lo medido queda en el registro de la prueba, también cuando da verde.
-const TOPE_AL_DUPLICAR = 2.5;
-const JUNTA_MS = 400;
+// `echo $((vN++))` tardaban 50 s. La familia entera: cada forma con nombres distintos (lib/reader-growth-cases.js).
+//
+// Se cuenta, no se cronometra (T-1736): los bloques de código que corren y las letras que recorren las funciones del
+// lenguaje (scripts/tests/lib/step-count.js). La cuenta sale igual con la máquina cargada; al duplicar el largo y mirar
+// el reloj, el recolector de memoria alcanzaba para pasar el tope. Con ocho veces más nombres, lo lineal cuenta unas 8
+// veces más (hasta 8,7 acá: los nombres también se alargan), n por logaritmo de n unas 10, n por raíz de n unas 22 y lo
+// cuadrático 64. El tope de 12 es más estricto que las 2,5 veces al duplicar de antes, que acá son 15,6. Los dos largos
+// pasan las 8192 letras: desde ahí el lector arma un índice, una sola vez, y comparar un largo sin él contra uno con él
+// cuenta de más.
+const CASOS_DE_CRECIMIENTO = path.join(__dirname, 'lib', 'reader-growth-cases.js');
+const { casos: CASOS, FORMAS_DEL_LECTOR } = require(CASOS_DE_CRECIMIENTO);
+const TOPE_DE_CUENTA = 12;
 
-/**
- * Cuántas veces más cuesta leer el doble de nombres: `{ k, lecturas, a, b, veces }`, en milisegundos de procesador.
- * Cada medida junta unos 400 ms, repitiendo la lectura: el reloj de procesador de Windows avanza de a 15,6 ms, y con
- * 100 ms un solo paso mueve el resultado cerca de un 14 %. El largo corto y el doble se miden intercalados, y de cada uno
- * vale la menor: un rato lento de la máquina alcanza a los dos, y no sólo al que se medía en ese momento.
- * `deMas`: cuántas vueltas se suman si pasa el tope, antes de darla por mala; lo que crece de más sigue pasado.
- */
-function creceAlDuplicar(leer, armar, deMas = 5) {
-  const cmd = (k) => `D=/tmp/x; ${armar(k)}; cat > $D/f`;
-  // cada vez, un texto distinto: el lector guarda la lectura del último comando, y repetirlo mediría esa memoria
-  let otra = 0;
-  const mide = (texto, lecturas) => {
-    const textos = Array.from({ length: lecturas }, () => texto.replace('D=/tmp/x;', `D=/tmp/x${++otra};`));
-    const u0 = process.cpuUsage();
-    for (const t of textos) leer(t);
-    const u = process.cpuUsage(u0);
-    return (u.user + u.system) / 1000;
-  };
-  // se duplica hasta que una lectura gasta 100 ms: con un texto corto, lo fijo de cada lectura taparía el crecimiento. La
-  // primera lectura, en frío, tarda más que las demás: decide la menor de dos
-  let k = 1000;
-  while (k < 64000 && Math.min(mide(cmd(k), 1), mide(cmd(k), 1)) < 100) k *= 2;
-  const [corto, largo] = [cmd(k), cmd(2 * k)];
-  const lecturas = Math.max(1, Math.ceil(JUNTA_MS / (mide(corto, 3) / 3)));
-  let a = Infinity;
-  let b = Infinity;
-  for (let vuelta = 0; vuelta < 2 || (vuelta < 2 + deMas && b / a > TOPE_AL_DUPLICAR); vuelta++) {
-    a = Math.min(a, mide(corto, lecturas));
-    b = Math.min(b, mide(largo, lecturas));
+/** Cuántas veces más trabajo cuesta cada caso con 8000 nombres que con 1000: `{ <caso>: { veces, dice } }`. */
+function creceLaCuenta(nombres) {
+  const out = {};
+  for (const [nombre, [corto, largo]] of Object.entries(contarEnHijo(CASOS_DE_CRECIMIENTO, nombres, [1000, 8000]))) {
+    const [pasos, letras] = [largo.pasos / corto.pasos, largo.letras / corto.letras];
+    out[nombre] = { veces: Math.max(pasos, letras), dice: `${nombre}: con 8 veces más nombres, ${pasos.toFixed(2)}× pasos (${corto.pasos} → ${largo.pasos}) y ${letras.toFixed(2)}× letras (${corto.letras} → ${largo.letras})` };
   }
-  return { k, lecturas, a, b, veces: b / a };
+  return out;
 }
 
-// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
-test('T25 LectorLineal_ConMilesDeNombresDistintos_DuplicarCuestaAloSumo2_5x', (t) => {
-  const varias = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join('; ');
-  const formas = {
-    'orden de cuenta': (k) => varias(k, (i) => `v${i}=0; (( v${i}++ ))`),
-    'cuenta expandida': (k) => varias(k, (i) => `v${i}=0; echo $((v${i}++))`),
-    'cuenta que usa otro nombre': (k) => varias(k, (i) => `a${i}=1; b${i}=$((a${i} + 1))`),
-    asignaciones: (k) => varias(k, (i) => `V${i}=/tmp/v${i}`),
-    'asignaciones leídas': (k) => varias(k, (i) => `V${i}=/tmp/v${i}; echo $V${i}`),
-    subindices: (k) => varias(k, (i) => `curl -d u${i}[n]=b h`),
-    'para cada nombre': (k) => varias(k, (i) => `for x${i} in a; do :; done`),
-    'en cadena': (k) => varias(k, (i) => `true && V${i}=/tmp/v${i}`),
-  };
-  for (const [forma, armar] of Object.entries(formas)) {
-    const c = creceAlDuplicar((texto) => expandirRuta(texto, '$D/f', { env: {} }), armar);
-    const dice = `${forma}: con ${c.k} nombres ${c.a.toFixed(0)} ms y con ${2 * c.k}, ${c.b.toFixed(0)} ms (${c.veces.toFixed(2)}×, ${c.lecturas} lecturas por medida)`;
+test('T25 LectorLineal_ConMilesDeNombresDistintos_LaCuentaNoCreceDeMas', (t) => {
+  const cuentas = creceLaCuenta(FORMAS_DEL_LECTOR);
+  assert.strictEqual(Object.keys(cuentas).length, FORMAS_DEL_LECTOR.length, 'se contaron todas las formas');
+  for (const { veces, dice } of Object.values(cuentas)) {
     t.diagnostic(dice);
-    assert.ok(c.veces <= TOPE_AL_DUPLICAR, dice);
+    assert.ok(veces <= TOPE_DE_CUENTA, dice);
   }
 });
 
-// 🔴 Falla con: una medición que deja pasar lo cuadrático. El lector de a propósito busca cada nombre en todo el comando,
-// que es lo que T25 existe para cazar.
-// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
-test('T25b LectorCuadratico_PuestoAProposito_PasaElTope', (t) => {
-  const buscaCadaNombre = (texto) => {
-    let hallados = 0;
-    for (const m of texto.matchAll(/\bV\d+(?==)/g)) if (texto.lastIndexOf(`${m[0]}=`) === m.index) hallados++;
-    return hallados;
+// 🔴 Falla con: una cuenta que deja pasar lo que T25 existe para cazar. Con el mismo tope: lo cuadrático, en letras, en
+// pasos o en copias, y n por raíz de n lo pasan; n por logaritmo de n (ordenar una lista) no. Y lo que la cuenta no ve, los
+// reintentos de una expresión regular, queda dicho acá y lo caza T25c.
+test('T25b LectoresPuestosAProposito_LaCuentaCazaDesdeNPorRaizDeN', (t) => {
+  const cuentas = creceLaCuenta(['cuadrático en letras', 'cuadrático en pasos', 'copia por nombre', 'lector con copias', 'n por raíz de n', 'n por logaritmo de n', 'reintentos de una expresión']);
+  for (const { dice } of Object.values(cuentas)) t.diagnostic(dice);
+  for (const n of ['cuadrático en letras', 'cuadrático en pasos', 'copia por nombre', 'lector con copias', 'n por raíz de n']) assert.ok(cuentas[n].veces > TOPE_DE_CUENTA, `tiene que pasar el tope: ${cuentas[n].dice}`);
+  for (const n of ['n por logaritmo de n', 'reintentos de una expresión']) assert.ok(cuentas[n].veces <= TOPE_DE_CUENTA, `no pasa el tope: ${cuentas[n].dice}`);
+});
+
+// Lo que la cuenta no ve (lo que una expresión recorre de más, el código propio de node, el recolector) se mira con tiempo, a distancia larga: 2000
+// nombres contra 16.000. Lo lineal da 8 y lo cuadrático 64; el tope va a mitad de camino entre los dos (8 × 2,8 ≈ 22 y
+// 22 × 2,8 ≈ 64), así que una medida tiene que salir casi tres veces peor para dar un rojo falso. Lo que crece menos que n
+// por raíz de n no lo caza el tiempo.
+const TOPE_DE_TIEMPO = 22;
+
+/**
+ * Cuántas veces más procesador gasta un caso con 16.000 nombres que con 2000: `{ veces, dice }`. Se mide el hilo de la
+ * lectura, sin los hilos con los que ayuda el recolector (antes de Node 23.9, que no lo da, el proceso entero). Lo corto se lee ocho veces, así las dos medidas duran parecido
+ * y el paso del reloj de Windows (15,6 ms) pesa igual; van intercaladas y de cada una vale la menor. Si pasa el tope se
+ * suman hasta `deMas` vueltas antes de darla por mala.
+ */
+function creceElTiempo(nombre, deMas = 5) {
+  const { leer, armar } = CASOS[nombre];
+  const reloj = process.threadCpuUsage ? () => process.threadCpuUsage() : () => process.cpuUsage();
+  const mide = (k, lecturas) => {
+    const entradas = Array.from({ length: lecturas }, () => armar(k));
+    const u0 = reloj();
+    for (const e of entradas) leer(e);
+    const u1 = reloj();
+    return (u1.user + u1.system - u0.user - u0.system) / 1000 / lecturas;
   };
-  const c = creceAlDuplicar(buscaCadaNombre, (k) => Array.from({ length: k }, (_, i) => `V${i}=/tmp/v${i}`).join('; '), 0);
-  t.diagnostic(`lector cuadrático: ${c.veces.toFixed(2)}× (${c.k} nombres, ${c.a.toFixed(0)} y ${c.b.toFixed(0)} ms)`);
-  assert.ok(c.veces > TOPE_AL_DUPLICAR, `lo cuadrático tiene que pasar el tope: ${c.veces.toFixed(2)}×`);
+  leer(armar(1000));
+  let a = Infinity;
+  let b = Infinity;
+  for (let vuelta = 0; vuelta < 2 || (vuelta < 2 + deMas && b / a > TOPE_DE_TIEMPO); vuelta++) {
+    a = Math.min(a, mide(2000, 8));
+    b = Math.min(b, mide(16000, 1));
+  }
+  // un reloj que da 0 para lo corto no midió nada: no puede salir ni verde ni rojo por eso
+  assert.ok(a > 0 && b > 0, `${nombre}: no se midió (${a} y ${b} ms)`);
+  return { veces: b / a, dice: `${nombre}: con 2000 nombres ${a.toFixed(1)} ms y con 16.000, ${b.toFixed(1)} ms (${(b / a).toFixed(2)}×)` };
+}
+
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25c LectorLineal_ADistanciaLarga_ElTiempoNoCreceConElCuadrado', (t) => {
+  for (const forma of FORMAS_DEL_LECTOR) {
+    const { veces, dice } = creceElTiempo(forma);
+    t.diagnostic(dice);
+    assert.ok(veces <= TOPE_DE_TIEMPO, dice);
+  }
+});
+
+// 🔴 Falla con: un tiempo que deja pasar lo cuadrático que la cuenta no ve.
+// stable-data: el reloj de procesador sólo mide cuánto tarda la lectura; ningún dato con fecha entra en lo que se compara.
+test('T25d ReintentosCuadraticosPuestosAProposito_ADistanciaLarga_PasanElTope', (t) => {
+  const { veces, dice } = creceElTiempo('reintentos de una expresión', 0);
+  t.diagnostic(dice);
+  assert.ok(veces > TOPE_DE_TIEMPO, `tiene que pasar el tope: ${dice}`);
 });
 
 // 🔴 Falla con: un texto del lector armado de a una letra (`out += c`, o un `replace` que encuentra cada letra). Cada letra
@@ -702,4 +723,317 @@ test('T26 LectorDeUnaLineaLarga_ConMemoriaAcotada_NoGuardaUnPedazoPorLetra', () 
       { encoding: 'utf8', windowsHide: true, timeout: 60000 });
     assert.strictEqual(r.stdout.trim(), 'leído', `${caso}: salida ${r.status} ${r.signal || ''} ${r.error ? r.error.code : ''} ${(r.stderr.match(/FATAL.*/) || [''])[0]}`);
   }
+});
+
+// ── La lectura doble ─────────────────────────────────────────────────────────────────────────────────────────────
+// El lector de variables lee cada variable dos veces: con su partidor propio, que sigue decidiendo, y con el lector
+// común (`leerComando`). Cada diferencia queda en `command-vars-dual.jsonl`, en la carpeta del estado; lo que decide el
+// freno no cambia nunca.
+
+const RAIZ_ARNES = path.resolve(SCRIPTS, '..', '..', '..');
+const CV = require(path.join(SCRIPTS, 'lib', 'command-vars.js'));
+const SP = require(path.join(RAIZ_ARNES, 'scripts', 'lib', 'shell-parse.js'));
+const crypto = require('crypto');
+const { fakeHomeEnv, ponerCarpetaPersonal } = require('./lib/fake-home.js');
+const REGISTRO_DOBLE = 'command-vars-dual.jsonl';
+// un token con la forma de los de GitHub, armado en partes: no es de nadie
+const SECRETO = ['ghp', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'].join('_');
+
+/** El lector común sin la segunda lectura (`priorReading`): las diferencias son las mismas con ella y sin ella. */
+const sinPrevia = (c, o) => { const r = SP.leerComando(c, o); delete r.priorReading; return r; };
+
+/** La lectura doble prendida hacia una carpeta del estado de prueba, con el comando del evento y un registro espía. */
+function prenderDoble({ comando, lector = sinPrevia, estado } = {}) {
+  const dir = estado || path.join(tmp('lectura-doble-'), 'estado');
+  fs.mkdirSync(dir, { recursive: true });
+  const fallas = [];
+  CV.activarLecturaDoble({ dir, registro: (e, rotulo) => fallas.push(`${rotulo || ''} ${(e && e.message) || e}`), comando, lector });
+  const archivo = path.join(dir, REGISTRO_DOBLE);
+  const renglones = () => (fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { dir, archivo, fallas, renglones };
+}
+
+/** Lo que devuelve el lector de variables con la lectura doble apagada: lo que tiene que seguir devolviendo prendida. */
+function sinDoble(fn) {
+  CV.activarLecturaDoble(null);
+  return fn();
+}
+
+const CASOS_QUE_DIFIEREN = [
+  // dos por la ruta sola: la asignación detrás de un `&&`, y la de una etapa de tubería con un secreto en el valor
+  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {} }), camino: 'ruta' },
+  { comando: `a | D=/x/${SECRETO}; cp f $D/y`, llamar: (c) => CV.expandirRuta(c, '$D/y', { env: {} }), camino: 'ruta' },
+  // uno con `alternativas` (lo pide destinosResueltos): el común no ve la rama en la que la asignación no corrió
+  { comando: 'cd x && R=/a; cp f $R/y', llamar: (c) => CV.expandirRuta(c, '$R/y', { env: {}, alternativas: true, parcial: true }), camino: 'alternativas' },
+  // uno por `asignaciones` (lo usa el freno para los textos de las variables): el propio corta en la barra
+  { comando: 'F=~/Library/Mobile\\ Documents/x; cp f "$F"', llamar: (c) => CV.asignaciones(c), camino: 'asignacion' },
+];
+
+// 🔴 Falla con: una lectura doble que cambia lo que devuelve el lector, que anota textos que no son el comando del
+// evento, que repite renglones, que escribe un secreto o pasa del tope, que se prende al cargar el freno, o que escribe
+// sin el tapador de secretos.
+test('CommandVars_LecturaDoble_AnotaYNoDecide @story-10.32 @ac-15', () => {
+  const estado = path.join(tmp('lectura-doble-t16-'), 'estado');
+  try {
+    for (const caso of CASOS_QUE_DIFIEREN) {
+      const antes = sinDoble(() => caso.llamar(caso.comando));
+      prenderDoble({ comando: caso.comando, estado });
+      assert.deepStrictEqual(caso.llamar(caso.comando), antes, `${caso.camino}: lo que devuelve no cambia`);
+    }
+    // uno que coincide, uno repetido y una consulta sobre otro texto: no suman renglones
+    prenderDoble({ comando: 'R=/a; cp f $R/y', estado });
+    CV.expandirRuta('R=/a; cp f $R/y', '$R/y', { env: {} });
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando, estado });
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    CV.expandirRuta('cd x && R=/a; cp f $R/z', '$R/z', { env: {} });
+    // con `posibles` el valor viejo está en el conjunto del común: se compara y coincide
+    const comparadas = CV._interno.lecturaDoble().comparadas.posibles;
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {}, posibles: true });
+    assert.strictEqual(CV._interno.lecturaDoble().comparadas.posibles, comparadas + 1, 'con posibles también se compara');
+
+    const r = doble.renglones();
+    assert.deepStrictEqual(r.map((x) => x.camino).sort(), ['alternativas', 'asignacion', 'ruta', 'ruta'], JSON.stringify(r, null, 1));
+    for (const x of r) {
+      for (const k of ['fecha', 'camino', 'variable', 'sentencia', 'viejo', 'nuevo', 'forma', 'tipo']) assert.ok(k in x, `${k} en ${JSON.stringify(x)}`);
+      for (const k of ['sentencia', 'viejo', 'nuevo']) assert.ok(String(x[k]).length <= 200, `${k} recortado a 200`);
+      assert.ok(['otro-valor', 'nuevo-no-sabe', 'viejo-no-sabe', 'ramas-distintas'].includes(x.tipo), x.tipo);
+    }
+    assert.ok(!fs.readFileSync(doble.archivo, 'utf8').includes(SECRETO), 'el secreto sale tapado');
+    // Windows no tiene los permisos de dueño, grupo y otros: ahí el modo no dice quién lo lee
+    if (process.platform !== 'win32') {
+      assert.strictEqual((fs.statSync(doble.archivo).mode & 0o777).toString(8), '600', 'sólo lo lee su dueño');
+    }
+    assert.deepStrictEqual(doble.fallas, []);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // al tope: un solo renglón `tope` y nada más
+  try {
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
+    const relleno = `${JSON.stringify({ relleno: 'x'.repeat(1000) })}\n`;
+    fs.writeFileSync(doble.archivo, relleno.repeat(Math.ceil((2 * 1024 * 1024) / relleno.length)), { mode: 0o600 });
+    const antes = doble.renglones().length;
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    prenderDoble({ comando: CASOS_QUE_DIFIEREN[1].comando, estado: doble.dir });
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[1].comando, '$D/y', { env: {} });
+    const nuevos = doble.renglones().slice(antes);
+    assert.strictEqual(nuevos.length, 1, JSON.stringify(nuevos));
+    assert.strictEqual(nuevos[0].tope, true);
+    assert.ok(nuevos[0].fecha);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // la carpeta del estado sin permiso de escritura: el veredicto no cambia y la falla queda anotada
+  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
+    const caso = CASOS_QUE_DIFIEREN[0];
+    const antes = sinDoble(() => caso.llamar(caso.comando));
+    const doble = prenderDoble({ comando: caso.comando });
+    fs.chmodSync(doble.dir, 0o500);
+    try {
+      assert.deepStrictEqual(caso.llamar(caso.comando), antes);
+      assert.ok(doble.fallas.length > 0, 'la falla de escritura queda anotada');
+      assert.ok(!fs.existsSync(doble.archivo));
+    } finally { fs.chmodSync(doble.dir, 0o700); CV.activarLecturaDoble(null); }
+  }
+
+  // sin activar: no se escribe nada
+  {
+    const doble = prenderDoble({ comando: CASOS_QUE_DIFIEREN[0].comando });
+    CV.activarLecturaDoble(null);
+    CV.expandirRuta(CASOS_QUE_DIFIEREN[0].comando, '$R/y', { env: {} });
+    CV.asignaciones(CASOS_QUE_DIFIEREN[3].comando);
+    assert.ok(!fs.existsSync(doble.archivo));
+  }
+
+  // el freno cargado con `require` (como lo cargan otros ganchos, herramientas y pruebas) no la prende
+  {
+    const casa = tmp('lectura-doble-require-');
+    const volver = ponerCarpetaPersonal(casa);
+    try {
+      const freno = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
+      freno.handle({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: casa, tool_input: { command: CASOS_QUE_DIFIEREN[0].comando } }, { installedRoots: [] });
+      assert.strictEqual(CV._interno.lecturaDoble().prendida, false, 'cargar el freno no prende la lectura doble');
+      const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+      assert.ok(!fs.existsSync(path.join(TH.stateDir(casa), REGISTRO_DOBLE)));
+    } finally { volver(); }
+  }
+});
+
+/**
+ * Una copia del freno, sin `scripts/tools` (sin el tapador de secretos de command-replay.js). `conTapador` le suma las
+ * herramientas y los ganchos que el tapador carga.
+ */
+function copiaDelFreno(raiz, conTapador) {
+  const clon = path.join(raiz, conTapador ? 'con' : 'sin');
+  fs.cpSync(SCRIPTS, path.join(clon, 'skills', 'tycon-pipeline', 'scripts'), { recursive: true, filter: (s) => !/[\\/](?:tests|node_modules)$/.test(s) });
+  const partes = ['scripts/lib', 'scripts/setup/harness', ...(conTapador ? ['scripts/tools', 'scripts/hooks'] : [])];
+  for (const p of partes) fs.cpSync(path.join(RAIZ_ARNES, p), path.join(clon, p), { recursive: true });
+  return path.join(clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+}
+
+// 🔴 Falla con: escribir el renglón sin tapar cuando el tapador no está, o un freno que decide distinto por no tenerlo
+// (un `require` fallido de una pieza del arnés deja el freno frenando todo).
+test('CommandVars_LecturaDoble_SinTapador_NoEscribeYDecideIgual @story-10.32 @ac-15', () => {
+  const raiz = tmp('lectura-doble-tapador-');
+  const base = { ...process.env };
+  for (const k of Object.keys(base)) if (/^TYCON_|^CLAUDE_/.test(k)) delete base[k];
+  const TH = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const correr = (freno) => {
+    const casa = tmp('lectura-doble-tapador-casa-');
+    const repo = tmp('lectura-doble-tapador-repo-');
+    const entrada = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: repo, tool_input: { command: CASOS_QUE_DIFIEREN[1].comando } });
+    const r = spawnSync(process.execPath, [freno], { input: entrada, cwd: repo, encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...base, ...fakeHomeEnv(casa) } });
+    const estado = TH.stateDir(casa);
+    const leer = (n) => (fs.existsSync(path.join(estado, n)) ? fs.readFileSync(path.join(estado, n), 'utf8') : '');
+    return { salida: r.status, stderr: r.stderr || '', registro: leer(REGISTRO_DOBLE), fallas: leer('hook-errors.log') };
+  };
+  const sin = correr(copiaDelFreno(raiz, false));
+  const con = correr(copiaDelFreno(raiz, true));
+  assert.strictEqual(sin.registro, '', 'sin tapador no se escribe ningún renglón');
+  assert.match(sin.fallas, /tapador/, 'la falla queda anotada');
+  assert.ok(con.registro.split('\n').filter(Boolean).length >= 1, `con tapador sí anota: ${con.fallas}`);
+  assert.ok(!con.registro.includes(SECRETO), 'tapado');
+  assert.strictEqual(sin.salida, con.salida, 'el mismo veredicto');
+  assert.strictEqual(sin.stderr, con.stderr, 'el mismo texto');
+});
+
+// 🔴 Falla con: una huella que no es la del comando entero, una comparación que ignora la segunda lectura del lector
+// común (`priorReading`), o un lector común que tira y rompe lo que devuelve el lector propio.
+test('CommandVars_LecturaDoble_HuellaYLasDosLecturas @story-10.32 @ac-15', () => {
+  // un comando con un secreto y blancos al final, que deja dos diferencias: las dos con la huella del comando tal cual
+  const comando = `cd x && R=/a; a | D=/x/${SECRETO}; cp f $R/y $D/z   `;
+  const huella = crypto.createHash('sha256').update(comando, 'utf8').digest('hex');
+  try {
+    const doble = prenderDoble({ comando });
+    CV.expandirRuta(comando, '$R/y', { env: {} });
+    CV.expandirRuta(comando, '$D/z', { env: {} });
+    const r = doble.renglones();
+    assert.strictEqual(r.length, 2, JSON.stringify(r, null, 1));
+    for (const x of r) assert.strictEqual(x.huella, huella);
+  } finally { CV.activarLecturaDoble(null); }
+
+  // el campo `priorReading`: ausente, en null, y una segunda lectura que dice «no sé» donde el resultado da un valor
+  const caso = CASOS_QUE_DIFIEREN[0];
+  const renglonesCon = (lector, comando = caso.comando) => {
+    try {
+      const doble = prenderDoble({ comando, lector });
+      CV.expandirRuta(comando, '$R/y', { env: {} });
+      return doble.renglones();
+    } finally { CV.activarLecturaDoble(null); }
+  };
+  const sinCampo = renglonesCon(sinPrevia);
+  assert.strictEqual(sinCampo.length, 1, JSON.stringify(sinCampo));
+  assert.strictEqual(sinCampo[0].nuevo, '/a', 'el valor de la variable en el lector común');
+  const enNull = renglonesCon((c, o) => ({ ...sinPrevia(c, o), priorReading: null }));
+  assert.deepStrictEqual(enNull.map((x) => x.nuevo), ['/a'], 'en null vale sólo el resultado');
+  // un comando en que las dos lecturas coinciden: con la segunda en «no sé», el común pasa a «no sé» y difiere
+  const coincide = 'R=/a; cp f $R/y';
+  assert.deepStrictEqual(renglonesCon(sinPrevia, coincide), [], 'sin la segunda lectura, coinciden');
+  const conNoSe = (c, o) => {
+    const r = sinPrevia(c, o);
+    const previa = sinPrevia(c, o);
+    for (const k of previa.comandos) if (/^__sonda_cv_/.test(String(k.programa))) k.palabras = [k.palabras[0], null];
+    return { ...r, priorReading: previa };
+  };
+  const r = renglonesCon(conNoSe, coincide);
+  assert.deepStrictEqual(r.map((x) => [x.viejo, x.nuevo, x.tipo]), [['/a', 'no sé', 'nuevo-no-sabe']], 'con la segunda lectura en «no sé», nuevo es «no sé»');
+
+  // un lector común que tira: ningún renglón, la falla anotada y lo mismo de siempre
+  const antes = sinDoble(() => caso.llamar(caso.comando));
+  try {
+    const doble = prenderDoble({ comando: caso.comando, lector: () => { throw new Error('lector común roto'); } });
+    assert.deepStrictEqual(caso.llamar(caso.comando), antes);
+    assert.deepStrictEqual(doble.renglones(), []);
+    assert.ok(doble.fallas.some((f) => /lector común roto/.test(f)), JSON.stringify(doble.fallas));
+  } finally { CV.activarLecturaDoble(null); }
+});
+
+// 🔴 Falla con: un secreto sin forma de proveedor que llega al registro (del ambiente del gancho, o con un nombre de
+// clave y una barra invertida en el valor), una referencia entre comillas dobles que no se compara, una sonda que cae
+// en medio de un comando o de una cadena, una sonda perdida que no deja rastro, o un tapador al que le falta una pieza
+// de las que carga.
+test('CommandVars_LecturaDoble_TapaSinFormaYNoPierdeSondas @story-10.32 @ac-15', () => {
+  const contenido = (doble) => (fs.existsSync(doble.archivo) ? fs.readFileSync(doble.archivo, 'utf8') : '');
+  const con = (comando, llamar, lector) => {
+    try {
+      const doble = prenderDoble({ comando, lector });
+      llamar(comando);
+      return { doble, renglones: doble.renglones(), texto: contenido(doble) };
+    } finally { CV.activarLecturaDoble(null); }
+  };
+
+  // un secreto del ambiente del gancho: el lector común lo resuelve y el propio no; en el registro va su nombre
+  const SIN_FORMA = ['hunter', '2pwXYZ'].join('');
+  const antes = process.env.LD_TEST_PASS;
+  process.env.LD_TEST_PASS = SIN_FORMA;
+  try {
+    const amb = con('T=$LD_TEST_PASS; cp f "$T/x"', (c) => CV.asignaciones(c));
+    assert.ok(amb.renglones.length >= 1, 'la diferencia del ambiente queda anotada');
+    assert.ok(!amb.texto.includes(SIN_FORMA), amb.texto);
+    assert.ok(amb.renglones.some((r) => r.nuevo === '$LD_TEST_PASS'), JSON.stringify(amb.renglones));
+  } finally { if (antes === undefined) delete process.env.LD_TEST_PASS; else process.env.LD_TEST_PASS = antes; }
+
+  // un valor con nombre de clave y una barra invertida: ni el valor ni la sentencia lo dejan ver
+  const clave = ['mi\\ zq', 'xw1'].join('');
+  for (const [comando, llamar] of [
+    [`cd x && PASS=${clave}; cp f $PASS/y`, (c) => CV.expandirRuta(c, '$PASS/y', { env: {} })],
+    [`PASS=${clave}; cp f "$PASS"`, (c) => CV.asignaciones(c)],
+  ]) {
+    const r = con(comando, llamar);
+    assert.ok(r.renglones.length >= 1, `${comando}: hay diferencia`);
+    assert.ok(!/zq|xw1/.test(r.texto), `${comando}: ${r.texto}`);
+  }
+
+  // una referencia entre comillas dobles se compara como una suelta
+  const comillas = con('cd x && R=/a; cp f "$R/y"', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+  assert.deepStrictEqual(comillas.renglones.map((r) => [r.camino, r.variable, r.tipo]), [['ruta', 'R', 'viejo-no-sabe']]);
+
+  // la sonda no cae en medio de un comando ni de una cadena: cada uno deja su diferencia, no una sonda perdida
+  for (const comando of [
+    'cd x && R=/a; cp a \\\n $R/y',
+    'cd x && R=/a; echo "l1\nl2" > $R/y',
+    'cd x && R=/a; find . -exec rm {} \\; > $R/y',
+    'cd x && R=/a; case q in z|w) cp f $R/y;; esac',
+    'cd x && R=/a; case q in -h|--help|help) cp f $R/y;; esac',
+    'cd x && R=/a; echo a >| $R/y',
+  ]) {
+    const r = con(comando, (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+    assert.deepStrictEqual(r.renglones.map((x) => [x.camino, x.tipo]), [['ruta', 'viejo-no-sabe']], JSON.stringify(comando));
+  }
+
+  // una sonda que igual se pierde (un lector común que no la ve) deja un renglón «sin-sonda», una vez por día
+  const sinSondas = (c, o) => {
+    const x = sinPrevia(c, o);
+    return { ...x, comandos: x.comandos.filter((k) => !/^__sonda_/.test(String(k.programa))) };
+  };
+  const r = con('cd x && R=/a; cp f $R/y', (c) => { CV.expandirRuta(c, '$R/y', { env: {} }); CV.expandirRuta(c, '$R/y', { env: {} }); }, sinSondas);
+  assert.deepStrictEqual(r.renglones.map((x) => [x.medido, x.motivo]), [[false, 'sin-sonda']], JSON.stringify(r.renglones));
+
+  // un valor armado con una clave escrita en el mismo comando tampoco llega en claro
+  for (const derivada of [['hun', 'ter2pw'].join(''), ['ab', 'c123'].join('')]) {
+    const der = con(`PASS=${derivada}; cd x && T=pre-$PASS; cp f $T/y`, (c) => CV.expandirRuta(c, '$T/y', { env: {} }));
+    assert.ok(der.renglones.length >= 1, JSON.stringify(der.renglones));
+    assert.ok(!der.texto.includes(derivada), der.texto);
+  }
+  // un valor de menos de 4 letras no se cambia por su nombre (`BYPASS=1` no reescribe cada `1`)
+  const corto = con('BYPASS=1; cd x && R=/a1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: {} }));
+  assert.ok(corto.renglones.some((x) => x.nuevo === '/a1'), JSON.stringify(corto.renglones));
+
+  // un valor corto del ambiente se nombra sólo como palabra entera: `CI=true` no reescribe el `true` de la sentencia
+  const antesCi = process.env.CI;
+  process.env.CI = 'true';
+  try {
+    const ci = con('true && R=/a; cp f $R/y', (c) => CV.asignaciones(c));
+    assert.ok(ci.renglones.every((x) => !String(x.sentencia).includes('$CI')), JSON.stringify(ci.renglones));
+    const pegado = con('cd x && R=/atrue1; cp f $R/y', (c) => CV.expandirRuta(c, '$R/y', { env: { CI: 'true' } }));
+    assert.ok(pegado.renglones.some((x) => x.nuevo === '/atrue1'), JSON.stringify(pegado.renglones));
+  } finally { if (antesCi === undefined) delete process.env.CI; else process.env.CI = antesCi; }
+
+  // el tapador: cada archivo del arnés que carga command-replay.js está en la lista que se busca en el disco
+  const guion = `const M = require('module'); const path = require('path'); const vistos = new Set(); const orig = M._load;
+    M._load = function (p, padre, ...r) { try { vistos.add(M._resolveFilename(p, padre)); } catch {} return orig.call(this, p, padre, ...r); };
+    require(process.argv[1]); process.stdout.write(JSON.stringify([...vistos]));`;
+  const sal = spawnSync(process.execPath, ['-e', guion, path.join(RAIZ_ARNES, 'scripts', 'tools', 'command-replay.js')], { encoding: 'utf8', timeout: 30000 });
+  assert.strictEqual(sal.status, 0, sal.stderr);
+  const delArnes = JSON.parse(sal.stdout).filter((f) => f.startsWith(RAIZ_ARNES + path.sep)).map((f) => path.relative(RAIZ_ARNES, f).split(path.sep).join('/'));
+  const DUAL = require(path.join(SCRIPTS, 'lib', 'command-vars-dual.js'));
+  assert.deepStrictEqual(delArnes.filter((f) => !DUAL.PIEZAS_DEL_TAPADOR.includes(f)), [], 'piezas del tapador que no se buscan en el disco');
 });

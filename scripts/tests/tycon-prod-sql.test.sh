@@ -322,6 +322,10 @@ SH
   export SECURITY_MODE="${1:-ok}"
 }
 
+# ¿la puerta le pidió el secreto a `security`? Busca «-w» como argumento suelto. Como fragmento lo encontraba dentro
+# de la ruta del llavero, que sale de la carpeta temporal: en la CI esa carpeta se llama public-ci-work
+pidio_el_secreto(){ grep -qE -- '(^|[[:space:]])-w([[:space:]]|$)' "$TMP/security-argv.log" 2>/dev/null; }
+
 puerta(){ # corre la puerta con el mundo falso; imprime el exit code. Sin las variables de SSH: corrida por SSH, la
   # suite no tiene que fallar cerrada (T-puerta-24 las pone a propósito, con `puerta_con`)
   # sin la sesión de Claude Code de quien corre la suite: el caso que la quiere la pone con PUERTA_SESION (el id) o
@@ -484,7 +488,7 @@ fi
 # ── T23 · la entrada confía en alguien más ────────────────────────────────────────────────────
 mundo confianza-ajena
 rc="$(puerta "$PROD" 'select 1')"
-if [ "$rc" != 0 ] && ! grep -q -- "-w" "$TMP/security-argv.log" 2>/dev/null; then ok "T23 · no pide el secreto si la entrada confía en otra app, y guía a recrearla"
+if [ "$rc" != 0 ] && ! pidio_el_secreto; then ok "T23 · no pide el secreto si la entrada confía en otra app, y guía a recrearla"
 else no "T23 · leyó el secreto de una entrada con confianza de más (rc=$rc)"; fi
 
 # 🔴 T23b — la clave cargada con «-A»: CUALQUIER programa puede leerla sin cuadro. Es el caso peor y
@@ -492,7 +496,7 @@ else no "T23 · leyó el secreto de una entrada con confianza de más (rc=$rc)";
 # más»). Ese control pasaría y leería el secreto.
 mundo llave-abierta
 rc="$(puerta "$PROD" 'select 1')"
-if [ "$rc" != 0 ] && ! grep -q -- "-w" "$TMP/security-argv.log" 2>/dev/null; then ok "T23c · una clave que puede leer cualquier programa no se usa: no pide el secreto"
+if [ "$rc" != 0 ] && ! pidio_el_secreto; then ok "T23c · una clave que puede leer cualquier programa no se usa: no pide el secreto"
 else no "T23c · leyó el secreto de una clave abierta a cualquier programa (rc=$rc)"; fi
 
 
@@ -502,7 +506,7 @@ else no "T23c · leyó el secreto de una clave abierta a cualquier programa (rc=
 # tocar el cliente de base, NO pedir el secreto al Llavero, y salir 0 (la persona sigue).
 mundo sin-entrada
 rc="$(puerta --load-key "$PROD")"
-if [ "$rc" = 0 ] && [ ! -s "$TMP/sqlcmd-argv.log" ] && ! grep -q -- " -w" "$TMP/security-argv.log" 2>/dev/null \
+if [ "$rc" = 0 ] && [ ! -s "$TMP/sqlcmd-argv.log" ] && ! pidio_el_secreto \
    && ls "$CASA/Desktop"/cargar-clave-tycon-prod-acme.command >/dev/null 2>&1 && grep -q "Escritorio" "$TMP/out"; then
   ok "T24j · --load-key deja el .command, no consulta, no lee el secreto, y sale 0"
 else no "T24j · --load-key: rc=$rc · sqlcmd=$(wc -c <"$TMP/sqlcmd-argv.log" 2>/dev/null) · .command: $(ls "$CASA/Desktop" 2>/dev/null | tr '\n' ' ') · out: $(head -c 80 "$TMP/out")"; fi
@@ -550,7 +554,7 @@ else no "T24c · rc=$rc · .command: $(ls "$CASA/Desktop" 2>/dev/null)"; fi
 mundo ok
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/security-argv.log"\ncase "$1" in dump-keychain) echo "SecKeychainOpen: locked" >&2; exit 51;; *) echo x; exit 0;; esac\n' "$TMP" > "$RAIZ/usr/bin/security"
 rc="$(puerta "$PROD" 'select 1')"
-if [ "$rc" != 0 ] && ! grep -q -- " -w" "$TMP/security-argv.log" 2>/dev/null; then ok "T23b · si no pudo verificar en quién confía la entrada, no pide el secreto"
+if [ "$rc" != 0 ] && ! pidio_el_secreto; then ok "T23b · si no pudo verificar en quién confía la entrada, no pide el secreto"
 else no "T23b · leyó la clave sin poder verificar la confianza (rc=$rc)"; fi
 
 # ── T26 · --reclassify ──────────────────────────────────────────────────────────────────────
@@ -668,7 +672,7 @@ ultimo_arg(){ cat "$TMP/cuadro-arg-$(cat "$TMP/cuadro-n" 2>/dev/null)" 2>/dev/nu
 mundo ok
 rc="$(puerta "$PROD" 'select top 3 * from Articulos')"
 primero="$(head -1 "$TMP/orden.log" 2>/dev/null)"
-if [ "$primero" = cuadro ] && grep -q '^security .*-w' "$TMP/orden.log" && grep -q '^sqlcmd' "$TMP/orden.log" \
+if [ "$primero" = cuadro ] && grep -qE '^security (.*[[:space:]])?-w([[:space:]]|$)' "$TMP/orden.log" && grep -q '^sqlcmd' "$TMP/orden.log" \
    && ultimo_arg | grep -F "$PROD" >/dev/null && ultimo_arg | grep -F 'select top 3 * from Articulos' >/dev/null; then
   ok "T-puerta-1 PuertaPideCuadro_AntesDeLeerLaClave @story-8.254 @ac-1 · el cuadro va primero, con host y sentencia; después security -w y el cliente"
 else no "T-puerta-1 PuertaPideCuadro_AntesDeLeerLaClave @story-8.254 @ac-1 · orden: $(tr '\n' '|' < "$TMP/orden.log" 2>/dev/null) · cuadro: $(ultimo_arg | head -c 120)"; fi
@@ -1003,7 +1007,7 @@ for forma in "--verify" "--locks" "--load-key $PROD" "--close-firewall $PROD"; d
   mundo ok; rm -f "$RAIZ/usr/bin/osascript"
   # shellcheck disable=SC2086
   puerta $forma >/dev/null
-  if [ ! -s "$TMP/sqlcmd-argv.log" ] && ! grep -q -- '-w' "$TMP/security-argv.log" 2>/dev/null; then
+  if [ ! -s "$TMP/sqlcmd-argv.log" ] && ! pidio_el_secreto; then
     ok "T-puerta-42 Puerta_SinSuCuadro_NoHaceNada · ${forma%% *} no pide cuadro y no lee la clave ni se conecta"
   else no "T-puerta-42 Puerta_SinSuCuadro_NoHaceNada · ${forma%% *} leyó la clave o se conectó sin cuadro"; fi
 done

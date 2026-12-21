@@ -15,6 +15,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { slashPath } = require('./path-resolver.js');
 
 const sinPunto = (r) => r.replace(/^\.\//, '');
 // Los renglones de lista del frontmatter (`- ruta  # comentario`), con la ruta como la lee la lista (entre comillas o no).
@@ -54,7 +55,7 @@ function nombrador(fm, rel) {
   // ni `..`, sin mayúsculas y con los acentos en una sola forma; un tramo de elipsis o comodín deja la cola que sigue
   const R = require('./path-resolver.js');
   const propia = sinPunto(rel);
-  const literal = sinPunto(rel).replace(/\\/g, '/').replace(/\/+$/, '');
+  const literal = slashPath(sinPunto(rel)).replace(/\/+$/, '');
   return (texto) => {
     const t = String(texto).normalize('NFC');
     for (const m of t.matchAll(new RegExp(patron, 'g'))) {
@@ -64,7 +65,7 @@ function nombrador(fm, rel) {
       // la ruta escrita que termina en el nombre: hacia atrás, hasta un separador de texto
       let inicio = m.index + m[1].length;
       while (inicio > 0 && !/[\s`'"()[\]{}<>,;:|=«»“”‘’¿¡!?]/.test(t[inicio - 1])) inicio--;
-      let cruda = t.slice(inicio, fin).replace(/\\/g, '/');
+      let cruda = slashPath(t.slice(inicio, fin));
       // la negrita cierra con asteriscos después del nombre; un comodín no: sólo ahí se sacan los de adelante
       if (t[fin] === '*') cruda = cruda.replace(/^\*+/, '');
       // anclada fuera del repo (absoluta, `~`, una variable, un disco) vale como el nombre: suele ser la copia instalada
@@ -313,7 +314,8 @@ function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
  */
 function frenoDelCierre({ markerPath, estado, sid }) {
   let marker;
-  try { marker = JSON.parse(fs.readFileSync(markerPath, 'utf8')); } catch (e) {
+  // el marcador puede venir escrito por el bash de Git (`/c/…`): sus rutas van a git, en la forma de esta máquina
+  try { marker = require('./path-resolver.js').nativeRecord(JSON.parse(fs.readFileSync(markerPath, 'utf8'))); } catch (e) {
     // sin marcador no hay corrida que cerrar; uno que no se lee (roto, sin permiso) no deja saber si el plan era delegado
     if (e && e.code === 'ENOENT') return null;
     return { texto: `🔒 cierre: no pude leer el marcador de la corrida (${String(e.message || e).split('\n')[0]}). Sin leerlo no sé si el plan lo aprobó la coordinadora: no se guarda.` };

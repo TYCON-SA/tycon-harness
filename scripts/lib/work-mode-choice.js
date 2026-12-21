@@ -77,6 +77,8 @@ const sra = () => require('./signed-record-approval.js');
 const oa = () => require('./owner-approvals.js');
 const casaDe = (o) => (o && o.casa) || require('./real-home.js').casaDeLaCuenta();
 const stateDir = (casa) => require(path.join(LIB, 'state-dir.js')).stateDir(casa);
+// la regla de rutas del pipeline; esta biblioteca ya carga la carpeta de la skill para saber la del estado
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
 const estadoModos = (casa) => path.join(stateDir(casa), 'work-mode-choices');
 const huellaModo = (copia) => sha(sra().canonico(copia));
 const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -84,6 +86,11 @@ const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '')
 function git(cwd, args) {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true });
   return r.status === 0 ? r.stdout : null;
+}
+/** El punto en común de la rama con `base`, o el de una mezcla sin cerrar si es más nuevo (open-merge-base.js); null si git falla. */
+function puntoComun(repo, base) {
+  const run = (a) => { const r = git(repo, a); return { ok: r != null, out: r == null ? '' : r.trim() }; };
+  return require(path.join(LIB, 'open-merge-base.js')).mergeBaseWithOpenMerge(base, run).sha || null;
 }
 const ramaDe = (repo) => { const r = git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']); return r ? r.trim() : null; };
 const devDe = (repo) => { const r = git(repo, ['config', 'user.name']); return r && r.trim() ? r.trim() : null; };
@@ -240,25 +247,25 @@ function sube(vigente, nuevo) {
 
 /**
  * El primer archivo de código del cambio (commits desde la base y lo que no está commiteado), o null si no hay. Si git
- * no deja mirar (sin base, sin merge-base, un diff o un status que fallan) devuelve `{ ciego: <por qué> }`: no poder
+ * no deja mirar (sin base, sin merge-base, un diff o un ls-files que fallan) devuelve `{ ciego: <por qué> }`: no poder
  * mirar no es «no hay código».
  */
 function primerCodigo(repo, base) {
   const cambiados = [];
   const b = baseDe(repo, base);
   if (!b) return { ciego: base ? `la base ${base} no existe` : 'no encontré la base (origin/main, origin/master, main ni master)' };
-  const mb = git(repo, ['merge-base', 'HEAD', b]);
+  const mb = puntoComun(repo, b);
   if (!mb) return { ciego: `git merge-base con ${b} falló` };
-  const diff = git(repo, ['diff', '--name-only', `${mb.trim()}..HEAD`]);
-  if (diff == null) return { ciego: 'git diff falló' };
-  cambiados.push(...diff.split('\n'));
-  const estado = git(repo, ['status', '--porcelain', '--untracked-files=all']);
-  if (estado == null) return { ciego: 'git status falló' };
-  for (const l of estado.split('\n')) {
-    if (!l.trim()) continue;
-    const p = l.slice(3);
-    cambiados.push(p.includes(' -> ') ? p.split(' -> ').pop() : p);
-  }
+  // la carpeta y lo preparado contra el punto en común, no los commits más el estado contra HEAD: con una mezcla de main
+  // sin cerrar, el estado muestra lo que trae la mezcla como tocado, y no es del cambio
+  const diff = git(repo, ['diff', '--name-only', mb]);
+  const preparado = git(repo, ['diff', '--name-only', '--cached', mb]);
+  if (diff == null || preparado == null) return { ciego: 'git diff falló' };
+  cambiados.push(...diff.split('\n'), ...preparado.split('\n'));
+  // todo el repo y desde su raíz, como el diff: `repo` puede ser una subcarpeta
+  const sinSeguir = git(repo, ['ls-files', '--others', '--exclude-standard', '--full-name', '--', ':/']);
+  if (sinSeguir == null) return { ciego: 'git ls-files falló' };
+  cambiados.push(...sinSeguir.split('\n'));
   return cambiados.map((p) => p.trim().replace(/^"|"$/g, '')).filter(Boolean).find((p) => !NO_ES_CODIGO.some((re) => re.test(p))) || null;
 }
 
@@ -556,8 +563,9 @@ const tandaDe = (x) => (x == null ? null : String(x));
 function historiaDeLaRama(repo, m, base) {
   const sp = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : null;
   if (!sp) return true;
-  const rel = path.relative(repo, real(sp));
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return true;
+  // con «/», como la lee git; null si está afuera, '' si es el repo mismo
+  const rel = rutas().relativeInside(repo, real(sp));
+  if (!rel) return true;
   const b = baseDe(repo, base);
   if (!b) return true;
   const cambio = git(repo, ['diff', '--name-only', b, '--', rel]);
@@ -591,11 +599,12 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
     let marcadoresRotos = 0;
     // un marcador de otro repo cuenta sólo si su corrida tocó archivos de éste: «Preparar el pull request» pide el
     // renglón en cada repo de la corrida, y en un hermano el marcador vive en el repo de la historia
-    // `p` dentro de `dir` (sin salir por «..»; path.relative no distingue mayúsculas en Windows)
-    const dentro = (dir, p) => { const rel = path.relative(dir, p); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    // `p` dentro de `dir`, sin ser `dir`
+    const { isInside, samePath } = rutas();
+    const dentro = (dir, p) => isInside(p, dir) && !samePath(p, dir);
     // un archivo dentro de una copia anidada (un worktree bajo el repo, un submódulo) es de esa copia, no de éste
     const dentroDeOtraCopia = (p) => {
-      for (let d = path.dirname(p); dentro(repo, d); d = path.dirname(d)) {
+      for (let d = path.dirname(p); isInside(d, repo) && !samePath(d, repo); d = path.dirname(d)) {
         if (fs.existsSync(path.join(d, '.git'))) return true;
       }
       return false;
@@ -624,7 +633,7 @@ function modeloYEsfuerzo({ repo, reg, casa, base }) {
     const masNuevo = (m, actual) => !actual || (Date.parse(m.lastTouch || m.startedAt || '') || 0) >= (Date.parse(actual.lastTouch || actual.startedAt || '') || 0);
     for (const f of nombres) {
       let m;
-      try { m = JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8')); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
+      try { m = rutas().nativeRecord(JSON.parse(fs.readFileSync(path.join(dir, 'active', f), 'utf8'))); } catch (e) { if (!noEsta(e)) marcadoresRotos += 1; continue; }
       if (!m || !m.workMode || m.workMode.huella_modo !== reg.huella_modo || !m.repoPath) continue;
       // la misma tanda que el registro: dos tandas con el mismo modo no prestan sus lanzamientos
       if (tandaDe(m.workMode.tanda) !== tandaDe(reg.tanda)) continue;
@@ -678,9 +687,12 @@ function lineasDeAcciones({ repo, tandas, casa, cuando }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Acciones extra: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const ultimo = new Map();
+  // la regla se carga antes de los renglones: si está rota, la falla sale en vez de tirar cada renglón
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['extra-action-failed', 'extra-action-ok', 'extra-action-not-run'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const clave = `${l.tanda}\0${l.paso}\0${l.momento}\0${l.accion}`;
@@ -719,9 +731,11 @@ function lineasDelNucleo({ repo, tandas, casa }) {
   try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const out = [];
+  const { nativeRecord } = rutas();
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
+    l = nativeRecord(l);
     if (!l || !['mode-core-added', 'untested-accepted'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
     const linea = l.name === 'mode-core-added'
@@ -744,9 +758,9 @@ function nucleoTocado(repo, base, o) {
   const SS = require(path.join(LIB, 'source-signals.js'));
   let senales = o.senales;
   try { if (!senales) senales = SS.cargar({ repo, packsDir: o.packsDir }).senales; } catch (e) { return { ciego: `no pude cargar las señales de los paquetes (${e.message})` }; }
-  const mb = git(repo, ['merge-base', 'HEAD', base]);
+  const mb = puntoComun(repo, base);
   if (!mb) return { ciego: `git merge-base con ${base} falló` };
-  const carril = { reason: 'elegir el modo de trabajo', maxFiles: 100000, files: [], bases: { [repo]: { sha: mb.trim(), traida: true } } };
+  const carril = { reason: 'elegir el modo de trabajo', maxFiles: 100000, files: [], bases: { [repo]: { sha: mb, traida: true } } };
   let r;
   try { r = SS.buscar(carril, senales, { repos: [repo], sinSeguir: true }); } catch (e) { return { ciego: e.message }; }
   if (r.fallas && r.fallas.length) return { ciego: r.fallas[0] };

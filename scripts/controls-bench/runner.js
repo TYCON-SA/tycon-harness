@@ -372,8 +372,15 @@ function followHome(env, declared, ctx) {
  * el caso declara con una variable del banco (`"X": "${FIXTURE}/ps.txt"`). A un hook de Node le llegan nativas.
  */
 function hookEnv({ sandbox, vars, hookDef, caseDef, bash, ctx }) {
-  const declaredVars = bash ? forBash(vars, ctx, null) : vars;
   const base = isolationEnv({ sandbox, vars, ctx });
+  // un caso que pone su carpeta de programas falsos delante del PATH lo escribe `${FIXTURE}/bin${PATH_SEP}${BASE_PATH}`:
+  // en Windows un PATH armado a mano (`…:/usr/bin:/bin`) deja al caso sin node ni pwsh. Sólo para hooks de Node: a uno
+  // de bash le llegaría un «;» que no es su separador
+  const conPath = () => {
+    const clave = Object.keys(base).find((k) => k.toLowerCase() === 'path' && base[k]);
+    return { ...vars, BASE_PATH: clave ? base[clave] : '', PATH_SEP: platformOf(ctx) === 'win32' ? ';' : ':' };
+  };
+  const declaredVars = bash ? forBash(vars, ctx, null) : conPath();
   const env = Object.assign(bash ? forBash(base, ctx) : base, substDeep(hookDef.env || {}, declaredVars), substDeep(caseDef.env || {}, declaredVars));
   return followHome(env, Object.assign({}, hookDef.env || {}, caseDef.env || {}), ctx);
 }
@@ -686,11 +693,11 @@ function missingOnPath(ctx) {
  * pasa en otras sin que nada cambie: cuando falla por su motivo es un rojo conocido, y cuando sale verde no es una
  * lista vieja (se dice, y no pone roja la ejecución). Sin esto, el mismo renglón ponía en rojo la cola de cada pedido
  * con el caso en verde, y sacarlo, con el caso en rojo. Sigue pidiendo lo que lo cierra: la ficha que busca la causa.
- * Y vence, igual que un paso intermitente de la medición de Windows: lleva la fecha hasta la que vale
- * (`"until": "AAAA-MM-DD"`, inclusive, en UTC, a 90 días como mucho). Los últimos 7 días el banco avisa que está por
- * vencer, sin frenar; pasada la fecha deja de tapar la falla (si el caso falla es un rojo nuevo; si pasa, no frena), y
- * lo dice. Sin fecha, con una que no es una fecha o con una a más de 90 días, el hueco está mal declarado y no tapa
- * nada: una marca sin vencimiento taparía para siempre a un gancho que pasara a escribir en cada ejecución.
+ *
+ * TODO hueco que lee el banco vence: lleva la fecha hasta la que vale (`"until": "AAAA-MM-DD"`, inclusive, en UTC, a 90
+ * días como mucho). Los últimos 7 días el banco avisa que está por vencer, sin frenar; pasada la fecha deja de tapar la
+ * falla (si el caso falla es un rojo nuevo; si pasa, no frena), y lo dice. Sin fecha, con una que no es una fecha o con
+ * una a más de 90 días, el hueco está mal declarado y no tapa nada: sin vencimiento, una falla quedaría tapada para siempre.
  *
  * Un hueco sin tanda, sin `match` o con un `match` que no es una expresión válida no tapa nada (`invalid`); una lista
  * ilegible, tampoco (`problem`). Fuera de Windows no se mira: la lista es de lo que no anda en Windows.
@@ -698,12 +705,12 @@ function missingOnPath(ctx) {
 // lo que cierra un hueco: una tanda de la medición de Windows (W1 a W8), una ficha (T-<número>) o una historia (<épica>.<número>)
 const GAP_CLOSES = /^(W[1-8]|T-\d+|\d+\.\d+)$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// cuántos días antes de vencer avisa un hueco intermitente, y a cuántos días como mucho puede estar su fecha
+// cuántos días antes de vencer avisa un hueco, y a cuántos días como mucho puede estar su fecha
 const INTERMITTENT_WARN_DAYS = 7;
 const INTERMITTENT_MAX_DAYS = 90;
 /**
- * En qué está la marca de intermitente de un hueco a una hora dada (en milisegundos): `active`, `soon` (vence en 7
- * días o menos), `expired` (pasó su fecha) o `invalid` (sin fecha, con una que no existe o con una a más de 90 días).
+ * En qué está la fecha de un hueco a una hora dada (en milisegundos): `active`, `soon` (vence en 7 días o menos),
+ * `expired` (pasó su fecha) o `invalid` (sin fecha, con una que no existe o con una a más de 90 días).
  * Vale hasta el fin del día de `until`, en UTC.
  */
 function intermittentState(until, nowMs) {
@@ -726,7 +733,7 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
   try { doc = JSON.parse(text); } catch (e) { return { ...none, problem: e.message }; }
   if (!doc || !Array.isArray(doc.gaps)) return { ...none, problem: 'no trae «gaps»' };
   const gaps = new Map();
-  // la hora contra la que vence un intermitente: la del reloj, o la que trae el contexto
+  // la hora contra la que vence un hueco: la del reloj, o la que trae el contexto
   const now = ctx && typeof ctx.now === 'number' ? ctx.now : Date.now();
   const expired = [];
   // `fire:<consola>:<gancho>`: un freno que, lanzado por esa consola, no frena (o no se puede medir) por un motivo dicho
@@ -734,25 +741,22 @@ function knownGaps(ctx, file = KNOWN_GAPS_FILE) {
   const invalid = [];
   for (const g of doc.gaps) {
     const id = String((g && g.id) || '');
-    const declared = Boolean(g) && GAP_CLOSES.test(String(g.closes || '')) && String(g.note || '').trim() !== '';
-    const f = /^fire:(pwsh|gitbash):(.+)$/.exec(id);
-    if (f) {
-      if (declared) fire.set(`${f[1]}:${f[2]}`, { closes: g.closes, note: String(g.note) });
-      else invalid.push(`${f[1]}:${f[2]}`);
-      continue;
-    }
-    const m = /^bench:red:(.+)$/.exec(id);
+    const f = /^fire:((?:pwsh|gitbash):.+)$/.exec(id);
+    const m = f || /^bench:red:(.+)$/.exec(id);
     if (!m) continue;   // un hueco de otro paso de la medición: no es del banco
+    const key = m[1];
     let match = null;
     try { match = typeof g.match === 'string' && g.match ? new RegExp(g.match) : null; } catch (_) { match = null; }
-    // la marca de intermitente vale sólo escrita `true` y con su fecha; vencida, el hueco ya no tapa nada y se dice
-    const flaky = g.intermittent === true ? intermittentState(g.until, now) : null;
-    if (match && declared && flaky === 'expired') { expired.push({ key: m[1], closes: g.closes, until: g.until }); continue; }
-    const mark = flaky ? { intermittent: true, until: g.until, ...(flaky === 'soon' ? { soon: true } : {}) } : {};
-    // una marca escrita con algo que no es true ni false (un texto, un número) está mal declarada: no pasa por hueco común
-    const badMark = g.intermittent !== undefined && typeof g.intermittent !== 'boolean';
-    if (match && declared && flaky !== 'invalid' && !badMark) gaps.set(m[1], { closes: g.closes, note: String(g.note), match, ...mark });
-    else invalid.push(m[1]);
+    const state = intermittentState(g.until, now);
+    const declared = GAP_CLOSES.test(String(g.closes || '')) && String(g.note || '').trim() !== '' && state !== 'invalid'
+      && (f || match)
+      // la marca de intermitente vale sólo escrita `true` o `false`: un texto o un número está mal declarado
+      && (f || g.intermittent === undefined || typeof g.intermittent === 'boolean');
+    if (!declared) { invalid.push(key); continue; }
+    if (state === 'expired') { expired.push({ key, id: f ? id : key, closes: g.closes, until: g.until, intermittent: g.intermittent === true }); continue; }
+    const gap = { closes: g.closes, note: String(g.note), until: g.until, ...(state === 'soon' ? { soon: true } : {}) };
+    if (f) fire.set(key, gap);
+    else gaps.set(key, { ...gap, match, ...(g.intermittent === true ? { intermittent: true } : {}) });
   }
   return { gaps, fire, invalid, expired, problem: null };
 }
@@ -793,6 +797,9 @@ function mkFixture(caseDef, vars, ctx) {
   }
   // lo que el caso declara con una variable del banco también va a bash: por la misma función
   const declared = substDeep(caseDef.env || {}, forBash(vars, ctx, null));
+  // una variable armada sobre `${BASE_PATH}` es para el hook de Node (ver hookEnv): la preparación crea los programas
+  // falsos, no los usa, y sigue con el PATH del banco en vez de uno con la variable sin reemplazar
+  for (const [k, v] of Object.entries(caseDef.env || {})) if (/\$\{BASE_PATH\}/.test(String(v))) delete declared[k];
   for (const [index, cmd] of (caseDef.setup || []).entries()) {
     // `sinGitDelPadre`: el `git` del setup de un caso NO puede escribir en el repo que lanzó el
     // banco. Ver `lib/clean-git-env.js`, que usa también el corredor de advisors.
@@ -909,7 +916,9 @@ function runCase(tool, hookDef, caseDef, ctx) {
   // bench-git-deterministic.test.sh.
   fs.writeFileSync(path.join(SANDBOX_HOME, '.gitconfig'), '[init]\n\tdefaultBranch = main\n');
   // `${NODE}`: el node que corre el banco, para la preparación de un caso que achica el PATH (un `az` de mentira)
-  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME, NODE: process.execPath };
+  // `${BENCH_PID}`: un proceso vivo mientras corre el caso, el del banco, para la sesión que un caso da por viva (el
+  // proceso 1 existe en Linux y en la Mac, no en Windows)
+  const vars = { TCG, SKILLS, HOME: SANDBOX_HOME, SANDBOX_HOME, FIXTURE, REAL_HOME, NODE: process.execPath, BENCH_PID: String(process.pid) };
   // el nombre del lugar del arnés, de place.js: los casos gemelos con el nombre público lo usan como
   // `${PLACE_NAME}` y nunca lo escriben (el nombre del repo público vive sólo en public-repos.json)
   if (PLACE_NAME) vars.PLACE_NAME = PLACE_NAME;
@@ -1134,6 +1143,9 @@ function loadCaseFiles() {
 function main(ctx) {
   if (LIST) return correrBanco(ctx);
   const ancla = tmpAnchor(ctx);
+  // sin el ancla lista, /tmp del bash de Git queda sobre otra temporal y `pwd` adentro de un caso puede dar `/tmp/…`, que
+  // la regla de rutas no traduce: los casos que arman su registro con `pwd` darían rojo sin que el freno tenga la culpa
+  if (ancla && !ancla.ready) process.stderr.write(`⚠️ el ancla de /tmp del bash de Git no quedó lista en ${Math.round(((ctx && ctx.anchorReadyMs) || TMP_ANCHOR_READY_MS) / 1000)} s: un caso que escribe su carpeta con pwd puede dar rojo por eso (corré el banco desde una consola sin otro bash de Git abierto)\n`);
   try { return correrBanco(ctx); } finally { if (ancla) ancla.stop(); }
 }
 
@@ -1205,7 +1217,7 @@ function correrBanco(ctx) {
   const cartelesContados = new Set();
   const declared = knownGaps(ctx);
   if (declared.problem) console.log(`⚠️ known-gaps.json no se pudo leer (${declared.problem}): ningún rojo cuenta como conocido.`);
-  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note), sin el texto con que falla (match) o intermitente sin su fecha (until: AAAA-MM-DD) o con la marca mal escrita (intermittent: true)— no tapan nada: ${declared.invalid.join(', ')}`);
+  if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin lo que lo cierra (closes: W1 a W8, T-<número> o <épica>.<número>), sin su motivo (note), sin el texto con que falla (match), sin su fecha (until: AAAA-MM-DD, a ${INTERMITTENT_MAX_DAYS} días como mucho) o con la marca mal escrita (intermittent: true)— no tapan nada: ${declared.invalid.join(', ')}`);
   const debt = wayForwardDebt();
   if (debt.problem) console.log(`⚠️ way-forward-debt.json no se pudo leer (${debt.problem}): ningún freno sin salida cuenta como deuda.`);
 
@@ -1289,16 +1301,22 @@ function correrBanco(ctx) {
     else if (measured.length && measured.every((r) => r.cartel !== 'callejon')) why = 'ya dice cómo seguir';
     if (why) { staleDebt++; console.log(`🔻 DEUDA VIEJA: ${key} ${why} — sacalo de way-forward-debt.json`); }
   }
-  // un intermitente vencido ya no tapa nada: se avisa, y lo que pone rojo es su caso si falla
+  // un hueco vencido ya no tapa nada: se avisa, y lo que pone rojo es su caso si falla
+  const huecoDe = (g) => `HUECO${g.intermittent ? ' INTERMITENTE' : ''}`;
+  const queHacer = 'poné una fecha nueva si sigue fallando, o sacalo de known-gaps.json si se arregló';
+  const avisarPorVencer = (id, gap) => console.log(`⚠️ ${huecoDe(gap)} POR VENCER: ${id} vale hasta el ${gap.until} (lo cierra ${gap.closes}) — después deja de tapar su falla: ${queHacer}`);
+  // un hueco de consola se juzga sólo en la corrida que lanza los frenos por esa consola
+  const deEstaConsola = (k) => Boolean(launch) && k.startsWith(`${launch}:`) && (!ONLY || k.includes(ONLY));
   for (const e of declared.expired) {
-    if (!recortado(e.key)) console.log(`⚠️ HUECO INTERMITENTE VENCIDO: ${e.key} valía hasta el ${e.until} (lo cierra ${e.closes}) — ya no tapa su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+    if (e.id === e.key ? !recortado(e.key) : deEstaConsola(e.key)) console.log(`⚠️ ${huecoDe(e)} VENCIDO: ${e.id} valía hasta el ${e.until} (lo cierra ${e.closes}) — ya no tapa su falla: ${queHacer}`);
   }
+  for (const [k, gap] of declared.fire) if (gap.soon && deEstaConsola(k)) avisarPorVencer(`fire:${k}`, gap);
   for (const [key, gap] of declared.gaps) {
     if (recortado(key)) continue;
     const all = Object.values((results[key] && results[key].tools) || {});
     const ranHere = all.filter((r) => r && !r.skipped && !r.nomedido);
-    // el vencimiento de la marca se avisa y no frena: lo que pone rojo es el caso, no la fecha
-    if (gap.soon) console.log(`⚠️ HUECO INTERMITENTE POR VENCER: ${key} vale hasta el ${gap.until} (lo cierra ${gap.closes}) — después deja de tapar su falla: poné una fecha nueva si sigue fallando a veces, o sacalo de known-gaps.json si se arregló`);
+    // el vencimiento se avisa y no frena: lo que pone rojo es el caso, no la fecha
+    if (gap.soon) avisarPorVencer(key, gap);
     if (ranHere.length && ranHere.every((r) => r.pass) && gap.intermittent) {
       // un intermitente en verde no es una lista vieja: esta vez pasó
       console.log(`🟡 HUECO INTERMITENTE: ${key} (lo cierra ${gap.closes}) salió verde esta vez — sigue declarado en known-gaps.json`);

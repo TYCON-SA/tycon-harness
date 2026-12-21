@@ -28,6 +28,27 @@ const ID = /^[\w-]+$/;
 
 function waivers() { return require(path.join(PIPELINE_LIB, 'critical-waivers.js')); }
 function tree() { return require(path.join(PIPELINE_LIB, 'installed-tree.js')); }
+// La regla de rutas del pipeline, si está: sin ella «adentro» se compara con path.relative y sin mayúsculas, como lo
+// pide esta biblioteca. Sólo la pieza que falta lleva a eso: un módulo que falta adentro de ella, u otra falla, sigue
+// saliendo.
+function relativoSinMayusculas(root, p) {
+  if (!root || !p) return null;
+  const rel = path.relative(path.resolve(root).toLowerCase(), path.resolve(p).toLowerCase());
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+  // los tramos como están escritos en `p`, como los devuelve la regla
+  const tramos = path.resolve(p).split(path.sep);
+  return rel === '' ? '' : tramos.slice(tramos.length - rel.split(path.sep).length).join('/');
+}
+const SIN_REGLA_DE_RUTAS = {
+  insideOf: (root) => (p) => relativoSinMayusculas(root, p) !== null,
+  relativeInside: (root, p) => relativoSinMayusculas(root, p),
+};
+function rutas() {
+  try { return require(path.join(PIPELINE_LIB, 'path-resolver.js')); } catch (e) {
+    if (!e || e.code !== 'MODULE_NOT_FOUND' || !String(e.message).split('\n')[0].includes('path-resolver.js')) throw e;
+    return SIN_REGLA_DE_RUTAS;
+  }
+}
 function stateDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).stateDir(home || os.homedir()); }
 function claudeDirOf(home) { return require(path.join(PIPELINE_LIB, 'state-dir.js')).claudeDir(home || os.homedir()); }
 
@@ -180,10 +201,9 @@ function currentCoordinator({ home, stateDir, sessionId } = {}) {
   return { session };
 }
 
-function isInside(root, file) {
-  const r = String(root).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const f = String(file).replace(/\\/g, '/').toLowerCase();
-  return f === r || f.startsWith(`${r}/`);
+/** ¿`file` está adentro de `root`? Sin distinguir mayúsculas en ningún sistema. */
+function isInside(root, file, platform) {
+  return rutas().insideOf(root, { platform, ignoreCase: true })(file);
 }
 
 /** Las carpetas que siempre pasan: la del estado (las dos, la vigente y la de la casa propia) y la memoria de la herramienta. */
@@ -194,7 +214,7 @@ function siemprePasa(real, { home, stateDir }) {
   if (estados.some((d) => isInside(d, real) || isInside(t.realPath(d), real))) return true;
   const proyectos = t.realPath(path.join(claudeDirOf(home), 'projects'));
   if (!isInside(proyectos, real)) return false;
-  const partes = path.relative(proyectos, real).split(path.sep);
+  const partes = rutas().relativeInside(proyectos, real, process.platform, { ignoreCase: true }).split('/');
   return partes.length >= 2 && partes[1] === 'memory';
 }
 
@@ -336,4 +356,4 @@ function judge({ sessionId, files, home, stateDir, installedRoots, env = process
   return null;
 }
 
-module.exports = { currentCoordinator, insideRepo, refusal, judge, cuadroDelComando, FIRMA, MEMO };
+module.exports = { currentCoordinator, insideRepo, isInside, refusal, judge, cuadroDelComando, FIRMA, MEMO };

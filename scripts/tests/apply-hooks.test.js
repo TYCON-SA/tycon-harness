@@ -554,6 +554,23 @@ test('T20 Instalador_FrenoSinFormaSegura_LoDiceYNoLoRegistra @story-10.25 @ac-21
   }
 });
 
+// Mutación: no avisar, o avisar y cortar la instalación.
+test('Instalador_SinElBashDeGit_AvisaYSigue @story-10.25 @ac-19 — T-1463', (t) => {
+  const win = { platform: 'win32', env: { PATH: '' }, exists: () => false };
+  const said = mod.gitBashNotice(win);
+  assert.match(said, /^⚠ tycon: Git para Windows: no está/);
+  assert.match(said, /winget install/, 'dice cómo seguir');
+  assert.match(said, /La instalación sigue/);
+  // con el bash de Git, o fuera de Windows, no dice nada
+  assert.strictEqual(mod.gitBashNotice({ platform: 'win32', env: { CLAUDE_CODE_GIT_BASH_PATH: 'C:\\Git\\bin\\bash.exe' }, exists: () => true }), null);
+  assert.strictEqual(mod.gitBashNotice({ platform: 'darwin', env: {}, exists: () => false }), null);
+  // `--platform windows` desde otro sistema no mira esta máquina: instala y no avisa
+  const L = lab(t, { list: LIST_OF([H('Stop', '', '@tcg:s.js')]), files: ['@tcg:s.js'] });
+  const r = run(L, ['--platform', 'windows']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  if (!EN_WINDOWS) assert.doesNotMatch(r.stderr, /Git para Windows/);
+});
+
 // ── Casos del pase adversarial y de los revisores ─────────────────────────────
 test('W3W4 ApplyHooks_SettingsWithBom_IsRead_ModeKept_DuplicateTokenMatcherIsTheSame @story-8.115 @ac-6', (t) => {
   // un settings.json con BOM (válido en Windows) no hace caer al instalador entero; al escribir conserva los permisos
@@ -672,6 +689,62 @@ test('W4 ApplyHooks_Windows_SameHookByRepoPath_NotDuplicatedByOtherRoot', (t) =>
   const r2 = run(L, ['--platform', 'posix']);
   assert.strictEqual(r2.status, 0);
   assert.strictEqual(commandsOf(settingsOf(L), 'Stop').length, 2);
+});
+
+// En un disco que no distingue mayúsculas (Mac, Windows), el aplicador llamado por la carpeta del clon escrita con otras
+// letras arma con ellas la ruta del lanzador y la del piso de Node. La línea ya escrita lleva al mismo archivo: no se
+// reescribe, en los dos órdenes, con el Node del arnés y sin él. En un disco que las distingue, la otra caja es un enlace a
+// la carpeta (el mismo archivo por otras letras): así lo mide también la CI de Linux. Un lanzador que es OTRO archivo
+// (otra carpeta o, en un disco que las distingue, otra carpeta real con otras letras) sí pone la línea al día.
+// 🔴 Atrapa: settings.json reescrito en cada instalación por la otra caja (T-1783: el (j) del instalador de Windows).
+test('W4 ApplyHooks_Windows_ClonEnOtraCaja_MismoArchivo_NoReescribe @T-1783', (t) => {
+  const list = LIST_OF([
+    H('PreToolUse', 'Edit|Write', '@tcg:freno.js', { effect: 'blocks' }),
+    H('PreToolUse', 'Bash|PowerShell', '@tcg:freno.sh', { effect: 'blocks' }),
+    H('Stop', '', '@tcg:aviso.js'),
+  ]);
+  const L = lab(t, { list, files: ['@tcg:freno.js', '@tcg:freno.sh', '@tcg:aviso.js'] });
+  fs.writeFileSync(L.abs('@tcg:freno.sh'), '#!/bin/bash\nexit 0\n');
+  const fwd = (p) => p.replace(/\\/g, '/');
+  const tree = (root) => {
+    fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+    for (const f of ['run-sh-hook.js', 'node-floor.js']) fs.writeFileSync(path.join(root, 'lib', f), '// de juguete\n');
+    return root;
+  };
+  const lower = tree(path.join(L.base, 'clone'));
+  const upper = path.join(L.base, 'CLONE');
+  const insensitive = fs.existsSync(upper);
+  if (!insensitive) fs.symlinkSync(lower, upper, 'junction');
+  const at = (root) => ({ floor: path.join(root, 'lib', 'node-floor.js'), runSh: path.join(root, 'lib', 'run-sh-hook.js') });
+  const cargada = mod.loadList(L.listPath);
+  const d = mod.decide(cargada, { env: {}, integ: { state: 'ok', values: {} }, profile: { state: 'ok', value: 'full' }, minimalIds: new Set(), platform: 'windows', has: () => true });
+  const NODE = 'C:/Users/dev/.tycon/node/current/node.exe';
+  const OWN = { own: true, prefix: NODE, switch: 'on' };
+  const NONE = { own: false, prefix: 'node', switch: 'on' };
+  const opts = (root, interp) => Object.assign({ list: cargada, decision: d, platform: 'windows', hooksDir: L.hooksDir, skills: L.skills, env: {}, check: false, settingsPath: L.settingsPath, interp }, at(root));
+  for (const [nombre, interp] of [['con el Node del arnés', OWN], ['sin él, por el piso', NONE]]) {
+    for (const [first, then] of [[lower, upper], [upper, lower]]) {
+      const s = { hooks: {} };
+      mod.applyToSettings(s, opts(first, interp));
+      const once = JSON.stringify(s);
+      assert.ok(once.includes(fwd(at(first).runSh)), `${nombre}: la vara, el lanzador escrito por ${path.basename(first)}`);
+      const r = mod.applyToSettings(s, opts(then, interp));
+      assert.strictEqual(JSON.stringify(s), once, `${nombre}: por ${path.basename(then)} después de ${path.basename(first)}, la línea queda igual`);
+      assert.deepStrictEqual(r.reformed, [], `${nombre}: ningún cambio de forma`);
+    }
+  }
+  const other = tree(path.join(L.base, 'otro'));
+  const s = { hooks: {} };
+  mod.applyToSettings(s, opts(lower, NONE));
+  const r = mod.applyToSettings(s, opts(other, NONE));
+  assert.ok(r.reformed.length > 0 && JSON.stringify(s).includes(fwd(at(other).runSh)), 'un lanzador en otra carpeta: la línea se pone al día');
+  if (!insensitive) {
+    const twin = tree(path.join(L.base, 'Otro'));
+    const s2 = { hooks: {} };
+    mod.applyToSettings(s2, opts(other, NONE));
+    const r2 = mod.applyToSettings(s2, opts(twin, NONE));
+    assert.ok(r2.reformed.length > 0 && JSON.stringify(s2).includes(fwd(at(twin).runSh)), 'otra carpeta real con otras letras: la línea se pone al día');
+  }
 });
 
 test('decide: el perfil minimal, el perfil sin saber, los frenos y engram (la lógica del bash, en una función pura)', () => {
@@ -1250,6 +1323,10 @@ test('ThroughLink_ConTyconHome_UsaElEnlaceDeEsaCasa', (t) => {
   // una versión a la que el enlace no apunta, y una carpeta sin enlace, quedan como están
   assert.strictEqual(throughLink(path.join(home, '.tycon', 'versions', 'v1'), home, {}), path.join(home, '.tycon', 'versions', 'v1'));
   assert.strictEqual(throughLink(base, path.join(base, 'sin-enlace'), {}), base);
+  // la versión escrita con otras mayúsculas, en un disco que no las distingue (Mac, Windows): también va por el enlace
+  // (T-1783). En un disco que las distingue esa carpeta no existe: no se mide acá
+  const otraCaja = path.join(home, '.tycon', 'versions', 'V2', 'scripts', 'hooks');
+  if (fs.existsSync(otraCaja)) assert.strictEqual(throughLink(otraCaja, home, {}), path.join(home, '.tycon', 'harness', 'scripts', 'hooks'), 'la versión en otra caja va por el enlace');
 });
 
 // Sin Node propio del arnés, cada `.js` se registra por el piso de Node: si éste nombra la carpeta numerada, borrar esa

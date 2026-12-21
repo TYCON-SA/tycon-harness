@@ -20,6 +20,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const R = require('./path-resolver.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const PEDIDO = 'exencion-pedida.json';
 
@@ -67,7 +69,7 @@ function leerGates(stateDir) {
   const lineas = [];
   for (const l of raw.split('\n')) {
     if (!l.includes('"critical-shown"')) continue;
-    try { const g = JSON.parse(l); if (g && g.name === 'critical-shown' && !Number.isNaN(Date.parse(g.ts))) lineas.push(g); } catch (_e) { /* renglón roto: no cuenta */ }
+    try { const g = nativeRecord(JSON.parse(l)); if (g && g.name === 'critical-shown' && !Number.isNaN(Date.parse(g.ts))) lineas.push(g); } catch (_e) { /* renglón roto: no cuenta */ }
   }
   return { lineas };
 }
@@ -140,7 +142,7 @@ function leerMarcador(stateDir, sessionId) {
   let txt;
   // el nombre del archivo como lo arma marker.js (una barra en el identificador no sale de la carpeta)
   try { txt = fs.readFileSync(path.join(stateDir, 'active', `${String(sessionId).replace(/[\\/]/g, '_')}.json`), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  return JSON.parse(txt);
+  return nativeRecord(JSON.parse(txt));
 }
 function carpetaDeLaCorrida(marker) {
   const repo = marker.repoPath || process.cwd();
@@ -254,6 +256,8 @@ function otrosAbiertos({ sessionId, stateDir, pedidos }) {
   for (const f of cs.lista) {
     const rule = reglaDe(f);
     const file = String(f.file || '').trim();
+    // el que findings.json da por arreglado no se ofrece para eximir; sin disposition, o con otra, se muestra (T-1767)
+    if (String(f.disposition || '').trim().toLowerCase() === 'fixed') continue;
     if (!rule || vistas.has(clave(rule, file))) continue;
     vistas.add(clave(rule, file));
     const ya = primeraMuestra({ stateDir, sessionId, storyId: String(marker.storyId), rule, file, desde: marker.startedAt });
@@ -284,7 +288,7 @@ function paraMostrar({ command, sessionId, stateDir, home = os.homedir(), arnes 
   return mostrarJuntos({ pedidos, sessionId, stateDir, home, arnes });
 }
 
-const mismaRuta = (a, b) => path.resolve(String(a)).replace(/\\/g, '/').toLowerCase() === path.resolve(String(b)).replace(/\\/g, '/').toLowerCase();
+const mismaRuta = (a, b) => R.sameResolvedPath(a, b);
 
 function handle(event, opts = {}) {
   const tool = event && event.tool_name;

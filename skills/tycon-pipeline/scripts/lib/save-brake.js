@@ -1713,8 +1713,8 @@ function escribeCodigo(c) {
     // fuera de todo repo (el mensaje del commit en una carpeta temporal, el registro de una compilación) no es código
     if (!raiz) continue;
     // la raíz es la ruta real: la del archivo también, para que una carpeta que llega por un enlace se compare igual
-    const rel = path.relative(raiz, rutaReal(p)).split(path.sep).join('/');
-    if (rel && !rel.startsWith('..') && so.esPapeleoDeLaHuella(rel, '100644')) continue;
+    const rel = require('./path-resolver.js').relativeInside(raiz, rutaReal(p));
+    if (rel && so.esPapeleoDeLaHuella(rel, '100644')) continue;
     return rel || path.basename(p);
   }
   return null;
@@ -1805,7 +1805,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
   if (!cs.length && !dudas.length) return null;
   const c0 = cs[0] || { forma: OPACO };
   let m = null;
-  try { m = crudo === null ? null : JSON.parse(crudo); } catch (_) { m = null; }
+  // el marcador con sus rutas en la forma nativa: en Windows puede traerlas escritas `/c/…` o `C:/…`
+  try { m = crudo === null ? null : require('./path-resolver.js').nativeRecord(JSON.parse(crudo)); } catch (_) { m = null; }
   if (!m || typeof m !== 'object' || Array.isArray(m) || !m.storyId) {
     const haciaElEquipo = dudas.length || cs.some((c) => c.opaco || c.tipo === 'pr' || (c.tipo === 'push' && destinoDelEmpuje(c).compartida));
     if (haciaElEquipo) return { texto: TEXTO_MARCADOR };
@@ -2149,13 +2150,14 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
   // siempre con el carril abierto (abajo)
   // un commit en un repo que el carril no mide, con archivos fuera de la lista (escritos por un guion: el portón de edición
   // no los vio), tampoco pasa (T-1234)
-  // lo que git no sigue cuenta si el comando lo sube en ese repo (un `add -A`, un `add .`, el `add` que lo nombra), o
-  // si no se lee entero
+  // lo que git no sigue no cuenta sólo si, en ese repo, el comando no hace más que commits (un `commit` no sube lo sin
+  // seguir); cualquier otra cosa lo puede subir (un `add` en cualquiera de sus formas, `stage`, un alias, un guion), y
+  // un comando que no se lee entero, también
   const gitsDelComando = leido ? gitsDelShell(command, donde, home) : null;
   const subeSinSeguir = (r) => {
-    if (!gitsDelComando) return { todo: true, rutas: [] };
-    const g = loQueGuardaAntes(gitsDelRepo(gitsDelComando, r));
-    return { todo: g.sinSeguir, rutas: g.rutas };
+    if (!gitsDelComando) return true;
+    if (gitsDelComando.some((g) => g.otro)) return true;
+    return gitsDelRepo(gitsDelComando, r).some((g) => g.sub !== 'commit');
   };
   const enOtro = repos.length ? frenoDeLaListaEnOtroRepo(a, sid, home, cs.filter((c) => c.tipo === 'commit'), repos, raiz, subeSinSeguir) : null;
   if (enOtro) return enOtro;
@@ -2342,7 +2344,7 @@ function frenoDelRiesgoSinCarril({ command, cwd, home, sid, repos = null }) {
     if (soloEmpuja && empujaSoloMezclaConMain(c)) { anotarMezclaConMain(sid, home, c); continue; }
     let r;
     // lo que el comando guarda antes cuenta en el repo donde lo guarda: el `add` de otro repo no suma nada a éste (T-1466)
-    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir)))); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
+    try { r = riesgoQueSale(c, loQueGuardaAntes(gitsDelRepo(gits, RAIZ(c.dir))), { soloEmpuja: soloEmpuja && !gits.some(otroGitQueElEmpuje) }); } catch (e) { r = { archivo: null, motivo: `no pude medir lo que sale (${e.message})` }; }
     if (!r) continue;
     // el modo suspendido del perfil en el repo de lo que sale (T-1257): lo de los controles y del instalador sale sin
     // carril, y queda anotado. Producción y lo demás de riesgo alto, y lo que no se pudo medir (sin repo), no salen igual
@@ -2414,11 +2416,18 @@ function loQueGuardaAntes(gits) {
   }
   return g0;
 }
-function riesgoQueSale(c, guardaAntes = {}) {
+// ¿el comando corre otro git además del empuje? Hasta uno que sólo mira puede mover lo que sale después de medirlo (un
+// fetch, o un `-c` que ejecuta un programa): cuenta cualquiera, sin leer sus opciones. Los otros programas (el del pedido)
+// los decide `esSoloEmpujar`
+function otroGitQueElEmpuje(g) {
+  return !g.otro && g.sub !== 'push';
+}
+function riesgoQueSale(c, guardaAntes = {}, { soloEmpuja = false } = {}) {
   const raiz = RAIZ(c.dir);
   // una carpeta que no es un repo no manda nada; la que no se sabe, no se mide
   if (!raiz) { if (c.dir) return null; return { archivo: null, motivo: 'no sé en qué repo corre' }; }
-  const salen = archivosQueSalen(raiz, c);
+  const rango = rangoQueSale(raiz, c);
+  const salen = archivosQueSalen(raiz, c, rango);
   if (!salen) return { repo: raiz, archivo: null, motivo: 'git no dijo qué archivos salen' };
   const ver = ['-c', 'core.quotepath=false'];
   const listas = [salen];
@@ -2441,7 +2450,12 @@ function riesgoQueSale(c, guardaAntes = {}) {
   if (listas.some((l) => !l)) return { repo: raiz, archivo: null, motivo: 'git no dijo qué guarda el comando antes de que salga' };
   const archivos = listas.flat();
   if (!archivos.length) return null;
-  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto' });
+  // la copia exacta de una plantilla oficial se mide en los commits que ya existen, y sólo si el comando no hace otra cosa
+  // que empujar o pedir: lo que hace antes (un commit, un `add`, una rama que trae, cualquier otro programa) puede cambiar
+  // lo que sale después de medirlo
+  const guarda = guardaAntes.preparado || guardaAntes.cambiado || guardaAntes.sinSeguir || rutas.length || (guardaAntes.refs || []).length;
+  const salida = soloEmpuja && !guarda ? commitsQueSalen(rango) : null;
+  const r = require('./risk-paths.js').riesgoDeArchivos(archivos, { repo: raiz, carril: 'corto', salida });
   return r.value ? { repo: raiz, archivo: r.file, motivo: r.reason, regla: r.rule, archivos } : null;
 }
 /**
@@ -2467,11 +2481,34 @@ function rangoDelEmpuje(raiz, c) {
 }
 // los nombres de una salida de git con `-z`, o null si git no la dio
 const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boolean));
-function archivosQueSalen(raiz, c) {
+/**
+ * Los commits que manda un empuje o un pedido, como se miden sus archivos: `{ origen, medido, base }` (`medido`: lo que el
+ * remoto ya tiene, `rangoDelEmpuje`; `base`: la punta de la rama principal del remoto), o null si el origen no se lee.
+ */
+function rangoQueSale(raiz, c) {
   let origen = c.tipo === 'pr' ? 'HEAD' : c.origen;
   // una rama escrita con lo que el shell expande (`"$(git branch --show-current)"`) es casi siempre la actual: se mide HEAD
   if (origen && /[$`]/.test(origen)) origen = 'HEAD';
   if (origen && origen.startsWith('-')) return null;
+  const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
+  if (medido) return { origen, medido, base: null };
+  const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
+  let base = null;
+  for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
+    base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    if (base) break;
+  }
+  return { origen, medido: null, base };
+}
+/** Los commits que salen en la forma de `git rev-list` (`{ incluye, excluye }`), o null si no se sabe cuáles. */
+function commitsQueSalen(rango) {
+  if (!rango || !rango.origen) return null;
+  if (rango.medido) return { incluye: [rango.origen], excluye: rango.medido };
+  return { incluye: [rango.origen], excluye: rango.base ? [rango.base] : ['--remotes'] };
+}
+function archivosQueSalen(raiz, c, rango = rangoQueSale(raiz, c)) {
+  if (!rango) return null;
+  const { origen, medido, base } = rango;
   const ver = ['-c', 'core.quotepath=false'];
   // Un empuje manda los commits que su rama de destino en el remoto no tiene: se miden sus archivos, no todo lo que la
   // rama le lleva a main (T-1466: una rama `dev` de larga vida arrastraba un archivo empujado meses antes). Lo que ya
@@ -2481,17 +2518,10 @@ function archivosQueSalen(raiz, c) {
   // rehacerla, lo que difiere de cualquiera de sus padres. Se mide como antes (todo lo que le lleva a main) el pedido, el
   // empuje a una dirección o a un remoto que no se lee, el de destino incierto y el de un remoto del que no se conoce
   // ninguna rama.
-  const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
   if (medido) {
-    const rango = ['--name-only', '--no-renames', '-z', '--format=', origen, '--not', ...medido, '--'];
-    const propio = gitEn(raiz, [...ver, 'log', '--remerge-diff', ...rango]);
-    return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...rango]));
-  }
-  const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
-  let base = null;
-  for (const ref of [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`]) {
-    base = gitEn(raiz, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
-    if (base) break;
+    const log = ['--name-only', '--no-renames', '-z', '--format=', origen, '--not', ...medido, '--'];
+    const propio = gitEn(raiz, [...ver, 'log', '--remerge-diff', ...log]);
+    return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...log]));
   }
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
@@ -2782,7 +2812,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
  * Cuenta sólo lo escrito con el carril abierto (@story-10.34): los borradores de antes, en la otra copia del mismo
  * trabajo, no son del carril. Ver `escritoConElCarril`.
  */
-function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeguir = () => ({ todo: true, rutas: [] })) {
+function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeguir = () => true) {
   if (!a || !Array.isArray(a.allowedFiles) || !commits.length) return null;
   const LISTA = require('./adhoc-list.js');
   const io = require('./story-gate-io.js');
@@ -2800,17 +2830,15 @@ function frenoDeLaListaEnOtroRepo(a, sid, home, commits, repos, raiz, subeSinSeg
     const cambiados = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', '-z']);
     // lo que git no sigue: un `add -A && commit` lo sube en el mismo comando
     const sinSeguir = gitEn(r, ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z']);
-    if (preparados === null || cambiados === null || sinSeguir === null) {
+    // las bajas preparadas (`rm --cached`): lo preparado no es lo que hay en el disco, aunque el archivo esté ignorado
+    const bajas = gitEn(r, ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=D', '-z']);
+    if (preparados === null || cambiados === null || sinSeguir === null || bajas === null) {
       io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: no pude medir el commit en otro repo (${r})` });
       return { texto: `🔒 GUARDAR: no pude medir qué guarda este commit en ${r}, un repo que el camino corto no mide. Sin medir no guarda: arreglá eso y repetí el comando.` };
     }
     const partes = (x) => x.split('\0').filter(Boolean);
-    const escrito = escritoConElCarril(a, { preparados: new Set(partes(preparados)), cambiados: new Set(partes(cambiados)), sinSeguir: new Set(partes(sinSeguir)) });
-    const sube = subeSinSeguir(r);
-    const loSinSeguirQueSube = partes(sinSeguir).filter((rel) => sube.todo || sube.rutas.some((x) => {
-      const dentro = path.relative(path.resolve(x), path.join(r, rel));
-      return dentro === '' || (!dentro.startsWith('..') && !path.isAbsolute(dentro));
-    }));
+    const escrito = escritoConElCarril(a, { preparados: new Set(partes(preparados)), cambiados: new Set(partes(cambiados)), sinSeguir: new Set(partes(sinSeguir)), bajas: new Set(partes(bajas)) });
+    const loSinSeguirQueSube = subeSinSeguir(r) ? partes(sinSeguir) : [];
     for (const rel of new Set([...partes(preparados), ...partes(cambiados), ...loSinSeguirQueSube])) {
       const abs = path.join(r, rel);
       if (!escrito(rel, abs)) continue;
@@ -2833,14 +2861,14 @@ const MARGEN_DE_LA_FECHA_MS = 2000;
  * de estado, es de la apertura del carril (`declaredAt`) o después. La de cambio de estado la mueven también `mv`,
  * `cp -p` y `touch` con otra fecha. Sin `declaredAt` legible, todo cuenta, como antes.
  */
-function escritoConElCarril(a, { preparados, cambiados, sinSeguir }) {
+function escritoConElCarril(a, { preparados, cambiados, sinSeguir, bajas = new Set() }) {
   const gate = require('./story-gate.js');
-  const desde = Date.parse(a && a.declaredAt);
-  const rutas = (a && Array.isArray(a.rutas) ? a.rutas : []).filter((f) => typeof f === 'string');
+  const desde = Date.parse(a.declaredAt);
+  const rutas = (Array.isArray(a.rutas) ? a.rutas : []).filter((f) => typeof f === 'string');
   return (rel, abs) => {
     if (!Number.isFinite(desde)) return true;
     if (rutas.some((f) => gate.sameFile(f, abs))) return true;
-    if (preparados.has(rel) && (cambiados.has(rel) || sinSeguir.has(rel))) return true;
+    if (preparados.has(rel) && (cambiados.has(rel) || sinSeguir.has(rel) || bajas.has(rel))) return true;
     let st;
     try { st = fs.lstatSync(abs); } catch (_) { return true; }
     return Math.max(st.mtimeMs, st.ctimeMs) >= desde - MARGEN_DE_LA_FECHA_MS;
@@ -2889,7 +2917,8 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
   // un carril de varios repos (la misma cuenta que `adhoc test --repo`: todos los repos del carril) pide una corrida en
   // verde por cada repo con código, con `--repo`: la general no cuenta, porque corre en la carpeta de la sesión
   const delCarril = base.reposDelCarril(a);
-  const conCodigo = delCarril.filter((r) => archivos.some((f) => f.startsWith(r + path.sep)));
+  const adentro = (r) => require('./path-resolver.js').insideOf(r, { strict: true });
+  const conCodigo = delCarril.filter((r) => archivos.some(adentro(r)));
   if (delCarril.length > 1) {
     const corridas = a.pruebasPorRepo || {};
     for (const repo of conCodigo.sort()) {
@@ -2902,7 +2931,7 @@ function frenoDeLasPruebas(a, sid, home, { registrar = true, medida, arnes } = {
       const principal = RG.checkoutPrincipal(repo) || repo;
       const gemelas = delCarril.filter((r) => (RG.checkoutPrincipal(r) || r) === principal).length > 1;
       const nombre = gemelas ? (/\s/.test(repo) ? `"${repo}"` : repo) : path.basename(principal);
-      return frenar(porqueDe(p), archivos.filter((f) => f.startsWith(repo + path.sep)), p && p.comando, nombre);
+      return frenar(porqueDe(p), archivos.filter(adentro(repo)), p && p.comando, nombre);
     }
     return null;
   }
@@ -2959,7 +2988,8 @@ function esDelArnesVersionado(arnes, bases) {
   };
   const anotadoEsDelArnes = (f) => {
     // la base del repo más adentro: un producto metido en la carpeta del arnés no hereda la base del arnés
-    const clave = Object.keys(bases || {}).filter((k) => String(f).startsWith(k + path.sep)).sort((x, y) => y.length - x.length)[0];
+    const { insideOf } = require('./path-resolver.js');
+    const clave = Object.keys(bases || {}).filter((k) => insideOf(k, { strict: true })(String(f))).sort((x, y) => y.length - x.length)[0];
     const origen = clave && bases[clave] ? bases[clave].origen : null;
     if (typeof origen !== 'string' || !origen) return false;
     const id = HR.identidadRemoto(origen);

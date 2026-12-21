@@ -93,7 +93,8 @@ function contarTerminados(items) {
   return { cuentan, sinMedir, nombres, aparte, nombresAparte };
 }
 
-const dentroDe = (hijo, padre) => hijo === padre || hijo.startsWith(padre.endsWith(path.sep) ? padre : padre + path.sep);
+// la regla de rutas del pipeline: quien pregunta ya carga la carpeta de la skill (state-dir.js) en el mismo paso
+const dentroDe = (hijo, padre) => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js')).isInside(hijo, padre);
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(String(p)); } };
 
 /**

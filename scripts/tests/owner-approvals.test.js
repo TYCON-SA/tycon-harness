@@ -2343,16 +2343,27 @@ function ganchoAjeno(archivo) {
  * El escenario base: S1 mostró el cuadro de la firma, el dueño hizo click (lo anotó el proceso 100), S1 se cerró sin
  * usarlo y `relaunch` la retomó como S2 (proceso 200, de fondo). `busca(o)` es la búsqueda de S2.
  */
-function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cuadroDeS1 = null } = {}) {
+/** La ficha de fondo de S1, que sigue en `jobs/` después de la retomada (la de S2 es otra). */
+function fichaDeS1(casa, flags) {
+  const job = path.join(casa, '.claude', 'jobs', `viejo-${S1.slice(0, 8)}`);
+  fs.mkdirSync(job, { recursive: true });
+  fs.writeFileSync(path.join(job, 'state.json'), typeof flags === 'string' ? flags : JSON.stringify({ sessionId: S1, resumeSessionId: S1, respawnFlags: flags }));
+}
+
+function heredado(t, { firma = HEREDABLE, cwdDelClick = true, registro = {}, cuadroDeS1 = null, fichaS1 = ['-n', 'Prueba', '--model', 'sonnet'], enS2 = [], copiaEnS2 = true } = {}) {
   const casa = casaNueva(t);
   const c1 = cuadroDeS1 || cuadroDeLaFirma(S1, { firma });
   const carpetaDelClick = path.join(casa, 'trabajo-viejo');
   fs.mkdirSync(carpetaDelClick, { recursive: true });
   const resp = { ...respuesta('toolu_s1', { pregunta: c1.pregunta, opciones: c1.opciones, ts: hace(5) }), ...(cwdDelClick ? { cwd: carpetaDelClick } : {}) };
   transcripcion(casa, S1, [cuadro('toolu_s1', c1.pregunta, hace(6)), resp]);
+  // la conversación de S2 empieza como una copia de la de S1, y sigue con lo que pasó en S2
+  transcripcion(casa, S2, [...(copiaEnS2 ? [cuadro('toolu_s1', c1.pregunta, hace(6)), resp] : [agente('otra cosa', hace(3))]), ...enS2]);
   oa.anotar(casa, { tipo: 'click', sesion: S1, ts: hace(5), tool_use_id: 'toolu_s1', pregunta: c1.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: 100 }, ...registro });
+  if (fichaS1) fichaDeS1(casa, fichaS1);
   sesionDeFondo(casa, S2, 200);
-  retomada(casa, S1, S2);
+  // la retomada es de después del click (hace 5) y de antes de lo que pasa en S2 (desde hace 4)
+  retomada(casa, S1, S2, hace(4.5));
   const arbol = [{ pid: 200, ppid: 1, inicio: LANZADA, comando: RESERVA }];
   const busca = (o = {}) => oa.buscar({ casa, sesion: S2, cuadro: o.cuadro || cuadroDeLaFirma(S2, { firma }), ahora: AHORA, cwd: path.join(casa, 'trabajo-nuevo'),
     herramienta: { pid: 200 }, arbol, vivaLaSesion: PARADA, enLaLista: false, ...o });
@@ -2385,6 +2396,7 @@ test('T13 Click_SesionRetomada_LoUsaUnaVez @story-10.34 @ac-10', (t) => {
   // en cadena, S1 → S2 → S3, la última de la cadena lo usa
   const cadena = heredado(t);
   sesionDeFondo(cadena.casa, S3, 300);
+  fs.copyFileSync(path.join(cadena.casa, '.claude', 'projects', '-r-proyecto', `${S2}.jsonl`), path.join(cadena.casa, '.claude', 'projects', '-r-proyecto', `${S3}.jsonl`));
   retomada(cadena.casa, S2, S3, hace(2));
   const rc = cadena.busca({ sesion: S3, cuadro: cuadroDeLaFirma(S3), herramienta: { pid: 300 }, arbol: [{ pid: 300, ppid: 1, inicio: LANZADA, comando: RESERVA }] });
   assert.ok(rc.ok, rc.motivo);
@@ -2466,6 +2478,179 @@ test('T28 ClickConDatosDelProcesoAMano_NoSeHereda @story-10.34 @ac-10', (t) => {
   const otra = heredado(t);
   sesionDeFondo(otra.casa, S2, 200, { sessionId: S4 });
   assert.match(otra.busca().motivo, /no es de la sesión/);
+});
+
+test('ClickHeredado_LoQueLoNiega_FichaDeS1NoPosteriorProcesoYRegistro @story-10.34 @ac-10', (t) => {
+  // las opciones de S1 cuentan: un gancho ajeno en su ficha de fondo niega, aunque la ficha de S2 esté limpia
+  const ajenoS1 = heredado(t);
+  const archivo = path.join(ajenoS1.casa, 'ajustes de S1.json');
+  ganchoAjeno(archivo);
+  fichaDeS1(ajenoS1.casa, ['-n', 'Prueba', '--settings', archivo]);
+  assert.match(ajenoS1.busca().motivo, /un gancho que no es del arnés/);
+  // sin la ficha de S1, o ilegible, no se saben sus opciones: no hereda y pide el cuadro
+  assert.match(heredado(t, { fichaS1: null }).busca().motivo, /ficha de fondo de la sesión 11111111/);
+  const rota = heredado(t, { fichaS1: '{ a medias' }).busca();
+  assert.match(rota.motivo, /ficha de fondo/);
+  assert.ok(!rota.ok && !rota.noLeida, 'pide el cuadro');
+
+  // el dueño contestó en S2 el mismo cuadro después del click de S1 (un «No» no se anota): el click viejo ya no vale
+  const c2 = cuadroDeLaFirma(S2);
+  const dijoNo = heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] });
+  assert.match(dijoNo.busca().motivo, /vio este cuadro otra vez en la sesión 22222222/);
+  // un cuadro de otra firma contestado en S2 no cuenta
+  const otra = cuadroDeLaFirma(S2, { firma: 'review-skip' });
+  assert.ok(heredado(t, { enS2: [cuadro('toolu_s2', otra.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: otra.pregunta, opciones: otra.opciones, opcion: 'No', ts: hace(4) })] }).busca().ok);
+  // cerrado sin elegir: el renglón no trae respuesta, pero el cuadro volvió a aparecer en S2
+  const cerrado = { type: 'user', timestamp: hace(4), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_s2', is_error: true, content: 'rechazado' }] }, toolUseResult: 'User rejected tool use' };
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), cerrado] }).busca().motivo, /vio este cuadro otra vez/);
+  // con texto después del sello, el «No» cuenta igual
+  const conCola = `${c2.pregunta} ¿Seguimos?`;
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', conCola, hace(4)), respuesta('toolu_s2', { pregunta: conCola, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
+  // un renglón de retomada falso: la conversación de S2 no trae el click de S1, así que no es su retomada
+  assert.match(heredado(t, { copiaEnS2: false }).busca().motivo, /no trae el click de la sesión 11111111/);
+  // un número del registro que no es un id de sesión no se usa como nombre de archivo: niega con su motivo
+  const conBasura = heredado(t);
+  retomada(conBasura.casa, '../../fuera', S2, hace(3));
+  const rb = conBasura.busca();
+  assert.ok(!rb.ok, 'no hereda');
+  assert.match(rb.motivo, /no es un id de sesión/);
+  // con espacios de más dentro del sello, cuenta igual
+  const espaciado = c2.pregunta.replace(' · código ', ' ·  código ');
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', espaciado, hace(4)), respuesta('toolu_s2', { pregunta: espaciado, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca().motivo, /vio este cuadro otra vez/);
+  // un renglón con el sello y hora vieja después del «No» no corta la búsqueda
+  const viejo = { ...respuesta('toolu_viejo', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(9) }) };
+  assert.match(heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) }), viejo] }).busca().motivo, /vio este cuadro otra vez/);
+  // la copia del cuadro del click en S2, aunque traiga el número de S2, no cuenta: es el mismo cuadro
+  assert.ok(heredado(t, { enS2: [cuadro('toolu_s1', c2.pregunta, hace(4)), respuesta('toolu_s1', { pregunta: c2.pregunta, opciones: c2.opciones, ts: hace(4) })] }).busca().ok);
+  // el «No» en una segunda conversación de S2, en otra carpeta de proyecto
+  const dos = heredado(t);
+  const otraCarpeta = path.join(dos.casa, '.claude', 'projects', '-r-otro');
+  fs.mkdirSync(otraCarpeta, { recursive: true });
+  fs.writeFileSync(path.join(otraCarpeta, `${S2}.jsonl`), [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.match(dos.busca().motivo, /vio este cuadro otra vez en la sesión 22222222/);
+  // el mismo cuadro otra vez en S1 después del «Sí»
+  const enS1 = heredado(t);
+  fs.appendFileSync(path.join(enS1.casa, '.claude', 'projects', '-r-proyecto', `${S1}.jsonl`), JSON.stringify(cuadro('toolu_s1b', enS1.c1.pregunta, hace(4.8))) + '\n');
+  assert.match(enS1.busca().motivo, /vio este cuadro otra vez en la sesión 11111111/);
+  // dos fichas de fondo de S1: la limpia no tapa la que trae un gancho ajeno
+  const dosFichas = heredado(t);
+  const archivoAjeno = path.join(dosFichas.casa, 'ajeno.json');
+  ganchoAjeno(archivoAjeno);
+  const segunda = path.join(dosFichas.casa, '.claude', 'jobs', 'zzzzzzzz');
+  fs.mkdirSync(segunda, { recursive: true });
+  fs.writeFileSync(path.join(segunda, 'state.json'), JSON.stringify({ sessionId: S1, respawnFlags: ['--settings', archivoAjeno] }));
+  assert.match(dosFichas.busca().motivo, /un gancho que no es del arnés/);
+
+  // el proceso que anotó el click sigue vivo con el mismo número, aunque el árbol no diga su hora de inicio
+  const conInicio = heredado(t, { registro: { herramienta: { pid: 100, inicio: 'Fri Dec 19 10:00:00 2026' } } });
+  assert.match(conInicio.busca({ arbol: [...conInicio.arbol, { pid: 100, ppid: 1, inicio: null, comando: 'claude' }] }).motivo, /el proceso que anotó el click sigue vivo/);
+
+  // un renglón roto en el registro de retomadas puede esconder otra retomada de S1: no hereda
+  const roto = heredado(t);
+  fs.appendFileSync(path.join(estadoDe(roto.casa), 'coordination', 'resumed.jsonl'), `{"ts":"${hace(2)}","de":"${S1}","a":"${S4}"\n`);
+  const rr = roto.busca();
+  assert.ok(!rr.ok, 'no hereda');
+  assert.match(rr.motivo, /registro de retomadas/);
+});
+
+test('ClickHeredado_LoQueEncontroFable_SelloRetocadoYNegativasConSuMotivo @story-10.34 @ac-10', (t) => {
+  // el cuadro que el dueño volvió a ver con el sello retocado (mayúscula, sin tilde, un carácter invisible, también
+  // dentro del código) es el mismo cuadro: su «No» gana sobre el «Sí» de S1
+  const c2 = cuadroDeLaFirma(S2);
+  const sello = `firma ${HEREDABLE} · sesión ${S2} · código ab12cd34`;
+  assert.ok(c2.pregunta.includes(sello), 'la forma del sello que retoca la prueba');
+  const retocados = [
+    c2.pregunta.replace(sello, sello.replace('firma', 'Firma')),
+    c2.pregunta.replace(sello, sello.replace('código', 'codigo')),
+    c2.pregunta.replace(sello, sello.replace('sesión', 'ses​ión')),
+    c2.pregunta.replace(sello, sello.replace('ab12', 'ab​12')),
+  ];
+  for (const p of retocados) {
+    const r = heredado(t, { enS2: [cuadro('toolu_s2', p, hace(4)), respuesta('toolu_s2', { pregunta: p, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] }).busca();
+    assert.ok(!r.ok, JSON.stringify(p.slice(-90)));
+    assert.match(r.motivo, /vio este cuadro otra vez en la sesión 22222222/);
+  }
+
+  // el click es de después de la retomada: no lo dio la S1 que S2 retomó
+  assert.match(heredado(t, { registro: { ts: hace(2) } }).busca().motivo, /el click es de después de la retomada/);
+  // el registro no dice qué proceso anotó el click, o lo dice en otra forma
+  assert.match(heredado(t, { registro: { herramienta: {} } }).busca().motivo, /no dice qué proceso anotó el click/);
+  assert.match(heredado(t, { registro: { herramienta: { pid: '100' } } }).busca().motivo, /no dice qué proceso anotó el click/);
+  // una cadena que vuelve sobre sí misma no da una sesión vigente
+  const ciclo = heredado(t);
+  retomada(ciclo.casa, S2, S1, hace(2));
+  assert.match(ciclo.busca().motivo, /vuelve sobre/);
+
+  // en cadena S1 → S2 → S3, el dueño contestó «No» al cuadro en S2, la del medio: S3 no hereda
+  const medio = heredado(t, { enS2: [cuadro('toolu_s2', c2.pregunta, hace(4)), respuesta('toolu_s2', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })] });
+  sesionDeFondo(medio.casa, S3, 300);
+  fs.copyFileSync(path.join(medio.casa, '.claude', 'projects', '-r-proyecto', `${S2}.jsonl`), path.join(medio.casa, '.claude', 'projects', '-r-proyecto', `${S3}.jsonl`));
+  retomada(medio.casa, S2, S3, hace(2));
+  const rm = medio.busca({ sesion: S3, cuadro: cuadroDeLaFirma(S3), herramienta: { pid: 300 }, arbol: [{ pid: 300, ppid: 1, inicio: LANZADA, comando: RESERVA }] });
+  assert.ok(!rm.ok, 'el «No» en la sesión del medio gana');
+  assert.match(rm.motivo, /vio este cuadro otra vez en la sesión 22222222/);
+
+  // un «aprobado» escrito que sí vale en S1 tampoco se hereda: sólo un click. El caso difícil: el renglón trae además el
+  // número del cuadro (así lo encuentran las otras comprobaciones) y la persona lo tipeó después de que el agente
+  // mostró la pregunta entera; lo único que lo niega es que no es un click
+  const escrito = heredado(t, { registro: { tipo: 'mensaje', texto: 'aprobado', ts: hace(5) } });
+  transcripcion(escrito.casa, S1, [cuadro('toolu_s1', escrito.c1.pregunta, hace(8)),
+    { ...respuesta('toolu_s1', { pregunta: escrito.c1.pregunta, opciones: escrito.c1.opciones, opcion: 'No', ts: hace(8) }), cwd: escrito.carpetaDelClick },
+    agente(escrito.c1.pregunta, hace(6)), tipeado('aprobado', hace(5))]);
+  const re = escrito.busca();
+  assert.ok(!re.ok && !re.heredadaDe, 'un «aprobado» no es un click: no hay nada que heredar');
+  assert.match(re.motivo, /no hay un click en el cuadro/);
+});
+
+test('ClickHeredado_LoQueEncontroElPase_DosCarpetasYPestañaDeLaCoordinadora @story-10.34 @ac-10', (t) => {
+  // S1 en dos carpetas de proyecto: el resultado no depende del orden en que se listan
+  for (const otra of ['-0-otro', '-z-otro']) {
+    const h = heredado(t);
+    const dir = path.join(h.casa, '.claude', 'projects', otra);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${S1}.jsonl`), JSON.stringify(agente('antes', hace(9))) + '\n');
+    const r = h.busca();
+    assert.ok(r.ok, `${otra}: ${r.motivo}`);
+    assert.strictEqual(r.heredadaDe, S1);
+  }
+  // un «No» del dueño en la pestaña de la coordinadora, después del click, gana: no hereda
+  const S5 = '55555555-aaaa-4bbb-8ccc-000000000005';
+  const c2 = cuadroDeLaFirma(S2);
+  const enLaCoord = heredado(t);
+  transcripcion(enLaCoord.casa, S5, [cuadro('toolu_coord', c2.pregunta, hace(4)), respuesta('toolu_coord', { pregunta: c2.pregunta, opciones: c2.opciones, opcion: 'No', ts: hace(4) })]);
+  assert.match(enLaCoord.busca({ coordinadora: S5, enLaLista: true }).motivo, /vio este cuadro otra vez en la sesión 55555555/);
+  // el cuadro de S1 mostrado en la pestaña de la coordinadora después del click, también
+  const deS1 = heredado(t);
+  transcripcion(deS1.casa, S5, [cuadro('toolu_coord', deS1.c1.pregunta, hace(4))]);
+  assert.match(deS1.busca({ coordinadora: S5 }).motivo, /vio este cuadro otra vez en la sesión 55555555/);
+  // una coordinadora que no es un id de sesión no se puede leer: niega, no la saltea
+  const rara = heredado(t);
+  assert.match(String(rara.busca({ coordinadora: '../fuera' }).motivo), /la coordinadora .* no es un id de sesión/);
+  // con la coordinadora sin ese cuadro, hereda igual
+  const limpia = heredado(t);
+  transcripcion(limpia.casa, S5, [agente('otra cosa', hace(3))]);
+  assert.ok(limpia.busca({ coordinadora: S5 }).ok);
+});
+
+test('ClickHeredado_DosUsosALaVez_SoloUnoLoGasta @story-10.34 @ac-10', async (t) => {
+  // dos procesos gastan el mismo click heredado al mismo tiempo: la marca de usado es atómica y sólo uno gana
+  const h = heredado(t);
+  const r = h.busca();
+  assert.ok(r.ok, r.motivo);
+  const archivo = path.join(h.casa, 'aprobacion.json');
+  fs.writeFileSync(archivo, JSON.stringify(r.aprobacion));
+  const guion = `const oa=require(${JSON.stringify(require.resolve('../lib/owner-approvals.js'))});const a=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(JSON.stringify(oa.consumir(process.argv[2],a,{firma:'adhoc-lane',sesion:process.argv[3]})))`;
+  const uno = () => new Promise((listo) => {
+    const p = require('child_process').spawn(process.execPath, ['-e', guion, archivo, h.casa, S2], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('close', () => listo(JSON.parse(out || '{}')));
+  });
+  const [a, b] = await Promise.all([uno(), uno()]);
+  assert.strictEqual([a, b].filter((x) => x.ok).length, 1, JSON.stringify([a, b]));
+  assert.match([a, b].find((x) => !x.ok).motivo, /ya la usó otra firma/);
+  // y después ya no se hereda: pide el cuadro
+  assert.ok(!h.busca().ok);
 });
 
 test('FirmasHeredables_SonDelCatalogo_SinProduccionNiControles @story-10.34 @ac-10', () => {

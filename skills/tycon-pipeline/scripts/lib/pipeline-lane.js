@@ -11,6 +11,7 @@ const { computeAdvisorSet, salidaGrande } = require('./pipeline-advisor-set.js')
 const { computeDeepReviewGate } = require('./pipeline-deep-review.js');
 const { conModelosDeLaCorrida } = require('./pipeline-models.js');
 const { deepReviewAlwaysPaths, runSizeLib } = require('./pipeline-risk.js');
+const { insideOf } = require('./path-resolver.js');
 
 /**
  * Las corridas de pruebas anotadas del camino corto (`marker.js adhoc test`), una por repo, para el revisor de pruebas:
@@ -23,7 +24,9 @@ function pruebasDelCarril(a, base, repos, medida) {
   const { archivos } = base.cuentaDelCarril(a, { medida });
   const varios = base.reposDelCarril(a).length > 1;
   return repos.map((repo) => {
-    const conCodigo = archivos.some((f) => f.startsWith(repo + path.sep));
+    // un archivo adentro del repo (el repo mismo no es un archivo de código)
+    const delRepo = insideOf(repo, { strict: true });
+    const conCodigo = archivos.some((f) => delRepo(f));
     const clave = Object.keys((a && a.pruebasPorRepo) || {}).find((k) => base.mismoRepo(k, repo));
     const p = varios ? (clave ? a.pruebasPorRepo[clave] : null) : a && a.pruebas;
     if (!p) return { repo, conCodigo, corrida: null };

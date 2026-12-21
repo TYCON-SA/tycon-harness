@@ -38,6 +38,7 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 const fs = require('fs');
 const path = require('path');
 
+const { nativeRecord } = require('./path-resolver.js');
 const RAIZ = path.resolve(__dirname, '..', '..', '..', '..');
 const SIN_ARREGLO_ESPERANDO = new Set(['sin_plataforma', 'sin_credencial', 'no_soportado', 'rechazado', 'no_encontrado']);
 const MALOS = /^(failed|failure|canceled|cancelled|timed_out|action_required|startup_failure|partiallysucceeded)$/i;
@@ -176,7 +177,9 @@ function cerrarArreglo(session, { pedido = null, stateDir = null, correr = requi
         .find((c) => c.carril && c.carril.ciRojo && Number(c.carril.ciRojo.pedido) === Number(pedido)) || null;
     } catch (_) { el = null; }
     if (!el) return false;
-    if (el.carril.cwd) args.push('--repo', String(el.carril.cwd));
+    // la carpeta guardada puede venir con la forma de otra consola: se pasa a la de esta máquina
+    const cwd = nativeRecord(el.carril).cwd;
+    if (cwd) args.push('--repo', String(cwd));
   }
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: session, TYCON_SESSION_ID: session };
   const r = correr(process.execPath, args, { env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
