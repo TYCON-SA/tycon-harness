@@ -451,3 +451,16 @@ test('T-1700 Corredores_EsperanALaSuiteAntesDeMedir @story-10.33 @ac-2', () => {
     assert.ok(espera > 0 && espera < juicio, `${quien}: espera a los procesos de la suite antes de juzgar lo que queda`);
   }
 });
+
+// 🔴 mutación: leer el tope con un require de wait-times.js que tira si falta → una copia de lab-home.js en un árbol de
+//    juguete (portable-suites-red.test.js) tumba al corredor en cada suite (rojo de la CI del #3120).
+test('T-1700 TopeDeEspera_SinWaitTimesAlLado_DiezSegundos @story-10.33 @ac-2', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aislamiento-'));
+  try {
+    fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'), path.join(raiz, 'lab-home.js')); // sin wait-times.js al lado
+    const r = spawnSync(process.execPath, ['-e', `const L = require(${JSON.stringify(path.join(raiz, 'lab-home.js'))});
+      console.log(L.topeDeEspera({ TYCON_WAIT_TIMES: 'suites.background_wait_ms=700' }));`], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.trim(), '10000');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});

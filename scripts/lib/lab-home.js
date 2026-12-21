@@ -336,9 +336,17 @@ async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = pro
   return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
 }
 
-/** El tope de la espera, en ms: la clave `suites.background_wait_ms` de TYCON_WAIT_TIMES (wait-times.js), o 10 s. */
+/**
+ * El tope de la espera, en ms: la clave `suites.background_wait_ms` de TYCON_WAIT_TIMES (wait-times.js), o 10 s. Sin
+ * wait-times.js al lado (una copia de esta pieza en un árbol de juguete), también 10 s: la espera no tumba al corredor.
+ */
 function topeDeEspera(env = process.env) {
-  return require('./wait-times.js').waitTime('suites.background_wait_ms', 10000, { env });
+  let WT;
+  try { WT = require('./wait-times.js'); } catch (e) {
+    if (e && e.code === 'MODULE_NOT_FOUND') return 10000;
+    throw e;
+  }
+  return WT.waitTime('suites.background_wait_ms', 10000, { env });
 }
 
 /** Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. */
