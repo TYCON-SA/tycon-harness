@@ -78,6 +78,7 @@ const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipelin
 const { stepName, isDone, byId, schemeOf, pendingSteps, STEPS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
 const { tiempos } = require(path.join(ROOT, 'scripts', 'metrics', 'step-times.js'));
 const { parsePipelinesBlock } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-checks.js'));
+const ENTERED = require(path.join(ROOT, 'scripts', 'lib', 'entered-sessions.js'));
 
 const TITLE_MAX = 50;
 const STALE_MS = 24 * 3600 * 1000;
@@ -592,6 +593,8 @@ const PER_QUERY_MS = 15000;
 const ALL_QUERIES_MS = 20000;
 const GIT_MS = 2000;
 const GIT_BUDGET_MS = 3000;
+// el tope de todo «A medio camino» junto: lo que una lectura gasta en git mirando las sesiones cerradas (T-1905)
+const HALFWAY_BUDGET_MS = 6000;
 const STATUS_KEEP_MS = 60 * 1000;
 
 /**
@@ -1335,12 +1338,30 @@ function buildWip(opts = {}) {
     return p;
   };
   // ¿Ya entró a la rama principal lo que dejó esta sesión cerrada? Los archivos de su carril, o los últimos que tocó. Cada una
-  // tiene su propio tope: con la máquina cargada, las primeras no le gastan el tiempo a las demás
+  // tiene su propio tope, para que las primeras no le gasten el tiempo a las demás, y todas juntas uno total
+  // (`halfwayBudgetMs`): con decenas de sesiones cerradas y la máquina cargada, la lectura no crece con ellas (T-1905).
+  // Lo que pasa del total sale como «no se pudo saber». Lo que ya se vio entrar se recuerda entre lecturas
+  // (scripts/lib/entered-sessions.js) y no se vuelve a preguntar a git. `leftovers: false` (quien sólo lee «Tu firma»,
+  // `office.js --owner-waits`) no mira nada de esto: lo que quedó de una sesión cerrada va a «A medio camino», nunca a
+  // «Tu firma». El total vive en el contexto de git, que wipNow comparte entre sus dos armados: no se gasta dos veces.
+  let enteredMemo = null;
   const leftInMain = (sid, named, fallback) => {
-    const leftCtx = { until: Date.now() + nn(opts.repoBudgetMs, GIT_BUDGET_MS), cache: gitCtx.cache, memory: gitCtx.memory, halfway: true };
-    const paths = [...(Array.isArray(named) ? named : []), ...lastTouched(sdir, sid, home, nowMs, unreadable, Infinity)];
+    if (opts.leftovers === false) return {};
+    if (gitCtx.halfwayUntil == null) gitCtx.halfwayUntil = Date.now() + nn(opts.halfwayBudgetMs, HALFWAY_BUDGET_MS);
+    const leftCtx = { until: Math.min(Date.now() + nn(opts.repoBudgetMs, GIT_BUDGET_MS), gitCtx.halfwayUntil), cache: gitCtx.cache, memory: gitCtx.memory, halfway: true };
+    const touched = lastTouched(sdir, sid, home, nowMs, unreadable, Infinity);
+    const paths = [...(Array.isArray(named) ? named : []), ...touched];
     const named2 = paths.length ? paths : [fallback];
-    if (enteredMain(named2, leftCtx)) return { entered: true };
+    // la huella de lo mirado: sólo de una sesión cerrada (una viva puede seguir trabajando) y con algo que mirar
+    const firma = !liveName(sid) && named2.some((p) => typeof p === 'string') ? ENTERED.signature(named2, touched.newest) : null;
+    if (firma) {
+      if (enteredMemo === null) enteredMemo = ENTERED.read(sdir);
+      if (ENTERED.seen(enteredMemo, sid, firma)) return { entered: true };
+    }
+    if (enteredMain(named2, leftCtx)) {
+      if (firma) ENTERED.remember(sdir, sid, firma, Date.now(), enteredMemo);
+      return { entered: true };
+    }
     // otra sesión viva sigue en esa misma carpeta: no quedó a medio camino, lo tiene ella
     const live = new Set([...sessions.values()].filter((s) => s.alive && s.cwd).map((s) => s.cwd));
     const { roots, unreadable: noRoots } = rootsOf(named2, leftCtx);
@@ -1497,10 +1518,24 @@ function buildWip(opts = {}) {
   if (stale) unreadable.push(`${stale} marcador(es) sin tocar hace más de 24 h: no cuentan (marker.js list-all los descarta)`);
   if (staleWaiting) unreadable.push(`${staleWaiting} story(s) con el pipeline cerrado hace más de 24 h y la sesión viva: no consulté sus pedidos`);
 
-  for (const file of jsonFiles(path.join(sdir, 'adhoc'), unreadable)) {
-    const sid = path.basename(file, '.json');
-    let a;
-    try { a = readObject(file); } catch (e) { unreadable.push(`${file}: ${e.message}`); continue; }
+  // los carriles de la máquina, del almacén del camino corto: una sesión que lleva dos (uno por copia) sale con el más
+  // reciente, como en la oficina; cada uno es de la sesión que lo lleva
+  const lanes = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).todosLosCarriles(sdir);
+  if (lanes.problema) unreadable.push(lanes.problema);
+  // las carpetas que no se listan ya las dice `problema`; acá, los carriles rotos
+  for (const f of lanes.ilegibles) {
+    if (!f.endsWith('.json')) continue;
+    let why = 'no se pudo leer';
+    try { readObject(f); } catch (e) { why = e.message; }
+    unreadable.push(`${f}: ${why}`);
+  }
+  const laneAt = (c) => Date.parse(c.carril.lastTouch || c.carril.declaredAt || '') || 0;
+  const shownLanes = new Map();
+  for (const c of lanes.carriles) {
+    const before = shownLanes.get(c.sesion);
+    if (!before || laneAt(c) > laneAt(before)) shownLanes.set(c.sesion, c);
+  }
+  for (const { sesion: sid, archivo: file, carril: a } of shownLanes.values()) {
     busy.add(sid);
     const work = cut(String(a.reason || '(sin motivo)'), TITLE_MAX);
     // con una story en curso, el arreglo rápido es lo que hace mientras tanto: no abre otra fila

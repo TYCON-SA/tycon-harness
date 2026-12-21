@@ -34,8 +34,12 @@ OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: 
 const COORD_SCRIPT = path.join(CON_CLAVE, 'scripts', 'tools', 'coordination.js');
 
 /** Una máquina de juguete: la carpeta de la persona, el estado y el perfil con el rol de coordinadora. */
+// las carpetas de juguete se borran al terminar el archivo: no quedan en la carpeta temporal
+const TOYS = [];
+test.after(() => { for (const r of TOYS) fs.rmSync(r, { recursive: true, force: true }); });
 function toy({ designated = COORD, confirmed = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'perm-notice-'));
+  TOYS.push(root);
   const home = path.join(root, 'home');
   fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
   const state = stateDir(home);
@@ -361,15 +365,21 @@ function runOwnerWait(t, sid, max, envExtra = {}) {
 
 test('T14 OwnerWait_CoordinadoraMuertaOOtra_SaleConElMotivo @story-8.202 @ac-9', async () => {
   // su sesión muere: termina sin novedades, pero con el motivo (owner-wait lo imprime: nunca termina mudo)
+  // (dos lecturas que lo dicen, separadas por 30 s: una sola no alcanza, T-1745)
   const t = toy();
   claudeFile(t, COORD, 'Coordinadora', { dead: true });
-  assert.deepStrictEqual(vuelta(t), { lines: [], stop: true, why: 'esta sesión ya no es la coordinadora confirmada (no hay ninguna confirmada viva): dejo de esperar' });
+  const reads = {};
+  const muerta = 'esta sesión ya no es la coordinadora confirmada (no hay ninguna confirmada viva): dejo de esperar';
+  assert.deepStrictEqual(vuelta(t, { reads, now: NOW }), { lines: [], unsure: true, why: muerta });
+  assert.deepStrictEqual(vuelta(t, { reads, now: NOW + 30000 }), { lines: [], stop: true, why: muerta });
   // se designa otra: lo mismo, nombrando a la nueva
   const t2 = toy({ designated: 'otra-coord' });
   claudeFile(t2, 'otra-coord', 'Nueva', { status: 'busy' });
   claudeFile(t2, OTRA, 'hora-mensajes', { status: 'waiting' });
   frenada(t2, OTRA);
-  assert.deepStrictEqual(vuelta(t2), { lines: [], stop: true, why: 'esta sesión ya no es la coordinadora confirmada (ahora es otra-coord): dejo de esperar' });
+  const reads2 = {};
+  vuelta(t2, { reads: reads2, now: NOW });
+  assert.deepStrictEqual(vuelta(t2, { reads: reads2, now: NOW + 30000 }), { lines: [], stop: true, why: 'esta sesión ya no es la coordinadora confirmada (ahora es otra-coord): dejo de esperar' });
   // sin coordinadora confirmada, o desde otra sesión: sale 0 enseguida con la línea
   const t3 = toy({ confirmed: false });
   const r3 = await runOwnerWait(t3, COORD, 8000);
@@ -379,6 +389,69 @@ test('T14 OwnerWait_CoordinadoraMuertaOOtra_SaleConElMotivo @story-8.202 @ac-9',
   const r4 = await runOwnerWait(t4, OTRA, 8000);
   assert.strictEqual(r4.code, 0);
   assert.match(r4.out, /no hay coordinadora confirmada en esta máquina: no espero nada/);
+});
+
+// 🔴 Falla con: owner-wait que deja de esperar por una sola lectura que no se pudo hacer. El archivo de la sesión de la
+// coordinadora leído a medias (una carga alta, una sesión que se compacta) se tomaba como «no hay ninguna confirmada
+// viva», y las firmas y los permisos dejaban de avisarse aunque nadie la había retirado (T-1745).
+test('T14b OwnerWait_LecturaFallida_NoEsRetiro_SigueEsperando @story-10.34', () => {
+  const t = toy();
+  const archivo = path.join(t.home, '.claude', 'sessions', `${COORD}.json`);
+  claudeFile(t, COORD, 'Coordinadora');
+  assert.deepStrictEqual(C.coordinatorReading(t.home), { sid: COORD });
+  // a medias: no se sabe, y no es «no hay ninguna»
+  const entero = fs.readFileSync(archivo, 'utf8');
+  fs.writeFileSync(archivo, entero.slice(0, 20));
+  const r = C.coordinatorReading(t.home);
+  assert.strictEqual(r.sid, null);
+  assert.match(r.unknown, /no pude leer las sesiones de Claude Code/);
+  const reads = {};
+  for (const seg of [0, 30, 60, 300]) {
+    const v = vuelta(t, { reads, now: NOW + seg * 1000 });
+    assert.strictEqual(v.stop, undefined, `a los ${seg} s sigue esperando`);
+    assert.strictEqual(v.unsure, true);
+  }
+  // vuelve a leerse entera: sigue siendo la coordinadora, y la seguidilla de dudas se borra
+  fs.writeFileSync(archivo, entero);
+  assert.strictEqual(vuelta(t, { reads, now: NOW + 310000 }).unsure, undefined);
+  assert.deepStrictEqual(reads, {});
+  // una lectura que dice que no, después otra que no se pudo hacer y otra que dice que no: no son dos seguidas
+  claudeFile(t, COORD, 'Coordinadora', { dead: true });
+  assert.strictEqual(vuelta(t, { reads, now: NOW + 400000 }).unsure, true);
+  fs.writeFileSync(archivo, entero.slice(0, 20));
+  assert.strictEqual(vuelta(t, { reads, now: NOW + 420000 }).unsure, true);
+  claudeFile(t, COORD, 'Coordinadora', { dead: true });
+  assert.strictEqual(vuelta(t, { reads, now: NOW + 440000 }).unsure, true, 'la seguidilla volvió a empezar');
+  assert.strictEqual(vuelta(t, { reads, now: NOW + 470000 }).stop, true);
+  // sin poder leerla durante 10 minutos seguidos, deja de esperar y dice por qué
+  fs.writeFileSync(archivo, entero.slice(0, 20));
+  const reads2 = {};
+  vuelta(t, { reads: reads2, now: NOW });
+  const fin = vuelta(t, { reads: reads2, now: NOW + 10 * 60000 });
+  assert.strictEqual(fin.stop, true);
+  assert.match(fin.why, /no pude saber si esta sesión sigue siendo la coordinadora en 10 minutos/);
+  // lecturas que se alternan entre «no» y «no se pudo», cada 20 s: ningún plazo de los dos vencía y no terminaba nunca;
+  // el reloj desde la última que dijo que sí la termina a los 10 minutos
+  const reads3 = {};
+  let ultima = null;
+  for (let seg = 0; seg <= 600; seg += 20) {
+    if ((seg / 20) % 2) fs.writeFileSync(archivo, entero.slice(0, 20));
+    else claudeFile(t, COORD, 'Coordinadora', { dead: true });
+    ultima = vuelta(t, { reads: reads3, now: NOW + seg * 1000 });
+    if (ultima.stop) break;
+  }
+  assert.strictEqual(ultima.stop, true, 'termina aunque las lecturas se alternen');
+});
+
+// 🔴 Falla con: un archivo ajeno de la carpeta de sesiones, leído entero pero sin sesión, que demoraba el retiro 10
+// minutos: no puede ser el de la coordinadora a medio escribir (T-1745, revisión de Fable).
+test('T14c OwnerWait_ArchivoAjenoSinSesion_NoEsDuda @story-10.34', () => {
+  const t = toy();
+  claudeFile(t, COORD, 'Coordinadora', { dead: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'sessions', 'otro.json'), JSON.stringify({ pid: process.pid }));
+  assert.deepStrictEqual(C.coordinatorReading(t.home), { sid: null });
+  fs.unlinkSync(path.join(t.home, '.claude', 'sessions', `${COORD}.json`));
+  assert.deepStrictEqual(C.coordinatorReading(t.home), { sid: null }, 'sin su archivo y con uno ajeno sin sesión: no hay');
 });
 
 test('T15 OwnerWait_Segundo_SaleCeroYLoDice @story-8.202 @ac-9', async () => {

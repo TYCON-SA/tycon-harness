@@ -35,7 +35,7 @@ const { guionesDeShellQueCorre, pruebaRevisadaDe } = require('./bash-gate-shell-
 const SH_TEST = require('./bash-gate-shell-test.js');
 const { partesDelCd } = require('./bash-gate-cd-parts.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
-const { carpetasDelGit, raizDelRepo, unirCarpetas } = require('./bash-gate-git-batch.js');
+const { carpetasDelGit, gitSinRepoEn, raizDelRepo, repoDeOtroLadoEn, unirCarpetas } = require('./bash-gate-git-batch.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const EW = require('./bash-gate-editor-words.js');
@@ -525,17 +525,27 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (carpetaDeFirma(extractor) || dentroDeUnRepo(extractor)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`);
       continue;
     }
+    // git en una carpeta que no está en ningún repo no lee ni escribe nada ahí: no puede traer una constancia, si el
+    // comando corre en otra carpeta posible que sí es un repo (T-1752; la regla entera, en gitSinRepoEn)
+    let gitSinRepo = false;
     if (c === 'git') {
       // las opciones de git antes del subcomando, con su valor; `-C` cambia la carpeta de las rutas
       let i = 0;
+      let repoDeOtroLado = false;
+      const conC = [];
       while (i < args.length && args[i].startsWith('-')) {
+        if (/^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(args[i])) repoDeOtroLado = true;
         if (/^(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(args[i])) {
-          if (args[i] === '-C' && args[i + 1]) base = path.resolve(base, args[i + 1]);
+          if (args[i] === '-C' && args[i + 1]) { base = path.resolve(base, args[i + 1]); conC.push(args[i + 1]); }
           i += 2;
         } else i += 1;
       }
       c = `git ${args[i]}`;
       args = args.slice(i + 1);
+      // una carpeta que no existe (un `cd` relativo resuelto desde otra carpeta posible) tampoco: ahí no corre nada. Las
+      // otras carpetas posibles, con los mismos `-C`
+      const otras = carpetasDe(tramo).map((r) => conC.reduce((d, x) => path.resolve(d, x), r));
+      gitSinRepo = gitSinRepoEn(base, otras, cmd, repoDeOtroLado, tramo);
     }
     const sueltos = args.filter((w) => !w.startsWith('-') && !w.startsWith('<'));
     if (c === 'link') {
@@ -617,6 +627,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         if (hallados.some((rel) => esRuta(path.join(lugar, rel)))) { out.push(o); break; }
       }
     } else if (c === 'git update-index' || (c === 'git checkout' && !args.some((w) => /^(?:-b|-B|--orphan)$/.test(w)) && (args.indexOf('--') > 0 ? args.slice(0, args.indexOf('--')).some((w) => !w.startsWith('-')) : sueltos.length >= 2 || (sueltos.length === 1 && args.some((w) => /^--pathspec-from-file(?:=|$)/.test(w))))) || (c === 'git restore' && args.some((w) => /^(?:--source|-s)/.test(w)))) {
+      if (gitSinRepo) continue;
       out.push(...sueltos.flatMap((w) => w.split(',')).filter(es));
       // una carpeta repuesta desde otra rama (`git checkout otra -- .`) trae las constancias que esa rama tenga distintas:
       // se le pregunta a git cuáles cambiarían; si git no contesta, la carpeta que las puede contener no pasa
@@ -656,6 +667,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // escribe el resultado sobre su primer archivo (T-511): bash-gate-git-batch.js `archivosDeMergeFile`
       out.push(...require('./bash-gate-git-batch.js').archivosDeMergeFile(args).filter(es));
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
+      // `git config --global` corre igual fuera de un repo
+      if (gitSinRepo && c !== 'git config') continue;
       const desde = base;
       out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, bases, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
     } else if (c === 'git apply' || c === 'git am' || c === 'patch') {
@@ -882,6 +895,16 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   };
   // cada palabra y cada carpeta una vez: con muchos `cd` se repiten, y cada par es una consulta al disco (T-1130)
   const lugares = [...new Set(bases)];
+  // una ruta que nombra sólo un git (`git checkout otra -- .`, `git restore x`, `git rm x`) no se mira en una carpeta
+  // donde ese git no escribe nada: la que no está en ningún repo, si el comando puede correr en otra que sí lo es
+  // (T-1887, la misma regla que T-1752: gitSinRepoEn). Con un `-C`, o si la ruta la nombra también otra cosa, se mira
+  // en todas como siempre
+  const sinRepoParaGit = (raw, base) => {
+    const deGitSolo = destinosB.filter((d) => d.raw === raw);
+    if (!deGitSolo.length || deGitSolo.some((d) => !d.tramo || d.base)) return false;
+    if (crudos.filter((x) => x === raw).length !== deGitSolo.length) return false;
+    return deGitSolo.every((d) => gitSinRepoEn(base, lugares, cmd, repoDeOtroLadoEn(d.tramo), d.tramo));
+  };
   for (const raw of new Set(crudos)) for (const valor of valoresDe(raw)) {
     // una palabra que no nombra un archivo no es un destino: el `))` que cierra una cuenta queda vacío sin sus
     // paréntesis, y la `/` suelta de un guion (`'s/^a /b /'`) no es la raíz que el editor escribe; la raíz que se
@@ -894,6 +917,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
       else sedsDe.set(abs, [...(sedsDe.get(abs) || []), ...seds.filter((x) => x.archivo === raw)]);
     };
     for (const base of lugares) {
+      if (sinRepoParaGit(raw, base)) continue;
       // el comodín de un `sed` que nombra sus archivos cuenta sólo por lo que expande: recortado, puede dejar una
       // historia afuera
       const aviso = {};

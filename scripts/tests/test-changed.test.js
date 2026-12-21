@@ -910,6 +910,28 @@ test('T10h Reglas_ConSuCarpetaYSinMarcas @story-10.33 @ac-1 @ac-2 @ac-4', (t) =>
   fs.rmSync(d.tmpRoot, { recursive: true, force: true });
 });
 
+// 🔴 mutación: medir apenas termina la regla, sin esperar a sus procesos de fondo → la copia que el de fondo borra más
+//    tarde cuenta como resto: verde con la máquina libre, rojo con la máquina cargada (T-1893, como T-1700).
+test('T-1893 Reglas_EsperanAlDeFondo_AntesDeMedir @story-10.33 @ac-2', { skip: process.platform === 'win32' && 'en Windows no se ve el ambiente de los procesos: no se espera' }, (t) => {
+  const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
+  const regla = tc.REPO_RULES[0];
+  fs.mkdirSync(path.join(repo, path.dirname(regla)), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tests', 'suites.json'), JSON.stringify({ diarias: [], semanales: [] }));
+  // el de fondo borra la copia 1,5 s después: más que cualquier medida inmediata, es la máquina cargada, siempre
+  const deFondo = "setTimeout(() => { require('fs').rmSync(require('path').join(require('os').tmpdir(), 'copia.json'), { force: true }); }, 1500);";
+  // tmp-de-la-maquina: la regla de juguete escribe en SU os.tmpdir(), la carpeta que le da test-changed
+  fs.writeFileSync(path.join(repo, regla), [
+    "const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');",
+    "fs.writeFileSync(path.join(os.tmpdir(), 'copia.json'), '{}');",
+    `spawn(process.execPath, ['-e', ${JSON.stringify(deFondo)}], { detached: true, stdio: 'ignore' }).unref();`,
+  ].join('\n'));
+  const d = tc.realDeps(repo, process.env);
+  t.after(() => fs.rmSync(d.tmpRoot, { recursive: true, force: true }));
+  const r = d.runRules();
+  assert.strictEqual(r.code, 0, r.tail);
+  assert.match((r.notes || []).join('\n'), /esperé 1 proceso\(s\) de fondo de la suite/);
+});
+
 // 🔴 mutación: callar la carpeta de una regla que no se pudo borrar, o dejar sin motivo la regla que no se pudo lanzar.
 test('T10i Reglas_LoQueNoSePudo_SeDice @story-10.33 @ac-3', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no impide borrar acá' }, (t) => {
   const repo = fs.realpathSync(tmpDir(t, 'tc-reglas-'));
@@ -942,18 +964,28 @@ test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
 });
 
-test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231)', (t) => {
-  // con Node propio del arnés y otro en el PATH: se vuelve a lanzar con el del arnés
+test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231, T-1886)', (t) => {
+  // con el Node propio del arnés en la versión fija y otro en el PATH: se vuelve a lanzar con el del arnés
   const casa = tmpDir(t, 'tc-node-');
+  const PN = require(path.join(RAIZ, 'scripts', 'lib', 'pinned-node.js'));
+  const pin = PN.readPin(RAIZ).version;
+  const otra = pin === 'v24.0.0' ? 'v24.0.1' : 'v24.0.0';
   const bin = require(path.join(RAIZ, 'scripts', 'lib', 'node-floor.js')).harnessBin({ TYCON_HOME: casa });
   const env = { TYCON_HOME: casa };
   const igual = (p) => p;
-  assert.deepStrictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => true }), { relaunch: bin });
+  const fija = () => pin;
+  const elegido = tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', version: otra, realpath: igual, exists: (p) => p === bin, probe: fija });
+  assert.strictEqual(elegido.relaunch, bin);
+  assert.match(elegido.line, new RegExp(`Node fijo del arnés \\(${pin}\\)`));
+  // ya corre con la versión fija: sigue acá, sin decir nada
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', version: pin, realpath: igual, exists: () => true, probe: fija }), null);
   // ya corre con ese (por el enlace `current`): sigue acá
   const real = (p) => (p === bin ? '/v24/bin/node' : p);
-  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', realpath: real, exists: () => true }), null);
-  // sin Node propio (la CI): corre con el que arrancó
-  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => false }), null);
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', version: otra, realpath: real, exists: (p) => p === bin, probe: () => otra }).relaunch, null);
+  // sin Node propio (una máquina sin instalar): corre con el que arrancó, y lo dice
+  const sin = tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', version: otra, realpath: igual, exists: () => false });
+  assert.strictEqual(sin.relaunch, null);
+  assert.match(sin.line, /en esta máquina no está/);
   // la carpeta de este Node va primera en el PATH de los hijos, sin repetirse
   const d = path.dirname('/v24/bin/node');
   const out = tc.sameNodeFirst({ PATH: ['/opt/homebrew/bin', d, '/usr/bin'].join(path.delimiter), X: '1' }, '/v24/bin/node');

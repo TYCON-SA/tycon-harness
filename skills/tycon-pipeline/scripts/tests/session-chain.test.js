@@ -15,11 +15,13 @@
  *          el cruce de críticos cuenta todas las sesiones de la ejecución
  *   T-891  el check-count del camino corto adoptado cuenta los revisores que lanzó la sesión vieja desde el pedido; sin
  *          la cadena no cuentan, lo de antes del pedido tampoco, y un registro de la cadena ilegible falla cerrado
+ *   T-1779 después de `adopt-session`, la vuelta que sus revisores vieron entera en la sesión vieja sigue constando (su
+ *          sello y sus lanzamientos), y el alcance del arreglo compara contra la vuelta que selló la sesión vieja
  *
  * Mutaciones que las ponen en rojo: leer sólo el registro de la sesión actual (T1, T2); no filtrar por la hora de
  * arranque (T3); aceptar sólo el renglón de firma de la sesión actual (T5); anotar `process.cwd()` en el carril (T8); contar
  * en el camino corto sólo el registro de la sesión actual (T11); no partir los registros por la hora de la adopción
- * (T11e, T11f); leer sólo `adoptedFrom` (T11g).
+ * (T11e, T11f); leer sólo `adoptedFrom` (T11g); buscar los sellos de las vueltas sólo con la sesión actual (T17).
  *
  * Todo corre con una HOME de laboratorio y carpetas temporales; nada toca la casa real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/session-chain.test.js < /dev/null
@@ -548,4 +550,56 @@ test('T16 FotoAlLanzar_VueltaSelladaPorLaSesionVieja_LaEncuentra (T-933)', () =>
   const r = spawnSync(process.execPath, [MARKER, 'snapshot-iter', '1', '--at-launch'], { cwd: L.repo, encoding: 'utf8', env: ambiente(L.home, 's-933s-b'), input: '', timeout: 60000, windowsHide: true });
   assert.strictEqual(r.status, 0, salida(r));
   assert.match(r.stdout, /al-lanzar/);
+});
+
+// 🔴 Falla con: después de adopt-session, los sellos de las vueltas se buscaban sólo con la sesión nueva. La vuelta que
+// los revisores vieron entera en la sesión adoptada dejaba de constar, el corte volvía al cierre de la primera vuelta y
+// la corrida pedía repetir una vuelta ya limpia (T-1779). Lo mismo el alcance del arreglo entre dos vueltas.
+test('T17 AdoptSession_LosSellosDeLaSesionViejaSiguenValiendo (T-1779, @story-10.34)', () => {
+  const ft = require(path.join(SCRIPTS, 'lib', 'frozen-tree.js'));
+  const rs = require(path.join(SCRIPTS, 'lib', 'round-seen.js'));
+  const fx = require(path.join(SCRIPTS, 'lib', 'fix-scope.js'));
+  const estado = tmp('session-chain-sellos-');
+  const vueltas = (s, l) => { fs.mkdirSync(path.join(estado, 'frozen', s), { recursive: true }); fs.writeFileSync(path.join(estado, 'frozen', s, 'vueltas.jsonl'), l.map(linea).join('')); };
+  const sello = (ts, etiqueta, story = '1.1', tree = 'abc') => ({ ts, tipo: 'revisores', etiqueta, story, repos: [{ repo: '/r', tree }] });
+  vueltas('vieja', [sello(H(5), 'rev-iter1', '1.1', 'viejo'), sello(H(15), 'rev-iter1'), sello(H(16), 'rev-iter9', '2.2')]);
+  vueltas('nueva', [sello(H(40), 'rev-iter2', '1.1', 'def')]);
+  fs.mkdirSync(path.join(estado, 'advisor-runs'));
+  fs.writeFileSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'), [{ ts: H(10), event: 'run-start', story: '1.1' },
+    { ts: H(16), event: 'step5-start', expected: REVISORES, iter: 1 }, ...REVISORES.map((a, i) => ({ ts: H(17 + i), advisor: a, story: '1.1' }))].map(linea).join(''));
+  const adoptada = { storyId: '1.1', startedAt: ARRANQUE, sessionId: 'nueva', adoptedFrom: 'vieja', iterations: { 1: { sellos: { '/r': 'abc' } } } };
+  // el sello de la vuelta 1 es el de la sesión vieja, de esta historia y de después del arranque
+  assert.strictEqual(ft.vueltaSelladaDelMarcador(estado, adoptada, 'nueva', 'rev-iter1').ts, H(15));
+  assert.strictEqual(ft.vueltaSelladaDelMarcador(estado, adoptada, 'nueva', 'rev-iter9'), null, 'la vuelta de otra historia no es de ésta');
+  assert.strictEqual(rs.rondaVistaEntera({ stateDir: estado, sid: 'nueva', marker: adoptada, n: 1 }), true);
+  assert.deepStrictEqual(fx.alcanceDelArreglo({ stateDir: estado, sid: 'nueva', story: '1.1', marker: adoptada }), { iter: 2, repos: [{ repo: '/r', hasta: 'def', desde: 'abc' }] });
+  // sin la cadena (la sesión nueva sola), como antes: no hay sello que mirar
+  const sola = { ...adoptada, adoptedFrom: undefined };
+  assert.strictEqual(rs.rondaVistaEntera({ stateDir: estado, sid: 'nueva', marker: sola, n: 1 }), false);
+  assert.strictEqual(fx.alcanceDelArreglo({ stateDir: estado, sid: 'nueva', story: '1.1', marker: sola }), null);
+  // un registro de la cadena que no se lee: no se sabe si la vieron entera
+  fs.renameSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'), path.join(estado, 'vieja.jsonl'));
+  fs.mkdirSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'));
+  assert.strictEqual(rs.rondaVistaEntera({ stateDir: estado, sid: 'nueva', marker: adoptada, n: 1 }), false);
+});
+
+// 🔴 Falla con: el corte de sesión leía los revisores lanzados sólo en la sesión actual. Después de adopt-session en
+// «Hallazgos», los que lanzó la sesión vieja no constaban en vuelo y se ofrecía cortar con revisores corriendo; un
+// registro de la cadena ilegible se tomaba como vacío (T-1779, revisión de Fable).
+test('T18 AdoptSession_ElCorteVeLosRevisoresDeLaSesionVieja (T-1779, @story-10.34)', () => {
+  const SC = require(path.join(SCRIPTS, 'lib', 'session-cut.js'));
+  const home = tmp('session-chain-corte-');
+  const estado = estadoDe(home);
+  fs.mkdirSync(path.join(estado, 'advisor-runs'), { recursive: true });
+  fs.writeFileSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'), [{ ts: H(20), event: 'step5-start', expected: REVISORES, iter: 1 },
+    ...REVISORES.map((a, i) => ({ ts: H(21 + i), advisor: a, story: '1.1' }))].map(linea).join(''));
+  const marker = { storyId: '1.1', startedAt: ARRANQUE, sessionId: 'nueva', adoptedFrom: 'vieja' };
+  const hechos = () => SC.hechos({ home, env: {}, sesion: 'nueva', marker, paso: 'findings', estado, deps: { clave: () => ({ value: 'on' }) } });
+  assert.deepStrictEqual([...hechos().enVuelo].sort(), [...REVISORES].sort(), 'los lanzados por la sesión vieja siguen en vuelo');
+  // sin la cadena, la sesión nueva sola no lanzó ninguno
+  assert.deepStrictEqual(SC.hechos({ home, env: {}, sesion: 'nueva', marker: { ...marker, adoptedFrom: undefined }, paso: 'findings', estado, deps: { clave: () => ({ value: 'on' }) } }).enVuelo, []);
+  // un registro de la cadena que no se lee no se finge vacío
+  fs.renameSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'), path.join(estado, 'vieja.jsonl'));
+  fs.mkdirSync(path.join(estado, 'advisor-runs', 'vieja.jsonl'));
+  assert.throws(hechos, /no pude leer los revisores lanzados/);
 });

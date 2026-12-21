@@ -3077,8 +3077,10 @@ async function main(argv) {
   // de las filas, ni las promesas), así no compite con la oficina viva
   if (opts.ownerWaits) {
     let data;
-    // quien lo llama corta a los 30 s, y antes de las fichas ya pudieron irse hasta 20 en preguntar por los pedidos
-    try { data = await collect({ now: opts.now, noTranscripts: false, syncBoard: false, readOnly: true, machine: false, riskUntil: Date.now() + OWNER_WAITS_CARDS_MS }); } catch (e) {
+    // quien lo llama corta a los 30 s, y antes de las fichas ya pudieron irse hasta 20 en preguntar por los pedidos.
+    // `leftovers: false`: lo que dejó una sesión cerrada en su carpeta va a «A medio camino», nunca a «Tu firma»; no se lo
+    // mira con git, así la lectura no crece con las carpetas viejas que haya en el disco (T-1905)
+    try { data = await collect({ now: opts.now, noTranscripts: false, syncBoard: false, readOnly: true, machine: false, leftovers: false, riskUntil: Date.now() + OWNER_WAITS_CARDS_MS }); } catch (e) {
       if (e.code === 'NO_STATE' || e.code === 'BAD_ARG') { process.stderr.write(`office.js: ${e.message}\n`); return 2; }
       throw e;
     }

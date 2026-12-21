@@ -2240,6 +2240,12 @@ withWaiverLog(() => {
       ['página con datos interpolados', "page.route(PORTAL, (r) => r.fulfill({ contentType: 'text/html', body: `<script>window.D=${JSON.stringify(d)}</script>` }));", 1],
       ['nombre que contiene html pero es de datos', "page.route(PORTAL, (r) => r.fulfill({ contentType: 'text/html', body: usersHtml }));", 1],
       ['página escrita en la prueba', 'page.route(u, (r) => r.fulfill({ contentType: "text/html", body: "<html><body>hola</body></html>" }));', 0],
+      ['literal con un tipo de TypeScript', "page.route('**/*.png' as any, (r) => r.fulfill({ path: 'x.png' }));", 0],
+      ['literal de negocio con un tipo de TypeScript', "page.route('**/api/x' as string, (r) => r.fulfill({ json: {} }));", 1],
+      ['página con un corte opcional', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.abort?.(); });", 1],
+      ['página con un fulfill opcional de datos', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r.fulfill?.({ json: {} }); });", 1],
+      ['página con un fulfill entre corchetes', "page.route(u, async (r) => { await r.fulfill({ contentType: 'text/html', body: html }); r['fulfill']({ json: {} }); });", 1],
+      ['página con un corte entre corchetes', "page.route(u, async (r) => { r['abort'](); await r.fulfill({ contentType: 'text/html', body: html }); });", 1],
     ];
     const fallas = casos.filter(([, t, n]) => via(t).length !== n).map(([nombre, t]) => `${nombre}: ${JSON.stringify(via(t))}`);
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-ayudante-'));

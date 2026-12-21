@@ -232,19 +232,30 @@ const { algunOpenEscribe, estadoDeHistoria, expandirComodin, inlineStoryText, re
 if (typeof (require('./lib/bash-gate-expansions.js').partidorComun() || {}).leerComando !== 'function') {
   throw new Error('scripts/lib/shell-parse.js no trae el lector común de comandos (leerComando)');
 }
-const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escritosDelGuion, extractWriteTargets, heredocs, mensajeCarpetaSinSeguir, mensajeRutaSinResolver, modoDeLectura, nameSuggestsStory, quitarCuerposDeHeredoc, salidaAjenaALaRevision, sinBarras, stripNonCommandText } = parte(() => require('./lib/bash-gate-targets.js'));
-const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, eleccionesDeModoTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
+const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escritosDelGuion, extractWriteTargets, heredocs, mensajeCarpetaSinSeguir, mensajeRutaSinResolver, modoDeLectura, nameSuggestsStory, quitarCuerposDeHeredoc, sinBarras, stripNonCommandText } = parte(() => require('./lib/bash-gate-targets.js'));
+const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, marcadoresTocados, relativosDe, resolverCd } = parte(() => require('./lib/bash-gate-commands.js'));
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 const { escriturasDeGitParaElFreno, frenoDeGitIlegible } = parte(() => require('./lib/bash-gate-git-batch.js'));
 const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 const { firmasPorConsola, NOMBRA: NOMBRA_FIRMAS, graveFueraDelLector, rutasAlcanzadas, rutasArmadasDelGuion } = parte(() => require('./lib/bash-gate-signed-folders.js'));
 const { protegidosEnOtrasCarpetas, trasCdSinResolver } = parte(() => require('./lib/bash-gate-cd-folders.js'));
-const { zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
+const { registroProtegidoTocado, zonaProtegida } = parte(() => require('./lib/bash-gate-zones.js'));
 const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-unread-forms.js'); if (typeof m.noSe === 'function') return m;
   throw Object.assign(new Error('bash-gate-unread-forms.js rota'), { code: 'MODULE_NOT_FOUND' }); });
+const { graveDeUnInterprete } = parte(() => require('./lib/bash-gate-interpreter-writes.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Los carriles vigentes de la sesión, después de que la sesión del evento tome por la cadena los de su trabajo
+ * (@story-10.34): `[{ numero, archivo, carril }]`. Sin archivo todavía, el guard pregunta por «alguno de los carriles de
+ * la sesión» (B4): con uno, es el de siempre.
+ */
+function carrilesDeLaSesion(io, stateDir, sid) {
+  io.readAdhoc(stateDir, sid, { tomar: true });
+  return io.carrilesQueLleva(stateDir, sid).carriles;
+}
 
 // «FAILED OPEN» es sólo la falla que deja pasar el comando sin mirarlo, y «FRENÓ POR FALLA» la que lo frena sin mirarlo: las
 // de arriba de todo. Las demás se atrapan donde pasan, y el freno sigue con lo que sabe
@@ -485,84 +496,9 @@ function handleCarrilEHistoria(event, opts = {}) {
       '',
     ].join('\n') };
   }
-  // el registro de las aprobaciones de la persona, también al borrarlo o moverlo
-  const aprobaciones = constancias.length ? [] : aprobacionesTocadas(cmd, cwd, stateDir);
-  if (aprobaciones.length) {
-    const sg = require('./lib/story-gate.js');
-    const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
-    // el comando que nombra el registro (su carpeta, un archivo suyo, su nombre en un texto) recibe su cartel. El que lo
-    // alcanza sólo por una carpeta que lo contiene borra el estado entero, con los marcadores: el cartel es el del estado,
-    // que dice cómo se cierra una ejecución; el del registro queda para cuando ese freno está apagado (éste no se apaga)
-    const directo = aprobaciones.some((a) => /(^|[^\w.-])owner-approvals(?![\w.-])/i.test(String(a)));
-    const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
-    return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'owner-approvals' }, { filePath: aprobaciones[0], via })) + '\n' };
-  }
-  // las marcas de las constancias dadas en la terminal, también al borrarlas o moverlas
-  const marcasDeTerminal = constancias.length ? [] : marcasDeTerminalTocadas(cmd, cwd, stateDir);
-  if (marcasDeTerminal.length) {
-    const sg = require('./lib/story-gate.js');
-    const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
-    // como el registro: el que las alcanza sólo por una carpeta de arriba borra el estado entero y recibe ese cartel
-    const directo = marcasDeTerminal.some((a) => /(^|[^\w.-])terminal-acknowledgments(?![\w.-])/i.test(String(a)));
-    const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
-    return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'terminal-acknowledgments' }, { filePath: marcasDeTerminal[0], via })) + '\n' };
-  }
-  // el registro del modo de trabajo (las elecciones y las propuestas del estado, y la carpeta del repo), igual
-  const elecciones = constancias.length ? [] : eleccionesDeModoTocadas(cmd, cwd, stateDir);
-  if (elecciones.length) {
-    const sg = require('./lib/story-gate.js');
-    const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
-    const directo = elecciones.some((a) => /(^|[^\w.-])work-mode-choices(?![\w.-])/i.test(String(a)));
-    const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
-    return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'work-mode-choices' }, { filePath: elecciones[0], via })) + '\n' };
-  }
-  // el registro de las sesiones que abrió la coordinadora, también al borrarlo o moverlo
-  const lanzadas = constancias.length ? [] : lanzadasTocadas(cmd, cwd, stateDir);
-  if (lanzadas.length) {
-    const sg = require('./lib/story-gate.js');
-    return { block: sg.blockMessage({ kind: 'launched-sessions' }, { filePath: lanzadas[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
-  // el buzón de la oficina, también al borrarlo o moverlo
-  const buzon = constancias.length ? [] : buzonTocado(cmd, cwd, stateDir);
-  if (buzon.length) {
-    const sg = require('./lib/story-gate.js');
-    const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`;
-    const directo = buzon.some((a) => /(^|[^\w.-])office[\\/](?:inbox|tomados|usados|messages\.jsonl)/i.test(String(a)) || /[\\/]office[\\/]?$/.test(String(a)));
-    const tocados = directo || laneOff ? [] : marcadoresTocados(cmd, cwd, stateDir);
-    return { block: (tocados.length ? sg.markerDeleteMessage(tocados, via) : sg.blockMessage({ kind: 'office-mailbox' }, { filePath: buzon[0], via })) + '\n' };
-  }
-  // el registro de los críticos que reportaron los revisores, también al borrarlo o moverlo
-  const criticos = constancias.length ? [] : criticosTocados(cmd, cwd, stateDir);
-  if (criticos.length) {
-    const sg = require('./lib/story-gate.js');
-    return { block: sg.blockMessage({ kind: 'reported-criticals' }, { filePath: criticos[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
-  // el registro de corridas de los revisores, también al borrarlo o moverlo
-  const corridas = constancias.length ? [] : corridasDeRevisoresTocadas(cmd, cwd, stateDir);
-  if (corridas.length) {
-    const sg = require('./lib/story-gate.js');
-    return { block: sg.blockMessage({ kind: 'advisor-runs' }, { filePath: corridas[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
-  // las fotos de lo protegido, también al borrarlas o moverlas
-  const fotos = constancias.length ? [] : fotosTocadas(cmd, cwd, stateDir);
-  if (fotos.length) {
-    const sg = require('./lib/story-gate.js');
-    return { block: sg.blockMessage({ kind: 'write-photos' }, { filePath: fotos[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
-  // la revisión automática del plan, también al borrarla o moverla, o con un `--out` que no es el del corredor del pase
-  const ajena = constancias.length ? null : salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots);
-  const revisionDelPlan = constancias.length ? [] : ajena ? [ajena] : revisionDelPlanTocada(cmd, cwd, stateDir);
-  if (revisionDelPlan.length) {
-    const sg = require('./lib/story-gate.js');
-    return { block: sg.blockMessage({ kind: 'plan-review' }, { filePath: revisionDelPlan[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
-  if (constancias.length) {
-    const sg = require('./lib/story-gate.js');
-    // el registro del arnés y la carpeta de una ejecución son estado del pipeline; lo demás, su constancia
-    const kind = constancias.map((c) => sg.signedRecordKind(String(c).replace(/ \(.*\)$/, ''))).find(Boolean)
-      || (constancias.some((c) => /(^|[\\/])gates\.log$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
-    return { block: sg.blockMessage({ kind }, { filePath: constancias[0], via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` }) + '\n' };
-  }
+  // los registros del estado que se protegen al borrarlos o moverlos, y las constancias (bash-gate-zones.js)
+  const registro = registroProtegidoTocado({ cmd, cwd, stateDir, installedRoots, laneOff, constancias, via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}` });
+  if (registro) return { block: registro + '\n' };
   // los guiones que corre, para la regla de la ruta grave (más abajo)
   const porNombre = [];
   let guionesDeShell = [];
@@ -856,9 +792,9 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (sinCarrilFirmado === null) {
       try {
         const sid = resolveSessionId(event?.session_id);
-        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
-        const a = io.readAdhoc(stateDir, sid, { tomar: true });
-        sinCarrilFirmado = !(a && a.reason && io.adhocFirmado(stateDir, sid, a));
+        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34). Con dos
+        // caminos cortos, basta que uno esté firmado (B4)
+        sinCarrilFirmado = !carrilesDeLaSesion(io, stateDir, sid).some((c) => c.carril.reason && io.adhocFirmado(stateDir, c.numero, c.carril));
       } catch (e) { logHookError(e); sinCarrilFirmado = true; }
     }
     return sinCarrilFirmado;
@@ -906,6 +842,10 @@ function handleCarrilEHistoria(event, opts = {}) {
         via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (por un camino que el lector de destinos no ve)` });
       if (rg.verdict.action === 'block') return { block: rg.message + '\n' };
     }
+    // lo que escribe el programa de un intérprete sin que se sepa adónde: escritura desconocida (T-1894)
+    const gi = graveDeUnInterprete({ cmd, cwd, primeraGrave, deLoGrave, alFallar: logHookError });
+    const rgi = gi && io.evaluate({ filePath: gi.grave, sessionId: resolveSessionId(event?.session_id), cwd, stateDir, installedRoots, via: `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)} (${gi.motivo})` });
+    if (rgi && rgi.verdict.action === 'block') return { block: rgi.message + '\n' };
   }
   // una cuenta sin `$` (`(( a > b ))`) es cuenta sólo en un comando de Bash (`sinCuentasSueltas`)
   const targets = extractWriteTargets(cmdDestinos, { keep: keepConGrave, cuentas: leeCuentas(event), vacios: 1 });
@@ -1018,10 +958,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     let delegado = false;
     let conLista = false;
     // sin carril, todo destino va al portón: en el repo del arnés frena una ruta de riesgo alto, sea código o no (T-1205)
+    // con dos caminos cortos en la sesión y sin archivo todavía, alcanza con que uno sea delegado o tenga lista (B4): el
+    // portón elige después, por archivo, contra cuál se juzga cada destino
     try {
-      const a = io.readAdhoc(stateDir, sessionId, { tomar: true });
-      delegado = !!(a && (a.via === 'delegacion' || Array.isArray(a.allowedFiles)));
-      conLista = !!(a && Array.isArray(a.allowedFiles));
+      const carriles = carrilesDeLaSesion(io, stateDir, sessionId).map((c) => c.carril);
+      delegado = carriles.some((a) => a.via === 'delegacion' || Array.isArray(a.allowedFiles));
+      conLista = carriles.some((a) => Array.isArray(a.allowedFiles));
     } catch (e) { logHookError(e); }
     // un destino armado que no se lee puede ser cualquier archivo: se le pregunta al portón como si fuera código de la
     // carpeta donde corre, y frena lo que no tiene carril y la ejecución a la que le falta una pieza (no dependen del

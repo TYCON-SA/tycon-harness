@@ -154,6 +154,7 @@
 /scripts/hooks/unpushed-work-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/wait-notice.js @TYCON-SA/harness-owners
 /scripts/hooks/why-blocked-notice.js @TYCON-SA/harness-owners
+/scripts/hooks/worktree-sweep.js @TYCON-SA/harness-owners
 /scripts/install-tycon-hooks.sh @TYCON-SA/harness-owners
 /scripts/instincts/instinct-dirs.js @TYCON-SA/harness-owners
 /scripts/instincts/instinct-draft.js @TYCON-SA/harness-owners
@@ -174,6 +175,7 @@
 /scripts/lib/clean-git-env.js @TYCON-SA/harness-owners
 /scripts/lib/command-readers.js @TYCON-SA/harness-owners
 /scripts/lib/command-tokens.js @TYCON-SA/harness-owners
+/scripts/lib/coordination-reading.js @TYCON-SA/harness-owners
 /scripts/lib/coordination-writes.js @TYCON-SA/harness-owners
 /scripts/lib/dashboard-metrics.js @TYCON-SA/harness-owners
 /scripts/lib/deferred-notice.js @TYCON-SA/harness-owners
@@ -182,6 +184,7 @@
 /scripts/lib/dependency-project.js @TYCON-SA/harness-owners
 /scripts/lib/engram-chunk-secrets.js @TYCON-SA/harness-owners
 /scripts/lib/engram-project-name.sh @TYCON-SA/harness-owners
+/scripts/lib/entered-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.js @TYCON-SA/harness-owners
 /scripts/lib/env-switches.json @TYCON-SA/harness-owners
 /scripts/lib/estimates.js @TYCON-SA/harness-owners
@@ -247,6 +250,7 @@
 /scripts/lib/pending/pending.js @TYCON-SA/harness-owners
 /scripts/lib/pending/site-connector.js @TYCON-SA/harness-owners
 /scripts/lib/people.js @TYCON-SA/harness-owners
+/scripts/lib/pinned-node.js @TYCON-SA/harness-owners
 /scripts/lib/pinned-playwright.js @TYCON-SA/harness-owners
 /scripts/lib/pipelines-block.js @TYCON-SA/harness-owners
 /scripts/lib/platform/contract.js @TYCON-SA/harness-owners
@@ -316,6 +320,7 @@
 /scripts/lib/test-scope-options.json @TYCON-SA/harness-owners
 /scripts/lib/test-scope.js @TYCON-SA/harness-owners
 /scripts/lib/transcript-tokens.js @TYCON-SA/harness-owners
+/scripts/lib/trash-folder.js @TYCON-SA/harness-owners
 /scripts/lib/tycon-*-notify.sh @TYCON-SA/harness-owners
 /scripts/lib/tycon-config.js @TYCON-SA/harness-owners
 /scripts/lib/tycon-telegram-notify.sh @TYCON-SA/harness-owners
@@ -576,6 +581,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-git-batch.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-heredoc-shell.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-inline-programs.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/bash-gate-interpreter-writes.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-merge-records.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-net.js @TYCON-SA/harness-owners

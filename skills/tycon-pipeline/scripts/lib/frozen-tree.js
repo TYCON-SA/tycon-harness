@@ -760,6 +760,37 @@ function ultimaVueltaDeLaEjecucion(stateDir, sesiones, tipo, { desde = null, sto
 }
 
 /**
+ * Las vueltas congeladas de la ejecución del marcador, de todos los tipos, en el orden de su hora: las de la sesión `sid`
+ * y las de las que pasaron antes por la ejecución (advisor-round.js `sesionesDeLaEjecucion`: la que adoptó o relanzó
+ * sigue con los sellos que congeló la anterior). De la actual cuenta todo; de las otras, lo congelado desde que arrancó la
+ * ejecución y con su historia, como en `ultimaVueltaDeLaEjecucion`. A igual hora, la de la sesión actual va última (la
+ * que gana con `.pop()`). Sin marcador, sin hora de arranque o sin historia, el registro de `sid` tal cual.
+ */
+function vueltasDelMarcador(stateDir, marker, sid) {
+  const propia = String(sid || '').replace(/[/\\]/g, '_');
+  if (!marker || typeof marker !== 'object') return vueltas(stateDir, propia);
+  const t0 = Date.parse(marker.startedAt);
+  const story = marker.storyId != null ? String(marker.storyId) : null;
+  const sesiones = require('./advisor-round.js').sesionesDeLaEjecucion(marker, propia).filter(Boolean);
+  if (sesiones.length < 2 || !Number.isFinite(t0) || story === null) return vueltas(stateDir, sesiones[0] || propia);
+  const todas = [];
+  sesiones.forEach((s, k) => {
+    vueltas(stateDir, s).forEach((v, i) => {
+      const t = Date.parse(v.ts);
+      if (k > 0 && !(Number.isFinite(t) && t >= t0 && v.story != null && String(v.story) === story)) return;
+      todas.push({ v, t: Number.isFinite(t) ? t : -Infinity, k, i });
+    });
+  });
+  todas.sort((a, b) => a.t - b.t || b.k - a.k || a.i - b.i);
+  return todas.map((x) => x.v);
+}
+
+/** La última vuelta de revisores sellada con esa `etiqueta` (`rev-iter<n>`) en la ejecución del marcador, o null. */
+function vueltaSelladaDelMarcador(stateDir, marker, sid, etiqueta) {
+  return vueltasDelMarcador(stateDir, marker, sid).filter((x) => x.tipo === 'revisores' && x.etiqueta === etiqueta).pop() || null;
+}
+
+/**
  * La última vuelta congelada de un tipo en la ejecución del marcador: la sesión `sid` y las que pasaron antes por la
  * ejecución (advisor-round.js `sesionesDeLaEjecucion`), desde su arranque y de su historia. Sin marcador, la de `sid`.
  */
@@ -1531,7 +1562,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 module.exports = {
   choqueResuelto,
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, ultimaVueltaDeLaEjecucion, ultimaVueltaDelMarcador, vueltasDelMarcador, vueltaSelladaDelMarcador, seccionDelContexto, sinPapeleoDeLaHistoria, mismaHistoriaSinPapeleo, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta, entradasDelArbol, entradaEnElArbol,
 };
 

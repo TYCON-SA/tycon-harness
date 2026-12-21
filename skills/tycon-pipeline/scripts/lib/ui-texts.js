@@ -27,15 +27,14 @@ const fs = require('fs');
 const path = require('path');
 
 const SCREEN_RE = /\.(tsx|jsx|vue|svelte)$/i;
-// Una pantalla: un archivo de pantalla por su extensión que no es una prueba (`Tablero.test.tsx`, la regla común de
-// code-files.js) ni una historia de Storybook (`Boton.stories.tsx`). Sus textos no los ve ningún usuario: tomarlos como
-// pantalla pedía nombrarlos en la revisión de legibilidad y listaba sus títulos de prueba contra la maqueta
-// lo que no es pantalla aunque tenga su extensión: las historias de Storybook y las pruebas de componentes, en cualquier
-// lenguaje (`.stories.svelte`, `.cy.tsx`, `.test.vue`, `__tests__/`)
+// Una pantalla: un archivo con extensión de pantalla que no es una prueba (la regla común de code-files.js, y las de
+// componentes en cualquier lenguaje: `.test.vue`, `.cy.tsx`, `__tests__/`) ni una historia de Storybook
+// (`Boton.stories.tsx`, `.stories.svelte`). Sus textos no los ve ningún usuario: la revisión de legibilidad no los pide
+// ni los compara con la maqueta.
 const STORYBOOK_RE = /\.stories\.[^/.]+$/i;
 const PRUEBA_DE_COMPONENTE_RE = /(^|\/)__tests__\/|\.(test|spec|cy)\.[^/.]+$/i;
 function isScreenFile(rel) {
-  const f = String(rel).replace(/\\/g, '/');
+  const f = require('./path-shape.js').slashPath(rel);
   return SCREEN_RE.test(f) && !STORYBOOK_RE.test(f) && !PRUEBA_DE_COMPONENTE_RE.test(f) && !require('./code-files.js').isTestFile(f);
 }
 const VISIBLE_ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label'];

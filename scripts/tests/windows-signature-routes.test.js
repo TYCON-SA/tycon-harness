@@ -99,7 +99,10 @@ test('T3 Freno_WindowsBashYOtras_SegunLaFirma @story-8.319 @ac-2', () => {
   // una sola función: decidir y el texto del freno consultan noPasaEnWindows, y el motivo no está escrito en otro lado
   const fuente = fs.readFileSync(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'), 'utf8');
   const cuerpo = (nombre) => fuente.slice(fuente.indexOf(`function ${nombre}(`), fuente.indexOf('\n}\n', fuente.indexOf(`function ${nombre}(`)));
-  assert.match(cuerpo('decidir'), /noPasaEnWindows\(/);
+  // decidir es la lista ordenada de reglas: la consulta está en la entrada de lo que va sólo por la terminal
+  const inicioDelOrden = fuente.indexOf('const ORDEN_DE_LAS_REGLAS');
+  assert.ok(inicioDelOrden > 0, 'la lista de reglas de decidir');
+  assert.match(fuente.slice(inicioDelOrden, fuente.indexOf('\n]);\n', inicioDelOrden)), /regla: 'soloPorTerminalEnWindows'[^\n]*noPasaEnWindows\(/);
   assert.match(cuerpo('ofrecerEnWindows'), /noPasaEnWindows\(/);
   assert.strictEqual(fuente.split("'en Windows un escape no se aprueba en la pestaña'").length - 1, 1, 'el motivo vive en un solo lugar');
   // el texto fijo de ow_negar que nombra el cuadro lo reemplaza lo que ofrece la consola: cada uno va dentro de ${alt:-…}

@@ -35,8 +35,13 @@ const office = () => require(OFFICE);
 const started = new Set();
 const dirs = new Set();
 const closers = new Set();
+const toys = new Set();
 test.after(async () => {
+  // el servidor que el gancho lanza sin esperarlo escribe su candado después de que la prueba lo leyó: se lee de nuevo
+  // acá, y se espera a que muera antes de borrar su casa. Sin esto seguía vivo y volvía a crear la casa (T-1840)
+  for (const m of toys) { const lock = readLock(m); if (lock && lock.pid) started.add(lock.pid); }
   for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } }
+  for (const pid of started) await until(() => !alive(pid), 3000);
   for (const close of closers) await close();
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
 });
@@ -85,7 +90,9 @@ function toy({ pid = process.pid, name = 'Alfa' } = {}) {
   const sessions = path.join(claudeDir(home), 'sessions');
   fs.mkdirSync(sessions, { recursive: true });
   fs.writeFileSync(path.join(sessions, 's1.json'), JSON.stringify({ pid, sessionId: 's1', name, nameSource: 'user', status: 'busy', statusUpdatedAt: 1000 }));
-  return { home, sdir, sessions, url: null };
+  const m = { home, sdir, sessions, url: null };
+  toys.add(m);
+  return m;
 }
 function withSite(m, url) { m.url = url; return m; }
 
@@ -2304,7 +2311,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
 test('T55 Charla_LeeSoloLoQueCrecio_YReintentaLoQueFalla: qué conversación se lee en cada foto', () => {
   const { changedTalks } = require(SERVER);
   const { CHARLA_EVERY_MS } = fields();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'charlas-'));
+  const dir = tmp('charlas-');
   const fileOf = (name) => path.join(dir, `${name}.jsonl`);
   const grow = (name, text = 'x') => fs.appendFileSync(fileOf(name), `${text}\n`);
   ['Alfa', 'Beta', 'Gama'].forEach((n) => grow(n));

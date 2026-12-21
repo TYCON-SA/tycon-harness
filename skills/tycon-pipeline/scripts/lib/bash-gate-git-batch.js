@@ -192,6 +192,90 @@ function archivosDeMergeFile(args) {
 // ── Lo que git escribe en la copia de trabajo (T-848) ─────────────────────────────────────────────────────────────
 // Lo que estas funciones toman del resto del freno, que carga este módulo: se pide al usarlo, no al cargar
 const partes = () => ({ expandirRuta: require('./command-vars.js').expandirRuta, palabras: require('./bash-gate-words.js').palabras, REDIRECCION: require('./bash-gate-expansions.js').REDIRECCION, TOPE_DE_CARPETAS_DE_CD: require('./bash-gate-expansions.js').TOPE_DE_CARPETAS_DE_CD, nombreDeComando: require('./bash-gate-expansions.js').nombreDeComando, palabraDelShell: require('./bash-gate-expansions.js').palabraDelShell, pelarEnv: require('./bash-gate-expansions.js').pelarEnv, posicionesFueraDeComillas: require('./bash-gate-expansions.js').posicionesFueraDeComillas, resolveTarget: require('./bash-gate-expansions.js').resolveTarget, sinCierreDeGrupo: require('./bash-gate-expansions.js').sinCierreDeGrupo, sinPalabrasDelShell: require('./bash-gate-expansions.js').sinPalabrasDelShell, quitarCuerposDeHeredoc: require('./bash-gate-targets.js').quitarCuerposDeHeredoc, tramos: require('./bash-gate-targets.js').tramos, comandosAnidados: require('./bash-gate-commands.js').comandosAnidados, comandosPorOtroPrograma: require('./bash-gate-commands.js').comandosPorOtroPrograma, cwdDelComando: require('./bash-gate-commands.js').cwdDelComando });
+// las órdenes de git que pueden ir antes sin crear una carpeta ni un repo; cualquier otra (`init`, `clone`, `worktree`,
+// `submodule`, un alias) puede crearlo. Tampoco las que escriben un archivo donde se les pida (`log`, `show` y `diff`
+// con `--output=`, y `stash list`, que acepta lo mismo: pueden escribir un `.git` en la carpeta de partida), ni las que
+// corren un programa que se les nombra (`fetch` y `pull` con `--upload-pack`, `merge` con `-s`)
+const GIT_QUE_NO_CREA = new Set(['switch', 'checkout', 'restore', 'reset', 'status', 'branch', 'add', 'commit', 'rev-parse']);
+// las opciones que, después de la orden, escriben un archivo o corren un programa: con una de ellas, la orden no cuenta
+const OPCION_QUE_ESCRIBE_O_CORRE = /^["']?--(?:output|upload-pack|receive-pack|exec)(?:=|$)/;
+// las opciones de git antes de la orden que se conocen y no cambian el repo: cualquier otra (`-c`, `--git-dir`,
+// `--namespace <valor>`, que se podría leer como la orden) cuenta como que no
+const OPCIONES_SIN_EFECTO = new Set(['--no-pager', '-P', '-p', '--paginate', '--no-optional-locks', '--no-replace-objects']);
+
+/**
+ * Si lo que va antes de `tramo` en el comando son sólo `cd` y órdenes de git que no crean un repo: nada de eso puede
+ * crear la carpeta donde corre el git (`gh repo clone o/r r && cd r && git checkout …`, `./armar.sh && cd r && …` sí
+ * pueden). Los segmentos salen del lector común de comandos (shell-parse.js). Cuentan como que no: sin el lector, un
+ * tramo que no es un segmento del comando o que aparece más de una vez (no se sabe cuál de los dos es), una sustitución
+ * (`$(…)`, comillas invertidas, `<(…)`) o una asignación antes, una redirección que escribe, y un git con una opción
+ * que no está en OPCIONES_SIN_EFECTO (salvo `-C <carpeta>`) o con una orden que no está en GIT_QUE_NO_CREA.
+ */
+function soloCdYGitAntes(cmd, tramo) {
+  const sp = require('./bash-gate-expansions.js').partidorComun();
+  if (!sp || typeof sp.segmentos !== 'function' || typeof sp.parseSimpleCommand !== 'function') return false;
+  const texto = String(cmd);
+  const t = String(tramo).trim();
+  // lo que el lector puede no partir bien, o que corre código sin decirlo, cuenta como que no: un heredoc o un
+  // comentario (se comen renglones), paréntesis o llaves (subcapas, `$(…)`, calificadores de zsh como `(e{…})`),
+  // comillas invertidas, y el tramo escrito más de una vez en el comando, también entre comillas (`sh -c '…'`)
+  if (!t || /<<|#|[`(){}]/.test(texto) || texto.split(t).length !== 2) return false;
+  let segs;
+  try { segs = sp.segmentos(texto); } catch (e) { require('./bash-gate-net.js').logHookError(e); return false; }
+  const donde = segs.map((s, k) => (String(s.texto).trim() === t ? k : -1)).filter((k) => k >= 0);
+  if (donde.length !== 1) return false;
+  return segs.slice(0, donde[0]).every((s) => {
+    // una sustitución en cualquier lado del tramo, también entre comillas dobles (`cd "$(…)"`), corre otro programa
+    if (/[`(]/.test(s.sep) || /\$\(|`|[<>]\(/.test(String(s.texto))) return false;
+    const { assignments, words, redirections } = sp.parseSimpleCommand(String(s.texto));
+    if (assignments.length || redirections.some((r) => r.write) || !words.length) return false;
+    if (['cd', 'pushd', 'popd'].includes(words[0])) return true;
+    if (words[0] !== 'git') return false;
+    let i = 1;
+    while (i < words.length && words[i].startsWith('-')) {
+      if (words[i] === '-C' && words[i + 1] !== undefined) { i += 2; continue; }
+      if (!OPCIONES_SIN_EFECTO.has(words[i])) return false;
+      i += 1;
+    }
+    return GIT_QUE_NO_CREA.has(words[i]) && !words.slice(i + 1).some((w) => OPCION_QUE_ESCRIBE_O_CORRE.test(w));
+  });
+}
+
+/**
+ * Si el git de `tramo` trae su repo de otro lado: `-c`, `--git-dir`, `--work-tree` o `--config-env` antes de la orden
+ * (T-1887). Lo lee el lector común de comandos; un tramo que no se lee, o que no empieza con git, cuenta como que sí.
+ */
+function repoDeOtroLadoEn(tramo) {
+  const sp = require('./bash-gate-expansions.js').partidorComun();
+  if (!sp || typeof sp.parseSimpleCommand !== 'function') return true;
+  let words;
+  try { ({ words } = sp.parseSimpleCommand(String(tramo || ''))); } catch (_) { return true; }
+  // el lector deja las comillas en la palabra: se miran sin ellas
+  const sin = (w) => String(w).replace(/["'\\]/g, '');
+  if (!words.length || path.basename(sin(words[0])).replace(/\.exe$/i, '') !== 'git') return true;
+  for (let i = 1; i < words.length && sin(words[i]).startsWith('-'); i += ['-C', '--namespace', '--super-prefix'].includes(sin(words[i])) ? 2 : 1) {
+    if (/^(?:-c|--git-dir|--work-tree|--config-env)(?:=|$)/.test(sin(words[i]))) return true;
+  }
+  return false;
+}
+
+/**
+ * Si el git de `tramo` que corre en `dir` se puede saltar (T-1752): `dir` no existe o no está en un repo, otra de las
+ * carpetas donde puede correr el mismo comando (`otras`) sí es un repo, el repo no llega de otro lado
+ * (`repoDeOtroLado`: un `--git-dir`, un `--work-tree`, un `-c` o una variable GIT_*) y lo que va antes en el comando no
+ * puede crear la carpeta (soloCdYGitAntes). Un comando se mira en cada carpeta donde puede correr, y en la de partida,
+ * sin repo, el git fallaba y el freno frenaba por las dudas. Sin otra carpeta que sea un repo no se salta.
+ */
+function gitSinRepoEn(dir, otras, cmd, repoDeOtroLado, tramo) {
+  if (repoDeOtroLado || /\bGIT_[A-Z_]+=/.test(String(cmd)) || !soloCdYGitAntes(cmd, tramo)) return false;
+  // la carpeta real: por un enlace simbólico, una carpeta que no parece estar en un repo puede estar adentro de uno.
+  // La que no se puede resolver no se salta
+  const real = (d) => { try { return fs.realpathSync(d); } catch (_) { return null; } };
+  const esRepo = (d) => { const r = real(d); return r !== null && raizDelRepo(r) !== null; };
+  if (fs.existsSync(dir) && real(dir) === null) return false;
+  return !esRepo(dir) && otras.some((d) => d !== dir && esRepo(d));
+}
+
 /** La raíz del repo de `carpeta` (la primera carpeta hacia arriba con `.git`), o null. */
 function raizDelRepo(carpeta) {
   let d = path.resolve(carpeta);
@@ -474,8 +558,11 @@ function escriturasDeGit(cmd, sesion) {
       let fija = false;
       let trabajo = null;
       let sinVer = null;
+      // el repo que llega de otro lado (`--git-dir`, `--work-tree`, `-c`): no es el de la carpeta
+      let repoDeOtroLado = false;
       let i = 1;
       while (i < w.length && /^-/.test(w[i])) {
+        if (/^(?:-c|--git-dir|--work-tree)(?:=|$)/.test(w[i])) repoDeOtroLado = true;
         const pegada = /^-C(.+)$/.exec(w[i]);
         if ((w[i] === '-C' && w[i + 1] !== undefined) || pegada) {
           const crudo = pegada ? pegada[1] : w[i + 1];
@@ -515,6 +602,9 @@ function escriturasDeGit(cmd, sesion) {
       }
       const args = w.slice(i + 1);
       for (const dir of [...new Set(dirs)]) {
+        // checkout, restore y am en una carpeta sin repo no escriben nada ahí, si el comando corre en otra que sí es un
+        // repo (T-1752). apply sí: fuera de un repo hace lo mismo que patch
+        if (sub !== 'apply' && gitSinRepoEn(dir, dirs, cmd, repoDeOtroLado, tramo)) continue;
         const r = sub === 'apply' || sub === 'am' ? archivosDeParche(sub, args, dir, cmd, comoSeEscribio, lectura.carpetas) : archivosDeReponer(sub, args, dir, comoSeEscribio);
         // con `--work-tree` el contenido del commit va a otra copia: ahí no es volver a su base
         const base = new Set(!trabajo && Array.isArray(r.aLaBase) ? r.aLaBase : []);
@@ -835,4 +925,4 @@ function pistaDeReponerSolo({ r, abs, cmd, formaSimple, baseCwd, registrarFalla 
   } catch (e) { registrarFalla(e); return ''; }
 }
 
-module.exports = { formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
+module.exports = { gitSinRepoEn, repoDeOtroLadoEn, formaSimpleDeReponer, pistaDeReponerSolo, raizDeTrabajo, versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile, carpetasDelGit, unirCarpetas, raizDelRepo, rutasDeParche, llevaValorAparte, escriturasDeGit, escriturasDeGitParaElFreno, frenoDeGitIlegible, mensajeGitSinVer };
