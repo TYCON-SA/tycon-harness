@@ -156,15 +156,25 @@ rm -rf "$CASA"; mkdir -p "$CASA" "$T/tmp"
 BIN="$T/bin"; mkdir -p "$BIN"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EN_GIT_BASH=1 ;; *) EN_GIT_BASH=0 ;; esac
 if [ "$EN_GIT_BASH" = 0 ]; then
-  IFS=':' read -r -a DIRS <<< "$PATH"
-  for d in "${DIRS[@]}"; do
-    [ -d "$d" ] || continue
-    for f in "$d"/*; do
-      b="${f##*/}"
-      case "$b" in az|engram|codegraph|codex|claude) continue ;; esac
-      [ -e "$BIN/$b" ] || ln -s "$f" "$BIN/$b" 2>/dev/null || true
-    done
-  done
+  # un enlace a cada programa del PATH menos esos cinco, en un solo proceso: con un `ln -s` por archivo eran unos 2.000
+  # procesos por arranque y más de un minuto con la máquina cargada (T-1770). Como en el shell, gana la primera carpeta
+  # del PATH; los nombres con punto no se enlazan (el `*` tampoco los toma); la ruta va tal cual, sin normalizar
+  node -e '
+    const fs = require("fs");
+    const [dest, ...skip] = process.argv.slice(1);
+    const excluded = new Set(skip);
+    const taken = new Set();
+    for (const dir of String(process.env.PATH || "").split(":")) {
+      if (!dir) continue;
+      let names;
+      try { names = fs.readdirSync(dir).sort(); } catch { continue; }
+      for (const name of names) {
+        if (name.startsWith(".") || excluded.has(name) || taken.has(name)) continue;
+        taken.add(name);
+        try { fs.symlinkSync(dir + "/" + name, dest + "/" + name); } catch { /* como ln -s … || true */ }
+      }
+    }' "$BIN" az engram codegraph codex claude \
+    || { echo "❌ suites-portables: no pude armar el PATH sin las cinco herramientas"; exit 1; }
   for b in az engram codegraph codex claude; do
     if PATH="$BIN" command -v "$b" >/dev/null 2>&1; then echo "❌ suites-portables: $b sigue en el PATH armado — la medición no vale"; exit 1; fi
   done
