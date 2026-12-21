@@ -1518,10 +1518,24 @@ function buildWip(opts = {}) {
   if (stale) unreadable.push(`${stale} marcador(es) sin tocar hace más de 24 h: no cuentan (marker.js list-all los descarta)`);
   if (staleWaiting) unreadable.push(`${staleWaiting} story(s) con el pipeline cerrado hace más de 24 h y la sesión viva: no consulté sus pedidos`);
 
-  for (const file of jsonFiles(path.join(sdir, 'adhoc'), unreadable)) {
-    const sid = path.basename(file, '.json');
-    let a;
-    try { a = readObject(file); } catch (e) { unreadable.push(`${file}: ${e.message}`); continue; }
+  // los carriles de la máquina, del almacén del camino corto: una sesión que lleva dos (uno por copia) sale con el más
+  // reciente, como en la oficina; cada uno es de la sesión que lo lleva
+  const lanes = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).todosLosCarriles(sdir);
+  if (lanes.problema) unreadable.push(lanes.problema);
+  // las carpetas que no se listan ya las dice `problema`; acá, los carriles rotos
+  for (const f of lanes.ilegibles) {
+    if (!f.endsWith('.json')) continue;
+    let why = 'no se pudo leer';
+    try { readObject(f); } catch (e) { why = e.message; }
+    unreadable.push(`${f}: ${why}`);
+  }
+  const laneAt = (c) => Date.parse(c.carril.lastTouch || c.carril.declaredAt || '') || 0;
+  const shownLanes = new Map();
+  for (const c of lanes.carriles) {
+    const before = shownLanes.get(c.sesion);
+    if (!before || laneAt(c) > laneAt(before)) shownLanes.set(c.sesion, c);
+  }
+  for (const { sesion: sid, archivo: file, carril: a } of shownLanes.values()) {
     busy.add(sid);
     const work = cut(String(a.reason || '(sin motivo)'), TITLE_MAX);
     // con una story en curso, el arreglo rápido es lo que hace mientras tanto: no abre otra fila

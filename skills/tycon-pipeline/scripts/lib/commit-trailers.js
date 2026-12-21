@@ -107,7 +107,11 @@ function expectedFor({ repo, sessionId, env = process.env, stateDir } = {}) {
   const dir = stateDir || io.DEFAULT_STATE_DIR;
   const marker = io.readMarker(dir, sessionId);
   let adhoc = null;
-  if (!marker) adhoc = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
+  // con dos caminos cortos en la sesión, el de la copia del commit (@story-10.34 B4); con uno, ése
+  if (!marker) {
+    const el = io.carrilDeLaSesion(dir, sessionId, { cwd: repo });
+    if (el && el.numero) adhoc = io.adhocFirmado(dir, el.numero, el.carril);
+  }
   // el marcador puede traer la carpeta como la escribe el bash de Git (`/c/a`): se pasa a la forma de esta máquina y se
   // compara con la regla común
   return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => samePath(real(nativePath(a)), real(nativePath(b))) });
