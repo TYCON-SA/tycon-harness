@@ -2501,8 +2501,9 @@ function archivosQueSalen(raiz, c, rango = rangoQueSale(raiz, c)) {
     return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...log]));
   }
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
-  // sin origen: las etiquetas de `--tags`, o las ramas (todas las ramas, el `:` de las que coinciden)
-  const sinOrigen = c.rama === LAS_ETIQUETAS ? ['--tags'] : ['--branches'];
+  // sin origen: las etiquetas de `--tags`; las ramas y las etiquetas de `--all`/`--mirror` (`--mirror` manda también las
+  // etiquetas, y las dos se leen igual); las ramas del `:` de las que coinciden
+  const sinOrigen = c.rama === LAS_ETIQUETAS ? ['--tags'] : c.rama === TODAS_LAS_RAMAS ? ['--branches', '--tags'] : ['--branches'];
   return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : sinOrigen), '--not', '--remotes', '--']));
 }
 /**
@@ -2640,17 +2641,24 @@ const esOpcion = (w, opcion) => { const n = String(w).split('=')[0]; return n ==
 // ¿Un git que sólo mira, con sus opciones? `--output` escribe un archivo (log, diff, show); un fetch con `--upload-pack`
 // corre un programa, y con un refspec de destino (`main:otra`, también el de `--refmap=`) mueve una rama de la máquina, que
 // el empuje que sigue manda. La primera palabra de un fetch es el remoto (una dirección `git@host:org/repo` lleva `:`);
-// con `--all` o `--multiple`, todas son remotos
+// con `--all` o `--multiple`, todas son remotos. Después de `--`, un fetch sigue con su remoto y sus refspecs
 function miraSinEscribir(sub, resto) {
   if (!GIT_QUE_MIRA.has(sub)) return false;
   const soloRemotos = sub === 'fetch' && resto.some((w) => esOpcion(w, '--all') || esOpcion(w, '--multiple'));
   let remoto = true;
-  for (const w of resto) {
-    if (w === '--') break;
-    if (esOpcion(w, '--output')) return false;
+  let opciones = true;
+  for (let k = 0; k < resto.length; k++) {
+    const w = resto[k];
+    if (opciones && w === '--') { if (sub !== 'fetch') break; opciones = false; continue; }
+    if (opciones && w.startsWith('-')) {
+      if (esOpcion(w, '--output')) return false;
+      if (sub !== 'fetch') continue;
+      if (esOpcion(w, '--upload-pack')) return false;
+      // el refspec de `--refmap`, pegado con `=` o aparte
+      if (esOpcion(w, '--refmap')) { const v = w.includes('=') ? w : resto[++k] || ''; if (v.includes(':')) return false; }
+      continue;
+    }
     if (sub !== 'fetch') continue;
-    if (esOpcion(w, '--upload-pack') || (esOpcion(w, '--refmap') && w.includes(':'))) return false;
-    if (w.startsWith('-')) continue;
     if (remoto || soloRemotos) { remoto = false; continue; }
     if (w.includes(':')) return false;
   }

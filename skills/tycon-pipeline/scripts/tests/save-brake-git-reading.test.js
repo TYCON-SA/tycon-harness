@@ -110,6 +110,8 @@ test('T1 GitQueMiraConOpcionQueCorre_NoEsSoloEmpujar @T-1896', (t) => {
     // un git que escribe por una redirección, como cualquier otro programa
     `git show HEAD:app.js > copia.js; git push origin ${RAMA}`,
     `git fetch --refmap=refs/heads/*:refs/heads/* origin main; git push origin ${RAMA}`,
+    `git fetch --refmap 'refs/heads/*:refs/heads/*' origin main; git push origin ${RAMA}`,
+    `git fetch -- origin main:${RAMA}; git push origin ${RAMA}`,
     `git fetch git@example.invalid:org/repo.git main:${RAMA}; git push origin ${RAMA}`,
   ];
   for (const cmd of corren) assert.strictEqual(solo(cmd), false, cmd);
