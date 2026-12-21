@@ -1264,6 +1264,8 @@ if (require.main === module) {
   const cruda = leerEntrada();
   let event = null;
   try { event = JSON.parse(cruda || 'null'); } catch (e) { salirPorLaRed(e, textoDeUnaEntradaRota(cruda)); }
+  // la lectura doble del lector de variables (lib/command-vars-dual.js): sólo como gancho y sobre el comando del evento
+  try { require('./lib/command-vars.js').activarLecturaDoble({ dir: stateDirOf(os.homedir()), registro: logHookError, comando: event?.tool_input?.command, lector: require('./lib/bash-gate-expansions.js').partidorComun().leerComando }); } catch (e) { logHookError(e); }
   let r = null;
   try { r = handle(event || {}); } catch (e) { salirPorLaRed(e, event && event.tool_input && event.tool_input.command); }
   // decidió, pero con una pieza rota que un control pidió dentro de su propia red, o con un archivo que no es el instalado
