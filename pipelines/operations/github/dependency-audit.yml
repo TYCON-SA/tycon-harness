@@ -126,9 +126,17 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # el Node fijo del arnés (T-1908): la versión de la lista del árbol que corre, leída con jq; no «la última 24.x»
+      - name: El Node fijo del arnés
+        id: node-fijo
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.version' harness/scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de harness/scripts/production/node-official.json"; exit 1; }
+          [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::harness/scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: ${{ steps.node-fijo.outputs.version }}
 
       - name: Armar el árbol (los datos y la configuración de operaciones, encima del arnés)
         env:
@@ -284,16 +292,24 @@ jobs:
           name: fetch-state
           path: ${{ runner.temp }}/entrada
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-
       - name: Desempaquetar el árbol y los clones
         run: |
           set -euo pipefail
           tar -xzf "${RUNNER_TEMP}/entrada/fetch.tgz" -C "${GITHUB_WORKSPACE}" harness
           tar -xzf "${RUNNER_TEMP}/entrada/fetch.tgz" -C "${RUNNER_TEMP}" repos
           rm -f "${RUNNER_TEMP}/entrada/fetch.tgz"
+
+      # el Node fijo del arnés (T-1908): la versión de la lista del árbol que corre, leída con jq; no «la última 24.x»
+      - name: El Node fijo del arnés
+        id: node-fijo
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.version' harness/scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de harness/scripts/production/node-official.json"; exit 1; }
+          [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::harness/scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ steps.node-fijo.outputs.version }}
 
       # Cada repo nuget declara su SDK en su global.json: se instalan los de esta lista (cambiala si tus repos piden otro),
       # y sólo si algún repo es nuget.
@@ -421,9 +437,17 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # el Node fijo del arnés (T-1908): la versión de la lista del árbol que corre, leída con jq; no «la última 24.x»
+      - name: El Node fijo del arnés
+        id: node-fijo
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.version' harness/scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de harness/scripts/production/node-official.json"; exit 1; }
+          [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::harness/scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: ${{ steps.node-fijo.outputs.version }}
 
       - name: Armar el árbol (los datos y la configuración de operaciones, encima del arnés)
         env:

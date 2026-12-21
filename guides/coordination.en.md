@@ -1095,6 +1095,14 @@ tests, the reviewers and the pass. So a second fix goes to another session, or w
 closed. One after the other works fine; interleaving them means redoing everything. `adhoc set` warns before the
 signature when it changes copy, with what is lost.
 
+**With a run open, what was signed later wins.** If the session has its pipeline run open and the person opens a quick
+fix for it, signed afterwards, in the run's repo, the quick fix wins: saving, the reviewers and the pass with
+`--adhoc`, and the commit's trace lines are judged by the lane, without closing the steps the run will no longer
+close. This is what happens when a batch switches to the agile mode. It is not replaced by a quick fix from before the
+run, from another repo (its story's repo included), or by one opened without a person's signature (by delegation, by
+the notice of a tab with no permission prompts, or the fix of a red CI). What is saved in a repo of the run that the
+lane does not name is still judged by the run. The four pieces read the same rule (`story-gate-io.js` `quienManda`).
+
 - **On the same machine.** The designated session declares it for the tab it gave the work to, with
   `marker.js adhoc set '<json>' --for-session <session>`. It runs with no window only if the profile delegates
   `adhoc-lane` (it is in no group: it has to be named), the machine is on the list and the owner confirmed the

@@ -7,6 +7,11 @@
 // stderr.
 const unaLinea = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 200);
 
+// Todo git de los controles, en el hilo y en los procesos que lancen, lee los objetos de verdad: sin reemplazos
+// (`git replace`) ni injertos, que muestran otro commit que el de verdad (T-1889). Sin la biblioteca común (las skills en
+// un clon aparte), al menos sin los reemplazos.
+try { require(require('path').join(__dirname, '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).useRealObjects(); } catch { process.env.GIT_NO_REPLACE_OBJECTS = '1'; }
+
 // El reloj común (lib/gate-clock.js): los controles corren en un hilo y, si no alcanzan a decidir en su tope (50 s,
 // TYCON_PRE_EDIT_TIMEOUT_S, de 1 a 50), la edición no pasa. Sin el reloj, la herramienta los cortaría a los 600 s y la
 // edición pasaría sin mirar. Si el hilo se cae sin decidir, la red de abajo (`modo: 'net'`) frena la edición, como frena

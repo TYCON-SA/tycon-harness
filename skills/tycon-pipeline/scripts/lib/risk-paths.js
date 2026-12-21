@@ -163,9 +163,10 @@ const MODOS_DE_COPIA = new Set(['100644', '100755']);
 // más commits que esto en lo que sale no se recorren: cuenta como riesgo alto, como hoy
 const TOPE_DE_COMMITS = 200;
 
-// git lee los objetos reales: un reemplazo (`git replace`) mostraría otro contenido que el que sale
+// git lee los objetos reales: un reemplazo (`git replace`) o un injerto mostrarían otro contenido u otros padres que los
+// que salen (T-1889)
 function gitDe(raiz, args, input) {
-  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+  const env = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad();
   const r = spawnSync('git', ['-C', raiz, ...args], { encoding: 'utf8', input, env, timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 && !r.error ? r.stdout : null;
 }

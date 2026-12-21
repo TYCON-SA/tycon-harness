@@ -1070,6 +1070,15 @@ revisores y el pase. Por eso un segundo arreglo va a otra sesión, o espera a qu
 detrás del otro anda bien; intercalarlos obliga a repetir todo. `adhoc set` avisa antes de la firma cuando cambia de
 copia, con lo que se pierde.
 
+**Con una ejecución abierta, manda lo que se firmó después.** Si la sesión tiene su ejecución del pipeline abierta y la
+persona le abre un camino corto con su firma después, en el repo de la ejecución, manda el camino corto: guardar, los
+revisores y el pase con `--adhoc` y las líneas de rastro del commit se juzgan por el carril, sin cerrar los pasos que
+la ejecución ya no va a cerrar. Es lo que pasa cuando una tanda cambia al modo ágil. No la reemplaza un camino corto de
+antes de la ejecución, de otro repo (también el de su historia) ni uno abierto sin la firma de una persona (por
+delegación, por el aviso de una pestaña sin permisos o el arreglo de un rojo de CI). Lo que se guarda en un repo de la
+ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro piezas leen la misma regla
+(`story-gate-io.js` `quienManda`).
+
 - **En la misma máquina.** La sesión designada lo declara por la pestaña a la que le dio el trabajo, con
   `marker.js adhoc set '<json>' --for-session <sesión>`. Corre sin ventana sólo si el perfil delega `adhoc-lane` (no
   entra en ningún grupo: hay que nombrarla), la máquina está en la lista y el dueño confirmó la designación; si no, sale
