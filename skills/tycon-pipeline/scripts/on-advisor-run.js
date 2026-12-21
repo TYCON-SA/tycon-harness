@@ -586,8 +586,8 @@ function frenoDelTope({ sessionId, advisor, anotar = true, toolUseId = null }) {
     // la vuelta abierta: un revisor de su set que todavía no se lanzó en ella es de esa vuelta, no de una más
     let parsed = [];
     try {
-      parsed = fs.readFileSync(path.join(stateDir, 'advisor-runs', `${key}.jsonl`), 'utf8')
-        .split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+      // de toda la ejecución: después de adopt-session, la vuelta abierta pudo arrancar en la sesión de antes (T-1779)
+      parsed = require('./lib/advisor-round.js').lineasDeLaEjecucion({ marker: m, sid: key, dir: path.join(stateDir, 'advisor-runs') }).lineas;
     } catch { parsed = []; }
     const idx = require('./lib/advisor-round.js').inicioDeLaRonda(parsed);
     // Claude Code corre este freno y el anotador de lanzamientos a la vez: si el anotador escribió primero, el renglón de
@@ -662,9 +662,16 @@ function main() {
   const fileKey = sessionIdFileKey(event.session_id);
   let prevLines = [];
   let logUnreadable = false;
-  try { prevLines = fs.readFileSync(path.join(stateDirOf(os.homedir()), 'advisor-runs', `${fileKey}.jsonl`), 'utf8').split('\n'); } catch (e) {
-    // sin log todavía es lo normal; otro error queda anotado: sin el registro, el archivo de contexto de la ronda no se reconoce
-    if (!e || e.code !== 'ENOENT') logUnreadable = true;
+  try {
+    // de toda la ejecución: después de adopt-session, el contexto de la ronda lo anotó la sesión de antes (T-1779). Sin log
+    // todavía es lo normal; otro error queda anotado: sin el registro, el archivo de contexto de la ronda no se reconoce
+    let marcador = null;
+    try { marcador = require('./lib/repo-attrib.js').readMarkerFile(fileKey); } catch (_) { marcador = null; }
+    const ej = require('./lib/advisor-round.js').lineasDeLaEjecucion({ marker: marcador, sid: fileKey, dir: path.join(stateDirOf(os.homedir()), 'advisor-runs') });
+    if (ej.problemas.length) logUnreadable = true;
+    prevLines = ej.lineas.map((d) => JSON.stringify(d));
+  } catch (_) {
+    logUnreadable = true;
   }
   const curated = ADHOC.has(advisor) ? curatedReading(ti.prompt, prevLines) : null;
   const dice = primerRenglon(ti.prompt);
