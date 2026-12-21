@@ -254,10 +254,13 @@ function copiaPrincipal(carril) {
  */
 function carrilContiene(carril, ruta, copias = copiasDelCarril(carril)) {
   if (!ruta) return false;
-  const deRepo = copiaDeLaRuta(ruta);
-  if (deRepo) return copias.some((c) => c.repo && c.clave === deRepo.clave);
   const { clave } = comoSeCompara(ruta);
   const PR = require('./path-resolver.js');
+  // la copia que ya no está (un árbol de trabajo borrado dentro de otro repo) se compara por su carpeta: subiendo por
+  // `.git` la ruta llegaría al repo que la contenía, y el carril no lo elegiría nadie para cerrarlo
+  if (copias.some((c) => c.perdida && PR.isInside(clave, c.clave))) return true;
+  const deRepo = copiaDeLaRuta(ruta);
+  if (deRepo) return copias.some((c) => c.repo && c.clave === deRepo.clave);
   return copias.some((c) => !c.repo && PR.isInside(clave, c.clave));
 }
 

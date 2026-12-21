@@ -2401,9 +2401,12 @@ function adhocYaAbierto({ palabras, destino, casa = null, cwd = null, sesion = n
     if (!n || n.problema || !Array.isArray(n.lista)) return false;
     const io = require(path.join(LIB, 'story-gate-io.js'));
     const dir = stateDir(casa || casaDeLaCuenta());
-    const actual = io.readAdhoc(dir, destino);
+    // el carril de la copia de la carpeta del pedido, con su número, como lo elige el guion (`adhoc set`): con dos
+    // carriles, o con sólo el segundo, leer el archivo del primero no encontraría el que ya está abierto (@story-10.34 B4)
+    const elegido = io.carrilDeLaCopia(dir, destino, carpetaDeLaLista);
+    const actual = elegido && elegido.carril;
     return L.pedidoYaAbierto({ actual, nueva: n.lista, reason: pedido.reason, maxFiles: pedido.maxFiles, datos: pedido.datos,
-      maqueta: pedido.mockup !== undefined || pedido.mockupApproved !== undefined, ciRojo: pedido.ciRojo, firmaVigente: !!(actual && io.adhocFirmado(dir, destino, actual)) });
+      maqueta: pedido.mockup !== undefined || pedido.mockupApproved !== undefined, ciRojo: pedido.ciRojo, firmaVigente: !!(actual && io.adhocFirmado(dir, elegido.numero, actual)) });
   } catch (_) { return false; }
 }
 

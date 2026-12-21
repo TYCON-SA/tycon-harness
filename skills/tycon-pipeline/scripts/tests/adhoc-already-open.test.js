@@ -170,3 +170,27 @@ test('T5 SobreCupo_RepetidoSinElCupo_ElGuionLoVeIgualQueElFreno (T-1799)', () =>
   assert.match(r.stderr, /ya está abierto/);
   assert.equal(carrilDe(home, 'ses').maxFiles, 10);
 });
+
+// 🔴 Falla con: con dos caminos cortos en la sesión, el freno leía el archivo del primero sin carpeta y no encontraba
+// ninguno: repetir tal cual el pedido ya abierto y firmado en cualquiera de las dos copias volvía a pedir el cuadro
+// (Fable, @story-10.34 B4)
+test('T6 DosCarriles_PedidoIgualAlDeSuCopia_NoPideOtraFirma (@story-10.34)', () => {
+  const raiz = tmp('t1799-6-');
+  const a = repoConOrigen(raiz, 'producto');
+  const b = repoConOrigen(raiz, 'otro');
+  const home = tmp('home-');
+  const pedidoA = { reason: MOTIVO, datos: 'sin-cambio', allowedFiles: LISTA_UNO };
+  const pedidoB = { reason: 'arreglo del otro repo', datos: 'sin-cambio', allowedFiles: ['docs/otro.md'] };
+  assert.equal(pedir(home, 'ses', a, pedidoA, { ventana: true }).status, 0);
+  const segundo = pedir(home, 'ses', b, pedidoB, { ventana: true });
+  assert.equal(segundo.status, 0, segundo.stderr + segundo.stdout);
+  const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
+  assert.equal(io.carrilesQueLleva(estadoDe(home), 'ses').carriles.length, 2, 'la sesión lleva dos carriles');
+  const yaAbierto = (pedido, cwd) => ow.adhocYaAbierto({ palabras: [MARKER, 'adhoc', 'set', JSON.stringify(pedido)], destino: 'ses', casa: home, cwd, sesion: 'ses' });
+  assert.equal(yaAbierto(pedidoA, a), true, 'el de A, repetido en A');
+  assert.equal(yaAbierto(pedidoB, b), true, 'el de B, repetido en B');
+  assert.equal(yaAbierto(pedidoB, a), false, 'el de B pedido en A no es el abierto de A');
+  // con sólo el segundo carril, el de B sigue reconocido
+  io.borrarCarril(estadoDe(home), 'ses');
+  assert.equal(yaAbierto(pedidoB, b), true, 'sólo el segundo: el de B');
+});

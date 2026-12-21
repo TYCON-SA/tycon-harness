@@ -541,7 +541,9 @@ function cmdAdhoc(sub, payloadJson) {
     else if (toma.motivo) console.error(`adhoc: no tomé el camino corto: ${toma.motivo}`);
     if (toma.problema) console.error(`adhoc: ${toma.problema}`);
     // todos los carriles de la sesión, primero el de la copia de la carpeta; uno solo, como siempre: el carril, entero
-    const { carriles: todos } = io.carrilesQueLleva(STATE_DIR, estado.SID);
+    const { carriles: todos, ilegibles } = io.carrilesQueLleva(STATE_DIR, estado.SID);
+    // un carril de la sesión que no se lee no se calla: la lista que sigue puede estar incompleta
+    for (const f of ilegibles) console.error(`adhoc: no pude leer el camino corto ${f}: lo que sigue puede no estar completo.`);
     const sobran = sobrantesDe(io, estado.SID);
     for (const c of sobran) console.error(`adhoc: sobra el camino corto ${c.numero} (${c.archivo}, «${c.carril.reason || ''}»): es de la misma copia que el primero de la sesión, que es el que vale. Lo borra el próximo adhoc set o adhoc clear en esa copia.`);
     const carriles = todos.filter((c) => !sobran.some((x) => x.numero === c.numero));

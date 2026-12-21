@@ -435,6 +435,22 @@ test('Toma_CandadoVencido_SeReemplaza (@story-10.34)', () => {
   assert.ok(!fs.existsSync(candado), 'el candado se suelta al terminar');
 });
 
+// 🔴 Falla con: con el segundo carril de la sesión roto, `adhoc get` daba el primero como si fuera el único y no decía
+// nada, mientras el portón frenaba lo de la otra copia nombrando el ilegible (Fable, B4)
+test('AdhocGet_SegundoCarrilIlegible_LoDice (@story-10.34)', () => {
+  const T = trabajo('s1034ilg', { vida: 'viva' });
+  const roto = io.archivoDelCarril(T.state, `s1034ilg${io.SEPARADOR_DE_COPIA}abcdef123456`);
+  fs.mkdirSync(path.dirname(roto), { recursive: true });
+  fs.writeFileSync(roto, '{roto');
+  const r = T.como('s1034ilg', ['adhoc', 'get']);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(JSON.parse(r.stdout).reason, T.leerCarril('s1034ilg').reason, 'el sano se sigue dando');
+  assert.ok(r.stderr.includes('no pude leer el camino corto') && r.stderr.includes(roto), r.stderr);
+  fs.rmSync(roto);
+  const sano = T.como('s1034ilg', ['adhoc', 'get']);
+  assert.doesNotMatch(sano.stderr, /no pude leer el camino corto/, 'sin el roto, no avisa');
+});
+
 // 🔴 Falla con: un carril del formato de antes, sin clave, no lo encontraba nadie por el trabajo
 test('CarrilViejoSinClave_LaRecibeAlTomarlo (@story-10.34 @ac-12 T15)', () => {
   const T = trabajo('s1034t15a', { conClave: false });
@@ -975,6 +991,28 @@ test('CopiaAnidadaBorrada_SuCarrilNoPasaAlRepoQueLaContenia (@story-10.34)', () 
     fs.rmSync(w, { recursive: true, force: true });
     assert.equal(io.carrilDeLaSesion(J.state, 's1034can', { archivo: path.join(R, 'src', 'foo.js') }).numero, deR, 'con w borrado, sigue el de R');
     assert.equal(io.carrilDeLaCopia(J.state, 's1034can', R).numero, deR, '`adhoc set` en R escribe en el de R');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con: con dos carriles, el de un árbol de trabajo borrado dentro de otro repo no lo elegía ninguna ruta, ni la
+// de su propia carpeta: `adhoc clear --repo <w>` decía «no es de ninguno» y el carril sólo se iba al vencer (Fable, B4)
+test('CopiaAnidadaBorrada_SuCarpetaLoSigueEligiendo (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-anidada2-', 'R', 'B');
+  const R = J.repos.R;
+  const w = path.join(R, '.claude', 'worktrees', 'x');
+  try {
+    fs.mkdirSync(path.join(w, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(w, '.git'), 'gitdir: ../../../.git/worktrees/x\n');
+    io.writeAdhoc(J.state, 's1034cab', carrilDeJuguete(J.repos.B, [path.join(J.repos.B, 'src', 'b.js')], 'carril en B'));
+    const deW = io.carrilDeLaCopia(J.state, 's1034cab', w).numero;
+    assert.notEqual(deW, 's1034cab');
+    io.writeAdhoc(J.state, deW, carrilDeJuguete(w, [path.join(w, 'src', 'x.js')], 'carril en x'));
+    fs.rmSync(w, { recursive: true, force: true });
+    assert.equal(io.carrilDeLaSesion(J.state, 's1034cab', { cwd: w }).numero, deW, 'su carpeta borrada lo elige');
+    assert.equal(io.carrilDeLaSesion(J.state, 's1034cab', { archivo: path.join(w, 'src', 'x.js') }).numero, deW, 'un archivo de su lista lo elige');
+    const deR = io.carrilDeLaSesion(J.state, 's1034cab', { archivo: path.join(R, 'src', 'foo.js') });
+    assert.ok(!deR.numero && /no es de ninguno/.test(deR.problema), `el repo que lo contenía no lo elige: ${JSON.stringify(deR)}`);
+    assert.equal(io.carrilDeLaSesion(J.state, 's1034cab', { cwd: J.repos.B }).numero, 's1034cab', 'B sigue con el suyo');
   } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
 });
 
