@@ -419,12 +419,12 @@ test('T-1700 EsperarALaSuite_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', { sk
   }
 });
 
-// 🔴 mutación: reconocer sólo la marca propia → un proceso lanzado con un ambiente armado de cero, que lleva TMPDIR
-//    adentro de la carpeta de la suite, no se espera; o reconocer una carpeta vecina con el mismo comienzo.
-test('T-1700 ProcesosDeLaSuite_PorLaMarcaOPorSuCarpetaTemporal @story-10.33 @ac-2', async () => {
+// 🔴 mutación: reconocer sólo TMPDIR igual a la carpeta → un proceso al que la prueba le da su propia carpeta adentro de
+//    la de la suite, o que la lleva en TEMP, no se espera; o reconocer una carpeta vecina con el mismo comienzo.
+test('T-1700 ProcesosDeLaSuite_PorSuCarpetaTemporal @story-10.33 @ac-2', async () => {
   const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't3-abc');
   const leer = async () => [
-    { pid: 10, cmd: 'marca', env: [`TYCON_SUITE_TMP=${d}`] },
+    { pid: 10, cmd: 'en TEMP', env: [`TEMP=${d}`] },
     { pid: 11, cmd: 'de cero', env: ['PATH=/bin', `TMPDIR=${path.join(d, 'sandbox')}`] },
     { pid: 12, cmd: 'vecina', env: [`TMPDIR=${d}9`] },
     // casa-de-prueba: no cambia HOME; es el ambiente de juguete de un proceso, que la marca no tiene que reconocer
@@ -436,7 +436,8 @@ test('T-1700 ProcesosDeLaSuite_PorLaMarcaOPorSuCarpetaTemporal @story-10.33 @ac-
   const e = await LAB.esperarALaSuite(d, { leer: async () => null });
   assert.deepStrictEqual(e, { visto: false, esperados: [], ms: 0, cortados: [] });
   assert.strictEqual(LAB.detalleDeLaEspera(e, 'x'), null);
-  assert.strictEqual(LAB.entornoDeSuite({}, d, { plataforma: 'linux' }).TYCON_SUITE_TMP, d, 'la suite lleva la marca');
+  assert.deepStrictEqual(LAB.topeDeEspera({ TYCON_WAIT_TIMES: 'suites.background_wait_ms=700' }), 700, 'el tope va por TYCON_WAIT_TIMES');
+  assert.strictEqual(LAB.topeDeEspera({}), 10000);
 });
 
 // 🔴 mutación: que un corredor juzgue lo que queda sin esperar antes a los procesos de la suite → en ese corredor el

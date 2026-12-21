@@ -2306,7 +2306,7 @@ test('T-1700 Corredor_CorteDeLosDeFondo_QuedaEnElReporte @story-10.33 @ac-2', { 
     "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' }).unref();",
   ].join('\n'));
   const { env } = maquinaDe(f);
-  const r = runWith(f, { env: { ...env, TYCON_SUITE_BACKGROUND_WAIT_MS: '500' } });
+  const r = runWith(f, { env: { ...env, TYCON_WAIT_TIMES: 'suites.background_wait_ms=500' } });
   assert.deepStrictEqual(r.resumen.leftover.background_cut.map((x) => [x.suite, x.processes]), [['tests/servidor.test.js', 1]], JSON.stringify(r.resumen.leftover));
   const s = r.resumen.suites.find((x) => x.entrada.ruta === 'tests/servidor.test.js');
   assert.strictEqual(s.background_cut, 1, 'en el renglón de la suite');

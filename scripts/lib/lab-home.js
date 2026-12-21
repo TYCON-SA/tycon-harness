@@ -251,7 +251,6 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
   if (plataforma === 'win32') for (const k of Object.keys(out)) if (VARIABLES_TEMPORALES.includes(k.toUpperCase())) delete out[k];
   for (const k of VARIABLES_TEMPORALES) out[k] = dir;
-  out[MARCA_DE_SUITE] = dir;
   delete out.NODE_COMPILE_CACHE;
   out.NODE_DISABLE_COMPILE_CACHE = '1';
   const bin = plataforma === 'darwin' ? mktempDeMac(dir) : null;
@@ -259,17 +258,15 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   return out;
 }
 
-// La marca de los procesos de una suite: su carpeta temporal, en una variable que la prueba no tiene motivo para tocar.
-// La heredan todos los que la suite lanza, también los de fondo que se van de su grupo, salvo los que reciben un ambiente
-// armado de cero; ésos se reconocen todavía por TMPDIR, TEMP o TMP adentro de la carpeta.
-const MARCA_DE_SUITE = 'TYCON_SUITE_TMP';
-const VARIABLES_DE_LA_MARCA = [MARCA_DE_SUITE, ...VARIABLES_TEMPORALES];
+// La marca de los procesos de una suite es su carpeta temporal: la heredan todos los que la suite lanza, también los de
+// fondo que se van de su grupo, en TMPDIR, TEMP o TMP. Uno al que la prueba le da su propia carpeta adentro de la de la
+// suite también cuenta.
 /** ¿El renglón `KEY=valor` dice que el proceso es de la suite de `dir`? */
 function esDeLaSuite(renglon, dir) {
   const i = renglon.indexOf('=');
-  if (i < 1 || !VARIABLES_DE_LA_MARCA.includes(renglon.slice(0, i))) return false;
+  if (i < 1 || !VARIABLES_TEMPORALES.includes(renglon.slice(0, i))) return false;
   const v = renglon.slice(i + 1);
-  return v === dir || v.startsWith(dir + path.sep);
+  return v !== '' && adentro(v, dir);
 }
 
 /**
@@ -339,10 +336,9 @@ async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = pro
   return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
 }
 
-/** El tope de la espera, en ms: `TYCON_SUITE_BACKGROUND_WAIT_MS` (un entero mayor que 0) o 10 s. */
+/** El tope de la espera, en ms: la clave `suites.background_wait_ms` de TYCON_WAIT_TIMES (wait-times.js), o 10 s. */
 function topeDeEspera(env = process.env) {
-  const n = Number(env.TYCON_SUITE_BACKGROUND_WAIT_MS);
-  return Number.isInteger(n) && n > 0 ? n : 10000;
+  return require('./wait-times.js').waitTime('suites.background_wait_ms', 10000, { env });
 }
 
 /** Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. */
@@ -435,7 +431,7 @@ module.exports = {
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
   MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
-  MARCA_DE_SUITE, procesosDeLaSuite, esperarALaSuite, detalleDeLaEspera, topeDeEspera,
+  procesosDeLaSuite, esperarALaSuite, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {
