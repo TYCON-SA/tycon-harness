@@ -748,8 +748,9 @@ function siguiente() {
         const nm = saltosNoMedidos(salida);
         if (nm.length >= lectura.salteadas) { noMedida = true; porQueNoMedida = `sus ${lectura.salteadas} pruebas se saltean como no medidas (${Array.from(nm[0]).slice(0, 200).join('')})`; }
       }
-      // una que no midió no corrió nada: no dejar nada no prueba que dejó de dejarlo
-      if (queda.pideSalir && !agotado && !noMedida) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
+      // una que no midió, o que salió sin ejecutar ninguna prueba, no corrió nada: no dejar nada no prueba que dejó de dejarlo
+      const noCorrioNada = noMedida || Boolean(lectura && !lectura.ilegible && lectura.ejecutadas === 0);
+      if (queda.pideSalir && !agotado && !noCorrioNada) console.log(`   ${e.ruta} ya no deja nada en su carpeta temporal: sacala de scripts/tests/fixtures/leftover-tmp-baseline.json (la lista sólo baja)`);
       let sinVerde = code === 77 && !agotado && CI_DECLARADA ? 'salió 77 (no medida), y en la CI eso es rojo: la CI trae lo que la suite necesita' : null;
       let declarada = false;
       if (code === 0 && !agotado && !noMedida) {

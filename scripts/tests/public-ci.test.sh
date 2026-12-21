@@ -655,6 +655,8 @@ is "T24 (a) …y el resumen nombra el paso y la parte" "❌ public-ci: 1 de 1 pa
 variant partgreen
 cat >> "${R}/scripts/tests/portable-suites.test.sh" <<'SH'
 echo "✅ verde.test.js (1s)"
+echo "✅ mide.test.js (2s)"
+echo "     ℹ peor comando: 412 ms de un tope de 1000"
 echo "⏭ lab.test.js — NO MEDIDA: sus 2 pruebas se saltean como no medidas (NO MEDIDO — sin pwsh)"
 echo "suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s), de 5 con resumen de node:test"
 echo "suites-portables: salteadas por suite en linux: {\"a\":1}"
@@ -668,6 +670,10 @@ has "T-1694 …y nombra la suite no medida con su motivo" "${R}.out" "     ⏭ l
 has "T-1694 …y cuántas pruebas se saltearon" "${R}.out" "     suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s)"
 has "T-1694 …y cuántas corrieron" "${R}.out" "     suites-portables: 5 corridas · 4 verdes · 0 rojas · 1 no medidas"
 lacks "T-1694 …pero no cada suite verde" "${R}.out" "verde.test.js"
+# T-1739: la verde que dijo lo que midió sube con sus renglones (el registro entero sólo se imprime si algo falla)
+# 🔴 mutación: dejar en verde sólo los renglones ⏭ y el resumen → la medida que se acerca a su tope no se ve
+has "T-1739 una verde con lo que midió sube con su nombre" "${R}.out" "     ✅ mide.test.js (2s)"
+has "T-1739 …y con lo que midió" "${R}.out" "          ℹ peor comando: 412 ms de un tope de 1000"
 # sin parte, la corrida entera corre TODAS las portables aunque quien llama tenga puesta una parte de las portables
 variant partnone; export TYCON_PORTABLE_SHARD=1/3; run_ci; unset TYCON_PORTABLE_SHARD
 is "T24 (a) sin TYCON_PUBLIC_CI_PART corre los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"

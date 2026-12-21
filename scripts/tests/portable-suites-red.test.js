@@ -401,15 +401,18 @@ test('T14 @ficha-T-1744 PendientesNoMedidosEnLaCIQueDejaAlgo_DiceLosDosMotivos �
 test('T15 @ficha-T-1744 NoMedidaEnLaListaDeLoQueDeja_NoPideSacarla — la que midió y ya no deja nada, sí', () => {
   const root = juguete({
     'nm.sh': 'echo "⏭ nm: NO MEDIDO — falta la-herramienta"\nexit 0\n',
+    // sale 0 sin ejecutar ninguna prueba: tampoco corrió nada
+    'salteada.test.js': "const { test } = require('node:test');\ntest('uno', { skip: 'no aplica' }, () => {});\n",
     'limpia.sh': 'exit 0\n',
   });
   fs.mkdirSync(path.join(root, 'scripts', 'tests', 'fixtures'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json'), JSON.stringify({ suites: { 'tests/nm.sh': 1, 'tests/limpia.sh': 1 } }));
+  fs.writeFileSync(path.join(root, 'scripts', 'tests', 'fixtures', 'leftover-tmp-baseline.json'), JSON.stringify({ suites: { 'tests/nm.sh': 1, 'tests/salteada.test.js': 1, 'tests/limpia.sh': 1 } }));
   try {
     const r = correr(root);
     const aviso = citar(`${r.stdout}${r.stderr}`);
     assert.ok(/⏭ nm\.sh — NO MEDIDA/.test(r.stdout), aviso);
     assert.ok(!/tests\/nm\.sh ya no deja nada/.test(r.stdout), `pidió sacar de la lista a una que no midió:\n${aviso}`);
+    assert.ok(!/tests\/salteada\.test\.js ya no deja nada/.test(r.stdout), `pidió sacar de la lista a una que no ejecutó ninguna prueba:\n${aviso}`);
     assert.ok(/tests\/limpia\.sh ya no deja nada en su carpeta temporal: sacala/.test(r.stdout), aviso);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
