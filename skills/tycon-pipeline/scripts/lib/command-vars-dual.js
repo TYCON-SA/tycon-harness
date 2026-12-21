@@ -1038,7 +1038,7 @@ function mainClasificar(argv) {
   const { maskSecrets } = require(path.join(raiz, 'scripts', 'tools', 'command-replay.js'));
   const dir = require(path.join(raiz, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(os.homedir());
   const home = os.homedir();
-  const zsh = (require('child_process').spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8' }).stdout || '').trim() || null;
+  const zsh = (require('child_process').spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8', windowsHide: true }).stdout || '').trim() || null;
   const r = clasificar({ registro: val('--log') || path.join(dir, ARCHIVO), corpus: val('--corpus'), home, tapar: maskSecrets,
     zonas: require('./bash-gate-unread-forms.js').zonasProtegidas({}, { home }), cv: require('./command-vars.js')._interno, dir,
     bash: '/bin/bash', zsh, semilla, desde: val('--since') || undefined });
