@@ -559,7 +559,7 @@ function rutasDesdeSuCarpeta(t, archivo, bajar) {
       if (union || sigueUnido.test(t.slice(hasta, hasta + 100))) {
         // los pedazos, y entre ellos una ruta cortada y vuelta a unir (`...'../setup/x.json'.split('/')`), que es la ruta
         // entera (T-1714)
-        for (let vuelta = 0; vuelta < 40 && !sinEscribir; vuelta++) {
+        for (let vuelta = 0; vuelta < 40; vuelta++) {
           const antes = hasta;
           unidos.lastIndex = hasta;
           const pedazos = unidos.exec(t);
