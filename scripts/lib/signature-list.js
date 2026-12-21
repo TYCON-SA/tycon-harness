@@ -256,17 +256,18 @@ function juegoQueFirma(p) {
 // la carpeta de quien lee juntaría pedidos de carpetas distintas
 function raizNormalizada(raiz, cwd, plataforma = process.platform) {
   const win = plataforma === 'win32';
-  // Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
-  const deGitBash = (x) => String(x).replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:').replace(/^([a-zA-Z]:)$/, '$1/');
-  const absoluta = win ? path.win32.isAbsolute(deGitBash(raiz)) : path.isAbsolute(raiz);
+  const R = require(path.join(SKILL_LIB, 'path-resolver.js'));
+  // la forma nativa: Git Bash escribe C:\x como /c/x, y la raíz del disco como /c
+  const nativa = (x) => R.nativePath(String(x), 'win32');
+  const absoluta = win ? path.win32.isAbsolute(nativa(raiz)) : path.isAbsolute(raiz);
   if (!absoluta && !cwd) return null;
-  let r = win ? path.win32.resolve(deGitBash(cwd || ''), deGitBash(raiz)) : path.resolve(cwd || '', raiz);
+  let r = win ? path.win32.resolve(nativa(cwd || ''), nativa(raiz)) : path.resolve(cwd || '', raiz);
   // la ruta que da el sistema: resuelve los enlaces y, donde el disco no distingue mayúsculas, da las suyas (en Windows
   // también expande los nombres cortos, C:\PROGRA~1). Sólo si la plataforma pedida es la de este proceso: una ruta de
   // Windows leída en otro sistema no se busca en su disco
   if (win === (process.platform === 'win32')) { try { r = fs.realpathSync.native(r); } catch (_) { /* la carpeta ya no está: su ruta tal cual */ } }
-  // en Windows la misma carpeta se escribe con otras mayúsculas o barras
-  if (win) r = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  // en Windows la misma carpeta se escribe con otras mayúsculas o barras: la clave de la regla común
+  if (win) r = R.pathKey(r, 'win32');
   return r;
 }
 
@@ -522,7 +523,7 @@ function guionInstalado({ home = require('os').homedir() } = {}) {
     const it = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'installed-tree.js'));
     const raiz = it.roots({ home })[0];
     const g = raiz ? path.join(raiz, 'scripts', 'ci', GUION_DE_CONSTANCIAS) : null;
-    return g && fs.existsSync(g) ? g.replace(/\\/g, '/') : null;
+    return g && fs.existsSync(g) ? require(path.join(SKILL_LIB, 'path-resolver.js')).slashPath(g) : null;
   } catch (_) { return null; }
 }
 

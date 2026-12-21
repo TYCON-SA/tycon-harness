@@ -1,32 +1,8 @@
 {
   "pending": {
-    "D2-tras-otros-pedidos": {
-      "scripts/lib/signature-sources.js": 2,
-      "skills/tycon-pipeline/scripts/lib/control-change-prints.js": 2
-    },
-    "D3": {
-      "scripts/lib/owner-approvals.js": 10,
+    "D3-tras-la-E2": {
       "scripts/lib/owner-window-rules.js": 1,
-      "scripts/lib/owner-window.js": 9,
-      "scripts/lib/signature-list.js": 4,
-      "skills/tycon-pipeline/scripts/lib/adhoc-base.js": 1,
-      "skills/tycon-pipeline/scripts/lib/adhoc-list.js": 12,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-archives.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-cd-parts.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-commands.js": 2,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-expansions.js": 6,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-folders.js": 3,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-frozen.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-git-batch.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-loop-values.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-records.js": 2,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-scripts.js": 5,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-shell-test.js": 2,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-signed-folders.js": 1,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-targets.js": 2,
-      "skills/tycon-pipeline/scripts/lib/bash-gate-words.js": 5,
-      "skills/tycon-pipeline/scripts/lib/story-gate-io.js": 4,
-      "skills/tycon-pipeline/scripts/on-bash-write-gate.js": 2
+      "scripts/lib/owner-window.js": 9
     }
   }
 }

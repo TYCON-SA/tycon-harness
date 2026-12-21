@@ -345,10 +345,8 @@ function reposDeLaLista(adhoc, { ubicados } = {}) {
 }
 /** ¿`f` está adentro de la carpeta `raiz`? Por la ruta escrita y por la real: la carpeta puede no estar en disco. */
 function adentro(raiz, f) {
-  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => {
-    const rel = path.relative(r, x);
-    return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-  });
+  // adentro sin ser la carpeta misma: `relativeInside` da '' para la misma y null para una de afuera
+  return [[raiz, f], [rutaResuelta(raiz), rutaResuelta(f)]].some(([r, x]) => Boolean(R.relativeInside(r, x)));
 }
 
 // Las rutas que lista git, separadas por NUL (`-z`): sin comillas ni escapes en los nombres con acentos o espacios.

@@ -83,6 +83,8 @@ const CLAUDE_P = 'sdk-cli';
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n = 200) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 const ow = () => require('./owner-window.js');
+// la regla común de rutas del pipeline (nativePath, samePath, slashPath): se pide al usarla
+const rutas = () => require(path.join(LIB, 'path-resolver.js'));
 
 function carpeta(casa) { return path.join(stateDir(casa), 'owner-approvals'); }
 
@@ -714,22 +716,26 @@ const programaDe = (p) => String((p && p.ejecutable) || '').split(/[\\/]/).pop()
 const esNode = (p) => programaDe(p) === 'node.exe';
 
 /**
- * Una ruta de Windows para comparar: barras derechas y minúsculas. null si no es absoluta (con su unidad, o de red:
- * `//servidor/…`): una relativa no dice qué archivo es. La unidad de Git Bash (`/c/x` como `c:/x`) sólo con `msys`: la
- * entiende Bash, no `cmd` ni un programa de Windows, para quienes `/c/x` es otra carpeta.
+ * Una ruta de Windows para comparar: la clave de la regla común (`pathKey`: forma nativa, con «\\» y minúsculas). null si
+ * no es absoluta, con su unidad o de red (una relativa no dice qué archivo es). La unidad de Git Bash (`/c/x` como
+ * `c:\x`) sólo con `msys`: la entiende Bash, no `cmd` ni un programa de Windows, para quienes `/c/x` es otra carpeta.
  */
 function rutaComparable(r, { msys = false } = {}) {
-  let t = String(r || '').replace(/\\/g, '/');
-  if (msys) t = t.replace(/^\/([A-Za-z])\//, '$1:/');
-  t = t.toLowerCase();
-  return /^(?:[a-z]:\/|\/\/[^/]+\/)/.test(t) ? t : null;
+  const crudo = String(r || '');
+  // `/c/x` (o `\c\x`) es la unidad sólo para Bash: sin `msys` no es una ruta absoluta de Windows, es `\c\x` de la
+  // unidad actual
+  if (!msys && /^[\\/](?![\\/])/.test(crudo)) return null;
+  // el recurso administrativo de un equipo (`\\equipo\c$\…`) no se compara: la forma nativa lo leería como la unidad de
+  // esta máquina, y puede ser otro equipo. Una carpeta de red común (`\\servidor\casas\…`) sí, como se escribe
+  if (/^[\\/]{2}[^\\/?.][^\\/]*[\\/]+[A-Za-z]\$(?:[\\/]|$)/.test(crudo)) return null;
+  const t = rutas().pathKey(crudo, 'win32');
+  return /^(?:[a-z]:\\|\\\\[^\\]+\\)/.test(t) ? t : null;
 }
 
 /** ¿Las dos rutas son el mismo archivo? Por el texto y, si no coincide, por el real (una puede pasar por un enlace). */
 function mismaRuta(a, b) {
-  const x = rutaComparable(a);
-  if (x === null) return false;
-  if (x === rutaComparable(b)) return true;
+  if (rutaComparable(a) === null) return false;
+  if (rutaComparable(b) !== null && rutas().samePath(a, b, 'win32')) return true;
   const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r))); } catch (_) { return null; } };
   const ra = real(a);
   return ra !== null && ra === real(b);
@@ -743,8 +749,8 @@ function mismaRuta(a, b) {
 function mismoArbol(pisoEscrito, guionEscrito, msys = false) {
   const piso = rutaComparable(pisoEscrito, { msys });
   const guion = rutaComparable(guionEscrito, { msys });
-  if (!piso || !guion || !/\/scripts\/lib\/node-floor\.js$/.test(piso) || !/\/scripts\/hooks\/[^/]+$/.test(guion)) return false;
-  const raiz = (r) => r.replace(/\/scripts\/(?:lib|hooks)\/[^/]+$/, '');
+  if (!piso || !guion || !/\\scripts\\lib\\node-floor\.js$/.test(piso) || !/\\scripts\\hooks\\[^\\]+$/.test(guion)) return false;
+  const raiz = (r) => r.replace(/\\scripts\\(?:lib|hooks)\\[^\\]+$/, '');
   if (raiz(piso) === raiz(guion)) return true;
   const real = (r) => { try { return rutaComparable(fs.realpathSync.native(String(r).replace(/[\\/]scripts[\\/](?:lib|hooks)[\\/][^\\/]+$/, ''))); } catch (_) { return null; } };
   const a = real(pisoEscrito);
@@ -1388,7 +1394,7 @@ function esPermitido(comando, raiz = ROOT) {
   return PERMITIDOS.some((n) => {
     const ruta = path.join(raiz, 'scripts', 'hooks', n);
     // en Windows la configuración escribe la ruta con barras normales
-    return c.includes(ruta) || c.includes(ruta.replace(/\\/g, '/')) || c === `@tcg:${n}` || new RegExp(`(^|[\\s"'])[^\\s"']*/\\.tycon/harness/scripts/hooks/${n.replace('.', '\\.')}(["']?)$`).test(c);
+    return c.includes(ruta) || c.includes(rutas().slashPath(ruta)) || c === `@tcg:${n}` || new RegExp(`(^|[\\s"'])[^\\s"']*/\\.tycon/harness/scripts/hooks/${n.replace('.', '\\.')}(["']?)$`).test(c);
   });
 }
 
@@ -1407,17 +1413,18 @@ function ganchoDelArnesSinArchivo(comando, casa) {
   if (process.platform !== 'win32' && c.includes('\\')) return false;
   const m = /^(?:"([^"]+)"|(\S+))\s+(?:"([^"]+)"|(\S+))$/.exec(c);
   if (!m) return false;
-  const igual = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const R = rutas();
+  const igual = (a, b) => R.samePath(a, b);
   // el intérprete: `node` del PATH, el Node del arnés de `casa` o el que corre esto; un `node` en otra carpeta puede ser
   // cualquier programa, y ése sí contestaría el cuadro
-  const bin = (m[1] || m[2]).replace(/\\/g, '/');
-  const nodoDelArnes = path.join(casa || os.homedir(), '.tycon', 'node').replace(/\\/g, '/');
-  const esNode = /^node(?:\.exe)?$/i.test(bin) || igual(bin, process.execPath.replace(/\\/g, '/'))
-    || (/\/node(?:\.exe)?$/i.test(bin) && !bin.split('/').includes('..') && igual(bin.slice(0, nodoDelArnes.length + 1), `${nodoDelArnes}/`));
+  const bin = R.slashPath(m[1] || m[2]);
+  const nodoDelArnes = R.slashPath(path.join(casa || os.homedir(), '.tycon', 'node'));
+  const esNode = /^node(?:\.exe)?$/i.test(bin) || igual(bin, R.slashPath(process.execPath))
+    || (/\/node(?:\.exe)?$/i.test(bin) && !bin.split('/').includes('..') && !!R.relativeInside(nodoDelArnes, bin));
   if (!esNode) return false;
-  const ruta = (m[3] || m[4]).replace(/\\/g, '/');
+  const ruta = R.slashPath(m[3] || m[4]);
   if (!path.isAbsolute(ruta) && !/^[A-Za-z]:\//.test(ruta)) return false;
-  const carpetas = [path.join(casa || os.homedir(), '.tycon', 'harness', 'scripts', 'hooks'), path.join(ROOT, 'scripts', 'hooks')].map((d) => d.replace(/\\/g, '/'));
+  const carpetas = [path.join(casa || os.homedir(), '.tycon', 'harness', 'scripts', 'hooks'), path.join(ROOT, 'scripts', 'hooks')].map((d) => R.slashPath(d));
   const dir = ruta.slice(0, ruta.lastIndexOf('/'));
   if (!/^[A-Za-z0-9._-]+\.js$/.test(ruta.slice(ruta.lastIndexOf('/') + 1)) || !carpetas.some((d) => igual(d, dir))) return false;
   try { fs.statSync(ruta); return false; } catch (e) { return e.code === 'ENOENT'; }
@@ -2020,6 +2027,6 @@ function validarEnClaude(a, { casa = os.homedir(), cwd, cuadro, destino, linea, 
   return clickEnLaTranscripcion(ruta, a, { pregunta: cuadro.pregunta, opciones: cuadro.opciones, descripciones: cuadro.descripciones, sello: cuadro.sello, casa });
 }
 
-module.exports = { esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
+module.exports = { rutaComparable, ganchoDelArnesSinArchivo, esAlto, FIRMAS_QUE_SE_VEN_ENTERAS, VENCE_MIN, anotarEtapa, ENVUELTO, PERMITIDOS, TIPEADO, APRUEBA, NIEGA, PREGUNTA_CAMBIADA, OPCIONES_CAMBIADAS, LO_MOSTRADO_CAMBIO, LARGO_EN_TELEFONO, DETALLE_TITULO, carpeta, esAprobacion, mensajeDeLaPersona, respuestaDelCuadro, respuestasDelCuadro, aprobadasDelCuadro, selloDeModo, modosDelCuadro, cuadroDe, recortar, sinRutas, sinNombresTecnicos, renglonDelTope, notasDelCuadro, traeElSello, lanzadoPorLaHerramienta, lanzadoPorLaMarca,
   anotar, leerSesion, usada, consumir, devolver, transcripcionDe, transcripcionEnOtraCasa, fraseTipeadaReciente, dichoPorLaPersona, respuestaEncolada, SIN_MENSAJES_DE_LA_PERSONA, controlRemotoDelProceso, mensajeEnLaTranscripcion, clickEnLaTranscripcion, capas, hooksDePlugins, ganchosDelEncabezado, banderasDe, alcanzaAlCuadro, esPermitido,
   escuchasDelCuadro, procesoQueLaAnoto, coordinadoraConfirmada, buscar, FIRMAS_HEREDABLES, VA_POR_LA_COORDINADORA, buscarPermiso, validarEnClaude, plataformaDe, constanciaDeLaTerminal };

@@ -125,6 +125,22 @@ const EXCEPTIONS = [
   { file: `${SKILL}/lib/test-deps.js`, text: 'isInside: (p, root) => { const rel = path.relative(root, p);', why: 'respaldo sin la regla de rutas: el adentro de main, sólo si falta la pieza' },
   { file: `${SKILL}/lib/test-deps.js`, text: "slashPath: (p) => String(p || '')", why: 'respaldo sin la regla de rutas: las barras de main, sólo si falta la pieza' },
   { file: `${SKILL}/lib/validator-record.js`, text: "const s = String(t || '').split('\\\\').join('/');", why: 'el texto entero del pedido al validador, no una ruta: slashPath normalizaría su prosa y la historia desaparecería' },
+  // las de la última parte: el freno de escrituras por consola, el camino corto y las firmas
+  { file: `${SKILL}/lib/adhoc-list.js`, text: "const norm = (p) => String(p || '').replace(", why: 'da vuelta las barras sin normalizar: la lista y las constancias rechazan las relativas con «..» o tramos que la forma nativa colapsaría' },
+  { file: `${SKILL}/lib/bash-gate-records.js`, text: "const norm = (p) => String(p || '').replace(", why: 'da vuelta las barras de una palabra del shell sin normalizar: `$(cat d)/../x` tiene que seguir mostrando su `$` y su `..`' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: 'function dentroDeUnRepo(p) {', why: 'busca un .git hacia arriba: no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: 'const cs = formas.map((f) => comodinDelShell(sinMayusculas', why: 'el patrón de -name de find contra el nombre de un archivo: no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: 'return (nombre) => cs.some((c) => c.test(sinMayusculas', why: 'el patrón de -name de find contra el nombre de un archivo: no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: 'const m = /^\\/([A-Za-z])(?:\\/([\\s\\S]*))?$/.exec(r);', why: 'resuelve una relativa como la resuelve el bash de Git, sin depender de la regla (un freno instalado a medias corre sin ella): no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: "const carpeta = deBash ? cwd.split('\\\\').join('/')", why: 'arma la carpeta en la forma del bash de Git para resolver una relativa como él: no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-expansions.js`, text: ": `/${unidad[1].toLowerCase()}", why: 'arma la carpeta en la forma del bash de Git para resolver una relativa como él: no compara dos rutas' },
+  { file: `${SKILL}/lib/bash-gate-git-batch.js`, text: 'const isInsideReal = (dir, p) =>', why: 'la pide a bash-gate-words.js, que compara con la regla común: se carga al usarla porque ese módulo carga éste' },
+  { file: `${SKILL}/lib/bash-gate-shell-test.js`, text: 'RAIZ_DE_GIT_BASH.has(nombre.toLowerCase())', why: 'mira si un nombre de carpeta es de la raíz del bash de Git, sin mayúsculas como el disco: no compara dos rutas' },
+  { file: `${SKILL}/lib/control-change-prints.js`, text: 'CARPETAS.some((c) => archivo.startsWith(`${c}/`))', why: 'rutas relativas al repo, con «/», como las da git' },
+  { file: `${SKILL}/lib/story-gate-io.js`, text: 'return b.toLowerCase() === n.toLowerCase() ? b : n;', why: 'el nombre de un archivo contra el que da el disco, sin mayúsculas: no compara dos rutas' },
+  { file: `${SKILL}/lib/story-gate-io.js`, text: 'try { j = JSON.parse(l); } catch (_) { continue; }', why: 'la lista de la parte que anotó el freno al aprobar el plan: rutas relativas a su repo, atadas a su huella' },
+  { file: 'scripts/lib/signature-list.js', text: 'try { p = JSON.parse(w[3]); }', why: 'el texto de un pedido `adhoc set`: su lista es relativa y la resuelve adhoc-list.js; no es un registro guardado' },
+  { file: 'scripts/lib/signature-sources.js', text: "try { p = JSON.parse(palabras[3] || ''); }", why: 'el texto de un pedido `adhoc set`: su lista es relativa y la resuelve adhoc-list.js; no es un registro guardado' },
 ];
 
 /** Los frenos en JavaScript, con las rutas desde la raíz del arnés. */
@@ -310,8 +326,57 @@ test('@story-10.25 @ac-26 T25 una comparación sembrada da rojo con su archivo y
   }
 });
 
+// La cuenta en cero: con la última parte de la historia adentro, ningún freno ni biblioteca (menos el de producción) compara
+// rutas con una regla propia, y la línea de base queda vacía. Mutación: sumar un renglón a la línea de base, o una
+// comparación propia en cualquier freno.
+test('@story-10.25 @ac-26 T34 Frenos_LineaDeBaseDeRutas_EnCero', () => {
+  const doc = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8'));
+  assert.deepEqual(flatBaseline(doc), {}, 'la línea de base tiene renglones');
+  const { found, unused } = countTree();
+  assert.deepEqual(Object.entries(found).map(([f, rows]) => `${f}: ${rows.length}`), []);
+  assert.deepEqual(unused.map((e) => e.file), []);
+});
+
 // Las mismas rutas en las tres formas. Mutación: que una función deje de pasar por `nativePath` en Windows.
 const THREE = { nativa: 'C:\\lab\\repo', barras: 'C:/lab/repo', 'Git Bash': '/c/lab/repo' };
+
+// El marcador y el camino corto guardados por una consola de Git Bash, por un programa de Windows o a mano: el freno los
+// lee con la regla común y decide igual. Sin hora guardada: un registro sin hora no vence. Mutación: que `readJson` o `leerArchivoDeCarril` de story-gate-io lean crudo, o que `carrilesQueLleva` no reenvíe la plataforma.
+test('@story-10.25 @ac-28 T35 Frenos_RutaGuardadaDeGitBash_MismoVeredicto', () => {
+  const os = require('os');
+  const io = load(`${SKILL}/lib/story-gate-io.js`);
+  const native = 'C:\\lab\\repo';
+  const verdicts = {};
+  for (const [name, p] of Object.entries(THREE)) {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'bps-t35-'));
+    try {
+      fs.mkdirSync(path.join(state, 'active'), { recursive: true });
+      fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
+      fs.writeFileSync(path.join(state, 'active', 'ses.json'), JSON.stringify({ storyId: '10.25', repoPath: p, allowedFiles: [`${p}/src/a.js`] }));
+      fs.writeFileSync(path.join(state, 'adhoc', 'ses.json'), JSON.stringify({ reason: 'arreglo', repo: p, files: [`${p}/src/a.js`] }));
+      const m = io.readMarker(state, 'ses', { platform: 'win32' });
+      const a = io.carrilVigente(state, 'ses', { platform: 'win32' });
+      assert.ok(m && a, `forma ${name}: no leyó el marcador o el carril`);
+      assert.equal(m.repoPath, native, `marcador, forma ${name}`);
+      assert.equal(a.repo, native, `carril, forma ${name}`);
+      assert.deepEqual(m.allowedFiles, ['C:\\lab\\repo\\src\\a.js'], `lista del marcador, forma ${name}`);
+      assert.deepEqual(a.files, ['C:\\lab\\repo\\src\\a.js'], `lista del carril, forma ${name}`);
+      // el lector que usan los frenos (`readAdhoc` con la carpeta pasa por acá) lee igual
+      const lleva = io.carrilesQueLleva(state, 'ses', { platform: 'win32' }).carriles;
+      assert.deepEqual(lleva.map((c) => c.carril.repo), [native], `carriles que lleva, forma ${name}`);
+      const elegido = io.carrilDeLaSesion(state, 'ses', { platform: 'win32' });
+      assert.equal(elegido && elegido.carril.repo, native, `carril de la sesión, forma ${name}`);
+      assert.deepEqual(elegido.carril.files, a.files, `lista del carril de la sesión, forma ${name}`);
+      // el veredicto sobre el mismo archivo, escrito por la consola en cualquiera de las tres formas
+      verdicts[name] = Object.values(THREE).map((q) => [
+        R.isInside(`${q}/src/a.js`, m.repoPath, 'win32'),
+        R.isInside(`${q}-otro/a.js`, a.repo, 'win32'),
+        a.files.some((f) => R.samePath(f, `${q}/src/a.js`, 'win32')),
+      ]);
+    } finally { fs.rmSync(state, { recursive: true, force: true }); }
+  }
+  for (const v of Object.values(verdicts)) assert.deepEqual(v, [[true, false, true], [true, false, true], [true, false, true]]);
+});
 
 test('@story-10.25 @ac-27 T26 Frenos_TresFormasDeLaMismaRuta_MismoVeredicto: las funciones que comparan', () => {
   const root = 'C:\\lab\\repo';
@@ -386,28 +451,10 @@ const CASE_FIELDS = ['setup', 'env', 'script', 'files'];
 const EVENT_PATHS = (stdin) => [stdin && stdin.cwd, ...['file_path', 'notebook_path'].map((k) => stdin && stdin.tool_input && stdin.tool_input[k])];
 
 /**
- * Los casos que todavía escriben la ruta a la Windows, cada uno con su motivo. Los de la última parte de la historia
- * esperan a que su freno (el de escrituras por consola, o el camino corto, que lee `adhoc-list.js` y `story-gate-io.js`)
- * compare con la regla común. Un caso de la lista que ya no la usa da rojo: la lista no tapa lo que venga.
+ * Los casos que escriben una ruta a la Windows y no se la dan al freno para comparar, cada uno con su motivo. Un caso de la
+ * lista que ya no la usa da rojo: la lista no tapa lo que venga.
  */
-const POR_LA_D3 = 'su freno lee el registro con una regla propia hasta la última parte de la historia';
 const BANK_WAITING = [
-  ...['frena-borrar-codigo-con-la-corrida-abierta', 'frena-deshacer-un-manifiesto-con-la-corrida-abierta', 'pasa-borrar-node-modules-y-queda-anotado',
-    'frena-escribir-un-manifiesto-con-node-e', 'pasa-el-gestor-de-paquetes-con-la-corrida-abierta', 'frena-un-destino-armado-con-la-corrida-abierta',
-    'pasa-un-destino-literal-fuera-del-repo'].map((id) => ({ file: '64-delete-and-undo.json', id, why: `escrituras por consola (on-bash-write-gate): ${POR_LA_D3}` })),
-  { file: '77-camino-corto-tope.json', id: 'camino-corto-tope-al-editar-frena-el-que-pasa', why: `camino corto (adhoc-list): ${POR_LA_D3}` },
-  ...['camino-corto-maqueta-texto-que-falta-no-guarda', 'camino-corto-maqueta-diferencia-declarada-pasa-y-se-muestra']
-    .map((id) => ({ file: '78-camino-corto-maqueta.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
-  ...['camino-corto-lista-dentro-pasa', 'camino-corto-lista-md-fuera-frena', 'camino-corto-lista-prueba-del-archivo-pasa', 'camino-corto-lista-consola-afuera-frena',
-    'camino-corto-lista-guardar-fuera-frena'].map((id) => ({ file: '84-camino-corto-lista.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
-  ...['camino-corto-riesgo-alto-marcado-sin-constancias-frena', 'camino-corto-riesgo-alto-con-constancias-pregunta']
-    .map((id) => ({ file: '85-camino-corto-riesgo-alto.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
-  ...['camino-corto-pruebas-commit-sin-pruebas-frena', 'camino-corto-pruebas-en-verde-pregunta', 'camino-corto-pruebas-editar-despues-frena',
-    'camino-corto-rama-sobre-cupo-en-main-frena', 'camino-corto-rama-sobre-cupo-en-otra-rama-pregunta']
-    .map((id) => ({ file: '86-camino-corto-pruebas-y-rama.json', id, why: `camino corto (adhoc-list): ${POR_LA_D3}` })),
-  ...['guardado-ajeno-sin-permiso-frena-con-el-pedido', 'guardado-ajeno-con-el-permiso-del-click-pasa', 'guardado-del-carril-frena-sin-ofrecer-el-click']
-    .map((id) => ({ file: '88-guardado-ajeno.json', id, why: `el registro del camino corto lo lee story-gate-io.js: ${POR_LA_D3}` })),
-  { file: '93-ejecucion-perdida-una-vez-y-borrados.json', id: 'ejecucion-abierta-worktree-remove-frena', why: `escrituras por consola (on-bash-write-gate): ${POR_LA_D3}` },
   // las que no son una ruta para pasarle al freno
   { file: '49-harness-startup.json', id: 'copia-fija-que-no-arranca-cae-al-respaldo-y-sale-0', why: 'cygpath -w convierte la ruta del guion para lanzarlo con pwsh: no es una ruta que el freno compare' },
   { file: '01-frenos-duros.json', id: 'ps-git-add-A-en-agent-skills-con-cwd-de-windows', why: 'una carpeta inventada en el evento: prueba que el freno lee una carpeta de Windows escrita con «\\», no una carpeta del banco' },
