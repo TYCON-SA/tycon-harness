@@ -12,7 +12,12 @@
  * - su actividad: el tiempo de CPU y los procesos de las consolas que la sesión abrió (sus hijos que son una consola,
  *   o el sandbox que la envuelve, con todo lo que cuelga de ellos). Los demás hijos son sus servidores de herramientas,
  *   que se mueven solos y esconderían a la tarea colgada. Una sesión sin ninguna consola no corre ninguna tarea de fondo:
- *   un archivo abierto suyo es el de una tarea que se cortó sin su renglón de cierre, y no avisa.
+ *   un archivo abierto suyo es el de una tarea que se cortó sin su renglón de cierre, y no avisa;
+ * - si la tarea sigue viva: la consola de un comando de fondo escribe directo en su archivo de salida, y lo tiene abierto
+ *   hasta que termina. Un archivo sin renglón de cierre que ningún proceso tiene abierto es el de una tarea que ya
+ *   terminó o se cortó: no avisa, aunque la sesión tenga otras consolas (una sesión casi siempre tiene alguna: la de un
+ *   servidor de herramientas, la de un comando que quedó colgado). Quién tiene abierto un archivo se lee con `lsof` en
+ *   macOS y de `/proc` en Linux; en Windows, o si no se puede leer, se cuenta como antes: abierta si hay consolas.
  *
  * Lo que no ve, porque sin la línea de comando no se sabe qué proceso es de qué tarea: la actividad se mide por sesión.
  * Si la misma sesión tiene otra tarea de fondo que sí se mueve (un vigilante que consulta algo cada medio minuto), no
@@ -101,6 +106,40 @@ function processesWindows(run) {
   return list.length ? { list } : { problem: 'los procesos (PowerShell no devolvió ninguno)' };
 }
 
+/**
+ * Cuáles de `files` tiene abiertos algún proceso vivo: `{ held: Set<archivo> }` con los archivos tal como se pasaron,
+ * `{ problem }` si no se pudo leer, o `null` donde no hay cómo saberlo (Windows). Las rutas se comparan ya resueltas
+ * (en macOS `/tmp` es `/private/tmp`). De cada proceso sólo se lee qué archivos tiene abiertos, nunca su línea de comando.
+ */
+function holders(files, { platform = process.platform, run = spawnSync, procDir = '/proc' } = {}) {
+  if (!files.length) return { held: new Set() };
+  const real = new Map();
+  for (const f of files) { try { real.set(fs.realpathSync(f), f); } catch (_) { /* ya no está: nadie lo tiene abierto */ } }
+  const held = new Set();
+  if (platform === 'linux') {
+    let pids;
+    try { pids = fs.readdirSync(procDir).filter((n) => /^\d+$/.test(n)); } catch (e) { return { problem: `quién escribe las tareas de fondo (${e.message})` }; }
+    for (const pid of pids) {
+      let fds = [];
+      // los procesos de otro usuario no dejan ver sus archivos, y un proceso puede terminar mientras se lo lee
+      try { fds = fs.readdirSync(path.join(procDir, pid, 'fd')); } catch (_) { continue; }
+      for (const fd of fds) {
+        let destino;
+        try { destino = fs.readlinkSync(path.join(procDir, pid, 'fd', fd)); } catch (_) { continue; }
+        if (real.has(destino)) held.add(real.get(destino));
+      }
+    }
+    return { held };
+  }
+  if (platform === 'win32') return null;
+  let r;
+  try { r = run('lsof', ['-F', 'n', '--', ...real.keys()], { windowsHide: true, encoding: 'utf8', timeout: 5000 }); } catch (e) { return { problem: `quién escribe las tareas de fondo (${e.message})` }; }
+  // lsof sale con 1 si alguno de los archivos no lo tiene abierto nadie: eso es una respuesta, no una falla
+  if (!r || r.error || (r.status !== 0 && r.status !== 1)) return { problem: `quién escribe las tareas de fondo (${(r && r.error && r.error.message) || `lsof salió con ${r && r.status}`})` };
+  for (const line of String(r.stdout || '').split('\n')) if (line.startsWith('n') && real.has(line.slice(1))) held.add(real.get(line.slice(1)));
+  return { held };
+}
+
 /** Las consolas que la sesión `pid` abrió, con todo lo que cuelga de ellas. */
 function consoles(pid, list) {
   const hijos = new Map();
@@ -172,7 +211,7 @@ function openTasks(sid, root, cwd, { platform = process.platform } = {}) {
           try { const b = Buffer.alloc(largo); fs.readSync(fd, b, 0, largo, st.size - largo); cola = b.toString('utf8'); } finally { fs.closeSync(fd); }
         } catch (_) { continue; }
       }
-      if (!CIERRE.test(cola)) out.push({ id: n.replace(/\.output$/, ''), mtimeMs: st.mtimeMs });
+      if (!CIERRE.test(cola)) out.push({ id: n.replace(/\.output$/, ''), mtimeMs: st.mtimeMs, file: p });
     }
   }
   return out;
@@ -203,7 +242,7 @@ function guardar(archivo, datos, problems) {
  * `sessions`: `[{ sid, pid, cwd }]` de las vivas. Guarda la firma de cada una en `<stateDir>/background-activity.json` y
  * borra la de las que ya no están. Lo que no se pudo leer va a `problems` y esa sesión no se acusa.
  */
-function stalled({ sessions, stateDir, now = Date.now(), tasksRoot = defaultRoot(), readProcesses = processes, problems = [] }) {
+function stalled({ sessions, stateDir, now = Date.now(), tasksRoot = defaultRoot(), readProcesses = processes, readHolders = holders, problems = [] }) {
   if (!tasksRoot) { problems.push('las tareas de fondo: no medido (sin carpeta temporal de Claude Code en esta plataforma)'); return []; }
   // sólo las que llevan un rato sin salida nueva: las que escriben están trabajando, y no hace falta leer los procesos
   const conTareas = sessions.map((s) => ({ ...s, tasks: openTasks(String(s.sid), tasksRoot, s.cwd) }))
@@ -224,22 +263,33 @@ function stalled({ sessions, stateDir, now = Date.now(), tasksRoot = defaultRoot
   const fresca = (e) => e && Number.isFinite(e.seen) && e.seen <= now && now - e.seen < SAMPLE_EVERY_MS;
   if (conTareas.every((s) => fresca(previo[s.sid]))) {
     const out = [];
-    for (const s of conTareas) if (!previo[s.sid].sinConsola && Number.isFinite(previo[s.sid].at)) acusar(s, previo[s.sid].at, out);
+    for (const s of conTareas) {
+      const e = previo[s.sid];
+      if (e.sinTareaViva || !Number.isFinite(e.at)) continue;
+      // las que la muestra vio vivas; las que se abrieron después se miran en la muestra siguiente
+      const vivas = Array.isArray(e.vivas) ? s.tasks.filter((t) => e.vivas.includes(t.id)) : s.tasks;
+      if (vivas.length) acusar({ ...s, tasks: vivas }, e.at, out);
+    }
     return out;
   }
   const ps = readProcesses();
   if (ps.problem) { problems.push(ps.problem); return []; }
+  let abiertos = readHolders(conTareas.flatMap((s) => s.tasks.map((t) => t.file)));
+  if (abiertos && abiertos.problem) { problems.push(abiertos.problem); abiertos = null; }
   const nuevo = {};
   const out = [];
   for (const s of conTareas) {
     // cada comando de fondo corre en una consola de la sesión: sin ninguna, no corre ninguno, y lo que sigue abierto es
     // el archivo de una tarea que se cortó sin su renglón de cierre
-    if (!consoles(s.pid, ps.list).length) { nuevo[s.sid] = { sinConsola: true, seen: now }; continue; }
+    if (!consoles(s.pid, ps.list).length) { nuevo[s.sid] = { sinTareaViva: true, seen: now }; continue; }
+    // la consola de una tarea viva tiene abierto su archivo: uno que nadie tiene abierto es de una tarea terminada
+    const vivas = abiertos ? s.tasks.filter((t) => abiertos.held.has(t.file)) : s.tasks;
+    if (!vivas.length) { nuevo[s.sid] = { sinTareaViva: true, seen: now }; continue; }
     const sig = signature(s.pid, ps.list);
     const antes = previo[s.sid];
     const desde = antes && antes.sig === sig && Number.isFinite(antes.at) ? antes.at : now;
-    nuevo[s.sid] = { sig, at: desde, seen: now };
-    acusar(s, desde, out);
+    nuevo[s.sid] = { sig, at: desde, seen: now, ...(abiertos ? { vivas: vivas.map((t) => t.id) } : {}) };
+    acusar({ ...s, tasks: vivas }, desde, out);
   }
   guardar(archivo, nuevo, problems);
   return out;
@@ -248,8 +298,8 @@ function stalled({ sessions, stateDir, now = Date.now(), tasksRoot = defaultRoot
 /**
  * Si la sesión corre ahora un comando de fondo que se mueve: uno abierto que escribió hace menos de `STALL_MS`, o uno
  * abierto con la actividad de sus consolas (la firma que guarda `stalled`, tomada hace menos de `STALL_MS`) cambiada
- * hace menos de `STALL_MS`. Un archivo abierto sin salida nueva y sin consola viva es el de una tarea que se cortó sin
- * su renglón de cierre: no cuenta. Sólo lee.
+ * hace menos de `STALL_MS`. Un archivo abierto sin salida nueva, sin consola viva o que ningún proceso tiene abierto es
+ * el de una tarea que se cortó sin su renglón de cierre: no cuenta. Sólo lee.
  */
 function movingTask({ sid, cwd, stateDir, now = Date.now(), tasksRoot = defaultRoot() }) {
   if (!tasksRoot) return false;
@@ -258,8 +308,8 @@ function movingTask({ sid, cwd, stateDir, now = Date.now(), tasksRoot = defaultR
   if (now - Math.max(...tasks.map((t) => t.mtimeMs)) < STALL_MS) return true;
   let e = null;
   try { e = (JSON.parse(fs.readFileSync(path.join(stateDir, ESTADO), 'utf8')) || {})[String(sid)]; } catch (_) { e = null; }
-  return Boolean(e && !e.sinConsola && Number.isFinite(e.at) && Number.isFinite(e.seen)
+  return Boolean(e && !e.sinTareaViva && Number.isFinite(e.at) && Number.isFinite(e.seen)
     && now - e.seen < STALL_MS && now - e.at < STALL_MS);
 }
 
-module.exports = { stalled, movingTask, signature, consoles, openTasks, processes, centesimas, defaultRoot, STALL_MS, SAMPLE_AFTER_MS };
+module.exports = { stalled, movingTask, signature, consoles, openTasks, processes, holders, centesimas, defaultRoot, STALL_MS, SAMPLE_AFTER_MS };

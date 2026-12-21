@@ -1543,7 +1543,8 @@ function status(opts = {}) {
   let backgroundStalled = [];
   try {
     backgroundStalled = require('./background-stall.js').stalled({ sessions: withPid, stateDir: stateDir(home), now,
-      ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}), ...(opts.readProcesses ? { readProcesses: opts.readProcesses } : {}), problems })
+      ...(opts.tasksRoot !== undefined ? { tasksRoot: opts.tasksRoot } : {}), ...(opts.readProcesses ? { readProcesses: opts.readProcesses } : {}),
+      ...(opts.readHolders ? { readHolders: opts.readHolders } : {}), problems })
       .map((b) => ({ session: nameOf(b.sid), sid: b.sid, minutes: b.minutes, tasks: b.tasks }));
   } catch (e) { problems.push(`las tareas de fondo (${e.message})`); }
   for (const c of codexThreads(opts.codexHome || path.join(home, '.codex'), problems)) {
