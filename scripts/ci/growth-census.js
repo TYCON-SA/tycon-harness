@@ -9,7 +9,8 @@
  *
  * QUÉ CUENTA: los archivos versionados (`git ls-files`), leídos del disco. Código es `.js`, `.cjs`, `.mjs`, `.sh` y
  * `.ps1` fuera de node_modules, vendor y datos de prueba; las pruebas (`tests/`, `qa/`, `*.test.*`) no cuentan. Cada
- * contador dice lo suyo en COUNTERS. La duplicación es de copias iguales: el código parecido no se ve.
+ * contador dice lo suyo en COUNTERS. Límites: ve copias iguales, no código parecido; y un programa sin
+ * extensión (.githooks/pre-commit-checks) o un .yml no cuenta como código.
  *
  * Uso: node scripts/ci/growth-census.js [--root <dir>] [--json | --lower | --take]
  *   sin opción  la tabla de cada contador con su techo y su meta del día 4
@@ -36,7 +37,7 @@ const lineCount = (t) => (t === '' ? 0 : t.split('\n').length - (t.endsWith('\n'
 
 /** El árbol a contar: `code` es un mapa ruta → texto de cada archivo de código que no es prueba. */
 function readTree(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000, windowsHide: true });
   if (r.error || r.status !== 0) throw new Error(`git ls-files no corrió en ${root}: ${r.error ? r.error.message : r.stderr.trim()}`);
   const code = new Map();
   for (const p of new Set(r.stdout.split('\0').filter(Boolean))) {
@@ -46,6 +47,7 @@ function readTree(root) {
     const st = fs.lstatSync(abs, { throwIfNoEntry: false });
     if (st && st.isFile()) code.set(p, fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'));
   }
+  if (!code.size) throw new Error(`no hay código versionado en ${root}`);
   return { root, code };
 }
 
@@ -149,7 +151,10 @@ const COUNTERS = {
 function count(root) {
   const tree = readTree(root);
   return Object.fromEntries(Object.entries(COUNTERS).map(([id, c]) => {
-    try { return [id, c.count(tree)]; } catch (e) { throw new Error(`no pude contar «${id}» (${c.what}): ${e.message}`); }
+    let n;
+    try { n = c.count(tree); } catch (e) { throw new Error(`no pude contar «${id}» (${c.what}): ${e.message}`); }
+    if (!Number.isInteger(n)) throw new Error(`no pude contar «${id}» (${c.what}): dio ${n}`);
+    return [id, n];
   }));
 }
 

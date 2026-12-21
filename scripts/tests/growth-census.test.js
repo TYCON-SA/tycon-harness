@@ -106,6 +106,14 @@ test('Comando_Salidas — 0 dentro, 1 pasado con el nombre del contador, 2 si no
   assert.strictEqual(r.status, 2, r.stdout);
   assert.match(r.stderr, /no pude contar «startup-hooks»/);
   assert.strictEqual(run(lab(t), '--other').status, 2);
+  const notNumber = run(lab(t, { 'scripts/lib/signatures.js': 'module.exports = { ids: () => new Set() };\n' }));
+  assert.strictEqual(notNumber.status, 2, notNumber.stdout);
+  assert.match(notNumber.stderr, /«signature-types».*dio undefined/);
+  const empty = lab(t);
+  git(empty, 'rm', '-rq', '--cached', '.');
+  const none = run(empty);
+  assert.strictEqual(none.status, 2, none.stdout);
+  assert.match(none.stderr, /no hay código versionado/);
 });
 
 test('Bajar_NuncaSube — --lower baja el que sobra y deja en rojo el que falta; --take lo pone en lo de hoy', (t) => {
