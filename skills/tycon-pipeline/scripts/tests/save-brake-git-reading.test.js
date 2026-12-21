@@ -10,8 +10,7 @@ require('./lib/own-tmp.js');
  * (2) una rama del empuje escrita con una variable se medía como la rama actual, y salían los commits de otra rama;
  * (3) `--git-dir`/`GIT_DIR` con la carpeta de git de un árbol de trabajo o de un repo desnudo no daba un repo, y el
  *     empuje salía sin medir;
- * (4) `--tags` manda las etiquetas, y sus commits quedaban fuera de lo medido;
- * (5) un git que puede empujar y no se lee (`git -C "$X" push`) salía sin preguntar fuera de una ejecución (T-1906).
+ * (4) `--tags` manda las etiquetas, y sus commits quedaban fuera de lo medido.
  *
  * Laboratorio por caso: una HOME de prueba (casaDePrueba) con la carpeta del estado, un repo con su `origin` (un repo
  * desnudo local) y una rama de trabajo empujada. La ruta de riesgo alto es de producción (`scripts/production/…`), como en
@@ -215,21 +214,4 @@ test('T5 CarrilSobreCupo_RamaConVariable_NoGuarda @T-1896', (t) => {
   assert.match((d || {}).texto || '', /escrita con una variable/, JSON.stringify(d));
   const escrita = decide(L, `git push origin HEAD:${RAMA}`);
   assert.doesNotMatch((escrita || {}).texto || '', /escrita con una variable/, JSON.stringify(escrita));
-});
-
-// T6 EmpujeQueNoSeLee_FueraDeUnaEjecucion_Pregunta @T-1906
-// 🔴 Falla con: el freno que fuera de una ejecución y sin carril mira sólo los empujes que leyó: `git -C "$X" push` (la
-// carpeta en una variable) no se mide ni pregunta, y sale sin el sí de la persona, mientras uno legible pregunta.
-test('T6 EmpujeQueNoSeLee_FueraDeUnaEjecucion_Pregunta @T-1906', (t) => {
-  const L = lab(t);
-  for (const cmd of [`git -C "$X" push origin ${RAMA}`, 'S=push; git $S origin HEAD', `cd "$X" && git push origin ${RAMA}`]) {
-    const d = decide(L, cmd);
-    assert.ok(d && (d.pregunta || d.texto), `${cmd}: sale sin preguntar (${JSON.stringify(d)})`);
-  }
-  // lo que no empuja sigue igual: un commit que no se lee (fuera de una ejecución, sin pregunta) y un programa que sólo
-  // nombra `git push` en un texto
-  for (const cmd of ['git -C "$X" commit -m "un cambio"', 'node -e "console.log(\'git push\')"']) {
-    const d = decide(L, cmd);
-    assert.ok(!d || (!d.pregunta && !d.texto), `${cmd}: ${JSON.stringify(d)}`);
-  }
 });

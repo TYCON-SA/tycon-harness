@@ -1270,8 +1270,7 @@ function carpetaSegura(command) {
  */
 function leerComando(command, cwd, depth = 0, dudas = [], home) {
   const out = [];
-  // `puedeEmpujar`: un git (o un programa en una variable) que puede ser un empuje: fuera de una ejecución, pregunta (T-1906)
-  const opaco = (dir, puedeEmpujar = false) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true, ...(puedeEmpujar ? { puedeEmpujar: true } : {}) });
+  const opaco = (dir) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true });
   // lo que el comando hizo antes, en orden: los archivos que cambió y si cambió la rama
   const escritos = [];
   let cambioLaRama = false;
@@ -1287,7 +1286,7 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
   function leer(ps, cmd, ctx) {
     // el comando desde una variable: no se sabe qué corre
     if (programaVariable(ps[0])) {
-      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0], ps.slice(1).includes('push'));
+      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0]);
       return;
     }
     // la forma con guion (`git-commit`, `…/git-core/git-push`) es el mismo subcomando
@@ -1356,16 +1355,16 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
     let resto = ps.slice(g.i + 1);
     // las palabras que `xargs` agrega por la entrada pueden ser el subcomando
     if (sub === undefined) { if (ctx.xargs) ctx.dudar(); return; }
-    if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
+    if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
     const dudoso = g.opaco || ctx.cdOpaco;
     // un subcomando que no es de git: un alias (hasta cuatro, encadenados), o algo que no se lee (la corrección
     // automática de git, otro programa `git-<nombre>`)
     for (let vuelta = 0; !esDeGit(sub); vuelta++) {
-      if (dudoso) { opaco(ctx.dirs[0], true); return; }
+      if (dudoso) { opaco(ctx.dirs[0]); return; }
       if (vuelta === 4) { ctx.dudar(); return; }
       const clave = sub.toLowerCase();
       let exp;
-      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0], true); return; }
+      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0]); return; }
       if (exp === null) { ctx.dudar(); return; }
       if (exp.startsWith('!')) {
         if (depth < 4) for (const d of g.dirs) out.push(...leerComando(`${exp.slice(1)} ${resto.join(' ')}`, d, depth + 1, dudas, ctx.home).cs);
@@ -1376,12 +1375,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       if (!e.length) return;
       sub = e[0];
       resto = [...e.slice(1), ...resto];
-      if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
+      if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
     }
     if (ESCRIBEN_EN_GIT.has(sub)) escritos.push(...g.dirs);
     if (CAMBIAN_LA_RAMA.has(sub) && !soloMira(sub, resto)) cambioLaRama = true;
     if (sub !== 'commit' && sub !== 'push') return;
-    if (dudoso) { opaco(ctx.dirs[0], sub === 'push'); return; }
+    if (dudoso) { opaco(ctx.dirs[0]); return; }
     for (const dir of g.dirs) {
       if (sub === 'commit') { guardar({ tipo: 'commit', forma: 'git commit', dir }); continue; }
       // `-o`/`--push-option` y `--repo` llevan valor aparte: su valor no es el remoto. `--recurse-submodules` también,
@@ -2272,11 +2271,6 @@ function decidirFuera({ command, cwd, home }) {
   const commit = cs.find((c) => c.tipo === 'commit');
   const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
-  // un git que puede empujar y no se lee (`git -C "$X" push`, un subcomando en una variable): no se sabe a dónde va, y
-  // lo que no se lee se pregunta (T-1906). Un programa que sólo nombra `git push` en un texto no cuenta
-  if (!empujes.length && cs.some((c) => c.opaco && c.puedeEmpujar)) {
-    return { pregunta: '¿EMPUJO? este comando puede empujar y no sé leer a dónde (una carpeta o un subcomando escritos con una variable), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.', ...sombra };
-  }
   if (!empujes.length) return commit ? sombra : null;
   const donde = [...new Set(empujes.map((c) => {
     let r = null;
