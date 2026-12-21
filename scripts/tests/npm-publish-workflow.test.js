@@ -94,7 +94,9 @@ test('T15 NpmPublishWorkflow_StagePublish_PinnedNpm_Integrity', () => {
   assert.ok(broken(`npm install -g npm@${pin.slice(1).join('.')}`, 'npm install -g npm@11.5.1').includes('publisher-npm'), 'npm por debajo de 11.15.0: rojo');
   assert.ok(broken('          npm stage publish\n', '          npm publish\n').includes('publisher-stage'), 'npm publish directo: rojo');
   assert.ok(broken('          npm stage publish\n', '          npm stage publish || true\n').includes('shape'), 'un error al publicar que se traga: rojo');
-  assert.match(t, /node-version: 24/);
+  // T-1908: el Node fijo del arnés, no «la última 24.x»; un número escrito es rojo
+  assert.match(t, /^ {10}node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}$/m);
+  assert.ok(broken('node-version: ${{ steps.node-fijo.outputs.version }}', 'node-version: 24').includes('shape'), 'Node 24 suelto: rojo');
 });
 
 // ── T16: los pasos de shell del workflow, de verdad, con un npm de mentira ────────────────────────────────────────────
@@ -163,6 +165,9 @@ function runWorkflow(env) {
   fs.mkdirSync(path.join(repo, 'scripts', 'setup', 'npm'), { recursive: true });
   for (const f of ['package.json', 'index.js', 'home-paths.json', 'README.md']) fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'npm', f), path.join(repo, 'scripts', 'setup', 'npm', f));
   fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(repo, 'LICENSE'));
+  // la lista de la que el paso del Node fijo lee la versión (T-1908)
+  fs.mkdirSync(path.join(repo, 'scripts', 'production'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'production', 'node-official.json'), path.join(repo, 'scripts', 'production', 'node-official.json'));
   const bin = fakeNpm(box);
   const output = path.join(box, 'github-output');
   fs.writeFileSync(output, '');
@@ -183,8 +188,9 @@ function runWorkflow(env) {
   }
   const calls = fs.existsSync(path.join(box, 'npm-calls.log')) ? fs.readFileSync(path.join(box, 'npm-calls.log'), 'utf8') : '';
   const license = fs.existsSync(path.join(repo, 'scripts', 'setup', 'npm', 'LICENSE'));
+  const outputs = fs.readFileSync(output, 'utf8');
   fs.rmSync(box, { recursive: true, force: true });
-  return { code, log, calls, published, license, skipped };
+  return { code, log, calls, published, license, skipped, outputs };
 }
 
 test('T16 NpmPublishWorkflow_ToyRun_SameOrOtherContent', () => {
@@ -203,6 +209,9 @@ test('T16 NpmPublishWorkflow_ToyRun_SameOrOtherContent', () => {
   let r = runWorkflow(Object.assign({}, base, { NPM_FAKE_SEEN: 'sha512-mio' }));
   assert.strictEqual(r.code, 0, r.log); assert.match(r.log, /ya publicada/); assert.ok(!stage(r), 'no publicó');
   assert.ok(r.license, 'LICENSE copiado a la carpeta del paquete');
+  // T-1908: el Node que se instala es el fijo del arnés, leído de la lista del instalador
+  const pinned = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'production', 'node-official.json'), 'utf8')).version;
+  assert.ok(r.outputs.split('\n').includes(`version=${pinned}`), `el paso del Node fijo dejó version=${pinned}: ${r.outputs}`);
   // (b) la versión ya está con OTRO contenido: rojo, no publica
   r = runWorkflow(Object.assign({}, base, { NPM_FAKE_SEEN: 'sha512-otro' }));
   assert.notStrictEqual(r.code, 0, r.log); assert.match(r.log, /otro contenido: subí version/); assert.ok(!stage(r));
