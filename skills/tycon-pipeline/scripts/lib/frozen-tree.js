@@ -1255,11 +1255,17 @@ function choqueResuelto(repo, rel, { revisado, antes, main, ahora }) {
   }
 }
 
+// la huella de una maqueta, la misma que anota su aprobación (mockup.js `mockupHash`): sin cargar ese guion, que trae
+// lo de la corrida a quien sólo compara árboles
+function huellaDeLaMaqueta(html) {
+  return require('crypto').createHash('sha256').update(String(html).replace(/\r\n/g, '\n'), 'utf8').digest('hex');
+}
+
 function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = null, comentarios = false } = {}) {
   if (treeA === treeB) return { files: [], papeleo: [], deMain: [], ...(comentarios ? { comentarios: [] } : {}) };
   const d = git(['-C', repo, 'diff-tree', '-r', '-z', '--no-renames', treeA, treeB]);
   if (!d.ok) return { error: `no pude comparar ${repo} entre ${treeA} y ${treeB}: ${unaLinea(d.err)}` };
-  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria } = require('./save-ok.js');
+  const { esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria } = require('./save-ok.js');
   const partes = d.crudo.split('\0');
   const files = [];
   const papeleo = [];
@@ -1278,7 +1284,27 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
     } catch (_) { return false; }
   };
   const leer = (t, rel) => { const r = git(['-C', repo, 'show', `${t}:${rel}`]); return r.ok ? r.crudo : null; };
-  const estadoDelSprint = storyRel ? path.posix.join(path.posix.dirname(storyRel), 'sprint-status.yaml') : null;
+  // el estado del sprint de la historia: el de su carpeta o el más cercano hacia arriba, en cualquiera de los dos sellos
+  // (un índice en `.specs/` con las historias en `.specs/<tema>/`). Lo que no se pudo leer no está: cuenta como cambio
+  const estaEnUnSello = (rel) => !!entradaEnElArbol(repo, treeA, rel) || !!entradaEnElArbol(repo, treeB, rel);
+  const estadoDelSprint = storyRel ? estadoDelSprintDe(storyRel, estaEnUnSello) : null;
+  // la maqueta de la historia, sus capturas y su aprobación: papeleo sólo con la aprobación vigente en el sello de ahora
+  // (la huella aprobada es la de la maqueta de ese sello). La guía del tester puede pedir corregirla y aprobarla de nuevo
+  // en «Preparar», después de la última vuelta; una maqueta sin aprobar, o cambiada después, sigue contando
+  const maqueta = storyRel ? maquetaDeLaHistoria(repo, path.join(repo, storyRel)) : null;
+  let vigente;
+  const maquetaVigente = () => {
+    if (vigente === undefined) {
+      vigente = false;
+      try {
+        const ap = JSON.parse(leer(treeB, maqueta.aprobacion));
+        const html = leer(treeB, maqueta.html);
+        vigente = !!ap && ap.schema === 1 && /^[0-9a-f]{64}$/.test(String(ap.sha256)) && html !== null
+          && ap.file === path.posix.basename(maqueta.html) && huellaDeLaMaqueta(html) === ap.sha256;
+      } catch (_) { vigente = false; }
+    }
+    return vigente;
+  };
   const intencion = storyRel && /\.md$/.test(storyRel) ? storyRel.replace(/\.md$/, '.intent.md') : null;
   // la guía de la prueba a mano de ESTA historia, que qa-guide.js arma desde ella (`<su carpeta qa>/<historia>-guia-qa.html`)
   // y se regenera con cada vuelta. Sólo ésa: otra `-guia-qa.html` del repo puede ser una página que la app sirve
@@ -1347,6 +1373,7 @@ function changed(repo, treeA, treeB, { storyRel, mainAntes = null, mainAhora = n
       // registro o su índice nombran con la misma huella: corren después de los revisores y dejan esa evidencia; no es código
       esPapeleo = rel === 'tasks/todo.md' || (rel === guiaDeLaHistoria && modo !== '120000') || esPapeleoDeLaHuella(rel, modo)
         || (informesDeLaHistoria.has(rel) && comunEnLosDos(meta))
+        || (!!maqueta && maqueta.es(rel) && comunEnLosDos(meta) && maquetaVigente())
         || esEvidenciaEnVivo(repo, rel) || esCapturaDelPorton(repo, rel)
         || (modo !== '120000' && esGuionEnVivo(repo, rel));
     }
