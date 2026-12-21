@@ -230,8 +230,9 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
   let ultimoRevisorMs = null;
   let lineasRegistro = null;
   try {
-    const lp = path.join(stateDirOf(os.homedir()), 'advisor-runs', `${sessionIdFileKey()}.jsonl`);
-    lineasRegistro = fs.readFileSync(lp, 'utf8').split('\n');
+    // de toda la ejecución: después de adopt-session, la vuelta anterior la lanzó la sesión de antes (T-1779)
+    const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: sessionIdFileKey(), dir: path.join(stateDirOf(os.homedir()), 'advisor-runs') });
+    if (!ej.problemas.length && ej.lineas.length) lineasRegistro = ej.lineas.map((d) => JSON.stringify(d));
   } catch { /* sin registro de spawns → el corte sigue siendo la foto, y la vista por revisor no se mide */ }
   try {
     const { ultimoRevisorDeLaRonda } = require('./late-snapshot.js');
@@ -458,8 +459,7 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
         if (!vista.medible || !deLaVuelta.length) return false;
         let selloBase = NaN;
         try {
-          const ult = require('./frozen-tree.js').vueltas(stateDirOf(os.homedir()), sessionIdFileKey())
-            .filter((x) => x.tipo === 'revisores' && x.etiqueta === `rev-iter${prev}`).pop();
+          const ult = require('./frozen-tree.js').vueltaSelladaDelMarcador(stateDirOf(os.homedir()), marker, sessionIdFileKey(), `rev-iter${prev}`);
           if (ult) selloBase = Date.parse(ult.ts);
         } catch { selloBase = NaN; }
         return Number.isFinite(selloBase) && deLaVuelta.every((a) => { const t = vista.lanzamientos.get(a); return Number.isFinite(t) && t >= selloBase; });

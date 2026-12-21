@@ -1157,13 +1157,23 @@ function suitesOutcome(out, { mark = '' } = {}) {
 }
 
 /**
- * Lo que el corredor alcanzó a terminar, renglón por renglón, aunque lo hayan cortado: `{ green, red, planned }`. `green`
- * y `red`: `{ name, s }` (y `line` las rojas), de los renglones «✅ <nombre> (<n>s)» y «❌ <nombre> — <motivo> (<n>s)».
+ * Lo que el corredor alcanzó a terminar, renglón por renglón, aunque lo hayan cortado: `{ green, red, planned, measured }`.
+ * `green` y `red`: `{ name, s }` (y `line` las rojas), de los renglones «✅ <nombre> (<n>s)» y «❌ <nombre> — <motivo> (<n>s)».
  * `planned`: cuántas le tocaron a la parte (del renglón «parte <i> de <n> … : <m> de <k> portables»), o null.
+ * `measured`: `{ name, lines }` de cada verde que dijo lo que midió (los renglones «     ℹ …» debajo de su ✅).
  */
 function partialSuites(out) {
   const lines = String(out || '').replace(/\r/g, '').split('\n');
   const green = lines.map((l) => /^✅ (\S+) \((\d+)s\)$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], s: Number(m[2]) }));
+  // lo que midió cada verde, que el corredor repite debajo de su renglón: el registro del corredor se borra con la máquina
+  const measured = [];
+  lines.forEach((l, k) => {
+    const m = /^✅ (\S+) \(\d+s\)/.exec(l);
+    if (!m) return;
+    const block = [];
+    for (let j = k + 1; j < lines.length && /^ {5}ℹ /.test(lines[j]); j++) block.push(lines[j].trim());
+    if (block.length) measured.push({ name: m[1], lines: block });
+  });
   // cada roja con su bloque: los renglones con sangría que la siguen (lo que falló y el final de su salida)
   const red = [];
   lines.forEach((l, k) => {
@@ -1174,7 +1184,7 @@ function partialSuites(out) {
     red.push({ name: m[1], s: Number(m[3]), line: `${m[1]} (${m[2]})`, block });
   });
   const p = lines.map((l) => /^suites-portables: parte \d+ de \d+ .*: (\d+) de \d+ portables/.exec(l)).find(Boolean);
-  return { green, red, planned: p ? Number(p[1]) : null };
+  return { green, red, planned: p ? Number(p[1]) : null, measured };
 }
 
 /**
@@ -1243,7 +1253,10 @@ async function scenarioSuites(report, work, { i, n, only }, known = [], { run = 
   fs.writeFileSync(path.join(work, 'suites.log'), r.out);
   const o = suitesOutcome(r.stdout, { mark });
   // por qué falló cada roja, a la salida del trabajo: el registro del corredor queda en la máquina, que se borra
-  for (const x of partialSuites(r.stdout).red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
+  const firstRun = partialSuites(r.stdout);
+  for (const x of firstRun.red) console.log([`::group::roja ${x.name} (${x.s} s)`, ...x.block, '::endgroup::'].join('\n'));
+  // y lo que midieron las verdes, en un grupo plegado: una medida que se acerca a su tope se ve antes de dar rojo
+  if (firstRun.measured.length) console.log([`::group::lo que midieron ${firstRun.measured.length} verde(s)`, ...firstRun.measured.flatMap((x) => [x.name, ...x.lines.map((l) => `  ${l}`)]), '::endgroup::'].join('\n'));
   // con este renglón se rehace leftover-tmp-baseline.json: va a la salida del trabajo por lo mismo
   if (o.leftover) console.log(o.leftover);
   report.suites = { part: `${i}/${n}`, brakes: Boolean(only), wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };

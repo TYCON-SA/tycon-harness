@@ -82,19 +82,30 @@ function historiaDe(m) {
   return { id: String(m.storyId), titulo: titulo || null };
 }
 
+/**
+ * La carpeta de la corrida de la sesión del marcador, sin crearla, con el porqué si no está: `{ dir, motivo, error, sinRepo }`.
+ * `error`: no se pudo calcular (la clave de la historia, una carpeta que no se lee), que no es lo mismo que «no hay»; se
+ * reintenta una vez, porque con la máquina cargada el recorrido de las historias puede no terminar a tiempo (T-1769).
+ */
+function carpetaConMotivo(m) {
+  if (!m || !m.storyId) return { dir: null, motivo: 'la sesión no tiene una ejecución abierta', error: false };
+  const repo = repoDelMarcador(m);
+  if (!repo) return { dir: null, motivo: `el marcador de la historia ${m.storyId} no dice su repo ni trae su historia con ruta absoluta`, error: false, sinRepo: true };
+  const una = () => {
+    try { return require(path.join(PIPELINE, '..', 'lib', 'run-dir.js')).resolveRunDirInfo(repo, String(m.storyId), false, rutaDeLaHistoria(m) || undefined, { marker: m }); } catch (e) {
+      return { dir: null, motivo: String((e && e.message) || e).split('\n')[0], error: true };
+    }
+  };
+  const r = una();
+  return r.error ? una() : r;
+}
+
 /** La carpeta de la corrida de la sesión del marcador, sin crearla; null sin corrida o sin clave. */
 function carpetaDeLaCorrida(m) {
-  if (!m || !m.storyId) return null;
-  const repo = repoDelMarcador(m);
-  if (!repo) {
-    process.stderr.write(`⚠️  el marcador de la historia ${m.storyId} no dice su repo ni trae su historia con ruta absoluta: sus firmas no entran en la lista.\n`);
-    return null;
-  }
-  try { return require(PIPELINE).resolveRunDir(repo, String(m.storyId), false, rutaDeLaHistoria(m) || undefined, { marker: m }); } catch (e) {
-    // sin carpeta, las firmas de esa corrida no se listan: se dice, para que la lista corta no parezca completa
-    process.stderr.write(`⚠️  no pude calcular la carpeta de la ejecución de la historia ${m.storyId} (${e.message}): sus firmas no entran en la lista.\n`);
-    return null;
-  }
+  const c = carpetaConMotivo(m);
+  // sin carpeta, las firmas de esa corrida no se listan: se dice, para que la lista corta no parezca completa
+  if (c.sinRepo || c.error) process.stderr.write(`⚠️  ${c.sinRepo ? c.motivo : `no pude calcular la carpeta de la ejecución de la historia ${m.storyId} (${c.motivo})`}: sus firmas no entran en la lista.\n`);
+  return c.dir;
 }
 
 /** El cuerpo de la sección `## <titulo>` del markdown, sin el título; null si no está. */
@@ -120,11 +131,14 @@ function seccionesDelPlan(texto) {
   return { queHace, archivos };
 }
 
-/** El plan escrito de la corrida: `{ ruta, texto }`; `texto` null si no está. */
+/**
+ * El plan escrito de la corrida: `{ ruta, texto, motivo, error }`; `texto` null si no está, y sin carpeta `motivo` dice por
+ * qué (`error`: no se pudo calcular, no es que falte).
+ */
 function planDe(m) {
-  const dir = carpetaDeLaCorrida(m);
-  const ruta = dir ? path.join(dir, PLAN_FILE) : null;
-  return { ruta, texto: ruta ? leer(ruta) : null };
+  const c = carpetaConMotivo(m);
+  const ruta = c.dir ? path.join(c.dir, PLAN_FILE) : null;
+  return { ruta, texto: ruta ? leer(ruta) : null, motivo: c.motivo || null, error: !!c.error };
 }
 
 /**
@@ -141,7 +155,13 @@ function revisionDelPlan(m, estado, destino) {
 
 function delPlan(palabras, m, { estado, destino } = {}) {
   const cita = valor(palabras, '--approved') || valor(palabras, '--mockup-approved');
-  const { ruta, texto } = planDe(m);
+  const { ruta, texto, motivo, error } = planDe(m);
+  // la carpeta que no se pudo calcular (no la que falta) no arma el cuadro: el plan puede estar, y el click del dueño se
+  // perdía porque al repetir el comando el plan ya aparecía y la pregunta era otra (T-1769). El motivo va a quien pidió la
+  // firma. Sin plan escrito, en cambio, el cuadro lo dice: aprobar con la cita sola es un camino que el pipeline acepta
+  if (texto == null && error) {
+    return { error: `no pude ubicar la carpeta de la ejecución (${motivo}), tampoco al reintentar: no sé si hay un plan escrito, así que no armo el cuadro (con el plan presente, la pregunta sería otra y el click no serviría). Volvé a pedir la firma; si sigue, avisale a la coordinadora` };
+  }
   // la nota de por qué no se leyó va aparte: la línea se recorta, y una ruta larga se la comería
   if (texto == null) return { queHace: [`no encuentro el plan escrito${ruta ? ` en ${ruta}` : ' (la sesión no tiene una ejecución con carpeta)'}`], nota: porQueNo(ruta).trim() || null, fuente: '', cita };
   const revision = revisionDelPlan(m, estado, destino);
@@ -442,8 +462,12 @@ function rutasDelComando(palabras) {
  * `vueltas` (del commit más nuevo al más viejo, cada uno con lo que declaró), que el historial escribe a un archivo
  * (ver `historialDeExplicaciones`). `reemplazadas` cuenta las vueltas con algo que el cuadro no muestra. Un riesgo ALTO no
  * se esconde: si una vuelta de antes lo declaró y el renglón final no, `altoAntes` lo dice.
+ *
+ * `rutas` (los archivos que se firman): los commits que trajo un merge que no cambia ninguno de ellos no explican nada.
+ * Son de otro pedido: el que entró a main antes que éste, o lo que trajo main al mezclarlo en la rama. Sin esto, la
+ * constancia armada después del merge mostraba la explicación del pedido mezclado justo antes (T-1880).
  */
-function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false, fuera = null }) {
+function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false, fuera = null, rutas = null }) {
   // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
   // los vería, y el cuadro cambiaría sólo porque main avanzó)
   // cada commit: su hash y sus padres, un separador y su mensaje; del más nuevo al más viejo
@@ -452,10 +476,13 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false, fu
   const desde = fuera ? ['HEAD', '--not', ...fuera] : rango ? [`${rango[0]}..${rango[1]}`] : null;
   const r = desde ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, ...desde, '--']) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
+  const ajenos = desde && Array.isArray(rutas) && rutas.length ? deOtrosPedidos(raiz, desde, rutas, rango ? rango[0] : null) : new Set();
+  if (ajenos === undefined) return undefined;
   // cada commit que declara algo, del más nuevo al más viejo, con la lectura única de los commits de un pedido
   // (pr-messages.js: la misma que lee qué fichas cierra, así un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo)
   const vueltas = [];
   for (const { commit, message } of PR_MESSAGES.commitsOfLog(r.stdout)) {
+    if (ajenos.has(commit)) continue;
     const delCommit = PR_MESSAGES.explanationOf(message, { noSeVe: (texto) => NO_SE_VE.test(texto) });
     if (!Object.keys(delCommit).some((k) => delCommit[k].length)) continue;
     vueltas.push({ commit, ...delCommit });
@@ -495,6 +522,59 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false, fu
   // si el riesgo final es ALTO (el cuadro lo dice aunque el corte lo deje afuera): fuera de `texto`, que es la huella, para
   // que un pedido de una sola vuelta firme igual que antes. `entera` tampoco entra: no cambia lo que el cuadro dice
   return { reemplazadas: 0, ...out, ...(valores.riesgo.some(esAlto) ? { alto: true } : {}), ...(entera ? { entera: true } : {}), texto: JSON.stringify(out), vueltas };
+}
+
+/**
+ * Los commits de `desde` (los argumentos de `git log` del rango) que son de otro pedido: un Set; undefined si git no pudo
+ * contestar. Se miran sólo los merges de la cadena de primer padre de la punta (la línea de la rama, o la de main si la
+ * constancia se arma después de entrar), cada uno con todo lo que trajo como un bloque: un merge que no cambia ninguna de
+ * `rutas` contra su primer padre, y cuyo lado traído ya está en una rama compartida (main, dev, las del remoto), trae otro
+ * pedido: el mezclado antes en main, o main mezclado en la rama. Un merge que sí cambia una de las rutas trae el pedido que
+ * se firma, con sus merges de adentro; una rama propia sin compartir mezclada en la del pedido también queda.
+ * `limite`: la base del rango, para leer de una vez qué está en una rama compartida; sin ella, se pregunta merge por merge.
+ * Lo ajeno sale por resta: todo el rango, menos la cadena de primer padre, menos lo que trajeron los merges que quedan
+ * (pocos). Cuesta unas cinco llamadas a git, aunque el rango tenga cientos de merges.
+ */
+function deOtrosPedidos(raiz, desde, rutas, limite = null) {
+  const merges = git(raiz, ['log', '--first-parent', '--merges', '--format=%H %P', ...desde, '--']);
+  if (merges.status !== 0) return undefined;
+  const lista = String(merges.stdout).split('\n').filter(Boolean).map((l) => l.trim().split(/\s+/)).filter((x) => x.length >= 3);
+  if (!lista.length) return new Set();
+  // qué merges cambian alguna de las rutas contra su primer padre, en una sola pasada: diff-tree imprime el primer padre
+  // de cada par con diferencias y, debajo, sus archivos
+  const pares = lista.map(([merge, primero]) => `${primero} ${merge}`).join('\n');
+  const d = spawnSync('git', ['-c', 'core.fsmonitor=false', '--literal-pathspecs', '-C', raiz, 'diff-tree', '--stdin', '-r', '--name-only', '--', ...rutas],
+    { input: `${pares}\n`, windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 32 * 1024 * 1024, env: GIT_ENV });
+  if (d.status !== 0) return undefined;
+  const primeros = new Set(lista.map((x) => x[1]));
+  const tocan = new Set(String(d.stdout).split('\n').map((l) => l.trim()).filter((l) => primeros.has(l)));
+  const compartidas = [...new Set([...COMPARTIDAS[0], ...COMPARTIDAS[1]]
+    .map((r) => git(raiz, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${r}^{commit}`])).filter((x) => x.status === 0).map((x) => x.stdout.trim()))];
+  let enCompartidas = null;
+  if (limite && compartidas.length) {
+    const r = git(raiz, ['rev-list', ...compartidas, '--not', limite, '--']);
+    if (r.status !== 0) return undefined;
+    enCompartidas = new Set(String(r.stdout).split('\n').map((c) => c.trim()).filter(Boolean));
+  }
+  const compartido = (c) => (enCompartidas ? enCompartidas.has(c)
+    : compartidas.some((s) => git(raiz, ['merge-base', '--is-ancestor', '--end-of-options', c, s]).status === 0));
+  const quedan = lista.filter(([, primero, ...otros]) => tocan.has(primero) || !otros.every(compartido));
+  if (quedan.length === lista.length) return new Set();
+  const commits = (args) => {
+    const r = git(raiz, ['rev-list', ...args, '--']);
+    return r.status === 0 ? String(r.stdout).split('\n').map((c) => c.trim()).filter(Boolean) : undefined;
+  };
+  // lo traído por cada merge no se repite entre merges de la misma cadena: cada uno trae lo que su primer padre no tenía
+  const todo = commits(desde);
+  const cadena = commits(['--first-parent', ...desde]);
+  if (!todo || !cadena) return undefined;
+  const fuera = new Set(cadena);
+  for (const [, primero, ...otros] of quedan) {
+    const t = commits([...otros, '--not', primero]);
+    if (!t) return undefined;
+    for (const c of t) fuera.add(c);
+  }
+  return new Set(todo.filter((c) => !fuera.has(c)));
 }
 
 /** ¿`texto` trae `parte` con borde de palabra a los dos lados? «intermedio» no trae «medio». */
@@ -675,7 +755,7 @@ function deControles(palabras, cwd, estado) {
     // Con --entries, la explicación sale de los commits de la rama, los que no están en ninguna rama compartida (la firma
     // del banco de la base no trae --base); con --file, del commit que se firma
     const fuera = conArchivo ? null : ramasCompartidas(raiz);
-    const explica = fuera ? explicacionDe(raiz, { fuera, primerPadre: true }) : explicacionDe(raiz, { uno: firmada || 'HEAD' });
+    const explica = fuera ? explicacionDe(raiz, { fuera, primerPadre: true, rutas }) : explicacionDe(raiz, { uno: firmada || 'HEAD' });
     return { queHace: [`Firma ${rutas.length} archivo(s) de control en su versión ${conArchivo ? `de ${firmada.slice(0, 12)}` : 'de la punta'} (sin base para comparar)`], archivos: rutas,
       completo: raiz, completoEnPalabras: `el repo ${path.basename(raiz)}`, explica, fuente: JSON.stringify({ entradas: entradas || rutas, blobs, explica: explica && explica.texto }) };
   }
@@ -714,7 +794,8 @@ function deControles(palabras, cwd, estado) {
   // lo que la sesión que hizo el cambio declara en sus commits: va primero en el cuadro, y entra en la huella
   // la firma por huella (T-469): el mismo cuadro con otra base, aunque la rama haya traído main
   const porHuella = !conArchivo && valor(palabras, '--range') != null && /^[0-9a-f]{64}$/.test(String(valor(palabras, '--expect') || ''));
-  const explica = explicacionDe(raiz, { rango, primerPadre: porHuella });
+  // sólo los commits del pedido que cambia lo firmado: lo que trajo otro merge en el rango es de otro pedido (T-1880)
+  const explica = explicacionDe(raiz, { rango, primerPadre: porHuella, rutas });
   // las vueltas de antes, a un archivo: el cuadro muestra la última y nombra el archivo en el detalle
   const historial = historialDeExplicaciones(explica, estado);
   if (historial) explica.historial = historial;
@@ -892,14 +973,32 @@ function bandera(palabras, nombre) {
   return i >= 0 && typeof palabras[i + 1] === 'string' ? palabras[i + 1] : null;
 }
 
+/**
+ * El carril de la sesión `destino` sobre el que actúa un `marker.js adhoc allow-*`, elegido como lo elige el guion
+ * (marker-adhoc.js `carrilDelComando`): por la carpeta de `--repo` de las palabras, si viene, o por la del evento, con el
+ * mismo lector del almacén (story-gate-io.js `carrilDeLaSesion`). `{ carril }` (null si no lleva ninguno) o
+ * `{ problema }` si lleva varios y la carpeta no es de uno: entonces el cuadro no ofrece firmar (@story-10.34 B4).
+ */
+function carrilDelComando(palabras, estado, destino, cwd) {
+  const repo = bandera(palabras || [], '--repo');
+  const carpeta = repo && !repo.startsWith('--') ? path.resolve(cwd || process.cwd(), repo) : (cwd || process.cwd());
+  let el;
+  try {
+    el = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).carrilDeLaSesion(estado, destino, { cwd: carpeta });
+  } catch (e) { return { problema: `no pude leer el camino corto de la sesión (${String((e && e.message) || e).slice(0, 200)})` }; }
+  if (el && el.problema) return { problema: el.problema };
+  return { carril: el ? el.carril : null };
+}
+
 const RECOMIENDA = { pasar: 'dejar pasar', historia: 'escribir la historia', descartar: 'descartar lo del carril' };
 /**
  * Dejar pasar el freno de los datos: qué lo frenó (lo anotó el freno de guardar en el carril, con el texto de la línea),
  * qué cambió de verdad y qué recomienda la sesión. El código del cuadro sale de esas señales: con otras, otro cuadro.
  */
-function delFrenoDeDatos(palabras, estado, destino) {
-  let a = null;
-  try { a = JSON.parse(fs.readFileSync(path.join(estado, 'adhoc', `${destino}.json`), 'utf8')); } catch (_) { a = null; }
+function delFrenoDeDatos(palabras, estado, destino, cwd = null) {
+  const el = carrilDelComando(palabras, estado, destino, cwd);
+  if (el.problema) return { error: el.problema };
+  const a = el.carril;
   const f = a && a.frenoDatos;
   const ss = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'source-signals.js'));
   const h = f && Array.isArray(f.hallazgos) && f.hallazgos[0];
@@ -916,9 +1015,10 @@ function delFrenoDeDatos(palabras, estado, destino) {
  * el repo, la rama, hasta cinco nombres y cuántos más, los hooks y la configuración de la máquina que corre programas).
  * El código del cuadro sale de la huella del pedido: con otro pedido, otro cuadro. Sin pedido, no hay nada que firmar.
  */
-function delGuardadoAjeno(estado, destino) {
-  let a = null;
-  try { a = JSON.parse(fs.readFileSync(path.join(estado, 'adhoc', `${destino}.json`), 'utf8')); } catch (_) { a = null; }
+function delGuardadoAjeno(estado, destino, { palabras = null, cwd = null } = {}) {
+  const el = carrilDelComando(palabras, estado, destino, cwd);
+  if (el.problema) return { error: el.problema };
+  const a = el.carril;
   const p = a && a.guardadoAjeno;
   if (!p || !p.huella) return { error: 'no hay un guardado ajeno frenado en ese carril: lo anota el freno de guardar cuando frena' };
   const fa = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'adhoc-foreign-save.js'));
@@ -1337,7 +1437,13 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
-function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, topes, casa, sesion = null } = {}) {
+// Un cuadro, un recorrido de las historias: buscar el plan y la línea de su revisión preguntan la clave de la historia
+// por separado, y cada pregunta recorría el repo entero (T-1771)
+function partesDe(o = {}) {
+  return require(path.join(PIPELINE, '..', 'lib', 'evidence-key.js')).conUnRecorrido(() => partesDeLaFirma(o));
+}
+
+function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, destino, topes, casa, sesion = null } = {}) {
   if (firma === 'escape:merge-bypass') return deSaltearLaCola(comando, cwd);
   if (firma === 'designation-set' || firma === 'designation-withdraw') return deLaDesignacion(firma, destino, cwd, palabras);
   if (firma === 'escape:rojo-esperado-de-la-matriz') return delRojoEsperado(palabras, marcador, { de: 'matriz' });
@@ -1356,8 +1462,9 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'extra-round' && palabras[1] === 'review-answer') return deLaCuartaVueltaDelPlan(marcador);
   if (firma === 'extra-round') return deLaVuelta(palabras, marcador);
   if (firma === 'adhoc-lane' || firma === 'adhoc-lane:sobre-cupo') return delArreglo(palabras, topes, { cwd, casa, sesion });
-  if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino);
-  if (firma === 'adhoc-lane:guardado-ajeno') return estado && destino ? delGuardadoAjeno(estado, destino) : { error: 'no sé de qué sesión es el guardado ajeno' };
+  // los dos eligen el carril con la carpeta del guion: `--repo` de las palabras, o la del evento (@story-10.34 B4)
+  if (firma === 'adhoc-lane:datos' && estado && destino) return delFrenoDeDatos(palabras, estado, destino, cwd);
+  if (firma === 'adhoc-lane:guardado-ajeno') return estado && destino ? delGuardadoAjeno(estado, destino, { palabras, cwd }) : { error: 'no sé de qué sesión es el guardado ajeno' };
   if (firma === 'lost-run') return deLaSalidaPerdida(palabras, cwd, estado, destino);
   return null;
 }

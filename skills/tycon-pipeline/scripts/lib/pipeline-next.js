@@ -499,7 +499,11 @@ function cmdNext(cmd, args) {
     if (m && CD.PUNTOS_DE_CONTROL.has(result.next_step)) {
       let lineas = [];
       if (result.next_step === 'findings') {
-        try { lineas = fs.readFileSync(path.join(stateDirOf(os.homedir()), 'advisor-runs', `${sessionIdFileKey()}.jsonl`), 'utf8').split('\n'); } catch { lineas = []; }
+        // de toda la ejecución: después de adopt-session, los revisores los lanzó la sesión de antes (T-1779). Un registro de
+        // la cadena que no se lee no se finge vacío: va al aviso de que no se pudo mirar
+        const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker: m, sid: sessionIdFileKey(), dir: path.join(stateDirOf(os.homedir()), 'advisor-runs') });
+        if (ej.problemas.length) throw new Error(ej.problemas[0]);
+        lineas = ej.lineas.map((d) => JSON.stringify(d));
       }
       const falta = CD.faltantes({ marker: m, paso: result.next_step, lanzados: CD.lanzadosDe({ lineas, marker: m }) });
       result.checkpoint_disk = falta;

@@ -78,7 +78,8 @@ test('T5 WaitTimes_WithWaitTimesAddsWithoutDropping', () => {
 // lista entera no crece. Cuando una tanda saca variables, el techo se baja al número nuevo en el mismo pedido.
 const SWITCHES = require(path.join(__dirname, '..', 'lib', 'env-switches.json'));
 const TIME_SHAPED = /(_MS|_S|_SECS|_SECONDS|_MIN|_MINUTES|_HOURS|_DAYS|_TIMEOUT)$|TIMEOUT|_WAIT_/;
-const MAX_ENTRIES = 602;
+// 603: TYCON_PRIVATE_PR_PUBLISH (T-1842), la firma del dueño para publicar el repo privado: es un prefijo del comando, no un tiempo
+const MAX_ENTRIES = 603;
 const MAX_TIME_ENTRIES = 91;
 
 // T6 WaitTimes_NoNewTimeVariable

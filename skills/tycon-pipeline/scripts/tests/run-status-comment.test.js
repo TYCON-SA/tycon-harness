@@ -459,3 +459,39 @@ test('T18 Escritor_ApagadoPorConfiguracion_NoLlama', async (t) => {
   assert.strictEqual(r.off, true);
   assert.strictEqual(p.llamadas.length, 0);
 });
+
+// 🔴 Falla con: el escritor de fondo que deja su copia del marcador en la carpeta temporal de quien lanzó marker.js
+// (T-1879). Nadie lo espera: con la máquina cargada la copia seguía ahí cuando la suite ya había terminado, y el control
+// de restos de las portables la contaba (atdd-skip.test.js, rojo en public-ci). Mide también que el escritor llega a
+// correr y borra su copia, y que una copia vieja de un escritor que no la leyó se barre.
+test('T19 Lanzar_NoDejaNadaEnLaCarpetaTemporal_YElEscritorBorraSuCopia', async (t) => {
+  const { fakeHomeEnv } = require(path.join(__dirname, 'lib', 'fake-home.js'));
+  const casa = tmp(t, 'status-lanzar-casa-');
+  const temporal = tmp(t, 'status-lanzar-tmp-');
+  const runDir = path.join(casa, 'run', '9.9-uno');
+  fs.mkdirSync(runDir, { recursive: true });
+  const copias = path.join(require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa), 'status-comment-copies');
+  fs.mkdirSync(copias, { recursive: true });
+  const vieja = path.join(copias, 'vieja.json');
+  fs.writeFileSync(vieja, '{}');
+  const haceAnios = new Date('2020-01-01T00:00:00Z');
+  fs.utimesSync(vieja, haceAnios, haceAnios);
+  const marker = { storyId: '9.9', runDir, repoPath: casa, storyPath: 'specs/no-esta.md', startedAt: AHORA };
+  // lanza en un proceso con la casa y la carpeta temporal de la prueba, y lista la temporal apenas vuelve `launch`
+  const guion = `const W = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'status-comment-writer.js'))});
+W.launch({ marker: ${JSON.stringify(marker)} });
+process.stdout.write(JSON.stringify(require('fs').readdirSync(require('os').tmpdir())));`;
+  const env = { ...process.env, ...fakeHomeEnv(casa), TYCON_HOME: path.join(casa, '.tycon'), TMPDIR: temporal, TMP: temporal, TEMP: temporal };
+  delete env.TYCON_STATUS_COMMENT;
+  const r = require('child_process').spawnSync(process.execPath, ['-e', guion], { env, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [], 'launch no deja nada en la carpeta temporal de quien lo lanza');
+  assert.ok(!fs.existsSync(vieja), 'la copia vieja de un escritor que no la leyó se barre');
+  // el escritor corre: escribe su huella en la carpeta de la ejecución y borra su copia
+  const { esperarHasta } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'time-budget.js'));
+  const quedan = () => fs.readdirSync(copias).filter((n) => n.endsWith('.json'));
+  await esperarHasta(() => fs.existsSync(path.join(runDir, W.ARCHIVO)) && quedan().length === 0, { que: 'el escritor de fondo corre y borra su copia', tope: 60000 });
+  assert.ok(fs.existsSync(path.join(runDir, W.ARCHIVO)), 'el escritor de fondo corrió');
+  assert.deepStrictEqual(quedan(), [], 'el escritor borra su copia al leerla');
+  assert.deepStrictEqual(fs.readdirSync(temporal), [], 'y tampoco deja nada en la carpeta temporal');
+});

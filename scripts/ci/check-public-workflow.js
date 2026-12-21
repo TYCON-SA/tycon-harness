@@ -29,8 +29,9 @@
  *                        `contents: read` y `actions: read` y nada más: leen la ejecución de la punta anterior (T-737).
  *                        `quality`, además, `checks: read`: lee las anotaciones del análisis (T-862)
  *   fetch-depth          el checkout trae la historia completa (`fetch-depth: 0`): la necesita `--range`
- *   node-matrix          la matriz es Node 24 y es la que se instala; aparte, el job `installer-floor` instala Node 22 (el
- *                        piso del instalador) y es el único que no instala el de la matriz
+ *   node-matrix          la matriz nombra el mayor del Node fijo del arnés (scripts/production/node-official.json) y se
+ *                        instala esa versión exacta, la que lee el paso `node-fijo` (T-1886); aparte, el job
+ *                        `installer-floor` instala Node 22 (el piso del instalador) y es el único que no instala el fijo
  *   range                en un pull request y en la cola, `public-ci.sh` corre con `--range origin/<base>...HEAD`
  *   base-controls        en un pull request y en la cola corre el `public-ci.sh` DE LA BASE (sacado con `git show`) con
  *                        `--base`, y en la cola la base es la del grupo
@@ -123,6 +124,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 
 // el guion del árbol, o el de la base que un pedido saca con `git show`
 const INVOCATION = /\bbash\s+(?:scripts\/ci\/public-ci\.sh\b|"\$\{RUNNER_TEMP\}\/public-ci-base\.sh")/;
@@ -329,6 +331,27 @@ const QUALITY_STEP = [
   '          git show "${BASE}:' + QUALITY_GATE + '" > "${RUNNER_TEMP}/pr-quality-gate.js" || exit 1',
   '          cd "${RUNNER_TEMP}" && node pr-quality-gate.js',
 ];
+// T-1886: el trabajo de las pruebas instala el Node exacto que fija el arnés, leído con jq (un dato, no código del pedido)
+// de la lista del instalador; el número no se repite en el workflow
+const PINNED_NODE_STEP = [
+  '      - name: El Node fijo del arnés',
+  '        id: node-fijo',
+  '        shell: bash',
+  '        run: |',
+  `          VERSION="$(jq -er '.version' scripts/production/node-official.json)" || { echo "::error::no pude leer la versión de scripts/production/node-official.json"; exit 1; }`,
+  '          [[ "${VERSION}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo "::error::scripts/production/node-official.json no trae una versión (vN.N.N)"; exit 1; }',
+  '          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"',
+];
+
+/** El mayor del Node fijo del arnés (scripts/production/node-official.json, la lista del instalador): `{ major }` o `{ reason }`. */
+function pinnedMajor() {
+  const file = path.join(__dirname, '..', 'production', 'node-official.json');
+  try {
+    const m = /^v(\d+)\.\d+\.\d+$/.exec(JSON.parse(fs.readFileSync(file, 'utf8')).version);
+    return m ? { major: m[1] } : { reason: `${file} no trae una versión (vN.N.N)` };
+  } catch (e) { return { reason: `no pude leer ${file} (${e.code || e.message})` }; }
+}
+
 const READ_RUNS_PERMISSIONS = ['    permissions:', '      contents: read', '      actions: read'];
 
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
@@ -384,9 +407,10 @@ const SHAPE = [
   '        with:',
   '          fetch-depth: 0',
   '          persist-credentials: false',
+  ...PINNED_NODE_STEP,
   pinned('      - uses: ', 'actions/setup-node'),
   '        with:',
-  '          node-version: ${{ matrix.node }}',
+  '          node-version: ${{ steps.node-fijo.outputs.version }}',
   ...FAST_PATH_STEP(FAST_PATH_JOBS.checks, FAST_PATH_IF_CHECKS),
   '      - name: Las herramientas de lint, con las versiones fijas',
   '        run: npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint',
@@ -749,6 +773,14 @@ function isWeeklyReleaseToken(lines, i) {
   }
   return false;
 }
+// T-1908: el que etiqueta y el que publica instalan, como el trabajo de las pruebas, el Node exacto que fija el arnés: el
+// mismo paso `node-fijo` (PINNED_NODE_STEP) y setup-node con su versión, no «la última 24.x»
+const RELEASE_PINNED_NODE_SETUP = [
+  ...PINNED_NODE_STEP,
+  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
+  '        with:',
+  '          node-version: ${{ steps.node-fijo.outputs.version }}',
+];
 const TAGGER_SHAPE = [
   'name: version-tag',
   'on:',
@@ -772,9 +804,7 @@ const TAGGER_SHAPE = [
   '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
   '        with:',
   '          fetch-depth: 0',
-  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
-  '        with:',
-  '          node-version: 24',
+  ...RELEASE_PINNED_NODE_SETUP,
   '      - name: La etiqueta con el número de este merge',
   '        run: node scripts/ci/version-tag.js tag --sha "${GITHUB_SHA}"',
   // después de etiquetar: si falla, la etiqueta ya está. El token de la corrida sólo acá (TAGGER_TOKEN_LINE)
@@ -843,9 +873,7 @@ const PUBLISHER_SHAPE = [
   '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
   '        with:',
   '          persist-credentials: false',
-  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
-  '        with:',
-  '          node-version: 24',
+  ...RELEASE_PINNED_NODE_SETUP,
   '      - name: npm en una versión exacta',
   '        run: |',
   '          set -euo pipefail',
@@ -1433,20 +1461,24 @@ const RULES = [
     check(lines) {
       const matrix = lines.filter((l) => l.code && /^node:\s*\[.*\]/.test(l.body));
       const versions = matrix.length === 1 ? listAt(lines, lines.indexOf(matrix[0])).sort() : [];
-      if (versions.join(',') !== '24') return `la matriz es \`node: [24]\`${matrix.length ? ` (línea ${at(matrix)})` : ''}`;
+      // la matriz nombra el trabajo con el mayor del Node fijo del arnés: si la lista sube de mayor, el nombre la sigue
+      const pin = pinnedMajor();
+      if (!pin.major) return `no sé qué Node fija el arnés: ${pin.reason}`;
+      if (versions.join(',') !== pin.major) return `la matriz es \`node: [${pin.major}]\`, el mayor del Node fijo del arnés (scripts/production/node-official.json)${matrix.length ? ` (línea ${at(matrix)})` : ''}`;
       // la lista tiene que colgar de `strategy: matrix:`; en cualquier otra clave es una lista suelta y el job corre una sola vez
       const parents = [parentOf(lines, lines.indexOf(matrix[0]))];
       parents.push(parents[0] ? parentOf(lines, lines.indexOf(parents[0])) : null);
       if (!parents[0] || !/^matrix\s*:$/.test(parents[0].body.replace(/\s+#.*$/, '')) || !parents[1] || !/^strategy\s*:$/.test(parents[1].body.replace(/\s+#.*$/, ''))) {
-        return `\`node: [24]\` no cuelga de \`strategy: matrix:\` (línea ${at(matrix)}): así no es una matriz`;
+        return `\`node: [${pin.major}]\` no cuelga de \`strategy: matrix:\` (línea ${at(matrix)}): así no es una matriz`;
       }
       // el piso del instalador: un solo `node-version: 22`, y sólo dentro del job `installer-floor`
       const floorJob = jobBlock(lines, 'installer-floor');
       const installed = lines.filter((l) => l.code && /^node-version\s*:/.test(l.body));
       const floor = installed.filter((l) => valueOf(l.body) === '22');
       if (floor.length !== 1 || !floorJob.includes(floor[0])) return `el job \`installer-floor\` instala Node 22 (el piso del instalador), una vez y sólo ahí${floor.length ? ` (línea ${at(floor)})` : ''}`;
-      const bad = installed.filter((l) => l !== floor[0] && !/^\$\{\{\s*matrix\.node\s*\}\}$/.test(valueOf(l.body)));
-      if (installed.length < 2 || bad.length) return `el Node que se instala es el de la matriz: \`node-version: \${{ matrix.node }}\`${bad.length ? ` (línea ${at(bad)})` : ''}`;
+      // T-1886: el que se instala es el fijo del arnés, el que lee el paso `node-fijo`; `matrix.node` sería «la última 24.x»
+      const bad = installed.filter((l) => l !== floor[0] && !/^\$\{\{\s*steps\.node-fijo\.outputs\.version\s*\}\}$/.test(valueOf(l.body)));
+      if (installed.length < 2 || bad.length) return `el Node que se instala es el fijo del arnés: \`node-version: \${{ steps.node-fijo.outputs.version }}\`${bad.length ? ` (línea ${at(bad)})` : ''}`;
       return null;
     },
   },
@@ -1721,11 +1753,12 @@ const RULES = [
         if (step.length !== want.length || step.some((l, k) => l.raw !== want[k])) {
           return `el job \`${id}\` no tiene, una vez y tal cual, el paso que decide si se hereda (\`id: heredar\`, sólo en un pedido en synchronize, con el guion de la base)${step.length ? ` (línea ${step[0].n})` : ''}`;
         }
-        // antes que cualquier código del pedido: sólo el checkout (y en `checks`, setup-node) van antes
+        // antes que cualquier código del pedido: sólo el checkout (y en `checks`, el paso que lee con jq la versión del Node
+        // fijo, un dato y no código del pedido, y setup-node; T-1886) van antes
         const steps = childrenOf(job.filter((l) => l.indent >= 6)).filter((l) => l.body.startsWith('- '));
         const antes = steps.slice(0, steps.indexOf(step[0])).map((l) => l.body.replace(/@.*$/, ''));
-        const permitido = id === 'checks' ? ['- uses: actions/checkout', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
-        if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
+        const permitido = id === 'checks' ? ['- uses: actions/checkout', '- name: El Node fijo del arnés', '- uses: actions/setup-node'] : ['- uses: actions/checkout'];
+        if (antes.join('|') !== permitido.join('|')) return `en el job \`${id}\` el paso que decide si se hereda va justo después de ${id === 'checks' ? 'checkout, el Node fijo y setup-node' : 'checkout'}: antes no corre nada del pedido (línea ${step[0].n})`;
         // el paso que corre la parte: el siguiente, con la salida del que decide y la salida temprana como primera línea.
         // Entre los dos sólo pueden ir la instalación de las herramientas de lint, en `checks` (sin token, con el lock y
         // sin correr código al instalarse), la del parser de referencia, en `checks` y `windows-pr` (sin token, con

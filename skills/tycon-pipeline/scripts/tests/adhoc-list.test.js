@@ -1327,54 +1327,75 @@ test('T63 Lista_PruebaConGuionDelante_TestX', () => {
 
 // 🔴 Falla con: el carril nuevo de una sesión en otra copia arrastra en `files`, `rutas` y `bases` los del carril
 // anterior, con su marca de riesgo y sus constancias: el freno de guardar pide pruebas de la copia equivocada (T-851).
+// Abrir en otra copia abre un segundo carril a la par y el de la primera queda entero: no hay reemplazo, ni aviso de
+// cambio de copia, ni nada nuevo en el estante. Lo que ya estaba guardado en el estante sigue volviendo al abrir en esa
+// copia (T-1284).
 test('T64 CarrilNuevoEnOtraCopia_NoArrastraLoDeLaAnterior', () => {
   const raiz = tmp('t64-');
   const a = repo(raiz, 'copia-a');
   const b = repo(raiz, 'copia-b');
   const h = tmp('home-');
+  const estante = path.join(estado(h), 'adhoc-shelf');
+  const enElEstante = () => { try { return fs.readdirSync(estante); } catch (_) { return []; } };
   assert.equal(marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: a, ventana: true }).status, 0);
   const deA = escribir(a, 'src/a.js');
-  const viejo = leerCarril(h, 's64');
-  fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...viejo, files: [deA], rutas: [deA],
-    riesgoAlto: { regla: 'rutas-sensibles', archivo: path.join(a, 'src/auth/x.js') }, revisores: { huella: 'de-a' }, pase: { huella: 'de-a' },
-    pruebas: { huella: 'de-a' }, frenoDatos: { at: 'de-a' }, datosPermitido: { via: 'click', at: 'de-a' } }));
+  const deLaCopiaA = { files: [deA], rutas: [deA], riesgoAlto: { regla: 'rutas-sensibles', archivo: path.join(a, 'src/auth/x.js') },
+    revisores: { huella: 'de-a' }, pase: { huella: 'de-a' }, pruebas: { huella: 'de-a' }, frenoDatos: { at: 'de-a' }, datosPermitido: { via: 'click', at: 'de-a' } };
+  fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...leerCarril(h, 's64'), ...deLaCopiaA }));
   const r = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
   assert.equal(r.status, 0, r.stderr);
-  const nuevo = leerCarril(h, 's64');
+  // el segundo carril, con su número `<sesión>~<copia>`, nace limpio
+  const elDeB = io.carrilDeLaSesion(estado(h), 's64', { cwd: b });
+  assert.ok(elDeB && elDeB.carril && elDeB.numero !== 's64', `abre un segundo carril en la copia b: ${JSON.stringify(elDeB)}`);
+  const nuevo = elDeB.carril;
   assert.deepStrictEqual(nuevo.files, [], 'files no trae lo de la otra copia');
   assert.deepStrictEqual(nuevo.rutas || [], [], 'rutas no trae lo de la otra copia');
   assert.ok(!Object.keys(nuevo.bases || {}).includes(a), `bases no trae la otra copia: ${Object.keys(nuevo.bases || {})}`);
   for (const k of ['riesgoAlto', 'revisores', 'pase', 'pruebas', 'frenoDatos', 'datosPermitido']) assert.strictEqual(nuevo[k], undefined, `${k} es del carril de la otra copia`);
-  // una sesión, una copia a la vez (T-836): el cambio de copia se avisa antes de la firma, con lo que se pierde
-  assert.match(r.stderr, /cambiás de copia/, r.stderr);
-  assert.match(r.stderr, /1 archivo tocado/);
-  assert.match(r.stderr, /la constancia de los revisores, el pase, las pruebas/);
-  assert.ok(r.stderr.indexOf('cambiás de copia') > -1 && r.stderr.includes(a), 'nombra la copia que deja');
-  assert.deepStrictEqual(ultimoLog(h).otraCopia, [a], 'queda en adhoc.log');
-  // en la misma copia, agrandar la lista conserva lo anotado (como hasta ahora)
+  // el de la copia a no se reemplaza: sigue con lo suyo, sin aviso de cambio de copia y sin pasar por el estante
+  const primero = leerCarril(h, 's64');
+  for (const [k, v] of Object.entries(deLaCopiaA)) assert.deepStrictEqual(primero[k], v, `${k} sigue en el carril de la copia a`);
+  assert.doesNotMatch(r.stderr, /cambiás de copia/, 'no hay reemplazo que avisar');
+  assert.strictEqual(ultimoLog(h).otraCopia, undefined);
+  assert.strictEqual(ultimoLog(h).carril, elDeB.numero, 'adhoc.log nombra el carril nuevo');
+  assert.deepStrictEqual(enElEstante(), [], 'el estante no recibe nada nuevo');
+  // en la misma copia, agrandar la lista conserva lo anotado (como hasta ahora), en su carril
   const deB = escribir(b, 'src/b.js');
-  fs.writeFileSync(path.join(estado(h), 'adhoc', 's64.json'), JSON.stringify({ ...nuevo, files: [deB], rutas: [deB], revisores: { huella: 'de-b' } }));
+  fs.writeFileSync(elDeB.archivo, JSON.stringify({ ...nuevo, files: [deB], rutas: [deB], revisores: { huella: 'de-b' } }));
   const r2 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js', 'src/c.js'] })], { cwd: b, ventana: true });
   assert.equal(r2.status, 0, r2.stderr);
   assert.doesNotMatch(r2.stderr, /cambiás de copia/, 'en la misma copia no avisa');
   assert.strictEqual(ultimoLog(h).otraCopia, undefined);
-  const mismo = leerCarril(h, 's64');
-  assert.deepStrictEqual(mismo.files, [deB]);
-  assert.deepStrictEqual(mismo.rutas, [deB]);
-  assert.deepStrictEqual(mismo.revisores, { huella: 'de-b' });
-  assert.ok(Object.keys(mismo.bases || {}).includes(b));
-  // 🔴 T-1284: volver a la copia de antes devuelve lo hecho allá (valen por su huella); lo de los datos, no
+  const mismo = io.carrilDeLaSesion(estado(h), 's64', { cwd: b });
+  assert.strictEqual(mismo.numero, elDeB.numero, 'el mismo carril de la copia b');
+  assert.deepStrictEqual(mismo.carril.files, [deB]);
+  assert.deepStrictEqual(mismo.carril.rutas, [deB]);
+  assert.deepStrictEqual(mismo.carril.revisores, { huella: 'de-b' });
+  assert.ok(Object.keys(mismo.carril.bases || {}).includes(b));
+  // volver a la copia a es su propio carril, que nunca se fue: conserva todo lo suyo, también lo de los datos
   const r3 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/a.js'] })], { cwd: a, ventana: true });
   assert.equal(r3.status, 0, r3.stderr);
   const vuelta = leerCarril(h, 's64');
-  assert.deepStrictEqual(vuelta.files, [deA], 'lo tocado en la copia vuelve');
-  for (const k of ['revisores', 'pase', 'pruebas']) assert.deepStrictEqual(vuelta[k], { huella: 'de-a' }, `${k} vuelve con su huella`);
-  assert.ok(vuelta.riesgoAlto, 'la marca de riesgo vuelve');
-  for (const k of ['frenoDatos', 'datosPermitido']) assert.strictEqual(vuelta[k], undefined, `${k} no vuelve`);
-  // y lo de la copia b queda guardado para cuando vuelva
-  const r4 = marker(h, 's64', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
+  assert.deepStrictEqual(vuelta.files, [deA], 'lo tocado en la copia sigue');
+  for (const k of ['revisores', 'pase', 'pruebas']) assert.deepStrictEqual(vuelta[k], { huella: 'de-a' }, `${k} sigue con su huella`);
+  assert.ok(vuelta.riesgoAlto, 'la marca de riesgo sigue');
+  for (const k of ['frenoDatos', 'datosPermitido']) assert.deepStrictEqual(vuelta[k], deLaCopiaA[k], `${k} sigue: es de esta copia`);
+  assert.deepStrictEqual(io.carrilDeLaSesion(estado(h), 's64', { cwd: b }).carril.revisores, { huella: 'de-b' }, 'el de la copia b sigue con lo suyo');
+  assert.deepStrictEqual(enElEstante(), [], 'el estante sigue sin nada nuevo');
+  // 🔴 T-1284: lo que ya estaba guardado en el estante (de una versión anterior) vuelve al abrir en esa copia, con su huella;
+  // lo de los datos no se guarda ni vuelve. Ya devuelto, sale del estante
+  const h2 = tmp('home-');
+  fs.mkdirSync(path.join(estado(h2), 'adhoc-shelf'), { recursive: true });
+  fs.writeFileSync(path.join(estado(h2), 'adhoc-shelf', 's64v.json'), JSON.stringify([{ repos: [b], at: new Date().toISOString(),
+    guardado: { files: [deB], rutas: [deB], riesgoAlto: { regla: 'rutas-sensibles', archivo: path.join(b, 'src/auth/y.js') }, revisores: { huella: 'de-b' }, pase: { huella: 'de-b' }, pruebas: { huella: 'de-b' } } }]));
+  const r4 = marker(h2, 's64v', ['adhoc', 'set', pedido({ allowedFiles: ['src/b.js'] })], { cwd: b, ventana: true });
   assert.equal(r4.status, 0, r4.stderr);
-  assert.deepStrictEqual(leerCarril(h, 's64').revisores, { huella: 'de-b' });
+  const devuelto = leerCarril(h2, 's64v');
+  assert.deepStrictEqual(devuelto.files, [deB], 'lo tocado en la copia vuelve');
+  for (const k of ['revisores', 'pase', 'pruebas']) assert.deepStrictEqual(devuelto[k], { huella: 'de-b' }, `${k} vuelve con su huella`);
+  assert.ok(devuelto.riesgoAlto, 'la marca de riesgo vuelve');
+  for (const k of ['frenoDatos', 'datosPermitido']) assert.strictEqual(devuelto[k], undefined, `${k} no vuelve`);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(estado(h2), 'adhoc-shelf', 's64v.json'), 'utf8')), [], 'ya devuelto, sale del estante');
 });
 
 // 🔴 Falla con: la coordinadora que, de fábrica (el perfil no nombra adhoc-lane), abre con el guion un camino corto sobre

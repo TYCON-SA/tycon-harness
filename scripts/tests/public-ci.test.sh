@@ -674,6 +674,8 @@ is "T24 (a) …y el resumen nombra el paso y la parte" "❌ public-ci: 1 de 1 pa
 variant partgreen
 cat >> "${R}/scripts/tests/portable-suites.test.sh" <<'SH'
 echo "✅ verde.test.js (1s)"
+echo "✅ mide.test.js (2s)"
+echo "     ℹ peor comando: 412 ms de un tope de 1000"
 echo "⏭ lab.test.js — NO MEDIDA: sus 2 pruebas se saltean como no medidas (NO MEDIDO — sin pwsh)"
 echo "suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s), de 5 con resumen de node:test"
 echo "suites-portables: salteadas por suite en linux: {\"a\":1}"
@@ -687,6 +689,10 @@ has "T-1694 …y nombra la suite no medida con su motivo" "${R}.out" "     ⏭ l
 has "T-1694 …y cuántas pruebas se saltearon" "${R}.out" "     suites-portables: salteadas en linux: 3 prueba(s) en 2 suite(s)"
 has "T-1694 …y cuántas corrieron" "${R}.out" "     suites-portables: 5 corridas · 4 verdes · 0 rojas · 1 no medidas"
 lacks "T-1694 …pero no cada suite verde" "${R}.out" "verde.test.js"
+# T-1739: la verde que dijo lo que midió sube con sus renglones (el registro entero sólo se imprime si algo falla)
+# 🔴 mutación: dejar en verde sólo los renglones ⏭ y el resumen → la medida que se acerca a su tope no se ve
+has "T-1739 una verde con lo que midió sube con su nombre" "${R}.out" "     ✅ mide.test.js (2s)"
+has "T-1739 …y con lo que midió" "${R}.out" "          ℹ peor comando: 412 ms de un tope de 1000"
 # sin parte, la corrida entera corre TODAS las portables aunque quien llama tenga puesta una parte de las portables
 variant partnone; export TYCON_PORTABLE_SHARD=1/3; run_ci; unset TYCON_PORTABLE_SHARD
 is "T24 (a) sin TYCON_PUBLIC_CI_PART corre los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"
@@ -1084,7 +1090,9 @@ else
   altered "sin Node 24 en la matriz" "node-matrix" 'return t.replace(/node: \[24\]/, "node: [22]");'
   # el piso del instalador: el job installer-floor instala Node 22, una vez y sólo ahí
   altered "el piso del instalador con otro Node" "node-matrix" 'return t.replace(/node-version: 22$/m, "node-version: 20");'
-  altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ matrix\.node \}\}/, "node-version: 22");'
+  altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: 22");'
+  # T-1886: instalar el de la matriz es instalar «la última 24.x», no el Node fijo del arnés
+  altered "con la última 24.x en vez del Node fijo" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: ${{ matrix.node }}");'
   altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, windows, windows-pr, windows-bench, quality, coverage-xml]");'
   # el ensayo de Windows: el job, en windows-latest, con los cuatro escenarios, y el chequeo final esperándolo
   altered "sin el job windows" "windows" 'return t.replace(/^  windows:\n(?:(?:    .*)?\n)*/m, "");'

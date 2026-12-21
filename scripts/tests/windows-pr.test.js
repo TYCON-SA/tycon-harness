@@ -534,6 +534,23 @@ test('T18 @fix-T-1053 una parte cortada por el tope dice cuántas terminó, cuá
   assert.deepStrictEqual(W.partialSuites('nada').planned, null);
 });
 
+// 🔴 mutación (T-1739): leer de una verde sólo su nombre y sus segundos; el registro del corredor se borra con la
+// máquina de Windows y lo que midió no llega a la salida del trabajo.
+test('T18b @ficha-T-1739 partialSuites lee lo que midió cada verde, y la verde sigue contando como verde', () => {
+  const out = [
+    '✅ mide.test.js (4s)',
+    '     ℹ peor comando: 412 ms de un tope de 1000',
+    '     ℹ … y 3 renglón(es) más de lo que midió',
+    '✅ muda.test.js (1s)',
+    '❌ roja.test.sh — exit 1 (2s)',
+    '     ℹ no es de una verde',
+  ].join('\r\n');
+  const p = W.partialSuites(out);
+  assert.deepStrictEqual(p.green, [{ name: 'mide.test.js', s: 4 }, { name: 'muda.test.js', s: 1 }]);
+  assert.deepStrictEqual(p.measured, [{ name: 'mide.test.js', lines: ['ℹ peor comando: 412 ms de un tope de 1000', 'ℹ … y 3 renglón(es) más de lo que midió'] }]);
+  assert.deepStrictEqual(W.suitesOutcome(`${out}\nsuites-portables: 3 corridas · 2 verdes · 1 rojas`).green, ['mide.test.js', 'muda.test.js']);
+});
+
 test('T19 @fix-T-1053 las suites de los frenos avisan hasta llegar a 0 rojas; las otras siguen el modo del ci.yml', () => {
   assert.deepStrictEqual([...W.WARN_UNTIL_GREEN], [...W.BRAKE_SCENARIOS]);
   for (const sc of W.BRAKE_SCENARIOS) assert.strictEqual(W.modeFor(sc, 'block'), 'warn', sc);

@@ -8,13 +8,10 @@
 #   3. Deja dicho qué arnés corre: `HARNESS_SOURCE` (la dirección del repo del arnés), `HARNESS_COMMIT` (su commit) y la
 #      etiqueta de la corrida `arnes-<sha corto>`. Sin poder leer el commit, rojo: sin saber qué arnés corre no se mide.
 #
+# Después de traer los dos instala el Node fijo del arnés (pinned-node.yml): la versión sale de la lista del árbol que corre.
+#
 # El recurso se declara en cada pipeline, con nombre y rama fijos: `resources` no acepta parámetros. Para correr una
 # versión del arnés que no es la de `main`, se encola por la API con `resources.repositories.harness.refName`.
-
-parameters:
-  - name: nodeVersion
-    type: string
-    default: '24.x'
 
 steps:
   - checkout: harness
@@ -27,9 +24,8 @@ steps:
     # la recibe en su paso, por su env:
     persistCredentials: false
 
-  - task: UseNode@1
-    inputs:
-      version: ${{ parameters.nodeVersion }}
+  # el Node fijo del arnés, leído de la lista del árbol que se acaba de traer; nunca «la última 24.x» (T-1908)
+  - template: pinned-node.yml
 
   - script: |
       set -uo pipefail
