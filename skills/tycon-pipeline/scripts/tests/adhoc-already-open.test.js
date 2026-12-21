@@ -11,6 +11,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T3 por delegación, el guion niega por sí solo una lista con más archivos de implementación que el tope delegado
  *   T4 al abrir, el aviso del cupo dice cuántos de implementación nombra la lista: pruebas, datos y guías no cuentan
  *   T5 el que pasó el tope, repetido igual sin el cupo escrito, lo reconoce el guion como lo reconoce el freno
+ *   T6 la raíz de los repos de la máquina no entra en la prueba: con un repo «docs» y uno «skills» en ella, el pedido
+ *      igual abre y se reconoce (T-1867)
  *
  * stable-data: crea repos de git en carpetas temporales con commits propios; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/adhoc-already-open.test.js
@@ -51,9 +53,17 @@ function repoConOrigen(raiz, nombre) {
 }
 
 const MOTIVO = 'arreglo del combo de clientes';
-/** `marker.js adhoc set` con el pedido; `ventana`: lo aprueba una persona; `delegadaPor`: lo firma la coordinadora. */
-function pedir(home, sid, cwd, pedido, { ventana = false, delegadaPor = null } = {}) {
-  const env = { ...sinLaMaquina(process.env, home), CLAUDE_CODE_SESSION_ID: sid };
+/**
+ * `marker.js adhoc set` con el pedido; `ventana`: lo aprueba una persona; `delegadaPor`: lo firma la coordinadora.
+ * La raíz de los repos es una carpeta vacía de la casa de prueba: las listas nombran carpetas que el repo no tiene
+ * («docs/», «skills/»), y el guion busca un repo con ese nombre bajo la raíz de la máquina (T-1519). Sin fijarla, desde
+ * la copia temporal del empuje la raíz es la carpeta temporal compartida, y un repo «docs» que deja ahí otra prueba
+ * rechazaba el pedido de a ratos (T-1867).
+ */
+function pedir(home, sid, cwd, pedido, { ventana = false, delegadaPor = null, entorno = process.env } = {}) {
+  const repos = path.join(home, 'raiz-de-repos');
+  fs.mkdirSync(repos, { recursive: true });
+  const env = { ...sinLaMaquina(entorno, home), TYCON_REPOS_ROOT: repos, CLAUDE_CODE_SESSION_ID: sid };
   delete env.NODE_OPTIONS;
   const conFirma = ventana || delegadaPor ? conVentana(env, delegadaPor ? { delegadaPor } : {}) : env;
   return spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(pedido)], { cwd, encoding: 'utf8', env: conFirma });
@@ -174,7 +184,7 @@ test('T5 SobreCupo_RepetidoSinElCupo_ElGuionLoVeIgualQueElFreno (T-1799)', () =>
 // 🔴 Falla con: con dos caminos cortos en la sesión, el freno leía el archivo del primero sin carpeta y no encontraba
 // ninguno: repetir tal cual el pedido ya abierto y firmado en cualquiera de las dos copias volvía a pedir el cuadro
 // (Fable, @story-10.34 B4)
-test('T6 DosCarriles_PedidoIgualAlDeSuCopia_NoPideOtraFirma (@story-10.34)', () => {
+test('T7 DosCarriles_PedidoIgualAlDeSuCopia_NoPideOtraFirma (@story-10.34)', () => {
   const raiz = tmp('t1799-6-');
   const a = repoConOrigen(raiz, 'producto');
   const b = repoConOrigen(raiz, 'otro');
@@ -193,4 +203,21 @@ test('T6 DosCarriles_PedidoIgualAlDeSuCopia_NoPideOtraFirma (@story-10.34)', () 
   // con sólo el segundo carril, el de B sigue reconocido
   io.borrarCarril(estadoDe(home), 'ses');
   assert.equal(yaAbierto(pedidoB, b), true, 'sólo el segundo: el de B');
+});
+
+// 🔴 Falla con: `pedir` que deja la raíz de los repos de quien corre (T-1867): con un repo «docs» en ella, el pedido de
+// LISTA_UNO sale rechazado por nombrar «otro repo», y el repetido no se reconoce como abierto.
+test('T6 LaRaizDeLosReposDeLaMaquina_NoEntraEnLaPrueba (T-1867)', () => {
+  const repo = repoConOrigen(tmp('t1867-6-'), 'producto');
+  const home = tmp('home-');
+  // la raíz de la máquina, como la carpeta temporal compartida con repos de otras pruebas
+  const maquina = tmp('maquina-');
+  for (const n of ['docs', 'skills']) execFileSync('git', ['init', '-q', path.join(maquina, 'otra-prueba', n)]);
+  const entorno = { ...process.env, TYCON_REPOS_ROOT: maquina };
+  const pedido = { reason: MOTIVO, datos: 'sin-cambio', allowedFiles: LISTA_UNO };
+  const abierto = pedir(home, 'ses', repo, pedido, { ventana: true, entorno });
+  assert.equal(abierto.status, 0, abierto.stderr);
+  const otraVez = pedir(home, 'ses', repo, { ...pedido, allowedFiles: [...LISTA_UNO].reverse() }, { entorno });
+  assert.equal(otraVez.status, 0, otraVez.stderr);
+  assert.match(otraVez.stderr, /ya está abierto/);
 });

@@ -2192,8 +2192,24 @@ function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, dif
       require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'carril-guardado', status: 'warn', reason: g.aviso });
     }
   }
+  if (esDelCarril) sombraAlGuardar(a, commitean);
   const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
   return conAvisoAjeno(mostrar.length ? { aviso: mostrar.join(' ') } : null);
+}
+
+/**
+ * La sombra del riesgo por contenido (risk-by-content.js) también al guardar: por cada repo del carril que commitea, el
+ * juicio del modelo sobre lo ya editado de los archivos de la lista (origen `guardado`). Al abrir el carril lo preparado
+ * suele estar vacío, y la sombra juntaba pocos datos del camino corto. Se lanza aparte y vuelve en el acto: no cambia lo
+ * que se decide acá. Un carril sin lista juzga todo lo editado del repo. Nunca tira.
+ */
+function sombraAlGuardar(a, repos) {
+  try {
+    if (!repos.size) return;
+    const rbc = require('./risk-by-content.js');
+    const lista = Array.isArray(a.allowedFiles) ? a.allowedFiles.filter((f) => typeof f === 'string' && path.isAbsolute(f)) : [];
+    for (const repo of repos) rbc.pedirJuicio({ repo, origen: 'guardado', rutas: lista });
+  } catch (_) { /* sin sombra, el guardado no cambia */ }
 }
 
 /**

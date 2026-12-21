@@ -376,20 +376,25 @@ const VOCABULARIO = Object.freeze({
   // firme en su terminal. Los medidores y avisos no frenan: se encienden o se apagan. Sin valor, cada uno como viene de
   // fábrica. El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están: vienen siempre
   // encendidos, y encenderlos desde acá no cambiaría nada.
+  // `risk_shadow`: la sombra del riesgo por contenido (risk-by-content.js) pide el juicio del modelo sobre cada cambio y
+  // lo anota; apagada, no lo pide. No tiene variable: se cambia sólo en el perfil o en el archivo de la máquina. No vale
+  // cuando el modelo decide el riesgo (el modo `decide`): ahí el juicio se pide igual.
   switches: Object.freeze({
     test_scope_guard: 'freno', session_guard: 'freno', pr_one_per_repo: 'freno',
-    response_meter: 'opcion:on|off', blocking_meter: 'opcion:on|off',
+    response_meter: 'opcion:on|off', blocking_meter: 'opcion:on|off', risk_shadow: 'opcion:on|off',
   }),
 });
 // Cada interruptor de la organización: la variable con que cada máquina lo cambia hoy, si es un freno, y cómo viene de
 // fábrica. La variable puesta gana siempre; un freno que viene apagado se enciende con `<variable>=1`, y cualquiera se
-// apaga con `<variable>=0`.
+// apaga con `<variable>=0`. Uno sin variable (`variable: null`) se cambia sólo con la clave, en el perfil o en el archivo
+// de la máquina (el techo de la lista de variables sólo baja).
 const SWITCHES = Object.freeze({
   test_scope_guard: Object.freeze({ variable: 'TYCON_TEST_SCOPE_GUARD', brake: true, factory: 'on' }),
   session_guard: Object.freeze({ variable: 'TYCON_SESSION_GUARD', brake: true, factory: 'off' }),
   pr_one_per_repo: Object.freeze({ variable: 'TYCON_PR_ONE_PER_REPO', brake: true, factory: 'off' }),
   response_meter: Object.freeze({ variable: 'TYCON_RESPONSE_METER', brake: false, factory: 'on' }),
   blocking_meter: Object.freeze({ variable: 'TYCON_BLOCKING_METER', brake: false, factory: 'on' }),
+  risk_shadow: Object.freeze({ variable: null, brake: false, factory: 'on' }),
 });
 // Lo que se lee como «apagado» en un freno: se ignora y se nombra, en vez de romper la configuración entera.
 const SAYS_OFF = Object.freeze(['off', 'false', '0', 'no']);
@@ -2141,16 +2146,17 @@ function switchState(name, opts = {}) {
 }
 
 /**
- * Si el interruptor está encendido en esta máquina. Manda la variable de la máquina cuando está puesta: un freno que
- * viene apagado se enciende sólo con `=1`; cualquier otro se apaga sólo con `=0`. Sin variable, manda la organización
- * («on» enciende; «off» apaga un medidor y nunca un freno, que el lector ya ignoró), y si no dice nada, la fábrica. Un
- * aviso de configuración rota va a `opts.warn` (por defecto, nada: el hook decide si lo dice).
+ * Si el interruptor está encendido en esta máquina. Manda la variable de la máquina cuando está puesta (si el interruptor
+ * tiene una): un freno que viene apagado se enciende sólo con `=1`; cualquier otro se apaga sólo con `=0`. Sin variable,
+ * manda la configuración, la de la máquina y después la del perfil («on» enciende; «off» apaga un medidor y nunca un
+ * freno, que el lector ya ignoró), y si no dice nada, la fábrica. Un aviso de configuración rota va a `opts.warn` (por
+ * defecto, nada: el hook decide si lo dice).
  */
 function switchOn(name, opts = {}) {
   const sw = SWITCHES[name];
   if (!sw) return false;
   const env = opts.env || process.env;
-  const raw = env[sw.variable];
+  const raw = sw.variable ? env[sw.variable] : undefined;
   if (raw !== undefined && raw !== '') return sw.factory === 'off' ? raw === '1' : raw !== '0';
   const st = switchState(name, opts);
   if (st.warning && typeof opts.warn === 'function') opts.warn(st.warning);
