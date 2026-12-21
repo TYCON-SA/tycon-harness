@@ -88,6 +88,13 @@ const GIT_REPO = ['GIT_DIR', 'GIT_WORK_TREE'];
 // (la casa y la configuración global cambian los alias)
 const GIT_OPACAS = ['GIT_COMMON_DIR', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_EXEC_PATH', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM',
   'GIT_CONFIG_NOSYSTEM', 'HOME', 'XDG_CONFIG_HOME'];
+// las que hacen que hasta un git que sólo mira corra un programa o escriba un archivo: el paginador, el diff externo, el
+// ssh, el editor, el que pide la clave, la traza a un archivo, otro índice u otros objetos. `GIT_PAGER=cat` no corre nada,
+// y una traza a la salida de errores (`GIT_TRACE=1`) no escribe un archivo; `GIT_TERMINAL_PROMPT` y las demás no corren
+const GIT_CORREN = /^(GIT_(EXTERNAL_DIFF|PAGER|SSH|SSH_COMMAND|ASKPASS|EDITOR|SEQUENCE_EDITOR|PROXY_COMMAND|TEMPLATE_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|TRACE\w*)|PAGER|SSH_ASKPASS|LESSOPEN|LESSCLOSE)$/;
+const variableQueCorre = (nombre, valor) => GIT_CORREN.test(nombre)
+  && !(/^(GIT_)?PAGER$/.test(nombre) && ['', 'cat'].includes(String(valor).trim()))
+  && !(/^GIT_TRACE/.test(nombre) && /^(|[0-9]|true|false|yes|no)$/i.test(String(valor).trim()));
 
 // las opciones largas de un shell que llevan valor aparte
 const SHELL_CON_VALOR = new Set(['--rcfile', '--init-file']);
@@ -152,7 +159,7 @@ function moverCarpeta(ctx, ps) {
 function anotarVariable(ctx, asignacion, exportada) {
   const i = asignacion.indexOf('=');
   const nombre = asignacion.slice(0, i);
-  if (!GIT_REPO.includes(nombre) && !GIT_OPACAS.includes(nombre)) return;
+  if (!GIT_REPO.includes(nombre) && !GIT_OPACAS.includes(nombre) && !GIT_CORREN.test(nombre)) return;
   const valor = asignacion.slice(i + 1);
   if (exportada || ctx.exportarTodo || nombre in ctx.vars || nombre in process.env) ctx.vars[nombre] = valor;
   else ctx.locales[nombre] = valor;
@@ -262,6 +269,8 @@ const LANZAN = { xargs: 'xargs' };
 const ADENTRO_DE_OTRO = new Set(['find -exec', 'watch', 'su -c', 'trap', 'entrada', 'heredoc',
   // un alias del shell o de git: el freno lee el comando como se escribió y los alias por su cuenta, como hoy
   'alias', 'git alias']);
+// los programas que corren un texto como comando: un empuje escrito en ese texto es un empuje que no se lee (T-1906)
+const CORREN_SU_TEXTO = new Set(['watch', 'find', 'su', 'trap']);
 // el código de un programa (`node -e`, `python3 -c`, `perl -e`) que puede correr comandos: el freno lo mira por su cuenta
 // (opaco si dice guardar), como hoy; la duda del lector no cuenta
 const CORRE_COMANDOS_EN_SU_CODIGO = /^el código de \S+ puede correr comandos de shell$/;
@@ -739,8 +748,9 @@ const ESCRIBEN_EN_GIT = new Set(['apply', 'restore', 'checkout', 'switch', 'stas
   'revert', 'mv', 'rm', 'clean', 'checkout-index', 'read-tree', 'submodule', 'sparse-checkout']);
 
 /**
- * La lectura de un `git …`: el subcomando, su índice, los repos posibles, si algo no se puede leer, los alias de `-c` y si
- * un `-c` cambia a dónde empuja (`remote.*`, `push.*`, `branch.*`, `url.*`).
+ * La lectura de un `git …`: el subcomando, su índice, los repos posibles, si algo no se puede leer, los alias de `-c`, si
+ * un `-c` cambia a dónde empuja (`remote.*`, `push.*`, `branch.*`, `url.*`) y `corre`: el comando le da a git con qué
+ * correr un programa o escribir un archivo (un `-c`, `--config-env`, `--exec-path` o una variable de `GIT_CORREN`).
  */
 function leerGit(ps, ctx) {
   const C = [];
@@ -748,6 +758,7 @@ function leerGit(ps, ctx) {
   let gitDir = null;
   let opaco = false;
   let cambiaDestino = false;
+  let corre = false;
   const alias = {};
   let i = 1;
   for (; i < ps.length && ps[i].startsWith('-'); i++) {
@@ -758,6 +769,7 @@ function leerGit(ps, ctx) {
     if (igual) { opcion = igual[1]; valor = igual[2]; } else if (['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source'].includes(p)) {
       i += 1; valor = ps[i] === undefined ? '' : ps[i];
     } else continue;
+    if (['-c', '--config-env', '--exec-path'].includes(opcion)) corre = true;
     if (conVariable(valor)) opaco = true;
     if (opcion === '-C') C.push(valor);
     else if (opcion === '--git-dir') gitDir = valor;
@@ -771,6 +783,7 @@ function leerGit(ps, ctx) {
   }
   const vars = ctx.vars || {};
   if (GIT_OPACAS.some((v) => v in vars)) opaco = true;
+  if (Object.keys(vars).some((v) => variableQueCorre(v, vars[v]))) corre = true;
   if (gitDir === null && 'GIT_DIR' in vars) gitDir = vars.GIT_DIR;
   if (workTree === null && 'GIT_WORK_TREE' in vars) workTree = vars.GIT_WORK_TREE;
   const escritas = [...C, gitDir, workTree].filter((x) => x !== null).map(rutaEscrita);
@@ -780,14 +793,25 @@ function leerGit(ps, ctx) {
   const dirs = opaco ? [] : [...new Set(ctx.dirs.flatMap((base) => {
     let b = base;
     for (const c of C) b = path.resolve(b, rutaEscrita(c));
-    if (gitDir !== null) {
-      const g = path.resolve(b, rutaEscrita(gitDir));
-      return [path.basename(g) === '.git' ? path.dirname(g) : g];
-    }
+    if (gitDir !== null) return [arbolDeLaCarpetaDeGit(path.resolve(b, rutaEscrita(gitDir)))];
     if (workTree !== null) return [b, path.resolve(b, rutaEscrita(workTree))];
     return [b];
   }))];
-  return { sub: ps[i], i, dirs, opaco, alias, cambiaDestino };
+  return { sub: ps[i], i, dirs, opaco, alias, cambiaDestino, corre };
+}
+// La carpeta donde se mide un repo dado por su carpeta de git (`--git-dir`, `GIT_DIR`): la de arriba de un `.git`; la del
+// árbol de trabajo que anota la carpeta de git de un árbol (`.git/worktrees/<x>/gitdir`), si git lee desde ella esa
+// misma carpeta de git; si no (un repo desnudo, una carpeta de git aparte), la carpeta de git misma, que `riesgoQueSale`
+// mide como repo.
+function arbolDeLaCarpetaDeGit(g) {
+  if (path.basename(g) === '.git') return path.dirname(g);
+  let anotado;
+  try { anotado = fs.readFileSync(path.join(g, 'gitdir'), 'utf8').trim(); } catch (_) { return g; }
+  if (!anotado) return g;
+  const arbol = path.dirname(path.resolve(g, anotado));
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  const desdeElArbol = gitEn(arbol, ['rev-parse', '--absolute-git-dir']);
+  return desdeElArbol && real(desdeElArbol) === real(g) ? arbol : g;
 }
 
 // el alias de git `nombre` en el repo de `dir`, o null si no hay (git sale 1); cualquier otra salida tira
@@ -1248,7 +1272,8 @@ function carpetaSegura(command) {
  */
 function leerComando(command, cwd, depth = 0, dudas = [], home) {
   const out = [];
-  const opaco = (dir) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true });
+  // `puedeEmpujar`: un git (o un programa en una variable) que puede ser un empuje: fuera de una ejecución, pregunta (T-1906)
+  const opaco = (dir, puedeEmpujar = false) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true, ...(puedeEmpujar ? { puedeEmpujar: true } : {}) });
   // lo que el comando hizo antes, en orden: los archivos que cambió y si cambió la rama
   const escritos = [];
   let cambioLaRama = false;
@@ -1264,7 +1289,7 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
   function leer(ps, cmd, ctx) {
     // el comando desde una variable: no se sabe qué corre
     if (programaVariable(ps[0])) {
-      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0]);
+      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0], ps.slice(1).includes('push'));
       return;
     }
     // la forma con guion (`git-commit`, `…/git-core/git-push`) es el mismo subcomando
@@ -1307,7 +1332,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
     // `Dir.chdir`), el lector no sabe dónde guarda: lo dice con una duda
     if (!INOFENSIVOS.has(cmd) && nombraUnGuardado(ps.slice(1))) {
       if (ps.slice(1).some((w) => /\bchdir\s*\(/.test(w))) ctx.dudar();
-      opaco(ctx.dirs[0]);
+      // `git` y `push` como palabras sueltas (`find -exec git push`, `watch git push`), o dentro del texto de un programa
+      // que corre su texto (`watch 'git push'`, `su -c`, `trap`, `find -exec sh -c`): el programa corre un empuje. El
+      // empuje nombrado dentro del texto de otro programa (el detalle de una ficha, un mensaje) no (T-1906)
+      const corre = CORREN_SU_TEXTO.has(cmd);
+      const ws = ps.slice(1).flatMap((w) => (corre ? w.split(/[\s'"`();|&]+/) : [w])).filter(Boolean).map(normal);
+      opaco(ctx.dirs[0], ws.includes('git') && ws.slice(ws.indexOf('git') + 1).includes('push'));
       return;
     }
     // un programa que no se encuentra (ni del shell, ni en el PATH, ni alias o función de la sesión) y dice guardar
@@ -1333,16 +1363,16 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
     let resto = ps.slice(g.i + 1);
     // las palabras que `xargs` agrega por la entrada pueden ser el subcomando
     if (sub === undefined) { if (ctx.xargs) ctx.dudar(); return; }
-    if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
+    if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
     const dudoso = g.opaco || ctx.cdOpaco;
     // un subcomando que no es de git: un alias (hasta cuatro, encadenados), o algo que no se lee (la corrección
     // automática de git, otro programa `git-<nombre>`)
     for (let vuelta = 0; !esDeGit(sub); vuelta++) {
-      if (dudoso) { opaco(ctx.dirs[0]); return; }
+      if (dudoso) { opaco(ctx.dirs[0], true); return; }
       if (vuelta === 4) { ctx.dudar(); return; }
       const clave = sub.toLowerCase();
       let exp;
-      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0]); return; }
+      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0], true); return; }
       if (exp === null) { ctx.dudar(); return; }
       if (exp.startsWith('!')) {
         if (depth < 4) for (const d of g.dirs) out.push(...leerComando(`${exp.slice(1)} ${resto.join(' ')}`, d, depth + 1, dudas, ctx.home).cs);
@@ -1353,12 +1383,13 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       if (!e.length) return;
       sub = e[0];
       resto = [...e.slice(1), ...resto];
-      if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
+      if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
     }
     if (ESCRIBEN_EN_GIT.has(sub)) escritos.push(...g.dirs);
     if (CAMBIAN_LA_RAMA.has(sub) && !soloMira(sub, resto)) cambioLaRama = true;
     if (sub !== 'commit' && sub !== 'push') return;
-    if (dudoso) { opaco(ctx.dirs[0]); return; }
+    // un empuje de prueba (`--dry-run`, `-n`) no manda nada, se lea o no su carpeta
+    if (dudoso) { opaco(ctx.dirs[0], sub === 'push' && !resto.some((w) => acorta(w, '--dry-run') || /^-[A-Za-z]*n[A-Za-z]*$/.test(w))); return; }
     for (const dir of g.dirs) {
       if (sub === 'commit') { guardar({ tipo: 'commit', forma: 'git commit', dir }); continue; }
       // `-o`/`--push-option` y `--repo` llevan valor aparte: su valor no es el remoto. `--recurse-submodules` también,
@@ -1366,6 +1397,8 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       const conValor = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
       const limpios = [];
       let todas = false;
+      // `--tags` manda todas las etiquetas, además de las ramas escritas (sin ninguna, sólo las etiquetas)
+      let etiquetas = false;
       let borraTodo = false;
       // un empuje de prueba (`--dry-run`, `-n`) no manda nada: fuera de una ejecución no pregunta
       let simulado = false;
@@ -1376,6 +1409,7 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         // git acepta una opción larga acortada mientras no sea ambigua (`--al`, `--del`), y las cortas juntas
         // (`-fd`): un borrado o «todas las ramas» escritos así son lo mismo
         if (['--all', '--mirror', '--branches'].some((o) => acorta(w, o))) todas = true;
+        if (acorta(w, '--tags')) etiquetas = true;
         if (acorta(w, '--delete') || /^-[A-Za-z]*d[A-Za-z]*$/.test(w)) borraTodo = true;
         if (!w.startsWith('-')) limpios.push(w);
       }
@@ -1394,13 +1428,13 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}),
         ...(simulado ? { simulado: true } : {}) });
       if (todas) push(TODAS_LAS_RAMAS, borraTodo, null);
-      else if (!refspecs.length) push(null, borraTodo, 'HEAD');
-      else {
+      else if (!refspecs.length) { if (!etiquetas) push(null, borraTodo, 'HEAD'); } else {
         for (const r of refspecs) {
           const sinMas = r.replace(/^\+/, '');
           push(r === ':' ? null : ramaDe(r), borraTodo || (sinMas.startsWith(':') && sinMas !== ':'), origenDe(sinMas));
         }
       }
+      if (etiquetas && !todas) push(LAS_ETIQUETAS, borraTodo, null);
     }
   }
 }
@@ -1433,6 +1467,7 @@ function preguntaNoLeo(story) {
 const RAMAS_COMPARTIDAS = Object.freeze(['main', 'master', 'dev']);
 const esCompartida = (rama) => RAMAS_COMPARTIDAS.includes(rama) || /^release\//.test(rama);
 const TODAS_LAS_RAMAS = 'todas las ramas (--all o --mirror)';
+const LAS_ETIQUETAS = 'todas las etiquetas (--tags)';
 // Todo git del freno lee los objetos de verdad, sin reemplazos ni injertos (T-1775): el empuje manda los commits de verdad,
 // y la lista de lo que sale armada con un `git replace` de la punta escondía una ruta de riesgo alto. El ayudante es el de
 // scripts/lib/clean-git-env.js; con las skills en un clon aparte, sin él, al menos sin los reemplazos.
@@ -1460,7 +1495,7 @@ function configDe(dir, args) {
  */
 function destinoDelEmpuje(c) {
   const compartida = (pista) => ({ rama: null, compartida: true, pista });
-  if (c.borrado || c.rama === TODAS_LAS_RAMAS) return compartida(false);
+  if (c.borrado || c.rama === TODAS_LAS_RAMAS || c.rama === LAS_ETIQUETAS) return compartida(false);
   if (c.incierto) return compartida(true);
   let rama = c.rama;
   if (rama === 'HEAD' || rama === null) {
@@ -1828,6 +1863,15 @@ function decidir({ command, cwd, sid, home, arnes }) {
   }
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
+  // con un camino corto firmado después de la corrida y del mismo trabajo, guardar se juzga por el carril (sus frenos:
+  // tope, lista, revisores, pase, riesgo), no por los pasos que la corrida ya no va a cerrar (story-gate-io.js
+  // `quienManda`, T-1785). Un registro del carril ilegible no lo reemplaza: manda la corrida
+  const regla = carrilQueReemplaza({ m, cs, dudas, cwd: cwd || process.cwd(), sid, home });
+  if (regla) {
+    process.stderr.write(`save-brake: ${regla.motivo}: guardar se juzga por el carril\n`);
+    try { require('./story-gate-io.js').appendLog(path.dirname(path.dirname(markerPath)), 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `${regla.motivo}: guardar se juzga por el carril` }); } catch (_) { /* no poder anotar no frena */ }
+    return decidirCarril({ command, cwd, sid, home, arnes });
+  }
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
   // lo que sale en un pull request es lo que ya está en la rama remota, leída en vivo, y también tiene que ser lo
@@ -1932,6 +1976,38 @@ function decidir({ command, cwd, sid, home, arnes }) {
     require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason });
   }
   return null;
+}
+
+/**
+ * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
+ * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
+ * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
+ * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
+ */
+/**
+ * El motivo de la regla común (story-gate-io.js `quienManda`, T-1785) si el camino corto de la sesión reemplaza a su
+ * corrida para este comando, o null. Sólo con el comando leído entero, cada guardado en la copia de un mismo carril
+ * firmado (la elección de carril por copia) y en un repo de ese carril: lo que guarda en otro repo de la corrida (el de la
+ * historia, un hermano), o lo que no se lee, lo sigue juzgando la corrida.
+ */
+function carrilQueReemplaza({ m, cs, dudas, cwd, sid, home }) {
+  if (dudas.length || !cs.length) return null;
+  const io = require('./story-gate-io.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  let elegido = null;
+  for (const c of cs) {
+    if (c.opaco) return null;
+    let el;
+    let raiz;
+    try { el = io.carrilDeLaSesion(dir, sid, { cwd: c.dir || cwd }); raiz = SO().raizDe(c.dir || cwd); } catch (_) { return null; }
+    if (!el || !el.numero || el.problema || !raiz) return null;
+    if (elegido && elegido.numero !== el.numero) return null;
+    const a = elegido ? elegido.a : io.adhocFirmado(dir, el.numero, el.carril);
+    if (!a || !io.esRepoDelCarril(a, raiz)) return null;
+    elegido = { numero: el.numero, a };
+  }
+  const regla = io.quienManda(m, elegido.a);
+  return regla.manda === 'carril' ? regla : null;
 }
 
 /**
@@ -2327,6 +2403,13 @@ function decidirFuera({ command, cwd, home }) {
   const commit = cs.find((c) => c.tipo === 'commit');
   const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
+  // un git que puede empujar y no se lee (`git -C "$X" push`, un subcomando en una variable, `find -exec git push`): no
+  // se sabe a dónde va, y lo que no se lee se pregunta (T-1906). Un programa que sólo nombra `git push` en un texto no
+  // cuenta. Cada comando arranca en un shell nuevo: una variable que vale `push` se escribe en el mismo comando, y sin
+  // la palabra en el texto (`g(){ git "$@"; }; g commit`) no hay empuje
+  if (!empujes.length && /push/i.test(String(command)) && cs.some((c) => c.opaco && c.puedeEmpujar)) {
+    return { pregunta: '¿EMPUJO? este comando puede empujar y no sé leer a dónde (una carpeta o un subcomando escritos con una variable, o un programa que corre git por su cuenta), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.', ...sombra };
+  }
   if (!empujes.length) return commit ? sombra : null;
   const donde = [...new Set(empujes.map((c) => {
     let r = null;
@@ -2447,9 +2530,12 @@ function otroGitQueElEmpuje(g) {
   return !g.otro && g.sub !== 'push';
 }
 function riesgoQueSale(c, guardaAntes = {}, { soloEmpuja = false } = {}) {
-  const raiz = RAIZ(c.dir);
+  // una carpeta de git escrita (`--git-dir`, `GIT_DIR`) de un repo desnudo o aparte no tiene árbol, pero es un repo: git
+  // lee sus commits desde ahí
+  const raiz = RAIZ(c.dir) || (c.dir && gitEn(c.dir, ['rev-parse', '--is-inside-git-dir']) === 'true' ? gitEn(c.dir, ['rev-parse', '--absolute-git-dir']) : null);
   // una carpeta que no es un repo no manda nada; la que no se sabe, no se mide
   if (!raiz) { if (c.dir) return null; return { archivo: null, motivo: 'no sé en qué repo corre' }; }
+  if (c.origen && /[$`]/.test(c.origen)) return { repo: raiz, archivo: null, motivo: 'la rama que sale está escrita con una variable, y no sé qué commits manda: escribila con su nombre' };
   const rango = rangoQueSale(raiz, c);
   const salen = archivosQueSalen(raiz, c, rango);
   if (!salen) return { repo: raiz, archivo: null, motivo: 'git no dijo qué archivos salen' };
@@ -2510,10 +2596,10 @@ const nombres = (out) => (out === null ? null : out.split(/[\0\n]/).filter(Boole
  * remoto ya tiene, `rangoDelEmpuje`; `base`: la punta de la rama principal del remoto), o null si el origen no se lee.
  */
 function rangoQueSale(raiz, c) {
-  let origen = c.tipo === 'pr' ? 'HEAD' : c.origen;
-  // una rama escrita con lo que el shell expande (`"$(git branch --show-current)"`) es casi siempre la actual: se mide HEAD
-  if (origen && /[$`]/.test(origen)) origen = 'HEAD';
-  if (origen && origen.startsWith('-')) return null;
+  const origen = c.tipo === 'pr' ? 'HEAD' : c.origen;
+  // una rama escrita con una variable o con lo que imprime otro comando no se sabe cuál es: medir HEAD en su lugar dejaría
+  // salir los commits de otra rama (la rama actual dicha por otro comando ya llega como `HEAD`, de `origenDe`)
+  if (origen && (/[$`]/.test(origen) || origen.startsWith('-'))) return null;
   const medido = c.tipo === 'push' && origen && !c.incierto ? rangoDelEmpuje(raiz, c) : null;
   if (medido) return { origen, medido, base: null };
   const remoto = c.remoto && /^[\w.-]+$/.test(c.remoto) ? c.remoto : 'origin';
@@ -2548,7 +2634,10 @@ function archivosQueSalen(raiz, c, rango = rangoQueSale(raiz, c)) {
     return nombres(propio !== null ? propio : gitEn(raiz, [...ver, 'log', '-m', ...log]));
   }
   if (base && origen) return nombres(gitEn(raiz, [...ver, 'diff', '--name-only', '--no-renames', '-z', `${base}...${origen}`, '--']));
-  return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : ['--branches']), '--not', '--remotes', '--']));
+  // sin origen: las etiquetas de `--tags`; las ramas y las etiquetas de `--all`/`--mirror` (`--mirror` manda también las
+  // etiquetas, y las dos se leen igual); las ramas del `:` de las que coinciden
+  const sinOrigen = c.rama === LAS_ETIQUETAS ? ['--tags'] : c.rama === TODAS_LAS_RAMAS ? ['--branches', '--tags'] : ['--branches'];
+  return nombres(gitEn(raiz, [...ver, 'log', '--name-only', '--no-renames', '-z', '--format=', ...(origen ? [origen] : sinOrigen), '--not', '--remotes', '--']));
 }
 /**
  * ¿El empuje sólo trae main a una rama ya empujada? (T-1303). Lo nuevo para el remoto (lo que no tienen ni su rama ni
@@ -2701,6 +2790,34 @@ function guardadoAjeno({ freno, a, sid, numero = sid, home, command, cwd, cs, du
 
 // los subcomandos de git que sólo miran: no agregan nada a lo que se empuja
 const GIT_QUE_MIRA = new Set(['status', 'fetch', 'log', 'diff', 'show', 'rev-parse']);
+// una opción escrita entera, acortada o con su valor después de `=`
+const esOpcion = (w, opcion) => { const n = String(w).split('=')[0]; return n === opcion || acorta(n, opcion); };
+// ¿Un git que sólo mira, con sus opciones? `--output` escribe un archivo (log, diff, show); un fetch con `--upload-pack`
+// corre un programa, y con un refspec de destino (`main:otra`, también el de `--refmap=`) mueve una rama de la máquina, que
+// el empuje que sigue manda. La primera palabra de un fetch es el remoto (una dirección `git@host:org/repo` lleva `:`);
+// con `--all` o `--multiple`, todas son remotos. Después de `--`, un fetch sigue con su remoto y sus refspecs
+function miraSinEscribir(sub, resto) {
+  if (!GIT_QUE_MIRA.has(sub)) return false;
+  const soloRemotos = sub === 'fetch' && resto.some((w) => esOpcion(w, '--all') || esOpcion(w, '--multiple'));
+  let remoto = true;
+  let opciones = true;
+  for (let k = 0; k < resto.length; k++) {
+    const w = resto[k];
+    if (opciones && w === '--') { if (sub !== 'fetch') break; opciones = false; continue; }
+    if (opciones && w.startsWith('-')) {
+      if (esOpcion(w, '--output')) return false;
+      if (sub !== 'fetch') continue;
+      if (esOpcion(w, '--upload-pack')) return false;
+      // el refspec de `--refmap`, pegado con `=` o aparte
+      if (esOpcion(w, '--refmap')) { const v = w.includes('=') ? w : resto[++k] || ''; if (v.includes(':')) return false; }
+      continue;
+    }
+    if (sub !== 'fetch') continue;
+    if (remoto || soloRemotos) { remoto = false; continue; }
+    if (w.includes(':')) return false;
+  }
+  return true;
+}
 // los programas que sólo muestran texto: no corren otro programa ni escriben un archivo con sus opciones. Más corta que
 // INOFENSIVOS a propósito: `rg --pre`, `sort -o` o `uniq A B` corren o escriben, y con ellos lo sin seguir sumaría
 const SOLO_MUESTRAN = new Set(['echo', 'printf', 'cat', 'head', 'tail', 'wc', 'true', 'false', 'test', '[', 'grep']);
@@ -2723,8 +2840,9 @@ function esSoloEmpujar(command, guardados, home, cwd = process.cwd()) {
   porComando(command, (ps, cmd, ctx) => {
     if (!solo) return;
     if (cmd === 'git') {
-      const sub = leerGit(ps, ctx).sub;
-      if (sub !== 'push' && !GIT_QUE_MIRA.has(sub)) solo = false;
+      // también un git que escribe por una redirección (`git show HEAD:a > x`), como cualquier otro programa
+      const g = leerGit(ps, ctx);
+      if (g.opaco || g.corre || (ctx.archivos && ctx.archivos.length) || (g.sub !== 'push' && !miraSinEscribir(g.sub, ps.slice(g.i + 1)))) solo = false;
       return;
     }
     if (plataforma && plataforma.programas.has(cmd)) {
@@ -3115,7 +3233,12 @@ function frenoDeLaRama(a, sid, home, cs, { registrar = true } = {}) {
     const porConfig = c.tipo === 'push' && !c.rama && actual ? destinoPorConfiguracion(c.dir, c.remoto, actual) : null;
     if (porConfig && porConfig.todas) c = { ...c, rama: `todas las ramas (${porConfig.todas})` };
     const destino = pedida && pedida !== 'HEAD' ? pedida : (porConfig && porConfig.rama) || actual;
-    // sin saber la rama no se sabe si es la principal: sin medir no guarda
+    // sin saber la rama no se sabe si es la principal: sin medir no guarda. Una escrita con una variable tampoco se sabe
+    if (destino && /[$`]/.test(destino)) {
+      const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+      if (registrar) require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `rama del camino corto escrita con una variable en ${c.dir}` });
+      return { texto: `🔒 GUARDAR: no sé en qué rama guarda este camino corto: «${destino}» está escrita con una variable. Escribí la rama con su nombre y repetí el comando.` };
+    }
     if (!destino && falla) {
       const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
       if (registrar) require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `rama del camino corto sin medir en ${c.dir}` });
@@ -3619,4 +3742,4 @@ function configGlobal(comando) {
   return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
 }
 
-module.exports = { frenoDeLaLista, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+module.exports = { frenoDeLaLista, esSoloEmpujar, rutaEscrita, mismaRamaQueElCarril, mismoLugarEnElDisco, discoSinMayusculas, configGlobal, cargarEsSensible, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

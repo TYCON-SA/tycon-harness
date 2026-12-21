@@ -7,6 +7,8 @@
  * - `SIGO` (o `sigo(datos)`, con lo que la regla supo y otra regla usa más abajo): el pedido pasa a la regla siguiente;
  * - `niego(texto, { terminal })`: `decidir` niega con ese texto, el mismo de antes de la mudanza;
  * - `NO_HACE_FALTA`: no se pide ninguna firma.
+ * Las de la parte de quién firma (`REGLAS_DE_QUIEN_FIRMA`) suman una cuarta, `respondo(respuesta)`: `decidir` devuelve esa
+ * respuesta entera.
  * `decidir` no repite la condición de una regla: sólo traduce lo que devuelve. Lo que una regla escribe en disco (el
  * renglón de Windows, el aviso de una consola que no se reconoce) lo hace con una función que le pasa `decidir` en el
  * contexto, así una prueba la corre sin casa de verdad. `REGLAS` las nombra: las pruebas reemplazan una por nombre.
@@ -475,6 +477,487 @@ function noSeCorreDesdeOtraSesion({ destino, sesion, guion }) {
   return s.otherSession !== 'yes' ? niego(`«${s.approves}» no se corre desde la pestaña de otra sesión`) : SIGO;
 }
 
+// --- la parte de quién firma ------------------------------------------------------------------------------------------
+// Un mapa aparte de `REGLAS` (`REGLAS_DE_QUIEN_FIRMA`): las pruebas de las reglas de forma y de sesión apagan todo
+// `REGLAS` y esperan que esta parte siga contestando. Estas reglas suman una cuarta forma, `respondo(respuesta)`: `decidir`
+// devuelve esa respuesta entera (dejar pasar, preguntar o negar con su propio texto). Cada una
+// recibe el estado del pedido que arma `decidir` (`e`: lo que calcularon los pasos y las reglas de antes) y devuelve lo
+// que supo con `sigo(datos)`: `decidir` lo suma al estado para las que siguen. Le preguntan a `quienFirma` (el lugar
+// único, who-signs.js) la refirma, el rojo propio, el trámite y la delegación (y, por ella, el desvío); las demás usan
+// esa respuesta, porque `quienFirma` no sabe si la persona ya aprobó ni si la pestaña pide permisos.
+
+const respondo = (respuesta) => Object.freeze({ que: 'respondo', respuesta });
+
+/** La refirma tras traer main: no se firma. El guion la reconoce, y la revisión la acepta con la constancia que ya está. */
+function refirmaTrasTraerMain(e) {
+  const a = A();
+  if (!(e.guiones.length === 1 && e.guiones[0] === a.CONTROL && !e.escapes.length)) return SIGO;
+  const c0 = a.canonicaDe(e.comando, e.topes, e.donde);
+  if (!(c0 && c0.id === a.CONTROL && c0.palabras.includes('--base') && !a.VARIABLES_DE_SESION.test(e.comando))) return SIGO;
+  let c = null;
+  try { c = e.clasificar(c0.palabras, e.evento.cwd, e.env, e.ahora + (Date.now() - e.arranque)); } catch (_) { c = null; }
+  // sin saber si es un cambio de control o una refirma no se le pide nada a nadie: nada se gastó, y se repite
+  if (c && c.sinTiempo) return respondo({ decision: 'deny', firmas: e.pedidas, texto: a.SIN_CLASE_A_TIEMPO });
+  if (!(c && c.clase === a.REFIRMA && typeof c.refirma_de === 'string')) return SIGO;
+  const r = e.quienFirma({ firma: a.REFIRMA, sesion: e.sesion, destino: e.sesion, casa: e.casa, contexto: { refirmaReconocida: true } });
+  return r && r.quien === 'nadie' ? NO_HACE_FALTA : SIGO;
+}
+
+/**
+ * El arreglo del rojo de CI de su propio pedido lo abre la sesión sin firma: sólo en su forma exacta y sola, sin una
+ * variable de sesión, --for-session ni --terminal, y si el perfil no lo deja al dueño. Antes de soltarlo escribe la
+ * constancia que el guion exige (T-985): si no puede, niega.
+ */
+function rojoPropioDeLaCI(e) {
+  const a = A();
+  if (a.VARIABLES_DE_SESION.test(e.mirado) || !a.SESION.test(e.sesion) || e.sesion === a.SIN_SESION
+    || !a.rojoPropio({ pedidas: e.pedidas, comando: e.mirado, can: e.canAdhoc, casa: e.casa, env: e.env })) return SIGO;
+  const r = e.quienFirma({ firma: a.CI_ROJO, sesion: e.sesion, destino: e.sesion, casa: e.casa, contexto: { rojoPropio: true } });
+  if (!r || r.quien !== 'nadie') return SIGO;
+  try {
+    const casaDelEstado = e.casa === undefined ? a.casaDeLaCuenta(e.userInfo ? { userInfo: e.userInfo } : undefined) : e.casa;
+    a.anotarRojoPropio(a.stateDir(casaDelEstado), { sesion: e.sesion, comando: e.comando, palabras: e.canAdhoc.palabras, cwd: e.donde.cwd, ahora: e.ahora });
+  } catch (err) { return niego(`no pude anotar la constancia del arreglo del rojo propio (${err.code || err.message})`); }
+  return NO_HACE_FALTA;
+}
+
+/** La casa de la cuenta: la que se pasa o la del usuario; sin poder resolverla, se niega. */
+function casaDeLaCuenta(e) {
+  if (e.casa !== undefined) return SIGO;
+  try { return sigo({ casa: A().casaDeLaCuenta(e.userInfo ? { userInfo: e.userInfo } : undefined) }); } catch (err) { return niego(`no se pudo resolver la casa de la cuenta (${err.message})`); }
+}
+
+/**
+ * El mismo pedido sobre el camino corto que la sesión destino ya tiene abierto y firmado (T-1799): no se firma de nuevo.
+ * El guion lo reconoce, dice «ya está abierto» y no escribe nada. También el que pasó el tope.
+ */
+function caminoCortoYaAbierto(e) {
+  const a = A();
+  if (!((e.guion === 'adhoc-lane' || e.guion === a.SOBRE_CUPO) && e.pedidas.length === 1 && !e.escapes.length)) return SIGO;
+  const destino = a.destinoDe(e.can.palabras, e.sesion, e.guion);
+  return a.SESION.test(destino) && a.adhocYaAbierto({ palabras: e.can.palabras, destino, casa: e.casa, cwd: e.evento.cwd || null, sesion: e.sesion }) ? NO_HACE_FALTA : SIGO;
+}
+
+/**
+ * Lo que dice el perfil sobre la firma de trámite, antes del árbol: sólo un guion sin escapes, o un solo escape sin guion
+ * (la constancia del freno de seguridad es una por comando). Lo que contesta el perfil (`tramite.ok`), y no a quién le
+ * toca, decide si la regla del árbol se mira antes o después: el cuadro de la CI o la huella en contra no la mueven.
+ */
+function tramiteDelPerfil(e) {
+  const unaSola = (e.guion && !e.escapes.length) || (!e.guion && e.escapes.length === 1);
+  if (!unaSola) return sigo({ automatica: { ok: false, motivo: null }, saltoElArbol: false });
+  const r = e.quienFirma({ firma: e.pendientes[0], sesion: e.sesion, destino: e.sesion, casa: e.casa, tramite: e.tramite, contexto: { solo: 'tramite', ids: e.pendientes } });
+  const t = (r && r.tramite) || { ok: false, motivo: null };
+  return sigo({ automatica: { ok: t.ok, motivo: t.motivo }, saltoElArbol: t.ok });
+}
+
+/**
+ * Con la sesión destino ya conocida, el lugar único dice si la firma de trámite sigue: para otra sesión no salen las que
+ * se escribirían a nombre de quien pide, y nunca la que la CI pide con el cuadro del dueño.
+ */
+function tramiteSegunElLugarUnico(e) {
+  if (!e.automatica.ok) return SIGO;
+  const r = e.quienFirma({ firma: e.pendientes[0], sesion: e.sesion, destino: e.guion ? e.destino : e.sesion, casa: e.casa, tramite: e.tramite,
+    contexto: { solo: 'tramite', ids: e.pendientes, perfilDijo: e.automatica } });
+  return r && r.quien === 'tramite' ? SIGO : sigo({ automatica: { ok: false, motivo: r ? (r.crudo === undefined ? r.motivo : r.crudo) : null } });
+}
+
+/**
+ * Un click o un «aprobado» de la persona a ESTE pedido gana a la firma de trámite: la firma es suya y queda con su vía.
+ * Acá sólo se mira; se gasta más abajo. El cuadro se arma sólo si hay alguna aprobación anotada sin vencer.
+ */
+function aprobacionGanaAlTramite(e) {
+  const a = A();
+  if (!(e.automatica.ok && e.guion && e.pendientes.length === 1 && a.hayAprobacionesAnotadas({ aprobaciones: e.aprobaciones, casa: e.casa, sesion: e.sesion, ahora: e.ahora }))) return SIGO;
+  const cuadro = a.cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can && e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios });
+  const ap = a.aprobacionExplicita({ pendientes: e.pendientes, sesion: e.sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, cwd: e.evento.cwd, aprobaciones: e.aprobaciones,
+    herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol });
+  return ap.ok ? sigo({ aprobadaAntes: ap, automatica: { ok: false, motivo: null } }) : SIGO;
+}
+
+/** El tope del camino corto: un camino corto que no entra en lo que se abre sin persona no sale de trámite. */
+function topeDelTramite(e) {
+  if (!(e.automatica.ok && e.guion && e.pendientes.length === 1) || e.firmaGuion !== 'adhoc-lane') return SIGO;
+  const cupo = A().rutinaSinPermisos({ guion: e.firmaGuion, pendientes: e.pendientes, palabras: e.can && e.can.palabras, destino: e.destino, casa: e.casa, topes: e.topes, cwd: e.evento.cwd || null, sesion: e.sesion });
+  return cupo.ok ? SIGO : sigo({ automatica: { ok: false, motivo: cupo.motivo } });
+}
+
+/** El chequeo del guion: sin él no se firma sola; va a la ventana y la da el dueño. */
+function chequeoDelTramite(e) {
+  const a = A();
+  if (!(e.automatica.ok && e.guion && e.pendientes.length === 1 && a.CON_PRECHEQUEO.has(e.firmaGuion))) return SIGO;
+  let c = null;
+  try { c = e.comprobar({ firma: e.firmaGuion, palabras: e.can.palabras, cwd: e.evento.cwd, sesion: e.sesion, casa: e.casa, via: 'automatica', sinPersona: true }); } catch (err) { c = { niega: `no pude correr el chequeo del guion (${err.message})` }; }
+  return c && (c.niega || c.sinRespuesta) ? sigo({ automatica: { ok: false, motivo: una(c.niega || c.sinRespuesta, 300) } }) : SIGO;
+}
+
+/**
+ * La firma de trámite: el registro, con la máquina donde se firmó (la constancia de la refirma la exige, y sin la huella
+ * no sale), y la respuesta. Un escape solo no deja registro.
+ */
+function firmaDeTramite(e) {
+  const a = A();
+  if (e.automatica.ok && e.guion && e.pendientes.length === 1) {
+    let maquina = null;
+    try { const fp = (e.huellaDeLaMaquina || a.huellaDeEstaMaquina)(); maquina = fp && !fp.error && fp.huella ? fp.huella : null; } catch (_) { maquina = null; }
+    if (!maquina) return sigo({ automatica: { ok: false, motivo: 'no pude leer la huella de esta máquina' } });
+    try {
+      a.escribirRegistro(e.casa, { firma: e.firmaGuion, sesion: e.sesion, destino: e.destino, tool_use_id: e.evento.tool_use_id == null ? null : String(e.evento.tool_use_id),
+        sha256: a.sha256(e.comando), comando: e.comando, herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, ts: new Date(e.ahora).toISOString(), corrida: a.corridaDe(e.casa, e.destino),
+        via: 'automatica', maquina });
+    } catch (err) {
+      return niego(`no se pudo escribir el registro de la firma de trámite (${err.code || err.message})`);
+    }
+    return respondo({ decision: 'allow', via: 'automatica', relevo: e.sesion, firmas: e.pendientes, texto: `firma de trámite: la da el arnés, sin persona (${a.firmaDe(e.firmaGuion).approves})` });
+  }
+  if (e.automatica.ok && !e.guion && e.escapes.length === 1) {
+    return respondo({ decision: 'allow', via: 'automatica', relevo: e.sesion, firmas: e.pendientes, texto: `firma de trámite: la da el arnés, sin persona (${e.pendientes.map((id) => a.firmaDe(id).approves).join('; ')})` });
+  }
+  return e.automatica.ok ? sigo({ automatica: { ok: false, motivo: null } }) : SIGO;
+}
+
+/**
+ * La delegación del perfil: cada firma con todas las llaves del perfil corre sin ventana. Pregunta al lugar único por
+ * `delegacionDelFreno`, la misma pregunta que le hace owner-next antes de darle una firma a la coordinadora.
+ */
+function delegacionDelPerfil(e) {
+  let dl;
+  try {
+    dl = A().delegacionDelFreno({ pendientes: e.pendientes, firmaGuion: e.firmaGuion, sesion: e.sesion, destino: e.destino, casa: e.casa, palabras: e.can && e.can.palabras,
+      cwd: e.donde.cwd, topes: e.topes, delegacion: e.delegacion, enWindows: e.enWindows, quienFirma: e.quienFirma });
+  } catch (err) { return niego(`no se pudo consultar la delegación del perfil (${err.message})`); }
+  return sigo({ delegada: dl.delegada, sinDelegar: dl.sinDelegar, soloClick: dl.soloClick, clickDelDueno: dl.clickDelDueno });
+}
+
+/** Un cuadro de sólo click no se contesta desde la pestaña de otra sesión: para otra, sólo la delegación del perfil. */
+function soloClickParaOtra(e) {
+  if (!(e.destino !== e.sesion && e.soloClick && !e.delegada)) return SIGO;
+  return niego(`«${A().firmaDe(e.pendientes[0]).approves}» se pide para otra sesión sólo por la delegación del perfil${e.sinDelegar ? ` (${una(e.sinDelegar, 200)})` : ''}: la aprueba la persona con un click en la pestaña de esa sesión`);
+}
+
+/**
+ * El desvío (delegation-routing.js): lo que la sesión que trabaja pide para sí y la coordinadora puede firmar por
+ * delegación no va a la persona. Se niega sin ventana ni cuadro y queda en la lista con el comando que corre ella. Antes
+ * gana la aprobación explícita de la persona; lo de rutina en una pestaña sin permisos sigue «hecho y avisado»; y lo que
+ * el guion iba a negar se niega con su texto, sin renglón. Se mira sólo si la delegación del perfil no la firmó.
+ */
+function desvioALaCoordinadora(e) {
+  const a = A();
+  const { can, destino, sesion, firmaGuion, pendientes, evento } = e;
+  const pideParaSi = Boolean(e.guion) && pendientes.length === 1 && pendientes[0] === firmaGuion && !e.escapes.length && destino === sesion
+    && a.forSessionDe(can && can.palabras) === null && !e.enWindows && !e.soloClick && !e.clickDelDueno && !e.delegada && !e.pideCuadro;
+  if (!pideParaSi) return SIGO;
+  const DR = a.WS().delegacion.desvio();
+  let d;
+  try { d = DR.delegable({ firma: firmaGuion, destino, casa: e.casa, palabras: can.palabras, cwd: evento.cwd || null, delegacion: e.delegacion, plataforma: e.plataforma, ...(e.lista || {}) }); } catch (err) { d = { ok: false, motivo: `no pude consultar el desvío (${err.message})` }; }
+  if (d.ok && !/^[\w-]{1,80}$/.test(String(evento.tool_use_id == null ? '' : evento.tool_use_id))) d = { ok: false, motivo: 'el evento no dice qué pedido es: sin eso la coordinadora no lo puede comprobar' };
+  if (!d.ok) return sigo({ sinDesvio: d.callar ? null : d.motivo });
+  const cuadro = a.cuadroPara({ firma: firmaGuion, comando: e.comando, palabras: can.palabras, destino, cwd: evento.cwd, casa: e.casa, sesion, memo: e.criterios });
+  const ap = a.aprobacionExplicita({ pendientes, sesion, destino, casa: e.casa, ahora: e.ahora, cwd: evento.cwd, aprobaciones: e.aprobaciones, herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol });
+  const rutina = e.sinVentana && !e.deFondo ? a.rutinaSinPermisos({ guion: firmaGuion, pendientes, palabras: can.palabras, destino, casa: e.casa, topes: e.topes, cwd: e.donde.cwd, sesion }) : { ok: false };
+  if (ap.ok || rutina.ok) return SIGO;
+  // un chequeo que no se pudo correr no desvía: el renglón podría ser algo que el guion niega
+  let chequeo = null;
+  if (a.CON_PRECHEQUEO.has(firmaGuion)) {
+    let c = null;
+    // nadie mira una ventana mientras se decide el desvío: el chequeo usa lo que le queda al freno, no los 12 s (T-1905)
+    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa: e.casa, via: null, sinPersona: true }); } catch (err) { chequeo = `no pude correr el chequeo del guion (${err.message})`; }
+    if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No te la desvié a la coordinadora: el comando se iba a negar antes de usar la firma. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
+    // sin el chequeo no se desvía: la firma va a la ventana y la da el dueño
+    if (c && c.sinRespuesta) chequeo = c.sinRespuesta;
+  }
+  if (chequeo) return sigo({ sinDesvio: chequeo });
+  let anotada = null;
+  try {
+    anotada = a.anotarFirmaEnLaLista({ casa: e.casa, firma: firmaGuion, titulo: a.firmaDe(firmaGuion).approves, sesion, destino, comando: e.comando, palabras: can.palabras, cwd: evento.cwd || null, ahora: e.ahora,
+      delegable: { comando: d.comando, coordinadora: d.coordinadora, cwd: d.cwdCoord, tool_use_id: String(evento.tool_use_id), plazo_min: Math.round(DR.plazoMs({ casa: e.casa, ...(e.lista || {}) }) / 60000) } });
+  } catch (err) { return sigo({ sinDesvio: `no pude anotar el renglón para la coordinadora (${err.message})` }); }
+  if (!anotada) return SIGO;
+  a.avisarOficina(destino, e.casa);
+  return respondo({ decision: 'deny', via: 'desviada', firmas: pendientes, id: anotada.id,
+    texto: `Esta firma la da la coordinadora por delegación: quedó anotada (${anotada.id}). No le pidas nada a la persona ni repitas el comando: esperá su aviso.` });
+}
+
+/**
+ * La decisión de seguir en autónomo que el dueño ya dio en su terminal (autonomy-decision.js): con un permiso vigente
+ * no hay nada que firmar ni que preguntar; el comando lo valida contra la detención y lo gasta.
+ */
+function seguirEnAutonomo(e) {
+  if (!(e.clickDelDueno && e.pendientes[0] === 'autonomy-resume' && e.destino === e.sesion)) return SIGO;
+  let permiso = null;
+  try { permiso = A().permisoDeAutonomia(e.casa, e.destino); } catch (_) { permiso = null; }
+  return permiso ? NO_HACE_FALTA : SIGO;
+}
+
+/**
+ * Un cambio de control con huellas que no son las de la punta lo niega el guion después del click: se dice antes de
+ * armar el cuadro, la ventana o el renglón de la lista, y el dueño no clickea para nada (T-976).
+ */
+function controlFueraDeLaPunta(e) {
+  const a = A();
+  if (!(a.esDeControl(e.pendientes) && e.can && e.can.palabras)) return SIGO;
+  let fuera = null;
+  try { fuera = a.entradasFueraDeLaPunta(e.can.palabras, e.evento.cwd); } catch (_) { fuera = null; }
+  if (!fuera) return SIGO;
+  return respondo({ decision: 'deny', firmas: e.pendientes, texto: `${fuera}. No hay cuadro que aprobar: el guion la negaría después del click. Traé la rama al día y pedí el comando de nuevo de donde salió: \`run-base-controls.sh pending\` para los archivos de control, o el banco de la base (bench-against-base.js) para la firma de todo el pedido.` });
+}
+
+/**
+ * Donde la ventana no llega (una pestaña sin permisos, una sesión de fondo, Windows, lo que aprueba sólo un click, la
+ * coordinadora viva), vale la aprobación explícita de la persona: su click en el cuadro de opciones o su «aprobado»
+ * escrito, uno por firma. Va antes de «hecho y avisado» y de la delegación: si la persona aprobó, la firma es suya. Sin
+ * ella, la delegación sigue; lo demás pasa a `negativaSinVentana`.
+ */
+function aprobacionDeLaPersona(e) {
+  const a = A();
+  if (!(e.aprobadaAntes || e.delegada || e.sinVentana || e.deFondo || e.enWindows || e.soloClick || e.clickDelDueno || e.haciaLaCoordinadora)) return SIGO;
+  const cuadro = e.pendientes.length === 1 ? a.cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can && e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios }) : null;
+  // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
+  const ap = e.aprobadaAntes || a.aprobacionExplicita({ pendientes: e.pendientes, sesion: e.sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, cwd: e.evento.cwd, aprobaciones: e.aprobaciones,
+    herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol, ...(e.enSuPestana ? { enLaLista: false } : {}) });
+  if (ap.ok) return sigo({ aprobada: ap, delegada: null });
+  if (e.delegada) return sigo({ sinAprobacion: ap.motivo });
+  return sigo({ sinAprobacion: ap.motivo, sinPersona: { aprobacion: ap, cuadro } });
+}
+
+/**
+ * Sin aprobación de la persona donde la ventana no llega: lo de rutina en una pestaña sin permisos sigue «hecho y
+ * avisado»; lo demás se niega y dice cómo aprobarlo, y queda en la lista de la coordinadora. En una sesión de fondo no hay
+ * «hecho y avisado»: nadie ve el aviso en la pestaña.
+ */
+function negativaSinVentana(e) {
+  if (!e.sinPersona) return SIGO;
+  const a = A();
+  const { aprobacion: ap, cuadro } = e.sinPersona;
+  const { firmaGuion, pendientes, can, destino, sesion, evento, casa, deFondo, enWindows, soloClick, clickDelDueno, haciaLaCoordinadora } = e;
+  const rutina = a.rutinaSinPermisos({ guion: firmaGuion, pendientes, palabras: can && can.palabras, destino, casa, topes: e.topes, cwd: e.donde.cwd, sesion });
+  // nombrar o retirar a la coordinadora: lo que el guion negaría se dice antes del cuadro, sin gastar el click
+  let chequeoPrevio = null;
+  if (a.CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion)) {
+    let c = null;
+    // de fondo o hacia la coordinadora nadie espera el cuadro mirando: el chequeo usa lo que le queda al freno (T-1905)
+    try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
+    if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` });
+    chequeoPrevio = c;
+  }
+  if (!(enWindows || deFondo || !rutina.ok || haciaLaCoordinadora)) return SIGO;
+  const porQue = soloClick ? (firmaGuion === a.SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
+    : clickDelDueno ? (a.DELEGADAS_POR_DEFECTO.includes(pendientes[0]) ? 'esto lo firma el click del dueño, o la coordinadora pedida para esta sesión; no la ventana' : 'esto lo firma sólo el click del dueño, no la ventana ni la delegación') : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+    : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
+    : `${e.laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
+  // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería. La que se comprueba
+  // antes del cuadro ya se comprobó arriba (T-1829). De fondo se comprueban también las demás, salvo guardar: su
+  // chequeo corre los controles del commit de cada repo y casi nunca termina antes que el reloj del freno (T-1832)
+  const yaComprobada = a.CHEQUEO_ANTES_DEL_CUADRO.has(firmaGuion);
+  if (e.guion && a.CON_PRECHEQUEO.has(firmaGuion) && (haciaLaCoordinadora || yaComprobada || (deFondo && firmaGuion !== 'save'))) {
+    let c = chequeoPrevio;
+    if (!yaComprobada) {
+      // de fondo o hacia la coordinadora nadie mira una ventana: el chequeo usa lo que le queda al freno (T-1905)
+      try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null, sinPersona: deFondo || haciaLaCoordinadora }); } catch (_) { c = null; }
+    }
+    if (c && c.niega) return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
+    // sin respuesta, la firma que se comprueba antes del cuadro no va a una lista que nadie mira desde esta sesión:
+    // si el guion la negara, el cuadro cambiaría después del click (T-1829)
+    const nadieMira = deFondo || haciaLaCoordinadora;
+    if (c && c.sinRespuesta && nadieMira && yaComprobada && !a.CHEQUEO_APARTE[firmaGuion]) {
+      const t = a.terminalDe(pendientes, e.paraTerminal);
+      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Volvé a correr el mismo comando cuando baje la carga.${t ? ` Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(t, 600)}` : ''}` });
+    }
+    // sin respuesta del chequeo, la que tiene su comando aparte no va a la lista: no se sabe si el click serviría (T-1208)
+    if (nadieMira && c && c.sinRespuesta && a.CHEQUEO_APARTE[firmaGuion]) {
+      const mirar = (can.palabras || []).map((p) => (p === firmaGuion ? a.CHEQUEO_APARTE[firmaGuion] : p)).join(' ');
+      return respondo({ decision: 'deny', firmas: pendientes, texto: `No anoté el pedido en la lista ni te doy el cuadro: el chequeo de antes de la firma no contestó (${una(c.sinRespuesta, 200)}), y si el comando se negara el click del dueño se perdería. Mirá antes si pasaría, sin firmar: ${una(mirar, 600)}. Si dice «pasaría», volvé a pedirla; si no, arreglá lo que diga. Si el chequeo vuelve a no contestar, la firma la da el dueño en su terminal: ${una(`${(can.palabras || []).join(' ')} --terminal`, 600)}` });
+    }
+  }
+  const anotado = a.anotarNegativa({ casa, sesion, destino, guion: e.guion, pendientes, comando: e.comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora: e.ahora, deFondo, lista: e.lista, enSuPestana: e.enSuPestana });
+  // recién anotada, el motivo se lee con la firma en la lista: una sola vía también en la primera negativa (T-864)
+  let motivoDeLaAprobacion = ap.motivo;
+  if (anotado && !e.aprobadaAntes) {
+    const b = a.aprobacionExplicita({ pendientes, sesion, destino, casa, ahora: e.ahora, cwd: evento.cwd, aprobaciones: e.aprobaciones, herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol, enLaLista: true });
+    if (b && !b.ok && b.motivo) motivoDeLaAprobacion = b.motivo;
+  }
+  // la sesión que abrió la coordinadora le manda el cuadro a ella; lo que no se pudo leer lo anota la función, y sin
+  // poder cargarla, el texto de siempre
+  let coordinadora = haciaLaCoordinadora;
+  if (deFondo) {
+    try { coordinadora = a.coordinadoraDeLaSesion({ home: casa, sid: sesion, ahora: e.ahora, ...(e.lista && e.lista.env ? { env: e.lista.env } : {}) }); } catch (err) {
+      a.anotarEnLosErrores(casa, `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${err.message}): el texto de siempre\n\n`);
+    }
+  }
+  // sin la lista, la negativa dice por qué el pedido no le llega a la coordinadora
+  const sinLista = coordinadora && !anotado ? a.porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
+  const noSeDesvio = e.sinDesvio ? `No se desvió a la coordinadora: ${una(e.sinDesvio, 200)}` : null;
+  const r = a.negarSinVentana(`${porQue}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${motivoDeLaAprobacion}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, e.paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
+  // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
+  // (la lista que no terminó en su plazo no habla de ningún click: se repite el comando)
+  return respondo(enWindows && !/terminal/.test(r.texto) && !a.listaSinTerminar(cuadro && cuadro.error) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${a.terminalDe(pendientes, e.paraTerminal) || 'el mismo comando con --terminal'}.` } : r);
+}
+
+/**
+ * La aprobación del plan en una pestaña que pregunta: vale el click del dueño por la lista (el mismo que vale de fondo);
+ * sin él, el renglón queda en su lista además de la ventana. El chequeo del guion va antes del renglón: un comando que
+ * se iba a negar no deja renglón.
+ */
+function aprobacionDelPlan(e) {
+  const a = A();
+  if (!(e.firmaGuion === 'plan-approval' && !e.delegada && !e.aprobada && !e.sinVentana && !e.deFondo && !e.enWindows && !e.soloClick && !e.clickDelDueno && e.pendientes.length === 1)) return SIGO;
+  const cuadro = a.cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can && e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios });
+  // en la pestaña del dueño presente, el renglón que deja este mismo plan no le quita su «aprobado» (del pase de T-864)
+  const ap = a.aprobacionExplicita({ pendientes: e.pendientes, sesion: e.sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, cwd: e.evento.cwd, aprobaciones: e.aprobaciones,
+    herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro: cuadro || {}, arbol: e.arbol, ...(e.enSuPestana ? { enLaLista: false } : {}) });
+  if (ap.ok) return sigo({ aprobada: ap });
+  let c = null;
+  try { c = e.comprobar({ firma: e.firmaGuion, palabras: e.can.palabras, cwd: e.evento.cwd, sesion: e.sesion, casa: e.casa, via: null }); } catch (_) { c = null; }
+  if (c && c.niega) {
+    return respondo({ decision: 'deny', firmas: e.pendientes, texto: `No abrí la ventana: el comando se iba a negar antes de usar la firma, y el «Sí» se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
+  }
+  a.anotarNegativa({ casa: e.casa, sesion: e.sesion, destino: e.destino, guion: e.guion, pendientes: e.pendientes, comando: e.comando, palabras: e.can && e.can.palabras, cuadro, cwd: e.evento.cwd, ahora: e.ahora, deFondo: false, lista: e.lista });
+  return sigo({ comprobado: true });
+}
+
+/**
+ * Un cambio de control sin cuadro se niega antes del chequeo del guion, que contestaría con su propio texto («--entries
+ * no es JSON») sin decir cómo pedir las rutas de nuevo.
+ */
+function controlSinCuadro(e) {
+  const a = A();
+  if (!a.esDeControl(e.pendientes)) return SIGO;
+  const vistaDeControl = a.cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can && e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios });
+  if (vistaDeControl && vistaDeControl.error) return respondo(a.negarSinCuadroDeControl(vistaDeControl.error, e.pendientes));
+  return sigo({ vistaDeControl });
+}
+
+/**
+ * El guion dice antes si se negaría: entonces no hay ventana ni registro (sin respuesta, la ventana se abre como
+ * siempre). Con «hecho y avisado», el guion comprueba con esa vía su control previo: si sin persona no sale pero con
+ * ella sí, se niega como lo que no es de rutina, con el cuadro para aprobarlo con un click; si se negaría igual, con su
+ * texto.
+ */
+function chequeoDelGuion(e) {
+  const a = A();
+  if (!(e.guion && !e.delegada && !e.comprobado && a.CON_PRECHEQUEO.has(e.firmaGuion))) return SIGO;
+  const { firmaGuion, can, evento, sesion, casa, pendientes } = e;
+  let c = null;
+  try { c = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: e.aprobada ? e.aprobada.via : e.avisado ? 'avisado' : null }); } catch (_) { c = null; }
+  let conPersona = null;
+  if (c && c.niega && e.avisado) { try { conPersona = e.comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { conPersona = null; } }
+  if (c && c.niega && conPersona && conPersona.ok) {
+    const cuadro = pendientes.length === 1 ? a.cuadroPara({ firma: pendientes[0], comando: e.comando, palabras: can.palabras, destino: e.destino, cwd: evento.cwd, casa, sesion, memo: e.criterios }) : null;
+    const anotado = a.anotarNegativa({ casa, sesion, destino: e.destino, guion: e.guion, pendientes, comando: e.comando, palabras: can.palabras, cuadro, cwd: evento.cwd, ahora: e.ahora, deFondo: e.deFondo, lista: e.lista, enSuPestana: e.enSuPestana });
+    return respondo(a.negarSinVentana(`${e.laPestana}, y sin persona el control previo de la firma la niega: ${una(c.niega, 600)}; ${e.sinAprobacion || 'no hay un click'}`, pendientes, e.paraTerminal, cuadro, e.deFondo, anotado));
+  }
+  if (c && c.niega) {
+    return respondo({ decision: 'deny', firmas: pendientes, texto: `No abrí la ventana: el comando se iba a negar antes de usar la firma, y el «Sí» se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` });
+  }
+  return SIGO;
+}
+
+/**
+ * La pregunta de la ventana: la misma que el cuadro de opciones y la lista de firmas (sin el sello). Si no se pudo
+ * armar, se niega con su motivo.
+ */
+function cuadroIlegible(e) {
+  const vista = e.vistaDeControl || (e.pendientes.length === 1 ? A().cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can && e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios }) : null);
+  return vista && vista.error ? niego(vista.error) : sigo({ vista });
+}
+
+/**
+ * La aprobación explícita se gasta recién acá, cuando el comando ya no se va a negar, y antes de escribir el pedido:
+ * nunca queda un pedido vigente con una aprobación sin gastar. Al freno le tiene que quedar tiempo para el pedido y la
+ * respuesta: si su reloj lo corta después de gastarla, la aprobación queda usada. Sin ese tiempo se niega sin gastarla.
+ */
+function gastoDeLaAprobacion(e) {
+  if (!e.aprobada) return SIGO;
+  const a = A();
+  const oa = e.aprobaciones || a.aprobacionesDeLaCuenta();
+  const queda = a.quedaAlFreno(e.env, e.ahora + (Date.now() - e.arranque));
+  if (queda !== null && queda < a.MARGEN_DEL_FRENO_MS) return respondo(a.sinTiempoParaFirmar(queda, e.pendientes, e.env));
+  const u = oa.consumir(e.casa, e.aprobada.aprobacion, { ahora: e.ahora, firma: e.pendientes[0], sesion: e.sesion });
+  if (!u.ok) return respondo(a.negarSinVentana(u.motivo, e.pendientes, e.paraTerminal));
+  return sigo({ oa });
+}
+
+/**
+ * El registro del pedido de un guion: lo que lee el guion para saber quién la firmó. La delegación que cierra un renglón
+ * desviado a la coordinadora lo dice (`routed`). Si no se puede escribir, la aprobación gastada se devuelve.
+ */
+function registroDelPedido(e) {
+  if (!e.guion) return SIGO;
+  const a = A();
+  const { firmaGuion, destino, can, evento, casa, delegada, aprobada } = e;
+  let routed = false;
+  if (delegada) {
+    try { routed = Boolean(a.WS().delegacion.desvio().renglonDesviado({ casa, key: a.claveEnLaLista(firmaGuion, destino, can.palabras, { cwd: evento.cwd || null, casa }), ahora: e.ahora, ...(e.lista || {}) })); } catch (err) {
+      a.anotarEnLosErrores(casa, `[${new Date(e.ahora).toISOString()}] owner-window: no pude saber si la delegación cierra un renglón desviado (${err.message}): queda sin routed\n`);
+    }
+  }
+  try {
+    a.escribirRegistro(casa, { firma: firmaGuion, sesion: e.sesion, destino, tool_use_id: evento.tool_use_id == null ? null : String(evento.tool_use_id),
+      sha256: a.sha256(e.comando), comando: e.comando, herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, ts: new Date(e.ahora).toISOString(), corrida: a.corridaDe(casa, destino),
+      ...(evento.cwd ? { cwd: String(evento.cwd) } : {}),
+      ...(delegada ? { via: 'delegacion', maquina: delegada.maquina, ...(routed ? { routed: true } : {}) } : aprobada ? { via: aprobada.via, aprobacion: aprobada.aprobacion.id, aprobada_en: aprobada.aprobacion.sesion, aprobada_remoto: aprobada.aprobacion.control_remoto, aprobada_ts: aprobada.aprobacion.ts }
+        : e.avisado ? { via: 'avisado' } : {}), ...(e.sinAprobacion ? { sin_aprobacion: una(e.sinAprobacion, 300) } : {}) });
+  } catch (err) {
+    if (aprobada) e.oa.devolver(casa, aprobada.aprobacion);
+    return niego(`no se pudo escribir el registro de la ventana (${err.code || err.message})`);
+  }
+  return SIGO;
+}
+
+/** La firma ya dada: por la delegación, por la aprobación de la persona (con el aviso de las del freno) o «hecho y avisado». */
+function respuestaFirmada(e) {
+  const a = A();
+  const { pendientes, sesion } = e;
+  if (e.delegada) return respondo({ decision: 'allow', via: 'delegacion', relevo: sesion, firmas: pendientes, texto: 'firmada por la delegación del perfil' });
+  if (e.aprobada) {
+    const aprobada = e.aprobada;
+    const remotoConocido = aprobada.aprobacion.control_remoto;
+    const conAviso = e.lanzarAviso ? { lanzarAviso: e.lanzarAviso } : {};
+    // las del freno con renglón en la lista quedan en el registro común: así se ve quién las dio, y el renglón se cierra
+    if ([a.MERGE_BYPASS, ...Object.keys(a.DEL_COMANDO_A_LA_VISTA)].includes(pendientes[0])) {
+      a.anotarMergeBypass({ via: aprobada.via, sesion, destino: e.destino, comando: e.comando, casa: e.casa, ahora: e.ahora, remotoConocido, firma: pendientes[0], ...conAviso });
+    } else if ((a.firmaDe(pendientes[0]) || {}).kind === 'freno') {
+      // no pasan por `firmar` ni dejan renglón: el aviso es lo único que cuenta que se dieron
+      a.avisarFirmaDelFreno({ firma: pendientes[0], via: aprobada.via, sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, remoto: a.controlRemotoDeLaFirma({ via: aprobada.via, sesion, remotoConocido, casa: e.casa }), ...conAviso });
+    }
+    const como = aprobada.via === 'click' ? 'tu click en el cuadro de opciones' : `tu mensaje «${una(aprobada.aprobacion.texto, 80)}»`;
+    return respondo({ decision: 'allow', via: aprobada.via, relevo: sesion, firmas: pendientes, texto: `aprobada por ${como}: ${a.firmaDe(pendientes[0]) ? a.firmaDe(pendientes[0]).approves : pendientes[0]}` });
+  }
+  if (e.avisado) {
+    return respondo({ decision: 'allow', via: 'avisado', relevo: sesion, firmas: pendientes,
+      texto: `hecho y avisado: esta pestaña no pide permisos, así que ${a.firmaDe(e.firmaGuion).approves} se hace sin firma, con los controles de la delegación, y queda en el registro de firmas` });
+  }
+  return SIGO;
+}
+
+/**
+ * La ventana de permiso: la pregunta, su detalle entero (corre en la máquina, no en el teléfono) y por qué no salió como
+ * trámite, por delegación ni por el desvío.
+ */
+function ventanaDelDueno(e) {
+  const a = A();
+  const { vista, pendientes } = e;
+  const pregunta = vista ? vista.texto
+    : `${pendientes.map((id) => a.firmaDe(id).approves).join('; ')}. Story ${a.storyDe(e.casa, e.destino)}, sesión ${e.destino}. El comando: ${una(e.comando)}.`;
+  const detalle = vista && Array.isArray(vista.detalle) && vista.detalle.length ? `Lo que no entra en el cuadro: ${vista.detalle.join(' · ')}. ` : '';
+  const sinAutomatica = e.automatica && e.automatica.motivo ? `No salió como firma de trámite: ${una(e.automatica.motivo, 200)}` : null;
+  const noSeDesvio = e.sinDesvio ? `No se desvió a la coordinadora: ${una(e.sinDesvio, 200)}` : null;
+  const texto = `${e.aprobador(e.evento.cwd).label}: ${pregunta} ${detalle}`
+    + (sinAutomatica ? `${sinAutomatica}. ` : '')
+    + (e.sinDelegar ? `No se firmó por delegación: ${una(e.sinDelegar, 200)}. ` : '')
+    + (noSeDesvio ? `${noSeDesvio}. ` : '')
+    + (vista && vista.pasaElTope ? ` ${a.renglonDelTope(vista)}` : '');
+  return respondo({ decision: 'ask', firmas: pendientes, texto });
+}
+
+const REGLAS_DE_QUIEN_FIRMA = Object.freeze({
+  refirmaTrasTraerMain, rojoPropioDeLaCI, casaDeLaCuenta, caminoCortoYaAbierto,
+  tramiteDelPerfil, tramiteSegunElLugarUnico, aprobacionGanaAlTramite, topeDelTramite, chequeoDelTramite, firmaDeTramite,
+  delegacionDelPerfil, soloClickParaOtra, desvioALaCoordinadora, seguirEnAutonomo, controlFueraDeLaPunta,
+  aprobacionDeLaPersona, negativaSinVentana, aprobacionDelPlan, controlSinCuadro, chequeoDelGuion, cuadroIlegible,
+  gastoDeLaAprobacion, registroDelPedido, respuestaFirmada, ventanaDelDueno,
+});
+
 const REGLAS = Object.freeze({
   herramientaQueNoEsConsola, codexSinVentana, powerShellSinComando,
   arbolIlegible, sinLaHerramienta, consolaDeOtraFormaCerca, sesionDeFondo, otraHerramientaArriba,
@@ -486,7 +969,7 @@ const REGLAS = Object.freeze({
 });
 
 module.exports = {
-  SIGO, NO_HACE_FALTA, sigo, niego, REGLAS, SIN_GIT_BASH,
+  SIGO, NO_HACE_FALTA, sigo, niego, respondo, REGLAS, REGLAS_DE_QUIEN_FIRMA, SIN_GIT_BASH,
   FORMAS_DE_CONSOLA, expresionDe, reconocerConsola, consolaConOtraForma, guardiaDe,
   ...REGLAS,
 };

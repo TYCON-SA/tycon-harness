@@ -373,4 +373,43 @@ function zonaProtegida({ cmd, cwd, stateDir, stateReal, installedRoots }) {
   return { protegido, zonas, zonaQueAlcanzaElComodin, conLlaves, keep };
 }
 
-module.exports = { zonaProtegida, tramosConEscapes, conEscapes, expandirComodin, suitesDelComodin, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada };
+/**
+ * El cartel del primer registro del estado que el comando borra o mueve, en el orden en que el freno los mira (las
+ * aprobaciones de la persona, las marcas de las constancias dadas en la terminal, el modo de trabajo, las sesiones que
+ * abrió la coordinadora, el buzón de la oficina, los críticos reportados, las corridas de los revisores, las fotos de lo
+ * protegido y la revisión del plan), o el de las constancias que toca; null si no toca ninguno. Sin interruptor. El que
+ * alcanza uno de los cuatro registros con `directo` sólo por una carpeta de arriba borra el estado entero, con los
+ * marcadores: recibe el cartel del estado, que dice cómo se cierra una ejecución (con el freno del carril apagado, el
+ * del registro).
+ */
+function registroProtegidoTocado({ cmd, cwd, stateDir, installedRoots, laneOff, constancias, via }) {
+  const sg = require('./story-gate.js');
+  if (constancias.length) {
+    // el registro del arnés y la carpeta de una ejecución son estado del pipeline; lo demás, su constancia
+    const kind = constancias.map((c) => sg.signedRecordKind(String(c).replace(/ \(.*\)$/, ''))).find(Boolean)
+      || (constancias.some((c) => /(^|[\\/])gates\.log$|\(no se puede ver qué trae lo que se descomprime\)$/.test(String(c))) ? 'state-dir' : 'control-approvals');
+    return sg.blockMessage({ kind }, { filePath: constancias[0], via });
+  }
+  const C = require('./bash-gate-commands.js');
+  const registros = [
+    ['owner-approvals', () => C.aprobacionesTocadas(cmd, cwd, stateDir), (a) => /(^|[^\w.-])owner-approvals(?![\w.-])/i.test(a)],
+    ['terminal-acknowledgments', () => C.marcasDeTerminalTocadas(cmd, cwd, stateDir), (a) => /(^|[^\w.-])terminal-acknowledgments(?![\w.-])/i.test(a)],
+    ['work-mode-choices', () => C.eleccionesDeModoTocadas(cmd, cwd, stateDir), (a) => /(^|[^\w.-])work-mode-choices(?![\w.-])/i.test(a)],
+    ['launched-sessions', () => lanzadasTocadas(cmd, cwd, stateDir)],
+    ['office-mailbox', () => buzonTocado(cmd, cwd, stateDir), (a) => /(^|[^\w.-])office[\\/](?:inbox|tomados|usados|messages\.jsonl)/i.test(a) || /[\\/]office[\\/]?$/.test(a)],
+    ['reported-criticals', () => criticosTocados(cmd, cwd, stateDir)],
+    ['advisor-runs', () => corridasDeRevisoresTocadas(cmd, cwd, stateDir)],
+    ['write-photos', () => fotosTocadas(cmd, cwd, stateDir)],
+    // también con un `--out` que no es el del corredor del pase
+    ['plan-review', () => { const ajena = require('./bash-gate-targets.js').salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots); return ajena ? [ajena] : revisionDelPlanTocada(cmd, cwd, stateDir); }],
+  ];
+  for (const [kind, tocados, directo] of registros) {
+    const lista = tocados();
+    if (!lista.length) continue;
+    const marcadores = directo && !laneOff && !lista.some((a) => directo(String(a))) ? C.marcadoresTocados(cmd, cwd, stateDir) : [];
+    return marcadores.length ? sg.markerDeleteMessage(marcadores, via) : sg.blockMessage({ kind }, { filePath: lista[0], via });
+  }
+  return null;
+}
+
+module.exports = { registroProtegidoTocado, zonaProtegida, tramosConEscapes, conEscapes, expandirComodin, suitesDelComodin, lanzadasTocadas, buzonTocado, criticosTocados, corridasDeRevisoresTocadas, fotosTocadas, revisionDelPlanTocada };

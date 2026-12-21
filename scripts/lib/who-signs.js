@@ -30,7 +30,10 @@ const TRAMITE = () => require('./automatic-signing.js');
 const DR = () => require('./delegation-routing.js');
 const CAT = () => require('./signatures.js');
 
-// las que no salen como trámite cuando se piden para otra sesión: su constancia se escribiría a nombre de quien pide
+// las que no salen como trámite cuando se piden para otra sesión: su constancia se escribiría a nombre de quien pide.
+// Cerrar en deuda, el rojo esperado y apagar el modo autónomo de OTRA sesión: el trámite no mira quién lo pide, y
+// cualquier sesión le apagaría el lazo a otra. Liberar a una sesión frenada (write-after-release): el trámite no mira lo
+// que escribió el comando que no se pudo mirar. Las pide la coordinadora por delegación, o las firma el dueño
 const SIN_TRAMITE_PARA_OTRA = new Set(['escape:cerrar-como-deuda', 'escape:rojo-esperado-de-la-matriz', 'escape:set-autonomous', 'write-after-release']);
 
 const QUIENES = Object.freeze(['dueno', 'coordinadora', 'tramite', 'nadie']);
@@ -112,8 +115,11 @@ function suspensionQueNoVale({ perfil, casa, env, arnes, ahora } = {}) {
  *   la regla de owner-window.js `adhocDeUnaPersona`). Sin `carril`, la respuesta del camino corto es por la firma.
  *   `solo: 'delegacion'` es la pregunta de la ventana (owner-window.js `delegacionDelFreno`), que ya miró o no le tocan las
  *   tres primeras reglas: nadie por contexto, no para otra sesión y trámite. Con `enGrupo` (varias firmas en un comando)
- *   tampoco se miran sólo click y el cuadro de la CI: la ventana las mira para el comando entero.
- * - `delegacion`: la pregunta a la delegación del perfil, inyectable (`delegaSinVentana`).
+ *   tampoco se miran sólo click y el cuadro de la CI: la ventana las mira para el comando entero. `solo: 'tramite'` es la
+ *   pregunta del trámite de la ventana (`tramiteDeLaVentana`), con `ids` (las firmas del comando) y `perfilDijo` (lo que
+ *   ya contestó el perfil, para no leerlo dos veces).
+ * - `delegacion`: la pregunta a la delegación del perfil, inyectable (`delegaSinVentana`); `tramite`, la del perfil sobre
+ *   las firmas de trámite (`todasDeTramite`), sólo para `solo: 'tramite'`.
  * - `perfil`, `huella`, `env`, `arnes`, `ahora`: inyectables para las pruebas, como en `delegaSinVentana`.
  *
  * Además de `quien`, `regla` y `motivo`, la respuesta trae `crudo` (el motivo sin el aviso de la suspensión que no vale);
@@ -123,17 +129,40 @@ function suspensionQueNoVale({ perfil, casa, env, arnes, ahora } = {}) {
 function quienFirma(pedido = {}) {
   const r = decide(pedido);
   if (r.regla === 'fuera-del-catalogo') return r;
+  // la pregunta del trámite no mira la suspensión: su motivo va tal cual a la ventana
+  if (pedido.contexto && pedido.contexto.solo === 'tramite') return { ...r, crudo: r.motivo };
   // una suspensión escrita que no vale cuenta como sin suspensión (suspension.js `vigente`): la respuesta es la del modo
   // normal, y el motivo lo dice para que quien la escribió la corrija
   const noVale = suspensionQueNoVale(pedido);
   return { ...r, crudo: r.motivo, motivo: noVale ? `la suspensión no vale (${noVale}): ${r.motivo}` : r.motivo };
 }
 
-function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora, ausente, plataforma = process.platform, contexto = {}, delegacion: preguntar, perfil, huella, env, arnes } = {}) {
+/**
+ * La pregunta del trámite de la ventana (`contexto.solo: 'tramite'`): las firmas de `ids` (sin ellas, `firma`), ¿las da el
+ * arnés solo? Primero el perfil (`tramite`, inyectable; o lo que ya dijo, `perfilDijo`); después, para otra sesión, no las
+ * que se escribirían a nombre de quien pide, y nunca la que la CI pide con el cuadro del dueño. La respuesta trae
+ * `tramite`, lo que contestó el perfil: la ventana decide con él si mira el árbol antes o después.
+ */
+function tramiteDeLaVentana({ firma, sesion, destino, casa, tramite, ctx, s }) {
+  let t = ctx.perfilDijo;
+  if (!t) {
+    const ids = Array.isArray(ctx.ids) && ctx.ids.length ? ctx.ids : [firma];
+    try { t = (tramite || TRAMITE().todasDeTramite)(ids, { home: casa }); } catch (e) { t = { ok: false, motivo: `no pude leer qué firmas son de trámite (${e.message})` }; }
+  }
+  const perfilDijo = { ok: Boolean(t && t.ok), motivo: (t && t.motivo) || null };
+  const con = (quien, motivo) => ({ ...respuesta(quien, 'tramite', motivo), tramite: perfilDijo });
+  if (!perfilDijo.ok) return con('dueno', perfilDijo.motivo);
+  if (s.kind !== 'freno' && destino && destino !== sesion && SIN_TRAMITE_PARA_OTRA.has(firma)) return con('dueno', null);
+  if (pideCuadro(firma)) return con('dueno', 'la CI pide el cuadro del dueño en esta constancia, y la firma de trámite no lo trae');
+  return con('tramite', 'firma de trámite: la da el arnés, sin persona');
+}
+
+function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora, ausente, plataforma = process.platform, contexto = {}, delegacion: preguntar, tramite, perfil, huella, env, arnes } = {}) {
   const cat = CAT();
   const s = typeof firma === 'string' ? cat.SIGNATURES.find((x) => x.id === firma) : null;
   if (!s) return respuesta('dueno', 'fuera-del-catalogo', 'no es una firma del catálogo');
   const ctx = contexto || {};
+  if (ctx.solo === 'tramite') return tramiteDeLaVentana({ firma, sesion, destino, casa, tramite, ctx, s });
   const soloDelegacion = ctx.solo === 'delegacion';
   if (!soloDelegacion) {
     // un escape se firma siempre para la sesión que lo corre (owner-window.js `destinoDe`): no tiene otra sesión destino

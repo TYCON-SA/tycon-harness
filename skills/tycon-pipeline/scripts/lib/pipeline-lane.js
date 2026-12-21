@@ -53,7 +53,6 @@ function cmdRevisoresDelCarril(cmd, args) {
   const dir = stateDirOf(os.homedir());
   const sid = sessionIdFileKey();
   const salir = (texto, codigo = 2) => { process.stderr.write(`🛑 ${cmd} --adhoc: ${texto}\n`); process.exit(codigo); };
-  if (io.readMarker(dir, sid)) salir('hay una corrida abierta en esta sesión: manda la corrida. Corré el comando sin --adhoc.');
   // el carril se elige una vez, por `--repo` o la carpeta del proceso (@story-10.34 B4): con dos caminos cortos en la
   // sesión, el de esa copia; con uno, ése. De acá para abajo todo lee y escribe el carril de ese número
   const elegido = io.carrilDeLaSesion(dir, sid, { cwd: path.resolve(String(args.repo || process.cwd())) });
@@ -61,6 +60,9 @@ function cmdRevisoresDelCarril(cmd, args) {
   const numero = elegido ? elegido.numero : sid;
   const leerCarril = () => io.carrilVigente(dir, numero);
   const a = elegido ? io.adhocFirmado(dir, numero, elegido.carril) : null;
+  // con la corrida abierta, el carril manda sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
+  const regla = io.quienManda(io.readMarker(dir, sid), a);
+  if (regla.manda === 'corrida') salir(`hay una ejecución abierta en esta sesión y manda la ejecución (${regla.motivo}). Corré el comando sin --adhoc.`);
   if (!a) salir('esta sesión no tiene un camino rápido abierto con su firma (marker.js adhoc set).');
   // lo que miran los revisores: la medida del carril, con las dos rutas de cada cambio, lo anotado y lo que git no sigue
   const medida = base.medirLoPropio(a);
