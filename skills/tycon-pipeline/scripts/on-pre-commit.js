@@ -1227,12 +1227,12 @@ function constanciasDelDisco(raiz, SRA) {
   const out = [];
   const listar = (rel) => { try { return fs.readdirSync(path.join(raiz, rel)); } catch { return []; } };
   const sumar = (rel) => { if (SRA.entradaDe(rel, { fase: 'freno' }) && fs.existsSync(path.join(raiz, rel))) out.push(rel); };
-  for (const dir of ['.tycon', '.github']) {
-    for (const n of listar(dir)) {
-      const rel = `${dir}/${n}`;
-      if (n.endsWith('.jsonl')) sumar(rel);
-      else for (const m of listar(rel)) if (m.endsWith('.json')) sumar(`${rel}/${m}`);
-    }
+  // las del repo que pueden compartir la aprobación con una corrida viven en `.tycon/` (las excepciones y exenciones
+  // firmadas); los cambios de control de la otra carpeta del catálogo no la comparten con nadie
+  for (const n of listar('.tycon')) {
+    const rel = `.tycon/${n}`;
+    if (n.endsWith('.jsonl')) sumar(rel);
+    else for (const m of listar(rel)) if (m.endsWith('.json')) sumar(`${rel}/${m}`);
   }
   // las corridas, en la raíz o en una subcarpeta (como las busca approvals.js `carpetasDeCorrida`)
   const bases = ['.advisors/pipeline-runs'];
