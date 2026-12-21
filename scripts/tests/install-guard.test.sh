@@ -1878,6 +1878,11 @@ done
 chk34(){ node "$LAB34/scripts/production/guard-libs-check.js" --repo "$LAB34" "$@" >"$TMP/chk34" 2>&1; echo $?; }
 COMP34="$LAB34/scripts/lib/repos-root.js"; ORIG34="$TMP/repos-root-34.js"; cp "$COMP34" "$ORIG34"
 COPIA34="$LAB34/$GL34/lib/repos-root.js"
+# El punto de partida es una copia ya decidida: en el repo puede haber un `keep` vigente para repos-root.js (una
+# compartida que cambió en lo que el freno usa y se decidió no reinstalar), y con él cualquier cambio de prueba
+# a la compartida mueve su blob, el `keep` deja de valer y la diferencia de antes frena en los casos que esperan verde.
+rc_base="$(chk34 refresh lib/repos-root.js)"
+[ "$rc_base" = 0 ] || no "T34 · no pude dejar la copia del laboratorio igual a la compartida: rc=$rc_base — $(tr '\n' ' ' < "$TMP/chk34" | cut -c1-300)"
 # lo que el freno usa: el cuerpo de resolveReposRoot (lo llama el índice de producción)
 node -e 'const f=require("fs"),p=process.argv[1];f.writeFileSync(p,f.readFileSync(p,"utf8").replace(/^(function resolveReposRoot\(.*\{)$/m,"$1\n  const cambioDePrueba = 1; void cambioDePrueba;"))' "$COMP34"
 rc="$(chk34)"
