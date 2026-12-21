@@ -269,6 +269,8 @@ const LANZAN = { xargs: 'xargs' };
 const ADENTRO_DE_OTRO = new Set(['find -exec', 'watch', 'su -c', 'trap', 'entrada', 'heredoc',
   // un alias del shell o de git: el freno lee el comando como se escribió y los alias por su cuenta, como hoy
   'alias', 'git alias']);
+// los programas que corren un texto como comando: un empuje escrito en ese texto es un empuje que no se lee (T-1906)
+const CORREN_SU_TEXTO = new Set(['watch', 'find', 'su', 'trap']);
 // el código de un programa (`node -e`, `python3 -c`, `perl -e`) que puede correr comandos: el freno lo mira por su cuenta
 // (opaco si dice guardar), como hoy; la duda del lector no cuenta
 const CORRE_COMANDOS_EN_SU_CODIGO = /^el código de \S+ puede correr comandos de shell$/;
@@ -1270,7 +1272,8 @@ function carpetaSegura(command) {
  */
 function leerComando(command, cwd, depth = 0, dudas = [], home) {
   const out = [];
-  const opaco = (dir) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true });
+  // `puedeEmpujar`: un git (o un programa en una variable) que puede ser un empuje: fuera de una ejecución, pregunta (T-1906)
+  const opaco = (dir, puedeEmpujar = false) => out.push({ tipo: 'opaco', forma: OPACO, dir, opaco: true, ...(puedeEmpujar ? { puedeEmpujar: true } : {}) });
   // lo que el comando hizo antes, en orden: los archivos que cambió y si cambió la rama
   const escritos = [];
   let cambioLaRama = false;
@@ -1286,7 +1289,7 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
   function leer(ps, cmd, ctx) {
     // el comando desde una variable: no se sabe qué corre
     if (programaVariable(ps[0])) {
-      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0]);
+      if (ps.slice(1).some(diceGuardar(PALABRAS_QUE_GUARDAN))) opaco(ctx.dirs[0], ps.slice(1).includes('push'));
       return;
     }
     // la forma con guion (`git-commit`, `…/git-core/git-push`) es el mismo subcomando
@@ -1329,7 +1332,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
     // `Dir.chdir`), el lector no sabe dónde guarda: lo dice con una duda
     if (!INOFENSIVOS.has(cmd) && nombraUnGuardado(ps.slice(1))) {
       if (ps.slice(1).some((w) => /\bchdir\s*\(/.test(w))) ctx.dudar();
-      opaco(ctx.dirs[0]);
+      // `git` y `push` como palabras sueltas (`find -exec git push`, `watch git push`), o dentro del texto de un programa
+      // que corre su texto (`watch 'git push'`, `su -c`, `trap`, `find -exec sh -c`): el programa corre un empuje. El
+      // empuje nombrado dentro del texto de otro programa (el detalle de una ficha, un mensaje) no (T-1906)
+      const corre = CORREN_SU_TEXTO.has(cmd);
+      const ws = ps.slice(1).flatMap((w) => (corre ? w.split(/[\s'"`();|&]+/) : [w])).filter(Boolean).map(normal);
+      opaco(ctx.dirs[0], ws.includes('git') && ws.slice(ws.indexOf('git') + 1).includes('push'));
       return;
     }
     // un programa que no se encuentra (ni del shell, ni en el PATH, ni alias o función de la sesión) y dice guardar
@@ -1355,16 +1363,16 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
     let resto = ps.slice(g.i + 1);
     // las palabras que `xargs` agrega por la entrada pueden ser el subcomando
     if (sub === undefined) { if (ctx.xargs) ctx.dudar(); return; }
-    if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
+    if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
     const dudoso = g.opaco || ctx.cdOpaco;
     // un subcomando que no es de git: un alias (hasta cuatro, encadenados), o algo que no se lee (la corrección
     // automática de git, otro programa `git-<nombre>`)
     for (let vuelta = 0; !esDeGit(sub); vuelta++) {
-      if (dudoso) { opaco(ctx.dirs[0]); return; }
+      if (dudoso) { opaco(ctx.dirs[0], true); return; }
       if (vuelta === 4) { ctx.dudar(); return; }
       const clave = sub.toLowerCase();
       let exp;
-      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0]); return; }
+      try { exp = Object.prototype.hasOwnProperty.call(g.alias, clave) ? g.alias[clave] : aliasDelRepo(g.dirs[0], sub); } catch (_) { opaco(ctx.dirs[0], true); return; }
       if (exp === null) { ctx.dudar(); return; }
       if (exp.startsWith('!')) {
         if (depth < 4) for (const d of g.dirs) out.push(...leerComando(`${exp.slice(1)} ${resto.join(' ')}`, d, depth + 1, dudas, ctx.home).cs);
@@ -1375,12 +1383,13 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       if (!e.length) return;
       sub = e[0];
       resto = [...e.slice(1), ...resto];
-      if (conVariable(sub)) { opaco(ctx.dirs[0]); return; }
+      if (conVariable(sub)) { opaco(ctx.dirs[0], true); return; }
     }
     if (ESCRIBEN_EN_GIT.has(sub)) escritos.push(...g.dirs);
     if (CAMBIAN_LA_RAMA.has(sub) && !soloMira(sub, resto)) cambioLaRama = true;
     if (sub !== 'commit' && sub !== 'push') return;
-    if (dudoso) { opaco(ctx.dirs[0]); return; }
+    // un empuje de prueba (`--dry-run`, `-n`) no manda nada, se lea o no su carpeta
+    if (dudoso) { opaco(ctx.dirs[0], sub === 'push' && !resto.some((w) => acorta(w, '--dry-run') || /^-[A-Za-z]*n[A-Za-z]*$/.test(w))); return; }
     for (const dir of g.dirs) {
       if (sub === 'commit') { guardar({ tipo: 'commit', forma: 'git commit', dir }); continue; }
       // `-o`/`--push-option` y `--repo` llevan valor aparte: su valor no es el remoto. `--recurse-submodules` también,
@@ -2271,6 +2280,13 @@ function decidirFuera({ command, cwd, home }) {
   const commit = cs.find((c) => c.tipo === 'commit');
   const sombra = commit ? { sombra: { regla: 'commit-fuera', forma: commit.forma } } : {};
   const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
+  // un git que puede empujar y no se lee (`git -C "$X" push`, un subcomando en una variable, `find -exec git push`): no
+  // se sabe a dónde va, y lo que no se lee se pregunta (T-1906). Un programa que sólo nombra `git push` en un texto no
+  // cuenta. Cada comando arranca en un shell nuevo: una variable que vale `push` se escribe en el mismo comando, y sin
+  // la palabra en el texto (`g(){ git "$@"; }; g commit`) no hay empuje
+  if (!empujes.length && /push/i.test(String(command)) && cs.some((c) => c.opaco && c.puedeEmpujar)) {
+    return { pregunta: '¿EMPUJO? este comando puede empujar y no sé leer a dónde (una carpeta o un subcomando escritos con una variable, o un programa que corre git por su cuenta), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.', ...sombra };
+  }
   if (!empujes.length) return commit ? sombra : null;
   const donde = [...new Set(empujes.map((c) => {
     let r = null;
