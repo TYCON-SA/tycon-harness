@@ -1,12 +1,17 @@
-# windows-nightly — todas las suites portables en Windows, cada noche (T-1101).
+# windows-nightly — todo Windows, cada noche.
 #
-# En cada pedido corren sólo las suites de los frenos en Windows (el job `windows-pr` de ci.yml); todas no entran: en
-# Windows tardan unas 10 veces lo de Linux. Acá corren todas, repartidas en las 14 partes de scripts/ci/windows-pr.js
-# (`suites-<i>-of-14`), una máquina windows-latest por parte y todas a la vez. De noche no compiten con los pedidos por
-# las máquinas. Decisión del dueño sobre T-1053 (opción d).
+# Windows no corre en la cola de merge ni en main. En un pedido corre sólo si toca lo que se rompe ahí (`windows-scope` de
+# ci.yml). Acá corre entero, sobre la punta de main:
+#   · `scenarios`, una máquina windows-latest por escenario de scripts/ci/windows-pr.js: todas las suites portables en 24
+#     partes (`suites-<i>-of-24`; en Windows tardan unas 10 veces lo de Linux), los ensayos de instalar, actualizar y los
+#     bordes, cada freno por las dos consolas, y el banco de controles en seis partes. Las `brake-suites-<i>-of-4` del
+#     pedido no van: esas suites ya están en las partes;
+#   · `rehearsal`, el ensayo del instalador (scripts/ci/windows-rehearsal.js), una máquina por escenario.
 #
-# Avisa y no frena (`--mode warn`): lo que encuentra queda en el resumen de cada parte, con las fallas que main ya tiene
-# anotadas con su tarea (scripts/ci/windows-pr-known/). Rojo es no haber podido correr la parte entera.
+# Una noche en verde es que terminó todo y no hubo ninguna falla nueva (`--mode block`). Las que main ya tiene van anotadas
+# con su tarea (scripts/ci/windows-pr-known/ y scripts/tests/windows/known-gaps.json) y no la ponen en rojo. No haber
+# podido correr un escenario entero también es rojo. El ensayo del instalador es rojo si no se pudo ensayar; lo que
+# encuentra va en su resumen.
 #
 # Sólo lee el repo: no sube nada, no usa secretos y el checkout no deja la credencial guardada. Corre a la hora fija y
 # a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
@@ -15,34 +20,80 @@
 # `NIGHTLY_SHAPE` en el mismo commit. Las pruebas: scripts/tests/windows-nightly-workflow.test.js.
 name: windows-nightly
 on:
-  # 06:17 UTC: lejos de la hora en punto, cuando más se demoran las corridas programadas
+  # 00:17 UTC, las 21:17 de Argentina. La plataforma larga las corridas programadas con horas de atraso (de 6 a 11):
+  # a esta hora, con ese atraso, termina a la mañana y no a la tarde
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '17 0 * * *'
   workflow_dispatch:
+# una fila por rama: con una sola para todas, la plataforma cancela la que esperaba cuando otra rama lanza la suya
 concurrency:
-  group: windows-nightly
+  group: windows-nightly-${{ github.ref }}
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
-  suites:
+  scenarios:
     name: Windows de noche · ${{ matrix.scenario }}
     runs-on: windows-latest
-    # 33 min de cada parte (CAP.suites de windows-pr.js) más lo que tarda en prepararse la máquina
-    timeout-minutes: 45
+    # 40 min de una parte del banco (CAP.bench de windows-pr.js; las de las suites, 33) más lo que tarda en prepararse la máquina
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        scenario: [suites-1-of-14, suites-2-of-14, suites-3-of-14, suites-4-of-14, suites-5-of-14, suites-6-of-14, suites-7-of-14, suites-8-of-14, suites-9-of-14, suites-10-of-14, suites-11-of-14, suites-12-of-14, suites-13-of-14, suites-14-of-14]
+        scenario: [suites-1-of-24, suites-2-of-24, suites-3-of-24, suites-4-of-24, suites-5-of-24, suites-6-of-24, suites-7-of-24, suites-8-of-24, suites-9-of-24, suites-10-of-24, suites-11-of-24, suites-12-of-24, suites-13-of-24, suites-14-of-24, suites-15-of-24, suites-16-of-24, suites-17-of-24, suites-18-of-24, suites-19-of-24, suites-20-of-24, suites-21-of-24, suites-22-of-24, suites-23-of-24, suites-24-of-24, install-pwsh, install-gitbash, update-published, edges, brakes-by-shell, bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Una parte de las suites portables en Windows
+      # el parser de referencia de la diferencial de los lectores de comandos, como en Linux: sólo en la CI
+      - name: El parser de referencia de los lectores de comandos, con versión y suma fijas
+        shell: bash
+        env:
+          SHFMT_VERSION: v3.10.0
+          SHFMT_SUM: h1:v9z7N1DLZ7owyLM/SXZQkBSXcwr2IGMm2LY2pmhVXj4=
+        run: |
+          for intento in 1 2 3; do
+            GOBIN="${RUNNER_TEMP}/shfmt-bin" go install "mvdan.cc/sh/v3/cmd/shfmt@${SHFMT_VERSION}" && break
+            if [ "${intento}" = 3 ]; then echo "::error::la red no contestó después de 3 intentos: no pude bajar shfmt ${SHFMT_VERSION}"; exit 1; fi
+            sleep $((intento * 20))
+          done
+          grep -qxF "${SHFMT_SUM}" "$(go env GOMODCACHE)/cache/download/mvdan.cc/sh/v3/@v/${SHFMT_VERSION}.ziphash"
+          echo "${RUNNER_TEMP}/shfmt-bin" >> "${GITHUB_PATH}"
+      # las suites del lint necesitan ESLint: sin él salen «no medido», que cuenta como roja
+      - name: Un escenario de Windows
         env:
           SCENARIO: ${{ matrix.scenario }}
           WORK: ${{ runner.temp }}\windows-pr
         run: |
-          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode warn
+          if ("$env:SCENARIO" -like 'suites-*') { npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint }
+          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block
+          exit $LASTEXITCODE
+  # El ensayo del instalador: el bundle de este checkout y `rehearse.js` encima. `all` es el alta y la actualización;
+  # `waiver`, las firmas del dueño por terminal; `old-node`, un Node más viejo que el piso; `npx`, el instalador por npx.
+  # Sin setup-node a propósito: se ensaya con el Node que trae la máquina, como un dev
+  rehearsal:
+    name: Windows de noche · instalador · ${{ matrix.scenario }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [all, waiver, old-node, npx]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # los comandos que imprime la ejecución perdida, pegados en Windows PowerShell 5.1, PowerShell 7 y cmd
+      - name: Los comandos de la ejecución perdida en las tres consolas de Windows
+        run: |
+          node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js
+          exit $LASTEXITCODE
+      - name: El ensayo de Windows de este escenario
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          WORK: ${{ runner.workspace }}\tycon-rehearsal
+        run: |
+          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"
           exit $LASTEXITCODE

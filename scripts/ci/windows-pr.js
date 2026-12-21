@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * windows-pr.js — lo que se rompió en un Windows de verdad, ensayado en cada pedido (T-712), en un trabajo windows-latest
- * de la CI pública (el ci.yml, el job `windows-pr`). Un escenario por trabajo, todos a la vez.
+ * windows-pr.js — lo que se rompió en un Windows de verdad, ensayado en Windows (T-712), en un trabajo windows-latest
+ * de la CI pública. Un escenario por trabajo, todos a la vez: en el pedido que toca lo que se rompe en Windows (ci.yml,
+ * `windows-pr`) y todos cada noche (windows-nightly.yml).
  *
- * POR QUÉ EXISTE. La CI del público corre en Linux, y el ensayo de Windows de siempre (`windows-rehearsal.js`) corre
- * sólo en la cola de merge y nunca pone rojo lo que encuentra. El 8/12 una VM con Windows encontró en una tarde fallas que
+ * POR QUÉ EXISTE. La CI del público corre en Linux, y el ensayo del instalador (`windows-rehearsal.js`)
+ * nunca pone rojo lo que encuentra. El 8/12 una VM con Windows encontró en una tarde fallas que
  * ninguna prueba veía: la instalación desde las dos consolas, la actualización de una máquina con el estado en el lugar
  * de siempre (T-710), sqlite3 fuera del PATH (#2478), la firma con la carpeta escrita de otra forma (#2474) y arranques de
- * 7 a 21 s por gancho (T-714). Esto los corre sobre el árbol del pedido, antes de que entre.
+ * 7 a 21 s por gancho (T-714). Esto los corre sobre el árbol del pedido que toca lo de Windows, y cada noche sobre main.
  *
  * LOS ESCENARIOS (`--scenario`)
  *   install-pwsh      la instalación de cero con `get-harness.ps1` desde PowerShell 7, con los comandos de la página;
@@ -36,8 +37,10 @@
  *                     (`--one-per-guard --launch <consola>`). Un freno sin medir, ni declarado fuera de Windows ni con su
  *                     hueco (`fire:<consola>:<gancho>` en scripts/tests/windows/known-gaps.json), es un hallazgo
  *   bench-<i>-of-6    una parte del banco de controles entero (`--part <i>/6`), con los huecos de Windows de
- *                     known-gaps.json; va en la cola y en el empuje a main (el job `windows-bench`), no en el pedido
- *   suites-<i>-of-14  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
+ *                     known-gaps.json; frena de noche, y en el pedido sólo avisa (`windows-bench-pr`)
+ *   touched-suites-<i>-of-2  la mitad de las suites que el pedido toca y de las que nombran el código tocado, menos las de los
+ *                     frenos: en el pedido, sólo avisando (`windows-touched-pr`)
+ *   suites-<i>-of-24  una de las partes de TODAS las suites portables, para la corrida de cada noche; no va en el pedido
  * Las versiones salen de un servidor de juguete (scripts/tests/fixtures/toy-release-server.js) que sirve un repo bare con
  * los commits que se ensayan, con el nombre del repo público: el instalador no sabe que no habla con el de verdad. Cada
  * escenario usa su propia carpeta de usuario (`USERPROFILE`, `HOME`) dentro de `--work`: nunca la de la máquina.
@@ -68,11 +71,11 @@ const ROOT = path.join(__dirname, '..', '..');
 // Las suites portables también en Windows (T-1053, decisión del dueño, opción d). En cada pedido, sólo las de los frenos,
 // en BRAKE_PARTS máquinas (en una sola tardaban de 24 a 33 min y llegaban al tope, T-1149; en dos, 17 min cada una,
 // el trabajo más largo de la CI del pedido: en cuatro, unos 8, decisión del dueño del 15/12). Todas, cada noche, repartidas en SUITE_PARTS partes: en Windows tardan
-// unas 9 a 10 veces lo de Linux (medido en windows-latest: ~315 min de máquina), y SUITE_PARTS es lo que hace falta
+// unas 9 a 10 veces lo de Linux (unas 8 h de máquina en windows-latest), y SUITE_PARTS es lo que hace falta
 // para que cada parte entre en su tope (CAP.suites). Las partes usan el mismo corredor que las de Linux
 // (scripts/tests/portable-suites.test.sh) y el mismo reparto por peso (scripts/ci/suites-shard.js). La noche las corre en
 // el workflow windows-nightly.yml (T-1101), una máquina por parte
-const SUITE_PARTS = 14;
+const SUITE_PARTS = 24;
 const SUITE_SCENARIOS = Object.freeze(Array.from({ length: SUITE_PARTS }, (_, i) => `suites-${i + 1}-of-${SUITE_PARTS}`));
 // las de los frenos, por el nombre de su archivo: una suite nueva de un freno entra sola
 // El tope de cada suite en la parte de los frenos: bash-write-nested tarda de 411 a 573 s en Windows y una vez se colgó
@@ -88,12 +91,17 @@ const BRAKE_SCENARIOS = Object.freeze(Array.from({ length: BRAKE_PARTS }, (_, i)
 // consola devuelve con otro código avisa y no frena; esto lo ve antes de que entre.
 const SHELLS = Object.freeze(['pwsh', 'gitbash']);
 // El banco de controles entero en Windows, repartido en BENCH_PARTS máquinas por la clave de cada caso (`--part` del
-// banco). Corre en la cola y en el empuje a main, en el job `windows-bench` del ci.yml, y no en cada pedido: así nada entra
-// sin él y un empuje a un pedido no suma máquinas. Una máquina por parte, cada una debajo de su tope (CAP.bench).
+// banco). Corre cada noche, en `block`, y en el pedido que toca los frenos, sólo avisando. Una máquina por parte, cada
+// una debajo de su tope (CAP.bench).
 const BENCH_PARTS = 6;
 const BENCH_SCENARIOS = Object.freeze(Array.from({ length: BENCH_PARTS }, (_, i) => `bench-${i + 1}-of-${BENCH_PARTS}`));
 const SCENARIOS = Object.freeze(['install-pwsh', 'install-gitbash', 'update-published', 'edges', 'brakes-by-shell', ...BRAKE_SCENARIOS]);
-const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...BENCH_SCENARIOS, ...SUITE_SCENARIOS]);
+// Las suites que el pedido toca, repartidas en dos máquinas. El tope deja que cada una termine en el suyo (en Windows una suite
+// tarda en promedio 1 min 40 s, de a cuatro a la vez); lo que no entra se nombra y lo corre la noche
+const TOUCHED_PARTS = 2;
+const TOUCHED_MAX = 80;
+const TOUCHED_SCENARIOS = Object.freeze(Array.from({ length: TOUCHED_PARTS }, (_, i) => `touched-suites-${i + 1}-of-${TOUCHED_PARTS}`));
+const ALL_SCENARIOS = Object.freeze([...SCENARIOS, ...BENCH_SCENARIOS, ...TOUCHED_SCENARIOS, ...SUITE_SCENARIOS]);
 /** ¿Es una parte del banco? `{ i, n }`, o null. */
 function benchPart(scenario) {
   const at = BENCH_SCENARIOS.indexOf(scenario);
@@ -110,7 +118,11 @@ function brakePart(scenario) {
   return at < 0 ? null : { i: at + 1, n: BRAKE_PARTS };
 }
 /** ¿Corre suites portables? Las partes de la noche y las de los frenos. */
-const runsSuites = (scenario) => Boolean(brakePart(scenario) || suitePart(scenario));
+function touchedPart(scenario) {
+  const at = TOUCHED_SCENARIOS.indexOf(scenario);
+  return at < 0 ? null : { i: at + 1, n: TOUCHED_PARTS };
+}
+const runsSuites = (scenario) => Boolean(brakePart(scenario) || touchedPart(scenario) || suitePart(scenario));
 /**
  * Las rutas de suites.json de las portables de los frenos (BRAKE_SUITES): todas, o las de una parte (`{ i, n }`), con el
  * reparto por peso de suites-shard.js y su juego de pesos `windows`. Tira si no se puede leer la lista o los pesos: el
@@ -129,13 +141,52 @@ function brakeSuites(part = null) {
   return shard.assign(all.map((ruta) => ({ name: path.posix.basename(ruta), ruta })), weights, part.n)[part.i - 1].suites.map((s) => s.ruta);
 }
 /**
+ * Las suites de un cambio (`files`, rutas desde la raíz) para una parte: las tocadas y las que nombran el código tocado, con
+ * la regla del camino corto de scripts/tools/test-changed.js. Sin las de los frenos, que el pedido corre aparte, ni las que
+ * no corren en Windows. `{ run, left }`: `left`, las que no entran en TOUCHED_MAX. Tira si la lista no se puede leer.
+ */
+function touchedSuites(files, part, { max = TOUCHED_MAX } = {}) {
+  const tool = require('../tools/test-changed.js');
+  const sel = require('./suites-for-change.js');
+  const shard = require('./suites-shard.js');
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const rutas = [...(cfg.diarias || []), ...(cfg.semanales || [])]
+    .filter((e) => e && typeof e.ruta === 'string' && Array.isArray(e.requiere) && e.requiere.length === 0)
+    .map((e) => e.ruta)
+    .filter((ruta) => !BRAKE_SUITES.test(path.posix.basename(ruta)) && !Object.prototype.hasOwnProperty.call(NOT_ON_WINDOWS, ruta));
+  const propias = [];
+  const all = tool.laneSuites({
+    rutas, files: tool.splitLists(files).code, suites: cfg, repo: ROOT, names: sel.names, ambiguous: sel.repeatedNames(ROOT), tocadas: propias,
+    dirs: { scriptsDir: path.join(ROOT, 'scripts'), skillsDir: path.join(ROOT, 'skills') },
+    read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs),
+  });
+  // primero las tocadas; de las que nombran lo tocado, en el orden de la lista, hasta el tope
+  const ordered = [...propias, ...all.filter((ruta) => !propias.includes(ruta))];
+  const run = ordered.slice(0, max);
+  const weights = shard.readWeights(path.join(__dirname, 'suites-weights.json'), 'windows');
+  return { run: shard.assign(run.map((ruta) => ({ name: path.posix.basename(ruta), ruta })), weights, part.n)[part.i - 1].suites.map((s) => s.ruta), left: ordered.slice(max) };
+}
+/** Las suites tocadas de este pedido: el commit que se prueba contra su primer padre, la base. */
+async function scenarioTouched(report, work, part, known) {
+  const { head, old } = commits();
+  const diff = run('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', old, head], { capS: CAP.git });
+  if (diff.code !== 0) return blocked(report, `no pude leer lo que cambia el pedido: ${tail(diff.out, 2)}`);
+  const { run: only, left } = touchedSuites(diff.out.split(/\r?\n/).filter(Boolean), part);
+  if (left.length) console.log(`windows-pr: ${left.length} suites que nombran lo tocado no entran en el pedido y corren de noche: ${left.join(', ')}`);
+  if (!only.length) return step(report, 'portable-suites', 'ok', 'ninguna suite de esta parte toca ni nombra lo que cambia el pedido');
+  return scenarioSuites(report, work, { ...part, only, what: 'las suites tocadas' }, known);
+}
+/**
  * Las suites portables que NO corren en Windows por diseño, cada una con su motivo: no se saltean en silencio. Se le
  * pasan al corredor (TYCON_PORTABLE_SKIP) antes del reparto y van al reporte de cada parte. Una suite que falla en Windows
  * por un defecto NO va acá: va a windows-pr-known/ con su tarea, en su propio archivo (escenario `suites`, paso `suite:<nombre>`).
  */
+const GUIDED_LAB_WHY = 'es el recorrido de juguete de la instalación guiada, para una máquina que no es Windows: en Windows corre el ensayo de verdad (scripts/ci/windows-rehearsal.js, de noche), y la suite saltea ahí todos sus casos';
 const NOT_ON_WINDOWS = Object.freeze({
   'tests/install-guard.test.sh': 'el freno de producción no se instala en Windows: su instalador es de macOS (root, el Llavero, /opt/tycon) y producción se toca sólo desde una Mac con el freno (guides/production-with-permission.md, «Sólo en una Mac»)',
   'tests/prod-guard-session-start.test.sh': 'le pregunta al shell de login de macOS (/bin/zsh), que Windows no tiene, y el freno de producción corre sólo en una Mac (guides/production-with-permission.md, «Sólo en una Mac»): en Windows sale NO MEDIDO entera',
+  'tests/windows-guided-lab.p1.test.js': GUIDED_LAB_WHY,
+  'tests/windows-guided-lab.p2.test.js': GUIDED_LAB_WHY,
 });
 const MODES = Object.freeze(['warn', 'block']);
 // Escenarios que avisan y no frenan aunque el ci.yml diga `block` (decisión de la coordinadora, 13/12, T-1053): las suites
@@ -344,6 +395,7 @@ const STEP_IDS = Object.freeze({
   // las suites de los frenos y cada parte de la noche: la corrida; cada suite roja es además su propio paso, `suite:<nombre>`
   ...Object.fromEntries(BRAKE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
   ...Object.fromEntries(BENCH_SCENARIOS.map((sc) => [sc, ['bench']])),
+  ...Object.fromEntries(TOUCHED_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
   ...Object.fromEntries(SUITE_SCENARIOS.map((sc) => [sc, ['portable-suites']])),
 });
 // Una suite que falla en Windows se anota en el escenario `suites` (vale para la parte que la corra: el reparto cambia
@@ -1212,12 +1264,12 @@ function freshReds(red, known = []) {
   return red.filter((x) => !CUT_BY_CAP.test(x.line) && !mine.some((k) => k.step === `suite:${x.name}` && new RegExp(k.match).test(x.line)));
 }
 
-async function scenarioSuites(report, work, { i, n, only }, known = [], { run = runTree } = {}) {
-  const label = `la parte ${i} de ${n}${only ? ' de las suites de los frenos' : ''}`;
+async function scenarioSuites(report, work, { i, n, only, what = 'las suites de los frenos' }, known = [], { run = runTree } = {}) {
+  const label = `la parte ${i} de ${n}${only ? ` de ${what}` : ''}`;
   if (only && !only.length) return blocked(report, 'no encontré ninguna suite de los frenos en suites.json');
   const bash = IS_WIN ? gitBash() : 'bash';
   if (!bash) return blocked(report, 'no encontré el bash de Git');
-  if (only && IS_WIN && !shfmtOnPath()) return blocked(report, 'falta shfmt en el PATH: el paso de ci.yml que lo instala no llegó, y la diferencial de los lectores saldría «no medido»');
+  if (only && brakePart(report.scenario) && IS_WIN && !shfmtOnPath()) return blocked(report, 'falta shfmt en el PATH: el paso de ci.yml que lo instala no llegó, y la diferencial de los lectores saldría «no medido»');
   const skip = Object.keys(NOT_ON_WINDOWS);
   report.declared = skip.map((ruta) => ({ suite: ruta, why: NOT_ON_WINDOWS[ruta] }));
   const out = path.join(work, 'suites-out');
@@ -1256,7 +1308,7 @@ async function scenarioSuites(report, work, { i, n, only }, known = [], { run = 
   if (firstRun.measured.length) console.log([`::group::lo que midieron ${firstRun.measured.length} verde(s)`, ...firstRun.measured.flatMap((x) => [x.name, ...x.lines.map((l) => `  ${l}`)]), '::endgroup::'].join('\n'));
   // con este renglón se rehace leftover-tmp-baseline.json: va a la salida del trabajo por lo mismo
   if (o.leftover) console.log(o.leftover);
-  report.suites = { part: `${i}/${n}`, brakes: Boolean(only), wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
+  report.suites = { part: `${i}/${n}`, brakes: Boolean(brakePart(report.scenario)), wall_ms: o.wallMs || r.ms, slowest: (o.times || []).slice(0, 15) };
   if (r.timedOut) {
     // cortada: lo que alcanzó a terminar igual se dice, con el tiempo de cada suite (en la salida, para medir el reparto)
     const part = partialSuites(r.stdout);
@@ -1459,7 +1511,7 @@ async function main(argv) {
   // sin modo no se supone ninguno: «avisar» por descuido dejaría pasar lo que el dueño eligió frenar
   const mode = opt(argv, '--mode');
   if (!ALL_SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
-    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}|bench-<i>-of-${BENCH_PARTS}|suites-<i>-of-${SUITE_PARTS}> --work <carpeta> --mode <${MODES.join('|')}>`);
+    console.error(`uso: node scripts/ci/windows-pr.js --scenario <${SCENARIOS.join('|')}|bench-<i>-of-${BENCH_PARTS}|touched-suites-<i>-of-${TOUCHED_PARTS}|suites-<i>-of-${SUITE_PARTS}> --work <carpeta> --mode <${MODES.join('|')}>`);
     return 2;
   }
   const dir = path.resolve(work);
@@ -1481,6 +1533,7 @@ async function main(argv) {
     else if (scenario === 'brakes-by-shell') await scenarioBrakesByShell(report, dir);
     else if (benchPart(scenario)) await scenarioBench(report, dir, benchPart(scenario));
     else if (brakePart(scenario)) await scenarioSuites(report, dir, { ...brakePart(scenario), only: brakeSuites(brakePart(scenario)) }, list.known || []);
+    else if (touchedPart(scenario)) await scenarioTouched(report, dir, touchedPart(scenario), list.known || []);
     else if (suitePart(scenario)) await scenarioSuites(report, dir, suitePart(scenario), list.known || []);
     else {
       stepSqlite(report, dir);
@@ -1515,4 +1568,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };
+module.exports = { shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, TOUCHED_SCENARIOS, TOUCHED_MAX, touchedPart, touchedSuites, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, main };

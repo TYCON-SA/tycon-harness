@@ -409,6 +409,27 @@ test('T14 @fix-T-908 git-in-workdir: la medición corre en un Node y contesta to
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: un pedido que arregla una suite y no la prueba en Windows; una suite en las dos partes, o que no entra y no se dice
+test('TouchedSuites_OwnFirst_NamedToo_NoBrakes_SplitInTwo', () => {
+  assert.deepStrictEqual([...W.TOUCHED_SCENARIOS], ['touched-suites-1-of-2', 'touched-suites-2-of-2']);
+  for (const sc of W.TOUCHED_SCENARIOS) { assert.ok(!W.SCENARIOS.includes(sc) && W.ALL_SCENARIOS.includes(sc) && W.runsSuites(sc), sc); assert.deepStrictEqual(W.STEP_IDS[sc], ['portable-suites']); }
+  const both = (files, opts) => W.TOUCHED_SCENARIOS.map((sc) => W.touchedSuites(files, W.touchedPart(sc), opts));
+  const own = 'scripts/tests/windows-pr.test.js';
+  // la prueba tocada corre, y la que nombra el código tocado también
+  const byTest = both([own]).flatMap((p) => p.run);
+  assert.ok(byTest.includes('tests/windows-pr.test.js'), byTest.join(', '));
+  const byCode = both(['scripts/ci/windows-pr.js']).flatMap((p) => p.run);
+  assert.ok(byCode.includes('tests/windows-pr.test.js'), byCode.join(', '));
+  assert.strictEqual(new Set(byCode).size, byCode.length, 'una suite quedó en dos partes');
+  // las de los frenos van en su propio escenario
+  assert.ok(!both(['scripts/hooks/safety-guard-pre.sh']).flatMap((p) => p.run).some((r) => W.BRAKE_SUITES.test(path.posix.basename(r))));
+  // con el tope, la tocada entra primero y lo que no entra se nombra
+  const [a, b] = both([own, 'scripts/ci/windows-pr.js'], { max: 1 });
+  assert.deepStrictEqual([...a.run, ...b.run], ['tests/windows-pr.test.js']);
+  assert.ok(a.left.length > 0);
+  assert.deepStrictEqual(both(['guides/una.md']).flatMap((p) => p.run), []);
+});
+
 test('T15 @fix-T-1053 las partes de las suites: todas en el guion, del 1 al n, y nada más es una parte', () => {
   assert.strictEqual(W.SUITE_SCENARIOS.length, W.SUITE_PARTS);
   // en el pedido, sólo las de los frenos; las partes de la noche se aceptan pero no van en la matriz
@@ -448,6 +469,10 @@ test('NotOnWindows_InstallGuard_DeclaredWithReason_NotAKnownFailure @fix-T-1120 
   assert.ok(!known.some((k) => k.step === 'suite:install-guard.test.sh'));
   // el catálogo de producción sí se revisa en Windows: su suite corre
   assert.ok(!Object.prototype.hasOwnProperty.call(W.NOT_ON_WINDOWS, 'tests/lint-production-json.test.sh'));
+});
+
+test('NotOnWindows_GuidedLab_BothPartsDeclared_TheRealRehearsalRunsThere', () => {
+  for (const ruta of ['tests/windows-guided-lab.p1.test.js', 'tests/windows-guided-lab.p2.test.js']) assert.match(W.NOT_ON_WINDOWS[ruta] || '', /ensayo de verdad/, ruta);
 });
 
 test('NotOnWindows_BrakeSuites_LeftOutBeforeTheParts (10.6) una suite de los frenos que no corre en Windows no va en ninguna parte', () => {
