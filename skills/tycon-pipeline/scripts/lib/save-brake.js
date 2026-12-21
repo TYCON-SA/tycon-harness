@@ -1828,6 +1828,23 @@ function decidir({ command, cwd, sid, home, arnes }) {
   }
   const privado = frenoDelPrivado(cs);
   if (privado) return privado;
+  // con un camino corto firmado después de la corrida y del mismo trabajo, guardar se juzga por el carril (sus frenos:
+  // tope, lista, revisores, pase, riesgo), no por los pasos que la corrida ya no va a cerrar (story-gate-io.js
+  // `quienManda`, T-1785). Un registro del carril ilegible no lo reemplaza: manda la corrida
+  let deLaSesion = null;
+  try { deLaSesion = carrilAbierto(sid, home); } catch (_) { deLaSesion = null; }
+  const regla = require('./story-gate-io.js').quienManda(m, deLaSesion);
+  // el reemplazo vale para lo que guarda en un repo del carril: un comando que guarda en otro repo de la corrida (el de la
+  // historia, un hermano), o que no se lee entero, lo sigue juzgando la corrida
+  const todoEnElCarril = () => !dudas.length && cs.every((c) => {
+    if (c.opaco) return false;
+    try { const r = SO().raizDe(c.dir); return !!r && require('./story-gate-io.js').esRepoDelCarril(deLaSesion, r); } catch (_) { return false; }
+  });
+  if (regla.manda === 'carril' && todoEnElCarril()) {
+    process.stderr.write(`save-brake: ${regla.motivo}: guardar se juzga por el carril\n`);
+    try { require('./story-gate-io.js').appendLog(path.dirname(path.dirname(markerPath)), 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `${regla.motivo}: guardar se juzga por el carril` }); } catch (_) { /* no poder anotar no frena */ }
+    return decidirCarril({ command, cwd, sid, home, arnes });
+  }
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
   // lo que sale en un pull request es lo que ya está en la rama remota, leída en vivo, y también tiene que ser lo

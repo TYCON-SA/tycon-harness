@@ -200,6 +200,46 @@ function firmaDelAdhoc(stateDir, sessionId, adhoc) {
   return { ok: false, motivo: 'no está el renglón de su firma (adhoc-lane-signed de esta sesión, a esa hora) en el registro' };
 }
 
+/**
+ * Quién manda cuando la sesión tiene su corrida del pipeline abierta y un camino corto firmado (T-1785): la regla que
+ * leen el freno de guardar, los revisores y el pase del carril y las líneas de rastro del commit. Manda el camino corto
+ * si una persona lo firmó después de que empezó la corrida y es del mismo trabajo (uno de sus repos es el de la
+ * corrida): la persona eligió ese modo después, y la corrida ya no va a cerrar sus pasos. Si no, manda la corrida. El
+ * arreglo de un rojo de CI se abre sin la firma de una persona: no la reemplaza. Un carril sólo en el repo de la historia
+ * tampoco: soltaría el freno del repo del código, que su lista no nombra.
+ * `marker` es el de `readMarker`; `adhoc`, el carril ya firmado (`adhocFirmado`). → `{ manda: 'carril' | 'corrida' |
+ * null, motivo }`: null sin ninguno de los dos; `motivo` dice por qué, para el registro y para quien queda frenado.
+ */
+function quienManda(marker, adhoc) {
+  if (!marker) return { manda: adhoc ? 'carril' : null, motivo: adhoc ? 'sin ejecución abierta' : null };
+  if (!adhoc) return { manda: 'corrida', motivo: 'sin camino corto firmado' };
+  if (adhoc.ciRojo) return { manda: 'corrida', motivo: 'el camino corto es el arreglo de un rojo de CI, abierto sin la firma de una persona' };
+  if (!FIRMAS_DE_UNA_PERSONA.has(adhoc.via)) return { manda: 'corrida', motivo: `el camino corto no lo firmó una persona (vía: ${adhoc.via || 'sin anotar'})` };
+  const desde = adhoc.firmadaEn;
+  const tCarril = Date.parse(desde || '');
+  const tCorrida = Date.parse(marker.startedAt || '');
+  if (!Number.isFinite(tCarril) || !Number.isFinite(tCorrida)) return { manda: 'corrida', motivo: 'no sé si el camino corto se firmó después de la ejecución' };
+  if (tCarril <= tCorrida) return { manda: 'corrida', motivo: `el camino corto se firmó antes de la ejecución de ${marker.storyId}` };
+  let repos;
+  try { repos = require('./adhoc-base.js').reposDelCarril(adhoc); } catch (e) { return { manda: 'corrida', motivo: `no pude ubicar los repos del camino corto (${e.message})` }; }
+  const R = require('./path-resolver.js');
+  const nativo = (p) => (typeof p === 'string' && p ? R.nativePath(p) : null);
+  const repoDeLaCorrida = nativo(marker.repoPath);
+  const delTrabajo = !!repoDeLaCorrida && repos.some((r) => R.sameFile(r, repoDeLaCorrida));
+  if (!delTrabajo) return { manda: 'corrida', motivo: repos.length ? `el camino corto es de otro repo (${repos.join(', ')}), no del de la ejecución de ${marker.storyId}` : 'el camino corto todavía no dice de qué repo es' };
+  return { manda: 'carril', motivo: `camino corto firmado el ${desde}, después de la ejecución de ${marker.storyId} y en su mismo repo` };
+}
+// las vías de `marker.js adhoc set` en las que firma una persona; la delegación, el aviso de una pestaña sin permisos y
+// la apertura propia del rojo de CI no reemplazan a una ejecución
+const FIRMAS_DE_UNA_PERSONA = new Set(['terminal', 'ventana', 'click', 'mensaje']);
+
+/** ¿`repo` (la raíz de git) es uno de los repos del carril? Lo que guarda en otro lo sigue juzgando la ejecución. */
+function esRepoDelCarril(adhoc, repo) {
+  if (!adhoc || !repo) return false;
+  const R = require('./path-resolver.js');
+  try { return require('./adhoc-base.js').reposDelCarril(adhoc).some((r) => R.sameFile(r, repo)); } catch (_) { return false; }
+}
+
 /** Escritura atómica del ad-hoc (tmp + rename). Devuelve el objeto escrito. */
 function writeAdhoc(stateDir, sessionId, obj) {
   const file = adhocPath(stateDir, sessionId);
@@ -1327,7 +1367,7 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
 
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
-  waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
+  waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, quienManda, esRepoDelCarril, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
   repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, defaultInstalledRoots, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
 };

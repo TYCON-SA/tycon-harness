@@ -3016,6 +3016,12 @@
       "requiere": []
     },
     {
+      "__nota": "ficha T-1785: quién manda con la corrida abierta y un camino corto firmado — una regla común (story-gate-io.js quienManda) que leen el freno de guardar, los revisores y el pase del carril y las líneas de rastro del commit. Repos de juguete en la casa de prueba, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lane-after-run.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el camino rápido que toca una pantalla: maqueta aprobada y captura posterior al último cambio, o no guarda.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-screen.test.js",

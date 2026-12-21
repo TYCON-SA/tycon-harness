@@ -715,8 +715,9 @@ function lanzamientoDelPase({ stateDir, sessionId } = {}) {
     const casa = casaDelEstado(stateDir);
     const sid = sessionId || require('./session-id.js').sessionIdFileKey();
     const m = io.readMarker(casa, sid);
-    if (m) return { de: 'corrida', desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
     const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    // con la corrida abierta, el pase es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
+    if (m && io.quienManda(m, a).manda === 'corrida') return { de: 'corrida', desde: m.adversarial && m.adversarial.launchedAt ? Date.parse(m.adversarial.launchedAt) : NaN, huella: null };
     const p = a && a.paseLanzado;
     if (!p) return nada;
     const ab = require('./adhoc-base.js');

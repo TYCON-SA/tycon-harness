@@ -13,7 +13,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *
  * Todo sale del estado de la ejecución de la sesión (su marcador o su carril rápido firmado), nunca de lo que escriba el
  * agente: una línea de rastro falsa es peor que ninguna. Sin ejecución en ese repo, no hay líneas. Sin modelo conocido,
- * no hay líneas de modelo.
+ * no hay líneas de modelo. Con la corrida abierta y un carril firmado, manda la que dice la regla común (story-gate-io.js
+ * `quienManda`).
  *
  * La sesión sale de la consola (CLAUDE_CODE_SESSION_ID o CODEX_SESSION_ID). El repo, de git (`--show-toplevel`), y tiene
  * que ser el de la ejecución: un commit en otro repo no es de esa ejecución.
@@ -105,9 +106,12 @@ function expectedFor({ repo, sessionId, env = process.env, stateDir } = {}) {
   if (!sessionId || !repo) return { trailers: [], source: null };
   const io = IO();
   const dir = stateDir || io.DEFAULT_STATE_DIR;
-  const marker = io.readMarker(dir, sessionId);
+  let marker = io.readMarker(dir, sessionId);
   let adhoc = null;
-  if (!marker) adhoc = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
+  // con la corrida abierta, el commit es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
+  const firmado = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
+  // y sólo en un repo del carril: el commit en otro repo de la corrida sigue llevando las líneas de la corrida
+  if (io.quienManda(marker, firmado).manda === 'carril' && (!marker || io.esRepoDelCarril(firmado, repo))) { marker = null; adhoc = firmado; }
   // el marcador puede traer la carpeta como la escribe el bash de Git (`/c/a`): se pasa a la forma de esta máquina y se
   // compara con la regla común
   return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => samePath(real(nativePath(a)), real(nativePath(b))) });

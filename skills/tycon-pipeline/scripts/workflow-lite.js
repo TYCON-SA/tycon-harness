@@ -700,8 +700,9 @@ function huellaDelCaminoCorto({ anotar = false } = {}) {
     const sid = sessionIdFileKey();
     const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
     if (!a) return null;
-    // con una corrida abierta manda la corrida (como en `freeze-adversarial --adhoc`): su pase no se anota en el carril
-    if (anotar && io.readMarker(casa, sid)) anotar = false;
+    // con una corrida abierta que manda (story-gate-io.js `quienManda`, la regla de `freeze-adversarial --adhoc`), su pase
+    // no se anota en el carril
+    if (anotar && io.quienManda(io.readMarker(casa, sid), a).manda === 'corrida') anotar = false;
     const ab = require('./lib/adhoc-base.js');
     const h = ab.huellaDelCarril(a);
     if (!ab.huellaCompleta(h)) return null;
