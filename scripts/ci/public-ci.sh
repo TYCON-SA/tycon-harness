@@ -305,6 +305,9 @@ run_step() {
     # las portables en verde dicen cuántas corrieron, cuántas pruebas se saltearon y qué suites no midieron o no
     # ejecutaron ninguna, con el motivo: sin esto, una parte verde no dejaba saber si una suite corrió (T-1694)
     [ "${name}" != portable-suites ] || grep -E '^(⏭ |suites-portables: ([0-9]+ |salteadas en|sin ejecutar ninguna))' "${log}" | ci_neutral | sed 's/^/     /'
+    # y las verdes que dijeron lo que midieron (los renglones «     ℹ …» debajo de su ✅), con su nombre: una medida que se
+    # acerca a su tope se ve antes de dar rojo (T-1739). Las demás verdes no suben
+    [ "${name}" != portable-suites ] || awk '/^✅ /{ g = $0; next } /^     ℹ /{ if (g != "") { print g; g = "" } print; next } { g = "" }' "${log}" | ci_neutral | sed 's/^/     /'
     # los avisos del tamaño suben como avisos del pedido: el prefijo lo pone este guion, sobre el texto ya neutralizado
     [ "${name}" != control-size ] || grep -E '^⚠️ control-size: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
     [ "${name}" != bench-copied-deps ] || grep -E '^⚠️ bench-copied-deps: ' "${log}" | ci_neutral | sed 's/^/::warning::/'
