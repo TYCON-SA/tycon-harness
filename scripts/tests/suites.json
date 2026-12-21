@@ -7213,7 +7213,7 @@
     {
       "__nota": "Épica 11 (rojas de Windows, causas 1 y 4): una prueba compara rutas, no textos. tests/lib/path-forms.js lleva cada forma de una ruta de Windows (C:\\, C:/, C:\\\\ de un JSON, /c/ del bash de Git, otra caja) a una sola, y native-path.sh trae sus pares de bash (slash_text, has_path). Las ramas de Windows se miden desde cualquier máquina con la plataforma como argumento, y en bash con uname y cygpath de juguete. Lanza un bash por caso.",
       "raiz": "arnes",
-      "ruta": "tests/path-forms.test.js",
+      "ruta": "tests/test-path-forms.test.js",
       "requiere": []
     },
     {

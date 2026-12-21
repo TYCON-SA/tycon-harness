@@ -29,9 +29,7 @@
 const WIN = process.platform === 'win32';
 const isWin = (platform) => platform === 'win32';
 
-// Una ruta de Windows con su unidad: `C:` y después una o más `\` o `/`.
-const DRIVE_ABSOLUTE = /^([A-Za-z]):[\\/]+/;
-// La del bash de Git: `/c` sola o `/c/…`.
+// La unidad como la escribe el bash de Git: `/c` sola o `/c/…`.
 const BASH_DRIVE = /^\/([A-Za-z])(?=\/|$)/;
 
 /** La forma única de una ruta: en Windows `C:/…` con barras normales y sin la del final; en Mac y Linux, sin la del final. */

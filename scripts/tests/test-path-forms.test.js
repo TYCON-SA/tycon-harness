@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * path-forms.test.js — una prueba compara rutas, no textos: la misma carpeta escrita de otra forma (`C:\x`, `C:/x`,
+ * test-path-forms.test.js — una prueba compara rutas, no textos: la misma carpeta escrita de otra forma (`C:\x`, `C:/x`,
  * `C:\\x` en un JSON, `/c/x` del bash de Git, otra caja) es la misma (tests/lib/path-forms.js y los pares de bash de
  * tests/lib/native-path.sh).
  *
@@ -9,7 +9,7 @@
  * salida que traía `C:/Users/x` (o al revés), o una ruta de bash en la salida de node. Las funciones de Windows se prueban
  * desde cualquier máquina con la plataforma como argumento; en Mac y Linux tienen que dejar todo como está.
  *
- * Correr: node --test scripts/tests/path-forms.test.js
+ * Correr: node --test scripts/tests/test-path-forms.test.js
  */
 
 const { test } = require('node:test');
