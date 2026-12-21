@@ -50,6 +50,9 @@
  *     control que la entrada borra. Las dos primeras salen del árbol del repo medido, no de `--ref`.
  *   · Lo cubre una constancia que nombra la ruta con el contenido que entró o con el de la punta del pedido; la de un control
  *     borrado lo nombra como «borrado». Los borrados salen además en su propia lista, firmados o no.
+ *   · De cada lista de reglas (un `.json` que es control) dice qué renglón se sumó y en qué lista, firmado o no, con los
+ *     mismos nombres que la firma (`jsonDiff` de run-base-controls.sh). Un renglón que cambia adentro sale como sumado. Un
+ *     valor suelto que cambia y lo que se saca no salen. Con `--line` no se leen.
  *   · Un commit directo a main sale también, sin número: el parte no puede callar lo que entró sin pedido.
  *   · Los clicks son sólo los de esta máquina. La forma del cambio (qué lo hace firmable) no se mide acá.
  *   node scripts/metrics/owner-cost.js --controls --repo <dir> [--since AAAA-MM-DD --until AAAA-MM-DD] [--json | --line] [--out <archivo>]
@@ -534,8 +537,32 @@ function cubiertoPorConstancias(repo, ref) {
   return out;
 }
 
+/** Los renglones de un JSON: `listas` («lista: valor» de cada elemento) y `sueltos` (clave → valor). */
+function renglonesDe(texto) {
+  const canonico = (v) => {
+    if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`;
+    if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}`;
+    return JSON.stringify(v);
+  };
+  const out = { listas: new Set(), sueltos: new Map() };
+  const andar = (v, donde) => {
+    if (Array.isArray(v)) for (const x of v) out.listas.add(`${donde || '(raíz)'}: ${canonico(x)}`);
+    else if (v && typeof v === 'object' && Object.keys(v).length) for (const k of Object.keys(v)) andar(v[k], donde ? `${donde}.${k}` : k);
+    else out.sueltos.set(donde || '(raíz)', JSON.stringify(v));
+  };
+  andar(JSON.parse(texto), '');
+  return out;
+}
+
+/** Los renglones que `despues` suma sobre `antes`; null si alguno no se pudo leer como JSON. */
+function renglonesSumados(antes, despues) {
+  let a; let b;
+  try { a = renglonesDe(antes); b = renglonesDe(despues); } catch (_) { return null; }
+  return [...[...b.listas].filter((x) => !a.listas.has(x)), ...[...b.sueltos].filter(([k]) => !a.sueltos.has(k)).map(([k, v]) => `${k}: ${v}`)];
+}
+
 /** Las entradas a `ref` del período (pedidos y commits directos) con los controles que cambió cada una; null sin inventario. */
-function entradasConControles(repo, { ref, desde, hasta }) {
+function entradasConControles(repo, { ref, desde, hasta, renglones = false }) {
   const { archivosDeControles } = require(path.join(LIB, 'topics.js'));
   const { esSensible } = require(path.join(LIB, 'save-ok.js'));
   const lista = archivosDeControles(repo);
@@ -556,7 +583,7 @@ function entradasConControles(repo, { ref, desde, hasta }) {
     const titulo = (pr && cuerpo.trim().split('\n')[0]) || asunto;
     const cambios = crudos.split('\n').map((l) => /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) (\w)\t(.+)$/.exec(l)).filter(Boolean)
       // la constancia de un control que se borra lleva «borrado» en lugar del contenido (run-base-controls.sh)
-      .map((m) => ({ blob: m[2] === 'D' ? 'borrado' : m[1], borrado: m[2] === 'D', ruta: m[3] }));
+      .map((m) => ({ blob: m[2] === 'D' ? 'borrado' : m[1], borrado: m[2] === 'D', nuevo: m[2] === 'A', ruta: m[3] }));
     entradas.push({ repo: nombre, numero: pr ? pr.numero : null, commit: sha, entro: iso(cuando), titulo, cambios });
   }
   const antes = leerArchivos(repo, entradas.map((e) => `${e.commit}^1:${INVENTARIO}`));
@@ -576,6 +603,16 @@ function entradasConControles(repo, { ref, desde, hasta }) {
     e.borrados = controles.filter((c) => c.borrado).map((c) => c.ruta);
     e.solo_constancia = e.cambios.length > 0 && e.cambios.every((c) => esConstancia(c.ruta));
     delete e.cambios;
+    if (!renglones) continue;
+    const listas = controles.filter((c) => !c.borrado && c.ruta.endsWith('.json'));
+    const textos = leerArchivos(repo, listas.flatMap((c) => [`${e.commit}^1:${c.ruta}`, `${e.commit}:${c.ruta}`]));
+    e.sumas = listas.map((c) => {
+      const antesDe = c.nuevo ? '{}' : textos.get(`${e.commit}^1:${c.ruta}`);
+      const despues = textos.get(`${e.commit}:${c.ruta}`);
+      // sin el texto de antes, un archivo que no es nuevo saldría entero como sumado
+      const leido = typeof antesDe === 'string' && typeof despues === 'string';
+      return { ruta: c.ruta, renglones: leido ? renglonesSumados(antesDe, despues) : null };
+    }).filter((x) => x.renglones === null || x.renglones.length);
   }
   return entradas.sort((x, y) => (x.entro < y.entro ? -1 : x.entro > y.entro ? 1 : 0));
 }
@@ -598,7 +635,7 @@ function clicksPorTipo(aprob, desde, hasta) {
 const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** El parte de `desde` a `hasta`; con `semana` (`{ desde, hasta }`), también los clicks y las entradas de esa semana. */
-function parte({ repos, desde, hasta, semana = null, home = os.homedir(), ref = null } = {}) {
+function parte({ repos, desde, hasta, semana = null, renglones = true, home = os.homedir(), ref = null } = {}) {
   const aprob = leerAprobaciones(path.join(stateDir(home), 'owner-approvals'));
   const sinMedir = new Map();
   const leer = (p) => {
@@ -613,7 +650,7 @@ function parte({ repos, desde, hasta, semana = null, home = os.homedir(), ref = 
     }
     return out;
   };
-  const entradas = leer({ desde, hasta });
+  const entradas = leer({ desde, hasta, renglones });
   let sem = null;
   if (semana) {
     const cuantas = leer(semana).length;
@@ -669,6 +706,11 @@ function porTipo(c) {
   return detalle ? `${c.total} (${detalle})` : String(c.total);
 }
 
+const MAX_RENGLONES = 20;
+const quien = (e) => (e.numero ? `#${e.numero}` : `${e.commit.slice(0, 9)} (sin pedido)`);
+/** Un renglón de una lista, sin caracteres de control y con un largo que se puede leer. */
+const enUnRenglon = (x) => { const y = x.replace(/\p{C}/gu, ' '); return y.length > 300 ? `${y.slice(0, 300)}…` : y; };
+
 function textoDelParte(m) {
   const tocan = m.entradas.filter((e) => e.con_constancia.length || e.sin_constancia.length);
   const sin = tocan.filter((e) => e.sin_constancia.length);
@@ -683,7 +725,16 @@ function textoDelParte(m) {
   if (tocan.length) l.push('', '| Entrada | Repo | Qué trae | Con constancia | Sin constancia | Borrados |', '|---|---|---|---|---|---|');
   const corta = (rutas) => (rutas.length ? `${rutas.length}: ${rutas.slice(0, 3).map((x) => x.split('/').pop()).join(', ')}${rutas.length > 3 ? '…' : ''}` : '—');
   for (const e of [...sin, ...tocan.filter((x) => !sin.includes(x))]) {
-    l.push(`| ${e.numero ? `#${e.numero}` : `${e.commit.slice(0, 9)} (sin pedido)`} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
+    l.push(`| ${quien(e)} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
+  }
+  const conSumas = tocan.filter((e) => (e.sumas || []).length);
+  if (conSumas.length) l.push('', '## Qué renglón se sumó a qué lista');
+  for (const e of conSumas) for (const x of e.sumas) {
+    const firma = e.con_constancia.includes(x.ruta) ? 'con constancia' : 'sin constancia';
+    const todos = x.renglones || [];
+    l.push('', `${quien(e)} · ${e.repo} · ${x.ruta} (${firma}): ${x.renglones === null ? NO_MEDIDO : `${todos.length} suma(s)`}`, '');
+    for (const y of todos.slice(0, MAX_RENGLONES)) l.push(`    + ${enUnRenglon(y)}`);
+    if (todos.length > MAX_RENGLONES) l.push(`    … y ${todos.length - MAX_RENGLONES} más (--json los trae todos)`);
   }
   return `${l.join('\n')}\n`;
 }
@@ -749,7 +800,7 @@ function main(argv) {
     return 2;
   }
   if (a.help) { process.stdout.write(fs.readFileSync(__filename, 'utf8').split('*/')[0]); return 0; }
-  const m = a.controls ? parte({ repos: a.repos, desde: a.desde, hasta: a.hasta, semana: a.semana, home: a.home, ref: a.ref })
+  const m = a.controls ? parte({ repos: a.repos, desde: a.desde, hasta: a.hasta, semana: a.semana, renglones: !a.line, home: a.home, ref: a.ref })
     : medir({ repos: a.repos, desde: a.desde, hasta: a.hasta, home: a.home, ref: a.ref, ...(a.dueno ? { dueno: a.dueno } : {}) });
   const enTexto = a.controls ? (a.line ? lineaDelParte : textoDelParte) : texto;
   const salida = a.json ? `${JSON.stringify(m, null, 2)}\n` : enTexto(m);

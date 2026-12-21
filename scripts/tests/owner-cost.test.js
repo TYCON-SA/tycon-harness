@@ -297,6 +297,30 @@ test('OwnerCost_ElParteSeparaLosControlesConYSinConstancia', (t) => {
   assert.ok(!texto.includes('| #5 |'));
 });
 
+// 🔴 Falla con: un renglón sumado a una lista que no se nombra, uno que ya estaba o un valor que cambió dichos como sumados,
+//    o una lista que no se lee dicha como «0 suma(s)».
+test('OwnerCost_ElParteDiceQueRenglonSeSumoAQueLista', (t) => {
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  const lista = 'scripts/excepciones.json';
+  const inv = JSON.stringify({ controls: [{ id: 'a', script: 'scripts/freno-a.js', rules: [lista] }] });
+  r.pedido({ rama: 'wt/lista', mensaje: 'Merge pull request #2 from acme-org/wt/lista', inicio: '2026-11-08T08:00:00Z', entra: '2026-11-08T09:00:00Z',
+    archivos: { [INVENTARIO]: inv, [lista]: JSON.stringify({ tope: 3, libres: { rutas: ['a.js', { b: 1, a: 2 }] } }) } });
+  r.pedido({ rama: 'wt/suma', mensaje: 'Merge pull request #3 from acme-org/wt/suma', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T09:00:00Z',
+    archivos: { [lista]: JSON.stringify({ tope: 4, libres: { rutas: [{ a: 2, b: 1 }, 'a.js', 'nuevo.js'] }, extra: true }) } });
+  r.pedido({ rama: 'wt/rota', mensaje: 'Merge pull request #4 from acme-org/wt/rota', inicio: '2026-11-09T10:00:00Z', entra: '2026-11-09T11:00:00Z', archivos: { [lista]: '{ rota' } });
+  const p = { repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' };
+  const m = oc.parte(p);
+  assert.deepStrictEqual(m.entradas.map((e) => e.sumas), [
+    [{ ruta: lista, renglones: ['libres.rutas: "nuevo.js"', 'extra: true'] }],
+    [{ ruta: lista, renglones: null }],
+  ]);
+  const texto = oc.textoDelParte(m);
+  assert.match(texto, /#3 · acme-app · scripts\/excepciones\.json \(sin constancia\): 2 suma\(s\)\n\n {4}\+ libres\.rutas: "nuevo\.js"/);
+  assert.match(texto, /#4 · acme-app · scripts\/excepciones\.json \(sin constancia\): no medido/);
+  assert.strictEqual(oc.parte({ ...p, renglones: false }).entradas[0].sumas, undefined);
+});
+
 // 🔴 Falla con: un control borrado junto con su renglón del inventario que no aparece en el parte, porque la lista de hoy ya
 //    no lo nombra; o un commit directo a main callado.
 test('OwnerCost_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {
