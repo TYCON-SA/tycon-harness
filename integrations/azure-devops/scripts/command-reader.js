@@ -75,7 +75,7 @@ function verboDePr(seg) {
       j++;
       if (!pegado && j < libres.length && !/^-/.test(libres[j]) && !/^repos$/i.test(libres[j])) j++;
     }
-    // az pasa las palabras del comando a minúsculas: `az repos pr UPDATE` es `update`
+    // az pasa las palabras del comando a minúsculas: el verbo escrito en mayúsculas es el mismo verbo
     if (/^repos$/i.test(libres[j]) && /^pr$/i.test(libres[j + 1] || '') && libres[j + 2]) return libres[j + 2].toLowerCase();
   }
   return null;

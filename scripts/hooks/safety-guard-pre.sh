@@ -1111,8 +1111,8 @@ Saltear este freno lo decide la persona, no el agente: se repite el comando con 
         "TYCON_STORY_REVIEW=0 saca la revisión de la historia antes del plan (también si la trae un --env-file)." \
         "Corré la validación sin la variable: la revisión corre sola. Saltearla lo decide la persona, con su firma escape:TYCON_STORY_REVIEW." ;;
     TYCON_PRIVATE_PR_PUBLISH) block "ESC-C1" \
-        "TYCON_PRIVATE_PR_PUBLISH=1 publica un pedido del repo que entra sólo con el sí del dueño: apenas pasan sus controles, entra a main." \
-        "Dejá el pedido en borrador y pasale el número a la coordinadora: lo publica con el click del dueño, que no se delega." ;;
+        "TYCON_PRIVATE_PR_PUBLISH=1 publica un pull request de un repo que entra sólo con el sí de una persona: apenas pasan sus controles, entra a main." \
+        "Dejá el pull request en borrador y pasale el número a la coordinadora: lo publica con el click de la persona, que no se delega." ;;
     TYCON_NEW_NAMES) block "ESC-C1" \
         "TYCON_NEW_NAMES=0 apaga, al commitear, el freno de nombres reales (clientes, personas, servidores) en lo que se publica." \
         "Reemplazá el nombre por uno inventado, o pedí su excepción en la lista. ¿Sólo la nombrabas en un texto (un heredoc, un -m)? Este freno mira el comando entero: escribí ese texto en un archivo." ;;

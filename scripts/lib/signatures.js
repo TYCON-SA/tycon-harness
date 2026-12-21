@@ -165,7 +165,7 @@ const LEVELS = Object.freeze([
   ['emergency', 3, AMBOS, 'la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo'],
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
-  ['escape:TYCON_PRIVATE_PR_PUBLISH', 3, AMBOS, 'publicar un pedido del repo que entra sólo con el sí del dueño (sacarlo de borrador, prenderle el auto-completar, completarlo o votarlo a favor): un comando, con el click del dueño, nunca por delegación ni con la suspensión'],
+  ['escape:TYCON_PRIVATE_PR_PUBLISH', 3, AMBOS, 'publicar un pull request del repo que entra sólo con el sí del dueño (sacarlo de borrador, prenderle el auto-completar, completarlo o votarlo a favor): un comando, con el click del dueño, nunca por delegación ni con la suspensión'],
   ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
   ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
   ['owner-key', 3, AMBOS, 'la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación'],
@@ -235,7 +235,7 @@ const POR_VARIABLE = [
   ['DOD_BYPASS', '1', 'saltear los controles del commit (queda anotado)'],
   ['TYCON_NO_DEEP_REVIEW', '1', 'pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip)'],
   ['TYCON_STATUS_GATE', 'off', 'cambiar a mano el estado de una story'],
-  ['TYCON_PRIVATE_PR_PUBLISH', '1', 'publicar un pedido del repo que entra sólo con el sí del dueño'],
+  ['TYCON_PRIVATE_PR_PUBLISH', '1', 'publicar un pull request del repo que entra sólo con el sí del dueño'],
   ['TYCON_MUTATION_CHECK', 'off', 'saltear el chequeo de mutantes de las pruebas'],
   ['TYCON_STORY_REVIEW', '0', 'saltear la revisión de la historia antes del plan'],
 ];
