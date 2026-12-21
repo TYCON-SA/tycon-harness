@@ -173,7 +173,9 @@ function deshacer(hechos) {
  */
 function compartenCopia(IO, uno, otro) {
   const deUno = IO.copiasDelCarril(uno);
-  return IO.copiasDelCarril(otro).find((x) => deUno.some((y) => y.clave === x.clave) || IO.carrilContiene(uno, x.real, deUno)) || null;
+  // la copia que ya no está (un árbol de trabajo borrado dentro de otro repo) se compara por su carpeta: subiendo por
+  // `.git` llegaría al repo que la contenía, y el carril de ese repo parecería de la misma copia (@story-10.34 B4)
+  return IO.copiasDelCarril(otro).find((x) => deUno.some((y) => y.clave === x.clave) || (!x.perdida && IO.carrilContiene(uno, x.real, deUno))) || null;
 }
 
 /**
@@ -472,5 +474,5 @@ function quienLoLleva({ sid, sesion, carril }) {
 
 module.exports = {
   tomarTrabajo, terminarTomaCortada, tomarPorLaCadena, anotarNegativa, candidatosPorLaClave, quienLoLleva, tomadoPor, negativaDeVida, sesionQueAbrio,
-  candadoDe, CANDADO_VENCE_MS,
+  candadoDe, CANDADO_VENCE_MS, compartenCopia,
 };

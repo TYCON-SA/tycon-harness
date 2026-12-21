@@ -1039,6 +1039,27 @@ test('CopiaAnidadaBorrada_ConElRepoQueLaConteniaConCarril_GanaLaBorrada (@story-
   } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con: al tomar por la cadena, el carril de un árbol de trabajo borrado dentro de R parecía de la misma copia que
+// el de R (la carpeta borrada subía por `.git` hasta R): la sesión retomada se quedaba con el de R y el otro quedaba
+// huérfano en la anterior, sin aviso (Fable, vuelta 3)
+test('CopiaAnidadaBorrada_NoComparteCopiaConElRepoQueLaContenia (@story-10.34)', () => {
+  const J = reposDeJuguete('tycon-b4-anidada4-', 'R');
+  const R = J.repos.R;
+  const w = path.join(R, '.claude', 'worktrees', 'x');
+  const { compartenCopia } = require('../lib/adhoc-take.js');
+  try {
+    fs.mkdirSync(path.join(w, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(w, '.git'), 'gitdir: ../../../.git/worktrees/x\n');
+    const enR = carrilDeJuguete(R, [path.join(R, 'src', 'foo.js')], 'carril en R');
+    const enX = carrilDeJuguete(w, [path.join(w, 'src', 'x.js')], 'carril en x');
+    fs.rmSync(w, { recursive: true, force: true });
+    assert.equal(compartenCopia(io, enR, enX), null, 'el de x borrado no comparte copia con el de R');
+    assert.equal(compartenCopia(io, enX, enR), null, 'ni al revés');
+    assert.ok(compartenCopia(io, enX, carrilDeJuguete(w, [path.join(w, 'src', 'y.js')], 'otro en x')), 'dos de la misma copia borrada sí la comparten');
+    assert.ok(compartenCopia(io, enR, carrilDeJuguete(R, [path.join(R, 'src', 'bar.js')], 'otro en R')), 'dos de R sí la comparten');
+  } finally { fs.rmSync(J.base, { recursive: true, force: true }); }
+});
+
 // 🔴 Falla con: una ruta de ninguna copia renovaba la hora de cada carril con su propio reloj: «el más reciente» que
 // muestran la oficina y el tablero dependía de si las escrituras cruzaban un milisegundo (pase de la B4)
 test('RutaDeNingunCarril_RenuevaTodosConLaMismaHora (@story-10.34)', () => {
