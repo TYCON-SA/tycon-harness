@@ -168,6 +168,16 @@ _hn="$(harness_dir)/scripts/lib/harness-node.sh"
 { [ -f "$_hn" ] && . "$_hn" 2>/dev/null; } || harness_node_bin() { echo node; }
 HNODE="$(harness_node_bin)"
 if [ -z "$WHY" ] && ! command -v "$HNODE" >/dev/null 2>&1; then WHY="falta node en el PATH con que corre git"; fi
+# Los guiones del arnés leen los objetos de verdad de git: sin reemplazos (`git replace`) ni injertos, que muestran otro
+# commit que el que sale (T-1889). El archivo de injertos no puede existir: va adentro de este guion, que es un archivo
+# y no una carpeta, en cualquier sistema (`/dev/null/…`, en el bash de Git para Windows, se traduce a otra cosa). Los
+# ganchos propios de la persona y del repo no lo reciben.
+harness_node_real_objects() (
+  unset GIT_REPLACE_REF_BASE
+  GIT_NO_REPLACE_OBJECTS=1; GIT_GRAFT_FILE="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")/no-grafts"
+  export GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE
+  exec "$HNODE" "$@"
+)
 # ── 2c. El aviso de la firma y de main (scripts/hooks/pre-push-signature-notice.js), con el empuje ya decidido ──────
 # Toda salida del gancho pasa por acá: si el empuje sale, avisa lo que la revisión del pedido va a pedir (la firma de un
 # cambio de control y main al día), venga de donde venga la decisión. Avisa y nunca frena: la salida del gancho es la
@@ -176,16 +186,17 @@ salir() {
   local rc="$1" notice
   notice="$(harness_dir)/scripts/hooks/pre-push-signature-notice.js"
   if [ "$rc" -eq 0 ] && [ "$INPUT_OK" -eq 1 ] && [ -f "$notice" ] && command -v "$HNODE" >/dev/null 2>&1; then
-    feed | "$HNODE" "$notice" "$REMOTE_NAME" "$REMOTE_URL" || true
+    # tolera: el aviso nunca frena; la salida del gancho es la ya decidida
+    feed | harness_node_real_objects "$notice" "$REMOTE_NAME" "$REMOTE_URL" || true
   fi
   exit "$rc"
 }
 if [ -z "$WHY" ]; then
   if [ "$INPUT_OK" -eq 1 ]; then
-    feed | "$HNODE" "$GUARD" pre-push "$REMOTE_NAME" "$REMOTE_URL"
+    feed | harness_node_real_objects "$GUARD" pre-push "$REMOTE_NAME" "$REMOTE_URL"
   else
     # se le DICE (con cerrarle la entrada no alcanza: Node la reabre sobre nada y lee vacío, que es «nada que empujar»)
-    "$HNODE" "$GUARD" pre-push "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
+    harness_node_real_objects "$GUARD" pre-push "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
   fi
   _rc=$?
   [ "$_rc" -eq 0 ] || exit "$_rc"
@@ -197,7 +208,7 @@ if [ -z "$WHY" ]; then
   # cualquier otro distinto de 0 es un error del propio guion (a medio escribir, un node que muere): se dice y sale.
   QUEUE="$(dirname "$GUARD")/pre-push-ci-queue.js"
   if [ "$INPUT_OK" -eq 1 ] && [ -f "$QUEUE" ]; then
-    feed | "$HNODE" "$QUEUE" "$REMOTE_NAME" "$REMOTE_URL"
+    feed | harness_node_real_objects "$QUEUE" "$REMOTE_NAME" "$REMOTE_URL"
     _q=$?
     [ "$_q" -ne 75 ] || exit 1
     [ "$_q" -eq 0 ] || echo "⚠ el freno de empujes no pudo correr (salió $_q): el empuje sale igual." >&2
@@ -208,9 +219,9 @@ if [ -z "$WHY" ]; then
   RULES="$(dirname "$GUARD")/pre-push-repo-rules.js"
   if [ -f "$RULES" ]; then
     if [ "$INPUT_OK" -eq 1 ]; then
-      feed | "$HNODE" "$RULES" "$REMOTE_NAME" "$REMOTE_URL"
+      feed | harness_node_real_objects "$RULES" "$REMOTE_NAME" "$REMOTE_URL"
     else
-      "$HNODE" "$RULES" "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
+      harness_node_real_objects "$RULES" "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
     fi
     salir "$?"
   fi
