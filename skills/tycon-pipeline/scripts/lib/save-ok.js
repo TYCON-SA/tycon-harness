@@ -223,7 +223,8 @@ function estadoDelSprintDe(historiaRel, existe) {
 function esEstadoDelSprintDe(historiaRel, rel) {
   if (path.posix.basename(rel) !== 'sprint-status.yaml') return false;
   const dir = path.posix.dirname(rel);
-  return dir === '.' || `${path.posix.dirname(historiaRel)}/`.startsWith(`${dir}/`);
+  // rutas del repo, con `/`: se comparan como en Linux, la forma en que git las escribe
+  return dir === '.' || R.isInside(path.posix.dirname(historiaRel), dir, 'linux');
 }
 // los archivos de la maqueta de una historia, al lado de su guía del tester: la maqueta, su aprobación, el informe de su
 // revisión, sus capturas por ancho y las diferencias declaradas

@@ -138,8 +138,9 @@ function primerArgumento(original, tapado, abre) {
     while (j < tapado.length && tapado[j] !== q) j++;
     const valor = original.slice(i + 1, j);
     if (q === '`' && valor.includes('${')) return { literal: false, valor: null };
-    // un texto que sigue (`'**' + ENDPOINT`, `'http://x' + '/api/y'`) arma otro patrón: no es éste
-    if (!/^\s*[,)]/.test(tapado.slice(j + 1))) return { literal: false, valor: null };
+    // un texto que sigue (`'**' + ENDPOINT`, `'http://x' + '/api/y'`) arma otro patrón: no es éste. Un tipo de
+    // TypeScript (`'**/*.png' as any`, `as string`) no cambia el texto: sigue siendo éste
+    if (!/^(?:\s+as\s+[A-Za-z_$][\w$]*)?\s*[,)]/.test(tapado.slice(j + 1))) return { literal: false, valor: null };
     return { literal: true, valor };
   }
   if (q === '/') {
@@ -265,7 +266,11 @@ function contestaUnaPagina(original, tapado, a, c) {
  */
 function soloSirvePaginas(original, tapado, abre, fin) {
   const cuerpo = tapado.slice(abre, fin + 1);
-  if (/\.\s*abort\s*\(/.test(cuerpo) || /\.\s*continue\s*\(/.test(cuerpo)) return false;
+  if (/\.\s*(?:abort|continue)\b/.test(cuerpo)) return false;
+  // una llamada escrita de otra forma (`r['abort']()`, `r.abort?.()`, `r.fulfill?.({ json })`) no se puede leer: cuenta.
+  // Se mira desde la primera coma: el patrón no es del manejador
+  const manejador = cuerpo.slice(Math.max(0, cuerpo.indexOf(',')));
+  if (/\?\.|[\w$)\]]\s*\[/.test(manejador)) return false;
   const re = /\.\s*fulfill\s*\(/g;
   let m;
   let alguno = false;
