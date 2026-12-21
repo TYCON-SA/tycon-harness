@@ -246,6 +246,16 @@ const { mencionaZona, noSe } = parte(() => { const m = require('./lib/bash-gate-
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Los carriles vigentes de la sesión, después de que la sesión del evento tome por la cadena los de su trabajo
+ * (@story-10.34): `[{ numero, archivo, carril }]`. Sin archivo todavía, el guard pregunta por «alguno de los carriles de
+ * la sesión» (B4): con uno, es el de siempre.
+ */
+function carrilesDeLaSesion(io, stateDir, sid) {
+  io.readAdhoc(stateDir, sid, { tomar: true });
+  return io.carrilesQueLleva(stateDir, sid).carriles;
+}
+
 // «FAILED OPEN» es sólo la falla que deja pasar el comando sin mirarlo, y «FRENÓ POR FALLA» la que lo frena sin mirarlo: las
 // de arriba de todo. Las demás se atrapan donde pasan, y el freno sigue con lo que sabe
 function logHookError(e, rotulo = 'falla atrapada') {
@@ -856,9 +866,9 @@ function handleCarrilEHistoria(event, opts = {}) {
     if (sinCarrilFirmado === null) {
       try {
         const sid = resolveSessionId(event?.session_id);
-        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
-        const a = io.readAdhoc(stateDir, sid, { tomar: true });
-        sinCarrilFirmado = !(a && a.reason && io.adhocFirmado(stateDir, sid, a));
+        // la sesión del evento: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34). Con dos
+        // caminos cortos, basta que uno esté firmado (B4)
+        sinCarrilFirmado = !carrilesDeLaSesion(io, stateDir, sid).some((c) => c.carril.reason && io.adhocFirmado(stateDir, c.numero, c.carril));
       } catch (e) { logHookError(e); sinCarrilFirmado = true; }
     }
     return sinCarrilFirmado;
@@ -1018,10 +1028,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     let delegado = false;
     let conLista = false;
     // sin carril, todo destino va al portón: en el repo del arnés frena una ruta de riesgo alto, sea código o no (T-1205)
+    // con dos caminos cortos en la sesión y sin archivo todavía, alcanza con que uno sea delegado o tenga lista (B4): el
+    // portón elige después, por archivo, contra cuál se juzga cada destino
     try {
-      const a = io.readAdhoc(stateDir, sessionId, { tomar: true });
-      delegado = !!(a && (a.via === 'delegacion' || Array.isArray(a.allowedFiles)));
-      conLista = !!(a && Array.isArray(a.allowedFiles));
+      const carriles = carrilesDeLaSesion(io, stateDir, sessionId).map((c) => c.carril);
+      delegado = carriles.some((a) => a.via === 'delegacion' || Array.isArray(a.allowedFiles));
+      conLista = carriles.some((a) => Array.isArray(a.allowedFiles));
     } catch (e) { logHookError(e); }
     // un destino armado que no se lee puede ser cualquier archivo: se le pregunta al portón como si fuera código de la
     // carpeta donde corre, y frena lo que no tiene carril y la ejecución a la que le falta una pieza (no dependen del
