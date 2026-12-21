@@ -1341,7 +1341,6 @@ function registroJuntoConSusFirmas(event, command) {
     if (commits.some(commitConRutas)) {
       process.stderr.write(`⚠️  aprobación ${aprobaciones.join(', ')}: este commit lleva rutas y deja afuera otra constancia de la misma firma. `
         + `Sumalas a las rutas del commit: ${[...faltan].sort().join(' ')}. Si entran en pedidos distintos, el portón frena la segunda para siempre (T-1933).\n`);
-      sumados = []; sinResolver = [];
       return;
     }
     // 4) sumarlas al índice de la persona y, si hay copia de los `add` encadenados, también a la copia
