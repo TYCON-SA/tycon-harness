@@ -3165,7 +3165,9 @@ ${trabajandoJs}
       var ops = [['', T('pantalla.interruptoresDeFabricaEncendido')], ['on', T('pantalla.interruptoresEncendidoParaTodas')], ['off', T('pantalla.interruptoresApagadoParaTodas')]];
       if (v !== undefined && v !== 'on' && v !== 'off') ops.push([String(v), String(v)]);
       box.appendChild(selector(T('pantalla.interruptor.' + m[0]), v === undefined ? '' : v, ops, function (x) { hoja(d, 'switches', m[0], x); }, 'switches.' + m[0], pr));
-      box.appendChild(el('p', { class: 'muted', text: T('pantalla.interruptorAyuda.' + m[0]) + ' ' + T('pantalla.interruptoresLaMaquinaGana', { variable: m[1] }) }));
+      // uno sin variable (la sombra del riesgo) lo cambia cada máquina en su archivo de configuración
+      var gana = m[1] ? T('pantalla.interruptoresLaMaquinaGana', { variable: m[1] }) : T('pantalla.interruptoresLaMaquinaSinVariable', { clave: 'switches.' + m[0] });
+      box.appendChild(el('p', { class: 'muted', text: T('pantalla.interruptorAyuda.' + m[0]) + ' ' + gana }));
     });
     return box;
   }
