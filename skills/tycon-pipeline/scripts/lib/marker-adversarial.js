@@ -353,6 +353,13 @@ function cmdMarkAdversarialSkipped(argsGate) {
     }
   }
   if (!args.includes('--repo')) args.push('--repo', marker.repoPath || process.cwd());
+  // Sin --files, los archivos que el portón midió en esta corrida (`adversarialGate.files`, que anota deep-review-gate):
+  // el salteo y el portón salen del mismo cálculo (T-1910). Sin ellos, el portón mide lo que declara la historia entera,
+  // como cuando se lo consulta sin --files.
+  // Valen sólo sobre el mismo árbol que midió el portón: con un archivo cambiado o un commit después, ya no.
+  const ag = marker.adversarialGate && typeof marker.adversarialGate === 'object' ? marker.adversarialGate : null;
+  const medidos = ag && Array.isArray(ag.files) ? ag.files.map(String).filter(Boolean) : [];
+  if (!args.includes('--files') && medidos.length && ag.tree && ag.tree === huellaDelArbol(marker.repoPath || process.cwd())) args.push('--files', ...medidos);
   const story = resolveStoryPath(marker.storyPath, marker);
   if (!args.includes('--story') && story) args.push('--story', story);
   // spawnSync y no execFileSync: con exit 0 execFileSync no devuelve el stderr.
@@ -442,6 +449,27 @@ function cmdMarkAdversarialSkipped(argsGate) {
 // Visto una vez, vale para la corrida; `TYCON_5B_EARLY=1` explícito lo vuelve a prender. Las dos cosas quedan
 // anotadas con su origen. Con el pase ya atendido no se reemplaza el veredicto: la consulta es de otro momento.
 // Sale con el `adversarialGate` vigente en stdout (el portón imprime el temprano que vale para la corrida).
+/**
+ * La huella del árbol de trabajo de `repo`: el commit, lo cambiado contra él y los archivos nuevos con su contenido
+ * (T-1910). `null` si no se puede leer (sin repo, sin commits): con `null` los archivos anotados no se usan.
+ */
+function huellaDelArbol(repo) {
+  try {
+    const run = (a) => require('child_process').execFileSync('git', ['-C', repo, ...a],
+      { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const h = require('crypto').createHash('sha256');
+    h.update(run(['rev-parse', 'HEAD']));
+    h.update(run(['diff', 'HEAD', '--binary']));
+    for (const f of run(['ls-files', '--others', '--exclude-standard', '-z']).toString('utf8').split('\0').filter(Boolean)) {
+      h.update(`${f}\0`);
+      try { h.update(fs.readFileSync(path.join(repo, f))); } catch (_e) { h.update('\0?'); }
+    }
+    return h.digest('hex');
+  } catch (_e) {
+    return null;
+  }
+}
+
 function cmdMarkAdversarialGate(raw) {
   const marker = readMarker();
   if (!marker) process.exit(0);   // sin corrida no se anota ni se avisa: el portón se consulta también a mano
@@ -466,6 +494,8 @@ function cmdMarkAdversarialGate(raw) {
   const gate = {
     ...(prev || {}),
     ...(traeVeredicto ? { run: d.run, files: Array.isArray(d.files) ? d.files.map(String) : [],
+      // el árbol que midió: con él, el salteo sin --files sabe si los archivos anotados siguen siendo los del cambio
+      tree: huellaDelArbol(marker.repoPath || process.cwd()),
       // «preguntar» o «esperar» al dueño: `next` lo pide en vez de leer el run:false como salteo
       decision: d.decision === 'ask' || d.decision === 'wait' ? d.decision : null } : {}),
     early_launch: early,
