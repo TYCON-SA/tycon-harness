@@ -868,7 +868,9 @@ fi
 # cualquier valor que no sea 0 ni vacío, así que se frena cualquier asignación salvo a 0 o a nada. El nombre se compara
 # exacto (`TYCON_TEST_GATE_PART` no es ella). Su cartel no trae la receta y su constancia anota la sesión y el escape.
 # `TYCON_STATUS_GATE` (apaga el freno que no deja pasar una historia a review o done a mano) sigue la misma regla de
-# valores. `TYCON_NO_DEEP_REVIEW` no se mira: es un pedido de saltear el pase, y el portón sólo saltea con la firma
+# valores, y también `TYCON_PRIVATE_PR_PUBLISH` (publica un pedido del repo que entra sólo con el sí del dueño: el freno
+# de pedidos lo deja pasar con el prefijo, y la firma es ese sí, del dueño y nunca por delegación; T-1842).
+# `TYCON_NO_DEEP_REVIEW` no se mira: es un pedido de saltear el pase, y el portón sólo saltea con la firma
 # `adversarial-skip`.
 ESC_VARIABLE=""; ESC_VALOR=""; ESC_CARTEL=""
 # el comando sin comillas ni barras invertidas, una sola vez (ESC-C1 y ESC-C2 lo usan). Con `tr`: en el bash de la Mac
@@ -885,6 +887,23 @@ elif command -v tr >/dev/null 2>&1; then
   _esc_cmd="$(printf '%s' "$_esc_fuente" | tr -d "\"'\\\\\`")" || _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
 else
   _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
+fi
+# una comilla invertida también abre un comando: en `echo ok`NOMBRE=1 az …`` la asignación corre, y sin la comilla
+# queda pegada a «ok». ESC-C1 mira además el comando con la comilla invertida cambiada por un espacio, unido con «;»
+# (`_esc_c1`; las demás reglas leen `_esc_cmd`, como siempre). Con `tr`, como arriba (el reemplazo de bash crece
+# con el cuadrado del largo en la Mac)
+_esc_c1="$_esc_cmd"
+if [[ "$_esc_fuente" == *\`* ]]; then
+  _esc_sep=""
+  # en un tubo sólo cuenta el último `tr`: se mira el resultado, no el código. Vacío (falló uno de los dos, o no hay
+  # `tr`), se arma con el reemplazo de bash: más lento, pero la copia nunca queda vacía en silencio
+  if command -v tr >/dev/null 2>&1; then
+    _esc_sep="$(printf '%s' "$_esc_fuente" | tr '`' ' ' | tr -d "\"'\\\\")" || _esc_sep=""
+  fi
+  if [[ ! "$_esc_sep" =~ [^[:space:]] ]]; then
+    _esc_sep="${_esc_fuente//\`/ }"; _esc_sep="${_esc_sep//[\"\'\\\\]/}"
+  fi
+  _esc_c1="$_esc_cmd ; $_esc_sep"
 fi
 
 # ESC-C3, `harness.js sign`: la firma en la terminal mira que haya una terminal y que alguien conteste «s», y un agente
@@ -970,14 +989,14 @@ fi
 # mira, porque escrita no hace nada.
 # `TYCON_MUTATION_CHECK` (saltea los mutantes) y `TYCON_STORY_REVIEW` (saltea la revisión de la historia) las apaga un
 # solo valor (`off` sin distinguir mayúsculas, y `0`): frena ése y uno que no se lee; el que no apaga pasa.
-for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_MUTATION_CHECK TYCON_STORY_REVIEW; do
+for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_MUTATION_CHECK TYCON_STORY_REVIEW TYCON_PRIVATE_PR_PUBLISH; do
   # el filtro barato primero: sin el nombre de la variable (sin distinguir mayúsculas, por PowerShell) no hay nada que
   # mirar, y las expresiones de abajo no corren sobre un comando largo que no la nombra
   shopt -s nocasematch
-  if [[ "$_esc_cmd" != *"$_esc"* ]]; then shopt -u nocasematch; continue; fi
+  if [[ "$_esc_c1" != *"$_esc"* ]]; then shopt -u nocasematch; continue; fi
   shopt -u nocasematch
   _esc_hit=0
-  if [[ "$_esc" == "TYCON_TEST_GATE" || "$_esc" == "DOD_BYPASS" || "$_esc" == "TYCON_STATUS_GATE" ]]; then
+  if [[ "$_esc" == "TYCON_TEST_GATE" || "$_esc" == "DOD_BYPASS" || "$_esc" == "TYCON_STATUS_GATE" || "$_esc" == "TYCON_PRIVATE_PR_PUBLISH" ]]; then
     # éstas activan el escape con cualquier valor que no sea 0 ni vacío: se sacan las asignaciones a 0 o a nada (con
     # espacios alrededor del `=`, por PowerShell) y cualquier otra que quede frena, también un valor que no se ve (`$X`).
     # Todo en minúsculas: PowerShell no distingue mayúsculas en el nombre
@@ -985,6 +1004,7 @@ for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_M
     case "$_esc" in
       TYCON_TEST_GATE) _esc_min="tycon_test_gate" ;;
       TYCON_STATUS_GATE) _esc_min="tycon_status_gate" ;;
+      TYCON_PRIVATE_PR_PUBLISH) _esc_min="tycon_private_pr_publish" ;;
       *) _esc_min="dod_bypass" ;;
     esac
     # en bash el valor va pegado al `=` (`X= cmd` es vacío); en PowerShell puede llevar espacios, y vacío es `= ;`
@@ -992,7 +1012,7 @@ for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_M
     tool_is_ps && _esc_cero="${_esc_min}[[:space:]]*=[[:space:]]*0?[[:space:]]*([;)&|]|\$)"
     # si no se pudo pasar a minúsculas o sacar los ceros, no se puede mirar: se lee del lado que frena. Dos pasos con su
     # propio control: en un tubo sólo cuenta la salida del último, y un `tr` que falla dejaría la entrada vacía
-    _esc_low="$(printf '%s' "$_esc_cmd" | tr '[:upper:]' '[:lower:]')" || _esc_low=""
+    _esc_low="$(printf '%s' "$_esc_c1" | tr '[:upper:]' '[:lower:]')" || _esc_low=""
     if [[ -z "$_esc_low" ]]; then
       _esc_sin0=""; _esc_hit=1
     else
@@ -1015,7 +1035,7 @@ for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_M
       TYCON_MUTATION_CHECK) _esc_min="tycon_mutation_check"; _esc_si="0"; _esc_no="off" ;;
       *) _esc_min="tycon_story_review"; _esc_si="1"; _esc_no="0" ;;
     esac
-    _esc_low="$(printf '%s' "$_esc_cmd" | tr '[:upper:]' '[:lower:]')" || _esc_low=""
+    _esc_low="$(printf '%s' "$_esc_c1" | tr '[:upper:]' '[:lower:]')" || _esc_low=""
     if [[ -z "$_esc_low" ]]; then
       _esc_sin0=""; _esc_hit=1
     else
@@ -1036,15 +1056,15 @@ for _esc in TYCON_NEW_NAMES TYCON_TEST_GATE DOD_BYPASS TYCON_STATUS_GATE TYCON_M
     if [[ "$_esc_sin0" =~ $_esc_asig || "$_esc_sin0" =~ $_esc_decl || "$_esc_sin0" =~ $_esc_ps2 ]]; then _esc_hit=1; fi
   else
   # las asignaciones `=1` literales no apagan nada: se sacan antes de buscar las demás
-  _esc_sin1="$_esc_cmd"
+  _esc_sin1="$_esc_c1"
   for _esc_fin in ' ' ';' ')' '&' '|' $'\n' $'\t'; do _esc_sin1="${_esc_sin1//${_esc}=1${_esc_fin}/ ${_esc_fin}}"; done
   [[ "$_esc_sin1" == *"${_esc}=1" ]] && _esc_sin1="${_esc_sin1%${_esc}=1}"
   _esc_asig="(^|[^A-Za-z0-9_])${_esc}\+?="
   _esc_decl="(^|[^A-Za-z0-9_-])(export|declare|typeset|local|readonly|read|printf)[[:space:]][^;&|]*${_esc}([^A-Za-z0-9_]|\$)"
   _esc_ps="(^|[^a-z0-9_])\\\$env:${_esc}[[:space:]]*\+?="
-  if [[ "$_esc_sin1" =~ $_esc_asig || "$_esc_cmd" =~ $_esc_decl ]]; then _esc_hit=1; fi
+  if [[ "$_esc_sin1" =~ $_esc_asig || "$_esc_c1" =~ $_esc_decl ]]; then _esc_hit=1; fi
   if [[ "$_esc_hit" == "0" ]] && tool_is_ps; then
-    _esc_save="$CMD"; CMD="$_esc_cmd"
+    _esc_save="$CMD"; CMD="$_esc_c1"
     if ps_match "$_esc_ps"; then _esc_hit=1; fi
     CMD="$_esc_save"
   fi
@@ -1090,6 +1110,9 @@ Saltear este freno lo decide la persona, no el agente: se repite el comando con 
     TYCON_STORY_REVIEW) block "ESC-C1" \
         "TYCON_STORY_REVIEW=0 saca la revisión de la historia antes del plan (también si la trae un --env-file)." \
         "Corré la validación sin la variable: la revisión corre sola. Saltearla lo decide la persona, con su firma escape:TYCON_STORY_REVIEW." ;;
+    TYCON_PRIVATE_PR_PUBLISH) block "ESC-C1" \
+        "TYCON_PRIVATE_PR_PUBLISH=1 publica un pedido del repo que entra sólo con el sí del dueño: apenas pasan sus controles, entra a main." \
+        "Dejá el pedido en borrador y pasale el número a la coordinadora: lo publica con el click del dueño, que no se delega." ;;
     TYCON_NEW_NAMES) block "ESC-C1" \
         "TYCON_NEW_NAMES=0 apaga, al commitear, el freno de nombres reales (clientes, personas, servidores) en lo que se publica." \
         "Reemplazá el nombre por uno inventado, o pedí su excepción en la lista. ¿Sólo la nombrabas en un texto (un heredoc, un -m)? Este freno mira el comando entero: escribí ese texto en un archivo." ;;
@@ -1385,7 +1408,7 @@ fi
 # terminal. Casos: scripts/tests/owner-window.test.js (la decisión) y scripts/tests/safety-escape.test.js (el freno).
 ow_regla() { # $1 = la firma → la regla con que frena o deja constancia
   case "$1" in
-    escape:TYCON_SAFETY_OFF|escape:TYCON_PROD_LINT|escape:TYCON_NEW_NAMES|escape:TYCON_TEST_GATE|escape:DOD_BYPASS|escape:TYCON_STATUS_GATE|escape:TYCON_MUTATION_CHECK|escape:TYCON_STORY_REVIEW) echo "ESC-C1" ;;
+    escape:TYCON_SAFETY_OFF|escape:TYCON_PROD_LINT|escape:TYCON_NEW_NAMES|escape:TYCON_TEST_GATE|escape:DOD_BYPASS|escape:TYCON_STATUS_GATE|escape:TYCON_MUTATION_CHECK|escape:TYCON_STORY_REVIEW|escape:TYCON_PRIVATE_PR_PUBLISH) echo "ESC-C1" ;;
     escape:cerrar-como-deuda|escape:rojo-esperado-de-la-matriz) echo "ESC-C4" ;;
     plan-approval) echo "ESC-C6" ;;
     control-change|refresh-after-main) echo "ESC-C7" ;;
@@ -2977,7 +3000,7 @@ fi
 #
 # Además de las formas generales, las que apagan con cualquier valor que no sea 0 (`en_configuracion: cualquiera` en la
 # lista única scripts/lib/env-switches.json; scripts/tests/env-switches.test.js ata esta lista a ésa).
-_RC_CUALQUIERA="DOD_BYPASS|STOP_AUTONOMY|TYCON_ENGRAM_MANIFEST_OK|TYCON_EVAL_SANDBOX|TYCON_FULL_SUITE|TYCON_NO_DEEP_REVIEW|TYCON_PR_BY_HAND|TYCON_RUNTIME_MATRIX_LEGACY|TYCON_RUNTIME_MATRIX_NO_MUTATION_CHECK|TYCON_SAFETY_OFF|TYCON_SESSION_GUARD_OK|TYCON_STASH_GUARD_OK|TYCON_STATUS_GATE|TYCON_TEST_GATE"
+_RC_CUALQUIERA="DOD_BYPASS|STOP_AUTONOMY|TYCON_ENGRAM_MANIFEST_OK|TYCON_EVAL_SANDBOX|TYCON_FULL_SUITE|TYCON_NO_DEEP_REVIEW|TYCON_PRIVATE_PR_PUBLISH|TYCON_PR_BY_HAND|TYCON_RUNTIME_MATRIX_LEGACY|TYCON_RUNTIME_MATRIX_NO_MUTATION_CHECK|TYCON_SAFETY_OFF|TYCON_SESSION_GUARD_OK|TYCON_STASH_GUARD_OK|TYCON_STATUS_GATE|TYCON_TEST_GATE"
 # Los lectores comparan `off` y `on` sin mayúsculas, y el chequeo de vida se apaga también con `ci`. `warn` no apaga: baja
 # el control a aviso (TYCON_INTERNAL_HISTORY), y fijo en el rc queda bajado en todas las sesiones igual que uno apagado.
 _RC_APAGADO="TYCON_[A-Z_]+=(\"?'?)(0|[oO][fF][fF]|[wW][aA][rR][nN])|TYCON_(NO|SAFETY_OFF)[A-Z_]*=(\"?'?)(1|[oO][nN])|TYCON_NO_LIVENESS_PRECOMMIT=(\"?'?)([cC][iI])|(^|[^A-Za-z0-9_])(${_RC_CUALQUIERA})=[\"']?[^0\"'[:space:]]"

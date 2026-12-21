@@ -113,6 +113,7 @@ const LEVELS_EN = Object.freeze({
   emergency: 'the emergency exit: let one command that a brake stops go through, with a reason and for that command only',
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies: one command, never delegated",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team: one command, never delegated',
+  'escape:TYCON_PRIVATE_PR_PUBLISH': "publish a pull request of the repo that enters only with the owner's yes (take it out of draft, turn on auto-complete, complete it or vote for it): one command, the owner's click, never delegated",
   'escape:origin-change': 'change where origin points, to the URL the box shows: one command, never delegated',
   'escape:global-git-config': "change git's global configuration (the person's email, name, keys or aliases), the change the box shows: one command, never delegated",
   'owner-key': "the owner's key: suspend the harness controls on this machine at once, up to 7 days and in the repos it names (not production, deletion or force): the owner's click on a decision, never delegated",
@@ -164,6 +165,7 @@ const LEVELS = Object.freeze([
   ['emergency', 3, AMBOS, 'la salida de emergencia: dejar pasar un comando que un freno para, con motivo y para ese comando solo'],
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
+  ['escape:TYCON_PRIVATE_PR_PUBLISH', 3, AMBOS, 'publicar un pedido del repo que entra sólo con el sí del dueño (sacarlo de borrador, prenderle el auto-completar, completarlo o votarlo a favor): un comando, con el click del dueño, nunca por delegación ni con la suspensión'],
   ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
   ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
   ['owner-key', 3, AMBOS, 'la llave del dueño: suspender al instante los controles del arnés en esta máquina, hasta 7 días y en los repos que nombra (no producción, borrado ni forzado): el click del dueño en una decisión, nunca por delegación'],
@@ -233,6 +235,7 @@ const POR_VARIABLE = [
   ['DOD_BYPASS', '1', 'saltear los controles del commit (queda anotado)'],
   ['TYCON_NO_DEEP_REVIEW', '1', 'pedir que se saltee el pase adversarial (esta firma no lo saltea: eso lo firma adversarial-skip)'],
   ['TYCON_STATUS_GATE', 'off', 'cambiar a mano el estado de una story'],
+  ['TYCON_PRIVATE_PR_PUBLISH', '1', 'publicar un pedido del repo que entra sólo con el sí del dueño'],
   ['TYCON_MUTATION_CHECK', 'off', 'saltear el chequeo de mutantes de las pruebas'],
   ['TYCON_STORY_REVIEW', '0', 'saltear la revisión de la historia antes del plan'],
 ];
@@ -286,6 +289,7 @@ const SI_SALE_MAL = Object.freeze({
   'escape:advisors_exempt': 'la historia se cierra sin que ningún revisor la mire, y un error puede pasar sin que nadie lo vea',
   'escape:merge-bypass': 'el cambio entra a main sin la cola ni la CI, o una política de la rama queda floja, y lo que la CI frenaba llega a main',
   'escape:external-pr': 'el código de alguien de afuera entra a main, y lo que hace corre en cada máquina que se actualiza',
+  'escape:TYCON_PRIVATE_PR_PUBLISH': 'el pedido entra a main apenas pasan sus controles, aunque el dueño no lo haya leído',
   'escape:origin-change': 'el repo baja y empuja contra otra dirección, y los controles que comparan con main le creen a esa',
   'escape:global-git-config': 'los commits de todos los repos de la máquina salen con otro correo, otro nombre u otra llave, y uno que llega a un repo público no se borra',
   'plan-approval': 'se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión',
@@ -369,6 +373,7 @@ const APPROVES_EN = {
   'escape:cambiar-el-estado': "change a story's status by hand",
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team',
+  'escape:TYCON_PRIVATE_PR_PUBLISH': "publish a pull request of the repo that enters only with the owner's yes",
   'escape:origin-change': 'change where origin points',
   'escape:global-git-config': "change git's global configuration",
 };
@@ -474,7 +479,7 @@ const SIGNATURES = Object.freeze([
 const ESCAPES = SIGNATURES.filter((s) => s.id.startsWith('escape:')).map((s) => s.id);
 // lo que nunca se delega (delegated-signing.js NUNCA_DELEGABLES) no entra al grupo que se delega junto; editar la prueba
 // de un control tampoco: se delega sólo nombrándola
-const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'origin-change', 'global-git-config', 'red-control-test-edit']);
+const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'TYCON_PRIVATE_PR_PUBLISH', 'origin-change', 'global-git-config', 'red-control-test-edit']);
 const ESCAPES_DEL_GRUPO = ESCAPES.filter((id) => ![...POR_GUION, ...POR_SU_PASO].includes(id.slice('escape:'.length)) && !FUERA_DEL_GRUPO.includes(id.slice('escape:'.length)));
 
 const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases',

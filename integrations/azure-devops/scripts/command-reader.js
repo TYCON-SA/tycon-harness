@@ -73,9 +73,10 @@ function verboDePr(seg) {
     while (j < libres.length && /^-/.test(libres[j])) {
       const pegado = libres[j].includes('=');
       j++;
-      if (!pegado && j < libres.length && !/^-/.test(libres[j]) && libres[j] !== 'repos') j++;
+      if (!pegado && j < libres.length && !/^-/.test(libres[j]) && !/^repos$/i.test(libres[j])) j++;
     }
-    if (libres[j] === 'repos' && libres[j + 1] === 'pr' && libres[j + 2]) return libres[j + 2];
+    // az pasa las palabras del comando a minúsculas: `az repos pr UPDATE` es `update`
+    if (/^repos$/i.test(libres[j]) && /^pr$/i.test(libres[j + 1] || '') && libres[j + 2]) return libres[j + 2].toLowerCase();
   }
   return null;
 }
@@ -90,7 +91,7 @@ function pasaCodigoAUnInterprete(seg) {
   const nombre = /(^|\/|\\)(ba|z|k|da)?sh(\.exe)?$|(^|\/|\\)python3?(\.exe)?$|^eval$|^source$/i;
   for (let i = 0; i < seg.length; i++) {
     if (!seg[i].esBandera || !nombre.test(seg[i].texto)) continue;
-    if (seg.slice(i + 1).some((f) => !f.esBandera && /\baz(?:\.cmd|\.exe)?\s+(?:-\S+(?:\s+[^\s-]\S*)?\s+)*repos\s+pr\s+(?:create|update)\b/i.test(f.texto))) return true;
+    if (seg.slice(i + 1).some((f) => !f.esBandera && /\baz(?:\.cmd|\.exe)?\s+(?:-\S+(?:\s+[^\s-]\S*)?\s+)*repos\s+pr\s+(?:create|update|set-vote)\b/i.test(f.texto))) return true;
   }
   return false;
 }
@@ -104,7 +105,9 @@ function pedidoIlegible(seg) {
   const libres = seg.filter(esPalabra).map((f) => f.texto);
   // una palabra que se arma al correr: una variable o una sustitución de comandos
   const alCorrer = (t) => /^\$[{(A-Za-z_]|`/.test(String(t || ''));
-  const pedido = (desde) => libres[desde] === 'repos' && libres[desde + 1] === 'pr' && /^(create|update)$/.test(libres[desde + 2] || '');
+  const pedido = (desde) => /^repos$/i.test(libres[desde] || '') && /^pr$/i.test(libres[desde + 1] || '') && /^(create|update|set-vote)$/i.test(libres[desde + 2] || '');
+  // el verbo con una parte que se arma al correr (`set-$X`)
+  const armado = (t) => /[$`]/.test(String(t || ''));
   for (let i = 0; i < libres.length; i++) {
     if (alCorrer(libres[i]) && pedido(i + 1)) return `el programa se arma al correr (${libres[i]}): no sé qué corre`;
     // `python -m azure.cli` y el lanzador de Windows (`py -3 -m azure.cli`), también con la ruta entera
@@ -114,8 +117,8 @@ function pedidoIlegible(seg) {
       if (libres[j] === '-m' && /^azure\.cli$/i.test(libres[j + 1] || '') && pedido(j + 2)) return 'az corre por python -m azure.cli: no lo leo';
     }
     // el grupo o el verbo del pedido se arma al correr: una variable o una sustitución en su lugar
-    if (/(^|[\\/])az(\.cmd|\.exe)?$/i.test(libres[i]) && libres[i + 1] === 'repos'
-      && (alCorrer(libres[i + 2]) || (libres[i + 2] === 'pr' && alCorrer(libres[i + 3])))) {
+    if (/(^|[\\/])az(\.cmd|\.exe)?$/i.test(libres[i]) && /^repos$/i.test(libres[i + 1] || '')
+      && (alCorrer(libres[i + 2]) || (/^pr$/i.test(libres[i + 2] || '') && armado(libres[i + 3])))) {
       return `el pedido se arma al correr (${alCorrer(libres[i + 2]) ? libres[i + 2] : libres[i + 3]}): no sé qué hace`;
     }
   }
@@ -128,12 +131,12 @@ function pedidoIlegible(seg) {
   // verbo armado con `$(echo create)`)
   if (seg.sigueSustitucion && az >= 0) {
     const tras = libres.slice(az + 1).filter((t) => !/^-/.test(t));
-    if (tras[0] === 'repos' && (tras.length === 1 || (tras[1] === 'pr' && (tras.length === 2 || /^(create|update)$/.test(tras[2]))))) {
+    if (/^repos$/i.test(tras[0] || '') && (tras.length === 1 || (/^pr$/i.test(tras[1] || '') && (tras.length === 2 || /^(create|update|set-vote)$/i.test(tras[2]))))) {
       return 'lo que devuelve una sustitución sin comillas se suma al pedido al correr: no puedo leer sus banderas';
     }
   }
   const verbo = verboDePr(seg);
-  if (verbo !== 'create' && verbo !== 'update') return null;
+  if (verbo !== 'create' && verbo !== 'update' && verbo !== 'set-vote') return null;
   // detrás de xargs, lo que llega por la entrada se agrega a los argumentos al correr
   if (libres.slice(0, az).some((t) => /(^|\/)xargs$/.test(t))) return 'xargs le agrega argumentos al correr: no puedo leer sus banderas';
   const partida = seg.find((f) => f.esBandera && (/\$\(|`/.test(f.texto) || f.texto === '{}'));
@@ -147,7 +150,8 @@ function pedidoIlegible(seg) {
  * con `az -o json repos pr create`, que az acepta. Es un superconjunto barato — quien decide de
  * verdad es `verboDePr` sobre las fichas. Mira sin comillas ni barras: `az re"pos" 'pr' cr\eate` es el mismo comando.
  */
-const pareceAzPr = (cmd) => /\brepos\s+(?:pr|\$\S+|`[^`]*`)\s+(?:create\b|update\b|\$|`)/i
+// `set-vote` too: voting for a pull request of the repo that only enters with the owner's yes is that yes (T-1865)
+const pareceAzPr = (cmd) => /\brepos\s+(?:pr|\$\S+|`[^`]*`)\s+(?:create\b|update\b|set-vote\b|[\w-]*[$`])/i
   .test(String(cmd || '').replace(/\\\r?\n/g, ' ').replace(/["'\\]/g, ''));
 
 const ROMPE_SQUASH = 'los commits desaparecen de main y las notas de versión colapsan a una línea';
