@@ -17,6 +17,7 @@
  *      al freno: la refirma con el cuadro en la CI va a una persona; con la CI en aviso, a la coordinadora
  *   T16a el freno y owner-next dan la respuesta del lugar único (who-signs.js `quienFirma`), diga lo que diga el perfil
  *   T16b el freno contesta lo mismo que antes de preguntarle al lugar único, caso por caso (delegation-before.json)
+ *   y la envoltura de modes.js que recuerda las preguntas a git: sólo las de las carpetas de juguete, el resto tal cual
  *
  * Mutaciones que las ponen en rojo: volver a preguntarle sólo al perfil (`delegaSinVentana`) en `viaQueAnda` (T1, T3, T4);
  * no pasarle la plataforma (T5); sacar la pregunta al freno de `delegable` (T6); decidir la delegación en la ventana (T16a);
@@ -195,4 +196,25 @@ test('T16b DelegacionDelFreno_MismaRespuestaAntesYDespues @story-10.35 @ac-16 @a
     if (ahora !== antes) distintos.push(`${caso.id}\n  antes: ${antes}\n  ahora: ${ahora}`);
   }
   assert.deepStrictEqual(distintos, [], `cambió la respuesta de ${distintos.length} casos:\n${distintos.slice(0, 12).join('\n')}`);
+});
+
+test('RecordarLoDeGit_RecuerdaSoloElGitDeJuguete_ElRestoPasaTalCual (la envoltura de modes.js)', () => {
+  const { execFileSync } = require('child_process');
+  // lo que no es el git de juguete pasa con sus argumentos y sus opciones
+  assert.strictEqual(execFileSync(process.execPath, ['-e', 'process.stdout.write("tal cual")'], { encoding: 'utf8' }), 'tal cual');
+  // el git de una carpeta de juguete se pregunta una vez: borrada la carpeta, contesta lo recordado
+  const juguete = tmp('who-signs-envoltura-');
+  execFileSync('git', ['init', '-q', juguete], { stdio: 'ignore' });
+  const pregunta = ['-C', juguete, 'rev-parse', '--is-inside-work-tree'];
+  assert.strictEqual(execFileSync('git', pregunta, { encoding: 'utf8' }).trim(), 'true');
+  fs.rmSync(path.join(juguete, '.git'), { recursive: true, force: true });
+  assert.strictEqual(execFileSync('git', pregunta, { encoding: 'utf8' }).trim(), 'true');
+  // fuera de las carpetas de juguete no recuerda nada: borrado el repo, la misma pregunta vuelve a correr y git dice que no
+  const otra = tmp('envoltura-real-');
+  execFileSync('git', ['init', '-q', otra], { stdio: 'ignore' });
+  const deVerdad = ['-C', otra, 'rev-parse', '--is-inside-work-tree'];
+  const sinTecho = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(otra) } };
+  assert.strictEqual(execFileSync('git', deVerdad, sinTecho).trim(), 'true');
+  fs.rmSync(path.join(otra, '.git'), { recursive: true, force: true });
+  assert.throws(() => execFileSync('git', deVerdad, sinTecho));
 });

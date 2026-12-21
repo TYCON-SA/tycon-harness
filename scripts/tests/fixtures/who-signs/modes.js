@@ -206,12 +206,14 @@ function recordarLoDeGit() {
   const cp = require('child_process');
   const correr = cp.execFileSync;
   const sabidas = new Map();
-  cp.execFileSync = (programa, args, opciones, ...resto) => {
+  // lo que no es el git de las carpetas de juguete sigue a la función original tal cual, con sus mismos argumentos; el git
+  // de juguete corre con el programa escrito y sin consola: la envoltura no arma ningún comando
+  cp.execFileSync = function envoltura(programa, args, opciones) {
     const delJuguete = programa === 'git' && Array.isArray(args) && args[0] === '-C' && String(args[1]).includes('who-signs-');
-    if (!delJuguete) return correr(programa, args, opciones, ...resto);
+    if (!delJuguete) return Reflect.apply(correr, this, arguments);
     const clave = JSON.stringify([args, (opciones && opciones.encoding) || null]);
     if (!sabidas.has(clave)) {
-      try { sabidas.set(clave, { r: correr(programa, args, { ...opciones, timeout: 60000 }) }); } catch (e) {
+      try { sabidas.set(clave, { r: correr('git', args, { ...opciones, shell: false, timeout: 60000 }) }); } catch (e) {
         // lo que git contesta que no, también se recuerda; si no llegó a contestar, no
         if (typeof e.status !== 'number') throw e;
         sabidas.set(clave, { e });
