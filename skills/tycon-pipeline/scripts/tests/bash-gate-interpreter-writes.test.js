@@ -98,6 +98,12 @@ test('T-1894 Interprete_EscrituraQueNoSeLee_SinCaminoCorto_FrenaComoRiesgoAlto �
     `osascript -e 'do shell script "echo x >> ${CONTROL}"'`,
     `ruby -pi -e 'gsub(/a/,"b")' ${CONTROL}`,
     `perl -e 'my $d="scripts/hooks"; open(my $f, ">", "$d/prod-access-guard.js"); print $f "x"'`,
+    // detrás de un lanzador, con el `-i` detrás del código y con la ruta grave como argumento del programa
+    `uv run python - <<'EOF'\nimport os\nos.system('echo x >> ${CONTROL}')\nEOF`,
+    `poetry run python -c "import os; os.system('echo x >> ${CONTROL}')"`,
+    `npx tsx -e "require('child_process').execSync('echo x >> ${CONTROL}')"`,
+    `ruby -pe 'gsub(/a/,"b")' -i ${CONTROL}`,
+    `python3 - ${CONTROL} <<'PY'\nimport sys\nopen(sys.argv[1], 'w').write('x')\nPY`,
     // por fuera del repo, nombrando el control con su ruta entera
     heredoc('python3', `import os\nos.system('true')\nopen(os.environ.get('X', '${path.join(clon, CONTROL)}'), 'w')`),
   ];
@@ -112,6 +118,13 @@ test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-
   const tcg = tcgDeMentira();
   const clon = clonDelArnes();
   const pasan = [
+    // la ruta como argumento del programa, a la vista y común (la forma que recomienda el cartel del freno)
+    `python3 - docs/nota.md <<'PY'\nimport sys\nopen(sys.argv[1], 'w').write('x')\nPY`,
+    `python3 -c "import sys; open(sys.argv[1], 'w').write('x')" docs/nota.md`,
+    // el texto de otro programa no es el código de un intérprete que corre un archivo
+    `cat > nota.md <<'EOF'\nya no usa child_process\nEOF\nnode scripts/tools/coordination.js`,
+    // opciones con valor que no son `-i`, y lanzadores con código que no escribe
+    "perl -Mstrict -e 'print 1'", "ruby -rfileutils -e 'puts 1'", 'uv run python -c "print(1)"',
     // lo que sólo lee un control grave
     heredoc('python3', `print(open('${CONTROL}').read())`),
     `node -e "console.log(require('fs').readFileSync('${CONTROL}','utf8'))"`,
@@ -119,13 +132,11 @@ test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-
     // las rutas de la ficha no son de riesgo alto: escribirlas sin camino corto pasa, como un Edit (diagnóstico de T-1894)
     heredoc('python3', "p='scripts/tools/background-stall.js'\ns=open(p).read()\ns=s.replace('a','b')\nopen(p,'w').write(s)"),
     heredoc('python3', "for p in ['scripts/tools/coordination.js', 'scripts/tests/coordination-notice.test.js']:\n    s=open(p).read()\n    open(p,'w').write(s)"),
-    // una escritura que no se lee, corrida fuera del repo y sin nombrar nada del arnés
-    heredoc('python3', "import sys\nopen(sys.argv[1], 'w').write('x')"),
   ];
-  for (const cmd of pasan) {
-    const cwd = /sys\.argv/.test(cmd) ? fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-')) : clon;
-    assert.deepStrictEqual(consola(tcg, cwd, cmd), { pasa: true }, cmd);
-  }
+  for (const cmd of pasan) assert.deepStrictEqual(consola(tcg, clon, cmd), { pasa: true }, cmd);
+  // una escritura que no se lee, corrida fuera del repo y sin nombrar nada del arnés
+  const afuera = fs.mkdtempSync(path.join(os.tmpdir(), 'afuera-'));
+  assert.deepStrictEqual(consola(tcg, afuera, heredoc('python3', "import sys\nopen(sys.argv[1], 'w').write('x')")), { pasa: true });
 });
 
 test('T-1894 Interprete_ConCaminoCortoYLaRutaEnLaLista_Pasa — @ficha-T-1894', () => {

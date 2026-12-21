@@ -43,12 +43,52 @@ const NOMBRA_UN_INTERPRETE = /\b(?:python[\d.]*|pypy\d*|node|nodejs|bun|deno|per
 // lo que se cita en el programa sin blancos: una ruta posible (`'scripts/hooks/x.js'`, `"/abs/.githooks"`)
 const CITADO = /(['"`])((?:\\.|(?!\1)[^\\\n\s]){1,4096})\1/g;
 
+// los que corren un intérprete con sus palabras (`uv run python -`, `npx tsx -e …`, `poetry run python -c …`)
+const LANZADOR = /^(?:uv|uvx|poetry|pipenv|pipx|pdm|rye|hatch|conda|mamba|micromamba|npx|bunx|pnpx|pnpm|yarn|mise|asdf|rtx)$/;
+// las opciones de un intérprete que llevan su valor en la palabra siguiente
+const OPCION_CON_VALOR = new Set(['-W', '-X', '-r', '-I', '--require', '--import', '--loader', '--experimental-loader', '--env-file']);
+
+/** El intérprete del comando, directo o detrás de un lanzador: `{ nombre, i }` con `i` su lugar en las palabras, o null. */
+function interpreteDe(k) {
+  const w = k.palabras || [];
+  const base = k.programa ? path.basename(String(k.programa)) : '';
+  if (INTERPRETE.test(base)) return { nombre: base, i: 0 };
+  if (!LANZADOR.test(base)) return null;
+  for (let i = 1; i < Math.min(w.length, 12); i++) if (typeof w[i] === 'string' && INTERPRETE.test(path.basename(w[i]))) return { nombre: path.basename(w[i]), i };
+  return null;
+}
+
 /**
- * El código que corre cada intérprete del comando, de la lectura del lector común: `{ interprete, codigo, carpeta,
+ * Los argumentos que recibe el programa (`sys.argv[1:]`, `process.argv` desde el 2), detrás de su código o del `-` que lo
+ * lee de la entrada; node con `-` lo deja en `process.argv[1]`. Hasta la primera palabra que el lector no sabe: desde ahí,
+ * no se sabe y cuenta como ruta sin leer.
+ */
+function argumentosDelPrograma(w, desde, nombre, conGuion) {
+  const resto = w.slice(desde + 1);
+  const corte = resto.indexOf(null);
+  const sabidos = corte < 0 ? resto : resto.slice(0, corte);
+  return conGuion && /^(?:node|nodejs|bun|deno|tsx|ts-node)$/.test(nombre) ? ['-', ...sabidos] : sabidos;
+}
+
+/** ¿El intérprete lee su programa de la entrada? Sin archivo ni módulo: ninguna palabra suelta, o `-` o `/dev/stdin`. */
+function leeDeLaEntrada(w, i) {
+  for (let n = i + 1; n < w.length; n++) {
+    const a = w[n];
+    if (a === null) return false;
+    if (a === '-m') return false;
+    if (OPCION_CON_VALOR.has(a)) { n++; continue; }
+    if (/^-./.test(a)) continue;
+    return a === '-' || a === '/dev/stdin';
+  }
+  return true;
+}
+
+/**
+ * El código que corre cada intérprete del comando, de la lectura del lector común: `{ interprete, codigo, argv, carpeta,
  * correShell }`. Su código es una palabra suya o el heredoc que recibe, si el lector los separó como texto (lo que no
- * corre como comando). El intérprete que no trae ninguno lo lee de la entrada (`python3 <<< '…'`, `cat <<EOF | python3`):
- * cuenta como suyo todo texto que no es de otro, de más y no de menos. Lo escrito y corrido después por un intérprete
- * (`cat > p.py <<EOF …; python3 p.py`) también es código.
+ * corre como comando). El que lee su programa de la entrada y no trae ninguno (`python3 <<< '…'`, `cat <<EOF | python3`)
+ * se queda con todo texto que no es de otro, de más y no de menos; el que corre un archivo, no. Lo escrito y corrido
+ * después por un intérprete (`cat > p.py <<EOF …; python3 p.py`) también es código.
  */
 function codigosDeLaLectura(lectura) {
   const textos = new Set(lectura.textos || []);
@@ -56,21 +96,32 @@ function codigosDeLaLectura(lectura) {
   const llamaAUnShell = (nombre) => dudas.includes(`el código de ${nombre} puede correr comandos de shell`);
   const out = [];
   const usados = new Set();
-  const sinCodigo = [];
+  const deLaEntrada = [];
   for (const k of lectura.comandos || []) {
-    const nombre = k.programa ? path.basename(String(k.programa)) : '';
-    if (!INTERPRETE.test(nombre)) continue;
-    const suyos = [...(k.palabras || []).slice(1), k.heredoc].filter((t) => typeof t === 'string' && textos.has(t));
-    if (!suyos.length) { sinCodigo.push({ k, nombre }); continue; }
-    for (const codigo of suyos) { usados.add(codigo); out.push({ interprete: nombre, codigo, carpeta: k.carpeta || null, correShell: llamaAUnShell(nombre), comando: k }); }
+    const it = interpreteDe(k);
+    if (!it) continue;
+    const w = k.palabras || [];
+    const base = { interprete: it.nombre, carpeta: k.carpeta || null, correShell: llamaAUnShell(it.nombre) };
+    let propio = false;
+    for (let n = it.i + 1; n < w.length; n++) {
+      if (typeof w[n] !== 'string' || !textos.has(w[n])) continue;
+      propio = true;
+      usados.add(w[n]);
+      out.push({ ...base, codigo: w[n], argv: argumentosDelPrograma(w, n, it.nombre, false) });
+    }
+    if (typeof k.heredoc === 'string' && textos.has(k.heredoc)) {
+      propio = true;
+      usados.add(k.heredoc);
+      const guion = w.findIndex((a, n) => n > it.i && (a === '-' || a === '/dev/stdin'));
+      out.push({ ...base, codigo: k.heredoc, argv: guion < 0 ? [] : argumentosDelPrograma(w, guion, it.nombre, true) });
+    }
+    if (!propio && leeDeLaEntrada(w, it.i)) deLaEntrada.push(base);
   }
-  for (const { k, nombre } of sinCodigo) {
-    for (const codigo of textos) if (!usados.has(codigo)) out.push({ interprete: nombre, codigo, carpeta: k.carpeta || null, correShell: llamaAUnShell(nombre), comando: k });
-  }
+  for (const base of deLaEntrada) for (const codigo of textos) if (!usados.has(codigo)) out.push({ ...base, codigo, argv: [] });
   for (const x of lectura.escritoYCorrido || []) {
     if (!x.corrido || x.corrido.porShell || !x.escritura || typeof x.escritura.texto !== 'string') continue;
     const nombre = x.corrido.interprete || 'un intérprete';
-    out.push({ interprete: nombre, codigo: x.escritura.texto, carpeta: null, correShell: llamaAUnShell(nombre) });
+    out.push({ interprete: nombre, codigo: x.escritura.texto, argv: [], carpeta: null, correShell: llamaAUnShell(nombre) });
   }
   return out;
 }
@@ -83,7 +134,7 @@ function motivoDeDuda(c, { destinosArmados }) {
   const codigo = String(c.codigo || '');
   if (c.correShell || CORRE_CODIGO.test(codigo)) return `el código de ${c.interprete} puede correr comandos o código que el freno no lee`;
   if (OTRAS_FORMAS_DE_ESCRIBIR.test(codigo)) return `el código de ${c.interprete} escribe con una forma cuyo destino el freno no lee`;
-  const sinLeer = destinosArmados('', [{ script: codigo, argv: [] }]).filter((a) => !a.literal && !(a.literales && a.literales.length));
+  const sinLeer = destinosArmados('', [{ script: codigo, argv: c.argv || [] }]).filter((a) => !a.literal && !(a.literales && a.literales.length));
   if (sinLeer.length) return `el código de ${c.interprete} escribe a una ruta que no se puede leer (${String(sinLeer[0].expr).slice(0, 60)})`;
   return null;
 }
@@ -99,9 +150,14 @@ function rutasCitadas(codigo) {
   return [...out];
 }
 
+// las letras de opción de perl y ruby que llevan valor (el resto de la palabra, o la siguiente) y las que traen el código
+const CON_VALOR = { perl: 'IMmlCx0', ruby: 'IrCEFKTWx0' };
+const CON_CODIGO = { perl: 'eE', ruby: 'e' };
+
 /**
- * `ruby -i` y `perl -i`, por las palabras que dejó el lector: los archivos que editan en el lugar (las palabras sueltas
- * detrás del código) y si alguno no se sabe (una palabra que el lector dejó en null). null si no edita en el lugar.
+ * `ruby -i` y `perl -i`, por las palabras que dejó el lector: los archivos que editan en el lugar y si alguno no se
+ * sabe. Las opciones valen antes y después del código (`ruby -pe '…' -i f`) hasta el primer archivo; en un grupo
+ * (`-pi`, `-Mstrict`, `-rfileutils`), la letra con valor se queda con el resto. null si no edita en el lugar.
  */
 function edicionEnSitio(k) {
   const nombre = path.basename(String(k.programa || ''));
@@ -114,9 +170,17 @@ function edicionEnSitio(k) {
   for (let n = 1; n < w.length; n++) {
     const a = w[n];
     if (a === null) { if (codigo) sinSaber = true; else codigo = true; continue; }
-    if (!codigo && /^-[A-Za-z0-9]*i/.test(a)) enSitio = true;
-    if (!codigo && /^-[A-Za-z0-9]*[eE]$/.test(a)) { codigo = true; n++; continue; }
-    if (/^-/.test(a)) continue;
+    if (a === '--') { for (let m = n + 1 + (codigo ? 0 : 1); m < w.length; m++) { if (w[m] === null) sinSaber = true; else archivos.push(w[m]); } break; }
+    if (archivos.length === 0 && /^-[^-]/.test(a)) {
+      for (let c = 1; c < a.length; c++) {
+        const l = a[c];
+        if (l === 'i') { enSitio = true; break; }                   // lo que sigue es la extensión del respaldo
+        if (CON_CODIGO[nombre].includes(l)) { codigo = true; if (c === a.length - 1) n++; break; }
+        if (CON_VALOR[nombre].includes(l)) { if (c === a.length - 1 && l !== 'x' && l !== '0' && l !== 'l') n++; break; }
+      }
+      continue;
+    }
+    if (/^--/.test(a) && archivos.length === 0) continue;
     if (!codigo) { codigo = true; continue; }                       // la primera palabra suelta es el guion
     archivos.push(a);
   }
@@ -169,4 +233,4 @@ function leerYJuzgar({ cmd, cwd, lector, primeraGrave, deLoGrave, resolveTarget,
   return null;
 }
 
-module.exports = { graveDeUnInterprete, codigosDeLaLectura, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };
+module.exports = { graveDeUnInterprete, codigosDeLaLectura, interpreteDe, leeDeLaEntrada, motivoDeDuda, rutasCitadas, edicionEnSitio, CORRE_CODIGO, OTRAS_FORMAS_DE_ESCRIBIR };
