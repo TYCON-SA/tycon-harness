@@ -57,11 +57,13 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * `--all`, corre todas. Verde se dice sólo cuando cada suite de lo tocado dio verde con esa huella, en una ejecución o
  * en la otra; lo anotado se borra al llegar al verde.
  *
- * ── EL MISMO NODE QUE LOS GANCHOS ────────────────────────────────────────────────────────────────────────────────
- * Los ganchos corren con el Node propio del arnés (`~/.tycon/node/current`). Si este comando arranca con otro (el del
- * PATH: en una sesión de fondo de la Mac puede ser uno de Homebrew más nuevo), se vuelve a lanzar con el del arnés y lo
- * dice en una línea. Sus suites, el corredor portable y el banco corren con ese mismo Node: su carpeta va primera en el
- * PATH de cada hijo. Sin Node propio del arnés (la CI), corre con el que arrancó.
+ * ── EL NODE FIJO DEL ARNÉS ───────────────────────────────────────────────────────────────────────────────────────
+ * Las pruebas corren con la versión de scripts/production/node-official.json, la lista de la que el instalador baja el
+ * Node propio del arnés y con la que la CI instala el suyo (T-1886). Si este comando arranca con otra (el del PATH: en
+ * una sesión de fondo de la Mac puede ser uno de Homebrew más nuevo), se vuelve a lanzar con el Node propio del arnés
+ * que dice esa versión, y lo dice en una línea. Sus suites, el corredor portable y el banco corren con ese mismo Node: su
+ * carpeta va primera en el PATH de cada hijo. Lo elige scripts/lib/pinned-node.js (cabecera): sin esa versión en la
+ * máquina, el Node propio del arnés con otra (el de los ganchos) o, sin Node propio, el que arrancó, y lo dice.
  *
  * Lo que NO hace: no elige las suites con un criterio propio, no toca el corredor ni la CI, no frena nada.
  *
@@ -889,24 +891,26 @@ function sameNodeFirst(env, execPath) {
 }
 
 /**
- * Con qué Node correr: `{ relaunch: <bin> }` si el arnés tiene Node propio y este proceso corre con otro, o null.
+ * Con qué Node correr: `{ relaunch: <bin>, line }` si este proceso no corre con el que elige scripts/lib/pinned-node.js
+ * (la versión fija del arnés), `{ relaunch: null, line }` si sigue acá con algo que decir, o null.
  * Compara las rutas reales, con la caja del disco (`realpathSync.native`): `current` es un enlace a la versión, y una
  * casa escrita con otras mayúsculas no puede hacer que el hijo vuelva a decidir relanzar sin fin.
  */
-function harnessNodeChoice({ env, execPath, realpath, exists }) {
-  const bin = require('../lib/node-floor.js').harnessBin(env || process.env);
+function harnessNodeChoice({ env, execPath, version, realpath, exists, probe, root }) {
+  const c = require('../lib/pinned-node.js').choose({ env: env || process.env, execPath: execPath || process.execPath, version: version || process.version, exists, probe, root });
   const real = realpath || ((p) => fs.realpathSync.native(p));
-  const hay = exists || ((p) => fs.existsSync(p));
-  if (!hay(bin)) return null;
-  try { return real(bin) === real(execPath || process.execPath) ? null : { relaunch: bin }; } catch (_) { return null; }
+  let same;
+  try { same = real(c.bin) === real(execPath || process.execPath); } catch (_) { same = true; }
+  if (!same) return { relaunch: c.bin, line: c.line };
+  return c.line ? { relaunch: null, line: c.line } : null;
 }
 
-/** Vuelve a lanzar este comando con el Node del arnés, si corresponde. Devuelve el código de salida, o null si sigue acá. */
+/** Vuelve a lanzar este comando con el Node fijo del arnés, si corresponde. Devuelve el código de salida, o null si sigue acá. */
 function relaunchWithHarnessNode(argv, env) {
   const c = harnessNodeChoice({ env });
   if (!c) return null;
-  const v = spawnSync(c.relaunch, ['--version'], { encoding: 'utf8', windowsHide: true });
-  console.error(`test-changed: corro con el Node del arnés (${String(v.stdout || '?').trim()}), no con el del PATH (${process.version}): el mismo que los ganchos`);
+  if (c.line) console.error(`test-changed: ${c.line.replace(/^pinned-node: /, '')}`);
+  if (!c.relaunch) return null;
   const r = spawnSync(c.relaunch, [__filename].concat(argv), { stdio: 'inherit', env, windowsHide: true });
   if (r.error) { console.error(`⏸ test-changed: no medido — no pude lanzar el Node del arnés (${r.error.code || r.error.message})`); return 77; }
   return r.status === null ? 77 : r.status;

@@ -111,12 +111,34 @@ function cachedQuery(query, { ttlMs = QUERY_TTL_MS, clock = Date.now } = {}) {
 }
 
 /**
- * Lo que cambia cuando cambia una sesión: sus carpetas, las firmas pendientes (`coordination/`) y quién coordina
- * (`gates.log`).
+ * Lo que cambia cuando cambia una sesión: sus carpetas, las de sus carriles (las pide al almacén del camino corto: con
+ * un segundo carril aparece una carpeta más), las firmas pendientes (`coordination/`) y quién coordina (`gates.log`).
  */
 function watchedDirs(home, sdir) {
-  return [path.join(sdir, 'active'), path.join(sdir, 'adhoc'), path.join(sdir, 'doing'), path.join(sdir, 'parked'), path.join(claudeDir(home), 'sessions'), path.join(sdir, 'sessions'),
+  const carriles = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).carpetasQueVigilar(sdir);
+  return [path.join(sdir, 'active'), ...carriles, path.join(sdir, 'doing'), path.join(sdir, 'parked'), path.join(claudeDir(home), 'sessions'), path.join(sdir, 'sessions'),
     path.join(sdir, 'coordination'), path.join(sdir, 'gates.log')];
+}
+
+/**
+ * Vigila `watchedDirs` y, en cada cambio, vuelve a pedir la lista: si aparece o se va la carpeta de los carriles de una
+ * sesión (`adhoc/trabajos/<sesión>`), vigila la lista nueva. Devuelve una función que deja de vigilar.
+ */
+function watchSessionDirs(home, sdir, onChange, notes, opts) {
+  let dirs = watchedDirs(home, sdir);
+  let stop = null;
+  const changed = () => {
+    let now = dirs;
+    try { now = watchedDirs(home, sdir); } catch (e) { notes.push(`no pude volver a pedir las carpetas de los carriles: ${e.message}`); }
+    if (now.join('\n') !== dirs.join('\n')) {
+      dirs = now;
+      stop();
+      stop = watchAll(dirs, changed, notes, opts);
+    }
+    onChange();
+  };
+  stop = watchAll(dirs, changed, notes, opts);
+  return () => stop();
 }
 
 // Lo que board.js escribe para sí mismo (el candado, el contador, el registro, la huella, los temporales) no es una
@@ -967,7 +989,7 @@ async function serve() {
     rescueSaid = true;
     appendLog(sdir, `un cambio en las carpetas vigiladas llegó sin el aviso del sistema (con la máquina cargada llega tarde o no llega): lo vio el repaso de cada ${Math.round(probeMs / 1000)} s`);
   };
-  const unwatch = testing && process.env.TYCON_OFFICE_NO_WATCH === '1' ? () => {} : watchAll(watchedDirs(home, sdir), schedule, notes, { probeMs, stats: counters, onRescue });
+  const unwatch = testing && process.env.TYCON_OFFICE_NO_WATCH === '1' ? () => {} : watchSessionDirs(home, sdir, schedule, notes, { probeMs, stats: counters, onRescue });
 
   // el apagado, los dos relojes y las señales se arman antes de la primera foto: una foto que se cuelga no deja el
   // proceso vivo para siempre, y una señal mientras se arma borra el candado igual
@@ -1109,4 +1131,4 @@ else if (require.main === module) {
   });
 }
 
-module.exports = { photoGap, QUIET_GAP_MAX_MS, photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };
+module.exports = { photoGap, QUIET_GAP_MAX_MS, photoDue, MACHINE_PHOTO_MS, ignoredChange, cachedQuery, watchedDirs, watchSessionDirs, watchAll, lockPathOf, officeDirOf, lifeLimits, forSite, changedTalks };

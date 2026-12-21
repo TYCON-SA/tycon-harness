@@ -942,18 +942,28 @@ test('T18 TestChanged_Lane_NoVaConTopeNiConElEmpuje (T-1172)', () => {
   assert.match(tc.parseArgs(['--pre-push', '--lane']).error, /--lane .*--pre-push/);
 });
 
-test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231)', (t) => {
-  // con Node propio del arnés y otro en el PATH: se vuelve a lanzar con el del arnés
+test('T19 TestChanged_MismoNodeQueLosGanchos (T-1231, T-1886)', (t) => {
+  // con el Node propio del arnés en la versión fija y otro en el PATH: se vuelve a lanzar con el del arnés
   const casa = tmpDir(t, 'tc-node-');
+  const PN = require(path.join(RAIZ, 'scripts', 'lib', 'pinned-node.js'));
+  const pin = PN.readPin(RAIZ).version;
+  const otra = pin === 'v24.0.0' ? 'v24.0.1' : 'v24.0.0';
   const bin = require(path.join(RAIZ, 'scripts', 'lib', 'node-floor.js')).harnessBin({ TYCON_HOME: casa });
   const env = { TYCON_HOME: casa };
   const igual = (p) => p;
-  assert.deepStrictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => true }), { relaunch: bin });
+  const fija = () => pin;
+  const elegido = tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', version: otra, realpath: igual, exists: (p) => p === bin, probe: fija });
+  assert.strictEqual(elegido.relaunch, bin);
+  assert.match(elegido.line, new RegExp(`Node fijo del arnés \\(${pin}\\)`));
+  // ya corre con la versión fija: sigue acá, sin decir nada
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', version: pin, realpath: igual, exists: () => true, probe: fija }), null);
   // ya corre con ese (por el enlace `current`): sigue acá
   const real = (p) => (p === bin ? '/v24/bin/node' : p);
-  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', realpath: real, exists: () => true }), null);
-  // sin Node propio (la CI): corre con el que arrancó
-  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', realpath: igual, exists: () => false }), null);
+  assert.strictEqual(tc.harnessNodeChoice({ env, execPath: '/v24/bin/node', version: otra, realpath: real, exists: (p) => p === bin, probe: () => otra }).relaunch, null);
+  // sin Node propio (una máquina sin instalar): corre con el que arrancó, y lo dice
+  const sin = tc.harnessNodeChoice({ env, execPath: '/opt/homebrew/bin/node', version: otra, realpath: igual, exists: () => false });
+  assert.strictEqual(sin.relaunch, null);
+  assert.match(sin.line, /en esta máquina no está/);
   // la carpeta de este Node va primera en el PATH de los hijos, sin repetirse
   const d = path.dirname('/v24/bin/node');
   const out = tc.sameNodeFirst({ PATH: ['/opt/homebrew/bin', d, '/usr/bin'].join(path.delimiter), X: '1' }, '/v24/bin/node');

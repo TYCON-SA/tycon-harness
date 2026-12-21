@@ -1474,6 +1474,12 @@
       "requiere": []
     },
     {
+      "__nota": "El freno de la consola ve el control que un guion escribe armando su ruta por partes (cortada y vuelta a unir, desde __file__ y .parent de Python, en un módulo fuera del recorrido, con una pieza que no lee), y cada const o let vale sólo en su bloque: una prueba que nada más compara la ruta del registro de aprobaciones pasa corrida sola. Un git en una carpeta posible sin repo no frena si el comando corre en otra que sí es un repo (10.32: T-1714, T-1717, T-1724, T-1760, T-1752).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-built-paths.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con un camino corto con lista, el freno de la consola juzga la ruta real de una variable del comando (también con bucles) y, si no la puede resolver o la carpeta cambió con un cd que no sigue, frena diciendo que no pudo; ve cp, mv y sed -i dentro de bloques. Que el lector no crezca con el cuadrado se prueba contando su trabajo (pasos y letras), no con el reloj (T-1736). Con la lectura doble prendida, el lector de variables lee también con el lector común y anota cada diferencia con la huella del comando y los textos tapados, sin cambiar lo que decide.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-unresolved-path.test.js",
@@ -3298,6 +3304,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-unknown-and-heredoc.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-code-list-and-client-variable.test.js",
       "requiere": []
     },
     {
@@ -6276,6 +6287,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1886 (historia 10.33): el Node fijo del arnés con el que corren sus pruebas (scripts/lib/pinned-node.js) — la versión sale de scripts/production/node-official.json, la lista del instalador; con otra versión se elige el Node propio del arnés que dice la fija y, sin él, se sigue y se dice; la parte installer-floor no elige nada; la CI instala la de la lista sin repetir el número. Binarios de juguete y HOME de prueba. Menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/pinned-node.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.93, tanda A (T8, T12): lo mismo con un Node 12 de verdad, bajado de nodejs.org con su huella: los scripts de las instrucciones y un freno con Node 12 en el PATH, y los hooks cuando el Node del PATH cambia a mitad de sesión. Sin red o sin Rosetta en una Mac con Apple Silicon sale NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/node-old-real.test.sh",
@@ -7724,6 +7741,12 @@
       "__nota": "una sola lectura de los commits de un pedido (scripts/lib/pr-messages.js): qué fichas cierra y la explicación de un cambio de control. El latido de la retro, la oficina y la firma leen lo mismo: la descripción del merge no declara, y un «Cierra: T-n» debajo de «Riesgo:» no es parte del riesgo. Repos de juguete con git de verdad. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pr-messages.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "historia 10.35 (T-1769, T-1771, T-1880): lo que muestra el cuadro de una firma sale de lo que se firma. La carpeta del plan sale del marcador sin recorrer las historias, lo que no se pudo calcular trae su motivo y se reintenta una vez, y un cuadro de plan sin el plan no se arma; un cuadro recorre las historias una sola vez; la constancia de un cambio de control no toma la explicación de los commits que trajo un merge que no toca lo firmado. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-sources-card.test.js",
       "requiere": []
     },
     {

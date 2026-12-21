@@ -639,7 +639,9 @@ function bgTask(t, sid, id, { closed = null, minutesAgo = 60, startedIn = t.root
 const procs = ({ cpu = 7, extra = [], mcpCpu = 3 } = {}) => () => ({ list: [
   { pid: 9001, ppid: process.pid, cpu, shell: true }, { pid: 9002, ppid: 9001, cpu: 0, shell: false },
   { pid: 9100, ppid: process.pid, cpu: mcpCpu, shell: false }, ...extra] });
-const stallOpts = (t, now, readProcesses) => ({ ...t.opts, now, tasksRoot: path.join(t.root, 'tmp-claude'), readProcesses });
+// quién tiene abierto cada archivo de salida: por defecto, la consola de su tarea (viva) los tiene a todos
+const todosAbiertos = (files) => ({ held: new Set(files) });
+const stallOpts = (t, now, readProcesses, readHolders = todosAbiertos) => ({ ...t.opts, now, tasksRoot: path.join(t.root, 'tmp-claude'), readProcesses, readHolders });
 
 // 🔴 mutación: medir sólo la salida avisa de una tarea que trabaja callada; no guardar la firma no avisa nunca.
 test('BS1 Notice_BackgroundTaskWithoutActivity_SaysWhoAndHowLong: sin salida, sin CPU y sin procesos nuevos por 15 min avisa', () => {
@@ -732,6 +734,71 @@ test('BS6 Status_OpenTaskWithoutAnyConsole_IsNotWaiting: sin ninguna consola de 
   bgTask(g, 'bg-v', 'b6', { minutesAgo: 7 * 60 });
   C.status(stallOpts(g, NOW, procs()));
   assert.deepStrictEqual(C.status(stallOpts(g, NOW + 60 * 60000, procs())).backgroundStalled.map((b) => b.session), ['Vera']);
+});
+
+// 🔴 mutación (T-1778, T-1814): contar como viva una tarea abierta que ningún proceso tiene abierta, porque la sesión
+// tiene otra consola (la de un servidor de herramientas, un comando colgado). Una búsqueda de las 18:40 que terminó sin
+// su renglón de cierre le avisó a la coordinadora por horas, y se la tomó por el subagente que había terminado después.
+test('BS7 Status_OpenTaskNobodyHolds_IsNotWaiting @ficha-T-1778 @ficha-T-1814: con consolas en la sesión, un archivo sin cierre que nadie tiene abierto no avisa', () => {
+  const nadie = () => ({ held: new Set() });
+  const t = toy();
+  bg(t, 'bg-h', 'Hebe', 2, { status: 'busy' });
+  bgTask(t, 'bg-h', 'b7', { minutesAgo: 6 * 60 });
+  C.status(stallOpts(t, NOW, procs(), nadie));
+  assert.deepStrictEqual(C.status(stallOpts(t, NOW + 60 * 60000, procs(), nadie)).backgroundStalled, [], 'sin nadie que la escriba no hay tarea viva');
+  assert.deepStrictEqual(C.status(stallOpts(t, NOW + 60 * 60000 + 20000, procs(), nadie)).backgroundStalled, [], 'tampoco con la muestra guardada');
+  // gemelo: la misma tarea, con su consola quieta que tiene abierto el archivo, sí avisa
+  const g = toy();
+  bg(g, 'bg-h', 'Hebe', 2, { status: 'busy' });
+  bgTask(g, 'bg-h', 'b7', { minutesAgo: 6 * 60 });
+  C.status(stallOpts(g, NOW, procs()));
+  assert.deepStrictEqual(C.status(stallOpts(g, NOW + 60 * 60000, procs())).backgroundStalled.map((b) => [b.session, b.tasks]), [['Hebe', 1]]);
+  // con una viva y una huérfana, la cuenta dice sólo la viva
+  const m = toy();
+  bg(m, 'bg-h', 'Hebe', 2, { status: 'busy' });
+  const viva = bgTask(m, 'bg-h', 'b7v', { minutesAgo: 6 * 60 });
+  bgTask(m, 'bg-h', 'b7h', { minutesAgo: 6 * 60 });
+  const soloViva = () => ({ held: new Set([viva]) });
+  C.status(stallOpts(m, NOW, procs(), soloViva));
+  assert.deepStrictEqual(C.status(stallOpts(m, NOW + 60 * 60000, procs(), soloViva)).backgroundStalled.map((b) => b.tasks), [1]);
+  assert.deepStrictEqual(C.status(stallOpts(m, NOW + 60 * 60000 + 20000, procs(), soloViva)).backgroundStalled.map((b) => b.tasks), [1], 'con la muestra guardada, igual');
+});
+
+// 🔴 mutación: sin poder saber quién tiene abierto el archivo (Windows, o lsof que falla), callar al aviso; o leer la
+// lista de archivos abiertos con una línea de comando, o tomar la salida 1 de lsof como falla.
+test('BS8 Holders_RealProcessAndLsof @ficha-T-1778: un archivo abierto por este proceso se ve; sin cómo saberlo, se cuenta como antes', () => {
+  const t = toy();
+  const f = path.join(t.root, 'b8.output');
+  const g = path.join(t.root, 'b8b.output');
+  fs.writeFileSync(f, 'corriendo\n');
+  fs.writeFileSync(g, 'terminó sin cierre\n');
+  if (process.platform !== 'win32') {
+    const fd = fs.openSync(f, 'a');
+    try {
+      const r = BS.holders([f, g]);
+      assert.ok(r && r.held, JSON.stringify(r));
+      assert.ok(r.held.has(f), 'el que tiene abierto este proceso');
+      assert.ok(!r.held.has(g), 'el que no tiene abierto nadie');
+    } finally { fs.closeSync(fd); }
+  }
+  // lsof: sale con 1 cuando alguno no lo tiene nadie, y nombra las rutas resueltas
+  const realF = fs.realpathSync(f);
+  let pedido = null;
+  const r = BS.holders([f, g], { platform: 'darwin', run: (cmd, args) => { pedido = [cmd, ...args]; return { status: 1, stdout: `p77\nf1\nn${realF}\n` }; } });
+  assert.deepStrictEqual([...r.held], [f]);
+  assert.strictEqual(pedido[0], 'lsof');
+  assert.ok(BS.holders([f], { platform: 'darwin', run: () => ({ status: 2, stdout: '' }) }).problem, 'otra salida es un problema dicho');
+  assert.strictEqual(BS.holders([f], { platform: 'win32' }), null, 'en Windows no hay cómo saberlo');
+  // sin cómo saberlo o con lsof roto, una tarea quieta con consolas avisa como antes, y lo que falló queda dicho
+  for (const [why, lector] of [['Windows', () => null], ['lsof roto', () => ({ problem: 'quién escribe las tareas de fondo (lsof salió con 2)' })]]) {
+    const u = toy();
+    bg(u, 'bg-u', 'Uma', 2, { status: 'busy' });
+    bgTask(u, 'bg-u', 'b8', { minutesAgo: 6 * 60 });
+    C.status(stallOpts(u, NOW, procs(), lector));
+    const s = C.status(stallOpts(u, NOW + 60 * 60000, procs(), lector));
+    assert.deepStrictEqual(s.backgroundStalled.map((b) => b.session), ['Uma'], why);
+    if (why === 'lsof roto') assert.ok(s.problems.some((p) => /quién escribe/.test(p)), JSON.stringify(s.problems));
+  }
 });
 
 // 🔴 mutación: acusar sin poder leer los procesos, pedirle al `ps` la línea de comando o guardar el nombre que trae

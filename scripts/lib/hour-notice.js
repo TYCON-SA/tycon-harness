@@ -23,8 +23,10 @@ function hourNotice({ stateDir, sessionId, markerJs, env = process.env, now = Da
   if (fs.existsSync(path.join(stateDir, 'active', `${safe}.json`))) return null;
   const note = readJson(path.join(stateDir, 'doing', `${safe}.json`)) || {};
   if (note.waitingFor) return null;
-  const adhoc = readJson(path.join(stateDir, 'adhoc', `${safe}.json`)) || {};
-  const hours = [Date.parse(note.endAt), Date.parse(adhoc.until)].filter(Number.isFinite);
+  // la hora de cualquiera de los carriles que lleva (también vencidos: un carril que no se lee no da hora)
+  const io = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js'));
+  const carriles = io.carrilesQueLleva(stateDir, sessionId, { todos: true }).carriles;
+  const hours = [Date.parse(note.endAt), ...carriles.map((c) => Date.parse(c.carril.until))].filter(Number.isFinite);
   if (hours.some((h) => h >= now)) return null;
   const stamp = path.join(stateDir, 'hour-notice', safe);
   try { if (now - fs.statSync(stamp).mtimeMs < REPEAT_MS) return null; } catch { /* todavía no avisó */ }

@@ -624,7 +624,8 @@ async function main() {
   const esElPase = path.basename(scriptPath) === 'adversarial-verify.workflow.js'
     && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     && oi >= 0 && verdict.esResultadoDelPase(argv[oi + 1]);
-  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos ? huellaDelCaminoCorto({ anotar: esElPase }) : null;
+  const huellaDelCarril = argsValue && typeof argsValue === 'object' && !argsValue.sellos
+    ? huellaDelCaminoCorto({ anotar: esElPase, cwd: carpetaDelCarril(argsValue, oi >= 0 ? argv[oi + 1] : null, cwd) }) : null;
   // el pase por consola ocupa el turno de tarea pesada mientras corre: se anota con este proceso (T-1214)
   const turno = path.basename(scriptPath) === 'adversarial-verify.workflow.js' && !(argsValue && typeof argsValue === 'object' && argsValue.modo === 'plan')
     ? anotarPaseEnElTurno() : null;
@@ -689,28 +690,48 @@ function anotarPaseEnElTurno() {
 /**
  * La huella del camino corto firmado de esta sesión (lib/adhoc-base.js huellaDelCarril), o null: sin camino corto, sin
  * firma o sin una huella completa no hay con qué atar el pase, y la repetición de sus lentes no se podrá juntar. Con
- * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado).
+ * `anotar`, la deja anotada en el carril como el lanzamiento del pase (story-gate-io.js anotarPaseLanzado). Con dos
+ * caminos cortos en la sesión, el de la copia de `cwd` (el `repo` de los args, o la carpeta del proceso).
  */
-function huellaDelCaminoCorto({ anotar = false } = {}) {
+/**
+ * La carpeta con que se elige el carril del pase (@story-10.34 B4): el `repo` de los args; si no, el primero de `repos`
+ * (los args de `freeze-adversarial --adhoc` traen la lista de copias del carril, no `repo`); si no, la carpeta de la
+ * ejecución (`runDir`) o la del resultado (`--out`), que viven en la copia del carril; y si no, `porDefecto`.
+ */
+function carpetaDelCarril(args, out, porDefecto) {
+  const deRepos = Array.isArray(args.repos) && args.repos.length ? args.repos[0] : null;
+  const repo = typeof deRepos === 'string' ? deRepos : deRepos && typeof deRepos.repo === 'string' ? deRepos.repo : null;
+  if (typeof args.repo === 'string' && args.repo) return args.repo;
+  if (repo) return repo;
+  if (typeof args.runDir === 'string' && args.runDir) return args.runDir;
+  if (out) return path.dirname(path.resolve(out));
+  return porDefecto;
+}
+
+function huellaDelCaminoCorto({ anotar = false, cwd = process.cwd() } = {}) {
   try {
     const io = require('./lib/story-gate-io.js');
     const { stateDir } = require('./lib/state-dir.js');
     const { sessionIdFileKey } = require('./lib/session-id.js');
     const casa = stateDir(require('os').homedir());
     const sid = sessionIdFileKey();
-    const a = io.adhocFirmado(casa, sid, io.readAdhoc(casa, sid));
+    // con dos caminos cortos en la sesión, el de la copia de `cwd` (@story-10.34 B4): el número se elige una vez y la
+    // anotación va a ese mismo carril
+    const el = io.carrilDeLaSesion(casa, sid, { cwd });
+    if (!el || !el.numero) return null;
+    const a = io.adhocFirmado(casa, el.numero, el.carril);
     if (!a) return null;
     // con una corrida abierta manda la corrida (como en `freeze-adversarial --adhoc`): su pase no se anota en el carril
     if (anotar && io.readMarker(casa, sid)) anotar = false;
     const ab = require('./lib/adhoc-base.js');
     const h = ab.huellaDelCarril(a);
     if (!ab.huellaCompleta(h)) return null;
-    if (anotar) io.anotarPaseLanzado(casa, sid, h);
+    if (anotar) io.anotarPaseLanzado(casa, el.numero, h, undefined, { cwd });
     return h;
   } catch (_) { return null; }
 }
 
-module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto, anotarPaseEnElTurno };
+module.exports = { slugFor, modelFor, anotarUso, escribirUso, usoDe, runWorkflow, spawnAgent, huellaDelCaminoCorto, carpetaDelCarril, anotarPaseEnElTurno };
 
 if (require.main === module) {
   main().then((c) => process.exit(c)).catch((e) => { console.error(`workflow-lite: ${e.message}`); process.exit(1); });

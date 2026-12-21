@@ -186,6 +186,19 @@ function touchedAt(m, file) {
 }
 
 /**
+ * El carril de trabajo suelto que la sesión lleva, para mostrar: con dos o más, el más reciente. Los toma también
+ * vencidos (se muestran hasta que se limpian). null si no lleva ninguno; uno que existe y no se puede leer tira.
+ */
+function carrilParaMostrar(sdir, sid) {
+  const io = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js'));
+  const { carriles, ilegibles } = io.carrilesQueLleva(sdir, sid, { todos: true });
+  if (ilegibles.length) throw new Error(`${ilegibles[0]}: no se pudo leer`);
+  const hora = (c) => Date.parse(c.carril.lastTouch || c.carril.declaredAt || '') || 0;
+  const elegido = [...carriles].sort((x, y) => hora(y) - hora(x))[0];
+  return elegido ? elegido.carril : null;
+}
+
+/**
  * El paso, la oración y la hora de fin, de lo que dice el disco: el marcador de la sesión (un pipeline con pasos
  * pendientes, tocado en el último día) y, sin pipeline, su carril de trabajo suelto. La hora es la misma que muestra
  * /wip. Un marcador o un carril que existe y no se puede leer tira: no se adivina.
@@ -209,15 +222,14 @@ function fromDisk(sdir, sid, { home = os.homedir(), now = Date.now() } = {}) {
   }
   // terminada sin cerrar: se dice mientras exista el marcador, también pasadas las 24 h (lo borra pruneStale). Un carril
   // abierto de la misma sesión es lo que hace ahora: va primero, con su motivo y su hora
-  const carril = path.join(sdir, 'adhoc', `${safeSid(sid)}.json`);
-  if (m && Array.isArray(m.stepsPending) && !m.stepsPending.length && !fs.existsSync(carril)) {
+  const a = carrilParaMostrar(sdir, sid);
+  if (m && Array.isArray(m.stepsPending) && !m.stepsPending.length && !a) {
     const open = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'finished-open.js')).runState(m);
     if (open) {
       const sentence = open.revisar ? `Terminó la story ${open.storyId}: falta revisar lo cambiado después de los revisores.` : `Terminó la story ${open.storyId}: falta cerrarla.`;
       return { step: null, sentence, endAt: null, endWithoutHour: null };
     }
   }
-  const a = readJsonOrNull(path.join(sdir, 'adhoc', `${safeSid(sid)}.json`));
   if (a && typeof a.reason === 'string' && a.reason.trim()) {
     const { plain } = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
     const until = Date.parse(a.until);

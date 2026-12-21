@@ -2808,4 +2808,17 @@ test('@story-10.35 @ficha-T-1871 SaveBrake_TandaAgilConLaCorridaViejaAbierta_LaJ
   carril(h, { bases });
   const arnes = arbolCon(t, { approvals: { relay_session: 'coordinadora', local_commit: 'coordinator' } });
   assert.match((decidir('git commit -m x', arnes) || {}).texto || '', POR_LA_COORDINADORA);
+  // con un segundo carril de la sesión (@story-10.34 B4), firmado o no, no hay una sola tanda que lo cubra: la corrida
+  assert.deepStrictEqual(decidir(), conCorrida, 'con un solo carril firmado, el pedido dejó de juzgarlo el carril');
+  const segundo = (firmado) => {
+    const ts = new Date().toISOString();
+    const archivo = path.join(estado(h), 'adhoc', 'trabajos', SID, 'bbbbbbbbbbbb.json');
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    fs.writeFileSync(archivo, JSON.stringify({ reason: 'otro arreglo', maxFiles: 5, files: [], declaredAt: ts, lastTouch: ts, bases, ...(firmado ? { firmadaEn: ts } : {}) }));
+    if (firmado) fs.appendFileSync(path.join(estado(h), 'gates.log'), `${JSON.stringify({ name: 'adhoc-lane-signed', status: 'ok', destino: SID, ts })}\n`);
+  };
+  segundo(false);
+  assert.ok(deLaCorrida(decidir()), 'con un segundo carril sin firma, el pedido lo juzgó el primer carril');
+  segundo(true);
+  assert.ok(deLaCorrida(decidir()), 'con dos carriles firmados, el pedido lo juzgó uno de los carriles');
 });

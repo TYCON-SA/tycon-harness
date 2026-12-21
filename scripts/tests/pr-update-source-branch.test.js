@@ -318,6 +318,37 @@ test('T1842-ConPrefijo_Frena — el prefijo de salteo no reemplaza el sí del du
   assert.match(r.err, /no reemplaza el sí del dueño/);
 });
 
+// 🔴 Falla con: un freno que no respeta la firma del dueño (la coordinadora no podría publicar nunca), o que la toma
+// suelta (en otro lugar del comando, con otro valor) o como si saltara también las demás faltas del pedido.
+test('T1842-FirmaDelDueno_Publica — con TYCON_PRIVATE_PR_PUBLISH=1 pegado al comando, el pedido del privado se publica; el resto del freno sigue', () => {
+  const m = mundoPrivado();
+  const pub = publicar(41, 'https://dev.azure.com/acme', 'false');
+  // el borrador del privado sale de una rama de trabajo: con la firma la rama se lee igual, y su regla sigue (revisión de
+  // Fable): borrarla al completar pasa, dejarla viva frena
+  for (const org of ORGS) {
+    const r = frenarEn(m, `TYCON_PRIVATE_PR_PUBLISH=1 ${publicar(41, org, 'true')}`, m.publico);
+    assert.strictEqual(r.code, 0, `con la firma pasa (${org}): ${r.err}`);
+    const viva = frenarEn(m, `TYCON_PRIVATE_PR_PUBLISH=1 ${publicar(41, org, 'false')}`, m.publico);
+    assert.strictEqual(viva.code, 2, `la rama de trabajo queda viva (${org}): ${viva.err}`);
+    assert.doesNotMatch(viva.err, /sí del dueño/, org);
+  }
+  // sin la firma, o con la firma suelta o con otro valor, frena por el sí del dueño
+  // adentro de una sustitución tampoco vale: el freno de seguridad puede no ver ahí la asignación, y nadie pidió el click
+  for (const c of [pub, `TYCON_PRIVATE_PR_PUBLISH=0 ${pub}`, `echo TYCON_PRIVATE_PR_PUBLISH=1 && ${pub}`, `TYCON_PRIVATE_PR_PUBLISH=1 true && ${pub}`,
+    `echo ok\`TYCON_PRIVATE_PR_PUBLISH=1 ${pub}\``, `echo $(TYCON_PRIVATE_PR_PUBLISH=1 ${pub})`]) {
+    const r = frenarEn(m, c, m.publico);
+    assert.strictEqual(r.code, 2, `frena: ${c}`);
+    assert.match(r.err, /sí del dueño/, `por el sí del dueño: ${c}`);
+  }
+  // la firma no saltea lo demás: sin --squash false frena por la estrategia
+  const sinSquash = frenarEn(m, 'TYCON_PRIVATE_PR_PUBLISH=1 az repos pr update --id 41 --org https://dev.azure.com/acme --draft false --auto-complete true --delete-source-branch false', m.publico);
+  assert.strictEqual(sinSquash.code, 2);
+  assert.match(sinSquash.err, /--squash false/);
+  assert.doesNotMatch(sinSquash.err, /sí del dueño/);
+  // el cartel nombra la salida: la coordinadora, con la firma del dueño
+  assert.match(frenarEn(m, pub, m.publico).err, /coordinadora/);
+});
+
 // 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que sale de la carpeta del repo privado o de una
 // sesión parada en otro repo que publica por número en la organización del privado.
 // 🔴 Falla con: un freno que, sin poder leer el pedido, deja pasar lo que puede ser del repo privado (revisión de Fable:
@@ -405,4 +436,128 @@ test('T1842-OrgName — las formas de la organización dan el mismo nombre; otra
     'https://acme.visualstudio.com/DefaultCollection', ' https://dev.azure.com/acme ']) assert.strictEqual(orgName(f), 'acme', f);
   for (const f of ['', 'https://dev.azure.com/acme/Proyecto', 'http://dev.azure.com/acme', 'https://acme.example.com',
     'https://dev.azure.com/-acme', '$ORG', null, undefined]) assert.strictEqual(orgName(f), null, String(f));
+});
+
+// 🔴 Falla con: la firma que publica un pedido del privado (`escape:TYCON_PRIVATE_PR_PUBLISH`) firmada por la coordinadora
+//    por delegación aunque el perfil la nombre, o dada por la suspensión (del perfil o de la llave): esa firma es el sí del
+//    dueño, y sólo la da su click (T-1842, pedido de la coordinadora). Corre aparte: la tabla de modos cambia la casa.
+test('T1842-FirmaDelDueno_SoloSuClick — ni la delegación ni la suspensión publican el privado', () => {
+  const FIRMA = 'escape:TYCON_PRIVATE_PR_PUBLISH';
+  const guion = `
+    require(${JSON.stringify(path.join(ROOT, 'scripts', 'tests', 'lib', 'without-team-profile.js'))});
+    const LIB = ${JSON.stringify(path.join(ROOT, 'scripts', 'lib'))};
+    const WS = require(LIB + '/who-signs.js');
+    const DSG = require(LIB + '/delegated-signing.js');
+    const S = require(LIB + '/suspension.js');
+    const M = require(${JSON.stringify(path.join(ROOT, 'scripts', 'tests', 'fixtures', 'who-signs', 'modes.js'))});
+    const ESC = M.armar();
+    const quien = {};
+    for (const modo of M.MODOS) {
+      const p = M.pedido(ESC, modo, ${JSON.stringify(FIRMA)});
+      const { perfil: _a, huella: _b, ausente: _c, ...pedido } = p;
+      quien[modo] = M.conElModo(p, () => WS.quienFirma(pedido)).quien;
+    }
+    // un perfil que la nombra para delegar: la coordinadora igual no la firma, ni con el repo suspendido
+    const casa = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'firma-privado-'));
+    const repo = M.repoDeJuguete('juguete');
+    // stable-data: suspension.js compara la suspensión con el reloj de verdad; se escribe a días de hoy
+    const hasta = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10); // stable-data: a días de hoy
+    const pedir = (extra) => DSG.delegaSinVentana({ firma: ${JSON.stringify(FIRMA)}, sesion: 'ses-coord', destino: 'ses-otra', home: casa, estado: casa, repo,
+      perfil: () => ({ relay_session: 'coordinadora', delegated_signing: [${JSON.stringify(FIRMA)}], delegated_machines: [{ id: 'm1' }], ...extra }), huella: () => ({ huella: 'm1' }) });
+    const delegada = pedir({});
+    const suspendida = pedir({ suspended_until: { until: hasta, repos: ['juguete'] } });
+    require('fs').rmSync(casa, { recursive: true, force: true });
+    process.stdout.write(JSON.stringify({ quien, delegada, suspendida }));
+  `;
+  // los modos de la tabla crean sus casas en la carpeta temporal: una propia, que la prueba borra al final
+  const temporal = fs.realpathSync(tmp('firma-privado-'));
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, TMPDIR: temporal, TMP: temporal, TEMP: temporal } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  for (const [modo, quien] of Object.entries(out.quien)) assert.strictEqual(quien, 'dueno', `${modo}: la firma la da ${quien}`);
+  assert.deepStrictEqual(Object.keys(out.quien).sort(), ['delegated-confirmed', 'delegated-unconfirmed', 'normal', 'owner-away', 'suspended-by-key', 'suspended-by-profile']);
+  // sin suspensión, su propio motivo (la lista de las que nunca se delegan), no el genérico del nivel 3
+  assert.strictEqual(out.delegada.ok, false, JSON.stringify(out.delegada));
+  assert.match(out.delegada.motivo, /publicar un pedido del repo que entra sólo con el sí del dueño/);
+  // con el repo suspendido, la lista de las que siguen del dueño (ese motivo sale sólo con la suspensión vigente)
+  assert.strictEqual(out.suspendida.ok, false, JSON.stringify(out.suspendida));
+  assert.match(out.suspendida.motivo, /sigue siendo sólo del dueño también en el modo suspendido/);
+});
+
+// 🔴 Falla con: votar a favor un pedido del repo que entra sólo con el sí del dueño sin la firma del dueño (T-1865): el
+//    voto es ese sí, y hoy no lo frenaba nadie. Votar en contra, esperar o borrar el voto, o votar un pedido de producto,
+//    pasan.
+test('T1865-VotarPrivado_Frena — votar a favor el pedido del privado pide la firma del dueño, como publicarlo', () => {
+  const m = mundoPrivado();
+  const votar = (n, org, voto) => `az repos pr set-vote --id ${n} --org ${org} --vote ${voto}`;
+  for (const org of ORGS) {
+    for (const voto of ['approve', 'approve-with-suggestions', 'APPROVE', '"$VOTO"']) {
+      const r = frenarEn(m, votar(41, org, voto), m.publico);
+      assert.strictEqual(r.code, 2, `frena (${org}, ${voto}): ${r.err}`);
+      assert.match(r.err, /sí del dueño/, `${org}, ${voto}`);
+      assert.match(r.err, /votarlo a favor/, `${org}, ${voto}`);
+    }
+    // con la firma del dueño pegada al comando, pasa
+    const firmado = frenarEn(m, `TYCON_PRIVATE_PR_PUBLISH=1 ${votar(41, org, 'approve')}`, m.publico);
+    assert.strictEqual(firmado.code, 0, `con la firma pasa (${org}): ${firmado.err}`);
+    // en contra, esperar o borrar el voto no lo hace entrar
+    for (const voto of ['reject', 'wait-for-author', 'reset']) assert.strictEqual(frenarEn(m, votar(41, org, voto), m.publico).code, 0, `${org}, ${voto}`);
+    // el voto a favor de un pedido de producto no es asunto de este freno
+    assert.strictEqual(frenarEn(m, votar(42, org, 'approve'), m.publico).code, 0, `producto (${org})`);
+  }
+  // adentro de otro intérprete o de una sustitución tampoco vale la firma, y sin ella frena
+  for (const c of [`bash -c "${votar(41, 'https://dev.azure.com/acme', 'approve')}"`, `echo ok\`TYCON_PRIVATE_PR_PUBLISH=1 ${votar(41, 'https://dev.azure.com/acme', 'approve')}\``]) {
+    assert.strictEqual(frenarEn(m, c, m.publico).code, 2, c);
+  }
+});
+
+// 🔴 Falla con: un voto a favor del pedido del privado que pasa sin la firma porque el freno no lo lee (revisión de
+//    Fable, T-1865): adentro de otra orden (un shell por tubería o heredoc), con el voto, el número o el programa armados
+//    al correr, detrás de xargs, o con el verbo en mayúsculas (az lo pasa a minúsculas; también `UPDATE` al publicar).
+test('T1865-VotarPrivado_FormasQueNoSeLeen_Frenan — lo que no se lee del voto no está aprobado', () => {
+  const m = mundoPrivado();
+  const ORG = 'https://dev.azure.com/acme';
+  const base = `az repos pr set-vote --id 41 --org ${ORG}`;
+  const frenan = [
+    `echo "${base} --vote approve" | bash`,
+    `bash <<'FIN'\n${base} --vote approve\nFIN`,
+    `${base} --vote $(echo approve)`,
+    `${base} --vote \`echo approve\``,
+    `${base} --vote reject $(echo --vote approve)`,
+    `${base} --vote reject $EXTRA`,
+    `${base} --vote reject "$F" approve`,
+    `az repos pr set-vote --id 42 --org ${ORG} --vote approve $(echo --id 41)`,
+    `az repos pr set-vote --id 42 --org ${ORG} --vote approve $MAS`,
+    `$AZ repos pr set-vote --id 41 --org ${ORG} --vote approve`,
+    `python -m azure.cli repos pr set-vote --id 41 --org ${ORG} --vote approve`,
+    `echo approve | xargs ${base} --vote`,
+    `az repos pr set-$X --id 41 --org ${ORG} --vote approve`,
+    `az repos pr Set-Vote --id 41 --org ${ORG} --vote approve`,
+    `az repos PR SET-VOTE --id 41 --org ${ORG} --vote approve`,
+    // el verbo de publicar en mayúsculas, de la parte 1
+    `az repos pr UPDATE --id 41 --org ${ORG} --draft false --delete-source-branch true --auto-complete true --squash false`,
+  ];
+  for (const c of frenan) {
+    const r = frenarEn(m, c, m.publico);
+    assert.strictEqual(r.code, 2, `frena: ${c}\n${r.err}`);
+  }
+  // votar en contra, en mayúsculas o no, sigue pasando
+  for (const c of [`${base} --vote reject`, `az repos pr Set-Vote --id 41 --org ${ORG} --vote reset`]) assert.strictEqual(frenarEn(m, c, m.publico).code, 0, c);
+});
+
+// 🔴 Falla con: `REPOS` en mayúsculas detrás de una opción global sin valor (`--debug`, `--only-show-errors`): el salto de
+//    opciones lo tomaba como su valor y el pedido no se veía (pase adversarial, T-1865). az lo corre igual.
+test('T1865-MayusculasDetrasDeUnaOpcion_Frena — el grupo en mayúsculas detrás de --debug se lee', () => {
+  const m = mundoPrivado();
+  const ORG = 'https://dev.azure.com/acme';
+  for (const c of [
+    `az --debug REPOS pr set-vote --id 41 --org ${ORG} --vote approve`,
+    `az --only-show-errors REPOS PR UPDATE --id 41 --org ${ORG} --draft false --delete-source-branch true --auto-complete true --squash false`,
+    `az --debug Repos pr set-vote --id 41 --org ${ORG} --vote $(echo approve)`,
+  ]) {
+    const r = frenarEn(m, c, m.publico);
+    assert.strictEqual(r.code, 2, `frena: ${c}\n${r.err}`);
+  }
+  const lector = require(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'command-reader.js'));
+  assert.strictEqual(lector.verboDePr(lector.segmentos('az --debug REPOS pr update --id 5 --draft false')[0]), 'update');
 });
