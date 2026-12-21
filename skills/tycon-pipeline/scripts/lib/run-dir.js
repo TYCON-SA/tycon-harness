@@ -217,7 +217,7 @@ function laMejorSinMarcador(runsBase, names) {
 //      Con create=true y ninguna → crea `<clave>-<sello>`. Sin create y ninguna → null.
 // El marcador lo da quien llama (`opts.marker`), o el de `opts.sessionId`, o el de la sesión del ambiente.
 // La clave es la de la evidencia (`lib/evidence-key.js`): el número solo si es único en el repo de la story,
-// `<tema>__<número>` si se repite. Se calcula sólo en el paso 3: saber si el número se repite recorre todas las historias
+// `<tema>__<número>` si se repite. Se calcula sólo sin carpeta del marcador: saber si el número se repite recorre todas las historias
 // del repo, y la carpeta que ya dice el marcador no lo necesita (con la máquina cargada ese recorrido no terminaba a
 // tiempo, y la carpeta del marcador quedaba sin encontrar: T-1769, T-1771). Con `storyPath` y sin poder calcular la clave
 // → null: no se elige ni se crea una carpeta a ciegas.
