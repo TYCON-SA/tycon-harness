@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // Historia 10.32: lo que el freno de escrituras por consola no veía o veía de más.
 //  - Un guion que arma la ruta de un control de un modo que el lector no entendía (cortada con split y vuelta a unir,
 //    desde `__file__` de Python, en un módulo que quedó más allá del recorrido) pasaba callado (T-1714, T-1724, T-1717).
