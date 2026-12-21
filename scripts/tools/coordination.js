@@ -118,6 +118,7 @@ const { adversarialInFlight } = require(path.join(SKILL_LIB, 'codex-reviewers.js
 const rutaDeConsola = (p) => require(path.join(SKILL_LIB, 'portable-tools.js')).consolePath(p);
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid, SAFE_SID, listedName } = require('./work-in-progress.js');
+const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path.join(__dirname, '..', 'lib', 'coordination-reading.js'));
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
@@ -155,10 +156,6 @@ const GIT_TIMEOUT_MS = 20000;
 // owner-wait mira cada tanto (TYCON_OWNER_WAIT_POLL_MS para las pruebas); una frenada sin anunciar sale en el turno de la
 // coordinadora desde esta edad
 const OWNER_WAIT_POLL_MS = 2000;
-// cuánto separa las dos lecturas que dicen que la sesión ya no es la coordinadora antes de dejar de esperar, y cuánto
-// aguanta sin poder leerlo (T-1745)
-const OWNER_WAIT_GONE_MS = 30 * 1000;
-const OWNER_WAIT_UNSURE_MAX_MS = 10 * 60 * 1000;
 // cuántas líneas que no piden nada guarda owner-wait hasta la próxima novedad (las más viejas se caen)
 const OWNER_WAIT_KEPT_MAX = 20;
 const STALLED_NOTICE_MS = 2 * 60000;
@@ -2149,42 +2146,7 @@ const ownerWaitPid = (home) => path.join(coordinationDir(home), 'owner-wait.pid'
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // La coordinadora confirmada y viva de esta máquina, o null.
-function confirmedCoordinator(home) {
-  return coordinatorReading(home).sid;
-}
-
-/**
- * Una lectura de la coordinadora confirmada y viva: `{ sid }` (null si no hay ninguna) y, si algo no se pudo leer,
- * `unknown` con el motivo. No poder leer el registro de las designaciones, o un archivo de la carpeta de las sesiones
- * (puede ser el suyo, a medio escribir), no es «no hay ninguna»: quien decide con la lectura (owner-wait) repite antes de
- * darla por retirada (T-1745).
- */
-function coordinatorReading(home) {
-  const sid = require(path.join(__dirname, '..', 'lib', 'owner-approvals.js')).coordinadoraConfirmada(home);
-  if (!sid) {
-    const motivo = designationUnreadable(home);
-    return motivo ? { sid: null, unknown: motivo } : { sid: null };
-  }
-  const unread = [];
-  const s = sessionsBySid(path.join(claudeDir(home), 'sessions'), unread, null).get(sid);
-  if (s) return { sid: s.alive ? sid : null };
-  // sólo lo que puede ser el suyo a medio escribir: un archivo que se lee entero sin sesión o sin pid es de otro, y uno
-  // así que queda para siempre en la carpeta no tiene que demorar el retiro
-  const dudosos = unread.filter((u) => !/: (?:sin sessionId|pid ilegible)$/.test(String(u)));
-  return dudosos.length ? { sid: null, unknown: `no pude leer las sesiones de Claude Code (${oneLine(dudosos[0]).slice(0, 160)})` } : { sid: null };
-}
-
-// Por qué no se pudo leer el registro de las designaciones, o null si se leyó (haya o no una confirmada).
-function designationUnreadable(home) {
-  try {
-    const dir = require(path.join(__dirname, '..', 'lib', 'who-signs.js')).delegacion.accountPaths(home).state;
-    const W = require(path.join(SKILL_LIB, 'critical-waivers.js'));
-    const e = [W.designacionVigente({ dir }), W.designacionConfirmada({ dir })].find((x) => x && x.error);
-    return e ? `no pude leer las designaciones (${oneLine(String(e.error)).slice(0, 160)})` : null;
-  } catch (e) {
-    return `no pude leer las designaciones (${oneLine(String((e && e.message) || e)).slice(0, 160)})`;
-  }
-}
+const confirmedCoordinator = (home) => coordinatorReading(home).sid;
 
 // Cuándo terminó el último owner-wait que despertó a la coordinadora: `{ at, coordinadora }`, o null. owner-wait sale al
 // anunciar algo y no corre hasta que ella lo relanza (con un cuadro abierto, tarda): el gancho de permisos lleva igual un
@@ -2520,41 +2482,10 @@ function retiredNotCoordinated(home, retired) {
 }
 
 /**
- * ¿owner-wait deja de esperar porque `me` ya no es la coordinadora? `{ lines: [], stop: true, why }` si sí, `{ lines: [],
- * unsure: true, why }` si todavía no se sabe (sigue esperando), o null si sigue siéndolo. Una sola lectura que dice que
- * no, o una que no se pudo hacer, no alcanza: termina con dos lecturas buenas seguidas que dicen que no, separadas por
- * `OWNER_WAIT_GONE_MS` (`opts.goneMs` lo cambia, para las pruebas; una carga alta o una sesión que se compacta dejan leer a
- * medias). Un solo reloj desde la última lectura que dijo que sí la termina igual pasados `OWNER_WAIT_UNSURE_MAX_MS`,
- * con el motivo, aunque las lecturas se alternen entre «no» y «no se pudo». `opts.reads` guarda las lecturas entre
- * vueltas (el bucle de ownerWait lo pasa); sin él, cada vuelta arranca de cero (T-1745).
- */
-function coordinatorGone(home, me, opts) {
-  const r = coordinatorReading(home);
-  const reads = opts.reads && typeof opts.reads === 'object' ? opts.reads : {};
-  const now = opts.now == null ? Date.now() : Number(opts.now);
-  const goneMs = Number.isInteger(opts.goneMs) && opts.goneMs >= 0 ? opts.goneMs : OWNER_WAIT_GONE_MS;
-  if (r.sid === me) { delete reads.noSince; delete reads.unsureSince; return null; }
-  const why = r.unknown ? null : `esta sesión ya no es la coordinadora confirmada (${r.sid ? `ahora es ${r.sid}` : 'no hay ninguna confirmada viva'}): dejo de esperar`;
-  // desde la última lectura que dijo que sí, sea cual sea la mezcla de las que siguieron
-  if (!Number.isFinite(reads.unsureSince)) reads.unsureSince = now;
-  if (now - reads.unsureSince >= OWNER_WAIT_UNSURE_MAX_MS) {
-    return { lines: [], stop: true, why: why || `no pude saber si esta sesión sigue siendo la coordinadora en ${Math.round(OWNER_WAIT_UNSURE_MAX_MS / 60000)} minutos (${r.unknown}): dejo de esperar` };
-  }
-  if (r.unknown) {
-    // una lectura que no se pudo hacer no confirma ni desmiente la anterior: corta la seguidilla de las que dicen que no
-    delete reads.noSince;
-    return { lines: [], unsure: true, why: r.unknown };
-  }
-  if (!Number.isFinite(reads.noSince)) { reads.noSince = now; return { lines: [], unsure: true, why }; }
-  return now - reads.noSince >= goneMs ? { lines: [], stop: true, why } : { lines: [], unsure: true, why };
-}
-
-/**
  * Una vuelta de owner-wait, sin dormir: `{ lines, wake, stop }`. `lines` son las novedades, que quedan anotadas como
  * anunciadas; `wake` es que alguna pide algo y la coordinadora tiene que enterarse ya. Las que no piden nada (la frenada
  * que siguió, la que ya no espera a la persona) no despiertan: quedan guardadas y salen delante de la próxima vuelta que
- * despierta. `stop` es que su coordinadora ya no lo es (murió o se designó otra), y entonces no dice nada; `unsure`, que
- * una lectura dijo que no o no se pudo hacer y todavía no alcanza para dejar de esperar (coordinatorGone).
+ * despierta. `stop` es que su coordinadora ya no lo es (murió o se designó otra), y entonces no dice nada.
  */
 function ownerWaitOnce(opts = {}) {
   const home = opts.home || require('os').homedir();
@@ -2734,9 +2665,7 @@ async function ownerWait(opts = {}) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
   const me = sessionOf(opts);
-  // al arrancar, una lectura que no se pudo hacer no es «no hay»: espera, y el bucle repite la lectura (T-1745)
-  const inicio = me ? coordinatorReading(home) : null;
-  if (!me || (inicio.sid !== me && !inicio.unknown)) return { code: 0, text: 'no hay coordinadora confirmada en esta máquina: no espero nada' };
+  if (!me || !coordinatorAtStart(home, me)) return { code: 0, text: 'no hay coordinadora confirmada en esta máquina: no espero nada' };
   const other = ownerWaitAlive(home);
   if (other && other !== process.pid) return { code: 0, text: `ya hay uno esperando (pid ${other}): no lanzo otro` };
   fs.mkdirSync(coordinationDir(home), { recursive: true });
