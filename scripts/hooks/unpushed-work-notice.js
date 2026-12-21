@@ -221,9 +221,12 @@ function carrilDeSesion(sid) {
   const m = leer('active');
   if (m === ILEGIBLE) return { carril: 'ilegible', story: null };
   if (m && m.storyId && !vencido(m, MARKER_VENCE_H)) return { carril: 'pipeline', story: storyValida(m.storyId) };
-  const a = leer('adhoc');
-  if (a === ILEGIBLE) return { carril: 'ilegible', story: null };
-  const atajo = a && a.reason && !vencido(a, ADHOC_VENCE_H) ? a : null;
+  // los carriles que lleva la sesión (uno por copia), del almacén del camino corto: el más nuevo de los que siguen
+  let lleva;
+  try { lleva = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).carrilesQueLleva(STATE_DIR, key, { todos: true }); } catch { return { carril: 'ilegible', story: null }; }
+  if (lleva.ilegibles.length) return { carril: 'ilegible', story: null };
+  const hora = (c) => Date.parse(c.declaredAt || c.lastTouch || '') || 0;
+  const atajo = lleva.carriles.map((c) => c.carril).filter((c) => c.reason && !vencido(c, ADHOC_VENCE_H)).sort((x, y) => hora(y) - hora(x))[0] || null;
   const cerrada = corridaRecienCerrada(sid, key);
   // Si hay las dos cosas, gana la más nueva: un atajo declarado DESPUÉS del cierre es otro trabajo.
   if (cerrada && (!atajo || Date.parse(atajo.declaredAt || atajo.lastTouch || '') < cerrada.t)) {

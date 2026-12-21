@@ -707,6 +707,31 @@ test('T30 AdhocSet_CarrilViejoConMasDeOcho_SigueConSuNumero @story-8.181 @ac-14'
   assert.equal(mayor.status, 1, mayor.stderr);
 });
 
+// 🔴 Falla con: con un carril roto en la sesión, todo freno salía con el tipo y el cartel del ilegible: quien mira el tipo
+// («sin carril») dejaba de frenar, y un freno que no es del carril (el árbol instalado) perdía su motivo (revisión de la
+// B4, vuelta 2)
+test('CarrilIlegible_FrenoConservaSuTipo_YNombraElIlegible (@story-10.34)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')));
+  execFileSync('git', ['-C', repo, 'init', '-q']);
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.mkdirSync(path.join(repo, 'src'));
+  const instalado = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'instalado-')));
+  const st = estadoDe(home);
+  const roto = io.adhocPath(st, 'sess-rota');
+  fs.mkdirSync(path.dirname(roto), { recursive: true });
+  fs.writeFileSync(roto, '{ roto');
+  // del carril: «sin carril» sigue siéndolo, con el cartel del ilegible
+  const sinCarril = io.evaluate({ filePath: path.join(repo, 'src', 'a.js'), sessionId: 'sess-rota', cwd: repo, stateDir: st, installedRoots: [] });
+  assert.strictEqual(sinCarril.verdict.kind, 'no-lane', sinCarril.message);
+  assert.ok(sinCarril.message.includes(roto), sinCarril.message);
+  // no es del carril: su tipo y su motivo, y el ilegible sumado
+  const arbol = io.evaluate({ filePath: path.join(instalado, 'a.js'), sessionId: 'sess-rota', cwd: repo, stateDir: st, installedRoots: [instalado] });
+  assert.strictEqual(arbol.verdict.kind, 'installed-tree', arbol.message);
+  assert.match(arbol.message, /el arnés instalado no se edita/);
+  assert.ok(arbol.message.includes(roto), arbol.message);
+});
+
 test('T45 AdhocSet_SobreCupo_PorTerminal_QuedaAnotado @story-8.181 @ac-4 @ac-6', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
   const r = markerEnTerminal(home, ['adhoc', 'set', '--reason', 'arreglo del sp de deudas', '--max-files', '12', '--data', 'sin-cambio', '--terminal', '--for-session', 'sess-b'], 'firmo');
@@ -2841,4 +2866,35 @@ test('T15 Guia_PortonDeCarril_DiceLaRegla @story-8.317 @ac-12', () => {
   assert.match(fila, /repo de la historia/);
   assert.match(fila, /hermanos/);
   assert.match(fila, /repo_group/);
+});
+
+// 🔴 Falla con: con dos carriles, el portón juzgaba con el carril de la copia del archivo, pero su mensaje pedía
+// `adhoc set` sin --repo: corrido desde la carpeta de la sesión, ampliaba el otro carril (pase de la B4)
+test('DosCarriles_TopeDelSegundo_ElMensajeNombraSuCopia (@story-10.34)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const st = estadoDe(home);
+  const repo = (n) => {
+    const r = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${n}-`)));
+    execFileSync('git', ['-C', r, 'init', '-q']);
+    fs.mkdirSync(path.join(r, '.tycon'));
+    fs.mkdirSync(path.join(r, 'src'));
+    return r;
+  };
+  const A = repo('copia-a');
+  const B = repo('copia-b');
+  const enB = path.join(B, 'src', 'b.js');
+  fs.writeFileSync(enB, 'x\n');
+  const ahora = new Date().toISOString();
+  io.writeAdhoc(st, 'sess-dos', { reason: 'arreglo en A', maxFiles: 8, files: [], cwd: A, declaredAt: ahora, lastTouch: ahora, firmadaEn: ahora });
+  const numeroB = io.carrilDeLaCopia(st, 'sess-dos', B).numero;
+  io.writeAdhoc(st, numeroB, { reason: 'arreglo en B', maxFiles: 1, files: [enB], cwd: B, declaredAt: ahora, lastTouch: ahora, firmadaEn: ahora });
+  fs.appendFileSync(path.join(st, 'gates.log'), `${JSON.stringify({ name: 'adhoc-lane-signed', status: 'ok', destino: 'sess-dos', ts: ahora })}\n`);
+  const r = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
+  assert.strictEqual(r.verdict.kind, 'adhoc-cap', r.message);
+  assert.ok(r.message.includes(`adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}' --repo "${B}"`), r.message);
+  // con un solo carril, como siempre: sin --repo
+  io.borrarCarril(st, 'sess-dos');
+  const uno = io.evaluate({ filePath: path.join(B, 'src', 'c.js'), sessionId: 'sess-dos', cwd: A, stateDir: st, installedRoots: [] });
+  assert.strictEqual(uno.verdict.kind, 'adhoc-cap', uno.message);
+  assert.doesNotMatch(uno.message, /--repo/);
 });

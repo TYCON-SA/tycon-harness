@@ -131,14 +131,26 @@ function esSondaDeSubagente(event, filePath, sessionId, stateDir = STATE_DIR) {
       const partes = path.relative(real(donde.raiz), archivo).split(path.sep);
       if (partes.length > 4 && partes[0] === '.advisors' && partes[1] === 'pipeline-runs' && partes[3] === 'step-05b-probes') return true;
     }
-    const adhoc = require('./lib/story-gate-io.js').readAdhoc(stateDir, sessionId);
-    if (!adhoc) return false;
+    // los repos que miden los carriles de la sesión: con dos caminos cortos, los de los dos (@story-10.34 B4). Fuera de
+    // todos es una sonda; dentro de cualquiera, trabajo de uno de ellos. Con uno, los de ése
+    const io = require('./lib/story-gate-io.js');
+    const { carriles, ilegibles } = io.carrilesQueLleva(stateDir, sessionId);
+    // un carril de la sesión que no se lee también deja la lista incompleta: no exime
+    if (!carriles.length || (ilegibles && ilegibles.length)) return false;
     // una ruta del carril cuyo repo git no ubicó deja la lista incompleta: no prueba que el archivo esté fuera
-    const repos = new Set(Object.keys(adhoc.bases || {}).map(real));
-    for (const f of [...(adhoc.rutas || []), ...(adhoc.files || [])]) {
-      const u = base.ubicar(f);
-      if (u.falla) return false;
-      if (u.raiz) repos.add(real(u.raiz));
+    const repos = new Set();
+    for (const { carril: adhoc } of carriles) {
+      const suyos = new Set();
+      for (const r of Object.keys(adhoc.bases || {})) suyos.add(real(r));
+      for (const f of [...(adhoc.rutas || []), ...(adhoc.files || [])]) {
+        const u = base.ubicar(f);
+        if (u.falla) return false;
+        if (u.raiz) suyos.add(real(u.raiz));
+      }
+      for (const r of suyos) repos.add(r);
+      // el carril de la copia del archivo que todavía no mide ningún repo (uno recién abierto): lo del subagente ahí se
+      // anota, como con un solo carril. Los repos de otro carril no dicen nada de éste
+      if (!suyos.size && (io.carrilContiene(adhoc, archivo) || io.carrilContiene(adhoc, filePath))) return false;
     }
     if (!repos.size) return false;
     if (donde.fuera) return true;
