@@ -143,7 +143,7 @@
     { "path": "pipelines/azure-pipelines-maintainers-pr.yml", "optional": true, "must_contain": ["scripts/ci/run-base-controls.sh\" run"] }
   ],
   "declared_control_change": { "mode": "block" },
-  "control_change_paused_until": "2026-12-23T03:00Z",
+  "control_change_paused_until": "2026-12-30T03:00Z",
   "control_change_approval": "constancia",
   "code_owners": ["@TYCON-SA/harness-owners"],
   "approvals": [".github/control-changes/", ".tycon/control-changes/", ".github/control-changes.jsonl", ".tycon/control-changes.jsonl"]
