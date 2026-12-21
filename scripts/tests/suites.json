@@ -3916,6 +3916,21 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/coordination-close-trash.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/trash-folder.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/entered-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-launch-env.test.js",
       "requiere": []
     },
