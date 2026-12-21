@@ -14,7 +14,9 @@
  *   - `routeFromHAR`, siempre.
  *   - importar `msw`, `@mswjs/…`, `nock`, `fetch-mock` o `jest-fetch-mock` (también con `import()` o `export … from`).
  * El patrón de la ruta pasa por la lista de endpoints de negocio; uno que no es un texto literal (una variable, una
- * función) cuenta como de negocio. Lo escrito dentro de un comentario o de una cadena no cuenta.
+ * función) cuenta como de negocio, salvo un nombre que el mismo archivo define una sola vez como un texto literal (se
+ * lee ese texto) o un manejador que sólo sirve páginas HTML (`fulfill` con `contentType: 'text/html'` o un `.html`): la
+ * página que contiene a la app no es un endpoint. Lo escrito dentro de un comentario o de una cadena no cuenta.
  *
  * La lista es copia exacta de la «Lista canónica de endpoint de negocio» del agente; una prueba compara las dos
  * (`tests/test-runtime-matrix.js`, T7). Las exclusiones se evalúan antes que la inclusión.
@@ -136,6 +138,8 @@ function primerArgumento(original, tapado, abre) {
     while (j < tapado.length && tapado[j] !== q) j++;
     const valor = original.slice(i + 1, j);
     if (q === '`' && valor.includes('${')) return { literal: false, valor: null };
+    // un texto que sigue (`'**' + ENDPOINT`, `'http://x' + '/api/y'`) arma otro patrón: no es éste
+    if (!/^\s*[,)]/.test(tapado.slice(j + 1))) return { literal: false, valor: null };
     return { literal: true, valor };
   }
   if (q === '/') {
@@ -144,6 +148,142 @@ function primerArgumento(original, tapado, abre) {
     return { literal: true, valor: original.slice(i + 1, j) };
   }
   return { literal: false, valor: null };
+}
+
+/**
+ * Si el primer argumento de la llamada que abre en `abre` es un nombre suelto (`PORTAL`) que el mismo texto define una
+ * sola vez, con `const`, fuera de toda función o bloque, como un texto literal entero
+ * (`const PORTAL = 'http://localhost/portal.html';`), ese texto: { literal: true, valor }. Si no, null y cuenta como de
+ * negocio. Para que nada lo pueda tapar (un parámetro, un `for`, una desestructuración, un `catch`, un `import`), el
+ * nombre no puede aparecer en otro lado que en su definición y como el primer argumento de `route(` o de `goto(`.
+ */
+function constanteLiteral(original, tapado, abre) {
+  const nombre = (tapado.slice(abre + 1).match(/^\s*([A-Za-z_$][\w$]*)\s*[,)]/) || [])[1];
+  if (!nombre) return null;
+  const n = nombre.replace(/\$/g, '\\$');
+  const defs = [...tapado.matchAll(new RegExp(`(?:^|[^\\w$.])const\\s+${n}\\s*=\\s*`, 'g'))];
+  if (defs.length !== 1) return null;
+  const inicioDef = defs[0].index + defs[0][0].indexOf('const');
+  if (profundidad(tapado, inicioDef) !== 0) return null;
+  const i = defs[0].index + defs[0][0].length;
+  const q = tapado[i];
+  if (q !== '"' && q !== "'" && q !== '`') return null;
+  const j = tapado.indexOf(q, i + 1);
+  if (j < 0) return null;
+  const valor = original.slice(i + 1, j);
+  if (q === '`' && valor.includes('${')) return null;
+  // lo que sigue al literal tiene que cerrar la definición: `'…' + x`, `'…'.replace(…)` o un `+` en el renglón de
+  // abajo arman otro valor, aunque haya renglones en blanco o comentarios en el medio
+  const sigue = tapado.slice(j + 1);
+  if (!/^[ \t]*(;|\n|$)/.test(sigue)) return null;
+  if (!/^[ \t]*;/.test(sigue) && /^[-+*/%.?:,|&[(`]/.test(sigue.trimStart())) return null;
+  for (const u of tapado.matchAll(new RegExp(`(?<![\\w$.])${n}(?![\\w$])`, 'g'))) {
+    const antes = tapado.slice(Math.max(0, u.index - 40), u.index);
+    const despues = tapado.slice(u.index + nombre.length, u.index + nombre.length + 3);
+    const esLaDefinicion = u.index > inicioDef && u.index < i;
+    if (esLaDefinicion) continue;
+    if (/\.\s*(?:route|goto)\s*\(\s*$/.test(antes) && /^\s*[,)]/.test(despues)) continue;
+    return null;
+  }
+  return { literal: true, valor };
+}
+
+// cuántas llaves, paréntesis o corchetes abiertos hay antes de `pos` en el texto tapado
+function profundidad(tapado, pos) {
+  let d = 0;
+  for (let k = 0; k < pos; k++) {
+    const c = tapado[k];
+    if (c === '{' || c === '(' || c === '[') d++;
+    else if (c === '}' || c === ')' || c === ']') d--;
+  }
+  return d;
+}
+
+// el cuerpo de una página: un solo texto literal que empieza con una etiqueta (sin concatenar ni interpolar), o un
+// nombre que es el de una página y nada más (`html`, `marco`, `portalHtml`; no `usersHtml` ni `apiPage`)
+const NOMBRE_DE_PAGINA = /^(?:html|page|pagina|marco|frame|portal)(?:Html|Page)?$/i;
+function cuerpoDePagina(o, t) {
+  const m = t.match(/^\s*body\s*:\s*(['"`])([^'"`]*)\1\s*$/);
+  if (m) {
+    const i = t.indexOf(m[1]);
+    const valor = o.slice(i + 1, i + 1 + m[2].length);
+    return /^\s*</.test(valor) && !(m[1] === '`' && valor.includes('${'));
+  }
+  const n = t.match(/^\s*body\s*:\s*([A-Za-z_$][\w$]*)\s*$/);
+  return !!n && NOMBRE_DE_PAGINA.test(n[1]);
+}
+// las únicas llamadas que puede tener un manejador que sólo sirve páginas: leer el pedido, leer la página del disco y
+// contestar con `fulfill`
+const LLAMADAS_DEL_MANEJADOR = new Set(['fulfill', 'request', 'url', 'isNavigationRequest', 'resourceType', 'method', 'readFileSync', 'readFile', 'async', 'function', 'if']);
+
+/** Las propiedades de primer nivel de un objeto literal `{ … }` del texto tapado, como tramos del original. */
+function propiedades(original, tapado, a, c) {
+  const out = [];
+  let d = 0;
+  let desde = a + 1;
+  for (let k = a + 1; k < c; k++) {
+    const ch = tapado[k];
+    if (ch === '{' || ch === '(' || ch === '[') d++;
+    else if (ch === '}' || ch === ')' || ch === ']') d--;
+    else if (ch === ',' && d === 0) { out.push({ o: original.slice(desde, k), t: tapado.slice(desde, k) }); desde = k + 1; }
+  }
+  const ultimo = { o: original.slice(desde, c), t: tapado.slice(desde, c) };
+  if (ultimo.t.trim()) out.push(ultimo);
+  return out;
+}
+
+/**
+ * ¿Una llamada `fulfill(…)` (sus paréntesis en `a` y `c` del texto tapado) contesta una página HTML? Sí si su único
+ * argumento es un objeto literal sin propagaciones, cuyas propiedades son sólo éstas: el estado 200, el tipo
+ * `text/html` (con `contentType` o el encabezado `content-type`), y un cuerpo de página (un texto que empieza con una
+ * etiqueta o un nombre de página), o `path` a un `.html`. Cualquier otra cosa puede ser datos: cuenta.
+ */
+function contestaUnaPagina(original, tapado, a, c) {
+  const dentro = tapado.slice(a + 1, c).trim();
+  if (!dentro.startsWith('{') || !dentro.endsWith('}')) return false;
+  const oa = tapado.indexOf('{', a);
+  const oc = tapado.lastIndexOf('}', c);
+  let tipo = false;
+  let cuerpo = false;
+  for (const { o, t } of propiedades(original, tapado, oa, oc)) {
+    const clave = (t.match(/^\s*(['"`]?)([\w$-]+)\1\s*:/) || [])[2];
+    if (!clave) return false; // una propagación, un atajo `{ body }` o un método
+    if (clave === 'status') { if (!/^\s*status\s*:\s*200\s*$/.test(o)) return false; }
+    else if (clave === 'contentType') { if (!/^\s*contentType\s*:\s*(['"`])text\/html(;[^'"`]*)?\1\s*$/i.test(o)) return false; tipo = true; }
+    else if (clave === 'headers') { if (!/^\s*headers\s*:\s*\{\s*(['"`])content-type\1\s*:\s*(['"`])text\/html(;[^'"`]*)?\2\s*,?\s*\}\s*$/i.test(o)) return false; tipo = true; }
+    else if (clave === 'body') { if (!cuerpoDePagina(o, t)) return false; cuerpo = true; }
+    else if (clave === 'path') { if (!/^\s*path\s*:\s*(['"`])[^'"`\n]*\.html?\1\s*$/i.test(o)) return false; tipo = true; cuerpo = true; }
+    else return false;
+  }
+  return tipo && cuerpo;
+}
+
+/**
+ * ¿El manejador de la ruta (entre `abre` y `fin` del texto tapado) sólo sirve páginas HTML? Sí si contesta con
+ * `fulfill`, cada `fulfill` contesta una página (`contestaUnaPagina`) y no llama a nada más que a leer el pedido o la
+ * página: ni corta, ni reescribe, ni delega en otra función.
+ */
+function soloSirvePaginas(original, tapado, abre, fin) {
+  const cuerpo = tapado.slice(abre, fin + 1);
+  if (/\.\s*abort\s*\(/.test(cuerpo) || /\.\s*continue\s*\(/.test(cuerpo)) return false;
+  const re = /\.\s*fulfill\s*\(/g;
+  let m;
+  let alguno = false;
+  let resto = cuerpo;
+  while ((m = re.exec(cuerpo))) {
+    const a = abre + m.index + m[0].length - 1;
+    const c = cierre(tapado, a);
+    if (!contestaUnaPagina(original, tapado, a, c)) return false;
+    resto = resto.slice(0, a - abre) + ' '.repeat(c - a + 1) + resto.slice(c - abre + 1);
+    alguno = true;
+  }
+  if (!alguno) return false;
+  // el primer argumento (el patrón) no es del manejador: se mira desde la primera coma de la llamada
+  const coma = resto.indexOf(',');
+  for (const llamada of (coma < 0 ? '' : resto.slice(coma)).matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
+    if (!LLAMADAS_DEL_MANEJADOR.has(llamada[1])) return false;
+  }
+  return true;
 }
 
 /**
@@ -160,11 +300,17 @@ function simulaServidor(texto) {
   while ((m = rutaRe.exec(tapado))) {
     const abre = m.index + m[0].length - 1;
     const fin = cierre(tapado, abre);
-    const arg = primerArgumento(original, tapado, abre);
+    const escrito = primerArgumento(original, tapado, abre);
+    // un nombre suelto que el mismo archivo define como un texto literal se lee como ese texto
+    const arg = escrito.literal ? escrito : constanteLiteral(original, tapado, abre) || escrito;
     if (arg.literal && !esDeNegocio(arg.valor)) continue;
     const cuerpo = tapado.slice(abre, fin + 1);
     let via;
-    if (/\.\s*fulfill\s*\(/.test(cuerpo)) via = 'route + fulfill';
+    // con un patrón que es un nombre (una variable o un campo), un manejador que sólo sirve una página HTML (la página
+    // que contiene a la app) no contesta un endpoint de negocio: no simula el servidor. Con un patrón escrito en la
+    // llamada (un texto, una plantilla, una función o una regex), cuenta igual
+    if (!arg.literal && /^\s*[A-Za-z_$][\w$.]*\s*,/.test(tapado.slice(abre + 1)) && soloSirvePaginas(original, tapado, abre, fin)) via = null;
+    else if (/\.\s*fulfill\s*\(/.test(cuerpo)) via = 'route + fulfill';
     else if (/\.\s*abort\s*\(/.test(cuerpo)) via = 'route + abort';
     else if (/\.\s*continue\s*\(\s*[^)\s]/.test(cuerpo)) via = 'route + continue con cambios';
     // Sólo un espía se salva: un manejador que deja seguir la llamada sin cambios. Uno que delega en otra función, o

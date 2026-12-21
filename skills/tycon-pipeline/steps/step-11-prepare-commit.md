@@ -482,7 +482,8 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js update-story
 **Si el update falla** (frontmatter sin línea `status:` por algún motivo raro): WARNING al usuario pero NO bloquear el commit prep — el dev puede setearlo manualmente.
 
 **El índice `sprint-status.yaml`** se toca sólo si hay uno manual, como en «Implementar». Se busca en la carpeta que dice
-`implementation_artifacts` en `_bmad/bmm/config.yaml` o, sin esa clave, junto a la historia, y
+`implementation_artifacts` en `_bmad/bmm/config.yaml` o, sin esa clave, junto a la historia o en la carpeta más cercana
+hacia arriba dentro del repo (el control del árbol revisado lo busca igual: su renglón es papeleo ahí también), y
 `node ~/.claude/tycon-harness/scripts/tools/story-index.js --repo <repo> --mode` dice de qué tipo es. Con `manual` y sin
 aviso, el renglón de la historia pasa a `review`, sin tocar los demás. Con `generated` no se edita. Si el comando imprime
 un aviso, falla o no está, tampoco: se dice en una línea y se sigue. Si no se encuentra, se dice en una línea y se sigue.

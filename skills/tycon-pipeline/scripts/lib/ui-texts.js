@@ -8,7 +8,8 @@
  *
  * Cuatro piezas, todas sin modelo:
  *   screenFiles   — las pantallas de una story (`.tsx/.jsx/.vue/.svelte` de files_to_create, files_to_modify y del
- *                   File List), resueltas contra las raíces que se le pasan. Las que no están en el disco se nombran.
+ *                   File List, sin las pruebas ni las historias de Storybook: `isScreenFile`), resueltas contra las
+ *                   raíces que se le pasan. Las que no están en el disco se nombran.
  *   visibleTexts  — los textos que ve el usuario: texto de JSX (un `{expr}` queda como hueco), los atributos que se
  *                   leen (placeholder, title, aria-label, alt, label) y las cadenas y plantillas con forma de frase.
  *                   Deja afuera imports, clases, data-testid, key y lo que va a la consola. Es heurístico a
@@ -26,6 +27,17 @@ const fs = require('fs');
 const path = require('path');
 
 const SCREEN_RE = /\.(tsx|jsx|vue|svelte)$/i;
+// Una pantalla: un archivo de pantalla por su extensión que no es una prueba (`Tablero.test.tsx`, la regla común de
+// code-files.js) ni una historia de Storybook (`Boton.stories.tsx`). Sus textos no los ve ningún usuario: tomarlos como
+// pantalla pedía nombrarlos en la revisión de legibilidad y listaba sus títulos de prueba contra la maqueta
+// lo que no es pantalla aunque tenga su extensión: las historias de Storybook y las pruebas de componentes, en cualquier
+// lenguaje (`.stories.svelte`, `.cy.tsx`, `.test.vue`, `__tests__/`)
+const STORYBOOK_RE = /\.stories\.[^/.]+$/i;
+const PRUEBA_DE_COMPONENTE_RE = /(^|\/)__tests__\/|\.(test|spec|cy)\.[^/.]+$/i;
+function isScreenFile(rel) {
+  const f = String(rel).replace(/\\/g, '/');
+  return SCREEN_RE.test(f) && !STORYBOOK_RE.test(f) && !PRUEBA_DE_COMPONENTE_RE.test(f) && !require('./code-files.js').isTestFile(f);
+}
 const VISIBLE_ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label'];
 const HIDDEN_ATTRS = ['className', 'class', 'data-testid', 'key', 'id', 'href', 'src', 'type', 'name', 'role', 'style'];
 
@@ -47,7 +59,7 @@ function fileListEntries(body) {
 function screenFiles(fm, body, roots, resolve) {
   const declared = [...listEntries(fm, 'files_to_create'), ...listEntries(fm, 'files_to_modify'), ...fileListEntries(body)]
     .map((raw) => ({ raw: raw.trim(), rel: raw.replace(/^\(([^)]*)\)\s+/, '').trim() }))   // «(repo) » con su espacio; `(app)/` es un grupo de rutas
-    .filter((d) => SCREEN_RE.test(d.rel));
+    .filter((d) => isScreenFile(d.rel));
   const found = []; const missing = []; const seen = new Set();
   const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
   for (const { raw, rel } of declared) {
@@ -275,7 +287,7 @@ function whereInScreens(quote, screens) {
   return hits;
 }
 
-module.exports = { screenFiles, visibleTexts, quotedMarks, whereInScreens, quoteMatchesText, SCREEN_RE };
+module.exports = { screenFiles, visibleTexts, quotedMarks, whereInScreens, quoteMatchesText, SCREEN_RE, isScreenFile };
 
 if (require.main === module) {
   const files = process.argv.slice(2);

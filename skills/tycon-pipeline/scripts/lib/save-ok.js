@@ -199,10 +199,54 @@ function papeleoDeLaHistoria(repo, storyAbs) {
     const { qaDir, qk } = require('./qa-dir.js').qaPlace(abs);
     qa = INFORMES_DE_LA_GUIA.map((n) => relEnElRepo(raiz, path.join(qaDir, `${qk}-${n}.md`))).filter(Boolean);
   } catch (_) { qa = []; }
-  // el estado del sprint de su carpeta: el cierre pasa el renglón de la historia a review. En `specs/` ya es papeleo entero
-  const sprintAbs = path.join(path.dirname(abs), 'sprint-status.yaml');
-  const sprint = fs.existsSync(sprintAbs) ? relEnElRepo(raiz, sprintAbs) : null;
+  // el estado del sprint de la historia: el cierre pasa su renglón a review. En `specs/` ya es papeleo entero
+  const sprint = estadoDelSprintDe(historia, (rel) => fs.existsSync(path.join(raiz, rel)));
   return { historia, qa, sprint };
+}
+/**
+ * El `sprint-status.yaml` de una historia (ruta relativa al repo, con `/`): el de su carpeta o, si no hay, el de la
+ * carpeta más cercana hacia arriba, sin salir del repo (las historias en `.specs/base/` y el índice en
+ * `.specs/sprint-status.yaml`). `existe(rel)` dice si una ruta está: en el disco o en un árbol de git. Null si no
+ * hay ninguno.
+ */
+function estadoDelSprintDe(historiaRel, existe) {
+  if (!historiaRel) return null;
+  let dir = path.posix.dirname(historiaRel);
+  for (;;) {
+    const rel = dir === '.' ? 'sprint-status.yaml' : `${dir}/sprint-status.yaml`;
+    if (existe(rel)) return rel;
+    if (dir === '.') return null;
+    dir = path.posix.dirname(dir);
+  }
+}
+// ¿`rel` es un `sprint-status.yaml` en la carpeta de la historia o en una de arriba? Para validar una lista guardada
+function esEstadoDelSprintDe(historiaRel, rel) {
+  if (path.posix.basename(rel) !== 'sprint-status.yaml') return false;
+  const dir = path.posix.dirname(rel);
+  return dir === '.' || `${path.posix.dirname(historiaRel)}/`.startsWith(`${dir}/`);
+}
+// los archivos de la maqueta de una historia, al lado de su guía del tester: la maqueta, su aprobación, el informe de su
+// revisión, sus capturas por ancho y las diferencias declaradas
+const ARCHIVOS_DE_LA_MAQUETA = (qk) => new RegExp(`^${qk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-mockup(\\.html|-approval\\.json|-review\\.json|-\\d+\\.png|-diferencias\\.md)$`);
+/**
+ * La maqueta de la historia en `repo`, por su ruta exacta: `{ html, aprobacion, es(rel) }` con rutas relativas al repo, o
+ * null si no se puede ubicar. `es(rel)` dice si una ruta es uno de sus archivos. Quién la cuenta como papeleo
+ * (sólo con su aprobación vigente) lo decide quien la usa.
+ */
+function maquetaDeLaHistoria(repo, storyAbs) {
+  if (!repo || !storyAbs) return null;
+  const raiz = real(repo);
+  try {
+    const { qaDir, qk } = require('./qa-dir.js').qaPlace(path.resolve(storyAbs));
+    const html = relEnElRepo(raiz, path.join(qaDir, `${qk}-mockup.html`));
+    if (!html) return null;
+    const carpeta = path.posix.dirname(html);
+    const re = ARCHIVOS_DE_LA_MAQUETA(qk);
+    return {
+      html, aprobacion: `${carpeta}/${qk}-mockup-approval.json`,
+      es: (rel) => path.posix.dirname(rel) === carpeta && re.test(path.posix.basename(rel)),
+    };
+  } catch (_) { return null; }
 }
 // lo que la foto del pedido saca además del papeleo de siempre: la historia, su guía y su estado del sprint, por su ruta
 // exacta. La historia va primera: `comoLaFoto` la usa para validar las demás
@@ -243,7 +287,7 @@ function comoLaFoto(foto) {
   const sid = numeroDeLaHistoria(abs);
   const valida = (r) => {
     if (!sinSubir(r) || esSensible(r)) return false;
-    if (r === path.posix.join(path.posix.dirname(historia), 'sprint-status.yaml')) return true;
+    if (esEstadoDelSprintDe(historia, r)) return true;
     const m = INFORME_DE_LA_GUIA.exec(path.posix.basename(r));
     if (!m) return false;
     // un archivo de muestra adentro de la carpeta qa: la carpeta puede no existir todavía
@@ -1191,4 +1235,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
-module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', ajenosDe, raizDe, tieneCambios, esPapeleoDeLaHuella, papeleoDeLaHistoria, estadoDelSprintDe, maquetaDeLaHistoria,sinLaHistoriaEn, comoLaFoto, declaraHistoriaElTexto, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, copiaElIndiceReal, arbolDelCommit, sinSeguirQueSeparan, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

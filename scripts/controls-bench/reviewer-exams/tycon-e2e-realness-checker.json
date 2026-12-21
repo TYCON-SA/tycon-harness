@@ -1,7 +1,7 @@
 {
   "agent": "tycon-e2e-realness-checker",
   "file": "agents/tycon-e2e-realness-checker.md",
-  "hash": "f14ad799cff338de104472dcb1fc4977b981dd98",
+  "hash": "82e85d9b29d72421c2556c7aff1dde40295118ea",
   "passed": 4,
   "total": 4,
   "score": 1,
