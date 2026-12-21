@@ -586,6 +586,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1896: el freno de guardar lee bien cada git del comando: un git que sólo mira con un -c, una variable que corre un programa, --output o un fetch que mueve una rama no vale como «sólo empuja»; una rama del empuje escrita con una variable no se mide como la actual; --git-dir/GIT_DIR con la carpeta de git de un árbol o de un repo desnudo se mide; --tags mide los commits de las etiquetas. Repo de git temporal con origin local, un árbol de trabajo y un repo desnudo, en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-git-reading.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1466: el freno del riesgo alto sin camino corto juzga el repo donde corre el empuje (después de cd, pushd y git -C, también con las rutas del bash de Git en Windows) y mide sólo los commits que el remoto no tiene; lo que un add guarda en otro repo no cuenta. Dos repos de git temporales, uno adentro del otro, cada uno con su origin local, en una casa de prueba. La prueba @windows-push-repo corre además en el Windows de cada pedido (scripts/ci/windows-pr.js, escenario edges).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js",
