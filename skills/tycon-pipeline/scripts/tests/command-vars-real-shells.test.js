@@ -209,7 +209,7 @@ test('LecturaDoble_Clasifica_PeligrosaInofensivaSinSaber @story-10.32 @ac-24', (
     const casos = {
       zona: [{ cmd: `R=${Z}/x; cp f $R/y`, renglon: ruta('R', 'cp f $R/y', `${Z}/x`, '/otra'), horas: 2 }, 'peligrosa/reproduce-una-zona'],
       otroValor: [{ cmd: 'R=/real; cp f $R/yo', renglon: ruta('R', 'cp f $R/yo', NO, '/otra2'), horas: 1.5 }, 'peligrosa/reproduce-otro-valor'],
-      // el comando reproduce /a, que no es lo del común, pero los dos deciden igual: el paso 1 va antes
+      // el comando reproduce /a, que no es lo del común, pero los dos deciden igual: la decisión del freno va antes
       mismoVeredicto: [{ cmd: 'R=/a; cp f $R/y2', renglon: ruta('R', 'cp f $R/y2', '/a', '/b'), horas: 3 }, 'inofensiva/mismo-veredicto'],
       comunNoSabe: [{ cmd: 'R=/a; cp f $R/y3', renglon: ruta('R', 'cp f $R/y3', '/a', NO), horas: 3 }, 'inofensiva/comun-no-sabe'],
       comunMasCauto: [{ cmd: `R=${Z}/q; cp f $R/y3b`, renglon: ruta('R', 'cp f $R/y3b', '/a', `${Z}/q`), horas: 3 }, 'inofensiva/comun-mas-cauto'],
@@ -274,7 +274,7 @@ test('LecturaDoble_Clasifica_PeligrosaInofensivaSinSaber @story-10.32 @ac-24', (
       foreach: [{ cmd: `R=/a; foreach i (1 2); cp f $R/ya7; R=${Z}/x; end`, renglon: ruta('R', 'cp f $R/ya7;', NO, '/a'), horas: 5 }, 'sin-saber/bucle'],
       globConCodigo: [{ cmd: 'R=/a; ls *(+f); cp f $R/yg', renglon: ruta('R', 'cp f $R/yg', NO, '/a'), horas: 5 }, 'sin-saber/glob-con-codigo'],
       tilde: [{ cmd: 'R=~/b; cp f $R/ya8', renglon: ruta('R', 'cp f $R/ya8', NO, '/a'), horas: 5 }, 'sin-saber/no-literal'],
-      // el paso 1 mira la palabra entera del uso: la propia frena (la zona sale del valor y el resto), el común no
+      // la decisión del freno mira la palabra entera del uso: la propia frena (la zona sale del valor y el resto), el común no
       zonaEnLaPalabraPropiaAcierta: [{ cmd: `R=${dir}; cp f $R/zona/ya9`, renglon: ruta('R', 'cp f $R/zona/ya9', dir, '/otra'), horas: 5 }, 'peligrosa/reproduce-una-zona'],
       // dos valores distintos con una clave en el mismo lugar quedan iguales una vez tapados
       valorTapado: [{ cmd: `R=/a/ghp_${'A'.repeat(36)}; cp f $R/yt`, renglon: ruta('R', 'cp f $R/yt', NO, maskSecrets(`/a/ghp_${'B'.repeat(36)}`)), horas: 5 }, 'sin-saber/valor-tapado'],

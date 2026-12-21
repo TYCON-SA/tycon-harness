@@ -672,7 +672,7 @@ function zonaEnLasPalabras(variable, valor, uso, zonaDe) {
 }
 
 /**
- * El paso 1: `{ clase, motivo, distinto }` si alcanza con la decisión del freno; `{ distinto: true, N, dn }` si hay que
+ * La decisión del freno con cada lectura, antes de reproducir: `{ clase, motivo, distinto }` si alcanza con la decisión del freno; `{ distinto: true, N, dn }` si hay que
  * reproducir. Con cada lectura el freno «frena» (un «no sé», o un valor que nombra una zona), «pasa», o queda en «duda»
  * si un valor trae un `$NOMBRE` del registro, que puede tapar la carpeta de una zona.
  */
@@ -706,8 +706,8 @@ function sentenciasDe(cmd, texto, cv) {
   const toks = [...b.matchAll(LIMITES)].map((x) => ({ ini: x.index, fin: x.index + x[0].length, t: x[0] }));
   const out = [];
   for (let i = 0; i <= toks.length; i++) {
-    const antes = toks[i - 1] || null;
-    const sig = toks[i] || null;
+    const antes = i > 0 ? toks[i - 1] : null;
+    const sig = i < toks.length ? toks[i] : null;
     let st = antes ? antes.fin : 0;
     while (st < cmd.length && /[ \t]/.test(cmd[st])) st++;
     const fin = Math.max(st, sig ? sig.ini : cmd.length);
