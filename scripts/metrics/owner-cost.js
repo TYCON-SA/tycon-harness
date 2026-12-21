@@ -48,10 +48,13 @@
  *   · Es un control el archivo que da `archivosDeControles` (topics.js: el inventario y todo lo que cargan sus guiones), el
  *     de la lista de lo sensible (save-ok.js) o el que nombraba el inventario de antes de esa entrada: así se ve también el
  *     control que la entrada borra. Las dos primeras salen del árbol del repo medido, no de `--ref`.
- *   · Lo cubre una constancia que nombra la ruta con el contenido que entró o con el de la punta del pedido. Un borrado no tiene contenido: sale «borrado».
+ *   · Lo cubre una constancia que nombra la ruta con el contenido que entró o con el de la punta del pedido; la de un control
+ *     borrado lo nombra como «borrado». Los borrados salen además en su propia lista, firmados o no.
  *   · Un commit directo a main sale también, sin número: el parte no puede callar lo que entró sin pedido.
  *   · Los clicks son sólo los de esta máquina. La forma del cambio (qué lo hace firmable) no se mide acá.
- *   node scripts/metrics/owner-cost.js --controls --repo <dir> [--since AAAA-MM-DD --until AAAA-MM-DD] [--json] [--out <archivo>]
+ *   node scripts/metrics/owner-cost.js --controls --repo <dir> [--since AAAA-MM-DD --until AAAA-MM-DD] [--json | --line] [--out <archivo>]
+ *   `--line`: una sola línea, sólo con números, para el resumen de la mañana (daily-summary.js --extra). Corre en la nube, que
+ *   no tiene los clicks: no los nombra. Con un repo sin medir es «?», y un clon sin toda su historia no se mide.
  * Sale 0 si midió (aunque algo sea «no medido»); 2 si un argumento no se entiende o no puede escribir --out.
  */
 const fs = require('fs');
@@ -537,6 +540,8 @@ function entradasConControles(repo, { ref, desde, hasta }) {
   const { esSensible } = require(path.join(LIB, 'save-ok.js'));
   const lista = archivosDeControles(repo);
   if (!lista) return null;
+  // en un clon recortado las entradas que faltan se verían como un día sin cambios
+  if (git(repo, ['rev-parse', '--is-shallow-repository']).trim() === 'true') throw new Error('el clon no trae toda la historia');
   const nombre = nombreDelRepo(repo);
   const desdeGit = new Date(Date.parse(`${desde}T00:00:00Z`) - 86400000).toISOString();
   const entradas = [];
@@ -549,7 +554,9 @@ function entradasConControles(repo, { ref, desde, hasta }) {
     const pr = pedidoDelMensaje(asunto);
     // GitHub deja el título del pedido abajo del «Merge pull request»; Azure DevOps lo pone en el mismo renglón
     const titulo = (pr && cuerpo.trim().split('\n')[0]) || asunto;
-    const cambios = crudos.split('\n').map((l) => /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) (\w)\t(.+)$/.exec(l)).filter(Boolean).map((m) => ({ blob: m[1], borrado: m[2] === 'D', ruta: m[3] }));
+    const cambios = crudos.split('\n').map((l) => /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) (\w)\t(.+)$/.exec(l)).filter(Boolean)
+      // la constancia de un control que se borra lleva «borrado» en lugar del contenido (run-base-controls.sh)
+      .map((m) => ({ blob: m[2] === 'D' ? 'borrado' : m[1], borrado: m[2] === 'D', ruta: m[3] }));
     entradas.push({ repo: nombre, numero: pr ? pr.numero : null, commit: sha, entro: iso(cuando), titulo, cambios });
   }
   const antes = leerArchivos(repo, entradas.map((e) => `${e.commit}^1:${INVENTARIO}`));
@@ -564,9 +571,8 @@ function entradasConControles(repo, { ref, desde, hasta }) {
     const deAntes = rutasDelInventario(antes.get(`${e.commit}^1:${INVENTARIO}`));
     const controles = e.cambios.filter((c) => !esConstancia(c.ruta) && (lista.has(c.ruta) || deAntes.has(c.ruta) || esSensible(c.ruta)));
     const firmado = (c) => cubre(c.ruta, c.blob) || cubre(c.ruta, enLaPunta(e, c.ruta));
-    const quedan = controles.filter((c) => !c.borrado);
-    e.con_constancia = quedan.filter(firmado).map((c) => c.ruta);
-    e.sin_constancia = quedan.map((c) => c.ruta).filter((x) => !e.con_constancia.includes(x));
+    e.con_constancia = controles.filter(firmado).map((c) => c.ruta);
+    e.sin_constancia = controles.map((c) => c.ruta).filter((x) => !e.con_constancia.includes(x));
     e.borrados = controles.filter((c) => c.borrado).map((c) => c.ruta);
     e.solo_constancia = e.cambios.length > 0 && e.cambios.every((c) => esConstancia(c.ruta));
     delete e.cambios;
@@ -664,13 +670,13 @@ function porTipo(c) {
 }
 
 function textoDelParte(m) {
-  const tocan = m.entradas.filter((e) => e.con_constancia.length || e.sin_constancia.length || e.borrados.length);
-  const sin = tocan.filter((e) => e.sin_constancia.length || e.borrados.length);
+  const tocan = m.entradas.filter((e) => e.con_constancia.length || e.sin_constancia.length);
+  const sin = tocan.filter((e) => e.sin_constancia.length);
   // sin ninguna entrada leída y con un repo que falló, un 0 sería mentira
   const n = (x) => (m.entradas.length || !m.repos_sin_medir.length ? String(x) : NO_MEDIDO);
   const l = [`# Controles que entraron a main — ${m.desde === m.hasta ? m.desde : `${m.desde} a ${m.hasta}`}`, ''];
   l.push(`- Entradas a main: ${n(m.entradas.length)}. Traen sólo constancias: ${n(m.entradas.filter((e) => e.solo_constancia).length)}.`);
-  l.push(`- Cambian un control: ${n(tocan.length)}. Con algo sin constancia o borrado: ${n(sin.length)}.`);
+  l.push(`- Cambian un control: ${n(tocan.length)}. Con algo sin constancia: ${n(sin.length)}.`);
   l.push(`- Clicks del dueño en esta máquina: ${porTipo(m.clicks)}.`);
   if (m.semana) l.push(`- Semana del ${m.semana.desde} al ${m.semana.hasta}: clicks ${porTipo(m.semana.clicks)}; entradas ${m.semana.entradas}; clicks por entrada ${cel(m.semana.clicks_por_entrada)}.`);
   for (const r of m.repos_sin_medir) l.push(`- Repo sin medir: ${r.repo} (${r.motivo}).`);
@@ -680,6 +686,14 @@ function textoDelParte(m) {
     l.push(`| ${e.numero ? `#${e.numero}` : `${e.commit.slice(0, 9)} (sin pedido)`} | ${e.repo} | ${e.titulo.replace(/\|/g, '/')} | ${corta(e.con_constancia)} | ${corta(e.sin_constancia)} | ${corta(e.borrados)} |`);
   }
   return `${l.join('\n')}\n`;
+}
+
+/** La línea del resumen de la mañana. Su forma la exige daily-summary.js (FORMAS_EXTRA). */
+function lineaDelParte(m) {
+  if (m.repos_sin_medir.length) return 'Controles que cambiaron en main: ?\n';
+  const cuantas = (f) => m.entradas.filter(f).length;
+  const dia1 = m.desde === m.hasta ? ` (${m.desde})` : '';
+  return `Controles que cambiaron en main${dia1}: ${cuantas((e) => e.con_constancia.length || e.sin_constancia.length)} entrada(s) · con algo sin firmar ${cuantas((e) => e.sin_constancia.length)} · con borrados ${cuantas((e) => e.borrados.length)}\n`;
 }
 
 // ── la línea de comandos ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -705,6 +719,7 @@ function parseArgs(argv, hoy = new Date().toISOString().slice(0, 10)) {
     else if (k === '--out') a.out = path.resolve(v());
     else if (k === '--json') a.json = true;
     else if (k === '--controls') a.controls = true;
+    else if (k === '--line') a.line = true;
     else if (k === '--help' || k === '-h') a.help = true;
     else throw new Error(`no entiendo «${k}»`);
   }
@@ -717,12 +732,13 @@ function parseArgs(argv, hoy = new Date().toISOString().slice(0, 10)) {
     a.desde = masDias(hoy, -1);
     a.hasta = a.desde;
     // el parte del lunes cierra la semana que terminó ayer
-    if (new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1) a.semana = { desde: masDias(hoy, -7), hasta: a.hasta };
+    if (!a.line && new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1) a.semana = { desde: masDias(hoy, -7), hasta: a.hasta };
   }
   if (!a.desde) a.desde = `${hoy.slice(0, 7)}-01`;
   if (!a.hasta) a.hasta = hoy;
   for (const [n, x] of [['--since', a.desde], ['--until', a.hasta]]) if (!FECHA.test(x)) throw new Error(`${n} va como AAAA-MM-DD, no «${x}»`);
   if (!a.help && !a.repos.length) throw new Error('falta al menos un --repo');
+  if (a.line && (!a.controls || a.json)) throw new Error('--line va con --controls y sin --json');
   return a;
 }
 
@@ -735,7 +751,8 @@ function main(argv) {
   if (a.help) { process.stdout.write(fs.readFileSync(__filename, 'utf8').split('*/')[0]); return 0; }
   const m = a.controls ? parte({ repos: a.repos, desde: a.desde, hasta: a.hasta, semana: a.semana, home: a.home, ref: a.ref })
     : medir({ repos: a.repos, desde: a.desde, hasta: a.hasta, home: a.home, ref: a.ref, ...(a.dueno ? { dueno: a.dueno } : {}) });
-  const salida = a.json ? `${JSON.stringify(m, null, 2)}\n` : (a.controls ? textoDelParte : texto)(m);
+  const enTexto = a.controls ? (a.line ? lineaDelParte : textoDelParte) : texto;
+  const salida = a.json ? `${JSON.stringify(m, null, 2)}\n` : enTexto(m);
   if (a.out) {
     try { fs.writeFileSync(a.out, salida); } catch (e) {
       process.stderr.write(`owner-cost: no pude escribir ${a.out} (${e.code || e.message})\n`);

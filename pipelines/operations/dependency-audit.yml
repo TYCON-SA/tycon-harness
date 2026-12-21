@@ -558,7 +558,17 @@ jobs:
           # los aprendizajes, si la organización tiene la noche que los propone (instinct-proposals.yml, 02:00): el informe de
           # hoy; si esa noche no dejó el suyo, el resumen lo dice. Sin su carpeta, el resumen no los nombra
           AP=(); [ -d "$(Build.SourcesDirectory)/.dashboard/instincts" ] && AP=(--instincts "$(Build.SourcesDirectory)/.dashboard/instincts/instintos-$HOY.json")
-          node scripts/nightly/dependencies/daily-summary.js deliver --source dependencies --today "$HOY" ${SU[@]+"${SU[@]}"} ${SEM[@]+"${SEM[@]}"} ${RR[@]+"${RR[@]}"} ${WO[@]+"${WO[@]}"} ${PF[@]+"${PF[@]}"} ${AP[@]+"${AP[@]}"} \
+          # los controles que cambiaron ayer en main del arnés, sólo números. El arnés viene con un solo commit
+          # (fetch-harness.yml): se le trae la historia sin los contenidos. Sin poder traerla, la línea dice «?»
+          CM=(); CMF="${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/controls-line.txt"; rm -f "$CMF"
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            GIT_TERMINAL_PROMPT=0 timeout 300 git fetch --quiet --unshallow --filter=blob:none origin main \
+              || echo "##vso[task.logissue type=warning]No pude traer la historia del arnés: la línea de los controles sale «?»."
+          fi
+          GIT_TERMINAL_PROMPT=0 timeout 300 node scripts/metrics/owner-cost.js --controls --line --repo . --ref HEAD --out "$CMF" \
+            || echo "##vso[task.logissue type=warning]No pude armar la línea de los controles: el resumen va sin ella."
+          [ -s "$CMF" ] && CM=(--extra "$CMF")
+          node scripts/nightly/dependencies/daily-summary.js deliver --source dependencies --today "$HOY" ${SU[@]+"${SU[@]}"} ${SEM[@]+"${SEM[@]}"} ${RR[@]+"${RR[@]}"} ${WO[@]+"${WO[@]}"} ${PF[@]+"${PF[@]}"} ${AP[@]+"${AP[@]}"} ${CM[@]+"${CM[@]}"} \
             --out "$(Build.SourcesDirectory)/.dashboard/dependencias" \
             --pending "$(Build.SourcesDirectory)/inbox/dependencies" \
             --operations "$(Build.SourcesDirectory)/operations.json" \

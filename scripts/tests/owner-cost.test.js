@@ -292,7 +292,7 @@ test('OwnerCost_ElParteSeparaLosControlesConYSinConstancia', (t) => {
   ]);
   const texto = oc.textoDelParte(m);
   assert.match(texto, /Entradas a main: 4\. Traen sólo constancias: 1\./);
-  assert.match(texto, /Cambian un control: 2\. Con algo sin constancia o borrado: 1\./);
+  assert.match(texto, /Cambian un control: 2\. Con algo sin constancia: 1\./);
   assert.ok(texto.indexOf('| #4 |') < texto.indexOf('| #2 |'), 'lo que no tiene constancia va primero');
   assert.ok(!texto.includes('| #5 |'));
 });
@@ -311,6 +311,12 @@ test('OwnerCost_ElParteMuestraElControlBorradoYElCommitDirecto', (t) => {
   assert.strictEqual(m.entradas.length, 1);
   assert.strictEqual(m.entradas[0].numero, null);
   assert.deepStrictEqual(m.entradas[0].borrados, ['scripts/freno-b.js']);
+  assert.ok(m.entradas[0].sin_constancia.includes('scripts/freno-b.js'), 'un borrado sin firma cuenta como sin constancia');
+  // con la constancia de un borrado (que lo nombra «borrado»), deja de contar como sin firma y se sigue viendo
+  r.pedido({ rama: 'wt/firma', mensaje: 'Merge pull request #7 from acme-org/wt/firma', inicio: '2026-11-10T08:00:00Z', entra: '2026-11-10T09:00:00Z',
+    archivos: { '.github/control-changes/b.json': constancia([{ path: 'scripts/freno-b.js', blob: 'borrado' }]) } });
+  const [e] = oc.parte({ repos: [r.repo], home: casa, desde: '2026-11-09', hasta: '2026-11-09' }).entradas;
+  assert.deepStrictEqual([e.con_constancia, e.borrados], [['scripts/freno-b.js'], ['scripts/freno-b.js']]);
   assert.match(oc.textoDelParte(m), /\(sin pedido\) \| acme-app \| saca el freno b \|/);
 });
 
@@ -366,4 +372,34 @@ test('OwnerCost_ElParteNoDiceCeroDeLoQueNoMidio', (t) => {
   const cli = spawnSync(process.execPath, [GUION, '--controls', '--repo', r.repo, '--home', casa, '--since', '2026-11-09', '--until', '2026-11-09', '--json'], { encoding: 'utf8' });
   assert.strictEqual(cli.status, 0, cli.stderr);
   assert.strictEqual(JSON.parse(cli.stdout).repos_sin_medir.length, 1);
+});
+
+// 🔴 Falla con: la línea del resumen que el resumen no reconoce (saldría «?» cada mañana), un clon recortado que dice 0, o
+//    un nombre de repo o de archivo en un mensaje que sale a un servicio de afuera.
+test('OwnerCost_LaLineaDelParteEntraEnElResumenDeLaManana', (t) => {
+  const { seccionExtra } = require(path.join(__dirname, '..', 'nightly', 'dependencies', 'daily-summary.js'));
+  const { casa } = casaNueva(t);
+  const r = repoConControles(t, casa);
+  r.pedido({ rama: 'wt/a', mensaje: 'Merge pull request #2 from acme-org/wt/a', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T09:00:00Z', archivos: { 'scripts/freno-b.js': '// dos\n' } });
+  const linea = (repo) => {
+    const out = path.join(casa, 'linea.txt');
+    const cli = spawnSync(process.execPath, [GUION, '--controls', '--line', '--repo', repo, '--home', casa, '--since', '2026-11-09', '--until', '2026-11-09', '--out', out], { encoding: 'utf8' });
+    assert.strictEqual(cli.status, 0, cli.stderr);
+    const texto = fs.readFileSync(out, 'utf8').trim();
+    assert.strictEqual(seccionExtra(out, 1), texto, 'el resumen la toma tal cual');
+    return texto;
+  };
+  assert.strictEqual(linea(r.repo), 'Controles que cambiaron en main (2026-11-09): 1 entrada(s) · con algo sin firmar 1 · con borrados 0');
+  const corto = path.join(casa, 'repos', 'corto');
+  execFileSync('git', ['clone', '-q', '--depth', '1', require('url').pathToFileURL(r.repo).href, corto]);
+  assert.strictEqual(linea(corto), 'Controles que cambiaron en main: ?');
+  // lo que hace la noche (pipelines/operations/dependency-audit.yml): trae la historia sin los contenidos, y ya se mide
+  r.git(['config', 'uploadpack.allowFilter', 'true']);
+  r.git(['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+  execFileSync('git', ['-C', corto, 'fetch', '-q', '--unshallow', '--filter=blob:none', 'origin', 'main']);
+  assert.strictEqual(linea(corto), linea(r.repo));
+  const mala = path.join(casa, 'mala.txt');
+  fs.writeFileSync(mala, 'Controles que cambiaron en main: acme-secreto 3\n');
+  assert.strictEqual(seccionExtra(mala, 1), 'Controles que cambiaron en main: ?');
+  assert.throws(() => oc.parseArgs(['--line', '--repo', r.repo]), /--line va con --controls/);
 });
