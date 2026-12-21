@@ -373,16 +373,37 @@ docker_step() {
   [ "${rc}" -eq 0 ] || step_red "${name}" "${rc}"
   return "${rc}"
 }
-# pull_step — igual, con UN reintento si falló sin colgarse: bajar una imagen base depende de la red del momento.
-# Es el único reintento de toda la prueba.
+# pull_step — igual, con reintentos si falló sin colgarse: bajar una imagen base depende de la red y del registro del
+# momento. Son los únicos reintentos de toda la prueba. Si el registro cortó (un 429 por cupo, o un 5xx), reintenta
+# esperando cada vez más (PULL_WAITS, en segundos): reintentar enseguida vuelve a chocar con el mismo cupo. Otra falla
+# tiene un solo reintento, enseguida. Si el registro siguió cortando, la línea roja dice que es del ambiente, no del cambio.
+PULL_WAITS="20 60 120"
+REGISTRY_CUT_RE='429 Too Many Requests|toomanyrequests|unexpected status[^:]*: 5[0-9][0-9]|50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)'
+# registry_cut — sale 0 si la salida del último paso (STEP_LOG) dice que el registro de imágenes cortó
+registry_cut() { grep -Eq "${REGISTRY_CUT_RE}" "${STEP_LOG}" 2> /dev/null; }
 pull_step() {
-  local name="$1" cap="$2" rc; shift 2
+  local name="$1" cap="$2" rc waits="${PULL_WAITS}" wait cuts=0 others=0; shift 2
   step "${name}" "${cap}" -- "$@"; rc=$?
-  if [ "${rc}" -ne 0 ] && [ "${rc}" -ne 124 ]; then
-    echo "clean-machine: ${name} falló (exit ${rc}): un reintento"
+  while [ "${rc}" -ne 0 ] && [ "${rc}" -ne 124 ]; do
+    if registry_cut; then
+      [ -n "${waits}" ] || break
+      wait="${waits%% *}"; waits="${waits#"${wait}"}"; waits="${waits# }"
+      # la espera cuenta contra el presupuesto total: si no entra, no se reintenta
+      [ "${wait}" -lt "$((BUDGET - (SECONDS - T0)))" ] || break
+      cuts=$((cuts + 1))
+      echo "clean-machine: ${name}: el registro de imágenes cortó (429 o 5xx): reintento ${cuts} en ${wait} s"
+      sleep "${wait}"
+    else
+      [ "${others}" -eq 0 ] || break
+      others=1
+      echo "clean-machine: ${name} falló (exit ${rc}): un reintento"
+    fi
     step "${name}" "${cap}" -- "$@"; rc=$?
-  fi
-  [ "${rc}" -eq 0 ] || step_red "${name}" "${rc}"
+  done
+  if [ "${rc}" -ne 0 ] && [ "${rc}" -ne 124 ] && registry_cut; then
+    no "${name} — falló por el ambiente, no por el cambio: el registro de imágenes siguió cortando (429 o 5xx) después de ${cuts} reintento(s) con espera"
+    tail -n 30 "${STEP_LOG}" | sed 's/^/     /'
+  elif [ "${rc}" -ne 0 ]; then step_red "${name}" "${rc}"; fi
   return "${rc}"
 }
 # tally <paso> <exit> <nombre del escenario> — pasa a la salida los veredictos que el escenario imprimió dentro del
@@ -908,7 +929,34 @@ sources_selfcheck() {
   if [ "${rc}" -eq 0 ] && [ "${got%% *}" = "${b}" ] && [ "${a}" != "${b}" ]; then ok "T26 (fuentes) el espejo: con dos repos físicos la segunda fuente sale del repo de las skills, en su commit"
   else no "T26 (fuentes) el espejo: con dos repos físicos la segunda fuente dio «${got}» (rc ${rc}); el de las skills está en ${b}"; fi
 }
-if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; unified_selfcheck; sources_selfcheck; fi
+# pull_selfcheck — los reintentos de la descarga, probados sin docker (corre con T34, en toda máquina), con un comando de
+# juguete que contesta como el registro y PULL_WAITS en cero: el corte que se va al segundo intento pasa; el que sigue
+# cortando sale rojo diciendo «ambiente», después de un intento por espera; y otra falla (el espejo) tiene un solo
+# reintento y su rojo no dice «ambiente».
+pull_selfcheck() {
+  local d="${T}/pull" out rc n
+  mkdir -p "${d}"
+  # fake <archivo de cuenta> <veces que corta> <texto del corte>: corta las primeras veces, después sale 0
+  cat > "${d}/fake.sh" <<'FAKE'
+#!/bin/sh
+n=$(($(cat "$1" 2> /dev/null || echo 0) + 1)); echo "${n}" > "$1"
+if [ "${n}" -le "$2" ]; then echo "$3" >&2; exit 1; fi
+exit 0
+FAKE
+  out="$( (PULL_WAITS="0 0 0"; pull_step pull-ok 30 sh "${d}/fake.sh" "${d}/n1" 1 'unexpected status from GET request to https://public.ecr.aws/v2/x: 429 Too Many Requests') 2>&1)"; rc=$?
+  n="$(cat "${d}/n1" 2> /dev/null)"
+  if [ "${rc}" -eq 0 ] && [ "${n}" = 2 ] && grep -q 'cortó (429 o 5xx): reintento 1 en 0 s' <<< "${out}"; then ok "T24 (descarga) un 429 del registro se reintenta con espera, y el segundo intento pasa"
+  else no "T24 (descarga) un 429 del registro que se va al segundo intento: salió ${rc} tras ${n} intento(s) — $(printf '%s' "${out}" | tail -n 2 | tr '\n' ' ')"; fi
+  out="$( (PULL_WAITS="0 0 0"; pull_step pull-cut 30 sh "${d}/fake.sh" "${d}/n2" 99 'failed to copy: httpReadSeeker: failed open: unexpected status from GET request to https://public.ecr.aws/v2/x: 503 Service Unavailable') 2>&1)"; rc=$?
+  n="$(cat "${d}/n2" 2> /dev/null)"
+  if [ "${rc}" -ne 0 ] && [ "${n}" = 4 ] && grep -q '^❌ clean-machine: pull-cut — falló por el ambiente, no por el cambio' <<< "${out}"; then ok "T24 (descarga) un registro que sigue cortando: un intento por espera y el rojo dice que es del ambiente"
+  else no "T24 (descarga) un registro que sigue cortando: salió ${rc} tras ${n} intento(s) (esperados 4) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+  out="$( (PULL_WAITS="0 0 0"; pull_step pull-other 30 sh "${d}/fake.sh" "${d}/n3" 99 'ERROR: failed to solve: dockerfile parse error') 2>&1)"; rc=$?
+  n="$(cat "${d}/n3" 2> /dev/null)"
+  if [ "${rc}" -ne 0 ] && [ "${n}" = 2 ] && grep -q '^❌ clean-machine: pull-other — falló (exit 1)' <<< "${out}" && ! grep -q 'ambiente' <<< "${out}"; then ok "T24 (descarga) el espejo: otra falla tiene un solo reintento, sin espera, y su rojo no dice «ambiente»"
+  else no "T24 (descarga) el espejo: otra falla salió ${rc} tras ${n} intento(s) (esperados 2) — $(printf '%s' "${out}" | grep '❌' | head -n 1)"; fi
+}
+if [ "${TYCON_CLEAN_MACHINE_INNER:-}" != 1 ] && [ "${KEEP}" -eq 0 ]; then t34; cover_selfcheck; version_selfcheck; unified_selfcheck; sources_selfcheck; pull_selfcheck; fi
 
 # ── compuerta 3 · política: ¿le toca medir? ──────────────────────────────────────────────────────────────────
 POLICY_WHY=""

@@ -1450,23 +1450,109 @@ function sinForSessionDeLaCoordinadora({ archivo, sesiones }, firma, { casa } = 
   return `la coordinadora no escribe en los repos: sin --for-session la firma quedaría a su nombre y no le serviría a nadie. ${cual}`;
 }
 
+// lo que va sin comillas en una palabra que zsh y bash leen igual y sin expandir nada
+const SIN_COMILLAS = /[\p{L}\p{N}_./:@%+,=-]/u;
+// lo que no se ve o separa de otra forma que un espacio: un comando que lo trae no se lee por palabras
+const NO_SE_VE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\P{Zs} ]/u;
+
+/**
+ * ¿La palabra cruda (con sus comillas) se lee igual en zsh y en bash, sin que la consola expanda nada? Sin comillas, sólo
+ * letras, dígitos y `_./:@%+,=-`, y un `=` sólo detrás de otro carácter sin comillas que no sea `:` ni `=` (zsh cambia
+ * `=ls` por la ruta de `ls`, también en `''=ls`, en `X=a:=ls` y en `export X==ls`); entre comillas simples,
+ * cualquier cosa que se vea; entre dobles, sin `$`, comilla invertida, barra invertida ni `!`. Lo demás (un calificador
+ * de zsh `(…)`, una tilde, un comodín, una barra invertida) deja el pedido como su texto. `vacia`: un valor vacío vale
+ * (el de una asignación).
+ */
+function palabraSinDudas(raw, { vacia = false } = {}) {
+  const w = String(raw);
+  if (!w.length) return vacia;
+  let q = null;
+  // el carácter crudo de antes, si iba sin comillas (null si era una comilla o no hay): zsh expande un `=` sin comillas
+  // al principio de la palabra aunque lo precedan comillas vacías (`''=ls`), y en una asignación después de cada `:`
+  let antes = null;
+  for (const c of w) {
+    if (q === "'") { if (c === "'") q = null; antes = null; continue; }
+    if (q === '"') { if (c === '"') q = null; else if ('$`\\!'.includes(c)) return false; antes = null; continue; }
+    if (c === "'" || c === '"') { q = c; antes = null; continue; }
+    if (!SIN_COMILLAS.test(c)) return false;
+    if (c === '=' && (antes === null || antes === ':' || antes === '=')) return false;
+    antes = c;
+  }
+  return q === null;
+}
+
+/**
+ * Las palabras de un comando simple como las lee la consola, con el lector común (shell-parse.js): `{ asignaciones:
+ * [[nombre, valor]], palabras }`, sin comillas. El mismo comando escrito con otras comillas o espacios da lo mismo. null
+ * si no se puede leer entero y sin dudas: más de un comando, una redirección o un heredoc, una palabra reservada, algo que
+ * no se ve o un separador que no es un espacio, o una palabra con algo que la consola interpreta (`palabraSinDudas`). Ahí
+ * el pedido sigue siendo su texto, como se escribió.
+ */
+function palabrasLeidas(comando) {
+  try {
+    const texto = String(comando == null ? '' : comando);
+    if (NO_SE_VE.test(texto.replace(/\t/g, ' '))) return null;
+    const sp = require('./shell-parse.js');
+    if (sp.heredocs(texto).length) return null;
+    const segs = sp.segmentos(texto);
+    if (segs.length !== 1 || segs[0].sep) return null;
+    const p = sp.parseSimpleCommand(segs[0].texto);
+    if (p.redirections.length || p.reserved.length || !p.words.length) return null;
+    // el valor de una palabra sin dudas: un solo patrón literal, que se vuelve texto (lo citado `?` llega como `\?`)
+    const una = (raw, opts) => {
+      if (!palabraSinDudas(raw, opts)) return null;
+      const e = sp.expandWord(raw, {});
+      const segura = e && !e.unknown && !e.glob && !e.undecidable && !e.exhausted && !(e.substitutions || []).length && e.patterns.length === 1 && sp.patternIsLiteral(e.patterns[0]);
+      return segura ? sp.patternToLiteral(e.patterns[0]) : null;
+    };
+    const asignaciones = [];
+    for (const a of p.assignments) {
+      if (a.array || a.element || a.builtin || a.op !== '=') return null;
+      const v = una(a.raw, { vacia: true });
+      if (v === null) return null;
+      asignaciones.push([a.name, v]);
+    }
+    const palabras = [];
+    for (const w of p.words) {
+      const v = una(w);
+      if (v === null) return null;
+      palabras.push(v);
+    }
+    return { asignaciones, palabras };
+  } catch (_) { return null; }
+}
+
+// una palabra leída como se la vuelve a escribir para la consola: entre comillas simples si leería otra cosa
+// (un `=` detrás de `:` o de otro `=` también va citado: zsh lo expandiría, como en `palabraSinDudas`)
+const palabraParaLaConsola = (w) => (w.length && /^[\p{L}\p{N}_./:@%+,-][\p{L}\p{N}_./:@%+,=-]*$/u.test(w) && !/[:=]=/.test(w) ? w : `'${String(w).replace(/'/g, "'\\''")}'`);
+// el comando leído, escrito de nuevo: las asignaciones con su valor citado aparte (`X='a b' cmd`, no `'X=a b' cmd`)
+// El programa con un `=` va citado: sin comillas se leería como una asignación
+const comandoLeido = (l) => [...l.asignaciones.map(([n, v]) => `${n}=${palabraParaLaConsola(v)}`),
+  ...l.palabras.map((w, k) => (k === 0 && w.includes('=') ? `'${w.replace(/'/g, "'\\''")}'` : palabraParaLaConsola(w)))].join(' ');
+
 /**
  * El cuadro de opciones de una firma, armado por este módulo y no por el agente (owner-approvals.js `cuadroDe`). El mismo
  * pedido da el mismo cuadro: la huella y el comando que se muestra salen de su forma canónica (`formaCanonica`), sin la
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
- * las opciones. Sin forma canónica, del texto como se escribió. `{ pregunta, sello, opciones }` o `{ error }`.
+ * las opciones. Sin forma canónica, de las palabras que lee la consola (`palabrasLeidas`): el mismo comando con otras
+ * comillas o espacios da el mismo cuadro. Si no se puede leer entero, del texto como se escribió.
+ * `{ pregunta, sello, opciones }` o `{ error }`.
  */
 function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corre = sesion, memo }) {
   const s = firmaDe(firma);
   if (!s) return { error: `«${firma}» no es una firma` };
   const sinDestino = palabras ? sinForSession(palabras) : null;
-  const literal = sinDestino ? [base(sinDestino[0]), ...sinDestino.slice(1)].join(' ') : String(comando).trim();
+  // sin las palabras de un guion (un escape), las del lector común: la sesión que repite el comando con otras comillas
+  // (owner-next se lo da con comillas en cada palabra) recibe el mismo cuadro, y el click que ya dio el dueño le sirve
+  const leidas = sinDestino ? null : palabrasLeidas(comando);
+  const literal = sinDestino ? [base(sinDestino[0]), ...sinDestino.slice(1)].join(' ') : leidas ? comandoLeido(leidas) : String(comando).trim();
   const canon = sinDestino ? formaCanonica(sinDestino, { historia: historiaDelPedido(sinDestino, { cwd, casa, destino }), repo: (v) => repoDelPedido(v, { cwd, casa }) }) : null;
   // lo que entra en la pregunta: el pedido en su forma canónica, o el texto si no la tiene
   const texto = canon ? canon.join(' ') : literal;
   // y en la huella, con su marca: un click dado a un sello de antes (sobre el texto) no se toma, aunque el comando ya
-  // viniera en orden; sin forma canónica, la huella de siempre
-  const delPedido = canon ? JSON.stringify(['forma-canonica', ...canon]) : literal;
+  // viniera en orden. Lo leído va como lista: una palabra con un espacio no son dos, y una asignación no es una palabra
+  // (`'X=1' cmd` corre un programa llamado `X=1`). Si no, la de siempre
+  const delPedido = canon ? JSON.stringify(['forma-canonica', ...canon]) : leidas ? JSON.stringify(['palabras-leidas', leidas.asignaciones, leidas.palabras]) : literal;
   let m = null;
   try { m = casa === undefined || !destino ? null : marcadorEn(path.join(stateDir(casa), 'active', `${destino}.json`)); } catch (_) { m = null; }
   const fuentes = require('./signature-sources.js');
@@ -2503,65 +2589,59 @@ function rojoPropio({ pedidas, comando, can, casa, env }) {
 }
 
 /**
- * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Sin poder leerlo,
- * sí: así ninguna se da sin una persona (una lista de repuesto se queda vieja y deja afuera las que la CI pide hoy).
+ * ¿La CI va a pedir el cuadro del dueño en la constancia de la firma pedida (`pendientes`, de a una)? Lo contesta el lugar
+ * único (who-signs.js `pideCuadro`); sin poder leerlo, sí: así ninguna se da sin una persona.
  */
 function pideCuadroDe(pendientes) {
-  try { return pendientes.length === 1 && require('./signed-record-approval.js').pideCuadro(pendientes[0]); } catch (_) { return pendientes.length === 1; }
+  return pendientes.length === 1 && WS().pideCuadro(pendientes[0]);
 }
 
 /**
- * La delegación del freno: ¿la sesión `sesion` firma sin persona `pendientes`, pedidas para `destino`? La única regla.
+ * La delegación del freno: ¿la sesión `sesion` firma sin persona `pendientes`, pedidas para `destino`? Lo decide el lugar
+ * único (who-signs.js `quienFirma`), una pregunta por firma; acá se traduce su respuesta a lo que usa la ventana.
  * La usan el freno (`decidir`, cuando la coordinadora corre el comando) y owner-next (signature-list.js `viaQueAnda`,
  * antes de darle la firma a la coordinadora como suya): lo que la lista le da es lo que el freno le deja firmar, y no
  * pueden contradecirse (T-1452). Devuelve `{ delegada, sinDelegar, soloClick, clickDelDueno }`: `delegada`, lo que
  * contestó la delegación del perfil (o null); `sinDelegar`, el motivo para decir cuando el perfil la delega y no salió.
- * Tira si la delegación no se pudo consultar. `firmaGuion`: la firma del guion (para el tope y el camino corto);
- * `palabras` y `cwd`, las del comando que corre quien firma; `repo`, la carpeta donde se mira el modo suspendido (sin él,
- * la de la sesión que trabaja: la propia, o la de destino).
+ * Tira si la delegación no se pudo consultar o el camino corto no se pudo medir: la ventana niega. `firmaGuion`: la firma
+ * del guion, siempre la primera de `pendientes` (para el camino corto); `palabras` y `cwd`, las del comando que corre quien
+ * firma; `repo`, la carpeta donde se mira el modo suspendido (sin él, la de la sesión que trabaja: la propia, o la de
+ * destino).
  */
 function delegacionDelFreno({ pendientes, firmaGuion = null, sesion, destino, casa, palabras = null, cwd = null, topes = null, delegacion, enWindows = false, repo } = {}) {
-  if (delegacion === undefined) delegacion = (o) => WS().delegacion.delegaSinVentana(o);
-  // en Windows no se delega: sólo firman el click y el «aprobado»
-  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; se delega sólo si es una excepción de
-  // trámite que el perfil nombra (pasar el tope del camino corto), pedida por la coordinadora para otra sesión
+  // lo que sólo aprueba un click en la pestaña que trabaja no va a la ventana; el click del dueño vale también en la
+  // pestaña de la coordinadora
   const soloClick = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).soloClick;
-  // lo que aprueba sólo el click del dueño tampoco va a la ventana; su click vale también en la coordinadora, y se
-  // delega con la misma condición (el guardado ajeno; el freno de los datos, nunca: delegated-signing.js)
   const clickDelDueno = pendientes.length === 1 && !!(firmaDe(pendientes[0]) || {}).clickDelDueno;
-  let delegada = null;
-  let sinDelegar = null;
-  // una firma de click que no es de esas no llega a preguntarle a la delegación, diga lo que diga el perfil
-  // y la que es sólo del dueño aunque se pida para otra sesión no le pregunta nunca, diga lo que diga la delegación
-  // en el modo suspendido (suspension.js) toda firma le pregunta a la delegación, que dice cuáles siguen del dueño; lo que
-  // pide el cuadro del dueño en la CI sigue sin delegarse
-  // rige sólo en los repos que nombra, mirados en la carpeta de la sesión que trabaja (la propia, o la de destino)
-  let repoDelPedido = repo === undefined ? null : repo;
-  if (repo === undefined) {
-    try {
-      repoDelPedido = destino === sesion ? cwd : ((require('./signature-list.js').sesiones(casa).mapa.get(destino) || {}).cwd || null);
-    } catch (_) { repoDelPedido = null; }
+  const sale = (delegada, sinDelegar) => ({ delegada, sinDelegar, soloClick, clickDelDueno });
+  const donde = WS().repoDeLaSesion({ repo, sesion, destino, cwd, casa });
+  const enGrupo = pendientes.length > 1;
+  // varias firmas en un comando: con una que es sólo del dueño aunque se pida para otra sesión no se pregunta por ninguna,
+  // salvo con la suspensión
+  if (enGrupo && pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id))) {
+    let suspendido = false;
+    try { const M = WS().modo; suspendido = M.rigeEn(M.suspension({ home: casa }), donde); } catch (_) { suspendido = false; }
+    if (!suspendido) return sale(null, null);
   }
-  let suspendido = false;
-  try { const M = WS().modo; suspendido = M.rigeEn(M.suspension({ home: casa }), repoDelPedido); } catch (_) { suspendido = false; }
-  const clickDelegable = ((!(soloClick || clickDelDueno) || DELEGABLE_EXCEPTIONS.includes(pendientes[0])) && !pendientes.some((id) => PARA_OTRA_SESION_SIN_DELEGAR.includes(id)) || suspendido) && !pideCuadroDe(pendientes);
-  if (!enWindows && clickDelegable) {
-    const estado = stateDir(casa);
-    const rs = pendientes.map((id) => delegacion({ firma: id, sesion, destino, home: casa, estado, ...(repoDelPedido ? { repo: repoDelPedido } : {}) }));
-    if (rs.every((r) => r && r.ok)) delegada = rs[0];
-    // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal)
-    // las que la coordinadora firma de fábrica, en un equipo sin coordinadora acá, tampoco (T-949)
-    else sinDelegar = rs.map((r) => r && !r.ok && r.motivo && !WS().delegacion.callarSinCoordinadora(r) && r.motivo)
-      .find((m) => m && !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null;
-  }
-  // la lista pedida para otra sesión se mira con la carpeta de esa sesión, no con la de quien pide
-  // la que la coordinadora firma sólo de fábrica (el perfil no la nombra) se abre sólo con riesgo bajo (T-1026)
-  // pasar el tope lo aprueba sólo la persona, como lo exige `adhoc set`: nunca la delegación (T-1335)
-  const fueraDelCupo = delegada && firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto lo aprueba sólo el click de la persona, nunca la delegación'
-    : delegada && firmaGuion === 'adhoc-lane'
-      ? adhocDeUnaPersona({ palabras, cwd, casa, sesion, topes, porDelegacion: true, soloRiesgoBajo: !!delegada.soloRiesgoBajo }) : null;
-  if (fueraDelCupo) { delegada = null; sinDelegar = fueraDelCupo; }
-  return { delegada, sinDelegar, soloClick, clickDelDueno };
+  const estado = stateDir(casa);
+  const preguntar = (firma, carril = null) => {
+    const r = WS().quienFirma({ firma, sesion, destino, repo: donde, cwd, casa, estado, delegacion, plataforma: enWindows ? 'win32' : 'linux',
+      contexto: { solo: 'delegacion', ...(enGrupo ? { enGrupo } : {}), ...(carril ? { carril } : {}) } });
+    if (r.fallo) throw r.fallo;
+    return r;
+  };
+  const laDelega = (r) => Boolean(r.delegacion && r.delegacion.ok);
+  // la del guion, al final: el camino corto se mide con su pedido entero sólo si las demás salen delegadas
+  const demas = pendientes.slice(1).map((id) => preguntar(id));
+  const primera = preguntar(pendientes[0], firmaGuion === 'adhoc-lane' && demas.every(laDelega) ? { palabras, cwd, topes } : null);
+  const rs = [primera, ...demas];
+  if (rs.every((r) => r.quien === 'coordinadora')) return sale(primera.delegacion, null);
+  // el perfil las delega todas y una no salió igual (el tope, el camino corto que abre una persona): va su motivo
+  if (rs.every(laDelega)) return sale(null, rs.find((r) => r.quien !== 'coordinadora').crudo);
+  // una firma que el perfil delega y no se delegó lleva su motivo a la ventana; la que no se delega, no (es lo normal), ni
+  // las que la coordinadora firma de fábrica en un equipo sin coordinadora acá (T-949)
+  const motivos = rs.map((r) => r.delegacion).filter((d) => d && !d.ok && d.motivo && !WS().delegacion.callarSinCoordinadora(d)).map((d) => d.motivo);
+  return sale(null, motivos.find((m) => !/no delega|sólo del dueño|la sesión que implementa/.test(m)) || null);
 }
 
 function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.pid, casa, ahora = Date.now(), delegacion, tramite, huellaDeLaMaquina, clasificar = clasificarConElGuion, comprobar = comprobarConElGuion, userInfo, aprobador = approverOf, aprobaciones, plataforma = process.platform, gitBash = buscarGitBash, lista, topes, sinAviso = [], env = process.env, reglas = null } = {}) {
@@ -2587,10 +2667,10 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const leidas = firmasDelComando(comando, topes, donde);
   const guiones = Object.assign(leidas.filter((id) => !sinAviso.includes(id)), { ilegible: leidas.ilegible });
   const pedidas = [...new Set([...guiones, ...escapes])];
-  if (guiones.ilegible) return negar('no se pudo leer el comando, y nombra un guion de firma', pedidas);
-  if (!pedidas.length) return { decision: 'none', firmas: [] };
-  const desconocida = pedidas.find((id) => { const s = firmaDe(id); return !s || !['guion', 'freno'].includes(s.kind); });
-  if (desconocida) return negar(`«${desconocida}» no es una firma que se pida por consola`, pedidas.filter((id) => firmaDe(id)));
+  // la forma del comando (owner-window-rules.js): el lector que se cayó, nada que firmar, una firma que no se pide así
+  { const n = segun(regla('comandoIlegible')({ ilegible: guiones.ilegible }), pedidas); if (n) return n; }
+  { const n = segun(regla('sinFirmaPedida')({ pedidas }), pedidas); if (n) return n; }
+  { const n = segun(regla('firmaDesconocida')({ pedidas }), pedidas.filter((id) => firmaDe(id))); if (n) return n; }
   // la refirma tras traer main no se firma: el guion la reconoce, dice que no hace falta y no escribe nada, y la revisión
   // la acepta con la constancia del dueño que ya está. Se mira antes que la consola, Codex y el árbol de procesos, que
   // sólo importan para una firma: no se le pide nada a nadie. Sólo en su forma exacta y sola
@@ -2633,62 +2713,32 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const n = segun(regla('powerShellSinComando')({ enWindows, herramienta: herramientaDelEvento, gitBash, anotar }), pedidas);
     if (n) return n;
   }
-  if (VARIABLES_DE_SESION.test(mirado)) return negar('la sesión destino va con --for-session, no con una variable de sesión en el comando', pedidas);
-  if (!SESION.test(sesion)) return negar('el evento no dice de qué sesión es el pedido', pedidas);
-  // el guion niega estas formas sin mirar la ventana: pedirla le haría aprobar al dueño algo que no firma
-  if (guiones.length && /(^|\s)--(quote|relayed-by|ok)(\s|=|$)/.test(mirado)) return negar('la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok', pedidas);
-  // la forma: una firma `guion` sólo en su forma canónica; un escape, en su forma de siempre
+  // la sesión del pedido: con --for-session y no con una variable, y el evento tiene que decir la suya
+  { const n = segun(regla('sesionPorVariable')({ mirado }), pedidas); if (n) return n; }
+  { const n = segun(regla('eventoSinSesion')({ sesion }), pedidas); if (n) return n; }
+  // la forma del comando, en este orden (owner-window-rules.js): lo que el guion niega sin mirar la ventana, la forma
+  // canónica, lo que pide otra forma del comando (Windows, el guion instalado, el permiso de ejecución), la constancia sin
+  // su lista, el escape escondido y lo que en Windows va sólo por la terminal
+  { const n = segun(regla('citaReenvioOk')({ guiones, mirado }), pedidas); if (n) return n; }
   const can = canonicaDe(comando, topes, donde);
   const guion = guiones.length ? guiones[0] : null;
-  if (guiones.length > 1 || (guion && (!can || can.id !== guion))) {
-    const s = firmaDe(guion);
-    return negar(`la firma va en su forma exacta, sola, sin \`cd …&&\`, variables ni envolturas (${(enWindows && s.windowsCommand) || s.command} …)`, pedidas);
-  }
-  if (guion && escapes.length) return negar('una firma y un escape en el mismo comando: van por separado', pedidas);
-  // `--terminal` firma en la terminal de la persona: fuera de Windows, el guion corrido desde una pestaña no la tiene y
-  // niega aunque la persona haya dado el click (T-1269). Se niega antes del cuadro, sin gastar nada, con la forma de la
-  // pestaña. En Windows, `--terminal` abre su ventana nueva y sigue como siempre
-  if (guion && !enWindows && !vaATerminal(pedidas) && can.palabras.some((w) => w === '--terminal' || /^--terminal=/.test(w))) {
-    return negar(`--terminal es para la terminal de la persona, y el guion corrido desde esta pestaña no la tiene: el click no serviría. No se pidió ni se gastó ninguna aprobación: corré, solo, el mismo comando sin --terminal: ${una(sinTerminal(can.palabras), 900)}`, pedidas);
-  }
-  // la entrada de node del guion de los controles es la forma de Windows: en Mac y Linux la firma tiene una sola forma,
-  // la del guion de bash, y la otra se niega antes de la ventana y de gastar la aprobación
-  if (!enWindows && guion && esEntradaDeControl(can.palabras[0])) {
-    return negar(`la entrada de node del guion de los controles firma sólo en Windows: en esta máquina la firma va con bash. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(controlEnLaOtraForma(can.palabras, { casa }), 900)}`, pedidas);
-  }
-  // un guion sin permiso de ejecución no corre: se niega antes de la ventana y de gastar la aprobación
-  const sinPermiso = guion ? sinPermisoDeEjecucion(comando, { plataforma, cwd: evento.cwd }) : null;
-  if (sinPermiso) return negar(sinPermiso, pedidas);
-  // en Windows, el cambio de controles escrito con el guion de bash: la misma firma pasa por la pestaña con su entrada de
-  // node. Se niega con ese comando (el del arnés instalado, si lo hay), sin gastar la aprobación y sin el renglón de sólo
-  // terminal: la sesión lo repite en esa forma y ahí sale su cuadro
-  if (enWindows && guion && DE_CONTROL.has(guion) && base(can.palabras[0]) === GUION_DE_CONTROL) {
-    return negar(`${noPasaEnWindows({ palabras: can.palabras })}: en Windows la firma de un cambio de control entra por node. No se pidió ni se gastó ninguna aprobación: corré, solo, ${una(controlEnLaOtraForma(can.palabras, { casa }), 900)}`, pedidas);
-  }
-  // la firma de control con el guion de una copia: otro freno la niega después de gastar el click (T-582)
-  const deCopia = guion && DE_CONTROL.has(guion) ? firmaDeControlConGuionDeCopia(comando, { cwd: evento.cwd, casa, plataforma }) : null;
-  if (deCopia) return negar(deCopia, pedidas);
-  // la constancia de un cambio de control sin su lista (ni --entries, ni --file, ni --range con --expect): el guion la
-  // niega antes de firmar, y el click se perdía (T-1267). Se niega antes del cuadro y del renglón de la lista,
-  // y después de lo que pide otra forma del comando (la de Windows, el guion instalado, el permiso de ejecución)
-  const recortada = guion === CONTROL ? constanciaRecortada(can.palabras) : null;
-  if (recortada) return negar(`${recortada}. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con \`pending\` y corré ése, solo`, pedidas);
-  for (const id of escapes) {
-    const nombre = id.slice('escape:'.length);
-    const s = firmaDe(id);
-    const porVariable = /^[A-Za-z_]\w*=\S+ <comando>$/.test(s.command);
-    const aLaVista = id === MERGE_BYPASS ? mergeALaVista(comando)
-      : id === PEDIDO_DE_AFUERA ? pedidoDeAfueraALaVista(comando)
-      : id === CAMBIO_DE_ORIGIN ? cambioDeOriginALaVista(comando)
-      : id === CONFIG_GLOBAL ? configGlobalALaVista(comando)
-      : porVariable ? variableALaVista(nombre, s.command.split('=')[1].split(' ')[0], comando) : nombreALaVista(comando);
-    if (!aLaVista) return negar(`el escape ${nombre} viene escondido (un nombre armado, env, export o una envoltura)`, pedidas);
-  }
-  const noPasa = enWindows ? noPasaEnWindows({ escapes, palabras: can && can.palabras }) : null;
-  if (noPasa) {
-    // el renglón de la lista dice que en Windows esta firma va sólo por la terminal (owner-next no arma el cuadro)
-    anotarEnWindows({ casa, sesion, comando, can, guion, pendientes: pedidas, cwd: evento.cwd, ahora, lista, marca: { windows: 'solo-terminal' } });
-    return negar(noPasa, pedidas);
+  const cwd = evento.cwd;
+  // el renglón de la lista que dice que en Windows esta firma va sólo por la terminal (owner-next no arma el cuadro)
+  const anotarSoloTerminal = (marca) => anotarEnWindows({ casa, sesion, comando, can, guion, pendientes: pedidas, cwd, ahora, lista, marca });
+  for (const [nombre, ctx] of [
+    ['firmaEnSuFormaExacta', { guiones, guion, can, enWindows }],
+    ['firmaYEscapeJuntos', { guion, escapes }],
+    ['terminalFueraDeWindows', { guion, enWindows, pedidas, can }],
+    ['entradaDeNodeFueraDeWindows', { enWindows, guion, can, casa }],
+    ['guionSinPermiso', { guion, comando, plataforma, cwd }],
+    ['guionDeBashEnWindows', { enWindows, guion, can, casa }],
+    ['guionDeControlDeCopia', { guion, comando, cwd, casa, plataforma }],
+    ['controlSinSuLista', { guion, can }],
+    ['escapeEscondido', { escapes, comando }],
+    ['soloPorTerminalEnWindows', { porQueNoPasa: () => (enWindows ? noPasaEnWindows({ escapes, palabras: can && can.palabras }) : null), anotar: anotarSoloTerminal }],
+  ]) {
+    const n = segun(regla(nombre)(ctx), pedidas);
+    if (n) return n;
   }
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return negar(`no se pudo resolver la casa de la cuenta (${e.message})`, pedidas); }
@@ -2732,48 +2782,33 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   const arbolNiega = () => segun(regla('otraHerramientaArriba')({ arriba, i, tool, casa, enWindows }), pendientes);
   const saltoElArbol = automatica.ok;
   if (!saltoElArbol) { const n = arbolNiega(); if (n) return n; }
-  // una ruta escrita con «~» (--root, --out…) en la firma de los controles: el freno y el cuadro leen el comando tal como
-  // está escrito, y ese «~» no es una carpeta (entre comillas, tampoco para el guion). El cuadro no podría decir qué se
-  // firma: se niega antes, con la ruta absoluta que va cuando es la de la propia cuenta. Las otras firmas no arman su
-  // cuadro con esas rutas, y un «~» sin comillas les llega expandido
-  const tilde = guion && can && Array.isArray(can.palabras) && esGuionDeControl(can.palabras[0]) ? pathWithTilde(can.palabras) : null;
-  if (tilde) {
-    const own = /^~(?:[\\/]|$)/.test(tilde.value) ? ` (${una(path.join(casa || os.homedir(), tilde.value.replace(/^~[\\/]?/, '')), 300)})` : '';
-    return negar(`${tilde.option} ${una(tilde.value, 200)} empieza con «~», y ni el cuadro ni el guion lo leen como la carpeta de una cuenta: escribí la ruta absoluta${own} y repetí el comando`, pendientes);
-  }
+  // la sesión destino (owner-window-rules.js): una ruta con «~» en la firma de los controles, una sesión que no se puede
+  // leer, el nombre y --for-session distintos, «_nosession», la propia con otras mayúsculas y el nombre en vez del id.
+  // Hasta acá la terminal firma para la sesión del evento; desde que se conoce el destino, para él
+  { const n = segun(regla('rutaConTilde')({ guion, can, casa }), pendientes); if (n) return n; }
   const destino = destinoDe(can && can.palabras, sesion, guion);
-  if (!SESION.test(destino)) return negar(sesionNombrada(guion, can && can.palabras) !== null ? 'la sesión que nombra el comando no se puede leer' : 'la sesión de --for-session no se puede leer', pendientes);
   const pedida = forSessionDe(can && can.palabras);
-  if (sesionNombrada(guion, can && can.palabras) !== null && pedida !== null && pedida !== destino) {
-    return negar(`el comando nombra la sesión ${una(destino, 80)} y --for-session ${una(pedida, 80)}: van con la misma sesión`, pendientes);
-  }
-  // el nombre de una sesión sin mirar mayúsculas (T-1006): en un disco que no las distingue, `SES` y `ses` son el mismo
-  // marcador. La propia escrita de otra forma entraría por el camino de «otra sesión» (la delegación, el cuadro para
-  // otra), y «_NOSESSION» pasaría como una sesión: se niegan, con el nombre como va
-  if (destino.toLowerCase() === SIN_SESION && destino !== sesion) return negar(NO_ES_SESION, pendientes);
-  if (destino !== sesion && destino.toLowerCase() === String(sesion || '').toLowerCase()) {
-    return negar(`la sesión que nombra el comando (${una(destino, 80)}) es la tuya (${una(sesion, 80)}) escrita con otras mayúsculas: escribila igual que la tuya y repetí el comando`, pendientes);
-  }
-  // --for-session con el nombre de una sesión («Mascherano-8») y no su id: el guion guardaría lo firmado a nombre, y la
-  // sesión real no lo vería; el click se perdía (T-1258). Se niega antes del cuadro, con el id
-  if (pedida !== null && destino === pedida && destino !== sesion) {
-    const ids = idsDelNombre(destino, { casa });
-    if (ids.length) return negar(`--for-session ${una(destino, 80)} es el nombre de una sesión, y va su id: ${ids.length === 1 ? `el de ${una(destino, 80)} es ${ids[0]}` : `hay ${ids.length} sesiones con ese nombre (${ids.join(', ')}): elegí la que va`}. No se pidió ni se gastó ninguna aprobación: repetí el comando con el id`, pendientes);
+  for (const [nombre, ctx] of [
+    ['destinoIlegible', { destino, guion, can }],
+    ['nombreYForSessionDistintos', { destino, pedida, guion, can }],
+    ['sinSesionComoDestino', { destino, sesion }],
+    ['propiaConOtrasMayusculas', { destino, sesion }],
+    ['nombreEnVezDelId', { pedida, destino, sesion, casa }],
+  ]) {
+    const n = segun(regla(nombre)(ctx), pendientes);
+    if (n) return n;
   }
   paraTerminal = destino;
-  // una firma sobre un archivo que pidió otra sesión, repetida sin --for-session: se niega antes de pedir la ventana o el
-  // cuadro, con el comando que sí le sirve a la sesión dueña
-  if (guion && pedida === null && destino === sesion) {
-    const duena = pedidoDeOtraSesion({ firma: guion, palabras: can && can.palabras, cwd: evento.cwd || null, casa, sesion, lista, ahora });
-    if (duena) return negar(sinForSessionDeOtra(duena), pendientes);
+  // la firma sobre un archivo que pidió otra sesión, la coordinadora sin --for-session y la firma que no se corre desde
+  // la pestaña de otra sesión
+  for (const [nombre, ctx] of [
+    ['otraSesionSinForSession', { guion, pedida, destino, sesion, can, cwd, casa, lista, ahora }],
+    ['coordinadoraSinSesionDestino', { guion, destino, sesion, can, cwd, casa }],
+    ['noSeCorreDesdeOtraSesion', { destino, sesion, guion }],
+  ]) {
+    const n = segun(regla(nombre)(ctx), pendientes);
+    if (n) return n;
   }
-  // la coordinadora no escribe en los repos: una firma sobre un archivo a su nombre (sin --for-session, o con el suyo)
-  // no le sirve a nadie
-  if (guion && destino === sesion) {
-    const sinDestino = coordinadoraSinDestino({ firma: guion, palabras: can && can.palabras, cwd: evento.cwd || null, casa, sesion });
-    if (sinDestino) return negar(sinForSessionDeLaCoordinadora(sinDestino, guion, { casa }), pendientes);
-  }
-  if (destino !== sesion && guion && firmaDe(guion).otherSession !== 'yes') return negar(`«${firmaDe(guion).approves}» no se corre desde la pestaña de otra sesión`, pendientes);
   // la refirma tras traer main: la dice el clasificador del guion (decisión 28); si no la comprueba, cambio de control
   let firmaGuion = guion;
   let refirmaDe = null;
@@ -3869,6 +3904,13 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+// lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera
+module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
+  firmaDe, base, vaATerminal, sinPermisoDeEjecucion, esEntradaDeControl, esGuionDeControl, pathWithTilde, sesionNombrada,
+  mergeALaVista, pedidoDeAfueraALaVista, cambioDeOriginALaVista, configGlobalALaVista, variableALaVista, nombreALaVista,
+  SESION, SIN_SESION, NO_ES_SESION, VARIABLES_DE_SESION, CONTROL, DE_CONTROL, GUION_DE_CONTROL,
+  MERGE_BYPASS, PEDIDO_DE_AFUERA, CAMBIO_DE_ORIGIN, CONFIG_GLOBAL,
+});
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

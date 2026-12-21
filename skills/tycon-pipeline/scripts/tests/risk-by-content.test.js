@@ -15,6 +15,13 @@
  *   T20 el último recurso del proceso aparte va al registro de fallas del arnés (T-1821)
  *   T21 el juicio en el acto no sale callado cuando algo tira (T-1805)
  *   T22 lo guardado se anota una vez, el registro tiene tope y nada del diff queda en disco (T-1805)
+ *   T23 el interruptor switches.risk_shadow apaga la sombra, sin variable, y no vale en `decide` (T-1817, D1)
+ *   T24 la sombra mide también dentro de una sesión de Codex (T-1817, D2)
+ *   T25 en `decide`, una ruta que el modelo no vio la sigue decidiendo la lista de seis palabras (T-1805, D3)
+ *   T26 al guardar se juzga lo ya editado del carril, con los archivos nuevos (T-1805, D4)
+ *   T27 el guardado no pierde el juicio por un repo anidado ni por el commit que le gana al juez (T-1805)
+ *   T28 un enlace simbólico nuevo a una carpeta no tira el diff del guardado (T-1805)
+ *   T29 el guardado da el mismo diff, en el orden de git, antes y después del commit (T-1805)
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -175,10 +182,11 @@ test('T11 RiesgoPorContenido_Sombra_NoDemoraYDecideLaLista @story-10.36 @ac-9', 
   assert.equal(RBC.seLanza(path.join(__dirname, '..'), { ...limpio, NODE_TEST_CONTEXT: 'child' }).si, false);
   // ninguna variable de entorno pone un juez: el de las pruebas sólo lo pone la prueba, en su proceso
   assert.ok(!RBC.seLanza(path.join(__dirname, '..'), { ...limpio, TYCON_RISK_JUDGE_MODULE: juez }).juezModulo, 'una variable no pone el juez');
-  // fuera de una sesión de Claude Code (la máquina limpia de la portada, sin `claude`) no se llama al modelo; adentro sí
+  // fuera de una sesión de Claude Code o de Codex (la máquina limpia de la portada, sin `claude`) no se llama al modelo;
+  // adentro sí
   const fuera = { PATH: process.env.PATH, HOME: '/home/alguien', USERPROFILE: 'C:\\Users\\alguien' };
   const deVerdad = path.resolve('/no-temporal/repo');
-  assert.deepStrictEqual(RBC.seLanza(deVerdad, fuera), { si: false, motivo: 'fuera de una sesión de Claude Code no se llama al modelo' });
+  assert.deepStrictEqual(RBC.seLanza(deVerdad, fuera), { si: false, motivo: 'fuera de una sesión de Claude Code o de Codex no se llama al modelo' });
   assert.deepStrictEqual(RBC.seLanza(deVerdad, { ...fuera, CLAUDECODE: '1' }), { si: true, juezModulo: null });
   RBC.ponerJuezDePrueba(juez);
   try {
@@ -390,7 +398,8 @@ test('T15 RiesgoPorContenido_Informe_CuatroCuentas @story-10.36 @ac-13', () => {
 test('T16 RiesgoPorContenido_ModoDecide_SinLasSeisPalabras @story-10.36 @ac-14', () => {
   assert.equal(RBC.MODO, 'sombra', 'de fábrica, la sombra');
   const sinSup = { superficie: () => null };
-  const normal = { veredicto: 'normal', causa: null, motivo: 'una tarjeta de autor' };
+  // el juicio trae las rutas del diff que vio el modelo: lo que no vio lo decide la lista (T25)
+  const normal = { veredicto: 'normal', causa: null, motivo: 'una tarjeta de autor', repo: '/r', rutas: ['src/AuthorCard.tsx', 'Cobro.ts'] };
   const alto = { veredicto: 'alto', causa: null, motivo: 'cambia el cobro' };
   const falla = { veredicto: 'alto', causa: 'falla', motivo: 'alto por falla: sin red' };
   // en sombra, la lista de hoy
@@ -662,4 +671,225 @@ test('T22 RiesgoPorContenido_RegistroConTopeYNadaDelDiffEnDisco @story-10.36 T-1
   assert.deepStrictEqual(JSON.parse(guardado), { veredicto: 'alto' });
   const r2 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => { throw new Error('no se llama'); } });
   assert.deepStrictEqual([r2.veredicto, r2.guardado, r2.motivo], ['alto', true, 'guardado por la huella']);
+});
+
+/** Una casa temporal con la configuración de la máquina `maquina` y el perfil `perfil` (objetos, o null sin archivo). */
+function casaConConfig({ maquina = null, perfil = null } = {}) {
+  const home = tmp('casa-cfg-');
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
+  if (maquina) {
+    const f = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js')).configFile(home);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(maquina));
+  }
+  // sin perfil propio, uno vacío: el perfil de la máquina que corre la prueba no se lee
+  const prof = path.join(home, 'team-profile.json');
+  fs.writeFileSync(prof, JSON.stringify(perfil || {}));
+  env.TYCON_PROFILE = prof;
+  return { home, env };
+}
+
+// 🔴 Falla con: la sombra que no se puede apagar, un interruptor con variable (el techo de la lista de variables sólo
+// baja), el interruptor que apaga el juicio de `decide`, o el freno de producción que no conoce la clave.
+test('T23 RiesgoPorContenido_InterruptorApagaLaSombra @story-10.36 T-1817', async () => {
+  const TC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'tycon-config.js'));
+  assert.deepStrictEqual(TC.SWITCHES.risk_shadow, { variable: null, brake: false, factory: 'on' });
+  const casa = tmp('casa-');
+  const juez = juezEnArchivo(casa, {});
+  const d = repo('t23-');
+  escribir(d, 'a.js', 'a\n');
+  git(d, 'add', 'a.js');
+  const pedir = (c) => { const estado = tmp('estado-'); return { r: RBC.pedirJuicio({ repo: d, origen: 'carril', rutas: [path.join(d, 'a.js')], estado, interruptor: { env: c.env, home: c.home } }), estado }; };
+  await conEntorno({ HOME: casa, USERPROFILE: casa }, async () => {
+    // de fábrica, encendida
+    const deFabrica = casaConConfig();
+    assert.equal(RBC.sombraEncendida({ env: deFabrica.env, home: deFabrica.home }), true);
+    const on = pedir(deFabrica);
+    assert.equal(on.r.lanzado, true, JSON.stringify(on.r));
+    assert.equal((await esperarRenglones(on.estado, 1)).length, 1, 'encendida, el juicio queda en el registro');
+    // apagada en la máquina o en el perfil: no se pide el juicio ni se anota nada (no es una falla)
+    for (const c of [casaConConfig({ maquina: { switches: { risk_shadow: 'off' } } }), casaConConfig({ perfil: { switches: { risk_shadow: 'off' } } })]) {
+      const off = pedir(c);
+      assert.deepStrictEqual([off.r.lanzado, off.r.anotado], [false, undefined], JSON.stringify(off.r));
+      assert.match(off.r.motivo, /switches\.risk_shadow: off/);
+      assert.equal(RBC.leerRegistro(off.estado).length, 0);
+    }
+    // la máquina gana al perfil
+    assert.equal(RBC.sombraEncendida(casaConConfig({ maquina: { switches: { risk_shadow: 'on' } }, perfil: { switches: { risk_shadow: 'off' } } })), true);
+    // ninguna variable la apaga
+    const conVariable = casaConConfig();
+    assert.equal(RBC.sombraEncendida({ env: { ...conVariable.env, TYCON_RISK_SHADOW: '0' }, home: conVariable.home }), true);
+    // una configuración que no se puede leer la deja como viene de fábrica
+    const rota = casaConConfig({ perfil: { switches: { risk_shadow: 'a medias' } } });
+    assert.equal(RBC.sombraEncendida({ env: rota.env, home: rota.home }), true);
+  }, juez);
+  // en `decide` el interruptor no vale: el juicio en el acto sale con la sombra apagada en la máquina
+  const apagada = casaConConfig({ maquina: { switches: { risk_shadow: 'off' } } });
+  await conEntorno({ HOME: apagada.home, USERPROFILE: apagada.home, TYCON_PROFILE: apagada.env.TYCON_PROFILE }, async () => {
+    assert.equal(RBC.sombraEncendida(), false, 'la casa de la prueba tiene la sombra apagada');
+    const j = RBC.juicioAhora({ repo: d, origen: 'carril', rutas: [path.join(d, 'a.js')], estado: tmp('estado-'), juezModulo: juezEnArchivo(casa, { porDefecto: 'alto' }) });
+    assert.deepStrictEqual(j && [j.veredicto, j.causa], ['alto', null], JSON.stringify(j));
+  });
+  // la copia del freno de producción acepta la clave: escribirla en el perfil no le rompe la configuración
+  const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js'));
+  const conClave = casaConConfig({ perfil: { switches: { risk_shadow: 'off' } } });
+  const g = GC.leerParaHook({ env: conClave.env, home: conClave.home });
+  assert.equal(g.ok, true, g.aviso);
+});
+
+// 🔴 Falla con: una sesión de Codex que no mide la sombra.
+test('T24 RiesgoPorContenido_SombraEnCodex @story-10.36 T-1817', () => {
+  const deVerdad = path.resolve('/no-temporal/repo');
+  const fuera = { PATH: process.env.PATH, HOME: '/home/alguien', USERPROFILE: 'C:\\Users\\alguien' };
+  assert.deepStrictEqual(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: '019a-hilo' }), { si: true, juezModulo: null });
+  assert.equal(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: '' }).si, false, 'la marca vacía no es una sesión');
+  // dentro de Codex, las pruebas y la CI siguen sin llamar al modelo
+  assert.equal(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: 'x', NODE_TEST_CONTEXT: 'child' }).si, false);
+  assert.equal(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: 'x', CI: 'true' }).si, false);
+  assert.equal(RBC.seLanza(repo('t24-'), { ...fuera, CODEX_THREAD_ID: 'x' }).si, false, 'un repo en la temporal');
+});
+
+// 🔴 Falla con: `decide` que da normal a una ruta de las seis palabras que el modelo no vio (una historia con sólo el .md
+// commiteado que declara src/auth/login.ts).
+test('T25 RiesgoPorContenido_DecideRutaQueNoVioElModelo @story-10.36 T-1805', () => {
+  const sinSup = { superficie: () => null };
+  const normal = { veredicto: 'normal', causa: null, motivo: 'sólo documentación' };
+  const conRutas = (rutas, repo = '/r') => ({ ...normal, repo, rutas });
+  // el modelo vio sólo el .md: src/auth/login.ts lo decide la lista
+  const r = RBC.riesgoConModo(['docs/historia.md', 'src/auth/login.ts'], sinSup, { modo: 'decide', juicio: conRutas(['docs/historia.md']), regla });
+  assert.deepStrictEqual([r.value, r.rule], [true, 'rutas-sensibles'], JSON.stringify(r));
+  // el modelo vio el archivo y dijo normal: las seis palabras no marcan
+  assert.equal(RBC.riesgoConModo(['src/auth/login.ts'], sinSup, { modo: 'decide', juicio: conRutas(['src/auth/login.ts']), regla }).value, false);
+  // un juicio sin rutas (no se sabe qué vio): todas las decide la lista
+  assert.equal(RBC.riesgoConModo(['src/auth/login.ts'], sinSup, { modo: 'decide', juicio: normal, regla }).rule, 'rutas-sensibles');
+  // las rutas de los archivos como las da computeDelicate (`{ rel, abs }`) y absolutas, contra el repo de su juicio
+  const d = repo('t25-');
+  escribir(d, 'src/auth/login.ts', '// x\n');
+  const abs = path.join(d, 'src', 'auth', 'login.ts');
+  assert.equal(RBC.fueraDelDiff([abs], conRutas(['src/auth/login.ts'], d)).length, 0);
+  assert.equal(RBC.fueraDelDiff([{ rel: 'src/auth/login.ts', abs: null }], conRutas(['src/auth/login.ts'], d)).length, 0);
+  assert.equal(RBC.fueraDelDiff([abs], conRutas(['src/otro.ts'], d)).length, 1);
+  // con varios repos, un repo que no se sabe qué vio deja todo a la lista
+  assert.equal(RBC.fueraDelDiff(['a.ts'], { ...normal, diffs: [{ repo: d, rutas: ['a.ts'] }, { repo: '/otro', rutas: null }] }).length, 1);
+  // de punta a punta: el juicio en el acto trae las rutas del diff, y lo preparado que no incluye la ruta pedida la deja a
+  // la lista
+  const e = repo('t25e-');
+  escribir(e, 'docs/historia.md', 'una historia\n');
+  git(e, 'add', 'docs/historia.md');
+  const casa = tmp('casa-');
+  const juezNormal = juezEnArchivo(tmp('juez-'), { porDefecto: 'normal' });
+  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = casa;
+  process.env.USERPROFILE = casa;
+  try {
+    const j = RBC.juicioAhora({ repo: e, origen: 'carril', rutas: [], juezModulo: juezNormal });
+    assert.deepStrictEqual(j && j.rutas, ['docs/historia.md'], JSON.stringify(j));
+    const re = RBC.riesgoConElModo(['docs/historia.md', 'src/auth/login.ts'], { repo: e, superficie: () => null },
+      { repos: [e], origen: 'carril', rutas: [], modo: 'decide', juezModulo: juezNormal, regla });
+    assert.deepStrictEqual([re.value, re.rule], [true, 'rutas-sensibles'], JSON.stringify(re));
+  } finally { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+});
+
+// 🔴 Falla con: al guardar se juzga sólo lo preparado (vacío si el commit prepara en el mismo comando), entran archivos
+// fuera de la lista, el archivo nuevo sin seguir no llega al juez, o el freno de guardar no pide el juicio.
+test('T26 RiesgoPorContenido_JuicioAlGuardar @story-10.36 T-1805', async () => {
+  const d = repo('t26-');
+  escribir(d, 'README.md', 'base\neditado sin preparar\n');
+  escribir(d, 'src/nuevo.js', 'const nuevo = "sin seguir";\n');
+  escribir(d, 'otro.js', 'fuera de la lista\n');
+  const g = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: ['README.md', 'src/nuevo.js'] });
+  assert.ok(g.diff, JSON.stringify(g));
+  assert.deepStrictEqual(g.rutas, ['README.md', 'src/nuevo.js']);
+  assert.match(g.diff, /\+editado sin preparar/);
+  assert.match(g.diff, /\+const nuevo = "sin seguir";/);
+  assert.doesNotMatch(g.diff, /fuera de la lista/);
+  // la misma huella con el archivo nuevo preparado o sin preparar
+  const antes = RBC.huellaDe(g.diff);
+  git(d, 'add', 'src/nuevo.js');
+  const g2 = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: ['README.md', 'src/nuevo.js'] });
+  assert.equal(RBC.huellaDe(g2.diff), antes);
+  // lo preparado (el origen del carril al abrir) no ve lo editado sin preparar
+  assert.doesNotMatch(RBC.diffDeGit({ repo: d, origen: 'carril', rutas: ['README.md'] }).diff, /editado sin preparar/);
+  // el pedido del guardado llega al registro con su origen
+  const casa = tmp('casa-');
+  const estado = tmp('estado-');
+  await conEntorno({ HOME: casa, USERPROFILE: casa }, async () => {
+    const r = RBC.pedirJuicio({ repo: d, origen: 'guardado', rutas: [path.join(d, 'README.md'), path.join(d, 'src', 'nuevo.js')], estado, interruptor: (() => { const c = casaConConfig(); return { env: c.env, home: c.home }; })() });
+    assert.equal(r.lanzado, true, JSON.stringify(r));
+    const reg = await esperarRenglones(estado, 1);
+    assert.deepStrictEqual(reg.map((e) => [e.origen, e.rutas.join(',')]), [['guardado', 'README.md,src/nuevo.js']]);
+  }, juezEnArchivo(casa, {}));
+  // el freno de guardar pide el juicio con cada commit del carril que pasa, con la lista del carril
+  const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'save-brake.js'), 'utf8');
+  assert.match(src, /if \(esDelCarril\) sombraAlGuardar\(a, commitean\);/);
+  assert.match(src, /rbc\.pedirJuicio\(\{ repo, origen: 'guardado', rutas: lista \}\)/);
+});
+
+// 🔴 Falla con: un repo de git anidado en una carpeta nueva que tira el diff entero del guardado, o el commit que le gana
+// al juez aparte y deja el guardado sin juicio (hallazgos del pase adversarial, T-1805).
+test('T27 RiesgoPorContenido_GuardadoSinPerderElJuicio @story-10.36 T-1805', async () => {
+  // una carpeta nueva que es otro repo de git no es contenido de este repo: el resto se juzga igual
+  const d = repo('t27a-');
+  escribir(d, 'README.md', 'base\neditado\n');
+  const anidado = path.join(d, 'anidado');
+  fs.mkdirSync(anidado);
+  git(anidado, 'init', '-q');
+  escribir(anidado, 'x.txt', 'adentro\n');
+  const g = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [] });
+  assert.ok(g.diff, JSON.stringify(g));
+  assert.deepStrictEqual(g.rutas, ['README.md']);
+  // el guardado se mide desde la punta del momento del pedido: el commit que termina antes que el juez no lo vacía
+  const e = repo('t27b-');
+  escribir(e, 'src/nuevo.js', 'const nuevo = 1;\n');
+  const desde = git(e, 'rev-parse', 'HEAD').trim();
+  git(e, 'add', '.');
+  git(e, 'commit', '-q', '-m', 'guardado');
+  const g2 = RBC.diffDeGit({ repo: e, origen: 'guardado', rutas: [], desde });
+  assert.deepStrictEqual(g2.rutas, ['src/nuevo.js'], JSON.stringify(g2));
+  // una punta que no es un hash no se usa: el guardado sale contra HEAD
+  assert.equal(RBC.diffDeGit({ repo: e, origen: 'guardado', rutas: [], desde: '--output=salida-ajena' }).diff, '');
+  // de punta a punta: el pedido anota la punta, el commit gana, y el juicio llega igual al registro
+  const f = repo('t27c-');
+  escribir(f, 'src/otro.js', 'const otro = 2;\n');
+  const casa = tmp('casa-');
+  const estado = tmp('estado-');
+  await conEntorno({ HOME: casa, USERPROFILE: casa }, async () => {
+    const c = casaConConfig();
+    const r = RBC.pedirJuicio({ repo: f, origen: 'guardado', rutas: [], estado, interruptor: { env: c.env, home: c.home } });
+    assert.equal(r.lanzado, true, JSON.stringify(r));
+    git(f, 'add', '.');
+    git(f, 'commit', '-q', '-m', 'gana');
+    const reg = await esperarRenglones(estado, 1);
+    assert.deepStrictEqual(reg.map((x) => [x.origen, x.rutas.join(',')]), [['guardado', 'src/otro.js']]);
+  }, juezEnArchivo(casa, { demora: 500 }));
+});
+
+test('T28 RiesgoPorContenido_GuardadoConEnlaceACarpeta @story-10.36 T-1805', (t) => {
+  // un enlace simbólico nuevo es un archivo de git (su contenido es el destino): no tira el diff del guardado, aunque
+  // apunte a una carpeta, a la que `diff --no-index` no le da salida
+  const d = repo('t28-');
+  escribir(d, 'src/nuevo.js', 'const nuevo = 1;\n');
+  fs.mkdirSync(path.join(d, 'destino'));
+  escribir(d, 'destino/x.txt', 'x\n');
+  try { fs.symlinkSync('destino', path.join(d, 'enlace'), 'dir'); } catch (_) { t.skip('esta máquina no crea enlaces simbólicos'); return; }
+  const g = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [] });
+  assert.ok(g.diff, JSON.stringify(g));
+  assert.deepStrictEqual([...g.rutas].sort(), ['destino/x.txt', 'enlace', 'src/nuevo.js']);
+  assert.match(g.diff, /new file mode 120000/);
+  assert.match(g.diff, /\+destino/);
+});
+
+test('T29 RiesgoPorContenido_GuardadoMismoOrdenAntesYDespues @story-10.36 T-1805', () => {
+  // el mismo cambio da el mismo diff, y la misma huella, gane el commit o el juez: los archivos van en el orden de git
+  const d = repo('t29-');
+  escribir(d, 'README.md', 'base\neditado\n');
+  escribir(d, 'AB-otro.txt', 'nuevo\n');
+  const desde = git(d, 'rev-parse', 'HEAD').trim();
+  const antes = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [], desde });
+  git(d, 'add', '.');
+  git(d, 'commit', '-q', '-m', 'guardado');
+  const despues = RBC.diffDeGit({ repo: d, origen: 'guardado', rutas: [], desde });
+  assert.deepStrictEqual(antes.rutas, ['AB-otro.txt', 'README.md'], JSON.stringify(antes));
+  assert.deepStrictEqual(despues.rutas, antes.rutas);
+  assert.equal(RBC.huellaDe(despues.diff), RBC.huellaDe(antes.diff));
 });

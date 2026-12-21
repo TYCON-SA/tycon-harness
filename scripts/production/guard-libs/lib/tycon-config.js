@@ -250,7 +250,7 @@ const VOCABULARIO = Object.freeze({
   // los interruptores que la organización enciende desde el sitio: el freno no los usa, pero los acepta
   switches: Object.freeze({
     test_scope_guard: 'aceptada', session_guard: 'aceptada', pr_one_per_repo: 'aceptada',
-    response_meter: 'aceptada', blocking_meter: 'aceptada',
+    response_meter: 'aceptada', blocking_meter: 'aceptada', risk_shadow: 'aceptada',
   }),
 });
 // El tope de prosa de cada estilo cuando el perfil no fija `response.max_chars`: el de `executive` es el de

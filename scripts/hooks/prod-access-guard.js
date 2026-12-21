@@ -1023,7 +1023,7 @@ function decidir(entrada) {
   // contraseña de producción del Llavero sin que nada frenara (revisores, 2026-09-15).
   const escondidos = textosEscondidos(cmd, partes, tokens, PREFIJOS, vars, expandir);
   const textos = [{ texto: cmd, partes, shell: true },
-    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado, delDisco: t.delDisco }))];
+    ...escondidos.map((t) => ({ texto: t.texto, partes: segmentos(t.texto), shell: t.shell, contenido: t.contenido, ps: t.ps, codigo: t.codigo, osascript: t.osascript, pasado: t.pasado, delDisco: t.delDisco, codigoClaro: !!t.codigoClaro && !t.codigoVetado }))];
   // lo que se juzga como algo que corre: el contenido de un archivo que el comando no ejecuta queda afuera
   const ejecutados = textos.filter((x) => !x.contenido);
 
@@ -1415,15 +1415,19 @@ function decidir(entrada) {
   const fotos = fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER);
   // El comando entero sin los cuerpos de heredoc que sólo se guardan en un archivo (`heredocSoloAArchivo`): la búsqueda
   // de una bandera escondida lee el texto entero, y una tabla de markdown con «sqlcmd (…)» se leía como un cliente con
-  // una bandera que no sabe leer (T-1184). Los cuerpos que algo corre siguen ahí, y se juzgan además como su propio texto
+  // una bandera que no sabe leer (T-1184). Tampoco el código de un intérprete que no recibe nada del shell de afuera
+  // (delimitador entre comillas, o sin `$` ni comilla invertida): leído como consola, `if 'sqlcmd' in l: print(l)` era
+  // un cliente con un servidor que no sabía leer (T-1763); se juzga como su propio texto. Los cuerpos que corre un shell
+  // siguen ahí: lo que el comando define afuera (`set --`, un arreglo) llega a ellos
   let sinContenido = cmd;
+  const sinNadaDeAfuera = (h) => !!h.comillas || !/[$`]/.test(h.cuerpo);
   for (const h of heredocs(cmd).reverse()) {
-    if (!h.cuerpo || !escondidos.some((e) => e.contenido && e.texto === h.cuerpo)) continue;
+    if (!h.cuerpo || !escondidos.some((e) => e.texto === h.cuerpo && (e.contenido || (soloCodigo(e) && sinNadaDeAfuera(h))))) continue;
     const k = sinContenido.indexOf(h.cuerpo, h.indice);
     if (k >= 0) sinContenido = sinContenido.slice(0, k) + sinContenido.slice(k + h.cuerpo.length);
   }
   const conJuego = (x, j) => servidoresNombrados(j.partes, tokens, PREFIJOS, j.vs, expandir,
-    x === textos[0] && escritoPorUnShell ? j.texto : '', x === textos[0] && escritoPorUnShell, j.texto === cmd ? sinContenido : j.texto);
+    x === textos[0] && escritoPorUnShell ? j.texto : '', x === textos[0] && escritoPorUnShell, j.texto === cmd ? sinContenido : j.texto, soloCodigo(x) && !!x.codigoClaro);
   // primero la lectura con el último valor; si ya vio un cliente o un servidor, lo que no se llegue a juzgar con los
   // otros valores (por el tope o por el reloj) frena aunque el texto crudo no nombre bases (`sq""lcmd`)
   const conBase = ejecutados.map((x) => ({ x, base: conJuego(x, { vs: vars, partes: x.partes, texto: x.texto }) }));
@@ -1673,6 +1677,9 @@ const INTERPRETES = { bash: ['-c'], sh: ['-c'], zsh: ['-c'], ksh: ['-c'], dash: 
   rscript: ['-e'], lua: ['-e'], luajit: ['-e'], julia: ['-e', '-E', '--eval', '--print'], bun: ['-e', '--eval', '-p', '--print'],
   raku: ['-e'], elixir: ['-e', '--eval'], r: ['-e'] };
 Object.setPrototypeOf(INTERPRETES, null);
+// Los intérpretes cuyo código no corre un cliente escrito suelto: su nombre es texto del programa (una cadena, una lista).
+// Perl, Ruby y PHP no: una comilla invertida (`` `sqlcmd …` ``) corre la consola
+const CODIGO_SIN_CONSOLA = /^(?:python[\d.]*|node|nodejs)$/;
 const CORRE_ARCHIVO = new Set(['bash', 'sh', 'zsh', 'ksh', 'dash', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'source', '.', 'pwsh', 'powershell',
   'rscript', 'lua', 'luajit', 'julia', 'raku', 'elixir']);
 const MAX_ESCONDIDO = 64 * 1024;
@@ -2517,7 +2524,10 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   // buscan en ellos los guiones que corren
   const carpetasVistas = new Set([carpetaDelComando || process.cwd()]);
   const aRecorrer = [];
-  const agregar = (t, shell, contenido = false, ps = false, codigo = false, delDisco = false) => {
+  // `claro`: el que lo agrega como código sabe que lo corre python o node (CODIGO_SIN_CONSOLA). Basta un camino que lo
+  // agregue como código sin saberlo (`python3 /tmp/a; pwsh /tmp/a`) para que el texto se mire como siempre: la marca de
+  // código claro es un voto de todos, no del último
+  const agregar = (t, shell, contenido = false, ps = false, codigo = false, delDisco = false, claro = false) => {
     if (t === null || t === undefined) { opaco = true; return; }
     const v = String(t);
     if (!v.trim()) return;
@@ -2528,6 +2538,10 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     const previo = out.find((x) => x.texto === v);
     if (previo) { if (shell) previo.shell = true; if (ps) previo.ps = true; if (codigo) previo.codigo = true; if (!contenido) previo.contenido = false; if (!delDisco) previo.delDisco = false; }
     else out.push({ texto: v, shell: !!shell, contenido, ps: !!ps, codigo: !!codigo, delDisco: !!delDisco });
+    if (codigo) {
+      const e = previo || out[out.length - 1];
+      if (claro) e.codigoClaro = true; else e.codigoVetado = true;
+    }
   };
 
   // (a) cuerpos de heredoc: `bash <<EOF … EOF` — `sinHeredocs` los borra del análisis normal. El cierre es el del shell
@@ -2540,8 +2554,17 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     const tl = tokensDeSegmento(linea.split(/[;&|]/).pop() || '', tokens, PREFIJOS);
     const progH = tl.length ? basename(tl[0]).toLowerCase().replace(/\.exe$/, '') : '';
     agregar(h.cuerpo, shell, !shell && heredocSoloAArchivo(cmd, h.indice, partes, tokens, PREFIJOS, vars, expandir), false,
-      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH) || (tl.length > 0 && interpreteQueLeeLaEntrada(tl))));
+      !shell && (Boolean(INTERPRETES[progH]) || CORRE_ARCHIVO.has(progH) || (tl.length > 0 && interpreteQueLeeLaEntrada(tl))),
+      false, CODIGO_SIN_CONSOLA.test(progH) && tl.slice(1).every((w) => /^-/.test(w) && !/^-[a-z]*[ce]$/i.test(w))
+        && !/[\\'"`$]/.test(linea) && !/\\\r?\n$/.test(cmd.slice(0, h.indice - linea.length)));
     if (progH === 'osascript') { const e = out.find((y) => y.texto === h.cuerpo); if (e) e.osascript = true; }
+    // (el último argumento: el código de un intérprete que se sabe cuál es y que no corre un cliente suelto, python o
+    // node; ahí el nombre de un cliente es texto del programa, T-1763. PowerShell no: ahí el cliente corre en cualquier
+    // lugar del renglón. El corte por `;`, `&` y `|` no sabe de comillas ni de barras (`pwsh - a\;python3 <<'EOF'`): con
+    // una de ellas, o con algo que expande, en el renglón, no se sabe quién lee el cuerpo y se mira como siempre; tampoco
+    // si el renglón anterior sigue en éste (`pwsh - \` y abajo `python3 <<'EOF'`: lo lee pwsh). Y el cuerpo es el programa
+    // sólo sin un archivo ni un `-c`/`-e` delante: `python3 f.py <<'EOF'` le da el cuerpo como entrada a un guion que no se
+    // sabe qué hace)
   }
 
   // Una palabra sin comillas con blancos escapados (`bash -c sqlcmd\ -S\ <servidor>`) le llega al programa sin las barras:
@@ -3033,7 +3056,13 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
       if (/ -i$/.test(String(x.escritura.como || ''))) continue;
       const texto = x.escritura.texto;
       const porShell = !!x.corrido.porShell;
-      if (typeof texto === 'string' && !soloExpansiones(texto)) { agregar(texto, local && porShell, false, false, !porShell); continue; }
+      // lo corre un intérprete que se sabe cuál es (`python3 /tmp/l.py`), no por la extensión: `pwsh /tmp/a.py` corre un
+      // guion de PowerShell. Uno que no se sabe cuál es (`pwsh "$X"`) se mira como siempre
+      const claro = !porShell && !x.dudoso && CODIGO_SIN_CONSOLA.test(String(x.corrido.interprete || ''));
+      if (typeof texto === 'string' && !soloExpansiones(texto)) {
+        agregar(texto, local && porShell, false, false, !porShell, false, claro);
+        continue;
+      }
       // un cruce dudoso (lo corrido no se sabe cuál es) lee lo que se sabe, pero no vuelve opaco al comando
       if (local && porShell && !x.dudoso) opaco = true;
       // con una palabra que no se sabe, el texto aproximado del lector se lee igual: lo que sí se sabe puede nombrar
@@ -3088,12 +3117,15 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
     }
     const x = out[k];
     if (x.contenido) continue;
-    // el código de un intérprete (python, node, perl, osascript) no son comandos, pero lo que le pasa al shell sí
+    // el código de un intérprete (python, node, perl, osascript) no son comandos, pero lo que le pasa al shell sí. Un
+    // texto que además corre un shell se sigue leyendo como shell: las dos marcas, no la última. Con `bash /tmp/a.sh;
+    // python3 $X`, el archivo que no se sabe se cruza con `a.sh` y lo marcaba también como código, y la consulta que
+    // `a.sh` corre dejaba de verse (T-1757)
     if (x.codigo || x.osascript) {
       const delCodigo = comandosDelCodigo(x.texto);
       if (delCodigo.incompleto) opaco = true;
       for (const pasado of delCodigo) { agregar(pasado, false); const e = out.find((y) => y.texto === pasado); if (e) e.pasado = true; }
-      continue;
+      if (!(x.shell || x.ps || x.pasado)) continue;
     }
     if (!(x.shell || x.ps || x.pasado)) continue;
     if (++mirados > MAX_ANIDADOS) { opaco = true; break; }
@@ -4844,6 +4876,17 @@ function escrituraProtegida(cmd, payload) {
       if (v.tipo === 'archivo') return { motivo: motivoEscribe(v.ruta, raw) };
       if (v.tipo === 'carpeta' && (v.estado ? QUITAN_LA_CARPETA : BORRAN_O_MUEVEN).has(prog)) return { motivo: `ese comando ESCRIBE sobre ${v.ruta}.` };
       if (v.tipo === 'carpeta-indecidible' && BORRAN_O_MUEVEN.has(prog)) return motivoIndecidible(raw, r.reason);
+    }
+    // una variable o una sustitución sin resolver pegada a un nombre protegido (`rm -rf ${P}.tycon`): vacía, el shell
+    // arma `.tycon`; terminada en barra, `<algo>/.tycon`. Como comodín (`*.tycon`) no podía ser una carpeta que empieza
+    // con punto, y pasaba (T-1756). Cuenta lo que esas lecturas nombran, como si estuviera escrito así
+    for (const p of (datoDeUnPrograma ? [] : r.unknownReadings || [])) {
+      if (p === '') continue;
+      const v = veredicto(p, cwd, r.undecidable);
+      if (!v || !v.tipo) continue;
+      const protegido = v.tipo === 'archivo' || v.tipo === 'indecidible'
+        || ((v.tipo === 'carpeta' || v.tipo === 'carpeta-indecidible') && (v.estado ? QUITAN_LA_CARPETA : BORRAN_O_MUEVEN).has(prog));
+      if (protegido) return motivoIndecidible(raw, `una variable o una sustitución sin resolver que, vacía o terminada en barra, deja ${v.ruta}`);
     }
     for (const p of r.patterns) {
       if (enCasaDePrueba(p, cwd) || enLaboratorioDelPase(p, cwd)) continue;
@@ -8810,7 +8853,7 @@ function fotosDeVariables(cmd, vars, partes, expandir, SIN_RESOLVER) {
   return out;
 }
 
-function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false, textoEntero = '') {
+function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '', posix = false, textoEntero = '', esCodigo = false) {
   const out = [];
   const { normalizar, esLocal } = require(require('path').join(__dirname, '..', 'production', 'production-index.js'));
   // `nuncaArchivo`: el valor sale de un lugar que sólo nombra un servidor (la bandera de servidor de un cliente, la
@@ -9259,7 +9302,10 @@ function servidoresNombrados(partes, tokens, PREFIJOS, vars, expandir, crudo = '
   // 4. una bandera de servidor que el shell arma y el lector no ve (`$E-S`, `-$""S`, `-[S]`, `-{S,Q}`, `\\-S`): con un
   // señuelo delante (`-S localhost`) el cliente se conectaba al servidor de la escondida y el freno juzgaba el señuelo.
   // No se sabe qué valor toma: es desconocido
-  const escondida = banderaDeServidorEscondida(textoEntero, vars, expandir);
+  // En el código de un intérprete sólo cuenta un cliente escrito suelto al principio de un tramo (un guion de PowerShell):
+  // `if 'sqlcmd' in l: print(l)` se partía como un cliente con argumentos. Lo que el código le pasa a la consola
+  // (`os.system`, `execSync`) ya se juzga aparte, como comando (T-1763)
+  const escondida = banderaDeServidorEscondida(textoEntero, vars, expandir, esCodigo);
   if (escondida !== null) out.push({ host: null, crudo: escondida, via: 'cliente' });
   // 5. la cadena de conexión que el shell arma con una expansión, en la clave o en el valor (T-1045)
   for (const { valor, clave, soloSiProduccion } of conexionesConExpansion(textoEntero, vars)) {
@@ -9497,7 +9543,7 @@ function empiezaConBandera(p, cliente, soloComodines = false) {
  */
 const NOMBRA_CLIENTE = new RegExp(Object.keys(FORMAS_DE_SERVIDOR).map((c) => c.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|'), 'i');
 const MAX_PATRONES = 256;                   // patrones por palabra: las llaves crecen de a multiplicaciones
-function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
+function banderaDeServidorEscondida(texto, vars = {}, expandir = null, soloSuelto = false) {
   // sin un cliente no hay nada que partir; el nombre se busca sin barras de escape (`s\qlcmd` es sqlcmd)
   if (!texto || !NOMBRA_CLIENTE.test(String(texto).replace(/\\/g, ''))) return null;
   const sp = require(require('path').join(__dirname, '..', 'lib', 'shell-parse.js'));
@@ -9524,6 +9570,7 @@ function banderaDeServidorEscondida(texto, vars = {}, expandir = null) {
       let e;
       try { e = sp.expandWord(raw, { budget: new sp.ExpansionBudget(MAX_PATRONES) }); } catch { e = null; }
       if (cliente === null) {
+        if (soloSuelto && (raw !== primera || !/^[\w./-]+$/.test(raw))) continue;
         if (e && e.patterns.length === 1 && !e.glob) {
           const nombre = nombreDeClienteEn(sp.patternToLiteral(e.patterns[0])) || '';
           if (FORMAS_DE_SERVIDOR[nombre]) {

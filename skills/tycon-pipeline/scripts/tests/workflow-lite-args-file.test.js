@@ -8,6 +8,7 @@
 //     el resultado; un BOM al principio se tolera (así guarda el JSON más de un editor de Windows);
 //   · el comando que imprime la revisión del plan pasa la ruta del archivo, y su largo no depende de los args;
 //   · los pasos del pipeline no le dicen al agente que pegue el JSON de args en la línea de comando.
+//   · la carpeta temporal de los agentes (wflite-io-*) se borra al terminar la corrida, también si el guion falla.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -128,4 +129,31 @@ test('T7 PedidoQueNoEntraEnLaLinea_NoRompeLaCorrida — el agente vuelve como no
   assert.match(r.err, /no entra en la línea de comando/);
   assert.match(r.err, /entrada estándar/);
   assert.strictEqual(r.tooLong, true, 'el corredor no queda caído: sirve para los pedidos cortos');
+});
+
+// 🔴 Falla con: workflow-lite.js que crea su carpeta wflite-io-* en la temporal y no la borra (una por corrida, T-1837),
+// o que la borra sólo cuando el guion termina bien.
+test('T8 CarpetaDeLosAgentes_SeBorraAlTerminar — bien o con el guion fallado, no queda ninguna wflite-io-*', (t) => {
+  const lab = carpeta(t);
+  const temporal = path.join(lab, 'temporal');
+  fs.mkdirSync(temporal);
+  const stub = path.join(lab, 'stub.js');
+  fs.writeFileSync(stub, "console.log(JSON.stringify({ eco: 'ok' }));");
+  const env = { ...process.env, TMPDIR: temporal, TEMP: temporal, TMP: temporal, TYCON_WFLITE_AGENT_CMD: `${process.execPath} ${stub}` };
+  const correrGuion = (nombre, texto) => {
+    const wf = path.join(lab, nombre);
+    fs.writeFileSync(wf, texto);
+    return spawnSync(process.execPath, [LITE, wf, '--args', JSON.stringify({ repo: lab })], { cwd: lab, encoding: 'utf8', timeout: 60000, env });
+  };
+  const sobrantes = () => fs.readdirSync(temporal).filter((x) => x.startsWith('wflite-io-'));
+  // un agente con esquema escribe en la carpeta: el esquema y la respuesta
+  const bien = correrGuion('bien.workflow.js', "const r = await agent('x', { schema: { required: ['eco'] } }); return { eco: r && r.eco }");
+  assert.strictEqual(bien.status, 0, bien.stderr);
+  assert.deepStrictEqual(sobrantes(), [], 'la corrida que terminó bien no deja su carpeta');
+  const mal = correrGuion('mal.workflow.js', "await agent('x', { schema: { required: ['eco'] } }); throw new Error('el guion se cae')");
+  assert.notStrictEqual(mal.status, 0, mal.stdout + mal.stderr);
+  assert.deepStrictEqual(sobrantes(), [], 'la corrida cuyo guion falló tampoco');
+  const roto = correrGuion('roto.workflow.js', 'return { (');
+  assert.notStrictEqual(roto.status, 0, roto.stdout + roto.stderr);
+  assert.deepStrictEqual(sobrantes(), [], 'ni la del guion que no compila');
 });
