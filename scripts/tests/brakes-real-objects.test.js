@@ -68,12 +68,17 @@ function lab(t) {
   return { base, repo, home, first, hidden, tip };
 }
 
-/** Lo que mide un freno: los archivos entre `first` y `hidden`, y cuántos commits hay hasta la punta. */
-const MEASURE = (L) => [
+/**
+ * Lo que mide un freno: los archivos entre `first` y `hidden`, y cuántos commits hay hasta la punta. El texto del guion
+ * es fijo: el repo y los commits del laboratorio le llegan en la variable LAB, nunca escritos dentro del código.
+ */
+const MEASURE = [
   `const { execFileSync } = require('child_process');`,
-  `const run = (a) => execFileSync('git', ['-C', ${JSON.stringify(L.repo)}, ...a], { encoding: 'utf8', windowsHide: true }).trim();`,
-  `const seen = { files: run(['diff', '--name-only', ${JSON.stringify(L.first)}, ${JSON.stringify(L.hidden)}]), count: run(['rev-list', '--count', ${JSON.stringify(L.tip)}]) };`,
+  `const lab = JSON.parse(process.env.LAB);`,
+  `const run = (a) => execFileSync('git', ['-C', lab.repo, ...a], { encoding: 'utf8', windowsHide: true }).trim();`,
+  `const seen = { files: run(['diff', '--name-only', lab.first, lab.hidden]), count: run(['rev-list', '--count', lab.tip]) };`,
 ].join('\n');
+const labEnv = (L) => JSON.stringify({ repo: L.repo, first: L.first, hidden: L.hidden, tip: L.tip });
 
 test('RealObjects_SinElAmbienteLimpio_ElLaboratorioEscondeLaRutaYLosPadres @ficha-T-1889', (t) => {
   const L = lab(t);
@@ -99,11 +104,11 @@ test('RealObjects_FrenoDeConsola_MideConLosObjetosDeVerdadAunqueNoLosPida @ficha
   const L = lab(t);
   const marks = path.join(L.base, 'marks.json');
   const member = path.join(L.base, 'toy-brake.js');
-  fs.writeFileSync(member, `'use strict';\nrequire('fs').readFileSync(0, 'utf8');\n${MEASURE(L)}\nrequire('fs').writeFileSync(process.env.MARKS, JSON.stringify(seen));\n`);
+  fs.writeFileSync(member, `'use strict';\nrequire('fs').readFileSync(0, 'utf8');\n${MEASURE}\nrequire('fs').writeFileSync(process.env.MARKS, JSON.stringify(seen));\n`);
   const input = JSON.stringify({ session_id: 'prueba', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } });
   const r = spawnSync(process.execPath, [LAUNCHER, '--member', member, 'Bash'], {
     input, cwd: L.base, encoding: 'utf8', timeout: 60000, windowsHide: true,
-    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: marks, TMPDIR: process.env.TMPDIR || os.tmpdir() },
+    env: { PATH: process.env.PATH, ...fakeHomeEnv(L.home), MARKS: marks, LAB: labEnv(L), TMPDIR: process.env.TMPDIR || os.tmpdir() },
   });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(marks, 'utf8')), { files: HIDDEN, count: '3' });
@@ -160,11 +165,14 @@ test('RealObjects_EnvoltorioDelGancho_ElGuionVeLosObjetosDeVerdad @ficha-T-1889'
   const L = lab(t);
   const marks = path.join(L.base, 'marks.json');
   const script = path.join(L.base, 'toy-guard.js');
-  fs.writeFileSync(script, `'use strict';\n${MEASURE(L)}\nrequire('fs').writeFileSync(process.env.MARKS, JSON.stringify(seen));\n`);
+  fs.writeFileSync(script, `'use strict';\n${MEASURE}\nrequire('fs').writeFileSync(process.env.MARKS, JSON.stringify(seen));\n`);
   const text = fs.readFileSync(path.join(ROOT, 'scripts', 'hooks', 'git-pre-push-global.sh'), 'utf8');
   const wrapper = text.slice(text.indexOf('harness_node_real_objects() ('), text.indexOf('\n)\n', text.indexOf('harness_node_real_objects() (')) + 3);
-  const r = spawnSync('bash', ['-c', `set -u\nHNODE="$1"\n${wrapper}harness_node_real_objects "$2"`, 'bash', process.execPath, script],
-    { encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, MARKS: marks, GIT_REPLACE_REF_BASE: 'refs/replace/' } });
+  // el envoltorio va a un guion propio, como en el gancho: bash lo corre desde el archivo y recibe todo como argumentos
+  const runner = path.join(L.base, 'toy-hook.sh');
+  fs.writeFileSync(runner, `set -u\nHNODE="$1"\n${wrapper}harness_node_real_objects "$2"\n`);
+  const r = spawnSync('bash', [runner, process.execPath, script],
+    { encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, MARKS: marks, LAB: labEnv(L), GIT_REPLACE_REF_BASE: 'refs/replace/' } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stderr, '', 'git no avisa nada por el archivo de injertos que no existe');
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(marks, 'utf8')), { files: HIDDEN, count: '3' });
