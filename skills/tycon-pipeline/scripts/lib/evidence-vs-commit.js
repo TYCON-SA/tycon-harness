@@ -77,6 +77,18 @@ const MODIFICA_PRUEBA = /^(?:only|skip|todo|step|concurrent|serial|parallel|sequ
  * ¿El texto en la posición `k` es el nombre de una prueba? `test('…'`, `it.only('…'`, `describe.skip('…'`. Uno de un
  * método (`t.test('…'`, `re.test('…'`) no: puede ser un dato.
  */
+/**
+ * La huella que la evidencia anotó para `rel` en el ancla de un repo hermano: el blob (sin el prefijo `git:` con que se
+ * escribe desde que los buscadores de secretos tomaban la forma vieja por una clave; la vieja, sin prefijo, se sigue
+ * leyendo), null si el archivo estaba borrado, o undefined si el ancla no lo nombra.
+ */
+function huellaDelAncla(ancla, rel) {
+  if (!ancla || !ancla.huellas || !Object.prototype.hasOwnProperty.call(ancla.huellas, rel)) return undefined;
+  const h = ancla.huellas[rel];
+  if (h === null) return null;
+  return typeof h === 'string' ? h.replace(/^git:/, '') : '';
+}
+
 function esNombreDePrueba(tokens, k) {
   if (!tokens[k - 1] || tokens[k - 1].v !== '(') return false;
   let j = k - 2;
@@ -423,7 +435,7 @@ function crearJuez({ correrGit = correrGitDeVerdad, repoDelIndice = null, histor
   // el primero que dejó el archivo igual a su huella. Si ninguno lo hizo, desde el ancla.
   function desdeElAncla(carpeta, nombre, ancla) {
     const rel = rutaEnElRepo(carpeta, nombre);
-    const huella = rel && ancla.huellas && ancla.huellas[rel];
+    const huella = rel && huellaDelAncla(ancla, rel);
     if (!huella) return ancla.commit;
     const commits = preguntar(carpeta, ['log', '--topo-order', '--reverse', '--format=%H', `${ancla.commit}..HEAD`, '--', nombre]);
     if (commits.codigo !== 0) return ancla.commit;
@@ -452,12 +464,13 @@ function crearJuez({ correrGit = correrGitDeVerdad, repoDelIndice = null, histor
   function igualAlAncla(carpeta, nombre, ancla) {
     const rel = rutaEnElRepo(carpeta, nombre);
     if (!rel) return null;
-    if (ancla.huellas && Object.prototype.hasOwnProperty.call(ancla.huellas, rel)) {
+    const huella = huellaDelAncla(ancla, rel);
+    if (huella !== undefined) {
       const enHead = preguntar(carpeta, ['rev-parse', '--verify', '-q', `HEAD:${rel}`]);
       // 1 es «no está en HEAD»; cualquier otra respuesta es git que no contestó, y nunca da verde
-      if (enHead.codigo === 1) return ancla.huellas[rel] === null;
+      if (enHead.codigo === 1) return huella === null;
       if (enHead.codigo !== 0) return null;
-      return enHead.salida.trim() === ancla.huellas[rel];
+      return enHead.salida.trim() === huella;
     }
     const diff = preguntar(carpeta, ['diff-tree', '--quiet', '-r', ancla.commit, 'HEAD', '--', nombre]);
     return diff.codigo === 0 ? true : diff.codigo === 1 ? false : null;
@@ -614,7 +627,8 @@ function crearJuez({ correrGit = correrGitDeVerdad, repoDelIndice = null, histor
     if (!ancla) return null;
     const hayCommit = preguntar(carpeta, ['cat-file', '-e', `${ancla.commit}^{commit}`]).codigo === 0;
     const version = hayCommit ? ancla.commit : undefined;
-    if (ancla.huellas && Object.prototype.hasOwnProperty.call(ancla.huellas, rel)) return ancla.huellas[rel] ? { blob: ancla.huellas[rel], hora, version } : null;
+    const huella = huellaDelAncla(ancla, rel);
+    if (huella !== undefined) return huella ? { blob: huella, hora, version } : null;
     if (!hayCommit) return null;
     const blob = blobEn(carpeta, ancla.commit, rel);
     return blob ? { blob, hora, version } : null;
@@ -747,4 +761,4 @@ function motivoEnPalabras({ motivo, commit, sinFusion, tree, error }) {
   }
 }
 
-module.exports = { crearJuez, motivoEnPalabras, correrGitDeVerdad };
+module.exports = { crearJuez, motivoEnPalabras, correrGitDeVerdad, huellaDelAncla };
