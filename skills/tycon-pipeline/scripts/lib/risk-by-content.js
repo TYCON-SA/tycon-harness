@@ -9,14 +9,17 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  * la lista se apaga.
  *
  *   pedirJuicio({ repo, origen, rutas })  → lanza al juez aparte y vuelve en el acto: no demora la decisión. Lo llaman
- *       `computeDelicate` de pipeline-risk.js (origen `historia`: la base contra la punta) y el carril corto,
- *       `riesgoConLaRama` de adhoc-list.js (origen `carril`: lo preparado de sus archivos). El juicio se anota en el
- *       registro aunque el proceso que lo pidió ya haya terminado. Nunca tira.
+ *       `computeDelicate` de pipeline-risk.js (origen `historia`: la base contra la punta), el carril corto al abrirse,
+ *       `riesgoConLaRama` de adhoc-list.js (origen `carril`: lo preparado de sus archivos), y el freno de guardar con
+ *       cada commit del carril que pasa, save-brake.js (origen `guardado`: lo ya editado de sus archivos contra la
+ *       punta, con los nuevos que git todavía no sigue). El juicio se anota en el registro aunque el proceso que lo
+ *       pidió ya haya terminado. Nunca tira.
  *   juzgar({ diff, estado, juez })        → `{ huella, veredicto, causa, motivo }`. Lo guardado por la huella del
  *       contenido se contesta sin llamar al modelo; una falla, un veredicto ilegible, el tope de tiempo o un diff más
  *       grande que el tope cuentan como riesgo alto con su causa aparte, y no se guardan.
  *   riesgoConModo(files, opciones, { modo, juicio }) → la regla de riesgo con el modo: en `sombra`, la de hoy; en
- *       `decide`, sin las seis palabras y con el veredicto del modelo (una falla, alto).
+ *       `decide`, sin las seis palabras y con el veredicto del modelo (una falla, alto). Una ruta que la regla pregunta
+ *       y no está en el diff que juzgó el modelo la sigue decidiendo la lista de seis palabras.
  *   report({ estado, dias })             → las cuatro cuentas (los dos, sólo la lista, sólo el modelo, ninguno), las
  *       fallas aparte y hasta diez huellas de cada desacuerdo con sus rutas.
  *
@@ -29,8 +32,10 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *   node risk-by-content.js report [--json] [--days N]
  *   node risk-by-content.js judge --args-file <archivo>   (el proceso aparte que lanza `pedirJuicio`)
  *
- * Ninguna variable de entorno la apaga ni le cambia el juez. Fuera de una sesión de Claude Code, bajo `node --test`, en
- * la CI o con la casa o el repo en la carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
+ * Se apaga con el interruptor `switches.risk_shadow: off`, en el perfil del equipo o en el archivo de la máquina (de
+ * fábrica, encendida): apagada, la sombra no pide juicios ni anota nada. El interruptor no vale en `decide`: ahí el juicio
+ * es la decisión. Ninguna variable de entorno la apaga ni le cambia el juez. Fuera de una sesión de Claude Code o de
+ * Codex, bajo `node --test`, en la CI o con la casa o el repo en la carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
  * proceso con `ponerJuezDePrueba(<módulo que exporta async (diff) => ({ veredicto, motivo })>)`. Sus juicios quedan
  * marcados como de prueba y el informe no los cuenta.
  */
@@ -211,13 +216,16 @@ const GIT_FIJO = ['-c', 'core.quotepath=false', '-c', 'diff.noprefix=false', '-c
 const DIFF_FIJO = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative',
   '--diff-algorithm=myers', '--unified=3'];
 
-function gitDe(repo, args) {
-  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+// `vale`: las salidas de git que no son una falla (`diff --no-index` sale 1 cuando hay diferencias)
+function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
+  // sin candados opcionales: `git diff HEAD` refresca el índice y tomaría .git/index.lock, y el juicio del guardado
+  // corre al lado del commit que lo pidió
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0' };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
-  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: 30000, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
+  const r = spawnSync('git', [...GIT_FIJO, '-C', repo, ...args], { encoding: 'utf8', env, timeout: tope, maxBuffer: LECTURA_DEL_DIFF, windowsHide: true });
   if (r.error && r.error.code === 'ENOBUFS') return { grande: true };
-  if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? 'git tardó más de 30 s' : r.error.message };
-  if (r.status !== 0) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
+  if (r.error) return { falla: r.error.code === 'ETIMEDOUT' ? `git tardó más de ${Math.round(tope / 1000)} s` : r.error.message };
+  if (!vale.includes(r.status)) return { falla: String(r.stderr || '').trim().split('\n').pop() || `git salió ${r.status}` };
   return { out: r.stdout };
 }
 
@@ -230,12 +238,31 @@ function baseDeLaHistoria(repo) {
   return null;
 }
 
+const ORIGENES = Object.freeze(['historia', 'carril', 'guardado']);
+
+/**
+ * El diff de un enlace simbólico nuevo como lo escribe git (su contenido es el destino), o null si `f` no es un enlace.
+ * `diff --no-index` sigue el enlace, y a uno que apunta a una carpeta no le da salida.
+ */
+function enlaceNuevo(repo, f) {
+  let destino;
+  try {
+    if (!fs.lstatSync(path.join(repo, f)).isSymbolicLink()) return null;
+    destino = fs.readlinkSync(path.join(repo, f));
+  } catch (_) { return null; }
+  return { out: `diff --git a/${f} b/${f}\nnew file mode 120000\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1 @@\n+${destino}\n\\ No newline at end of file\n` };
+}
+
 /**
  * Lo que da git para el cambio: `{ diff, rutas }`, o `{ motivo, causa }` si no se pudo leer (`causa`: `grande` si no
  * entra en lo que se lee, `falla` si no). `historia`: la base contra la punta. `carril`: lo preparado (`--cached`) de
- * sus rutas. Las rutas salen del mismo diff.
+ * sus rutas. `guardado`: lo editado de sus rutas contra la punta, preparado o no, y después los archivos nuevos que git
+ * todavía no sigue, uno por uno contra la nada y en el orden de git (un commit que prepara y guarda en el mismo comando
+ * pasa por el freno antes de preparar). `desde`: la punta del momento del pedido; el juez corre aparte y el commit que
+ * lo pidió puede terminar antes, y contra esa punta el cambio ya guardado se ve igual. Una carpeta nueva que es otro
+ * repo de git no es contenido de este repo y no entra. Las rutas salen del mismo diff.
  */
-function diffDeGit({ repo, origen, rutas = [] }) {
+function diffDeGit({ repo, origen, rutas = [], desde = null }) {
   const opciones = DIFF_FIJO;
   let rango;
   if (origen === 'historia') {
@@ -244,17 +271,37 @@ function diffDeGit({ repo, origen, rutas = [] }) {
     rango = [base, 'HEAD'];
   } else if (origen === 'carril') {
     rango = ['--cached'];
+  } else if (origen === 'guardado') {
+    rango = [typeof desde === 'string' && /^[0-9a-f]{40,64}$/.test(desde) ? desde : 'HEAD'];
   } else {
     return { motivo: `origen desconocido: ${origen}`, causa: 'falla' };
   }
-  const delCarril = origen === 'carril' && rutas.length ? ['--', ...rutas] : [];
+  const delCarril = origen !== 'historia' && rutas.length ? ['--', ...rutas] : [];
   // los nombres separados por NUL: sin comillas ni recortes, y con --no-renames entran el origen y el destino de un renombre
   const nombres = gitDe(repo, ['diff', ...opciones, '--name-only', '-z', ...rango, ...delCarril]);
   const lista = (o) => String(o || '').split('\0').filter(Boolean);
   const diff = gitDe(repo, ['diff', ...opciones, ...rango, ...delCarril]);
   if (diff.grande) return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: lista(nombres.out) };
   if (nombres.out === undefined || diff.out === undefined) return { motivo: `git no dio el diff (${nombres.falla || diff.falla || 'sin salida'})`, causa: 'falla' };
-  return { diff: diff.out, rutas: lista(nombres.out) };
+  if (origen !== 'guardado') return { diff: diff.out, rutas: lista(nombres.out) };
+  const nuevos = gitDe(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(delCarril.length ? delCarril : ['--'])]);
+  if (nuevos.out === undefined) return { motivo: `git no dio los archivos nuevos (${nuevos.falla || 'la salida no entra'})`, causa: nuevos.grande ? 'grande' : 'falla' };
+  let texto = diff.out;
+  const rutasDelDiff = lista(nombres.out);
+  // git nombra un repo anidado como su carpeta, con la barra al final: no es un archivo de este repo
+  const archivosNuevos = lista(nuevos.out).filter((f) => !f.endsWith('/'));
+  for (const f of archivosNuevos) {
+    const d = enlaceNuevo(repo, f) || gitDe(repo, ['diff', ...opciones, '--no-index', '--', '/dev/null', f], { vale: [0, 1] });
+    if (d.grande || Buffer.byteLength(texto, 'utf8') + Buffer.byteLength(d.out || '', 'utf8') > LECTURA_DEL_DIFF) {
+      return { motivo: `sin juzgar: grande (el diff pasa de ${LECTURA_DEL_DIFF} bytes)`, causa: 'grande', rutas: [...rutasDelDiff, ...archivosNuevos] };
+    }
+    // `--no-index` sale 1 también por error (un archivo que ya no está): un archivo nuevo siempre da su encabezado, y
+    // sin salida es una falla, no un archivo que el modelo vio
+    if (!d.out) return { motivo: `git no dio el diff de ${f} (${d.falla || 'sin salida'})`, causa: 'falla' };
+    texto += d.out;
+    rutasDelDiff.push(f);
+  }
+  return { diff: texto, rutas: rutasDelDiff };
 }
 
 // ── el registro y el informe ──────────────────────────────────────────────────────────────────────────────────────────
@@ -492,18 +539,28 @@ function ponerJuezDePrueba(ruta) {
 /**
  * ¿Se lanza la sombra para `repo`? `{ si, juezModulo }` o `{ si: false, motivo }`. Con el juez de las pruebas sí (salvo
  * `conJuezDePrueba: false`). Sin él, no bajo `node --test`, en una CI, fuera de una sesión de Claude Code
- * (`CLAUDECODE=1`) ni con la casa o el repo en la carpeta temporal (una prueba que borra la marca de `node --test` igual
- * tiene sus repos ahí).
+ * (`CLAUDECODE=1`) o de Codex (`CODEX_THREAD_ID`) ni con la casa o el repo en la carpeta temporal (una prueba que borra
+ * la marca de `node --test` igual tiene sus repos ahí).
  */
 function seLanza(repo, env = process.env, { conJuezDePrueba = true } = {}) {
   if (conJuezDePrueba && juezDePrueba) return { si: true, juezModulo: juezDePrueba };
   if (env.NODE_TEST_CONTEXT || MARCAS_DE_CI.some((k) => env[k])) return { si: false, motivo: 'bajo pruebas o en la CI no se llama al modelo' };
-  // la sombra mide lo que decide el pipeline de un agente: fuera de una sesión de Claude Code (una persona en su
-  // terminal, la máquina limpia de la portada, sin `claude`) no se llama al modelo
-  if (env.CLAUDECODE !== '1') return { si: false, motivo: 'fuera de una sesión de Claude Code no se llama al modelo' };
+  // la sombra mide lo que decide el pipeline de un agente: fuera de una sesión de Claude Code o de Codex (una persona en
+  // su terminal, la máquina limpia de la portada, sin `claude`) no se llama al modelo
+  if (env.CLAUDECODE !== '1' && !env.CODEX_THREAD_ID) return { si: false, motivo: 'fuera de una sesión de Claude Code o de Codex no se llama al modelo' };
   const casa = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
   if (enLaTemporal(casa) || enLaTemporal(repo)) return { si: false, motivo: 'la casa o el repo están en la carpeta temporal (una prueba)' };
   return { si: true, juezModulo: null };
+}
+
+/**
+ * ¿La sombra está encendida en esta máquina? El interruptor `switches.risk_shadow` (tycon-config.js `switchOn`): el
+ * archivo de la máquina, después el perfil del equipo, y si no dicen nada, encendida. Una configuración que no se puede
+ * leer la deja como viene de fábrica. `opciones` (`home`, `env`, `config`) las pasa una prueba; sin ellas, la
+ * configuración de la máquina. Nunca tira.
+ */
+function sombraEncendida(opciones = {}) {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'tycon-config.js')).switchOn('risk_shadow', opciones); } catch (_) { return true; }
 }
 
 /** La ruta real de la parte que existe, con el resto tal cual: un archivo nuevo en una carpeta nueva también resuelve. */
@@ -544,9 +601,10 @@ function relativas(repo, rutas) {
  * Cuando la sombra se lanza acá y el juicio no sale (sin repo, un origen desconocido, el pedido que no se pudo escribir,
  * el proceso que no arrancó), queda su renglón `alto` por falla en el registro (`anotado: true`): los llamadores no miran
  * lo que devuelve, y el cambio no puede faltar en las cuentas del informe. No se anota cuando la sombra no se lanza acá
- * (bajo pruebas, en la CI, fuera de una sesión de Claude Code) ni cuando no hay cambio del carril que juzgar.
+ * (apagada con su interruptor, bajo pruebas, en la CI, fuera de una sesión de Claude Code o de Codex) ni cuando no hay
+ * cambio del carril que juzgar. `interruptor`: las opciones con que se lee el interruptor (sólo las pruebas).
  */
-function pedirJuicio({ repo, origen, rutas = [], estado = null } = {}) {
+function pedirJuicio({ repo, origen, rutas = [], estado = null, interruptor = {} } = {}) {
   const dest = estado || null;
   const fallo = (motivo, l) => {
     const r = anotarFalla({ repo: repo ? String(repo) : '?', origen, rutas: Array.isArray(rutas) ? rutas.filter((x) => typeof x === 'string') : [],
@@ -557,14 +615,22 @@ function pedirJuicio({ repo, origen, rutas = [], estado = null } = {}) {
   try {
     l = seLanza(repo || null);
     if (!l.si) return { lanzado: false, motivo: l.motivo };
+    // apagada, no hay juicio ni renglón: no es una falla del juez
+    if (!sombraEncendida(interruptor)) return { lanzado: false, motivo: 'la sombra está apagada (switches.risk_shadow: off)' };
     if (!repo || !fs.existsSync(repo)) return fallo('sin repo', l);
-    if (!['historia', 'carril'].includes(origen)) return fallo(`origen desconocido: ${origen}`, l);
+    if (!ORIGENES.includes(origen)) return fallo(`origen desconocido: ${origen}`, l);
     const rels = relativas(repo, rutas);
     // el llamador nombró rutas y ninguna es de este repo: no hay cambio del carril que juzgar (sin rutas, git daría todo
     // lo preparado)
     if (Array.isArray(rutas) && rutas.length && !rels.length) return { lanzado: false, motivo: 'ninguna ruta del carril es de este repo' };
     const destino = dest || estadoPorDefecto();
     const pedido = { repo: real(repo), origen, rutas: rels, estado: destino, juezModulo: l.juezModulo };
+    // el guardado se mide desde la punta de ahora: el commit que lo pidió puede terminar antes de que el juez lea git
+    if (origen === 'guardado') {
+      // corre en el freno de guardar: con un tope corto, un git colgado no lo demora (sin punta, el juez mide contra HEAD)
+      const punta = gitDe(pedido.repo, ['rev-parse', '--verify', '-q', 'HEAD'], { tope: 3000 }).out;
+      if (punta && punta.trim()) pedido.desde = punta.trim();
+    }
     const argsFile = path.join(carpetaDe(destino), 'pedidos', `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.json`);
     try { escribirDeUnaVez(argsFile, `${JSON.stringify(pedido)}\n`); } catch (e) {
       return fallo(`no se pudo escribir el pedido (${String((e && e.message) || e).split('\n')[0]})`, l);
@@ -619,7 +685,7 @@ const renglon = (p, { huella, rutas, veredicto, causa, guardado = false }) => ({
  * que git no da cuenta como riesgo alto, con su causa, y se anota igual.
  */
 async function juicioDelPedido(p) {
-  const g = diffDeGit({ repo: p.repo, origen: p.origen, rutas: p.rutas || [] });
+  const g = diffDeGit({ repo: p.repo, origen: p.origen, rutas: p.rutas || [], desde: p.desde || null });
   if (g.causa) {
     // sin diff no hay huella del contenido: la del pedido, para que el informe cuente el cambio una vez
     const huella = huellaDe(`sin diff|${p.repo}|${p.origen}|${(p.rutas || []).join(',')}`);
@@ -630,7 +696,7 @@ async function juicioDelPedido(p) {
   if (!g.diff.trim()) return { sinCambio: 'el cambio está vacío' };
   const huella = huellaDe(g.diff);
   const soltar = leerGuardado(p.estado, huella) ? () => {} : tomarCandado(p.estado, huella, ESPERA_DEL_JUEZ_MS);
-  if (!soltar) return { enCurso: huella };
+  if (!soltar) return { enCurso: huella, rutas: g.rutas };
   try {
     const juez = p.juezModulo ? require(p.juezModulo) : juezPorElCorredor({ carpeta: path.join(carpetaDe(p.estado), 'juez'), repo: p.repo });
     // el juicio de un juez de prueba no se guarda por huella: lo guardado lo da por bueno el modelo de verdad
@@ -666,11 +732,29 @@ async function trabajar(argsFile) {
 // ── el modo ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Las rutas de `files` que no están en el diff que juzgó el modelo. `juicio.diffs` (`[{ repo, rutas }]`, uno por repo
+ * juzgado) o, en uno solo, `juicio.repo` y `juicio.rutas`. Una ruta absoluta se compara con las de su repo; una relativa,
+ * con las de cualquiera. Si de algún repo no se sabe qué juzgó el modelo, ninguna está: todas las decide la lista.
+ */
+function fueraDelDiff(files, juicio) {
+  const diffs = Array.isArray(juicio.diffs) ? juicio.diffs : [{ repo: juicio.repo, rutas: juicio.rutas }];
+  if (!diffs.length || diffs.some((d) => !d || !Array.isArray(d.rutas))) return [...files];
+  const limpia = (x) => String(x).replace(/\\/g, '/').replace(/^\.\//, '');
+  return files.filter((f) => {
+    const o = f && typeof f === 'object' ? f : { rel: String(f), abs: path.isAbsolute(String(f)) ? String(f) : null };
+    if (o.abs) return !diffs.some((d) => d.repo && relativas(d.repo, [o.abs]).some((rel) => d.rutas.includes(rel)));
+    return !diffs.some((d) => d.rutas.map(limpia).includes(limpia(o.rel)));
+  });
+}
+
+/**
  * La regla de riesgo con el modo. `sombra`: `riesgoDeArchivos` tal cual. `decide`: `riesgoDeArchivos` sin las seis
  * palabras (`rutasSensibles: false`) y, si ninguna otra regla marca, el veredicto del modelo (`juicio`, de `juzgar`):
- * `alto` o una falla cuentan como riesgo alto. `riesgoDeArchivos` de hoy no tiene esa opción: llega con el pedido del
- * día del sí, junto con el cambio de `MODO`. Hasta entonces `decide` sigue marcando por las seis palabras, y las
- * pruebas le pasan en `regla` la de ese pedido.
+ * `alto` o una falla cuentan como riesgo alto. Una ruta que la regla pregunta y el modelo no vio (no está en el diff que
+ * juzgó: `fueraDelDiff`) la sigue decidiendo la regla entera, con las seis palabras: el modelo no puede decir normal de
+ * lo que no vio. `riesgoDeArchivos` de hoy no tiene la opción `rutasSensibles`: llega con el pedido del día del sí, junto
+ * con el cambio de `MODO`. Hasta entonces `decide` sigue marcando por las seis palabras, y las pruebas le pasan en
+ * `regla` la de ese pedido.
  */
 function riesgoConModo(files, opciones = {}, { modo = MODO, juicio = null, regla = null } = {}) {
   const riesgoDeArchivos = regla || require('./risk-paths.js').riesgoDeArchivos;
@@ -682,6 +766,11 @@ function riesgoConModo(files, opciones = {}, { modo = MODO, juicio = null, regla
     const por = juicio.causa ? (juicio.motivo || `alto por ${juicio.causa}`) : `el modelo dice alto: ${juicio.motivo || ''}`.trim();
     return { value: true, rule: 'contenido', file: null, reason: `contenido: ${por}` };
   }
+  const fuera = fueraDelDiff(files || [], juicio);
+  if (fuera.length) {
+    const l = riesgoDeArchivos(fuera, opciones);
+    if (l.value) return l;
+  }
   return r;
 }
 
@@ -691,7 +780,8 @@ function riesgoConModo(files, opciones = {}, { modo = MODO, juicio = null, regla
 const fallasDelProceso = new Map();
 
 /**
- * El juicio de un cambio esperado en el acto, para el modo `decide`: `{ veredicto, causa, motivo }`, o null si no hay
+ * El juicio de un cambio esperado en el acto, para el modo `decide`: `{ veredicto, causa, motivo, repo, rutas }` (`rutas`:
+ * las del diff que juzgó el modelo, relativas a `repo`; null si no se saben), o null si no hay
  * nada que juzgar (el cambio está vacío, o las rutas nombradas no son del repo) o el modelo no se llama acá (`seLanza`
  * dice que no: bajo pruebas, en la CI, con la casa o el repo en la temporal y, lo más común, fuera de una sesión de
  * Claude Code): entonces decide la regla de hoy, sin renglón en el registro, porque no es una falla del juez. Lo corre un proceso aparte con el juez de verdad; `juezModulo`
@@ -714,7 +804,8 @@ function juicioAhora({ repo, origen, rutas = [], estado = null, juezModulo = nul
     let j;
     try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (_) { j = null; }
     const out = !j ? falla('el juez no dejó su respuesta') : j.sinCambio ? null
-      : VEREDICTOS.includes(j.veredicto) ? { veredicto: j.veredicto, causa: j.causa || null, motivo: j.motivo || '' } : falla('respuesta ilegible');
+      : VEREDICTOS.includes(j.veredicto) ? { veredicto: j.veredicto, causa: j.causa || null, motivo: j.motivo || '', repo: real(repo), rutas: Array.isArray(j.rutas) ? j.rutas : null }
+        : falla('respuesta ilegible');
     if (out && out.causa) fallasDelProceso.set(clave, out);
     return out;
   } catch (e) {
@@ -735,9 +826,10 @@ async function juzgarAhora(argsFile) {
     for (;;) {
       const r = await juicioDelPedido(p);
       if (r.sinCambio) return r;
-      if (!r.enCurso) return { veredicto: r.modelo, causa: r.causa || null, motivo: r.motivo || '' };
+      // las rutas del diff juzgado: en `decide`, lo que la regla pregunta y no está acá lo decide la lista
+      if (!r.enCurso) return { veredicto: r.modelo, causa: r.causa || null, motivo: r.motivo || '', rutas: r.rutas || null };
       const g = leerGuardado(p.estado, r.enCurso);
-      if (g) return { veredicto: g.veredicto, causa: null, motivo: 'guardado por la huella' };
+      if (g) return { veredicto: g.veredicto, causa: null, motivo: 'guardado por la huella', rutas: r.rutas || null };
       if (Date.now() > hasta) return { veredicto: 'alto', causa: 'falla', motivo: 'alto por falla: otro proceso juzga el mismo cambio y no contestó' };
       await new Promise((ok) => setTimeout(ok, 1000));
     }
@@ -761,6 +853,8 @@ function riesgoConElModo(files, opciones = {}, { repos = [], origen = 'historia'
   if (j === undefined) {
     const juicios = repos.map((repo) => juicioAhora({ repo, origen, rutas, juezModulo })).filter(Boolean);
     j = juicios.find((x) => x.causa || x.veredicto !== 'normal') || juicios[0] || null;
+    // lo que vio el modelo en todos los repos juzgados: un repo sin nada que juzgar no está, y sus rutas las decide la lista
+    if (j) j = { ...j, diffs: juicios.map((x) => ({ repo: x.repo, rutas: x.rutas })) };
   }
   return riesgoConModo(files, opciones, { modo, juicio: j || null, regla });
 }
@@ -769,7 +863,7 @@ module.exports = {
   MODO, MODOS, VEREDICTOS, MODELO, TOPE_DEL_DIFF, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
   normalizarDiff, huellaDe, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
   report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
-  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO,
+  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO, ORIGENES, sombraEncendida, fueraDelDiff,
 };
 
 if (require.main === module) {
