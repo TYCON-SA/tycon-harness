@@ -1831,16 +1831,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
   // con un camino corto firmado después de la corrida y del mismo trabajo, guardar se juzga por el carril (sus frenos:
   // tope, lista, revisores, pase, riesgo), no por los pasos que la corrida ya no va a cerrar (story-gate-io.js
   // `quienManda`, T-1785). Un registro del carril ilegible no lo reemplaza: manda la corrida
-  let deLaSesion = null;
-  try { deLaSesion = carrilAbierto(sid, home); } catch (_) { deLaSesion = null; }
-  const regla = require('./story-gate-io.js').quienManda(m, deLaSesion);
-  // el reemplazo vale para lo que guarda en un repo del carril: un comando que guarda en otro repo de la corrida (el de la
-  // historia, un hermano), o que no se lee entero, lo sigue juzgando la corrida
-  const todoEnElCarril = () => !dudas.length && cs.every((c) => {
-    if (c.opaco) return false;
-    try { const r = SO().raizDe(c.dir); return !!r && require('./story-gate-io.js').esRepoDelCarril(deLaSesion, r); } catch (_) { return false; }
-  });
-  if (regla.manda === 'carril' && todoEnElCarril()) {
+  const regla = carrilQueReemplaza({ m, cs, dudas, cwd: cwd || process.cwd(), sid, home });
+  if (regla) {
     process.stderr.write(`save-brake: ${regla.motivo}: guardar se juzga por el carril\n`);
     try { require('./story-gate-io.js').appendLog(path.dirname(path.dirname(markerPath)), 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `${regla.motivo}: guardar se juzga por el carril` }); } catch (_) { /* no poder anotar no frena */ }
     return decidirCarril({ command, cwd, sid, home, arnes });
@@ -1952,22 +1944,62 @@ function decidir({ command, cwd, sid, home, arnes }) {
 }
 
 /**
- * El carril de un camino rápido de la sesión, si está abierto: declarado con `marker.js adhoc set`, con su firma y sin
- * vencer, lo mismo que pide el portón para dejar editar código. Sin carril, null.
+ * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
+ * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
+ * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
+ * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
  */
-function carrilAbierto(sid, home) {
+/**
+ * El motivo de la regla común (story-gate-io.js `quienManda`, T-1785) si el camino corto de la sesión reemplaza a su
+ * corrida para este comando, o null. Sólo con el comando leído entero, cada guardado en la copia de un mismo carril
+ * firmado (la elección de carril por copia) y en un repo de ese carril: lo que guarda en otro repo de la corrida (el de la
+ * historia, un hermano), o lo que no se lee, lo sigue juzgando la corrida.
+ */
+function carrilQueReemplaza({ m, cs, dudas, cwd, sid, home }) {
+  if (dudas.length || !cs.length) return null;
   const io = require('./story-gate-io.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
-  // la sesión que guarda: si es la retomada de la que lo llevaba, toma antes su carril (@story-10.34)
-  const a = io.readAdhoc(dir, sid, { tomar: true });
-  if (!a) {
-    // sin archivo no hay carril; un archivo que existe y no se lee como JSON es otra cosa, y se dice
-    let crudo;
-    try { crudo = fs.readFileSync(io.adhocPath(dir, sid), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-    try { JSON.parse(crudo); } catch (e) { throw new Error(`no es JSON (${e.message})`); }
-    return null;
+  let elegido = null;
+  for (const c of cs) {
+    if (c.opaco) return null;
+    let el;
+    let raiz;
+    try { el = io.carrilDeLaSesion(dir, sid, { cwd: c.dir || cwd }); raiz = SO().raizDe(c.dir || cwd); } catch (_) { return null; }
+    if (!el || !el.numero || el.problema || !raiz) return null;
+    if (elegido && elegido.numero !== el.numero) return null;
+    const a = elegido ? elegido.a : io.adhocFirmado(dir, el.numero, el.carril);
+    if (!a || !io.esRepoDelCarril(a, raiz)) return null;
+    elegido = { numero: el.numero, a };
   }
-  return io.adhocFirmado(dir, sid, a) ? a : null;
+  const regla = io.quienManda(m, elegido.a);
+  return regla.manda === 'carril' ? regla : null;
+}
+
+/**
+ * Los carriles de camino rápido de la sesión: `{ carriles: [{ numero, carril, firmado }], ilegible }`. Cada uno vigente
+ * (declarado con `marker.js adhoc set` y sin vencer), con `firmado` si tiene su firma: lo mismo que pide el portón para
+ * dejar editar código. `ilegible`: el error del primer archivo de carril (o carpeta de carriles) que existe y no se lee
+ * como JSON, que no es «no hay carril». Con un solo carril, el de siempre (@story-10.34 B4).
+ */
+function carrilesAbiertos(sid, home) {
+  const io = require('./story-gate-io.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  // la sesión que guarda: si es la retomada de la que lo llevaba, toma antes sus carriles (@story-10.34)
+  io.readAdhoc(dir, sid, { tomar: true });
+  const { carriles, ilegibles } = io.carrilesQueLleva(dir, sid);
+  // sin archivo no hay carril; un archivo que existe y no se lee como JSON es otra cosa, y se dice. Uno que es JSON pero
+  // no un carril no es carril, como siempre
+  let ilegible = null;
+  for (const f of ilegibles) {
+    if (ilegible) break;
+    let crudo;
+    try {
+      if (fs.statSync(f).isDirectory()) { ilegible = new Error(`no pude listar ${f}`); continue; }
+      crudo = fs.readFileSync(f, 'utf8');
+    } catch (e) { if (e.code !== 'ENOENT') ilegible = e; continue; }
+    try { JSON.parse(crudo); } catch (e) { ilegible = new Error(`no es JSON (${e.message})`); }
+  }
+  return { carriles: carriles.map((c) => ({ numero: c.numero, carril: c.carril, firmado: !!io.adhocFirmado(dir, c.numero, c.carril) })), ilegible };
 }
 
 /**
@@ -1981,23 +2013,97 @@ function carrilAbierto(sid, home) {
 function decidirCarril(args) {
   return require('./adhoc-base.js').conMemoria(() => decidirCarrilUnaVez(args));
 }
-function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
-  let a = null;
-  let ilegible = null;
-  try { a = carrilAbierto(sid, home); } catch (e) { a = null; ilegible = e; }
-  if (ilegible) {
-    // un registro del carril que no se puede leer no es «no hay carril»: lo que sale hacia el equipo pregunta, el commit y
-    // el empuje de la rama de trabajo pasan con un aviso, y todo se anota
-    const { cs, dudas } = leerComando(command, cwd || process.cwd(), 0, [], home);
-    if (!cs.length && !dudas.length) return null;
-    try {
-      const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
-      require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'unknown', reason: `registro del camino rápido ilegible: ${ilegible.message}` });
-    } catch (_) { /* el aviso de abajo igual sale */ }
-    const haciaElEquipo = dudas.length || cs.some((c) => c.opaco || c.tipo === 'pr' || (c.tipo === 'push' && destinoDelEmpuje(c).compartida));
-    if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
-    return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
+// la decisión más estricta de varias: frena > pregunta > aviso > nada; entre iguales, la primera
+function decisionMasEstricta(decisiones) {
+  const peso = (r) => (!r ? 0 : r.texto ? 3 : r.pregunta ? 2 : r.aviso ? 1 : 0);
+  return decisiones.reduce((gana, r) => (peso(r) > peso(gana) ? r : gana), null);
+}
+
+/**
+ * El carril se elige una vez (@story-10.34 B4). Con uno, es ése, como siempre. Con dos, se lee el comando primero y se
+ * elige por la carpeta de cada guardado: todos en un carril → ése; en dos → frena y pide guardar cada uno por separado;
+ * en ninguno → decide cada carril y gana el más estricto (así el freno de la lista en otro repo de cada uno sigue
+ * frenando, T-1234). Lo que el freno escribe después va al carril elegido, por su número.
+ */
+function decidirCarrilUnaVez(args) {
+  const { command, cwd, sid, home } = args;
+  let abiertos;
+  try { abiertos = carrilesAbiertos(sid, home); } catch (e) { abiertos = { carriles: [], ilegible: e }; }
+  const { carriles, ilegible } = abiertos;
+  const conIlegible = (r) => (ilegible ? decisionMasEstricta([r, decidirCarrilIlegible(args, ilegible)]) : r);
+  const conCarril = (c) => decidirConCarril({ ...args, a: c && c.firmado ? c.carril : null, numero: c ? c.numero : sid });
+  if (carriles.length <= 1) {
+    if (!carriles.length && ilegible) return decidirCarrilIlegible(args, ilegible);
+    return conIlegible(conCarril(carriles[0]));
   }
+  const io = require('./story-gate-io.js');
+  const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+  const donde = cwd || process.cwd();
+  const { cs, dudas } = leerComando(command, donde, 0, [], home);
+  if (!cs.length && !dudas.length) return conIlegible(null);
+  const tocados = [];
+  // un guardado de ningún carril (o uno que no se lee) pegado a otro de un carril: lo decide cada carril, no sólo el tocado
+  let deNinguno = dudas.length > 0;
+  for (const c of cs) {
+    const el = io.carrilDeLaSesion(dir, sid, { cwd: c.dir || donde });
+    if (!el || !el.numero) { deNinguno = true; continue; }
+    if (!tocados.includes(el.numero)) tocados.push(el.numero);
+  }
+  if (tocados.length > 1) {
+    io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `un comando que guarda en ${tocados.length} caminos cortos de la sesión: ${tocados.join(', ')}` });
+    const copias = tocados.map((n) => {
+      const c = carriles.find((x) => x.numero === n);
+      const p = c && io.copiaPrincipal(c.carril);
+      return (p && p.real) || (c && c.carril.cwd) || n;
+    });
+    return { texto: `🔒 GUARDAR: este comando guarda en ${tocados.length} caminos cortos de esta sesión (${copias.join(' y ')}). Guardá cada uno por separado, con un comando desde su copia: cada uno pasa sus propios frenos.` };
+  }
+  if (tocados.length === 1 && !deNinguno) return conIlegible(conCarril(carriles.find((x) => x.numero === tocados[0])));
+  // en ninguno, o en uno y además en un repo de ninguno: decide cada carril y gana el más estricto. Los que no tienen
+  // firma deciden como sin carril, una sola vez. El guardado ajeno de cada uno decide sin efectos: si gana un freno, sólo
+  // ése anota su pedido y ningún click se gasta; si nadie frena, cada carril que pasa con su click lo gasta ahora
+  const sinFirma = carriles.find((c) => !c.firmado);
+  const diferido = (c) => decidirConCarril({ ...args, a: c && c.firmado ? c.carril : null, numero: c ? c.numero : sid, diferirAjeno: true });
+  const decisiones = [...carriles.filter((c) => c.firmado).map(diferido), ...(sinFirma ? [diferido(sinFirma)] : [])];
+  const sinAplicar = (r) => {
+    if (!r || !r.aplicarAjeno) return r;
+    const resto = { ...r };
+    delete resto.aplicarAjeno;
+    return resto;
+  };
+  const gana = decisionMasEstricta(decisiones);
+  if (gana && gana.texto) return conIlegible(gana.aplicarAjeno ? { ...sinAplicar(gana), ...(gana.aplicarAjeno() || {}) } : gana);
+  for (const r of decisiones) {
+    if (!r || !r.aplicarAjeno) continue;
+    // el click se gastó entre la mirada y el reclamo: frena con el pedido de ese carril
+    const real = r.aplicarAjeno();
+    if (real && real.texto) return conIlegible({ ...sinAplicar(r), ...real });
+  }
+  return conIlegible(sinAplicar(gana));
+}
+
+/**
+ * Un registro del carril que no se puede leer no es «no hay carril»: lo que sale hacia el equipo pregunta, el commit y el
+ * empuje de la rama de trabajo pasan con un aviso, y todo se anota.
+ */
+function decidirCarrilIlegible({ command, cwd, sid, home }, ilegible) {
+  const { cs, dudas } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  if (!cs.length && !dudas.length) return null;
+  try {
+    const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
+    require('./story-gate-io.js').appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'unknown', reason: `registro del camino rápido ilegible: ${ilegible.message}` });
+  } catch (_) { /* el aviso de abajo igual sale */ }
+  const haciaElEquipo = dudas.length || cs.some((c) => c.opaco || c.tipo === 'pr' || (c.tipo === 'push' && destinoDelEmpuje(c).compartida));
+  if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
+  return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
+}
+
+/**
+ * La decisión con un carril ya elegido: `a` (null sin carril firmado) y `numero`, el de su archivo, al que va todo lo que
+ * el freno escribe en el carril. Los registros siguen siendo de la sesión (`sid`). `diferirAjeno`: el guardado ajeno
+ * decide sin efectos y los deja en `aplicarAjeno` de la decisión (guardadoAjeno).
+ */
+function decidirConCarril({ command, cwd, sid, home, arnes, a, numero = sid, diferirAjeno = false }) {
   if (!a) {
     // sin carril vigente, lo de riesgo alto no sale (T-1102); lo demás, como siempre afuera
     const riesgo = frenoDelRiesgoSinCarril({ command, cwd, home, sid });
@@ -2064,9 +2170,9 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
     if (registrar && ciRojo) return { freno: ciRojo };
     const pantalla = esDelCarril ? frenoDePantalla(carril, sid, home, delCarril, { registrar, medida: m }) : null;
     if (registrar && pantalla && pantalla.texto) return { freno: pantalla };
-    const datos = esDelCarril ? frenoDeDatos(carril, sid, home, delCarril, { sinSeguir: subeLoSinSeguir, registrar, medida: m }) : null;
+    const datos = esDelCarril ? frenoDeDatos(carril, sid, home, delCarril, { sinSeguir: subeLoSinSeguir, registrar, medida: m, numero }) : null;
     if (registrar && datos && datos.texto) return { freno: { texto: datos.texto } };
-    const riesgo = frenoDelRiesgo(carril, sid, home, medidos, { registrar, medida: m, alDia });
+    const riesgo = frenoDelRiesgo(carril, sid, home, medidos, { registrar, medida: m, alDia, numero });
     if (registrar && riesgo) return { freno: riesgo };
     return { m, frenaria: !!(tope || lista || rama || pruebas || ciRojo || (pantalla && pantalla.texto) || (datos && datos.texto) || riesgo), pantalla, datos };
   };
@@ -2086,7 +2192,7 @@ function decidirCarrilUnaVez({ command, cwd, sid, home, arnes }) {
   const conAvisoAjeno = (r) => (riesgoAjeno && riesgoAjeno.aviso ? { ...(r || {}), aviso: [r && r.aviso, riesgoAjeno.aviso].filter(Boolean).join(' ') } : r);
   // un guardado ajeno al carril que sólo frena porque el carril espera sus revisores: con lo que guarda a la vista, se
   // ofrece el click de la persona (una vez, para eso que se vio); lo que no se puede ver entero frena como siempre
-  if (v.freno && !esDelCarril && v.freno.faltanRevisores) return conAvisoAjeno(guardadoAjeno({ freno: v.freno, a, sid, home, command, cwd: donde, cs, dudas, raiz }));
+  if (v.freno && !esDelCarril && v.freno.faltanRevisores) return conAvisoAjeno(guardadoAjeno({ freno: v.freno, a, sid, numero, home, command, cwd: donde, cs, dudas, raiz, diferir: diferirAjeno }));
   if (v.freno) return v.freno;
   // lo ajeno que el carril deja pasar se decide como fuera del carril: el empuje pregunta (T-985). El commit pasa como
   // pasaba con el carril abierto, sin la regla en sombra de los commits fuera de una ejecución. El pedido pregunta como
@@ -2577,15 +2683,22 @@ function textoNoSale(c, r, { ajeno = false } = {}) {
 /**
  * El guardado ajeno frenado por el riesgo del carril: null (pasa, con el permiso de un click, que se gasta), el freno con
  * el pedido anotado, o el freno de siempre si no se ofrece (adhoc-foreign-save.js).
+ *
+ * `diferir` (con varios carriles, @story-10.34 B4): decide sin efectos. Devuelve la misma decisión (el freno, o un objeto
+ * sin texto si el click está vigente) con `aplicarAjeno()`, que hace lo de este carril (gastar el click, anotar el pedido
+ * y los registros) y devuelve la decisión real. Quien elige entre carriles la aplica sólo si gana, o si pasan todos.
  */
-function guardadoAjeno({ freno, a, sid, home, command, cwd, cs, dudas, raiz }) {
+function guardadoAjeno({ freno, a, sid, numero = sid, home, command, cwd, cs, dudas, raiz, diferir = false }) {
   const io = require('./story-gate-io.js');
   const fa = require('./adhoc-foreign-save.js');
   const base = require('./adhoc-base.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
   const no = (motivo) => {
-    io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `guardado ajeno sin click: ${motivo}` });
-    return freno;
+    const hacer = () => {
+      io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `guardado ajeno sin click: ${motivo}` });
+      return freno;
+    };
+    return diferir ? { ...freno, aplicarAjeno: hacer } : hacer();
   };
   let pedido;
   try {
@@ -2597,18 +2710,32 @@ function guardadoAjeno({ freno, a, sid, home, command, cwd, cs, dudas, raiz }) {
     if (r.motivo) return no(r.motivo);
     pedido = r.pedido;
   } catch (e) { return no(`no pude leer lo que guarda (${e.message})`); }
-  const permiso = fa.reclamarPermiso(dir, sid, pedido);
-  if (permiso) {
+  // el permiso y el pedido son del carril elegido (su número); los registros, de la sesión (@story-10.34 B4)
+  const pasar = (permiso) => {
     io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `guardado ajeno con el click de una persona (${permiso.via}, ${pedido.huella})` });
     io.appendLog(dir, 'adhoc.log', sid, { kind: 'ADHOC_FOREIGN_SAVE_USED', huella: pedido.huella, comando: pedido.comando, repo: pedido.repo, via: permiso.via, by: permiso.by });
     return null;
-  }
-  const actual = io.readAdhoc(dir, sid) || a;
-  io.writeAdhoc(dir, sid, { ...actual, guardadoAjeno: pedido });
-  io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `guardado ajeno: pide el click (${pedido.huella})`, huella: pedido.huella });
+  };
+  // con más de un carril en la sesión, el comando del click nombra la copia de éste: desde el repo del guardado, que no
+  // es de ninguno, ni `allow-foreign-save` ni el cuadro de la firma sabrían de cuál es el pedido
+  const copia = copiaDelCarrilParaElComando(io, dir, sid, a);
   const harness = (() => { try { return io.isHarnessRepo(freno.faltanRevisores.archivo); } catch (_) { return true; } })();
-  return { texto: fa.textoDelPedido({ harness, motivoDelCarril: a.reason, archivo: freno.faltanRevisores.archivo, regla: freno.faltanRevisores.regla, pedido,
-    marker: require('./story-gate.js').MARKER_JS }) };
+  const texto = () => fa.textoDelPedido({ harness, motivoDelCarril: a.reason, archivo: freno.faltanRevisores.archivo, regla: freno.faltanRevisores.regla, pedido,
+    marker: require('./story-gate.js').MARKER_JS, repo: copia });
+  const frenar = () => {
+    const actual = io.carrilVigente(dir, numero) || a;
+    io.writeAdhoc(dir, numero, { ...actual, guardadoAjeno: pedido });
+    io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `guardado ajeno: pide el click (${pedido.huella})`, huella: pedido.huella });
+    return { texto: texto() };
+  };
+  // el click se gasta al pasar; si otro lo gastó entre la mirada y el reclamo, frena con el pedido, como sin click
+  const reclamarOFrenar = () => {
+    const permiso = fa.reclamarPermiso(dir, numero, pedido);
+    return permiso ? pasar(permiso) : frenar();
+  };
+  if (!diferir) return reclamarOFrenar();
+  if (fa.permisoVigente(dir, numero, pedido)) return { aplicarAjeno: reclamarOFrenar };
+  return { texto: texto(), aplicarAjeno: frenar };
 }
 
 // ── el tope del camino corto ────────────────────────────────────────────────────────────────────────────────────────
@@ -2679,7 +2806,7 @@ function frenoDelTope(a, sid, home, repos, sinSeguir = false, registrar = true, 
   if (c.archivos.length <= cupo) return null;
   if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto: ${c.archivos.length} archivos de implementación con cupo ${cupo}`, archivos: c.archivos.slice(0, gate.TOPE_DE_NOMBRES) });
   const harness = (() => { try { return io.isHarnessRepo(c.archivos[0]); } catch (_) { return true; } })();
-  return { texto: `🔒 GUARDAR: no guarda.\n${gate.textoDelTope({ harness, tocados: c.archivos.length, cupo, archivos: c.archivos })}` };
+  return { texto: `🔒 GUARDAR: no guarda.\n${gate.textoDelTope({ harness, tocados: c.archivos.length, cupo, archivos: c.archivos, repoDelCarril: copiaDelCarrilParaElComando(io, dir, sid, a) })}` };
 }
 
 // ── la lista del camino corto ───────────────────────────────────────────────────────────────────────────────────────
@@ -3164,7 +3291,7 @@ function textoDeLaMaqueta(r) {
  * que midió): de ahí lo leen el comando que pide el click y su cuadro. `opciones.cargar` y `opciones.medir` se pasan en las pruebas.
  * `registrar`: el freno, sus avisos y `frenoDatos` quedan escritos sólo en la vuelta que decide. `medida`: la de esta vuelta.
  */
-function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, registrar = true, medida } = {}) {
+function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, registrar = true, medida, numero = sid } = {}) {
   const io = require('./story-gate-io.js');
   const ss = require('./source-signals.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
@@ -3208,25 +3335,37 @@ function frenoDeDatos(a, sid, home, repos, { sinSeguir = false, cargar, medir, r
     return mostrar ? { mostrar } : null;
   }
   if (!registrar) return { huella, texto: 'frenaría' };
-  io.writeAdhoc(dir, sid, { ...a, frenoDatos: { huella, hallazgos: fuertes.slice(0, 20), repos, at: new Date().toISOString() } });
+  io.writeAdhoc(dir, numero, { ...a, frenoDatos: { huella, hallazgos: fuertes.slice(0, 20), repos, at: new Date().toISOString() } });
   io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: `camino corto que cambia de dónde sale un dato o quién lo ve: ${ss.descripcion(fuertes[0])}`, huella });
   const marker = require('./story-gate.js').MARKER_JS;
   const mas = fuertes.length > 1 ? `; y ${fuertes.length - 1} más` : '';
+  // con más de un carril, el comando nombra la copia del carril donde quedó el freno (desde otra carpeta no lo encuentra)
+  const copia = copiaDelCarrilParaElComando(io, dir, sid, a);
+  const pedir = `   node ${marker} adhoc allow-data-change${copia ? ` --repo ${citar(copia)}` : ''} --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`;
   // sin detector para esa tecnología (@story-9.3): no se sabe si toca datos, y sin medir decide una persona
   if (fuertes[0].id === ss.SIN_DETECTOR) {
     return { huella, texto: [
       `🔴 No guardo: no tengo cómo medir si esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
       '   Ningún paquete activo trae un detector para esa tecnología: no medido no es limpio. Si toca quién ve qué dato, va por historia.',
       '   Si no lo toca, lo decide una persona con un click: pedíselo a la coordinadora con',
-      `   node ${marker} adhoc allow-data-change --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`,
+      pedir,
     ].join('\n') };
   }
   return { huella, texto: [
     `🔴 No guardo: esto cambia de dónde sale un dato o quién lo ve (${ss.descripcion(fuertes[0])}${mas}).`,
     `   Eso no es camino corto: va por historia, aunque sea corta. Ante la duda, historia.${a.datos === 'sin-cambio' ? ` Abriste el carril y declaraste que no («datos: sin-cambio»), y el cambio trae ${fuertes[0].says}.` : ''}`,
     '   Si creés que es un falso positivo, lo decide una persona con un click: pedíselo a la coordinadora con',
-    `   node ${marker} adhoc allow-data-change --changed "<qué cambió, en una frase>" --recommends <pasar|historia|descartar> --why "<por qué>"`,
+    pedir,
   ].join('\n') };
+}
+
+/**
+ * La copia del carril `a` para nombrar en un comando que destraba un freno (`--repo <copia>`), sólo si la sesión lleva
+ * más de un carril: con uno, el comando lo encuentra desde cualquier carpeta, como siempre. Si no, null.
+ */
+function copiaDelCarrilParaElComando(io, dir, sid, a) {
+  if (!a || io.carrilesQueLleva(dir, sid).carriles.length < 2) return null;
+  return a.cwd || (io.copiaPrincipal(a) || {}).real || null;
 }
 
 // ── el camino rápido de riesgo alto ─────────────────────────────────────────────────────────────────────────────────
@@ -3297,18 +3436,18 @@ function basesAlDia(a, sid, home) {
  * traído en esta vuelta), `registrar` (en false sólo dice si frenaría, sin escribir nada). Llamado suelto, sin medida,
  * mide, trae `main` y vuelve a medir por su cuenta.
  */
-function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = [], registrar = true } = {}) {
+function frenoDelRiesgo(a, sid, home, reposDelComando = [], { medida, alDia = [], registrar = true, numero = sid } = {}) {
   // el arreglo de un rojo de CI no pide revisores ni pase: lo sensible no entra en su lista (lib/ci-red-lane.js), y lo
   // frena el control que había fallado
   if (a && a.ciRojo) return null;
   const base = require('./adhoc-base.js');
   if (!medida) {
     const medir = (carril) => base.medirLoPropio(carril, { repos: reposDelComando });
-    if (!decidirRiesgo(a, sid, home, { medida: medir(a), alDia: [], registrar: false })) return null;
+    if (!decidirRiesgo(a, sid, home, { medida: medir(a), alDia: [], registrar: false, numero })) return null;
     const b = basesAlDia(a, sid, home);
-    return decidirRiesgo(b.adhoc, sid, home, { medida: medir(b.adhoc), alDia: b.alDia, registrar: true });
+    return decidirRiesgo(b.adhoc, sid, home, { medida: medir(b.adhoc), alDia: b.alDia, registrar: true, numero });
   }
-  return decidirRiesgo(a, sid, home, { medida, alDia, registrar });
+  return decidirRiesgo(a, sid, home, { medida, alDia, registrar, numero });
 }
 /**
  * La suspensión del perfil del equipo (scripts/lib/suspension.js, T-1257), si rige en todos los `repos` medidos del
@@ -3342,7 +3481,7 @@ function vaAOrigin(c, repo) {
   const destino = gitEn(repo, ['rev-parse', '--abbrev-ref', '@{push}']);
   return typeof destino === 'string' && destino.trim().startsWith('origin/');
 }
-function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
+function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar, numero = sid }) {
   const io = require('./story-gate-io.js');
   const base = require('./adhoc-base.js');
   const dir = path.dirname(path.dirname(require('./open-runs.js').markerPath(sid, home)));
@@ -3416,12 +3555,13 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
       }
     }
     if (nueva && !base.reposDelCarril(a).includes(nueva.repo)) rutaPropia = true;
+    // lo que se escribe va al carril elegido, por su número; los registros siguen siendo de la sesión (@story-10.34 B4)
     if (!marca && !nueva && !m.fallas.length) {
-      if (registrar) io.writeAdhoc(dir, sid, a);
+      if (registrar) io.writeAdhoc(dir, numero, a);
       return null;
     }
     if (marca && vigentes(a)) {
-      if (registrar) io.writeAdhoc(dir, sid, a);
+      if (registrar) io.writeAdhoc(dir, numero, a);
       return null;
     }
     // el modo suspendido del perfil (T-1257): en sus repos, el riesgo alto de los controles (firmas, frenos, perfil) y
@@ -3435,7 +3575,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     const susp = (marca || nueva) && !m.fallas.length && soloControles ? suspensionDelCarril(Object.keys(porRepo)) : null;
     if (susp) {
       if (registrar) {
-        io.writeAdhoc(dir, sid, a);
+        io.writeAdhoc(dir, numero, a);
         io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'ok', reason: `riesgo alto sin revisores ni pase: modo suspendido hasta el ${susp.hasta} (approvals.suspended_until del perfil del equipo)` });
       }
       return null;
@@ -3443,7 +3583,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
     if (!registrar) return { frenaria: true };
     for (const f of m.fallas) avisarSinMedir(f, sid, home);
     if (!marca && !nueva) {
-      io.writeAdhoc(dir, sid, a);
+      io.writeAdhoc(dir, numero, a);
       return { texto: `🔒 GUARDAR: no pude medir si este camino corto toca una ruta de riesgo alto (${m.fallas[0]}). Sin medir no guarda: arreglá eso y repetí el comando.` };
     }
     if (marca && base.marcaSinSustento(marca, m, alDia, a.bases, a, (texto) => avisarSinMedir(texto, sid, home))) {
@@ -3460,7 +3600,7 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
       // el repo de la marca queda en el carril con su base: los revisores y el pase lo miden después
       a = base.conBase({ ...a, riesgoAlto: marca }, nueva.repo).adhoc;
     }
-    io.writeAdhoc(dir, sid, a);
+    io.writeAdhoc(dir, numero, a);
     if (!marca || vigentes(a)) return null;
     choques = soloChoques(a);
   } catch (e) {

@@ -603,8 +603,14 @@ const PREGUNTA_SIN_CARRIL = [
 // renglón de la firma del carril, y el carril deja de contar como abierto.
 const TOPE_DE_NOMBRES = 50;
 
-function textoDelTope({ harness = true, tocados, cupo, archivos = [], ibaA = null, via = '' }) {
-  const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}'`;
+// ` --repo "<copia>"` para un comando del carril, o nada: la copia va sólo cuando la sesión lleva más de un carril (quien
+// llama la pasa), porque `adhoc set` elige el carril por `--repo` o por la carpeta del proceso. Escapada, como la ruta
+function conRepoDelCarril(repo) {
+  return repo ? ` --repo "${norm(repo).replace(/["$`\\]/g, '\\$&')}"` : '';
+}
+
+function textoDelTope({ harness = true, tocados, cupo, archivos = [], ibaA = null, via = '', repoDelCarril = null }) {
+  const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}'${conRepoDelCarril(repoDelCarril)}`;
   return [
     '⛔ camino corto — PASÓ EL TOPE DE ARCHIVOS',
     via,
@@ -624,7 +630,11 @@ function textoDelTope({ harness = true, tocados, cupo, archivos = [], ibaA = nul
   ].filter((l) => l !== '').join('\n');
 }
 
-function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, harness = true, topes = null } = {}) {
+/**
+ * El mensaje de un freno del portón. `repoDelCarril`: la copia del carril que frenó, sólo si la sesión lleva más de uno;
+ * los comandos del camino corto la nombran con `--repo`, así amplían ese carril y no el de la carpeta donde se corren.
+ */
+function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, harness = true, topes = null, repoDelCarril = null } = {}) {
   // el tope de la organización que nombra el mensaje (lo lee el borde); sin él, el de fábrica
   const maximo = topes && Number.isInteger(topes.maximo) ? topes.maximo : DEFAULT_ADHOC_MAX_FILES;
   const f = norm(filePath);
@@ -707,7 +717,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
     // los dos perfiles: en un producto amplía la lista el dev con su sí; en el arnés, una persona o la delegación
     // (que no saca entradas firmadas). Un producto no nombra las piezas de la capa de mantenimiento.
     const lista = (Array.isArray(r.lista) ? r.lista : []).slice(0, TOPE_DE_NOMBRES);
-    const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<el mismo motivo>","datos":"sin-cambio","allowedFiles":[<la lista de antes>, "<el archivo nuevo>"]}'`;
+    const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<el mismo motivo>","datos":"sin-cambio","allowedFiles":[<la lista de antes>, "<el archivo nuevo>"]}'${conRepoDelCarril(repoDelCarril)}`;
     return [
       '⛔ camino corto — FUERA DE LA LISTA',
       viaLine.replace(/\n$/, ''),
@@ -1009,7 +1019,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
     ].join('\n');
   }
   if (r.kind === 'adhoc-cap') {
-    return textoDelTope({ harness, tocados: r.tocados, cupo: r.cupo, ibaA: f, via: viaLine.replace(/\n$/, '') });
+    return textoDelTope({ harness, tocados: r.tocados, cupo: r.cupo, ibaA: f, via: viaLine.replace(/\n$/, ''), repoDelCarril });
   }
   // no-lane
   const resume = otherMarkers.length

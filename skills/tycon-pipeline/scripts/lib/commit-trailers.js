@@ -108,10 +108,13 @@ function expectedFor({ repo, sessionId, env = process.env, stateDir } = {}) {
   const dir = stateDir || io.DEFAULT_STATE_DIR;
   let marker = io.readMarker(dir, sessionId);
   let adhoc = null;
-  // con la corrida abierta, el commit es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`, T-1785)
-  const firmado = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
-  // y sólo en un repo del carril: el commit en otro repo de la corrida sigue llevando las líneas de la corrida
-  if (io.quienManda(marker, firmado).manda === 'carril' && (!marker || io.esRepoDelCarril(firmado, repo))) { marker = null; adhoc = firmado; }
+  // con dos caminos cortos en la sesión, el de la copia del commit (@story-10.34 B4); con uno, ése
+  const el = io.carrilDeLaSesion(dir, sessionId, { cwd: repo });
+  const firmado = el && el.numero && !el.problema ? io.adhocFirmado(dir, el.numero, el.carril) : null;
+  // con la corrida abierta, el commit es del carril sólo si la regla común lo dice (story-gate-io.js `quienManda`,
+  // T-1785), y sólo en un repo del carril: el commit en otro repo de la corrida sigue llevando las líneas de la corrida
+  if (!marker) adhoc = firmado;
+  else if (io.quienManda(marker, firmado).manda === 'carril' && io.esRepoDelCarril(firmado, repo)) { marker = null; adhoc = firmado; }
   // el marcador puede traer la carpeta como la escribe el bash de Git (`/c/a`): se pasa a la forma de esta máquina y se
   // compara con la regla común
   return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => samePath(real(nativePath(a)), real(nativePath(b))) });
