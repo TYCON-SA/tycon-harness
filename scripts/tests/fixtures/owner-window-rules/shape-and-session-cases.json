@@ -1,0 +1,654 @@
+{
+  "que_es": "La tabla de casos de las reglas de forma y de sesión de la ventana del dueño (10.35, tandas C y D). Un caso por rama de cada regla, corrido con todas las reglas reales. La respuesta entera se guardó con el código de antes de mudar las reglas, y no cambia al mudarlas. En los pedidos y en las respuestas: <raiz> es la raíz del repo, <casa> la casa de prueba (también en su forma real) y <renglon> el renglón de la lista de firmas que arma el caso. Un caso con «soloPosix» no corre en Windows, con su motivo.",
+  "casos": [
+    {
+      "id": "c01",
+      "regla": "comandoIlegible",
+      "tanda": "C",
+      "preparar": {
+        "lectorQueSeCae": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "marca": "no se pudo leer el comando, y nombra un guion de firma",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [],
+        "texto": "no se pudo leer el comando, y nombra un guion de firma. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c02",
+      "regla": "sinFirmaPedida",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "ls -la"
+      },
+      "marca": null,
+      "esperado": {
+        "decision": "none",
+        "firmas": []
+      }
+    },
+    {
+      "id": "c03",
+      "regla": "firmaDesconocida",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "ls",
+        "escapes": [
+          "escape:inventado"
+        ]
+      },
+      "marca": "no es una firma que se pida por consola",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [],
+        "texto": "«escape:inventado» no es una firma que se pida por consola. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c04",
+      "regla": "citaReenvioOk",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --quote \"x\""
+      },
+      "marca": "la cita, el reenvío o el --ok ya no firman",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c05a",
+      "regla": "firmaEnSuFormaExacta",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "cd /tmp && node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\""
+      },
+      "marca": "la firma va en su forma exacta, sola",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "la firma va en su forma exacta, sola, sin `cd …&&`, variables ni envolturas (marker.js complete-step approve-plan --approved …). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c05b",
+      "regla": "firmaEnSuFormaExacta",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"; node <raiz>/skills/tycon-pipeline/scripts/marker.js waive-critical C1"
+      },
+      "marca": "la firma va en su forma exacta, sola",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval",
+          "critical-waiver"
+        ],
+        "texto": "la firma va en su forma exacta, sola, sin `cd …&&`, variables ni envolturas (marker.js complete-step approve-plan --approved …). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c05c",
+      "regla": "firmaEnSuFormaExacta",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "cd /tmp && bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "plataforma": "win32"
+      },
+      "marca": "\\(node run-base-controls-window\\.js approve …\\)",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "la firma va en su forma exacta, sola, sin `cd …&&`, variables ni envolturas (node run-base-controls-window.js approve …). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c06",
+      "regla": "firmaYEscapeJuntos",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
+        "escapes": [
+          "escape:TYCON_SAFETY_OFF"
+        ]
+      },
+      "marca": "una firma y un escape en el mismo comando",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval",
+          "escape:TYCON_SAFETY_OFF"
+        ],
+        "texto": "una firma y un escape en el mismo comando: van por separado. Esta firma se da en tu terminal: marker.js complete-step approve-plan --terminal · TYCON_SAFETY_OFF=1 <comando>, con --for-session ses-a."
+      }
+    },
+    {
+      "id": "c07",
+      "regla": "terminalFueraDeWindows",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --terminal"
+      },
+      "marca": "--terminal es para la terminal de la persona",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "--terminal es para la terminal de la persona, y el guion corrido desde esta pestaña no la tiene: el click no serviría. No se pidió ni se gastó ninguna aprobación: corré, solo, el mismo comando sin --terminal: node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved dale. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c08",
+      "regla": "entradaDeNodeFueraDeWindows",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "node <raiz>/scripts/ci/run-base-controls-window.js approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "marca": "la entrada de node del guion de los controles firma sólo en Windows",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "la entrada de node del guion de los controles firma sólo en Windows: en esta máquina la firma va con bash. No se pidió ni se gastó ninguna aprobación: corré, solo, bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c09",
+      "regla": "guionSinPermiso",
+      "tanda": "C",
+      "preparar": {
+        "guionSinPermiso": true
+      },
+      "pedido": {
+        "cmd": "<casa>/g/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "marca": "no tiene permiso de ejecución",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "el comando no va a correr: <casa>/g/run-base-controls.sh no tiene permiso de ejecución (saldría 126, con la firma gastada). La aprobación sigue sin usar: el mismo comando con bash delante: bash <casa>/g/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      },
+      "soloPosix": "en Windows el permiso de ejecución no cuenta y el enlace del arnés instalado pide permisos de administrador"
+    },
+    {
+      "id": "c10",
+      "regla": "guionDeBashEnWindows",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "plataforma": "win32"
+      },
+      "marca": "en Windows la firma de un cambio de control entra por node",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "en Windows un guion de consola no se puede comprobar en la pestaña: en Windows la firma de un cambio de control entra por node. No se pidió ni se gastó ninguna aprobación: corré, solo, node <raiz>/scripts/ci/run-base-controls-window.js approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c11",
+      "regla": "guionDeControlDeCopia",
+      "tanda": "C",
+      "preparar": {
+        "arnesInstalado": true
+      },
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "marca": "no con el de una copia",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "la firma de un cambio de control va con el guion del arnés instalado, no con el de una copia (<raiz>/scripts/ci/run-base-controls.sh): el freno de las constancias la niega después y el click del dueño se gastaría. No se pidió ni se gastó ninguna aprobación: corré el mismo comando con esa ruta, solo: bash <casa>/inst/scripts/ci/run-base-controls.sh approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      },
+      "soloPosix": "en Windows el permiso de ejecución no cuenta y el enlace del arnés instalado pide permisos de administrador"
+    },
+    {
+      "id": "c12a",
+      "regla": "controlSinSuLista",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r"
+      },
+      "marca": "la constancia no dice qué firma",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "la constancia no dice qué firma: le faltan --range <base>...<punta> y --expect <huella> (los da `pending`), o --entries o --file. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con `pending` y corré ése, solo. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c12b",
+      "regla": "controlSinSuLista",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root /r --range main...HEAD"
+      },
+      "marca": "la constancia por rango va con --expect",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "la constancia por rango va con --expect <huella>, la de la lista que da `pending`, y este comando no la trae. No se pidió ni se gastó ninguna aprobación: pedí el comando entero con `pending` y corré ése, solo. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c13a",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "env TYCON_SAFETY_OFF=1 ls",
+        "escapes": [
+          "escape:TYCON_SAFETY_OFF"
+        ]
+      },
+      "marca": "el escape TYCON_SAFETY_OFF viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:TYCON_SAFETY_OFF"
+        ],
+        "texto": "el escape TYCON_SAFETY_OFF viene escondido (un nombre armado, env, export o una envoltura). Esta firma se da en tu terminal: TYCON_SAFETY_OFF=1 <comando>."
+      }
+    },
+    {
+      "id": "c13b",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "x=marker.js; node $x clear",
+        "escapes": [
+          "escape:cerrar-la-ejecucion"
+        ]
+      },
+      "marca": "el escape cerrar-la-ejecucion viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:cerrar-la-ejecucion"
+        ],
+        "texto": "el escape cerrar-la-ejecucion viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c13c",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "X=--admin; gh pr merge 1 $X",
+        "escapes": [
+          "escape:merge-bypass"
+        ]
+      },
+      "marca": "el escape merge-bypass viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:merge-bypass"
+        ],
+        "texto": "el escape merge-bypass viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c13d",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "gh pr merge $N",
+        "escapes": [
+          "escape:external-pr"
+        ]
+      },
+      "marca": "el escape external-pr viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:external-pr"
+        ],
+        "texto": "el escape external-pr viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c13e",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "git remote set-url origin $U",
+        "escapes": [
+          "escape:origin-change"
+        ]
+      },
+      "marca": "el escape origin-change viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:origin-change"
+        ],
+        "texto": "el escape origin-change viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c13f",
+      "regla": "escapeEscondido",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "git config --global $K v",
+        "escapes": [
+          "escape:global-git-config"
+        ]
+      },
+      "marca": "el escape global-git-config viene escondido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:global-git-config"
+        ],
+        "texto": "el escape global-git-config viene escondido (un nombre armado, env, export o una envoltura). No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "c14",
+      "regla": "soloPorTerminalEnWindows",
+      "tanda": "C",
+      "pedido": {
+        "cmd": "TYCON_SAFETY_OFF=1 ls",
+        "escapes": [
+          "escape:TYCON_SAFETY_OFF"
+        ],
+        "plataforma": "win32"
+      },
+      "marca": "en Windows un escape no se aprueba en la pestaña",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:TYCON_SAFETY_OFF"
+        ],
+        "texto": "en Windows un escape no se aprueba en la pestaña. Esta firma se da en tu terminal: TYCON_SAFETY_OFF=1 <comando>."
+      }
+    },
+    {
+      "id": "d01",
+      "regla": "sesionPorVariable",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session $CLAUDE_CODE_SESSION_ID"
+      },
+      "marca": "la sesión destino va con --for-session, no con una variable de sesión",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "la sesión destino va con --for-session, no con una variable de sesión en el comando. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d02",
+      "regla": "eventoSinSesion",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\"",
+        "evento": {
+          "session_id": null
+        }
+      },
+      "marca": "el evento no dice de qué sesión es el pedido",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "el evento no dice de qué sesión es el pedido. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d03a",
+      "regla": "rutaConTilde",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root ~/repo --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "marca": "--root ~/repo empieza con «~».*escribí la ruta absoluta \\(<casa>/repo\\)",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "--root ~/repo empieza con «~», y ni el cuadro ni el guion lo leen como la carpeta de una cuenta: escribí la ruta absoluta (<casa>/repo) y repetí el comando. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d03b",
+      "regla": "rutaConTilde",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "bash <raiz>/scripts/ci/run-base-controls.sh approve --root ~otra/repo --base main --range main...HEAD --out .github/control-changes/ --expect aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "marca": "--root ~otra/repo empieza con «~».*escribí la ruta absoluta y repetí",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "control-change"
+        ],
+        "texto": "--root ~otra/repo empieza con «~», y ni el cuadro ni el guion lo leen como la carpeta de una cuenta: escribí la ruta absoluta y repetí el comando. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d04a",
+      "regla": "destinoIlegible",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session a.b"
+      },
+      "marca": "la sesión de --for-session no se puede leer",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "la sesión de --for-session no se puede leer. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d04b",
+      "regla": "destinoIlegible",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js clear-session a.b --lost"
+      },
+      "marca": "la sesión que nombra el comando no se puede leer",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "lost-run"
+        ],
+        "texto": "la sesión que nombra el comando no se puede leer. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d05",
+      "regla": "nombreYForSessionDistintos",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js clear-session ses-b --lost --for-session ses-c"
+      },
+      "marca": "el comando nombra la sesión ses-b y --for-session ses-c",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "lost-run"
+        ],
+        "texto": "el comando nombra la sesión ses-b y --for-session ses-c: van con la misma sesión. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d06",
+      "regla": "sinSesionComoDestino",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session _NOSESSION"
+      },
+      "marca": "«_nosession» es el nombre de «sin sesión»",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "«_nosession» es el nombre de «sin sesión», no una sesión: la firma se pide para la sesión destino por su id. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d07",
+      "regla": "propiaConOtrasMayusculas",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session SES-A"
+      },
+      "marca": "es la tuya \\(ses-a\\) escrita con otras mayúsculas",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "la sesión que nombra el comando (SES-A) es la tuya (ses-a) escrita con otras mayúsculas: escribila igual que la tuya y repetí el comando. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d08a",
+      "regla": "nombreEnVezDelId",
+      "tanda": "D",
+      "preparar": {
+        "sesiones": [
+          [
+            "ses-x",
+            "Nombre-1"
+          ]
+        ]
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session Nombre-1"
+      },
+      "marca": "el de Nombre-1 es ses-x",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "--for-session Nombre-1 es el nombre de una sesión, y va su id: el de Nombre-1 es ses-x. No se pidió ni se gastó ninguna aprobación: repetí el comando con el id. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d08b",
+      "regla": "nombreEnVezDelId",
+      "tanda": "D",
+      "preparar": {
+        "sesiones": [
+          [
+            "ses-x",
+            "Nombre-1"
+          ],
+          [
+            "ses-y",
+            "Nombre-1"
+          ]
+        ]
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js complete-step approve-plan --approved \"dale\" --for-session Nombre-1"
+      },
+      "marca": "hay 2 sesiones con ese nombre \\(ses-x, ses-y\\)",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "plan-approval"
+        ],
+        "texto": "--for-session Nombre-1 es el nombre de una sesión, y va su id: hay 2 sesiones con ese nombre (ses-x, ses-y): elegí la que va. No se pidió ni se gastó ninguna aprobación: repetí el comando con el id. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d09",
+      "regla": "otraSesionSinForSession",
+      "tanda": "D",
+      "preparar": {
+        "filaDeOtraSesion": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js sign-file ALLOW_DOD_EVIDENCE_WRITE /r/.advisors/dod-runtime/x.md",
+        "evento": {
+          "session_id": "ses-b",
+          "cwd": "/r"
+        }
+      },
+      "marca": "ese pedido es de la sesión ses-a \\(renglón <renglon>\\)",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:ALLOW_DOD_EVIDENCE_WRITE"
+        ],
+        "texto": "ese pedido es de la sesión ses-a (renglón <renglon>): repetí el mismo comando con --for-session ses-a al final. Sin eso la firma quedaría a nombre de esta sesión y no le serviría a la que va a escribir el archivo. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d10",
+      "regla": "coordinadoraSinSesionDestino",
+      "tanda": "D",
+      "preparar": {
+        "coordinadoraDesignada": true
+      },
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js sign-file ALLOW_DOD_EVIDENCE_WRITE <raiz>/x.md",
+        "evento": {
+          "session_id": "ses-coord",
+          "cwd": "<raiz>"
+        }
+      },
+      "marca": "la coordinadora no escribe en los repos",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "escape:ALLOW_DOD_EVIDENCE_WRITE"
+        ],
+        "texto": "la coordinadora no escribe en los repos: sin --for-session la firma quedaría a su nombre y no le serviría a nadie. No encontré una sesión viva en esa copia; corré, con la sesión que va a escribir el archivo: node \"<casa>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file ALLOW_DOD_EVIDENCE_WRITE \"<raiz>/x.md\" --for-session <sesión>. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    },
+    {
+      "id": "d11",
+      "regla": "noSeCorreDesdeOtraSesion",
+      "tanda": "D",
+      "pedido": {
+        "cmd": "node <raiz>/skills/tycon-pipeline/scripts/marker.js sign-adversarial-skip --story s --reason r --for-session ses-b"
+      },
+      "marca": "no se corre desde la pestaña de otra sesión",
+      "esperado": {
+        "decision": "deny",
+        "firmas": [
+          "adversarial-skip"
+        ],
+        "texto": "«saltear el pase adversarial con constancia» no se corre desde la pestaña de otra sesión. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella."
+      }
+    }
+  ]
+}

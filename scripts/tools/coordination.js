@@ -6453,13 +6453,13 @@ function relaunch(opts = {}) {
 /**
  * Anota que la sesión `a` es la retomada de `de`, la misma sesión con otro número (T-1553), en el registro de retomadas
  * (scripts/lib/resumed-sessions.js). Con ese renglón, la nueva toma sola el camino corto de la vieja y la reserva del
- * turno la sigue: no se nombra sucesora ni se mueve nada. Un click del dueño no pasa: era para la sesión vieja, y la nueva
- * pide el cuadro otra vez. Devuelve lo que agrega el mensaje de `relaunch`; nunca tira.
+ * turno la sigue: no se nombra sucesora ni se mueve nada. Un click del dueño que la vieja no usó pasa una vez a la nueva
+ * en `FIRMAS_HEREDABLES` (owner-approvals.js); las demás piden el cuadro otra vez. Devuelve lo que agrega `relaunch`; nunca tira.
  */
 function noteResumed({ home, de, a, por, cwd }) {
   let r;
   try { r = require('../lib/resumed-sessions.js').anotarRetomada(stateDir(home), { de, a, por, cwd }); } catch (e) { r = { ok: false, motivo: (e && e.message) || String(e) }; }
-  const click = ' Un click del dueño no pasa: si esperaba uno, pide el cuadro otra vez.';
+  const click = ' Un click del dueño sin usar pasa sólo en las firmas del camino corto y del pipeline; las demás piden el cuadro otra vez.';
   if (r.ok) return ` Anoté que es la retomada de ${de}: su camino corto y su reserva del turno siguen con ella, sin adoptar nada.${click}`;
   return ` No pude anotar que es la retomada de ${de} (${r.motivo}): toma su camino corto desde la copia de su trabajo, cuando ${de} figure cerrada.${click}`;
 }
