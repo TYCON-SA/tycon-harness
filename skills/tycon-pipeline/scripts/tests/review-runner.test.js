@@ -18,6 +18,7 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RR = require('../lib/review-runner.js');
+const FAKE_TOOL = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib', 'fake-tool.js'));
 const LITE = path.join(SCRIPTS, 'workflow-lite.js');
 const FIX = path.join(__dirname, 'fixtures', 'review-runner');
 
@@ -50,6 +51,7 @@ function laboratorio(t, { uno, dos, labelUno = 'uno' }) {
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const integracion = {
     name: 'review-runner',
@@ -580,6 +582,7 @@ test('T16 WorkflowLite_PasaElEsfuerzoDelAgenteAlCorredor (T-769) — el esfuerzo
     const sh = path.join(bin, nombre);
     fs.writeFileSync(sh, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`);
     fs.chmodSync(sh, 0o755);
+    FAKE_TOOL.windowsShim(sh); // en Windows Node no lanza un guion sin extensión: el falso lleva su .exe
   }
   const file = path.join(lab, 'integration.json');
   fs.writeFileSync(file, JSON.stringify({ name: 'review-runner', runners: {

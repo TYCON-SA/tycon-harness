@@ -92,7 +92,6 @@
     "scripts/tests/legacy-names-f.test.js",
     "scripts/tests/legacy-names-production.test.sh",
     "scripts/tests/legacy-retire-check.test.js",
-    "scripts/tests/lib/fake-tool.js",
     "scripts/tests/lib/harness-copy.js",
     "scripts/tests/lib/real-home-guard.js",
     "scripts/tests/lib/record-platform-golden.js",
