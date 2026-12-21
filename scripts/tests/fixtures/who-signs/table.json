@@ -420,6 +420,14 @@
       "delegated-unconfirmed": "dueno",
       "owner-away": "dueno"
     },
+    "escape:TYCON_PRIVATE_PR_PUBLISH": {
+      "normal": "dueno",
+      "suspended-by-profile": "dueno",
+      "suspended-by-key": "dueno",
+      "delegated-confirmed": "dueno",
+      "delegated-unconfirmed": "dueno",
+      "owner-away": "dueno"
+    },
     "escape:origin-change": {
       "normal": "dueno",
       "suspended-by-profile": "dueno",
