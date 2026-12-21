@@ -714,7 +714,7 @@ let deLaVersion = null;
 function esDeGit(sub) {
   if (GIT_PROPIOS.has(sub)) return true;
   if (deLaVersion === null) {
-    const r = spawnSync('git', ['--list-cmds=builtins,main'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+    const r = spawnSync('git', ['--list-cmds=builtins,main'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
     deLaVersion = new Set(r.status === 0 ? String(r.stdout).split('\n').map((s) => s.trim()).filter(Boolean) : []);
   }
   return deLaVersion.has(sub);
@@ -792,7 +792,7 @@ function leerGit(ps, ctx) {
 
 // el alias de git `nombre` en el repo de `dir`, o null si no hay (git sale 1); cualquier otra salida tira
 function aliasDelRepo(dir, nombre) {
-  const r = spawnSync('git', ['-C', dir, 'config', '--get', `alias.${nombre}`], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+  const r = spawnSync('git', ['-C', dir, 'config', '--get', `alias.${nombre}`], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
   if (r.status === 0) return String(r.stdout).trim();
   if (r.status === 1) return null;
   throw new Error('no pude buscar el alias');
@@ -1433,13 +1433,21 @@ function preguntaNoLeo(story) {
 const RAMAS_COMPARTIDAS = Object.freeze(['main', 'master', 'dev']);
 const esCompartida = (rama) => RAMAS_COMPARTIDAS.includes(rama) || /^release\//.test(rama);
 const TODAS_LAS_RAMAS = 'todas las ramas (--all o --mirror)';
+// Todo git del freno lee los objetos de verdad, sin reemplazos ni injertos (T-1775): el empuje manda los commits de verdad,
+// y la lista de lo que sale armada con un `git replace` de la punta escondía una ruta de riesgo alto. El ayudante es el de
+// scripts/lib/clean-git-env.js; con las skills en un clon aparte, sin él, al menos sin los reemplazos.
+function ambienteGit() {
+  try { return require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).objetosDeVerdad(); } catch (_) {
+    return { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+  }
+}
 function gitEn(dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, env: ambienteGit(), encoding: 'utf8' });
   return r.status === 0 ? String(r.stdout || '').trim() : null;
 }
 // Una clave de la configuración de git: su valor, null si no está (salida 1) o undefined si git no pudo decirlo.
 function configDe(dir, args) {
-  const r = spawnSync('git', ['-C', dir, 'config', ...args], { windowsHide: true, encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', dir, 'config', ...args], { windowsHide: true, env: ambienteGit(), encoding: 'utf8' });
   if (r.status === 0) return String(r.stdout || '').trim();
   return r.status === 1 ? null : undefined;
 }
@@ -2483,7 +2491,7 @@ function empujaSoloMezclaConMain(c) {
     const antes = sha(`refs/remotes/${remoto}/${destino.rama}`);
     const main = [`refs/remotes/${remoto}/HEAD`, `refs/remotes/${remoto}/main`, `refs/remotes/${remoto}/master`].map(sha).find(Boolean);
     if (!punta || !antes || !main || punta === antes) return false;
-    const ancestro = (a, b) => spawnSync('git', ['-C', raiz, 'merge-base', '--is-ancestor', a, b], { windowsHide: true }).status === 0;
+    const ancestro = (a, b) => spawnSync('git', ['-C', raiz, 'merge-base', '--is-ancestor', a, b], { windowsHide: true, env: ambienteGit() }).status === 0;
     if (!ancestro(antes, punta)) return false;
     const nuevos = (gitEn(raiz, ['rev-list', '--parents', punta, '--not', antes, main]) || '').split('\n').filter(Boolean);
     if (!nuevos.length) return false;
@@ -2893,9 +2901,9 @@ function esDelArnesVersionado(arnes, bases) {
   const empujaAlArnes = (f) => {
     const dir = path.dirname(String(f));
     const raiz = require('child_process').execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const urls = require('child_process').execFileSync('git', ['-C', raiz, 'remote', 'get-url', '--push', '--all', 'origin'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       .split('\n').map((s) => s.trim()).filter(Boolean);
     return urls.length > 0 && urls.every(esIdDelArnes);
   };
@@ -2952,7 +2960,7 @@ function textoFaltanLasPruebas({ porque = 'no hay una corrida de pruebas', archi
  */
 function ramasPrincipales(dir) {
   try {
-    const ref = require('child_process').execFileSync('git', ['-C', dir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const ref = require('child_process').execFileSync('git', ['-C', dir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const rama = ref.replace(/^refs\/remotes\/origin\//, '');
     if (rama) return { ramas: [rama], aviso: null };
   } catch (_) { /* sin la rama del remoto: las de siempre */ }
@@ -2970,7 +2978,7 @@ function ramasPrincipales(dir) {
  */
 function destinoPorConfiguracion(dir, remotoEscrito, actual) {
   const leer = (clave) => {
-    const r = require('child_process').spawnSync('git', ['-C', dir, 'config', '--get', clave], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = require('child_process').spawnSync('git', ['-C', dir, 'config', '--get', clave], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     if (r.status === 0) return r.stdout.trim();
     if (r.status === 1) return null;
     throw new Error(`git config --get ${clave} salió con ${r.status}`);
@@ -2997,7 +3005,7 @@ function frenoDeLaRama(a, sid, home, cs, { registrar = true } = {}) {
     if (c.tipo !== 'commit' && c.tipo !== 'push') continue;
     let actual = null;
     let falla = null;
-    try { actual = require('child_process').execFileSync('git', ['-C', c.dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { falla = e; }
+    try { actual = require('child_process').execFileSync('git', ['-C', c.dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, env: ambienteGit(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { falla = e; }
     // `git push origin HEAD:main` empuja a main; `git push origin HEAD`, a la de ahora; sin rama escrita, a la que elige la
     // configuración de git (que puede ser main, o todas)
     const pedida = c.tipo === 'push' && c.rama ? String(c.rama).replace(/^.*:/, '').replace(/^refs\/heads\//, '') : null;

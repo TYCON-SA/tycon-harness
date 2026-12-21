@@ -287,8 +287,8 @@ test('Aislada_DiceQueCorreAislado @T-1759: un renglón al empezar, por la salida
 // En una Mac con Xcode, /usr/bin/git es un lanzador de Apple: pregunta por la licencia con `xcodebuild` y guarda la
 // respuesta por casa (HOME). La corrida aislada estrena una casa y no puede guardarla, así que cada git la preguntaba de
 // nuevo. El Xcode de mentira pregunta como el de Apple y anota cada vez: se cuentan llamadas, no segundos.
-const LANZADOR = ENCIERRO && fs.existsSync('/usr/bin/xcode-select') && fs.existsSync('/usr/bin/git');
-/** Un Xcode de mentira en `dir`: su git y su python3 dicen quiénes son, y `log` junta las llamadas a su xcodebuild. */
+const LANZADOR = ENCIERRO && fs.existsSync('/usr/bin/xcode-select') && ['git', 'python3', 'make'].every((n) => fs.existsSync(`/usr/bin/${n}`));
+/** Un Xcode de mentira en `dir`: su git, su python3 y su make dicen quiénes son, y `log` junta las llamadas a su xcodebuild. */
 function xcodeDeMentira(dir, log) {
   const dev = path.join(dir, 'Mentira.app', 'Contents', 'Developer');
   const bin = path.join(dev, 'usr', 'bin');
@@ -299,9 +299,10 @@ function xcodeDeMentira(dir, log) {
   // dice con qué ruta lo llamaron: el de Apple busca sus ayudantes al lado de ella, y por un enlace no los encuentra
   programa('git', 'echo "git-del-xcode $0 $*"');
   programa('python3', 'echo "python3-del-xcode $*"');
+  programa('make', 'echo "make-del-xcode $*"');
   return { dev, bin };
 }
-test('Aislada_GitEnMacConXcode_NoLanzaXcodebuild @T-1759: los git de la corrida aislada, también con otra casa, no preguntan por la licencia; sólo cambia git', { skip: LANZADOR ? false : 'sin el encierro o sin el lanzador de Apple' }, (t) => {
+test('Aislada_GitEnMacConXcode_NoLanzaXcodebuild @T-1759: los git de la corrida aislada, también con otra casa, no preguntan por la licencia; tampoco python3 ni make, y los compiladores no cambian', { skip: LANZADOR ? false : 'sin el encierro o sin el lanzador de Apple' }, (t) => {
   const c = cuenta(t);
   const r = repo(path.join(c.b, 'repo'), {
     '.advisors/dod-runtime/g.js': [
@@ -311,8 +312,10 @@ test('Aislada_GitEnMacConXcode_NoLanzaXcodebuild @T-1759: los git de la corrida 
       "const llamadas = () => (fs.existsSync(process.argv[2]) ? fs.readFileSync(process.argv[2], 'utf8').trim().split('\\n').length : 0);",
       "const antes = llamadas();",
       "for (const casa of ['a', 'b', 'c']) { const HOME = path.join(process.env.HOME, casa); fs.mkdirSync(HOME); console.log('GIT ' + corre('git', { HOME }).stdout.trim()); }",
+      // python3 y make también pasaban por el lanzador (T-1759): con el Xcode de mentira, contestan los suyos sin preguntar
+      "for (const p of ['python3', 'make']) console.log('OTRO ' + corre(p, {}).stdout.trim());",
       "const despues = llamadas(); console.log('LLAMADAS ' + (despues - antes));",
-      "for (const p of ['python3', 'make', 'clang', 'node']) console.log('DONDE ' + p + ' ' + spawnSync('/bin/sh', ['-c', 'command -v ' + p], { encoding: 'utf8' }).stdout.trim());",
+      "for (const p of ['clang', 'node']) console.log('DONDE ' + p + ' ' + spawnSync('/bin/sh', ['-c', 'command -v ' + p], { encoding: 'utf8' }).stdout.trim());",
       // el lanzador de Apple, a propósito: prueba que el Xcode de mentira cuenta
       "corre('/usr/bin/git', {}); console.log('CONTROL ' + (llamadas() - despues));",
     ].join('\n'),
@@ -327,8 +330,9 @@ test('Aislada_GitEnMacConXcode_NoLanzaXcodebuild @T-1759: los git de la corrida 
   assert.strictEqual(salida(s).split(suyo).length - 1, 3, `corre el git del Xcode que eligió la persona, por su ruta: ${salida(s)}`);
   assert.match(salida(s), /LLAMADAS 0\b/, salida(s));
   assert.match(salida(s), /CONTROL 1\b/, `el Xcode de mentira cuenta: ${salida(s)}`);
-  // lo demás sale de donde salía
-  for (const p of ['python3', 'make', 'clang', 'node']) {
+  for (const p of ['python3', 'make']) assert.ok(salida(s).includes(`OTRO ${p}-del-xcode uno\n`), `${p} es el del Xcode: ${salida(s)}`);
+  // los compiladores y lo demás salen de donde salían
+  for (const p of ['clang', 'node']) {
     const antes = spawnSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8', env: { PATH } }).stdout.trim();
     assert.ok(salida(s).includes(`DONDE ${p} ${antes}\n`), `${p} no cambia de lugar (${antes}): ${salida(s)}`);
   }
@@ -364,6 +368,33 @@ test('GitSinLanzador_SoloConXcode @T-1759: sin Xcode, con otro git antes en el P
   assert.strictEqual(con('/usr/bin/git', x.dev, 'linux'), '/usr/bin/git', 'fuera de macOS');
   fs.rmSync(path.join(x.bin, 'git'));
   assert.strictEqual(con('/usr/bin/git', x.dev), '/usr/bin/git', 'un Xcode sin git');
+});
+
+test('CarpetaSinLanzador_SoloLosQueVanPorElLanzador @T-1759: un guion por cada lanzador sin compilar que el PATH resuelve a /usr/bin y que el Xcode tiene; nada fuera de macOS, sin Xcode o sin /usr/bin', { skip: ['git', 'python3', 'make'].every((n) => fs.existsSync(`/usr/bin/${n}`)) ? false : 'sin los lanzadores de Apple en /usr/bin' }, (t) => {
+  const { carpetaSinLanzador, LANZADORES_SIN_COMPILAR } = require(path.join(SK, 'lib', 'compare-previous.js'));
+  assert.ok(!LANZADORES_SIN_COMPILAR.some((n) => /^(clang|cc|gcc|ld|swift|swiftc)$/.test(n)), 'los compiladores siguen por el lanzador: él les pone el SDK');
+  const b = carpeta(t);
+  const x = xcodeDeMentira(b, path.join(b, 'llamadas.txt'));
+  const env = { PATH: ['/usr/bin', '/bin'].join(path.delimiter) };
+  const con = (dir, e, opts = {}) => carpetaSinLanzador(path.join(b, dir), e, { platform: 'darwin', activa: () => x.dev, ...opts });
+  const dir = con('uno', env);
+  assert.strictEqual(dir, path.join(b, 'uno'));
+  // pip3 no va: el de Apple abre con `#!/usr/bin/xcrun python3` y volvería a pasar por el lanzador
+  assert.ok(!LANZADORES_SIN_COMPILAR.includes('pip3'), 'pip3 vuelve a pasar por xcrun: un guion no lo saca del lanzador');
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['git', 'make', 'python3']);
+  for (const n of ['git', 'make', 'python3']) {
+    assert.strictEqual(fs.readFileSync(path.join(dir, n), 'utf8'), `#!/bin/sh\nexec '${path.join(x.bin, n)}' "$@"\n`, `${n} se llama por su ruta entera`);
+    assert.strictEqual(spawnSync(path.join(dir, n), ['dos'], { encoding: 'utf8' }).status, 0, n);
+  }
+  assert.strictEqual(con('dos', { PATH: '/bin' }), null, 'sin /usr/bin en el PATH no hay lanzador');
+  assert.strictEqual(con('tres', env, { platform: 'linux' }), null, 'fuera de macOS');
+  assert.strictEqual(con('cuatro', env, { activa: () => null }), null, 'sin herramientas de Apple');
+  // otro python3 antes en el PATH: ése se queda, y git y make sí cambian
+  const otro = path.join(b, 'otro');
+  fs.mkdirSync(otro);
+  fs.writeFileSync(path.join(otro, 'python3'), '#!/bin/sh\n', { mode: 0o755 });
+  assert.deepStrictEqual(fs.readdirSync(con('cinco', { PATH: [otro, '/usr/bin'].join(path.delimiter) })).sort(), ['git', 'make']);
+  assert.ok(!fs.existsSync(path.join(b, 'dos')) && !fs.existsSync(path.join(b, 'tres')), 'sin guiones, no crea la carpeta');
 });
 
 // fila 214: el freno de la consola corre dentro de la corrida aislada desde una carpeta que no es la de lanzamiento (la
