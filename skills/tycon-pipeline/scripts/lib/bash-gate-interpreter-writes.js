@@ -65,20 +65,31 @@ function interpreteDe(k) {
  */
 function argumentosDelPrograma(w, desde, nombre, conGuion) {
   const resto = w.slice(desde + 1);
-  const corte = resto.indexOf(null);
-  const sabidos = corte < 0 ? resto : resto.slice(0, corte);
+  // node, perl y ruby siguen leyendo opciones detrás del código (`node -e … --no-warnings x`, `perl -e … -l x`): con una,
+  // no se sabe qué lugar ocupa cada argumento, y desde ahí cuenta como ruta sin leer. Python pasa todo al programa
+  const opcion = /^python|^pypy/.test(nombre) ? -1 : resto.findIndex((a) => typeof a === 'string' && /^-./.test(a));
+  const corte = [resto.indexOf(null), opcion].filter((x) => x >= 0).reduce((a, b) => Math.min(a, b), resto.length);
+  const sabidos = resto.slice(0, corte);
   return conGuion && /^(?:node|nodejs|bun|deno|tsx|ts-node)$/.test(nombre) ? ['-', ...sabidos] : sabidos;
 }
 
-/** ¿El intérprete lee su programa de la entrada? Sin archivo ni módulo: ninguna palabra suelta, o `-` o `/dev/stdin`. */
-function leeDeLaEntrada(w, i) {
+// los nombres de la entrada como archivo del programa
+const LA_ENTRADA = new Set(['-', '/dev/stdin', '/dev/fd/0']);
+
+/**
+ * ¿El intérprete lee su programa de la entrada? Sin archivo ni módulo: ninguna palabra suelta, o la entrada como archivo
+ * (`-`, `/dev/stdin`, `/dev/fd/0`). El `run` de bun y deno y el lenguaje de osascript (`-l JavaScript`) no son archivos.
+ * Una palabra que el lector no sabe puede ser `-`: cuenta como que lee de la entrada.
+ */
+function leeDeLaEntrada(w, i, nombre) {
   for (let n = i + 1; n < w.length; n++) {
     const a = w[n];
-    if (a === null) return false;
+    if (a === null) return true;
     if (a === '-m') return false;
-    if (OPCION_CON_VALOR.has(a)) { n++; continue; }
+    if (n === i + 1 && a === 'run' && /^(?:bun|deno)$/.test(nombre)) continue;
+    if (OPCION_CON_VALOR.has(a) || (a === '-l' && nombre === 'osascript')) { n++; continue; }
     if (/^-./.test(a)) continue;
-    return a === '-' || a === '/dev/stdin';
+    return LA_ENTRADA.has(a);
   }
   return true;
 }
@@ -112,10 +123,10 @@ function codigosDeLaLectura(lectura) {
     if (typeof k.heredoc === 'string' && textos.has(k.heredoc)) {
       propio = true;
       usados.add(k.heredoc);
-      const guion = w.findIndex((a, n) => n > it.i && (a === '-' || a === '/dev/stdin'));
+      const guion = w.findIndex((a, n) => n > it.i && LA_ENTRADA.has(a));
       out.push({ ...base, codigo: k.heredoc, argv: guion < 0 ? [] : argumentosDelPrograma(w, guion, it.nombre, true) });
     }
-    if (!propio && leeDeLaEntrada(w, it.i)) deLaEntrada.push(base);
+    if (!propio && leeDeLaEntrada(w, it.i, it.nombre)) deLaEntrada.push(base);
   }
   for (const base of deLaEntrada) for (const codigo of textos) if (!usados.has(codigo)) out.push({ ...base, codigo, argv: [] });
   for (const x of lectura.escritoYCorrido || []) {
@@ -150,9 +161,14 @@ function rutasCitadas(codigo) {
   return [...out];
 }
 
-// las letras de opción de perl y ruby que llevan valor (el resto de la palabra, o la siguiente) y las que traen el código
-const CON_VALOR = { perl: 'IMmlCx0', ruby: 'IrCEFKTWx0' };
+// las letras de opción de perl y ruby: las que traen el código (en la palabra siguiente, si van al final del grupo), las
+// que se quedan con el resto del grupo como valor (y con la palabra siguiente, las de CON_VALOR_APARTE, si van al
+// final), las que llevan a lo sumo dígitos pegados y siguen con el grupo (`-0pi`, `-W2`, `-lpi`, `-0777`), y `-K`,
+// que lleva una letra
 const CON_CODIGO = { perl: 'eE', ruby: 'e' };
+const CON_VALOR = { perl: 'IMmxC', ruby: 'IrCEFx' };
+const CON_VALOR_APARTE = { perl: 'I', ruby: 'IrCEF' };
+const CON_DIGITOS = { perl: 'l0', ruby: 'WT0' };
 
 /**
  * `ruby -i` y `perl -i`, por las palabras que dejó el lector: los archivos que editan en el lugar y si alguno no se
@@ -176,7 +192,9 @@ function edicionEnSitio(k) {
         const l = a[c];
         if (l === 'i') { enSitio = true; break; }                   // lo que sigue es la extensión del respaldo
         if (CON_CODIGO[nombre].includes(l)) { codigo = true; if (c === a.length - 1) n++; break; }
-        if (CON_VALOR[nombre].includes(l)) { if (c === a.length - 1 && l !== 'x' && l !== '0' && l !== 'l') n++; break; }
+        if (CON_VALOR[nombre].includes(l)) { if (c === a.length - 1 && CON_VALOR_APARTE[nombre].includes(l)) n++; break; }
+        if (CON_DIGITOS[nombre].includes(l)) { while (c + 1 < a.length && /[0-9a-fA-Fx]/.test(a[c + 1]) && !(a[c + 1] === 'i' || CON_CODIGO[nombre].includes(a[c + 1]))) c++; continue; }
+        if (nombre === 'ruby' && l === 'K') c++;
       }
       continue;
     }

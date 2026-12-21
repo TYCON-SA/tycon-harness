@@ -104,6 +104,13 @@ test('T-1894 Interprete_EscrituraQueNoSeLee_SinCaminoCorto_FrenaComoRiesgoAlto �
     `npx tsx -e "require('child_process').execSync('echo x >> ${CONTROL}')"`,
     `ruby -pe 'gsub(/a/,"b")' -i ${CONTROL}`,
     `python3 - ${CONTROL} <<'PY'\nimport sys\nopen(sys.argv[1], 'w').write('x')\nPY`,
+    // el `-i` en un grupo con letras que llevan dígitos, el programa por la entrada con `run` o `-l`, y una opción detrás
+    // del código que corre los argumentos
+    `ruby -W -pi -e 'gsub(/a/,"b")' ${CONTROL}`, `ruby -0pi -e 'gsub(/a/,"b")' ${CONTROL}`, `perl -0777 -pi -e 's/a/b/' ${CONTROL}`,
+    `cat <<'EOF' | bun run -\nrequire('child_process').execSync('echo x >> ${CONTROL}')\nEOF`,
+    `cat <<'EOF' | osascript -l JavaScript\ndo shell script "echo x >> ${CONTROL}"\nEOF`,
+    `cat <<'EOF' | python3 /dev/fd/0\nimport os\nos.system('echo x >> ${CONTROL}')\nEOF`,
+    `node -e "require('fs').writeFileSync(process.argv[1],'x')" --no-warnings ${CONTROL}`,
     // por fuera del repo, nombrando el control con su ruta entera
     heredoc('python3', `import os\nos.system('true')\nopen(os.environ.get('X', '${path.join(clon, CONTROL)}'), 'w')`),
   ];
@@ -124,7 +131,8 @@ test('T-1894 Interprete_SoloLeeOEscribeLoComun_SinCaminoCorto_Pasa — @ficha-T-
     // el texto de otro programa no es el código de un intérprete que corre un archivo
     `cat > nota.md <<'EOF'\nya no usa child_process\nEOF\nnode scripts/tools/coordination.js`,
     // opciones con valor que no son `-i`, y lanzadores con código que no escribe
-    "perl -Mstrict -e 'print 1'", "ruby -rfileutils -e 'puts 1'", 'uv run python -c "print(1)"',
+    "perl -Mstrict -e 'print 1'", "ruby -rfileutils -e 'puts 1'", "perl -CSD -e 'print 1'", 'uv run python -c "print(1)"',
+    `node -e "require('fs').writeFileSync(process.argv[1],'x')" docs/nota.md`,
     // lo que sólo lee un control grave
     heredoc('python3', `print(open('${CONTROL}').read())`),
     `node -e "console.log(require('fs').readFileSync('${CONTROL}','utf8'))"`,
