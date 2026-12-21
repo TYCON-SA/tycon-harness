@@ -827,7 +827,7 @@ function writeFindings(args) {
     const marcador = readSessionMarker();
     if (marcador && String(marcador.storyId) === String(storyId) && marcador.sessionId) {
       const fx = require('./fix-scope.js');
-      const alcance = fx.alcanceDelArreglo({ stateDir: stateDirOf(), sid: marcador.sessionId, story: storyId });
+      const alcance = fx.alcanceDelArreglo({ stateDir: stateDirOf(), sid: marcador.sessionId, story: storyId, marker: marcador });
       if (alcance) { const a = fx.aplicar(records, alcance); records.splice(0, records.length, ...a.records); fueraDelArreglo = a.fuera; }
     }
   } catch (e) { normWarnings.push(`no pude medir qué hallazgos caen fuera del arreglo (${String((e && e.message) || e).split('\n')[0]}): quedan como vinieron`); }
