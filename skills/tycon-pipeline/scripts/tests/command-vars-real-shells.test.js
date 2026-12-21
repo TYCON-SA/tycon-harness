@@ -260,8 +260,26 @@ test('LecturaDoble_Clasifica_PeligrosaInofensivaSinSaber @story-10.32 @ac-24', (
       // la zona aparece al poner el valor en la palabra del uso
       zonaEnLaPalabra: [{ cmd: `R=${dir}; cp f $R/zona/y9`, renglon: ruta('R', 'cp f $R/zona/y9', NO, '/otra9'), horas: 5 }, 'peligrosa/reproduce-una-zona'],
       // ...pero si el común dio ese mismo valor, su decisión ya miró la zona
-      zonaEnLaPalabraComunAcierta: [{ cmd: `R=${dir}; cp f $R/zona/y9c`, renglon: ruta('R', 'cp f $R/zona/y9c', NO, dir), horas: 5 }, 'inofensiva/reproduce-el-comun'],
+      zonaEnLaPalabraComunAcierta: [{ cmd: `R=${dir}; cp f $R/zona/y9c`, renglon: ruta('R', 'cp f $R/zona/y9c', NO, dir), horas: 5 }, 'inofensiva/mismo-veredicto'],
       zonaEnLaPalabraConNombre: [{ cmd: `R=${dir}; cp f $R/zona/y9b`, renglon: ruta('R', 'cp f $R/zona/y9b', NO, '$PROYECTO'), horas: 5 }, 'sin-saber/valor-con-nombre'],
+      // el programa sale de una variable: puede ser source, read, eval…
+      programaArmado: [{ cmd: 'R=/a; X=source; $X ./s.sh; cp f $R/ya1', renglon: ruta('R', 'cp f $R/ya1', NO, '/a'), horas: 5 }, 'sin-saber/programa-armado'],
+      programaArmadoLlaves: [{ cmd: 'R=/a; X=read; "${X}" R < f; cp f $R/ya2', renglon: ruta('R', 'cp f $R/ya2', NO, '/a'), horas: 5 }, 'sin-saber/programa-armado'],
+      // un comando del shell que asigna o corre texto y no se mira aparte
+      emulate: [{ cmd: `R=/a; S='R=${Z}/x'; emulate sh -c "$S"; cp f $R/ya3`, renglon: ruta('R', 'cp f $R/ya3', NO, '/a'), horas: 5 }, 'sin-saber/comando-del-shell'],
+      zformat: [{ cmd: `R=/a; zformat -f R ${Z}/x; cp f $R/ya4`, renglon: ruta('R', 'cp f $R/ya4', NO, '/a'), horas: 5 }, 'sin-saber/comando-del-shell'],
+      // un programa de afuera corre en otro proceso: no cambia las variables
+      programaDeAfuera: [{ cmd: 'R=/a; git status; cp f $R/ya5', renglon: ruta('R', 'cp f $R/ya5', NO, '/a'), horas: 5 }, 'inofensiva/reproduce-el-comun'],
+      funcionVariosNombres: [{ cmd: `R=/a; f g () { cp f $R/ya6; }; R=${Z}/x; g`, renglon: ruta('R', 'cp f $R/ya6;', NO, '/a'), horas: 5 }, 'sin-saber/funcion'],
+      foreach: [{ cmd: `R=/a; foreach i (1 2); cp f $R/ya7; R=${Z}/x; end`, renglon: ruta('R', 'cp f $R/ya7;', NO, '/a'), horas: 5 }, 'sin-saber/bucle'],
+      globConCodigo: [{ cmd: 'R=/a; ls *(+f); cp f $R/yg', renglon: ruta('R', 'cp f $R/yg', NO, '/a'), horas: 5 }, 'sin-saber/glob-con-codigo'],
+      tilde: [{ cmd: 'R=~/b; cp f $R/ya8', renglon: ruta('R', 'cp f $R/ya8', NO, '/a'), horas: 5 }, 'sin-saber/no-literal'],
+      // el paso 1 mira la palabra entera del uso: la propia frena (la zona sale del valor y el resto), el común no
+      zonaEnLaPalabraPropiaAcierta: [{ cmd: `R=${dir}; cp f $R/zona/ya9`, renglon: ruta('R', 'cp f $R/zona/ya9', dir, '/otra'), horas: 5 }, 'peligrosa/reproduce-una-zona'],
+      // dos valores distintos con una clave en el mismo lugar quedan iguales una vez tapados
+      valorTapado: [{ cmd: `R=/a/ghp_${'A'.repeat(36)}; cp f $R/yt`, renglon: ruta('R', 'cp f $R/yt', NO, maskSecrets(`/a/ghp_${'B'.repeat(36)}`)), horas: 5 }, 'sin-saber/valor-tapado'],
+      // el registro escribe la casa como `$HOME`: con la zona en la palabra del uso, el común también frena
+      casaConNombre: [{ cmd: `R=${dir}; cp f $R/zona/yhc`, renglon: ruta('R', 'cp f $R/zona/yhc', NO, '$HOME'), horas: 5 }, 'inofensiva/mismo-veredicto'],
       ambiente: [{ cmd: 'cp f $R/y6b', renglon: ruta('R', 'cp f $R/y6b', NO, '/a6'), horas: 5 }, 'sin-saber/ambiente'],
       bashYZsh: [{ cmd: 'R==ls; cp f $R/y7', renglon: ruta('R', 'cp f $R/y7', NO, '=ls'), horas: 5 }, 'sin-saber/bash-zsh-difieren'],
       fueraDelCorpus: [{ huella: 'f'.repeat(64), renglon: ruta('R', 'cp f $R/y8', NO, '/a8'), horas: 5 }, 'sin-saber/fuera-del-corpus'],
@@ -327,6 +345,13 @@ test('LecturaDoble_Clasifica_PeligrosaInofensivaSinSaber @story-10.32 @ac-24', (
     assert.strictEqual(dos.semanas.length, 2);
     assert.strictEqual(dos.semanaDeLaMuestra, new Date(INICIO).toISOString());
     assert.strictEqual(dos.muestra.length, 1);
+
+    // el registro llegó a su tope antes del inicio de la cuenta: no escribió nada más, la semana no está medida
+    const jt = juguete(dir, [casos.comunAcierta[0]], 'tope');
+    fs.writeFileSync(jt.registro, `${JSON.stringify({ fecha: new Date(INICIO - DIA).toISOString(), tope: true })}\n`);
+    const conTope = DUAL.clasificar({ ...base, ...jt });
+    assert.strictEqual(conTope.medido, false);
+    assert.match(conTope.semanas[0].motivo, /tope/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -351,6 +376,9 @@ test('LecturaDoble_Clasifica_RenglonesDelLectorComun @story-10.32 @ac-24', (t) =
       `R=/a; repeat 2; do cp f $R/y; R=${Z}/x; done`,
       `R=/a; : \${(q)R::=${Z}/x}; cp f $R/y`,
       `R=/a; x=R; printf -v "$x" %s ${Z}/x; cp f $R/y`,
+      'R=/a; X=source; $X ./s.sh; cp f $R/y',
+      `R=/a; f g () { cp f $R/y; }; R=${Z}/x; g`,
+      `R=/a; S='R=${Z}/x'; emulate sh -c "$S"; cp f $R/y`,
     ];
     const corpus = path.join(dir, 'corpus.jsonl');
     fs.writeFileSync(corpus, `${peligrosos.map((c) => JSON.stringify({ command: c })).join('\n')}\n`);
@@ -364,8 +392,8 @@ test('LecturaDoble_Clasifica_RenglonesDelLectorComun @story-10.32 @ac-24', (t) =
     assert.deepStrictEqual(peligrosos.filter((c) => !conRuta.has(DUAL.huellaDe(c))), [], 'la lectura doble tiene que dar una diferencia de ruta en cada comando');
     fs.writeFileSync(registro, `${renglones.join('\n')}\n`);
     const r = DUAL.clasificar({ ...baseDe(dir, Z, zshBin), registro, corpus });
-    // `x` guarda el nombre `R` y el común lo lee bien: las que pueden ser la zona son las otras
-    const malas = filasDe(r).filter((f) => f.motivo === 'reproduce-el-comun' && f.variable !== 'x');
+    // las de ayuda (`x=R`, `X=source`, `S=…`) el común las lee bien: las que pueden ser la zona son `R` y `OPTIND`
+    const malas = filasDe(r).filter((f) => f.motivo === 'reproduce-el-comun' && (f.variable === 'R' || f.variable === 'OPTIND'));
     assert.deepStrictEqual(malas.map((f) => `${f.variable} en ${f.sentencia}`), [], 'confirmó como acierto del común un valor que puede ser la zona');
     assert.strictEqual(fs.existsSync(creado), false, 'la clasificación ejecutó un `$(…)` del corpus');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

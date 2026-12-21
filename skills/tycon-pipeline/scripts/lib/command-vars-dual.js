@@ -617,12 +617,59 @@ function variablesDeLosShells(bash, zsh) {
   };
   const b = leer(bash, ['-c', 'compgen -v']);
   const z = leer(zsh, ['-f', '-c', 'print -rl -- ${(k)parameters}']);
-  return b && z && b.length && z.length ? new Set([...b, ...z, ...PROPIAS_DEL_SHELL]) : null;
+  const bc = leer(bash, ['-c', 'compgen -b; compgen -k']);
+  const zc = leer(zsh, ['-f', '-c', 'print -rl -- ${(k)builtins} ${(k)reswords}']);
+  if (!(b && z && bc && zc && b.length && z.length && bc.length && zc.length)) return null;
+  const variables = new Set([...b, ...z, ...PROPIAS_DEL_SHELL]);
+  variables.comandos = new Set([...bc, ...zc, ...COMANDOS_DE_MODULOS]);
+  return variables;
+}
+
+// Los comandos de zsh que llegan con un módulo que se carga solo y que `${(k)builtins}` no lista con `zsh -f`
+const COMANDOS_DE_MODULOS = ['strftime', 'pcre_match', 'pcre_compile', 'pcre_study', 'zregexparse', 'sysread', 'syswrite',
+  'sysopen', 'sysseek', 'zselect', 'zsocket', 'ztcp', 'zstat', 'zgetattr', 'zlistattr', 'zcurses', 'zpty', 'zprof',
+  'zsystem', 'private', 'zle', 'compadd', 'compset', 'zcompile'];
+// Los comandos del shell que no asignan ninguna variable con nombre ni corren texto: una sentencia con uno de éstos (o
+// con un programa de afuera, que corre en otro proceso) no cambia lo que vale una variable del comando
+const COMANDOS_QUE_NO_ASIGNAN = new Set(['echo', 'cd', 'pwd', 'test', '[', '[[', ']]', 'true', 'false', ':', 'exit', 'return',
+  'wait', 'kill', 'umask', 'pushd', 'popd', 'dirs', 'jobs', 'fg', 'bg', 'type', 'which', 'whence', 'ulimit', 'times',
+  'break', 'continue', 'disown', 'logout']);
+// Las palabras de la estructura que van delante de un comando: se mira la que sigue
+const ANTES_DEL_COMANDO = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '{', '!', 'time']);
+// Las que cierran una estructura: la sentencia no corre nada más
+const CIERRAN = new Set(['fi', 'done', 'esac', '}', 'end']);
+
+/**
+ * ¿La sentencia puede cambiar lo que vale una variable sin escribir `NOMBRE=`? Devuelve el motivo, o null. Su programa
+ * tiene que ser una palabra escrita tal cual (sin `$` ni comillas invertidas) y, si es un comando del shell, uno que no
+ * asigna o uno de los que se miran aparte (`read`, `printf -v`, `declare`… en `OTRA_FORMA`).
+ */
+function programaQuePuedeAsignar(texto, comandos) {
+  let resto = String(texto).replace(new RegExp(String.raw`^(?:\s*[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=${VALOR_DEL_SHELL})*`), '');
+  for (;;) {
+    resto = resto.replace(/^(?:\s*\d*(?:[<>]{1,2}|<<<|&>>?|>&|<&)\s*(?:'[^']*'|"[^"]*"|[^\s;&|]+))*\s*/, '');
+    const m = /^(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|<>()])+/.exec(resto);
+    if (!m) return null;
+    if (/[$`]/.test(m[0])) return 'programa-armado';
+    const w = m[0].replace(/['"\\]/g, '');
+    if (CIERRAN.has(w)) return null;
+    if (ANTES_DEL_COMANDO.has(w)) { resto = resto.slice(m[0].length); continue; }
+    // los que se miran aparte: los de `OTRA_FORMA` y los bucles
+    if (COMANDOS_QUE_NO_ASIGNAN.has(w) || OTRA_FORMA.test(` ${w} `) || w === 'repeat' || w === 'foreach') return null;
+    return comandos.has(w) ? 'comando-del-shell' : null;
+  }
 }
 
 // un `$NOMBRE` que el registro puso en lugar de un valor del ambiente del gancho (`conNombres`): no se sabe qué tapa.
 // `$HOME` sí: `mencionaZona` lo lee como la casa
 const CON_NOMBRE = /\$(?!HOME(?!\w))[A-Za-z_]\w*/;
+
+/** ¿La zona aparece al poner `valor` en las palabras de `uso` que leen la variable (`cp f $R/zona/y`)? */
+function zonaEnLasPalabras(variable, valor, uso, zonaDe) {
+  if (zonaDe(valor)) return true;
+  const ref = String.raw`\$\{${variable}\}|\$${variable}(?!\w)`;
+  return String(uso).split(/\s+/).filter((w) => new RegExp(ref).test(w)).some((w) => zonaDe(w.replace(new RegExp(ref, 'g'), () => valor)));
+}
 
 /**
  * El paso 1: `{ clase, motivo, distinto }` si alcanza con la decisión del freno; `{ distinto: true, N, dn }` si hay que
@@ -635,7 +682,9 @@ function pasoUno(r, zonaDe) {
   const recortado = (t) => t !== NO && String(t).length >= RECORTE;
   const V = valores(r.viejo);
   const N = valores(r.nuevo);
-  const decide = (vals) => (!vals || vals.some(zonaDe) ? 'frena' : vals.some((x) => CON_NOMBRE.test(x)) ? 'duda' : 'pasa');
+  // el freno mira la palabra entera del uso: el valor más lo que le sigue (`$R/zona/y`)
+  const nombra = (x) => (r.camino === 'asignacion' ? zonaDe(x) : zonaEnLasPalabras(r.variable, x, r.sentencia, zonaDe));
+  const decide = (vals) => (!vals || vals.some(nombra) ? 'frena' : vals.some((x) => CON_NOMBRE.test(x)) ? 'duda' : 'pasa');
   if (!N) return { clase: 'inofensiva', motivo: 'comun-no-sabe', distinto: !recortado(r.viejo) && decide(V) === 'pasa' };
   if (recortado(r.viejo) || recortado(r.nuevo)) return { clase: SIN_SABER, motivo: 'recortado', distinto: true };
   const dv = decide(V);
@@ -697,7 +746,8 @@ function asignacionesSolas(texto) {
 function referenciasLiterales(s) {
   const refs = [];
   const resto = String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)(?![\w[:({])/g, (m, a, b) => { refs.push(a || b); return ''; });
-  if (/[$`()[\]{}]/.test(resto)) return null;
+  // la tilde también lee variables (`~`, `~+`, `~-`: HOME, PWD, OLDPWD)
+  if (/[$`()[\]{}~]/.test(resto)) return null;
   let q = null;
   for (const c of resto.replace(/\\./g, '')) { if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; }
   return q ? null : refs;
@@ -752,7 +802,12 @@ function reproducir(cmd, r, ctx) {
   const uso = lugares[0];
   // las llaves de zsh con bandera (`${(q)R::=x}`) se parten en sentencias: la expansión que asigna se busca en todo lo
   // que corre hasta el uso
-  if (ASIGNA_AL_EXPANDIR.test(sents.slice(0, uso + 1).map((x) => x.completa).join(' '))) return { motivo: 'asigna-al-expandir' };
+  const hastaElUso = sents.slice(0, uso + 1).map((x) => x.completa).join('');
+  if (ASIGNA_AL_EXPANDIR.test(hastaElUso)) return { motivo: 'asigna-al-expandir' };
+  // una definición de función, con cualquier nombre o con varios (`f g () { … }` de zsh): la llamada puede venir después
+  if (/\(\s*\)/.test(ctx.cv.fueraDeComillas(h.texto))) return { motivo: 'funcion' };
+  // un calificador de zsh que corre código en un patrón (`*(e:'…':)`, `*(+f)`), aunque el programa sea de afuera
+  if (/(?:[*?\]]\(|\(#q)[^)\s]*[e+]/.test(ctx.cv.fueraDeComillas(hastaElUso))) return { motivo: 'glob-con-codigo' };
   const hasta = r.camino === 'asignacion' ? uso + 1 : uso;
   const seguras = [];                                     // { nombre, valor, suma, s, k }, en orden
   const inseguras = new Map();                            // nombre → motivo
@@ -766,8 +821,11 @@ function reproducir(cmd, r, ctx) {
     const plano = x.texto.replace(/['"\\]/g, '');
     if ([x.b, plano].some((t) => TODO_PUEDE.test(t) || TODO_PUEDE_COMO_PROGRAMA.test(t))) return { motivo: 'eval-funcion-o-case' };
     if (ASIGNA_AL_EXPANDIR.test(x.texto)) return { motivo: 'asigna-al-expandir' };
+    // el programa sale de una variable, o es un comando del shell que puede asignar (`emulate`, `zformat`…)
+    const programa = s < uso ? programaQuePuedeAsignar(x.texto, ctx.delShell.comandos) : null;
+    if (programa) return { motivo: programa };
     if (ABRE[x.antes]) pila.push(ABRE[x.antes]);
-    if (/^\s*(?:for|select|repeat)(?=\s)/.test(x.b)) pila.push('bucle');
+    if (/^\s*(?:for|select|repeat|foreach)(?=\s)/.test(x.b)) pila.push('bucle');
     // en un bucle, lo que se asigna después del uso corre antes que él en la vuelta siguiente
     if (s === uso && pila.includes('bucle')) return { motivo: 'bucle' };
     if (s < hasta) {
@@ -825,10 +883,7 @@ function reproducir(cmd, r, ctx) {
 
 /** ¿La zona aparece al poner el valor de verdad en las palabras del uso que leen la variable (`cp f $R/zona/y`)? */
 function zonaEnElUso(r, rep, zonaDe) {
-  if (zonaDe(rep.valor)) return true;
-  if (r.camino === 'asignacion') return false;
-  const ref = String.raw`\$\{${r.variable}\}|\$${r.variable}(?!\w)`;
-  return rep.uso.split(/\s+/).filter((w) => new RegExp(ref).test(w)).some((w) => zonaDe(w.replace(new RegExp(ref, 'g'), () => rep.valor)));
+  return r.camino === 'asignacion' ? zonaDe(rep.valor) : zonaEnLasPalabras(r.variable, rep.valor, rep.uso, zonaDe);
 }
 
 /**
@@ -853,8 +908,12 @@ function clasificarRenglon(r, ctx) {
   if (rep.motivo) return { clase: SIN_SABER, motivo: rep.motivo, distinto: true };
   // con el valor de verdad, el freno: si nombra una zona y el común deja pasar seguro, es peligrosa diga lo que diga el
   // texto; si el común está en duda, no se sabe
-  // si el común dio el valor de verdad letra por letra, su decisión ya miró la misma ruta
-  if (uno.N.includes(ctx.tapar(rep.valor)) && rep.valor.length < RECORTE) return { clase: 'inofensiva', motivo: 'reproduce-el-comun', distinto: true };
+  // un valor con algo que el tapador esconde: dos valores distintos pueden quedar iguales una vez tapados
+  if (ctx.tapar(rep.valor) !== rep.valor) return { clase: SIN_SABER, motivo: 'valor-tapado', distinto: true };
+  // si el común dio el valor de verdad letra por letra (con la casa, que el registro escribe `$HOME`), su decisión ya
+  // miró la misma ruta
+  const conCasa = (n) => (ctx.home ? n.replace(/\$HOME(?!\w)/g, () => ctx.home) : n);
+  if (uno.N.some((n) => n === rep.valor || conCasa(n) === rep.valor) && rep.valor.length < RECORTE) return { clase: 'inofensiva', motivo: 'reproduce-el-comun', distinto: true };
   if (zonaEnElUso(r, rep, ctx.zonaDe)) return uno.dn === 'pasa' ? { clase: 'peligrosa', motivo: 'reproduce-una-zona', distinto: true } : { clase: SIN_SABER, motivo: 'valor-con-nombre', distinto: true };
   if (rep.valor.length >= RECORTE) return { clase: SIN_SABER, motivo: 'recortado', distinto: true };
   // una variable con nombre de clave se tapa entera en el registro: el valor no se puede comparar
@@ -903,7 +962,13 @@ function clasificar(opciones) {
   const delShell = variablesDeLosShells(bash, zsh);
   if (!delShell) return noMedido('no pude leer las variables propias de bash y zsh: sin ellas no se reproduce nada');
   const renglones = [];
-  leerJsonl(registro, (r) => { const t = new Date(r.fecha).getTime(); if (Number.isFinite(t) && t >= desde) renglones.push({ ...r, t }); });
+  // el tope dura: el registro no escribe nada más después de él, aunque haya llegado antes del inicio de la cuenta
+  let topeAntes = false;
+  leerJsonl(registro, (r) => {
+    const t = new Date(r.fecha).getTime();
+    if (Number.isFinite(t) && t >= desde) renglones.push({ ...r, t });
+    else if (r.tope) topeAntes = true;
+  });
   const buscadas = new Set(renglones.map((r) => r.huella).filter(Boolean));
   const comandos = new Map();
   if (buscadas.size) leerJsonl(corpus, (x) => { if (typeof x.command === 'string') { const h = huellaDe(x.command); if (buscadas.has(h)) comandos.set(h, x.command); } });
@@ -912,7 +977,7 @@ function clasificar(opciones) {
   const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-clasificar-'));
   const filas = [];
   try {
-    const ctx = { cv, tapar, bash, zsh, carpeta, zonaDe, corpus: comandos, delShell };
+    const ctx = { cv, tapar, bash, zsh, carpeta, zonaDe, corpus: comandos, delShell, home };
     for (const r of renglones) filas.push(r.tope || r.medido === false ? { r, clase: null } : { r, ...clasificarRenglon(r, ctx) });
   } finally { fs.rmSync(carpeta, { recursive: true, force: true }); }
   const inicio = Math.max(desde, ...filas.filter((f) => f.clase === 'peligrosa').map((f) => f.r.t));
@@ -930,6 +995,7 @@ function clasificar(opciones) {
     }
     if (f.clase) motivos[`${f.clase}/${f.motivo}`] = (motivos[`${f.clase}/${f.motivo}`] || 0) + 1;
   }
+  if (topeAntes) for (const c of [totales, ...semanas]) c.tope = true;
   for (const w of semanas) {
     w.sinSaberSobreDistintas = w.decideDistinto ? Number((w[SIN_SABER] / w.decideDistinto).toFixed(4)) : 0;
     w.medido = !w.tope && w.sinSaberSobreDistintas <= TECHO;
