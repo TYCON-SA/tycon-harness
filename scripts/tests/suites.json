@@ -6270,6 +6270,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1886 (historia 10.33): el Node fijo del arnés con el que corren sus pruebas (scripts/lib/pinned-node.js) — la versión sale de scripts/production/node-official.json, la lista del instalador; con otra versión se elige el Node propio del arnés que dice la fija y, sin él, se sigue y se dice; la parte installer-floor no elige nada; la CI instala la de la lista sin repetir el número. Binarios de juguete y HOME de prueba. Menos de un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/pinned-node.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.93, tanda A (T8, T12): lo mismo con un Node 12 de verdad, bajado de nodejs.org con su huella: los scripts de las instrucciones y un freno con Node 12 en el PATH, y los hooks cuando el Node del PATH cambia a mitad de sesión. Sin red o sin Rosetta en una Mac con Apple Silicon sale NO MEDIDO.",
       "raiz": "arnes",
       "ruta": "tests/node-old-real.test.sh",

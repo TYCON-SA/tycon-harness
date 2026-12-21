@@ -91,6 +91,15 @@ SUITES="$RAIZ/scripts/tests/suites.json"
 # --progress-fd <n>: el descriptor del avance (ver arriba); sin la opción, no hay avance
 PROGRESS_FD=""
 if [ "${1:-}" = "--progress-fd" ]; then PROGRESS_FD="${2:-}"; fi
+# El Node fijo del arnés (T-1886): las suites corren con la versión de scripts/production/node-official.json, la lista de
+# la que el instalador baja el Node propio del arnés; su carpeta va primera en el PATH (antes de armar el de las suites).
+# La elige scripts/lib/pinned-node.js (cabecera): sin ese Node en la máquina sigue con el del PATH y lo dice. Con
+# TYCON_PUBLIC_CI_PART=installer-floor no cambia nada (el piso del instalador).
+if [ -f "$RAIZ/scripts/lib/pinned-node.js" ]; then
+  _nodo_fijo="$(node "$RAIZ/scripts/lib/pinned-node.js" dir --root "$RAIZ")" || _nodo_fijo=""
+  if [ -n "$_nodo_fijo" ]; then PATH="$_nodo_fijo:$PATH"; export PATH; fi
+fi
+
 # --write-skips-baseline: escribe la línea de base de salteadas con lo medido (ver la cabecera), en cualquier lugar
 ESCRIBIR_SALTEADAS=0
 for _arg in "$@"; do if [ "$_arg" = "--write-skips-baseline" ]; then ESCRIBIR_SALTEADAS=1; fi; done

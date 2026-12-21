@@ -223,6 +223,16 @@ wants() {
   esac
 }
 
+# ── el Node fijo del arnés (T-1886) ────────────────────────────────────────────────────────────────
+# Todo corre con la versión de scripts/production/node-official.json, la lista de la que el instalador baja el Node propio
+# del arnés: su carpeta va primera en el PATH de este guion y de todo lo que lanza. La elige scripts/lib/pinned-node.js
+# (cabecera): sin ese Node en la máquina sigue con el del PATH y lo dice.
+# La parte installer-floor no cambia nada: mide a propósito el Node más viejo que acepta el instalador.
+if [ -f "${ROOT}/scripts/lib/pinned-node.js" ] && command -v node >/dev/null 2>&1; then
+  PINNED_DIR="$(node "${ROOT}/scripts/lib/pinned-node.js" dir --root "${ROOT}")" || PINNED_DIR=""
+  if [ -n "${PINNED_DIR}" ]; then PATH="${PINNED_DIR}:${PATH}"; export PATH; fi
+fi
+
 # ── dónde queda la salida ──────────────────────────────────────────────────────────────────────────
 if [ -n "${TYCON_PUBLIC_CI_OUT:-}" ]; then
   mkdir -p "${TYCON_PUBLIC_CI_OUT}" 2>/dev/null && OUT="$(cd "${TYCON_PUBLIC_CI_OUT}" && pwd)" \
