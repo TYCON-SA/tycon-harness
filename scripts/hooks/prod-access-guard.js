@@ -3322,7 +3322,10 @@ function textosEscondidos(cmd, partes, tokens, PREFIJOS, vars = {}, expandir = n
   // las rutas que el comando corre por un shell, como las lee el lector común; `/private/tmp` es `/tmp` (T-1888)
   let rutasPorShell = null;
   // sin mayúsculas: en macOS y en Windows `/tmp/C.SH` es `/tmp/c.sh` (en Linux, emparejar de más sólo frena de más)
-  const sinPrivada = (r) => pathM.normalize(String(r)).replace(/^\/private\/(tmp|var)\//, '/$1/').toLowerCase();
+  // En Windows, con barras `/` y sin la letra de la unidad: `D:\private\tmp\c.sh` y `/tmp/c.sh` se emparejan (de más, sólo
+  // frena de más)
+  const sinPrivada = (r) => pathM.normalize(String(r)).replace(/\\/g, '/').replace(/^[a-z]:(?=\/)/i, '')
+    .replace(/^\/private\/(tmp|var)\//, '/$1/').toLowerCase();
   // 'exacto': el comando corre esa ruta por un shell; 'dudoso': no se sabe (la ruta escrita no es un texto y algo corre
   // un guion por un shell, o lo corrido no tiene ruta legible: `bash "$f"`); null: nada la corre
   let corridoSinRuta = false;
