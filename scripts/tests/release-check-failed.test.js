@@ -102,6 +102,27 @@ test('T4 UpdateCheck_PuntaSinNumero_ConFalla_NoDiceAlDiaNiBorraLaFalla — el ca
   assert.ok(R.readUpdateFailure(L.home), 'la falla anotada sigue');
 });
 
+// 🔴 Falla con: una máquina sin clon que espera a la punta en vez de bajar la última numerada, o que vuelve atrás cuando
+// lo instalado es una punta sin número que ya la contiene
+test('Check_UntaggedTip_OffersTheLastNumbered_NotBackwards', (t) => {
+  const L = laboratorio(t);
+  const before = HTTP.getSync;
+  let installedHasIt = false;
+  HTTP.getSync = (url, ...rest) => {
+    if (!/\/compare\//.test(url)) return before(url, ...rest);
+    const status = url.includes(`...${PUNTA}`) || installedHasIt ? 'ahead' : 'behind';
+    return { ok: true, status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ status })), url };
+  };
+  const state = { ...L.state, failed: undefined };
+  const fresh = RL.check(L.ctx, state, { channel: 'stable' });
+  assert.deepStrictEqual([fresh.status, fresh.target && fresh.target.commit, fresh.target && fresh.target.version], ['new', FALLIDA, '2026.11.24.42'], fresh.lines.join(' | '));
+  const floor = { ...state, sources: [{ ...state.sources[0], commit: '4'.repeat(40), version: '2026.11.20.1' }] };
+  installedHasIt = true;
+  const ahead = RL.check(L.ctx, floor, { channel: 'stable' });
+  assert.strictEqual(ahead.status, 'up_to_date', ahead.lines.join(' | '));
+  assert.match(ahead.lines[0], /ya contiene la versión 2026\.11\.24\.42/);
+});
+
 // 🔴 Falla con: decidir antes del refresco de la capa: con otra punta del equipo la falla ya se borró y la versión se
 // vuelve a mirar, pero la salida diría «falló» y no borraría el aviso.
 test('T5 UpdateConOtraPuntaDelEquipo_LaFallaSeBorra_NoSeDice — se decide con lo que dejó el refresco', (t) => {
