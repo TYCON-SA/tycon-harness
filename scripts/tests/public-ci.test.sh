@@ -1065,7 +1065,9 @@ else
   altered "sin Node 24 en la matriz" "node-matrix" 'return t.replace(/node: \[24\]/, "node: [22]");'
   # el piso del instalador: el job installer-floor instala Node 22, una vez y sólo ahí
   altered "el piso del instalador con otro Node" "node-matrix" 'return t.replace(/node-version: 22$/m, "node-version: 20");'
-  altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ matrix\.node \}\}/, "node-version: 22");'
+  altered "el piso del instalador fuera de su job" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: 22");'
+  # T-1886: instalar el de la matriz es instalar «la última 24.x», no el Node fijo del arnés
+  altered "con la última 24.x en vez del Node fijo" "node-matrix" 'return t.replace(/node-version: \$\{\{ steps\.node-fijo\.outputs\.version \}\}/, "node-version: ${{ matrix.node }}");'
   altered "el chequeo final no espera al piso del instalador" "aggregate-job" 'return t.replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench, quality, coverage-xml]", "needs: [checks, windows, windows-pr, windows-bench, quality, coverage-xml]");'
   # el ensayo de Windows: el job, en windows-latest, con los cuatro escenarios, y el chequeo final esperándolo
   altered "sin el job windows" "windows" 'return t.replace(/^  windows:\n(?:(?:    .*)?\n)*/m, "");'
