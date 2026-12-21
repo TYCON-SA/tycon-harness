@@ -118,7 +118,6 @@
     "tests/office-photo.test.js": 188,
     "tests/office-project-stories.test.js": 4493,
     "tests/office-shared-board-view.test.js": 23,
-    "tests/office-site-link.test.js": 4,
     "tests/office-task-numbers.test.js": 656,
     "tests/office-topics.test.js": 713,
     "tests/old-marker-paths.test.js": 47,

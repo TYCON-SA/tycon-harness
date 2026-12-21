@@ -772,6 +772,14 @@ function isWeeklyReleaseToken(lines, i) {
   }
   return false;
 }
+// T-1908: el que etiqueta y el que publica instalan, como el trabajo de las pruebas, el Node exacto que fija el arnés: el
+// mismo paso `node-fijo` (PINNED_NODE_STEP) y setup-node con su versión, no «la última 24.x»
+const RELEASE_PINNED_NODE_SETUP = [
+  ...PINNED_NODE_STEP,
+  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
+  '        with:',
+  '          node-version: ${{ steps.node-fijo.outputs.version }}',
+];
 const TAGGER_SHAPE = [
   'name: version-tag',
   'on:',
@@ -795,9 +803,7 @@ const TAGGER_SHAPE = [
   '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
   '        with:',
   '          fetch-depth: 0',
-  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
-  '        with:',
-  '          node-version: 24',
+  ...RELEASE_PINNED_NODE_SETUP,
   '      - name: La etiqueta con el número de este merge',
   '        run: node scripts/ci/version-tag.js tag --sha "${GITHUB_SHA}"',
   // después de etiquetar: si falla, la etiqueta ya está. El token de la corrida sólo acá (TAGGER_TOKEN_LINE)
@@ -866,9 +872,7 @@ const PUBLISHER_SHAPE = [
   '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
   '        with:',
   '          persist-credentials: false',
-  '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
-  '        with:',
-  '          node-version: 24',
+  ...RELEASE_PINNED_NODE_SETUP,
   '      - name: npm en una versión exacta',
   '        run: |',
   '          set -euo pipefail',
