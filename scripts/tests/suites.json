@@ -580,6 +580,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-1775: el freno de guardar mide lo que sale con los objetos de verdad de git: un reemplazo (git replace) de la punta o un injerto (.git/info/grafts) no esconde una ruta de riesgo alto del empuje ni del pedido; todo git del freno corre con objetosDeVerdad de scripts/lib/clean-git-env.js. Repo de git temporal con origin local en una casa de prueba.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-replaced-objects.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-1466: el freno del riesgo alto sin camino corto juzga el repo donde corre el empuje (después de cd, pushd y git -C, también con las rutas del bash de Git en Windows) y mide sólo los commits que el remoto no tiene; lo que un add guarda en otro repo no cuenta. Dos repos de git temporales, uno adentro del otro, cada uno con su origin local, en una casa de prueba. La prueba @windows-push-repo corre además en el Windows de cada pedido (scripts/ci/windows-pr.js, escenario edges).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-push-cd-repo.test.js",

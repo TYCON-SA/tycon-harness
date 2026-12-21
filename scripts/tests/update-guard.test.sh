@@ -29,7 +29,8 @@ GUIA="$AQUI/guides/production-with-permission.md"
 . "$AQUI/scripts/tests/lib/native-path.sh"
 TMP="$(native_path "$(mktemp -d)")"
 SRV_PID=""
-trap '[ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$TMP"' EXIT
+# el servidor de juguete se apaga y se ESPERA antes de borrar: si no, puede seguir anotando en $TMP/srv mientras se borra
+trap '[ -n "$SRV_PID" ] && { kill "$SRV_PID" 2>/dev/null; wait "$SRV_PID" 2>/dev/null; }; rm -rf "$TMP"' EXIT
 source "$AQUI/scripts/tests/lib/fake-home.sh"
 fake_home_create "$TMP/home-suite"
 fallos=0; pasaron=0
@@ -543,27 +544,51 @@ GANCHO="$AQUI/scripts/hooks/guard-auto-update.js"
 [ "$(corre_freno "$SYS/opt/tycon" ls)" = 2 ] || no "T29 · el freno roto de la prueba no frena el común"
 freno_que good
 SUDO29="$TMP/sudo29"
+# T-1884: el sudo de mentira tarda un poco más en terminar que el guion. Así se ve siempre lo que en la CI pasa con la
+# máquina cargada: el freno nuevo ya está copiado y la actualización de fondo sigue escribiendo en la raíz falsa.
 cat > "$SUDO29" <<EOF
 #!/bin/sh
 [ "\$1" = -n ] && shift
-exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$CASA" TYCON_PROD_ROOT="$SYS" TYCON_PROD_HARNESS="$ARNES" TYCON_PROD_STATE="$ESTADO" \
+/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$CASA" TYCON_PROD_ROOT="$SYS" TYCON_PROD_HARNESS="$ARNES" TYCON_PROD_STATE="$ESTADO" \
   TYCON_RELEASE_API="$API" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_TEST_PATH="$TEST_PATH" /bin/bash "\$1"
+rc=\$?
+sleep 3
+exit \$rc
 EOF
 chmod +x "$SUDO29"
 # el freno instalado quedó viejo contra el publicado: el juicio del aviso de arranque se inyecta, porque en una máquina
 # con /opt/tycon el aviso lee la raíz real y no la falsa
 node -e 'require(process.argv[1]).run({ root: process.argv[2], home: process.argv[3], arnes: process.argv[4], env: {}, sudo: process.argv[5], logDir: process.argv[6], isStale: () => true })' \
   "$GANCHO" "$SYS" "$CASA" "$ARNES" "$SUDO29" "$TMP/ga29" >/dev/null 2>&1
-for i in $(seq 1 120); do cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && break; sleep 0.5; done
-if cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
+# se espera el FIN de la actualización de fondo (el `exit=` que anota su registro al terminar), no que aparezca el freno
+# nuevo: el guion lo copia a mitad de camino y sigue escribiendo en la raíz falsa. Si la suite sigue antes, termina con la
+# actualización todavía escribiendo, y la trampa borra la carpeta mientras tanto: queda a medias (T-1884).
+for i in $(seq 1 240); do grep -qs '^exit=' "$TMP"/ga29/*.log && break; sleep 0.5; done
+fin29="$(grep -hs '^exit=' "$TMP"/ga29/*.log | tail -1)"
+if [ "$fin29" = exit=0 ] && cmp -s "$SRC/scripts/hooks/prod-access-guard.js" "$SYS/opt/tycon/hooks/prod-access-guard.js" && [ "$(corre_freno "$SYS/opt/tycon" ls)" = 0 ]; then
   ok "T29 · con el freno instalado roto, el gancho instala la versión arreglada y el común vuelve a pasar"
-else no "T29 · no se instaló la arreglada: $(cat "$TMP"/ga29/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; fi
+else no "T29 · no se instaló la arreglada (fin de la actualización: «${fin29:-sin terminar a los 120 s}»): $(cat "$TMP"/ga29/* 2>/dev/null | tr '\n' ' ' | cut -c1-300)"; fi
 
 # ── T43 · Guide_ProduccionConPermiso_NamesTheRisk ─────────────────────────────────────────────────────────────────────
 for frase in "--allow-auto-update" "cualquier programa que corra con tu usuario" "sin una persona" "--remove-auto-update"; do
   grep -qi -- "$frase" "$GUIA" && ok "T43 · la guía dice «${frase}»" || no "T43 · la guía no dice «${frase}»"
 done
 if grep -q "Actualizar el freno pide \`sudo\`" "$GUIA"; then no "T43 · la guía conserva la viñeta vieja «Actualizar el freno pide sudo»"; else ok "T43 · la viñeta vieja se reemplazó"; fi
+
+# ── T-1884 · Suite_AlTerminar_NoQuedaNadaDelLaboratorioCorriendo ───────────────────────────────────────────────────────
+# lo que la suite lanza de fondo (la actualización de T29) tiene que haber terminado antes de que la trampa borre la
+# carpeta: si sigue escribiendo mientras se borra, la carpeta de la suite queda a medias en la carpeta temporal y la CI
+# saca al pedido de la cola. El servidor de juguete no cuenta: lo apaga la trampa.
+# en Windows (el bash de Git) `ps` no acepta -o: ahí no se mide, y se dice
+en_windows=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) en_windows=1 ;; esac
+lista=""; [ "$en_windows" = 1 ] || lista="$(ps -axo pid=,command= 2>/dev/null)"
+if [ "$en_windows" = 1 ]; then echo "ℹ️  update-guard: T-1884 · no medido en Windows (ps no lista la línea de comandos)"
+elif [ -z "$lista" ]; then no "T-1884 · no pude listar los procesos (ps -axo)"
+else
+  vivos="$(printf '%s\n' "$lista" | grep -F -- "$TMP" | awk -v srv="$SRV_PID" '$1 != srv' | cut -c1-200)"
+  if [ -z "$vivos" ]; then ok "T-1884 · al terminar no queda nada del laboratorio corriendo"
+  else no "T-1884 · al terminar sigue corriendo algo del laboratorio: $(printf '%s' "$vivos" | tr '\n' ' ' | cut -c1-300)"; fi
+fi
 
 echo "— update-guard: $pasaron ok, $fallos fallos —"
 [ "$fallos" -eq 0 ]

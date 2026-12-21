@@ -57,6 +57,8 @@ const MAX_DIAS = 7;
 const SIGUEN_DEL_DUENO = Object.freeze([
   'emergency', 'escape:TYCON_SAFETY_OFF', 'escape:TYCON_PROD_LINT',
   'escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config',
+  // publicar un pedido del repo que entra sólo con el sí del dueño: la firma es ese sí, y la suspensión no lo da (T-1842)
+  'escape:TYCON_PRIVATE_PR_PUBLISH',
   'designation-set', 'designation-withdraw', 'designation-confirm',
   // la llave misma: con la suspensión puesta, la coordinadora no se la alarga ni la pone en otro repo
   'owner-key',
