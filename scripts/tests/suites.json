@@ -6283,6 +6283,12 @@
       "gate_only_when_touching": ["docs/signature-model/**"]
     },
     {
+      "__nota": "T-1734: run.sh corre los chequeos de a varios (con un java de mentira que cuenta cuántos corren a la vez) y sigue comparando cada uno con lo que espera; un patrón sin modelos sale en rojo. Menos de un minuto (más con la máquina cargada), sin Java ni red.",
+      "raiz": "arnes",
+      "ruta": "tests/signature-model-parallel.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/harness-doctor.test.sh",
       "requiere": []
@@ -7990,6 +7996,12 @@
       "__nota": "T-954: de una suite roja, el corredor de las portables dice qué caso falló, en el bloque de la suite y en el resumen final; sin un renglón de falla reconocible, salen sus últimas líneas como antes. Lanza el corredor sobre una raíz de juguete (~30 s).",
       "raiz": "arnes",
       "ruta": "tests/portable-suites-red.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-1770: el corredor de las portables arma su PATH sin las cinco herramientas en un solo proceso (no un `ln` por archivo), gana la primera carpeta del PATH y quedan afuera las cinco. Lanza el corredor sobre una raíz de juguete con un `ln` que cuenta sus llamadas (~2 s).",
+      "raiz": "arnes",
+      "ruta": "tests/portable-suites-path.test.js",
       "requiere": []
     },
     {
