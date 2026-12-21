@@ -48,6 +48,8 @@
 # Los casos pendientes de una suite de node (`t.todo`) salen 0 y node:test los cuenta como pasados: la suite verde que los
 # trae se nombra aparte, con cada caso y su motivo. En la CI, un pendiente cuyo motivo empieza con «no medido» es rojo: la
 # CI instala lo que la prueba necesita (shfmt, ESLint), y si igual no midió, algo de la CI no llegó.
+# Lo que una suite verde de node escribe con `t.diagnostic` (lo que midió, contra qué tope; por qué no midió un caso) se
+# repite debajo de su renglón ✅, hasta MEDIDAS_MAX renglones: una medida que se acerca a su tope se ve antes de dar rojo.
 # Las entradas de agent-skills se declaran NO MEDIDAS si el árbol no está; nunca se cuentan como verdes.
 # Se excluye a sí misma (correrse adentro de sí misma sería infinito).
 # Costo: una segunda pasada de las portables (~600 suites, cerca de una hora con 4 en paralelo). Por eso NO está en suites.json
@@ -540,6 +542,21 @@ function pendientesNode(salida) {
 const noMidio = (c) => /^no medid[oa]\b/i.test(c.motivo);
 const conPendientes = [];
 const recorte = (s, n) => Array.from(String(s)).slice(0, n).join('');
+/**
+ * Lo que una suite de node escribió con `t.diagnostic`: «ℹ <texto>» en el informe de siempre, «# <texto>» en TAP, sin los
+ * renglones del resumen («ℹ tests N», «# pass N»…) ni los «# Subtest:» de TAP. Cada uno recortado a 200 caracteres.
+ */
+const RESUMEN_NODE = /^(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\s+[\d.]+$/;
+const MEDIDAS_MAX = 5;
+function medidasNode(salida) {
+  const out = [];
+  for (const l of sinAnsi(salida).split('\n')) {
+    const m = /^\s*(?:ℹ|#)\s+(.+?)\s*$/.exec(l);
+    if (!m || RESUMEN_NODE.test(m[1]) || /^Subtest:/.test(m[1])) continue;
+    out.push(recorte(m[1], 200));
+  }
+  return out;
+}
 
 /**
  * El motivo de cada caso rojo de una suite de node: el informe de node:test los junta al final, bajo «✖ failing tests:»,
@@ -781,7 +798,11 @@ function siguiente() {
         verdes++;
         const conCuantos = pend.n ? ` — ${pend.n} caso(s) pendiente(s), no medidos` : '';
         if (pend.n) conPendientes.push({ ruta: e.ruta, n: pend.n, casos: pend.casos });
-        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
+        // lo que midió, debajo: con sangría, para que quien lee el registro (windows-pr.js) lo tome como de esta suite
+        const dichas = esNode ? medidasNode(salida) : [];
+        const medidasTxt = dichas.slice(0, MEDIDAS_MAX).map((d) => `\n     ℹ ${d}`).join('')
+          + (dichas.length > MEDIDAS_MAX ? `\n     ℹ … y ${dichas.length - MEDIDAS_MAX} renglón(es) más de lo que midió` : '');
+        console.log(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}${medidasTxt}`);
         avance(`✅ ${b} (${seg(Date.now() - t0)})${e.reintento ? ' — al repetirla' : ''}${conCuantos}`);
       } else if (cargaAlTerminar !== null) {
         // roja con la máquina saturada: se repite una vez al final; un rojo de verdad falla las dos veces

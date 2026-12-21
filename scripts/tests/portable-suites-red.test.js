@@ -199,6 +199,7 @@ const NODE_PENDIENTE = [
   '',
 ].join('\n');
 // una suite verde con un solo pendiente, por hacer: no dice que no midió
+const VERDE_SIN_MEDIDAS = ["const { test } = require('node:test');", "test('uno', () => {});", ''].join('\n');
 const NODE_POR_HACER = ["const { test } = require('node:test');", "test('T1 Verde', () => {});", "test('T2 PorHacer', { todo: 'falta la pantalla' }, () => {});", ''].join('\n');
 
 test('T6 @fix-T-1598 PendientesFueraDeLaCI_VerdeConLosCasosNombrados — la suite sale verde, pero sus casos pendientes se nombran con su motivo', () => {
@@ -410,5 +411,31 @@ test('T15 @ficha-T-1744 NoMedidaEnLaListaDeLoQueDeja_NoPideSacarla — la que mi
     assert.ok(/⏭ nm\.sh — NO MEDIDA/.test(r.stdout), aviso);
     assert.ok(!/tests\/nm\.sh ya no deja nada/.test(r.stdout), `pidió sacar de la lista a una que no midió:\n${aviso}`);
     assert.ok(/tests\/limpia\.sh ya no deja nada en su carpeta temporal: sacala/.test(r.stdout), aviso);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// ── Lo que midió una verde (T-1739) ──
+// 🔴 mutación: dejar de una verde sólo el nombre y los segundos (la medida que se acerca al tope no se ve hasta el
+//    rojo), repetir los renglones del resumen de node:test, o no poner tope a cuántos se repiten.
+test('T16 @ficha-T-1739 VerdeConMedidas_LasRepiteDebajo — con tope, y sin el resumen de node:test', () => {
+  const mide = [
+    "const { test } = require('node:test');",
+    "test('T25 PeorComando', (t) => { t.diagnostic('peor comando: 412 ms de un tope de 1000'); });",
+    "test('T26 Crece', (t) => { t.diagnostic('al duplicar tarda 1.30× (tope 2×)'); });",
+    "test('T27 Nada', () => {});",
+    '',
+  ].join('\n');
+  const muchas = ["const { test } = require('node:test');", "test('varias', (t) => { for (let i = 1; i <= 8; i++) t.diagnostic(`medida ${i}`); });", ''].join('\n');
+  const root = juguete({ 'mide.test.js': mide, 'muchas.test.js': muchas, 'muda.test.js': VERDE_SIN_MEDIDAS });
+  try {
+    const r = correr(root);
+    const aviso = citar(`${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 0, aviso);
+    assert.ok(/^✅ mide\.test\.js \(\d+s\)\n {5}ℹ peor comando: 412 ms de un tope de 1000\n {5}ℹ al duplicar tarda 1\.30× \(tope 2×\)$/m.test(r.stdout), aviso);
+    const bloque = r.stdout.slice(r.stdout.indexOf('✅ muchas.test.js')).split('\n').slice(1, 8);
+    assert.deepStrictEqual(bloque.slice(0, 6), ['     ℹ medida 1', '     ℹ medida 2', '     ℹ medida 3', '     ℹ medida 4', '     ℹ medida 5', '     ℹ … y 3 renglón(es) más de lo que midió'], aviso);
+    assert.ok(/^✅ muda\.test\.js \(\d+s\)$/m.test(r.stdout), aviso);
+    const trasMuda = r.stdout.slice(r.stdout.indexOf('✅ muda.test.js')).split('\n')[1] || '';
+    assert.ok(!/^\s+ℹ/.test(trasMuda), `la verde sin medidas repitió algo (¿el resumen?):\n${aviso}`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
