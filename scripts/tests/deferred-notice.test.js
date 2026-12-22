@@ -212,6 +212,69 @@ test('T14 UnaVez_LoNoEntregadoNoSePisa @t-997 — una vuelta nueva suma su texto
   assert.match(junto.salida, /^pendiente X\naviso de mentira: .* Y\n$/);
 });
 
+test('T15 Foto_SeLeeSoloEntera_SeGuardaDeUnaVez_YElIntentoIlegibleEsNulo @T-2068', () => {
+  // 🔴 mutación: que leerFoto acepte una foto sin `ts` numérico, que guardarFoto deje el temporal cuando falla, o que
+  //    ultimoIntento devuelva algo de un archivo ilegible
+  const S = DN.snapshot;
+  const dir = path.join(nuevaCasa('snapshot-foto').home, 'estado');
+  assert.equal(S.leerFoto(dir, 'aviso'), null, 'sin foto');
+  assert.equal(S.guardarFoto(dir, 'aviso', { salida: 'hola' }), true);
+  const f = S.leerFoto(dir, 'aviso');
+  assert.equal(f.version, 1);
+  assert.equal(f.salida, 'hola');
+  assert.ok(Number.isFinite(f.ts));
+  assert.equal(S.guardarFoto(dir, 'aviso', { ts: 5, salida: 'vieja' }), true);
+  assert.equal(S.leerFoto(dir, 'aviso').ts, 5, 'el ts que trae quien guarda gana');
+  fs.writeFileSync(path.join(dir, 'aviso.json'), JSON.stringify({ ts: 'ayer', salida: 'x' }));
+  assert.equal(S.leerFoto(dir, 'aviso'), null, 'sin ts numérico no es una foto');
+  fs.writeFileSync(path.join(dir, 'aviso.json'), '{ roto');
+  assert.equal(S.leerFoto(dir, 'aviso'), null);
+  // la carpeta del estado es un archivo: no se puede guardar, y no queda el temporal
+  const archivo = path.join(dir, 'no-carpeta');
+  fs.writeFileSync(archivo, '');
+  assert.equal(S.guardarFoto(archivo, 'aviso', { salida: 'x' }), false);
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), []);
+  // el intento
+  assert.equal(S.ultimoIntento(dir, 'aviso'), null, 'sin intento');
+  fs.writeFileSync(path.join(dir, 'aviso.attempt'), '{ roto');
+  assert.equal(S.ultimoIntento(dir, 'aviso'), null, 'ilegible');
+  fs.writeFileSync(path.join(dir, 'aviso.attempt'), JSON.stringify({ ts: 1234 }));
+  assert.equal(S.ultimoIntento(dir, 'aviso'), 1234);
+});
+
+test('T16 Candado_UnaVueltaALaVez_ElDeUnMuertoOVencidoSeToma_ElAjenoNoSeSuelta @T-2068', () => {
+  // 🔴 mutación: que tomarCandado tome el de un proceso vivo o uno recién creado sin número, que no tome el de un
+  //    proceso muerto o uno vencido, o que soltarCandado borre el de otro proceso
+  const S = DN.snapshot;
+  const dir = path.join(nuevaCasa('snapshot-candado').home, 'estado');
+  const candado = path.join(dir, 'aviso.lock');
+  const VENCE = 10 * 60 * 1000;
+  const viejo = 1700000000; // en segundos: muy anterior a cualquier vencimiento
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'libre: se toma');
+  assert.equal(fs.readFileSync(candado, 'utf8'), String(process.pid));
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), false, 'el de un proceso vivo no se toma');
+  // un proceso que ya terminó
+  const muerto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  fs.writeFileSync(candado, String(muerto));
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'el de un proceso muerto se toma');
+  // reciente y sin número: otro lo está creando
+  fs.writeFileSync(candado, '');
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), false, 'el que se está creando no se toca');
+  // sin número pero vencido
+  fs.utimesSync(candado, viejo, viejo);
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'el vencido se toma');
+  // vivo pero vencido: también se toma (una vuelta que quedó colgada)
+  fs.utimesSync(candado, viejo, viejo);
+  assert.equal(S.tomarCandado(dir, 'aviso', VENCE), true, 'el vencido de un proceso vivo se toma');
+  // soltar: el ajeno queda, el propio se va
+  fs.writeFileSync(candado, String(muerto));
+  S.soltarCandado(dir, 'aviso');
+  assert.ok(fs.existsSync(candado), 'el de otro proceso no se suelta');
+  fs.writeFileSync(candado, String(process.pid));
+  S.soltarCandado(dir, 'aviso');
+  assert.ok(!fs.existsSync(candado), 'el propio se suelta');
+});
+
 test('T12 NadaEnLaCasaReal @t-997', () => {
   assert.deepEqual(require('./lib/real-home-guard.js').attempts(), []);
 });

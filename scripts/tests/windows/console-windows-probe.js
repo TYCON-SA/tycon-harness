@@ -80,9 +80,11 @@ function runOnce(dir, label, shim, env) {
   const r = D.runDetached({ script: writeWorker(dir), args: [pidFile], env: Object.assign({}, env, { TYCON_STARTUP_SHIM: shim ? '1' : '0' }), resultFile, waitMs: 400, startWaitMs: 10000 });
   if (!r) return { problem: 'no pude lanzar el desprendido' };
   const until = Date.now() + 10000;
-  while (!fs.existsSync(pidFile) && Date.now() < until) wait(100);
-  if (!fs.existsSync(pidFile)) return { problem: `el trabajador no anotó el pid del nieto en 10 s (desprendido pid ${r.pid})` };
-  const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+  // se espera el número, no el archivo: entre que el trabajador lo crea y lo escribe, leerlo da vacío
+  const pidAnotado = () => { try { return Number(fs.readFileSync(pidFile, 'utf8').trim()) || 0; } catch { return 0; } };
+  while (!pidAnotado() && Date.now() < until) wait(100);
+  if (!pidAnotado()) return { problem: `el trabajador no anotó el pid del nieto en 10 s (desprendido pid ${r.pid})` };
+  const pid = pidAnotado();
   wait(1500);   // que Windows termine de crear (o no) la ventana
   const w = windowOf(pid, env);
   const during = consoleWindowCount(env);
