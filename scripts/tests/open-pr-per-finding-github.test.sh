@@ -116,7 +116,11 @@ armar_arbol() { # el árbol de una noche: como prepare-tree.sh (datos de main + 
     printf '%s\n' "$RJ" > "$J/scripts/nightly/dependencies/repos.json"
   fi
   git -C "$J" init -q; git -C "$J" symbolic-ref HEAD refs/heads/main
-  git -C "$T/remoto.git" archive main inbox | tar -x -C "$J"
+  # con CRLF=1, el árbol entero como en un Windows (core.autocrlf=true también al guardar), no sólo las fichas
+  [ -z "${CRLF:-}" ] || git -C "$J" config core.autocrlf true
+  # las fichas con LF, como en el nocturno de Linux: sin esto el git de Windows (core.autocrlf=true) las saca con CRLF.
+  # CRLF=1 las saca con CRLF a propósito: la noche corrida por una persona en Windows
+  git -C "$T/remoto.git" -c core.autocrlf="$([ -n "${CRLF:-}" ] && echo true || echo false)" archive main inbox | tar -x -C "$J"
   git -C "$J" config user.name 'github-actions[bot]'
   git -C "$J" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
   git -C "$J" add -A -f; git -C "$J" commit -q -m "arnés y datos de operaciones [local, no se empuja]"
@@ -812,6 +816,20 @@ if quiero T69; then
   si "…los dos quedan cerrados" [ "$(val 'st.pulls[OPERATIONS_REPO].filter(p=>[62,63].includes(p.number)&&p.state==="closed").length')" = 2 ]
   si "…y la de arreglar no queda como rechazada" no_contiene "$(enmain promoted sd02)" '^rechazado:'
   si "…ni la de archivar" no_contiene "$(enmain archived sd03)" '^rechazado:'
+fi
+
+if quiero T4c; then
+  caso "T4c OpenPrGh_FichasConCRLF" "una persona en Windows: git saca las fichas con CRLF y la noche las lee igual"
+  montar
+  ficha pending cr01 2026-10-10 "pr: 61" "pr_repo: $OPERATIONS_REPO" "rechazado: 2026-10-11|61" 'motivo_rechazo: "no aplica"' "alineado: 61:closed" "pedidos:" "  - $SHOP: 9"
+  CRLF=1 armar_todo '({ pulls: { [OPERATIONS_REPO]: [P(61, "dependencias/cr01", "open")] }, issues: { [SHOP]: [I(9, "closed", "not_planned")] } })'
+  si "las fichas del árbol salieron con CRLF" grep -q $'\r$' "$T/job/inbox/dependencies/pending/cr01.yaml"
+  correr
+  si "la noche sale 0" [ "$RC" = 0 ]
+  D=$(enmain pending cr01)
+  si "reabierto: se borra el rechazo y su motivo" no_contiene "$D" '^(rechazado|motivo_rechazo):'
+  si "…no lo vuelve a adoptar: ya era su pr:" no_contiene "$(SALIDA)" 'cr01: adoptado'
+  si "…y reabre el issue que cerró por ese rechazo" [ "$(nllam 'e.method==="PATCH"&&e.ruta==="repos/"+SHOP+"/issues/9"&&e.cuerpo.state==="open"')" = 1 ]
 fi
 
 echo
