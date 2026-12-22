@@ -655,9 +655,11 @@ And five more, specific to reading names the way the shell does:
   Claude Code 2.1.295: the console hook carries `"onFailure": "block"` in the managed configuration.
   With an earlier version the option does nothing: Claude Code cuts the launcher and the command runs anyway.
   Each cut is counted: the nightly review of the runs counts each hook that ran over time.
-- 🔴 **In Codex the brake runs without the launcher and without `onFailure`.** Codex calls the brake directly
-  (`node …/prod-access-guard.js`), without the launcher's 7 s clock, and it has no option to block when the hook
-  fails. If the brake crashes or hangs, the command runs. In Claude Code that same failure blocks.
+- 🔴 **In Codex the brake runs without `onFailure`.** With the brake installed, Codex launches it through the same
+  launcher as Claude Code (`/opt/tycon/node-shim.sh`): if the brake does not answer within 7 s, the launcher blocks.
+  Without the brake installed, Codex calls it directly (`node …/prod-access-guard.js`), without that clock; if the
+  brake crashes or hangs, the command runs. And Codex has no option to block when the launcher itself fails. In Claude
+  Code those failures block.
 - **A hung brake is not cut from inside.** The brake's own clock does not interrupt a regular expression or an
   analysis that has already started. In Claude Code the hook's cap with `onFailure: block` catches it; in Codex, nothing.
   The brake's expressions that grew with the square of the command's length no longer do: with the whole brake, a
